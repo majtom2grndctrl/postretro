@@ -7,6 +7,7 @@ use postretro_entities::{MovementEmission, ScriptCtx, WeaponEmission};
 use super::CaptureRun;
 use crate::followed_player_pawn;
 use crate::life_state_eye::LookTurn;
+use crate::model_glow::FrameWeapons;
 use crate::scene_presentation::{FrameStep, PresentationState, PresentationWorld, advance};
 use crate::sound_events::ReloadReading;
 use crate::viewmodel::motion::{FrameClock, FrameInputs};
@@ -36,10 +37,11 @@ impl CaptureRun {
     }
 
     /// Moves presentation on by `elapsed` seconds over the clocks the driver
-    /// has set. Reads no wall clock.
+    /// has set, warming weapon glows by the shots in `weapons`. Reads no wall clock.
     pub(super) fn advance_presentation(
         &mut self,
         elapsed: f32,
+        weapons: FrameWeapons<'_>,
         presentation: &mut PresentationState,
         world: PresentationWorld<'_>,
     ) {
@@ -53,6 +55,7 @@ impl CaptureRun {
             script_delta: elapsed,
             alpha: TICK_END,
             presentation_tick: PRESENTATION_TICK,
+            weapons,
         };
         advance(presentation, &mut self.renderer, world, step, &self.cpu);
     }

@@ -9,6 +9,7 @@ use postretro_visibility::PortalWalkScratch;
 
 use crate::fluid_presentation::FluidEye;
 use crate::ghost_links::GhostLinks;
+use crate::model_glow::ModelGlow;
 use crate::render_preparation::PlanarRenderPreparation;
 use crate::runtime_movers::KinematicMoverRenderCollector;
 use crate::scripting_systems::billboard_ghost_render::BillboardGhostRenderCollector;
@@ -53,6 +54,9 @@ pub(crate) struct PresentationState {
     /// Packs per-instance skinned-mesh world matrices in the Render stage; never
     /// touches wgpu. See: context/lib/scripting.md.
     pub(crate) mesh_render: MeshRenderCollector,
+    /// Every declared model glow, limited. Cleared at unload, which restarts
+    /// the animation clock its start times are read on.
+    pub(crate) model_glow: ModelGlow,
 
     /// The level's ghost links: link-state history and this frame's ghosts,
     /// built at level install and dropped at unload. Render collection reads it.
@@ -118,6 +122,7 @@ impl PresentationState {
             impact_particle_requests: Vec::new(),
             particle_render: ParticleRenderCollector::new(),
             mesh_render: MeshRenderCollector::new(),
+            model_glow: ModelGlow::default(),
             ghost_links: Default::default(),
             ghost_render: Default::default(),
             billboard_ghost_render: Default::default(),

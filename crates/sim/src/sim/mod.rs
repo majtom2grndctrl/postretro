@@ -1055,6 +1055,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -1099,6 +1100,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {
                 ammo_type: "bullets.light".to_string(),
@@ -1247,6 +1249,7 @@ mod tests {
                     scale_with_speed: true,
                     playback_rate: None,
                     clip_index: Some(clip_index),
+                    glow: None,
                 },
             );
         }
@@ -1452,6 +1455,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(clip_index),
+            glow: None,
         };
         let states = HashMap::from([
             ("stand".to_string(), state("stand", 0)),
@@ -1504,6 +1508,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index,
+            glow: None,
         };
         let set_states = |registry: &mut EntityRegistry, states: Vec<(&str, AnimationState)>| {
             let states = states
@@ -1613,6 +1618,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(clip_index),
+            glow: None,
         };
         let states = HashMap::from([
             ("idle".to_string(), state("idle", 0, None)),
@@ -1720,6 +1726,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(clip_index),
+            glow: None,
         };
         let states = HashMap::from([
             ("idle".to_string(), state("idle", 0, true, None)),

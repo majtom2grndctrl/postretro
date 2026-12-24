@@ -365,6 +365,7 @@ fn run_headless_inner(
         hit_zone_store: &hit_zone_store,
         environment_volumes: &environment_volumes,
         environment_fluids: &environment_fluids,
+        net_endpoint: None,
     };
     #[cfg(feature = "capture")]
     if let Some(run) = capture_run.as_mut() {

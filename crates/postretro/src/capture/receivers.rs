@@ -8,6 +8,7 @@ use glam::Vec3;
 use postretro_entities::{ComponentKind, ComponentValue, EntityRegistry};
 use postretro_visibility::VisibleCells;
 
+use crate::model_glow::ModelGlow;
 use crate::runtime_movers::{
     ENGINE_AUTO_CLOSE_MS, KinematicMoverRenderCollector, spawn_loaded_kinematic_movers,
 };
@@ -92,6 +93,7 @@ pub(super) fn collect_capture_receiver_draws(
         ghost_links,
         ghost_collector,
         mover_ghost_collector,
+        &ModelGlow::default(),
     );
 }
 
@@ -123,6 +125,7 @@ pub(super) fn collect_capture_receiver_draws_with_mirror(
     ghost_links: &mut crate::ghost_links::GhostLinks,
     ghost_collector: &mut GhostRenderCollector,
     mover_ghost_collector: &mut MoverGhostRenderCollector,
+    glows: &ModelGlow,
 ) {
     let visible_cells = views.main;
     mover_collector.collect_with_mirror(registry, world, views.main, views.drawn, 1.0);
@@ -139,6 +142,7 @@ pub(super) fn collect_capture_receiver_draws_with_mirror(
         &clip_tables,
         eye,
         &hit_zones,
+        glows,
     );
 
     ghost_links.evaluate_for_capture(registry);

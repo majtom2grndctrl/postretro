@@ -24,7 +24,8 @@ const CALLS: &[&str] = &[
     ".upload_fog_points(",
     "emissive_volume_bridge.update(",
     ".upload_emissive_volume_table(",
-    // Meshes and ghosts.
+    // Model glows, meshes and ghosts.
+    "GlowStage{",
     "mesh_render.collect_with_mirror(",
     ".collect_viewmodel(",
     ".set_mesh_draws(",

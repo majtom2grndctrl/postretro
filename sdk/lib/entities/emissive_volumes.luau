@@ -36,30 +36,13 @@ export type EmissiveVolumeHandle = {
 
 local EmissiveVolumesSdk = {}
 
+local glowShapes = __postretroGlowShapes
+local pulseSamples = glowShapes.pulseSamples
+local flickerSamples = glowShapes.flickerSamples
+
 -- ---------------------------------------------------------------------
 -- Curve builders
 -- ---------------------------------------------------------------------
-
--- Same 8-step irregular pattern fog_volumes.luau and lights.luau flicker with.
-local FLICKER_PATTERN: {number} = {
-  0.95, 0.40, 1.00, 0.72, 0.15, 0.88, 0.30, 0.65,
-}
-
--- 17 samples (16 + 1 wrap): the bridge samples linearly, treating N samples
--- as N-1 intervals on [0, 1]; the wrap sample closes the last interval.
-local function buildPulseSamples(min: number, max: number): {number}
-  local SAMPLES = 16
-  local lo = math.min(min, max)
-  local hi = math.max(min, max)
-  local mid = (lo + hi) * 0.5
-  local amp = (hi - lo) * 0.5
-  local out: {number} = {}
-  for i = 1, SAMPLES + 1 do
-    local theta = ((i - 1) / SAMPLES) * math.pi * 2
-    out[i] = mid + amp * math.sin(theta)
-  end
-  return out
-end
 
 local function buildFadeSamples(from: number, to: number): {number}
   local SAMPLES = 16
@@ -67,17 +50,6 @@ local function buildFadeSamples(from: number, to: number): {number}
   for i = 1, SAMPLES do
     local t = (i - 1) / (SAMPLES - 1)
     out[i] = from + (to - from) * t
-  end
-  return out
-end
-
-local function buildFlickerSamples(min: number, max: number): {number}
-  local lo = math.min(min, max)
-  local hi = math.max(min, max)
-  local span = hi - lo
-  local out: {number} = {}
-  for i, t in ipairs(FLICKER_PATTERN) do
-    out[i] = lo + t * span
   end
   return out
 end
@@ -104,7 +76,7 @@ function EmissiveVolumesSdk.wrapEmissiveVolumeEntity(snapshot: EmissiveVolumeEnt
     component = snapshot.component,
 
     pulse = function(self: EmissiveVolumeHandle, opts: { min: number, max: number, periodMs: number }): {SetEmissiveAnimationStep}
-      return { { id = id, primitive = "setEmissiveAnimation", args = brightnessAnim(opts.periodMs, buildPulseSamples(opts.min, opts.max), nil) } }
+      return { { id = id, primitive = "setEmissiveAnimation", args = brightnessAnim(opts.periodMs, pulseSamples(opts.min, opts.max), nil) } }
     end,
 
     fade = function(self: EmissiveVolumeHandle, opts: { from: number, to: number, periodMs: number }): {SetEmissiveAnimationStep}
@@ -112,7 +84,7 @@ function EmissiveVolumesSdk.wrapEmissiveVolumeEntity(snapshot: EmissiveVolumeEnt
     end,
 
     flicker = function(self: EmissiveVolumeHandle, opts: { min: number, max: number, rate: number }): {SetEmissiveAnimationStep}
-      return { { id = id, primitive = "setEmissiveAnimation", args = brightnessAnim(1000 / opts.rate, buildFlickerSamples(opts.min, opts.max), nil) } }
+      return { { id = id, primitive = "setEmissiveAnimation", args = brightnessAnim(1000 / opts.rate, flickerSamples(opts.min, opts.max), nil) } }
     end,
   }
 

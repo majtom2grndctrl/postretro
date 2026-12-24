@@ -241,9 +241,15 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
         dev_panels::record_spatial_diagnostics(app, view);
         // `Option` so the streaming step can hand over to `Render` and back.
         let mut prep_scope = Some(prep_scope);
-        if let Err(err) =
-            render_prep::run(app, &script_ctx, view, &times, &cpu_stages, &mut prep_scope)
-        {
+        if let Err(err) = render_prep::run(
+            app,
+            &script_ctx,
+            view,
+            &outcome,
+            &times,
+            &cpu_stages,
+            &mut prep_scope,
+        ) {
             app.exit_result = Err(err);
             event_loop.exit();
             return;

@@ -128,6 +128,7 @@ pub(super) fn rig(specs: Vec<ClipSpec>) -> (MeshComponent, HitZoneStore, MeshCli
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index,
+                glow: None,
             },
         );
     }
@@ -140,6 +141,7 @@ pub(super) fn rig(specs: Vec<ClipSpec>) -> (MeshComponent, HitZoneStore, MeshCli
         attachments: Vec::new(),
         pose_inputs: None,
         body_frame: Default::default(),
+        glow: None,
     };
     let mut tables = MeshClipTables::new();
     let metadata: Vec<_> = clips

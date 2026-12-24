@@ -1697,6 +1697,7 @@ fn a_repoint_remounts_a_single_player_pawn_and_leaves_a_client_own_pawn_mount_al
             default_state: None,
             locomotion: None,
             mounts: None,
+            glow: None,
         }),
         health: None,
         behavior: None,

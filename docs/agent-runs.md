@@ -276,7 +276,7 @@ With `viewmodel`, the held weapon draws where its author placed it. Lowering, ra
 
 #### What a capture run draws and plays
 
-Each picture shows the world as play draws it: dynamic lights, particles, fog, ghosts, movers and animated characters where they are at that tick. The HUD, menus and screen effects never appear.
+Each picture shows the world as play draws it: dynamic lights, particles, fog, ghosts, [glowing models](scripting-reference.md#model-glow), movers and animated characters where they are at that tick. The HUD, menus and screen effects never appear.
 
 It uses your mod's `render` look and every player option at its default, whatever options this machine has saved. The flash limiter is on, as it is for players by default.
 
@@ -404,6 +404,7 @@ The scene is a JSON file. Unknown keys are an error.
 | `reflection_style` | string | `"pixel"` | `"pixel"` or `"smooth"`. A capture reads no mod manifest, so this stands in for the mod's `render.reflections.style`. |
 | `specular_style` | string | `"pixel"` | `"pixel"` or `"smooth"`, standing in for the mod's `render.specular.style`. |
 | `ghost_styles` | list | none | Stands in for the mod's ghost styles: entries of `{ "name", "tint": [r, g, b], "opacity", "saturation" }`, every key but `name` optional. Without it, every ghost link shows the default style. A link naming a style the list lacks shows the default and logs a warning. |
+| `model_glow` | object | none | Stands in for a script's [`glow`](scripting-reference.md#model-glow), on every placed prop: `{ "strength": [..], "period_ms", "color": [r, g, b], "time_ms" }`. `strength` lists samples spread over a looping period, and one sample holds steady. `period_ms` defaults to 1000, `color` to white and `time_ms`, how long the glow has run, to 0. Each prop runs out of step with the next, as in play. The photosensitivity limiter doesn't apply. |
 | `ghost_transparency` | string | `"blend"` | `"blend"` or `"dither"`, standing in for the mod's `render.ghosts`. |
 
 `camera` keys:

@@ -353,6 +353,8 @@ impl<'a> TickLoop<'a> {
             aim_pitch: camera_aim_at(self.inputs.commands, tick).0,
             weapon_events: &events.weapon,
             movement_events: &events.movement,
+            ai_events: &events.ai,
+            ai_runtime: &self.ai_runtime,
             repointed_pawns: &events.repointed_pawns,
             collision_world: self.inputs.collision_world,
             mover_colliders: self.inputs.mover_colliders,

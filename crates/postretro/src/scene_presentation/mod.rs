@@ -1,11 +1,13 @@
 // Scene presentation: the one step that turns a simulated world into what the
-// renderer draws. A host lends its world; nothing here knows the host's kind.
+// renderer draws. A host lends its world; nothing here knows which host it is.
 // See: context/lib/rendering_pipeline.md §1 · context/lib/development_guide.md §4.3
 
 //! A host calls [`advance`] once per presented frame or tick, after its final
 //! game-side writes. For each view it draws, it calls [`prepare_view`] and then
 //! [`collect`]; after presenting, it calls [`finish_presentation`]. The host sets
-//! the state's clocks before the first of them.
+//! the state's clocks before the first of them. Only the lookups the lent
+//! endpoint is handed to, weapon glows and the first-person model, tell a
+//! client from a host.
 
 mod advance;
 mod collect;
@@ -31,6 +33,7 @@ pub(crate) use view::{prepare_mirror, prepare_view, seal_blocked_portals};
 
 use crate::cpu_timing::{EmissiveStage, ParticleStage};
 use crate::frame_eye::FrameEye;
+use crate::netcode::NetEndpoint;
 use crate::render_preparation::VisibleRenderPreparation;
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::scripting_systems::mesh_anim::MeshClipTables;
@@ -44,6 +47,9 @@ pub(crate) struct PresentationWorld<'a> {
     pub(crate) hit_zone_store: &'a HitZoneStore,
     pub(crate) environment_volumes: &'a EnvironmentVolumes,
     pub(crate) environment_fluids: &'a FluidMovementTable,
+    /// Whose word the first-person model's placement and the weapon glows go
+    /// by. Without one the host simulates.
+    pub(crate) net_endpoint: Option<&'a NetEndpoint>,
 }
 
 /// One view the frame draws from: its eye and what that eye sees.
@@ -73,11 +79,12 @@ impl PresentationCpu {
 
 /// Tells the flash clamps [`advance`] stepped whether the frame was shown. A frame
 /// whose surface acquire failed never consumes its presented time: the ghost
-/// look clamps and the emissive volume clamps, run before rendering, return to
+/// look, emissive volume and model glow clamps, run before rendering, return to
 /// where they began and carry its time forward, as the resolve's limiter does.
 pub(crate) fn finish_presentation(state: &mut PresentationState, presented: bool) {
     state.ghost_render.finish_presentation(presented);
     state.mover_ghost_render.finish_presentation(presented);
     state.billboard_ghost_render.finish_presentation(presented);
     state.emissive_volume_bridge.finish_presentation(presented);
+    state.model_glow.finish_presentation(presented);
 }

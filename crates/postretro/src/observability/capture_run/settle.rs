@@ -2,13 +2,15 @@
 // leaves out: the weapon on the player's body, feet on movers, ghost-link history.
 // See: context/lib/boot_sequence.md §3 · context/lib/entity_model.md §7d
 
-use postretro_entities::{EntityId, MovementEmission, WeaponEmission};
+use postretro_ai::AiRuntime;
+use postretro_entities::{AiEmission, EntityId, MovementEmission, WeaponEmission};
 
 use super::CaptureRun;
 use super::advance::TICK_END;
 use crate::collision::CollisionWorld;
 use crate::collision::moving::MoverCollider;
 use crate::kinematic_mover::MoverTickStateTable;
+use crate::model_glow::{FrameShots, FrameWeapons};
 use crate::scene_presentation::{PresentationState, PresentationWorld};
 use crate::weapon_mount_sync::mount_held_weapons;
 
@@ -24,11 +26,30 @@ pub(crate) struct SimulatedTick<'a> {
     /// What it emitted, every pawn's.
     pub(crate) weapon_events: &'a [WeaponEmission],
     pub(crate) movement_events: &'a [MovementEmission],
+    pub(crate) ai_events: &'a [AiEmission],
+    /// Holds the NPCs' weapons.
+    pub(crate) ai_runtime: &'a AiRuntime,
     /// Pawns whose active weapon changed on it.
     pub(crate) repointed_pawns: &'a [EntityId],
     pub(crate) collision_world: &'a CollisionWorld,
     pub(crate) mover_colliders: &'a [MoverCollider],
     pub(crate) mover_tick_states: &'a MoverTickStateTable,
+}
+
+impl<'a> SimulatedTick<'a> {
+    /// What the frame that draws the tick glows weapons by, as in play.
+    pub(super) fn weapons(&self) -> FrameWeapons<'a> {
+        FrameWeapons {
+            ai: self.ai_runtime,
+            // Set by the client fire path, which no headless run takes.
+            suppressed: None,
+            shots: FrameShots {
+                weapon: self.weapon_events,
+                ai: self.ai_events,
+                observed: &[],
+            },
+        }
+    }
 }
 
 impl CaptureRun {

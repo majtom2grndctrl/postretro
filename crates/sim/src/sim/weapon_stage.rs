@@ -378,6 +378,7 @@ mod tests {
                 viewmodel: None,
                 placement: Some(placement),
                 viewmodel_motion: None,
+                glow: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,
@@ -450,6 +451,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {
                 ammo_type: "bullets.light".to_string(),

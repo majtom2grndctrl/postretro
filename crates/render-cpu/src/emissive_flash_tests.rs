@@ -5,6 +5,10 @@
 
 use super::*;
 use crate::flash_clamp::INTENSITY_RATE_PER_SECOND;
+use crate::flash_clamp::flash_clamp_test_fixtures::{
+    worst_saturated_red_transitions, worst_shown_transitions,
+};
+use crate::flash_clamp::refused_red_test_fixtures::assert_a_refused_red_stays_refused;
 use crate::flash_limiter::pack_limiter_frame;
 use postretro_level_format::emissive::EmissiveVolumeRecord;
 
@@ -113,11 +117,12 @@ impl Harness {
 type ClampValue = (f32, [f32; 3]);
 
 /// One volume's clamp stepped directly, as the container steps it, so a test
-/// sees the clamp's output and the presented multiplier and colour the packed
-/// factor is built from.
+/// sees what the clamp lets through and the presented multiplier and colour the
+/// packed factor is built from.
 struct Direct {
     source: EmissiveFlashSource,
     clamp: Option<ValueClamp>,
+    last_multiplier: f32,
 }
 
 impl Direct {
@@ -125,18 +130,25 @@ impl Direct {
         Self {
             source,
             clamp: None,
+            last_multiplier: 0.0,
         }
     }
 
     /// One limited frame at [`DT`]; the first starts the clamp fresh, as a
     /// freshly installed container does.
     fn step(&mut self, glow: VolumeGlow) -> (ClampValue, ClampValue, VolumeGlow) {
-        let input = self.source.input(glow);
+        let input = self.source.tinted_input(glow);
         let clamp = self
             .clamp
             .get_or_insert_with(|| ValueClamp::fresh(input.0, input.1));
-        let output = clamp.limit(input.0, input.1, &on(DT));
-        (input, output, self.source.presented(glow, input, output))
+        let mut lets_through = *clamp;
+        let output = lets_through.limit(input.0, input.1, &on(DT));
+        let ceiling = glow.multiplier.max(self.last_multiplier);
+        let presented = self
+            .source
+            .limit_tinted(clamp, glow, ceiling, false, &on(DT));
+        self.last_multiplier = presented.multiplier;
+        (input, output, presented)
     }
 }
 
@@ -301,7 +313,7 @@ fn an_emptied_volume_feeds_zero_and_presents_its_scripted_glow() {
     clamp.install(&[empty]);
     for n in 0..120 {
         let glow = VolumeGlow::scripted(0.0, 4.0, square(n, 6.0, 0.0, 1.0), WHITE);
-        let input = empty.input(glow);
+        let input = empty.tinted_input(glow);
         assert_eq!(input, (0.0, [0.0; 3]));
         let mut out = [[f32::NAN; 3]];
         clamp.present(Some(&on(DT)), &[glow], &mut out);
@@ -496,7 +508,8 @@ fn a_red_sign_under_a_white_volume_meets_the_red_flash_rule() {
 //
 // Invariant: no member face shows more than it would under a white volume at
 // the presented multiplier: every packed channel is at most multiplier ×
-// the scripted colour's brightest channel.
+// the scripted colour's brightest channel. The multiplier rises no faster than
+// the rate cap, so no member does; it can fall faster, when a hold dims the sign.
 #[test]
 fn a_held_red_never_shows_another_member_brighter_than_a_white_volume_would() {
     // Strength 0.9 white `_e`: peak 0.9, under the sign's ≈ 0.949, so the
@@ -522,6 +535,7 @@ fn a_held_red_never_shows_another_member_brighter_than_a_white_volume_would() {
         let mut direct = Direct::new(source);
         let mut held = 0;
         let mut previous: Option<f32> = None;
+        let mut series = Vec::new();
         for n in 0..120 {
             let glow = RED_SIGN.glow_at(square(n, 6.0, 0.0, 1.0), color);
             let mut out = [[f32::NAN; 3]];
@@ -550,13 +564,16 @@ fn a_held_red_never_shows_another_member_brighter_than_a_white_volume_would() {
             );
             if let Some(previous) = previous {
                 assert!(
-                    (shown - previous).abs() <= INTENSITY_RATE_PER_SECOND * DT + 1e-5,
-                    "{color:?} frame {n}: the white member steps {previous} → {shown}"
+                    shown - previous <= INTENSITY_RATE_PER_SECOND * DT + 1e-5,
+                    "{color:?} frame {n}: the white member rises {previous} → {shown}"
                 );
             }
             previous = Some(shown);
+            series.push(shown);
         }
         assert!(held > 0, "{color:?}: the strobe holds a red onset");
+        let worst = worst_transitions(&series);
+        assert!(worst <= 6, "{color:?}: the white member makes {worst}");
     }
 }
 
@@ -574,23 +591,158 @@ fn status_color(n: usize) -> [f32; 3] {
     }
 }
 
-// Pin P42: colour writes reach the clamp as its colour, and the red-flash
-// rule limits a red ↔ green strobe. Brightness is untouched.
+/// What a volume shows under steady brightness 1 in `color(t)`: scripted and
+/// presented, frame by frame at `fps`, for two seconds.
+struct Tinted {
+    fps: f32,
+    raw: Vec<[f32; 3]>,
+    presented: Vec<[f32; 3]>,
+}
+
+impl Tinted {
+    fn run(volume: Volume, fps: f32, color: impl Fn(f32) -> [f32; 3]) -> Self {
+        let mut harness = Harness::new(volume);
+        let step = on(1.0 / fps);
+        let (raw, presented) = (0..(2.0 * fps) as usize)
+            .map(|n| {
+                let color = color(n as f32 / fps);
+                let raw = volume.glow_at(1.0, color).factor();
+                (raw, harness.step_frame(Some(&step), 1.0, color))
+            })
+            .unzip();
+        Self {
+            fps,
+            raw,
+            presented,
+        }
+    }
+
+    /// The most luminance and saturated-red transitions in any second.
+    fn worst(&self, volume: Volume, factors: &[[f32; 3]]) -> [usize; 2] {
+        let dt = 1.0 / self.fps;
+        let shown: Vec<f32> = factors.iter().map(|&f| volume.shown(f)).collect();
+        let chroma: Vec<f32> = factors
+            .iter()
+            .map(|&f| redness(volume.surface(f)))
+            .collect();
+        let red: Vec<f32> = shown.iter().zip(&chroma).map(|(s, r)| s * r).collect();
+        let saturated: Vec<bool> = chroma.iter().map(|&r| r >= RED_SATURATED).collect();
+        [
+            worst_shown_transitions(&shown, dt),
+            worst_saturated_red_transitions(&red, &saturated, dt),
+        ]
+    }
+}
+
+const FRAME_RATES: [f32; 3] = [30.0, 60.0, 240.0];
+
+fn swap(hz: f32, a: [f32; 3], b: [f32; 3]) -> impl Fn(f32) -> [f32; 3] {
+    move |t| if (t * hz).fract() < 0.5 { a } else { b }
+}
+
+/// `a` to `b` and back, `hz` times a second.
+fn slide(hz: f32, a: [f32; 3], b: [f32; 3]) -> impl Fn(f32) -> [f32; 3] {
+    move |t| {
+        let mix = 0.5 - 0.5 * (t * hz * std::f32::consts::TAU).cos();
+        std::array::from_fn(|c| a[c] + (b[c] - a[c]) * mix)
+    }
+}
+
+// Pin P42: colour writes reach the clamp as the brightness and the colour they
+// show, so a red ↔ green strobe at a steady brightness meets both the flash and
+// the red-flash budget, and never shows more than the greater of the two asked.
 #[test]
 fn a_red_green_colour_strobe_meets_the_red_flash_rule() {
     let lamp = Volume::white(1.0, 1.0);
-    let mut harness = Harness::new(lamp);
-    let (raw, limited): (Vec<f32>, Vec<f32>) = (0..120)
-        .map(|n| {
-            let color = status_color(n);
-            let factor = harness.step(1.0, color);
-            // Luminance is the scripted colour's, every frame.
-            assert!((luminance(factor) - luminance(color)).abs() < 1e-5);
-            (redness(color), redness(factor))
-        })
-        .unzip();
-    assert!(worst_red_transitions(&raw) > 6);
-    assert!(worst_red_transitions(&limited) <= 6, "{limited:?}");
+    for fps in FRAME_RATES {
+        let strobe = Tinted::run(lamp, fps, swap(6.0, STATUS_RED, STATUS_GREEN));
+        let raw = strobe.worst(lamp, &strobe.raw);
+        assert!(raw.iter().all(|&n| n > 6), "{fps} fps flashes: {raw:?}");
+        let worst = strobe.worst(lamp, &strobe.presented);
+        assert!(worst.iter().all(|&n| n <= 6), "{fps} fps: {worst:?}");
+        // The brightness asked is steady at 1, so the multiplier never passes it.
+        assert!(strobe.presented.iter().flatten().all(|&c| c <= 1.0));
+    }
+}
+
+// A tint alone strobes a volume, swapped or slid, in brightness or in red, on a
+// white glow or a red one. Slow, the same tints present exactly as scripted.
+#[test]
+fn a_tint_strobe_is_limited_and_a_slow_one_passes_unchanged() {
+    const NIGHT: [f32; 3] = [0.05, 0.05, 0.3];
+    /// Status red's own luminance, so only the redness swings.
+    const GRAY: [f32; 3] = [0.25; 3];
+    let lamp = Volume::white(0.9, 1.0);
+    for fps in FRAME_RATES {
+        for (volume, a, b) in [
+            (lamp, WHITE, NIGHT),
+            (lamp, STATUS_RED, GRAY),
+            (lamp, STATUS_RED, STATUS_GREEN),
+            (RED_SIGN, WHITE, NIGHT),
+        ] {
+            let slid = Tinted::run(volume, fps, slide(5.0, a, b));
+            let swapped = Tinted::run(volume, fps, swap(5.0, a, b));
+            for strobe in [slid, swapped] {
+                let raw = strobe.worst(volume, &strobe.raw);
+                assert!(raw[0].max(raw[1]) > 6, "{fps} fps, {a:?}, {b:?}: {raw:?}");
+                let worst = strobe.worst(volume, &strobe.presented);
+                assert!(
+                    worst.iter().all(|&n| n <= 6),
+                    "{fps} fps, {a:?}, {b:?}: {worst:?}"
+                );
+            }
+            let slow = Tinted::run(volume, fps, slide(0.5, a, b));
+            assert_eq!(slow.presented, slow.raw, "{fps} fps, {a:?}, {b:?}");
+        }
+    }
+}
+
+// Regression: a volume heating to red over budget is refused, and stays refused as
+// it dims. Its brightness is what a grey one shows.
+#[test]
+fn a_red_volume_refused_over_budget_stays_refused_as_it_dims() {
+    let gray = [luminance([1.0, 0.0, 0.0]); 3];
+    // Shows the strength asked, in any color of that luminance.
+    let lamp = Volume::white(1.0 / gray[0], 1.0);
+    assert_a_refused_red_stays_refused("a volume", || {
+        let mut harness = Harness::new(lamp);
+        let mut gray_harness = Harness::new(lamp);
+        move |frame, strength, color| {
+            let factor = harness.step_frame(Some(frame), strength, color);
+            let gray = lamp.shown(gray_harness.step_frame(Some(frame), strength, gray));
+            let shown = lamp.shown(factor);
+            assert!((shown - gray).abs() < 1e-4, "{shown}, grey {gray}");
+            (shown, lamp.surface(factor))
+        }
+    });
+}
+
+// The multiplier presents no higher than the greater of the one asked and the
+// one last presented. A tint that darkens in a frame would otherwise take a far
+// larger one to hold the brightness it fell from. A frame that never presented
+// leaves that ceiling, as it leaves the clamp, where it began.
+#[test]
+fn a_darkened_tint_presents_at_once_and_a_lost_frame_never_raises_its_ceiling() {
+    let lamp = Volume::white(1.0, 1.0);
+    for lost in [false, true] {
+        let mut harness = Harness::new(lamp);
+        for _ in 0..30 {
+            assert_eq!(harness.step(0.5, WHITE), [0.5; 3]);
+        }
+        if lost {
+            let mut out = [[0.0; 3]];
+            harness
+                .clamp
+                .present(Some(&on(DT)), &[lamp.glow_at(1.0, WHITE)], &mut out);
+            assert!(out[0][0] > 0.5, "the lost frame rose: {out:?}");
+            harness.clamp.finish_presentation(false);
+        }
+        assert_eq!(
+            harness.step(0.5, STATUS_BLUE),
+            lamp.glow_at(0.5, STATUS_BLUE).factor(),
+            "lost frame: {lost}"
+        );
+    }
 }
 
 // Pin P43: white ↔ blue at max 20 reads strength 1 both ways and no

@@ -1179,6 +1179,7 @@ fn avatar_mesh() -> postretro_entities::components::mesh::MeshComponent {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(0),
+            glow: None,
         },
     )]);
     let mut mesh = postretro_entities::components::mesh::MeshComponent::stateless("avatar".into());

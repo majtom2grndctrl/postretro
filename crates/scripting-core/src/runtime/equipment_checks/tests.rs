@@ -53,6 +53,7 @@ fn mesh(entries: Vec<MountDescriptor>) -> MeshDescriptor {
         default_state: None,
         locomotion: None,
         mounts: Some(entries),
+        glow: None,
     }
 }
 fn mount(item: &str, socket: &str, model: &str) -> MountDescriptor {

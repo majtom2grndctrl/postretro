@@ -3,14 +3,13 @@
 // See: context/lib/rendering_pipeline.md §1, §7.3a
 
 use anyhow::Result;
-use postretro_entities::{DataRegistry, EntityId, EntityRegistry};
+use postretro_entities::EntityRegistry;
 use postretro_level_loader::LevelWorld;
 
 use super::{FrameView, PresentationCpu, PresentationState, PresentationWorld, scene_draws};
 use crate::cpu_timing::ParticleStage;
 use crate::render::Renderer;
 use crate::render_preparation::{PlanarRenderPreparation, VisibleRenderPreparation};
-use crate::viewmodel::asset::DrawnViewmodel;
 
 /// The view to collect, with the timing and lens the eye does not carry.
 #[derive(Clone, Copy)]
@@ -23,6 +22,8 @@ pub(crate) struct CollectInputs<'a> {
     pub(crate) presentation_tick: f64,
     /// The committed scene aspect the first-person model projects at.
     pub(crate) viewmodel_aspect: f32,
+    /// Whether to pose the followed pawn's first-person model.
+    pub(crate) poses_viewmodel: bool,
 }
 
 /// What the host's streaming step reads of the view, between the billboards
@@ -40,9 +41,7 @@ pub(crate) struct BeforeDraws<'a> {
 ///
 /// `before_draws` runs while no draw collection is live, so what it makes
 /// resident is there for this view to sample; its error ends the collection.
-/// `viewmodel` names the first-person model of the
-/// followed pawn, or none. The renderer copies what it is handed; the
-/// billboards alone stay in `particle_render` until the render call.
+/// The renderer copies what it is handed; the billboards alone stay in `particle_render` until the render call.
 pub(crate) fn collect(
     state: &mut PresentationState,
     renderer: &mut Renderer,
@@ -50,17 +49,13 @@ pub(crate) fn collect(
     inputs: CollectInputs<'_>,
     cpu: &PresentationCpu,
     before_draws: impl FnOnce(&mut Renderer, BeforeDraws<'_>) -> Result<()>,
-    viewmodel: impl for<'d> FnOnce(
-        &EntityRegistry,
-        EntityId,
-        &'d DataRegistry,
-    ) -> Option<DrawnViewmodel<'d>>,
 ) -> Result<()> {
     let CollectInputs {
         view,
         alpha,
         presentation_tick,
         viewmodel_aspect,
+        poses_viewmodel,
     } = inputs;
     update_view_uniforms(state, renderer, view, viewmodel_aspect);
     collect_billboards(state, renderer, world, view, presentation_tick, cpu);
@@ -72,7 +67,7 @@ pub(crate) fn collect(
             script_time: state.script_time,
         },
     )?;
-    scene_draws::collect_scene(state, renderer, world, view, alpha, viewmodel);
+    scene_draws::collect_scene(state, renderer, world, view, alpha, poses_viewmodel);
     Ok(())
 }
 

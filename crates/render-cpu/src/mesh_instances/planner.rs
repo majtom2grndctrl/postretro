@@ -411,6 +411,7 @@ fn plan_instance_group(
                 MeshPresentation::World | MeshPresentation::Viewmodel => None,
             },
             skips_near_dissolve: matches!(instance.presentation, MeshPresentation::Viewmodel),
+            glow: instance.glow,
         };
 
         if let Some(group) = groups

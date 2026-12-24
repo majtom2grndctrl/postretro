@@ -47,8 +47,12 @@ pub(super) fn raw_value_from_js(
     if let Some(value) = raw.as_bool() {
         return Ok(Some(RawValue::Bool(value)));
     }
-    // A function carries the object tag in QuickJS but is not a block of
-    // fields.
+    if let Some(text) = raw.as_string() {
+        return Ok(Some(
+            text.to_string().map_or(RawValue::Other, RawValue::Text),
+        ));
+    }
+    // Functions carry the object tag in QuickJS but are not a block of fields.
     if blocks_left == 0 || raw.is_function() {
         return Ok(Some(RawValue::Other));
     }
@@ -59,7 +63,11 @@ pub(super) fn raw_value_from_js(
         let mut list = Vec::with_capacity(array.len());
         for index in 0..array.len() {
             let entry: JsValue = array.get(index).map_err(js_err)?;
-            list.push(raw_value_from_js(entry, blocks_left - 1)?.unwrap_or(RawValue::Other));
+            // A nullish entry is a hole, which Luau cannot hold in a list.
+            let Some(entry) = raw_value_from_js(entry, blocks_left - 1)? else {
+                return Ok(Some(RawValue::Other));
+            };
+            list.push(entry);
         }
         return Ok(Some(RawValue::List(list)));
     }

@@ -48,6 +48,7 @@ pub(crate) fn weapon_viewmodel_descriptor(
             viewmodel: viewmodel.map(str::to_owned),
             placement,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,

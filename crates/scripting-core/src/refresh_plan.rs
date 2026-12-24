@@ -623,6 +623,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                glow: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,
@@ -905,6 +906,7 @@ mod tests {
                 default_state: None,
                 locomotion: None,
                 mounts: None,
+                glow: None,
             });
             let old = [descriptor];
             let mut new = old.clone();
@@ -1196,6 +1198,7 @@ mod tests {
             follow_transform: false,
             carrier: None,
             animation: None,
+            follow_glow: false,
         };
         live.is_dynamic = false;
         registry.set_component(id, live).unwrap();
@@ -1871,6 +1874,7 @@ mod tests {
                     follow_transform: false,
                     carrier: None,
                     animation: None,
+                    follow_glow: false,
                 },
             )
             .unwrap();
@@ -1968,6 +1972,7 @@ mod tests {
                     scale_with_speed: true,
                     playback_rate: None,
                     clip_index: None,
+                    glow: None,
                 },
             ),
             (
@@ -1982,6 +1987,7 @@ mod tests {
                     scale_with_speed: true,
                     playback_rate: None,
                     clip_index: None,
+                    glow: None,
                 },
             ),
         ]
@@ -1997,6 +2003,7 @@ mod tests {
             default_state: Some("idle".into()),
             locomotion: None,
             mounts: None,
+            glow: None,
         };
 
         let make_descriptor = |name: &str| EntityTypeDescriptor {
@@ -2042,6 +2049,7 @@ mod tests {
                     scale_with_speed: true,
                     playback_rate: None,
                     clip_index: Some(0),
+                    glow: None,
                 },
             ),
             (
@@ -2056,6 +2064,7 @@ mod tests {
                     scale_with_speed: true,
                     playback_rate: None,
                     clip_index: Some(1),
+                    glow: None,
                 },
             ),
         ]
@@ -2081,6 +2090,7 @@ mod tests {
             locomotion_jump: Default::default(),
             switches: Default::default(),
             zero_phase_states: Default::default(),
+            declares_glow: false,
         };
         let live = MeshComponent {
             model: "decraniated".into(),
@@ -2091,6 +2101,7 @@ mod tests {
             attachments: Vec::new(),
             pose_inputs: None,
             body_frame: Default::default(),
+            glow: None,
         };
         registry.set_component(id, live).unwrap();
         registry

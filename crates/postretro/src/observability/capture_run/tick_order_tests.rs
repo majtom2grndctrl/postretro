@@ -8,13 +8,16 @@ use glam::{Mat4, Quat, Vec3};
 use postretro_collision::EnvironmentVolumes;
 use postretro_combat_model::FluidMovementTable;
 use postretro_entities::components::health::HealthComponent;
+use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::mesh::{
     AnimationState, BodyFrame, InterruptPolicy, MeshAnimation, MeshComponent,
 };
 use postretro_entities::components::statuses::StatusApplier;
+use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::data_descriptors::{
     HealthDescriptor, NamedReaction, PrimitiveDescriptor, ReactionDescriptor,
 };
+use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
 use postretro_entities::{
     EntityId, NpcEventDescriptor, NpcEventSource, PoseInputs, ScriptCtx, SequenceStep,
     SequenceTarget, Transform,
@@ -27,15 +30,19 @@ use postretro_foundation::{
 };
 use postretro_level_format::ghost_links::GhostMembers;
 use postretro_level_loader::{CellData, CellLocatorChild, LevelWorld};
+use postretro_render_cpu::flash_limiter::{LimiterFrameInput, pack_limiter_frame};
 use postretro_scripting_core::sequence::SequencedPrimitiveRegistry;
 use postretro_visibility::VisibleCells;
 use serde_json::json;
 
 use super::advance::TICK_END;
+use super::settle::SimulatedTick;
 use crate::App;
 use crate::collision::CollisionWorld;
 use crate::ghost_links::app_test_fixtures::{LinkedApp, box_link};
 use crate::kinematic_mover::MoverTickStateTable;
+use crate::model_glow::GlowStage;
+use crate::model_glow::visual_heat_tests::{RIFLE, warming};
 use crate::observability::commands::camera_aim_at;
 use crate::observability::npc_fixture::spawn_npc;
 use crate::observability::tick_loop::{TICK_DT, TickInputs, TickLoop};
@@ -49,6 +56,18 @@ fn run_ticks(
     commands: &[CommandEntry],
     ticks: u32,
     mut drawn: impl FnMut(u32, &mut PresentationState, TickInputs<'_>),
+) {
+    run_simulated_ticks(app, commands, ticks, |simulated, presentation, inputs| {
+        drawn(simulated.tick + 1, presentation, inputs);
+    });
+}
+
+/// [`run_ticks`], handing `drawn` each tick as the run's frame is handed it.
+fn run_simulated_ticks(
+    app: &mut App,
+    commands: &[CommandEntry],
+    ticks: u32,
+    mut drawn: impl FnMut(SimulatedTick<'_>, &mut PresentationState, TickInputs<'_>),
 ) {
     let session = app.session.as_mut().expect("the app has a session");
     let script_ctx = session.scripting.script_ctx.clone();
@@ -75,8 +94,9 @@ fn run_ticks(
         &mut mover_tick_states,
     );
     for tick in 0..ticks {
-        tick_loop.run_tick(tick, &mut app.presentation);
-        drawn(tick + 1, &mut app.presentation, inputs);
+        let events = tick_loop.run_tick(tick, &mut app.presentation);
+        let simulated = tick_loop.simulated(tick, &events);
+        drawn(simulated, &mut app.presentation, inputs);
         app.presentation.anim_time += f64::from(TICK_DT);
     }
 }
@@ -388,6 +408,7 @@ fn player_app() -> (App, EntityId) {
         scale_with_speed: true,
         playback_rate: None,
         clip_index: Some(0),
+        glow: None,
     };
     let animation = MeshAnimation::new(HashMap::from([("idle".into(), idle)]), "idle".into());
     let body = MeshComponent::animated("body".into(), animation).with_body_frame(BodyFrame::View);
@@ -420,6 +441,7 @@ fn drawn_body(
         inputs.mesh_clip_tables,
         Vec3::ZERO,
         inputs.hit_zone_store,
+        &presentation.model_glow,
     );
     let body = presentation
         .mesh_render
@@ -488,4 +510,78 @@ fn player_body_runs_forward_facing_where_it_aims() {
         faces(transform, std::f32::consts::PI),
         "{transform:?} {pose:?}"
     );
+}
+
+// A capture run hands its glows the tick's own shots, so a weapon that warms as
+// it fires shows hot in the frames after, as in play.
+#[test]
+fn a_fired_weapon_warms_its_first_person_glow() {
+    const FIRED_ON: u32 = 3;
+    let (mut app, pawn) = player_app();
+    let ctx = app
+        .session
+        .as_ref()
+        .expect("a session")
+        .scripting
+        .script_ctx
+        .clone();
+    let rifle = warming("rifle", RIFLE);
+    let component = WeaponComponent::from_descriptor_with_canonical(
+        rifle.weapon.as_ref().unwrap(),
+        Some("rifle"),
+    );
+    ctx.data_registry
+        .borrow_mut()
+        .replace_entity_types(vec![rifle]);
+    {
+        let mut registry = ctx.registry.borrow_mut();
+        let weapon = registry.spawn(Transform::default());
+        registry.set_component(weapon, component).unwrap();
+        let provenance = DescriptorProvenance {
+            canonical_name: "rifle".to_owned(),
+            owned_components: Default::default(),
+            map_overrides: Default::default(),
+            spawn_path: DescriptorSpawnPath::DefaultWeapon,
+        };
+        registry.set_component(weapon, provenance).unwrap();
+        let mut inventory = Inventory::default();
+        inventory.wieldables[0] = Some(weapon);
+        registry.set_component(pawn, inventory).unwrap();
+    }
+    let commands = commands(json!([
+        { "tick": FIRED_ON, "fire": true, "aim": { "origin": [0, 1, 0], "direction": [0, 0, -1] } },
+    ]));
+    let limiter = pack_limiter_frame(
+        LimiterFrameInput {
+            elapsed_seconds: TICK_DT,
+        },
+        false,
+        false,
+    );
+    let mut strengths = Vec::new();
+    run_simulated_ticks(
+        &mut app,
+        &commands,
+        FIRED_ON + 2,
+        |simulated, presentation, _| {
+            GlowStage {
+                endpoint: None,
+                weapons: simulated.weapons(),
+                anim_time: presentation.anim_time,
+                limiter: &limiter,
+                source_of: &|_| None,
+            }
+            .run(
+                &mut ctx.registry.borrow_mut(),
+                &ctx.data_registry.borrow(),
+                &mut presentation.model_glow,
+                &mut presentation.light_bridge,
+            );
+            let glow = presentation.model_glow.first_person();
+            strengths.push(glow.expect("the rifle glows").strength());
+        },
+    );
+    let (before, after) = strengths.split_at(FIRED_ON as usize);
+    assert!(before.iter().all(|&strength| strength == 0.0), "{before:?}");
+    assert!(after.iter().all(|&strength| strength > 0.0), "{after:?}");
 }

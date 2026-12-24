@@ -409,6 +409,7 @@ mod tests {
             ghost_styles: None,
             ghost_transparency: None,
             force_movers: None,
+            model_glow: None,
             measurement: Some(CaptureMeasurement {
                 report: "capture.json".into(),
                 warmup_frames: 2,

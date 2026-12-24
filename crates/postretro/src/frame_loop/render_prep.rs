@@ -5,10 +5,12 @@
 use postretro_entities::ScriptCtx;
 use postretro_stage_timing::{StageFrame, StageScope, StageSet};
 
+use super::fixed_ticks::TickOutcome;
 use super::streaming_step::{self, StreamingStepInputs};
 use super::{FrameTimes, net_view};
 use crate::App;
 use crate::cpu_timing::FrameStage;
+use crate::model_glow::{FrameShots, FrameWeapons};
 use crate::scene_presentation::{
     self, CollectInputs, FrameStep, FrameView, PresentationCpu, PresentationWorld,
 };
@@ -16,11 +18,13 @@ use crate::scene_presentation::{
 /// Moves the frame's scene presentation on and collects what `view` draws, with
 /// the level streaming step between its billboards and its scene draws.
 /// The caller has checked that the renderer and session are installed.
+/// `outcome` holds the shots the frame sounds, which weapon glows warm by.
 /// `stage_scope` is the frame's open `render_prep` scope; open again on return.
 pub(super) fn run<'stages>(
     app: &mut App,
     script_ctx: &ScriptCtx,
     view: FrameView<'_>,
+    outcome: &TickOutcome,
     times: &FrameTimes,
     cpu_stages: &'stages StageFrame<FrameStage>,
     stage_scope: &mut Option<StageScope<'stages, FrameStage>>,
@@ -36,6 +40,7 @@ pub(super) fn run<'stages>(
         hit_zone_store: &session.hit_zone_store,
         environment_volumes: &app.environment_volumes,
         environment_fluids: &app.environment_fluids,
+        net_endpoint: session.net_endpoint.as_ref(),
     };
     let cpu = PresentationCpu::new(app.cpu_timer.gate());
     let presentation_tick = net_view::presentation_tick(session.net_endpoint.as_ref());
@@ -48,6 +53,15 @@ pub(super) fn run<'stages>(
             script_delta: times.frame_script_delta,
             alpha: times.alpha,
             presentation_tick,
+            weapons: FrameWeapons {
+                ai: &app.ai_runtime,
+                suppressed: app.client_weapon.suppressed,
+                shots: FrameShots {
+                    weapon: &outcome.weapon_script_events,
+                    ai: &outcome.ai_events,
+                    observed: &app.observer_weapon_cues,
+                },
+            },
         },
         &cpu,
     );
@@ -60,6 +74,7 @@ pub(super) fn run<'stages>(
         alpha: times.alpha,
         presentation_tick,
         viewmodel_aspect: app.camera.aspect(),
+        poses_viewmodel: true,
     };
     scene_presentation::collect(
         &mut app.presentation,
@@ -87,14 +102,6 @@ pub(super) fn run<'stages>(
                 #[cfg(feature = "dev-tools")]
                 playback: &mut app.playback,
             })
-        },
-        |registry, local_pawn, descriptors| {
-            net_view::local_viewmodel(
-                session.net_endpoint.as_ref(),
-                registry,
-                local_pawn,
-                descriptors,
-            )
         },
     )
 }

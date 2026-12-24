@@ -234,8 +234,11 @@ pub fn spawn_projectile(
                 },
             );
         }
-        ProjectileBodyVisual::Model { model } => {
-            let _ = registry.set_component(projectile_id, MeshComponent::stateless(model));
+        ProjectileBodyVisual::Model { model, glow } => {
+            let _ = registry.set_component(
+                projectile_id,
+                MeshComponent::stateless(model).with_glow(glow),
+            );
         }
     }
     if let Some(trail) = launch.descriptor.visual.trail {
@@ -418,8 +421,9 @@ pub(crate) fn refuse_local_switch(
 mod projectile_spawn_tests {
     use super::*;
     use postretro_foundation::{
-        ProjectileBodyVisual, ProjectileDescriptor, ProjectileImpactLight, ProjectileLight,
-        ProjectileTrailSpinAnimation, ProjectileTrailVisual, ProjectileVisual, SplashDescriptor,
+        GlowDescriptor, GlowLevel, ProjectileBodyVisual, ProjectileDescriptor,
+        ProjectileImpactLight, ProjectileLight, ProjectileTrailSpinAnimation,
+        ProjectileTrailVisual, ProjectileVisual, SplashDescriptor,
     };
 
     fn launch(visual: ProjectileVisual) -> weapon::ProjectileLaunch {
@@ -525,12 +529,23 @@ mod projectile_spawn_tests {
         let mut registry = EntityRegistry::new();
         let pawn = registry.spawn(Transform::default());
         let weapon = registry.spawn(Transform::default());
+        let glow = Some(GlowDescriptor::Steady(GlowLevel {
+            strength: 0.5,
+            color: [1.0, 0.4, 0.1],
+        }));
         let visual = ProjectileVisual {
             body: ProjectileBodyVisual::Model {
                 model: "models/rocket.gltf".to_string(),
+                glow: glow.clone(),
             },
             trail: None,
-            light: None,
+            light: Some(ProjectileLight {
+                color: [1.0, 0.4, 0.1],
+                intensity: 2.0,
+                falloff_range: 4.0,
+                falloff_model: postretro_foundation::FalloffKind::Linear,
+                follow_glow: true,
+            }),
             impact_light: None,
         };
         let mut launch = launch(visual);
@@ -550,6 +565,11 @@ mod projectile_spawn_tests {
             .expect("rigid mesh body attaches");
         assert_eq!(mesh.model, "models/rocket.gltf");
         assert!(mesh.animation.is_none(), "projectile mesh is rigid");
+        assert_eq!(mesh.glow, glow, "the body carries its declared glow");
+        let light = registry
+            .get_component::<LightComponent>(projectile)
+            .expect("the light rides the body");
+        assert!(light.follow_glow && light.animation.is_none());
         let transform = registry
             .get_component::<Transform>(projectile)
             .expect("projectile carries its launch transform");
@@ -581,7 +601,7 @@ mod projectile_spawn_tests {
                 intensity: 2.5,
                 falloff_range: 6.0,
                 falloff_model: postretro_foundation::FalloffKind::InverseDistance,
-                flicker: true,
+                follow_glow: false,
             }),
             impact_light: None,
         };
@@ -601,20 +621,8 @@ mod projectile_spawn_tests {
         assert_eq!(light.light_type, LightKind::Point);
         assert!(light.is_dynamic);
         assert!(light.follow_transform);
-        let pulse = light
-            .animation
-            .as_ref()
-            .expect("the projectile light flickers");
-        assert_eq!(pulse.period_ms, 1000.0);
-        assert_eq!(pulse.play_count, None);
-        assert!(
-            pulse
-                .brightness
-                .as_ref()
-                .unwrap()
-                .iter()
-                .any(|&sample| sample < 0.25)
-        );
+        assert!(light.animation.is_none(), "a projectile light holds steady");
+        assert!(!light.follow_glow);
         assert!(Vec3::from_array(light.origin).distance(Vec3::new(1.0, 2.0, 3.0)) <= 1.0e-6);
         assert!(Vec3::from_array(light.color).distance(Vec3::new(0.2, 0.7, 1.0)) <= 1.0e-6);
         assert!((light.intensity - 2.5).abs() <= f32::EPSILON);
@@ -640,6 +648,7 @@ mod projectile_spawn_tests {
         let visual = ProjectileVisual {
             body: ProjectileBodyVisual::Model {
                 model: "models/rocket.gltf".to_string(),
+                glow: None,
             },
             trail: None,
             light: None,
@@ -682,6 +691,7 @@ mod projectile_spawn_tests {
     fn projectile_model_rotation_handles_vertical_and_invalid_directions() {
         let body = ProjectileBodyVisual::Model {
             model: "models/rocket.gltf".to_string(),
+            glow: None,
         };
         let vertical = projectile_model_body_rotation(&body, Vec3::Y);
         assert!(vertical.is_finite());

@@ -36,6 +36,7 @@ fn life_state_late_join_full_baseline_carries_downed_teammate_and_presents_crouc
     player.mesh = Some(MeshDescriptor {
         model: "models/baseline-avatar/scene.gltf".into(),
         shadow_only: true,
+        glow: None,
         attachments: Default::default(),
         shadow_bias_scale: 1.0,
         animations: ["idle", "walk_forward", "crouch_idle", "crouch_forward"]
@@ -54,6 +55,7 @@ fn life_state_late_join_full_baseline_carries_downed_teammate_and_presents_crouc
                         scale_with_speed: true,
                         playback_rate: None,
                         clip_index: Some(index),
+                        glow: None,
                     },
                 )
             })

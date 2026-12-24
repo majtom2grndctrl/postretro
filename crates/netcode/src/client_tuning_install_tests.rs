@@ -57,6 +57,7 @@ fn weapon(name: &str) -> EntityTypeDescriptor {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,

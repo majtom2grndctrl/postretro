@@ -7,12 +7,14 @@ use postretro_render_cpu::flash_limiter::LimiterFrameUniform;
 use super::judge_ghosts::{self, GhostJudging};
 use super::{PresentationCpu, PresentationState, PresentationWorld};
 use crate::cpu_timing::{EmissiveStage, ParticleStage};
+use crate::model_glow::{FrameWeapons, GlowStage};
 use crate::render::Renderer;
 use crate::scripting_systems;
 
-/// The time one presented frame or tick moves presentation on by.
+/// What one presented frame or tick moves presentation on by: its time, and
+/// what its weapons did.
 #[derive(Clone, Copy)]
-pub(crate) struct FrameStep {
+pub(crate) struct FrameStep<'a> {
     pub(crate) frame_dt: f32,
     /// `frame_dt` on the script clock: zero while it is frozen.
     pub(crate) script_delta: f32,
@@ -21,6 +23,8 @@ pub(crate) struct FrameStep {
     /// The server tick a billboard's replicated timing presents against; zero
     /// without a net endpoint.
     pub(crate) presentation_tick: f64,
+    /// What weapon glows read.
+    pub(crate) weapons: FrameWeapons<'a>,
 }
 
 /// Moves presentation on by one frame or tick and uploads what changed. Runs
@@ -30,20 +34,20 @@ pub(crate) fn advance(
     state: &mut PresentationState,
     renderer: &mut Renderer,
     world: PresentationWorld<'_>,
-    step: FrameStep,
+    step: FrameStep<'_>,
     cpu: &PresentationCpu,
 ) {
     emit_particles(state, world, step, cpu);
     step_particles(state, world, step.frame_dt, cpu);
-    update_lights(state, renderer, world, step.alpha);
-    update_fog(state, renderer, world);
     // One limiter input for every flash clamp of the frame.
     let limiter = scripting_systems::ghost_render::ghost_limiter_frame(
         &world.script_ctx.slot_table.borrow(),
         state.ghost_links.presented_elapsed(),
     );
+    resolve_glows(state, renderer, world, step.weapons, &limiter);
+    update_lights(state, renderer, world, step.alpha);
+    update_fog(state, renderer, world);
     update_emissive_volumes(state, renderer, world, limiter, cpu);
-    resolve_animation_stamps(state, world);
     judge_ghosts::judge_ghosts(
         state,
         world,
@@ -62,7 +66,7 @@ pub(crate) fn advance(
 fn emit_particles(
     state: &mut PresentationState,
     world: PresentationWorld<'_>,
-    step: FrameStep,
+    step: FrameStep<'_>,
     cpu: &PresentationCpu,
 ) {
     let _scope = cpu.particle.scope(ParticleStage::Emit);
@@ -255,15 +259,32 @@ fn update_emissive_volumes(
         .add_count(EmissiveStage::Uploaded, uploaded_entries);
 }
 
-/// Fills every pending animation entry stamp from this frame's post-advance
-/// animation clock before anything samples poses. Every same-tick switch has
-/// landed by now, so the last target's stamp is concrete. See mesh.rs.
-fn resolve_animation_stamps(state: &PresentationState, world: PresentationWorld<'_>) {
+/// Model glows — after game logic, before the light bridge, so a light that
+/// follows a glow packs the strength its body draws this frame. Fills every
+/// pending animation entry stamp first, from this frame's post-advance
+/// animation clock: every same-tick switch has landed by now, so the last
+/// target's stamp is concrete, and each pose and glow below reads it.
+fn resolve_glows(
+    state: &mut PresentationState,
+    renderer: &Renderer,
+    world: PresentationWorld<'_>,
+    weapons: FrameWeapons<'_>,
+    limiter: &LimiterFrameUniform,
+) {
     if world.level.is_none() {
         return;
     }
-    postretro_entities::components::mesh::resolve_pending_animation_stamps(
+    GlowStage {
+        endpoint: world.net_endpoint,
+        weapons,
+        anim_time: state.anim_time,
+        limiter,
+        source_of: &|model| renderer.skinned_model_glow_source(model),
+    }
+    .run(
         &mut world.script_ctx.registry.borrow_mut(),
-        state.anim_time,
+        &world.script_ctx.data_registry.borrow(),
+        &mut state.model_glow,
+        &mut state.light_bridge,
     );
 }

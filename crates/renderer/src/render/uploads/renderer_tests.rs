@@ -252,6 +252,7 @@ fn mesh_light_params_stage_once_for_world_viewmodel_both_and_neither() {
                 forward_visible: true,
                 dynamic_shadow_visible: false,
                 mirror: postretro_render_cpu::mesh_instances::MirrorReach::Hidden,
+                glow: None,
                 presentation: if is_viewmodel {
                     postretro_render_cpu::mesh_instances::MeshPresentation::Viewmodel
                 } else {
@@ -321,6 +322,7 @@ fn ghost_draws_record_through_blend_and_dither_pipelines() {
         forward_visible: true,
         dynamic_shadow_visible: true,
         mirror: postretro_render_cpu::mesh_instances::MirrorReach::Hidden,
+        glow: None,
         presentation: MeshPresentation::World,
     };
     let ghosts: Vec<_> = [0u16, 1]

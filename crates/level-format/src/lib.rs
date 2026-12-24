@@ -39,6 +39,7 @@ pub mod fog_volumes;
 pub mod geometry;
 pub mod ghost_links;
 pub mod glossy_opt_in;
+pub mod glow_texels;
 #[cfg(feature = "gltf-resolve")]
 pub mod gltf_resolve;
 pub mod indirect_display;

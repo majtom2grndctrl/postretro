@@ -70,6 +70,7 @@ fn setup(
             holstered: None,
             muzzle_socket: Some("tip".into()),
         }]),
+        glow: None,
     });
     let descriptors = vec![rig, weapon("rifle"), weapon("pistol"), weapon("cannon")];
     let mut registry = EntityRegistry::new();

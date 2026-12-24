@@ -424,7 +424,7 @@ pub fn projectile_presentation_assets(
                         source: format!("{descriptor_name}.projectile.visual.body"),
                     });
                 }
-                ProjectileBodyVisual::Model { model }
+                ProjectileBodyVisual::Model { model, .. }
                     if !model.is_empty() && seen_models.insert(model.clone()) =>
                 {
                     models.push(model.clone());
@@ -470,6 +470,7 @@ pub(crate) fn descriptor_light_component(
         follow_transform: false,
         carrier: None,
         animation: None,
+        follow_glow: false,
     }
 }
 
@@ -2088,6 +2089,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                glow: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,
@@ -3036,6 +3038,7 @@ mod tests {
             visual: ProjectileVisual {
                 body: ProjectileBodyVisual::Model {
                     model: "models/rocket.gltf".to_string(),
+                    glow: None,
                 },
                 // Deliberately shares the first weapon's trail collection with a
                 // conflicting lifetime. Harvest must retain both contracts so

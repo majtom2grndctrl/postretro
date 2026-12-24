@@ -22,7 +22,6 @@ use crate::render_preparation::VisibleRenderPreparation;
 use crate::scene_presentation::{
     CollectInputs, FrameView, PresentationState, PresentationWorld, collect, prepare_view,
 };
-use crate::viewmodel::asset::host_viewmodel;
 
 /// One view to draw, and what it shows beside the world.
 pub(super) struct DrawnView<'a> {
@@ -158,16 +157,10 @@ impl CaptureRun {
                 alpha: TICK_END,
                 presentation_tick: PRESENTATION_TICK,
                 viewmodel_aspect: width as f32 / height as f32,
+                poses_viewmodel: drawn.poses_viewmodel,
             },
             &self.cpu,
             |renderer, scene| self.residency.before_draws(level, renderer, scene),
-            |registry, local_pawn, descriptors| {
-                if drawn.poses_viewmodel {
-                    host_viewmodel(registry, local_pawn, descriptors)
-                } else {
-                    None
-                }
-            },
         )?;
         let particle_collections: Vec<(&str, &[u8])> =
             presentation.particle_render.iter_collections().collect();

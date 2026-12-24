@@ -7,6 +7,113 @@ someone holding the previous version's bundle takes.
 
 ### Upgrading
 
+1. **Replace a player's `ground.maxSlope` with `movement.slopes`.** A leftover
+   `maxSlope` fails load. Delete it to take the default: full speed to 50°,
+   standing still at 69° and slipping by 70°. To keep a hard limit, say at 45°,
+   write `slopes: { climbAngle: 45, falloff: [{ degreesPast: 0, speedScale: 1 }] }`.
+   See "Slopes" in `docs/scripting-reference.md`.
+2. **Move `knockback` and `spacingRadius` to `movement`.** An enemy's
+   `behavior.knockback` and `behavior.spacingRadius` go in a `movement` block
+   beside `behavior`, and a player's `movement.capsule.spacingRadius` goes in
+   `movement` itself. The values are the same. The old places fail load. See
+   "An enemy's `movement` block" in `docs/scripting-reference.md`.
+3. **Take player fields out of any descriptor with `behavior`.** One with both
+   `behavior` and a player's `movement` used to spawn as a player. It is now an
+   enemy, and a player field such as `capsule` in its `movement` fails load.
+   Drop `behavior` to keep a player.
+4. **Rebuild maps so enemies route by slope.** Maps now record how steep their
+   ground is, and `nav_max_slope` defaults to 70 where it was 45. An older map
+   still loads, with a warning, and its enemies plan as if all its walkable
+   ground were level. See "Slopes in enemy routes" in `docs/level_design.md`.
+5. **Set `air.climbJumpCap` to 0 to keep every jump the height it was.** A jump
+   while running uphill now rises higher than one on flat ground. See "Jumping
+   uphill" in `docs/scripting-reference.md`.
+6. **Check any ledge just taller than a step.** Players and enemies no longer
+   step onto a ledge more than 1 cm taller than their step height, where before
+   they climbed one up to about 10 cm taller. Lower the ledge, or raise the
+   player's `ground.stepHeight` or the map's `nav_step_height`.
+7. **Package your game again for every co-op player.** This version does not
+   connect to a 0.4.0 host or client.
+
+### Added
+
+- Invisible walls. A `blocking_volume` brush stops players and enemies, or only
+  the kind its `blocks` key names, and lets shots, sight, light and sound
+  through. Enemies plan their routes round one that stops them. Run
+  `bin/postretro trenchbroom install` again for the class in TrenchBroom. See
+  "Invisible Walls: Blocking Volumes" in `docs/level_design.md`.
+- Climbing ability per character. `movement.slopes` gives each player class and
+  each enemy its own `climbAngle`, and a `falloff` curve past it: slowing, then
+  standing without climbing, then slipping, then losing its footing. A dash or a
+  slide gets no higher up such a slope than a running start. See "Slopes" in
+  `docs/scripting-reference.md`.
+- Uphill jumps. A jump from the ground adds the speed the player was climbing at,
+  up to `movement.air.climbJumpCap`, which defaults to `jumpVelocity`. See
+  "Jumping uphill" in `docs/scripting-reference.md`.
+- Enemies take a `movement` block beside `behavior`, holding `slopes`,
+  `knockback` and `spacingRadius`. See "An enemy's `movement` block" in
+  `docs/scripting-reference.md`.
+- A headless run draws pictures. A `capture` section in the runspec writes a PNG
+  at each tick you name, from the player's view, with the first-person weapon if
+  you ask for it, or from a camera you place. It shows play as it stands then:
+  particles, dynamic lights, fog, ghosts and animated characters. Such a run
+  needs a GPU; one without the section still needs none. See "Captures" in
+  `docs/agent-runs.md`.
+
+### Changed
+
+- Players see a loading bar only if your loading screen draws one. The engine's
+  own `loadingScreen` is now the logo alone, at the size the boot splash draws
+  it. The authoring engine draws its own thin progress bar over any loading
+  screen, along the bottom of the window; a player payload never does.
+  `loading.progress` is unchanged. See "Loading screens" in
+  `docs/scripting-reference.md`.
+- `levelLoad` reactions run on the frame that first shows the level. Before,
+  they ran while the loading screen was still up. A loading tree no longer sees
+  what they write, and a load cancelled before that frame never runs them.
+- The build now refuses a brush thinner than 1 mm (a twenty-fifth of a map unit)
+  in a fluid, gravity or push volume, a teleporter, a level seam or a ghost
+  link. The error names the entity and the brush.
+- An item a player drops never lands past something that stops the player. It
+  lands on the near side of a wall, a closed door or a `blocking_volume` that
+  stops players, or stays in hand when there is no room. Before, it could land
+  behind a thin wall, a low wall or a closed door, out of the player's reach.
+- Players and enemies climb ramps and stairs at their own speed. Before, no climb
+  rose faster than about 1.2 m/s, so a run up a 30° ramp fell to a crawl, and
+  ordinary stairs could stop one. Landing on a ramp now keeps your speed. Treads
+  shallower than the player is wide still cost some.
+- Each enemy plans its routes by its own `slopes`: where it chases,
+  `brain.targetReachable`, the combat slots it takes and where a leap lands. An
+  enemy whose leap has no route to its landing spot stands. See "An enemy's
+  `movement` block" in `docs/scripting-reference.md`.
+- A script reload updates a live enemy's whole `movement` block on the next tick,
+  as it does a live player's. An entry the reload drops goes back to its default.
+
+### Fixed
+
+- A script reload that edits a player's `movement` reaches players at any height.
+  Before, one whose new capsule reached below world height 0 kept the old values,
+  and one on a higher floor sank into it if the capsule grew. The feet now stay
+  where they were.
+- Enemies find their way to any place the navmesh joins to where they stand.
+  Before, a route round a corner, beside a ramp or through a doorway about as
+  wide as the enemy could come back as none, and the enemy stood still.
+- A target out of an enemy's reach no longer slows the game down. Each enemy
+  searched everywhere it could walk before it gave up.
+- A ramp that passes over open floor joins it at its foot. Before, `prl-build`
+  could cut such a ramp off, shallow ones most often. Rebuild the map.
+- A planar mirror, such as still water at the `"very_high"` reflection tier,
+  shows the shadow a character casts from a baked light on the same frame the
+  main view does. Before, the reflection took it up a frame late, and a frame
+  capture that drew a single frame left it out.
+
+## 0.4.0 — 2026-12-24
+
+### Upgrading
+
+Levels compiled with 0.3.0 still load, with no need to compile them again. A
+model may need baking again (step 11).
+
 1. **Set TrenchBroom up with the new command.** If you added classes to a
    copy of `postretro.fgd`, first move them into an FGD of your own and list
    it under `[trenchbroom] definitions` in `postretro.toml`. Then, from your
@@ -58,54 +165,41 @@ someone holding the previous version's bundle takes.
    draws. List its `texture` in `uiImages`, or the panel gets a magenta rim, and
    replace any negative `slice` value, which is now refused. Remove a `border`
    you do not want drawn. See "Framed panels" in `docs/scripting-reference.md`.
-10. **Replace a player's `ground.maxSlope` with `movement.slopes`.** A leftover
-    `maxSlope` fails load. Delete it to take the default: full speed to 50°,
-    standing still at 69° and slipping by 70°. To keep a hard limit, say at 45°,
-    write `slopes: { climbAngle: 45, falloff: [{ degreesPast: 0, speedScale: 1 }] }`.
-    See "Slopes" in `docs/scripting-reference.md`.
-11. **Move an enemy's `behavior.knockback` to `movement.knockback`.** The same
-    values go in a `movement` block beside `behavior`. The old place fails load.
-    See "An enemy's `movement` block" in `docs/scripting-reference.md`.
-12. **Take player fields out of any descriptor with `behavior`.** One with both
-    `behavior` and a player's `movement` used to spawn as a player. It is now an
-    enemy, and a player field such as `capsule` in its `movement` fails load.
-    Drop `behavior` to keep a player.
-13. **Rebuild maps so enemies route by slope.** Maps now record how steep their
-    ground is, and `nav_max_slope` defaults to 70 where it was 45. An older map
-    still loads, with a warning, and its enemies plan as if all its walkable
-    ground were level. See "Slopes in enemy routes" in `docs/level_design.md`.
-14. **Set `air.climbJumpCap` to 0 to keep every jump the height it was.** A jump
-    while running uphill now rises higher than one on flat ground. See "Jumping
-    uphill" in `docs/scripting-reference.md`.
-15. **Check any ledge just taller than a step.** Players and enemies no longer
-    step onto a ledge more than 1 cm taller than their step height, where before
-    they climbed one up to about 10 cm taller. Lower the ledge, or raise the
-    player's `ground.stepHeight` or the map's `nav_step_height`.
+10. **Rename a top-level `glow` in a TypeScript script.** The SDK now declares
+    that name, so a script that declares its own fails to load with
+    `redeclaration of 'glow'`.
+11. **Bake your models again if any has `_n`, `_s`, `_p`, `_t` or `_e` PNGs
+    beside its base-color PNG.** They were ignored before and now are part of
+    the model's material, so until you bake, that model draws a placeholder
+    texture. Compiling a map bakes the models it places, and
+    `bin/postretro dist` bakes every model it ships. For any other model, run
+    `bin/postretro bake-model-textures <scene.gltf>`. Each of these maps must
+    be the base color's size, and every one but `_e` must be linear, not
+    sRGB-tagged. See "Model Materials" in `docs/level_design.md`.
+12. **Remove `components.faction` from a player descriptor.** A descriptor
+    with `components.movement` that declares a faction now fails load, naming
+    it. Every player is in the player faction; name `playerFaction` in your
+    sentiment and friendly-fire rows.
+13. **Package your game again for every co-op player.** This version does not
+    connect to a 0.3.0 host or client.
 
 ### Added
 
-- Invisible walls. A `blocking_volume` brush stops players and enemies, or only
-  the kind its `blocks` key names, and lets shots, sight, light and sound
-  through. Enemies plan their routes round one that stops them. Run
-  `bin/postretro trenchbroom install` again for the class in TrenchBroom. See
-  "Invisible Walls: Blocking Volumes" in `docs/level_design.md`.
-- Climbing ability per character. `movement.slopes` gives each player class and
-  each enemy its own `climbAngle`, and a `falloff` curve past it: slowing, then
-  standing without climbing, then slipping, then losing its footing. A dash or a
-  slide gets no higher up such a slope than a running start. See "Slopes" in
-  `docs/scripting-reference.md`.
-- Uphill jumps. A jump from the ground adds the speed the player was climbing at,
-  up to `movement.air.climbJumpCap`, which defaults to `jumpVelocity`. See
-  "Jumping uphill" in `docs/scripting-reference.md`.
-- Enemies take a `movement` block beside `behavior`, holding `slopes`,
-  `knockback` and `spacingRadius`. See "An enemy's `movement` block" in
-  `docs/scripting-reference.md`.
+- Animated glow on an entity's model. A `glow` on an entity's mesh, on one of its
+  animation states, on a weapon or on a projectile's model pulses, flickers or
+  follows a curve you write, with an optional tint. A weapon's glow can follow
+  its heat, held charge or cell. One with no `heat` resource can still warm as it
+  fires, with `visualHeat`. `followGlow` makes a projectile's light follow its
+  body. The photosensitivity limiter covers all of it. See "Model
+  glow" in `docs/scripting-reference.md`. A capture scene's `model_glow` key
+  stands in for a script's glow on placed props; see `docs/agent-runs.md`.
 - The first-person weapon moves. It lowers and raises on a switch, and lowers
   while a climb blocks fire, with nothing to author. `viewmodelMotion` on a
   weapon and `defaultViewmodelMotion` in `defineMod`, built with
   `defineViewmodelMotion`, tune that and add look lag, fire and landing kicks,
   a reload dip and an idle drift. See "First-person weapon motion" in
-  `docs/scripting-reference.md`.
+  `docs/scripting-reference.md`. Look lag, the kicks and the idle drift follow
+  the player's view-feel scale, and reduce motion removes them.
 - Framed UI panels. The `border` on `Panel`, `VStack` and `HStack` now draws its
   texture, where before it was accepted and ignored. `slice` cuts the image in
   its own pixels, corners keep their size as the panel grows, and `tint` colors
@@ -148,7 +242,11 @@ someone holding the previous version's bundle takes.
   `_t` and `_e` PNGs beside a model's base-color texture and the character,
   weapon or prop shows relief, highlights and glow; a glowing weapon in the
   player's hand blooms. Glow strength is `emissive` in the glTF material's
-  `extras`. See "Model Materials" and "Normal Maps" in `docs/level_design.md`.
+  `extras`. Only these PNG files count: a glTF's own normal, emissive and
+  metallic-roughness textures are still ignored.
+  `tools/gen_model_material_maps.py` writes a starting set from a painted base
+  color, overwriting or deleting that texture's existing maps. See "Model
+  Materials" and "Normal Maps" in `docs/level_design.md`.
 - `postretro trenchbroom install` sets TrenchBroom up for the project it runs
   in, on macOS, Windows and Linux: the game, with your mod as its search path
   and your own FGDs' classes beside Postretro's, and its game path. Run it
@@ -245,12 +343,6 @@ someone holding the previous version's bundle takes.
   stores and the `player.*` values a HUD binds to, after the last tick. Set
   `"slots": false` in the runspec's `dump` to leave it out. See
   `docs/agent-runs.md`.
-- A headless run draws pictures. A `capture` section in the runspec writes a PNG
-  at each tick you name, from the player's view, with the first-person weapon if
-  you ask for it, or from a camera you place. It shows play as it stands then:
-  particles, dynamic lights, fog, ghosts and animated characters. Such a run
-  needs a GPU; one without the section still needs none. See "Captures" in
-  `docs/agent-runs.md`.
 - The mouse sets sliders. Press anywhere on a `Slider`'s track with the left
   button, or hold and drag, in your menus and the engine's own, with nothing to
   author. Mouse, keyboard and gamepad now land on the same values, `min` plus
@@ -259,38 +351,26 @@ someone holding the previous version's bundle takes.
 
 ### Changed
 
-- Players see a loading bar only if your loading screen draws one. The engine's
-  own `loadingScreen` is now the logo alone, at the size the boot splash draws
-  it. The authoring engine draws its own thin progress bar over any loading
-  screen, along the bottom of the window; a player payload never does.
-  `loading.progress` is unchanged. See "Loading screens" in
-  `docs/scripting-reference.md`.
-- `levelLoad` reactions run on the frame that first shows the level. Before,
-  they ran while the loading screen was still up. A loading tree no longer sees
-  what they write, and a load cancelled before that frame never runs them.
-- The build now refuses a brush thinner than 1 mm (a twenty-fifth of a map unit)
-  in a fluid, gravity or push volume, a teleporter, a level seam or a ghost
-  link. The error names the entity and the brush.
-- An item a player drops never lands past something that stops the player. It
-  lands on the near side of a wall, a closed door or a `blocking_volume` that
-  stops players, or stays in hand when there is no room. Before, it could land
-  behind a thin wall, a low wall or a closed door, out of the player's reach.
-- Players and enemies climb ramps and stairs at their own speed. Before, no climb
-  rose faster than about 1.2 m/s, so a run up a 30° ramp fell to a crawl, and
-  ordinary stairs could stop one. Landing on a ramp now keeps your speed. Treads
-  shallower than the player is wide still cost some.
-- Each enemy plans its routes by its own `slopes`: where it chases,
-  `brain.targetReachable`, the combat slots it takes and where a leap lands. An
-  enemy whose leap has no route to its landing spot stands. See "An enemy's
-  `movement` block" in `docs/scripting-reference.md`.
-- A script reload updates a live enemy's whole `movement` block on the next tick,
-  as it does a live player's. An entry the reload drops goes back to its default.
+- Streaming lighting and reflections hitches less. Uploads are prepared off
+  the main thread, each frame spends a limited time on them, and a lighting
+  pool grows across several frames. On a slow frame, new lighting or a
+  reflection can show a few frames later than before instead of holding the
+  frame.
+- A character or model very close to the camera dissolves away, between 0.2 m
+  and 0.11 m, instead of being cut open by the near plane.
+- An impact policy can no longer write an entity's faction with `setState`.
+  Change the relationship with `setSentiment` or `setFriendlyFire`.
+- In a camera-route report, the `_admitted_` fields count what a frame's
+  streaming was handed, which reaches the screen a frame or more later. Read
+  what landed from `lightmap_installed_pairs`, `sh_installed_clusters` and
+  `probe_installed`.
 - Players and living NPCs keep a short distance from each other instead of
   walking through one another. A player pressing into an NPC or a teammate
   pushes them slowly aside, never over a ledge; an NPC stops at a player and
   never pushes them. A character that hunches, leans or is simply bigger sets
-  `movement.spacingRadius` to keep cameras out of its face; see "Keeping
-  players out of a model" in `docs/scripting-reference.md`. A player life state with `occupancy: false`
+  `spacingRadius`, on an enemy's `behavior` or a player's `movement.capsule`, to
+  keep cameras out of its face; see "Keeping players out of a model" in
+  `docs/scripting-reference.md`. A player life state with `occupancy: false`
   takes up no space, so others walk through it. A downed or dead state normally
   wants that. See "Player life states" in `docs/scripting-reference.md`.
 - An NPC's attack that cannot fire is skipped: the behavior takes its next
@@ -334,17 +414,8 @@ someone holding the previous version's bundle takes.
 
 ### Fixed
 
-- A script reload that edits a player's `movement` reaches players at any height.
-  Before, one whose new capsule reached below world height 0 kept the old values,
-  and one on a higher floor sank into it if the capsule grew. The feet now stay
-  where they were.
-- Enemies find their way to any place the navmesh joins to where they stand.
-  Before, a route round a corner, beside a ramp or through a doorway about as
-  wide as the enemy could come back as none, and the enemy stood still.
-- A target out of an enemy's reach no longer slows the game down. Each enemy
-  searched everywhere it could walk before it gave up.
-- A ramp that passes over open floor joins it at its foot. Before, `prl-build`
-  could cut such a ramp off, shallow ones most often. Rebuild the map.
+- Loading a level no longer makes a frame wait while its textures and buffers
+  go to the graphics card, so the loading screen keeps moving.
 - A headless run now follows your mod's entity and faction declarations. NPCs
   with an equipment set fire and switch their weapons, and sentiment and friendly
   fire apply. Before, such an NPC fought as if unarmed, and every NPC treated the
@@ -379,10 +450,6 @@ someone holding the previous version's bundle takes.
 - `postretro dist` ships the levels named in a file your `start-script.luau`
   requires. Before, only paths written in the start script itself counted, and
   the others were left out with no error.
-- A planar mirror, such as still water at the `"very_high"` reflection tier,
-  shows the shadow a character casts from a baked light on the same frame the
-  main view does. Before, the reflection took it up a frame late, and a frame
-  capture that drew a single frame left it out.
 - An arrow key or gamepad step on a slider shows at once. Before, in a menu with
   nothing else going on, the value, readout and thumb stayed put until something
   else in the menu changed.

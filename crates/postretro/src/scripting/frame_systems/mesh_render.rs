@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use super::attachments::{self, SocketPoseResolver};
 use super::hit_zones::HitZoneStore;
 use super::mesh_anim::{self, MeshClipTables};
+use crate::model_glow::ModelGlow;
 use postretro_entities::registry::{ComponentKind, ComponentValue, EntityRegistry};
 use postretro_level_loader::LevelWorld;
 use postretro_model::ModelHandle;
@@ -15,6 +16,7 @@ use postretro_render_cpu::mesh_instances::{
     MeshInstanceInput, MeshPaletteCacheKey, MeshPresentation, MirrorReach,
 };
 use postretro_render_cpu::mesh_pass::{locate_mesh_cell, mesh_visible_in_cell};
+use postretro_render_cpu::model_glow::PresentedGlow;
 use postretro_render_data::cone_frustum::Aabb;
 use postretro_render_data::influence::LightInfluence;
 use postretro_visibility::VisibleCells;
@@ -244,6 +246,7 @@ impl MeshRenderCollector {
             tables,
             &socket_poses,
             camera_pos,
+            &ModelGlow::default(),
             |_| false,
         );
     }
@@ -264,7 +267,16 @@ impl MeshRenderCollector {
         hit_zones: &HitZoneStore,
     ) {
         self.collect_with_mirror(
-            registry, world, visible, None, alpha, anim_time, tables, camera_pos, hit_zones,
+            registry,
+            world,
+            visible,
+            None,
+            alpha,
+            anim_time,
+            tables,
+            camera_pos,
+            hit_zones,
+            &ModelGlow::default(),
         );
     }
 
@@ -292,6 +304,7 @@ impl MeshRenderCollector {
         tables: &MeshClipTables,
         camera_pos: glam::Vec3,
         hit_zones: &HitZoneStore,
+        glows: &ModelGlow,
     ) {
         let socket_poses = SocketPoseResolver::new(hit_zones);
         self.collect_inner(
@@ -306,6 +319,7 @@ impl MeshRenderCollector {
             tables,
             &socket_poses,
             camera_pos,
+            glows,
             |handle| hit_zones.has_precise_zones(handle) || hit_zones.has_pose_modifiers(handle),
         );
     }
@@ -321,6 +335,7 @@ impl MeshRenderCollector {
         tables: &MeshClipTables,
         socket_poses: &SocketPoseResolver<'_>,
         camera_pos: glam::Vec3,
+        glows: &ModelGlow,
         force_resample_model: impl Fn(&ModelHandle) -> bool,
     ) {
         self.instances.clear();
@@ -421,6 +436,7 @@ impl MeshRenderCollector {
                 forward_visible,
                 dynamic_shadow_visible,
                 mirror,
+                glow: glows.body(id),
                 presentation: MeshPresentation::World,
             });
             let has_skinned_attachment = attachments::emit_for_holder(
@@ -438,6 +454,7 @@ impl MeshRenderCollector {
                 dynamic_shadow_visible,
                 mirror,
                 &mesh.attachments,
+                |index| glows.mount(id, index),
             );
             let force = state_changed
                 || sample.fade.is_some()
@@ -475,6 +492,7 @@ impl MeshRenderCollector {
         model: &str,
         transform: glam::Mat4,
         weapon_seed: u32,
+        glow: Option<PresentedGlow>,
     ) {
         let handle = if let Some(handle) = self.viewmodel_model_handles.get(model) {
             handle.clone()
@@ -505,6 +523,7 @@ impl MeshRenderCollector {
             // The viewmodel never draws in the mirror (`rendering_pipeline.md`
             // §7.3a Content).
             mirror: MirrorReach::Hidden,
+            glow,
             presentation: MeshPresentation::Viewmodel,
         });
     }
@@ -910,7 +929,7 @@ mod tests {
         let mut collector = MeshRenderCollector::new();
         let transform = glam::Mat4::from_translation(Vec3::new(0.3, -0.2, -0.6));
 
-        collector.collect_viewmodel("models/pistol/view.gltf", transform, 42);
+        collector.collect_viewmodel("models/pistol/view.gltf", transform, 42, None);
 
         let instances = collector.instances();
         assert_eq!(instances.len(), 1);
@@ -1464,6 +1483,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: idx,
+            glow: None,
         }
     }
 
@@ -1502,6 +1522,7 @@ mod tests {
                 attachments: Vec::new(),
                 pose_inputs: None,
                 body_frame: Default::default(),
+                glow: None,
             },
         )
         .unwrap();
@@ -1983,6 +2004,7 @@ mod tests {
             socket: "socket".to_string(),
             model: model.to_string(),
             binding,
+            weapon: None,
         }
     }
 
@@ -2902,6 +2924,7 @@ mod tests {
                 default_state: None,
                 locomotion: None,
                 mounts: None,
+                glow: None,
             }),
             health: None,
             behavior: None,
@@ -2957,6 +2980,7 @@ mod tests {
             &MeshClipTables::new(),
             Vec3::ZERO,
             &HitZoneStore::new(),
+            &ModelGlow::default(),
         );
     }
 

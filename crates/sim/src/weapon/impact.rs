@@ -127,6 +127,7 @@ pub fn spawn_projectile_impact_light(
                     .peak_radius
                     .map(|peak_radius| vec![config.radius, peak_radius]),
             }),
+            follow_glow: false,
         },
     );
     impact_effects::despawn(registry, id, Some(config.fade_ms));

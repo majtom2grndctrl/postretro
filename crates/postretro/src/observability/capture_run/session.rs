@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
+use postretro_ai::AiRuntime;
 use postretro_entities::ScriptCtx;
 
 use super::advance::{ViewmodelStep, step_viewmodel_motion};
@@ -12,6 +13,7 @@ use super::list::CaptureList;
 use super::residency::RunResidency;
 use super::section::CaptureMode;
 use super::settle::SimulatedTick;
+use crate::model_glow::{FrameShots, FrameWeapons};
 use crate::render::Renderer;
 use crate::scene_presentation::{
     PresentationCpu, PresentationState, PresentationWorld, finish_presentation,
@@ -53,7 +55,13 @@ impl CaptureRun {
             .context("the capture run's renderer refused the level's models or sprites")?;
         Self::present_statuses(0.0, presentation, world.script_ctx);
         step_viewmodel_motion(ViewmodelStep::default(), presentation, world.script_ctx);
-        self.present(0, 0.0, presentation, world)
+        // Nothing has fired yet, and no NPC holds a weapon until it thinks.
+        let weapons = FrameWeapons {
+            ai: &AiRuntime::new(),
+            suppressed: None,
+            shots: FrameShots::default(),
+        };
+        self.present(0, 0.0, weapons, presentation, world)
     }
 
     /// Puts the script clock where `tick`'s frame reads it, before the tick
@@ -87,17 +95,24 @@ impl CaptureRun {
             movement_events: simulated.movement_events,
         };
         step_viewmodel_motion(step, presentation, world.script_ctx);
-        self.present(simulated.tick + 1, simulated.dt, presentation, world)
+        self.present(
+            simulated.tick + 1,
+            simulated.dt,
+            simulated.weapons(),
+            presentation,
+            world,
+        )
     }
 
     fn present(
         &mut self,
         completed_ticks: u32,
         elapsed: f32,
+        weapons: FrameWeapons<'_>,
         presentation: &mut PresentationState,
         world: PresentationWorld<'_>,
     ) -> Result<()> {
-        self.advance_presentation(elapsed, presentation, world);
+        self.advance_presentation(elapsed, weapons, presentation, world);
         self.or_raised(Ok(()))
             .with_context(|| format!("presenting the state at tick {completed_ticks} failed"))?;
         match self.mode {

@@ -73,6 +73,7 @@ fn life_state_staged_commit_rejects_retained_name_overflow_before_any_mutation()
         default_state: None,
         locomotion: None,
         mounts: None,
+        glow: None,
     });
     let mut old_guard = incoming[1].clone();
     old_guard.health.as_mut().unwrap().max = 100.0;

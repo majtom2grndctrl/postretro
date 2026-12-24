@@ -2,7 +2,6 @@
 // See: context/lib/scripting.md §1 (parser twins)
 
 use super::super::*;
-use std::collections::BTreeMap;
 
 /// Read `parent`'s raw `key` entry for a strict validator, the twin of the JS
 /// `own_field_from_js`. One that `parent` reaches through `__index` is
@@ -44,34 +43,29 @@ pub(super) fn raw_value_from_lua(
         LuaValue::Integer(value) => return Ok(Some(RawValue::Number(value as f64))),
         LuaValue::Number(value) => return Ok(Some(RawValue::Number(value))),
         LuaValue::Boolean(value) => return Ok(Some(RawValue::Bool(value))),
+        LuaValue::String(text) => {
+            return Ok(Some(
+                text.to_str()
+                    .map_or(RawValue::Other, |text| RawValue::Text(text.to_string())),
+            ));
+        }
         LuaValue::Table(table) if blocks_left > 0 => table,
         _ => return Ok(Some(RawValue::Other)),
     };
+    if table.raw_len() > 0 {
+        return list_from_lua(&table, blocks_left - 1).map(Some);
+    }
     let mut block = RawBlock::default();
-    let mut list = BTreeMap::new();
     for pair in table.pairs::<LuaValue, LuaValue>() {
         let (key, value) = pair.map_err(lua_err)?;
-        let Some(value) = raw_value_from_lua(value, blocks_left - 1)? else {
-            continue;
-        };
-        match key {
-            LuaValue::String(key) => {
-                let key = key.to_str().map_err(lua_err)?.to_string();
-                block.fields.insert(key, value);
-            }
-            LuaValue::Integer(index) => {
-                list.insert(index, value);
-            }
-            _ => return Ok(Some(RawValue::Other)),
-        }
-    }
-    if let (Some((&first, _)), Some((&last, _))) = (list.first_key_value(), list.last_key_value()) {
-        // Keys are distinct, so 1 to n with n entries leaves no hole.
-        let whole = first == 1 && usize::try_from(last) == Ok(list.len());
-        if !whole || !block.fields.is_empty() || list.len() > MAX_LIST_ENTRIES {
+        // An array was read above; any other key but a string has no JS twin.
+        let LuaValue::String(key) = key else {
             return Ok(Some(RawValue::Other));
+        };
+        let key = key.to_str().map_err(lua_err)?.to_string();
+        if let Some(value) = raw_value_from_lua(value, blocks_left - 1)? {
+            block.fields.insert(key, value);
         }
-        return Ok(Some(RawValue::List(list.into_values().collect())));
     }
     // Walk the `__index` tables a read would fall through to. A function or
     // any other `__index` hides what it supplies, so it cannot be named.
@@ -104,4 +98,28 @@ pub(super) fn raw_value_from_lua(
         }
     }
     Ok(Some(RawValue::Block(block)))
+}
+
+/// A table with array entries: a list when it holds nothing else.
+fn list_from_lua(table: &Table, blocks_left: u8) -> Result<RawValue, DescriptorError> {
+    let length = table.raw_len();
+    if length > MAX_LIST_ENTRIES {
+        return Ok(RawValue::Other);
+    }
+    for (index, pair) in table.pairs::<LuaValue, LuaValue>().enumerate() {
+        pair.map_err(lua_err)?;
+        // An entry past the length is a hole's far side or a named key.
+        if index >= length {
+            return Ok(RawValue::Other);
+        }
+    }
+    let mut list = Vec::with_capacity(length);
+    for index in 1..=length {
+        let entry: LuaValue = table.raw_get(index).map_err(lua_err)?;
+        let Some(entry) = raw_value_from_lua(entry, blocks_left)? else {
+            return Ok(RawValue::Other);
+        };
+        list.push(entry);
+    }
+    Ok(RawValue::List(list))
 }

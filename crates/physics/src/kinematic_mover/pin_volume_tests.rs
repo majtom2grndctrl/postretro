@@ -171,9 +171,12 @@ fn assert_same(what: &str, got: &[Moment], want: &[Moment]) {
     }
 }
 
+/// Puts a body of one kind into a rig.
+type SpawnBody = fn(&mut Rig, Vec3) -> EntityId;
+
 #[test]
 fn a_mover_answers_a_volume_as_a_wall_for_the_bodies_it_stops_and_as_nothing_for_the_rest() {
-    let bodies: [(MovingBody, fn(&mut Rig, Vec3) -> EntityId); 2] = [
+    let bodies: [(MovingBody, SpawnBody); 2] = [
         (MovingBody::Player, Rig::add_pawn),
         (MovingBody::Npc, Rig::add_agent),
     ];

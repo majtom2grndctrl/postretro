@@ -6,7 +6,8 @@ read at: dc8f0319
 
 ## Resume state
 - Claim: move-only commit `dc8f0319`, pushed to `origin/main` 2026-12-24. Feature branch: `claude/great-darwin-k8c1px`.
-- Source verification: four read-only agents re-opened every symbol the Decisions and Path cite, at `dc8f0319`. The integrator re-read `collision/`, `solid_cells`, the death latch, `pin.rs`, `probe_ledge`, `resolve_drop_position` and `wall_between`. Nothing was run.
+- Source verification: four read-only agents re-opened every symbol the Decisions and Path cite, at `dc8f0319`. The integrator re-read `collision/`, `solid_cells`, the death latch, `pin.rs`, `probe_ledge`, `resolve_drop_position` and `wall_between`.
+- Throwaway probes, run 2026-12-24 and removed: item drops past walls, an agent at a dropped enemy's pose, and an agent running along and on top of one, three flush and three overlapping boxes. Everything else here is read, not run.
 - After approval every task runs through preflight and review with no per-task check-in. Stop only for a false Decision premise or a material change to a Decision or Acceptance row.
 
 ## Unmerged work in the same files
@@ -26,17 +27,17 @@ No false Decision premise. Claims that moved, or that the Path leaves out:
 - "Some movement code rebuilds the world from its parts (`agent_motion`, `teleport`)" → so do `netcode/reconcile.rs`, `tick_start.rs` (respawn), `pin_escape.rs`, and `movement/mod.rs`'s `impl MovementCollisionSource for CollisionWorld`. The kind is required in `new` and in `static_only`, so each one is a compile error until it says whom it serves.
 - "Queries outside it" → also `capsule_fits_combined` (teleport, seam and spawn arrival), `PinWorld::sweep_is_blocked`, `blocked_carry` and `is_embedded`, and every `overlaps_static` caller. `PinWorld` is built in five places.
 - One combined world serves living, downed and dead agents (`tick.rs` → `tick_corpses`) → `move_corpse` sets the kind per body.
-- "Split them by the death sweep's own rule" → `EntityRegistry::npc_death_has_settled`. `npc_is_dead` is wrong here: it reads true for a stateless body before the sweep, so it would sink on the tick of the hit. `settle_corpse` does not read `is_quiescent`; its caller does.
+- "Split them by the death sweep's own rule" → `EntityRegistry::npc_death_has_settled`, the engine's one definition of a finished death. Weapons, AI outcomes and hot reload already read it, and leaving a corpse state clears it, so a revived body is held again at once. `npc_is_dead` reads true for a stateless body before the sweep, so that body would sink on the tick of the hit. `settle_corpse` does not read `is_quiescent`; its caller does.
 - "a hit already names a `CollisionSource`" → the enum is only `Static` and `Mover`. It gains a volume variant. A drawn surface wins a tie, so a volume flush with a drawn top changes nothing.
 - `CollisionWorld::from_level` returns early for a level with no triangles → volumes are installed on both paths.
 - `capsule_static_placement_center` places combat slots only. Enemy spawns, like player spawns, query no collision; a spawn inside a volume embeds as one inside a wall does.
-- `resolve_drop_position` sees no mover at all, so an item can land behind a closed door today → it takes the combined world. Shipped weapons have a 1 m touch radius, so they pass only very thin or low walls; the test uses a small radius or it proves nothing.
-- A drop on a lift today → the item goes through the deck to the floor below when that is in reach, else stays in hand. The row asks for no change, so that stays.
-- A held enemy's drop spot is tested with the item's sphere, then used as the agent's capsule centre → test the agent's own capsule against volumes that stop NPCs. No shipped enemy can be picked up, so the proof is a fixture.
+- `resolve_drop_position` sees no mover at all, so an item can land behind a closed door today → it takes the combined world. Run: a 0.3 m item passes a 2.5 cm full-height wall and a 1 m low wall from every distance tried. Shipped weapons have a 1 m touch radius and pass only the thin wall, from 0.22 m away, so the tests use a small radius too.
+- A drop on a lift today → the item goes through the deck to the floor below when that is in reach, else stays in hand. The row asks for no change, and landing on the deck would be worse alone: dropped items never move, so the lift would leave the item in the air. Items that ride movers are their own feature.
+- A held enemy's drop spot is tested with the item's sphere, then used as the agent's capsule centre → with a touch radius smaller than its half height the enemy starts sunk in the floor. Run at 0.1 m: idle, it falls out of the world; walking, it jams. Seat it at its own capsule's rest height, as spawners do, then test that capsule against drawn walls and volumes that stop NPCs. No shipped enemy can be picked up, so the proof is a fixture.
 
 **Compiler**
 - `MoverFootprints`' brush-against-span test covers the whole cell square and is conservative → on a slope resting on a wedge volume it would drop the span above. Use the test `see-through-surfaces` built instead: the upright line at the cell centre, plus a cut of each link a hull crosses between two centres, which closes a thin or diagonal wall. Its band starts a step above the floor; ours starts at the floor.
-- That test's code is on an unmerged branch → write ours in `navmesh_bake/blocking.rs` with the band's bottom as a parameter. Whichever brief lands second folds the two into one.
+- That test's code is on an unmerged branch → write ours as the general form, `navmesh_bake/hull_solid.rs`, with the band's bottom as a parameter, so the see-through pass becomes a second caller. Whichever brief lands second makes that change and deletes the duplicate.
 - "give `wall_between` the volumes too, and probe from the floor" → it probes two heights, so a volume between them is missed. Volumes get an area test over the whole body height instead; drawn walls keep their two probes.
 - "Laid out as `Teleporters` is" → that decoder accepts a count of 0. Ours refuses it.
 - The shared convex-leaf codec checks counts, bounds and normals, never that the planes enclose anything → the level load also refuses a brush that encloses no space.
@@ -45,17 +46,22 @@ No false Decision premise. Claims that moved, or that the Path leaves out:
 - `FINGERPRINT_EPOCH` stays: the fold writes nothing when no volume stops players, as `hash_push_forces` does. `NAVMESH_STAGE_VERSION` stays for the same reason.
 - `GameConfig.cfg` already draws `*_volume` see-through. Only `editor_tag_gates.rs` and the FGD change.
 
-**Risk to settle by fixture:** a volume tucked inside a drawn step, or a thin one at a riser's foot. The body's sweep between two floors slopes. Started at the floor, it clips the first, which should block nothing. Started at the higher floor, it misses the second, which should block. Task 8 pins both before choosing.
+**Risk to settle by fixture:** a volume tucked inside a drawn step, or a thin one at a riser's foot. The body's sweep between two floors slopes. Started at the floor, it clips the first, which should block nothing. Started at the higher floor, it misses the second, which should block. Task 8 pins both with fixtures and must get both right. If it cannot, the miss goes to the owner, not into the code.
 
 ## Delegated answers
-- Does the loader rebuild each volume's faces, or does a query sweep the planes? — **It rebuilds the faces**, once at level load, into one collision mesh per kind of body stopped. Every capsule cast, exact contact and overlap tolerance is then the code drawn walls already use, so "a static wall of that shape" holds by construction. `postretro-collision` clips the faces; parry stays in physics. The planes answer only "is this point inside", through that crate's tree. A kind with no volumes has no mesh and costs one branch.
+- Does the loader rebuild each volume's faces, or does a query sweep the planes? — **It rebuilds the faces**, once at level load, into one collision mesh per kind of body stopped. Every capsule cast, exact contact and overlap tolerance is then the code drawn walls already use, so "a static wall of that shape" holds by construction. `postretro-collision` clips the faces; parry stays in physics. The planes answer only "is this point inside", through that crate's tree. A kind with no volumes has no mesh and costs one branch. Faces buried where volumes meet or overlap stay in the mesh: run, an agent moved along and on top of flush and overlapping boxes as it did on one, with no catch and no step in height.
 
 Clarifications, same meaning:
 - **What an item may not pass** (AC 12): whatever stops the pawn's own capsule, carried a step's height above its feet from the pawn to the drop spot. So a waist-high wall or a window sill now keeps a drop on the near side, and a curb does not. An item never comes to rest on a volume's invisible top.
-- **"Inside" for the warnings** (AC 23): the point the mapper placed. `player_spawn` is stored at the feet, so it is raised back to its authored origin. A spawn resting on a volume's top or floor stays quiet.
-- **A spinning mover's path** (AC 24): its brushes at every 5° of turn, the runtime's own sweep step, swept along each leg. A mover that neither travels nor spins has no path.
+- **"Inside" for the warnings** (AC 23): the point the mapper placed, as the brief says. `player_spawn` is stored at the feet, so it is raised back to its authored origin. A spawn standing on a volume's top stays quiet.
+- **A spinning mover's path** (AC 24): the hull of its brushes between one 5° step and the next, swept along each leg, so nothing thin falls between steps. A mover that neither travels nor spins has no path.
 - **"No body ends a tick deeper"** (AC 10): the shipped check exempts what a mover does to a body (`movement.md` §1), and so does this row.
 - **Parity "by shape"** (AC 20): bounds and planes, in map order, of the volumes that stop players.
+
+## For the owner
+Both change what the brief says, so neither is built without the owner's word.
+- **A player spawn in a knee-high volume.** The brief tests "the point alone, because the compiler does not know the player's size". That point is 24 map units above the feet, so a lower volume around the feet passes unwarned. The compiler does know both the feet and the point. Proposed: test the line between them, for player spawns only.
+- **An enemy that starts inside a volume that stops it.** It is stuck for good, and nothing says so: the overlap check skips a body that starts a tick overlapping. The brief warns for player spawns and arrivals only. Proposed: the engine warns, naming the enemy and the volume's position, when it places one there. It has to be the engine, since the compiler knows neither which mod classes are enemies nor their size. It adds one Acceptance row.
 
 ## AC-to-proof
 Rows are numbered in the brief's order. Kinds:
@@ -75,12 +81,12 @@ No row needs restatement.
 | 5 | Stands on top; cannot stand up under one | sim | achievable as stated |
 | 6 | Teleport and seam arrival | sim, beside `teleport_arrival_tests`, `seam_arrival_tests` | achievable as stated |
 | 7 | Mover pushes and carries, both kinds | sim, `pin_test_fixtures` rig | achievable as stated |
-| 8 | Downed on top, gets up, walks off | sim. Relies on today's route snap, so the top is at most about 0.75 m wide | achievable as stated |
+| 8 | Downed on top, gets up, walks off | sim. Relies on today's route snap, so the top is at most about 0.75 m wide by arithmetic | achievable as stated |
 | 9 | Dead falls through after settling; never pinned | sim, with and without life states | achievable as stated |
 | 10 | No body ends a tick deeper | overlap check armed in every row above | achievable as stated |
 | 11 | Shots, splash, strike, sight and host check pass | sim per query, plus a source gate | achievable as stated |
 | 12 | Item drops | sim, `touch` drop tests | achievable as stated |
-| 13 | Held enemy drop | sim, fixture enemy | achievable as stated |
+| 13 | Held enemy drop | sim, fixture enemy, stepped after landing | achievable as stated |
 | 14 | Routes round, unreachable, thin, low and high | unit bake, sim route | achievable as stated |
 | 15 | Lift to landing | unit bake, `mover_links` | achievable as stated |
 | 16 | Own top has no route; drawn floors above keep theirs | unit bake | achievable as stated |

@@ -160,6 +160,22 @@ Read verbs let agents list, find, show, measure, diff and draw a map: `ls`, `fin
 - **New faces follow the map, then the project.** A face a create or cut verb makes, or `face align reset` rewrites, takes the most common scale among the map's faces of its texture (case aside, by value, counted in the map as read). A texture the map lacks, or a tie, takes the project's `[trenchbroom.face_defaults]` scale; offset and rotation always come from the project; without either, TrenchBroom's built-ins (offset 0, rotation 0, scale `1 1`). The per-texture rule goes beyond TrenchBroom, which uses config defaults only: an owner choice. The report names each field's source. Every edit verb reads the `postretro.toml` above the map before planning, and refuses on one the reader refuses; read verbs never read it. A project value a new face takes that TrenchBroom draws or holds otherwise (a scale within 0.001 of 0, a non-finite `f32`, a rotation TrenchBroom never normalizes) refuses the edit, naming the file and the key; one no new face takes refuses nothing. TrenchBroom's per-user games folder is never read, so a run writes the same default alignment on every machine.
 - **Lost writes are reported.** Each write records its edit in the user cache, keyed by the map's canonical path. A later run that finds the edit gone, under an editor save or a revert, warns until the next write. The record is advisory: losing it loses only the warning.
 
+### Recipes, checks and prefabs
+
+*(Decided, not yet built.)* Verbs that take an agent from no map to a grouped, linked, checked level, and carry a fixture between maps. All of it is TrenchBroom vocabulary, so it lives in the tool; the compiler gains nothing.
+
+- **A message names the way out.** A refusal or skip over a link, a lock or a prefab names the command that gets past it, or says that only the author can. Where that command drops an author's edit, the message says so and first names the one that keeps it. An agent does what a message names, and has no editor.
+- **Inner links follow the outer one.** A linked group inside a linked group belongs to the outer link when every outer copy holds it once and nothing else does. `unlink` is the way past any other nesting. Inside a linked copy it lands in every copy, so the outer copies stay linked.
+- **Grouping can change play.** The compiler reads groups: a grouped dynamic light rides its group's one named mover. An edit that changes what a light rides reports it, whatever the verb.
+- **A recipe is flat text.** `apply` runs edit verbs from a file, one a line, on one map. Each line selects against what the line before left. One refusal writes nothing. References and lights are judged on the finished map; locks, links and grid per line. No variables from outside, loops or conditions: whatever writes the recipe holds the logic.
+- **`check` is the last step before a map is handed back.** It reports the compiler's own refusal, leaks and warnings beside the tool's findings, and adds no compiler stage. An edit never runs it, since a map mid-build has errors by nature.
+- **A prefab is a map file; an instance is a group named for it.** Prefabs lie flat in the mod's `prefabs/`, so the file name is the identity. The group's name also holds a digest of the prefab's content. Saving the file is the release, and no version number can conflict between branches.
+- **An instance is a full copy.** The build needs no prefab file, and a missing or outdated one never fails it. `check` and `ls` report such instances.
+- **Each placed instance has a link of its own.** One locked, scaled or edited copy then holds back only itself. Code that looks for repeats of a prefab goes by name and content, not link id.
+- **An author's edit is never overwritten unasked.** An update rebuilds only instances that still match a version of their prefab. An edited one is saved to the prefab, kept under a new name, or dropped by an explicit flag.
+- **Protected keys are a prefab's parameters.** Each instance keeps its own value for them through every update. A value that would cut a reference inside the instance is refused.
+- **Groups inside a prefab flatten,** and a prefab where that would change what a reference reaches is refused. The tool renames nothing inside an instance, so prefabs wait for the compiler to look a name up in its own group first (`E22--group-scoped-names`).
+
 ---
 
 ## PNG Texture Pipeline

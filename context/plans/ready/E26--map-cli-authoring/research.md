@@ -189,6 +189,12 @@ TrenchBroom's finest grid step is 0.125 (`Grid::MinSize`), eight steps of 1/64.
 
 The draft had `prl-build` refuse an instance with no prefab or an outdated prefab. An instance holds its own brushes and entities, so it compiles without the file, and `index.md` §2 keeps load errors for placements that cannot work. `leaks` and `check` run the same parse: a renamed prefab would have stopped both. Direction review, 2026-12-23.
 
+## For the review before phase 4
+`E22--group-scoped-names` was still a draft when this brief was promoted, and grew after the brief's last review (read at 8c351dd0c, 2026-12-24). To settle once it has landed:
+- It calls two groups copies when they share a link id or a name the author gave, and keeps a scoped switch out of a copy of its own group. Placed instances each have their own link, and their names differ while their versions do. So two instances in one room, one outdated, are not copies by that test.
+- It adds a script filter, `sameGroupAs`, which finds members by group. Flattening can change what such a script finds, and the tool does not read scripts.
+- It warns about a grouped switch whose unscoped tag reaches a copy of its group. `check` relays that; a prefab with such a switch would warn once per instance.
+
 ## What changes from `drafts/map-cli--prefab-map`
 
 | Draft | Here |

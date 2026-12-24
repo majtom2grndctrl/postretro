@@ -317,7 +317,7 @@ fn a_capture_renderers_first_drain_asks_no_clear() {
     };
     assert_eq!(state(&renderer), (true, None), "created clean at load");
 
-    renderer.land_sh_synchronously();
+    renderer.set_capture_sh_landing(crate::render::ShLanding::Whole);
     let count = manifest.cluster_count();
     let outcome = renderer
         .drain_sh_residency(ShDrainBatch {

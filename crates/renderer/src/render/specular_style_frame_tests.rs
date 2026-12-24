@@ -17,7 +17,9 @@ use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 
 use super::gpu_create::gpu_creation_counts;
 use super::gpu_test_harness::{offscreen_renderer_or_skip, read_uniform_bytes};
-use super::{ClearColor, FirstPersonPass, KinematicMoverInstance, Renderer, ShSampleRegionSets};
+use super::{
+    ClearColor, FirstPersonPass, KinematicMoverInstance, Renderer, ShLanding, ShSampleRegionSets,
+};
 
 const MOVER: u32 = 3;
 const EXTENT: u32 = 32;
@@ -150,6 +152,7 @@ pub(super) fn frame(renderer: &mut Renderer) {
             },
             true,
             FirstPersonPass::Omit,
+            ShLanding::Whole,
             ShDrainBatch::default(),
         )
         .expect("capture drains")

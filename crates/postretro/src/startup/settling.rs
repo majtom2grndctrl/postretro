@@ -65,7 +65,8 @@ pub(crate) fn settle_decision(report: SettleReport, elapsed: Duration) -> Option
     }
 }
 
-fn unsettled_units(report: SettleReport) -> Option<usize> {
+/// The units `report` still misses; `None` while a resource is not yet asked.
+pub(crate) fn unsettled_units(report: SettleReport) -> Option<usize> {
     let units = |answer: ResourceSettle| match answer {
         ResourceSettle::NotStreamed | ResourceSettle::Settled => Some(0),
         ResourceSettle::NotAsked => None,

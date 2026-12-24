@@ -44,7 +44,8 @@ impl CaptureProbeResidency {
 /// pool takes the miss policy and the capture report counts it. The
 /// pools never change until another view preloads.
 /// `hints` is the level's id 49. `resident` names the probes an earlier view's
-/// preload left in the pools, and this view's on return.
+/// preload left in the pools, and this view's on return; one both views want is
+/// not read again.
 pub(crate) fn preload_capture_probes(
     world: &LevelWorld,
     renderer: &mut Renderer,

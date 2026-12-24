@@ -150,7 +150,10 @@ impl LevelStreaming {
     ) -> Result<bool> {
         let wanted_sh = match sh_manifest {
             Some(manifest) => {
-                let mode = requested_streaming_mode()?;
+                let mode = match self.sh_mode {
+                    Some(mode) => mode,
+                    None => requested_streaming_mode()?,
+                };
                 require_loaded_streaming_mode(mode)?;
                 Some((manifest, mode))
             }

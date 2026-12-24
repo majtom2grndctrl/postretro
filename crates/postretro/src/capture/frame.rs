@@ -3,9 +3,10 @@
 
 use anyhow::Result;
 use glam::{Mat4, Vec3};
+use postretro_level_loader::ShDrainBatch;
 
 use crate::render::{
-    CaptureGpuTimingWindow, CapturePromotionPin, ClearColor, FirstPersonPass, Renderer,
+    CaptureGpuTimingWindow, CapturePromotionPin, ClearColor, FirstPersonPass, Renderer, ShLanding,
     ShSampleRegion,
 };
 use crate::render_preparation::{PlanarRenderPreparation, VisibleRenderPreparation};
@@ -36,7 +37,8 @@ pub(crate) struct CaptureFrameInputs<'a> {
     pub(crate) time_seconds: f32,
 }
 
-/// Renders `view` and reads it back as tightly packed RGBA8.
+/// Renders `view` and reads it back as tightly packed RGBA8. Its SH lands
+/// whole.
 pub(crate) fn render_readback(
     renderer: &mut Renderer,
     mut sh_streaming: Option<&mut ShStreamingSession>,
@@ -45,6 +47,27 @@ pub(crate) fn render_readback(
     first_person: FirstPersonPass,
 ) -> Result<Vec<u8>> {
     let sh_drain_batch = take_sh_drain_batch(sh_streaming.as_deref_mut())?;
+    read_back_frame(
+        renderer,
+        sh_streaming,
+        sh_drain_batch,
+        view,
+        inputs,
+        first_person,
+        ShLanding::Whole,
+    )
+}
+
+/// [`render_readback`] of a frame whose SH drain the caller has prepared.
+pub(crate) fn read_back_frame(
+    renderer: &mut Renderer,
+    sh_streaming: Option<&mut ShStreamingSession>,
+    sh_drain_batch: ShDrainBatch,
+    view: CaptureView<'_>,
+    inputs: CaptureFrameInputs<'_>,
+    first_person: FirstPersonPass,
+    sh_landing: ShLanding,
+) -> Result<Vec<u8>> {
     set_mirror_light_reach(renderer, view);
     let result = renderer.capture_frame_indirect(
         view.visible.camera_cull(),
@@ -61,6 +84,7 @@ pub(crate) fn render_readback(
         CLEAR_COLOR,
         true,
         first_person,
+        sh_landing,
         sh_drain_batch,
     )?;
     if let Some(streaming) = sh_streaming {
@@ -69,7 +93,7 @@ pub(crate) fn render_readback(
     result.frame
 }
 
-/// Submits and completes `view`'s frame with no readback.
+/// Submits and completes `view`'s frame with no readback. Its SH lands whole.
 pub(crate) fn submit_without_readback(
     renderer: &mut Renderer,
     mut sh_streaming: Option<&mut ShStreamingSession>,
@@ -77,6 +101,26 @@ pub(crate) fn submit_without_readback(
     inputs: CaptureFrameInputs<'_>,
 ) -> Result<Option<CaptureGpuTimingWindow>> {
     let sh_drain_batch = take_sh_drain_batch(sh_streaming.as_deref_mut())?;
+    submit_frame(
+        renderer,
+        sh_streaming,
+        sh_drain_batch,
+        view,
+        inputs,
+        ShLanding::Whole,
+    )
+}
+
+/// [`submit_without_readback`] of a frame whose SH drain the caller has
+/// prepared.
+pub(crate) fn submit_frame(
+    renderer: &mut Renderer,
+    sh_streaming: Option<&mut ShStreamingSession>,
+    sh_drain_batch: ShDrainBatch,
+    view: CaptureView<'_>,
+    inputs: CaptureFrameInputs<'_>,
+    sh_landing: ShLanding,
+) -> Result<Option<CaptureGpuTimingWindow>> {
     set_mirror_light_reach(renderer, view);
     let result = renderer.capture_measurement_frame_indirect(
         view.visible.camera_cull(),
@@ -92,6 +136,7 @@ pub(crate) fn submit_without_readback(
         inputs.time_seconds,
         CLEAR_COLOR,
         true,
+        sh_landing,
         sh_drain_batch,
     )?;
     if let Some(streaming) = sh_streaming {
@@ -100,9 +145,11 @@ pub(crate) fn submit_without_readback(
     result.frame
 }
 
-fn take_sh_drain_batch(
+/// `sh_streaming`'s drain for the next world frame; empty where SH does not
+/// stream.
+pub(crate) fn take_sh_drain_batch(
     sh_streaming: Option<&mut ShStreamingSession>,
-) -> Result<postretro_level_loader::ShDrainBatch> {
+) -> Result<ShDrainBatch> {
     sh_streaming
         .map(ShStreamingSession::prepare_batch)
         .transpose()
@@ -143,11 +190,8 @@ mod tests {
         };
         let source = production(include_str!("frame.rs"));
         for (entry, render) in [
-            ("fn render_readback(", ".capture_frame_indirect("),
-            (
-                "fn submit_without_readback(",
-                ".capture_measurement_frame_indirect(",
-            ),
+            ("fn read_back_frame(", ".capture_frame_indirect("),
+            ("fn submit_frame(", ".capture_measurement_frame_indirect("),
         ] {
             assert_eq!(source.matches(render).count(), 1, "{render}");
             let body = source

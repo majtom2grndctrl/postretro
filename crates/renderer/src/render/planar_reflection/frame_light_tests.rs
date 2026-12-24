@@ -9,7 +9,7 @@ use crate::render::fluid_reflection_frame_test_fixtures::{
 };
 use crate::render::fluid_surface_frame_test::look_draw;
 use crate::render::rigid_occluder_depth::MoverOccluderAabb;
-use crate::render::{ClearColor, FirstPersonPass, Renderer, ShSampleRegionSets};
+use crate::render::{ClearColor, FirstPersonPass, Renderer, ShLanding, ShSampleRegionSets};
 use glam::{Mat4, UVec2, Vec3};
 use postretro_level_loader::{
     CellData, FalloffModel, LightType, MapLight, ShDrainBatch, ShadowType,
@@ -312,6 +312,7 @@ pub(super) fn capture_lit_at(
             },
             true,
             FirstPersonPass::Omit,
+            ShLanding::Whole,
             ShDrainBatch::default(),
         )
         .expect("capture drains")

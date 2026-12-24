@@ -4,6 +4,8 @@
 
 use postretro_visibility::VisibleCells;
 
+use super::LevelStreaming;
+use crate::session::sh_residency::ShStreamingSession;
 use crate::streaming::request::{PerResource, StreamResource};
 
 /// One streamed resource's answer for the settle pose.
@@ -158,24 +160,28 @@ impl crate::session::Session {
             .map(crate::session::sh_residency::ShStreamingSession::stream_facts)
     }
 
+    /// [`LevelStreaming::settle_report`] over the session's own streaming.
+    pub(crate) fn settle_report(&self) -> SettleReport {
+        self.level_streaming
+            .settle_report(self.sh_streaming.as_ref())
+    }
+}
+
+impl LevelStreaming {
     /// The one settle chokepoint. Asks each streamed resource whether the
     /// settle pose's set is usable: SH clusters Sampleable, lightmap blocks
     /// and reflection probes installed. Call only after the level's sessions
-    /// exist (install creates them), so a missing session means the resource
-    /// does not stream.
-    pub(crate) fn settle_report(&self) -> SettleReport {
+    /// exist (install or a streaming step creates them), so a missing session
+    /// means the resource does not stream. `sh` is the host's SH session.
+    pub(crate) fn settle_report(&self, sh: Option<&ShStreamingSession>) -> SettleReport {
         PerResource::from_fn(|resource| match resource {
-            StreamResource::Sh => ResourceSettle::of(
-                self.sh_streaming
-                    .as_ref()
-                    .map(|streaming| streaming.unsettled_targets()),
-            ),
-            StreamResource::LightmapBlock => ResourceSettle::of(
-                self.level_streaming
-                    .lightmap()
-                    .map(|lightmap| lightmap.unsettled_blocks()),
-            ),
-            StreamResource::ReflectionProbe => self.level_streaming.probe_settle(),
+            StreamResource::Sh => {
+                ResourceSettle::of(sh.map(|streaming| streaming.unsettled_targets()))
+            }
+            StreamResource::LightmapBlock => {
+                ResourceSettle::of(self.lightmap().map(|lightmap| lightmap.unsettled_blocks()))
+            }
+            StreamResource::ReflectionProbe => self.probe_settle(),
         })
     }
 }

@@ -2,7 +2,9 @@
 //! See: context/plans/done/per-frame-upload-batching/index.md
 
 use super::UploadCounts;
-use crate::render::{ClearColor, FirstPersonPass, FrameScene, Renderer, ShSampleRegionSets};
+use crate::render::{
+    ClearColor, FirstPersonPass, FrameScene, Renderer, ShLanding, ShSampleRegionSets,
+};
 use glam::{Mat4, Vec3};
 use postretro_level_loader::ShDrainBatch;
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
@@ -628,6 +630,7 @@ fn capture_warmup_sample_and_png_submit_their_own_staged_writes() {
                 time,
                 CLEAR,
                 false,
+                ShLanding::Whole,
                 ShDrainBatch::default(),
             )
             .unwrap();
@@ -652,6 +655,7 @@ fn capture_warmup_sample_and_png_submit_their_own_staged_writes() {
             CLEAR,
             false,
             FirstPersonPass::Omit,
+            ShLanding::Whole,
             ShDrainBatch::default(),
         )
         .unwrap();

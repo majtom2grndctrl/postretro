@@ -34,7 +34,7 @@ pub use postretro_renderer::{
     ModelCacheOffer, ModelContentKey, ModelEntryIdentity, MoverOccluderAabb, MoverTravel,
     PendingLevelSet, PortalOverlayState, PresentHandle, ReflectionProbePoolOccupancy,
     ReflectionProbeResidencyReport, Renderer, ResidencyAllocation, ResidencyAllocationShape,
-    ResidencyAllocationState, ResidencySource, SPLASH_CLEAR_COLOR, SdfShadowMode,
+    ResidencyAllocationState, ResidencySource, SPLASH_CLEAR_COLOR, SdfShadowMode, ShLanding,
     ShResidencyReport, ShSampleRegion, ShSampleRegionSets, ShStreamingLifecycleSummary,
     SpatialCellSetDiagnostics, SpatialDiagnostics, SpriteCollectionRegistration,
     StreamingReachLever, WorldWireframeMode, level_world_to_geometry, lightmap_family_inputs,

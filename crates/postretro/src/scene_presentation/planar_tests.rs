@@ -119,6 +119,35 @@ fn planar_switch_frame_routes_new_plane_to_this_mirror() {
     );
 }
 
+// Two pools side by side. From left of centre the left one wins clearly. From
+// just right of centre the right one wins by less than the selection margin,
+// so a view that follows the first keeps the left.
+#[test]
+fn a_view_that_forgets_the_selection_picks_the_plane_a_first_view_would() {
+    const LEFT: f32 = 0.0;
+    const RIGHT: f32 = -0.1;
+    let world = world_with_waters(
+        WATER_ROOM,
+        &[
+            (LEFT, &[([-4.0, -4.0], [0.0, 4.0])]),
+            (RIGHT, &[([0.0, -4.0], [4.0, 4.0])]),
+        ],
+    );
+    let [first, second] = [-1.0, 0.1].map(|x| camera_at(Vec3::new(x, 2.0, 3.0)));
+    let picks = |mirror: &mut PlanarRenderPreparation, pose: &RenderCamera| {
+        let main = main_view_from(&world, pose);
+        prepare_from(mirror, &world, pose, &main, PLANAR);
+        mirror.camera().map(|mirror| mirror.h)
+    };
+
+    let mut mirror = installed(&world);
+    assert!(is_height(picks(&mut mirror, &first), LEFT));
+    assert!(is_height(picks(&mut mirror, &second), LEFT), "held");
+    mirror.forget_selection();
+    assert!(is_height(picks(&mut mirror, &second), RIGHT));
+    assert!(is_height(picks(&mut installed(&world), &second), RIGHT));
+}
+
 /// One play frame's camera walk and mirror step at `quality`'s preset.
 fn frame(
     state: &mut PresentationState,

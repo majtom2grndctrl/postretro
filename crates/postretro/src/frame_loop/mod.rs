@@ -22,6 +22,8 @@ pub(crate) mod source;
 mod submit;
 mod visibility;
 
+pub(crate) use render_prep::{StreamingView, stream_level};
+
 use std::time::Instant;
 
 use winit::event_loop::ActiveEventLoop;

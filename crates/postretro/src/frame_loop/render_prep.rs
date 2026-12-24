@@ -79,8 +79,11 @@ pub(super) fn run(
                 &mut session.sh_streaming,
                 world.level,
                 renderer,
-                scene,
-                &streaming_cpu,
+                StreamingView {
+                    scene,
+                    settling: false,
+                    cpu: &streaming_cpu,
+                },
             )?;
             // A route frame that streamed and drained writes a row even when it
             // then presents nothing (a no-draw row), carrying what it admitted.
@@ -152,20 +155,34 @@ fn collect_presentation_draws(
         .recycle_draw_inputs(recycled_inputs);
 }
 
+/// The view one streaming step brings in.
+#[derive(Clone, Copy)]
+pub(crate) struct StreamingView<'a> {
+    pub(crate) scene: BeforeDraws<'a>,
+    /// See [`StreamingFrame::settling`].
+    pub(crate) settling: bool,
+    pub(crate) cpu: &'a StageFrame<StreamingStage>,
+}
+
 /// One level-scope streaming step for SH, lightmap blocks and
 /// reflection probes (one read issuer, one shared install budget), run
 /// while no borrowed draw collection is live: it prepares SH's batch,
 /// which drains as the first step inside `render_frame_indirect`, and
 /// drains the lightmap and probes now, so the frame samples what they
-/// made resident.
-fn stream_level(
+/// made resident. Every host that holds a level runs it: a play frame, a
+/// Settling frame, and a capture run that streams as play does.
+pub(crate) fn stream_level(
     level_streaming: &mut LevelStreaming,
     sh_streaming: &mut Option<ShStreamingSession>,
     level: Option<&LevelWorld>,
     renderer: &mut Renderer,
-    scene: BeforeDraws<'_>,
-    cpu: &StageFrame<StreamingStage>,
+    view: StreamingView<'_>,
 ) -> anyhow::Result<LevelStreamingStep> {
+    let StreamingView {
+        scene,
+        settling,
+        cpu,
+    } = view;
     let visible_cells = &scene.visible.visible_cells;
     let stats = &scene.visible.stats;
     level_streaming.run_step(
@@ -186,7 +203,7 @@ fn stream_level(
             camera_cell: level.map(|_| stats.camera_cell as usize),
             path: stats.path,
             monotonic_seconds: scene.script_time,
-            settling: false,
+            settling,
             cpu,
         },
     )

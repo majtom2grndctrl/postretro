@@ -12,10 +12,10 @@ use postretro_level_loader::LevelWorld;
 use postretro_scripting_core::runtime::ModRenderProfile;
 use postretro_stage_timing::TimingGate;
 
-use super::residency::ViewResidency;
+use super::list::CaptureList;
+use super::residency::RunResidency;
 use super::settle::mount_weapons;
 use super::{CaptureRun, CaptureSection, render_options};
-use crate::capture::require_capture_sh_mode;
 use crate::fluid_presentation::{local_terminal_velocity, reflecting_volumes, surface_drift};
 use crate::render::Renderer;
 use crate::scene_presentation::{PresentationCpu, PresentationState, PresentationWorld};
@@ -56,13 +56,13 @@ impl CaptureRun {
     ) -> Result<Self> {
         crate::render::validate_level_geometry_ranges(&world.bvh.leaves, world.indices.len())
             .context("capture level failed the indirect index-range check")?;
-        require_capture_sh_mode(world)?;
 
-        let frames = inputs.capture.frames.clone();
-        let [width, height] = frames
+        let CaptureSection { mode, frames, .. } = inputs.capture;
+        let resolution = frames
             .first()
             .context("a capture section names at least one frame")?
             .resolution;
+        let [width, height] = resolution;
         let mut renderer = Renderer::new_offscreen(width, height)
             .context("failed to initialize the capture run's offscreen renderer")?;
         crate::telemetry::settle_gpu_timing(renderer.gpu_timing_support());
@@ -72,16 +72,17 @@ impl CaptureRun {
         let prm_cache_root = resolve_prm_root(inputs.content_root, inputs.baked_root);
         install_level_into_renderer(&mut renderer, world, &prm_cache_root, timings)
             .context("the renderer refused the capture run's level")?;
-        let residency = ViewResidency::open(world, &renderer)?;
+        let residency = RunResidency::open(*mode, world, &renderer)?;
         Ok(Self {
+            mode: *mode,
             renderer,
             prm_cache_root,
             residency,
             cpu: PresentationCpu::new(TimingGate::OFF),
             presented_mover_poses: Default::default(),
             aim_pitch: 0.0,
-            frames,
-            next_frame: 0,
+            captures: CaptureList::new(frames.clone()),
+            resolution,
         })
     }
 

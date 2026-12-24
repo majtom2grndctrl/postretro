@@ -13,7 +13,9 @@ use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 
 use super::*;
 use crate::level_load::{BundleSet, LevelCommitReport, ModelCacheUse};
-use crate::render::{ClearColor, FirstPersonPass, LevelSetId, ModelContentKey, ShSampleRegionSets};
+use crate::render::{
+    ClearColor, FirstPersonPass, LevelSetId, ModelContentKey, ShLanding, ShSampleRegionSets,
+};
 use crate::startup::lifecycle::lifecycle_beside::BesideLoadStep;
 
 /// A small skinned model with hit zones, all buffers in `data:` URIs.
@@ -117,6 +119,7 @@ pub(in super::super) fn running_frame(app: &mut App, exit: &TestExit) -> Option<
             },
             true,
             FirstPersonPass::Omit,
+            ShLanding::Whole,
             batch,
         )
         .expect("the frame drains");

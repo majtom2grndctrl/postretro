@@ -21,6 +21,7 @@ use postretro_entities::EntityRegistry;
 #[cfg(test)]
 use postretro_entities::Transform;
 use postretro_entities::components::weapon::{ReloadFeedbackConsumer, WeaponComponent};
+use postretro_level_loader::{LevelWorld, PrlLoadError};
 
 use crate::collision::CollisionWorld;
 use crate::movement::MovementInput;
@@ -42,11 +43,11 @@ use postretro_scripting_core::state_crossings::CrossingDetector;
 
 #[cfg(feature = "capture")]
 use super::capture_run::{
-    CaptureRun, RendererInstall, SimulatedTick, check_capture_outputs, refuse_unwired,
+    CaptureRun, RendererInstall, SimulatedTick, check_capture_outputs, load_capture_level,
 };
 use super::{
-    AimCommand, CommandEntry, TickEventRecord, build_output_document, build_player_summary,
-    parse_runspec, slot_dump, to_deterministic_json,
+    AimCommand, CommandEntry, RunSpec, TickEventRecord, build_output_document,
+    build_player_summary, parse_runspec, slot_dump, to_deterministic_json,
 };
 
 /// Fixed game-logic tick length. Pinned to `1/60` s exactly (NOT
@@ -115,20 +116,16 @@ fn run_headless_inner(
     #[cfg(feature = "capture")]
     if let Some(capture) = &runspec.capture {
         check_capture_outputs(capture, &map_path, Path::new(runspec_path))?;
-        refuse_unwired(capture)?;
     }
 
     // 2. Load the PRL synchronously (no worker thread; headless has no event
     //    loop). The loader owns file IO and validation.
-    let map_path_str = map_path
-        .to_str()
-        .ok_or_else(|| anyhow!("map path is not valid UTF-8: `{}`", runspec.map))?;
     #[cfg_attr(
         not(feature = "capture"),
         allow(unused_mut, reason = "a renderer takes its share of the level")
     )]
-    let mut world = postretro_level_loader::load_prl(map_path_str)
-        .with_context(|| format!("failed to load `{}`", runspec.map))?;
+    let mut world =
+        load_level(&runspec).with_context(|| format!("failed to load `{}`", runspec.map))?;
     crate::startup::data_script_staleness::report_stale_data_script(
         &map_path,
         world.data_script.as_ref(),
@@ -808,6 +805,16 @@ fn pitch_from_direction(direction: [f32; 3]) -> f32 {
         return 0.0;
     }
     dir.y.atan2(dir.x.hypot(dir.z))
+}
+
+/// The run's level, streaming as the environment says unless the runspec's
+/// `capture` section does.
+fn load_level(runspec: &RunSpec) -> Result<LevelWorld, PrlLoadError> {
+    #[cfg(feature = "capture")]
+    if let Some(capture) = &runspec.capture {
+        return load_capture_level(&runspec.map, capture);
+    }
+    postretro_level_loader::load_prl(&runspec.map)
 }
 
 /// Warn (stderr) about any command authored at a tick the run never reaches —

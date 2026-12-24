@@ -23,7 +23,7 @@ pub(crate) use live_memory::LiveMemorySection;
 #[cfg(feature = "observe-live")]
 pub(crate) use runspec::DumpSpec;
 #[cfg(feature = "observability")]
-pub(crate) use runspec::{AimCommand, CommandEntry, parse_runspec};
+pub(crate) use runspec::{AimCommand, CommandEntry, RunSpec, parse_runspec};
 
 use postretro_entities::ComponentKind;
 use serde::Serialize;

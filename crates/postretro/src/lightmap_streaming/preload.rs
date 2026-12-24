@@ -36,8 +36,10 @@ impl LightmapResidencyController {
     /// [`Self::preload_followup`]. The cost is a transient: every pair's bytes
     /// are held together until the drain.
     ///
-    /// Call once, after a demand update and before any read or drain. The
-    /// renderer's outcome goes back through [`Self::apply_outcome`].
+    /// Call after a demand update, with no drain outstanding and no pair in
+    /// hand: before the first read, or after a preload that ran to its end,
+    /// whose blocks this one keeps. The renderer's outcome goes back through
+    /// [`Self::apply_outcome`].
     #[cfg_attr(
         not(feature = "capture"),
         allow(dead_code, reason = "capture and tests preload synchronously")

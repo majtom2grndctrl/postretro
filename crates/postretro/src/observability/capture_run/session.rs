@@ -8,8 +8,9 @@ use anyhow::Result;
 use postretro_entities::ScriptCtx;
 
 use super::advance::{ViewmodelStep, step_viewmodel_motion};
-use super::residency::ViewResidency;
-use super::section::CaptureFrame;
+use super::list::CaptureList;
+use super::residency::RunResidency;
+use super::section::CaptureMode;
 use super::settle::SimulatedTick;
 use crate::render::Renderer;
 use crate::scene_presentation::{
@@ -25,18 +26,19 @@ const TICKS_PER_SECOND: f64 = 60.0;
 /// the [`PresentationState`], as it does in a run that draws nothing, and
 /// lends both.
 pub(crate) struct CaptureRun {
+    pub(super) mode: CaptureMode,
     pub(super) renderer: Renderer,
     pub(super) prm_cache_root: PathBuf,
-    pub(super) residency: ViewResidency,
+    pub(super) residency: RunResidency,
     pub(super) cpu: PresentationCpu,
     /// Where the tick being presented draws each mover, for its riders' feet.
     pub(super) presented_mover_poses: PresentedMoverPoses,
     /// The pitch of the last aim a tick applied; 0 before any.
     pub(super) aim_pitch: f32,
-    /// In tick order.
-    pub(super) frames: Vec<CaptureFrame>,
-    /// The first of `frames` not drawn yet.
-    pub(super) next_frame: usize,
+    pub(super) captures: CaptureList,
+    /// The first capture's resolution, which a continuous run draws every tick
+    /// at. An isolated run draws each capture at its own.
+    pub(super) resolution: [u32; 2],
 }
 
 impl CaptureRun {
@@ -95,7 +97,12 @@ impl CaptureRun {
         world: PresentationWorld<'_>,
     ) -> Result<()> {
         self.advance_presentation(elapsed, presentation, world);
-        self.draw_captures_at(completed_ticks, presentation, world)?;
+        match self.mode {
+            CaptureMode::Isolated => self.draw_isolated(completed_ticks, presentation, world)?,
+            CaptureMode::Continuous { .. } => {
+                self.draw_continuous(completed_ticks, elapsed, presentation, world)?;
+            }
+        }
         finish_presentation(presentation, true);
         Ok(())
     }

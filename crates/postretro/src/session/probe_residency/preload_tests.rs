@@ -53,10 +53,12 @@ fn preload_views(views: &[VisibleCells]) -> (ProbePreloadSummary, PoolStandIn) {
             },
         )
         .expect("the preload installs");
-        assert_eq!(
-            modes,
-            [ProbeInstallMode::Settled],
-            "one settled batch: full weight from the first captured frame"
+        assert!(
+            modes.len() <= 1
+                && modes
+                    .iter()
+                    .all(|mode| matches!(mode, ProbeInstallMode::Settled)),
+            "at most one batch, and that one settled: full weight from the first captured frame"
         );
         last = Some(summary);
     }
@@ -115,6 +117,16 @@ fn a_later_capture_preload_leaves_what_a_first_one_would() {
         assert_eq!(summary, first_summary);
         assert_eq!(pools.resident(Water), first.resident(Water));
     }
+}
+
+// A run that preloads its held view every tick asks for nothing while the view
+// stands still.
+#[test]
+fn a_repeated_capture_preload_asks_for_no_drain() {
+    let near = || VisibleCells::Culled(vec![0]);
+    let (_, once) = preload(near());
+    let (_, thrice) = preload_views(&[near(), near(), near()]);
+    assert_eq!((once.drains, thrice.drains), (1, 1));
 }
 
 // AC 34's capture half (P17): the preload reads landings, never its own plan.

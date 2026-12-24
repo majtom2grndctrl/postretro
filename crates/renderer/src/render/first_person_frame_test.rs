@@ -12,7 +12,7 @@ use super::ghost_depth_frame_test::install_skinned_model;
 use super::glossy_floor_frame_test_fixtures::{GLOSSY_BROAD_TINTED, install_room};
 use super::glossy_overlay_frame_test_fixtures::renderer;
 use super::glossy_overlay_guard_frame_test::{CHARACTER, character_at, character_quads};
-use super::{ClearColor, FirstPersonPass, Renderer, ShSampleRegionSets};
+use super::{ClearColor, FirstPersonPass, Renderer, ShLanding, ShSampleRegionSets};
 
 const EYE: Vec3 = Vec3::new(0.0, 1.0, 2.0);
 
@@ -70,6 +70,7 @@ fn frame(
             },
             true,
             first_person,
+            ShLanding::Whole,
             ShDrainBatch::default(),
         )
         .expect("capture drains")

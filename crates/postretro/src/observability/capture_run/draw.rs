@@ -1,20 +1,24 @@
-// One capture: its view, that view's residency, the scene collected from it,
-// and the PNG.
+// Drawing one view: its residency, the scene collected from it, the frame, and
+// the PNGs that hold it. An isolated run's tick is nothing more, once a capture.
 // See: context/lib/rendering_pipeline.md §7.8
+
+use std::path::Path;
 
 use anyhow::{Context, Result};
 use glam::Vec3;
-use postretro_level_loader::LevelWorld;
 use postretro_stage_timing::TimingGate;
 use postretro_visibility::VisibleCells;
 
 use super::CaptureRun;
 use super::advance::{PRESENTATION_TICK, TICK_END};
 use super::eye::capture_eye;
-use super::section::{CaptureFrame, CapturePose};
+use super::list::DueCapture;
 use crate::camera::RenderCamera;
-use crate::capture::{CaptureFrameInputs, CaptureView, render_readback, write_capture_png};
+use crate::capture::{
+    CaptureFrameInputs, CaptureView, read_back_frame, submit_frame, write_capture_png,
+};
 use crate::fluid_presentation::{FluidEye, advance_fluid_eye};
+use crate::frame_eye::FrameEye;
 use crate::render::FirstPersonPass;
 use crate::render_preparation::VisibleRenderPreparation;
 use crate::scene_presentation::{
@@ -22,128 +26,172 @@ use crate::scene_presentation::{
 };
 use crate::viewmodel::asset::host_viewmodel;
 
+/// One view to draw, and what it shows beside the world.
+pub(super) struct DrawnView<'a> {
+    pub(super) eye: &'a FrameEye,
+    pub(super) resolution: [u32; 2],
+    /// The fluid depth fog's weight at this eye.
+    pub(super) fog_weight: f32,
+    /// Whether the view owes nothing to any drawn before it.
+    pub(super) fresh: bool,
+    /// Whether to pose the first-person weapon, shown or not.
+    pub(super) poses_viewmodel: bool,
+    /// Whether the frame shows the weapon. Only one read back can.
+    pub(super) first_person: FirstPersonPass,
+    /// The PNGs that hold the frame. With none, it is submitted and never read.
+    pub(super) outputs: &'a [&'a Path],
+}
+
 impl CaptureRun {
-    /// Draws every capture of the state after `completed_ticks`. The first
-    /// that fails ends the run; the PNGs before it stay.
-    pub(super) fn draw_captures_at(
+    /// Draws every capture of the state after `completed_ticks`, each as the
+    /// run's only one. The first that fails ends the run; the PNGs before it
+    /// stay.
+    pub(super) fn draw_isolated(
         &mut self,
         completed_ticks: u32,
         presentation: &mut PresentationState,
         world: PresentationWorld<'_>,
     ) -> Result<()> {
-        while let Some(frame) = self
-            .frames
-            .get(self.next_frame)
-            .filter(|frame| frame.tick == completed_ticks)
-            .cloned()
-        {
-            let index = self.next_frame;
-            self.draw(&frame, presentation, world).with_context(|| {
-                format!(
-                    "capture.frames[{index}] at tick {completed_ticks} to `{}` failed",
-                    frame.output.display()
-                )
-            })?;
-            self.next_frame += 1;
+        for due in self.captures.take_due(completed_ticks) {
+            self.draw_capture(&due, true, presentation, world)
+                .with_context(|| due.failure())?;
         }
         Ok(())
     }
 
-    fn draw(
+    /// Draws `due` in a frame of its own, from an eye that was always there.
+    pub(super) fn draw_capture(
         &mut self,
-        frame: &CaptureFrame,
+        due: &DueCapture,
+        fresh: bool,
+        presentation: &mut PresentationState,
+        world: PresentationWorld<'_>,
+    ) -> Result<()> {
+        let eye = capture_eye(
+            &due.frame,
+            &world.script_ctx.registry.borrow(),
+            self.aim_pitch,
+        )?;
+        let first_person = due.first_person();
+        let view = DrawnView {
+            eye: &eye,
+            resolution: due.frame.resolution,
+            fog_weight: settled_fog_weight(eye.camera.eye_position, world),
+            fresh,
+            poses_viewmodel: first_person == FirstPersonPass::Record,
+            first_person,
+            outputs: &[due.frame.output.as_path()],
+        };
+        self.draw_view(view, presentation, world)
+    }
+
+    /// Draws `drawn` over whatever history the renderer and the mirror hold,
+    /// or over none where it is fresh.
+    pub(super) fn draw_view(
+        &mut self,
+        drawn: DrawnView<'_>,
         presentation: &mut PresentationState,
         world: PresentationWorld<'_>,
     ) -> Result<()> {
         let level = world
             .level
             .context("a capture run has its level installed")?;
-        let [width, height] = frame.resolution;
-        let eye = capture_eye(frame, &world.script_ctx.registry.borrow(), self.aim_pitch)?;
+        let camera = &drawn.eye.camera;
+        let [width, height] = drawn.resolution;
         self.renderer.record_surface_size(width, height);
         self.renderer.commit_extents();
+        // What an earlier view left goes in two halves: the mirror's plane
+        // before this view picks one, the renderer's after the preload, whose
+        // own frames leave history too.
+        if drawn.fresh {
+            presentation.planar_render.forget_selection();
+        }
         let visible = prepare_view(
             presentation,
             Some(&mut self.renderer),
             world.script_ctx,
             world.level,
-            &eye.camera,
+            camera,
             false,
             TimingGate::OFF,
         );
-        self.settle_view(level, &eye.camera, &visible, presentation)?;
-        // Isolated: the frame that follows owes nothing to any drawn before.
-        self.renderer.drop_view_history();
-        let fog_weight = settled_fog_weight(eye.camera.eye_position, world);
-        self.renderer.set_fluid_fog_weight(fog_weight);
+        // The renderer keeps the mirror view it was last handed, and a
+        // preload's own frames read it.
+        let planar = &presentation.planar_render;
+        self.renderer
+            .set_planar_reflection_view(planar.camera(), planar.visible());
+        self.residency.settle(
+            level,
+            &mut self.renderer,
+            capture_view(camera, &visible, presentation),
+            presentation.script_time,
+        )?;
+        if drawn.fresh {
+            self.renderer.drop_view_history();
+        }
+        self.renderer.set_fluid_fog_weight(drawn.fog_weight);
 
-        let first_person = match frame.pose {
-            CapturePose::PlayerView { viewmodel: true } => FirstPersonPass::Record,
-            CapturePose::PlayerView { viewmodel: false } | CapturePose::Override(_) => {
-                FirstPersonPass::Omit
-            }
-        };
-        let inputs = CollectInputs {
-            view: FrameView {
-                eye: &eye,
-                visible: &visible,
-            },
-            alpha: TICK_END,
-            presentation_tick: PRESENTATION_TICK,
-            viewmodel_aspect: width as f32 / height as f32,
-        };
-        collect(
+        let sh_drain_batch = collect(
             presentation,
             &mut self.renderer,
             world,
-            inputs,
+            CollectInputs {
+                view: FrameView {
+                    eye: drawn.eye,
+                    visible: &visible,
+                },
+                alpha: TICK_END,
+                presentation_tick: PRESENTATION_TICK,
+                viewmodel_aspect: width as f32 / height as f32,
+            },
             &self.cpu,
-            // The view's streamed resources are resident already.
-            |_, _| Ok(()),
-            |registry, local_pawn, descriptors| match first_person {
-                FirstPersonPass::Record => host_viewmodel(registry, local_pawn, descriptors),
-                FirstPersonPass::Omit => None,
+            |renderer, scene| self.residency.before_draws(level, renderer, scene),
+            |registry, local_pawn, descriptors| {
+                if drawn.poses_viewmodel {
+                    host_viewmodel(registry, local_pawn, descriptors)
+                } else {
+                    None
+                }
             },
         )?;
         let particle_collections: Vec<(&str, &[u8])> =
             presentation.particle_render.iter_collections().collect();
-        let rgba = render_readback(
-            &mut self.renderer,
-            self.residency.sh.as_mut(),
-            capture_view(&eye.camera, &visible, presentation),
-            CaptureFrameInputs {
-                particle_collections: &particle_collections,
-                time_seconds: presentation.script_time as f32,
-                ..CaptureFrameInputs::default()
-            },
-            first_person,
-        )?;
-        write_capture_png(&frame.output, &rgba, width, height)?;
+        let view = capture_view(camera, &visible, presentation);
+        let inputs = CaptureFrameInputs {
+            particle_collections: &particle_collections,
+            time_seconds: presentation.script_time as f32,
+            ..CaptureFrameInputs::default()
+        };
+        let sh_landing = self.residency.sh_landing();
+        let sh = self.residency.sh_mut();
+        if drawn.outputs.is_empty() {
+            // The GPU timing it answers is a measurement's.
+            submit_frame(
+                &mut self.renderer,
+                sh,
+                sh_drain_batch,
+                view,
+                inputs,
+                sh_landing,
+            )?;
+        } else {
+            let rgba = read_back_frame(
+                &mut self.renderer,
+                sh,
+                sh_drain_batch,
+                view,
+                inputs,
+                drawn.first_person,
+                sh_landing,
+            )?;
+            for output in drawn.outputs {
+                write_capture_png(output, &rgba, width, height)?;
+            }
+        }
         if let VisibleCells::Culled(cells) = visible.visible_cells {
             presentation.portal_walk_scratch.recycle_cells(cells);
         }
         Ok(())
-    }
-
-    /// Makes `visible`'s streamed resources resident. The renderer keeps the
-    /// mirror view it was last handed, and the preload's own frames read it, so
-    /// this view's goes over first.
-    fn settle_view(
-        &mut self,
-        level: &LevelWorld,
-        camera: &RenderCamera,
-        visible: &VisibleRenderPreparation,
-        presentation: &PresentationState,
-    ) -> Result<()> {
-        let planar = &presentation.planar_render;
-        self.renderer
-            .set_planar_reflection_view(planar.camera(), planar.visible());
-        self.residency.preload(
-            level,
-            &mut self.renderer,
-            capture_view(camera, visible, presentation),
-            presentation.script_time as f32,
-        )
     }
 }
 

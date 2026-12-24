@@ -3,20 +3,23 @@
 // See: context/lib/rendering_pipeline.md §7.8
 
 mod advance;
+mod continuous;
 mod draw;
+mod entry_hold;
 mod eye;
 mod install;
-mod not_wired;
+mod list;
 mod outputs;
 mod render_options;
 mod residency;
 mod section;
 mod session;
 mod settle;
+mod streaming;
 
 pub(crate) use install::RendererInstall;
-pub(crate) use not_wired::refuse_unwired;
 pub(crate) use outputs::check_capture_outputs;
 pub(crate) use section::CaptureSection;
 pub(crate) use session::CaptureRun;
 pub(crate) use settle::SimulatedTick;
+pub(crate) use streaming::load_capture_level;

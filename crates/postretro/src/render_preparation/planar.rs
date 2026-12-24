@@ -148,6 +148,13 @@ impl PlanarRenderPreparation {
         *self = Self::default();
     }
 
+    /// Selection holds no plane, so the next frame selects by score alone, as
+    /// a level's first does.
+    #[cfg(any(test, all(feature = "capture", feature = "observability")))]
+    pub(crate) fn forget_selection(&mut self) {
+        self.selected = None;
+    }
+
     /// One frame's mirror, after the camera walk (`main`). `preset` is the
     /// tier's planar preset, read once this frame from the tier the renderer
     /// draws with: `None` below very high runs no selection and no walk, and

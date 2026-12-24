@@ -72,53 +72,6 @@ fn headless_install_keeps_direct_prl_paths_untagged() {
 // instead.
 #[cfg(feature = "capture")]
 #[test]
-fn continuous_capture_is_refused_before_map_load() {
-    let directory = tempfile::tempdir().expect("temporary directory");
-    let root = directory.path();
-    std::fs::write(root.join("level.prl"), b"not a level").expect("map fixture");
-    let spec = root.join("run.json");
-    let camera = serde_json::json!({
-        "position": [0.0, 0.0, 0.0], "yaw_deg": 0.0, "pitch_deg": 0.0
-    });
-    let refusal = |mode: &str, second: serde_json::Value| {
-        let frame = |tick: u32, output: &str, keys: &serde_json::Value| {
-            let mut frame = keys.clone();
-            frame["tick"] = tick.into();
-            frame["output"] = serde_json::json!(root.join(output));
-            frame["resolution"] = serde_json::json!([64, 64]);
-            frame
-        };
-        let first = serde_json::json!({ "camera": camera });
-        let runspec = serde_json::json!({
-            "map": root.join("level.prl"),
-            "ticks": 1,
-            "capture": {
-                "mode": mode,
-                "frames": [frame(0, "a.png", &first), frame(1, "b.png", &second)]
-            }
-        });
-        std::fs::write(&spec, runspec.to_string()).expect("runspec fixture");
-        let error = run_headless_inner(spec.to_str(), TriggerPoolSeedPolicy::ArmAll, None)
-            .expect_err("the run fails");
-        format!("{error:#}")
-    };
-    let posed = serde_json::json!({ "camera": camera });
-    let error = refusal("continuous", posed.clone());
-    assert!(error.contains("capture.mode"), "{error}");
-    assert!(error.contains("not wired yet"), "{error}");
-    for drawn in [
-        posed,
-        serde_json::json!({}),
-        serde_json::json!({ "viewmodel": true }),
-    ] {
-        assert!(!refusal("isolated", drawn).contains("not wired yet"));
-    }
-}
-
-// The map is no level, so a check made after the load would report that
-// instead.
-#[cfg(feature = "capture")]
-#[test]
 fn capture_outputs_are_checked_before_the_first_tick() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();

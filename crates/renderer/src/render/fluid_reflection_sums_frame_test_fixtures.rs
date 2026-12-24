@@ -36,7 +36,7 @@ use super::level_build::{GeometryExtras, GeometryRest, PendingLevelSet};
 use super::level_resource_set::LevelSetId;
 use super::renderer_render_frame::FrameScene;
 use super::{
-    ClearColor, FirstPersonPass, LevelGeometry, LevelGeometryShStorage, Renderer,
+    ClearColor, FirstPersonPass, LevelGeometry, LevelGeometryShStorage, Renderer, ShLanding,
     ShSampleRegionSets,
 };
 
@@ -381,6 +381,7 @@ pub(super) fn frame_at(renderer: &mut Renderer, view: View, time: f32) -> Vec<u8
             WHITE,
             true,
             FirstPersonPass::Omit,
+            ShLanding::Whole,
             ShDrainBatch::default(),
         )
         .expect("capture drains")

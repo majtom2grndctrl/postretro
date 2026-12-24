@@ -27,7 +27,7 @@ use super::glossy_overlay_frame_test_fixtures::{
     FACES, FloorMaterial, GlossyFrame, PROBE_COLOUR, face_at, floor_probe, half_step,
     near_any_face, read_static_diffuse, set_floor_material, with_floor_indexed,
 };
-use super::{ClearColor, FirstPersonPass, Renderer, ShSampleRegionSets};
+use super::{ClearColor, FirstPersonPass, Renderer, ShLanding, ShSampleRegionSets};
 
 /// The CPU edge margin, metres: pixels this close to a face edge are left out
 /// of per-face expectations.
@@ -123,6 +123,7 @@ pub(super) fn frame_seeing(
             },
             true,
             FirstPersonPass::Omit,
+            ShLanding::Whole,
             ShDrainBatch::default(),
         )
         .expect("capture drains")

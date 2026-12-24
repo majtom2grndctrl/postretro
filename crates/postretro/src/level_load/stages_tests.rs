@@ -22,7 +22,9 @@ use super::test_support::{
 use super::upload::level_build_snapshot;
 use super::*;
 use crate::load_pool::LoadPool;
-use crate::render::{ClearColor, FirstPersonPass, LevelBuildPart, Renderer, ShSampleRegionSets};
+use crate::render::{
+    ClearColor, FirstPersonPass, LevelBuildPart, Renderer, ShLanding, ShSampleRegionSets,
+};
 use postretro_renderer::{PreviousLevelSet, gpu_creation_counts};
 
 /// A set build waits for the install pipelines (the upload thread's first
@@ -134,6 +136,7 @@ fn capture(renderer: &mut Renderer) -> Vec<u8> {
             },
             true,
             FirstPersonPass::Omit,
+            ShLanding::Whole,
             ShDrainBatch::default(),
         )
         .expect("the capture drains")

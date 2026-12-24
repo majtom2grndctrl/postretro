@@ -2,7 +2,9 @@
 //! See: context/lib/rendering_pipeline.md §7.1 steps 6–8.
 
 use super::shadow_world_draws::ShadowRegion;
-use super::{ClearColor, LevelGeometry, LevelGeometryShStorage, Renderer, ShSampleRegionSets};
+use super::{
+    ClearColor, LevelGeometry, LevelGeometryShStorage, Renderer, ShLanding, ShSampleRegionSets,
+};
 use glam::{Mat4, Vec3};
 use postretro_level_format::cell_draw_index::{CellDrawIndexSection, Span};
 use postretro_level_loader::{
@@ -248,6 +250,7 @@ fn frame(
                 a: 1.0,
             },
             true,
+            ShLanding::Whole,
             ShDrainBatch::default(),
         )
         .unwrap()

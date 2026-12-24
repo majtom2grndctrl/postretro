@@ -46,7 +46,8 @@ pub(crate) fn open_capture_sh(
 /// the same SH answer the settle chokepoint asks a level entry. Optional
 /// targets (seam-warm, band) do not hold it. A view whose set is already
 /// sampleable submits no frame. The frames it submits draw at `time_seconds`
-/// and leave every promotion on its natural lifecycle.
+/// and leave every promotion on its natural lifecycle. A session preloads again
+/// for a later view, at a time no earlier than the last.
 pub(crate) fn preload_capture_sh(
     world: &LevelWorld,
     renderer: &mut Renderer,
@@ -67,7 +68,11 @@ pub(crate) fn preload_capture_sh(
     // Like Settling, the preload waits on its whole view and presents nothing:
     // full demand on any path, and no miss counted.
     streaming.set_full_demand(true);
-    streaming.update_targets(view.planar.sh_visible_cells(main_cells), reach, 0.0)?;
+    streaming.update_targets(
+        view.planar.sh_visible_cells(main_cells),
+        reach,
+        f64::from(time_seconds),
+    )?;
     for _ in 0..frame_limit(world) {
         if streaming.unsettled_targets() == Some(0) {
             renderer.reset_capture_measurement_timing();

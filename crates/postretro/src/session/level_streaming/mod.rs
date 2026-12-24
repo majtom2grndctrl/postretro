@@ -22,12 +22,14 @@ use std::sync::{Arc, Weak};
 
 use anyhow::Result;
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
-use postretro_level_loader::{LightmapStreamManifest, ShDrainBatch};
+use postretro_level_loader::{LightmapStreamManifest, ShDrainBatch, ShStreamingMode};
 use postretro_stage_timing::StageFrame;
 use postretro_visibility::{VisibilityPath, VisibleCells};
 
+#[cfg(any(test, all(feature = "capture", feature = "observability")))]
+pub(crate) use drain_cap::PLAY_DRAIN_CAP_SEED_ENV;
 #[cfg(test)]
-pub(crate) use drain_cap::{PLAY_DRAIN_CAP_SEED_ENV, parse_cap_mib};
+pub(crate) use drain_cap::parse_cap_mib;
 #[cfg(any(test, feature = "dev-tools"))]
 pub(crate) use drain_cap::{PlayDrainCap, PlayDrainCapSource};
 pub(crate) use hooks::{PreparedLevelStreaming, prepare_level_streaming};
@@ -121,6 +123,8 @@ pub(crate) struct LevelStreaming {
     declined_lightmap: Option<Weak<LightmapStreamManifest>>,
     /// A probe source the level stopped streaming; weak, as the lightmap's.
     declined_probe: Option<Weak<postretro_level_loader::ReflectionProbeStreamSource>>,
+    /// How SH streams; `None` (play) is what the environment asks for.
+    sh_mode: Option<ShStreamingMode>,
     /// Where each issuer this owner spawns logs its busy time; `None` (play)
     /// times nothing. The walk measurement installs one.
     issuer_busy: Option<Arc<IssuerBusyLog>>,
@@ -135,6 +139,16 @@ pub(crate) struct LevelStreaming {
 }
 
 impl LevelStreaming {
+    /// Streams SH in `mode` whatever the environment asks for, and everything
+    /// under production's play drain cap.
+    #[cfg(all(feature = "capture", feature = "observability"))]
+    pub(crate) fn with_sh_mode(mode: ShStreamingMode) -> Self {
+        Self {
+            sh_mode: Some(mode),
+            ..Self::default()
+        }
+    }
+
     /// The level's lightmap session; `None` once the level declined it, even
     /// while the declined session stays parked for the rest of the level.
     pub(crate) fn lightmap(&self) -> Option<&LightmapStreamingSession> {

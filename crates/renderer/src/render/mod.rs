@@ -381,6 +381,7 @@ pub use reflection_probe_streaming::{
     ReflectionProbeDrainOutcome, ReflectionProbeDrainReport, ReflectionProbeInstall,
     ReflectionProbeLanded, ReflectionProbeStreamFailed,
 };
+pub use renderer_capture::ShLanding;
 #[cfg(feature = "dev-tools")]
 pub use renderer_playback::{
     PlaybackDrainCounters, PlaybackPoolCounters, PlaybackStepCounters, PlaybackStreamWait,

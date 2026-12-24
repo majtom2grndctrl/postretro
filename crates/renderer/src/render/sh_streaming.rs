@@ -15,13 +15,13 @@ use postretro_level_loader::{PreparedShCluster, ShDrainBatch, ShDrainOutcome, Sh
 use postretro_render_cpu::frame_uniforms::LightTermMask;
 use postretro_render_cpu::sh_depth_tiles::ProbeDepthTileReferences;
 
-use super::Renderer;
 use super::animated_direct_sh_compose::AnimatedDirectShDebugOverride;
 use super::direct_sh_compose::DirectShDebugOverride;
 use super::level_resource_set::LevelSetId;
 use super::renderer_types::{
     MAX_ANIMATED_BAKED_LIGHTS, PromotedBakedLightState, animated_baked_promotion_weight,
 };
+use super::{Renderer, ShLanding};
 
 mod allocator;
 mod chunk_check;
@@ -420,7 +420,7 @@ pub(super) struct ShResidencyState {
     /// The limits play drains run under (`drain_limits.rs`); tests set their
     /// own.
     limits: drain_limits::DrainLimits,
-    /// Capture's synchronous path drains with no limit, as Settling does.
+    /// A capture frame that lands whole drains with no limit, as Settling does.
     limits_off: bool,
     /// The waiting budget's level, carried from one play drain to the next
     /// (`waiting_budget.rs`).
@@ -485,6 +485,16 @@ impl ShResidencyState {
     /// at the following drain, never while the frame can still observe writes.
     fn grid_dimensions(&self) -> [u32; 3] {
         self.grid_dimensions
+    }
+
+    /// `AsPlay` puts back what a level's stream is created with.
+    fn set_capture_landing(&mut self, landing: ShLanding) {
+        use super::uploads::stream_landing::LandingPolicy;
+        self.set_landing_policy(match landing {
+            ShLanding::Whole => LandingPolicy::Synchronous,
+            ShLanding::AsPlay => LandingPolicy::BUILD_DEFAULT,
+        });
+        self.limits_off = landing == ShLanding::Whole;
     }
 
     /// Staging buffers this level's SH write stream has created, on the
@@ -637,17 +647,16 @@ impl Renderer {
         state.drain(device, queue, level.0, level.1, batch)
     }
 
-    /// Land every SH batch before the drain that asks for it returns:
-    /// capture's synchronous path. Play lands bounded and never waits.
-    pub(super) fn land_sh_synchronously(&mut self) {
+    /// How a capture frame's SH lands from its drain on. Each capture frame
+    /// says, so none inherits an earlier frame's choice; play never calls it.
+    pub(super) fn set_capture_sh_landing(&mut self, landing: ShLanding) {
         if let Some(state) = self
             .full
             .as_mut()
             .and_then(|full| full.level.as_mut())
             .and_then(|level| level.sh_streaming.as_mut())
         {
-            state.set_landing_policy(super::uploads::stream_landing::LandingPolicy::Synchronous);
-            state.limits_off = true;
+            state.set_capture_landing(landing);
         }
     }
 

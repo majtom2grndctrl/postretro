@@ -13,8 +13,13 @@ use crate::streaming::drain_budget::{
     SETTLING_INSTALL_DECODED_BYTES_PER_DRAIN,
 };
 
-/// The dev-tools slider's launch seed, in decoded MiB: the slider's unit.
-#[cfg(any(test, feature = "dev-tools"))]
+/// The dev-tools slider's launch seed, in decoded MiB: the slider's unit. A
+/// capture run names it in every build, to say that it is not read.
+#[cfg(any(
+    test,
+    feature = "dev-tools",
+    all(feature = "capture", feature = "observability")
+))]
 pub(crate) const PLAY_DRAIN_CAP_SEED_ENV: &str = "POSTRETRO_PLAY_DRAIN_CAP_MIB";
 
 #[cfg(any(test, feature = "dev-tools"))]

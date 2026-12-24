@@ -35,7 +35,9 @@ pub(crate) use driver::run_capture;
 // What a scripted capture run (`observability/capture_run`) shares with static
 // capture.
 #[cfg(feature = "observability")]
-pub(crate) use frame::{CaptureFrameInputs, CaptureView, render_readback};
+pub(crate) use frame::{
+    CaptureFrameInputs, CaptureView, read_back_frame, submit_frame, take_sh_drain_batch,
+};
 #[cfg(feature = "observability")]
 pub(crate) use lightmap::preload_view_lightmap;
 #[cfg(feature = "observability")]
@@ -47,7 +49,7 @@ pub(crate) use publish::{
 #[cfg(feature = "observability")]
 pub(crate) use setup::{capture_camera, capture_camera_at};
 #[cfg(feature = "observability")]
-pub(crate) use sh::{open_capture_sh, preload_capture_sh, require_capture_sh_mode};
+pub(crate) use sh::{open_capture_sh, preload_capture_sh};
 #[cfg(feature = "observability")]
 pub(crate) use view::{
     CameraPose, CaptureReflectionQuality, ViewError, validate_camera, validate_resolution,

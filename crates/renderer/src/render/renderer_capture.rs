@@ -4,6 +4,15 @@
 use super::*;
 use postretro_level_loader::ShDrainBatch;
 
+/// When the SH a capture frame drains becomes resident.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShLanding {
+    /// All of it, in the frame that drains it, however long that waits.
+    Whole,
+    /// As a windowed frame's does: a bounded amount a drain, never waited for.
+    AsPlay,
+}
+
 impl Renderer {
     /// Plain adapter identity retained for a capture measurement report.
     pub fn capture_measurement_adapter_identity(&self) -> &CaptureAdapterIdentity {
@@ -66,6 +75,7 @@ impl Renderer {
         animation_time_seconds: f32,
         clear_color: ClearColor,
         render_world: bool,
+        sh_landing: ShLanding,
         sh_drain_batch: ShDrainBatch,
     ) -> std::result::Result<
         ShDrainFrameResult<Option<CaptureGpuTimingWindow>>,
@@ -77,7 +87,7 @@ impl Renderer {
         self.commit_native_capture_extents();
         let cpu = std::rc::Rc::clone(&self.cpu_frame);
         let drain_scope = cpu.scope(super::cpu_stages::RenderStage::ShDrain);
-        self.land_sh_synchronously();
+        self.set_capture_sh_landing(sh_landing);
         let outcome = self.drain_sh_residency(sh_drain_batch)?;
         drop(drain_scope);
         let mut compose_submitted = false;
@@ -194,13 +204,14 @@ impl Renderer {
         clear_color: ClearColor,
         render_world: bool,
         first_person: FirstPersonPass,
+        sh_landing: ShLanding,
         sh_drain_batch: ShDrainBatch,
     ) -> std::result::Result<ShDrainFrameResult<Vec<u8>>, ShResidencyDrainError> {
         // The PNG frame is never folded into a CPU window, so its drain goes
         // untimed; clearing keeps a prior sample's stages from reading as its.
         self.cpu_frame.clear();
         self.commit_native_capture_extents();
-        self.land_sh_synchronously();
+        self.set_capture_sh_landing(sh_landing);
         let outcome = self.drain_sh_residency(sh_drain_batch)?;
         let frame = (|| -> Result<(Vec<u8>, bool)> {
             self.update_per_frame_uniforms(view_proj, camera_position, animation_time_seconds);

@@ -254,8 +254,8 @@ impl LightmapStreamingSession {
     /// first frame: reads them synchronously through the level's positional
     /// reader, hands them to `install` (the renderer's lightmap drain) as one
     /// batch, and applies its outcome. Blocks in `keep_missing` stay
-    /// targeted but unread. Call after a demand update and before this
-    /// session's first drain or read.
+    /// targeted but unread. Call after a demand update, as this session's
+    /// first drain or after another preload.
     ///
     /// A renderer error is returned as the typed
     /// [`LightmapResidencyDrainError`] (see [`RendererDrainFailure::of`]),

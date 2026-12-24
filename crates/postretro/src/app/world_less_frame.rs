@@ -12,8 +12,9 @@ use postretro_visibility::VisibleCells;
 use winit::event_loop::ActiveEventLoop;
 
 use crate::camera::RenderCamera;
+use crate::frame_loop::{StreamingView, stream_level};
 use crate::render_preparation::VisibleRenderPreparation;
-use crate::scene_presentation::{ViewWalk, prepare_view_at};
+use crate::scene_presentation::{BeforeDraws, ViewWalk, prepare_view_at};
 use crate::{App, cpu_timing, render};
 
 #[cfg(test)]
@@ -118,24 +119,17 @@ impl App {
         let streaming_cpu = postretro_stage_timing::StageFrame::<cpu_timing::StreamingStage>::new(
             self.cpu_timer.gate(),
         );
-        let streaming_step = session.level_streaming.run_step(
+        let streaming_step = stream_level(
+            &mut session.level_streaming,
             &mut session.sh_streaming,
-            world.sh_stream_manifest(),
             Some(world),
             renderer,
-            crate::session::level_streaming::StreamingFrame {
-                visible_cells: self
-                    .presentation
-                    .planar_render
-                    .drawn_cells(&visible_render.visible_cells),
-                main_visible_cells: &visible_render.visible_cells,
-                sh_visible_cells: self
-                    .presentation
-                    .planar_render
-                    .sh_visible_cells(&visible_render.visible_cells),
-                camera_cell: Some(visible_render.stats.camera_cell as usize),
-                path: visible_render.stats.path,
-                monotonic_seconds: self.presentation.script_time,
+            StreamingView {
+                scene: BeforeDraws {
+                    planar: &self.presentation.planar_render,
+                    visible: &visible_render,
+                    script_time: self.presentation.script_time,
+                },
                 settling: true,
                 cpu: &streaming_cpu,
             },

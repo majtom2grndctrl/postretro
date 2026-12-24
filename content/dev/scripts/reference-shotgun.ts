@@ -1,4 +1,4 @@
-import { activation, defineEntity, defineWeaponPlacement } from "postretro";
+import { activation, defineEntity, defineWeaponPlacement, glow } from "postretro";
 import { ballistic } from "./damage-types";
 
 const shotgunPlacement =  defineWeaponPlacement({
@@ -17,6 +17,21 @@ export const referenceShotgunEntity = defineEntity({
       spreadDegrees: 5,
       range: 64.0,
       primary: { trigger: "press", recoveryMs: 700.0, steps: [activation.shot()] },
+      // Hold alt-fire for one blast of up to triple damage.
+      secondary: {
+        trigger: "press",
+        recoveryMs: 700,
+        charge: { minMs: 150, fullMs: 1000 },
+        steps: [activation.shot({
+          scale: { damage: activation.charge.times(2).plus(1) },
+        })],
+      },
+      // Its blue panels face the player, so they show that blast charging: dim
+      // at rest, and at full charge as bright as the model authored them.
+      glow: glow.byCharge({
+        idle: { strength: 0.05 },
+        full: { strength: 1 },
+      }),
       resolution: "hitscan",
       viewmodel: "models/cyberpunk_weapons/shotgun/model.gltf",
       placement: shotgunPlacement,

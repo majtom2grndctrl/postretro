@@ -94,7 +94,7 @@ fn the_dev_weapons_and_warrior_show_their_glows_through_the_limiter() {
             ..
         })
     ));
-    let charged = stage.descriptor("reference_pistol").glow;
+    let charged = stage.descriptor("reference_shotgun").glow;
     assert!(matches!(
         charged,
         Some(WeaponGlowDescriptor::ByCharge { .. })

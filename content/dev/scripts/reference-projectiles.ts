@@ -118,7 +118,7 @@ export const referenceRocketEntity = defineEntity({
         kind: "ammo",
         type: "rockets",
         magazine: 4,
-        reserve: 20,
+        reserve: 400,
         reloadMs: 2500,
         reloadStyle: "magazine",
       },

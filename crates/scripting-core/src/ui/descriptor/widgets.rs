@@ -516,10 +516,11 @@ pub struct ValueTextCase {
     pub text: String,
 }
 
-/// Interactive slider (M13 Goal F, Task 4). Focusable; nav steps it captures
-/// (`captures_nav`, e.g. `["nav.left", "nav.right"]`) adjust its value by `step`
-/// within `[min, max]` and emit a `setState` write to the bound slot on the N+1
-/// frame. The slider renders a filled track, thumb, and current numeric value;
+/// Interactive slider (M13 Goal F, Task 4). Focusable. Nav it captures
+/// (`captures_nav`, e.g. `["nav.left", "nav.right"]`) steps its value by `step`,
+/// and a primary press or drag on its track sets it; both land on `min` plus whole
+/// steps, or `max`, and write the bound slot on the N+1 frame. Input never changes
+/// a local-cell bind. The slider renders a filled track, thumb, and current numeric value;
 /// an inline `label`, when supplied, is rendered beside that value. A
 /// `labelledBy` reference supplies the accessible name without duplicating it.
 ///

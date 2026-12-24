@@ -60,6 +60,15 @@ fn accessibility_is_offered(
             .any(|(tier, tree)| tier != ScopeTier::Engine && tree_offers_accessibility(tree))
 }
 
+/// Where a slider write goes, as `App::engine_slider_target` resolves it.
+enum EngineSliderTarget<'a> {
+    /// Not an engine-routed slider: the ordinary queued slot write.
+    Ordinary,
+    /// Engine-routed, but its tree closed since the export: dropped.
+    Stale,
+    Field(&'a str),
+}
+
 impl crate::session::Session {
     /// Re-evaluate the accessibility-entry check after the UI tree set or the
     /// frontend declaration changed.
@@ -120,11 +129,41 @@ impl App {
         }
     }
 
-    /// Route a focused slider's captured step to its field's step action when
-    /// the slider sits in an engine-tier tree and binds a readonly
-    /// `accessibility.*` slot. Returns `true` when routed; any other slider
-    /// takes the ordinary queued-step path, where the drain's slot write warns
-    /// and no-ops on a readonly slot.
+    /// Which `accessibility.*` field a slider write reaches directly: one bound to
+    /// a readonly numeric slot of the group, in an engine-tier tree that is still
+    /// the active tree. Any other slider takes the ordinary queued write, where
+    /// the drain warns and no-ops on a readonly slot.
+    fn engine_slider_target<'a>(
+        &self,
+        slot: &'a str,
+        owner: Option<&FocusRectOwner>,
+    ) -> EngineSliderTarget<'a> {
+        let Some(field) = slot.strip_prefix("accessibility.") else {
+            return EngineSliderTarget::Ordinary;
+        };
+        let Some(owner) = owner.filter(|owner| owner.tier == ScopeTier::Engine) else {
+            return EngineSliderTarget::Ordinary;
+        };
+        if !options::is_numeric_field(field) {
+            return EngineSliderTarget::Ordinary;
+        }
+        // Name and tier both: a same-named tree at another tier is not the tree
+        // that exported it.
+        let owner_is_active = self.session.as_ref().is_some_and(|session| {
+            session.modal_stack.active_name() == Some(owner.name.as_str())
+                && session.modal_stack.active_tier() == Some(owner.tier)
+        });
+        if !owner_is_active {
+            log::warn!(
+                "[UI] ignoring accessibility slider input for `{field}`: its tree is no longer the active tree"
+            );
+            return EngineSliderTarget::Stale;
+        }
+        EngineSliderTarget::Field(field)
+    }
+
+    /// Route a focused slider's captured step to its field's step action.
+    /// Returns `true` when handled here, `false` for an ordinary slider.
     pub(crate) fn route_engine_accessibility_slider(
         &mut self,
         slot: &str,
@@ -132,27 +171,11 @@ impl App {
         current: f32,
         next: f32,
     ) -> bool {
-        let Some(field) = slot.strip_prefix("accessibility.") else {
-            return false;
+        let field = match self.engine_slider_target(slot, owner) {
+            EngineSliderTarget::Ordinary => return false,
+            EngineSliderTarget::Stale => return true,
+            EngineSliderTarget::Field(field) => field,
         };
-        let engine_owned = owner.is_some_and(|owner| owner.tier == ScopeTier::Engine);
-        if !engine_owned || !options::is_numeric_field(field) {
-            return false;
-        }
-        // Name and tier both: a same-named tree at another tier is not the tree
-        // that exported it.
-        let owner_is_active = self.session.as_ref().is_some_and(|session| {
-            owner.is_some_and(|owner| {
-                session.modal_stack.active_name() == Some(owner.name.as_str())
-                    && session.modal_stack.active_tier() == Some(owner.tier)
-            })
-        });
-        if !owner_is_active {
-            log::warn!(
-                "[UI] ignoring accessibility slider step for `{field}`: its tree is no longer the active tree"
-            );
-            return true;
-        }
         let op = if next > current {
             "increase"
         } else if next < current {
@@ -161,6 +184,31 @@ impl App {
             return true;
         };
         self.apply_accessibility_field_action(op, field);
+        true
+    }
+
+    /// Set a dragged slider's field to `value`, through the same store write and
+    /// settled save as a step. No reserved action does this: only a drag on an
+    /// engine-tier slider sets a value. Returns `true` when handled here, `false`
+    /// for an ordinary slider.
+    pub(crate) fn set_engine_accessibility_slider(
+        &mut self,
+        slot: &str,
+        owner: Option<&FocusRectOwner>,
+        value: f32,
+    ) -> bool {
+        let field = match self.engine_slider_target(slot, owner) {
+            EngineSliderTarget::Ordinary => return false,
+            EngineSliderTarget::Stale => return true,
+            EngineSliderTarget::Field(field) => field,
+        };
+        if let Some(session) = self.session.as_mut()
+            && options::set_panel_value(&mut session.player_options, field, value)
+        {
+            session
+                .options_bridge
+                .schedule_save(session.settings_path.as_deref());
+        }
         true
     }
 

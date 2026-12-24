@@ -3,6 +3,7 @@
 // See: context/lib/ui.md §4.1 · context/lib/player_options.md §5
 
 use super::{PlayerOptions, keys};
+use crate::input::{slider_value, snap_to_step};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PanelOp {
@@ -151,6 +152,16 @@ pub(crate) fn is_numeric_field(field: &str) -> bool {
         .any(|f| f.name == field && matches!(f.kind, Kind::Numeric { .. }))
 }
 
+/// A numeric field's range and step, for the check against the panel's sliders.
+#[cfg(test)]
+pub(crate) fn numeric_field_range_and_step(field: &str) -> Option<((f32, f32), f32)> {
+    let entry = FIELDS.iter().find(|f| f.name == field)?;
+    match entry.kind {
+        Kind::Numeric { step, range, .. } => Some((range, step)),
+        _ => None,
+    }
+}
+
 /// Apply one field action to the store and mark the field player-written. The
 /// caller schedules the settled save; the options bridge projects and reseeds
 /// the slots on its next update, the same frame.
@@ -191,9 +202,8 @@ pub(crate) fn apply_panel_action(
             PanelOp::Increase | PanelOp::Decrease,
         ) => {
             let value = value(options);
-            let direction = if op == PanelOp::Increase { 1.0 } else { -1.0 };
-            // Snap to the step grid so repeated steps never drift.
-            let next = (((*value + direction * step) / step).round() * step).clamp(*min, *max);
+            let direction = if op == PanelOp::Increase { 1 } else { -1 };
+            let next = slider_value(*value, direction, *step, *min, *max);
             let changed = *value != next;
             *value = next;
             changed
@@ -202,6 +212,32 @@ pub(crate) fn apply_panel_action(
     };
     options.mark_written(entry.key);
     PanelActionOutcome::Written { changed }
+}
+
+/// Set a numeric field to `value`, snapped to its own step grid, and mark it
+/// player-written. Returns whether it changed; an unchanged value, a toggle or an
+/// unknown field writes nothing. The caller schedules the settled save, as for an
+/// action.
+pub(crate) fn set_panel_value(options: &mut PlayerOptions, field: &str, value: f32) -> bool {
+    let Some(entry) = FIELDS.iter().find(|f| f.name == field) else {
+        return false;
+    };
+    let Kind::Numeric {
+        step,
+        range: (min, max),
+        value: stored,
+    } = &entry.kind
+    else {
+        return false;
+    };
+    let next = snap_to_step(f64::from(value), *step, *min, *max);
+    let stored = stored(options);
+    if *stored == next {
+        return false;
+    }
+    *stored = next;
+    options.mark_written(entry.key);
+    true
 }
 
 #[cfg(test)]
@@ -252,6 +288,26 @@ mod tests {
             apply_panel_action(&mut options, "holdTimingScale", "increase");
         }
         assert_eq!(options.accessibility.hold_timing_scale, 3.0);
+    }
+
+    #[test]
+    fn setting_a_field_lands_on_its_grid_and_an_unchanged_value_writes_nothing() {
+        let mut options = PlayerOptions::default();
+        assert!(set_panel_value(&mut options, "sfxVolume", 0.52));
+        assert_eq!(options.accessibility.sfx_volume, 0.5);
+        assert!(set_panel_value(&mut options, "holdTimingScale", 9.0));
+        assert_eq!(options.accessibility.hold_timing_scale, 3.0);
+
+        let before = options.clone();
+        for (field, value) in [
+            ("sfxVolume", 0.51),
+            ("masterVolume", 1.0),
+            ("monoAudio", 1.0),
+            ("fov", 0.5),
+        ] {
+            assert!(!set_panel_value(&mut options, field, value), "{field}");
+        }
+        assert_eq!(options, before);
     }
 
     #[test]

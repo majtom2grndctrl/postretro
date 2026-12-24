@@ -1,6 +1,30 @@
 use super::*;
 use postretro_ui::tree::{FocusGroup, FocusKind, FocusNeighbors, FocusRect, RepeatPolicy};
 
+impl UiFocusEngine {
+    /// [`Self::advance`] for tests that mix no nav with pointer events: `clicks`
+    /// first, then `navs`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn tick(
+        &mut self,
+        active_key: Option<&str>,
+        rects: Option<&FocusRectList>,
+        navs: &[NavIntent],
+        cursor: Option<PointerPos>,
+        clicks: &[PointerPos],
+        mode: InputMode,
+        dt: f32,
+    ) -> FocusTickResult {
+        let press = |&pos| {
+            let primary = false;
+            FocusEvent::Pointer(PointerIntent::Press { pos, primary })
+        };
+        let navs = navs.iter().copied().map(FocusEvent::Nav);
+        let events: Vec<FocusEvent> = clicks.iter().map(press).chain(navs).collect();
+        self.advance(active_key, rects, &events, cursor, mode, dt)
+    }
+}
+
 fn rect(id: &str, r: [f32; 4], z: u32, group: Option<usize>) -> FocusRect {
     FocusRect {
         id: id.to_string(),
@@ -82,6 +106,7 @@ fn slider_interaction(captures: &[&str]) -> NodeInteraction {
         max: 1.0,
         step: 0.1,
         captures_nav: captures.iter().map(|s| s.to_string()).collect(),
+        track: [0.0, 0.0, 100.0, 10.0],
     }
 }
 
@@ -89,49 +114,45 @@ fn close(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-5
 }
 
-#[test]
-fn slider_captures_nav_steps_value_and_removes_captured_intents() {
-    // nav.right increases by step; the captured intent is removed so the focus
-    // engine never sees it (focus stays put). An uncaptured nav.down is retained.
-    let interaction = slider_interaction(&["nav.left", "nav.right"]);
-    let mut intents = vec![NavIntent::Right, NavIntent::Down];
-    let next = capture_slider_step(&interaction, &mut intents).map(|c| c.value_from(0.5));
-    assert!(close(next.unwrap(), 0.6), "right steps +step from 0.5");
-    assert_eq!(intents, vec![NavIntent::Down], "uncaptured intent retained");
+/// Focus a slider above a button, then press `navs` on one tick.
+fn press_on_slider(navs: &[NavIntent]) -> FocusTickResult {
+    let list = long_list(None, Some(slider_interaction(&["nav.left", "nav.right"])));
+    let mut fe = UiFocusEngine::new();
+    step(&mut fe, &list, &[], 0.0);
+    step(&mut fe, &list, navs, 0.0)
+}
+
+/// The net signed steps a tick queued, all on one slot.
+fn steps(result: &FocusTickResult) -> i32 {
+    let signed = |write: &SliderWrite| match write {
+        SliderWrite::Step(step) => step.steps,
+        SliderWrite::Set(set) => panic!("no drag here: {set:?}"),
+    };
+    result.slider_writes.iter().map(signed).sum()
 }
 
 #[test]
-fn slider_step_clamps_within_min_max() {
-    // Stepping down at the floor stays at min; stepping up at the ceiling stays
-    // at max — the value never escapes [min, max].
-    let interaction = slider_interaction(&["nav.left", "nav.right"]);
-    let mut down = vec![NavIntent::Left];
-    assert!(close(
-        capture_slider_step(&interaction, &mut down)
-            .map(|c| c.value_from(0.0))
-            .unwrap(),
-        0.0
-    ));
-    let mut up = vec![NavIntent::Right];
-    assert!(close(
-        capture_slider_step(&interaction, &mut up)
-            .map(|c| c.value_from(1.0))
-            .unwrap(),
-        1.0
-    ));
+fn a_slider_takes_the_nav_it_captures_and_leaves_the_rest_to_focus() {
+    let captured = press_on_slider(&[NavIntent::Right]);
+    assert_eq!((steps(&captured), focused_index(&captured)), (1, 0));
+    let SliderWrite::Step(step) = &captured.slider_writes[0] else {
+        panic!("a press steps");
+    };
+    assert_eq!(step.slot, "audio.master");
+    assert_eq!((step.step, step.min, step.max), (0.1, 0.0, 1.0));
+
+    let uncaptured = press_on_slider(&[NavIntent::Down]);
+    assert_eq!((steps(&uncaptured), focused_index(&uncaptured)), (0, 1));
+    let both = press_on_slider(&[NavIntent::Left, NavIntent::Down]);
+    assert_eq!((steps(&both), focused_index(&both)), (-1, 1));
 }
 
 #[test]
-fn slider_with_no_captured_intents_returns_none_and_leaves_intents() {
-    // A nav intent not in capturesNav is left for the focus engine and no step
-    // happens (returns None — no setState write).
-    let interaction = slider_interaction(&["nav.left", "nav.right"]);
-    let mut intents = vec![NavIntent::Down];
-    assert_eq!(
-        capture_slider_step(&interaction, &mut intents).map(|c| c.value_from(0.5)),
-        None
-    );
-    assert_eq!(intents, vec![NavIntent::Down]);
+fn one_ticks_presses_on_a_slider_net_out() {
+    let twice = press_on_slider(&[NavIntent::Right, NavIntent::Right]);
+    assert_eq!((steps(&twice), twice.slider_writes.len()), (2, 1));
+    let undone = press_on_slider(&[NavIntent::Right, NavIntent::Left]);
+    assert!(undone.slider_writes.is_empty(), "no write to clamp");
 }
 
 #[test]
@@ -155,9 +176,9 @@ fn pointer_mode_shows_cursor_hides_ring_and_focus_mode_is_the_complement() {
 
 #[test]
 fn confirm_and_click_both_report_activation_on_the_same_focused_node() {
-    // A gamepad confirm and a pointer click both surface as `confirmed=true`
-    // with the same focused node — the app fires that node's button `onPress`
-    // off this single flag, so confirm and click have an identical effect.
+    // A gamepad confirm and a pointer click both report an
+    // activation of the same focused node — the app fires that node's button
+    // `onPress` off it, so confirm and click have an identical effect.
     let list = linear_list(false, None);
 
     // Confirm path: focus a, confirm.
@@ -180,7 +201,7 @@ fn confirm_and_click_both_report_activation_on_the_same_focused_node() {
         InputMode::Focus,
         0.0,
     );
-    assert!(confirm.confirmed);
+    assert_eq!(confirm.activations, ["a"]);
     assert_eq!(confirm.focused.as_deref(), Some("a"));
 
     // Click path: a click on a's rect (pointer mode) focuses + activates it.
@@ -194,27 +215,12 @@ fn confirm_and_click_both_report_activation_on_the_same_focused_node() {
         InputMode::Pointer,
         0.0,
     );
-    assert!(click.confirmed, "a click also activates");
+    assert_eq!(click.activations, ["a"], "a click also activates");
     assert_eq!(
         click.focused.as_deref(),
         confirm.focused.as_deref(),
         "click and confirm activate the same focused node"
     );
-}
-
-#[test]
-fn button_interaction_never_captures_a_slider_step() {
-    // A non-Slider interaction returns None and never touches the intent list.
-    let interaction = NodeInteraction::Button {
-        on_press: "fire".to_string(),
-        repeat_on_hold: None,
-    };
-    let mut intents = vec![NavIntent::Right];
-    assert_eq!(
-        capture_slider_step(&interaction, &mut intents).map(|c| c.value_from(0.5)),
-        None
-    );
-    assert_eq!(intents, vec![NavIntent::Right]);
 }
 
 #[test]
@@ -565,7 +571,7 @@ fn confirm_and_cancel_without_repeat_on_hold_fire_exactly_once() {
         InputMode::Focus,
         0.0,
     );
-    assert!(r.confirmed, "confirm fires");
+    assert_eq!(r.activations, ["a"], "confirm fires");
     // Holding past the delay must NOT repeat confirm (no clock armed by it).
     let r = fe.tick(
         Some("t"),
@@ -576,7 +582,7 @@ fn confirm_and_cancel_without_repeat_on_hold_fire_exactly_once() {
         InputMode::Focus,
         1.0,
     );
-    assert!(!r.confirmed, "confirm never repeats");
+    assert!(r.activations.is_empty(), "confirm never repeats");
     let r = fe.tick(
         Some("t"),
         Some(&list),
@@ -651,7 +657,11 @@ fn click_resolves_to_topmost_z() {
         0.0,
     );
     assert_eq!(r.focused.as_deref(), Some("over"), "click hits topmost z");
-    assert!(r.confirmed, "a click also activates the hit node");
+    assert_eq!(
+        r.activations,
+        ["over"],
+        "a click also activates the hit node"
+    );
 }
 
 #[test]
@@ -770,7 +780,7 @@ fn button_list(repeat_on_hold: Option<RepeatPolicy>) -> FocusRectList {
 fn flagged_button_held_confirm_repeats_at_declared_delay_and_interval() {
     // A `repeatOnHold` button: a held confirm re-fires activation on the focus
     // engine's repeat timer — one fire on press, then after the initial delay,
-    // then each interval. Each fire surfaces as `confirmed` so the app re-fires
+    // then each interval. Each fire is one more activation, so the app re-fires
     // `on_press` through the single activation path.
     let mut fe = UiFocusEngine::new();
     let list = button_list(Some(RepeatPolicy {
@@ -797,7 +807,7 @@ fn flagged_button_held_confirm_repeats_at_declared_delay_and_interval() {
         InputMode::Focus,
         0.0,
     );
-    assert!(r.confirmed, "initial confirm fires");
+    assert_eq!(r.activations, ["bksp"], "initial confirm fires");
     // Hold 0.2s — under the 0.3s initial delay: no repeat yet.
     let r = fe.tick(
         Some("t"),
@@ -808,7 +818,10 @@ fn flagged_button_held_confirm_repeats_at_declared_delay_and_interval() {
         InputMode::Focus,
         0.2,
     );
-    assert!(!r.confirmed, "no repeat before the initial delay");
+    assert!(
+        r.activations.is_empty(),
+        "no repeat before the initial delay"
+    );
     // Another 0.15s -> 0.35s total, past the delay: first repeat fires.
     let r = fe.tick(
         Some("t"),
@@ -819,7 +832,11 @@ fn flagged_button_held_confirm_repeats_at_declared_delay_and_interval() {
         InputMode::Focus,
         0.15,
     );
-    assert!(r.confirmed, "first repeat after the initial delay");
+    assert_eq!(
+        r.activations,
+        ["bksp"],
+        "first repeat after the initial delay"
+    );
     // Another 0.1s == one interval: second repeat fires.
     let r = fe.tick(
         Some("t"),
@@ -830,7 +847,7 @@ fn flagged_button_held_confirm_repeats_at_declared_delay_and_interval() {
         InputMode::Focus,
         0.1,
     );
-    assert!(r.confirmed, "second repeat after one interval");
+    assert_eq!(r.activations, ["bksp"], "second repeat after one interval");
 }
 
 #[test]
@@ -857,7 +874,7 @@ fn unflagged_button_held_confirm_fires_once() {
         InputMode::Focus,
         0.0,
     );
-    assert!(r.confirmed, "confirm fires once on press");
+    assert_eq!(r.activations, ["bksp"], "confirm fires once on press");
     // Hold well past any plausible delay: no repeat (no clock armed).
     let r = fe.tick(
         Some("t"),
@@ -868,7 +885,10 @@ fn unflagged_button_held_confirm_fires_once() {
         InputMode::Focus,
         5.0,
     );
-    assert!(!r.confirmed, "an unflagged button never repeats");
+    assert!(
+        r.activations.is_empty(),
+        "an unflagged button never repeats"
+    );
 }
 
 #[test]
@@ -911,7 +931,10 @@ fn confirm_release_stops_the_activation_repeat() {
         InputMode::Focus,
         1.0,
     );
-    assert!(!r.confirmed, "release stops the activation-repeat");
+    assert!(
+        r.activations.is_empty(),
+        "release stops the activation-repeat"
+    );
 }
 
 // --- On-screen keyboard confirm flows through the focus engine
@@ -1030,7 +1053,11 @@ fn confirm_on_key_button_types_and_keeps_keyboard_open_then_done_commits() {
         InputMode::Focus,
         0.0,
     );
-    assert!(r.confirmed, "the confirm activates the focused key");
+    assert_eq!(
+        r.activations,
+        ["key_a"],
+        "the confirm activates the focused key"
+    );
     assert_eq!(r.focused.as_deref(), Some("key_a"));
     assert_eq!(
         focused_on_press(&list, r.focused.as_deref()),
@@ -1053,7 +1080,7 @@ fn confirm_on_key_button_types_and_keeps_keyboard_open_then_done_commits() {
         InputMode::Focus,
         0.0,
     );
-    assert!(r.confirmed);
+    assert_eq!(r.activations, ["done"]);
     assert_eq!(r.focused.as_deref(), Some("done"));
     assert_eq!(
         focused_on_press(&list, r.focused.as_deref()),
@@ -1400,7 +1427,7 @@ fn pointer_click_on_a_disabled_node_does_not_focus_or_activate_it() {
         "a click on a disabled node does not move focus to it"
     );
     assert!(
-        !r.confirmed,
+        r.activations.is_empty(),
         "a click on a disabled node does not activate (it falls through)"
     );
 }
@@ -1474,7 +1501,11 @@ fn click_falls_through_a_disabled_top_node_to_an_enabled_one_beneath() {
         Some("under"),
         "a disabled top node does not mask the enabled node beneath it"
     );
-    assert!(r.confirmed, "the fall-through enabled node activates");
+    assert_eq!(
+        r.activations,
+        ["under"],
+        "the fall-through enabled node activates"
+    );
 }
 
 #[test]
@@ -1801,20 +1832,18 @@ fn a_held_slider_repeats_its_step_and_accelerates_with_hold_time() {
     let mut fe = UiFocusEngine::new();
     let list = long_list(None, Some(slider_interaction(&["nav.right", "nav.left"])));
     step(&mut fe, &list, &[], 0.0);
-    // The press itself was captured and stepped by the app before the tick.
-    fe.arm_slider_repeat(&list, NavIntent::Right);
-    let mut steps = Vec::new();
+    step(&mut fe, &list, &[NavIntent::Right], 0.1);
+    let mut repeats = Vec::new();
     for _ in 0..40 {
         // 100 ms frames: one repeat per frame once the 400 ms delay passes.
         let r = step(&mut fe, &list, &[], 0.1);
         assert_eq!(focused_index(&r), 0, "a slider repeat never moves focus");
-        steps.push(r.slider_steps);
+        repeats.push(steps(&r));
     }
-    // The first tick is the press frame; the 400 ms delay runs from the next.
-    assert_eq!(&steps[..4], &[0, 0, 0, 0]);
-    assert!(steps[4..13].iter().all(|s| *s == 1), "{steps:?}");
-    assert!(steps[15..23].iter().all(|s| *s == 2), "{steps:?}");
-    assert!(steps[26..].iter().all(|s| *s == 4), "{steps:?}");
+    assert_eq!(&repeats[..3], &[0, 0, 0]);
+    assert!(repeats[3..12].iter().all(|s| *s == 1), "{repeats:?}");
+    assert!(repeats[14..22].iter().all(|s| *s == 2), "{repeats:?}");
+    assert!(repeats[25..].iter().all(|s| *s == 4), "{repeats:?}");
 }
 
 #[test]
@@ -1822,12 +1851,11 @@ fn a_held_slider_across_a_one_second_frame_steps_once() {
     let mut fe = UiFocusEngine::new();
     let list = long_list(None, Some(slider_interaction(&["nav.right", "nav.left"])));
     step(&mut fe, &list, &[], 0.0);
-    fe.arm_slider_repeat(&list, NavIntent::Left);
     // The press frame never advances the clock, however long it ran.
+    let r = step(&mut fe, &list, &[NavIntent::Left], 1.0);
+    assert_eq!(steps(&r), -1, "the press alone");
     let r = step(&mut fe, &list, &[], 1.0);
-    assert_eq!(r.slider_steps, 0);
-    let r = step(&mut fe, &list, &[], 1.0);
-    assert_eq!(r.slider_steps, -1);
+    assert_eq!(steps(&r), -1, "one repeat");
 }
 
 // A slider's held press repeats on the same frame a held directional press
@@ -1837,22 +1865,10 @@ fn a_slider_press_frame_does_not_advance_the_repeat_clock() {
     let mut fe = UiFocusEngine::new();
     let list = long_list(None, Some(slider_interaction(&["nav.right", "nav.left"])));
     step(&mut fe, &list, &[], 0.0);
-    fe.arm_slider_repeat(&list, NavIntent::Right);
-    assert_eq!(
-        step(&mut fe, &list, &[], 0.3).slider_steps,
-        0,
-        "press frame"
-    );
-    assert_eq!(
-        step(&mut fe, &list, &[], 0.3).slider_steps,
-        0,
-        "300 ms held"
-    );
-    assert_eq!(
-        step(&mut fe, &list, &[], 0.15).slider_steps,
-        1,
-        "450 ms held"
-    );
+    let mut held = |navs, dt| steps(&step(&mut fe, &list, navs, dt));
+    assert_eq!(held(&[NavIntent::Right], 0.3), 1, "press frame");
+    assert_eq!(held(&[], 0.3), 0, "300 ms held");
+    assert_eq!(held(&[], 0.15), 1, "450 ms held");
 }
 
 #[test]

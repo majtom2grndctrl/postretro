@@ -3185,7 +3185,8 @@ fn a_field_closed_another_way_is_dropped_with_its_text() {
     press(&mut view.app, "frontend.editPassword");
     press(&mut view.app, "kbAppend_h");
     view.app.session.as_mut().unwrap().modal_stack.pop();
-    run(&mut view.app, []);
+    // The next frame's text-entry step, with nothing typed.
+    assert!(!view.app.resolve_text_entry_intents(&[]));
     assert_eq!(
         slot(&view.app, "ui.textEntry"),
         Some(SlotValue::String(String::new())),

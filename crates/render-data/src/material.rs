@@ -31,11 +31,11 @@ pub struct TextureMaterial {
     pub translucent: bool,
 }
 
-/// The fade distance of a see-through texture, in metres: none any view
-/// reaches, so only the screen-space LOD fade flattens it. Finite, and small
-/// enough that the player's range multiplier leaves it finite, because the
-/// shader divides by a fraction of it.
-pub const SURFACE_DEPTH_SEE_THROUGH_FADE_METERS: f32 = 1.0e6;
+/// The fade distance of a cutout texture, in metres: none any view reaches, so
+/// only the screen-space LOD fade flattens it. Finite, and small enough that the
+/// player's range multiplier leaves it finite, because the shader divides by a
+/// fraction of it.
+pub const SURFACE_DEPTH_CUTOUT_FADE_METERS: f32 = 1.0e6;
 
 impl TextureMaterial {
     /// The default material, glowing nothing: a texture past the level's table.
@@ -53,22 +53,22 @@ impl TextureMaterial {
     /// see-through, its height map is cracks and etching, and they are cut one
     /// texel deep.
     ///
-    /// A see-through texture never fades by distance. Fading an opaque carve
-    /// moves shading by a texel or so. Fading a hole's walls uncovers what is
-    /// behind them, a whole hole at a time, and how far off that shows varies
-    /// with the gap, the depth and the slant. The LOD fade waits until the
-    /// texels themselves are small on screen, whatever those are.
+    /// A cutout never fades by distance. Fading an opaque or blended carve moves
+    /// shading by a texel or so. Fading a hole's walls uncovers what is behind
+    /// them, a whole hole at a time, and how far off that shows varies with the
+    /// gap, the depth and the slant. The LOD fade waits until the texels
+    /// themselves are small on screen, whatever those are.
     pub fn surface_depth(self) -> SurfaceDepth {
         let depth = if self.material == Material::Glass && self.translucent {
             Self::TRANSLUCENT_GLASS_DEPTH
         } else {
             self.material.surface_depth()
         };
-        if !depth.is_enabled() || !(self.cutout || self.translucent) {
+        if !depth.is_enabled() || !self.cutout {
             return depth;
         }
         SurfaceDepth {
-            fade_distance_meters: SURFACE_DEPTH_SEE_THROUGH_FADE_METERS,
+            fade_distance_meters: SURFACE_DEPTH_CUTOUT_FADE_METERS,
             ..depth
         }
     }
@@ -81,7 +81,7 @@ impl TextureMaterial {
         },
         quantize_levels: 1,
         max_steps: 32,
-        fade_distance_meters: SURFACE_DEPTH_SEE_THROUGH_FADE_METERS,
+        fade_distance_meters: 10.0,
     };
 }
 
@@ -733,7 +733,7 @@ mod tests {
                 depth_meters: 1.0,
                 quantize_levels: 1,
                 max_steps: 32,
-                fade_distance_meters: SURFACE_DEPTH_SEE_THROUGH_FADE_METERS,
+                fade_distance_meters: 10.0,
             }
         );
         assert_eq!(
@@ -747,10 +747,10 @@ mod tests {
         );
     }
 
-    // A see-through texture keeps its prefix's carve and never fades it by
-    // distance; an opaque one keeps its prefix's fade distance too.
+    // A cutout keeps its prefix's carve and never fades it by distance; an
+    // opaque or translucent texture keeps its prefix's fade distance too.
     #[test]
-    fn only_a_see_through_texture_drops_its_distance_fade() {
+    fn only_a_cutout_texture_drops_its_distance_fade() {
         for material in [
             Material::Metal,
             Material::Concrete,
@@ -769,12 +769,12 @@ mod tests {
             };
             let authored = material.surface_depth();
             assert_eq!(carve(false, false), authored, "{material:?}");
-            let see_through = SurfaceDepth {
-                fade_distance_meters: SURFACE_DEPTH_SEE_THROUGH_FADE_METERS,
+            assert_eq!(carve(false, true), authored, "{material:?}");
+            let unfaded = SurfaceDepth {
+                fade_distance_meters: SURFACE_DEPTH_CUTOUT_FADE_METERS,
                 ..authored
             };
-            assert_eq!(carve(true, false), see_through, "{material:?}");
-            assert_eq!(carve(false, true), see_through, "{material:?}");
+            assert_eq!(carve(true, false), unfaded, "{material:?}");
         }
     }
 

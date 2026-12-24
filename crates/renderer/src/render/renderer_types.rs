@@ -205,6 +205,8 @@ pub(crate) struct GpuMaterial {
     pub(super) bind_group: wgpu::BindGroup,
     pub(super) uniform_buffer: GpuBuffer,
     pub(super) uniform_plan: postretro_render_cpu::material_plan::MaterialUniformPlan,
+    /// Whether any Surface Depth level marches it, kept from the bind.
+    pub(super) can_march: bool,
     /// The Surface Depth tier the material was built at (tests); a live
     /// rewrite does not update it.
     #[cfg(test)]
@@ -217,6 +219,7 @@ impl From<super::material_plan::MaterialBinding> for GpuMaterial {
             bind_group: binding.bind_group,
             uniform_buffer: binding.uniform_buffer,
             uniform_plan: binding.uniform_plan,
+            can_march: binding.can_march,
             #[cfg(test)]
             built_at: binding.built_at,
         }

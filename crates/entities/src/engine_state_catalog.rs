@@ -487,8 +487,7 @@ const QUALITY_VALUES: &[&str] = &["low", "medium", "high"];
 /// Surface Depth: Off draws every height map flat, and each level above it
 /// keeps the depth visible farther off. No level changes how deep it carves.
 /// See `context/lib/player_options.md` §4.
-const SURFACE_DEPTH_QUALITY_VALUES: &[&str] =
-    &["off", "low", "medium", "high", "very_high", "ultra"];
+const SURFACE_DEPTH_QUALITY_VALUES: &[&str] = &["off", "low", "high"];
 /// Fluid reflections: Off removes both reflection layers, Low keeps the probe
 /// term alone, and medium and above add the screen-space layer by each tier's
 /// preset. The player picks cost only; the author owns the style.
@@ -1373,7 +1372,7 @@ const BUILTIN_ENGINE_STATE: &[EngineStateCatalogEntry<'static>] = &[
         value_type: EngineStateValueType::Enum {
             values: SURFACE_DEPTH_QUALITY_VALUES,
         },
-        default: EngineStateDefault::Enum("high"),
+        default: EngineStateDefault::Enum("low"),
         range: None,
         persist: false,
         capability: EngineStateCapability::Writable,

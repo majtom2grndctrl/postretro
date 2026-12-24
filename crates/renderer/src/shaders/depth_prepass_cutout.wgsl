@@ -3,9 +3,10 @@
 // testing `Equal`, never shades it and draws no `discard` of its own.
 // See: context/lib/rendering_pipeline.md §7.2, §7.3 (Surface Depth)
 //
-// Composed with `material_shading.wgsl` (the shared texel reconstruction) and
-// `surface_depth.wgsl` (forward's march). Opaque buckets keep
-// `depth_prepass.wgsl` and run no fragment stage.
+// Composed with `material_shading.wgsl` (the shared texel reconstruction),
+// `surface_depth.wgsl` (forward's march) and `cutout_fill.wgsl` (the far holes
+// that are drawn shut). Opaque buckets keep `depth_prepass.wgsl` and run no
+// fragment stage.
 
 struct Uniforms {
     // The leading fields of forward's group 0; a larger buffer may be bound.
@@ -89,9 +90,10 @@ fn sample_post_retro(tex: texture_2d<f32>, samp: sampler, uv: vec2<f32>,
 
 @fragment
 fn fs_main(in: VertexOutput) {
-    // The head of forward's `forward_shade`, statement for statement, down to
-    // `shade_uv`: the cut reads the texel forward will shade. A flat material,
-    // or Surface Depth at Off, returns `in.uv` from the march's first test.
+    // The head of `forward_shade` in forward's cutout copy, statement for
+    // statement, down to `shade_uv`: the cut reads the texel forward will shade.
+    // A flat material, or Surface Depth at Off, returns `in.uv` from the march's
+    // first test.
     let ddx = dpdx(in.uv);
     let ddy = dpdy(in.uv);
     let ddx_world = dpdx(in.world_position);
@@ -103,7 +105,11 @@ fn fs_main(in: VertexOutput) {
     let view_distance = length(view_vector);
     let V = normalize(view_vector);
 
+    // The march fades by the fill, so its cutout form takes it first
+    // (`render/cutout_fill.rs`).
+    let cutout = cutout_fill(ddx, ddy, ddx_world, ddy_world, mesh_n, V, view_distance);
     let depth = surface_depth_resolve(
+        cutout.amount,
         in.uv,
         in.world_position,
         mesh_n,
@@ -116,7 +122,11 @@ fn fs_main(in: VertexOutput) {
     );
     let shade_uv = depth.uv;
 
-    if sample_post_retro(base_texture, aniso_sampler, shade_uv, ddx, ddy).a < 0.5 {
+    // A hole its walls close is kept whole. Past a few texels a pixel the
+    // filtered alpha averages bars with holes, so it would cut a ray that struck
+    // a wall.
+    if cutout.amount <= 0.0
+        && sample_post_retro(base_texture, aniso_sampler, shade_uv, ddx, ddy).a < 0.5 {
         discard;
     }
 }

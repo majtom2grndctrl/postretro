@@ -9,6 +9,7 @@ mod bloom;
 mod bloom_profile;
 pub mod cpu_stages;
 pub(crate) mod cutout_depth;
+pub(crate) mod cutout_fill;
 #[cfg(feature = "dev-tools")]
 mod debug_lines;
 #[cfg(feature = "dev-tools")]
@@ -103,6 +104,8 @@ mod animated_atlas_parity_test;
 pub(crate) mod composed_tiles;
 #[cfg(test)]
 mod curve_eval_test;
+#[cfg(test)]
+mod cutout_fill_frame_test;
 #[cfg(test)]
 mod cutout_frame_test;
 #[cfg(test)]

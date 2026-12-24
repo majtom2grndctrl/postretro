@@ -214,6 +214,7 @@ impl UploadSlot {
             &[],
             &Default::default(),
             std::path::Path::new("upload-test-no-prm-root"),
+            &[],
         );
         self.submit(|builder| builder.textures(empty, Vec::new()));
     }

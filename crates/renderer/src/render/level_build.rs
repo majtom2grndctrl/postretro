@@ -19,6 +19,7 @@ use postretro_render_cpu::surface_depth::SurfaceDepthTier;
 use postretro_render_cpu::texture_prep::{PreparedModelMaterials, PreparedWorldTextures};
 use postretro_render_data::material::TextureMaterial;
 
+use super::cutout_fill::CutoutFillPipelines;
 use super::fluid_surface::FluidLevelLayout;
 use super::fog_pass::FogTargetLayout;
 use super::glossy_overlay::GlossyLevelLayout;
@@ -127,6 +128,8 @@ pub(in crate::render) struct LevelBuildContext {
     pub(in crate::render) fluid: FluidLevelLayout,
     pub(in crate::render) reflection_probes: ReflectionProbeLevelLayout,
     pub(in crate::render) glossy: GlossyLevelLayout,
+    /// The renderer's own: a build adds the pipelines its cutouts need.
+    pub(in crate::render) cutout_fill: Arc<CutoutFillPipelines>,
     pub(in crate::render) mirror: PlanarMirrorLayout,
     pub(in crate::render) scene: LevelBuildSceneTargets,
     /// The renderer's add-only sampler maps as they were: the build creates
@@ -210,6 +213,7 @@ impl Renderer {
             fluid: full.fluid_surface.level_layout(),
             reflection_probes: full.reflection_probe_sums.level_layout(),
             glossy: full.glossy_overlay.level_layout(),
+            cutout_fill: Arc::clone(&full.cutout_fill),
             mirror: full.planar_reflection.mirror_layout(),
             scene: LevelBuildSceneTargets {
                 extent: scene_extent,
@@ -849,6 +853,11 @@ impl LevelSetBuilder {
                 }),
             };
             set.install_textures(textures);
+            // A cancelled load compiles nothing; the lock is not held over it.
+            if shared.state().ended() {
+                return Ok(PartDone::Skipped);
+            }
+            shared.context.cutout_fill.prepare(&upload.device, &set);
             let mut state = shared.state();
             if state.ended() {
                 // A cancel landed while the set was joined: it drops here.

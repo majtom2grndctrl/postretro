@@ -103,6 +103,7 @@ fn march_fields(max_steps: u32, base_mip: u32, has_depth: bool, budget: u32) -> 
         base_mip,
         has_depth,
         shadow_light_budget: budget,
+        cutout: CutoutClosing::NONE,
     }
 }
 
@@ -1989,7 +1990,8 @@ fn lod_fade_flattens_once_texels_go_sub_pixel() {
         surface_depth_lod_fade(SURFACE_DEPTH_FADE_LOD_START + SURFACE_DEPTH_FADE_LOD_RANGE),
         0.0
     );
-    assert!((surface_depth_lod_fade(2.0) - 0.5).abs() < 1e-6);
+    // Gone by 2.8 texels a pixel, half gone a little before two.
+    assert!((surface_depth_lod_fade(0.875) - 0.5).abs() < 1e-6);
 }
 
 #[test]

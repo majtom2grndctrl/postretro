@@ -28,11 +28,40 @@ Positions are map units.
 | 3 | 1408 to 1920 | A cracked pane at y 352, and a lamp that slides along it and back | Crack walls catch the light and lose it again as it passes. You can walk round behind |
 | 4 | 1952 to 2464 | A fence and an opaque wall of one size side by side at y 336, before a sliding lamp at the north end | On the south wall and the floor before it, the opaque wall's shadow slides. The fence has none |
 | 5 | 2496 to 3008 | A teal pane and an amber pane in line along x at y 352 to 480; a glass tank half full of water at the south | The near tint lies over the far one from either end. From above the tank and beside it, water and far glass do not flicker as you move |
-| 6 | 3040 to 3936 | A pool under a bridge, a glass railing across it at x 3440, two balconies over the water west of the railing | The railing draws over the water beyond it from the balconies and from the far bank. North of the bridge its foot is level with the water, south of it the foot hangs clear |
+| 6 | 3040 to 3936 | A pool under a bridge, a glass railing across it at x 3440, two balconies over the water west of the railing. The east wall north of the door has height maps: corrugated metal to y 272, carved concrete after it | The railing draws over the water beyond it from the balconies and from the far bank. North of the bridge its foot is level with the water, south of it the foot hangs clear. For the east wall, see below |
 | 7 | 3968 to 4576 | Two shut booths with a rifle trooper in each. The first is behind glass that stops shots, the second, past the wing wall, behind glass that passes them (`shots = "pass"`, green) | The first trooper follows you and never fires; your pistol, plasma and rockets stop on the glass. It may still play its firing pose, with no shot. The second trooper trades fire with you |
-| 8 | 4608 to 5888 | An arena with three rifle troopers beyond a divider at x 5248: fence to y 440, glass from 456 to 736, open past 752 | Both sides fight through the fence, splash included. Stand behind the glass part: nobody fires through it, and they move until they have a line through the fence or the gap |
+| 8 | 4608 to 5888 | An arena with three rifle troopers beyond a divider at x 5248: fence to y 440, glass from 456 to 736, open past 752 | Both sides fight through the fence, splash included. Stand behind the glass part: nobody fires through it, and they move until they have a line through the fence or the gap. The north wall is height-mapped corrugated metal: see below |
 
 The two lamps are the only movers, and both wear an opaque texture.
+
+## Comparing Surface Depth Low and High
+
+Surface Depth, in the graphics options, sets how far off relief is still drawn.
+It applies live, so stand still and switch. Two opaque textures here have height
+maps:
+
+| Texture | Low draws it to | High draws it to |
+|---|---|---|
+| Carved concrete, big blocks | about 42 m | about 140 m |
+| Corrugated metal, narrow ribs | about 30 m | about 100 m |
+
+Each flattens gradually over the last quarter of its reach. Positions are map
+units; the eye is about 60 above the floor.
+
+| Stand | Look | What you see |
+|---|---|---|
+| Room 4, at (2000, 256) | East through the doorways, at the far wall 49 m off | Low: both halves flat. High: both carved |
+| Catwalk west ledge, at (128, 256) | East, at the same wall 97 m off | Only High carves the concrete. The metal is nearly flat on both |
+| Arena, at (4624, 640) | East along the north wall, which runs out to 33 m | Low: the ribs fade from about 22 m (x 5470) and are gone past 30 m (x 5780). High: they start to fade at about the same place, because at this slant their texels get small on screen, but more slowly: a trace is left at the corner |
+
+Seen square on from far away, as the far wall is, relief shows as darker
+grooves rather than as depth. The arena wall is the one seen at a slant, where
+the ribs have visible sides. The arena spot is out from behind the baffle, so
+deal with the troopers first.
+
+To see both textures close up, walk to the far wall from the pool's far bank, or
+to the arena's north wall. Walking east from the catwalk on Low, the far wall's
+concrete starts to carve about 42 m out, in room 4.
 
 ## The catwalk's two rails
 

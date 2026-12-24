@@ -492,9 +492,12 @@ fn the_floor_march_starts_from_the_probe_terms_point_and_writes_premultiplied() 
          letuv=glossy_overlay_depth(in,d,true).uv;\
          returnsample_post_retro(base_texture,aniso_sampler,uv,d.ddx,d.ddy).a<0.5;}"
     );
+    // The pre-pass's test takes the fill with it; the march's cutout copy
+    // follows (`cutout_fill_tests.rs`).
     assert!(
         squashed(include_str!("../shaders/depth_prepass_cutout.wgsl")).contains(
-            "ifsample_post_retro(base_texture,aniso_sampler,shade_uv,ddx,ddy).a<0.5{discard;}"
+            "ifcutout.amount<=0.0&&\
+             sample_post_retro(base_texture,aniso_sampler,shade_uv,ddx,ddy).a<0.5{discard;}"
         )
     );
     for (entry, pixel) in [("fs_pixel_cut", "true"), ("fs_smooth_cut", "false")] {

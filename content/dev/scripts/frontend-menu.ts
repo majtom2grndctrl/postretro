@@ -1057,10 +1057,7 @@ const RENDER_RESOLUTION_CHOICES = [
 const SURFACE_DEPTH_QUALITY_CHOICES = [
   { value: "off", id: "optionsSurfaceDepthOff", label: "OFF" },
   { value: "low", id: "optionsSurfaceDepthLow", label: "LOW" },
-  { value: "medium", id: "optionsSurfaceDepthMedium", label: "MEDIUM" },
   { value: "high", id: "optionsSurfaceDepthHigh", label: "HIGH" },
-  { value: "very_high", id: "optionsSurfaceDepthVeryHigh", label: "VERY HIGH" },
-  { value: "ultra", id: "optionsSurfaceDepthUltra", label: "ULTRA" },
 ] as const;
 
 /// Fluid reflection tiers, cheapest first: off, the probe term alone (low),

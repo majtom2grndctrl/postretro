@@ -83,6 +83,10 @@ pub struct MaterialUniformPlan {
     /// build picks the base mip's band and quantizes it, where the level count
     /// is.
     pub surface_relief: crate::surface_depth::SurfaceReliefLevels,
+    /// The slots' holes, measured at load by
+    /// [`crate::surface_depth::CutoutHoles::measure`]. Set only for a cutout:
+    /// other textures keep low alpha that cuts nothing.
+    pub cutout_holes: crate::surface_depth::CutoutHoles,
 }
 
 impl MaterialUniformPlan {
@@ -105,6 +109,7 @@ impl MaterialUniformPlan {
             specular_mip_count,
             requested_base_mip: crate::surface_depth::SURFACE_DEPTH_RESIDENT_BASE_MIP,
             surface_relief,
+            cutout_holes: crate::surface_depth::CutoutHoles::NONE,
         }
     }
 
@@ -122,6 +127,7 @@ impl MaterialUniformPlan {
             self.requested_base_mip,
             self.surface_relief,
         )
+        .with_cutout(self.cutout_holes)
     }
 
     /// Whether the shader can march this material at any switch state: its
@@ -452,11 +458,11 @@ mod material_uniform_tests {
         }
     }
 
-    // Every level leaves a see-through texture whole at any distance a view
-    // reaches, and the fade stays a number: the shader divides by a fraction of
-    // the uploaded distance.
+    // Every level leaves a cutout whole at any distance a view reaches, and the
+    // fade stays a number: the shader divides by a fraction of the uploaded
+    // distance.
     #[test]
-    fn no_range_brings_a_see_through_texture_into_its_distance_fade() {
+    fn no_range_brings_a_cutout_texture_into_its_distance_fade() {
         let plan = MaterialUniformPlan {
             surface_depth: TextureMaterial {
                 material: Material::Grate,
@@ -466,7 +472,7 @@ mod material_uniform_tests {
             .surface_depth(),
             ..MaterialUniformPlan::new(Material::Grate, 0.0, true, 11, STONES)
         };
-        for range in [0.25, 1.0, 7.5] {
+        for range in [0.25, 1.0, 10.0] {
             let bytes = plan.uniform_bytes(at_range(SurfaceDepthQuality::On, range));
             for distance in [0.0, 100.0, 10_000.0] {
                 assert_eq!(
@@ -476,6 +482,48 @@ mod material_uniform_tests {
                 );
             }
         }
+    }
+
+    /// A plan's holes are in its word, and in nothing else: not at Off, and not
+    /// in whether it marches, which picks its pipeline.
+    #[test]
+    fn cutout_holes_reach_the_word_at_on_alone() {
+        use crate::surface_depth::{CutoutHoles, unpack_surface_depth_march};
+        let open = MaterialUniformPlan::new(Material::Grate, 0.0, true, 11, STONES);
+        let plan = MaterialUniformPlan {
+            cutout_holes: CutoutHoles {
+                extent: [5, 5],
+                bar_floor: 1.0 / 3.0,
+                hole_floor: -1.0,
+                coverage: 0.6,
+            },
+            ..open
+        };
+        assert!(plan.can_march() && open.can_march());
+        let on = plan.uniform_bytes(SurfaceDepthQuality::On);
+        let word = u32::from_le_bytes(on[28..32].try_into().unwrap());
+        assert_eq!(
+            unpack_surface_depth_march(word).cutout.reach_half_texels,
+            [8, 8]
+        );
+        // The word is all the holes reach.
+        assert_eq!(on[..28], open.uniform_bytes(SurfaceDepthQuality::On)[..28]);
+        assert_eq!(
+            plan.uniform_bytes(SurfaceDepthQuality::Off),
+            open.uniform_bytes(SurfaceDepthQuality::Off)
+        );
+        // No surface map: no wall to close a hole with.
+        let unmapped = MaterialUniformPlan {
+            specular_is_surface_map: false,
+            ..plan
+        };
+        assert!(!unmapped.can_march());
+        assert_eq!(
+            unmapped
+                .surface_depth_uniform(SurfaceDepthQuality::On)
+                .march_word(),
+            0
+        );
     }
 
     #[test]

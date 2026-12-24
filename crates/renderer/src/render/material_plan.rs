@@ -5,7 +5,7 @@ use super::*;
 use crate::render::gpu_create::GpuCreate;
 use crate::render::{GpuBuffer, GpuDevice};
 use postretro_render_cpu::material_plan::{MaterialUniformPlan, mip_lod_max_clamp};
-use postretro_render_cpu::surface_depth::SurfaceDepthTier;
+use postretro_render_cpu::surface_depth::{CutoutHoles, SurfaceDepthTier};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct MipSamplerFiltering {
@@ -111,7 +111,7 @@ pub(crate) fn specular_slot_is_surface_map(format: wgpu::TextureFormat) -> bool 
 /// its format (has-depth), its uploaded mip count (the base-mip clamp) and its
 /// measured relief. [`build_material_bind_group`] plans every material here.
 /// The carve is the texture's, not the prefix's: a translucent pane has its
-/// own, and a see-through texture has no distance fade.
+/// own, and a cutout has no distance fade.
 pub(crate) fn material_uniform_plan(
     material: TextureMaterial,
     specular_format: wgpu::TextureFormat,
@@ -146,6 +146,10 @@ pub(crate) struct MaterialBinding {
     pub(crate) bind_group: wgpu::BindGroup,
     pub(crate) uniform_buffer: GpuBuffer,
     pub(crate) uniform_plan: MaterialUniformPlan,
+    /// `uniform_plan`'s [`MaterialUniformPlan::can_march`], which resolves a
+    /// whole uniform and does not change with the player's level. Passes ask it
+    /// per bucket per frame.
+    pub(crate) can_march: bool,
     /// The Surface Depth tier the uniform was packed at (tests).
     #[cfg(test)]
     pub(crate) built_at: SurfaceDepthTier,
@@ -173,13 +177,21 @@ pub(crate) fn build_material_bind_group(
     //
     // Both facts are recorded in the retained plan rather than folded away, so
     // a later quality rewrite re-derives from the same loaded truth.
-    let uniform_plan = material_uniform_plan(
-        material,
-        loaded.specular_texture.format(),
-        loaded.specular_texture.mip_level_count(),
-        // Measured at load from the bytes uploaded to that slot, every mip.
-        loaded.surface_relief,
-    );
+    let uniform_plan = MaterialUniformPlan {
+        // Only a cutout's low alpha is a hole; glass keeps low alpha too.
+        cutout_holes: if material.cutout {
+            loaded.cutout_holes
+        } else {
+            CutoutHoles::NONE
+        },
+        ..material_uniform_plan(
+            material,
+            loaded.specular_texture.format(),
+            loaded.specular_texture.mip_level_count(),
+            // Measured at load from the bytes uploaded to that slot, every mip.
+            loaded.surface_relief,
+        )
+    };
     if uniform_plan.specular_is_surface_map {
         // Report what the uniform packs, not a re-derivation of it: a flat
         // prefix, an empty band or the switch at `Off` packs no band at all.
@@ -266,6 +278,7 @@ pub(crate) fn build_material_bind_group_with_plan(
         bind_group,
         uniform_buffer,
         uniform_plan,
+        can_march: uniform_plan.can_march(),
         #[cfg(test)]
         built_at: surface_depth,
     }

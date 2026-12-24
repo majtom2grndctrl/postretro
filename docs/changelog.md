@@ -64,9 +64,8 @@ someone holding the previous version's bundle takes.
    open a leak. See "Fences, Grates and Glass" in `docs/level_design.md`.
 10. **Rename the Surface Depth value in an options menu of your own.**
     `options.surfaceDepthQuality` no longer takes `"on"`. Its values are now
-    `"off"`, `"low"`, `"medium"`, `"high"`, `"very_high"` and `"ultra"`, and
-    `"high"` is the default. Write and compare `"high"` where you had `"on"`,
-    or offer all six.
+    `"off"`, `"low"` and `"high"`, and `"low"` is the default. Write and
+    compare `"low"` where you had `"on"`, or offer all three.
 
 ### Added
 
@@ -77,6 +76,11 @@ someone holding the previous version's bundle takes.
   change either rule for a texture. Light passes both, and bodies stop at both. On a
   moving brush either still draws solid and stops everything, and the build
   warns. See "Fences, Grates and Glass" in `docs/level_design.md`.
+- Far grates hold still. A fence or grate with a height map, seen at a slant from
+  far off, is drawn with its holes shut in one even shade, but only where its own
+  walls would hide what is behind them. Seen square on, its holes stay open at any
+  distance. A grate with no height map is never filled. See "Depth in holes and
+  cracks" in `docs/level_design.md`.
 - The first-person weapon moves. It lowers and raises on a switch, and lowers
   while a climb blocks fire, with nothing to author. `viewmodelMotion` on a
   weapon and `defaultViewmodelMotion` in `defineMod`, built with
@@ -210,14 +214,14 @@ someone holding the previous version's bundle takes.
   stores and the `player.*` values a HUD binds to, after the last tick. Set
   `"slots": false` in the runspec's `dump` to leave it out. See
   `docs/agent-runs.md`.
-- Surface Depth levels: the player's Surface Depth option is now Off, Low,
-  Medium, High, Very High or Ultra, where it was Off or On. Each says how far
-  off height maps keep their depth, from 1 to 7.5 times each material's own
-  fade distance. It starts at High, 2.5 times, so height maps now show depth
-  farther off than before. The holes of a fence and the cracks in glass keep
-  their depth at every level but Off, until their texels are too small on
-  screen to show it. A saved `on` loads as High. A capture scene takes
-  `surface_depth_range`, a number from 0.25 to 7.5, and without it renders at
+- Surface Depth levels: the player's Surface Depth option is now Off, Low or
+  High, where it was Off or On. Low and High say how far off height maps keep
+  their depth: 3 and 10 times each material's own fade distance. It starts at
+  Low, so height maps now show depth three times as far off as before. The
+  holes of a fence keep their depth at both levels, until their texels are too
+  small on screen to show it; the entry on far grates says what happens then. A
+  saved `on` loads as Low. A capture scene takes
+  `surface_depth_range`, a number from 0.25 to 10, and without it renders at
   1, as before. See "The player's settings" in `docs/level_design.md`.
 
 ### Changed
@@ -260,6 +264,11 @@ someone holding the previous version's bundle takes.
   whose NPCs use equipment sets or factions, since those now take effect (see
   Fixed, below). Entity ids move up by the number of lights in the map. Record
   any dump you compare against again.
+- Relief from height maps on solid walls, floors and glass flattens sooner where
+  its texels get small on screen, so distant fine textures no longer crawl as the
+  camera moves. It starts to go at about 1.2 texels to a screen pixel and is gone
+  by about 2.8, where it went from 2 to 8 before. The holes of a fence keep their
+  old range. See "The player's settings" in `docs/level_design.md`.
 
 ### Fixed
 

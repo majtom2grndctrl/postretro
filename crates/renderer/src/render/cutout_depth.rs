@@ -6,13 +6,17 @@ use super::*;
 use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
 
-pub(crate) const CUTOUT_DEPTH_SHADER_SOURCE: &str = concat!(
-    include_str!("../shaders/depth_prepass_cutout.wgsl"),
-    "\n",
-    include_str!("../shaders/material_shading.wgsl"),
-    "\n",
-    include_str!("../shaders/surface_depth.wgsl"),
-);
+/// The sweep's shader. It marches and fills through the text forward's cutout
+/// copy does, so the two agree on what each pixel struck.
+pub(crate) fn cutout_depth_shader_source() -> String {
+    cutout_fill::cutout_march_source(concat!(
+        include_str!("../shaders/depth_prepass_cutout.wgsl"),
+        "\n",
+        include_str!("../shaders/material_shading.wgsl"),
+        "\n",
+        include_str!("../shaders/surface_depth.wgsl"),
+    ))
+}
 
 /// The sweep's pipeline: the vertex-only pre-pass's depth and raster state,
 /// with the material group bound and a fragment stage that drops holes.
@@ -25,7 +29,7 @@ pub(in crate::render) fn build_cutout_depth_pipeline(
         device,
         uniform_bind_group_layout,
         texture_bind_group_layout,
-        CUTOUT_DEPTH_SHADER_SOURCE,
+        &cutout_depth_shader_source(),
     )
 }
 

@@ -180,7 +180,7 @@ impl Renderer {
             .as_mut()
             .expect("renderer full-init must complete before full-ready paths run");
         // This main-thread build is the oracle: it may wait for the
-        // renderer's one pipeline build, and builds no pipeline itself.
+        // renderer's one pipeline build, and builds none of those itself.
         let pipelines = full.install_pipelines.wait_for_oracle();
         let mut level = build_level_set_core(
             &context,
@@ -208,6 +208,7 @@ impl Renderer {
             }
         };
         level.install_textures(textures);
+        context.cutout_fill.prepare(&context.device, &level);
         level.samplers.absorb(&mut full.pending_samplers);
         level.models = std::mem::take(&mut full.pending_models);
         level.models.retag_set_rows(level.id.lifetime());

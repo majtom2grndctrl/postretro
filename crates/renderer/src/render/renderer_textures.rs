@@ -49,6 +49,7 @@ impl Renderer {
             texture_names,
             texture_cache_keys,
             prm_cache_root,
+            texture_materials,
         );
         bind_loaded_textures(
             device,

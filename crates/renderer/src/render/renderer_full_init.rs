@@ -181,6 +181,7 @@ pub(crate) fn build_full_renderer(
 
     let _world = family(Family::WorldGeometry);
     let RendererPipelines {
+        forward_layout,
         pipeline,
         forward_static_diffuse,
         glass_pipeline,
@@ -309,6 +310,14 @@ pub(crate) fn build_full_renderer(
         &kinematic_brush,
         &depth_view,
     );
+    // The layouts alone: a level build adds the pipelines its cutouts need.
+    // See: context/lib/rendering_pipeline.md §3
+    let cutout_fill = std::sync::Arc::new(cutout_fill::CutoutFillPipelines::new(
+        forward_layout,
+        glossy_overlay.pipeline_layout().clone(),
+        glossy_overlay.floor().march_layout().clone(),
+        cube_array_supported,
+    ));
     let reflection_probe_sums = reflection_probe_sums::ReflectionProbeSumsPass::new(
         device,
         &uniform_bind_group_layout,
@@ -372,6 +381,7 @@ pub(crate) fn build_full_renderer(
         pipeline,
         depth_prepass_pipeline,
         cutout_depth_pipeline,
+        cutout_fill,
         glass_pipeline,
         frame_timing,
         level: None,

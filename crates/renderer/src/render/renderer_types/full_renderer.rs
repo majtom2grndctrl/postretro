@@ -14,6 +14,9 @@ pub(in crate::render) struct FullRenderer {
     pub(in crate::render) depth_prepass_pipeline: wgpu::RenderPipeline,
     /// The pre-pass's second sweep, over the cutout buckets.
     pub(in crate::render) cutout_depth_pipeline: wgpu::RenderPipeline,
+    /// What a cutout with relief draws through after the pre-pass, shared with
+    /// every level build, which adds what its level needs.
+    pub(in crate::render) cutout_fill: std::sync::Arc<cutout_fill::CutoutFillPipelines>,
     /// What the sorted stage draws a level's panes through.
     pub(in crate::render) glass_pipeline: wgpu::RenderPipeline,
     /// `Some` when `POSTRETRO_GPU_TIMING=1` AND the adapter supports both base

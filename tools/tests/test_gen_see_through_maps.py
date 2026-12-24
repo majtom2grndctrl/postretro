@@ -39,6 +39,14 @@ FENCES = {"test/metal_fence_cutout", "test/grate_deep_cutout"}
 PANES = {"test/glass_tank", "test/glass_amber", "test/glass_cracked", "test/glass_shots_pass"}
 SEE_THROUGH = FENCES | PANES
 
+# The opaque textures with height maps, and the eyes the README compares Surface
+# Depth levels from: 60 units above the floor.
+CHUNKY = "test/concrete_carved_gloss"
+FINE = "Level Eleven Games Sci-Fi Texture Pack v1/CorrugatedMetalPanel-01V_64"
+CATWALK_EYE = (128, 256, 60)
+SHADOW_ROOM_EYE = (2000, 256, 60)
+ARENA_EYE = (4624, 640, 60)
+
 # Descriptor classes the mod declares, absent from the FGD.
 MOD_CLASS_KEYS = {"rifle_trooper": {"origin", "angles", "_tags"}}
 
@@ -71,7 +79,10 @@ class Brush:
             ]
             assert (normal[axis] > 0) == (side % 2 == 1), lines[side]
             self.bounds.append(a[axis])
-        self.textures = [line.rsplit(")", 1)[1].split()[0] for line in lines]
+        # A name with spaces is quoted.
+        fields = [re.match(r'\s*(?:"([^"]*)"|(\S+)) 0 0 0 (\d+) \3$', line.rsplit(")", 1)[1]) for line in lines]
+        self.textures = [field[1] or field[2] for field in fields]
+        self.scales = [int(field[3]) for field in fields]
         self.owner = owner
         assert all(lo < hi for lo, hi in self.spans()), self.bounds
 
@@ -182,6 +193,23 @@ def walkable(solids, start, grid=16, half=16):
                     seen.add(spot + (floor,))
                     queue.append(spot + (floor,))
     return seen
+
+
+def crosses(brush, start, end):
+    """Whether the segment from `start` to `end` passes through `brush`."""
+    enter, leave = 0.0, 1.0
+    for (lo, hi), a, b in zip(brush.spans(), start, end):
+        if a == b:
+            if not lo < a < hi:
+                return False
+            continue
+        near, far = sorted(((lo - a) / (b - a), (hi - a) / (b - a)))
+        enter, leave = max(enter, near), min(leave, far)
+    return enter < leave
+
+
+def metres(start, end):
+    return math.dist(start, end) * 0.0254
 
 
 def fgd_keys():
@@ -310,6 +338,46 @@ class SeeThroughMaps(unittest.TestCase):
         # Its top draws at v = -y / 4, which lies in a hole's rows.
         self.assertTrue(all(-y % 32 >= 12 for y in range(south.bounds[2] + 1, south.bounds[3])))
 
+    def wearing(self, texture):
+        """(brush, side) of every face of the playtest map in `texture`."""
+        level = self.levels[PLAYTEST]
+        return [(b, side) for b in level.world for side, worn in enumerate(b.textures) if worn == texture]
+
+    def assert_in_sight(self, eye, spot):
+        """Nothing, see-through brushes included, stands between `eye` and `spot`."""
+        level = self.levels[PLAYTEST]
+        solids = [b for keys, group in level.entities for b in group if keys["classname"] != "fluid_volume"]
+        short = tuple(a + 0.999 * (b - a) for a, b in zip(eye, spot))
+        for brush in solids:
+            self.assertFalse(crosses(brush, eye, short), (eye, spot, brush.bounds))
+
+    def test_height_mapped_textures_wear_only_the_faces_the_readme_compares(self):
+        for texture in (CHUNKY, FINE):
+            self.assertTrue((TEXTURES / f"{texture}_h.png").is_file(), texture)
+        # West face of the far wall's north half, scale 8.
+        ((chunky, side),) = self.wearing(CHUNKY)
+        self.assertEqual((chunky.bounds, side, chunky.scales[side]), ([3936, 3952, 272, 720, -128, 224], 0, 8))
+        # West face of its south half, and the south face of the arena's north wall.
+        fine = sorted((b.bounds, side, b.scales[side]) for b, side in self.wearing(FINE))
+        self.assertEqual(
+            fine,
+            [([3936, 3952, 192, 272, -128, 224], 0, 4), ([4608, 5888, 896, 912, 0, 256], 2, 4)],
+        )
+
+    def test_the_far_wall_shows_both_textures_through_the_doorways(self):
+        for eye, least in ((CATWALK_EYE, 96), (SHADOW_ROOM_EYE, 45)):
+            for y in (224, 320):
+                spot = (3936, y, 64)
+                self.assert_in_sight(eye, spot)
+                self.assertGreater(metres(eye, spot), least)
+        # The nearer eye is inside High's reach for the fine texture, 75 m at full.
+        self.assertLess(metres(SHADOW_ROOM_EYE, (3936, 224, 64)), 75)
+
+    def test_the_arena_wall_runs_in_sight_past_low_reach_for_the_fine_texture(self):
+        for x in (5000, 5472, 5872):
+            self.assert_in_sight(ARENA_EYE, (x, 896, 128))
+        self.assertGreater(metres(ARENA_EYE, (5872, 896, 128)), 30)
+
     def test_carried_lamps_travel_in_the_open_from_their_first_waypoint(self):
         level = self.levels[PLAYTEST]
         points = {keys["name"]: keys for keys in level.of("kinematic_waypoint")}
@@ -349,6 +417,8 @@ class SeeThroughMaps(unittest.TestCase):
             "the arena, west of the fence": (5120, 224, 0),
             "the arena, east of the fence": (5376, 224, 0),
         }
+        for eye in (CATWALK_EYE, SHADOW_ROOM_EYE, ARENA_EYE):
+            stations[f"the comparing spot at x {eye[0]}"] = (eye[0], eye[1], 0)
         for name, spot in stations.items():
             self.assertIn(spot, reached, name)
         troopers = [origin(keys) for keys in level.of("rifle_trooper")]

@@ -432,6 +432,19 @@ impl LevelResourceSet {
         self.bucket_class(bucket) == SurfaceClass::Cutout
     }
 
+    /// Whether material bucket `bucket` is a cutout with relief, so its faces
+    /// take the cutout copies of forward, the glossy overlay and the floor march
+    /// ([`super::cutout_fill::CutoutFillPipelines`]). They fade its march as the
+    /// pre-pass does, whether or not its walls can close a hole; the shared
+    /// forms fade it as a solid's.
+    pub(in crate::render) fn bucket_is_carved_cutout(&self, bucket: u32) -> bool {
+        self.bucket_is_cutout(bucket)
+            && self
+                .gpu_textures
+                .get(bucket as usize)
+                .is_some_and(|material| material.can_march)
+    }
+
     /// Whether material bucket `bucket`'s texture is translucent. Its faces
     /// are the level's `panes`: no pass that draws or reads the opaque world
     /// holds them.
@@ -459,7 +472,7 @@ impl LevelResourceSet {
             .loaded_textures
             .get(index)
             .unwrap_or(&self.loaded_textures[0]);
-        GlossyOverlayForm::of(material.uniform_plan.can_march(), texture.normal_mapped)
+        GlossyOverlayForm::of(material.can_march, texture.normal_mapped)
     }
 
     /// The world materials this set holds, taken out for a geometry

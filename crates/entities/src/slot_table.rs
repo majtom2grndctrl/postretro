@@ -945,19 +945,12 @@ mod tests {
                 .schema
                 .slot_type,
             SlotType::Enum {
-                values: vec![
-                    "off".into(),
-                    "low".into(),
-                    "medium".into(),
-                    "high".into(),
-                    "very_high".into(),
-                    "ultra".into(),
-                ]
+                values: vec!["off".into(), "low".into(), "high".into()]
             }
         );
         assert_eq!(
             table.get("options.surfaceDepthQuality").unwrap().value,
-            Some(SlotValue::Enum("high".into())),
+            Some(SlotValue::Enum("low".into())),
             "the feature ships on; Off is an escape hatch",
         );
         // Reflections put Off and the probe-only Low below the screen-space

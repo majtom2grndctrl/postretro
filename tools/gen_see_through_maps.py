@@ -14,7 +14,7 @@ Writes into `content/dev/maps/`, with capture scenes in its `test-fixtures/`:
 * One `<map>.scene.json` for each of those four. A pair shares its pose.
 
 `see-through-perf.README.md` has the measurement runs, which
-`measure_see_through.py` drives. The textures come from
+`measure_see_through.py` drives. The see-through textures come from
 `gen_see_through_fixtures.py`.
 
 Positions are map units, Z up. Every brush is a box. Each room carries its own
@@ -49,6 +49,19 @@ GLASS = "test/glass_tank"
 AMBER = "test/glass_amber"
 CRACKED = "test/glass_cracked"
 SHOT_GLASS = "test/glass_shots_pass"
+
+# Opaque textures with height maps, for comparing Surface Depth levels. The name
+# before the first `_` picks the material and so how far the relief is drawn:
+# `concrete` reaches further than CorrugatedMetalPanel, which gets the default.
+# A scale this coarse keeps the texels big enough on screen that distance, not
+# their size, is what flattens them.
+CHUNKY = "test/concrete_carved_gloss"
+CHUNKY_SCALE = 8
+FINE = "Level Eleven Games Sci-Fi Texture Pack v1/CorrugatedMetalPanel-01V_64"
+FINE_SCALE = 4
+# Where the far wall changes from fine to chunky: both halves show through the
+# doorways.
+FAR_WALL_SPLIT_Y = 272
 
 # What the measurement maps' opaque twins wear.
 OPAQUE_TWIN = {
@@ -96,6 +109,26 @@ def box(name, bounds, texture, scale=1, top=None, sides=None):
         "faces": faces,
         "scales": [scale if face == texture else 1 for face in faces],
     }
+
+
+def wear(brushes, name, side, texture, scale):
+    """Retexture one side (w e s n) of the brush called `name`."""
+    (brush,) = [b for b in brushes if b["name"] == name]
+    face = "wesn".index(side)
+    brush["faces"][face] = texture
+    brush["scales"][face] = scale
+
+
+def split_at_y(brushes, name, y):
+    """Cut the brush called `name` in two, named for their ends."""
+    (index,) = [i for i, b in enumerate(brushes) if b["name"] == name]
+    brush = brushes[index]
+    x0, x1, y0, y1, z0, z1 = brush["bounds"]
+    assert y0 < y < y1, (name, y)
+    brushes[index : index + 1] = [
+        dict(brush, name=f"{name}, {end} part", bounds=bounds, faces=list(brush["faces"]), scales=list(brush["scales"]))
+        for end, bounds in (("south", (x0, x1, y0, y, z0, z1)), ("north", (x0, x1, y, y1, z0, z1)))
+    ]
 
 
 def see_through(name, bounds, texture, trim=None):
@@ -286,6 +319,12 @@ def playtest():
     # 6: a glass railing across a pool. North of the bridge its foot is level
     # with the water, south of it the foot hangs clear.
     brushes += room("pool", (3040, 3936, -192, 704, -128, 224), "grey", west=lane, east=south_lane)
+    # Its east wall north of the door is the furthest thing seen from the west
+    # end of the walk.
+    far_wall = "pool east wall, north of the door"
+    split_at_y(brushes, far_wall, FAR_WALL_SPLIT_Y)
+    wear(brushes, f"{far_wall}, south part", "w", FINE, FINE_SCALE)
+    wear(brushes, f"{far_wall}, north part", "w", CHUNKY, CHUNKY_SCALE)
     brushes += [
         box("pool near bank", (3040, 3168, -192, 704, -128, 0), STONE, top=FLOOR),
         box("pool far bank", (3776, 3936, -192, 704, -128, 0), STONE, top=FLOOR),
@@ -319,6 +358,8 @@ def playtest():
     # 8: the arena. A baffle hides the fight until the player steps out; the
     # divider is part fence, part glass, with a way round its north end.
     brushes += room("arena", (4608, 5888, 0, 896, 0, 256), "grey", west=south_lane, ends={"n": "red"})
+    # The longest wall of the walk that can be seen along its own length.
+    wear(brushes, "arena north wall", "s", FINE, FINE_SCALE)
     brushes += [
         box("arena baffle", (4736, 4752, 0, 288, 0, 256), STONE),
         see_through("arena fence", (5248, 5252, 0, 440, 0, 128), FENCE),
@@ -388,10 +429,11 @@ def brush_text(brush, swap):
         f"( 0 0 {z1} ) ( 0 1 {z1} ) ( 1 0 {z1} )",
     ]
     lines = [f"// {brush['name']}", "{"]
-    lines += [
-        f"{plane} {swap.get(texture, texture)} 0 0 0 {scale} {scale}"
-        for plane, texture, scale in zip(planes, brush["faces"], brush["scales"])
-    ]
+    for plane, texture, scale in zip(planes, brush["faces"], brush["scales"]):
+        texture = swap.get(texture, texture)
+        # A name with spaces is quoted, as TrenchBroom writes it.
+        name = f'"{texture}"' if " " in texture else texture
+        lines.append(f"{plane} {name} 0 0 0 {scale} {scale}")
     return lines + ["}"]
 
 

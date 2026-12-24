@@ -47,18 +47,20 @@ pub(super) struct TexturePrep {
 /// the GPU pass will bind and each name's material. Never fails: an unusable
 /// sidecar degrades to a placeholder with a warning, as the oracle's does.
 pub(super) fn prep_textures(geometry: &GeometryHandOut, prm_cache_root: &Path) -> TexturePrep {
+    let materials = level_texture_materials(
+        &geometry.texture_names,
+        &geometry.emissive,
+        &geometry.surface_classes,
+    );
     let textures = prepare_world_textures(
         &geometry.texture_names,
         &geometry.texture_cache_keys,
         prm_cache_root,
+        &materials,
     );
     let dims = diffuse_dims(&textures);
     TexturePrep {
-        materials: level_texture_materials(
-            &geometry.texture_names,
-            &geometry.emissive,
-            &geometry.surface_classes,
-        ),
+        materials,
         textures: Some(textures),
         dims,
     }

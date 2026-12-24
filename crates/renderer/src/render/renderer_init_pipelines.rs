@@ -7,6 +7,8 @@ use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
 
 pub(crate) struct RendererPipelines {
+    /// Forward's layout, which every form of it is built over.
+    pub forward_layout: wgpu::PipelineLayout,
     pub pipeline: wgpu::RenderPipeline,
     pub forward_static_diffuse: ForwardStaticDiffusePipelines,
     pub glass_pipeline: wgpu::RenderPipeline,
@@ -64,11 +66,7 @@ pub(crate) fn build_renderer_pipelines(
         source: wgpu::ShaderSource::Wgsl(forward_source),
     });
 
-    let scene_colour_target = Some(wgpu::ColorTargetState {
-        format: SCENE_COLOR_FORMAT,
-        blend: None,
-        write_mask: wgpu::ColorWrites::ALL,
-    });
+    let scene_colour_target = scene_colour_target();
     // The one-output form: every level without glossy faces, reflection
     // quality off, and the planar mirror's world forward.
     let pipeline = forward_pipeline(
@@ -400,6 +398,7 @@ pub(crate) fn build_renderer_pipelines(
     });
 
     RendererPipelines {
+        forward_layout: pipeline_layout,
         pipeline,
         forward_static_diffuse,
         glass_pipeline,

@@ -1361,19 +1361,16 @@ Players get a **SURFACE DEPTH** setting in the graphics options. It says how far
 | Setting | Multiple | Reach at the usual 10 m | Reach of `concrete`, 14 m |
 |---|---|---|---|
 | Off | none | flat | flat |
-| Low | 1 | 10 m | 14 m |
-| Medium | 1.5 | 15 m | 21 m |
-| High (default) | 2.5 | 25 m | 35 m |
-| Very High | 4.5 | 45 m | 63 m |
-| Ultra | 7.5 | 75 m | 105 m |
+| Low (default) | 3 | 30 m | 42 m |
+| High | 10 | 100 m | 140 m |
 
-`Off` renders exactly as the engine did before the feature existed and skips the per-pixel march; it is there for machines that can't afford it. The other settings change reach and nothing else: a height map is never drawn shallower to save time. A longer reach costs GPU time.
+`Off` renders exactly as the engine did before the feature existed and skips the per-pixel march; it is there for machines that can't afford it. `Low` and `High` differ in reach and nothing else: a height map is never drawn shallower to save time. Most of the GPU cost comes with turning the effect on at all; the longer reach of `High` adds little.
 
-The holes of a fence and the cracks in glass ignore the reach. They keep their depth at every setting but `Off`, until their texels are too small on screen to show it. See [Fences, Grates and Glass](#fences-grates-and-glass).
+The holes of a fence ignore the reach. They keep their depth at every setting but `Off`, until their texels are too small on screen to show it; then holes that the fence's own walls hide are drawn shut. The cracks in glass follow the reach, at the usual 10 m. See [Fences, Grates and Glass](#fences-grates-and-glass).
 
-Full depth holds for three quarters of the reach, then flattens over the last quarter. Small texels start to flatten sooner, once two of them share a pixel, so the longer settings show most on large texels and on walls faced head-on.
+Full depth holds for three quarters of the reach, then flattens over the last quarter. Small texels flatten sooner, because relief finer than a pixel crawls as the camera moves: depth starts to go at about 1.2 texels to a screen pixel and is gone by about 2.8. A wall seen at a slant crowds more texels into each pixel, so it flattens nearer. So `High` shows most on large texels and on walls faced head-on.
 
-Author for `High`, but don't build a room whose readability depends on it, or on seeing its depth from across the room: someone will be playing with it off, or on `Low`.
+Author for `Low`, the default, but don't build a room whose readability depends on the depth: someone will be playing with it off.
 
 ### Emissive Maps
 
@@ -1478,6 +1475,13 @@ surface = "opaque"
 **Depth in holes and cracks.** Add a [height map](#surface-depth-height-maps) and the holes of a fence show inner walls. The compiler sinks every cut texel to full depth, so you need not paint the holes black. How deep follows the name's prefix, so name cracked glass `glass_…`: a translucent `glass_` texture with a height map takes a shallow depth, and any other `glass_` texture stays flat. A player who turns Surface Depth off sees the same holes, without the inner walls.
 
 Deep holes close when seen at a slant: from standing height, a grate floor shows what is under it only for the first few metres, then its inner walls fill every hole. For a grate to see through from farther off, use wider holes, a texture whose prefix carves less, or no height map.
+
+Far off, where several texels share a pixel, such a hole is drawn shut in one even shade between the bars and the shadowed walls, so a distant grate does not flicker. This happens only where the grate's own walls would hide what is behind the hole from that angle:
+
+- Seen square on, or at any angle that shows through, holes stay open however far off they are.
+- A grate with no height map has no walls, so it is never filled.
+- Holes that join up right across the tile, such as the gaps between vertical bars, are filled only at a slant across the bars, never along them. If they join up in both directions, they are never filled.
+- Paint every bar texel higher than the holes. One black texel on a bar counts as the lowest bar, and then no hole is ever filled.
 
 **What is not supported:**
 

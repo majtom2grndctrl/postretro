@@ -581,7 +581,7 @@ pub(super) fn set_room_bucket_material(
     reflects: bool,
 ) {
     use super::loaded_texture::{placeholder_loaded_texture, upload_texture_data};
-    use postretro_render_cpu::surface_depth::surface_relief_from_surface_map;
+    use postretro_render_cpu::surface_depth::{CutoutHoles, surface_relief_from_surface_map};
     let device = renderer.device.clone();
     let queue = renderer.queue.raw().clone();
     let size = material.size;
@@ -589,15 +589,18 @@ pub(super) fn set_room_bucket_material(
         upload_texture_data(&device, &queue, format, &[(size, size, bytes)], label)
     };
     let mut texture = placeholder_loaded_texture(&device, &queue);
+    let albedo = material.texels(material.albedo);
     (texture.diffuse_texture, texture.diffuse_view) = upload(
         wgpu::TextureFormat::Rgba8UnormSrgb,
-        &material.texels(material.albedo),
+        &albedo,
         "glossy room albedo",
     );
     let slot = material.texels(material.slot);
     (texture.specular_texture, texture.specular_view) =
         upload(wgpu::TextureFormat::Rgba8Unorm, &slot, "glossy room slot");
     texture.surface_relief = surface_relief_from_surface_map(&[(size, size, &slot[..])], 4);
+    texture.cutout_holes =
+        CutoutHoles::measure((size, size, &albedo[..]), (size, size, &slot[..]), 4);
     let neutral = [NEUTRAL_NORMAL_BYTE, NEUTRAL_NORMAL_BYTE, 255, 255];
     (texture.normal_texture, texture.normal_view) = upload_texture_data(
         &device,
@@ -650,6 +653,9 @@ pub(super) fn set_room_bucket_material(
         level.loaded_textures[bucket] = texture;
         level.gpu_textures[bucket] = binding.into();
     }
+    // A level build does this once its textures are in the set.
+    let level = renderer.level();
+    renderer.full().cutout_fill.prepare(&device, level);
 }
 
 /// Run `frame` with the overlay's fragment `entry` from `source` (extra WGSL

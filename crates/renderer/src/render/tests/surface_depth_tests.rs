@@ -133,6 +133,7 @@ fn material_uniform_member_offsets_match_the_cpu_packer() {
             peak_raise: 0.5,
             trough: -0.25,
         },
+        cutout: sd::CutoutClosing::NONE,
     };
     let bytes = postretro_render_cpu::material_plan::build_material_uniform(7.0, 3.0, uniform);
     let word = |offset: u32| {

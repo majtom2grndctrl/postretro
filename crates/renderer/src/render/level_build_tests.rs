@@ -184,7 +184,7 @@ impl LegacyFixture {
     /// The same level queued on the upload thread.
     pub(in crate::render) fn queue(&self, builder: &LevelSetBuilder, with_presentation: bool) {
         builder.textures(
-            prepare_world_textures(&self.names, &self.keys, self.dir.path()),
+            prepare_world_textures(&self.names, &self.keys, self.dir.path(), &self.materials),
             self.materials.clone(),
         );
         builder.geometry_from(self.geometry_source(), rest());
@@ -369,8 +369,12 @@ fn off_main_build_matches_the_oracle_set() {
         let oracle = active_summary(&renderer);
 
         let mut world = load();
-        let prepared =
-            prepare_world_textures(&world.texture_names, &world.texture_cache_keys, root.path());
+        let prepared = prepare_world_textures(
+            &world.texture_names,
+            &world.texture_cache_keys,
+            root.path(),
+            &materials,
+        );
         let dims = diffuse_dims(&prepared);
         normalize_world_uvs_with_dims(&mut world, &dims);
         let limits = renderer.install_device_limits();
@@ -521,8 +525,12 @@ fn off_main_build_matches_the_oracle_set_on_dev_maps() {
 
         let mut world = load().unwrap();
         let streams_lightmap = world.lightmap_stream_manifest().is_some();
-        let prepared =
-            prepare_world_textures(&world.texture_names, &world.texture_cache_keys, &cache);
+        let prepared = prepare_world_textures(
+            &world.texture_names,
+            &world.texture_cache_keys,
+            &cache,
+            &materials,
+        );
         let dims = diffuse_dims(&prepared);
         normalize_world_uvs_with_dims(&mut world, &dims);
         let sh_plan = world.sh_stream_manifest().map(|manifest| {
@@ -727,7 +735,12 @@ fn upload_errors_end_the_build_once() {
     for row in ["validation", "panic"] {
         let (builder, mut pending) = renderer.begin_level_set_build(tiers);
         builder.textures(
-            prepare_world_textures(&fixture.names, &fixture.keys, fixture.dir.path()),
+            prepare_world_textures(
+                &fixture.names,
+                &fixture.keys,
+                fixture.dir.path(),
+                &fixture.materials,
+            ),
             fixture.materials.clone(),
         );
         builder.test_part(move |upload| {

@@ -63,9 +63,9 @@ impl FogQuality {
     }
 }
 
-/// Surface Depth (texel-space parallax) level: off / low / medium / high /
-/// very_high / ultra. Applies live: the renderer rewrites every installed
-/// material's uniform buffer, with no level reload.
+/// Surface Depth (texel-space parallax) level: off / low / high. Applies live:
+/// the renderer rewrites every installed material's uniform buffer, with no
+/// level reload.
 ///
 /// The levels change how far off relief stays visible and nothing else: each
 /// is a multiplier on every material's own fade distance, set in
@@ -74,21 +74,18 @@ impl FogQuality {
 /// angles, a cost lever priced in artifacts.
 ///
 /// Files written while this was an off/on switch carry `"on"`, which loads as
-/// `High` and is rewritten as `"high"` on the next save. A settings file is
-/// PLAYER DATA, so this is no compatibility shim for a code API
+/// `Low`, the default, and is rewritten as `"low"` on the next save. A settings
+/// file is PLAYER DATA, so this is no compatibility shim for a code API
 /// (`development_guide.md` §1.6). Scripts cannot write `"on"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SurfaceDepthQuality {
     /// Flat: the march never runs, as if no texture had a height map.
     Off,
-    Low,
-    Medium,
     #[default]
     #[serde(alias = "on")]
+    Low,
     High,
-    VeryHigh,
-    Ultra,
 }
 
 impl SurfaceDepthQuality {
@@ -96,10 +93,7 @@ impl SurfaceDepthQuality {
         match self {
             Self::Off => "off",
             Self::Low => "low",
-            Self::Medium => "medium",
             Self::High => "high",
-            Self::VeryHigh => "very_high",
-            Self::Ultra => "ultra",
         }
     }
 
@@ -107,10 +101,7 @@ impl SurfaceDepthQuality {
         match value {
             "off" => Some(Self::Off),
             "low" => Some(Self::Low),
-            "medium" => Some(Self::Medium),
             "high" => Some(Self::High),
-            "very_high" => Some(Self::VeryHigh),
-            "ultra" => Some(Self::Ultra),
             _ => None,
         }
     }
@@ -274,19 +265,12 @@ mod tests {
         let variants = [
             SurfaceDepthQuality::Off,
             SurfaceDepthQuality::Low,
-            SurfaceDepthQuality::Medium,
             SurfaceDepthQuality::High,
-            SurfaceDepthQuality::VeryHigh,
-            SurfaceDepthQuality::Ultra,
         ];
         for variant in variants {
             match variant {
-                SurfaceDepthQuality::Off
-                | SurfaceDepthQuality::Low
-                | SurfaceDepthQuality::Medium
-                | SurfaceDepthQuality::High
-                | SurfaceDepthQuality::VeryHigh
-                | SurfaceDepthQuality::Ultra => {}
+                SurfaceDepthQuality::Off | SurfaceDepthQuality::Low | SurfaceDepthQuality::High => {
+                }
             }
             assert!(
                 values.contains(&variant.slot_value()),

@@ -43,9 +43,9 @@ pub(crate) const fn renderer_fog_step_size(quality: FogQuality) -> f32 {
 
 /// The renderer's Surface Depth tier for the player's level: the one table of
 /// what each level multiplies every material's own fade distance by. At the
-/// usual 10 m, that is 10, 15, 25, 45 and 75 m. The `match` is exhaustive with
-/// no `_` arm on purpose: a new level must fail to compile here rather than
-/// silently pick a reach.
+/// usual 10 m, that is 30 and 100 m. The `match` is exhaustive with no `_` arm
+/// on purpose: a new level must fail to compile here rather than silently pick
+/// a reach.
 ///
 /// The option and the renderer's tier are separate types because
 /// `PlayerOptions` is a serde TOML type and `postretro-render-cpu` carries no
@@ -60,11 +60,8 @@ pub(crate) const fn renderer_surface_depth_tier(quality: SurfaceDepthQuality) ->
                 range: 1.0,
             };
         }
-        SurfaceDepthQuality::Low => 1.0,
-        SurfaceDepthQuality::Medium => 1.5,
-        SurfaceDepthQuality::High => 2.5,
-        SurfaceDepthQuality::VeryHigh => 4.5,
-        SurfaceDepthQuality::Ultra => 7.5,
+        SurfaceDepthQuality::Low => 3.0,
+        SurfaceDepthQuality::High => 10.0,
     };
     SurfaceDepthTier {
         quality: RendererSurfaceDepthQuality::On,
@@ -681,20 +678,17 @@ mod tests {
         }
     }
 
-    // The reach the owner chose for each level, on a 10 m material.
+    // The multiple of each material's fade distance the owner chose per level.
     #[test]
     fn every_surface_depth_level_maps_to_its_reach() {
-        assert_eq!(SurfaceDepthQuality::default(), SurfaceDepthQuality::High);
+        assert_eq!(SurfaceDepthQuality::default(), SurfaceDepthQuality::Low);
         assert_eq!(
             renderer_surface_depth_tier(SurfaceDepthQuality::Off).quality,
             RendererSurfaceDepthQuality::Off
         );
         for (level, range) in [
-            (SurfaceDepthQuality::Low, 1.0),
-            (SurfaceDepthQuality::Medium, 1.5),
-            (SurfaceDepthQuality::High, 2.5),
-            (SurfaceDepthQuality::VeryHigh, 4.5),
-            (SurfaceDepthQuality::Ultra, 7.5),
+            (SurfaceDepthQuality::Low, 3.0),
+            (SurfaceDepthQuality::High, 10.0),
         ] {
             assert_eq!(
                 renderer_surface_depth_tier(level),

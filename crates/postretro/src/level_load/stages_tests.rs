@@ -109,7 +109,7 @@ fn apply_tiers(renderer: &mut Renderer, tiers: LevelTiers) {
 fn a_set_build_snapshots_the_players_surface_depth_level() {
     use crate::options::{ReflectionQuality, ShadowQuality, SurfaceDepthQuality};
     use crate::startup::render_profile::renderer_surface_depth_tier;
-    for level in [SurfaceDepthQuality::Off, SurfaceDepthQuality::Ultra] {
+    for level in [SurfaceDepthQuality::Off, SurfaceDepthQuality::High] {
         let snapshot = level_build_snapshot(LevelTiers {
             shadow_quality: ShadowQuality::default(),
             surface_depth_quality: level,

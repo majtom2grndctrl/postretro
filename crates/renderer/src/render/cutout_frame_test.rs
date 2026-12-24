@@ -11,7 +11,8 @@ use postretro_render_cpu::fluid_surface::reflection_style::FluidReflectionStyle;
 use postretro_render_cpu::surface_depth::SurfaceDepthQuality;
 use postretro_render_data::material::Material;
 
-use super::cutout_depth::{CUTOUT_DEPTH_SHADER_SOURCE, cutout_depth_pipeline};
+use super::Renderer;
+use super::cutout_depth::{cutout_depth_pipeline, cutout_depth_shader_source};
 use super::cutout_frame_test_fixtures::{
     CUTOUT, SceneTexels, TRANSLUCENT, Worn, colour_gap, dump_scene, install, level, pixel_at,
     plain, scene_texels, set_surface, texel_point, upright,
@@ -98,6 +99,21 @@ fn head_on() -> View {
     view_from(Vec3::ZERO, Vec3::new(0.0, 0.0, 4.0))
 }
 
+/// Draw the cutout sweep from here on with `line` of its shader replaced, and
+/// return the pipeline it had.
+fn rewrite_sweep(renderer: &mut Renderer, line: &str, by: &str) -> wgpu::RenderPipeline {
+    let source = cutout_depth_shader_source();
+    assert_eq!(source.matches(line).count(), 1, "{line}");
+    let kept = &renderer.full().cutout_depth_pipeline;
+    let rewritten = cutout_depth_pipeline(
+        &renderer.device,
+        &kept.get_bind_group_layout(0),
+        &kept.get_bind_group_layout(1),
+        &source.replace(line, by),
+    );
+    std::mem::replace(&mut renderer.full_mut().cutout_depth_pipeline, rewritten)
+}
+
 /// Pixels where `cut`, a frame of a cutout fence, is not what its opaque twin
 /// `solid` and the fence-less `open` say: the twin's own texel where forward
 /// read at least half alpha there, the scene behind everywhere else. Forward
@@ -118,9 +134,14 @@ fn misses(cut: &SceneTexels, solid: &SceneTexels, open: &SceneTexels) -> usize {
 
 // The depth sweep and forward run the same march, so what the sweep cuts is
 // what forward would shade as a hole, texel for texel, at every angle and at
-// both settings. With relief on, a hole's inner walls draw where the flat
-// lattice is open; at Off they are gone, the frame that of a fence with no
-// height. A sweep that cuts at the unmarched texel is the control.
+// both settings. The twin is the same cutout under a sweep that discards
+// nothing, so forward shades its holes too. A fence of an opaque material is no
+// twin at every angle: a solid's relief fades nearer than a cutout's. Where
+// neither fades, it must be the same fence.
+//
+// With relief on, a hole's inner walls draw where the flat lattice is open; at
+// Off they are gone, the frame that of a fence with no height. A sweep that
+// cuts at the unmarched texel is the control.
 #[test]
 fn cutout_fence_cuts_the_texels_its_opaque_twin_shades_as_holes() {
     let Some(mut renderer) = renderer() else {
@@ -144,15 +165,27 @@ fn cutout_fence_cuts_the_texels_its_opaque_twin_shades_as_holes() {
     for quality in [SurfaceDepthQuality::On, SurfaceDepthQuality::Off] {
         renderer.set_surface_depth(quality);
         for (index, (view, open)) in views.into_iter().zip(&open).enumerate() {
-            set_surface(&mut renderer, 1, TextureSurface::Opaque);
+            let production = rewrite_sweep(&mut renderer, "discard;", "");
             let solid = scene_texels(&mut renderer, view);
-            set_surface(&mut renderer, 1, CUTOUT);
+            renderer.full_mut().cutout_depth_pipeline = production;
             let cut = scene_texels(&mut renderer, view);
             assert_eq!(
                 misses(&cut, &solid, open),
                 0,
                 "view {index}, Surface Depth {quality:?}"
             );
+            set_surface(&mut renderer, 1, TextureSurface::Opaque);
+            let material = scene_texels(&mut renderer, view);
+            set_surface(&mut renderer, 1, CUTOUT);
+            let missed = misses(&cut, &material, open);
+            eprintln!(
+                "[CutoutFrame] view {index}, {quality:?}: {missed} pixels off an opaque material's"
+            );
+            // The far end of view 2's fence passes 1.2 texels a pixel, where a
+            // solid starts to fade.
+            if index < 2 || quality == SurfaceDepthQuality::Off {
+                assert_eq!(missed, 0, "view {index}, Surface Depth {quality:?}");
+            }
             dump_scene(&format!("fence-{index}-{quality:?}-cut"), &cut);
             dump_scene(&format!("fence-{index}-{quality:?}-opaque-twin"), &solid);
             let holes = solid.texels.iter().filter(|texel| texel.w < 0.5).count();
@@ -188,16 +221,11 @@ fn cutout_fence_cuts_the_texels_its_opaque_twin_shades_as_holes() {
     }
 
     // Control: the sweep with its march taken out.
-    let marched = "let shade_uv = depth.uv;";
-    assert_eq!(CUTOUT_DEPTH_SHADER_SOURCE.matches(marched).count(), 1);
-    let production = &renderer.full().cutout_depth_pipeline;
-    let unmarched = cutout_depth_pipeline(
-        &renderer.device,
-        &production.get_bind_group_layout(0),
-        &production.get_bind_group_layout(1),
-        &CUTOUT_DEPTH_SHADER_SOURCE.replace(marched, "let shade_uv = in.uv;"),
+    rewrite_sweep(
+        &mut renderer,
+        "let shade_uv = depth.uv;",
+        "let shade_uv = in.uv;",
     );
-    renderer.full_mut().cutout_depth_pipeline = unmarched;
     renderer.set_surface_depth(SurfaceDepthQuality::On);
     for index in 1..views.len() {
         let cut = scene_texels(&mut renderer, views[index]);

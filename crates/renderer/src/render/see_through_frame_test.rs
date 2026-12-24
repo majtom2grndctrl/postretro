@@ -343,12 +343,13 @@ fn cracked_glass_shows_its_cracks_inner_walls_with_surface_depth_on_alone() {
     renderer.release_level_resources();
 }
 
-// The panel stands under 5 m off, inside its prefix's fade distance. A quarter
-// of that distance ends short of it, so an opaque panel draws flat, and back at
-// the authored range it draws the relief it had. A see-through one keeps its
-// relief throughout: only its texels' size on screen flattens it.
+// The panel stands under 5 m off, inside its material's fade distance. A
+// quarter of that distance ends short of it, so an opaque panel and a glass one
+// draw flat, and back at the authored range they draw the relief they had. A
+// cutout keeps its relief throughout: only its texels' size on screen flattens
+// it.
 #[test]
-fn a_short_surface_depth_range_flattens_a_far_opaque_panel_and_no_see_through_one() {
+fn a_short_surface_depth_range_flattens_a_far_opaque_or_glass_panel_and_no_cutout() {
     let Some(mut renderer) = glass_renderer() else {
         return;
     };
@@ -368,7 +369,7 @@ fn a_short_surface_depth_range_flattens_a_far_opaque_panel_and_no_see_through_on
     };
     for (material, surface, label, fades) in [
         (solid, TextureSurface::Opaque, "range-opaque", true),
-        (CRACKED, TRANSLUCENT, "range-glass", false),
+        (CRACKED, TRANSLUCENT, "range-glass", true),
         (grate, CUTOUT, "range-grate", false),
     ] {
         let [on, off] = off_axis(&mut renderer, material, surface, label);

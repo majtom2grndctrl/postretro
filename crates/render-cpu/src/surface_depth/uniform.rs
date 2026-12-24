@@ -1,6 +1,7 @@
 //! The per-material uniform: the packed `march` word, the tier the player's
 //! level maps to, and the resolve that decides what one material uploads.
 
+use super::cutout::{CutoutClosing, CutoutHoles};
 use super::height::{SurfaceRelief, SurfaceReliefLevels};
 use postretro_render_data::material::{SurfaceDepth, surface_depth_max_authored};
 
@@ -18,8 +19,9 @@ pub const SURFACE_DEPTH_HAS_DEPTH_BIT: u32 = 1 << 12;
 ///
 /// The budget is per-MATERIAL data rather than a shader constant because the
 /// player's Surface Depth level is applied by rewriting this buffer, not by
-/// compiling a shader variant — this engine has no variant system. Bit 13..16
-/// stay free between the has-depth flag and this field.
+/// compiling a shader variant — this engine has no variant system. Bits 13..16
+/// below this field and 20..32 above it are a cutout's
+/// (`CUTOUT_COVERAGE_SHIFT`, `CUTOUT_REACH_U_SHIFT`), so the word is full.
 pub const SURFACE_DEPTH_SHADOW_BUDGET_SHIFT: u32 = 16;
 /// Bit width (and therefore ceiling) of the packed self-shadow budget.
 pub const SURFACE_DEPTH_SHADOW_BUDGET_MASK: u32 = 0xF;
@@ -51,6 +53,9 @@ pub struct SurfaceDepthMarch {
     /// Per-fragment cap on dynamic-light self-shadow marches. Zero means the
     /// fragment never runs the second (shadow) DDA at all.
     pub shadow_light_budget: u32,
+    /// How far a cutout's holes stay open at a slant; all zero on any other
+    /// material.
+    pub cutout: CutoutClosing,
 }
 
 /// Pack the trailing `march` word of the material uniform.
@@ -67,6 +72,7 @@ pub fn pack_surface_depth_march(march: SurfaceDepthMarch) -> u32 {
     steps
         | (mip << SURFACE_DEPTH_BASE_MIP_SHIFT)
         | (shadow << SURFACE_DEPTH_SHADOW_BUDGET_SHIFT)
+        | march.cutout.pack()
         | if march.has_depth {
             SURFACE_DEPTH_HAS_DEPTH_BIT
         } else {
@@ -82,6 +88,7 @@ pub fn unpack_surface_depth_march(packed: u32) -> SurfaceDepthMarch {
         has_depth: (packed & SURFACE_DEPTH_HAS_DEPTH_BIT) != 0,
         shadow_light_budget: (packed >> SURFACE_DEPTH_SHADOW_BUDGET_SHIFT)
             & SURFACE_DEPTH_SHADOW_BUDGET_MASK,
+        cutout: CutoutClosing::unpack(packed),
     }
 }
 
@@ -125,8 +132,8 @@ pub enum SurfaceDepthQuality {
 }
 
 impl SurfaceDepthQuality {
-    /// Both states, Off first. The player's six levels are a separate enum in
-    /// `postretro`, which maps each to a [`SurfaceDepthTier`] in
+    /// Both states, Off first. The player's three levels (Off, Low and High) are
+    /// a separate enum in `postretro`, which maps each to a [`SurfaceDepthTier`] in
     /// `startup/render_profile.rs`; this crate carries no serde.
     pub const ALL: [Self; 2] = [Self::Off, Self::On];
 
@@ -206,6 +213,8 @@ pub struct SurfaceDepthUniform {
     /// The material's relief band, QUANTIZED with its level count. These are
     /// the two floats at uniform bytes 8..16.
     pub relief: SurfaceRelief,
+    /// Set by [`Self::with_cutout`]; [`Self::resolve`] leaves it empty.
+    pub cutout: CutoutClosing,
 }
 
 impl SurfaceDepthUniform {
@@ -216,6 +225,7 @@ impl SurfaceDepthUniform {
         base_mip: SURFACE_DEPTH_RESIDENT_BASE_MIP,
         shadow_light_budget: 0,
         relief: SurfaceRelief::FLAT,
+        cutout: CutoutClosing::NONE,
     };
 
     /// Resolve a material's prefix-driven tuning against the player's setting
@@ -277,16 +287,36 @@ impl SurfaceDepthUniform {
             base_mip,
             shadow_light_budget: quality.shadow_light_budget(),
             relief: band,
+            cutout: CutoutClosing::NONE,
+        }
+    }
+
+    /// This resolve with a cutout's holes on it. A flat resolve keeps none, so
+    /// Off never fills. Neither does a coarser base mip: `holes` was measured on
+    /// the finest level, and is a count of its texels.
+    pub fn with_cutout(self, holes: CutoutHoles) -> Self {
+        if !self.has_depth || self.base_mip != SURFACE_DEPTH_RESIDENT_BASE_MIP {
+            return self;
+        }
+        Self {
+            cutout: holes.closing(self.depth.quantize_levels as f32),
+            ..self
+        }
+    }
+
+    /// The fields of the trailing word.
+    pub fn march(self) -> SurfaceDepthMarch {
+        SurfaceDepthMarch {
+            max_steps: self.depth.max_steps,
+            base_mip: self.base_mip,
+            has_depth: self.has_depth,
+            shadow_light_budget: self.shadow_light_budget,
+            cutout: self.cutout,
         }
     }
 
     /// The packed trailing word this resolves to.
     pub fn march_word(self) -> u32 {
-        pack_surface_depth_march(SurfaceDepthMarch {
-            max_steps: self.depth.max_steps,
-            base_mip: self.base_mip,
-            has_depth: self.has_depth,
-            shadow_light_budget: self.shadow_light_budget,
-        })
+        pack_surface_depth_march(self.march())
     }
 }

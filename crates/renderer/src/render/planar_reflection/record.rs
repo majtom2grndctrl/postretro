@@ -346,9 +346,18 @@ fn record_planar_passes(
             forward.set_vertex_buffer(1, level.spec_owner_buffer.slice(..));
             forward.set_vertex_buffer(2, level.emissive_volumes.vertex.slice(..));
             forward.set_index_buffer(level.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+            let filled = full.cutout_fill.one_output();
+            let mut bound_pipeline = &full.pipeline;
             let mut bound_bucket = None;
             for draw in pass.draws.draws() {
                 if bound_bucket != Some(draw.bucket) {
+                    let pipeline = filled
+                        .filter(|_| level.bucket_is_carved_cutout(draw.bucket))
+                        .unwrap_or(&full.pipeline);
+                    if !std::ptr::eq(pipeline, bound_pipeline) {
+                        forward.set_pipeline(pipeline);
+                        bound_pipeline = pipeline;
+                    }
                     let material = level
                         .gpu_textures
                         .get(draw.bucket as usize)

@@ -818,11 +818,20 @@
 ( 0 0 -128 ) ( 1 0 -128 ) ( 0 1 -128 ) DebugTextures/debug_wall_grey 0 0 0 1 1
 ( 0 0 224 ) ( 0 1 224 ) ( 1 0 224 ) DebugTextures/debug_wall_grey 0 0 0 1 1
 }
-// pool east wall, north of the door
+// pool east wall, north of the door, south part
 {
-( 3936 0 0 ) ( 3936 1 0 ) ( 3936 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 3936 0 0 ) ( 3936 1 0 ) ( 3936 0 1 ) "Level Eleven Games Sci-Fi Texture Pack v1/CorrugatedMetalPanel-01V_64" 0 0 0 4 4
 ( 3952 0 0 ) ( 3952 0 1 ) ( 3952 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
 ( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 272 0 ) ( 1 272 0 ) ( 0 272 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 -128 ) ( 1 0 -128 ) ( 0 1 -128 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 224 ) ( 0 1 224 ) ( 1 0 224 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// pool east wall, north of the door, north part
+{
+( 3936 0 0 ) ( 3936 1 0 ) ( 3936 0 1 ) test/concrete_carved_gloss 0 0 0 8 8
+( 3952 0 0 ) ( 3952 0 1 ) ( 3952 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 272 0 ) ( 0 272 1 ) ( 1 272 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
 ( 0 720 0 ) ( 1 720 0 ) ( 0 720 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
 ( 0 0 -128 ) ( 1 0 -128 ) ( 0 1 -128 ) DebugTextures/debug_wall_grey 0 0 0 1 1
 ( 0 0 224 ) ( 0 1 224 ) ( 1 0 224 ) DebugTextures/debug_wall_grey 0 0 0 1 1
@@ -1056,7 +1065,7 @@
 {
 ( 4608 0 0 ) ( 4608 1 0 ) ( 4608 0 1 ) DebugTextures/debug_wall_red 0 0 0 1 1
 ( 5888 0 0 ) ( 5888 0 1 ) ( 5888 1 0 ) DebugTextures/debug_wall_red 0 0 0 1 1
-( 0 896 0 ) ( 0 896 1 ) ( 1 896 0 ) DebugTextures/debug_wall_red 0 0 0 1 1
+( 0 896 0 ) ( 0 896 1 ) ( 1 896 0 ) "Level Eleven Games Sci-Fi Texture Pack v1/CorrugatedMetalPanel-01V_64" 0 0 0 4 4
 ( 0 912 0 ) ( 1 912 0 ) ( 0 912 1 ) DebugTextures/debug_wall_red 0 0 0 1 1
 ( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_red 0 0 0 1 1
 ( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) DebugTextures/debug_wall_red 0 0 0 1 1

@@ -303,19 +303,16 @@ fn every_remaining_option_slot_updates_its_matching_field() {
     assert_eq!(options.shadow_quality, ShadowQuality::Low);
     assert_eq!(
         options.surface_depth_quality,
-        SurfaceDepthQuality::High,
+        SurfaceDepthQuality::Low,
         "untouched slots keep their value",
     );
 
     // Every Surface Depth level reports so the app can apply it live; the
-    // default (High) comes last, so each write is a change.
+    // default (Low) comes last, so each write is a change.
     for (value, quality) in [
         ("off", SurfaceDepthQuality::Off),
-        ("low", SurfaceDepthQuality::Low),
-        ("medium", SurfaceDepthQuality::Medium),
-        ("very_high", SurfaceDepthQuality::VeryHigh),
-        ("ultra", SurfaceDepthQuality::Ultra),
         ("high", SurfaceDepthQuality::High),
+        ("low", SurfaceDepthQuality::Low),
     ] {
         write(&ctx, SURFACE_DEPTH_QUALITY_SLOT, json!(value));
         let effects = bridge.update(
@@ -348,7 +345,7 @@ fn every_remaining_option_slot_updates_its_matching_field() {
         "the value must be reported so the app can apply it live",
     );
     assert_eq!(effects.surface_depth_quality, None);
-    assert_eq!(options.surface_depth_quality, SurfaceDepthQuality::High);
+    assert_eq!(options.surface_depth_quality, SurfaceDepthQuality::Low);
 
     // Rewriting the value it already holds marks the field written but
     // reports no live effect.
@@ -385,7 +382,7 @@ fn every_remaining_option_slot_updates_its_matching_field() {
         assert_eq!(effects.render_resolution, None);
         assert_eq!(effects.fog_quality, None);
         assert_eq!(options.render_resolution, RenderResolution::Half);
-        assert_eq!(options.surface_depth_quality, SurfaceDepthQuality::High);
+        assert_eq!(options.surface_depth_quality, SurfaceDepthQuality::Low);
     }
 
     write(&ctx, REFLECTION_QUALITY_SLOT, json!("high"));

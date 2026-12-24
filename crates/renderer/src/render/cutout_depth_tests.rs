@@ -7,6 +7,8 @@ use crate::render::kinematic_ghost::tests::{validate, wgsl_fn};
 
 const FORWARD: &str = include_str!("../shaders/forward.wgsl");
 
+static SWEEP: std::sync::LazyLock<String> = std::sync::LazyLock::new(cutout_depth_shader_source);
+
 /// `source` without its `//` comments.
 fn code(source: &str) -> String {
     source
@@ -19,15 +21,11 @@ fn code(source: &str) -> String {
 #[test]
 fn cutout_depth_samples_and_places_vertices_exactly_as_forward() {
     assert_eq!(
-        wgsl_fn(CUTOUT_DEPTH_SHADER_SOURCE, "sample_post_retro"),
+        wgsl_fn(&SWEEP, "sample_post_retro"),
         wgsl_fn(FORWARD, "sample_post_retro")
     );
     // Forward's `Equal` needs one expression, invariant in all three.
-    for source in [
-        CUTOUT_DEPTH_SHADER_SOURCE,
-        DEPTH_PREPASS_SHADER_SOURCE,
-        FORWARD,
-    ] {
+    for source in [SWEEP.as_str(), DEPTH_PREPASS_SHADER_SOURCE, FORWARD] {
         let source = code(source);
         assert!(
             wgsl_fn(&source, "vs_main")
@@ -57,20 +55,61 @@ fn march_head(source: &str, function: &str) -> String {
 // at its edges and a hole keeps some: one march, one set of inputs.
 #[test]
 fn cutout_depth_marches_to_the_texel_forward_shades() {
-    let march = include_str!("../shaders/surface_depth.wgsl");
-    assert_eq!(CUTOUT_DEPTH_SHADER_SOURCE.matches(march).count(), 1);
-    assert_eq!(SHADER_SOURCE.matches(march).count(), 1);
+    // Forward draws a cutout with relief through its cutout copy, which must
+    // hold the sweep's march. A flat one it draws through its own text, where
+    // both marches stop at their first test.
+    let march = cutout_fill::cutout_march_source(include_str!("../shaders/surface_depth.wgsl"));
+    let copy = cutout_fill::cutout_forward_source(true);
+    for function in [
+        "surface_depth_resolve",
+        "surface_depth_lod_fade",
+        "surface_depth_distance_fade",
+        "cutout_fill",
+        "cutout_lod_fade",
+    ] {
+        let want = wgsl_fn(&march, function);
+        assert_eq!(wgsl_fn(&SWEEP, function), want, "the sweep's {function}");
+        assert_eq!(wgsl_fn(&copy, function), want, "forward's {function}");
+    }
+    // The fade, and the fill it is handed, part the sweep's march from the text
+    // every other pass shares.
+    let shared = include_str!("../shaders/surface_depth.wgsl");
+    assert_eq!(SHADER_SOURCE.matches(shared).count(), 1);
+    let parted = shared
+        .lines()
+        .filter(|line| !SWEEP.contains(&format!("{line}\n")))
+        .collect::<Vec<_>>();
+    assert_eq!(parted, ["        surface_depth_lod_fade(lod),"]);
+    assert_eq!(
+        squashed(wgsl_fn(&march, "surface_depth_resolve"))
+            .replace("cutout_amount:f32,", "")
+            .replace(
+                "cutout_lod_fade(lod,cutout_amount),",
+                "surface_depth_lod_fade(lod),"
+            ),
+        squashed(wgsl_fn(shared, "surface_depth_resolve"))
+    );
 
-    let head = march_head(CUTOUT_DEPTH_SHADER_SOURCE, "fs_main");
-    assert_eq!(head, march_head(FORWARD, "forward_shade"));
-    assert!(head.contains("surface_depth_resolve("));
+    let head = march_head(&SWEEP, "fs_main");
+    assert_eq!(head, march_head(&copy, "forward_shade"));
+    // Forward's own, but for the fill handed in.
+    let own = head
+        .replacen(
+            "letcutout=cutout_fill(ddx,ddy,ddx_world,ddy_world,mesh_n,V,view_distance);",
+            "",
+            1,
+        )
+        .replacen("cutout.amount,", "", 1);
+    assert_ne!(own, head);
+    assert_eq!(own, march_head(FORWARD, "forward_shade"));
+    assert!(own.contains("surface_depth_resolve("));
 
     // The varyings the march reads, and the uniform it reads them against.
     assert_eq!(
-        wgsl_fn(CUTOUT_DEPTH_SHADER_SOURCE, "oct_decode"),
+        wgsl_fn(&SWEEP, "oct_decode"),
         wgsl_fn(FORWARD, "oct_decode")
     );
-    for source in [CUTOUT_DEPTH_SHADER_SOURCE, FORWARD] {
+    for source in [SWEEP.as_str(), FORWARD] {
         let source = code(source);
         let vertex = squashed(wgsl_fn(&source, "vs_main"));
         for statement in [
@@ -104,7 +143,7 @@ fn cutout_depth_marches_to_the_texel_forward_shades() {
 
 #[test]
 fn cutout_depth_alone_discards_and_writes_no_colour() {
-    let module = validate(CUTOUT_DEPTH_SHADER_SOURCE);
+    let module = validate(&SWEEP);
     let fragment = module
         .entry_points
         .iter()
@@ -112,10 +151,7 @@ fn cutout_depth_alone_discards_and_writes_no_colour() {
         .expect("the sweep has a fragment stage");
     assert_eq!(fragment.name, "fs_main");
     assert!(fragment.function.result.is_none(), "depth only");
-    assert_eq!(
-        code(CUTOUT_DEPTH_SHADER_SOURCE).matches("discard;").count(),
-        1
-    );
+    assert_eq!(code(&SWEEP).matches("discard;").count(), 1);
     assert_eq!(code(FORWARD).matches("discard").count(), 0);
 }
 
@@ -175,7 +211,7 @@ fn cutout_depth_pipeline_bindings_stay_within_device_limits() {
     assert_eq!(vertex, [0, 0, 1, 0], "the camera uniform alone");
 
     // Every binding the shader declares is in the layout it is built with.
-    let module = validate(CUTOUT_DEPTH_SHADER_SOURCE);
+    let module = validate(&SWEEP);
     let mut declared: Vec<_> = module
         .global_variables
         .iter()

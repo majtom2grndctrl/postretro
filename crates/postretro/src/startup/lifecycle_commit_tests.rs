@@ -954,7 +954,7 @@ fn commit_frame_tier_change_applies_after_commit() {
     let (stages, bundle) = load_case(&mut app, &pool, &case, |_| {});
     let (shadow, surface_depth, reflection) = (
         ShadowQuality::Low,
-        SurfaceDepthQuality::Ultra,
+        SurfaceDepthQuality::High,
         ReflectionQuality::Medium,
     );
     assert_ne!(shadow, dispatched.shadow_quality);
@@ -990,7 +990,7 @@ fn commit_frame_tier_change_applies_after_commit() {
     // One rewrite of the just-committed level's materials.
     capture.assert_logged_once(
         log::Level::Info,
-        "[Renderer] Surface Depth: On at 7.5x range (",
+        "[Renderer] Surface Depth: On at 10x range (",
     );
     capture.assert_not_logged(log::Level::Info, "(0 materials)");
     app.apply_player_reflection_quality(reflection);

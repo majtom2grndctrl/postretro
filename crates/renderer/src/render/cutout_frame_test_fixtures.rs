@@ -169,6 +169,9 @@ pub(super) fn set_surface(renderer: &mut Renderer, bucket: usize, surface: Textu
         .texture_surfaces
         .iter()
         .any(|surface| matches!(surface, TextureSurface::Cutout(_)));
+    // As a level build leaves it: a cutout with relief has its pipelines.
+    let level = renderer.level();
+    renderer.full().cutout_fill.prepare(&renderer.device, level);
 }
 
 /// A frame's HDR scene colour with its alpha.

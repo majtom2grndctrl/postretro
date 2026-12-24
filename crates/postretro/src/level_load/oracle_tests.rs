@@ -108,22 +108,27 @@ fn assert_prep_matches_oracle(
         .unwrap_or_else(|error| panic!("{label}: the monolithic parse failed: {error}"));
 
     // Textures: the oracle's CPU pass and material table.
-    let oracle_textures = prepare_world_textures(
-        &world.texture_names,
-        &world.texture_cache_keys,
-        prm_cache_root,
-    );
-    assert_eq!(
-        texture_summary(&gpu.textures.entries),
-        texture_summary(&oracle_textures.entries),
-        "{label}: prepared textures"
-    );
     let materials = level_texture_materials(
         &world.texture_names,
         &world.emissive,
         &world.surface_classes,
     );
     assert_eq!(gpu.texture_materials, materials, "{label}: materials");
+    let oracle_textures = prepare_world_textures(
+        &world.texture_names,
+        &world.texture_cache_keys,
+        prm_cache_root,
+        &materials,
+    );
+    assert_eq!(
+        texture_summary(&gpu.textures.entries),
+        texture_summary(&oracle_textures.entries),
+        "{label}: prepared textures"
+    );
+    assert_eq!(
+        gpu.textures.cutout_holes, oracle_textures.cutout_holes,
+        "{label}: cutout holes"
+    );
     let dims = diffuse_dims(&oracle_textures);
     assert_eq!(gpu.diffuse_dims, dims, "{label}: diffuse dims");
 

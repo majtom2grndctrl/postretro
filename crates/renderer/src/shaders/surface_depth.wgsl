@@ -44,9 +44,11 @@
 //    `depth_compare: Equal` with depth writes off, against the plane the depth
 //    pre-pass wrote; a fragment that wrote depth would fail its own equality
 //    test. The technique is depth-free by construction.
-//  * Two passes run it over a cutout: the pre-pass (`depth_prepass_cutout.wgsl`)
-//    and forward. Both cut at the marched texel, so both must hand it the same
-//    inputs, or the two cut different texels.
+//  * Every pass that draws a cutout marches it. Two cut at the marched texel: the
+//    pre-pass (`depth_prepass_cutout.wgsl`) and the glossy floor's march. Forward
+//    and the glossy overlay cut nothing and shade the texel they reach. All must
+//    hand it the same inputs, or one shades or drops a texel the pre-pass did
+//    not.
 //  * It offsets `base_uv` ONLY. `lightmap_texel` is never touched — lightmap
 //    charts carry just `CHART_PADDING_TEXELS = 2` of gutter, so an offset would
 //    pull a neighbouring chart. `base_uv` has no atlas and uses
@@ -110,8 +112,8 @@ const SURFACE_DEPTH_HAS_DEPTH_BIT: u32 = 0x1000u;
 const SURFACE_DEPTH_SHADOW_BUDGET_SHIFT: u32 = 16u;
 const SURFACE_DEPTH_SHADOW_BUDGET_MASK: u32 = 0xFu;
 
-const SURFACE_DEPTH_FADE_LOD_START: f32 = 1.0;
-const SURFACE_DEPTH_FADE_LOD_RANGE: f32 = 2.0;
+const SURFACE_DEPTH_FADE_LOD_START: f32 = 0.25;
+const SURFACE_DEPTH_FADE_LOD_RANGE: f32 = 1.25;
 const SURFACE_DEPTH_FADE_DISTANCE_FRACTION: f32 = 0.25;
 const SURFACE_DEPTH_AO_STRENGTH: f32 = 0.75;
 const SURFACE_DEPTH_SHADOW_BIAS_M: f32 = 1.0e-4;

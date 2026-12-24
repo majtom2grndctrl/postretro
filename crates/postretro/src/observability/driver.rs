@@ -613,6 +613,9 @@ fn run_headless_inner(
             let simulated = SimulatedTick {
                 tick,
                 dt: TICK_DT,
+                aim_pitch: camera_aim.0,
+                weapon_events: &tick_events.weapon,
+                movement_events: &tick_events.movement,
                 repointed_pawns: &tick_events.repointed_pawns,
                 collision_world: &collision_world,
                 mover_colliders: &mover_colliders,
@@ -774,7 +777,7 @@ fn neutral_movement((facing_pitch, facing_yaw): (f32, f32)) -> MovementInput {
 
 /// The player's view at `tick`, as the camera's `(pitch, yaw)`. An aim with no
 /// heading of its own keeps the heading before it, `0.0` when there is none.
-fn camera_aim_at(commands: &[CommandEntry], tick: u32) -> (f32, f32) {
+pub(super) fn camera_aim_at(commands: &[CommandEntry], tick: u32) -> (f32, f32) {
     let pitch =
         effective_aim_at(commands, tick).map_or(0.0, |aim| pitch_from_direction(aim.direction));
     let yaw = commands

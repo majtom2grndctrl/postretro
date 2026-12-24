@@ -72,7 +72,7 @@ fn headless_install_keeps_direct_prl_paths_untagged() {
 // instead.
 #[cfg(feature = "capture")]
 #[test]
-fn unwired_capture_requests_are_refused_before_map_load() {
+fn continuous_capture_is_refused_before_map_load() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path();
     std::fs::write(root.join("level.prl"), b"not a level").expect("map fixture");
@@ -103,24 +103,16 @@ fn unwired_capture_requests_are_refused_before_map_load() {
         format!("{error:#}")
     };
     let posed = serde_json::json!({ "camera": camera });
-    for (mode, second, field) in [
-        ("continuous", posed.clone(), "capture.mode"),
-        (
-            "isolated",
-            serde_json::json!({}),
-            "capture.frames[1].camera",
-        ),
-        (
-            "isolated",
-            serde_json::json!({ "viewmodel": true }),
-            "capture.frames[1].viewmodel",
-        ),
+    let error = refusal("continuous", posed.clone());
+    assert!(error.contains("capture.mode"), "{error}");
+    assert!(error.contains("not wired yet"), "{error}");
+    for drawn in [
+        posed,
+        serde_json::json!({}),
+        serde_json::json!({ "viewmodel": true }),
     ] {
-        let error = refusal(mode, second);
-        assert!(error.contains(field), "{field}: {error}");
-        assert!(error.contains("not wired yet"), "{error}");
+        assert!(!refusal("isolated", drawn).contains("not wired yet"));
     }
-    assert!(!refusal("isolated", posed).contains("not wired yet"));
 }
 
 // The map is no level, so a check made after the load would report that

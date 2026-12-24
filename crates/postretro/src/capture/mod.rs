@@ -45,7 +45,7 @@ pub(crate) use publish::{
     path_alias_key, preflight_output_path, reject_path_alias, write_capture_png,
 };
 #[cfg(feature = "observability")]
-pub(crate) use setup::capture_camera;
+pub(crate) use setup::{capture_camera, capture_camera_at};
 #[cfg(feature = "observability")]
 pub(crate) use sh::{open_capture_sh, preload_capture_sh, require_capture_sh_mode};
 #[cfg(feature = "observability")]

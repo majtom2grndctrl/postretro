@@ -2,7 +2,7 @@
 // leaves out: the weapon on the player's body, feet on movers, ghost-link history.
 // See: context/lib/boot_sequence.md §3 · context/lib/entity_model.md §7d
 
-use postretro_entities::EntityId;
+use postretro_entities::{EntityId, MovementEmission, WeaponEmission};
 
 use super::CaptureRun;
 use super::advance::TICK_END;
@@ -19,6 +19,11 @@ pub(crate) struct SimulatedTick<'a> {
     pub(crate) tick: u32,
     /// Its length in seconds.
     pub(crate) dt: f32,
+    /// The pitch it aimed the player at.
+    pub(crate) aim_pitch: f32,
+    /// What it emitted, every pawn's.
+    pub(crate) weapon_events: &'a [WeaponEmission],
+    pub(crate) movement_events: &'a [MovementEmission],
     /// Pawns whose active weapon changed on it.
     pub(crate) repointed_pawns: &'a [EntityId],
     pub(crate) collision_world: &'a CollisionWorld,

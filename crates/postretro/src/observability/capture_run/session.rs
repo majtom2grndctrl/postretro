@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use anyhow::Result;
 use postretro_entities::ScriptCtx;
 
+use super::advance::{ViewmodelStep, step_viewmodel_motion};
 use super::residency::ViewResidency;
 use super::section::CaptureFrame;
 use super::settle::SimulatedTick;
@@ -30,6 +31,8 @@ pub(crate) struct CaptureRun {
     pub(super) cpu: PresentationCpu,
     /// Where the tick being presented draws each mover, for its riders' feet.
     pub(super) presented_mover_poses: PresentedMoverPoses,
+    /// The pitch of the last aim a tick applied; 0 before any.
+    pub(super) aim_pitch: f32,
     /// In tick order.
     pub(super) frames: Vec<CaptureFrame>,
     /// The first of `frames` not drawn yet.
@@ -44,6 +47,7 @@ impl CaptureRun {
         presentation: &mut PresentationState,
         world: PresentationWorld<'_>,
     ) -> Result<()> {
+        step_viewmodel_motion(ViewmodelStep::default(), presentation, world.script_ctx);
         self.present(0, 0.0, presentation, world)
     }
 
@@ -71,7 +75,15 @@ impl CaptureRun {
         presentation: &mut PresentationState,
         world: PresentationWorld<'_>,
     ) -> Result<()> {
+        self.aim_pitch = simulated.aim_pitch;
         self.settle_tick(simulated, presentation, world);
+        let step = ViewmodelStep {
+            ticks: 1,
+            dt: simulated.dt,
+            weapon_events: simulated.weapon_events,
+            movement_events: simulated.movement_events,
+        };
+        step_viewmodel_motion(step, presentation, world.script_ctx);
         self.present(simulated.tick + 1, simulated.dt, presentation, world)
     }
 

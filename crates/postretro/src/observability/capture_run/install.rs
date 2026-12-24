@@ -79,6 +79,7 @@ impl CaptureRun {
             residency,
             cpu: PresentationCpu::new(TimingGate::OFF),
             presented_mover_poses: Default::default(),
+            aim_pitch: 0.0,
             frames,
             next_frame: 0,
         })

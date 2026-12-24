@@ -4,6 +4,7 @@
 
 mod advance;
 mod draw;
+mod eye;
 mod install;
 mod not_wired;
 mod outputs;

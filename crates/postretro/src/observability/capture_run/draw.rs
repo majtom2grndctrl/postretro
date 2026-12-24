@@ -10,19 +10,17 @@ use postretro_visibility::VisibleCells;
 
 use super::CaptureRun;
 use super::advance::{PRESENTATION_TICK, TICK_END};
-use super::not_wired::NotWired;
+use super::eye::capture_eye;
 use super::section::{CaptureFrame, CapturePose};
 use crate::camera::RenderCamera;
-use crate::capture::{
-    CaptureFrameInputs, CaptureView, capture_camera, render_readback, write_capture_png,
-};
+use crate::capture::{CaptureFrameInputs, CaptureView, render_readback, write_capture_png};
 use crate::fluid_presentation::{FluidEye, advance_fluid_eye};
-use crate::frame_eye::FrameEye;
 use crate::render::FirstPersonPass;
 use crate::render_preparation::VisibleRenderPreparation;
 use crate::scene_presentation::{
     CollectInputs, FrameView, PresentationState, PresentationWorld, collect, prepare_view,
 };
+use crate::viewmodel::asset::host_viewmodel;
 
 impl CaptureRun {
     /// Draws every capture of the state after `completed_ticks`. The first
@@ -40,13 +38,12 @@ impl CaptureRun {
             .cloned()
         {
             let index = self.next_frame;
-            self.draw(index, &frame, presentation, world)
-                .with_context(|| {
-                    format!(
-                        "capture.frames[{index}] at tick {completed_ticks} to `{}` failed",
-                        frame.output.display()
-                    )
-                })?;
+            self.draw(&frame, presentation, world).with_context(|| {
+                format!(
+                    "capture.frames[{index}] at tick {completed_ticks} to `{}` failed",
+                    frame.output.display()
+                )
+            })?;
             self.next_frame += 1;
         }
         Ok(())
@@ -54,7 +51,6 @@ impl CaptureRun {
 
     fn draw(
         &mut self,
-        index: usize,
         frame: &CaptureFrame,
         presentation: &mut PresentationState,
         world: PresentationWorld<'_>,
@@ -63,7 +59,7 @@ impl CaptureRun {
             .level
             .context("a capture run has its level installed")?;
         let [width, height] = frame.resolution;
-        let eye = capture_eye(index, frame)?;
+        let eye = capture_eye(frame, &world.script_ctx.registry.borrow(), self.aim_pitch)?;
         self.renderer.record_surface_size(width, height);
         self.renderer.commit_extents();
         let visible = prepare_view(
@@ -81,6 +77,12 @@ impl CaptureRun {
         let fog_weight = settled_fog_weight(eye.camera.eye_position, world);
         self.renderer.set_fluid_fog_weight(fog_weight);
 
+        let first_person = match frame.pose {
+            CapturePose::PlayerView { viewmodel: true } => FirstPersonPass::Record,
+            CapturePose::PlayerView { viewmodel: false } | CapturePose::Override(_) => {
+                FirstPersonPass::Omit
+            }
+        };
         let inputs = CollectInputs {
             view: FrameView {
                 eye: &eye,
@@ -98,7 +100,10 @@ impl CaptureRun {
             &self.cpu,
             // The view's streamed resources are resident already.
             |_, _| Ok(()),
-            |_, _, _| None,
+            |registry, local_pawn, descriptors| match first_person {
+                FirstPersonPass::Record => host_viewmodel(registry, local_pawn, descriptors),
+                FirstPersonPass::Omit => None,
+            },
         )?;
         let particle_collections: Vec<(&str, &[u8])> =
             presentation.particle_render.iter_collections().collect();
@@ -111,7 +116,7 @@ impl CaptureRun {
                 time_seconds: presentation.script_time as f32,
                 ..CaptureFrameInputs::default()
             },
-            FirstPersonPass::Omit,
+            first_person,
         )?;
         write_capture_png(&frame.output, &rgba, width, height)?;
         if let VisibleCells::Culled(cells) = visible.visible_cells {
@@ -154,22 +159,6 @@ fn capture_view<'a>(
         view_proj: camera.view_projection,
         eye: camera.eye_position,
     }
-}
-
-/// The eye a capture looks from. An authored pose carries no view feel.
-fn capture_eye(index: usize, frame: &CaptureFrame) -> Result<FrameEye, NotWired> {
-    let CapturePose::Override(pose) = &frame.pose else {
-        return Err(NotWired::PlayerView { index });
-    };
-    let [width, height] = frame.resolution;
-    Ok(FrameEye {
-        camera: capture_camera(pose, width, height),
-        camera_right: crate::camera_right_for_yaw(pose.yaw_deg.to_radians()),
-        eye_offset: Vec3::ZERO,
-        roll: 0.0,
-        yaw_offset: 0.0,
-        pitch_offset: 0.0,
-    })
 }
 
 /// The fluid depth-fog weight of an eye that was always at `eye`.

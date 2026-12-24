@@ -527,17 +527,31 @@ pub(crate) fn capture_camera(
     width: u32,
     height: u32,
 ) -> crate::camera::RenderCamera {
+    capture_camera_at(
+        Vec3::from_array(camera.position),
+        camera.yaw_deg.to_radians(),
+        camera.pitch_deg.to_radians(),
+        camera.fov_deg.to_radians(),
+        [width, height],
+    )
+}
+
+/// [`capture_camera`] for a pose the engine holds: angles and horizontal field
+/// of view in radians, `pitch` short of vertical.
+pub(crate) fn capture_camera_at(
+    eye: Vec3,
+    yaw: f32,
+    pitch: f32,
+    hfov: f32,
+    [width, height]: [u32; 2],
+) -> crate::camera::RenderCamera {
     let aspect = width as f32 / height as f32;
-    let fov = camera.fov_deg.to_radians();
-    let vfov = 2.0 * ((fov / 2.0).tan() / aspect).atan();
-    let yaw = camera.yaw_deg.to_radians();
-    let pitch = camera.pitch_deg.to_radians();
+    let vfov = 2.0 * ((hfov / 2.0).tan() / aspect).atan();
     let look_dir = Vec3::new(
         -yaw.sin() * pitch.cos(),
         pitch.sin(),
         -yaw.cos() * pitch.cos(),
     );
-    let eye = Vec3::from_array(camera.position);
     let view_matrix = glam::camera::rh::view::look_at_mat4(eye, eye + look_dir, Vec3::Y);
     crate::camera::RenderCamera {
         eye_position: eye,

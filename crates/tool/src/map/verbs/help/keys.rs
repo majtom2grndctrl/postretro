@@ -20,16 +20,18 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              seeing the last. A relative assignment on an entity that lacks the\n\
              key refuses, naming the FGD default; the tool never writes a default.\n\
              \n\
-             Keys are checked against the engine FGD: on a class it declares, an\n\
-             undeclared key refuses with close matches, and a value outside its\n\
-             type's plain form refuses: an integer key takes digits with an\n\
-             optional leading minus within 32 bits, a float key any finite\n\
-             number, a color255 key three integers 0-255; other types are not\n\
-             checked. A value outside a choices list warns and is written. A\n\
-             class the FGD does not declare warns and is written. A value that\n\
-             holds a double quote or a line break, or ends in a backslash, is a\n\
-             bad argument (exit 2). classname, origin (use move), locked and\n\
-             _tb_* keys refuse.",
+             Keys are checked against the engine FGD and the project's own, those\n\
+             [trenchbroom] definitions lists in the postretro.toml above the map: the\n\
+             last declaration of a class counts, and a file that does not read warns\n\
+             and is left out. On a class they declare, an undeclared key refuses with\n\
+             close matches, and a value outside its type's plain form refuses: an\n\
+             integer key takes digits with an optional leading minus within 32 bits,\n\
+             a float key any finite number, a color255 key three integers 0-255;\n\
+             other types are not checked. A value outside a choices list warns and is\n\
+             written. A class no FGD declares warns and is written. A value that\n\
+             holds a double quote or a line break, or ends in a backslash, is a bad\n\
+             argument (exit 2). classname, origin (use move), locked and _tb_* keys\n\
+             refuse.",
             "  --undeclared  write a key the class's FGD entry does not declare; pass\n\
              \x20               it only when the author asks for it",
         ),
@@ -48,7 +50,7 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
             "Add an entity. A point class takes --origin; a brush class takes the\n\
              brushes the selection names (--all for several), which leave their\n\
              owner with their lines unchanged. Taking a brush entity's last brush\n\
-             refuses. Keys are checked against the engine FGD as set checks them.\n\
+             refuses. Keys are checked against the FGDs as set checks them.\n\
              A class name or value that holds a double quote or a line break, or\n\
              ends in a backslash, is a bad argument (exit 2). The entity goes\n\
              into the default layer, or --into a group or layer, after its last\n\

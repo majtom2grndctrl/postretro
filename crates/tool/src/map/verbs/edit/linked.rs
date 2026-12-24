@@ -7,10 +7,12 @@
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
 
 use super::linked_proof::prove;
 use crate::map::blocked::Blocked;
 use crate::map::document::Document;
+use crate::map::fgd::Definitions;
 use crate::map::merge::linked::{FaceOrder, Motion};
 use crate::map::nesting::{self, Held};
 use crate::map::view::{Container, ObjectId, View};
@@ -83,11 +85,17 @@ pub(super) struct Links {
     /// Links an operation reached, to prove again on the result, and the
     /// name of the instance it reached each at.
     touched: RefCell<BTreeMap<usize, String>>,
+    /// The classes whose boxes and facing a proof reads.
+    pub(super) definitions: Rc<Definitions>,
 }
 
 impl Links {
     /// The linked groups of `view`, each named as `describe` does.
-    pub(super) fn of(view: &View<'_>, describe: impl Fn(ObjectId) -> String) -> Self {
+    pub(super) fn of(
+        view: &View<'_>,
+        definitions: &Rc<Definitions>,
+        describe: impl Fn(ObjectId) -> String,
+    ) -> Self {
         // An inner group that follows an outer link is a member like any
         // other; TrenchBroom also writes an id on every group that links
         // nothing.
@@ -180,6 +188,7 @@ impl Links {
             links,
             places,
             touched: RefCell::new(BTreeMap::new()),
+            definitions: Rc::clone(definitions),
         }
     }
 
@@ -354,7 +363,7 @@ impl Links {
     fn matched(&self, document: &Document, link: usize) -> Result<&Proof, String> {
         let held = &self.links[link];
         held.proof
-            .get_or_init(|| prove(document, held))
+            .get_or_init(|| prove(document, held, &self.definitions))
             .as_ref()
             .map_err(Clone::clone)
     }
@@ -393,7 +402,7 @@ impl Links {
             return Vec::new();
         }
         let view = View::of(after);
-        let now = Links::of(&view, |_| String::new());
+        let now = Links::of(&view, &self.definitions, |_| String::new());
         touched
             .iter()
             .filter_map(|(&link, copy)| {

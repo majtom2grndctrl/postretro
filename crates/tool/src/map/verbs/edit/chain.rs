@@ -215,7 +215,11 @@ impl<'a> Chain<'a> {
         let after = Index::build(doc);
         let mut notes = Notes {
             notes: self.notes.iter().map(Said::text).collect(),
-            warnings: self.warnings.iter().map(Said::text).collect(),
+            warnings: first
+                .definitions
+                .warnings()
+                .chain(self.warnings.iter().map(Said::text))
+                .collect(),
         };
         let mut problems = refs::judge(
             &Judged {
@@ -310,7 +314,7 @@ fn textures_made<'d>(before: &'d Document, after: &'d Document) -> HashSet<&'d s
 
 fn read(opening: &Opening) -> Read<'_> {
     let index = Index::build(opening.document());
-    let links = Links::of(&index.view, |object| {
+    let links = Links::of(&index.view, &opening.definitions, |object| {
         index.shell_descriptor(object).into_owned()
     });
     Read { index, links }

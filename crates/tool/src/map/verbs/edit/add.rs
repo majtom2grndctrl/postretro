@@ -15,7 +15,7 @@ use crate::map::blocked::Blocked;
 use crate::map::document::{Brush, NodeId};
 use crate::map::edit::facing::{self, carried_origin};
 use crate::map::edit::ops::typed_vector;
-use crate::map::fgd::{self, ClassKind, ValueCheck};
+use crate::map::fgd::{ClassKind, ClassUse, ValueCheck, check_value};
 use crate::map::index::Index;
 use crate::map::output::Failure;
 use crate::map::style;
@@ -85,7 +85,12 @@ fn run<'a>(
     } else {
         session.select(terms, args.all)?
     };
-    let class = fgd::engine().class(classname);
+    let kind = match origin {
+        Some(_) => ClassKind::Point,
+        None => ClassKind::Solid,
+    };
+    let class_use = opening.definitions.class(classname, kind);
+    let class = class_use.found;
     let new = format!("the new {classname}");
 
     // Shape: a point class takes an origin, a brush class brushes.
@@ -94,9 +99,10 @@ fn run<'a>(
         Some(ClassKind::Solid) => true,
         None => {
             let mut warning = format!(
-                "warning: class `{classname}` is not in the engine FGD; its keys are not checked"
+                "warning: {}; its keys are not checked",
+                class_use.undeclared()
             );
-            suggest(&mut warning, &fgd::engine().close_classes(classname));
+            suggest(&mut warning, &opening.definitions.close_classes(classname));
             session.notes.warnings.push(warning);
             origin.is_none()
         }
@@ -125,22 +131,26 @@ fn run<'a>(
             && decl.is_none()
             && !undeclared
         {
-            let mut problem = format!("{new}: `{classname}` declares no key `{key}`");
-            suggest(&mut problem, &fgd::close_keys(class, key));
+            let mut problem = format!(
+                "{new}: `{classname}` declares no key `{key}`{}",
+                class_use.unread()
+            );
+            suggest(&mut problem, &class.close_keys(key));
             problem.push_str("; pass --undeclared to write it anyway");
             session.problems.push(problem);
             continue;
         }
         if let Some(decl) = decl {
-            match fgd::check_value(decl, value) {
+            match check_value(decl, value) {
                 ValueCheck::Fine => {}
                 ValueCheck::Warn(message) => session
                     .notes
                     .warnings
                     .push(format!("warning: {new}: {message}; written anyway")),
-                ValueCheck::Refuse(message) => session
-                    .problems
-                    .push(format!("{new}: `{key}` cannot be {value:?}: {message}")),
+                ValueCheck::Refuse(message) => session.problems.push(format!(
+                    "{new}: `{key}` cannot be {value:?}: {message}{}",
+                    class_use.unread()
+                )),
             }
         }
     }
@@ -202,6 +212,7 @@ fn run<'a>(
     }];
     mirror(
         &mut session,
+        &class_use,
         into,
         &properties,
         origin,
@@ -279,13 +290,13 @@ fn place_point(session: &mut Session<'_>, new: &str, origin: DVec3) {
 /// only into a group of that same instance.
 fn mirror(
     session: &mut Session<'_>,
+    class: &ClassUse<'_>,
     into: Container,
     properties: &[(String, String)],
     origin: Option<DVec3>,
     taken: &[(usize, usize)],
     targets: &mut Vec<Target>,
 ) {
-    let classname = &properties[0].1;
     let view = &session.index.view;
     let into_place = match into {
         Container::Group(group) => session.links.place(view.groups[group].source),
@@ -337,7 +348,8 @@ fn mirror(
             continue;
         };
         let new = format!(
-            "the new {classname}'s copy in {}",
+            "the new {}'s copy in {}",
+            class.name,
             session.describe(ObjectId::Group(group))
         );
         let at = Place {
@@ -347,10 +359,10 @@ fn mirror(
         let instance = session.links.name(at).to_string();
         let mut copy = properties.to_vec();
         if let Some(origin) = origin {
-            let Some(carried) = carried_origin(&counterpart.motion, classname, origin) else {
+            let Some(carried) = carried_origin(&counterpart.motion, class, origin) else {
                 let blocked = Blocked::UnknownPlace {
                     object: new,
-                    classname: classname.clone(),
+                    undeclared: class.undeclared_since(),
                     link: link.clone(),
                     copy: instance,
                 };
@@ -362,7 +374,7 @@ fn mirror(
             }
             place_point(session, &new, carried);
         }
-        match facing::turned(classname, &copy, counterpart.motion.rotation) {
+        match facing::turned(class, &copy, counterpart.motion.rotation) {
             Ok(None) => {}
             Ok(Some((key, value))) => match copy.iter_mut().find(|(name, _)| *name == key) {
                 Some(held) => held.1 = value,

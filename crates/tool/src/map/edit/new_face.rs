@@ -7,7 +7,7 @@
 
 use std::cell::{OnceCell, Ref, RefCell};
 use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::uv::{self, Attributes};
 use crate::manifest::FaceDefaults;
@@ -32,14 +32,11 @@ pub(crate) struct ProjectDefaults {
 }
 
 impl ProjectDefaults {
-    /// The defaults of the project above `map`; `None` outside any project.
-    /// A manifest found that the shared reader refuses is the reader's
-    /// message.
-    pub(crate) fn above(map: &Path) -> Result<Option<Self>, String> {
-        Ok(Project::above(map)?.map(|project| Self {
+    pub(crate) fn of(project: &Project) -> Self {
+        Self {
             manifest: project.manifest_path().to_path_buf(),
             defaults: project.manifest().trenchbroom.face_defaults.clone(),
-        }))
+        }
     }
 }
 

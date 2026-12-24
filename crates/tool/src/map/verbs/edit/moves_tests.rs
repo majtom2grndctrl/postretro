@@ -4,6 +4,7 @@
 
 use std::ffi::OsString;
 use std::path::Path;
+use std::rc::Rc;
 
 use glam::DVec3;
 
@@ -12,6 +13,7 @@ use super::linked::Links;
 use super::rigid::{Work, once_each};
 use super::tests::{Bench, Fixed, json};
 use crate::map::editor::Detection;
+use crate::map::fgd::Definitions;
 use crate::map::index::Index;
 use crate::map::merge::linked::Motion;
 use crate::map::output::Output;
@@ -355,7 +357,9 @@ fn move_once_each_drops_a_brush_whose_entity_moves() {
     ]);
     let document = parse(&text);
     let index = Index::build(&document);
-    let links = Links::of(&index.view, |_| String::new());
+    let links = Links::of(&index.view, &Rc::new(Definitions::of(None)), |_| {
+        String::new()
+    });
     let view = &index.view;
     let doors: Vec<usize> = (0..view.entities.len())
         .filter(|&entity| view.entity(entity).classname() == "kinematic_mover")

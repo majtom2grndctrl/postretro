@@ -28,6 +28,8 @@ mod clone_resolve_tests;
 mod clone_tests;
 mod containers;
 mod copies;
+#[cfg(test)]
+mod definitions_tests;
 mod ending;
 mod exact_args;
 mod face;

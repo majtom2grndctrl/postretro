@@ -3,8 +3,11 @@
 //!
 //! See: context/lib/testing_guide.md
 
+use std::rc::Rc;
+
 use super::linked::{Links, Place};
 use super::tests::{Bench, json};
+use crate::map::fgd::Definitions;
 use crate::map::output::Output;
 use crate::map::test_maps::{entity, map, parse, plain, worldspawn};
 use crate::map::view::View;
@@ -93,7 +96,7 @@ pub(super) fn refuses(bench: &Bench, verb: &str, args: &[&str], says: &[&str]) {
 pub(super) fn proves(text: &str) -> bool {
     let document = parse(text);
     let view = View::of(&document);
-    let links = Links::of(&view, |_| String::new());
+    let links = Links::of(&view, &Rc::new(Definitions::of(None)), |_| String::new());
     (0..links.links.len()).all(|link| {
         let place = Place {
             link,

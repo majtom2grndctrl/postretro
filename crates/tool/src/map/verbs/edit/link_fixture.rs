@@ -13,6 +13,7 @@ use crate::map::edit::ops::parse_vector;
 use crate::map::edit::transform::{centres, face_order};
 use crate::map::edit::uv;
 use crate::map::exact::{ExactMotion, Point, Q, Solid};
+use crate::map::fgd::{ClassKind, Definitions};
 use crate::map::geometry::{Hull, Plane};
 use crate::map::merge::linked::Motion;
 use crate::map::style::{face_line, origin_value};
@@ -101,6 +102,13 @@ impl Placed {
             rotation: self.linear,
             translation: self.shift,
         }
+    }
+
+    /// Where a point entity of engine class `class` at `origin` lands.
+    pub(super) fn point_entity(&self, class: &str, origin: DVec3) -> DVec3 {
+        let engine = Definitions::of(None);
+        let class = engine.class(class, ClassKind::Point);
+        carried_origin(&self.motion(), &class, origin).expect("an engine class")
     }
 
     /// The same motion on exact geometry. Panics off the quarter turns and
@@ -263,7 +271,7 @@ pub(super) fn rooms(
         entities.push(entity(entities.len(), &keys, &carried));
         for &(class, origin) in points {
             let origin = parse_vector(origin).expect("an origin");
-            let origin = carried_origin(&placed.motion(), class, origin).expect("a known class");
+            let origin = placed.point_entity(class, origin);
             entities.push(entity(
                 entities.len(),
                 &[

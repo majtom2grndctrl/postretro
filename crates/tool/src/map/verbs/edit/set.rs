@@ -1,5 +1,5 @@
 //! `set` and `unset`: entity keys, absolute or relative, checked against
-//! the engine FGD.
+//! the class definitions in force.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -12,7 +12,7 @@ use crate::map::blocked::Blocked;
 use crate::map::document::{Document, Entity};
 use crate::map::edit::Transaction;
 use crate::map::edit::decimal::Decimal;
-use crate::map::fgd::{self, KeyType, ValueCheck};
+use crate::map::fgd::{KeyType, ValueCheck, check_value, did_you_mean};
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
 use crate::map::select;
@@ -109,7 +109,7 @@ pub(super) fn unwritable(text: &str) -> Option<&'static str> {
 
 /// `problem` with a "did you mean" clause naming `close`, if any.
 pub(super) fn suggest(problem: &mut String, close: &[String]) {
-    if let Some(suggestion) = fgd::did_you_mean(close) {
+    if let Some(suggestion) = did_you_mean(close) {
         let _ = write!(problem, "; {suggestion}?");
     }
 }
@@ -159,12 +159,14 @@ pub(in crate::map::verbs) fn set<'a>(args: &Args, map: &'a Map) -> Result<Sessio
         |run, entity, index, object, wanted, notes, problems| {
             let descriptor = shell_word(index.descriptor(object)).into_owned();
             let classname = entity.classname().to_string();
-            let class = fgd::engine().class(&classname);
-            if class.is_none() && classname != "worldspawn" {
+            let class_use = opening.definitions.of_entity(entity);
+            if class_use.found.is_none() && classname != "worldspawn" {
                 notes.warnings.push(format!(
-                "warning: {descriptor}: class `{classname}` is not in the engine FGD; its keys are not checked"
-            ));
+                    "warning: {descriptor}: {}; its keys are not checked",
+                    class_use.undeclared()
+                ));
             }
+            let class = class_use.found;
             let id = entity.id;
             for assignment in &assignments {
                 let key = &assignment.key;
@@ -176,9 +178,11 @@ pub(in crate::map::verbs) fn set<'a>(args: &Args, map: &'a Map) -> Result<Sessio
                     && decl.is_none()
                     && !undeclared
                 {
-                    let mut problem =
-                        format!("{descriptor}: `{classname}` declares no key `{key}`");
-                    suggest(&mut problem, &fgd::close_keys(class, key));
+                    let mut problem = format!(
+                        "{descriptor}: `{classname}` declares no key `{key}`{}",
+                        class_use.unread()
+                    );
+                    suggest(&mut problem, &class.close_keys(key));
                     problem.push_str("; pass --undeclared to write it anyway");
                     problems.push(problem);
                     return;
@@ -226,7 +230,7 @@ pub(in crate::map::verbs) fn set<'a>(args: &Args, map: &'a Map) -> Result<Sessio
                     }
                 };
                 if let Some(decl) = decl {
-                    match fgd::check_value(decl, &value) {
+                    match check_value(decl, &value) {
                         ValueCheck::Fine => {}
                         ValueCheck::Warn(message) => {
                             notes
@@ -235,7 +239,8 @@ pub(in crate::map::verbs) fn set<'a>(args: &Args, map: &'a Map) -> Result<Sessio
                         }
                         ValueCheck::Refuse(message) => {
                             problems.push(format!(
-                                "{descriptor}: `{key}` cannot be {value:?}: {message}"
+                                "{descriptor}: `{key}` cannot be {value:?}: {message}{}",
+                                class_use.unread()
                             ));
                             return;
                         }
@@ -445,6 +450,7 @@ fn mirror(
     let Some(result) = session.run.entity(source.id).cloned() else {
         return;
     };
+    let class_use = session.opening.definitions.of_entity(&result);
     let source_object = session
         .object_of(class.source)
         .expect("an entity or a group");
@@ -465,7 +471,7 @@ fn mirror(
         };
         let linear = counterpart.motion.rotation;
         let carried = |properties: &[(String, String)], key: &str| {
-            in_frame(result.classname(), properties, key, linear)
+            in_frame(&class_use, properties, key, linear)
         };
         for key in &unprotected {
             let wanted = match carried(&result.properties, key) {

@@ -3,6 +3,8 @@
 //!
 //! See: context/lib/testing_guide.md
 
+use std::rc::Rc;
+
 use glam::DVec3;
 
 use super::clone_tests::ok;
@@ -12,6 +14,7 @@ use super::linked::Links;
 use super::linked_inner_tests::{SHARED, group, lamp, nested};
 use super::tests::Bench;
 use crate::map::blocked::Blocked;
+use crate::map::fgd::Definitions;
 use crate::map::test_maps::{entity, map, parse, plain, worldspawn};
 use crate::map::view::View;
 
@@ -304,10 +307,14 @@ fn every_blocked_reason_names_a_way_past_that_works() {
 fn an_edit_that_parts_a_link_names_the_copy_to_unlink() {
     let before = parse(&pair(turned(0.0, DVec3::new(512.0, 0.0, 0.0))));
     let view = View::of(&before);
-    let links = Links::of(&view, |object| match object {
-        crate::map::view::ObjectId::Group(group) => format!("group#{}", group + 1),
-        _ => String::new(),
-    });
+    let links = Links::of(
+        &view,
+        &Rc::new(Definitions::of(None)),
+        |object| match object {
+            crate::map::view::ObjectId::Group(group) => format!("group#{}", group + 1),
+            _ => String::new(),
+        },
+    );
     links.touch_instance(&before, 1).expect("the link proves");
     assert!(links.parted(&before).is_empty());
     let mut after = before.clone();

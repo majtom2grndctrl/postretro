@@ -395,7 +395,10 @@ pub(super) fn land(session: &mut Session<'_>, parts: &Parts, sizes: &TextureSize
     let mut differing = Vec::new();
     for part in &parts.points {
         let done = linked_facing::of(session, part, &parts.chosen).and_then(|facing| {
-            session.run.carry_origin(part.id, &part.motion)?;
+            let definitions = &session.opening.definitions;
+            session
+                .run
+                .carry_origin(part.id, &part.motion, definitions)?;
             linked_facing::write(session, part.id, facing)
         });
         match done {

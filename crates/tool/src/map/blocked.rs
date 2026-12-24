@@ -96,10 +96,9 @@ reasons! {
         "{object} sits outside linked group `link:{link}`, so the other instances have no copy of \
          it to take; `unlink {copy}` first to add it to that one alone",
     /// A point entity of a class whose box the tool does not know.
-    UnknownPlace { object, classname, link, copy } =>
-        "{object}: class `{classname}` is not in the engine FGD, so where TrenchBroom puts it in \
-         a turned instance of `link:{link}` is unknown; `unlink {copy}` first to leave that \
-         instance out",
+    UnknownPlace { object, undeclared, link, copy } =>
+        "{object}: {undeclared}, so where TrenchBroom puts it in a turned instance of \
+         `link:{link}` is unknown; `unlink {copy}` first to leave that instance out",
     /// A facing the tool cannot turn into another instance's frame.
     UnknownFacing { object, link, reason, copy } =>
         "{object}: in `link:{link}`: {reason}; `unlink {copy}` first to leave that instance out",

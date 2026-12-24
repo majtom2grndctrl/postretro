@@ -11,10 +11,10 @@ use num_traits::Zero;
 
 use super::exact_args::{coordinate_text, grid, number, point, point_text};
 use super::grid_test::grid_test;
+use super::pivot::Measured;
 use super::rigid::{Parts, Verb, carry, expand};
 use super::{Map, Session, pivot, reach};
 use crate::map::exact::{ExactMotion, Point, Q};
-use crate::map::index::Index;
 use crate::map::merge::linked::Motion;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::refusal::{Refusal, usage};
@@ -46,8 +46,8 @@ pub(super) fn rotate<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refus
         about,
         grid: grid("rotate", args.value("--grid"))?,
     };
-    turn.run(args, map, &terms, |index, selected, grid| {
-        let pivot = pivot::of_rotate(index, selected, grid)?;
+    turn.run(args, map, &terms, |map, selected, grid| {
+        let pivot = pivot::of_rotate(map, selected, grid)?;
         let note = format!(
             "turned about {} (TrenchBroom's default pivot); --about sets another",
             point_text(&pivot)
@@ -80,8 +80,8 @@ pub(super) fn mirror<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refus
         about,
         grid: grid("mirror", args.value("--grid"))?,
     };
-    turn.run(args, map, &terms, |index, selected, grid| {
-        let on_plane = pivot::of_mirror(index, selected, grid)?;
+    turn.run(args, map, &terms, |map, selected, grid| {
+        let on_plane = pivot::of_mirror(map, selected, grid)?;
         let note = format!(
             "mirrored across {} = {} (TrenchBroom's default plane); --about sets another",
             AXES[axis],
@@ -124,15 +124,19 @@ impl Turn {
         args: &Args,
         map: &'a Map,
         terms: &[String],
-        default: impl Fn(&Index<'_>, &[ObjectId], &Option<Q>) -> Option<(Point, String)>,
+        default: impl Fn(Measured<'_>, &[ObjectId], &Option<Q>) -> Option<(Point, String)>,
     ) -> Result<Session<'a>, Refusal> {
         let opening = map.open()?;
         let sizes = opening.sizes();
         let mut session = Session::new(opening, args);
         let selected = session.select(terms, args.all)?;
+        let map = Measured {
+            index: &session.index,
+            definitions: &opening.definitions,
+        };
         let pivot = match self.about {
             Some(about) => about,
-            None => match default(&session.index, &selected, &self.grid) {
+            None => match default(map, &selected, &self.grid) {
                 Some((pivot, note)) => {
                     session.notes.notes.push(note);
                     pivot

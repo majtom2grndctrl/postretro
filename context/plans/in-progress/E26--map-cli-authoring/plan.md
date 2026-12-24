@@ -46,6 +46,10 @@ The brief's two open questions belong to phase 4. Settled here, each inside a De
 - **`@<name>:<face>`**, as in `push @plate:+z 16`, names that face of each brush the name holds. The brief's grammar has `@<name>` and `@<name>/<term>` only; without this a recipe names a brush's face by coordinates it was meant to free the author from.
 - **What several lines say alike is said once**, with the lines it holds for: `lines 1, 2, 3 and 97 more: …`.
 - **A line a shell would act on is malformed**: an unquoted `$`, backtick, `;`, `&`, `|`, `<`, `>` or parenthesis. A recipe has no shell, and taking them as text would hide a heredoc that expanded some and not others.
+- **A class whose base is missing is left out**, with a warning, where TrenchBroom keeps it without that base's keys. Checked against half its keys, an edit would refuse the other half.
+- **A base class and another class of one name keep whichever comes first**, and the other warns. Of two bases that declare a key, the first wins. Both are TrenchBroom's; no engine class changes.
+- **`@include` is not followed.** Its file is left out, and the warning says to list what it names under `definitions`.
+- **A project class on a light that names a target keeps its `angles` in a turn**, as TrenchBroom leaves them.
 - **A recipe's path** is read from the working directory, as the map's is.
 
 ## Speed of a recipe
@@ -119,8 +123,8 @@ Rows number the brief's bullets in order under each heading. Proof names are pla
 | Apply 7 — report over the whole run | `the_report_compares_the_first_map_with_the_last`, `a_lights_mover_is_reported_once_or_not_at_all`, `what_later_lines_undo_is_not_told` | achievable as stated | pass |
 | Apply 8 — disk change, one record, empty recipe | `an_empty_recipe_writes_nothing_and_one_record_covers_a_recipe`, `a_map_changed_on_disk_during_the_run_is_not_written` | achievable as stated | pass |
 | Apply 9 — 200 lines on two maps | `#[ignore]` measurement, `--release` | measure and report | dev map 1.0 s against 48 s singly; stress fixture 29 s against about 14 minutes; peaks alike (§Speed of a recipe) |
-| Check 1 — project FGD | `a_project_class_has_its_own_keys_and_facing` | achievable as stated |  |
-| Check 2 — redeclared class; broken FGD | `the_last_declaration_wins`, `an_unreadable_definition_file_warns` | achievable as stated |  |
+| Check 1 — project FGD | `a_project_class_has_its_own_keys_and_facing` | achievable as stated | pass |
+| Check 2 — redeclared class; broken FGD | `the_last_declaration_wins`, `an_unreadable_definition_file_warns` | achievable as stated | pass |
 | Check 3 — one fixture a rule | `each_check_rule_reports_at_its_severity`, over every rule id | achievable as stated |  |
 | Check 4 — the dev maps' errors | `#[ignore]` `dev_map_errors_are_the_listed_faults` | achievable as stated; run by hand in task 14 |  |
 | Check 5 — exit statuses, folders | `check_exits_by_its_worst_finding` | achievable as stated |  |
@@ -156,7 +160,7 @@ The integrating executor owns shared contracts, Cargo runs across tasks, commits
 | 10 | The recipe reader, bound names, every verb, the judgement on the finished map, the report, `--json`, one save and one record. Apply 1–8. | integrating executor; the reader to a worker | 9 | done with task 8, in `edit/apply/` and `edit/{chain,names,print,opening}.rs`. |
 | 11 | Apply 9 in full, phase 2 docs, preflight and the review loop. Surface 1–3. | worker, then integrating executor | 10 | done (§Phase 2 review). Preflight passes at `0345dd300`: format, clippy, release checks, crate graph, reducers, and the tests of the crates this phase can reach, 1,384 passed. Nothing outside `crates/tool`, `context` and `docs` changed since phase 1's full gate, so the engine crates' tests wait for the gate at task 15. After the fixes `postretro-cli` passes 1,280 tests in 10 binaries, clippy clean. |
 | | **Phase 3** | | | |
-| 12 | Project definitions: files merged before `resolve`, the last declaration wins, a warning for a file that does not read, every consumer moved off the static. Check 1, 2. | worker | 11 | |
+| 12 | Project definitions: files merged before `resolve`, the last declaration wins, a warning for a file that does not read, every consumer moved off the static. Check 1, 2. | worker | 11 | done, in `map/fgd/{mod,reader,merge,value,definitions}.rs` and `edit/definitions_tests.rs`. One `Definitions` a run, shared by every recipe line and read once. Beyond the rows: `a_project_class_is_carried_into_every_linked_copy`, `a_default_pivot_measures_a_project_classs_box`, `a_point_and_a_brush_class_of_one_name_each_check_their_own`. Package tests 1,296 passed. |
 | 13 | `check`: the tool's own rules, severities, folders, exit statuses, `--json`, linked groups in `ls`. Check 3, 5; the `check` clauses of Maps 6 and 13. | worker | 12 | |
 | 14 | `check` and the compiler: refusal, leaks, warnings once each with a count, which to leave out, descriptors from its words; the dev map list, each entry confirmed. Check 4, 6. | worker | 13 | |
 | 15 | Phase 3 docs, the `AGENTS.md` template, preflight and the review loop, the full gate. Check 7; Surface 1–3. Then the bundle for the trial. | worker, then integrating executor | 14 | |

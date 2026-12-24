@@ -8,6 +8,7 @@ use glam::DVec3;
 use super::{Post, Transaction};
 use super::{facing, transform, uv};
 use crate::map::document::{Brush, Entity, Face, NodeId, SurfaceField};
+use crate::map::fgd::Definitions;
 use crate::map::merge::linked::Motion;
 use crate::map::query::diff::textures::Size;
 use crate::map::style;
@@ -300,15 +301,20 @@ impl Transaction<'_> {
     /// Carry the `origin` of point entity `id` by `motion`: it changes in
     /// place, or is added when absent. Its facing is
     /// [`Transaction::turned_facing`]'s.
-    pub(crate) fn carry_origin(&mut self, id: NodeId, motion: &Motion) -> Result<(), Refused> {
+    pub(crate) fn carry_origin(
+        &mut self,
+        id: NodeId,
+        motion: &Motion,
+        definitions: &Definitions,
+    ) -> Result<(), Refused> {
         let entity = self.entity(id).ok_or("the object is gone")?;
         let origin = match entity.property("origin") {
             Some(text) => parse_vector(text).ok_or("its origin is not three finite numbers")?,
             None => DVec3::ZERO,
         };
-        let classname = entity.classname();
-        let moved = facing::carried_origin(motion, classname, origin)
-            .ok_or_else(|| format!("class `{classname}` is not in the engine FGD"))?;
+        let class = definitions.of_entity(entity);
+        let moved = facing::carried_origin(motion, &class, origin)
+            .ok_or_else(|| class.undeclared_since())?;
         if !moved.is_finite() {
             return Err(format!("its origin {PAST_LIMIT}"));
         }
@@ -324,9 +330,11 @@ impl Transaction<'_> {
         &self,
         id: NodeId,
         motion: &Motion,
+        definitions: &Definitions,
     ) -> Result<Option<(String, String)>, Refused> {
         let entity = self.entity(id).ok_or("the object is gone")?;
-        facing::turned(entity.classname(), &entity.properties, motion.rotation)
+        let class = definitions.of_entity(entity);
+        facing::turned(&class, &entity.properties, motion.rotation)
     }
 }
 

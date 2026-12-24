@@ -17,7 +17,7 @@ use crate::map::document::{Document, Entity, Face, Surface};
 use crate::map::edit::transform::centres;
 use crate::map::edit::uv;
 use crate::map::exact::{ExactMotion, Plane, Point, Q, decimal, face_points};
-use crate::map::fgd;
+use crate::map::fgd::{ClassUse, Definitions};
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::view::containers::GROUP_CLASS;
 
@@ -65,7 +65,8 @@ impl Links {
         let mut exact = Vec::new();
         for (copy, turning) in turned {
             let to = &link.instances[copy.instance].members;
-            match turning.and_then(|turning| solved(document, from, to, turning)) {
+            match turning.and_then(|turning| solved(document, from, to, turning, &self.definitions))
+            {
                 Some(motion) => exact.push(Copy {
                     instance: copy.instance,
                     entity: copy.entity,
@@ -94,6 +95,7 @@ fn solved(
     from: &[usize],
     to: &[usize],
     turning: ExactMotion,
+    definitions: &Definitions,
 ) -> Option<ExactMotion> {
     // Each equation reads `direction · t = shift`.
     let mut equations: Vec<(Point, Q)> = Vec::new();
@@ -127,7 +129,7 @@ fn solved(
                 let centre = if turning.is_translation() {
                     Point([Q::zero(), Q::zero(), Q::zero()])
                 } else {
-                    box_centre(original.classname())?
+                    box_centre(&definitions.of_entity(original))?
                 };
                 let shift = theirs.add(&centre).sub(&turning.vector(&ours.add(&centre)));
                 for axis in 0..3 {
@@ -147,10 +149,10 @@ fn solved(
         .then(|| turning.shifted_by(solved))
 }
 
-/// The centre of the definition box of `classname`, from its origin. `None`
-/// for a class no definition gives.
-fn box_centre(classname: &str) -> Option<Point> {
-    let (min, max) = fgd::engine().class(classname)?.size.unwrap_or_default();
+/// The centre of the definition box of `class`, from its origin. `None` for a
+/// class no FGD declares.
+fn box_centre(class: &ClassUse<'_>) -> Option<Point> {
+    let (min, max) = class.found?.size.unwrap_or_default();
     let two = Q::from_integer(2.into());
     let mut centre = [Q::zero(), Q::zero(), Q::zero()];
     for axis in 0..3 {

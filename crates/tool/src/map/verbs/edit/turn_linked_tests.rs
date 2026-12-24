@@ -13,7 +13,6 @@ use super::link_fixture::{
 use super::linked_tests::proves;
 use super::tests::json;
 use super::turn_tests::{notes, ok, refuses, value};
-use crate::map::edit::facing::carried_origin;
 use crate::map::edit::ops::parse_vector;
 use crate::map::style::origin_value;
 use crate::map::test_maps::{entity, parse, plain};
@@ -465,9 +464,7 @@ fn rigid_verbs_turn_a_copys_facing_in_its_frame() {
     let placements = [quarter(), mirror()];
     let spawn = |number: usize, id: &str, placed: Option<Placed>, angle: &str| {
         let origin = DVec3::new(16.0, 8.0, 24.0);
-        let origin = placed.map_or(origin, |placed| {
-            carried_origin(&placed.motion(), "player_spawn", origin).expect("a class")
-        });
+        let origin = placed.map_or(origin, |placed| placed.point_entity("player_spawn", origin));
         let keys = [
             ("classname", "player_spawn"),
             ("origin", &origin_value(origin)),

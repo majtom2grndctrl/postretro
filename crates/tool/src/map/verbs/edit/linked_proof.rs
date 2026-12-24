@@ -12,6 +12,7 @@ use crate::map::blocked::Blocked;
 use crate::map::document::{Document, Entity};
 use crate::map::edit::facing::{self, carried_origin};
 use crate::map::edit::ops::parse_vector;
+use crate::map::fgd::{ClassUse, Definitions};
 use crate::map::merge::linked::{Motion, match_instances_where};
 use crate::map::scope::LinkSet;
 use crate::map::view::containers::{GROUP_CLASS, GROUP_KEY, ID_KEY, parse_id};
@@ -21,12 +22,16 @@ const ORIGIN_EPSILON: f64 = 0.01;
 
 /// The motions proving `link`'s instances copies of each other, or the
 /// refusal naming those that are not.
-pub(super) fn prove(document: &Document, link: &Link) -> Result<Proof, String> {
+pub(super) fn prove(
+    document: &Document,
+    link: &Link,
+    definitions: &Definitions,
+) -> Result<Proof, String> {
     let instances: Vec<&Instance> = link.instances.iter().collect();
-    copies(document, link, &instances).ok_or_else(|| {
+    copies(document, link, &instances, definitions).ok_or_else(|| {
         Blocked::UnprovedLink {
             link: link.id.clone(),
-            odd: differing(document, link).join(" "),
+            odd: differing(document, link, definitions).join(" "),
         }
         .to_string()
     })
@@ -34,12 +39,12 @@ pub(super) fn prove(document: &Document, link: &Link) -> Result<Proof, String> {
 
 /// The instances of `link` outside its largest set of copies, the first such
 /// set where several are as large.
-fn differing(document: &Document, link: &Link) -> Vec<String> {
+fn differing(document: &Document, link: &Link, definitions: &Definitions) -> Vec<String> {
     let mut alike: Vec<Vec<&Instance>> = Vec::new();
     for instance in &link.instances {
         let set = alike
             .iter_mut()
-            .find(|set| copies(document, link, &[set[0], instance]).is_some());
+            .find(|set| copies(document, link, &[set[0], instance], definitions).is_some());
         match set {
             Some(set) => set.push(instance),
             None => alike.push(vec![instance]),
@@ -58,7 +63,12 @@ fn differing(document: &Document, link: &Link) -> Vec<String> {
 }
 
 /// Proof that `instances` of `link` are copies of the first of them.
-fn copies(document: &Document, link: &Link, instances: &[&Instance]) -> Option<Proof> {
+fn copies(
+    document: &Document,
+    link: &Link,
+    instances: &[&Instance],
+    definitions: &Definitions,
+) -> Option<Proof> {
     let set = LinkSet {
         link_id: link.id.clone(),
         instances: instances
@@ -85,6 +95,7 @@ fn copies(document: &Document, link: &Link, instances: &[&Instance]) -> Option<P
                     &document.entities[copy],
                     &document.entities[original],
                     brushless,
+                    definitions,
                 )
             })
     };
@@ -112,7 +123,13 @@ fn holders(document: &Document, members: &[usize]) -> Vec<Option<usize>> {
 /// Whether `motion` carries `copy` onto `original`: the same class, and a
 /// point entity's origin onto the other's. In a link with no brush to
 /// prove its placements, the facing too.
-fn carries(motion: &Motion, copy: &Entity, original: &Entity, brushless: bool) -> bool {
+fn carries(
+    motion: &Motion,
+    copy: &Entity,
+    original: &Entity,
+    brushless: bool,
+    definitions: &Definitions,
+) -> bool {
     if copy.classname() != original.classname() {
         return false;
     }
@@ -125,21 +142,21 @@ fn carries(motion: &Motion, copy: &Entity, original: &Entity, brushless: bool) -
             .and_then(parse_vector)
             .unwrap_or(DVec3::ZERO)
     };
-    let Some(carried) = carried_origin(motion, copy.classname(), origin(copy)) else {
+    let class = definitions.of_entity(copy);
+    let Some(carried) = carried_origin(motion, &class, origin(copy)) else {
         return false;
     };
     if (carried - origin(original)).abs().max_element() > ORIGIN_EPSILON {
         return false;
     }
-    !brushless || faces_alike(motion, copy, original)
+    !brushless || faces_alike(motion, &class, copy, original)
 }
 
 /// Whether `motion` turns `copy`'s facing onto `original`'s. A facing key
 /// either side lacks reads as unturned on both, so the answer does not
 /// hang on which instance comes first in the file. The key TrenchBroom
 /// turns is compared after the turn; any other facing key stays as it is.
-fn faces_alike(motion: &Motion, copy: &Entity, original: &Entity) -> bool {
-    let classname = copy.classname();
+fn faces_alike(motion: &Motion, class: &ClassUse<'_>, copy: &Entity, original: &Entity) -> bool {
     let mut keys: Vec<String> = [copy, original]
         .into_iter()
         .flat_map(facing_keys)
@@ -153,7 +170,7 @@ fn faces_alike(motion: &Motion, copy: &Entity, original: &Entity) -> bool {
             filled.push((key.clone(), facing::unturned(key).to_string()));
         }
     }
-    let Ok(turned) = facing::turned(classname, &filled, motion.rotation) else {
+    let Ok(turned) = facing::turned(class, &filled, motion.rotation) else {
         return false;
     };
     if let Some((key, _)) = &turned
@@ -173,7 +190,7 @@ fn faces_alike(motion: &Motion, copy: &Entity, original: &Entity) -> bool {
             _ => held(copy, key),
         };
         let wanted = held(original, key);
-        wanted == carried || close_angles(classname, key, &wanted, &carried)
+        wanted == carried || close_angles(class.name, key, &wanted, &carried)
     })
 }
 

@@ -626,15 +626,7 @@ fn set_value_forms_refuse_outside_plain_form_and_warn_outside_choices() {
 #[test]
 fn set_period_ms_fraction_is_written() {
     let bench = Bench::new(&lights(&[("0 0 64", &[])]));
-    let declared = crate::map::fgd::engine()
-        .class("light")
-        .and_then(|class| class.key("period_ms"))
-        .is_some();
-    let mut args = vec!["light@0,0,64", "period_ms=33.5"];
-    if !declared {
-        args.push("--undeclared");
-    }
-    let output = bench.run("set", &args);
+    let output = bench.run("set", &["light@0,0,64", "period_ms=33.5"]);
     assert_eq!(output.code, 0, "{output:?}");
     assert!(bench.text().contains("\"period_ms\" \"33.5\""));
 }

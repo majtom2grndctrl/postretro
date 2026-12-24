@@ -8,12 +8,14 @@ use std::rc::Rc;
 
 use crate::map::document::Document;
 use crate::map::edit::new_face::{NewFaces, ProjectDefaults, Resolved};
+use crate::map::fgd::Definitions;
 use crate::map::output::Failure;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::save::{self, Opened};
 use crate::map::select::bound::Bound;
 use crate::map::verbs::input::Input;
 use crate::map::verbs::refusal::{Refusal, usage};
+use crate::project::Project;
 
 /// The one map a verb edits, read when the verb asks, so a bad argument
 /// answers before a file that does not read.
@@ -68,11 +70,12 @@ impl<'m> Map<'m> {
 }
 
 /// One map as an edit reads it: an [`Input`], so the read surface's
-/// selection runs on it unchanged, with the new-face rule of the project
-/// above it.
+/// selection runs on it unchanged, with the new-face rule and the entity
+/// classes of the project above it.
 pub(super) struct Opening {
     pub(super) input: Input,
     pub(super) new_faces: NewFaces,
+    pub(super) definitions: Rc<Definitions>,
     /// What the recipe's lines so far named; `None` outside a recipe.
     pub(super) names: Option<Bound>,
     /// [`Opening::blank`]: stands for a map not read yet.
@@ -98,6 +101,7 @@ impl Opening {
         Self {
             input: Input::of("", document),
             new_faces: NewFaces::new(None),
+            definitions: Rc::new(Definitions::of(None)),
             names: Some(Bound::default()),
             unread: true,
             sizes: Rc::default(),
@@ -110,6 +114,7 @@ impl Opening {
         Self {
             input: Input::of(&self.input.typed, document),
             new_faces: self.new_faces.afresh(),
+            definitions: Rc::clone(&self.definitions),
             names,
             unread: false,
             sizes: Rc::clone(&self.sizes),
@@ -141,7 +146,8 @@ impl Opening {
 /// Open `path` for an edit: read and parse the map, then read the
 /// `postretro.toml` above it, every edit verb's one manifest read, before
 /// any planning. No manifest found means TrenchBroom's built-in face
-/// defaults; one the shared reader refuses stops the edit, exit status 1.
+/// defaults and the engine's classes alone; one the shared reader refuses
+/// stops the edit, exit status 1.
 pub(super) fn open(path: &str) -> Result<(Opened, Opening), Refusal> {
     let typed = path.to_string();
     let fail = |failure| Refusal::failure(Some(typed.clone()), failure);
@@ -153,11 +159,12 @@ pub(super) fn open(path: &str) -> Result<(Opened, Opening), Refusal> {
     let opened = save::open(Path::new(path)).map_err(|message| fail(Failure::Input(message)))?;
     let document = Document::parse(opened.text.clone())
         .map_err(|error| fail(Failure::Input(error.to_string())))?;
-    let project = ProjectDefaults::above(Path::new(path))
-        .map_err(|message| fail(Failure::Refused(message)))?;
+    let project =
+        Project::above(Path::new(path)).map_err(|message| fail(Failure::Refused(message)))?;
     let opening = Opening {
         input: Input::of(&typed, document),
-        new_faces: NewFaces::new(project),
+        new_faces: NewFaces::new(project.as_ref().map(ProjectDefaults::of)),
+        definitions: Rc::new(Definitions::of(project.as_ref())),
         names: None,
         unread: false,
         sizes: Rc::default(),

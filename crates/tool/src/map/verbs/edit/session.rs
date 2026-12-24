@@ -57,7 +57,7 @@ impl<'a> Session<'a> {
         index.bound = opening.names.as_ref();
         index.unread = opening.unread;
         let locks = Locks::of(&index);
-        let links = Links::of(&index.view, |object| {
+        let links = Links::of(&index.view, &opening.definitions, |object| {
             shell_word(index.descriptor(object)).into_owned()
         });
         Self {

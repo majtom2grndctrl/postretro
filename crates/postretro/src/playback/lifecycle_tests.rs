@@ -18,7 +18,7 @@ use crate::playback::route::tests::pose_file;
 use crate::playback::run::{Clock, RouteRun};
 use crate::playback::{ChangeKind, Playback};
 use crate::session::level_streaming::DrainAdmission;
-use crate::startup::lifecycle::tests::test_app;
+use crate::startup::lifecycle::tests::{catalog_map, script_ctx, test_app};
 use crate::startup::settle_test_fixtures::{hold_level, load};
 
 pub(crate) struct Run {
@@ -32,6 +32,13 @@ pub(crate) struct Run {
 /// A test App playing a route of `poses` poses with `hold` hold frames,
 /// armed (Settling) as its level leaves it once held.
 pub(crate) fn playing(hold: u32, poses: usize, extra: &[&str]) -> Run {
+    let mut run = waiting(hold, poses, extra);
+    run.app.playback.active.as_mut().unwrap().run.arm();
+    run
+}
+
+/// [`playing`], still waiting for its level.
+pub(crate) fn waiting(hold: u32, poses: usize, extra: &[&str]) -> Run {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("cp.txt");
     let report = dir.path().join("run.playback.json");
@@ -53,7 +60,6 @@ pub(crate) fn playing(hold: u32, poses: usize, extra: &[&str]) -> Run {
     let launched = Instant::now();
     let mut app = test_app();
     app.playback = Playback::from_args(&args, launched).unwrap();
-    app.playback.active.as_mut().unwrap().run.arm();
     Run {
         app,
         file,
@@ -74,7 +80,7 @@ fn hold_route_level(app: &mut App) {
 }
 
 /// One held frame's view, offered the presented pose's.
-fn held_view(app: &mut App) -> HeldView {
+pub(crate) fn held_view(app: &mut App) -> HeldView {
     let fallback = app.presented_pose().held_view(app.camera.aspect());
     app.playback_held_view_for(fallback)
 }
@@ -171,6 +177,10 @@ fn playback_level_request_during_settling_or_the_hold_aborts() {
     // hold keeps the hold rows written so far.
     let level = PathBuf::from("maps/route.prl");
     let mut settling = playing(3, 2, &[]);
+    script_ctx(&settling.app)
+        .data_registry
+        .borrow_mut()
+        .replace_maps(vec![catalog_map("e1m1", "maps/e1m1.prl", "Entryway", &[])]);
     hold_route_level(&mut settling.app);
     settling
         .app
@@ -925,7 +935,7 @@ fn frame_loop_calls_playback_hooks_in_frame_order() {
     let step = at(STREAMING_STEP, "session.run_level_streaming_step(", 0);
     at(
         STREAMING_STEP,
-        "playback.note_streamed(streaming_step.admission);",
+        "playback.note_streamed(step.admission);",
         step,
     );
     let render = at(FRAME_LOOP, "render_frame_indirect", streaming);

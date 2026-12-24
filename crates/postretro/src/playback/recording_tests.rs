@@ -25,7 +25,10 @@ use crate::App;
 use crate::camera::{HFOV, RenderCamera};
 use crate::frame_eye::{self, FrameEyeInputs, ViewFeelDriver, ViewFeelTracking};
 use crate::playback::Playback;
+use crate::playback::lifecycle::HeldView;
+use crate::playback::lifecycle_tests::held_view;
 use crate::startup::lifecycle::tests::{level_world, test_app};
+use crate::startup::settle_test_fixtures::{hold_level, load};
 use crate::startup::{LevelRequest, LevelSource};
 use crate::view_feel::ViewFeelState;
 
@@ -570,6 +573,11 @@ fn recorded_route_replays_frame_locked_bit_equal_with_no_roll_at_its_fov() {
     .collect();
     let mut app = test_app();
     app.playback = Playback::from_args(&args, Instant::now()).unwrap();
+    hold_level(&mut app, load(), level_world("route", 1), start);
+    assert!(
+        matches!(held_view(&mut app), HeldView::Hold(_)),
+        "the level takes the route"
+    );
     install(&mut app, FIRST_LEVEL);
     assert!(
         app.playback.captures_gameplay(),

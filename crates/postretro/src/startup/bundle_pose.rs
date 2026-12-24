@@ -6,7 +6,7 @@
 //! See: context/lib/boot_sequence.md §1 (Presented pose) · context/lib/networking.md §Slot lifecycle
 
 use glam::Vec3;
-use postretro_entities::{EntityRegistry, EntityTypeDescriptor, Transform};
+use postretro_entities::{EntityId, EntityRegistry, EntityTypeDescriptor, Transform};
 use postretro_foundation::{PlayerMovementComponent, Seat};
 use postretro_sim::sim::player_life::SpawnedBody;
 
@@ -27,7 +27,10 @@ struct BundleFirstPlayer {
     /// Its body and angles; a level's first start on a client, whose pawn the
     /// host spawns.
     first_spawn: Option<(Vec3, Vec3)>,
+    /// `None` for a class with no `movement`, too.
     body: Option<FollowedBody>,
+    /// The start its pawn holds; a seam arrival holds none.
+    start: Option<usize>,
 }
 
 impl App {
@@ -92,6 +95,7 @@ impl App {
             return BundleFirstPlayer {
                 first_spawn: None,
                 body: None,
+                start: None,
             };
         };
         let data_registry = session.scripting.script_ctx.data_registry.borrow();
@@ -119,7 +123,11 @@ impl App {
                 capsule: body.capsule,
             })
         });
-        let started = BundleFirstPlayer { first_spawn, body };
+        let started = BundleFirstPlayer {
+            first_spawn,
+            body,
+            start,
+        };
         if client || self.bundle_is_backdrop(bundle) {
             return started;
         }
@@ -154,6 +162,7 @@ impl App {
                 centre,
                 capsule: arrival.capsule(spawned).clone(),
             }),
+            start: None,
         })
     }
 
@@ -203,11 +212,18 @@ impl App {
             return Vec::new();
         };
         let placements = placements.with_arrival_world(bundle.collision.at_spawn_state());
-        // The first player's pawn, for the occupancy tests alone.
+        // The first player's pawn, for the occupancy tests alone: the commit's
+        // own takes over the start this one holds.
         let mut registry = EntityRegistry::new();
-        first_player.stand_in(&mut registry, &spawn_points, descriptors);
-        self.spawn_poses
-            .reserve(offers, &bound, seats, &registry, &placements)
+        let pawn = first_player.stand_in(&mut registry, &spawn_points, descriptors);
+        if let Some(start) = first_player.start {
+            seats.bind_level_spawn_placement(pawn, start);
+        }
+        let reserved = self
+            .spawn_poses
+            .reserve(offers, &bound, seats, &registry, &placements);
+        seats.release_level_spawn_placement(pawn);
+        reserved
     }
 
     /// Every seat a client holds, in seat order; none off a host.
@@ -228,24 +244,27 @@ impl App {
 }
 
 impl BundleFirstPlayer {
-    /// Spawn the first player's body, and nothing else of it, in `registry`.
+    /// Spawn the first player in `registry` with its body, if its class has one,
+    /// and nothing else of it.
     fn stand_in(
         &self,
         registry: &mut EntityRegistry,
         spawn_points: &[MapEntity],
         descriptors: &[EntityTypeDescriptor],
-    ) -> Option<()> {
-        let body = self.body.as_ref()?;
-        let (index, _) = first_player_spawn(spawn_points, descriptors)?;
-        let movement = spawn_descriptor(&spawn_points[index], descriptors)?
-            .movement
-            .as_ref()?;
+    ) -> EntityId {
+        let movement = first_player_spawn(spawn_points, descriptors)
+            .and_then(|(index, _)| spawn_descriptor(&spawn_points[index], descriptors))
+            .and_then(|descriptor| descriptor.movement.as_ref());
+        let Some((body, movement)) = self.body.as_ref().zip(movement) else {
+            return registry.spawn(Transform::default());
+        };
         let mut movement = PlayerMovementComponent::from_descriptor(movement);
         movement.capsule = body.capsule.clone();
         let pawn = registry.spawn(Transform {
             position: body.centre,
             ..Transform::default()
         });
-        registry.set_component(pawn, movement).ok()
+        let _ = registry.set_component(pawn, movement);
+        pawn
     }
 }

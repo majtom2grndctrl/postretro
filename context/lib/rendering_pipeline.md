@@ -162,7 +162,7 @@ Compiler tests pin the seams that keep direct and indirect disjoint: tier routin
 - *Two loads.* The bounds belong to the frame, not the load. The running level's lightmap, probe and SH drains all run before any drain of a load beside it.
   - *Leftover.* That load's drain gets the least of what the running level left of the resource's time budget, of its CPU share past the load's own fixed work, and of the 4 ms ceiling. It also gets what is left of the landing limits and of the GPU counts (`streaming_gpu_limits`). On a spent clock it takes no unit, not even a pass's first.
   - *Skip.* A drain whose fixed work has no room does not run. Its admitted items and target changes wait whole, charged once, and nothing new is offered for that resource. A skip is no rollback. The room test reads the load's last measured fixed work, capped at the share less the budget, so a slow drain never locks the load out.
-  - *Waits.* Until its commit promotes it, the load's waits raise no budget and reach no ceiling, it counts no visible miss, and it closes no log window. Each count then starts from zero.
+  - *Waits.* Until its commit promotes it, the load's waits raise no budget and reach no ceiling, it counts no visible miss, and it closes no log window. Each count then starts from zero. So do the log windows of a load that streamed beside a running level: they leave out what it did there. A load that streamed alone opens its windows at its first drain, so the first ones hold its settle's reads and installs.
   - *Ledger.* `crates/render-cpu/src/streaming_ledger.rs` holds the frame's spend; the renderer records each drain in it.
 
 Reflection-probe streaming evicts as SH does.
@@ -391,8 +391,10 @@ nothing resets it. Only a probe's install fade reads the scene clock (§7.3a).
 No request absorbs or coalesces with one from another route, so two loads of one map stay apart. Within
 a tier, all of the running load's work goes before the other load's, whatever its class; the
 frame thread writes each load's rank, and every read plan and decode pickup reads it live.
-Dropping a streaming session (unload, suspend, an SH mode change, a decline) retires its
-route alone, and the frame thread never waits for it. None of its queued reads or
+Dropping one streaming session (an SH mode change, a decline) retires its
+route alone, and the frame thread never waits for it. A load that ends stops all its routes
+before the first retires, so the thread that takes the turn finds no read of that load to
+start. None of a stopped route's queued reads or
 decodes starts afterwards; a read or decode already running ends, returns its bytes to that
 level's ledger and delivers nothing; the route's hold on the level's file drops on a worker
 thread. The issuer is two threads taking turns: one reads while the other idles, and a route that retires under

@@ -16,6 +16,9 @@ mod sample;
 mod stall;
 mod window;
 
+#[cfg(test)]
+pub(crate) use lifecycle::tests as lifecycle_tests;
+
 use std::time::{Duration, Instant};
 
 use glam::Vec3;

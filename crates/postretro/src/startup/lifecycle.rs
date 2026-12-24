@@ -373,6 +373,8 @@ impl App {
              installed to return to (a loading-screen load unloads the previous level before \
              it starts)"
         );
+        #[cfg(feature = "dev-tools")]
+        self.playback_level_failed(format!("loading {level} failed: {reason}"));
         if let Some(renderer) = self.renderer.as_mut() {
             renderer.clear_splash();
         }
@@ -414,6 +416,8 @@ fn failed_level_label(entry: &LevelLoadEntry) -> String {
 /// Fixture paths the crate's tests import as `lifecycle::tests::*`.
 #[cfg(test)]
 pub(crate) mod tests {
+    #[cfg(feature = "dev-tools")]
+    pub(crate) use super::lifecycle_test_fixtures::catalog_map;
     pub(super) use super::lifecycle_test_fixtures::descriptor;
     pub(crate) use super::lifecycle_test_fixtures::{
         connect_test_app_as_client, declare_fluids, drop_in_flight_load, install_capture_world,

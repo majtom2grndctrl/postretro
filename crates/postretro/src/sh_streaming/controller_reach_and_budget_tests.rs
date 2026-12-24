@@ -1074,7 +1074,7 @@ fn settling_records_no_visible_miss() {
 // SH's half of a settled entry: once Settling reports the settle set
 // sampleable, the commit frame's identical view counts no visible miss.
 #[test]
-fn settled_reveal_frame_counts_no_sh_miss() {
+fn settled_commit_frame_counts_no_sh_miss() {
     let set = corridor_set();
     let stage = CellDemand::new(set.max_lead);
     let mut controller = controller(one_cell_per_cluster(6));

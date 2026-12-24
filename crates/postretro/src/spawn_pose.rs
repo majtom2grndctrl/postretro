@@ -263,8 +263,8 @@ pub(crate) struct PromotionSpawn {
 /// The installed level a hint names, as one host poll or install reads it.
 pub(crate) struct NamedLevel<'a> {
     pub(crate) placements: &'a SpawnPlacements<'a>,
-    /// The parity identity install published. No level is named while none
-    /// is installed, or while the host's frontend backdrop is.
+    /// The parity identity the host published for it. The host's frontend
+    /// backdrop has none, so no hint names one.
     pub(crate) level_identity: &'a str,
     pub(crate) script_ctx: &'a postretro_entities::ScriptCtx,
 }

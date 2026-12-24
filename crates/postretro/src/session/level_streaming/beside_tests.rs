@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use postretro_level_format::SectionId;
 use postretro_level_loader::{
-    LightmapDrainBatch, LightmapDrainOutcome, LightmapLeft, ShStreamingMode,
+    LevelWorld, LightmapDrainBatch, LightmapDrainOutcome, LightmapLeft, ShStreamingMode,
 };
 use postretro_test_log_capture::LogCapture;
 
@@ -155,6 +155,39 @@ fn a_settle_lifts_its_drains_bounds_only_with_no_other_load() {
     }
 }
 
+/// One frame at `seconds` whose lightmap and SH figures reach their log
+/// windows, as a drawn or held frame's do.
+fn logged_frame(streaming: &mut SessionStreaming, loads: &[(LevelSetId, bool)], seconds: f64) {
+    streaming.set_clock(seconds);
+    step_and_install(streaming, loads);
+    let &(set, _) = loads.last().unwrap();
+    let level = streaming.load_mut(set).unwrap();
+    let lightmap = level.lightmap_mut().unwrap();
+    lightmap.finish_frame(None, || None, seconds);
+    let sh = level.sh_mut().unwrap();
+    sh.refresh_diagnostics(None, None).unwrap();
+}
+
+/// Frames at `seconds` until the last of `loads` settled with no read out: one
+/// landing after the promotion would give the first window something more.
+fn settle_logged(streaming: &mut SessionStreaming, loads: &[(LevelSetId, bool)], seconds: f64) {
+    let &(set, _) = loads.last().unwrap();
+    wait_until("the settle, with no read out", || {
+        logged_frame(streaming, loads, seconds);
+        let level = streaming.load(set).unwrap();
+        let lightmap = level.lightmap().unwrap().controller();
+        let sh = level.sh().unwrap().controller();
+        level.settle_report().settled() && lightmap.permits_in_use() + sh.permits_in_use() == 0
+    });
+}
+
+/// A load at [`LoadRank::Beside`] that streams both logged resources.
+fn install_logged(streaming: &mut SessionStreaming, set: LevelSetId, world: &LevelWorld) {
+    install_corridor(streaming, LoadRank::Beside, set, 64);
+    let level = streaming.load_mut(set).unwrap();
+    level.install_sh(sh_session(world, ShStreamingMode::Async));
+}
+
 // A load beside the running one closes no log window, however long it
 // streams; its first ones open at its promotion, over what its settle did.
 #[test]
@@ -163,42 +196,54 @@ fn a_load_beside_logs_no_window_before_its_promotion() {
     let (_temp, world) = sh_world();
     let mut streaming = SessionStreaming::default();
     streaming.install_empty(LoadRank::Running, running);
-    install_corridor(&mut streaming, LoadRank::Beside, beside, 64);
-    let level = streaming.load_mut(beside).unwrap();
-    level.install_sh(sh_session(&world, ShStreamingMode::Async));
+    install_logged(&mut streaming, beside, &world);
     let capture = LogCapture::start();
     let silent = || {
         capture.assert_not_logged(log::Level::Info, "[Lightmap streaming] last");
         capture.assert_not_logged(log::Level::Info, "[SH streaming] last");
     };
-    let frame = |streaming: &mut SessionStreaming, loads: &[(LevelSetId, bool)], seconds| {
-        streaming.set_clock(seconds);
-        step_and_install(streaming, loads);
-        let level = streaming.load_mut(beside).unwrap();
-        let lightmap = level.lightmap_mut().unwrap();
-        lightmap.finish_frame(None, || None, seconds);
-        let sh = level.sh_mut().unwrap();
-        sh.refresh_diagnostics(None, None).unwrap();
-    };
     let loads = [(running, false), (beside, true)];
-    // Every read lands first: one landing after the promotion would give the
-    // first window something to report.
-    wait_until("the settle beside, with no read out", || {
-        frame(&mut streaming, &loads, 0.0);
-        let level = streaming.load(beside).unwrap();
-        let lightmap = level.lightmap().unwrap().controller();
-        let sh = level.sh().unwrap().controller();
-        level.settle_report().settled() && lightmap.permits_in_use() + sh.permits_in_use() == 0
-    });
-    frame(&mut streaming, &loads, 100.0);
+    settle_logged(&mut streaming, &loads, 0.0);
+    logged_frame(&mut streaming, &loads, 100.0);
     silent();
 
     streaming.release(running);
     streaming.promote(beside);
     for seconds in [104.0, 110.0] {
-        frame(&mut streaming, &[(beside, true)], seconds);
+        logged_frame(&mut streaming, &[(beside, true)], seconds);
     }
     silent();
+}
+
+// A load that had every frame to itself reports its settle: its first windows
+// run from its first drain over all it read and installed.
+#[test]
+fn a_load_that_settles_alone_reports_its_settle_in_its_first_windows() {
+    let (_, set) = sets();
+    let (_temp, world) = sh_world();
+    let mut streaming = SessionStreaming::default();
+    install_logged(&mut streaming, set, &world);
+    let capture = LogCapture::start();
+    settle_logged(&mut streaming, &[(set, true)], 100.0);
+    logged_frame(&mut streaming, &[(set, true)], 107.0);
+    capture.assert_not_logged(log::Level::Info, " streaming] last");
+
+    streaming.promote(set);
+    logged_frame(&mut streaming, &[(set, false)], 108.0);
+    let level = streaming.load(set).unwrap();
+    let lightmap = level.lightmap().unwrap().controller().counters();
+    let sh = level.sh().unwrap().controller().report_snapshot().counters;
+    assert!(lightmap.installs > 0 && sh.installs > 0);
+    let installs = |count| format!("{count} installs");
+    for (line, count) in [
+        ("[Lightmap streaming] last 8.0 s:", lightmap.installs),
+        ("[SH streaming] last 8.0 s: 1 reads", sh.installs),
+    ] {
+        capture.assert_logged_once(log::Level::Info, line);
+        let records = capture.records();
+        let record = records.iter().find(|record| record.message.contains(line));
+        assert!(record.unwrap().message.contains(&installs(count)), "{line}");
+    }
 }
 
 // Each frame path that streams runs the running level's SH drain, its last,

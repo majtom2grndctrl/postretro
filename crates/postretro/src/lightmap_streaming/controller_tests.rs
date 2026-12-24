@@ -1311,7 +1311,7 @@ fn settle_check_waits_on_drawn_blocks_on_every_visibility_path() {
 // drawn block, the commit frame's identical non-portal view counts none drawn
 // and not resident.
 #[test]
-fn settled_reveal_frame_counts_no_drawn_block_missing() {
+fn settled_commit_frame_counts_no_drawn_block_missing() {
     let path = VisibilityPath::NoPortalsFallback;
     let mut rig = Rig::corridor(None);
     let first = rig

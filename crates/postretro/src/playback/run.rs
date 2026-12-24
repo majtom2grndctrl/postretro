@@ -373,7 +373,7 @@ mod tests {
     }
 
     #[test]
-    fn route_run_zero_hold_starts_the_route_on_the_reveal_frame() {
+    fn route_run_zero_hold_starts_the_route_on_the_first_drawn_frame() {
         let mut run = armed(0, 2);
         let frames = drive(&mut run, presented(2));
         assert_eq!(

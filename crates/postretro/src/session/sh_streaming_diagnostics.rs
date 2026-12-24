@@ -81,12 +81,21 @@ impl Default for ShStreamingLogWindow {
 }
 
 impl ShStreamingLogWindow {
-    /// Opens the window at `now_seconds` over what `live` already counts, for
-    /// a load beside the running level that becomes it: a load no window
-    /// observed before closes no line or event for those counts.
-    pub(super) fn open(&mut self, now_seconds: f64, live: &ShStreamingLiveDiagnostics) {
-        self.window_start = Some(now_seconds);
-        self.baseline = live.clone();
+    /// Opens the window of a load that commits at `now_seconds`. A load that
+    /// streamed beside a running level opens it there, over what `live` already
+    /// counts, and no line or event reports those counts. One with every frame
+    /// to itself opens it at `alone_since`, its first drain, over nothing.
+    pub(super) fn open(
+        &mut self,
+        now_seconds: f64,
+        live: &ShStreamingLiveDiagnostics,
+        alone_since: Option<f64>,
+    ) {
+        self.window_start = Some(alone_since.unwrap_or(now_seconds));
+        self.baseline = match alone_since {
+            Some(_) => ShStreamingLiveDiagnostics::default(),
+            None => live.clone(),
+        };
     }
 
     /// Offers this frame's snapshot. `pools` reads the SH pools' ledger rows

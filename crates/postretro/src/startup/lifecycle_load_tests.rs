@@ -3592,11 +3592,12 @@ fn cancelled_load_emits_nothing(test: &str, reach: fn(&mut App, &TestExit)) {
 }
 
 // Telemetry: a level unloaded before a frame of it presents writes its geometry
-// install and its unload naming it, and no load phases.
+// install, its settle's streaming as a partial window and its unload naming it,
+// and no load phases.
 #[test]
-fn telemetry_level_unloaded_before_it_presents_writes_install_and_unload_only() {
+fn telemetry_level_unloaded_before_it_presents_writes_no_load_phases() {
     use postretro_telemetry::Kind;
-    let test = "telemetry_level_unloaded_before_it_presents_writes_install_and_unload_only";
+    let test = "telemetry_level_unloaded_before_it_presents_writes_no_load_phases";
     let case = CommitCase::textured();
     let (hub, _scope) = telemetry_hub();
     let Some(mut app) = gpu_app(test, &case) else {
@@ -3613,7 +3614,16 @@ fn telemetry_level_unloaded_before_it_presents_writes_install_and_unload_only() 
     assert_eq!(postretro_telemetry::level(), None);
     let events = lifecycle_events(&hub);
     let kinds: Vec<Kind> = events.iter().map(|event| event.kind).collect();
-    assert_eq!(kinds, [Kind::GeometryInstall, Kind::Unload], "{events:?}");
-    assert_eq!(events[1].level.as_ref(), Some(&level));
+    assert_eq!(
+        kinds,
+        [
+            Kind::GeometryInstall,
+            Kind::LightmapStreamingWindow,
+            Kind::Unload
+        ],
+        "{events:?}"
+    );
+    assert_eq!(events[1].payload["partial"], true);
+    assert_eq!(events[2].level.as_ref(), Some(&level));
     assert_eq!(payload_generation(&events[0]), Some(level.generation));
 }

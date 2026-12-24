@@ -233,11 +233,12 @@ impl LightmapStreamingSession {
     }
 
     /// The level is the running one from `now_seconds` on streaming's clock:
-    /// its log window opens, and its waits count from zero.
-    pub(in crate::session) fn promote(&mut self, now_seconds: f64) {
+    /// its log window opens, over its whole settle if no other load streamed
+    /// `alone_since` its first drain, and its waits count from zero.
+    pub(in crate::session) fn promote(&mut self, now_seconds: f64, alone_since: Option<f64>) {
         self.beside = false;
         self.controller.promote();
-        self.log_window.open(now_seconds, &self.live);
+        self.log_window.open(now_seconds, &self.live, alone_since);
     }
 
     pub(crate) fn is_for(&self, manifest: &Arc<LightmapStreamManifest>) -> bool {

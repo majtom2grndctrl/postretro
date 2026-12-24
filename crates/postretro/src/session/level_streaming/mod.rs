@@ -19,6 +19,8 @@ mod level_data;
 mod owner;
 mod probe;
 #[cfg(test)]
+mod retire_tests;
+#[cfg(test)]
 mod route_tests;
 mod sessions;
 pub(crate) mod settle;

@@ -12,6 +12,7 @@ use postretro_sim::scripting::map_entity::MapEntity;
 use postretro_test_log_capture::LogCapture;
 
 use super::bundle_pose_tests::motion_onto;
+use super::lifecycle_test_fixtures::{descriptor, script_ctx};
 use super::seam_test_fixtures::*;
 use super::spawn_pose_handoff_fixtures::{Relay, hint_pose_of, pose, standing_on};
 use super::*;
@@ -197,6 +198,33 @@ fn an_arrival_onto_the_hosts_start_is_reserved_a_start_of_its_own() {
         "{:?}",
         reserved[&CROSSER]
     );
+}
+
+// A first player whose class has no `movement` blocks no body, but its start is
+// taken all the same: the commit binds it, and so does the reservation.
+#[test]
+fn a_host_with_no_movement_class_still_holds_its_start() {
+    let mut points = spawn_points(3);
+    for point in &mut points {
+        let class = ("entity_class".to_string(), "bodiless".to_string());
+        point.key_values.extend([class]);
+    }
+    let world = seam_world(vec![], &points);
+    let mut relay = crossed(&[], None);
+    let ctx = script_ctx(&relay.app);
+    let class = descriptor("bodiless");
+    assert!(class.movement.is_none());
+    ctx.data_registry.borrow_mut().entities.push(class);
+    let reserved = reserve(&mut relay, &world);
+    let starts = |relay: &Relay| [CROSSER, OTHER].map(|client| relay.placement(client).unwrap());
+    let mut held = starts(&relay);
+    held.sort_unstable();
+    assert_eq!(held, [1, 2]);
+
+    let held = starts(&relay);
+    commit(&mut relay, world, &points);
+    assert_eq!(starts(&relay), held, "the commit keeps both");
+    assert_hint_is(&relay.await_hint(OTHER), &reserved[&OTHER]);
 }
 
 // Beside a running level the seats' starts are that level's: nothing is

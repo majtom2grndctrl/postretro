@@ -7,11 +7,7 @@
   "root": {
     "kind": "bar",
     "bind": {
-      "slot": "loading.progress",
-      "tween": {
-        "durationMs": 200.0,
-        "easing": "easeOut"
-      }
+      "slot": "loading.progress"
     },
     "max": 1.0,
     "fill": "focus.ring",

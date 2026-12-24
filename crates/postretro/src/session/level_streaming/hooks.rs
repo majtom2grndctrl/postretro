@@ -53,8 +53,9 @@ impl crate::session::Session {
     /// parts on, in order: its SH batch to [`Self::drain_sh_streaming`], then a
     /// load beside to [`Self::run_beside_streaming_step`], so all of the
     /// running load's drains go before any of the other's. A Running frame
-    /// draws what the running load made resident; a held load's is composed
-    /// without being drawn.
+    /// draws what the running load made resident. A held load is never composed:
+    /// its settle set's SH turns sampleable as its words land, and the first
+    /// frame that draws the level composes it.
     pub(crate) fn run_level_streaming_step<'a>(
         &mut self,
         renderer: &mut Renderer,

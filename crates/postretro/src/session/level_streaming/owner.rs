@@ -52,6 +52,12 @@ pub(crate) struct SessionStreaming {
     beside_begin: std::time::Duration,
 }
 
+impl Drop for SessionStreaming {
+    fn drop(&mut self) {
+        self.release_all();
+    }
+}
+
 impl SessionStreaming {
     /// Installs the load [`super::prepare_level_streaming`] built, at `rank`,
     /// over `residency_set`, its level's id 51. Fails on nothing: every
@@ -86,9 +92,9 @@ impl SessionStreaming {
     }
 
     /// The load that fills `set` commits: it becomes the running one. Its rank
-    /// changes, from its next read and decode on, and its waits and log windows
-    /// start now: its sessions, permits, reads and demand carry on. One that
-    /// never drained has nothing to carry.
+    /// changes, from its next read and decode on, and its waits start now: its
+    /// sessions, permits, reads and demand carry on. One that never drained has
+    /// nothing to carry.
     ///
     /// Panics if `set` has no load waiting to commit, or another load still
     /// runs.
@@ -119,6 +125,10 @@ impl SessionStreaming {
 
     /// Ends every load, for a session or surface that is going.
     pub(crate) fn release_all(&mut self) {
+        // Stopped together, so neither reads while the other's routes retire.
+        for level in self.loads.iter().flatten() {
+            level.retire();
+        }
         self.loads = Default::default();
     }
 
@@ -217,8 +227,6 @@ impl SessionStreaming {
                 load.set
             );
         }
-        // A settle beside another load shares the running level's frame, so
-        // only one behind a loading screen lifts the frame's bounds.
         let alone = self.loads.iter().flatten().count() == 1;
         let mut begun = [None, None];
         for ((rank, level), begun) in LoadRank::ALL
@@ -235,7 +243,7 @@ impl SessionStreaming {
             level.open_reads(&mut self.io)?;
             *begun = Some(level.begin_drains(
                 &load,
-                alone && load.settling,
+                alone,
                 self.clock_seconds,
                 cpu,
                 &mut self.drain.offers(rank),

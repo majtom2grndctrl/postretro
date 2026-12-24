@@ -21,33 +21,33 @@ use super::stream_io::StreamIo;
 use super::target_set::TargetSet;
 
 const KEYS: u32 = 64;
-pub(super) const LEN: u64 = 64;
+pub(crate) const LEN: u64 = 64;
 
 /// What happened, in one order across every load and thread. Items are named
 /// `<load>.<resource><key>`, as `A.s3`.
 #[derive(Default)]
-pub(super) struct Journal(Mutex<Vec<(&'static str, String)>>);
+pub(crate) struct Journal(Mutex<Vec<(&'static str, String)>>);
 
 impl Journal {
     fn push(&self, what: &'static str, who: String) {
         self.0.lock().unwrap().push((what, who));
     }
 
-    pub(super) fn all(&self, what: &str) -> Vec<String> {
+    pub(crate) fn all(&self, what: &str) -> Vec<String> {
         let events = self.0.lock().unwrap();
         let of_kind = events.iter().filter(|(event, _)| *event == what);
         of_kind.map(|(_, who)| who.clone()).collect()
     }
 
     /// `load`'s events of one kind.
-    pub(super) fn of(&self, load: &str, what: &str) -> Vec<String> {
+    pub(crate) fn of(&self, load: &str, what: &str) -> Vec<String> {
         let mut all = self.all(what);
         all.retain(|who| who.starts_with(load));
         all
     }
 }
 
-pub(super) fn wait_until(what: &str, done: impl Fn() -> bool) {
+pub(crate) fn wait_until(what: &str, done: impl Fn() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !done() {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
@@ -57,7 +57,7 @@ pub(super) fn wait_until(what: &str, done: impl Fn() -> bool) {
 
 /// Which route method misbehaves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Fault {
+pub(crate) enum Fault {
     ReceiverGone,
     PanicOnTargets,
     PanicOnClass,
@@ -84,21 +84,21 @@ impl Drop for Source {
 }
 
 /// One load: its key, its gates, and the bytes charged to its ledger.
-pub(super) struct Load {
+pub(crate) struct Load {
     name: &'static str,
-    pub(super) load: Arc<StreamLoad>,
+    pub(crate) load: Arc<StreamLoad>,
     /// Reads starting at a held item's offset block.
-    pub(super) reads: Arc<ReadGate>,
+    pub(crate) reads: Arc<ReadGate>,
     /// Decodes of a held key block.
-    pub(super) decodes: Arc<ReadGate>,
-    pub(super) charged: Arc<AtomicI64>,
+    pub(crate) decodes: Arc<ReadGate>,
+    pub(crate) charged: Arc<AtomicI64>,
     journal: Arc<Journal>,
     source: Mutex<Option<Arc<Source>>>,
 }
 
 /// The offset of `key`'s item: the same in every load. SH's items are 1 MiB
 /// apart, so none coalesce; the other resources' lie between them.
-pub(super) fn offset(resource: StreamResource, key: u32) -> u64 {
+pub(crate) fn offset(resource: StreamResource, key: u32) -> u64 {
     (u64::from(key) << 20) + ((resource.index() as u64) << 18)
 }
 
@@ -111,11 +111,11 @@ fn letter(resource: StreamResource) -> char {
 }
 
 impl Load {
-    pub(super) fn new(name: &'static str, rank: LoadRank, journal: &Arc<Journal>) -> Self {
+    pub(crate) fn new(name: &'static str, rank: LoadRank, journal: &Arc<Journal>) -> Self {
         Self::timed(name, rank, journal, None)
     }
 
-    pub(super) fn timed(
+    pub(crate) fn timed(
         name: &'static str,
         rank: LoadRank,
         journal: &Arc<Journal>,
@@ -137,11 +137,11 @@ impl Load {
 
     /// Opens `resource`'s route: SH and lightmap reads decode, probe reads
     /// deliver at once, as in production.
-    pub(super) fn open(&self, io: &mut StreamIo, resource: StreamResource) -> Resource {
+    pub(crate) fn open(&self, io: &mut StreamIo, resource: StreamResource) -> Resource {
         self.open_with(io, resource, None)
     }
 
-    pub(super) fn open_with(
+    pub(crate) fn open_with(
         &self,
         io: &mut StreamIo,
         resource: StreamResource,
@@ -176,11 +176,11 @@ impl Load {
 
     /// Drops the load's own handle on its source, as a session does before
     /// it drops its routes.
-    pub(super) fn drop_source(&self) {
+    pub(crate) fn drop_source(&self) {
         self.source.lock().unwrap().take();
     }
 
-    pub(super) fn charged(&self) -> i64 {
+    pub(crate) fn charged(&self) -> i64 {
         self.charged.load(Ordering::SeqCst)
     }
 }
@@ -194,14 +194,14 @@ impl Drop for Load {
 }
 
 /// The frame side of one resource of one load. Dropping it retires the route.
-pub(super) struct Resource {
+pub(crate) struct Resource {
     resource: StreamResource,
-    pub(super) targets: Arc<TargetSet>,
-    pub(super) handle: ReadRouteHandle,
+    pub(crate) targets: Arc<TargetSet>,
+    pub(crate) handle: ReadRouteHandle,
 }
 
 impl Resource {
-    pub(super) fn request(&self, key: u32, class: DrainClass) -> ReadRequest {
+    pub(crate) fn request(&self, key: u32, class: DrainClass) -> ReadRequest {
         let start = offset(self.resource, key);
         ReadRequest {
             resource: self.resource,
@@ -216,7 +216,7 @@ impl Resource {
         }
     }
 
-    pub(super) fn submit(&self, key: u32, class: DrainClass) {
+    pub(crate) fn submit(&self, key: u32, class: DrainClass) {
         self.targets.set(key, Some(class));
         self.handle.submit(self.request(key, class)).unwrap();
     }

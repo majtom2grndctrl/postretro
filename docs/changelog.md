@@ -220,6 +220,9 @@ someone holding the previous version's bundle takes.
   screen, along the bottom of the window; a player payload never does.
   `loading.progress` is unchanged. See "Loading screens" in
   `docs/scripting-reference.md`.
+- `levelLoad` reactions run on the frame that first shows the level. Before,
+  they ran while the loading screen was still up. A loading tree no longer sees
+  what they write, and a load cancelled before that frame never runs them.
 - Players and living NPCs keep a short distance from each other instead of
   walking through one another. A player pressing into an NPC or a teammate
   pushes them slowly aside, never over a ledge; an NPC stops at a player and

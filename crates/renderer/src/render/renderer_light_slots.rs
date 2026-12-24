@@ -2881,15 +2881,15 @@ mod tests {
     }
 
     #[test]
-    fn reveal_frame_promotion_starts_whole_later_promotion_ramps() {
+    fn first_drawn_frame_promotion_starts_whole_later_promotion_ramps() {
         let promoted = Some((PromotedShadowPoolKind::Spot, 0, 1.0, true));
-        let mut reveal = PromotedBakedLightState::default();
+        let mut first = PromotedBakedLightState::default();
         advance_promoted_baked_state(
-            &mut reveal,
+            &mut first,
             promoted,
             promotion_frame_dt(Some(1.0 / 60.0), true),
         );
-        assert_eq!(reveal.weight, 1.0, "a first-frame promotion starts whole");
+        assert_eq!(first.weight, 1.0, "a first-frame promotion starts whole");
 
         let mut later = PromotedBakedLightState::default();
         let frame = promotion_frame_dt(Some(1.0 / 60.0), false);

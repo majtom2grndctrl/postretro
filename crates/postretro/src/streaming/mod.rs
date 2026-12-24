@@ -12,7 +12,7 @@ pub(crate) mod issuer_busy;
 pub(crate) mod latency_histogram;
 pub(crate) mod load;
 #[cfg(test)]
-mod load_test_fixture;
+pub(crate) mod load_test_fixture;
 #[cfg(test)]
 mod load_tests;
 mod pending_reads;

@@ -348,7 +348,7 @@ pub(super) fn descriptor(name: &str) -> EntityTypeDescriptor {
     }
 }
 
-pub(super) fn catalog_map(id: &str, path: &str, name: &str, tags: &[&str]) -> ModMapEntry {
+pub(crate) fn catalog_map(id: &str, path: &str, name: &str, tags: &[&str]) -> ModMapEntry {
     ModMapEntry {
         id: id.to_string(),
         path: path.to_string(),

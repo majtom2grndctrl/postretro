@@ -5,8 +5,10 @@
 // and reads. A second thread stands by, idle. A route can retire while its
 // positional read is still blocked in the OS; the read cannot be cancelled,
 // so the retirement passes the turn to the stand-by, and the blocked thread
-// returns its bytes to that route and becomes the stand-by. Nothing another
-// route waits for therefore waits on a retired route's read.
+// returns its bytes to that route and becomes the stand-by. A load that ends
+// stops all its routes before the first retires (`StreamLoad::retire`), so the
+// stand-by never follows it into another of its reads. Nothing another load
+// waits for therefore waits on an ended load's read.
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -133,7 +135,7 @@ impl ReadIssuer {
         drop(state);
         ReadRouteHandle {
             shared: Arc::clone(&self.shared),
-            route: Arc::new(RegisteredRoute::new(key, route)),
+            route: Some(Arc::new(RegisteredRoute::new(key, route))),
             permits,
         }
     }
@@ -156,29 +158,34 @@ impl Drop for ReadIssuer {
 /// them; its owner drops its own handle on that source first.
 pub(crate) struct ReadRouteHandle {
     shared: Arc<IssuerShared>,
-    route: Arc<RegisteredRoute>,
+    /// Taken only by the drop, which hands it to the issuer's side whole.
+    route: Option<Arc<RegisteredRoute>>,
     permits: usize,
 }
 
 impl std::fmt::Debug for ReadRouteHandle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_tuple("ReadRouteHandle")
-            .field(self.route.key())
+            .field(self.route().key())
             .finish()
     }
 }
 
 impl ReadRouteHandle {
+    fn route(&self) -> &Arc<RegisteredRoute> {
+        self.route.as_ref().expect("held until the drop")
+    }
+
     /// Queues one request without blocking on a read. Refused only for a
     /// route that stopped by itself (its receiver went, or it panicked), an
     /// issuer that stopped, or another resource's request.
     pub(crate) fn submit(&self, request: ReadRequest) -> Result<(), &'static str> {
-        if request.resource != self.route.key().resource() {
+        if request.resource != self.route().key().resource() {
             return Err("read route belongs to another resource");
         }
         let mut state = self.live_issuer()?;
         state.submitted.push(SubmittedRead {
-            route: Arc::clone(&self.route),
+            route: Arc::clone(self.route()),
             request,
             submitted_at: Instant::now(),
         });
@@ -194,7 +201,7 @@ impl ReadRouteHandle {
     }
 
     fn live_issuer(&self) -> Result<MutexGuard<'_, IssuerState>, &'static str> {
-        if self.route.key().is_stopped() {
+        if self.route().key().is_stopped() {
             return Err("read route stopped");
         }
         let state = self.shared.lock();
@@ -207,7 +214,9 @@ impl ReadRouteHandle {
 
 impl Drop for ReadRouteHandle {
     fn drop(&mut self) {
-        let route = &self.route;
+        let Some(route) = self.route.take() else {
+            return;
+        };
         route.key().stop();
         let mut state = self.shared.lock();
         state.permits -= self.permits;
@@ -216,12 +225,12 @@ impl Drop for ReadRouteHandle {
         }
         state
             .submitted
-            .retain(|submitted| !Arc::ptr_eq(&submitted.route, route));
-        state.retired.push(Arc::clone(route));
+            .retain(|submitted| !Arc::ptr_eq(&submitted.route, &route));
         let blocked = state
             .in_flight
-            .take_if(|reading| Arc::ptr_eq(reading, route))
+            .take_if(|reading| Arc::ptr_eq(reading, &route))
             .is_some();
+        state.retired.push(route);
         if blocked {
             state.turn += 1;
             state.turn_held = false;

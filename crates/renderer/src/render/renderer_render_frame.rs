@@ -30,7 +30,7 @@ pub enum FrameScene {
     /// The level: every world pass, plus streamed SH compose for this frame's
     /// sample regions.
     World,
-    /// Neither: a clear and the UI (frontend, first-launch hold, Loading).
+    /// No level: a clear and the UI (frontend, first-launch hold, Loading).
     Empty,
 }
 

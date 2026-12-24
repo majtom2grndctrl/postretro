@@ -82,21 +82,21 @@ fn a_reinstall_mid_fade_restarts_at_zero() {
 // commit frame R; a probe installing in R's own drain, in play, draws at 0
 // on R and fades in from there.
 #[test]
-fn settled_installs_draw_at_full_weight_on_the_reveal_frame_and_a_reveal_frame_install_fades() {
+fn settled_installs_draw_at_full_weight_on_the_commit_frame_and_a_commit_frame_install_fades() {
     let mut map = ProbeSlotMap::new(6, 4);
     // Settling frames before the commit.
     map.plan(&[], &[0, 2], ProbeInstallMode::Settled);
     map.plan(&[], &[4], ProbeInstallMode::Settled);
-    let reveal = T0;
+    let commit = T0;
     for probe in [0, 2, 4] {
-        assert_eq!(fade(&map, probe, reveal), 1.0, "probe {probe} at R");
+        assert_eq!(fade(&map, probe, commit), 1.0, "probe {probe} at R");
         assert_eq!(fade(&map, probe, 0.0), 1.0, "probe {probe} at scene time 0");
     }
     // Q installs in frame R's drain, in play.
-    map.plan(&[], &[5], play(reveal));
-    assert_eq!(fade(&map, 5, reveal), 0.0, "Q at weight 0 on R");
-    assert!(fade(&map, 5, reveal + FRAME) > 0.0);
-    assert_eq!(fade(&map, 5, reveal + REFLECTION_PROBE_FADE_SECONDS), 1.0);
+    map.plan(&[], &[5], play(commit));
+    assert_eq!(fade(&map, 5, commit), 0.0, "Q at weight 0 on R");
+    assert!(fade(&map, 5, commit + FRAME) > 0.0);
+    assert_eq!(fade(&map, 5, commit + REFLECTION_PROBE_FADE_SECONDS), 1.0);
 }
 
 // All-resident mode never fades: its plan installs every probe settled, so

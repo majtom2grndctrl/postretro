@@ -137,11 +137,11 @@ impl Display for PlaneHeight {
 impl SettleSummary {
     /// The entry's one `[Settling]` line. `reveal_misses` is the lightmap
     /// blocks the commit frame drew while not installed, `None` when the
-    /// lightmap does not stream. On a settled entry every settle-set block
-    /// was installed, so when the presented pose is the settled pose these lie
-    /// outside the settle set; a timed-out entry's count also holds
-    /// settle-set blocks still missing. `planar_reveal` is the plane the
-    /// commit frame's mirror drew: at the held pose it is `planar_held`'s.
+    /// lightmap does not stream or the frame drew nothing. On a settled entry
+    /// every settle-set block was installed, so when the presented pose is the
+    /// settled pose these lie outside the settle set; a timed-out entry's count
+    /// also holds settle-set blocks still missing. `planar_reveal` is the plane
+    /// the commit frame's mirror drew: at the held pose it is `planar_held`'s.
     /// `mirror_only_blocks` counts the held pose's lightmap blocks that only
     /// the mirror draws and the camera cell's baked set does not hold: what
     /// planar adds to the settle set past the baked lead.
@@ -192,6 +192,15 @@ impl App {
             .and_then(LevelStreaming::last_frame_lightmap_misses);
         let planar_reveal = self.planar_render.camera().map(|mirror| mirror.h);
         summary.log(reveal_misses, planar_reveal);
+    }
+
+    /// The commit frame ends here, before its tail, as the session it runs in
+    /// ended: the entry's line still logs, with nothing of a frame that drew
+    /// nothing.
+    pub(crate) fn log_undrawn_settle_summary(&mut self) {
+        if let Some(summary) = self.settle_summary.take() {
+            summary.log(None, None);
+        }
     }
 }
 

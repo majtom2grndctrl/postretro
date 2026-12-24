@@ -336,6 +336,15 @@ impl App {
         aborted
     }
 
+    /// The level an armed run holds failed to load, for `reason`: the run
+    /// aborts. One still waiting for its level waits on for the next.
+    pub(crate) fn playback_level_failed(&mut self, reason: String) {
+        let active = self.playback.active.as_ref();
+        if active.is_some_and(|active| active.run.is_playing()) {
+            self.playback_abort(Some(reason));
+        }
+    }
+
     /// `exiting`: a run that had not ended writes its record marked aborted,
     /// with its final partial window before `run_end`. A session already
     /// exiting on an error records that error as the reason and keeps it as

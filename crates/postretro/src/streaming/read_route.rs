@@ -130,10 +130,11 @@ impl RouteKey {
         self.resource
     }
 
-    /// The route retired, lost its receiver, or panicked: none of its reads
-    /// or decodes start, and one already running delivers nowhere.
+    /// The route retired, lost its receiver, or panicked, or its whole load
+    /// ended: none of its reads or decodes start, and one already running
+    /// delivers nowhere.
     pub(crate) fn is_stopped(&self) -> bool {
-        self.stopped.load(Ordering::Acquire)
+        self.stopped.load(Ordering::Acquire) || self.load.is_retired()
     }
 
     /// Whether this call stopped it.

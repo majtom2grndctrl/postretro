@@ -96,10 +96,10 @@ pub(crate) enum LoadOrder {
     /// The loading-screen order: the installed level unloaded first, the
     /// loading screen up, the bundle settled behind it, then committed.
     LoadingScreen,
-    /// Beside a running level (a test and dev surface; hub U3 owns the
-    /// swap): no unload, no loading screen, no `loading.progress` credit,
-    /// and the uncaptured-error capture stays disarmed. The request's
-    /// metadata waits here until the commit installs it.
+    /// Beside a running level (test-only; hub U3 owns the swap): no unload,
+    /// no loading screen, no `loading.progress` credit, and the
+    /// uncaptured-error capture stays disarmed. The request's metadata waits
+    /// here until the commit installs it.
     // A test-only seam until hub U3 adds a production verb that starts one.
     #[cfg_attr(not(test), allow(dead_code))]
     Beside(Box<InFlightLevelLoad>),

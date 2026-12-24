@@ -42,6 +42,9 @@ pub(crate) struct LevelStreaming {
     /// The reflection-probe session, when the load chose to stream probes.
     /// Its pools are the load's own.
     pub(super) probe: Option<ProbeStreamingSession>,
+    /// Routes a test scripts under the load's key, dropped as the sessions are.
+    #[cfg(test)]
+    pub(super) scripted: Vec<Box<dyn std::any::Any>>,
     /// The cell-demand stage (lead L over id 51); `None` without a usable
     /// id 51. It outlives a lightmap decline and a session replaced within
     /// the level.
@@ -54,6 +57,17 @@ pub(crate) struct LevelStreaming {
     pub(super) declined_lightmap: Option<Weak<LightmapStreamManifest>>,
     /// A probe source the level stopped streaming; weak, as the lightmap's.
     pub(super) declined_probe: Option<Weak<ReflectionProbeStreamSource>>,
+    /// Streaming's time at the load's first drain.
+    first_drain: Option<f64>,
+    /// Another load streamed in one of the load's frames before its commit.
+    shared_a_frame: bool,
+}
+
+/// However a load ends, all its routes stop before the first one retires.
+impl Drop for LevelStreaming {
+    fn drop(&mut self) {
+        self.retire();
+    }
 }
 
 /// What a load began this frame, for its drains' second halves.
@@ -77,10 +91,14 @@ impl LevelStreaming {
             sh: None,
             lightmap: None,
             probe: None,
+            #[cfg(test)]
+            scripted: Vec::new(),
             cell_demand: None,
             hints: None,
             declined_lightmap: None,
             declined_probe: None,
+            first_drain: None,
+            shared_a_frame: false,
         }
     }
 
@@ -92,25 +110,34 @@ impl LevelStreaming {
         self.load.rank()
     }
 
+    /// Stops every read and decode of the load that has not started.
+    pub(super) fn retire(&self) {
+        self.load.retire();
+    }
+
     /// The load commits and becomes the running one at `now_seconds` on
     /// streaming's clock: its reads and decodes, in flight and to come, move
-    /// to that rank, and its waits and log windows start here.
+    /// to that rank, and its waits start here. So do its log windows, unless
+    /// it had every frame to itself: then its first ones hold its settle.
     pub(super) fn promote(&mut self, now_seconds: f64) {
         self.load.set_rank(LoadRank::Running);
+        let alone_since = self.first_drain.filter(|_| !self.shared_a_frame);
         if let Some(sh) = &mut self.sh {
-            sh.promote(now_seconds);
+            sh.promote(now_seconds, alone_since);
         }
         if let Some(lightmap) = &mut self.lightmap {
-            lightmap.promote(now_seconds);
+            lightmap.promote(now_seconds, alone_since);
         }
     }
 
     /// A load that is not the running level reports no wait, miss or window of
     /// its own. Told every frame, as a session may be made within the load.
-    fn note_rank(&mut self) {
+    fn note_rank(&mut self, alone: bool, now_seconds: f64) {
         if self.rank() == LoadRank::Running {
             return;
         }
+        self.first_drain.get_or_insert(now_seconds);
+        self.shared_a_frame |= !alone;
         if let Some(sh) = &mut self.sh {
             sh.stream_beside();
         }
@@ -166,16 +193,19 @@ impl LevelStreaming {
 
     /// Each resource, in [`StreamResource::ALL`] order, updates its demand at
     /// `now_seconds` on streaming's clock, admits completions, and offers its
-    /// ready items. `lifted` as [`BegunDrains::lifted`].
+    /// ready items. `alone`: no other load streams.
     pub(super) fn begin_drains(
         &mut self,
         load: &LoadFrame<'_>,
-        lifted: bool,
+        alone: bool,
         now_seconds: f64,
         cpu: &StageFrame<StreamingStage>,
         offers: &mut LoadOffers<'_>,
     ) -> Result<BegunDrains> {
-        self.note_rank();
+        self.note_rank(alone, now_seconds);
+        // A settle beside another load shares the running level's frame, so
+        // only one behind a loading screen lifts the frame's bounds.
+        let lifted = alone && load.settling;
         let view = &load.view;
         // One cell-demand frame for every resource: one L, one reach.
         let demand_frame = load

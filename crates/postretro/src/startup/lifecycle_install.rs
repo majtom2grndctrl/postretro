@@ -87,9 +87,9 @@ impl App {
     /// The world half of a level's identity: environment volumes, per-level
     /// view-feel resets, the retained level tags and the session's level start.
     pub(super) fn install_level_identity(&mut self, world: &postretro_level_loader::LevelWorld) {
-        // Before the commit reveals the level and before any tick: a promoted
-        // peer, and the first tick, resolve against this level's volumes, never
-        // an empty or stale set. Assigned whole, so no earlier level's volume
+        // Before the commit's net reveal and before any tick: a promoted peer,
+        // and the first tick, resolve against this level's volumes, never an
+        // empty or stale set. Assigned whole, so no earlier level's volume
         // survives; an install without a renderer keeps it installed.
         self.install_environment_volumes(world);
         self.view_feel_state = crate::view_feel::ViewFeelState::default();

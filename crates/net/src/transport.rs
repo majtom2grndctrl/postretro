@@ -233,11 +233,11 @@ pub struct NetServer {
     /// Cleared by the engine at unload and suspend, so a reinstall of the same
     /// level holds every slot until the host's new reveal.
     revealed_level: Option<String>,
-    /// The installed catalog level clients should follow, with the level life
-    /// its install allocated. `None` off a catalog level.
+    /// The named catalog level clients should follow, with the level life its
+    /// naming allocated. `None` off a catalog level.
     relevel: Option<(String, u64)>,
-    /// Monotonic per host endpoint: every catalog install takes the next one,
-    /// so a same-map restart names a life its clients have not followed.
+    /// Monotonic per host endpoint: every catalog level named takes the next
+    /// one, so a same-map restart names a life its clients have not followed.
     next_level_life: u64,
     // Retained only for the Phase-2 compatibility setter below.
     legacy_kinematic_static_fingerprint: Option<[u8; 32]>,

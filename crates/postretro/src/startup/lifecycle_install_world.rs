@@ -82,6 +82,23 @@ pub(crate) fn resolve_carried_light_bindings_after_mover_spawn(
     }
 }
 
+/// `world`'s ghost links over its spawned movers and entities, with their
+/// styles bound. Runs after the world stages, which spawn what the links bind.
+pub(crate) fn install_level_ghost_links(
+    world: &postretro_level_loader::LevelWorld,
+    script_ctx: &postretro_entities::ScriptCtx,
+) -> crate::ghost_links::GhostLinks {
+    let mut links = crate::ghost_links::GhostLinks::install(world, &script_ctx.registry.borrow());
+    let data_registry = script_ctx.data_registry.borrow();
+    crate::ghost_links::warn_if_links_without_opt_ins(
+        world.ghost_links.links.len(),
+        links.ghosts_movers(),
+        &data_registry,
+    );
+    links.bind_styles(world, &data_registry.ghost_styles);
+    links
+}
+
 /// What a world stage borrows of `App`, for that stage alone: its handles, and
 /// the renderer and log line C the model sweep also takes.
 pub(super) struct WorldStageHost<'a> {
@@ -119,8 +136,8 @@ impl App {
                 content_root: &self.content_root,
                 active_level_tags: &self.active_level_tags,
                 nav_graph: self.nav_graph.as_ref(),
-                fog_volume_bridge: &mut session.fog_volume_bridge,
-                emissive_volume_bridge: &mut session.emissive_volume_bridge,
+                fog_volume_bridge: &mut self.presentation.fog_volume_bridge,
+                emissive_volume_bridge: &mut self.presentation.emissive_volume_bridge,
                 trigger_volume_bridge: &mut session.trigger_volume_bridge,
                 classname_dispatch: &session.classname_dispatch,
                 script_runtime: &scripting.script_runtime,
@@ -215,15 +232,7 @@ impl App {
             .level
             .as_ref()
             .expect("level installed before ghost links bind");
-        self.ghost_links =
-            crate::ghost_links::GhostLinks::install(level, &script_ctx.registry.borrow());
-        crate::ghost_links::warn_if_links_without_opt_ins(
-            level.ghost_links.links.len(),
-            self.ghost_links.ghosts_movers(),
-            &script_ctx.data_registry.borrow(),
-        );
-        self.ghost_links
-            .bind_styles(level, &script_ctx.data_registry.borrow().ghost_styles);
+        self.presentation.ghost_links = install_level_ghost_links(level, &script_ctx);
     }
 
     /// Lights are installed before movers. This synchronous pass is the only
@@ -236,7 +245,7 @@ impl App {
         resolve_carried_light_bindings_after_mover_spawn(
             &level.kinematic_geometry,
             &state.spawned_mover_entities,
-            &session.light_bridge,
+            &self.presentation.light_bridge,
             &mut session.scripting.script_ctx.registry.borrow_mut(),
         );
     }
@@ -262,23 +271,14 @@ impl App {
     pub(super) fn attach_local_pawn_weapon(&mut self) {
         let session = self.level_session_mut();
         let script_ctx = &session.scripting.script_ctx;
-        let mut registry = script_ctx.registry.borrow_mut();
-        let Some(pawn) = registry.local_player_pawn() else {
-            return;
-        };
-        if crate::netcode::synchronize_weapon_attachment_for_pawn(
-            &mut registry,
-            pawn,
+        let local_pawn = script_ctx.registry.borrow().local_player_pawn();
+        crate::weapon_mount_sync::mount_held_weapons(
+            &mut script_ctx.registry.borrow_mut(),
+            local_pawn.as_slice(),
             &script_ctx.data_registry.borrow().entities,
+            &session.mesh_clip_tables,
             &session.hit_zone_store,
-        ) {
-            crate::resolve_mesh_entity_bindings_for_entities(
-                &mut registry,
-                &session.mesh_clip_tables,
-                &session.hit_zone_store,
-                [pawn],
-            );
-        }
+        );
     }
 
     /// Register host-authoritative map entities, then PRL-loaded movers,
@@ -293,13 +293,14 @@ impl App {
     /// Enroll descriptor lights and start install-time animations at clock zero.
     /// The commit frame draws them at that origin.
     pub(super) fn start_level_animations(&mut self) {
-        let session = self.level_session_mut();
+        let script_ctx = self.level_script_ctx();
+        let presentation = &mut self.presentation;
         start_installed_presentation_animations(
-            &session.scripting.script_ctx.registry.borrow(),
-            &mut session.light_bridge,
-            &mut session.fog_volume_bridge,
-            &mut session.emissive_volume_bridge,
-            &mut session.emitter_bridge,
+            &script_ctx.registry.borrow(),
+            &mut presentation.light_bridge,
+            &mut presentation.fog_volume_bridge,
+            &mut presentation.emissive_volume_bridge,
+            &mut presentation.emitter_bridge,
         );
     }
 

@@ -240,9 +240,7 @@ fn stage_by_stage_equals_one_whole_run() {
 }
 
 fn sprite_registered(app: &App, sprite: &str) -> bool {
-    app.session
-        .as_ref()
-        .unwrap()
+    app.presentation
         .particle_render
         .is_registered(&collection_id(sprite))
 }
@@ -292,10 +290,7 @@ fn sprites_and_lights_cover_placements_before_level_load_and_its_spawns_after() 
         .count();
     assert_eq!(spawned, 2, "each raider carries its light");
     // The bridge counts the lights it holds, the map's included.
-    assert_eq!(
-        app.session.as_ref().unwrap().light_bridge.light_count(),
-        lights.len()
-    );
+    assert_eq!(app.presentation.light_bridge.light_count(), lights.len());
 }
 
 // An unregistered id draws from the level's first discovered collection. That
@@ -317,7 +312,7 @@ fn the_fallback_sprite_collection_is_the_first_one_the_level_names() {
         let (stages, mut run) = checked_run(&mut app, &case);
         run.run_all(&mut app);
         retire_app_load(stages, &mut app);
-        let sprites = &mut app.session.as_mut().unwrap().particle_render;
+        let sprites = &mut app.presentation.particle_render;
         let fallback = sprites.resolve_collection("no such sprite").unwrap();
         let expected = if first.is_empty() {
             crate::weapon::impact_collection_id().to_string()

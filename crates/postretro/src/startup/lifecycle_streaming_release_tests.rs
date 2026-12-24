@@ -243,7 +243,7 @@ fn streaming_time_runs_on_across_an_unload_and_an_install() {
         return;
     };
     let clock = |app: &App| app.session.as_ref().unwrap().streaming.clock_seconds();
-    app.script_time = 300.0;
+    app.presentation.script_time = 300.0;
     app.session.as_mut().unwrap().streaming.set_clock(300.0);
     running_frame(&mut app, &exit).expect("the long-running level streams");
     let before = clock(&app);
@@ -251,13 +251,16 @@ fn streaming_time_runs_on_across_an_unload_and_an_install() {
 
     request_path(&mut app, &case.map);
     run_to_commit(&mut app, &exit, "the next level");
-    assert_eq!(app.script_time, 0.0, "the scene clock restarts");
+    assert_eq!(
+        app.presentation.script_time, 0.0,
+        "the scene clock restarts"
+    );
     assert!(clock(&app) >= before, "streaming's never steps back");
     retire_all(&mut app);
     let installed = clock(&app);
     running_frame(&mut app, &exit).expect("the next level streams");
     assert!(clock(&app) > installed);
-    assert!(app.script_time < 1.0);
+    assert!(app.presentation.script_time < 1.0);
 }
 
 // Every redraw moves streaming's time on, before its boot state decides what,

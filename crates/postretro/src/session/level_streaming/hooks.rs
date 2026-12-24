@@ -1,5 +1,6 @@
-//! `Session` entry points for level-scope streaming: install, the frame's
-//! drain step, and each load's renderer drains.
+//! The streaming owner's renderer seams: install, the frame's drain step, and
+//! each load's renderer drains. A session lends its owner here; a capture run
+//! holds one of its own.
 //! See: context/lib/rendering_pipeline.md §4
 
 use std::sync::Arc;
@@ -26,10 +27,10 @@ use crate::session::sh_residency::{ShStreamingSession, require_loaded_streaming_
 use crate::streaming::cluster_hints::ClusterHints;
 use crate::streaming::load::LoadRank;
 
-impl crate::session::Session {
+impl super::SessionStreaming {
     /// Creates or replaces each named load's streaming sessions, updates them
     /// from its visibility this frame, and returns what the frame's drains take
-    /// ([`super::SessionStreaming::prepare_drains`]).
+    /// ([`Self::prepare_drains`]).
     ///
     /// A load's SH streams when its level carries a stream manifest; its
     /// lightmap when the level's storage is streaming.
@@ -42,8 +43,7 @@ impl crate::session::Session {
         for level in levels {
             self.ensure_level_streaming_sessions(renderer, level)?;
         }
-        self.streaming
-            .prepare_drains(cpu, levels.iter().map(LevelFrame::load))
+        self.prepare_drains(cpu, levels.iter().map(LevelFrame::load))
     }
 
     /// The frame's streaming step, shared by every frame that holds a level:
@@ -63,10 +63,10 @@ impl crate::session::Session {
         levels: &[LevelFrame<'a>],
     ) -> Result<LevelStreamingStep<'a>> {
         let StreamingFrame { scene_time, cpu } = frame;
-        let now_seconds = self.streaming.clock_seconds();
+        let now_seconds = self.clock_seconds();
         renderer.begin_streaming_drains();
         let prepared = self.prepare_streaming_drains(renderer, cpu, levels)?;
-        let admission = self.streaming.admission();
+        let admission = self.admission();
         let beside = prepared.beside.and_then(|(set, begun)| {
             let frame = levels.iter().find(|frame| frame.set == set)?;
             Some(BesideLoad {
@@ -79,7 +79,7 @@ impl crate::session::Session {
         // The lightmap and probe drains run before the frame records its
         // passes, so the frame samples what they made resident.
         for rank in LoadRank::ALL {
-            let Some(set) = self.streaming.at(rank).map(super::LevelStreaming::set) else {
+            let Some(set) = self.at(rank).map(super::LevelStreaming::set) else {
                 continue;
             };
             if beside.as_ref().is_some_and(|beside| beside.set == set) {
@@ -123,14 +123,14 @@ impl crate::session::Session {
             .context("[Streaming] no level set holds the installed level")?;
         let prepared = prepare_level_streaming(level, data, renderer, set)?;
         self.install_prepared_level_streaming(level, prepared);
-        self.streaming.promote(set);
+        self.promote(set);
         Ok(())
     }
 
     /// `level`, whose load is not committed yet, streams from here on, through
     /// the sessions [`prepare_level_streaming`] built for it, once a frame names
     /// its cells. Its commit promotes it
-    /// ([`super::SessionStreaming::promote`]). Fails on nothing: whatever
+    /// ([`Self::promote`]). Fails on nothing: whatever
     /// session creation can fail on already ran there. No other uncommitted
     /// load may still stream.
     pub(crate) fn install_prepared_level_streaming(
@@ -138,7 +138,7 @@ impl crate::session::Session {
         level: &LevelWorld,
         prepared: PreparedLevelStreaming,
     ) {
-        self.streaming.install(
+        self.install(
             LoadRank::Beside,
             level.cell_residency_set.as_ref(),
             prepared,
@@ -156,14 +156,16 @@ impl crate::session::Session {
         let &LevelFrame { set, level, .. } = frame;
         let sh = match level.sh_stream_manifest() {
             Some(manifest) => {
-                let mode = requested_streaming_mode()?;
+                let mode = match self.sh_mode {
+                    Some(mode) => mode,
+                    None => requested_streaming_mode()?,
+                };
                 require_loaded_streaming_mode(mode)?;
                 Some((manifest, mode))
             }
             None => None,
         };
         let streaming = self
-            .streaming
             .load_mut(set)
             .with_context(|| format!("[Streaming] no installed load fills {set:?}"))?;
         streaming.ensure_sessions(
@@ -199,7 +201,7 @@ impl crate::session::Session {
         cpu: &StageFrame<StreamingStage>,
         mode: ProbeInstallMode,
     ) -> Result<()> {
-        let Some(streaming) = self.streaming.load_mut(set) else {
+        let Some(streaming) = self.load_mut(set) else {
             return Ok(());
         };
         let Some(probe) = streaming.probe_mut() else {
@@ -248,7 +250,7 @@ impl crate::session::Session {
         cpu: &StageFrame<StreamingStage>,
         now_seconds: f64,
     ) -> Result<()> {
-        let Some(streaming) = self.streaming.load_mut(set) else {
+        let Some(streaming) = self.load_mut(set) else {
             return Ok(());
         };
         let Some(lightmap) = streaming.lightmap_mut() else {
@@ -296,7 +298,6 @@ impl crate::session::Session {
             return Ok(());
         };
         let streaming = self
-            .streaming
             .load_mut(set)
             .and_then(super::LevelStreaming::sh_mut)
             .with_context(|| {
@@ -320,8 +321,7 @@ impl crate::session::Session {
         if withdrawn.is_empty() {
             return Ok(());
         }
-        self.streaming
-            .running_mut()
+        self.running_mut()
             .and_then(super::LevelStreaming::sh_mut)
             .context("[SH streaming] a frame withdrew clusters no running session holds")?
             .withdraw_sampleable(withdrawn)
@@ -332,7 +332,7 @@ impl crate::session::Session {
 /// the residency snapshot of the renderer set that holds the level, the lightmap
 /// session over its block map, and the id-49 hints both share. Building them is
 /// everything session creation can fail on; installing them
-/// ([`crate::session::Session::install_prepared_level_streaming`]) fails on
+/// ([`super::SessionStreaming::install_prepared_level_streaming`]) fails on
 /// nothing.
 #[derive(Debug)]
 pub(crate) struct PreparedLevelStreaming {

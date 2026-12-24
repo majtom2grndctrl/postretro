@@ -1,5 +1,5 @@
-// Ghost render collector: each ghost's mesh group at its mapped pose, culled at the
-// mapped cell, with its link's look through the per-ghost flash clamp.
+// Ghost render collector: each ghost's mesh group at its mapped pose and its link's look
+// through the per-ghost flash clamp once a frame, then culled at the mapped cell per view.
 // See: context/lib/rendering_pipeline.md §7.9, §7.8 · context/lib/entity_model.md §7d
 
 use std::collections::HashMap;
@@ -36,9 +36,9 @@ pub(crate) type GhostDrawKey = (u16, EntityId);
 /// (link opacity times membership), limited with its opacity, tint redness
 /// and drawn brightness sharing one flash window. The one place a ghost draw
 /// collector turns a link look into a drawn look; the skinned, mover and
-/// billboard ghost collectors each call it (or [`presented_body_look`]) for
-/// every presented ghost, culled or not, between their clamp's `begin_frame`
-/// and `end_frame`.
+/// billboard ghost collectors each call it (or [`presented_body_look`]) as
+/// they judge a frame, for every presented ghost, whatever any view sees,
+/// between their clamp's `begin_frame` and `end_frame`.
 pub(crate) fn presented_look(
     clamp: &mut GhostLookClamp<GhostDrawKey>,
     member: &GhostMember,
@@ -73,17 +73,25 @@ pub(crate) fn presented_body_look(
 #[derive(Debug, Default)]
 struct GhostGroup {
     instances: Vec<MeshInstanceInput>,
+    /// The holder's palette must resample this frame, however far the view.
+    force_resample: bool,
     /// Still a ghost this frame; groups of departed ghosts are dropped.
     seen: bool,
 }
 
+/// One ghost as this frame presents it, before any view culls it.
+#[derive(Debug, Clone, Copy)]
+struct JudgedGhost {
+    key: GhostDrawKey,
+    look: GhostInstanceLook,
+    /// Fading at its last in-volume pose ([`GhostMember::frozen`]).
+    frozen: bool,
+}
+
 /// One frame's read-only inputs beside the members and their looks.
-pub(crate) struct GhostDrawFrame<'a> {
-    pub world: &'a LevelWorld,
-    pub visible: &'a VisibleCells,
+pub(crate) struct GhostJudgeFrame<'a> {
     /// The accumulated animation clock the real mesh draw samples by.
     pub anim_time: f64,
-    pub camera_pos: Vec3,
     pub tables: &'a MeshClipTables,
     pub socket_poses: &'a SocketPoseResolver<'a>,
     /// Models whose palette must resample every visible frame (precise hit
@@ -97,17 +105,25 @@ pub(crate) struct GhostDrawFrame<'a> {
     pub transparency: GhostTransparency,
 }
 
+/// What one view culls the judged ghosts against.
+pub(crate) struct GhostView<'a> {
+    pub world: &'a LevelWorld,
+    pub visible: &'a VisibleCells,
+    pub camera_pos: Vec3,
+}
+
 /// Game-side ghost draw collection. Owns no wgpu: it hands the renderer
 /// [`MeshPresentation::Ghost`] instances through `set_ghost_mesh_draws`.
 ///
-/// Per ghost member with a mesh: rebuild its group from the presented pose
-/// while it is a live member (the same sample, pose inputs and attachment
-/// emission as the real draw, under `mapping.matrix()`), or keep the cached
-/// group while it fades; limit its presented opacity and tint on the ghost's
-/// one flash window, which opacity, tint redness and drawn brightness share; then
-/// cull the group at its mapped holder transform, located as the real draw
-/// locates (`mesh_pass::locate_mesh_cell`), against the viewer's visible cells,
-/// whatever the real position's visibility.
+/// [`Self::judge`] runs once per presented frame or tick. Per ghost member with
+/// a mesh: rebuild its group from the presented pose while it is a live member
+/// (the same sample, pose inputs and attachment emission as the real draw,
+/// under `mapping.matrix()`), or keep the cached group while it fades; limit
+/// its presented opacity and tint on the ghost's one flash window, which
+/// opacity, tint redness and drawn brightness share. [`Self::collect`] runs
+/// once per drawn view: cull each judged group at its mapped holder transform,
+/// located as the real draw locates (`mesh_pass::locate_mesh_cell`), against
+/// the view's visible cells, whatever the real position's visibility.
 ///
 /// Palette caching: ghost instances take [`MeshPaletteCacheKey::Ghost`] keys,
 /// never the real entity's. A live ghost samples the same pose as its real
@@ -118,12 +134,16 @@ pub(crate) struct GhostDrawFrame<'a> {
 #[derive(Debug, Default)]
 pub(crate) struct GhostRenderCollector {
     instances: Vec<MeshInstanceInput>,
+    /// The last judged frame's ghosts, in member order.
+    judged: Vec<JudgedGhost>,
     groups: HashMap<GhostDrawKey, GhostGroup>,
     clamp: GhostLookClamp<GhostDrawKey>,
     /// Entered-state fingerprints per ghost, for the resample policy's
-    /// state-change force; rebuilt each frame into the scratch and swapped.
+    /// state-change force; rebuilt each judged frame into the scratch and
+    /// swapped.
     last_state: HashMap<GhostDrawKey, u64>,
     last_state_scratch: HashMap<GhostDrawKey, u64>,
+    /// Collections so far: the resample stride's phase.
     frame_index: u64,
     world_pose: Vec<Mat4>,
     holder_handles: HashMap<String, ModelHandle>,
@@ -140,16 +160,18 @@ impl GhostRenderCollector {
         *self = Self::new();
     }
 
-    /// Collect this frame's ghost instances. `members` is the frame's ghost
-    /// set (`GhostLinks::members`), each carrying its own look. No allocation
-    /// once every ghost's group and model handle exist.
-    pub(crate) fn collect(
+    /// Settle what each ghost presents this frame: its group and its limited
+    /// look. `members` is the frame's ghost set (`GhostLinks::members`), each
+    /// carrying its own look. Reads no view, so what a ghost shows never
+    /// depends on which views draw it, or how many. No allocation once every
+    /// ghost's group and model handle exist.
+    pub(crate) fn judge(
         &mut self,
         registry: &EntityRegistry,
         members: &[GhostMember],
-        frame: &GhostDrawFrame<'_>,
+        frame: &GhostJudgeFrame<'_>,
     ) {
-        self.instances.clear();
+        self.judged.clear();
         self.last_state_scratch.clear();
         self.clamp.set_transparency(frame.transparency);
         self.clamp.begin_frame(frame.limiter.as_ref());
@@ -164,34 +186,56 @@ impl GhostRenderCollector {
                 continue;
             };
             group.seen = true;
-            // Every presented ghost passes its clamp, culled or not: the
-            // limiter judges the source's presented value, not its framing.
-            let ghost_look = presented_look(&mut self.clamp, member);
-            if ghost_look.opacity <= 0.0
-                || !mesh_model_visible(frame.world, frame.visible, &group.instances[0].transform)
-            {
-                continue;
-            }
-            for instance in &group.instances {
-                let mut ghost = instance.clone();
-                ghost.presentation = MeshPresentation::Ghost(ghost_look);
-                if member.frozen {
-                    // Hold the cached pose: never resample a departed pose, and
-                    // never replay a one-time capture.
-                    ghost.resample = false;
-                    ghost.capture = None;
-                }
-                self.instances.push(ghost);
-            }
+            self.judged.push(JudgedGhost {
+                key,
+                look: presented_look(&mut self.clamp, member),
+                frozen: member.frozen,
+            });
         }
         self.clamp.end_frame();
         self.groups
             .retain(|_, group| std::mem::take(&mut group.seen));
         std::mem::swap(&mut self.last_state, &mut self.last_state_scratch);
+    }
+
+    /// Collect the judged ghosts `view` sees. Steps no clamp and no fade. No
+    /// allocation once the instance list has grown to the view's ghosts.
+    pub(crate) fn collect(&mut self, view: &GhostView<'_>) {
+        self.instances.clear();
+        for ghost in &self.judged {
+            let Some(group) = self.groups.get(&ghost.key) else {
+                continue;
+            };
+            let holder = &group.instances[0].transform;
+            if ghost.look.opacity <= 0.0 || !mesh_model_visible(view.world, view.visible, holder) {
+                continue;
+            }
+            // The real draw's time-slicing policy, by the ghost's own distance.
+            let resample_holder = should_resample(
+                holder.w_axis.truncate().distance(view.camera_pos),
+                self.frame_index,
+                ghost.key.1.to_raw(),
+                group.force_resample,
+            );
+            for (index, instance) in group.instances.iter().enumerate() {
+                let mut drawn = instance.clone();
+                drawn.presentation = MeshPresentation::Ghost(ghost.look);
+                if index == 0 {
+                    drawn.resample = resample_holder;
+                }
+                if ghost.frozen {
+                    // Hold the cached pose: never resample a departed pose, and
+                    // never replay a one-time capture.
+                    drawn.resample = false;
+                    drawn.capture = None;
+                }
+                self.instances.push(drawn);
+            }
+        }
         self.frame_index = self.frame_index.wrapping_add(1);
     }
 
-    /// The ghost instances to hand the renderer this frame.
+    /// The ghost instances to hand the renderer for the view last collected.
     pub(crate) fn instances(&self) -> &[MeshInstanceInput] {
         &self.instances
     }
@@ -211,7 +255,7 @@ impl GhostRenderCollector {
         &mut self,
         registry: &EntityRegistry,
         member: &GhostMember,
-        frame: &GhostDrawFrame<'_>,
+        frame: &GhostJudgeFrame<'_>,
     ) {
         let key = (member.link, member.entity);
         let Ok(mesh) = registry.get_component::<MeshComponent>(member.entity) else {
@@ -222,7 +266,6 @@ impl GhostRenderCollector {
             groups,
             last_state,
             last_state_scratch,
-            frame_index,
             world_pose,
             holder_handles,
             attachment_handles,
@@ -290,18 +333,11 @@ impl GhostRenderCollector {
             instance.palette_cache_key = instance.palette_cache_key.ghost_through(member.link);
         }
 
-        // The real draw's time-slicing policy, by the ghost's own distance.
-        let force = state_changed
+        group.force_resample = state_changed
             || sample.fade.is_some()
             || capture.is_some()
             || has_skinned_attachment
             || (frame.force_resample_model)(&handle);
-        let distance = group.instances[0]
-            .transform
-            .w_axis
-            .truncate()
-            .distance(frame.camera_pos);
-        group.instances[0].resample = should_resample(distance, *frame_index, seed, force);
     }
 }
 

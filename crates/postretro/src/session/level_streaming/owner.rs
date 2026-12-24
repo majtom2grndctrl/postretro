@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
+use postretro_level_loader::ShStreamingMode;
 use postretro_renderer::LevelSetId;
 use postretro_stage_timing::StageFrame;
 
@@ -35,6 +36,8 @@ pub(crate) struct SessionStreaming {
     /// Streaming's own time, in seconds: every load's hysteresis, retries and
     /// log windows read it. Nothing resets it, so no load sees it step back.
     clock_seconds: f64,
+    /// How SH streams; `None` (play) is what the environment asks for.
+    pub(super) sh_mode: Option<ShStreamingMode>,
     /// Where each load installed from now on has its issuer busy time
     /// logged; `None` (play) times nothing. The walk measurement installs one.
     issuer_busy: Option<Arc<IssuerBusyLog>>,
@@ -59,6 +62,24 @@ impl Drop for SessionStreaming {
 }
 
 impl SessionStreaming {
+    /// Streams SH in `mode` whatever the environment asks for, and everything
+    /// under production's play drain cap.
+    #[cfg(all(feature = "capture", feature = "observability"))]
+    pub(crate) fn with_sh_mode(mode: ShStreamingMode) -> Self {
+        let mut streaming = Self::default();
+        streaming.sh_mode = Some(mode);
+        streaming
+    }
+
+    /// `set`, whose load is not committed yet, streams from here on without
+    /// sessions prepared for it: its first frame builds them. Panics as
+    /// [`Self::install`] does.
+    #[cfg(all(feature = "capture", feature = "observability"))]
+    pub(crate) fn open(&mut self, set: LevelSetId) {
+        let level = self.new_load(set, LoadRank::Beside);
+        self.loads[LoadRank::Beside as usize] = Some(level);
+    }
+
     /// Installs the load [`super::prepare_level_streaming`] built, at `rank`,
     /// over `residency_set`, its level's id 51. Fails on nothing: every
     /// fallible step ran when the sessions were built.

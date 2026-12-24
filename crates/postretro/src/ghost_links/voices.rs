@@ -349,7 +349,7 @@ impl crate::App {
         ai: &[AiEmission],
     ) {
         // With no link no impact can ghost, so no owner is ever read.
-        if self.ghost_links.links.is_empty() {
+        if self.presentation.ghost_links.links.is_empty() {
             return;
         }
         let allocator = match self
@@ -378,11 +378,13 @@ impl crate::App {
             let (Some(raw), Emitter::Entity { id: owner, .. }) = (shot, emitter) else {
                 continue;
             };
-            self.ghost_links.record_shot_owner(raw, *owner);
+            self.presentation.ghost_links.record_shot_owner(raw, *owner);
             if let Some(network_id) = allocator.and_then(|ids| ids.network_id_for_entity(*owner)) {
                 let mut normalized = raw;
                 normalized.pawn = network_id.0;
-                self.ghost_links.record_shot_owner(normalized, *owner);
+                self.presentation
+                    .ghost_links
+                    .record_shot_owner(normalized, *owner);
             }
         }
     }
@@ -395,31 +397,35 @@ impl crate::App {
         sounds: &[LocalSound],
         alpha: f32,
     ) -> GhostVoicePlan {
-        self.ghost_links.voices.alpha = alpha;
+        self.presentation.ghost_links.voices.alpha = alpha;
         let mut plan = GhostVoicePlan::default();
-        if self.ghost_links.links.is_empty() || !sounds.iter().any(LocalSound::may_ghost) {
+        if self.presentation.ghost_links.links.is_empty()
+            || !sounds.iter().any(LocalSound::may_ghost)
+        {
             return plan;
         }
         let Some(session) = self.session.as_ref() else {
             return plan;
         };
-        self.ghost_links
+        self.presentation
+            .ghost_links
             .refresh_opt_ins(&session.scripting.script_ctx.data_registry.borrow());
-        let (source, view, stamps) = super::frame::frame_sources(
+        let sources = super::frame::frame_sources(
             session,
             self.remote_player_presentation.render_server_tick,
-            self.ghost_links.completed_ticks(),
+            &self.presentation.ghost_links,
             alpha,
         );
         let frame = VoiceFrame {
-            clocks: PresentationClocks::compute(source, alpha),
-            view,
-            stamps,
+            clocks: PresentationClocks::compute(sources.clocks, alpha),
+            view: sources.view,
+            stamps: sources.stamps,
         };
         let registry = session.scripting.script_ctx.registry.borrow();
         let mut voices = Vec::new();
         for (index, sound) in sounds.iter().enumerate() {
-            self.ghost_links
+            self.presentation
+                .ghost_links
                 .ghost_voices(&registry, &frame, sound, &mut voices);
             plan.voices
                 .extend(voices.drain(..).map(|voice| (index, voice)));
@@ -431,7 +437,7 @@ impl crate::App {
     /// stage (a `playSound` reaction drained at frame end), at the alpha that
     /// stage read.
     pub(crate) fn plan_ghost_voices_for(&mut self, sound: &LocalSound) -> GhostVoicePlan {
-        let alpha = self.ghost_links.voices.alpha;
+        let alpha = self.presentation.ghost_links.voices.alpha;
         self.plan_ghost_voices(std::slice::from_ref(sound), alpha)
     }
 }

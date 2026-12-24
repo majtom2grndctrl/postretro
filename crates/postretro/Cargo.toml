@@ -221,6 +221,61 @@ path = "tests/capture_mover_promotion_pop.rs"
 required-features = ["capture"]
 
 [[test]]
+name = "scripted_capture"
+path = "tests/scripted_capture.rs"
+required-features = ["capture", "observability"]
+
+[[test]]
+name = "scripted_run_actors"
+path = "tests/scripted_run_actors.rs"
+required-features = ["capture", "observability"]
+
+[[test]]
+name = "scripted_run_continuous"
+path = "tests/scripted_run_continuous.rs"
+required-features = ["capture", "observability"]
+
+[[test]]
+name = "scripted_run_dump"
+path = "tests/scripted_run_dump.rs"
+required-features = ["capture", "observability"]
+
+[[test]]
+name = "scripted_run_effects"
+path = "tests/scripted_run_effects.rs"
+required-features = ["capture", "observability"]
+
+[[test]]
+name = "scripted_run_isolated"
+path = "tests/scripted_run_isolated.rs"
+required-features = ["capture", "observability"]
+
+[[test]]
+name = "scripted_run_limiter"
+path = "tests/scripted_run_limiter.rs"
+required-features = ["capture", "observability"]
+
+[[test]]
+name = "scripted_run_profile"
+path = "tests/scripted_run_profile.rs"
+required-features = ["capture", "observability"]
+
+[[test]]
+name = "scripted_run_promotion"
+path = "tests/scripted_run_promotion.rs"
+required-features = ["capture", "observability"]
+
+[[test]]
+name = "scripted_run_residency"
+path = "tests/scripted_run_residency.rs"
+required-features = ["capture", "observability"]
+
+[[test]]
+name = "scripted_run_view"
+path = "tests/scripted_run_view.rs"
+required-features = ["capture", "observability"]
+
+[[test]]
 name = "headless_byte_identity"
 path = "tests/headless_byte_identity.rs"
 required-features = ["observability"]

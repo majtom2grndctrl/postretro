@@ -406,6 +406,7 @@ fn real_map_steady_state_stages_binary_prewrites_and_window_only_writers() {
                 frame as f64 + 1.0,
                 CLEAR,
                 FrameScene::World,
+                FirstPersonPass::Record,
             )
             .unwrap();
         assert!(

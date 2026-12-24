@@ -151,7 +151,7 @@ use pool_rows::ShPoolHighWater;
 use pool_size::plan_initial_pool;
 #[cfg(feature = "dev-tools")]
 pub(in crate::render) use probe_diagnostics::ProbeResidencyClass;
-pub use renderer_drain::ShSetDrainError;
+pub use renderer_drain::{ShLanding, ShSetDrainError};
 use row_bitset::{RowBitSet, RowQueue};
 use row_ref_counts::RowRefCounts;
 #[cfg(test)]
@@ -349,7 +349,7 @@ pub(super) struct ShResidencyState {
     /// The limits play drains run under (`drain_limits.rs`); tests set their
     /// own.
     limits: drain_limits::DrainLimits,
-    /// Capture's synchronous path drains with no limit, as Settling does.
+    /// A capture frame that lands whole drains with no limit, as Settling does.
     limits_off: bool,
     /// The waiting budget's level, carried from one play drain to the next
     /// (`waiting_budget.rs`).
@@ -416,6 +416,16 @@ impl ShResidencyState {
     /// at the following drain, never while the frame can still observe writes.
     fn grid_dimensions(&self) -> [u32; 3] {
         self.grid_dimensions
+    }
+
+    /// `AsPlay` puts back what a level's stream is created with.
+    fn set_capture_landing(&mut self, landing: ShLanding) {
+        use super::uploads::stream_landing::LandingPolicy;
+        self.set_landing_policy(match landing {
+            ShLanding::Whole => LandingPolicy::Synchronous,
+            ShLanding::AsPlay => LandingPolicy::BUILD_DEFAULT,
+        });
+        self.limits_off = landing == ShLanding::Whole;
     }
 
     /// Staging buffers this level's SH write stream has created, on the

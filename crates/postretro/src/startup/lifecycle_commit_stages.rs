@@ -300,10 +300,10 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         },
     ),
     app("level_clocks", None, World, |app, _| {
-        app.script_time = 0.0;
+        app.presentation.script_time = 0.0;
         // Level-relative like `script_time`. The scale is engine config, not
         // level state, so it stays.
-        app.anim_time = 0.0;
+        app.presentation.anim_time = 0.0;
     }),
     // After the model install: an entry only a released level held stays
     // hittable until the miss fallback ran.

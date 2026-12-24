@@ -3,7 +3,6 @@
 // See: context/lib/rendering_pipeline.md §1
 
 use super::cpu_stages::RenderStage;
-use super::glossy_floor::ColourOutputs;
 use super::*;
 
 /// One frame entry's scene result.
@@ -137,6 +136,7 @@ impl Renderer {
                 now_seconds,
                 clear_color,
                 scene,
+                FirstPersonPass::Record,
             )?;
             self.queue
                 .close_frame_mark(&mut encoder, uploads::MarkSite::Frame, marked);
@@ -181,6 +181,7 @@ impl Renderer {
         now_seconds: f64,
         clear_color: ClearColor,
         scene: FrameScene,
+        first_person: FirstPersonPass,
     ) -> Result<bool> {
         // With no active level set, every frame kind records what a world-less
         // frame records: a clear, the UI and the resolve. No level pass runs.
@@ -321,7 +322,7 @@ impl Renderer {
                 self.prepare_streamed_sh_compose(
                     sh_sample_regions,
                     mesh_frame_plans.as_ref(),
-                    swapchain_view.is_some(),
+                    first_person == FirstPersonPass::Record,
                     fog_reachable.is_empty(),
                     true,
                 )?;
@@ -826,9 +827,16 @@ impl Renderer {
 
         drop(fog_scope);
 
-        // Offscreen capture stops after fog and bloom. The windowed-only
-        // wireframe/debug/viewmodel/UI/resolve tail must not enter capture bytes.
+        let first_person_plan = viewmodel_mesh_frame_plan
+            .filter(|_| render_world && first_person == FirstPersonPass::Record);
+
+        // Offscreen capture stops after fog, the first-person pass it may ask
+        // for, and bloom. The windowed-only wireframe/debug/UI/resolve tail
+        // must not enter capture bytes.
         let Some(view) = swapchain_view else {
+            if let Some(plan) = first_person_plan {
+                self.record_viewmodel_pass(encoder, &scene_color, plan);
+            }
             // Bloom samples HDR scene color after fog and adds the blurred
             // bright contribution back, so capture bytes carry it.
             self.record_bloom(encoder, &scene_color);
@@ -865,52 +873,10 @@ impl Renderer {
         drop(overlay_scope);
 
         // First-person weapon presentation is deliberately last among scene
-        // geometry: clear the shared depth attachment so nearby world surfaces
-        // cannot clip it, then draw only the structurally separate viewmodel
-        // plan. Running after fog/wireframe/debug also preserves their world-depth
-        // interpretation; UI remains above this pass as usual.
-        if render_world && let Some(plan) = viewmodel_mesh_frame_plan {
-            let _viewmodel_scope = cpu.scope(RenderStage::Viewmodel);
-            let viewmodel_ts = self
-                .full()
-                .frame_timing
-                .as_ref()
-                .map(|t| t.render_pass_writes(TIMING_PAIR_VIEWMODEL));
-            let mut viewmodel_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("Skinned Viewmodel Pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &scene_color,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.full().depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: viewmodel_ts,
-                ..Default::default()
-            });
-            viewmodel_pass.set_bind_group(
-                0,
-                self.full().mesh_pass.viewmodel_uniform_bind_group(),
-                &[],
-            );
-            viewmodel_pass.set_bind_group(4, self.level().sh_mesh_bind_group(), &[]);
-            self.full().mesh_pass.record_draws(
-                &mut viewmodel_pass,
-                &self.level().models,
-                &self.level().mesh_lights,
-                plan,
-                ColourOutputs::Colour,
-            );
+        // geometry: running after fog/wireframe/debug preserves their
+        // world-depth interpretation; UI remains above this pass as usual.
+        if let Some(plan) = first_person_plan {
+            self.record_viewmodel_pass(encoder, &scene_color, plan);
         }
 
         // Windowed bloom runs after the viewmodel, so a weapon's glow and

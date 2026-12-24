@@ -206,6 +206,12 @@ someone holding the previous version's bundle takes.
   stores and the `player.*` values a HUD binds to, after the last tick. Set
   `"slots": false` in the runspec's `dump` to leave it out. See
   `docs/agent-runs.md`.
+- A headless run draws pictures. A `capture` section in the runspec writes a PNG
+  at each tick you name, from the player's view, with the first-person weapon if
+  you ask for it, or from a camera you place. It shows play as it stands then:
+  particles, dynamic lights, fog, ghosts and animated characters. Such a run
+  needs a GPU; one without the section still needs none. See "Captures" in
+  `docs/agent-runs.md`.
 - The mouse sets sliders. Press anywhere on a `Slider`'s track with the left
   button, or hold and drag, in your menus and the engine's own, with nothing to
   author. Mouse, keyboard and gamepad now land on the same values, `min` plus
@@ -307,6 +313,10 @@ someone holding the previous version's bundle takes.
 - `postretro dist` ships the levels named in a file your `start-script.luau`
   requires. Before, only paths written in the start script itself counted, and
   the others were left out with no error.
+- A planar mirror, such as still water at the `"very_high"` reflection tier,
+  shows the shadow a character casts from a baked light on the same frame the
+  main view does. Before, the reflection took it up a frame late, and a frame
+  capture that drew a single frame left it out.
 - An arrow key or gamepad step on a slider shows at once. Before, in a menu with
   nothing else going on, the value, readout and thumb stayed put until something
   else in the menu changed.

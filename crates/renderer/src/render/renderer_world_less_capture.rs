@@ -70,6 +70,7 @@ impl Renderer {
             now_seconds,
             clear_color,
             FrameScene::Empty,
+            FirstPersonPass::Record,
         )?;
         self.queue.submit(std::iter::once(encoder.finish()));
         self.queue.assert_empty("world-less capture submit");

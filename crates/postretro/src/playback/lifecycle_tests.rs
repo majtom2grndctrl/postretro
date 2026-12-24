@@ -889,9 +889,6 @@ fn playback_rows_carry_drain_columns_and_absent_cpu_and_gpu_fields_with_timing_o
 
 // Source order: the frame loop and its neighbours call playback where the
 // tests above assume.
-const FRAME_LOOP: &str = include_str!("../frame_loop/mod.rs");
-const PROLOGUE: &str = include_str!("../frame_loop/prologue.rs");
-const STREAMING_STEP: &str = include_str!("../frame_loop/streaming_step.rs");
 const MAIN: &str = include_str!("../main.rs");
 const BOOT_STATE: &str = include_str!("../startup/lifecycle_boot_state.rs");
 const SESSION_ENTRY: &str = include_str!("../startup/session_entry.rs");
@@ -920,49 +917,39 @@ fn at(haystack: &str, needle: &str, from: usize) -> usize {
 
 #[test]
 fn frame_loop_calls_playback_hooks_in_frame_order() {
-    let redraw = at(FRAME_LOOP, "pub(crate) fn redraw(", 0);
+    let redraw = &crate::frame_loop::source::redraw_in_execution_order();
     let gate = at(
-        FRAME_LOOP,
-        "ui_captured_gameplay_at_frame_start || playback_holds_input",
         redraw,
+        "ui_captured_gameplay_at_frame_start || playback_holds_input",
+        0,
     );
-    let snapshot = at(FRAME_LOOP, "gameplay_snapshot_for_capture_state(", gate);
-    let tick = at(FRAME_LOOP, "FrameStage::FixedStep", snapshot);
-    let begin = at(FRAME_LOOP, "app.playback_begin_world_frame(now);", tick);
-    let aim = at(FRAME_LOOP, "app.render_aim_pose(presented_aim)", begin);
-    let eye = at(FRAME_LOOP, "frame_eye::assemble_frame_eye(", aim);
-    let streaming = at(FRAME_LOOP, "streaming_step::run_streaming_step(", eye);
-    let step = at(STREAMING_STEP, "session.run_level_streaming_step(", 0);
-    at(
-        STREAMING_STEP,
-        "playback.note_streamed(step.admission);",
-        step,
-    );
-    let render = at(FRAME_LOOP, "render_frame_indirect", streaming);
-    let presented = at(
-        FRAME_LOOP,
-        "app.playback.note_presented(presented);",
-        render,
-    );
-    let end = at(FRAME_LOOP, "app.playback_end_frame(event_loop);", presented);
+    let snapshot = at(redraw, "gameplay_snapshot_for_capture_state(", gate);
+    let tick = at(redraw, "FrameStage::FixedStep", snapshot);
+    let begin = at(redraw, "app.playback_begin_world_frame(now);", tick);
+    let aim = at(redraw, "app.render_aim_pose(presented_aim)", begin);
+    let eye = at(redraw, "frame_eye::assemble_frame_eye(", aim);
+    let streaming = at(redraw, "run_streaming_step(", eye);
+    let step = at(redraw, "streaming.run_level_streaming_step(", streaming);
+    let streamed = at(redraw, "playback.note_streamed(step.admission);", step);
+    let render = at(redraw, "render_frame_indirect", streamed);
+    let presented = at(redraw, "app.playback.note_presented(presented);", render);
+    let end = at(redraw, "app.playback_end_frame(event_loop);", presented);
     assert!(
         gate < snapshot && snapshot < tick && tick < begin && begin < aim && aim < eye,
         "input gate, tick, pose pick, aim, eye"
     );
     assert!(streaming < render && render < presented && presented < end);
     assert!(
-        FRAME_LOOP[end..]
+        redraw[end..]
             .trim_start_matches("app.playback_end_frame(event_loop);")
-            .trim_start()
-            .starts_with('}'),
+            .trim()
+            == "}",
         "the end hook is the frame's last statement"
     );
     // The sim is never paused: no playback hook sits between the frame's
     // timing and the tick loop it drives.
-    let timing = at(FRAME_LOOP, "prologue::begin_frame_clock(app)", redraw);
-    at(PROLOGUE, "app.frame_timing.begin_frame(now)", 0);
-    assert!(!FRAME_LOOP[timing..tick].contains("playback_begin"));
-    assert!(!PROLOGUE.contains("playback_begin"));
+    let timing = at(redraw, "RedrawClock::at(app, now)", 0);
+    assert!(!redraw[timing..tick].contains("playback_begin"));
 }
 
 #[test]

@@ -563,7 +563,7 @@ fn install_range_rejection_precedes_all_level_state_mutations() {
     let mut app = test_app();
     app.level = Some(level_world("old", 1));
     app.active_level_tags = vec!["old-level".to_string()];
-    app.script_time = 17.0;
+    app.presentation.script_time = 17.0;
     app.nav_graph = Some(crate::nav::NavGraph::from_section(
         &postretro_level_format::navmesh::NavMeshSection {
             version: postretro_level_format::navmesh::NAVMESH_VERSION,
@@ -608,7 +608,7 @@ fn install_range_rejection_precedes_all_level_state_mutations() {
     );
     assert_eq!(app.level.as_ref().unwrap().indices.len(), 3);
     assert_eq!(app.active_level_tags, ["old-level"]);
-    assert!((app.script_time - 17.0).abs() < f64::EPSILON);
+    assert!((app.presentation.script_time - 17.0).abs() < f64::EPSILON);
     assert_eq!(app.nav_graph.as_ref().unwrap().grid().dim_x, 8);
     let after_slots: BTreeMap<_, _> = slot_snapshot(&app)
         .into_iter()
@@ -629,7 +629,7 @@ fn install_range_rejection_precedes_all_level_state_mutations() {
     };
     app.level = Some(level_world("old", 1));
     app.active_level_tags = vec!["old-level".to_string()];
-    app.script_time = 17.0;
+    app.presentation.script_time = 17.0;
     app.nav_graph = Some(crate::nav::NavGraph::from_section(
         &postretro_level_format::navmesh::NavMeshSection {
             version: postretro_level_format::navmesh::NAVMESH_VERSION,
@@ -668,7 +668,7 @@ fn install_range_rejection_precedes_all_level_state_mutations() {
     );
     assert_eq!(app.level.as_ref().unwrap().indices.len(), 3);
     assert_eq!(app.active_level_tags, ["old-level"]);
-    assert!((app.script_time - 17.0).abs() < f64::EPSILON);
+    assert!((app.presentation.script_time - 17.0).abs() < f64::EPSILON);
     assert_eq!(app.nav_graph.as_ref().unwrap().grid().dim_x, 8);
     assert_eq!(app.collision_world.triangle_count(), collision);
     assert!(app.environment_volumes.is_empty());
@@ -895,10 +895,11 @@ fn windowed_install_assigns_light_entity_ids_before_fog_entity_ids() {
         map_light("light", [4.0, 2.0, 0.0]),
     ];
     {
-        let session = app.session.as_mut().expect("test app session installed");
-        session
-            .light_bridge
-            .populate_from_level(&lights, &mut ctx.registry.borrow_mut(), 0);
+        app.presentation.light_bridge.populate_from_level(
+            &lights,
+            &mut ctx.registry.borrow_mut(),
+            0,
+        );
     }
 
     // Segment B creates the fog-volume entities first thing, after the light
@@ -918,8 +919,8 @@ fn windowed_install_assigns_light_entity_ids_before_fog_entity_ids() {
             content_root: std::path::Path::new("content/dev"),
             active_level_tags: &[],
             nav_graph: None,
-            fog_volume_bridge: &mut session.fog_volume_bridge,
-            emissive_volume_bridge: &mut session.emissive_volume_bridge,
+            fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
+            emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
             trigger_volume_bridge: &mut session.trigger_volume_bridge,
             classname_dispatch: &session.classname_dispatch,
             script_runtime: &session.scripting.script_runtime,
@@ -1303,7 +1304,7 @@ fn level_install_returns_the_first_person_weapon_to_rest() {
     registry.set_component(pawn, inventory).unwrap();
 
     let mut app = test_app();
-    app.viewmodel_motion.advance(
+    app.presentation.viewmodel_motion.advance(
         &registry,
         &postretro_entities::DataRegistry::new(),
         FrameInputs::quiet(
@@ -1316,8 +1317,11 @@ fn level_install_returns_the_first_person_weapon_to_rest() {
             },
         ),
     );
-    assert!(app.viewmodel_motion.lowered_weight() > 0.3);
+    assert!(app.presentation.viewmodel_motion.lowered_weight() > 0.3);
 
     app.install_level_identity(&level_world("maps/next.prl", 1));
-    assert_eq!(app.viewmodel_motion, ViewmodelMotion::default());
+    assert_eq!(
+        app.presentation.viewmodel_motion,
+        ViewmodelMotion::default()
+    );
 }

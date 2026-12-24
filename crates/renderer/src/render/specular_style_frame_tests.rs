@@ -16,7 +16,7 @@ use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 
 use super::gpu_create::gpu_creation_counts;
 use super::gpu_test_harness::{offscreen_renderer_or_skip, read_uniform_bytes};
-use super::{ClearColor, KinematicMoverInstance, Renderer, ShSampleRegionSets};
+use super::{ClearColor, FirstPersonPass, KinematicMoverInstance, Renderer, ShSampleRegionSets};
 
 const MOVER: u32 = 3;
 const EXTENT: u32 = 32;
@@ -148,6 +148,7 @@ pub(super) fn frame(renderer: &mut Renderer) {
                 a: 1.0,
             },
             true,
+            FirstPersonPass::Omit,
         )
         .frame
         .expect("capture records");

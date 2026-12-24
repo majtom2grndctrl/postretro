@@ -16,7 +16,15 @@ use crate::render::level_resource_set::{
     LevelResourceSet, LevelSetId, LevelSetMiss, StreamingLevelSet,
 };
 use crate::render::streaming_spend::record_drain;
-use crate::render::uploads::stream_landing::LandingPolicy;
+
+/// When the SH a capture frame's drain asks for becomes resident.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShLanding {
+    /// All of it, in the drain that asks for it, however long that waits.
+    Whole,
+    /// As a windowed frame's does: a bounded amount a drain, never waited for.
+    AsPlay,
+}
 
 /// Why an SH drain placed nothing of its batch.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,17 +142,20 @@ impl Renderer {
         drained.map_err(ShSetDrainError::Residency)
     }
 
-    /// Land every SH batch of `set` before the drain that asks for it
-    /// returns: capture's synchronous path. Play lands bounded and never
-    /// waits.
-    pub fn land_sh_synchronously(&mut self, set: LevelSetId) -> Result<(), LevelSetMiss> {
-        let state = self
-            .level_set_mut(set)?
+    /// How `set`'s SH lands from its next drain on. Capture alone says, ahead
+    /// of each frame's drain, so no frame inherits an earlier one's choice;
+    /// play keeps what a level's stream is created with, which `AsPlay` puts
+    /// back.
+    pub fn set_capture_sh_landing(
+        &mut self,
+        set: LevelSetId,
+        landing: ShLanding,
+    ) -> Result<(), LevelSetMiss> {
+        self.level_set_mut(set)?
             .sh_streaming
             .as_mut()
-            .ok_or(LevelSetMiss::NotStreaming(set))?;
-        state.set_landing_policy(LandingPolicy::Synchronous);
-        state.limits_off = true;
+            .ok_or(LevelSetMiss::NotStreaming(set))?
+            .set_capture_landing(landing);
         Ok(())
     }
 

@@ -10,7 +10,8 @@ use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 use crate::render::gpu_test_harness::offscreen_renderer_or_skip;
 use crate::render::level_resource_set_tests::{CLEAR, capture};
 use crate::render::{
-    FrameScene, LevelSetId, PreviousLevelSet, Renderer, ShSampleRegionSets, level_world_to_geometry,
+    FrameScene, LevelSetId, PreviousLevelSet, Renderer, ShLanding, ShSampleRegionSets,
+    level_world_to_geometry,
 };
 
 /// Builds a set of the nine-cluster level, unpublished.
@@ -30,7 +31,9 @@ fn build(renderer: &mut Renderer) -> (LevelSetId, std::sync::Arc<ShStreamManifes
 /// Clusters 0 and 1 installed on `set` in one drain and offered as its settle
 /// set, then a drain that may promote them: what became sampleable.
 fn settle(renderer: &mut Renderer, set: LevelSetId, manifest: &ShStreamManifest) -> Vec<u32> {
-    renderer.land_sh_synchronously(set).expect("it streams SH");
+    renderer
+        .set_capture_sh_landing(set, ShLanding::Whole)
+        .expect("it streams SH");
     let content_tag = manifest.content_tag();
     let generation = 1;
     let ready = [0, 1]

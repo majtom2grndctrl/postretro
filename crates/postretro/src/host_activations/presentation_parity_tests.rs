@@ -60,10 +60,15 @@ impl Kind {
         }
     }
     pub(super) fn volume(self, app: &App, index: usize) -> EntityId {
-        let session = app.session.as_ref().unwrap();
         match self {
-            Kind::Fog => session.fog_volume_bridge.entity_for_map_index(index),
-            Kind::Emissive => session.emissive_volume_bridge.entity_for_map_index(index),
+            Kind::Fog => app
+                .presentation
+                .fog_volume_bridge
+                .entity_for_map_index(index),
+            Kind::Emissive => app
+                .presentation
+                .emissive_volume_bridge
+                .entity_for_map_index(index),
         }
         .expect("fixture volume")
     }

@@ -175,7 +175,7 @@ impl Rig {
         verb(app);
         let verbed = Instant::now();
 
-        app.script_time += interval.as_secs_f64();
+        app.presentation.script_time += interval.as_secs_f64();
         let session = app.session.as_mut().expect("a session");
         session.streaming.advance_clock(interval.as_secs_f32());
         session.scripting.scheduler.begin_frame();
@@ -185,19 +185,31 @@ impl Rig {
         {
             let ctx = script_ctx(app);
             let registry = ctx.registry.borrow();
-            crate::rebuild_blocked_portals(&mut app.blocked_portals, app.level.as_ref(), &registry);
+            crate::scene_presentation::rebuild_blocked_portals(
+                &mut app.presentation.blocked_portals,
+                app.level.as_ref(),
+                &registry,
+            );
         }
         let main = VisibleRenderPreparation::for_level(
             app.level.as_ref().expect("a Running level"),
             camera.eye_position,
             camera.view_projection,
-            &app.blocked_portals,
+            &app.presentation.blocked_portals,
             false,
-            &mut app.portal_walk_scratch,
+            &mut app.presentation.portal_walk_scratch,
             app.cpu_timer.gate(),
         );
         let preset = app.renderer.as_ref().unwrap().planar_reflection_preset();
-        app.prepare_planar_mirror_at(&camera, &main, preset);
+        crate::scene_presentation::prepare_mirror(
+            &mut app.presentation.planar_render,
+            app.renderer.as_ref(),
+            app.level.as_ref().expect("a Running level"),
+            &camera,
+            &main,
+            preset,
+            &app.presentation.blocked_portals,
+        );
         let mut held_view = app
             .level_loads
             .held_bundle_mut()
@@ -218,10 +230,10 @@ impl Rig {
             level_loads,
             session,
             renderer,
-            planar_render,
-            script_time,
+            presentation,
             ..
         } = &mut *app;
+        let script_time = presentation.script_time;
         let (Some(session), Some(renderer)) = (session.as_mut(), renderer.as_mut()) else {
             panic!("a Running frame has a session and a renderer");
         };
@@ -230,7 +242,7 @@ impl Rig {
         let mut levels = vec![LevelFrame {
             set,
             level: world,
-            view: streaming_view(planar_render, &main),
+            view: streaming_view(&presentation.planar_render, &main),
             settling: false,
         }];
         if let (Some(view), Some((_, visible))) = (&held_view, &held) {
@@ -244,24 +256,28 @@ impl Rig {
         }
         let cpu = postretro_stage_timing::StageFrame::default();
         let frame = StreamingFrame {
-            scene_time: *script_time,
+            scene_time: script_time,
             cpu: &cpu,
         };
         let step_started = Instant::now();
         let streamed = session
+            .streaming
             .run_level_streaming_step(renderer, frame, &levels)
             .expect("the streaming step runs");
         session
+            .streaming
             .drain_sh_streaming(renderer, streamed.sh)
             .expect("SH drains");
         let running_drained = Instant::now();
         session
+            .streaming
             .run_beside_streaming_step(renderer, frame, streamed.beside)
             .expect("the load beside drains");
         let beside_drained = Instant::now();
         let beside_begin = session.streaming.beside_begin();
 
-        upload_lights_and_fog(session, renderer, *script_time);
+        upload_lights_and_fog(presentation, session, renderer, script_time);
+        let planar_render = &presentation.planar_render;
         renderer.set_planar_reflection_view(planar_render.camera(), planar_render.visible());
         renderer.set_planar_mirror_light_reach(planar_render.mirror_light_cell_aabbs());
         let drawn = renderer.timed_frame_indirect(
@@ -277,7 +293,7 @@ impl Rig {
             Some(main.stats.camera_cell),
             camera.view_projection,
             camera.eye_position,
-            *script_time,
+            script_time,
             ClearColor {
                 r: 0.05,
                 g: 0.05,
@@ -286,6 +302,7 @@ impl Rig {
             },
         );
         session
+            .streaming
             .withdraw_sampled_sh(&drawn.sh_withdrawn)
             .expect("the controller takes back what the frame withdrew");
         let drawn = drawn.frame.expect("the frame records");
@@ -319,7 +336,8 @@ impl Rig {
                 .unwrap_or(0),
         });
 
-        app.portal_walk_scratch
+        app.presentation
+            .portal_walk_scratch
             .recycle_cells(match main.visible_cells {
                 VisibleCells::Culled(cells) => cells,
                 VisibleCells::DrawAll => Vec::new(),
@@ -451,10 +469,15 @@ fn streaming_view<'a>(
 }
 
 /// The light and fog bridges' part of a Running frame, in `redraw`'s order.
-fn upload_lights_and_fog(session: &mut Session, renderer: &mut Renderer, script_time: f64) {
+fn upload_lights_and_fog(
+    presentation: &mut crate::scene_presentation::PresentationState,
+    session: &Session,
+    renderer: &mut Renderer,
+    script_time: f64,
+) {
     let ctx = session.scripting.script_ctx.clone();
     let mut registry = ctx.registry.borrow_mut();
-    if let Some(update) = session
+    if let Some(update) = presentation
         .light_bridge
         .update(&mut registry, script_time as f32, 0.0)
     {
@@ -473,16 +496,18 @@ fn upload_lights_and_fog(session: &mut Session, renderer: &mut Renderer, script_
             renderer.set_animated_light_window_brightness(update.animated_window_brightness);
         }
     }
-    session.fog_volume_bridge.tick(&mut registry, script_time);
-    match session.fog_volume_bridge.update_volumes(&registry) {
+    presentation
+        .fog_volume_bridge
+        .tick(&mut registry, script_time);
+    match presentation.fog_volume_bridge.update_volumes(&registry) {
         Some((bytes, planes, live)) => renderer.upload_fog_volumes(bytes, planes, live),
         None => renderer.upload_fog_volumes(&[], &[], 0),
     }
-    renderer.set_fog_aabbs(session.fog_volume_bridge.active_aabbs());
-    let lights = session
+    renderer.set_fog_aabbs(presentation.fog_volume_bridge.active_aabbs());
+    let lights = presentation
         .light_bridge
         .collect_all_as_map_lights(&registry, script_time as f32);
-    renderer.upload_fog_points(session.fog_volume_bridge.update_points(&lights));
+    renderer.upload_fog_points(presentation.fog_volume_bridge.update_points(&lights));
 }
 
 fn dev_map(name: &str) -> Option<CommitCase> {

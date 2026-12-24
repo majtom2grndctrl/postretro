@@ -1,0 +1,269 @@
+// The once-per-frame half: particles, lights, fog, emissive volumes and ghost
+// looks move on by the frame's time, and what the renderer keeps uploads.
+// See: context/lib/rendering_pipeline.md §1 · context/lib/entity_model.md
+
+use postretro_render_cpu::flash_limiter::LimiterFrameUniform;
+
+use super::judge_ghosts::{self, GhostJudging};
+use super::{PresentationCpu, PresentationState, PresentationWorld};
+use crate::cpu_timing::{EmissiveStage, ParticleStage};
+use crate::render::Renderer;
+use crate::scripting_systems;
+
+/// The time one presented frame or tick moves presentation on by.
+#[derive(Clone, Copy)]
+pub(crate) struct FrameStep {
+    pub(crate) frame_dt: f32,
+    /// `frame_dt` on the script clock: zero while it is frozen.
+    pub(crate) script_delta: f32,
+    /// Render sub-tick: 0 is the previous tick's state, 1 the latest.
+    pub(crate) alpha: f32,
+    /// The server tick a billboard's replicated timing presents against; zero
+    /// without a net endpoint.
+    pub(crate) presentation_tick: f64,
+}
+
+/// Moves presentation on by one frame or tick and uploads what changed. Runs
+/// once per presented frame or tick however many views draw it, on the clocks
+/// the host has set.
+pub(crate) fn advance(
+    state: &mut PresentationState,
+    renderer: &mut Renderer,
+    world: PresentationWorld<'_>,
+    step: FrameStep,
+    cpu: &PresentationCpu,
+) {
+    emit_particles(state, world, step, cpu);
+    step_particles(state, world, step.frame_dt, cpu);
+    update_lights(state, renderer, world, step.alpha);
+    update_fog(state, renderer, world);
+    // One limiter input for every flash clamp of the frame.
+    let limiter = scripting_systems::ghost_render::ghost_limiter_frame(
+        &world.script_ctx.slot_table.borrow(),
+        state.ghost_links.presented_elapsed(),
+    );
+    update_emissive_volumes(state, renderer, world, limiter, cpu);
+    resolve_animation_stamps(state, world);
+    judge_ghosts::judge_ghosts(
+        state,
+        world,
+        GhostJudging {
+            limiter,
+            transparency: renderer.ghost_transparency(),
+            presentation_tick: step.presentation_tick,
+        },
+        cpu,
+    );
+}
+
+/// Emitter bridge — after script `tick` handler, before particle
+/// sim. Spawns new particles; the sim advances them the same
+/// frame so they don't appear stuck at origin.
+fn emit_particles(
+    state: &mut PresentationState,
+    world: PresentationWorld<'_>,
+    step: FrameStep,
+    cpu: &PresentationCpu,
+) {
+    let _scope = cpu.particle.scope(ParticleStage::Emit);
+    let mut registry = world.script_ctx.registry.borrow_mut();
+    state.particle_pool.set_current_time(state.script_time);
+    let impact_collection = state
+        .particle_render
+        .resolve_collection(crate::weapon::impact_collection_id())
+        .unwrap_or(usize::MAX);
+    state
+        .particle_pool
+        .configure_impact_collection(impact_collection);
+    crate::weapon::drain_impact_particle_requests(
+        &mut registry,
+        &mut state.particle_pool,
+        &mut state.impact_particle_requests,
+    );
+    state.emitter_bridge.update(
+        &mut registry,
+        step.frame_dt,
+        step.script_delta,
+        state.script_time as f32,
+        &mut state.particle_pool,
+        &mut state.particle_render,
+    );
+    state.emitter_bridge.update_attached(
+        &registry,
+        &state.status_presentation,
+        step.frame_dt,
+        state.script_time as f32,
+        &mut state.particle_pool,
+        &mut state.particle_render,
+    );
+}
+
+/// Anonymous presentation steps once on frame time after all producers.
+fn step_particles(
+    state: &mut PresentationState,
+    world: PresentationWorld<'_>,
+    frame_dt: f32,
+    cpu: &PresentationCpu,
+) {
+    let _scope = cpu.particle.scope(ParticleStage::Sim);
+    let registry = world.script_ctx.registry.borrow();
+    let environment_timer = postretro_collision::EnvironmentQueryTimer::new();
+    let mut environment = postretro_collision::EnvironmentView::new(
+        world.script_ctx.gravity.get(),
+        world.environment_volumes,
+        &[],
+    );
+    if cpu.particle.gate().is_enabled() {
+        environment = environment.timed(&environment_timer);
+    }
+    scripting_systems::particle_sim::tick_batched(
+        &mut state.particle_pool,
+        &registry,
+        frame_dt,
+        |positions, accelerations| {
+            postretro_collision::resolve_particle_accelerations(
+                environment,
+                positions,
+                accelerations,
+            )
+        },
+    );
+    if let Some(nanos) = environment_timer.body_resolve_nanos() {
+        cpu.particle.add_nanos(ParticleStage::Environment, nanos);
+    }
+    cpu.particle
+        .add_count(ParticleStage::Live, state.particle_pool.len() as u64);
+}
+
+/// Light bridge — between Game Logic and Render. Uploads
+/// mutated `LightComponent` data before `render_frame_indirect`
+/// allocates slots, so scripted lights reflect their new state.
+fn update_lights(
+    state: &mut PresentationState,
+    renderer: &mut Renderer,
+    world: PresentationWorld<'_>,
+    alpha: f32,
+) {
+    let mut registry = world.script_ctx.registry.borrow_mut();
+    if let Some(update) = state
+        .light_bridge
+        .update(&mut registry, state.script_time as f32, alpha)
+    {
+        let snapshot_committed = if update.has_dirty_data {
+            renderer.upload_light_bridge_snapshot(
+                update.lights_bytes,
+                update.influence_bytes,
+                update.descriptor_bytes,
+                update.samples_bytes,
+                update.effective_brightness,
+                update.animated_window_brightness,
+                update.compose_descriptor_writes,
+            )
+        } else {
+            renderer.set_light_effective_brightness(update.effective_brightness);
+            renderer.set_animated_light_window_brightness(update.animated_window_brightness);
+            true
+        };
+        if !snapshot_committed {
+            // Renderer retained its prior coherent GPU and
+            // promotion-gate state. Retry the entire bridge
+            // transaction next frame instead of advancing
+            // only the CPU-side dirty generation.
+            state.light_bridge.retry_snapshot_upload();
+        }
+    }
+}
+
+/// Fog volume bridge — alongside the light bridge. Volume
+/// packing reads `FogVolumeComponent`; point-light packing
+/// pre-culls dynamic point lights against fog AABBs. Upload
+/// happens unconditionally so an empty list zeroes the GPU
+/// volume count and skips the pass for the rest of the frame.
+/// The light bridge tracks the full authored light list plus
+/// script-spawned dynamic lights. The fog bridge filters that
+/// snapshot to the dynamic point-light subset it consumes.
+/// `collect_all_as_map_lights` pairs each light with its
+/// brightness multiplier so the two cannot drift out of alignment
+/// when a `LightComponent` lookup fails.
+fn update_fog(
+    state: &mut PresentationState,
+    renderer: &mut Renderer,
+    world: PresentationWorld<'_>,
+) {
+    {
+        // Evaluate fog animation curves (density and saturation)
+        // before `update_volumes` packs the GPU buffer — `tick`
+        // writes sampled values into each `FogVolumeComponent`
+        // so the existing pack path picks them up unchanged.
+        let mut registry = world.script_ctx.registry.borrow_mut();
+        state
+            .fog_volume_bridge
+            .tick(&mut registry, state.script_time);
+    }
+    let all_lights = {
+        let registry = world.script_ctx.registry.borrow();
+        if let Some((bytes, planes, live_mask)) = state.fog_volume_bridge.update_volumes(&registry)
+        {
+            renderer.upload_fog_volumes(bytes, planes, live_mask);
+        } else {
+            renderer.upload_fog_volumes(&[], &[], 0);
+        }
+        renderer.set_fog_aabbs(state.fog_volume_bridge.active_aabbs());
+        state
+            .light_bridge
+            .collect_all_as_map_lights(&registry, state.script_time as f32)
+    };
+    let point_bytes = state.fog_volume_bridge.update_points(&all_lights);
+    renderer.upload_fog_points(point_bytes);
+}
+
+/// Emissive volume bridge — after the script drain, before render, so
+/// a brightness or colour written this frame presents this frame. It
+/// samples brightness animations on the freeze-aware script clock and
+/// limits each volume through the photosensitivity limiter on
+/// presented-frame time, the same limiter input the ghost clamps take.
+/// Only entries that changed are sent; a static frame sends nothing. A
+/// renderer with no level keeps them pending for the next frame. Its
+/// CPU stage is `emissive_update`, with the entries sent as
+/// `emissive_uploaded`.
+fn update_emissive_volumes(
+    state: &mut PresentationState,
+    renderer: &mut Renderer,
+    world: PresentationWorld<'_>,
+    limiter: LimiterFrameUniform,
+    cpu: &PresentationCpu,
+) {
+    let mut uploaded_entries = 0u64;
+    {
+        let _scope = cpu.emissive.scope(EmissiveStage::Update);
+        let mut registry = world.script_ctx.registry.borrow_mut();
+        state
+            .emissive_volume_bridge
+            .update(&mut registry, state.script_time, Some(&limiter));
+        let upload = state.emissive_volume_bridge.pending_upload();
+        let entries: u64 = upload
+            .runs
+            .iter()
+            .map(|run| u64::from(run.end - run.start))
+            .sum();
+        if !upload.runs.is_empty() && renderer.upload_emissive_volume_table(upload) {
+            state.emissive_volume_bridge.mark_uploaded();
+            uploaded_entries = entries;
+        }
+    }
+    cpu.emissive
+        .add_count(EmissiveStage::Uploaded, uploaded_entries);
+}
+
+/// Fills every pending animation entry stamp from this frame's post-advance
+/// animation clock before anything samples poses. Every same-tick switch has
+/// landed by now, so the last target's stamp is concrete. See mesh.rs.
+fn resolve_animation_stamps(state: &PresentationState, world: PresentationWorld<'_>) {
+    if world.level.is_none() {
+        return;
+    }
+    postretro_entities::components::mesh::resolve_pending_animation_stamps(
+        &mut world.script_ctx.registry.borrow_mut(),
+        state.anim_time,
+    );
+}

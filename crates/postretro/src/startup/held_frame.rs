@@ -107,7 +107,7 @@ impl App {
                 session,
                 renderer,
                 cpu_timer,
-                script_time,
+                presentation,
                 ..
             } = self;
             let (Some(bundle), Some(session), Some(renderer)) = (
@@ -119,10 +119,10 @@ impl App {
             };
             let cpu = postretro_stage_timing::StageFrame::<StreamingStage>::new(cpu_timer.gate());
             let frame = StreamingFrame {
-                scene_time: *script_time,
+                scene_time: presentation.script_time,
                 cpu: &cpu,
             };
-            let step = session.run_level_streaming_step(
+            let step = session.streaming.run_level_streaming_step(
                 renderer,
                 frame,
                 &[LevelFrame {
@@ -138,8 +138,10 @@ impl App {
                     settling: true,
                 }],
             )?;
-            session.drain_sh_streaming(renderer, step.sh)?;
-            session.run_beside_streaming_step(renderer, frame, step.beside)?;
+            session.streaming.drain_sh_streaming(renderer, step.sh)?;
+            session
+                .streaming
+                .run_beside_streaming_step(renderer, frame, step.beside)?;
             // The mirror's drawable cells: its empty reach demands no block.
             let mirror_cells: &[u32] = match planar.visible() {
                 VisibleCells::Culled(cells) if planar.camera().is_some() => cells,

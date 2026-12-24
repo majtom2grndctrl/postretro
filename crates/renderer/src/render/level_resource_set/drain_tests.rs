@@ -29,7 +29,7 @@ use crate::render::stream_thread::without_waiting;
 use crate::render::uploads::stream_landing::LandingPolicy;
 use crate::render::{
     LevelGeometry, LevelGeometryLightmapStreaming, LevelSetId, LevelSetMiss, MoverTravel,
-    PreviousLevelSet, ReflectionProbeDrainBatch, ReflectionProbeDrainError, Renderer,
+    PreviousLevelSet, ReflectionProbeDrainBatch, ReflectionProbeDrainError, Renderer, ShLanding,
     ShSetDrainError, level_world_to_geometry,
 };
 
@@ -680,7 +680,7 @@ fn misses(renderer: &mut Renderer, set: LevelSetId) -> Vec<Option<LevelSetMiss>>
         probes,
         renderer.sh_residency_snapshot(set).err(),
         renderer.sh_chunk_checker(set).err(),
-        renderer.land_sh_synchronously(set).err(),
+        renderer.set_capture_sh_landing(set, ShLanding::Whole).err(),
         renderer.lightmap_stream_counters(set).err(),
         renderer.settle_lightmap_plan(set).err(),
         renderer.land_lightmap_synchronously(set).err(),

@@ -91,6 +91,18 @@ siblings are untagged linear grey. Its test checks every byte. Run with
 `python3 tools/gen_specular_texel_fixtures.py`; its tests run with
 `python3 -m unittest discover -s tools/tests -p test_gen_specular_texel_fixtures.py`.
 
+### `gen_scripted_run_fixtures.py`
+
+Generates the maps, models and textures of the scripted-run capture fixtures
+(`content/dev/maps/scripted-run-*.map`; `scripted-run.README.md` beside them says what
+each is for). It imports three sibling modules, which are not entry points:
+`scripted_run_maps.py` (the maps), `scripted_run_brushwork.py` (the brushes, rooms and
+map file they are built of) and `scripted_run_assets.py` (the models and textures). The
+output is committed; edit the modules, not the output. Run with
+`python3 tools/gen_scripted_run_fixtures.py`; its test, which checks the committed files
+against a fresh run, runs with
+`python3 -m unittest discover -s tools/tests -p test_gen_scripted_run_fixtures.py`.
+
 ### `gen_dev_glyphs.py`
 
 Generates the dev mod's placeholder input glyph art: one PNG per input name for
@@ -277,6 +289,7 @@ Per-script deps:
 | `gen_normal.py` | Pillow, numpy (optional — see below) |
 | `gen_emissive.py` | Pillow |
 | `gen_sdf_shadow_fixture.py` | none (stdlib only) |
+| `gen_scripted_run_fixtures.py` | Pillow |
 | `gen_stress_map.py` | none (stdlib only) |
 | `inspect_fbx_ascii.py` | none (stdlib only) |
 | `telemetry_reduce.py` | none (stdlib only) |

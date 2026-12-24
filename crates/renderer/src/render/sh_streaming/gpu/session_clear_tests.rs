@@ -322,7 +322,9 @@ fn a_capture_renderers_first_drain_asks_no_clear() {
     assert_eq!(state(&renderer), (true, None), "created clean at load");
 
     let set = renderer.active_level_set().unwrap();
-    renderer.land_sh_synchronously(set).unwrap();
+    renderer
+        .set_capture_sh_landing(set, crate::render::ShLanding::Whole)
+        .unwrap();
     let count = manifest.cluster_count();
     let outcome = renderer
         .drain_sh_residency(

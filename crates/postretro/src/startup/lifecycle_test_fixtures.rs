@@ -143,20 +143,11 @@ pub(crate) fn test_app() -> App {
             pending_death_events: Vec::new(),
             crossing_detector: CrossingDetector::new(),
             classname_dispatch: scripting::builtins::ClassnameDispatch::new(),
-            light_bridge: scripting_systems::light_bridge::LightBridge::new(),
-            fog_volume_bridge: scripting_systems::fog_volume_bridge::FogVolumeBridge::new(),
-            emissive_volume_bridge:
-                scripting_systems::emissive_volume_bridge::EmissiveVolumeBridge::new(),
             trigger_volume_bridge:
                 scripting_systems::trigger_volume_bridge::TriggerVolumeBridge::new(),
             trigger_system: crate::trigger_system::TriggerSystem::default(),
             touch_system: crate::sim::touch::TouchSystem::default(),
             assist_state: crate::sim::assist::AssistState::default(),
-            emitter_bridge: scripting_systems::emitter_bridge::EmitterBridge::new(),
-            particle_pool: postretro_sim::particle_pool::ParticlePool::new(),
-            impact_particle_requests: Vec::new(),
-            particle_render: scripting_systems::particle_render::ParticleRenderCollector::new(),
-            mesh_render: scripting_systems::mesh_render::MeshRenderCollector::new(),
             mesh_clip_tables: scripting_systems::mesh_anim::MeshClipTables::new(),
             hit_zone_store: scripting_systems::hit_zones::HitZoneStore::new(),
             streaming: crate::session::level_streaming::SessionStreaming::default(),
@@ -190,11 +181,8 @@ pub(crate) fn test_app() -> App {
         life_state_eye: Default::default(),
         view_feel_followed_pawn: None,
         view_feel_descriptor: None,
-        viewmodel_motion: Default::default(),
         diagnostic_inputs: input::DiagnosticInputs::new(input::default_diagnostic_chords()),
         capture_portal_walk_next_frame: false,
-        portal_walk_scratch: Default::default(),
-        blocked_portals: Vec::new(),
         frame_rate_meter: FrameRateMeter::new(),
         cpu_timer: crate::cpu_timing::CpuFrameTimer::new(crate::cpu_timing::TimingGate::OFF),
         title_buffer: String::new(),
@@ -217,24 +205,15 @@ pub(crate) fn test_app() -> App {
         view_yaw_handoff: 0.0,
         drawn_glide_yaw: (None, 0.0),
         mover_yaw_carry_ground: postretro_foundation::GroundRef::Airborne,
-        kinematic_mover_render: crate::runtime_movers::KinematicMoverRenderCollector::new(),
-        fluid_surface_render: postretro_render_cpu::fluid_surface::FluidSurfaceRenderCollector::new(
-        ),
-        fluid_eye: Default::default(),
         life_state_display: Default::default(),
         client_assist: Default::default(),
-        planar_render: Default::default(),
         trigger_bindings: crate::trigger_bindings::TriggerBindingTable::default(),
         teleporter_bindings: Default::default(),
         seam_stage: Default::default(),
         seam_bindings: Default::default(),
         seam_crossing: None,
         script_level_request_this_frame: false,
-        ghost_links: Default::default(),
         ghost_bus: Default::default(),
-        ghost_render: Default::default(),
-        mover_ghost_render: Default::default(),
-        billboard_ghost_render: Default::default(),
         player_events: Default::default(),
         trigger_pool_report: TriggerPoolInstallReport::default(),
         client_fire_resolutions: Vec::new(),
@@ -242,7 +221,6 @@ pub(crate) fn test_app() -> App {
         active_slot_resync: Default::default(),
         observer_weapon_cues: Vec::new(),
         pending_teleport_sounds: Vec::new(),
-        status_presentation: Default::default(),
         client_predicted_shots: crate::weapon::ClientPredictedShots::new(),
         client_reload_edges: Default::default(),
         client_overheat_edge: Default::default(),
@@ -259,8 +237,7 @@ pub(crate) fn test_app() -> App {
         host_spawn_points: Vec::new(),
         level_spawn_points: Vec::new(),
         spawn_poses: Default::default(),
-        script_time: 0.0,
-        anim_time: 0.0,
+        presentation: crate::scene_presentation::PresentationState::new(),
         anim_time_scale: 1.0,
         boot_timings: StartupTimings::new(),
         session_boot_config: crate::startup::session::SessionBootConfig::default(),
@@ -570,8 +547,8 @@ pub(crate) fn install_descriptor_world(
             content_root: &content_root,
             active_level_tags: &active_level_tags,
             nav_graph: None,
-            fog_volume_bridge: &mut session.fog_volume_bridge,
-            emissive_volume_bridge: &mut session.emissive_volume_bridge,
+            fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
+            emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
             trigger_volume_bridge: &mut session.trigger_volume_bridge,
             classname_dispatch: &session.classname_dispatch,
             script_runtime: &session.scripting.script_runtime,
@@ -623,9 +600,11 @@ pub(crate) fn install_capture_world(
     let ctx = script_ctx(app);
     let content_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev");
     let session = app.session.as_mut().unwrap();
-    session
-        .light_bridge
-        .populate_from_level(&world.lights, &mut ctx.registry.borrow_mut(), 0);
+    app.presentation.light_bridge.populate_from_level(
+        &world.lights,
+        &mut ctx.registry.borrow_mut(),
+        0,
+    );
     let handles = WorldInstallHandles {
         world,
         script_ctx: &ctx,
@@ -635,8 +614,8 @@ pub(crate) fn install_capture_world(
         content_root: &content_root,
         active_level_tags: &[],
         nav_graph: None,
-        fog_volume_bridge: &mut session.fog_volume_bridge,
-        emissive_volume_bridge: &mut session.emissive_volume_bridge,
+        fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
+        emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
         trigger_volume_bridge: &mut session.trigger_volume_bridge,
         classname_dispatch: &session.classname_dispatch,
         script_runtime: &session.scripting.script_runtime,
@@ -665,12 +644,12 @@ pub(crate) fn install_capture_world(
     });
     start_installed_presentation_animations(
         &ctx.registry.borrow(),
-        &mut session.light_bridge,
-        &mut session.fog_volume_bridge,
-        &mut session.emissive_volume_bridge,
-        &mut session.emitter_bridge,
+        &mut app.presentation.light_bridge,
+        &mut app.presentation.fog_volume_bridge,
+        &mut app.presentation.emissive_volume_bridge,
+        &mut app.presentation.emitter_bridge,
     );
-    app.script_time = 0.0;
+    app.presentation.script_time = 0.0;
     products.first_spawn
 }
 
@@ -825,6 +804,12 @@ pub(in crate::startup) fn commit_stage_source() -> String {
             .unwrap_or_else(|| panic!("the oracle's `{oracle_only}` exists"));
         shared = shared.replace(method, "");
     }
+    // The offscreen install the oracle's renderer stage and a capture run share.
+    let start = shared
+        .find("pub(crate) fn install_level_into_renderer(")
+        .unwrap();
+    let end = start + shared[start..].find("\n}\n").unwrap();
+    shared.replace_range(start..end, "");
     [
         include_str!("lifecycle_commit.rs"),
         include_str!("lifecycle_commit_run.rs"),

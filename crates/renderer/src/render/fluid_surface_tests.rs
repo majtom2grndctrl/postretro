@@ -3450,23 +3450,66 @@ fn the_frames_one_descriptor_flush_precedes_the_fluid_pass() {
         assert!(flush < record, "capture must flush before recording");
     }
 
-    // The app's play frame: script light writes, then the flush, then the
-    // frame.
-    let play = code_only(include_str!("../../../postretro/src/frame_loop/mod.rs"));
-    let [writes, flush, draw] = [
-        "renderer.upload_light_bridge_snapshot(",
-        "renderer.update_per_frame_uniforms(",
-        "renderer.render_frame_indirect(",
-    ]
-    .map(|call| play.find(call).unwrap_or_else(|| panic!("calls {call}")));
-    assert!(writes < flush && flush < draw, "writes, flush, then frame");
-
-    // Its world-less frame draws no fluid and flushes nothing.
+    // The app: script light writes, then the flush, then the frame.
+    let in_order = |code: &str, steps: &[&str]| {
+        let positions: Vec<usize> = steps
+            .iter()
+            .map(|step| {
+                assert_eq!(code.matches(step).count(), 1, "one `{step}`");
+                code.find(step).unwrap()
+            })
+            .collect();
+        assert!(positions.is_sorted(), "in order: {steps:?}");
+    };
     let world_less = code_only(include_str!(
         "../../../postretro/src/app/world_less_frame.rs"
     ));
+    // The world-less frame draws no fluid and flushes nothing.
     assert!(world_less.contains("render::FrameScene::Empty,"));
     assert!(!world_less.contains("FrameScene::World"));
+    // The gameplay frame's three steps sit in functions of the scene
+    // presentation step and the submit stage: each function holds its step,
+    // and the frame calls them in order.
+    let render_prep = include_str!("../../../postretro/src/frame_loop/render_prep.rs");
+    let advance = include_str!("../../../postretro/src/scene_presentation/advance.rs");
+    let collect = include_str!("../../../postretro/src/scene_presentation/collect.rs");
+    let submit = include_str!("../../../postretro/src/frame_loop/submit.rs");
+    let redraw = include_str!("../../../postretro/src/frame_loop/mod.rs");
+    for (source, stage, step) in [
+        (
+            advance,
+            "update_lights",
+            "renderer.upload_light_bridge_snapshot(",
+        ),
+        (
+            collect,
+            "update_view_uniforms",
+            "renderer.update_per_frame_uniforms(",
+        ),
+        (
+            submit,
+            "render_and_present",
+            "renderer.render_frame_indirect(",
+        ),
+    ] {
+        in_order(&code_only(wgsl_fn(source, stage)), &[step]);
+    }
+    in_order(&code_only(wgsl_fn(advance, "advance")), &["update_lights("]);
+    in_order(
+        &code_only(wgsl_fn(collect, "collect")),
+        &["update_view_uniforms("],
+    );
+    in_order(
+        &code_only(wgsl_fn(render_prep, "run<'stages>")),
+        &[
+            "scene_presentation::advance(",
+            "scene_presentation::collect(",
+        ],
+    );
+    in_order(
+        &code_only(wgsl_fn(redraw, "redraw")),
+        &["render_prep::run(", "submit::render_and_present("],
+    );
 }
 
 /// The frame's fluid pass block: from its gate to the end of its draws.

@@ -342,8 +342,8 @@ pub(crate) fn play_frame_walk(
 ) -> VisibleRenderPreparation {
     let session = app.session.as_ref().expect("a session");
     let world = app.level.as_ref().expect("an installed level");
-    crate::rebuild_blocked_portals(
-        &mut app.blocked_portals,
+    crate::scene_presentation::rebuild_blocked_portals(
+        &mut app.presentation.blocked_portals,
         Some(world),
         &session.scripting.script_ctx.registry.borrow(),
     );
@@ -351,11 +351,19 @@ pub(crate) fn play_frame_walk(
         world,
         camera.eye_position,
         camera.view_projection,
-        &app.blocked_portals,
+        &app.presentation.blocked_portals,
         false,
-        &mut app.portal_walk_scratch,
+        &mut app.presentation.portal_walk_scratch,
         app.cpu_timer.gate(),
     );
-    app.prepare_planar_mirror_at(camera, &main, preset);
+    crate::scene_presentation::prepare_mirror(
+        &mut app.presentation.planar_render,
+        app.renderer.as_ref(),
+        world,
+        camera,
+        &main,
+        preset,
+        &app.presentation.blocked_portals,
+    );
     main
 }

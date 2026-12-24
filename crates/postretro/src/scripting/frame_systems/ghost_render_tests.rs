@@ -29,6 +29,7 @@ use postretro_visibility::VisibleCells;
 use serde_json::json;
 
 use super::*;
+
 use crate::ghost_links::app_test_fixtures::{FRAME_SECONDS, LinkedApp, box_link};
 use crate::ghost_links::{GhostCategory, GhostLook};
 use crate::scripting_systems::hit_zones::{HitZoneStore, ModelHitZones};
@@ -174,16 +175,32 @@ impl Fixture {
         look: impl Fn(&GhostMember) -> GhostLook,
         limiter: Option<LimiterFrameUniform>,
     ) {
+        self.judge_with(registry, members, look, limiter);
+        self.view(visible);
+    }
+
+    fn view(&mut self, visible: &VisibleCells) {
+        self.collector.collect(&GhostView {
+            world: &self.world,
+            visible,
+            camera_pos: Vec3::ZERO,
+        });
+    }
+
+    fn judge_with(
+        &mut self,
+        registry: &EntityRegistry,
+        members: &[GhostMember],
+        look: impl Fn(&GhostMember) -> GhostLook,
+        limiter: Option<LimiterFrameUniform>,
+    ) {
         let socket_poses = SocketPoseResolver::empty();
         let members = with_looks(members, look);
-        self.collector.collect(
+        self.collector.judge(
             registry,
             &members,
-            &GhostDrawFrame {
-                world: &self.world,
-                visible,
+            &GhostJudgeFrame {
                 anim_time: 0.0,
-                camera_pos: Vec3::ZERO,
                 tables: &self.tables,
                 socket_poses: &socket_poses,
                 force_resample_model: &|_| false,
@@ -535,14 +552,11 @@ fn a_ghost_pawn_presents_its_mapped_real_draw_aim_pitch_and_weapon_included() {
             &store,
         );
         let socket_poses = SocketPoseResolver::new(&store);
-        fixture.collector.collect(
+        fixture.collector.judge(
             &registry,
             &[member(pawn, 1.0, false)],
-            &GhostDrawFrame {
-                world: &fixture.world,
-                visible: &VisibleCells::DrawAll,
+            &GhostJudgeFrame {
                 anim_time: 0.0,
-                camera_pos: Vec3::ZERO,
                 tables: &tables,
                 socket_poses: &socket_poses,
                 force_resample_model: &|_| false,
@@ -550,6 +564,7 @@ fn a_ghost_pawn_presents_its_mapped_real_draw_aim_pitch_and_weapon_included() {
                 transparency: Default::default(),
             },
         );
+        fixture.view(&VisibleCells::DrawAll);
 
         let (real, ghost) = (real.instances(), fixture.collector.instances());
         assert_eq!(ghost.len(), 2, "pitch {aim_pitch}: holder then its weapon");
@@ -817,7 +832,10 @@ fn membership_strobe(
                 &members,
                 &VisibleCells::DrawAll,
                 |member| member.look,
-                Some(limiter(linked.app.ghost_links.presented_elapsed(), enabled)),
+                Some(limiter(
+                    linked.app.presentation.ghost_links.presented_elapsed(),
+                    enabled,
+                )),
             );
             (fixture.presented().0, handed)
         })
@@ -1102,3 +1120,6 @@ fn ghost_membership_drops_undrawn_member_without_fade_and_draws_nothing() {
     linked.tick_and_frame();
     assert!(ghosted(&linked), "shown again, it ghosts");
 }
+
+#[path = "ghost_judging_tests.rs"]
+mod judging;

@@ -1443,7 +1443,7 @@ fn planar_candidates_install_and_refresh_with_local_fluid_reflectivity_and_probe
         .expect("reflecting fixture installs");
     let world = app.level.as_ref().expect("installed level");
     assert_eq!(app.installed_reflecting_volumes(world), vec![0]);
-    assert_eq!(app.planar_render.candidate_planes(), 1);
+    assert_eq!(app.presentation.planar_render.candidate_planes(), 1);
 
     let mut unbound = level_with_reflecting_pool();
     unbound.reflection_probes = None;
@@ -1460,7 +1460,7 @@ fn planar_candidates_install_and_refresh_with_local_fluid_reflectivity_and_probe
             .is_empty()
     );
     assert_eq!(
-        app.planar_render.candidate_planes(),
+        app.presentation.planar_render.candidate_planes(),
         0,
         "the refresh re-installs the candidates"
     );
@@ -1470,7 +1470,7 @@ fn planar_candidates_install_and_refresh_with_local_fluid_reflectivity_and_probe
 fn collect_draws(app: &mut App) -> Vec<postretro_render_cpu::fluid_surface::FluidSurfaceDraw> {
     let local = script_ctx(app).data_registry.borrow().fluids.clone();
     crate::fluid_presentation::collect_fluid_surface_draws(
-        &mut app.fluid_surface_render,
+        &mut app.presentation.fluid_surface_render,
         app.level.as_ref().expect("installed"),
         &postretro_visibility::VisibleCells::DrawAll,
         Vec3::new(2.0, 6.0, 2.0),

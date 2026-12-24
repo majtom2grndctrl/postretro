@@ -34,7 +34,10 @@ use super::fluid_reflection_frame_test_fixtures::{PROBE_TILE, View};
 use super::level_build::{GeometryExtras, GeometryRest, PendingLevelSet};
 use super::level_resource_set::LevelSetId;
 use super::renderer_render_frame::FrameScene;
-use super::{ClearColor, LevelGeometry, LevelGeometryShStorage, Renderer, ShSampleRegionSets};
+use super::{
+    ClearColor, FirstPersonPass, LevelGeometry, LevelGeometryShStorage, Renderer,
+    ShSampleRegionSets,
+};
 
 const WHITE: ClearColor = ClearColor {
     r: 1.0,
@@ -376,6 +379,7 @@ pub(super) fn frame_at(renderer: &mut Renderer, view: View, time: f32) -> Vec<u8
             time,
             WHITE,
             true,
+            FirstPersonPass::Omit,
         )
         .frame
         .expect("capture records");
@@ -431,6 +435,7 @@ pub(super) fn frame_split_at_upload(
             f64::from(time),
             WHITE,
             scene,
+            FirstPersonPass::Omit,
         )
         .expect("the frame records");
     renderer.queue.submit(std::iter::once(encoder.finish()));

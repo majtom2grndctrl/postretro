@@ -140,14 +140,12 @@ fn only_a_held_frame_drains_as_settling() {
     assert!(held.contains("settling: true,"));
     let play = include_str!("../frame_loop/streaming_step.rs");
     assert!(play.contains("settling: false,"));
-    let redraw = include_str!("../frame_loop/mod.rs");
+    let redraw = crate::frame_loop::source::all();
     assert_eq!(
         redraw
             .matches("streaming_step::run_streaming_step(")
             .count(),
         1
     );
-    for source in [play, redraw, include_str!("../frame_loop/prologue.rs")] {
-        assert!(!source.contains("settling: true"));
-    }
+    assert!(!redraw.contains("settling: true"));
 }

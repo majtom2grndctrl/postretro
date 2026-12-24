@@ -17,6 +17,16 @@ pub(super) struct RedrawClock {
     pub(super) tick_dt: f32,
 }
 
+impl RedrawClock {
+    fn at(app: &mut App, now: Instant) -> Self {
+        Self {
+            now,
+            frame_result: app.frame_timing.begin_frame(now),
+            tick_dt: app.frame_timing.tick_dt(),
+        }
+    }
+}
+
 /// What boot dispatch leaves of the redraw.
 pub(super) enum BootDispatch {
     /// The boot state ran its whole frame; the redraw ends.
@@ -44,15 +54,7 @@ pub(super) fn begin_frame_clock(app: &mut App) -> RedrawClock {
     // CPU stage timing: frontend and early-returned frames never
     // commit. See: context/lib/rendering_pipeline.md §12
     app.cpu_timer.begin_frame(now);
-    clock_at(app, now)
-}
-
-fn clock_at(app: &mut App, now: Instant) -> RedrawClock {
-    RedrawClock {
-        now,
-        frame_result: app.frame_timing.begin_frame(now),
-        tick_dt: app.frame_timing.tick_dt(),
-    }
+    RedrawClock::at(app, now)
 }
 
 /// The clock of a redraw that committed a level, in place of the one fixed
@@ -61,7 +63,7 @@ fn clock_at(app: &mut App, now: Instant) -> RedrawClock {
 /// and an alpha of 0 between endpoints the install holds at one pose.
 pub(super) fn commit_frame_clock(app: &mut App) -> RedrawClock {
     let committed = app.frame_timing.last_frame;
-    clock_at(app, committed)
+    RedrawClock::at(app, committed)
 }
 
 /// Run the housekeeping every boot state gets, then drive the boot state.

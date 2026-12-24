@@ -4,6 +4,7 @@
 mod cpu_windows;
 mod driver;
 mod forced_movers;
+mod frame;
 mod ghosts;
 mod lightmap;
 #[cfg(all(test, feature = "observe-live", feature = "dev-tools"))]
@@ -24,7 +25,32 @@ mod report_memory;
 mod report_residency;
 mod scene;
 mod setup;
+mod sh;
 #[cfg(test)]
 mod specular_frame_tests;
+mod view;
 
 pub(crate) use driver::run_capture;
+
+// What a scripted capture run (`observability/capture_run`) shares with static
+// capture.
+#[cfg(feature = "observability")]
+pub(crate) use frame::{
+    CaptureFrameInputs, CaptureView, drain_capture_sh, read_back_frame, submit_frame,
+};
+#[cfg(feature = "observability")]
+pub(crate) use lightmap::preload_view_lightmap;
+#[cfg(feature = "observability")]
+pub(crate) use probes::preload_capture_probes;
+#[cfg(feature = "observability")]
+pub(crate) use publish::{
+    path_alias_key, preflight_output_path, reject_path_alias, write_capture_png,
+};
+#[cfg(feature = "observability")]
+pub(crate) use setup::{capture_camera, capture_camera_at};
+#[cfg(feature = "observability")]
+pub(crate) use sh::{open_capture_sh, preload_capture_sh};
+#[cfg(feature = "observability")]
+pub(crate) use view::{
+    CameraPose, CaptureReflectionQuality, ViewError, validate_camera, validate_resolution,
+};

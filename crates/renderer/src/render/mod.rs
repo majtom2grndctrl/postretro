@@ -88,6 +88,7 @@ mod shadowmask;
 mod smoke;
 mod splash_pass;
 pub(crate) mod stream_thread;
+mod streamed_pool_restore;
 mod streaming_spend;
 pub(crate) mod texture_bytes;
 mod ui;
@@ -152,6 +153,8 @@ mod world_specular_test;
 // --- Extracted submodules (module root is slim; impls split by concern) ---
 #[cfg(test)]
 mod area_glow_gpu_test;
+#[cfg(test)]
+mod first_person_frame_test;
 #[cfg(test)]
 mod fluid_baked_frame_test;
 #[cfg(test)]
@@ -264,6 +267,8 @@ mod renderer_textures;
 mod renderer_timed_frame;
 mod renderer_types;
 mod renderer_ui_layer;
+mod renderer_view_history;
+mod renderer_viewmodel_frame;
 mod renderer_world_less_capture;
 #[cfg(test)]
 mod shadow_reach_probes;
@@ -387,6 +392,7 @@ pub use renderer_render_frame::{FrameResult, FrameScene};
 pub use renderer_splash::PresentationDrawInput;
 #[cfg(feature = "test-seams")]
 pub use renderer_timed_frame::TimedFrame;
+pub use renderer_viewmodel_frame::FirstPersonPass;
 pub use residency::{
     ResidencyAllocation, ResidencyAllocationShape, ResidencyAllocationState, ResidencySource,
 };
@@ -400,8 +406,8 @@ pub use sh_residency::{
 };
 pub use sh_sample_regions::{ShSampleRegion, ShSampleRegionSets};
 pub use sh_streaming::{
-    ShBudgetInForce, ShComposePassDiagnostics, ShDrainCounters, ShDrainPhase, ShLimitedStep,
-    ShMissBuckets, ShResidencyDrainError, ShResidencySnapshot, ShSetDrainError,
+    ShBudgetInForce, ShComposePassDiagnostics, ShDrainCounters, ShDrainPhase, ShLanding,
+    ShLimitedStep, ShMissBuckets, ShResidencyDrainError, ShResidencySnapshot, ShSetDrainError,
     ShStreamingLiveDiagnostics,
 };
 use sh_volume::{ShVolumeResources, ShVolumeSections};

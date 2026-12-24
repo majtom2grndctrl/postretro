@@ -106,8 +106,8 @@ impl Level {
                 content_root: &content_root,
                 active_level_tags: &[],
                 nav_graph: nav_graph.as_ref(),
-                fog_volume_bridge: &mut session.fog_volume_bridge,
-                emissive_volume_bridge: &mut session.emissive_volume_bridge,
+                fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
+                emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
                 spawn_checkpoint_seam: false,
                 trigger_volume_bridge: &mut session.trigger_volume_bridge,
                 classname_dispatch: &session.classname_dispatch,
@@ -137,13 +137,12 @@ impl Level {
         };
         app.trigger_bindings = products.trigger_bindings;
         {
-            let session = app.session.as_mut().unwrap();
             start_installed_presentation_animations(
                 &ctx.registry.borrow(),
-                &mut session.light_bridge,
-                &mut session.fog_volume_bridge,
-                &mut session.emissive_volume_bridge,
-                &mut session.emitter_bridge,
+                &mut app.presentation.light_bridge,
+                &mut app.presentation.fog_volume_bridge,
+                &mut app.presentation.emissive_volume_bridge,
+                &mut app.presentation.emitter_bridge,
             );
         }
 
@@ -192,8 +191,7 @@ impl Level {
 
     /// The frame loop's emissive step at the current script time.
     fn present(&mut self) {
-        let session = self.app.session.as_mut().unwrap();
-        session.emissive_volume_bridge.update(
+        self.app.presentation.emissive_volume_bridge.update(
             &mut self.ctx.registry.borrow_mut(),
             self.script_time,
             None,

@@ -53,10 +53,14 @@ fn lit_case(edit: fn(&mut LevelWorld)) -> CommitCase {
 /// its command dispatch and its draw.
 fn run_light_bridge(app: &mut App) {
     let ctx = script_ctx(app);
-    let session = app.session.as_mut().unwrap();
-    let update = session
+    let update = app
+        .presentation
         .light_bridge
-        .update(&mut ctx.registry.borrow_mut(), app.script_time as f32, 0.0)
+        .update(
+            &mut ctx.registry.borrow_mut(),
+            app.presentation.script_time as f32,
+            0.0,
+        )
         .expect("the level has a light");
     if !update.has_dirty_data {
         return;
@@ -154,7 +158,7 @@ fn a_command_level_load_queued_outlives_the_commit() {
 // the commit frame's drained look turns nothing.
 #[test]
 fn redraw_dispatches_then_uploads_lights_then_draws() {
-    let redraw = include_str!("../frame_loop/mod.rs");
+    let redraw = crate::frame_loop::source::redraw_in_execution_order();
     let at = |needle: &str| {
         redraw
             .find(needle)
@@ -163,7 +167,7 @@ fn redraw_dispatches_then_uploads_lights_then_draws() {
     let order = [
         "prologue::run_boot_dispatch(",
         "app.dispatch_system_commands();",
-        "session.light_bridge.update(",
+        "update_lights(",
         "renderer.upload_light_bridge_snapshot(",
         ".render_frame_indirect(",
     ]

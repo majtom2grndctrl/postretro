@@ -22,7 +22,7 @@ use super::waiting_budget::{
 };
 use super::*;
 use crate::render::uploads::SliceBound;
-use crate::render::uploads::stream_landing::{LandedSlices, LandingBound};
+use crate::render::uploads::stream_landing::{LandedSlices, LandingBound, LandingPolicy};
 use postretro_level_loader::{DrainBounds, ShLeft};
 use postretro_render_cpu::streaming_ledger::STREAMING_DRAINS_CPU_CEILING;
 
@@ -245,6 +245,22 @@ fn the_first_play_drain_steps_from_base() {
     state.limits_off = true;
     assert!(drain(&mut state, true, Duration::ZERO, Duration::ZERO).is_none());
     state.limits_off = false;
+    assert_eq!(run(&mut state, false, 1), [BASE]);
+}
+
+// A capture frame that lands as play drains under play's limits whatever an
+// earlier one asked for.
+#[test]
+fn capture_landing_as_play_restores_the_limits_a_whole_landing_lifted() {
+    let mut state = play_state();
+    // Neither landing's policy here, so each has to set its own.
+    state.set_landing_policy(LandingPolicy::Bounded);
+    state.set_capture_landing(ShLanding::Whole);
+    assert_eq!(state.stream.policy(), LandingPolicy::Synchronous);
+    assert!(drain(&mut state, true, Duration::ZERO, Duration::ZERO).is_none());
+    state.set_landing_policy(LandingPolicy::Bounded);
+    state.set_capture_landing(ShLanding::AsPlay);
+    assert_eq!(state.stream.policy(), LandingPolicy::BUILD_DEFAULT);
     assert_eq!(run(&mut state, false, 1), [BASE]);
 }
 

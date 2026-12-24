@@ -426,20 +426,12 @@ fn every_redraw_reads_once_before_boot_and_loading_services_deadline() {
         include_str!("../../main.rs")
             .contains("WindowEvent::RedrawRequested => frame_loop::redraw(self,")
     );
-    let source = include_str!("../../frame_loop/mod.rs");
-    let redraw = &source[source.find("fn redraw(").unwrap()..];
-    assert_eq!(
-        redraw.matches("app.poll_window_mode_readback();").count(),
-        0
-    );
-    assert_eq!(redraw.matches("prologue::run_boot_dispatch(").count(), 1);
-    let dispatched = &redraw[redraw.find("prologue::run_boot_dispatch(").unwrap()..];
+    let body = crate::frame_loop::source::redraw_in_execution_order();
+    let dispatched = &body[body.find("prologue::run_boot_dispatch(").unwrap()..];
     assert!(
         dispatched.find("return;").unwrap() < dispatched.find("scheduler.begin_frame();").unwrap(),
         "a frame the boot state finished ends the redraw"
     );
-    let source = include_str!("../../frame_loop/prologue.rs");
-    let body = &source[source.find("fn run_boot_dispatch(").unwrap()..];
     assert_eq!(body.matches("app.poll_window_mode_readback();").count(), 1);
     assert!(
         body.find("app.poll_window_mode_readback();").unwrap()

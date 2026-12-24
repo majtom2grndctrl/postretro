@@ -466,7 +466,7 @@ fn lightmap_and_probe_streaming_record_nothing_and_stage_only_in_their_jobs() {
 /// Rulings 2, 5, 8 and AC 45 (P58): production lands Bounded and never
 /// waits, a growth included: no growth flush lands what is out, and a
 /// growth's size and generation are waited for only under a model test's
-/// fixed count. Only capture sets the synchronous landing.
+/// fixed count. Only a capture frame sets another landing, and says which.
 #[test]
 fn production_lands_bounded_and_never_waits() {
     assert_eq!(LandingPolicy::BUILD_DEFAULT, LandingPolicy::Synchronous);
@@ -480,6 +480,7 @@ fn production_lands_bounded_and_never_waits() {
         "the default is Bounded outside the renderer's unit tests, whatever the features: {body}"
     );
     let mut setters = Vec::new();
+    let mut unlimited = Vec::new();
     let mut flushes = Vec::new();
     for dir in ["sh_streaming", ""] {
         let files = if dir.is_empty() {
@@ -499,6 +500,9 @@ fn production_lands_bounded_and_never_waits() {
                 if line.contains("set_landing_policy(") && !line.contains("fn set_landing_policy") {
                     setters.push(path.clone());
                 }
+                if line.contains("limits_off =") {
+                    unlimited.push(path.clone());
+                }
                 if line.contains(".flush_stream(") {
                     flushes.push(path.clone());
                 }
@@ -508,12 +512,26 @@ fn production_lands_bounded_and_never_waits() {
     setters.sort();
     assert_eq!(
         setters,
-        ["sh_streaming/renderer_drain.rs"],
-        "one entry sets the landing"
+        ["sh_streaming.rs"],
+        "only a capture frame's landing sets one"
+    );
+    assert_eq!(unlimited, ["sh_streaming.rs"], "one place lifts the limits");
+    let setter = production("sh_streaming.rs");
+    let setter = setter
+        .split("fn set_capture_landing(")
+        .nth(1)
+        .and_then(|rest| rest.split("\n    }\n").next())
+        .expect("the capture setter");
+    assert!(
+        setter.contains("ShLanding::Whole => LandingPolicy::Synchronous")
+            && setter.contains("ShLanding::AsPlay => LandingPolicy::BUILD_DEFAULT"),
+        "a capture frame lands as play by the policy play is created with: {setter}"
     );
     for (path, text) in engine_files() {
         assert!(
-            !text.contains("land_sh_synchronously(") || path.starts_with("capture/"),
+            !text.contains("set_capture_sh_landing(")
+                || path.starts_with("capture/")
+                || path.starts_with("observability/capture_run/"),
             "{path}: only capture lands synchronously"
         );
     }

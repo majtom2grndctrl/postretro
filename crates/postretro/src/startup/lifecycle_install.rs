@@ -1,6 +1,7 @@
 //! Level install stages before the world's: identity, segment A,
-//! the light bridge. Plus the main-thread oracle, which runs the commit's list
-//! around its own renderer stage, compiled for tests only.
+//! the light bridge, and the free steps a headless run installs through too.
+//! Plus the main-thread oracle, which runs the commit's list around its own
+//! renderer stage, compiled for tests only.
 //! See: context/lib/boot_sequence.md §3
 
 #[cfg(test)]
@@ -23,6 +24,84 @@ pub(crate) enum LevelInstallRejection {
     /// and segment A ran, but ends the load through the same route.
     #[error(transparent)]
     RendererInstall(#[from] render::LevelInstallError),
+}
+
+/// `world`'s textures, normalized UVs, geometry and fluid surfaces, in that
+/// order, into `renderer`'s active set: the renderer stage of an install that
+/// runs on this thread. The caller has set the quality tiers.
+// The main-thread oracle and a headless capture run only: a load's set holds
+// this work before its bundle commits.
+#[cfg(any(test, all(feature = "capture", feature = "observability")))]
+pub(crate) fn install_level_into_renderer(
+    renderer: &mut render::Renderer,
+    world: &mut postretro_level_loader::LevelWorld,
+    prm_cache_root: &Path,
+    timings: &mut StartupTimings,
+) -> Result<(), render::LevelInstallError> {
+    // Derive material properties from texture names, and take each texture's
+    // baked glow strength, so the renderer can populate per-material uniforms
+    // without re-parsing. Load prep builds the same table with the same
+    // function.
+    let texture_materials =
+        crate::level_load::level_texture_materials(&world.texture_names, &world.emissive);
+
+    // 1. Textures first — uploaded from the .prm sidecars; their slot
+    //    dimensions feed the UV normalize pass.
+    renderer.install_textures(
+        &world.texture_names,
+        &world.texture_cache_keys,
+        prm_cache_root,
+        &texture_materials,
+    );
+    timings.record("texture_upload");
+
+    // 2. UV normalize using freshly-uploaded diffuse-texture dimensions.
+    //    The parsed level carries texel-space UVs; converted to `[0,1]`
+    //    here so install_level_geometry uploads the final values. Staged
+    //    loads normalize in prep on the load pool instead.
+    renderer.normalize_world_uvs(world);
+    timings.record("uv_normalize");
+
+    // 3. Now geometry: vertex_buffer + index_buffer upload to GPU. The
+    //    lightmap and shadowmask payloads move into the upload, which
+    //    drops them; the stashed world keeps only their headers.
+    let gpu_lighting_payloads = world.take_gpu_lighting_payloads();
+    let geometry = render::level_world_to_geometry(world, &texture_materials);
+    // Test seam: a refusal no fixture's real data provokes.
+    #[cfg(test)]
+    if let Some(error) = super::lifecycle_test_fixtures::take_injected_geometry_install_error() {
+        return Err(error);
+    }
+    renderer.install_level_geometry(&geometry, gpu_lighting_payloads)?;
+    timings.record("geometry_upload");
+    // Fluid surfaces after textures (their UVs normalize by the
+    // installed dimensions) and geometry (which drops the last level's).
+    renderer.install_fluid_surfaces_in_mode(
+        &world.environment_volumes.volumes,
+        world.reflection_probes.as_ref(),
+        world.reflection_probe_streaming,
+    );
+    Ok(())
+}
+
+/// One `LightComponent` entity per map-authored light; stable `EntityId`s the
+/// bridge's dirty tracker keys off for the level's lifetime.
+/// `scripted_sample_float_count` is where the renderer's scripted samples
+/// start, zero with no renderer.
+pub(crate) fn populate_level_lights(
+    light_bridge: &mut crate::scripting_systems::light_bridge::LightBridge,
+    registry: &mut postretro_entities::EntityRegistry,
+    world: &postretro_level_loader::LevelWorld,
+    scripted_sample_float_count: u32,
+) {
+    light_bridge.populate_from_level_with_influences(
+        &world.lights,
+        &world.light_influences,
+        world.animation_descriptors(),
+        registry,
+        scripted_sample_float_count,
+    );
+    light_bridge.set_animated_baked_promotion_roster(world.animated_direct_descriptor_indices());
 }
 
 impl App {
@@ -96,7 +175,7 @@ impl App {
         self.life_state_eye = Default::default();
         self.view_feel_followed_pawn = None;
         self.view_feel_descriptor = None;
-        self.viewmodel_motion = Default::default();
+        self.presentation.viewmodel_motion = Default::default();
         self.retain_active_level_tags_for_install();
         // The host's level, never a backdrop: every frontend menu layer goes
         // before anything reads the presented pose, so the stand-in the held
@@ -184,13 +263,6 @@ impl App {
         world: &mut postretro_level_loader::LevelWorld,
         prm_cache_root: &Path,
     ) -> Result<bool, LevelInstallRejection> {
-        // Derive material properties from texture names, and take each
-        // texture's baked glow strength, so the renderer can populate
-        // per-material uniforms without re-parsing. Load prep builds the same
-        // table with the same function.
-        let texture_materials =
-            crate::level_load::level_texture_materials(&world.texture_names, &world.emissive);
-
         let (shadow_quality, surface_depth_quality, reflection_quality) = {
             let options = &self
                 .session
@@ -219,43 +291,7 @@ impl App {
             }
         };
 
-        // 1. Textures first — uploaded from the .prm sidecars; their slot
-        //    dimensions feed the UV normalize pass.
-        renderer.install_textures(
-            &world.texture_names,
-            &world.texture_cache_keys,
-            prm_cache_root,
-            &texture_materials,
-        );
-        self.level_timings.record("texture_upload");
-
-        // 2. UV normalize using freshly-uploaded diffuse-texture dimensions.
-        //    The parsed level carries texel-space UVs; converted to `[0,1]`
-        //    here so install_level_geometry uploads the final values. Staged
-        //    loads normalize in prep on the load pool instead.
-        renderer.normalize_world_uvs(world);
-        self.level_timings.record("uv_normalize");
-
-        // 3. Now geometry: vertex_buffer + index_buffer upload to GPU. The
-        //    lightmap and shadowmask payloads move into the upload, which
-        //    drops them; the stashed world keeps only their headers.
-        let gpu_lighting_payloads = world.take_gpu_lighting_payloads();
-        let geometry = render::level_world_to_geometry(world, &texture_materials);
-        // Test seam: a refusal no fixture's real data provokes.
-        if let Some(error) = super::lifecycle_test_fixtures::take_injected_geometry_install_error()
-        {
-            return Err(error.into());
-        }
-        renderer.install_level_geometry(&geometry, gpu_lighting_payloads)?;
-        self.level_timings.record("geometry_upload");
-        // Fluid surfaces after textures (their UVs normalize by the
-        // installed dimensions) and geometry (which drops the last level's).
-        renderer.install_fluid_surfaces_in_mode(
-            &world.environment_volumes.volumes,
-            world.reflection_probes.as_ref(),
-            world.reflection_probe_streaming,
-        );
-
+        install_level_into_renderer(renderer, world, prm_cache_root, &mut self.level_timings)?;
         Ok(true)
     }
 
@@ -298,15 +334,11 @@ impl App {
                 .resize(renderer.sh_delta_volumes().len(), false);
             diagnostics.seeded = false;
         }
-        session.light_bridge.populate_from_level_with_influences(
-            &world.lights,
-            &world.light_influences,
-            world.animation_descriptors(),
+        populate_level_lights(
+            &mut self.presentation.light_bridge,
             &mut session.scripting.script_ctx.registry.borrow_mut(),
+            world,
             (renderer.scripted_sample_byte_offset() / 4) as u32,
         );
-        session
-            .light_bridge
-            .set_animated_baked_promotion_roster(world.animated_direct_descriptor_indices());
     }
 }

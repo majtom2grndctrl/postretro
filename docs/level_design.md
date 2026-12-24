@@ -660,7 +660,7 @@ Any other value fails the build, and so does an entity with no brush. The error 
 ### What it stops
 
 - **Every move.** Walking, jumping, dashing, sliding and knockback all end at it as at a wall. A teleporter never puts a player inside one that stops players; the player stays where they are.
-- **Enemy routes.** Enemies walk round one that stops them. If it closes the only way, they have no route. They get no route along its top either, but a floor or walkway you draw above it keeps its routes.
+- **Enemy routes.** Enemies walk round one that stops them. If it closes the only way, they have no route. They get no route along its top either, but a floor or walkway you draw above it keeps its routes. A free-standing post narrower than the map's `nav_cell_size` (0.25 m by default, about 10 units) can be missed, as a drawn one can: enemies still bump into it, but do not plan a way round.
 - **Dropped items.** An item a player drops never lands past one that stops players. It lands on the near side, or stays in hand when there is no room.
 - **Downed enemies, not dead ones.** A downed enemy stays on top of one, and a dead one falls through. If your enemies get up again, lay them down in a `down` life state: a corpse that rises inside a volume is stuck there. See [NPC life states](scripting-reference.md#npc-life-states).
 

@@ -339,8 +339,7 @@ pub struct CastHit {
 /// selection and motion.
 pub const STEP_UP_LIFT_MARGIN: f32 = 0.05;
 
-/// Capsule geometry for static placement checks. The capsule axis is world +Y,
-/// matching [`cast_capsule`].
+/// Capsule geometry for static placement checks. The capsule axis is world +Y.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CapsulePlacement {
     pub radius: f32,
@@ -607,8 +606,8 @@ pub fn sphere_fits_world(world: &CollisionWorld, position: Vec3, radius: f32) ->
 /// grounding or moving it. Triangle contact misses a capsule wholly enclosed
 /// by solid, which touches no surface. A clear capsule lies in one connected
 /// region of each mesh's complement, so its core points then decide
-/// containment: world solid or exterior cells, volumes that stop this body, and closed mover hulls at their
-/// current poses. Allocation-free.
+/// containment: world solid or exterior cells, volumes that stop this body, and
+/// closed mover hulls at their current poses. Allocation-free.
 pub fn capsule_fits_combined(
     world: &moving::CombinedCollisionWorld<'_>,
     position: Vec3,

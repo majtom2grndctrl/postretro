@@ -35,10 +35,6 @@ impl ConvexLeafSet {
         }
     }
 
-    pub fn leaves(&self) -> &[ConvexLeaf] {
-        &self.leaves
-    }
-
     /// Whether any leaf contains `point`; a face counts as inside. A non-finite
     /// point misses.
     pub fn contains(&self, point: Vec3) -> bool {

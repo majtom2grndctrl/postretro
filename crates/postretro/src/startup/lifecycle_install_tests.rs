@@ -938,6 +938,7 @@ fn windowed_install_assigns_light_entity_ids_before_fog_entity_ids() {
     {
         let session = app.session.as_mut().expect("test app session installed");
         let handles = WorldInstallHandles {
+            npc_volumes: Default::default(),
             command_diagnostics: Default::default(),
             mover_auto_close_ms: crate::runtime_movers::ENGINE_AUTO_CLOSE_MS,
             spawn_context: Default::default(),

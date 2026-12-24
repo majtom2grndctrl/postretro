@@ -13,6 +13,7 @@ use super::tests::{ceiling_quad, floor_quad, geo_from_triangles};
 use super::{bake_navmesh, bake_navmesh_with_movers, bake_or_load_navmesh};
 use crate::cache::StageCache;
 use crate::geometry::GeometryResult;
+use crate::map_data::NavParams;
 
 /// One map unit in metres, the thinnest wall a mapper draws.
 const UNIT: f32 = 0.0254;
@@ -221,6 +222,33 @@ fn a_route_goes_round_a_volume_and_through_a_doorway_between_two() {
             "a region reaches within a body's radius of the pillar: {region:?}"
         );
     }
+}
+
+// Regression: a thin stub butted against the corridor's edge crossed one link
+// with no floor past it, read as a solid's corner, and cut nothing.
+#[test]
+fn thin_stubs_from_both_edges_close_a_gap_too_narrow_for_the_body() {
+    let geo = geometry(&[floor_quad(0.0, 0.0, 10.0, 1.25, 0.0)]);
+    let params = NavParams {
+        agent_radius: 0.3,
+        ..params()
+    };
+    let passes = |thick: f32, reach: f32| {
+        let stubs = [
+            ([5.0, 0.0, 0.0], [5.0 + thick, 3.0, reach]),
+            ([5.0, 0.0, 1.25 - reach], [5.0 + thick, 3.0, 1.25]),
+        ]
+        .map(|(min, max)| npcs(box_brush(min, max)));
+        let section =
+            bake_navmesh_with_movers(&geo, &params, &[], &[], &stubs).expect("fixture must bake");
+        let from = region_at(&section, 1.1, 0.6, 0.0);
+        let to = region_at(&section, 8.9, 0.6, 0.0);
+        reaches(&section, from, to, &[])
+    };
+    for thick in [UNIT, 0.1, 0.3] {
+        assert!(!passes(thick, 0.37), "a 0.51 m gap, {thick} thick");
+    }
+    assert!(passes(UNIT, 0.05), "a 1.15 m gap");
 }
 
 #[test]

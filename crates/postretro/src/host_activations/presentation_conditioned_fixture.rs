@@ -411,6 +411,7 @@ fn installed_with_reactions(
     let content = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev");
     install_world_cpu(
         WorldInstallHandles {
+            npc_volumes: Default::default(),
             world,
             script_ctx: &ctx,
             command_diagnostics: Default::default(),

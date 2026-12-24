@@ -64,10 +64,10 @@ pub fn bake_or_load_navmesh(
 /// The stage key over every bake input: the geometry (`geometry`, its
 /// digest), nav parameters, each mover's id, origin, path name, spin axis and
 /// brushes (planes, bounds, side geometry), every waypoint's name, next link
-/// and origin, and the brushes of `volumes` that stop NPCs. All waypoints are folded, not just the ones a mover's
-/// path walks, so an unrelated waypoint edit misses the cache. Anything the
-/// bake does not read (textures, speed, sound) stays out, so those edits
-/// still hit.
+/// and origin, and the brushes of `volumes` that stop NPCs. All waypoints are
+/// folded, not just the ones a mover's path walks, so an unrelated waypoint edit
+/// misses the cache. Anything the bake does not read (textures, speed, sound)
+/// stays out, so those edits still hit.
 pub(super) fn stage_key(
     geometry: &[u8; 32],
     params: &NavParams,
@@ -131,7 +131,7 @@ fn fold_brush(buf: &mut Vec<u8>, brush: &BrushVolume) {
     }
 }
 
-fn fold_len(buf: &mut Vec<u8>, len: usize) {
+pub(super) fn fold_len(buf: &mut Vec<u8>, len: usize) {
     buf.extend_from_slice(&(len as u64).to_le_bytes());
 }
 

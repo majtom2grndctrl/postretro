@@ -201,6 +201,7 @@ pub(super) fn install(app: &mut App, catalog_id: &str, world: postretro_level_lo
         let world = app.level.as_ref().unwrap();
         let session = app.session.as_mut().unwrap();
         let handles = WorldInstallHandles {
+            npc_volumes: Default::default(),
             world,
             script_ctx: &ctx,
             command_diagnostics: Default::default(),

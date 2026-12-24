@@ -215,18 +215,25 @@ fn a_mover_answers_a_volume_as_a_wall_for_the_bodies_it_stops_and_as_nothing_for
 
 #[test]
 fn a_body_a_yielding_mover_holds_for_ends_no_tick_in_the_volume() {
-    for course in [Course::Pushed, Course::Carried, Course::Lifted] {
-        for policy in [BlockPolicy::Displace, BlockPolicy::Stop] {
-            let barrier = Barrier::Volume(BlockedBodies::EVERYONE);
-            let (mut rig, mover, body) = rig(course, barrier, policy, Rig::add_pawn);
-            rig.start(mover);
-            for tick in 0..200 {
-                rig.tick();
-                let depth = rig.static_overlap(body);
-                assert!(
-                    depth <= OVERLAP_TOLERANCE,
-                    "{course:?} {policy:?}, tick {tick}: {depth} m into the volume"
-                );
+    let bodies: [(&str, SpawnBody); 2] = [("player", Rig::add_pawn), ("NPC", Rig::add_agent)];
+    for (who, spawn) in bodies {
+        for course in [Course::Pushed, Course::Carried, Course::Lifted] {
+            for policy in [
+                BlockPolicy::Displace,
+                BlockPolicy::Stop,
+                BlockPolicy::Reverse,
+            ] {
+                let barrier = Barrier::Volume(BlockedBodies::EVERYONE);
+                let (mut rig, mover, body) = rig(course, barrier, policy, spawn);
+                rig.start(mover);
+                for tick in 0..200 {
+                    rig.tick();
+                    let depth = rig.static_overlap(body);
+                    assert!(
+                        depth <= OVERLAP_TOLERANCE,
+                        "{who} {course:?} {policy:?}, tick {tick}: {depth} m into the volume"
+                    );
+                }
             }
         }
     }

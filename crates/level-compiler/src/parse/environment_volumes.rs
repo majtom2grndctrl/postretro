@@ -209,7 +209,7 @@ pub(super) fn resolve_leaf(
     .map_err(|error| anyhow::anyhow!("{brush}: {error}"))?
     .ok_or_else(|| anyhow::anyhow!("{brush} has no usable vertices"))?;
     if (bounds.max - bounds.min).min_element() <= 0.0 || thickness(&bounds) < MIN_LEAF_THICKNESS {
-        anyhow::bail!("{brush} has zero volume, or is thinner than 1 mm");
+        anyhow::bail!("{brush} has zero volume, is thinner than 1 mm, or is too flat to resolve");
     }
     if bounds.planes.len() < 4 {
         anyhow::bail!(
@@ -255,9 +255,7 @@ fn thickness(bounds: &BrushRegionBounds) -> f64 {
 
 /// Give every fluid volume's brushes their textured sides, the surface
 /// stage's input. `brush_ids[i]` holds volume `i`'s authored brushes, in the
-/// order its leaves were resolved. One hull build covers every fluid brush:
-/// the build walks the whole map's face planes, so a call per entity would
-/// repeat that walk once per pool.
+/// order its leaves were resolved. One hull build covers every fluid brush.
 pub(super) fn attach_fluid_surface_sides(
     geo_map: &GeoMap,
     volumes: &mut [MapEnvironmentVolume],

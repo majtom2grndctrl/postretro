@@ -58,13 +58,13 @@ fn install_reports_a_map_enemy_in_a_volume_and_its_spawners_report_theirs() {
     )]);
 
     let spawn_context = crate::spawner::SpawnContext::default();
-    spawn_context.set_npc_volumes(volumes.npc_volumes());
     let logs = LogCapture::start();
     let mut timings = StartupTimings::new();
     {
         let session = app.session.as_mut().expect("test app session installed");
         crate::scripting::builtins::register_builtins(&mut session.classname_dispatch);
         let handles = WorldInstallHandles {
+            npc_volumes: volumes.npc_volumes(),
             command_diagnostics: Default::default(),
             mover_auto_close_ms: crate::runtime_movers::ENGINE_AUTO_CLOSE_MS,
             spawn_context: spawn_context.clone(),

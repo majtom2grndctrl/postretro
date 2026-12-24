@@ -302,3 +302,67 @@ fn the_enemy_rooms_enemy_goes_round_the_volume_that_a_player_walks_through() {
         "the player was held at {reached}"
     );
 }
+
+/// One entity of a map's text: its keys, then a brush for each box.
+fn entity(keys: &[(&str, &str)], boxes: &[([i32; 3], [i32; 3])]) -> String {
+    const TEXTURE: &str = "50-free-textures/concrete_stone_021 0 0 0 1 1";
+    let keys: String = keys
+        .iter()
+        .map(|(key, value)| format!("\"{key}\" \"{value}\"\n"))
+        .collect();
+    let brushes: String = boxes
+        .iter()
+        .map(|([x0, y0, z0], [x1, y1, z1])| {
+            format!(
+                "{{\n\
+                 ( {x0} 0 0 ) ( {x0} 1 0 ) ( {x0} 0 1 ) {TEXTURE}\n\
+                 ( {x1} 0 0 ) ( {x1} 0 1 ) ( {x1} 1 0 ) {TEXTURE}\n\
+                 ( 0 {y0} 0 ) ( 0 {y0} 1 ) ( 1 {y0} 0 ) {TEXTURE}\n\
+                 ( 0 {y1} 0 ) ( 1 {y1} 0 ) ( 0 {y1} 1 ) {TEXTURE}\n\
+                 ( 0 0 {z0} ) ( 1 0 {z0} ) ( 0 1 {z0} ) {TEXTURE}\n\
+                 ( 0 0 {z1} ) ( 0 1 {z1} ) ( 1 0 {z1} ) {TEXTURE}\n\
+                 }}\n"
+            )
+        })
+        .collect();
+    format!("{{\n{keys}{brushes}}}\n")
+}
+
+#[test]
+fn compiled_maps_match_for_co_op_unless_a_volume_that_stops_players_differs() {
+    let room = [
+        ([-144, -144, -16], [144, 144, 0]),
+        ([-144, -144, 128], [144, 144, 144]),
+        ([-144, -144, 0], [-128, 144, 128]),
+        ([128, -144, 0], [144, 144, 128]),
+        ([-128, -144, 0], [128, -128, 128]),
+        ([-128, 128, 0], [128, 144, 128]),
+    ];
+    let digest = |volume: Option<(&str, i32)>| {
+        let mut map = entity(&[("classname", "worldspawn")], &room);
+        map += &entity(
+            &[("classname", "player_spawn"), ("origin", "-64 0 32")],
+            &[],
+        );
+        if let Some((blocks, x)) = volume {
+            map += &entity(
+                &[("classname", "blocking_volume"), ("blocks", blocks)],
+                &[([x, -64, 0], [x + 8, 64, 128])],
+            );
+        }
+        let out = tempfile::tempdir().unwrap();
+        let source = out.path().join("parity.map");
+        std::fs::write(&source, map).unwrap();
+        let (prl, _) = run_prl_build_reporting(&source, &[]);
+        let path = out.path().join("parity.prl");
+        std::fs::write(&path, prl).unwrap();
+        let level = postretro_level_loader::load_prl(path.to_str().unwrap()).expect("PRL loads");
+        assert_eq!(level.blocking_volumes.len(), volume.iter().len());
+        crate::runtime_movers::level_content_digest(&level.kinematic_geometry, &level)
+    };
+    let bare = digest(None);
+    assert_eq!(bare, digest(Some(("npcs", 32))), "only the host moves NPCs");
+    let players = digest(Some(("players", 32)));
+    assert_ne!(bare, players, "a volume the other machine lacks");
+    assert_ne!(players, digest(Some(("players", 40))), "the same one moved");
+}

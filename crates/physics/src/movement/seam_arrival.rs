@@ -138,7 +138,8 @@ pub struct SeamArrivalPose {
 pub enum SeamArrivalRefusal {
     /// The mapped pose is not finite.
     NonFinite,
-    /// The capsule does not fit the static world and movers there.
+    /// The capsule does not fit there: a wall or volume that stops players, or a
+    /// mover, is in the way.
     Blocked,
 }
 
@@ -147,7 +148,7 @@ pub enum SeamArrivalRefusal {
 /// by the landmark yaw, a vault aborts to `Normal`, the ground settles, and the
 /// pawn latches against every armed teleporter containing its body point.
 /// A blocked or non-finite arrival changes nothing. Live pawns are the
-/// caller's test: this sees only the static world and movers.
+/// caller's test: this sees only walls, volumes and movers.
 pub fn apply_seam_arrival(
     component: &mut PlayerMovementComponent,
     collision: &CombinedCollisionWorld<'_>,

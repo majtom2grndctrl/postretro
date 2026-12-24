@@ -8,11 +8,13 @@ use postretro_entities::{BlockPolicy, EntityId, KinematicMoverMode};
 
 use super::pin_test_fixtures::*;
 use super::{MoverAutoCloseTimers, find_mover_clear_point};
-use crate::collision::MovingBody;
 use crate::collision::moving::CombinedCollisionWorld;
+use crate::collision::test_volumes::volume_box;
 use crate::collision::{CollisionCapsule, OVERLAP_TOLERANCE, SKIN_DISTANCE};
+use crate::collision::{CollisionWorld, MovingBody};
 use postretro_entities::MoverCommand;
 use postretro_foundation::GroundRef;
+use postretro_level_format::blocking_volumes::BlockedBodies;
 
 const LIFT: u32 = 1;
 const DOOR: u32 = 2;
@@ -2628,7 +2630,7 @@ fn rider_clear_point(rig: &Rig, rider: EntityId) -> Option<(Vec3, GroundRef)> {
     let agent = rig.agent(rider);
     find_mover_clear_point(
         &rig.registry,
-        &CombinedCollisionWorld::new(&rig.world, &rig.colliders, &rig.table, MovingBody::Player),
+        &CombinedCollisionWorld::new(&rig.world, &rig.colliders, &rig.table, MovingBody::Npc),
         LIFT,
         rig.position(rider),
         CollisionCapsule::new(agent.radius, agent.half_height()),
@@ -2651,6 +2653,26 @@ fn a_platform_riders_clear_point_is_off_the_platform() {
         "the clear point stands off the deck, at {point:?}"
     );
     assert_eq!(floor, GroundRef::World, "on the ledge, not the platform");
+}
+
+// Regression: a volume low enough to step onto answered as a floor, and an
+// enemy sent to stand on it had no route off.
+#[test]
+fn a_clear_point_is_never_a_volumes_own_top() {
+    let (mut rig, _, rider) = arch_platform_rig(true);
+    let bare = std::mem::replace(&mut rig.world, CollisionWorld::new());
+    // Over the ledge's near side, leaving its far side open.
+    rig.world = bare.with_blocking_volumes_for_test(&[volume_box(
+        BlockedBodies::NPCS,
+        Vec3::new(-5.0, 0.0, 1.5),
+        Vec3::new(2.8, 0.2, 3.0),
+    )]);
+    let (point, _) = rider_clear_point(&rig, rider).expect("the ledge past the volume is clear");
+    assert!(point.z > 3.0, "past the volume, not on it, at {point:?}");
+    assert!(
+        (point.y - rest_y(0.0)).abs() < 0.02,
+        "on the ledge: {point:?}"
+    );
 }
 
 // A spot on the pinning mover's own top is a way out when the carry from it

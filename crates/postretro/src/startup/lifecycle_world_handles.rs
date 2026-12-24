@@ -95,6 +95,9 @@ pub(crate) struct WorldInstallHandles<'a> {
     pub(crate) mover_auto_close_ms: f32,
     /// Session-owned VM-free resolved descriptor cache for entity spawners.
     pub(crate) spawn_context: crate::spawner::SpawnContext,
+    /// The volumes that stop NPCs in this level's collision world, which an
+    /// enemy placed or spawned inside one is reported against.
+    pub(crate) npc_volumes: crate::collision::NpcVolumes,
     pub(crate) content_root: &'a std::path::Path,
     pub(crate) active_level_tags: &'a [String],
     /// The nav graph produced by segment A; supplies the descriptor-spawn agent

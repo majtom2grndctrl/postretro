@@ -123,6 +123,109 @@ fn a_stairway_down_under_a_falling_ceiling_does_not_stop_the_carry() {
     assert!(!player_carries(&level, top, Vec3::new(0.75, 1.0, 0.0)));
 }
 
+/// A body on a climbing or falling flight of `steps`, asked to carry to the
+/// tread a metre ahead, from each of ten places along the flight.
+fn places_carried_along(rise: f32, tread: f32, climbing: bool, headroom: Option<f32>) -> usize {
+    const TREADS: i32 = 24;
+    let slope = if climbing { rise } else { -rise };
+    let top = |step: i32| step as f32 * slope;
+    let shapes: Vec<_> = (-TREADS..TREADS)
+        .flat_map(|step| {
+            let (near, far) = (step as f32 * tread, (step + 1) as f32 * tread);
+            let ground = (Vec3::new(near, -30.0, -9.0), Vec3::new(far, top(step), 9.0));
+            let ceiling = headroom.map(|headroom| {
+                (
+                    Vec3::new(near, top(step) + headroom, -9.0),
+                    Vec3::new(far, 30.0, 9.0),
+                )
+            });
+            [Some(ground), ceiling].into_iter().flatten()
+        })
+        .collect();
+    let world = drawn_boxes(&shapes);
+    let combined = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
+    let ground_at = |x: f32| top((x / tread).floor() as i32);
+    (0..10)
+        .filter(|place| {
+            let x = (*place as f32 + 0.5) * tread / 10.0;
+            // At rest: as low as the treads under the whole capsule let it.
+            let high = Vec3::new(x, ground_at(x) + 1.4, 0.0);
+            let fall = combined
+                .cast_capsule(high, &BODY.parry(), Vec3::NEG_Y, 4.0)
+                .expect("a tread is below")
+                .time_of_impact;
+            let standing = high - Vec3::Y * fall;
+            [1.0, 0.75, 1.25].into_iter().any(|ahead| {
+                let spot = Vec3::new(x + ahead, ground_at(x + ahead), 0.0);
+                spot.y < standing.y && player_carries(&world, standing, spot)
+            })
+        })
+        .count()
+}
+
+// Regression: the next tread's edge under the capsule counted as ground hiding
+// the floor, and an edge met first on the way down stopped the descent.
+#[test]
+fn a_flight_of_stairs_carries_from_every_place_on_a_tread() {
+    for (rise, tread) in [(0.203, 0.305), (0.254, 0.305), (0.305, 0.305)] {
+        for (climbing, headroom, what) in [
+            (true, None, "up in the open"),
+            (false, None, "down in the open"),
+            (false, Some(2.8), "down under a stepped ceiling"),
+        ] {
+            assert_eq!(
+                places_carried_along(rise, tread, climbing, headroom),
+                10,
+                "{rise} by {tread} m stairs, {what}"
+            );
+        }
+    }
+}
+
+// Regression: a ceiling falling by more than the headroom in one stride stopped
+// the carry on ground too smooth to come down on first.
+#[test]
+fn a_sloping_tunnel_the_body_fits_carries_down_it() {
+    for (degrees, headroom) in [(30.0_f32, 0.1), (45.0, 0.15)] {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let normal = Vec3::new(sin, cos, 0.0);
+        // Two sheets sloping down towards +X, wound to face each other.
+        let sheet = |y: f32| {
+            [(-9.0, -9.0), (9.0, -9.0), (9.0, 9.0), (-9.0, 9.0)]
+                .map(|(x, z)| Vec3::new(x, y - x * sin / cos, z))
+        };
+        let standing = Vec3::Y * (BODY.half_height + (BODY.radius + SKIN_DISTANCE) / cos);
+        let crown = standing.y + BODY.half_height + BODY.radius;
+        // `headroom` over the crown, measured straight up to the slope.
+        let points = [sheet(0.0), sheet(crown + headroom)].concat();
+        let world = CollisionWorld::from_triangles_for_test(
+            points,
+            vec![[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7]],
+        );
+        let combined = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
+        let floor = Vec3::new(1.0, -sin / cos, 0.0);
+        assert!(
+            combined.body_carries_to(standing, BODY, STEP, floor, normal),
+            "{degrees} degrees with {headroom} m over the crown"
+        );
+    }
+}
+
+#[test]
+fn a_body_in_the_air_has_no_step_to_carry_over_a_wall_with() {
+    let reaches = |feet: f32, top: f32| {
+        let world = drawn_boxes(&[GROUND, wall(0.0, top)]);
+        player_carries(&world, STANDING + Vec3::Y * feet, Vec3::X)
+    };
+    for top in [0.71, 0.91, 1.11, 1.31, 1.51] {
+        for feet in (0..12).map(|tenth| tenth as f32 * 0.1) {
+            let clears = feet + SKIN_DISTANCE > top;
+            assert_eq!(reaches(feet, top), clears, "feet {feet} m up, {top} m wall");
+        }
+    }
+    assert!(reaches(0.3, 0.4), "a curb it could land and step over");
+}
+
 #[test]
 fn a_crouched_body_carries_a_step_above_its_feet_only_where_there_is_headroom() {
     let crouched = CollisionCapsule::new(0.2, 0.2);

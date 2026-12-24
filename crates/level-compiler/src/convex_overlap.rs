@@ -12,6 +12,15 @@ use crate::partition::Aabb;
 /// thinnest one still has an inside.
 pub(crate) const CONTACT_M: f64 = 1.0e-4;
 
+/// Four directions round an upright line. Turned off the grid, and off its
+/// diagonals, so a face or a seam through the line leaves two on each side.
+pub(crate) const AROUND: [DVec3; 4] = [
+    DVec3::new(0.940, 0.0, 0.342),
+    DVec3::new(-0.342, 0.0, 0.940),
+    DVec3::new(-0.940, 0.0, -0.342),
+    DVec3::new(0.342, 0.0, -0.940),
+];
+
 /// Slack for keeping a solid's own corners while its planes cut its faces out.
 const CORNER_SLACK_M: f64 = 1.0e-9;
 

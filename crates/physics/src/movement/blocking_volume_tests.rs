@@ -128,6 +128,12 @@ fn overlap_depth(
     )
 }
 
+#[track_caller]
+fn assert_clear(world: &CollisionWorld, component: &PlayerMovementComponent, position: Vec3) {
+    let depth = overlap_depth(world, component, position);
+    assert!(depth <= OVERLAP_TOLERANCE, "{depth} m deep at {position}");
+}
+
 #[test]
 fn a_boundary_holds_a_player_however_it_arrives() {
     let ways = [
@@ -229,10 +235,13 @@ fn vaults(world: &CollisionWorld, airborne: bool) -> bool {
     } else {
         grounded_at_riser(&desc, world, 0.05)
     };
-    (0..40).any(|_| {
+    let mut vaulted = false;
+    for _ in 0..40 {
         position = tick_with_immersion(&mut component, &forward(), world, ENV, DT, position).0;
-        component.movement_state.kind() == MovementStateKind::Vault
-    })
+        assert_clear(world, &component, position);
+        vaulted |= component.movement_state.kind() == MovementStateKind::Vault;
+    }
+    vaulted
 }
 
 #[test]
@@ -290,7 +299,9 @@ fn a_player_lands_on_a_volumes_flat_top_and_stands_there() {
     let mut component = PlayerMovementComponent::from_descriptor(&body());
     let mut position = Vec3::new(0.0, top + REACH + 1.0, 0.0);
     let tick = |component: &mut _, input: &_, position| {
-        tick_with_immersion(component, input, &world, ENV, DT, position).0
+        let position = tick_with_immersion(component, input, &world, ENV, DT, position).0;
+        assert_clear(&world, component, position);
+        position
     };
     for _ in 0..60 {
         position = tick(&mut component, &idle_input(), position);
@@ -329,6 +340,7 @@ fn a_crouched_player_stands_up_only_once_no_volume_hangs_over_them() {
     let run = |component: &mut PlayerMovementComponent, world: &_, input: &_, mut position| {
         for _ in 0..30 {
             position = tick_with_immersion(component, input, world, ENV, DT, position).0;
+            assert_clear(world, component, position);
         }
         position
     };

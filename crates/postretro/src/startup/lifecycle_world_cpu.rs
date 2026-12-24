@@ -115,6 +115,7 @@ pub(crate) fn install_world_cpu_with_models(
         command_diagnostics,
         mover_auto_close_ms,
         spawn_context,
+        npc_volumes,
         content_root,
         active_level_tags,
         nav_graph,
@@ -143,6 +144,8 @@ pub(crate) fn install_world_cpu_with_models(
         spawn_checkpoint,
         spawn_checkpoint_seam,
     } = handles;
+    // Before anything is placed: the map's enemies are checked against these.
+    spawn_context.set_npc_volumes(npc_volumes);
 
     // Install has not reset App's old clock yet. No previous-level baseline
     // or timing may reach levelLoad or already-met progress reactions.

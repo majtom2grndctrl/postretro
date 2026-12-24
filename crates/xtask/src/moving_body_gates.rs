@@ -1,5 +1,5 @@
-// Repository grep gate for blocking volumes: code that moves a body, or tests
-// where one may stand, asks only queries that name the body
+// Repository grep gate for blocking volumes: the code in `BODY_SOURCES`, which
+// moves a body or tests where one may stand, asks only queries that name the body
 // (`CollisionWorld::walls`, `CombinedCollisionWorld`), because the shared shot
 // and sight queries see no volume. Run by preflight's `cargo test`, beside the
 // other surface gates.
@@ -9,6 +9,7 @@ use crate::mover_shot_gates::{production_text, sources};
 use crate::surface_gates::{line_of, relative, workspace_root};
 
 const BODY_SOURCES: &[&str] = &[
+    "crates/physics/src/collision/carry.rs",
     "crates/physics/src/movement",
     "crates/physics/src/kinematic_mover",
     "crates/physics/src/kinematic_mover.rs",

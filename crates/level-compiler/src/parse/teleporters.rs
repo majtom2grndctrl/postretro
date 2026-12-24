@@ -133,6 +133,7 @@ impl TeleporterParser {
     pub(super) fn destinations(&self) -> &HashMap<String, Destination> {
         &self.destinations
     }
+
     /// The `teleport_destination`s classic teleporters put a player at, with
     /// their names, each once.
     pub(super) fn classic_arrivals(&self) -> Vec<(&str, &Destination)> {
@@ -218,6 +219,7 @@ pub(super) fn region_brushes(
         })
         .collect()
 }
+
 /// The centre of the brushes' union AABB.
 pub(super) fn region_centre(brushes: &[EnvironmentBrush]) -> DVec3 {
     let min = brushes.iter().fold(DVec3::splat(f64::INFINITY), |a, b| {

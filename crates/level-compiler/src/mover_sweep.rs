@@ -9,7 +9,8 @@ use crate::map_data::BrushVolume;
 use crate::partition::Aabb;
 
 /// Turns of 5° in a full spin. Each is covered by the hull of its two ends, so
-/// nothing thin falls between them.
+/// nothing thin falls between them. The hull cuts the arc's edge by a thousandth
+/// of its radius.
 const SPIN_STEPS: u32 = 72;
 
 /// Every place a mover's brushes can reach: each leg of the path, at every turn

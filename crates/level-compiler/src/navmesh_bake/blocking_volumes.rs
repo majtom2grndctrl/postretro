@@ -6,6 +6,7 @@ use postretro_level_format::blocking_volumes::BlockingVolumeRecord;
 use postretro_level_format::environment_volumes::EnvironmentBrush;
 
 use super::hull_solid::Hull;
+use super::stage::fold_len;
 use crate::partition::Aabb;
 
 fn npc_brushes(volumes: &[BlockingVolumeRecord]) -> impl Iterator<Item = &EnvironmentBrush> {
@@ -51,10 +52,6 @@ pub(super) fn fold_key(buf: &mut Vec<u8>, volumes: &[BlockingVolumeRecord]) {
             fold_floats(buf, &[plane.distance]);
         }
     }
-}
-
-fn fold_len(buf: &mut Vec<u8>, len: usize) {
-    buf.extend_from_slice(&(len as u64).to_le_bytes());
 }
 
 fn fold_floats(buf: &mut Vec<u8>, floats: &[f32]) {

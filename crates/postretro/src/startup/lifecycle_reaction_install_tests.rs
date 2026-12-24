@@ -88,6 +88,7 @@ fn fresh_install_and_staged_reload_keep_callers_of_surviving_same_address_bodies
             session.scripting.scheduler.clone(),
         );
         let handles = WorldInstallHandles {
+            npc_volumes: Default::default(),
             command_diagnostics: Default::default(),
             mover_auto_close_ms: crate::runtime_movers::ENGINE_AUTO_CLOSE_MS,
             spawn_context: session.scripting.spawn_context.clone(),

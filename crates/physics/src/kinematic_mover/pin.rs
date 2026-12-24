@@ -164,8 +164,8 @@ impl PinWorld<'_> {
     }
 
     /// Whether moving a `kind` body's `capsule` from `position` by `motion`
-    /// meets something fixed in place that stops it, or a mover other than `mover_id`, stopping `target_distance`
-    /// short of surfaces. Each other mover is swept against by the motion
+    /// meets something fixed in place that stops it, or a mover other than
+    /// `mover_id`, stopping `target_distance` short of surfaces. Each other mover is swept against by the motion
     /// relative to its own previewed next-tick translation, so parts of one
     /// machine moving together never pin a rider between them. An other
     /// mover's spin is not part of that relative motion.
@@ -283,8 +283,9 @@ impl PinWorld<'_> {
             .then_some(carry)
     }
 
-    /// Whether `body` already overlaps something fixed in place that stops it: a crusher's rider it
-    /// keeps carrying while embedded stays pinned once the sweep starts inside.
+    /// Whether `body` already overlaps something fixed in place that stops
+    /// it: a crusher's rider it keeps carrying while embedded stays pinned once
+    /// the sweep starts inside.
     pub(super) fn is_embedded(&self, body: &PawnBody) -> bool {
         self.static_world.walls(body.kind).overlaps(
             body.position,
@@ -303,7 +304,7 @@ impl PinWorld<'_> {
     }
 
     /// Whether a mover's push on `body` along `normal` for `depth` is blocked
-    /// by static geometry or another mover. The static half mirrors the skin
+    /// by a wall that stops it or another mover. The wall half mirrors the skin
     /// cast of `mover_push_is_blocked_by_walls` in `movement/mover_carry.rs`.
     pub(super) fn push_is_blocked(
         &self,

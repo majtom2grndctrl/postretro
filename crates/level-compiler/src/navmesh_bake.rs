@@ -122,8 +122,8 @@ impl WalkGrid {
 }
 
 /// Bake a navmesh with no movers or blocking volumes: [`bake_navmesh_with_movers`]
-/// with both empty. The `prl-build` pipeline always passes its own, so this is library
-/// surface, for bake contract tests in other crates.
+/// with both empty. The `prl-build` pipeline always passes its own, so this is
+/// library surface, for bake contract tests in other crates.
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn bake_navmesh(geo: &GeometryResult, params: &NavParams) -> Option<NavMeshSection> {
     bake_navmesh_with_movers(geo, params, &[], &[], &[])
@@ -218,8 +218,8 @@ fn collect_triangles(geo: &GeometryResult) -> Vec<Triangle> {
 }
 
 /// Rasterize triangles into column spans, merge per column, take out what `hulls`
-/// block, then erode walkable cells against true non-walkable boundaries. Returns the surviving walkable
-/// grid, or `None` if the geometry has no finite XZ extent.
+/// block, then erode walkable cells against true non-walkable boundaries.
+/// Returns the surviving walkable grid, or `None` if the geometry has no finite XZ extent.
 fn rasterize(triangles: &[Triangle], hulls: &[Hull], params: &NavParams) -> Option<WalkGrid> {
     let cell = params.cell_size;
     let cos_max_slope = bake_math::cos(params.max_slope_deg.to_radians());

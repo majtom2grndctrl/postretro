@@ -195,7 +195,7 @@ fn body_capsule(component: &PlayerMovementComponent) -> crate::collision::Collis
     crate::collision::CollisionCapsule::new(component.capsule.radius, component.capsule.half_height)
 }
 
-/// A world a body can move through. The mover of the body names its kind, so a
+/// A world a body can move through. Whoever moves the body names its kind, so a
 /// caller cannot hand a player's tick a world that lets it pass a player's
 /// barrier.
 pub trait MovementCollisionSource {

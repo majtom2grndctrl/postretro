@@ -10,33 +10,24 @@ use glam::DVec3;
 use super::floor_profile::{FloorRun, floor_between};
 use super::mover_footprint::column_span;
 use super::{STEP_EPS, Triangle};
+use crate::convex_overlap::{AROUND, CONTACT_M};
 use crate::geometry_utils::{clip_winding_to_half_spaces, polygon_area};
 use crate::map_data::NavParams;
 use crate::partition::Aabb;
 
-/// How far a hull must reach into a body's space to be in its way. One that
-/// only touches it blocks nothing: a hull flush with the floor, or with the
-/// drawn step it is tucked into.
-const CONTACT_M: f64 = 1.0e-4;
-
 /// How far to each side of a line to look. A hull has to stand on both sides to
 /// be over it, and two that meet on it do so between them. Clear of what
-/// [`CONTACT_M`] takes off each, at any angle [`AROUND`] can meet.
+/// [`CONTACT_M`] takes off each, unless their seam runs within a few degrees of
+/// a direction in [`AROUND`]: a span can then survive inside a solid, cut off
+/// from its neighbours by the links the solid crosses.
 const BESIDE_M: f64 = 5.0e-4;
-
-/// Four directions round an upright line. Turned off the grid, and off its
-/// diagonals, so a face or a seam through the line leaves two on each side.
-const AROUND: [(f64, f64); 4] = [
-    (0.940, 0.342),
-    (-0.342, 0.940),
-    (-0.940, -0.342),
-    (0.342, -0.940),
-];
 
 /// A hull meeting a body's sweep by less area than this only touches it.
 const MIN_OVERLAP_M2: f64 = 1.0e-9;
 
-/// A convex solid, a hair smaller on every side than it was given.
+/// A convex solid, [`CONTACT_M`] smaller on every side than it was given: one
+/// flush with the floor, or with the drawn step it is tucked into, is in no
+/// body's way.
 pub(super) struct Hull {
     bounds: Aabb,
     /// Half-spaces, facing in: a point `p` is inside when every
@@ -182,8 +173,13 @@ impl HullSolid<'_> {
             return;
         }
         let covered = self.covered(cells);
+        let mut solid: BTreeMap<Column, Vec<f32>> = BTreeMap::new();
+        for &(column, place) in &covered {
+            let floor = cells[self.index(column)][place].floor;
+            solid.entry(column).or_default().push(floor);
+        }
         self.remove(cells, covered);
-        let cut = self.cut_links(cells);
+        let cut = self.cut_links(cells, &solid);
         self.remove(cells, cut);
     }
 
@@ -195,8 +191,8 @@ impl HullSolid<'_> {
                 for place in self.places(cells, column) {
                     let feet = self.feet(cells, place).y;
                     let band = [feet + self.body.bottom, feet + self.body.top];
-                    for (side, (x, z)) in AROUND.into_iter().enumerate() {
-                        if hull.meets_line(centre + DVec3::new(x, 0.0, z) * BESIDE_M, band) {
+                    for (side, aside) in AROUND.into_iter().enumerate() {
+                        if hull.meets_line(centre + aside * BESIDE_M, band) {
                             around.entry(place).or_default()[side] = true;
                         }
                     }
@@ -210,8 +206,13 @@ impl HullSolid<'_> {
     /// columns it runs between, however thin it is or however it lies: the far
     /// span of each link a hull crosses, unless only a corner crosses it (see
     /// [`Self::is_corner`]). Regions grow and join only along links.
-    /// A hull with no floor past it crosses no link and costs nothing.
-    fn cut_links(&self, cells: &[Vec<Footing>]) -> BTreeSet<Place> {
+    /// A hull with no floor past it crosses no link and costs nothing. `solid`
+    /// holds the floors already dropped for standing inside a hull.
+    fn cut_links(
+        &self,
+        cells: &[Vec<Footing>],
+        solid: &BTreeMap<Column, Vec<f32>>,
+    ) -> BTreeSet<Place> {
         let floors = self.floors_near_hulls();
         let mut walks: BTreeMap<Link, [Vec<FloorRun>; 2]> = BTreeMap::new();
         let mut sides: BTreeMap<Link, [bool; 2]> = BTreeMap::new();
@@ -244,7 +245,7 @@ impl HullSolid<'_> {
         let crossed: BTreeSet<Link> = on_every_side(sides).collect();
         let mut dropped = BTreeSet::new();
         for link in &crossed {
-            if !dropped.contains(&link.near) && !self.is_corner(cells, &crossed, link) {
+            if !dropped.contains(&link.near) && !self.is_corner(cells, solid, &crossed, link) {
                 dropped.insert(link.far);
             }
         }
@@ -253,25 +254,33 @@ impl HullSolid<'_> {
 
     /// Whether only a corner of a solid pokes across `link`: its two spans are
     /// joined clear of every hull round the block of four columns to one side,
-    /// so they lie on one side of any wall, and to the other side there is no
-    /// such ring at all. A crossed ring there is how a thin wall's free end
+    /// so they lie on one side of any wall, and to the other side the solid itself
+    /// took the floor such a ring needs. Floor that was never there, past a drawn
+    /// wall or a ledge, says nothing: a thin stub standing against it is no
+    /// corner. A crossed ring there is how a thin wall's free end
     /// looks, and its link is cut to keep the agent radius off that end. A wall
     /// under about a column thick, or a sharp jamb, can look the same when
     /// turned off the grid, and a doorway in it may lose a column.
-    fn is_corner(&self, cells: &[Vec<Footing>], crossed: &BTreeSet<Link>, link: &Link) -> bool {
+    fn is_corner(
+        &self,
+        cells: &[Vec<Footing>],
+        solid: &BTreeMap<Column, Vec<f32>>,
+        crossed: &BTreeSet<Link>,
+        link: &Link,
+    ) -> bool {
         let clear = |[one, other]: [Place; 2]| {
             let (near, far) = (one.min(other), one.max(other));
             !crossed.contains(&Link { near, far })
         };
+        let (a, b) = (link.near, link.far);
+        let beside = |(x, z): Column, side: i32| {
+            let (dx, dz) = if a.0.1 == b.0.1 { (0, side) } else { (side, 0) };
+            let column = (x.checked_add_signed(dx)?, z.checked_add_signed(dz)?);
+            (column.0 < self.dim_x && column.1 < self.dim_z).then_some(column)
+        };
         // `None` with no ring to that side, else whether one is clear.
         let ring = |side: i32| -> Option<bool> {
-            let (a, b) = (link.near, link.far);
-            let (dx, dz) = if a.0.1 == b.0.1 { (0, side) } else { (side, 0) };
-            let beside = |(x, z): Column| {
-                let column = (x.checked_add_signed(dx)?, z.checked_add_signed(dz)?);
-                (column.0 < self.dim_x && column.1 < self.dim_z).then_some(column)
-            };
-            let (by_a, by_b) = (beside(a.0)?, beside(b.0)?);
+            let (by_a, by_b) = (beside(a.0, side)?, beside(b.0, side)?);
             self.places(cells, by_a)
                 .flat_map(|c| self.places(cells, by_b).map(move |d| (c, d)))
                 .map(|(c, d)| [[a, c], [c, d], [d, b]])
@@ -279,7 +288,19 @@ impl HullSolid<'_> {
                 .map(|legs| legs.into_iter().all(clear))
                 .reduce(|one, other| one || other)
         };
-        matches!((ring(-1), ring(1)), (Some(true), None) | (None, Some(true)))
+        let is_solid = |side: i32| {
+            [a, b].into_iter().any(|(column, place)| {
+                let floor = cells[self.index(column)][place].floor;
+                beside(column, side)
+                    .and_then(|column| solid.get(&column))
+                    .is_some_and(|floors| floors.iter().any(|&gone| self.is_step(gone, floor)))
+            })
+        };
+        match (ring(-1), ring(1)) {
+            (Some(true), None) => is_solid(1),
+            (None, Some(true)) => is_solid(-1),
+            _ => false,
+        }
     }
 
     /// The links between two neighbouring columns, the lower first.
@@ -298,6 +319,10 @@ impl HullSolid<'_> {
     /// portal passes use.
     fn steps(&self, cells: &[Vec<Footing>], ends: [Place; 2]) -> bool {
         let [a, b] = ends.map(|(column, place)| cells[self.index(column)][place].floor);
+        self.is_step(a, b)
+    }
+
+    fn is_step(&self, a: f32, b: f32) -> bool {
         (a - b).abs() <= self.params.step_height + STEP_EPS
     }
 

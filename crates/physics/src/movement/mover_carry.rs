@@ -110,14 +110,14 @@ pub(super) fn displace_from_movers(
 /// from inside, so its normal points deeper in, and left to
 /// [`displace_from_movers`] a trailing face would drag the body along inside the
 /// hull. This pushes it out through that face instead, or leaves it in place
-/// when static geometry blocks the way. A body touching no face stays until the
+/// when a wall that stops the body blocks the way. One touching no face stays until the
 /// mover moves off it.
 ///
 /// A body already overlapping the mover before this tick's motion, its centre
 /// outside: the overlap is no new hit, so the mover's sweep says nothing about
 /// it, and its swept push would drag the body along behind a mover moving off
-/// it. Present contact alone pushes it, again left in place when static
-/// geometry blocks the way.
+/// it. Present contact alone pushes it, again left in place when
+/// a wall that stops the body blocks the way.
 pub(super) fn displace_out_of_hull(
     previous_ground: GroundRef,
     collision: &CombinedCollisionWorld<'_>,

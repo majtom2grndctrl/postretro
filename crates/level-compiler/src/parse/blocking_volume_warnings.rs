@@ -10,7 +10,7 @@ use postretro_level_format::blocking_volumes::{BlockedBodies, BlockingVolumeReco
 use super::blocking_volumes::{BLOCKING_VOLUME, centred_at, in_map_units};
 use super::player_starts::PLAYER_SPAWN_CLASSNAME;
 use super::teleporters::{TeleporterParser, region_centre};
-use crate::convex_overlap::{CONTACT_M, ConvexSolid};
+use crate::convex_overlap::{AROUND, CONTACT_M, ConvexSolid};
 use crate::map_data::{LeakSeed, MapKinematicMover, MapKinematicWaypoint};
 use crate::map_format::MapFormat;
 use crate::mover_pose::path_waypoints;
@@ -21,15 +21,6 @@ use crate::partition::Aabb;
 /// volume is inside it, and one on its outer face is not: only the first has
 /// the volume on every side.
 const BESIDE_M: f64 = 5.0 * CONTACT_M;
-
-/// Four level directions to look in. Turned off the grid, and off its
-/// diagonals, so a seam or a face through the point leaves two on each side.
-const AROUND: [DVec3; 4] = [
-    DVec3::new(0.940, 0.0, 0.342),
-    DVec3::new(-0.342, 0.0, 0.940),
-    DVec3::new(-0.940, 0.0, -0.342),
-    DVec3::new(0.342, 0.0, -0.940),
-];
 
 struct Volume {
     /// Its class, the centre of its brushes in map units and whom it stops. The

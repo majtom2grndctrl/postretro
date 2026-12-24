@@ -3,7 +3,7 @@
 
 use glam::Vec3;
 
-use crate::collision::moving::CombinedCollisionWorld;
+use crate::collision::moving::{CollisionSource, CombinedCollisionWorld};
 use crate::collision::{CollisionCapsule, OVERLAP_TOLERANCE, SKIN_DISTANCE};
 use crate::movement::mover_carry::ground_ref_from_hit;
 use postretro_foundation::GroundRef;
@@ -131,6 +131,8 @@ pub struct FloorBelow {
     pub drop: f32,
     pub normal: Vec3,
     pub ground: GroundRef,
+    /// Whether the floor is a blocking volume's own top, which carries no route.
+    pub on_volume: bool,
 }
 
 /// The floor probe: a swept capsule down-cast within `max_down`, then a
@@ -168,6 +170,7 @@ fn probe_floor(
             drop: h.time_of_impact,
             normal: h.normal,
             ground: ground_ref_from_hit(h),
+            on_volume: h.source() == CollisionSource::Volume,
         };
         return Some((floor, FloorSource::Sweep));
     }
@@ -191,6 +194,7 @@ fn probe_floor(
             drop,
             normal: h.normal,
             ground: ground_ref_from_hit(h),
+            on_volume: h.source() == CollisionSource::Volume,
         };
         (floor, FloorSource::CentreRay)
     })
@@ -247,6 +251,7 @@ pub fn resting_floor(
             Some(FloorBelow {
                 drop: stop.time_of_impact.clamp(0.0, floor.drop),
                 ground: ground_ref_from_hit(stop),
+                on_volume: stop.source() == CollisionSource::Volume,
                 ..floor
             })
         }

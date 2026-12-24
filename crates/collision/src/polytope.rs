@@ -22,8 +22,9 @@ pub(crate) fn clipped_box_volume(planes: &[LeafPlane], min: Vec3, max: Vec3) -> 
     polyhedron_volume(&clipped_faces(planes, min, max).faces)
 }
 
-/// Narrowest face [`clipped_box_faces`] keeps, in metres. Bounds and planes
-/// round apart by microns, and the slivers that leaves carry no usable normal.
+/// Narrowest face [`clipped_box_faces`] keeps, in metres, and how far a corner
+/// must stand off the line past it. Bounds and planes round apart by microns,
+/// and the slivers that leaves carry no usable normal.
 const MIN_FACE_WIDTH: f32 = 1.0e-4;
 
 /// Faces of the same solid, in world space and wound outward, without the
@@ -38,6 +39,10 @@ pub(crate) fn clipped_box_faces(planes: &[LeafPlane], min: Vec3, max: Vec3) -> V
     faces
         .into_iter()
         .filter_map(|face| {
+            let face = true_corners(face);
+            if face.len() < 3 {
+                return None;
+            }
             // Twice the area over the longest edge: at least the face's width.
             let area_vector = face[1..]
                 .windows(2)
@@ -58,6 +63,25 @@ pub(crate) fn clipped_box_faces(planes: &[LeafPlane], min: Vec3, max: Vec3) -> V
             Some(face)
         })
         .collect()
+}
+
+/// A convex face without the corners that are none: a plane through a corner
+/// leaves it twice, and either copy makes a triangle with no area.
+fn true_corners(mut face: Vec<Vec3>) -> Vec<Vec3> {
+    let mut index = 0;
+    while face.len() >= 3 && index < face.len() {
+        let before = face[(index + face.len() - 1) % face.len()];
+        let past = face[(index + 1) % face.len()] - before;
+        let at = face[index] - before;
+        // Twice the triangle's area over its base.
+        let stands_off = past.cross(at).length() > MIN_FACE_WIDTH * past.length();
+        if stands_off {
+            index += 1;
+        } else {
+            face.remove(index);
+        }
+    }
+    face
 }
 
 /// Faces relative to `centre`, the clipped box's own middle.
@@ -199,7 +223,9 @@ fn clip_polygon(
             }
         }
         if current_inside != next_inside {
-            let t = current_side / (current_side - next_side);
+            // Both ends can stand outside, one of them within the tolerance; the
+            // line through them then meets the plane far off this edge.
+            let t = (current_side / (current_side - next_side)).clamp(0.0, 1.0);
             let crossing = current + (next - current) * t;
             out.push(crossing);
             cap.push(crossing);

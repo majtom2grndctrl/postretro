@@ -139,8 +139,9 @@ fn mover_by_id(
         })
 }
 
-/// The capsule pose resting on a walkable floor near `candidate`, clear of
-/// static geometry and of every mover as they stand now, and that floor.
+/// The capsule pose resting on a walkable floor near `candidate`, clear of the
+/// walls that stop the body and of every mover as they stand now, and that
+/// floor. Never a blocking volume's top, where an enemy has no route onward.
 fn standing_point(
     collision: &CombinedCollisionWorld<'_>,
     capsule: CollisionCapsule,
@@ -160,7 +161,8 @@ fn standing_point(
     let clear = !collision.walls().overlaps(point, capsule)
         && deepest_mover_penetration(collision.movers, collision.poses, point, &parry).is_none()
         && !point_inside_mover(collision.movers, collision.poses, point);
-    (clear && !matches!(floor.ground, GroundRef::Airborne)).then_some((point, floor.ground))
+    (clear && !floor.on_volume && !matches!(floor.ground, GroundRef::Airborne))
+        .then_some((point, floor.ground))
 }
 
 /// Whether the body can walk straight to `point`: no wall in the way, at floor

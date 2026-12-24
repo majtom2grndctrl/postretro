@@ -12,8 +12,8 @@ use postretro_render_data::material::Material;
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 
 use super::cutout_frame_test_fixtures::{
-    SceneTexels, TRANSLUCENT, Worn, colour_gap, install, install_lit, last_scene_texels, level,
-    pixel_at, plain, scene_texels, texel_point, upright,
+    CUTOUT, SceneTexels, TRANSLUCENT, Worn, colour_gap, install, install_lit, last_scene_texels,
+    level, pixel_at, plain, scene_texels, texel_point, upright,
 };
 use super::fluid_reflection_frame_test_fixtures::{FRAME, View, view_from};
 use super::fluid_reflection_sums_frame_test_fixtures::frame_at;
@@ -343,27 +343,49 @@ fn cracked_glass_shows_its_cracks_inner_walls_with_surface_depth_on_alone() {
     renderer.release_level_resources();
 }
 
-// The pane stands under 5 m off, inside its material's 10 m fade distance. A
-// quarter of that distance ends short of it, so it draws flat, and back at the
-// authored range it draws the relief it had.
+// The panel stands under 5 m off, inside its prefix's fade distance. A quarter
+// of that distance ends short of it, so an opaque panel draws flat, and back at
+// the authored range it draws the relief it had. A see-through one keeps its
+// relief throughout: only its texels' size on screen flattens it.
 #[test]
-fn a_short_surface_depth_range_draws_a_far_pane_flat() {
+fn a_short_surface_depth_range_flattens_a_far_opaque_panel_and_no_see_through_one() {
     let Some(mut renderer) = glass_renderer() else {
         return;
     };
-    let [on, off] = off_axis(&mut renderer, CRACKED, TRANSLUCENT, "range");
-    renderer.set_surface_depth(SurfaceDepthTier {
-        quality: SurfaceDepthQuality::On,
-        range: 0.25,
-    });
-    let short = scene_texels(&mut renderer, off_axis_view());
-    renderer.set_surface_depth(SurfaceDepthQuality::On);
-    let authored = scene_texels(&mut renderer, off_axis_view());
+    let grate = RoomMaterial {
+        material: Material::Grate,
+        ..CRACKED
+    };
+    let solid = RoomMaterial {
+        albedo: |x, y| {
+            if on_crack(x, y) {
+                [20, 20, 20, 255]
+            } else {
+                [240, 120, 20, 255]
+            }
+        },
+        ..grate
+    };
+    for (material, surface, label, fades) in [
+        (solid, TextureSurface::Opaque, "range-opaque", true),
+        (CRACKED, TRANSLUCENT, "range-glass", false),
+        (grate, CUTOUT, "range-grate", false),
+    ] {
+        let [on, off] = off_axis(&mut renderer, material, surface, label);
+        renderer.set_surface_depth(SurfaceDepthTier {
+            quality: SurfaceDepthQuality::On,
+            range: 0.25,
+        });
+        let short = scene_texels(&mut renderer, off_axis_view());
+        renderer.set_surface_depth(SurfaceDepthQuality::On);
+        let authored = scene_texels(&mut renderer, off_axis_view());
 
-    let differ = |a: &SceneTexels, b: &SceneTexels| count(a, b, |a, b| a != b);
-    assert!(differ(&on, &off) > 0, "the pane has relief at On");
-    assert_eq!(differ(&short, &off), 0, "past its range the pane is flat");
-    assert_eq!(differ(&authored, &on), 0);
+        let differ = |a: &SceneTexels, b: &SceneTexels| count(a, b, |a, b| a != b);
+        assert!(differ(&on, &off) > 0, "{label} has relief at On");
+        let expected = if fades { &off } else { &on };
+        assert_eq!(differ(&short, expected), 0, "{label} at a short range");
+        assert_eq!(differ(&authored, &on), 0, "{label} back at its own range");
+    }
     renderer.release_level_resources();
 }
 

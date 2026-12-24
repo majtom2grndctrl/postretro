@@ -111,7 +111,7 @@ pub(crate) fn specular_slot_is_surface_map(format: wgpu::TextureFormat) -> bool 
 /// its format (has-depth), its uploaded mip count (the base-mip clamp) and its
 /// measured relief. [`build_material_bind_group`] plans every material here.
 /// The carve is the texture's, not the prefix's: a translucent pane has its
-/// own.
+/// own, and a see-through texture has no distance fade.
 pub(crate) fn material_uniform_plan(
     material: TextureMaterial,
     specular_format: wgpu::TextureFormat,
@@ -332,6 +332,7 @@ mod tests {
                 TextureMaterial {
                     material: Material::Glass,
                     emissive_strength: 0.0,
+                    cutout: false,
                     translucent,
                 },
                 format,

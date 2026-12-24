@@ -19,6 +19,7 @@ use super::specular_style_frame_tests::frame;
 const MATERIALS: [TextureMaterial; 1] = [TextureMaterial {
     material: Material::Concrete,
     emissive_strength: 0.0,
+    cutout: false,
     translucent: false,
 }];
 

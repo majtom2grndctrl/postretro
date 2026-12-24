@@ -214,7 +214,9 @@ someone holding the previous version's bundle takes.
   Medium, High, Very High or Ultra, where it was Off or On. Each says how far
   off height maps keep their depth, from 1 to 7.5 times each material's own
   fade distance. It starts at High, 2.5 times, so height maps now show depth
-  farther off than before. A saved `on` loads as High. A capture scene takes
+  farther off than before. The holes of a fence and the cracks in glass keep
+  their depth at every level but Off, until their texels are too small on
+  screen to show it. A saved `on` loads as High. A capture scene takes
   `surface_depth_range`, a number from 0.25 to 7.5, and without it renders at
   1, as before. See "The player's settings" in `docs/level_design.md`.
 

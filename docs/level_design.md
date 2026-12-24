@@ -1369,6 +1369,8 @@ Players get a **SURFACE DEPTH** setting in the graphics options. It says how far
 
 `Off` renders exactly as the engine did before the feature existed and skips the per-pixel march; it is there for machines that can't afford it. The other settings change reach and nothing else: a height map is never drawn shallower to save time. A longer reach costs GPU time.
 
+The holes of a fence and the cracks in glass ignore the reach. They keep their depth at every setting but `Off`, until their texels are too small on screen to show it. See [Fences, Grates and Glass](#fences-grates-and-glass).
+
 Full depth holds for three quarters of the reach, then flattens over the last quarter. Small texels start to flatten sooner, once two of them share a pixel, so the longer settings show most on large texels and on walls faced head-on.
 
 Author for `High`, but don't build a room whose readability depends on it, or on seeing its depth from across the room: someone will be playing with it off, or on `Low`.
@@ -1474,6 +1476,8 @@ surface = "opaque"
 - For bars that look thick, add a height map. Without one the holes show no inner walls, and the far side's inner face never draws.
 
 **Depth in holes and cracks.** Add a [height map](#surface-depth-height-maps) and the holes of a fence show inner walls. The compiler sinks every cut texel to full depth, so you need not paint the holes black. How deep follows the name's prefix, so name cracked glass `glass_…`: a translucent `glass_` texture with a height map takes a shallow depth, and any other `glass_` texture stays flat. A player who turns Surface Depth off sees the same holes, without the inner walls.
+
+Deep holes close when seen at a slant: from standing height, a grate floor shows what is under it only for the first few metres, then its inner walls fill every hole. For a grate to see through from farther off, use wider holes, a texture whose prefix carves less, or no height map.
 
 **What is not supported:**
 

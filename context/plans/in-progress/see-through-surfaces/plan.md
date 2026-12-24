@@ -194,6 +194,7 @@ The first stride is built, merged with `main`, reviewed to no new finding, and t
 - Offer the co-op playtest once the playtest map runs.
 - `telemetry_run`'s two tests launch a window and time out on a sleeping display. Rerun them with the display awake.
 - The owner asked during the playtest for a longer Surface Depth range, then for named levels: Off, Low, Medium, High (default), Very High and Ultra, at 1, 1.5, 2.5, 4.5 and 7.5 times each material's fade distance. It is built, outside this brief's rows. The High default is open: far, fine texture picks up dark specks past 1, and at Very High and Ultra regular tile on a far wall turns into curved bands. The owner has yet to judge either in motion. If they bother, start the LOD fade earlier rather than shorten the range; that is a shader edit and needs the Mac register screen.
+- Cutout and translucent textures have no distance fade, at any level: `TextureMaterial::surface_depth` gives them a fade distance no view reaches, so only the LOD fade flattens them. The owner saw holes pop on the catwalk. Fading relief slides a hole's walls aside, so a whole hole opens at once, at a distance that varies with gap, depth and slant. Holes that open a few metres ahead as you walk are the walls themselves, not a fade; a shallower `grate` carve or wider holes would move that.
 - `POSTRETRO_SEE_THROUGH_BASELINE_DIR` is `target/see-through-baseline`. Never delete it: it holds the pre-change baselines.
 
 ## Tasks

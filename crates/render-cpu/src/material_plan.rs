@@ -161,9 +161,9 @@ mod material_uniform_tests {
     use super::*;
     use crate::surface_depth::{
         SURFACE_DEPTH_HAS_DEPTH_BIT, SurfaceDepthQuality, SurfaceDepthTier, SurfaceDepthUniform,
-        SurfaceRelief, SurfaceReliefLevels, surface_height_quantize,
+        SurfaceRelief, SurfaceReliefLevels, surface_depth_distance_fade, surface_height_quantize,
     };
-    use postretro_render_data::material::{Material, SurfaceDepth};
+    use postretro_render_data::material::{Material, SurfaceDepth, TextureMaterial};
 
     fn f32_at(bytes: &[u8; MATERIAL_UNIFORM_SIZE], offset: usize) -> f32 {
         f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
@@ -449,6 +449,32 @@ mod material_uniform_tests {
             assert_eq!(f32_at(&bytes, 20), fade * range, "range {range}");
             assert_eq!(bytes[..20], authored[..20], "range {range}");
             assert_eq!(bytes[24..], authored[24..], "range {range}");
+        }
+    }
+
+    // Every level leaves a see-through texture whole at any distance a view
+    // reaches, and the fade stays a number: the shader divides by a fraction of
+    // the uploaded distance.
+    #[test]
+    fn no_range_brings_a_see_through_texture_into_its_distance_fade() {
+        let plan = MaterialUniformPlan {
+            surface_depth: TextureMaterial {
+                material: Material::Grate,
+                cutout: true,
+                ..TextureMaterial::DEFAULT
+            }
+            .surface_depth(),
+            ..MaterialUniformPlan::new(Material::Grate, 0.0, true, 11, STONES)
+        };
+        for range in [0.25, 1.0, 7.5] {
+            let bytes = plan.uniform_bytes(at_range(SurfaceDepthQuality::On, range));
+            for distance in [0.0, 100.0, 10_000.0] {
+                assert_eq!(
+                    surface_depth_distance_fade(distance, f32_at(&bytes, 20)),
+                    1.0,
+                    "range {range}, {distance} m"
+                );
+            }
         }
     }
 

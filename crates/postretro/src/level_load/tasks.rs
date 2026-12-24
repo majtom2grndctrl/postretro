@@ -88,10 +88,12 @@ pub(crate) fn level_texture_materials(
                     "[Material] Unknown prefix '{prefix}' in texture '{name}' — using default material",
                 );
             }
+            let class = surface_classes.texture(index).class();
             TextureMaterial {
                 material,
                 emissive_strength: emissive.texture_strength(index),
-                translucent: surface_classes.texture(index).class() == SurfaceClass::Translucent,
+                cutout: class == SurfaceClass::Cutout,
+                translucent: class == SurfaceClass::Translucent,
             }
         })
         .collect()
@@ -275,9 +277,9 @@ mod material_table_tests {
     use super::level_texture_materials;
 
     // The class is the level's, never the name's: `glass_` alone blends
-    // nothing, and a translucent texture may wear any prefix.
+    // nothing, and a see-through texture may wear any prefix.
     #[test]
-    fn a_texture_is_translucent_only_where_its_class_record_says_so() {
+    fn a_texture_is_see_through_only_where_its_class_record_says_so() {
         let names = ["glass_pane", "glass_shop", "metal_mesh", "metal_gel"].map(str::to_owned);
         let textures = [
             SurfaceClass::Opaque,
@@ -294,6 +296,8 @@ mod material_table_tests {
         );
         let translucent: Vec<bool> = materials.iter().map(|m| m.translucent).collect();
         assert_eq!(translucent, [false, true, false, true]);
+        let cutout: Vec<bool> = materials.iter().map(|m| m.cutout).collect();
+        assert_eq!(cutout, [false, false, true, false]);
     }
 
     // The `neon` prefix retired: a name still carrying it is an unknown prefix

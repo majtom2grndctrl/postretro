@@ -609,6 +609,7 @@ pub(super) fn set_room_bucket_material(
     let mut texture_material = TextureMaterial {
         material: material.material,
         emissive_strength: 0.0,
+        cutout: renderer.level().bucket_is_cutout(bucket as u32),
         translucent: renderer.level().bucket_is_translucent(bucket as u32),
     };
     if let Some((glow, strength)) = material.glow {

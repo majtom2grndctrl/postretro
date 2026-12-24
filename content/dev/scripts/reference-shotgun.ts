@@ -26,8 +26,8 @@ export const referenceShotgunEntity = defineEntity({
           scale: { damage: activation.charge.times(2).plus(1) },
         })],
       },
-      // Its blue panels face the player, so they show that blast charging: dim
-      // at rest, and at full charge as bright as the model authored them.
+      // Its green lamp and blue panels face the player, so they show that blast
+      // charging: dim at rest, and at full charge as bright as authored.
       glow: glow.byCharge({
         idle: { strength: 0.05 },
         full: { strength: 1 },

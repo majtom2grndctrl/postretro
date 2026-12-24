@@ -44,7 +44,12 @@ impl VisualHeats {
     }
 
     /// Heat ÷ `hot_at` at `now`. A weapon never seen to fire is cold.
-    pub(super) fn fraction(&self, weapon: (EntityId, NameId), tuning: VisualHeat, now: f64) -> f32 {
+    pub(super) fn share_of_hot(
+        &self,
+        weapon: (EntityId, NameId),
+        tuning: VisualHeat,
+        now: f64,
+    ) -> f32 {
         (self.heat(weapon, tuning, now) / f64::from(tuning.hot_at)) as f32
     }
 

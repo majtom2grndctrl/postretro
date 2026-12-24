@@ -67,8 +67,9 @@ someone holding the previous version's bundle takes.
 - Animated glow on an entity's model. A `glow` on an entity's mesh, on one of its
   animation states, on a weapon or on a projectile's model pulses, flickers or
   follows a curve you write, with an optional tint. A weapon's glow can follow
-  its heat, held charge or cell, and `followGlow` makes a projectile's light
-  follow its body. The photosensitivity limiter covers all of it. See "Model
+  its heat, held charge or cell. One with no `heat` resource can still warm as it
+  fires, with `visualHeat`. `followGlow` makes a projectile's light follow its
+  body. The photosensitivity limiter covers all of it. See "Model
   glow" in `docs/scripting-reference.md`. A capture scene's `model_glow` key
   stands in for a script's glow on placed props; see `docs/agent-runs.md`.
 - The first-person weapon moves. It lowers and raises on a switch, and lowers

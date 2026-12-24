@@ -340,7 +340,7 @@ impl ModelGlow {
         if let UnchargedGlow::ByVisualHeat { visual_heat, .. } = &glow.uncharged {
             let fraction = self
                 .heats
-                .fraction((holder, weapon), *visual_heat, frame.anim_time);
+                .share_of_hot((holder, weapon), *visual_heat, frame.anim_time);
             return WeaponGlowReading {
                 heat: Some(WeaponHeatReading {
                     fraction,

@@ -155,26 +155,29 @@ Record test counts. A filter matching nothing prints `0 passed` and exits `ok`.
 
 ## Results
 
-At `b54ccaa5d`, Windows, GTX 1660 Super, 2026-12-24.
+At `70bfa43fd`, Windows, GTX 1660 Super, 2026-12-24. One function was renamed after the full suite ran, and the engine crate's tests were run again on it.
 
 | Row | Result |
 |---|---|
-| 1, 2, 3: tests | Pass. Full suite with the capture feature, less the `postretro-cli` crate: 21,377 passed, 3 failed, 221 ignored. None of the three is this branch's: `smooth_specular_matches_the_frozen_pre_change_function` fails on `main`, and two `xtask` `mover_shot_gates` tests fail on mixed Windows path separators |
-| 2: `dx12_fxc`, `pipeline_budget` | Passed at `fe0be989a`, limits unedited. The `dx12_fxc` tests are ignored by default and were not rerun after |
+| 1, 2, 3: tests | Pass. Full suite with the capture feature, less the `postretro-cli` crate: 21,460 passed, 3 failed, 221 ignored. Three network delay tests failed while other suites ran beside them, and passed alone. None of the three failures is this branch's: `smooth_specular_matches_the_frozen_pre_change_function` fails on `main`, and two `xtask` `mover_shot_gates` tests fail on mixed Windows path separators |
+| 2: `dx12_fxc`, `pipeline_budget` | Pass, limits unedited |
 | 2: retired keys | Only the warning and its test |
 | 3: rocket | Limiter off, the swing is 0.864, within 0.01 of the old pulse. Limiter on, 0.792: about 8% softer |
 | 1–3: layering | Pass |
+| Decisions 9, 10: visual heat and charge | Pass. The plasma vents reach 0.405 after 8 bolts and 0.663 after 20, and full in a 2 s charge. The limiter does not change the climb or the fade noticeably; on a full-charge release the drop takes about 0.2 s |
 | 4: capture | Looked at. Two warriors pulse out of phase. The shotgun and the rifle, posed as a player holds them, show their charge and heat |
 
 Preflight: fmt, clippy, the release check, the crate graph and both reducers pass. `postretro-cli`'s tests do not compile on Windows, on `main` as here.
 
 Changed while building:
 
+- After the first full run, reviews and the owner's playtests added decisions 9 and 10, held-over readings, one glow clock across directional variants, one red-flash rule for every limited value, and volumes judged by shown luminance.
+- The dedicated digest test went: `digest_ignores_declared_entity_descriptor_lanes` covers that row.
 - A following light was first judged at strength 1. It is now judged at its glow's own peak, so no light is capped.
 - The charge demo moved from the pistol to the shotgun, and the heat demo from the SMG to the rifle. Almost none of the first pair's glow faces the player.
 - The rocket's smoke is fuller, spreads wider and swells sooner, and the reference pistol and rocket carry more reserve ammo. The owner asked for both.
 
-Not verified: the manual rows below the acceptance table, a real host and client session, the Mac's AMD GPU, the Luau type checker, and `sdk-check`.
+The owner played the rifle's heat glow and the vents' charge glow. Not verified: the other manual rows below the acceptance table, the vents' final build-up, a real host and client session, the Mac's AMD GPU, the Luau type checker, and `sdk-check`.
 
 ## Non-goals
 
@@ -183,7 +186,7 @@ Not verified: the manual rows below the acceptance table, a real host and client
 - Separate glow for parts of one model. Every shipped weapon has one material.
 - Glow that lights the world, apart from `followGlow`.
 - Glow on ghosts, which draw unlit.
-- The limiter gaps `E23--photosensitivity-source-floor` owns: colour strobes of equal luminance, a following light's dim swings, budgets shared across sources, and a strobe made by swapping weapons.
+- The limiter gaps `E23--photosensitivity-source-floor` owns: dim saturated red (which `main` limited on volumes), colour strobes of equal luminance, a following light's dim swings, budgets shared across sources, and a strobe made by swapping weapons.
 
 ## Open questions
 

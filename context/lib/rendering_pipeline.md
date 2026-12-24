@@ -1175,6 +1175,35 @@ An unset `POSTRETRO_SH_STREAMING` is capture's own default, never the player
 default `async`; a named `async` is refused, and `off` loads whole where the
 bake carries the bodies (`build_pipeline.md` §PRL section IDs).
 
+**Scripted-run video.** *(Decided, not yet built.)* A headless scripted run records
+part of itself as video, so an agent or the owner can check motion: flicker,
+popping, trails. Video and scripted stills share one capture path and one
+presentation step.
+
+- **Tick time, never wall time.** A frame's place in the video follows from its
+  tick, so slow drawing neither drops nor repeats one.
+- **A slow take is the same take.** Slow motion draws a whole number of frames per
+  tick (owner, 2026-12-24). State still steps once per tick. A frame between ticks
+  writes nothing that the simulation, the dump or a later tick's presentation
+  reads. Stepping presentation several times a tick is simpler, but it plays out a
+  different event.
+- **Slow motion may differ from play** (owner, 2026-12-24). Everything that moves
+  takes its place between its two tick poses, sprite projectiles included
+  (`entity_model.md` §5). Teleports, respawns and hard animation switches stay
+  cuts. The renderer's own fades follow time through the slow span.
+- **The camera only looks.** It sits at the player's eye, stands still, or flies a
+  path free of pawn, gravity and collision. Neither the simulation nor the dump
+  reads it.
+- **Agents read images, not video.** A take can write a labelled contact sheet,
+  which needs no outside program.
+- **Encoding is the user's own `ffmpeg`.** The engine links no encoder and no
+  bundle ships one, which avoids a C++ dependency, a patent question and
+  redistribution duties. A launch flag names the program. A runspec cannot, so a
+  shared runspec never chooses a program to run.
+- **Determinism ends at the frames.** On one adapter with settled streaming, two
+  runs give the same frames and the same sheet. The encoded file varies with the
+  `ffmpeg` version.
+
 **Capture measurement.** An optional measurement mode prepares the same static
 capture scene once, warms it up, then renders repeated samples without PNG readback in the
 timed loop. CPU samples cover completed GPU work through a renderer-owned submit/wait

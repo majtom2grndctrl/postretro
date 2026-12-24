@@ -57,17 +57,17 @@ export const referencePlasmaBoltEntity = defineEntity({
       resolution: "projectile",
       viewmodel: PLASMA_RIFLE_MODEL,
       placement: plasmaRiflePlacement,
-      // The top vents. A whole cell of twenty bolts warms them to 66%, two
-      // fifths of that in the first five, and they fade over a second and a
-      // half. A held charge brings them from wherever they stand to full; the
-      // shot it fires warms them as one bolt does.
+      // The top vents. Bolts warm them slowly at first: a fifth of the way after
+      // eight, full at fourteen of the cell's twenty. They hold for half a
+      // second, then fade over three. A held charge brings them from wherever
+      // they stand to brighter than firing can.
       glow: glow.byCharge({
         idle: glow.byHeat({
           cold: { strength: 0 },
-          hot: { strength: 0.7 },
-          visualHeat: { heatPerShot: 3.125, hotAt: 100, coolPerSecond: 42, coolDelayMs: 250, easing: "easeOut" },
+          hot: { strength: 1.0 },
+          visualHeat: { heatPerShot: 7.5, hotAt: 100, coolPerSecond: 33, coolDelayMs: 500, easing: "easeIn" },
         }),
-        full: { strength: 1 },
+        full: { strength: 1.33 },
       }),
       muzzleOffset: [0.0, 0.372, -0.984],
       // The reference cell weapon: twenty bolts from a full cell, then a dry

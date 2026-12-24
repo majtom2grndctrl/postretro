@@ -26,13 +26,13 @@ Owner, 2026-12-23, unless marked *session*.
 9. **`byHeat` can run on visual heat** (owner, 2026-12-24). A weapon with no heat resource may state its own in the glow, so an ammo gun warms as it fires and cools when it stops. No new builder: it is the heat idea modders know.
    - Presentation only. It never gates a shot, and nothing in gameplay, scripts or the HUD reads it.
    - Each shot adds `heatPerShot`, up to `hotAt`. A burst of three is three shots; one shot of many pellets is one. After `coolDelayMs` with no shot it falls by `coolPerSecond`. It cools in hand or put away.
-   - The fraction is heat ÷ `hotAt`, shaped by an optional `easing` (owner, 2026-12-24: the plasma vents should build slowly, half of it early). It takes the engine's existing easing words and curves; absent is `linear`. It shapes cooling as well as warming, since it maps the heat and keeps no history.
+   - The fraction is heat ÷ `hotAt`, shaped by an optional `easing` (owner, 2026-12-24, to shape how the plasma vents build). It takes the engine's existing easing words and curves; absent is `linear`. It shapes cooling as well as warming, since it maps the heat and keeps no history.
    - Nothing overheats, so `overheated` beside `visualHeat` is rejected.
    - A shot counts once, whatever prediction, replay or reconciliation does to it.
    - It answers for every holder whose shots this machine already observes. Where no signal carries them, the glow shows rest. No wire change is made for it.
    - A client knows a remote holder's shot but not its weapon, so it warms the one drawn in that holder's hand. Where that is ambiguous, the glow shows rest.
    - The reference rifle is the first consumer; the weapons that spread it inherit the glow.
-10. **A charge can build on another glow** (owner's ask, 2026-12-24: plasma vents glow to about 70% as the gun fires, and to 100% as it charges). `byCharge.idle` takes a level, or any other weapon glow. No new name.
+10. **A charge can build on another glow** (owner's ask, 2026-12-24: plasma vents glow as the gun fires, and brighter as it charges). `byCharge.idle` takes a level, or any other weapon glow. No new name.
    - With no charge held the weapon shows `idle` as that glow stands. A held charge blends strength and colour from there to `full`, so a warm gun charges up from warm.
    - The inner glow keeps its own rules: its resource or `visualHeat`, its latch, its clock, its held-over reading. `byCharge` inside `idle` is rejected; it would follow one charge twice.
    - `full` stays a level, as do the ends of `byHeat` and `byCell`: nothing needs more.
@@ -164,7 +164,7 @@ At `70bfa43fd`, Windows, GTX 1660 Super, 2026-12-24. One function was renamed af
 | 2: retired keys | Only the warning and its test |
 | 3: rocket | Limiter off, the swing is 0.864, within 0.01 of the old pulse. Limiter on, 0.792: about 8% softer |
 | 1–3: layering | Pass |
-| Decisions 9, 10: visual heat and charge | Pass. The plasma vents reach 0.405 after 8 bolts and 0.663 after 20, and full in a 2 s charge. The limiter does not change the climb or the fade noticeably; on a full-charge release the drop takes about 0.2 s |
+| Decisions 9, 10: visual heat and charge | Pass. The plasma vents, on the owner's own numbers, reach 0.216 after 8 bolts and 1 after 14, and 1.33 in a 2 s charge. With the limiter on, each of the last bolts' jumps takes up to 0.05 s and a full-charge release up to a third of a second; the fade is unchanged |
 | 4: capture | Looked at. Two warriors pulse out of phase. The shotgun and the rifle, posed as a player holds them, show their charge and heat |
 
 Preflight: fmt, clippy, the release check, the crate graph and both reducers pass. `postretro-cli`'s tests do not compile on Windows, on `main` as here.
@@ -177,7 +177,7 @@ Changed while building:
 - The charge demo moved from the pistol to the shotgun, and the heat demo from the SMG to the rifle. Almost none of the first pair's glow faces the player.
 - The rocket's smoke is fuller, spreads wider and swells sooner, and the reference pistol and rocket carry more reserve ammo. The owner asked for both.
 
-The owner played the rifle's heat glow and the vents' charge glow. Not verified: the other manual rows below the acceptance table, the vents' final build-up, a real host and client session, the Mac's AMD GPU, the Luau type checker, and `sdk-check`.
+The owner played the rifle's heat glow, and tuned the vents' build-up and charge glow in play. The full suite ran before that tuning; the engine crate's tests ran again after it. Not verified: the other manual rows below the acceptance table, a real host and client session, the Mac's AMD GPU, the Luau type checker, and `sdk-check`.
 
 ## Non-goals
 

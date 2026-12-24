@@ -15,11 +15,14 @@ use super::visual_heat_tests::shot;
 const PLASMA: &str = "reference_plasma_bolt";
 /// The primary's recovery.
 const BOLT_GAP: f64 = 0.13;
-/// Bolts in a full cell.
+/// Bolts in a full cell. The fourteenth brings the vents to full heat.
 const FULL_BURST: u32 = 20;
 /// The secondary's full charge, in seconds and in fixed ticks.
 const CHARGE_S: f64 = 2.0;
 const CHARGE_TICKS: u32 = 120;
+
+/// The vents at full charge, brighter than any firing makes them.
+const FULL_CHARGE: f64 = 1.33;
 
 /// Scripted time is met by the first frame at or past it.
 const EPSILON: f64 = 1e-9;
@@ -61,7 +64,7 @@ fn play(hz: u32, limited: bool, bolts: u32, charges: bool) -> Vec<Frame> {
     let mut ticks = if charges { 0 } else { CHARGE_TICKS + 2 };
     let (mut fired, mut last_shot) = (0, None);
     let mut frames = vec![];
-    while stage.time < begun + charge_at + CHARGE_S + 1.0 {
+    while stage.time < begun + charge_at + CHARGE_S + 2.5 {
         let at = stage.time - begun;
         let mut shoots = false;
         if fired < bolts && at >= f64::from(fired) * BOLT_GAP - EPSILON {
@@ -113,26 +116,26 @@ fn the_dev_plasma_charges_from_the_heat_its_bolts_leave() {
         glow.uncharged,
         UnchargedGlow::ByVisualHeat {
             cold: level(0.0),
-            hot: level(0.7),
+            hot: level(1.0),
             visual_heat: VisualHeat {
-                heat_per_shot: 3.125,
+                heat_per_shot: 7.5,
                 hot_at: 100.0,
-                cool_per_second: 42.0,
-                cool_delay_ms: 250.0,
-                easing: PresentationEasing::EaseOut,
+                cool_per_second: 33.0,
+                cool_delay_ms: 500.0,
+                easing: PresentationEasing::EaseIn,
             },
         }
     );
-    assert_eq!(glow.full, Some(level(1.0)));
+    assert_eq!(glow.full, Some(level(FULL_CHARGE as f32)));
     // Both looks of the rifle have vents to light.
     for gltf in ["model.gltf", "exo_red.gltf"] {
         assert!(!weapon_source("rpg", gltf).is_dark(), "{gltf}");
     }
 }
 
-/// The vents' level at `heat`, a fraction of `hotAt`: a cubic ease-out to 0.7.
+/// The vents' level at `heat`, a fraction of `hotAt`: a cubic ease-in to 1.
 fn vents(heat: f64) -> f64 {
-    0.7 * (1.0 - (1.0 - heat).powi(3))
+    heat.powi(3)
 }
 
 #[track_caller]
@@ -153,7 +156,7 @@ fn level_at(frames: &[Frame], at: f64) -> f32 {
 // charge after it, follows the heat the shots left and the charge held over it.
 #[test]
 fn the_dev_plasma_follows_its_shots_and_its_charge() {
-    let cooled = |heat: f64, since: f64| (heat - 0.42 * (since - 0.25).max(0.0)).max(0.0);
+    let cooled = |heat: f64, since: f64| (heat - 0.33 * (since - 0.5).max(0.0)).max(0.0);
     for (bolts, charges) in [
         (0, true),
         (8, false),
@@ -168,13 +171,13 @@ fn the_dev_plasma_follows_its_shots_and_its_charge() {
                 let before = index
                     .checked_sub(1)
                     .and_then(|before| Some(cooled(warmth, frames[before].since_shot? + DT)));
-                warmth = before.unwrap_or(0.0) + 0.031_25;
+                warmth = (before.unwrap_or(0.0) + 0.075).min(1.0);
             }
             let idle = vents(cooled(warmth, frame.since_shot.unwrap_or(0.0)));
             let charge = f64::from(frame.charge.unwrap_or(0.0));
             near(
                 frame.shown,
-                idle * (1.0 - charge) + charge,
+                idle * (1.0 - charge) + FULL_CHARGE * charge,
                 &format!("{bolts} bolts, charge {charges}, at {:.3}", frame.at),
             );
         }
@@ -182,27 +185,30 @@ fn the_dev_plasma_follows_its_shots_and_its_charge() {
 }
 
 #[test]
-fn the_dev_plasma_builds_slowly_over_a_whole_cell_and_fades() {
+fn the_dev_plasma_builds_late_in_a_cell_then_holds_and_fades() {
     let frames = play(60, false, FULL_BURST, false);
     let after = |bolts: u32| level_at(&frames, f64::from(bolts - 1) * BOLT_GAP);
-    near(after(5), 0.280, "after 5 bolts");
-    near(after(8), 0.405, "after 8 bolts");
-    near(after(20), 0.663, "after 20 bolts");
+    near(after(5), 0.0527, "after 5 bolts");
+    near(after(8), 0.216, "after 8 bolts");
+    near(after(12), 0.729, "after 12 bolts");
+    assert_eq!(after(14), 1.0, "after 14 bolts");
+    assert_eq!(after(20), 1.0, "after 20 bolts");
     let last_shot = 19.0 * BOLT_GAP;
-    near(level_at(&frames, last_shot + 0.25), 0.663, "before cooling");
-    assert!(level_at(&frames, last_shot + 1.65) > 0.0, "still fading");
-    assert_eq!(level_at(&frames, last_shot + 1.8), 0.0, "faded");
+    near(level_at(&frames, last_shot + 0.5), 1.0, "before cooling");
+    near(level_at(&frames, last_shot + 1.5), 0.3008, "cooling");
+    assert!(level_at(&frames, last_shot + 3.4) > 0.0, "still fading");
+    assert_eq!(level_at(&frames, last_shot + 3.6), 0.0, "faded");
 }
 
-// The heat goes on cooling under a charge. After a short burst the vents dim a
-// little while the charge is young; after a full cell they hold near 0.7, then
-// climb. The shot leaves one bolt's heat, however warm the charge began.
+// The heat goes on cooling under a charge. After a full cell the vents dip a
+// little before they climb. The shot adds one bolt's heat to what is left, so a
+// charge that began hot leaves them faintly lit.
 #[test]
 fn the_dev_plasma_charges_from_cold_and_from_warm() {
-    for (bolts, begins, early, half_way) in [
-        (0, 0.0, 0.25, 0.5),
-        (8, 0.405, 0.378, 0.5),
-        (FULL_BURST, 0.663, 0.698, 0.709),
+    for (bolts, begins, early, half_way, after_shot) in [
+        (0, 0.0, 0.3325, 0.665, 0.0004),
+        (8, 0.216, 0.4614, 0.6949, 0.0022),
+        (FULL_BURST, 1.0, 0.9992, 0.9177, 0.154),
     ] {
         let frames = play(60, false, bolts, true);
         let what = |moment: &str| format!("after {bolts} bolts, {moment}");
@@ -219,8 +225,9 @@ fn the_dev_plasma_charges_from_cold_and_from_warm() {
         let released = frames.iter().rposition(|frame| frame.charge.is_some());
         let released = released.unwrap() + 1;
         assert!(frames[released].at > charge_at + CHARGE_S);
-        near(frames[released - 1].shown, 1.0, &what("at full charge"));
-        near(frames[released].shown, 0.0636, &what("as it fires"));
+        let at_full = frames[released - 1].shown;
+        near(at_full, FULL_CHARGE, &what("at full charge"));
+        near(frames[released].shown, after_shot, &what("as it fires"));
         assert_eq!(frames.last().unwrap().shown, 0.0, "{}", what("cooled"));
     }
 }
@@ -255,12 +262,17 @@ fn the_dev_plasma_glows_within_the_flash_limit() {
             let transitions = worst_transitions_at(&steps, dt);
             let what = format!("{hz} Hz, {bolts} bolts, charge {charges}");
             assert!(transitions <= 6, "{what}: {transitions} transitions");
-            // Only the release visibly takes its time: a fall no limited glow
-            // may make at once.
-            assert!(warming.0 < 0.06, "{what}: {warming:?} while warming");
+            // The limiter moves a glow by 4 a second at most. The steepest bolt
+            // adds 0.2, so it lands in 0.05 s, well before the next one. All the
+            // bolts together add 1, and the release takes off 1.33 at most.
+            assert!(warming.0 < 0.2, "{what}: {warming:?} while warming");
+            assert!(warming.1 < 1.0 / 4.0, "{what}: {warming:?} while warming");
             assert!(charging.0 < 1e-3, "{what}: {charging:?} while charging");
             if charges {
-                assert!(after.1 < 0.25, "{what}: {after:?} after the release");
+                assert!(
+                    after.1 < FULL_CHARGE / 4.0,
+                    "{what}: {after:?} after the release"
+                );
             } else {
                 assert!(after.0 < 1e-3, "{what}: {after:?} while fading");
             }

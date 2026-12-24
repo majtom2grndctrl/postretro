@@ -14,7 +14,7 @@ use crate::map::carried_lights::carried_lights;
 use crate::map::exact::{Solid, Unsound};
 use crate::map::fgd::did_you_mean;
 use crate::map::index::Index;
-use crate::map::query::diff::textures::{Lookup, TextureSizes, textures_folder};
+use crate::map::query::diff::textures::{Lookup, TextureSizes, is_built, textures_folder};
 use crate::map::select::suggest::close_matches;
 use crate::map::view::{ObjectId, Owner, View};
 
@@ -30,6 +30,9 @@ const DRAWN: [&str; 5] = [
 
 /// Of those, the ones whose brushes are part of the world's solid.
 const STATIC: [&str; 3] = ["func_group", "light_area", "switch"];
+
+/// Lights drawn as the game runs, which the build keeps wherever they are.
+const DYNAMIC_LIGHTS: [&str; 2] = ["light_dynamic", "light_dynamic_spot"];
 
 /// How deep a light must lie to count as inside, in map units: the
 /// compiler's slack, a millimetre. A light flush with a wall is no fault.
@@ -109,17 +112,26 @@ pub(super) fn textures(index: &Index<'_>, file: &Path, findings: &mut Findings) 
     }
     let sizes = TextureSizes::for_map(file);
     for (texture, faces) in faces {
-        let message = match lookup(&sizes, texture) {
+        let message = match sizes.built(texture) {
             Lookup::Found(_) => continue,
-            Lookup::Missing => {
-                let close = close_matches(texture, sizes.names());
-                let mend = did_you_mean(&close)
-                    .unwrap_or_else(|| "retexture these faces, or add the file".to_string());
-                format!(
-                    "texture `{texture}` has no PNG a face can use under {}; {mend}",
-                    folder.display()
-                )
-            }
+            Lookup::Missing => match sizes.file(texture) {
+                Some(path) => format!(
+                    "the build finds no texture `{texture}`: it reads \
+                     `textures/<folder>/<name>.png`, one folder deep; move {} there and \
+                     `rename-texture`",
+                    path.display()
+                ),
+                None => {
+                    let usable = |name: &&str| is_built(name) && sizes.knows(name);
+                    let close = close_matches(texture, sizes.names().filter(usable));
+                    let mend = did_you_mean(&close)
+                        .unwrap_or_else(|| "retexture these faces, or add the file".to_string());
+                    format!(
+                        "texture `{texture}` has no PNG under {}; {mend}",
+                        folder.display()
+                    )
+                }
+            },
             Lookup::Unreadable(path) => format!(
                 "texture `{texture}`: {} cannot be read as a PNG",
                 path.display()
@@ -129,17 +141,6 @@ pub(super) fn textures(index: &Index<'_>, file: &Path, findings: &mut Findings) 
             findings.add(Rule::MissingTexture, object, message.clone());
         }
     }
-}
-
-/// What the compiler finds for `texture`, which reads three spellings
-/// TrenchBroom does not: backslashes, and a leading `textures/`.
-fn lookup(sizes: &TextureSizes, texture: &str) -> Lookup {
-    let as_written = sizes.lookup(texture);
-    if as_written != Lookup::Missing {
-        return as_written;
-    }
-    let plain = texture.to_lowercase().replace('\\', "/");
-    sizes.lookup(plain.strip_prefix("textures/").unwrap_or(&plain))
 }
 
 /// `faces`, in view order, with a brush standing for its faces where all of
@@ -192,11 +193,16 @@ pub(super) fn buried_lights(index: &Index<'_>, findings: &mut Findings) {
         }
     }
     for (light, brush) in buried {
+        let effect = if DYNAMIC_LIGHTS.contains(&view.entity(light).classname()) {
+            "it shines through the brush and casts no shadow"
+        } else {
+            "the build drops it and it lights nothing"
+        };
         findings.add(
             Rule::BuriedLight,
             ObjectId::Entity(light),
             format!(
-                "the light lies inside {}, so it lights nothing; `move` it into the open",
+                "the light lies inside {}, so {effect}; `move` it into the open",
                 index.shell_descriptor(ObjectId::Brush(brush))
             ),
         );

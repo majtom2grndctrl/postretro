@@ -70,6 +70,13 @@ pub(super) fn check(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         return Err(usage("check takes a map or a directory and no selection"));
     }
     let input = loaded(&path, true)?;
+    // Nothing checked must not read as nothing wrong.
+    if input.maps.is_empty() {
+        return Err(Refusal::failure(
+            Some(path),
+            Failure::Input("no map in this directory".to_string()),
+        ));
+    }
     let compiler = prl_build::resolve(args, seams);
     let ask = |map: &Loaded, view: &View<'_>| match &compiler {
         Ok(prl_build) => prl_build::run(prl_build, map, view, &[], "check")
@@ -270,7 +277,7 @@ fn own_rules(
     brushes::solids(view, findings);
     brushes::textures(index, file, findings);
     brushes::buried_lights(index, findings);
-    containers::containers(view, findings);
+    containers::containers(view, definitions, findings);
     containers::linked_copies(view, definitions, findings);
 }
 

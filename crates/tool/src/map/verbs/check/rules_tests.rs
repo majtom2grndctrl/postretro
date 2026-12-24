@@ -14,6 +14,7 @@ use super::tests::{
 use crate::map::test_maps::{cuboid, plain, planes_brush};
 use crate::map::verbs::edit::link_fixture::{about, mirror, quarter, rooms};
 use crate::map::verbs::edit::linked_inner_tests::turned_far;
+use crate::map::verbs::edit::moves_tests::write_png;
 
 fn rules(text: &str) -> Vec<Rule> {
     let found = found(text, &(vec![], sealed));
@@ -163,12 +164,166 @@ fn a_map_outside_a_content_tree_gets_one_finding_for_its_textures() {
     );
 
     let bench = Bench::new(&on_floor(&[]));
-    bench.write("textures/wall.png", "no picture");
+    bench.write("textures/kit/wall.png", "no picture");
     let found = of(bench.check(&(vec![], sealed)));
     let [(Rule::MissingTexture, _, message)] = &found[..] else {
         panic!("{found:#?}");
     };
     assert!(message.contains("cannot be read as a PNG"), "{message}");
+}
+
+/// The build reads one folder under `textures/`, no more and no fewer, and
+/// the names TrenchBroom hides as well.
+#[test]
+fn a_texture_is_missing_where_the_build_does_not_find_it() {
+    let of_texture = |texture: &str| {
+        let brush = plain([64.0; 3], [128.0; 3]).replace("wall", texture);
+        let bench = Bench::new(&world(&[brush], &[]));
+        for file in ["bare", "trim/deep/low", "trim/cap_n"] {
+            let file = bench.root.path().join(format!("textures/{file}.png"));
+            write_png(&file, 64, 64);
+        }
+        of(bench.check(&(vec![], sealed)))
+    };
+    for lost in ["bare", "trim/deep/low"] {
+        let found = of_texture(lost);
+        let [(Rule::MissingTexture, _, message)] = &found[..] else {
+            panic!("{lost}: {found:#?}");
+        };
+        assert!(message.contains("one folder deep; move "), "{message}");
+    }
+    assert_eq!(of_texture("trim/cap_n"), []);
+    // A name offered in its place is one a face can use.
+    let found = of_texture("trim/cap_m");
+    assert!(found[0].2.contains("did you mean `trim/cap`"), "{found:#?}");
+    assert!(!found[0].2.contains("cap_n"), "{found:#?}");
+}
+
+/// A map may hold a number the build reads and no edit would write.
+#[test]
+fn a_value_the_build_reads_is_no_error() {
+    let lamp = [
+        ("light", "300.0"),
+        ("_falloff_range", " 512.0"),
+        ("_color", "+255 0 0"),
+    ];
+    let mover = |poses| {
+        let keys = [("name", "lift"), ("light_poses", poses)];
+        brushes("kinematic_mover", &keys, plain([0.0; 3], [32.0; 3]))
+    };
+    let spawner = |count| {
+        let keys = [("archetype", "grunt"), ("count", count)];
+        point("entity_spawner", "32 32 32", &keys)
+    };
+    let fine = [
+        point("light", "64 32 32", &lamp),
+        mover(" 4"),
+        spawner("+2"),
+    ];
+    assert_eq!(rules(&on_floor(&fine)), []);
+    for wrong in [
+        // These readers take no decimal, and the engine's no space.
+        mover("4.0"),
+        spawner("2.0"),
+        spawner(" 2"),
+        light("64 32 32", &[("style", "1.5")]),
+        light("64 32 32", &[("_color", "256 0 0")]),
+    ] {
+        assert_eq!(
+            rules(&on_floor(std::slice::from_ref(&wrong))),
+            [Rule::Value],
+            "{wrong}"
+        );
+    }
+}
+
+/// A command reaches movers by tag, and a mover finds its path by name.
+#[test]
+fn a_name_where_a_key_reads_tags_reaches_nothing() {
+    let trigger = |tag| {
+        let keys = [("target_tag", tag), ("command", "start")];
+        brushes("trigger_volume", &keys, plain([0.0; 3], [32.0; 3]))
+    };
+    let mover = |path| {
+        let keys = [("name", "lift"), ("_tags", "elev"), ("path", path)];
+        brushes("kinematic_mover", &keys, plain([64.0; 3], [96.0; 3]))
+    };
+    let stop = |keys: &[(&str, &str)]| point("kinematic_waypoint", "80 80 80", keys);
+    let map = |tag, path| {
+        let stop = stop(&[("name", "top"), ("_tags", "stops")]);
+        found(
+            &on_floor(&[trigger(tag), mover(path), stop]),
+            &(vec![], sealed),
+        )
+    };
+    assert_eq!(
+        map("elev", "top")
+            .iter()
+            .filter(|(rule, ..)| *rule == Rule::DanglingReference)
+            .count(),
+        0
+    );
+    for (tag, path, mend) in [
+        ("lift", "top", "add it to that one's `_tags`"),
+        ("elev", "stops", "set its `name`"),
+        // Never a name that would not reach it either.
+        ("lfit", "top", "name the object it should reach"),
+        ("elv", "top", "did you mean `elev`"),
+    ] {
+        let found = map(tag, path);
+        let dangling = found
+            .iter()
+            .find(|(rule, ..)| *rule == Rule::DanglingReference);
+        let (.., message) = dangling.unwrap_or_else(|| panic!("{tag} {path}: {found:#?}"));
+        assert!(message.contains(mend), "{message}");
+    }
+}
+
+/// The build makes no fog of either, so neither takes a place under the cap.
+#[test]
+fn fog_with_no_shape_counts_against_no_cap() {
+    let mut entities: Vec<String> = (0..MAX_FOG_VOLUMES)
+        .map(|at| point("fog_lamp", &format!("{} 32 32", 8 * at), &[]))
+        .collect();
+    entities.push(point("fog_volume", "32 64 32", &[]));
+    entities.push(brushes("fog_lamp", &[], plain([0.0; 3], [32.0; 3])));
+    assert!(!rules(&on_floor(&entities)).contains(&Rule::FogCap));
+}
+
+#[test]
+fn a_buried_light_says_what_it_does_there() {
+    let keys = [("light", "200"), ("_falloff_range", "256")];
+    for (class, effect) in [
+        ("light", "it lights nothing"),
+        ("light_dynamic", "it shines through the brush"),
+    ] {
+        let found = found(
+            &on_floor(&[point(class, "32 32 -8", &keys)]),
+            &(vec![], sealed),
+        );
+        let [(Rule::BuriedLight, _, message)] = &found[..] else {
+            panic!("{class}: {found:#?}");
+        };
+        assert!(message.contains(effect), "{message}");
+    }
+}
+
+/// A group of brushes alone has no entity to take the key.
+#[test]
+fn a_key_brushwork_keeps_goes_on_an_entity_made_of_it() {
+    for (key, mend) in [
+        ("_reflection_capture", "`add <map> func_group"),
+        ("speed", "put it on the entities inside"),
+    ] {
+        let found = found(
+            &on_floor(&[group("3", "hall", &[(key, "always")])]),
+            &(vec![], sealed),
+        );
+        let [(Rule::DroppedKey, _, message)] = &found[..] else {
+            panic!("{key}: {found:#?}");
+        };
+        assert!(message.contains(mend), "{message}");
+    }
 }
 
 #[test]

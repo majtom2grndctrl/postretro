@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use glam::DVec3;
+use postretro_level_compiler::format::quake_map::entity_origin::canonical_entity_origin;
 use postretro_level_compiler::map_format::DEFAULT_MAP_FORMAT;
 
 use super::brushes::is_static;
@@ -13,6 +14,11 @@ use super::finding::{Fault, Findings, Rule};
 use crate::map::document::Entity;
 use crate::map::verbs::prl_build::{Outcome, Report, Run, Seed, SeedOutcome, Source};
 use crate::map::view::{ObjectId, View};
+
+/// Point classes whose place loses nothing past the walls: a sun and an
+/// attack pool work from anywhere, and a waypoint is where a mover's origin
+/// goes, as a door that slides away does.
+const PLACELESS: [&str; 3] = ["light_sun", "ai_attack_pool", "kinematic_waypoint"];
 
 /// Slack on an origin the compiler prints to a thousandth of a metre.
 const PRINTED_EPSILON: f64 = 0.000_6;
@@ -51,8 +57,6 @@ pub(super) fn relay(view: &View<'_>, run: &Run, findings: &mut Findings) -> bool
 /// The entities the outside reaches, or that nothing could be tested.
 /// Whether any was.
 fn leaks(view: &View<'_>, report: &Report, findings: &mut Findings) -> bool {
-    // A waypoint is a place a mover's origin goes to, often past the walls:
-    // a door that slides away. Nothing stands there to be lost.
     let seeds: Vec<_> = report
         .seeds
         .iter()
@@ -60,7 +64,7 @@ fn leaks(view: &View<'_>, report: &Report, findings: &mut Findings) -> bool {
             Source::Entity(entity) => Some((entity, seed)),
             Source::From(_) => None,
         })
-        .filter(|(entity, _)| view.entity(*entity).classname() != "kinematic_waypoint")
+        .filter(|(entity, _)| !PLACELESS.contains(&view.entity(*entity).classname()))
         .collect();
     for (entity, seed) in &seeds {
         let message = match seed.outcome {
@@ -225,8 +229,12 @@ impl<'v, 'd> Words<'v, 'd> {
                     let entity = self.view.entity(at);
                     let is_class = entity.classname() == class
                         || class == "light" && entity.classname().starts_with("light");
-                    let gap = in_engine(held.origin?) - point;
-                    let near = gap.abs().max_element() <= PRINTED_EPSILON;
+                    let origin = held.origin?;
+                    // Some messages give the point the engine places it at.
+                    let placed = canonical_entity_origin(entity.classname(), origin);
+                    let near = [origin, placed]
+                        .iter()
+                        .any(|&at| (in_engine(at) - point).abs().max_element() <= PRINTED_EPSILON);
                     (is_class && near).then_some(ObjectId::Entity(at))
                 }));
             }

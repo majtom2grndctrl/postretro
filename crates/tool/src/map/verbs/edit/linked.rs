@@ -379,8 +379,8 @@ impl Links {
 
     /// Each link's instances that are no copies of the rest, with the link's
     /// id. One that only an undeclared class keeps from being proved is no
-    /// difference. A link inside another counts as any other here: it is judged, not
-    /// edited.
+    /// difference. A link inside another counts as any other here: it is
+    /// judged, not edited.
     pub(in crate::map::verbs) fn odd_copies(&self, document: &Document) -> Vec<OddCopy<'_>> {
         let mut found = Vec::new();
         for (at, link) in self.links.iter().enumerate() {

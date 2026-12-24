@@ -3,12 +3,15 @@
 //!
 //! See: context/lib/build_pipeline.md §Read surface
 
+use postretro_level_compiler::format::quake_map::light::is_light_classname;
 use postretro_level_format::fog_volumes::MAX_FOG_VOLUMES;
 
 use super::finding::{Fault, Findings, Rule};
 use crate::map::document::Entity;
 use crate::map::edit::facing::is_facing_key;
-use crate::map::fgd::{ClassUse, Definitions, ValueCheck, check_value, did_you_mean};
+use crate::map::fgd::{
+    ClassUse, Definitions, KeyDecl, KeyType, ValueCheck, check_value, did_you_mean,
+};
 use crate::map::query::stats::fog_volumes;
 use crate::map::view::{ObjectId, View};
 
@@ -104,7 +107,9 @@ pub(super) fn definitions(view: &View<'_>, definitions: &Definitions, findings: 
             if value.trim().is_empty() {
                 continue;
             }
-            if let ValueCheck::Refuse(reason) = check_value(decl, value) {
+            if let ValueCheck::Refuse(reason) = check_value(decl, value)
+                && !reads(class_use.name, decl, value)
+            {
                 findings.add_fault(
                     Rule::Value,
                     Some(object),
@@ -117,6 +122,33 @@ pub(super) fn definitions(view: &View<'_>, definitions: &Definitions, findings: 
                 );
             }
         }
+    }
+}
+
+/// Whether the build reads a value no edit would write. An edit takes one
+/// plain form; a map may hold another that works, and that is no fault.
+fn reads(class: &str, decl: &KeyDecl, value: &str) -> bool {
+    match decl.ty {
+        KeyType::Integer => {
+            // The engine reads a spawner's `count` with its spaces.
+            let number = if class == "entity_spawner" {
+                value
+            } else {
+                value.trim()
+            };
+            // A light's whole numbers may be written as decimals.
+            let is_light = is_light_classname(class) || class == "light_area";
+            number.parse::<i32>().is_ok()
+                || is_light
+                    && number
+                        .parse::<f32>()
+                        .is_ok_and(|number| number.is_finite() && number.fract() == 0.0)
+        }
+        KeyType::Color255 => {
+            let channels: Vec<_> = value.split_whitespace().map(str::parse::<u8>).collect();
+            channels.len() == 3 && channels.iter().all(Result::is_ok)
+        }
+        _ => false,
     }
 }
 

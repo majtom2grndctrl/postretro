@@ -603,12 +603,12 @@ Mend each error. Weigh each warning against the task: a warning can be meant, an
 | `not-solid` | error | A brush is no closed convex solid. |
 | `value` | error | A value its key's type does not take. |
 | `needed-key` | error | A key the engine needs is absent or blank: `archetype` and `count` on `entity_spawner`, `model` on `prop_mesh`, `weapon` on `projectile_trap`. Or a `player_spawn` has a blank `entity_class`. |
-| `missing-texture` | error | No PNG for a texture on a brush the build draws. |
+| `missing-texture` | error | The build finds no PNG for a texture on a brush it draws. It reads `textures/<folder>/<name>.png`, one folder deep. |
 | `fog-cap` | error | More fog volumes than the engine takes. |
 | `shared-id` | error | Groups or layers hold one `_tb_id`. |
 | `unknown-class` | warning | No FGD declares the class. |
 | `unknown-key` | warning | The class declares no such key. |
-| `dangling-reference` | warning | A key names an object, and nothing in the map has that `name` or tag. |
+| `dangling-reference` | warning | A key names an object, and nothing in the map answers to it: by `name`, or by tag for `target_tag`, `ghost_tags` and `member_tag`. |
 | `buried-light` | warning | A light stands inside a brush. |
 | `changed-copy` | warning | A copy in a linked group no longer matches the others. |
 | `scaled-copy` | warning | A copy in a linked group is scaled or sheared. |
@@ -618,7 +618,7 @@ Mend each error. Weigh each warning against the task: a warning can be meant, an
 | `unread-definitions` | warning | An FGD the project lists does not read. |
 | `compiler-warning` | warning | A warning of the compiler's, in its words, once with a count. |
 
-**What it does not test.** Errors in lighting, the texture bake and scripts show only in a full `prl-build`. `check` does not look up an archetype, weapon or model a script or catalog defines. It tests for leaks from the entities the map holds, so test a room with no entity in it with `leaks --from`. A `kinematic_waypoint` past the walls is no error here, since a door may slide out of sight; `leaks` still lists it.
+**What it does not test.** Errors in lighting, the texture bake and scripts show only in a full `prl-build`. `check` does not look up an archetype, weapon or model a script or catalog defines. It tests for leaks from the entities the map holds, so test a room with no entity in it with `leaks --from`. A `light_sun`, an `ai_attack_pool` or a `kinematic_waypoint` past the walls is no error here: the first two work from anywhere, and a door may slide out of sight. `leaks` still lists them.
 
 **The report.** Text prints a line for each finding, with up to four descriptors, then a line for each map with its counts. `--json` names every object: `findings` holds each finding's `file`, `rule`, `severity`, `objects`, `count` and `message`; `maps` holds each map's `file`, `errors`, `warnings`, `linked_groups`, `links` and `leaks_tested`. Match on `rule`, not on the message.
 
@@ -626,7 +626,7 @@ Mend each error. Weigh each warning against the task: a warning can be meant, an
 |---|---|
 | 0 | No finding, or warnings alone. |
 | 1 | An error. Refused: a `postretro.toml` above the map does not read. |
-| 2 | Bad arguments, or a map that cannot be read, which ends the run. The compiler could not be asked: no `prl-build`, one from another SDK, or a map saved while it read it. The findings that need no compiler still print, but the map is not checked until the compiler has read it. |
+| 2 | Bad arguments, a directory that holds no map, or a map that cannot be read, which ends the run. The compiler could not be asked: no `prl-build`, one from another SDK, or a map saved while it read it. The findings that need no compiler still print, but the map is not checked until the compiler has read it. |
 
 ## When a command is missing
 

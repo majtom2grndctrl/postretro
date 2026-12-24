@@ -21,7 +21,13 @@ const SPAWN: &str = "{\n\"classname\" \"player_spawn\"\n\"origin\" \"64 64 32\"\
 /// with a player in it as `room`.
 fn project(fixtures: &[&str]) -> Project {
     let project = Project::with(&[&["sealed"], fixtures].concat());
-    let textures = project.root.path().join("textures");
+    for entry in std::fs::read_dir(project.root.path().join("maps")).expect("the maps") {
+        // The compiler finds a texture one folder down, never a bare name.
+        let map = entry.expect("a map").path();
+        let text = std::fs::read_to_string(&map).expect("the map reads");
+        std::fs::write(&map, text.replace(") wall ", ") kit/wall ")).expect("writes");
+    }
+    let textures = project.root.path().join("textures/kit");
     std::fs::create_dir_all(&textures).expect("a folder");
     let file = std::fs::File::create(textures.join("wall.png")).expect("a png");
     let mut encoder = png::Encoder::new(file, 1, 1);
@@ -44,12 +50,12 @@ fn cube(x: u32) -> String {
     let (low, high) = (f64::from(x), f64::from(x + 32));
     format!(
         "{{\n\
-         ( {low} 0 0 ) ( {low} 1 0 ) ( {low} 0 1 ) wall 0 0 0 1 1\n\
-         ( {high} 0 0 ) ( {high} 0 1 ) ( {high} 1 0 ) wall 0 0 0 1 1\n\
-         ( 0 32 0 ) ( 0 32 1 ) ( 1 32 0 ) wall 0 0 0 1 1\n\
-         ( 0 64 0 ) ( 1 64 0 ) ( 0 64 1 ) wall 0 0 0 1 1\n\
-         ( 0 0 32 ) ( 1 0 32 ) ( 0 1 32 ) wall 0 0 0 1 1\n\
-         ( 0 0 64 ) ( 0 1 64 ) ( 1 0 64 ) wall 0 0 0 1 1\n\
+         ( {low} 0 0 ) ( {low} 1 0 ) ( {low} 0 1 ) kit/wall 0 0 0 1 1\n\
+         ( {high} 0 0 ) ( {high} 0 1 ) ( {high} 1 0 ) kit/wall 0 0 0 1 1\n\
+         ( 0 32 0 ) ( 0 32 1 ) ( 1 32 0 ) kit/wall 0 0 0 1 1\n\
+         ( 0 64 0 ) ( 1 64 0 ) ( 0 64 1 ) kit/wall 0 0 0 1 1\n\
+         ( 0 0 32 ) ( 1 0 32 ) ( 0 1 32 ) kit/wall 0 0 0 1 1\n\
+         ( 0 0 64 ) ( 0 1 64 ) ( 1 0 64 ) kit/wall 0 0 0 1 1\n\
          }}\n"
     )
 }
@@ -226,6 +232,15 @@ fn a_directory_names_the_map_of_each_finding_and_a_broken_map_ends_the_run() {
     assert_eq!(report["error"]["kind"], "input", "{report}");
     assert_eq!(report["file"], project.map("torn").display().to_string());
     assert!(report.get("findings").is_none(), "{report}");
+
+    // Nothing checked is not nothing wrong.
+    let none = project.root.path().join("none");
+    std::fs::create_dir(&none).expect("a folder");
+    let mut command = std::process::Command::new(postretro());
+    command.args(["map", "check"]).arg(none);
+    let output = write_or_spawn(|| command.output()).expect("postretro runs");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("no map"));
 }
 
 #[test]

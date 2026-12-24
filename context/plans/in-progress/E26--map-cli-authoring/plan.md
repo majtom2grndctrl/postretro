@@ -44,7 +44,7 @@ The brief's two open questions belong to phase 4. Settled here, each inside a De
 - **`check` counts a value of spaces only as blank.** The engine looks such a name up and finds nothing, which is the same dead entity.
 - **`check` over a folder** runs the compiler once a map, one after another. A map that does not parse ends the run, exit 2, as the other directory verbs do.
 - **`_tags` joins `billboard_emitter` and `prop_mesh` in the engine FGD.** The engine spawns both with their tags; without the declaration `check` would say to remove a key that works, and `set` would refuse it.
-- **A `kinematic_waypoint` past the walls is no leak to `check`.** A sliding door's far end is often out of sight; seven dev maps would fail for it. `leaks` still reports it, as the build does.
+- **A `kinematic_waypoint`, `light_sun` or `ai_attack_pool` past the walls is no leak to `check`.** A sliding door's far end is often out of sight (seven dev maps would fail for it), and the other two work from anywhere (`docs/level_design.md`). `leaks` and the build's own warning still list all three.
 - **`check` with no compiler to ask** prints the tool's own findings and exits 2, as does a map saved while the compiler read it.
 - **A value off a `choices` list is no finding**: the brief's table has no row for it, and an edit warns when it writes one.
 - **A plane that adds no face to a closed brush is no finding.** The solid is what the author drew.
@@ -104,6 +104,15 @@ One reviewer on `0345dd300..e484eb43b`: the second round of phase 2's fixes and 
 - **One missing base is one warning**, naming the classes on it, not one a class on every edit.
 - **Comments inside a header's parentheses are skipped**, as TrenchBroom skips them. Before, one could leave out a whole sound file.
 - **A malformed face after a bound name**, as `@plate:+q`, stops the recipe before any line runs, and `@plate:(0,0,1)` reads as it does after a descriptor.
+
+One reviewer on `e484eb43b..956cb3d99`: `check`. Two must, six should, seven nits; all fixed. What changed a result:
+
+- **No error on a map that works.** A light's `300.0`, a sun or an attack pool outside the walls, and fog with no shape each failed a map that builds and plays.
+- **No silence on one that does not.** A `target_tag` that names a mover's `name` reaches nothing, and `check` now says so. A texture at the wrong depth under `textures/` was called found, and the build draws nothing for it.
+- **Advice that works when followed.** A key on a group of brushes alone had no entity to go to; the finding now gives the command that makes one.
+- **A folder with no map exits 2**, and so does a compiler with no leak-only mode. Both read as a result before.
+
+Known: `check` waits for the compiler's own leak run, which takes 5.5 minutes on the 69,066-brush stress map; the 88 dev maps take 65 s.
 
 ## AC-to-proof
 

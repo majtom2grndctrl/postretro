@@ -11,15 +11,21 @@ use crate::map::index::Index;
 use crate::map::verbs::json::{Fields, Json};
 use crate::map::view::View;
 
-/// Classes the engine counts against its fog cap, together.
-const FOG_CLASSES: [&str; 3] = ["fog_volume", "fog_lamp", "fog_tube"];
 const REFLECTION_CLASS: &str = "reflection_volume";
 
 /// The entities (view indices) the engine counts against its fog cap, in
-/// file order.
+/// file order. The build makes no fog of a volume without brushes, nor of a
+/// lamp or tube that has some.
 pub(crate) fn fog_volumes(view: &View<'_>) -> Vec<usize> {
     (0..view.entities.len())
-        .filter(|&entity| FOG_CLASSES.contains(&view.entity(entity).classname()))
+        .filter(|&entity| {
+            let entity = view.entity(entity);
+            match entity.classname() {
+                "fog_volume" => !entity.brushes.is_empty(),
+                "fog_lamp" | "fog_tube" => entity.brushes.is_empty(),
+                _ => false,
+            }
+        })
         .collect()
 }
 

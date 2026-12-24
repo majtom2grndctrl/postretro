@@ -114,14 +114,14 @@ pub(super) fn run(
             .map_err(|error| malformed(&error.to_string()))?;
         Outcome::Report(read(&report, view, from.len())?)
     } else {
-        Outcome::Rejected(rejection(&stderr).ok_or_else(|| {
-            format!(
-                "{} failed ({}): {}",
-                prl_build.display(),
-                output.status,
-                stderr.trim()
-            )
-        })?)
+        let failed = format!("{} failed ({})", prl_build.display(), output.status);
+        let message = rejection(&stderr).ok_or_else(|| format!("{failed}: {}", stderr.trim()))?;
+        if lacks_the_mode(&message) {
+            return Err(format!(
+                "{failed}: {message}; is it a prl-build from this SDK?"
+            ));
+        }
+        Outcome::Rejected(message)
     };
     Ok(Run {
         warnings: stderr.lines().filter_map(warning).collect(),
@@ -164,6 +164,14 @@ fn rejection(stderr: &str) -> Option<String> {
         })
         .collect();
     Some(parts.join(": "))
+}
+
+/// Whether the compiler refused its command line, and so read no map: one
+/// from another SDK may have no leak-only mode.
+fn lacks_the_mode(message: &str) -> bool {
+    ["--leaks", "--leak-from"]
+        .iter()
+        .any(|flag| message.ends_with(&format!(": {flag}")))
 }
 
 fn malformed(what: &str) -> String {
@@ -254,6 +262,12 @@ mod tests {
             Some("Coplanar brush sides")
         );
         assert_eq!(warning("Error: no map"), None);
+    }
+
+    #[test]
+    fn a_compiler_without_the_mode_rejects_no_map() {
+        assert!(lacks_the_mode("unexpected argument: --leaks"));
+        assert!(!lacks_the_mode("entity 3 'light' has no reach"));
     }
 
     #[test]

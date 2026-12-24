@@ -6,7 +6,8 @@
 use std::rc::Rc;
 
 use super::finding::{Fault, Findings, Rule};
-use crate::map::fgd::Definitions;
+use crate::map::fgd::{ClassKind, Definitions};
+use crate::map::index::descriptor::shell_word;
 use crate::map::verbs::edit::Links;
 use crate::map::view::containers::{ContainerKind, DropReason, Warning, container_kind};
 use crate::map::view::{ObjectId, View};
@@ -37,7 +38,7 @@ const LAYER_KEYS: [&str; 8] = [
 
 /// Ids the compiler reads as shared, containers TrenchBroom drops, and the
 /// keys it drops from one it keeps.
-pub(super) fn containers(view: &View<'_>, findings: &mut Findings) {
+pub(super) fn containers(view: &View<'_>, definitions: &Definitions, findings: &mut Findings) {
     let object = |entity: usize| view.object_at(view.document.entities[entity].id);
     let shared: Vec<usize> = view
         .warnings
@@ -103,16 +104,29 @@ pub(super) fn containers(view: &View<'_>, findings: &mut Findings) {
         let Some(object) = object(source) else {
             continue;
         };
-        for (key, _) in &entity.properties {
+        for (key, value) in &entity.properties {
             if kept.contains(&key.as_str()) {
                 continue;
             }
+            // The same class, made of brushes, keeps it.
+            let brushwork = definitions.class("func_group", ClassKind::Solid).found;
+            let kept_there = brushwork.is_some_and(|class| class.key(key).is_some());
+            let mend = if kept_there {
+                let pair = format!("{key}={value}");
+                format!(
+                    "`add <map> func_group <the brushes inside> {} --into <this {noun}>` makes an \
+                     entity of them that keeps it",
+                    shell_word(&pair)
+                )
+            } else {
+                "put it on the entities inside".to_string()
+            };
             findings.add_fault(
                 Rule::DroppedKey,
                 Some(object),
                 format!(
-                    "TrenchBroom keeps no `{key}` on a {noun} and drops it on its next save; put \
-                     it on the entities inside"
+                    "TrenchBroom keeps no `{key}` on a {noun} and drops it on its next save; \
+                     {mend}. Then take it off the {noun}, in the map's text"
                 ),
                 Fault::Key {
                     entity: source,

@@ -81,14 +81,15 @@ ERRORS (the build fails, or what is placed is lost or does nothing):
                       archetype and count on entity_spawner, model on
                       prop_mesh, weapon on projectile_trap; or a player_spawn
                       has a blank entity_class
-  missing-texture     no PNG for a texture on a brush the build draws
+  missing-texture     the build finds no textures/<folder>/<name>.png for a
+                      texture on a brush it draws
   fog-cap             more fog volumes than the engine takes
   shared-id           groups or layers with one _tb_id
 
 WARNINGS (probably a mistake):
   unknown-class       no FGD declares the class
   unknown-key         the class declares no such key
-  dangling-reference  a key names an object, and nothing has that name or tag
+  dangling-reference  a key names an object, and nothing answers to it
   buried-light        a light inside a brush
   changed-copy        a linked copy no longer matches the others
   scaled-copy         a linked copy is scaled or sheared
@@ -119,9 +120,10 @@ Writes nothing. A directory runs the compiler on one map at a time.
 EXIT STATUS:
   0  no finding, or warnings alone
   1  an error; or refused: a postretro.toml above the map does not read
-  2  bad arguments, or a map that cannot be read, which ends the run; or the
-     compiler could not be asked: no prl-build, one from another SDK, or a
-     map saved while it read it. The tool's own findings still print";
+  2  bad arguments; a directory with no map, or a map that cannot be read,
+     which ends the run; or the compiler could not be asked: no prl-build, one
+     from another SDK, or a map saved while it read it. The tool's own
+     findings still print";
 
 /// The help text for one read verb, empty for a name that is none.
 pub(super) fn verb(name: &str) -> String {

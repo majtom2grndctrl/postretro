@@ -55,7 +55,7 @@ pub(super) struct Bench {
 impl Bench {
     pub(super) fn new(text: &str) -> Self {
         let root = tempfile::tempdir().expect("a temp dir");
-        for texture in ["wall", "trim/cap", "kit/a", "kit/b", "kit/c"] {
+        for texture in ["kit/wall", "trim/cap", "kit/a", "kit/b", "kit/c"] {
             let file = root.path().join(format!("textures/{texture}.png"));
             write_png(&file, 64, 64);
         }
@@ -65,7 +65,10 @@ impl Bench {
         bench
     }
 
+    /// The brush fixtures name a bare `wall`, which no build finds: a map
+    /// gets it from the folder the bench keeps it in.
     pub(super) fn write(&self, file: &str, text: &str) {
+        let text = text.replace(") wall ", ") kit/wall ");
         std::fs::write(self.root.path().join(file), text).expect("writes");
     }
 

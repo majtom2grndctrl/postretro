@@ -20,8 +20,10 @@ fn the_compilers_warnings_are_relayed_once_with_a_count_and_their_objects() {
             "entity 2 'switch' is odd",
             "entity 2 'light' is another map's",
             "light @ (-0.813, 0.813, -0.813) is dim",
+            // Where its feet stand, 24 units under its origin.
+            "player_spawn @ (-12.192, 0.203, -12.192) faces oddly",
             "kinematic_mover `door` has no lock",
-            "brush 0 (tex 'wall') wins over brush 1 (tex 'trim/cap')",
+            "brush 0 (tex 'kit/wall') wins over brush 1 (tex 'trim/cap')",
         ],
         sealed,
     );
@@ -55,6 +57,7 @@ fn the_compilers_warnings_are_relayed_once_with_a_count_and_their_objects() {
             (1, vec![switch]),
             (1, vec![]),
             (1, vec!["light@32,32,32"]),
+            (1, vec!["player_spawn@480,480,32"]),
             (1, vec!["name:door"]),
             (1, vec![floor, cap]),
         ]
@@ -112,7 +115,7 @@ fn a_fault_the_tool_names_is_not_said_again() {
 }
 
 #[test]
-fn a_waypoint_past_the_walls_is_no_leak_and_an_entity_there_is() {
+fn what_has_no_place_is_no_leak_past_the_walls_and_a_lamp_there_is() {
     let door = |class| on_floor(&[point(class, "64 64 900", &[("name", "open")])]);
     let outside: Said = (vec!["No interior empty leaves remain after"], || {
         seeded(SeedOutcome::Outside)
@@ -131,11 +134,13 @@ fn a_waypoint_past_the_walls_is_no_leak_and_an_entity_there_is() {
             .any(|(rule, ..)| *rule == Rule::CompilerWarning),
         "the compiler's word for the same fault: {found_there:#?}"
     );
-    let waypoint = found(&door("kinematic_waypoint"), &outside);
-    assert!(
-        !waypoint.iter().any(|(rule, ..)| *rule == Rule::Leak),
-        "{waypoint:#?}"
-    );
+    for class in ["kinematic_waypoint", "light_sun", "ai_attack_pool"] {
+        let found = found(&door(class), &outside);
+        assert!(
+            !found.iter().any(|(rule, ..)| *rule == Rule::Leak),
+            "{found:#?}"
+        );
+    }
 }
 
 #[test]

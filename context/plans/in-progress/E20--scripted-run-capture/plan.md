@@ -1,17 +1,12 @@
 # E20--scripted-run-capture — plan of record
 
 mode: resumable
-status: blocked
+status: approved
 read at: 47088b4d
 
-## Block
-Row 7 and the first Decision need new wording. Every other row is achievable as stated.
-
-The batch dump gained a `ghost_links` entry in `present_not_dumped` (e9ccebb9). `observability/document.rs` says the entry also stands for the feature's per-frame work. The brief's last rewording (29bd228a) removed only `effect_animation`. A capture run applies queued ghost-link steps and draws ghosts, by the brief's own sim Decision and pins P28 and P30. As worded, its dump would say ghost links did not run beside a PNG that shows one.
-
-Proposed wording:
-- **Decision "Capture is a section of the batch runspec", last sentence:** "Its `out_of_frame` is the batch run's, `ui` and the stages the sim skips, without `effect_animation` and `ghost_links`, which a capture run plays."
-- **Row 7, last sentence:** "The dump carries the capture-run marker, its entity ids are those of the same runspec's batch dump, and its `out_of_frame` is that dump's without `effect_animation` and `ghost_links`, which a capture run plays (pin P20)."
+## Owner rulings
+- 2026-12-24: `out_of_frame` in a capture run names only what that run does not play. The Decision states the rule; row 7 pins today's names (`effect_animation` and `ghost_links` drop out). The batch dump had gained `ghost_links` after the brief's last read (e9ccebb9), and a capture run plays ghost links (P28, P30).
+- 2026-12-24: plan approved.
 
 ## Corrections
 Source re-read at 47088b4d, 290 commits past the brief's read. No other Decision premise is false.
@@ -76,7 +71,7 @@ Rows are numbered in the brief's order. **G** needs an adapter. Test names are p
 | 4 | Build without `capture` refuses by name (P4) | `capture_section_without_feature_fails_before_map_load`; `headless_byte_identity` | achievable as stated |
 | 5 | Capture-list and field parse failures (P12) | `runspec` unit tests, one per field; G tick-`ticks` and `ticks: 0` runs | achievable as stated |
 | 6 | Bad output paths fail before tick 0 | `capture_outputs_are_checked_before_the_first_tick` | achievable as stated |
-| 7 | Same dump across modes, marker, ids, `out_of_frame` (P20) | G `capture_run_dump_ignores_modes_and_views` | **needs restatement** (Block) |
+| 7 | Same dump across modes, marker, ids, `out_of_frame` (P20) | G `capture_run_dump_ignores_modes_and_views` | achievable as reworded |
 | 8 | A tick-0 capture changes nothing else (P26) | G `tick_zero_capture_leaves_run_unchanged` | achievable as stated |
 | 9 | Waits and crossings stay skipped | G `capture_run_skips_waits_and_crossings_as_batch_does` | achievable as stated |
 | 10 | Second capture fails, first PNG stays (P17) | G `failed_capture_names_itself_and_keeps_earlier_pngs` | achievable as stated |

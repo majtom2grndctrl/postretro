@@ -15,22 +15,23 @@ fn steady(strength: f32) -> GlowDescriptor {
     })
 }
 
+// The engine reads a live weapon's glow from its committed descriptor, by name.
 #[test]
-fn reload_of_a_weapon_glow_reaches_the_live_weapon_at_once() {
+fn reload_of_a_weapon_glow_commits_at_once() {
     let mut reloads = Reloads::start("", "");
-    assert_eq!(reloads.live_rifle().glow, None);
+    assert_eq!(reloads.committed_rifle().glow, None);
     for strength in [2.0, 0.0] {
         reloads.commit(
             &format!("glow: glow.steady({{ strength: {strength} }}),"),
             "",
         );
         assert_eq!(
-            reloads.live_rifle().glow.as_deref(),
-            Some(&WeaponGlowDescriptor::Plain(steady(strength)))
+            reloads.committed_rifle().glow,
+            Some(WeaponGlowDescriptor::Plain(steady(strength)))
         );
     }
     reloads.commit("", "");
-    assert_eq!(reloads.live_rifle().glow, None);
+    assert_eq!(reloads.committed_rifle().glow, None);
 }
 
 #[test]

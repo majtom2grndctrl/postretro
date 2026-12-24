@@ -5,7 +5,7 @@ Brief · compact · Epic 22 · reads: `context/lib/build_pipeline.md` §Source-f
 **Sequence:** before phase 4 (prefabs) of `E26--map-cli-authoring`, which waits for it (owner, 2026-12-24). No order against its phases 1 to 3.
 
 ## Problem
-The owner wants reusable door prefabs. Today a door, lift or platform cannot be copied. A `kinematic_mover` finds its waypoints by names looked up across the whole map, and a repeated waypoint name fails the build. Two more wires cross between copies: a `target_tag` reaches every mover carrying the tag, so one switch opens every door, and a light grouped with a mover comes loose once two movers share a name. When this is done, a mapper or an agent groups a door with its waypoints, light and switch, copies the group any number of times with no key changed, and each copy works on its own.
+The owner wants reusable door prefabs. Today a door, lift or platform cannot be copied. A `kinematic_mover` finds its waypoints by names looked up across the whole map, and a repeated waypoint name fails the build. Two more wires cross between copies: a `target_tag` reaches every mover carrying the tag, so one switch opens every door, and a light grouped with a mover comes loose once two movers share a name. Teleporter, ghost link and seam landmark names fail as waypoint names do, and take the same rule. When this is done, a mapper or an agent groups a door with its waypoints, light and switch, copies the group any number of times with no key changed, and each copy works on its own.
 
 ## Decisions
 
@@ -20,7 +20,7 @@ The owner wants reusable door prefabs. Today a door, lift or platform cannot be 
 - **A `level_seam` name stays unique in its map.** It pairs two maps and names a checkpoint set.
 
 **Switches and triggers**
-- **`target_scope` = `group` on `switch` and `trigger_volume` keeps `target_tag` inside the group.** Tags are shared on purpose, so this is stated per entity and never a changed default. Absent or blank reaches the whole map, as today. Any other value fails the build, and so does the key with no `target_tag`.
+- **`target_scope` = `group` on `switch` and `trigger_volume` keeps `target_tag` inside the group.** Tags are shared on purpose, so this is stated per entity and never a changed default. The author still addresses by tag, as `build_pipeline.md` §Custom FGD commits to; only the reach narrows. Absent or blank reaches the whole map, as today. Any other value fails the build, and so does the key with no `target_tag`.
 - **It takes the closest enclosing group that holds a target, and every target in it**, nested groups included. A target is a mover, trap, spawner or attack pool carrying the tag. One group may hold a double door, so fan-out stays.
 - **It never reaches past the outermost group.** With no target there, the build fails and names the switch, the tag and the group. An unmatched `target_tag` is silent today; here the author stated a fact the map contradicts, and an agent cannot see a dead switch.
 - **On an ungrouped entity it warns and reaches the whole map.** A prefab file opened alone has no group around its contents and must still build.
@@ -32,6 +32,7 @@ The owner wants reusable door prefabs. Today a door, lift or platform cannot be 
 
 **Not doing**
 - Scoping tags in scripts, `ghost_tags`, `member_tag` or `spawned_tags`. An `on_fire` reaction that finds its door by tag still finds every copy: that needs a script-side handle, `E22--runtime-addressable-assemblies`.
+- Copying a group that holds an `ai_attack_pool`. The build still refuses two pools that share a tag (`done/E10--enemy-combat-movement`): scripts reach a pool by tag, and `member_tag` would still enrol every copy's enemies.
 - Reaching a name inside a sibling copy. Give that end its own name.
 - Capture scenes that force a mover by name: a developer tool, which takes the first match as it does now.
 - Prefab files and placement: `E26--map-cli-authoring`. Shared geometry between copies: `E22--kinematic-instancing`.
@@ -73,6 +74,7 @@ group "blast_door"
 - [ ] A scoped switch reaches both leaves of a double door in its group, a door in a group nested beside it, and a trap, a spawner and an attack pool carrying the tag.
 - [ ] A scoped switch in an inner group with no target takes the target in the group around it. With a target only outside the outermost group, the build fails.
 - [ ] An ungrouped scoped switch warns and reaches every tagged target. `target_scope` with any other value fails, and so does the key with no `target_tag`.
+- [ ] Regression guard: two copies of a group that holds an attack pool fail the build, as today, even with a scoped switch.
 - [ ] A scoped switch whose command its targets do not accept gives the load warning an unscoped one gives.
 
 **Level file and tool**
@@ -89,7 +91,7 @@ group "blast_door"
 - **Resolve during parse**, once every entity is read: `resolve_kinematic_movers`, `resolve_carried_light_links`, `TeleporterParser::destinations`, `GhostLinkParser::finish` and the seams' `finish`. `MarkerTreeLink` holds the parent id each marker states, and is dropped after `assign_assembly_addresses`. `AssemblyMembers` holds triggers, movers and map entities, but not waypoints or destinations.
 - **Shape:** one pure function over a small group tree and a list of named members, which the map tool feeds from its own view. Rival: mint a unique name per copy in the parser and leave every later stage alone. It is smaller, but the minted name reaches `goToPathNode` and diagnostics.
 - **First slice:** two copies of a mover with two waypoints, from map text to two moving doors. It crosses the parser, both name walkers in the compiler, the section, the loader and mover spawn.
-- **Scoped targets at run time:** `mover_id` finds a mover, and `MapOrdinal`, which `apply_classname_dispatch` sets, finds a trap, spawner or pool. `apply_direct_trigger_command` and `warn_unaccepted_trigger_commands` select by tag today.
+- **Scoped targets at run time:** `mover_id` finds a mover, and `MapOrdinal`, which `apply_classname_dispatch` sets, finds a trap, spawner or pool. `apply_direct_trigger_command` and `warn_unaccepted_trigger_commands` select by tag today. Rival: resolve every `target_tag` in the compiler, for one way of finding targets. A tag with the whole map as its reach stays late bound, so it still finds a target that a later feature spawns at run time.
 - `path_waypoints` and its callers take resolved nodes. The nav stage key folds every waypoint's `name` and `next` (`fold_mover_inputs`); it needs only the resolved origins.
 - `level_content_digest` hashes `path` and the waypoint table, so its epoch moves.
 - `parse.rs` and `runtime_movers.rs` are past 800 lines: the lookup goes in its own module, and mover resolution moves out of `parse.rs` first, in its own commit.
@@ -98,7 +100,8 @@ group "blast_door"
 - Docs: a "Copying a door" part in `docs/level_design.md` §Movers; `docs/map-agent-guide.md` §References.
 
 ## Open questions
-- Are `target_scope` and `group` the right words for the key and its value? Rivals are in `research.md` §Spelling. — owner: the owner — **blocks build**
+- Are `target_scope` and `group` the right words for the key and its value? Rivals are in `research.md` §Spelling. — owner decides — **blocks build**
+- Should a grouped switch with no `target_scope` warn when its tag reaches targets both in its own group and in a copy of that group? Recommended: yes. It is the Problem's own mistake, silent today, and an author who means it moves the switch out of the group. — owner decides — **blocks build**
 - Which crate holds the shared lookup, so the map tool runs the compiler's rule and not a copy of it — **delegated**
 
 ## Boundary inventory

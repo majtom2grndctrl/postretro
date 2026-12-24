@@ -45,6 +45,11 @@ The chosen rule passes both. If a name is unique in the map, every level that ho
 - **Protected keys filled in by hand.** For one door: the mover's `path`, each waypoint's `name` and `next`, then the tag on the door and on the switch. One missed edit wires two copies together, and nothing reports it.
 - **Build nothing; E26 protects the keys.** The same cost, moved to the arguments of `place`.
 
+- **The compiler resolves every `target_tag`, scoped or not.** One dispatch path and no scope byte. It works today: movers come only from the mover section, traps, spawners and pools only from their own map classes, and no run-time code retags them. It would end late binding for tags, change every existing trigger, and move the unaccepted-command warning out of level install, for no gain to the Problem.
+
+## Attack pools
+`AttackPoolChecker` fails the build when two pools share any `_tags` tag, because a trigger or script reaching it would address both. `target_scope` answers that for triggers only. Lifting the refusal would also leave each copy's pool enrolling every copy's enemies, since `member_tag` is not scoped. A pool stays a scoped target so that the key reaches every kind a command reaches.
+
 ## Spelling
 The door's `switch`, in each form.
 

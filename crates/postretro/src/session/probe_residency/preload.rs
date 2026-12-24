@@ -52,11 +52,17 @@ impl ProbePreloadSummary {
 /// its pool is refused as a miss, logged once by the controller. Fails rather
 /// than leave an admitted probe not landed: a capture never renders a partial
 /// set.
+///
+/// `resident` names the probes an earlier preload of `set` landed. They leave
+/// their slots in this batch, ahead of its installs, so every preload finds
+/// the pools empty and one view's probes never shrink the next one's. It
+/// names this preload's landed probes on return.
 pub(crate) fn preload_probes(
     data: ProbeLevelData,
     records: &[ReflectionProbeRecord],
     set: LevelSetId,
     frame: ProbeDemandFrame<'_>,
+    resident: &mut PerClass<Vec<u32>>,
     install: impl FnOnce(
         ReflectionProbeDrainBatch,
     ) -> Result<ReflectionProbeDrainReport, ReflectionProbeStreamFailed>,
@@ -100,10 +106,11 @@ pub(crate) fn preload_probes(
                 plan.evict.len()
             );
         }
-        if !installs.is_empty() {
+        let evict = std::mem::take(&mut resident[class]);
+        if !installs.is_empty() || !evict.is_empty() {
             classes.push(ReflectionProbeClassDrain {
                 class,
-                evict: Vec::new(),
+                evict,
                 installs,
             });
         }
@@ -126,6 +133,7 @@ pub(crate) fn preload_probes(
         }
         for probe in landed.iter().filter(|probe| probe.shown) {
             controller.mark_landed(probe.class, probe.probe);
+            resident[probe.class].push(probe.probe);
         }
     }
     for class in ReflectionProbeClass::ALL {

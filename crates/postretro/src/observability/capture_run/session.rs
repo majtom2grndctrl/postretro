@@ -1,0 +1,102 @@
+// The capture half of a headless run: its renderer, the captures still to
+// draw, and the clocks the run presents on.
+// See: context/lib/rendering_pipeline.md §1, §7.8
+
+use std::path::PathBuf;
+
+use anyhow::Result;
+use postretro_entities::ScriptCtx;
+
+use super::residency::ViewResidency;
+use super::section::CaptureFrame;
+use crate::render::Renderer;
+use crate::scene_presentation::{
+    PresentationCpu, PresentationState, PresentationWorld, finish_presentation,
+};
+
+/// Ticks in one second of the script clock. A whole number, so tick `n` reads
+/// `n / 60` exactly as rounded once, however long the run.
+const TICKS_PER_SECOND: f64 = 60.0;
+
+/// Draws a headless run's captures. The driver owns the simulated world and
+/// the [`PresentationState`], as it does in a run that draws nothing, and
+/// lends both.
+pub(crate) struct CaptureRun {
+    pub(super) renderer: Renderer,
+    pub(super) prm_cache_root: PathBuf,
+    pub(super) residency: ViewResidency,
+    pub(super) cpu: PresentationCpu,
+    /// In tick order.
+    pub(super) frames: Vec<CaptureFrame>,
+    /// The first of `frames` not drawn yet.
+    pub(super) next_frame: usize,
+}
+
+impl CaptureRun {
+    /// Presents the installed level once at zero duration, whether or not a
+    /// capture asks for tick 0, so asking changes nothing later.
+    pub(crate) fn present_installed_level(
+        &mut self,
+        presentation: &mut PresentationState,
+        world: PresentationWorld<'_>,
+    ) -> Result<()> {
+        self.present(0, 0.0, presentation, world)
+    }
+
+    /// Puts the script clock where `tick`'s frame reads it, before the tick
+    /// simulates: at the tick's end, as play sets it before the ticks it runs.
+    pub(crate) fn begin_tick(
+        tick: u32,
+        presentation: &mut PresentationState,
+        script_ctx: &ScriptCtx,
+    ) {
+        presentation.script_time = script_time_after(tick + 1);
+        script_ctx.presentation_overrides.borrow_mut().begin_frame();
+        script_ctx
+            .presentation_script_time
+            .set(presentation.script_time);
+    }
+
+    /// Presents the state `tick` ended in, once its removals have run, and
+    /// draws the captures that want it.
+    pub(crate) fn end_tick(
+        &mut self,
+        tick: u32,
+        tick_dt: f32,
+        presentation: &mut PresentationState,
+        world: PresentationWorld<'_>,
+    ) -> Result<()> {
+        self.present(tick + 1, tick_dt, presentation, world)
+    }
+
+    fn present(
+        &mut self,
+        completed_ticks: u32,
+        elapsed: f32,
+        presentation: &mut PresentationState,
+        world: PresentationWorld<'_>,
+    ) -> Result<()> {
+        self.advance_presentation(elapsed, presentation, world);
+        self.draw_captures_at(completed_ticks, presentation, world)?;
+        finish_presentation(presentation, true);
+        Ok(())
+    }
+}
+
+/// The script clock once `completed_ticks` have run.
+fn script_time_after(completed_ticks: u32) -> f64 {
+    f64::from(completed_ticks) / TICKS_PER_SECOND
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn script_clock_reads_whole_seconds_at_whole_second_ticks() {
+        for seconds in [0u32, 1, 90, 3600] {
+            let read = script_time_after(seconds * 60);
+            assert!((read - f64::from(seconds)).abs() < 1.0e-12, "{read}");
+        }
+    }
+}

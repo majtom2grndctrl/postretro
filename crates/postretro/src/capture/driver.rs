@@ -23,7 +23,7 @@ use super::publish::{
 use super::report::measurement_report;
 use super::scene::parse_scene;
 #[cfg(test)]
-use super::scene::{CameraPose, ForcedAnimLight, ForcedPromotion};
+use super::scene::{ForcedAnimLight, ForcedPromotion};
 #[cfg(test)]
 use super::setup::{
     capture_mover_probe_channel, capture_static_lights_and_shadow_selection,
@@ -31,6 +31,8 @@ use super::setup::{
     resolve_forced_active_animation_slots, resolve_forced_promotion_rows,
     validate_forced_animation_slot_bounds,
 };
+#[cfg(test)]
+use super::view::CameraPose;
 #[cfg(test)]
 use crate::render::{CapturePromotionPin, CapturePromotionRow};
 

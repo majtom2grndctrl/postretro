@@ -3,7 +3,7 @@
 // See: context/lib/rendering_pipeline.md §7.8
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
 use image::RgbaImage;
 
@@ -156,6 +156,26 @@ pub(super) fn capture_command(workspace: &Path, scene_path: &Path) -> Command {
         .env("POSTRETRO_SH_STREAMING", "sync-proof")
         .current_dir(workspace);
     command
+}
+
+/// Runs a capture child to success. `None` where the machine has no adapter;
+/// any other failure fails the test.
+#[allow(dead_code)]
+pub(super) fn run_or_skip_without_adapter(mut child: Command) -> Option<Output> {
+    let result = child.output().expect("launch postretro capture");
+    if result.status.success() {
+        return Some(result);
+    }
+    let output = format!(
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr),
+    );
+    if output.contains("frame capture requires a GPU adapter") {
+        eprintln!("skipping capture: no GPU adapter available");
+        return None;
+    }
+    panic!("capture failed\n{output}");
 }
 
 pub(super) fn load_capture_rgba(path: &Path) -> RgbaImage {

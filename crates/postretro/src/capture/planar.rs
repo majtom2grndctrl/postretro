@@ -100,8 +100,8 @@ impl CapturePlanar {
     /// the play frame's mirror step after the camera walk (`main`): install
     /// the level's candidates, select, crop, seed and walk, tag the mirror's
     /// light reach, and hand the renderer its mirror view. The light reach is
-    /// handed over before each world frame instead (`mirror_light_cell_aabbs`),
-    /// since each frame's light ranking consumes it. Call after the fluid
+    /// handed over before each world frame instead (`super::frame`), since
+    /// each frame's light ranking consumes it. Call after the fluid
     /// install and before the first frame, preloads included.
     pub(super) fn prepare(
         world: &LevelWorld,
@@ -134,25 +134,14 @@ impl CapturePlanar {
         }
     }
 
-    /// Bounds of the mirror-only light reach, which the renderer's light
-    /// ranking consumes each world frame.
-    pub(super) fn mirror_light_cell_aabbs(&self) -> &[(glam::Vec3, glam::Vec3)] {
-        self.render.mirror_light_cell_aabbs()
+    /// The mirror step every world frame of the capture reads.
+    pub(super) fn render(&self) -> &PlanarRenderPreparation {
+        &self.render
     }
 
     /// Every drawable cell the capture draws: the main view's plus the mirror's.
     pub(super) fn drawn_cells<'a>(&'a self, main: &'a VisibleCells) -> &'a VisibleCells {
         self.render.drawn_cells(main)
-    }
-
-    /// The cells SH visible targeting reads (the play frame's gate).
-    pub(super) fn sh_visible_cells<'a>(&'a self, main: &'a VisibleCells) -> &'a VisibleCells {
-        self.render.sh_visible_cells(main)
-    }
-
-    /// SH sample regions' fog cells, keeping the unisolated sentinel.
-    pub(super) fn sample_fog_cells<'a>(&'a self, main: &'a [u32]) -> &'a [u32] {
-        self.render.sample_fog_cells(main)
     }
 
     /// The mirror's visible cells for mesh collection; `None` with no mirror.

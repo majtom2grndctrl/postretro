@@ -816,10 +816,44 @@ fn methods_in(sources: &[&'static str]) -> Vec<&'static str> {
         .collect()
 }
 
+/// Every free function at the top level of `sources`, whatever its visibility.
+fn free_functions_in(sources: &[&'static str]) -> Vec<&'static str> {
+    sources
+        .iter()
+        .flat_map(|source| source.lines())
+        .filter_map(|line| {
+            let item = line
+                .strip_prefix("pub(super) ")
+                .or_else(|| line.strip_prefix("pub(crate) "))
+                .unwrap_or(line);
+            let name = item.strip_prefix("fn ")?;
+            Some(&name[..name.find('(')?])
+        })
+        .collect()
+}
+
+/// One free function's text, from its signature through its closing brace.
+fn free_function_source<'a>(source: &'a str, name: &str) -> Option<&'a str> {
+    let start = source.find(&format!("fn {name}("))?;
+    let rest = &source[start..];
+    let end = rest.find("\n}\n")? + "\n}".len();
+    Some(&rest[..end])
+}
+
+/// Whether `line` calls the free function `name`: not a path or method that
+/// ends in it, and not its own signature.
+fn calls_free_function(line: &str, name: &str) -> bool {
+    line.match_indices(&format!("{name}(")).any(|(at, _)| {
+        let before = &line[..at];
+        !before.ends_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | ':'))
+            && !before.ends_with("fn ")
+    })
+}
+
 /// `root` as one text: its body (from `sources`) with each method it calls
-/// as `self.name(` that `sources` defines spliced in, in call order, just
-/// before the line that calls it, recursively. Returns the text and every
-/// method reached, `root` included.
+/// as `self.name(`, and each free function it calls by name, that `sources`
+/// defines spliced in, in call order, just before the line that calls it,
+/// recursively. Returns the text and every method reached, `root` included.
 fn splice_sequencer(root: &'static str, sources: &[&'static str]) -> (String, Vec<&'static str>) {
     fn expand(
         text: &str,
@@ -846,6 +880,17 @@ fn splice_sequencer(root: &'static str, sources: &[&'static str]) -> (String, Ve
                     .expect("a spliced stage is a method of the spliced files");
                 reached.push(name);
                 out.push_str(&expand(stage, depth + 1, sources, reached));
+                out.push('\n');
+            }
+            for name in free_functions_in(sources) {
+                if !calls_free_function(line, name) {
+                    continue;
+                }
+                let step = sources
+                    .iter()
+                    .find_map(|source| free_function_source(source, name))
+                    .expect("a listed free function reads");
+                out.push_str(&expand(step, depth + 1, sources, reached));
                 out.push('\n');
             }
             out.push_str(line);

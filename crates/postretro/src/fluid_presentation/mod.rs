@@ -12,6 +12,8 @@ mod tests;
 
 pub(crate) use eye::FluidEye;
 use eye::FluidLook;
+#[cfg(all(feature = "capture", feature = "observability"))]
+pub(crate) use planar::reflecting_volumes;
 
 use glam::Vec3;
 use postretro_collision::{EnvironmentView, EnvironmentVolumes};
@@ -106,6 +108,73 @@ pub(crate) fn collect_fluid_surface_draws<'c>(
     )
 }
 
+/// Every installed fluid surface face's drift under `terminal_velocity`: the
+/// steady state a swimmer settles at under the nominal push over the face.
+pub(crate) fn surface_drift(
+    world: &LevelWorld,
+    volumes: &EnvironmentVolumes,
+    fluids: &FluidMovementTable,
+    terminal_velocity: f32,
+) -> Vec<Vec3> {
+    drift::resolve_fluid_surface_drift(
+        &world.environment_volumes.volumes,
+        volumes,
+        fluids,
+        terminal_velocity,
+        crate::frame_timing::TICK_DURATION.as_secs_f32(),
+    )
+}
+
+/// The terminal velocity this machine's own player moves under: the local
+/// pawn's live `PlayerMovementComponent`, the value movement caps against, else
+/// the player descriptor (the pawn's class, else `player`) while no pawn
+/// carries one. With no movement tuning at all no swimmer exists to agree
+/// with, and drift takes no cap.
+pub(crate) fn local_terminal_velocity(
+    registry: &postretro_entities::EntityRegistry,
+    data_registry: &postretro_entities::DataRegistry,
+) -> f32 {
+    let pawn = registry.local_player_pawn();
+    if let Some(movement) = pawn.and_then(|pawn| {
+        registry
+            .get_component::<postretro_foundation::PlayerMovementComponent>(pawn)
+            .ok()
+    }) {
+        return movement.fall.terminal_velocity;
+    }
+    let class = pawn
+        .and_then(|pawn| {
+            registry
+                .get_component::<postretro_entities::provenance::DescriptorProvenance>(pawn)
+                .ok()
+                .map(|provenance| provenance.canonical_name.clone())
+        })
+        .unwrap_or_else(|| "player".to_string());
+    data_registry
+        .entities
+        .iter()
+        .find(|descriptor| descriptor.canonical_name.as_deref() == Some(class.as_str()))
+        .and_then(|descriptor| descriptor.movement.as_ref())
+        .map_or(f32::INFINITY, |movement| movement.fall.terminal_velocity)
+}
+
+/// Advance `fluid_eye` by `frame_dt` seconds at `eye`. `local` is this
+/// machine's fluid declarations; with none, every fluid shows none.
+pub(crate) fn advance_fluid_eye(
+    fluid_eye: &mut FluidEye,
+    eye: Vec3,
+    frame_dt: f32,
+    volumes: &EnvironmentVolumes,
+    fluids: &FluidMovementTable,
+    local: Option<&FluidRegistry>,
+) {
+    // The eye queries read volumes only; gravity and viscosity are unused.
+    let view = EnvironmentView::new(0.0, volumes, &[]);
+    fluid_eye.update(view, eye, frame_dt, |volume| {
+        local_fluid_presentation(volumes, fluids, local?, volume).map(FluidLook::of)
+    });
+}
+
 impl App {
     /// Re-resolve every installed fluid surface face's drift and hand it to the
     /// renderer. Drift is the steady state a swimmer settles at under the
@@ -117,12 +186,11 @@ impl App {
     /// is touched.
     pub(crate) fn resolve_fluid_surface_drift(&mut self) {
         self.fluid_surface_drift = match self.level.as_ref() {
-            Some(world) => drift::resolve_fluid_surface_drift(
-                &world.environment_volumes.volumes,
+            Some(world) => surface_drift(
+                world,
                 &self.environment_volumes,
                 &self.environment_fluids,
                 self.drift_terminal_velocity(),
-                crate::frame_timing::TICK_DURATION.as_secs_f32(),
             ),
             None => Vec::new(),
         };
@@ -135,11 +203,7 @@ impl App {
 
     /// The terminal velocity that caps the local player's drift layer. A
     /// connected client reads its installed tuning payload, which arrives with
-    /// the host's fluid table; host and offline read the local pawn's live
-    /// `PlayerMovementComponent`, the value movement caps against, and fall back
-    /// to the player descriptor (the pawn's class, else `player`) while no pawn
-    /// carries one. With no movement tuning at all no swimmer exists to agree
-    /// with, and drift takes no cap.
+    /// the host's fluid table; host and offline read [`local_terminal_velocity`].
     ///
     /// Drift re-resolves only on install and on a fluid-table or tuning
     /// refresh, so a mid-level local pawn respawn or class change keeps the
@@ -155,54 +219,29 @@ impl App {
                 .client_movement_tuning()
                 .map_or(f32::INFINITY, |movement| movement.fall.terminal_velocity);
         }
-        let registry = session.scripting.script_ctx.registry.borrow();
-        let pawn = registry.local_player_pawn();
-        if let Some(movement) = pawn.and_then(|pawn| {
-            registry
-                .get_component::<postretro_foundation::PlayerMovementComponent>(pawn)
-                .ok()
-        }) {
-            return movement.fall.terminal_velocity;
-        }
-        let class = pawn
-            .and_then(|pawn| {
-                registry
-                    .get_component::<postretro_entities::provenance::DescriptorProvenance>(pawn)
-                    .ok()
-                    .map(|provenance| provenance.canonical_name.clone())
-            })
-            .unwrap_or_else(|| "player".to_string());
-        session
-            .scripting
-            .script_ctx
-            .data_registry
-            .borrow()
-            .entities
-            .iter()
-            .find(|descriptor| descriptor.canonical_name.as_deref() == Some(class.as_str()))
-            .and_then(|descriptor| descriptor.movement.as_ref())
-            .map_or(f32::INFINITY, |movement| movement.fall.terminal_velocity)
+        let script_ctx = &session.scripting.script_ctx;
+        local_terminal_velocity(
+            &script_ctx.registry.borrow(),
+            &script_ctx.data_registry.borrow(),
+        )
     }
 
     /// Advance the camera eye's fluid presentation by one presented frame.
     /// Runs once per rendered frame on the effective render eye, after the
     /// frame eye is assembled and before the audio step.
     pub(crate) fn update_fluid_eye(&mut self, eye: Vec3, frame_dt: f32) {
-        // The eye queries read volumes only; gravity and viscosity are unused.
-        let view = EnvironmentView::new(0.0, &self.environment_volumes, &[]);
         let registry = self
             .session
             .as_ref()
             .map(|session| session.scripting.script_ctx.data_registry.borrow());
-        let volumes = &self.environment_volumes;
-        let fluids = &self.environment_fluids;
-        self.presentation
-            .fluid_eye
-            .update(view, eye, frame_dt, |volume| {
-                let registry = registry.as_ref()?;
-                local_fluid_presentation(volumes, fluids, &registry.fluids, volume)
-                    .map(FluidLook::of)
-            });
+        advance_fluid_eye(
+            &mut self.presentation.fluid_eye,
+            eye,
+            frame_dt,
+            &self.environment_volumes,
+            &self.environment_fluids,
+            registry.as_ref().map(|registry| &registry.fluids),
+        );
     }
 
     /// Drop the eye's fluid presentation at level unload: no tint, muffle or

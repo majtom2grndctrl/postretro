@@ -23,6 +23,11 @@ pub(crate) struct OutputDocument {
     pub map: String,
     /// Caller-supplied tick count.
     pub ticks_run: u32,
+    /// `true` when the run drew captures, whose presentation settles lights,
+    /// fog and emitters a batch run leaves alone. Absent from every other
+    /// document.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub capture: bool,
     /// Filtered entity records (see [`EntityRecord`]).
     pub entities: Vec<EntityRecord>,
     /// Count of records dropped by the entry cap. `0` when nothing was
@@ -52,6 +57,15 @@ pub(crate) struct OutputDocument {
     pub memory: Option<super::live_memory::LiveMemorySection>,
     /// State absent from this output, split into two categories.
     pub out_of_frame: OutOfFrame,
+}
+
+#[cfg(all(feature = "observability", feature = "capture"))]
+impl OutputDocument {
+    /// Declare that a capture run wrote this batch document.
+    pub(crate) fn mark_capture_run(&mut self) {
+        self.capture = true;
+        self.out_of_frame = OutOfFrame::capture_run();
+    }
 }
 
 /// One dumped entity component: its raw entity id, its tags, and the
@@ -121,7 +135,8 @@ pub(crate) struct CoupledCellPairRecord {
 
 /// Two categories of omitted state, so consumers never mistake absence for
 /// "there is none." Each channel has its own declaration: [`Self::headless`]
-/// for batch runs, `live` for a running windowed session.
+/// for batch runs, `capture_run` for headless runs that draw captures, `live`
+/// for a running windowed session.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct OutOfFrame {
     /// State that does not exist as entities in headless mode at all.
@@ -129,6 +144,10 @@ pub(crate) struct OutOfFrame {
     /// State this document omits, and stages of play the channel does not run.
     pub present_not_dumped: Vec<String>,
 }
+
+/// What a batch run skips and a capture run plays, in its presentation step.
+#[cfg(all(feature = "observability", feature = "capture"))]
+const PLAYED_BY_CAPTURE_RUNS: [&str; 2] = ["effect_animation", "ghost_links"];
 
 impl OutOfFrame {
     /// Batch headless declaration. Constant across runs.
@@ -167,6 +186,16 @@ impl OutOfFrame {
                 "engine_slots",
             ]),
         }
+    }
+
+    /// Capture-run declaration: the batch one, less what the run plays.
+    #[cfg(all(feature = "observability", feature = "capture"))]
+    fn capture_run() -> Self {
+        let mut declaration = Self::headless();
+        declaration
+            .present_not_dumped
+            .retain(|name| !PLAYED_BY_CAPTURE_RUNS.contains(&name.as_str()));
+        declaration
     }
 
     /// Live declaration. Windowed play runs every stage and holds its map
@@ -292,8 +321,8 @@ pub(crate) fn apply_dump(
 /// Assemble a shared output document from caller-supplied map, tick, event, and
 /// player data. Applies the entity filter and requested cell visibility, and
 /// starts with the batch headless out-of-frame declaration. The batch driver
-/// adds its slots; live callers pass empty events, then replace the declaration
-/// with their own.
+/// adds its slots and marks a capture run's document; live callers pass empty
+/// events, then replace the declaration with their own.
 pub(crate) fn build_output_document(
     map: impl Into<String>,
     ticks_run: u32,
@@ -307,6 +336,7 @@ pub(crate) fn build_output_document(
     Ok(OutputDocument {
         map: map.into(),
         ticks_run,
+        capture: false,
         entities: selection.records,
         truncated: selection.truncated,
         events: if dump.events { events } else { Vec::new() },
@@ -588,6 +618,55 @@ mod tests {
                 "effect_animation".to_string(),
                 "engine_slots".to_string(),
             ]
+        );
+    }
+
+    #[test]
+    fn batch_document_carries_no_capture_key() {
+        let document = build_output_document(
+            "m.prl",
+            1,
+            &EntityRegistry::new(),
+            &DumpSpec::default(),
+            &test_world(0),
+            vec![],
+            None,
+        )
+        .unwrap();
+        let json = serde_json::to_value(&document).unwrap();
+        assert!(json.get("capture").is_none(), "{json}");
+    }
+
+    #[cfg(all(feature = "observability", feature = "capture"))]
+    #[test]
+    fn capture_run_document_is_marked_and_drops_only_what_the_run_plays() {
+        let batch = OutOfFrame::headless();
+        let mut document = build_output_document(
+            "m.prl",
+            1,
+            &EntityRegistry::new(),
+            &DumpSpec::default(),
+            &test_world(0),
+            vec![],
+            None,
+        )
+        .unwrap();
+        document.mark_capture_run();
+
+        let json = serde_json::to_value(&document).unwrap();
+        assert_eq!(json["capture"], serde_json::json!(true));
+        assert_eq!(document.out_of_frame.absent_headless, batch.absent_headless);
+        let played: Vec<&str> = batch
+            .present_not_dumped
+            .iter()
+            .filter(|name| !document.out_of_frame.present_not_dumped.contains(name))
+            .map(String::as_str)
+            .collect();
+        assert_eq!(played, ["ghost_links", "effect_animation"]);
+        assert_eq!(
+            document.out_of_frame.present_not_dumped.len(),
+            batch.present_not_dumped.len() - played.len(),
+            "a capture run declares nothing a batch run does not"
         );
     }
 

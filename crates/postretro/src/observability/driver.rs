@@ -11,6 +11,8 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+#[cfg(feature = "capture")]
+use std::path::Path;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -24,7 +26,7 @@ use postretro_entities::components::weapon::{ReloadFeedbackConsumer, WeaponCompo
 
 use crate::collision::CollisionWorld;
 use crate::movement::MovementInput;
-use crate::scripting_systems::fog_volume_bridge::FogVolumeBridge;
+use crate::scene_presentation::PresentationState;
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::scripting_systems::mesh_anim::MeshClipTables;
 use crate::scripting_systems::trigger_volume_bridge::TriggerVolumeBridge;
@@ -33,13 +35,15 @@ use crate::sim::{PostMovementCommand, SimCommand, simulate_tick_with_presentatio
 use crate::startup::StartupTimings;
 use crate::startup::lifecycle::{
     WorldInstallHandles, bind_installed_first_player, install_world_cpu,
-    install_world_gravity_and_nav,
+    install_world_gravity_and_nav, level_light_seed, populate_level_lights,
 };
 use crate::trigger_pools::TriggerPoolSeedPolicy;
 use crate::weapon::FireButtonState;
 use postretro_scripting_core::reaction_dispatch::ProgressTracker;
 use postretro_scripting_core::state_crossings::CrossingDetector;
 
+#[cfg(feature = "capture")]
+use super::capture_run::{CaptureRun, RendererInstall, check_capture_outputs, refuse_unwired};
 use super::{
     AimCommand, CommandEntry, TickEventRecord, build_output_document, build_player_summary,
     parse_runspec, slot_dump, to_deterministic_json,
@@ -101,13 +105,22 @@ fn run_headless_inner(
     // A command authored at a tick the run never reaches is a silent no-op —
     // warn so an author notices the dead command rather than assuming it fired.
     warn_unreachable_commands(&runspec.commands, runspec.ticks);
+    #[cfg(feature = "capture")]
+    if let Some(capture) = &runspec.capture {
+        check_capture_outputs(capture, &map_path, Path::new(runspec_path))?;
+        refuse_unwired(capture)?;
+    }
 
     // 2. Load the PRL synchronously (no worker thread; headless has no event
     //    loop). The loader owns file IO and validation.
     let map_path_str = map_path
         .to_str()
         .ok_or_else(|| anyhow!("map path is not valid UTF-8: `{}`", runspec.map))?;
-    let world = postretro_level_loader::load_prl(map_path_str)
+    #[cfg_attr(
+        not(feature = "capture"),
+        allow(unused_mut, reason = "a renderer takes its share of the level")
+    )]
+    let mut world = postretro_level_loader::load_prl(map_path_str)
         .with_context(|| format!("failed to load `{}`", runspec.map))?;
     crate::startup::data_script_staleness::report_stale_data_script(
         &map_path,
@@ -137,8 +150,8 @@ fn run_headless_inner(
     // 5. World install, segments A then B, with the map lights' entities between
     //    them as in play: they take the first registry ids, so an entity here has
     //    the id it has in play. A looping clip's phase comes from that id. The
-    //    model sweep uploads nothing — headless has no renderer — but fills the clip
-    //    tables from its own parses, because the sim reads them: an NPC's
+    //    model sweep uploads only into a capture run's renderer, and always fills
+    //    the clip tables from its own parses, because the sim reads them: an NPC's
     //    animation switches, its aim and every hit zone's pose. Every
     //    session-owned bridge/store the sweep touches is a fresh local instance
     //    here.
@@ -195,19 +208,39 @@ fn run_headless_inner(
                 .map(|(fluid, status)| (fluid.as_str(), status.as_deref())),
         );
     }
-    // Nothing updates this bridge: a script finds and changes the lights, but no
-    // light animation advances or settles (declared out-of-frame in the dump).
-    let mut light_bridge = crate::scripting_systems::light_bridge::LightBridge::new();
-    light_bridge.populate_from_level_with_influences(
-        &world.lights,
-        &world.light_influences,
-        world.animation_descriptors(),
+    // Only a capture run advances this. In a batch run a script finds and
+    // changes the lights, but no light animation advances or settles (declared
+    // out-of-frame in the dump).
+    let mut presentation = PresentationState::new();
+    let mut timings = StartupTimings::new();
+    // The renderer half, where play has it: after segment A, before any light
+    // entity exists. Without a `capture` section no renderer is ever built.
+    #[cfg(feature = "capture")]
+    let mut capture_run = runspec
+        .capture
+        .as_ref()
+        .map(|capture| {
+            let inputs = RendererInstall {
+                capture,
+                content_root: &content_root,
+                script_ctx: &script_ctx,
+                environment_volumes: &environment_volumes,
+                environment_fluids: &environment_fluids,
+            };
+            CaptureRun::install(inputs, &mut world, &mut presentation, &mut timings)
+        })
+        .transpose()?;
+    #[cfg(feature = "capture")]
+    let scripted_samples = capture_run
+        .as_ref()
+        .map_or(0, CaptureRun::scripted_sample_float_count);
+    #[cfg(not(feature = "capture"))]
+    let scripted_samples = 0;
+    populate_level_lights(
+        &mut presentation.light_bridge,
         &mut script_ctx.registry.borrow_mut(),
-        0, // no renderer, so no scripted-sample buffer to address
+        level_light_seed(&world, scripted_samples),
     );
-    let mut fog_volume_bridge = FogVolumeBridge::new();
-    let mut emissive_volume_bridge =
-        crate::scripting_systems::emissive_volume_bridge::EmissiveVolumeBridge::new();
     // Trigger volumes are populated for parity with the windowed install, but the
     // tick loop passes no `TriggerTickContext`, so the trigger system never
     // evaluates them headless (declared out-of-frame in the dump).
@@ -224,7 +257,6 @@ fn run_headless_inner(
     // Runspecs address raw map paths, not catalog ids. Preserve the raw-path
     // contract: direct `.prl` loads never inherit catalog classification tags.
     let active_level_tags = active_level_tags_for_headless_install();
-    let mut timings = StartupTimings::new();
 
     let products = {
         // The registry keeps the pawn's seat; nothing reads the table after it.
@@ -238,8 +270,8 @@ fn run_headless_inner(
             content_root: content_root.as_path(),
             active_level_tags: &active_level_tags,
             nav_graph: nav_graph.as_ref(),
-            fog_volume_bridge: &mut fog_volume_bridge,
-            emissive_volume_bridge: &mut emissive_volume_bridge,
+            fog_volume_bridge: &mut presentation.fog_volume_bridge,
+            emissive_volume_bridge: &mut presentation.emissive_volume_bridge,
             trigger_volume_bridge: &mut trigger_volume_bridge,
             classname_dispatch: &session.classname_dispatch,
             script_runtime: &session.scripting.script_runtime,
@@ -267,6 +299,10 @@ fn run_headless_inner(
             handles,
             &mut timings,
             |models, clip_tables| {
+                #[cfg(feature = "capture")]
+                if let Some(run) = capture_run.as_mut() {
+                    return run.upload_models(models, clip_tables);
+                }
                 for model in models {
                     crate::startup::lifecycle::model_clip_entry(&model.result)
                         .insert_into(clip_tables, &model.handle);
@@ -290,7 +326,7 @@ fn run_headless_inner(
     crate::startup::lifecycle::resolve_carried_light_bindings_after_mover_spawn(
         &world.kinematic_geometry,
         &products.spawned_mover_entities,
-        &light_bridge,
+        &presentation.light_bridge,
         &mut script_ctx.registry.borrow_mut(),
     );
     let mover_colliders = products.mover_colliders;
@@ -306,7 +342,7 @@ fn run_headless_inner(
 
     // 6. Tick loop. Persistent per-run state: the registry handle, the progress
     //    tracker (above), the AI-warning set, the mover tick states, item touch
-    //    and assist, and the animation clock advanced by dt each tick.
+    //    and assist, and presentation's animation clock advanced by dt each tick.
     let registry = script_ctx.registry.clone();
     let mut ai_runtime = postretro_ai::AiRuntime::new();
     let mut touch_system = crate::sim::touch::TouchSystem::default();
@@ -322,7 +358,6 @@ fn run_headless_inner(
         .block_during_reload;
     // The runspec has no use or drop verb.
     let no_player_edges = HashMap::new();
-    let mut anim_time: f64 = 0.0;
     let mut prev_fire_active = false;
     let mut events: Vec<TickEventRecord> = Vec::new();
     // Deferred removals report after a tick's game-logic event collection, so
@@ -334,10 +369,29 @@ fn run_headless_inner(
     // state cuts where it should fade.
     postretro_entities::components::mesh::resolve_pending_animation_stamps(
         &mut registry.borrow_mut(),
-        anim_time,
+        presentation.anim_time,
     );
 
+    #[cfg(feature = "capture")]
+    let presentation_world = crate::scene_presentation::PresentationWorld {
+        script_ctx: &script_ctx,
+        level: Some(&world),
+        mesh_clip_tables: &mesh_clip_tables,
+        hit_zone_store: &hit_zone_store,
+        environment_volumes: &environment_volumes,
+        environment_fluids: &environment_fluids,
+    };
+    #[cfg(feature = "capture")]
+    if let Some(run) = capture_run.as_mut() {
+        run.install_presentation(&content_root, &mut presentation, &world, presentation_world);
+        run.present_installed_level(&mut presentation, presentation_world)?;
+    }
+
     for tick in 0..runspec.ticks {
+        #[cfg(feature = "capture")]
+        if capture_run.is_some() {
+            CaptureRun::begin_tick(tick, &mut presentation, &script_ctx);
+        }
         // Keeps the windowed tick's order, but schedules nothing: the session
         // gives the scheduler no role, so it refuses every `wait`.
         session.scripting.scheduler.begin_frame();
@@ -420,7 +474,7 @@ fn run_headless_inner(
             nav_graph.as_ref(),
             environment,
             mod_block_during_reload,
-            anim_time,
+            presentation.anim_time,
             camera_aim,
             &mut progress_tracker,
             postretro_ai::tick_runner!(&mut ai_runtime),
@@ -538,9 +592,13 @@ fn run_headless_inner(
         // first frame, and the hit zones posed from it never move.
         postretro_entities::components::mesh::resolve_pending_animation_stamps(
             &mut registry.borrow_mut(),
-            anim_time,
+            presentation.anim_time,
         );
-        anim_time += TICK_DT as f64;
+        #[cfg(feature = "capture")]
+        if let Some(run) = capture_run.as_mut() {
+            run.end_tick(tick, TICK_DT, &mut presentation, presentation_world)?;
+        }
+        presentation.anim_time += TICK_DT as f64;
     }
 
     // 7. Settle the `player.*` slots for the dump: past any reload endpoint still
@@ -570,6 +628,10 @@ fn run_headless_inner(
     };
     if runspec.dump.slots {
         doc.slots = Some(slot_dump(&script_ctx.slot_table.borrow()));
+    }
+    #[cfg(feature = "capture")]
+    if runspec.capture.is_some() {
+        doc.mark_capture_run();
     }
     Ok(to_deterministic_json(&doc)?)
 }
@@ -805,6 +867,98 @@ mod tests {
             active_level_tags_for_headless_install().is_empty(),
             "headless runspecs use raw .prl paths and cannot match scoped pools",
         );
+    }
+
+    // The map is no level, so a check made after the load would report that
+    // instead.
+    #[cfg(feature = "capture")]
+    #[test]
+    fn unwired_capture_requests_are_refused_before_map_load() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let root = directory.path();
+        std::fs::write(root.join("level.prl"), b"not a level").expect("map fixture");
+        let spec = root.join("run.json");
+        let camera = serde_json::json!({
+            "position": [0.0, 0.0, 0.0], "yaw_deg": 0.0, "pitch_deg": 0.0
+        });
+        let refusal = |mode: &str, second: serde_json::Value| {
+            let frame = |tick: u32, output: &str, keys: &serde_json::Value| {
+                let mut frame = keys.clone();
+                frame["tick"] = tick.into();
+                frame["output"] = serde_json::json!(root.join(output));
+                frame["resolution"] = serde_json::json!([64, 64]);
+                frame
+            };
+            let first = serde_json::json!({ "camera": camera });
+            let runspec = serde_json::json!({
+                "map": root.join("level.prl"),
+                "ticks": 1,
+                "capture": {
+                    "mode": mode,
+                    "frames": [frame(0, "a.png", &first), frame(1, "b.png", &second)]
+                }
+            });
+            std::fs::write(&spec, runspec.to_string()).expect("runspec fixture");
+            let error = run_headless_inner(spec.to_str(), TriggerPoolSeedPolicy::ArmAll)
+                .expect_err("the run fails");
+            format!("{error:#}")
+        };
+        let posed = serde_json::json!({ "camera": camera });
+        for (mode, second, field) in [
+            ("continuous", posed.clone(), "capture.mode"),
+            (
+                "isolated",
+                serde_json::json!({}),
+                "capture.frames[1].camera",
+            ),
+            (
+                "isolated",
+                serde_json::json!({ "viewmodel": true }),
+                "capture.frames[1].viewmodel",
+            ),
+        ] {
+            let error = refusal(mode, second);
+            assert!(error.contains(field), "{field}: {error}");
+            assert!(error.contains("not wired yet"), "{error}");
+        }
+        assert!(!refusal("isolated", posed).contains("not wired yet"));
+    }
+
+    // The map is no level, so a check made after the load would report that
+    // instead.
+    #[cfg(feature = "capture")]
+    #[test]
+    fn capture_outputs_are_checked_before_the_first_tick() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let root = directory.path();
+        std::fs::write(root.join("level.prl"), b"not a level").expect("map fixture");
+        let spec = root.join("run.json");
+        let refusal = |output: &str| {
+            let runspec = serde_json::json!({
+                "map": root.join("level.prl"),
+                "ticks": 1,
+                "capture": {
+                    "frames": [
+                        { "tick": 0, "output": root.join("a.png"), "resolution": [64, 64] },
+                        { "tick": 1, "output": root.join(output), "resolution": [64, 64] },
+                    ]
+                }
+            });
+            std::fs::write(&spec, runspec.to_string()).expect("runspec fixture");
+            let error = run_headless_inner(spec.to_str(), TriggerPoolSeedPolicy::ArmAll)
+                .expect_err("the run fails");
+            format!("{error:#}")
+        };
+        for output in ["level.prl", "run.json", "./a.png", "missing/b.png"] {
+            let error = refusal(output);
+            assert!(error.contains("capture.frames[1].output"), "{error}");
+            assert!(
+                error.contains(&root.join(output).display().to_string()),
+                "{error}"
+            );
+        }
+        assert!(!refusal("b.png").contains(".output"));
+        assert!(!root.join("a.png").exists(), "no PNG is written");
     }
 
     // Regression: headless NPC entry reactions lost one tick from a timer's

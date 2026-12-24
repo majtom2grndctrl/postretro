@@ -141,11 +141,21 @@ mod spawn_pose_stand_in_fixtures;
 #[path = "spawn_pose_stand_in_tests.rs"]
 mod spawn_pose_stand_in_tests;
 
+#[cfg(all(feature = "capture", feature = "observability"))]
+pub(crate) use lifecycle_install::install_level_into_renderer;
+#[cfg(feature = "observability")]
+pub(crate) use lifecycle_install::{level_light_seed, populate_level_lights};
+#[cfg(all(feature = "capture", feature = "observability"))]
+pub(crate) use lifecycle_install_presentation::{install_level_sprites, upload_level_fog_masks};
+#[cfg(all(feature = "capture", feature = "observability"))]
+pub(crate) use lifecycle_install_world::install_level_ghost_links;
 #[cfg(feature = "observability")]
 pub(crate) use lifecycle_install_world::resolve_carried_light_bindings_after_mover_spawn;
 #[cfg(test)]
 pub(crate) use lifecycle_model_sweep::parse_sweep_models;
 pub(crate) use lifecycle_model_sweep::{ModelClipEntry, model_clip_entry};
+#[cfg(all(feature = "capture", feature = "observability"))]
+pub(crate) use lifecycle_model_sweep::{ParsedSweepModel, upload_parsed_models};
 use lifecycle_reaction_rebuild::{
     SubscriberRebuild, build_trigger_bindings, capture_progress_membership,
     rebuild_reaction_subscribers,

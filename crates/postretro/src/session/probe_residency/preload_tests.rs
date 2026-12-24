@@ -19,36 +19,48 @@ use crate::streaming::cell_demand::CellDemand;
 /// Preloads the fixture (water bound 2: three slots) at camera cell 0 seeing
 /// `visible`, into a stand-in for load 31's pools.
 fn preload(visible: VisibleCells) -> (ProbePreloadSummary, PoolStandIn) {
+    preload_views(&[visible])
+}
+
+/// [`preload`] of each of `views` in turn through one set of pools. The
+/// summary is the last view's.
+fn preload_views(views: &[VisibleCells]) -> (ProbePreloadSummary, PoolStandIn) {
     let prl = StreamedProbePrl::write(2);
     let world = prl.load();
     let view = ProbeLevelView::of(&world).expect("a streamed probe level");
-    let data = ProbeLevelData::build(view, None).unwrap();
     let set = LevelSetId::for_test(31);
     let mut pools = PoolStandIn::new(set, PerClass { water: 3, world: 0 });
     pools.synchronous = true;
     let residency_set = world.cell_residency_set.as_ref().unwrap();
-    let cells = CellDemand::new(residency_set.max_lead).frame(residency_set, 0, PORTAL, &visible);
-    let mut modes = Vec::new();
-    let summary = preload_probes(
-        data,
-        &view.section.probes,
-        set,
-        ProbeDemandFrame {
-            cells,
-            main_view_cells: &visible,
-        },
-        |batch| {
-            modes.push(batch.mode);
-            Ok(pools.drain(batch))
-        },
-    )
-    .expect("the preload installs");
-    assert_eq!(
-        modes,
-        [ProbeInstallMode::Settled],
-        "one settled batch: full weight from the first captured frame"
-    );
-    (summary, pools)
+    let mut resident = PerClass::default();
+    let mut last = None;
+    for visible in views {
+        let cells =
+            CellDemand::new(residency_set.max_lead).frame(residency_set, 0, PORTAL, visible);
+        let mut modes = Vec::new();
+        let summary = preload_probes(
+            ProbeLevelData::build(view, None).unwrap(),
+            &view.section.probes,
+            set,
+            ProbeDemandFrame {
+                cells,
+                main_view_cells: visible,
+            },
+            &mut resident,
+            |batch| {
+                modes.push(batch.mode);
+                Ok(pools.drain(batch))
+            },
+        )
+        .expect("the preload installs");
+        assert_eq!(
+            modes,
+            [ProbeInstallMode::Settled],
+            "one settled batch: full weight from the first captured frame"
+        );
+        last = Some(summary);
+    }
+    (last.expect("at least one view"), pools)
 }
 
 // The captured view's settle set (its mandatory probes, every drawn one
@@ -87,6 +99,24 @@ fn the_capture_preload_counts_drawn_probes_past_the_pool_as_refused() {
     assert_eq!(resident, [0, 1, 2]);
 }
 
+// Regression: a second preload planned into pools it took for empty, and the
+// renderer refused every probe the first had left there.
+#[test]
+fn a_later_capture_preload_leaves_what_a_first_one_would() {
+    let near = || VisibleCells::Culled(vec![0]);
+    let all = || VisibleCells::Culled((0..PROBES).collect());
+    for (views, alone) in [
+        ([near(), near()], near()),
+        ([all(), near()], near()),
+        ([near(), all()], all()),
+    ] {
+        let (first_summary, first) = preload(alone);
+        let (summary, pools) = preload_views(&views);
+        assert_eq!(summary, first_summary);
+        assert_eq!(pools.resident(Water), first.resident(Water));
+    }
+}
+
 // AC 34's capture half (P17): the preload reads landings, never its own plan.
 // Where the drain places the view's probes and lands none, it fails rather
 // than render with them unbound.
@@ -109,6 +139,7 @@ fn the_capture_preload_fails_where_its_probes_are_placed_but_not_landed() {
             cells,
             main_view_cells: &visible,
         },
+        &mut PerClass::default(),
         |batch| Ok(pools.drain(batch)),
     )
     .expect_err("nothing landed");

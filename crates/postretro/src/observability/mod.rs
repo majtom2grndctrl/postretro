@@ -2,6 +2,8 @@
 // and deterministic JSON serialization. Batch driver: `driver::run_headless`.
 // See: context/plans/done/agentic-observability
 
+#[cfg(all(feature = "observability", feature = "capture"))]
+mod capture_run;
 mod document;
 #[cfg(feature = "observability")]
 mod driver;

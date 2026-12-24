@@ -13,7 +13,8 @@ use postretro_entities::EntityRegistry;
 use postretro_entities::components::light::{FalloffKind, LightComponent, LightKind};
 use postretro_level_format::mover_probe_channel::{MoverLightNamespace, MoverProbeChannelSection};
 
-use super::scene::{CameraPose, CaptureScene, ForcedAnimLight, ForcedPromotion};
+use super::scene::{CaptureScene, ForcedAnimLight, ForcedPromotion};
+use super::view::CameraPose;
 use crate::camera;
 use crate::render::{
     CapturePromotionPin, CapturePromotionRow, LevelGeometry, Renderer, level_world_to_geometry,
@@ -521,7 +522,7 @@ pub(super) fn capture_view_projection(camera: &CameraPose, width: u32, height: u
 /// Build the static capture camera directly so the scene's independently
 /// authored FOV is honored rather than adding a transient presentation offset.
 /// Its view matrix feeds the planar mirror, as the play frame's does.
-pub(super) fn capture_camera(
+pub(crate) fn capture_camera(
     camera: &CameraPose,
     width: u32,
     height: u32,

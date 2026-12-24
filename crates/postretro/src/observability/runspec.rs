@@ -3,12 +3,19 @@
 
 #[cfg(feature = "observability")]
 use glam::Vec2;
+#[cfg(feature = "observability")]
+use serde::Deserializer;
+// Without the feature the section is only ever refused, whatever it holds.
+#[cfg(all(feature = "observability", not(feature = "capture")))]
+use serde::de::IgnoredAny as CaptureSection;
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "observability")]
 use thiserror::Error;
 
 use postretro_entities::ComponentKind;
 
+#[cfg(all(feature = "observability", feature = "capture"))]
+use super::capture_run::CaptureSection;
 use super::{DumpError, parse_component_kind};
 #[cfg(feature = "observability")]
 use crate::movement::MovementInput;
@@ -47,6 +54,20 @@ pub(crate) struct RunSpec {
     /// How to filter and cap the entity-state dump.
     #[serde(default)]
     pub dump: DumpSpec,
+    /// Captures to draw during the run. Absent, the run is a batch run and
+    /// needs no adapter. Nothing writes a runspec out, so the section has no
+    /// JSON writer.
+    #[serde(default, deserialize_with = "present", skip_serializing)]
+    pub capture: Option<CaptureSection>,
+}
+
+/// Reads a key that is there, `null` included, as given: only a runspec without
+/// the key is a batch run.
+#[cfg(feature = "observability")]
+fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
 }
 
 /// One scripted command in the sparse per-tick timeline.
@@ -253,15 +274,35 @@ pub(crate) enum RunSpecError {
         "invalid runspec: {field} is a live-only dump section (observe-live); batch runs cannot request it"
     )]
     LiveOnlySection { field: &'static str },
+    /// This build has no code to draw a capture, and a dump alone would pass
+    /// for the run that was asked for.
+    #[cfg(not(feature = "capture"))]
+    #[error(
+        "invalid runspec: the `capture` section requires the `capture` feature; \
+         run it with an SDK bundle's authoring engine, `bin/postretro-engine`"
+    )]
+    CaptureWithoutFeature,
+    /// Capture tick N draws the state after N ticks, so `ticks` itself, the
+    /// dumped state, is the last one in range.
+    #[cfg(feature = "capture")]
+    #[error(
+        "invalid runspec: capture.frames[{index}].tick = {tick} is past the run's end; ticks is {ticks}"
+    )]
+    CaptureTickPastEnd { index: usize, tick: u32, ticks: u32 },
 }
 
 /// Parse a runspec from JSON text. Malformed JSON, unknown fields, out-of-order
 /// or duplicate command ticks, non-finite or out-of-range `wish_dir`
-/// components, non-finite `aim.origin` components, and a `ticks` value above
-/// [`MAX_TICKS`] all yield an `Err` with a diagnostic message.
+/// components, non-finite `aim.origin` components, a `ticks` value above
+/// [`MAX_TICKS`], and a `capture` section that is malformed, past the run's end
+/// or beyond this build all yield an `Err` with a diagnostic message.
 #[cfg(feature = "observability")]
 pub(crate) fn parse_runspec(json: &str) -> Result<RunSpec, RunSpecError> {
     let spec: RunSpec = serde_json::from_str(json)?;
+    #[cfg(not(feature = "capture"))]
+    if spec.capture.is_some() {
+        return Err(RunSpecError::CaptureWithoutFeature);
+    }
     if spec.dump.cpu_timing {
         return Err(RunSpecError::LiveOnlySection {
             field: "dump.cpu_timing",
@@ -279,7 +320,25 @@ pub(crate) fn parse_runspec(json: &str) -> Result<RunSpec, RunSpecError> {
         });
     }
     validate_commands(&spec.commands)?;
+    #[cfg(feature = "capture")]
+    if let Some(capture) = &spec.capture {
+        validate_capture_ticks(capture, spec.ticks)?;
+    }
     Ok(spec)
+}
+
+#[cfg(all(feature = "observability", feature = "capture"))]
+fn validate_capture_ticks(capture: &CaptureSection, ticks: u32) -> Result<(), RunSpecError> {
+    for (index, frame) in capture.frames.iter().enumerate() {
+        if frame.tick > ticks {
+            return Err(RunSpecError::CaptureTickPastEnd {
+                index,
+                tick: frame.tick,
+                ticks,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Validate the sparse command timeline: ticks must be strictly ascending (no
@@ -367,6 +426,7 @@ mod tests {
                 slots: false,
                 cell_visibility: true,
             },
+            capture: None,
         }
     }
 
@@ -681,5 +741,30 @@ mod tests {
             parse_runspec(r#"{ "map": "maps/x.prl", "ticks": 1, "dump": { "memory": false } }"#)
                 .expect("an unset memory section parses");
         assert!(!unset.dump.memory);
+    }
+
+    #[cfg(not(feature = "capture"))]
+    #[test]
+    fn capture_section_without_the_feature_is_refused_whatever_it_holds() {
+        for section in [
+            r#"{ "frames": [{ "tick": 0, "output": "a.png", "resolution": [64, 64] }] }"#,
+            r#"{ "bogus": [1, "x"] }"#,
+            "3",
+            "null",
+        ] {
+            let error = parse_runspec(&format!(
+                r#"{{ "map": "m.prl", "ticks": 1, "capture": {section} }}"#
+            ))
+            .expect_err("this build draws no capture");
+            assert!(
+                matches!(error, RunSpecError::CaptureWithoutFeature),
+                "{section}: {error}"
+            );
+            let message = error.to_string();
+            assert!(message.contains("`capture` section"), "{message}");
+            assert!(message.contains("`capture` feature"), "{message}");
+        }
+        let batch = parse_runspec(r#"{ "map": "m.prl", "ticks": 1 }"#).expect("a batch runspec");
+        assert!(batch.capture.is_none());
     }
 }

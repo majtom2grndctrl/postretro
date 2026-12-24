@@ -26,6 +26,65 @@ pub(super) enum LevelSounds {
     Decoded(Option<postretro_audio::DecodedLevelSounds>),
 }
 
+/// The renderer half of the fog bridge: pixel scale and per-cell masks. The
+/// fog-volume entities were created in segment B.
+pub(crate) fn upload_level_fog_masks(
+    renderer: &mut render::Renderer,
+    world: &postretro_level_loader::LevelWorld,
+) {
+    renderer.set_fog_pixel_scale(world.fog_pixel_scale);
+    renderer.install_fog_cell_masks_for_level(world.fog_cell_masks.clone());
+}
+
+/// Register sprite collections for every distinct emitter `sprite` in the
+/// registry — map-spawned and descriptor-spawned alike — plus descriptor
+/// projectile bodies/trails, suppressed descriptor emitters, resolved
+/// spawner emitters and the weapon impact collection. Deferred presentation
+/// must have its assets ready before gameplay; uploads stay renderer-owned.
+/// `suppress` is a connected client's: its host-replicated placements never
+/// spawned, so their sprites come from the map records.
+pub(crate) fn install_level_sprites(
+    renderer: &mut render::Renderer,
+    particle_render: &mut crate::scripting_systems::particle_render::ParticleRenderCollector,
+    world: Option<&postretro_level_loader::LevelWorld>,
+    script_ctx: &postretro_entities::ScriptCtx,
+    content_root: &Path,
+    prm_cache_root: &Path,
+    suppress: bool,
+) {
+    let map_billboard_collections = world
+        .map(|world| {
+            lifecycle_sprite_collections::map_billboard_sprite_collections(&world.map_entities)
+        })
+        .unwrap_or_default();
+    let registry = script_ctx.registry.borrow();
+    let sprite_candidates = {
+        let data_registry = script_ctx.data_registry.borrow();
+        let projectile_sprites =
+            crate::scripting::builtins::data_archetype::projectile_presentation_assets(
+                &data_registry.entities,
+            )
+            .1;
+        let suppressed_placements = world
+            .filter(|_| suppress)
+            .map_or(&[][..], |world| world.map_entities.as_slice());
+        lifecycle_sprite_collections::discover_sprite_collection_candidates(
+            &registry,
+            projectile_sprites,
+            suppressed_placements,
+            &data_registry.entities,
+        )
+    };
+    lifecycle_sprite_collections::install_sprite_collections(
+        renderer,
+        particle_render,
+        &content_root.join("textures"),
+        prm_cache_root,
+        sprite_candidates,
+        &map_billboard_collections,
+    );
+}
+
 impl App {
     /// Camera at the stand-in (a connected client's matching spawn-pose hint,
     /// else the first spawn), the `--start-pose` probe, then the presented
@@ -101,14 +160,11 @@ impl App {
     /// The renderer half of the fog bridge: pixel scale and per-cell masks,
     /// unless the level's set was built with them (`LevelFogMasks::InSet`).
     pub(super) fn install_level_fog_masks(&mut self, fog_masks: LevelFogMasks) {
-        // Renderer-side fog: pixel scale + per-cell masks. The fog-volume entities
-        // were created in segment B; this is the windowed GPU half.
         if fog_masks == LevelFogMasks::Upload
             && let Some(world) = self.level.as_ref()
             && let Some(renderer) = self.renderer.as_mut()
         {
-            renderer.set_fog_pixel_scale(world.fog_pixel_scale);
-            renderer.install_fog_cell_masks_for_level(world.fog_cell_masks.clone());
+            upload_level_fog_masks(renderer, world);
         }
         self.level_timings.record("fog_masks");
     }
@@ -123,50 +179,15 @@ impl App {
         suppress: bool,
     ) -> postretro_renderer::GpuCreationCounts {
         let before = postretro_renderer::gpu_creation_counts();
-        // Register sprite collections for every distinct emitter `sprite` in the
-        // registry — map-spawned and descriptor-spawned alike — plus descriptor
-        // projectile bodies/trails, suppressed descriptor emitters, resolved
-        // spawner emitters and the weapon impact collection. Deferred presentation
-        // must have its assets ready before gameplay; uploads stay renderer-owned.
         if let Some(renderer) = self.renderer.as_mut() {
-            let texture_root = self.content_root.join("textures");
-            let map_billboard_collections = self
-                .level
-                .as_ref()
-                .map(|world| {
-                    lifecycle_sprite_collections::map_billboard_sprite_collections(
-                        &world.map_entities,
-                    )
-                })
-                .unwrap_or_default();
-            let registry = script_ctx.registry.borrow();
-            let sprite_candidates = {
-                let data_registry = script_ctx.data_registry.borrow();
-                let projectile_sprites =
-                    crate::scripting::builtins::data_archetype::projectile_presentation_assets(
-                        &data_registry.entities,
-                    )
-                    .1;
-                let suppressed_placements = self
-                    .level
-                    .as_ref()
-                    .filter(|_| suppress)
-                    .map_or(&[][..], |world| world.map_entities.as_slice());
-                lifecycle_sprite_collections::discover_sprite_collection_candidates(
-                    &registry,
-                    projectile_sprites,
-                    suppressed_placements,
-                    &data_registry.entities,
-                )
-            };
-            let particle_render = &mut self.presentation.particle_render;
-            lifecycle_sprite_collections::install_sprite_collections(
+            install_level_sprites(
                 renderer,
-                particle_render,
-                &texture_root,
+                &mut self.presentation.particle_render,
+                self.level.as_ref(),
+                script_ctx,
+                &self.content_root,
                 prm_cache_root,
-                sprite_candidates,
-                &map_billboard_collections,
+                suppress,
             );
         }
         self.level_timings.record("sprite_collections");

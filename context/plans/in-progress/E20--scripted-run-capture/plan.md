@@ -46,6 +46,7 @@ Source re-read at 47088b4d, 290 commits past the brief's read. No other Decision
 - SH mode is read from the environment on every frame. A mode field on `LevelStreaming` replaces that read in a capture run, and the loader gains an entry naming all three modes.
 
 ### Entry and output
+- Billboard emitters never draw their authored tint: `SpriteInstance` has no colour. Fixtures tell billboards apart by sprite, not tint. Pre-existing; left alone here.
 - The batch driver's animation clock reads (N−1)/60 in the state after N ticks; windowed play's reads N/60. A capture run keeps the driver's clock, because the sim poses hit zones from it and moving it would change batch dumps. A clip running since install shows one tick earlier than in play; a clip a tick starts shows the same phase.
 - Headless runs exit before `--baked-root` is parsed, and `postretro run` always passes it. A batch run loads no textures, so nothing shows today. A capture run would draw placeholder materials in a bundle project, so it honours the flag.
 - `level_load/gpu_gate_tests.rs` pins every production renderer construction by file and count. The run's offscreen renderer goes on that list.
@@ -71,7 +72,7 @@ Rows are numbered in the brief's order. **G** needs an adapter. Test names are p
 
 | AC | Row | Proof | Status |
 |---|---|---|---|
-| 1 | Two ticks, two processes, equal PNGs | G `scripted_capture_repeats_byte_identically` | achievable as stated |
+| 1 | Two ticks, two processes, equal PNGs | G `scripted_capture_repeats_byte_identically` | green |
 | 2 | Two capture runs, equal dumps, settled writes shown (P8) | G `capture_run_dump_repeats_and_shows_settled_writes` | achievable as stated |
 | 3 | Capture-free dump equals the starting commit's, no adapter | recorded comparison against the 47088b4d binary, adapter hidden | achievable as stated |
 | 4 | Build without `capture` refuses by name (P4) | `capture_section_without_feature_fails_before_map_load`; `headless_byte_identity` | achievable as stated |
@@ -130,7 +131,7 @@ Task 1 is the brief's named first slice. Its three commits follow the brief's Pa
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | First slice. (a) Split `redraw`, behavior-preserving, own commit. (b) Extract the shared presentation step and `PresentationState`; rows 21, 47, 48. (c) A capture-bearing runspec on a fixture with one emitter, one dynamic light, one fog volume and one promotable light near a skinned mesh, captured at tick 0 and a later tick | integrating executor; workers for (a), (b), (c) | — | (a) and (b) landed. Engine `--bins`: 3,830 pass, 87 refused by the software adapter; those 87 pass with the clamp on (a). Row 47 green. (c) written, not compiled |
+| 1 | First slice. (a) Split `redraw`, behavior-preserving, own commit. (b) Extract the shared presentation step and `PresentationState`; rows 21, 47, 48. (c) A capture-bearing runspec on a fixture with one emitter, one dynamic light, one fog volume and one promotable light near a skinned mesh, captured at tick 0 and a later tick | integrating executor; workers for (a), (b), (c) | — | landed. Two processes write equal PNGs of an emitter, a fog volume, lights and a skinned prop at ticks 0 and 60 |
 | 2 | Mirror light count, own commit; row 49 | renderer worker | 1b | landed. Renderer lib with the clamp: 1,953 pass. With the fix off, the row's test fails |
 | 3 | Run contract: full `capture` vocabulary and parse failures, feature refusal, output checks before tick 0, named failures, dump marker and `out_of_frame`; rows 3–7, 10, 28, 50 | runspec worker; executor integrates | 1 | |
 | 4 | Presentation parity: install passes, weapon on the body, ghost commands and history, limiter and fades on tick time with judging split from culling, mod profile and player defaults, `--baked-root`; rows 2, 8, 9, 11–20, 22–25 | integrating executor | 3 | |

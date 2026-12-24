@@ -81,6 +81,23 @@ pub(crate) fn resolve_carried_light_bindings_after_mover_spawn(
     }
 }
 
+/// `world`'s ghost links over its spawned movers and entities, with their
+/// styles bound. Runs after segment B, which spawns what the links bind.
+pub(crate) fn install_level_ghost_links(
+    world: &postretro_level_loader::LevelWorld,
+    script_ctx: &postretro_entities::ScriptCtx,
+) -> crate::ghost_links::GhostLinks {
+    let mut links = crate::ghost_links::GhostLinks::install(world, &script_ctx.registry.borrow());
+    let data_registry = script_ctx.data_registry.borrow();
+    crate::ghost_links::warn_if_links_without_opt_ins(
+        world.ghost_links.links.len(),
+        links.ghosts_movers(),
+        &data_registry,
+    );
+    links.bind_styles(world, &data_registry.ghost_styles);
+    links
+}
+
 impl App {
     /// Segment B, then the bindings that read its products while the session
     /// borrow is still live: teleporters, ghost links, carried lights.
@@ -203,24 +220,11 @@ impl App {
                 &mut self.kinematic_mover_tick_states,
             );
         }
-        self.presentation.ghost_links = crate::ghost_links::GhostLinks::install(
+        self.presentation.ghost_links = install_level_ghost_links(
             self.level
                 .as_ref()
                 .expect("level installed before ghost links bind"),
-            &script_ctx.registry.borrow(),
-        );
-        crate::ghost_links::warn_if_links_without_opt_ins(
-            self.level
-                .as_ref()
-                .map_or(0, |level| level.ghost_links.links.len()),
-            self.presentation.ghost_links.ghosts_movers(),
-            &script_ctx.data_registry.borrow(),
-        );
-        self.presentation.ghost_links.bind_styles(
-            self.level
-                .as_ref()
-                .expect("level installed before ghost styles bind"),
-            &script_ctx.data_registry.borrow().ghost_styles,
+            script_ctx,
         );
         // The level's trees joined the tree set.
         session.check_accessibility_entry();

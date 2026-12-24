@@ -1,6 +1,9 @@
 // Planar water candidates at the App: reflecting, probe-bound volumes, at install and refresh.
 // See: context/lib/rendering_pipeline.md §7.3a
 
+use postretro_collision::EnvironmentVolumes;
+use postretro_combat_model::FluidMovementTable;
+use postretro_foundation::FluidRegistry;
 use postretro_level_loader::LevelWorld;
 use postretro_render_cpu::fluid_surface::reflection::volume_has_bound_face;
 
@@ -39,29 +42,39 @@ impl App {
         }
     }
 
-    /// The volumes of `world` a plane may be selected from: their fluid's
-    /// local look reflects (reflectivity above zero) and the volume has a
-    /// probe-bound face, the reflecting gate planar keeps.
+    /// The active fluid table's reflecting volumes of `world`.
     pub(crate) fn planar_reflecting_volumes(&self, world: &LevelWorld) -> Vec<u32> {
         let Some(session) = self.session.as_ref() else {
             return Vec::new();
         };
         let local = session.scripting.script_ctx.data_registry.borrow();
-        (0..world.environment_volumes.volumes.len())
-            .filter_map(|volume| {
-                let fluid = local_fluid_presentation(
-                    &self.environment_volumes,
-                    &self.environment_fluids,
-                    &local.fluids,
-                    volume,
-                )?;
-                let row = surface_look(
-                    fluid,
-                    volume_has_bound_face(world.reflection_probes.as_ref(), volume),
-                )
-                .pack();
-                (row.reflectivity() > 0.0).then_some(volume as u32)
-            })
-            .collect()
+        reflecting_volumes(
+            world,
+            &self.environment_volumes,
+            &self.environment_fluids,
+            &local.fluids,
+        )
     }
+}
+
+/// The volumes of `world` a plane may be selected from: their fluid's local
+/// look reflects (reflectivity above zero) and the volume has a probe-bound
+/// face, the reflecting gate planar keeps.
+pub(crate) fn reflecting_volumes(
+    world: &LevelWorld,
+    volumes: &EnvironmentVolumes,
+    fluids: &FluidMovementTable,
+    local: &FluidRegistry,
+) -> Vec<u32> {
+    (0..world.environment_volumes.volumes.len())
+        .filter_map(|volume| {
+            let fluid = local_fluid_presentation(volumes, fluids, local, volume)?;
+            let row = surface_look(
+                fluid,
+                volume_has_bound_face(world.reflection_probes.as_ref(), volume),
+            )
+            .pack();
+            (row.reflectivity() > 0.0).then_some(volume as u32)
+        })
+        .collect()
 }

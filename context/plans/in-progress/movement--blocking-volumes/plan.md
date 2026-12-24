@@ -1,7 +1,7 @@
 # movement--blocking-volumes — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: dc8f0319
 
 ## Resume state
@@ -53,18 +53,16 @@ No false Decision premise. Claims that moved, or that the Path leaves out:
 
 Clarifications, same meaning:
 - **What an item may not pass** (AC 12): whatever stops the pawn's own capsule, carried a step's height above its feet from the pawn to the drop spot. So a waist-high wall or a window sill now keeps a drop on the near side, and a curb does not. An item never comes to rest on a volume's invisible top.
-- **"Inside" for the warnings** (AC 23): the point the mapper placed, as the brief says. `player_spawn` is stored at the feet, so it is raised back to its authored origin. A spawn standing on a volume's top stays quiet.
+- **"Inside" for the warnings** (AC 23): a teleporter's arrival is the point the mapper placed. `player_spawn` is stored at the feet, 24 map units below its authored origin, so the test is the line between the two. A spawn standing on a volume's top stays quiet.
 - **A spinning mover's path** (AC 24): the hull of its brushes between one 5° step and the next, swept along each leg, so nothing thin falls between steps. A mover that neither travels nor spins has no path.
 - **"No body ends a tick deeper"** (AC 10): the shipped check exempts what a mover does to a body (`movement.md` §1), and so does this row.
 - **Parity "by shape"** (AC 20): bounds and planes, in map order, of the volumes that stop players.
 
-## For the owner
-Both change what the brief says, so neither is built without the owner's word.
-- **A player spawn in a knee-high volume.** The brief tests "the point alone, because the compiler does not know the player's size". That point is 24 map units above the feet, so a lower volume around the feet passes unwarned. The compiler does know both the feet and the point. Proposed: test the line between them, for player spawns only.
-- **An enemy that starts inside a volume that stops it.** It is stuck for good, and nothing says so: the overlap check skips a body that starts a tick overlapping. The brief warns for player spawns and arrivals only. Proposed: the engine warns, naming the enemy and the volume's position, when it places one there. It has to be the engine, since the compiler knows neither which mod classes are enemies nor their size. It adds one Acceptance row.
+## Owner rulings
+- 2026-12-24: plan approved, with two warnings added to the brief. A player spawn is tested from its feet up to its placed point. The engine warns when it places an enemy inside a volume that stops it (row 24b).
 
 ## AC-to-proof
-Rows are numbered in the brief's order. Kinds:
+Rows are numbered in the brief's order. Row 24b joined later and keeps the other numbers steady. Kinds:
 - **unit**: a `#[test]` in the owning crate.
 - **compile**: a small map through `prl-build`.
 - **sim**: headless physics, sim, AI or netcode test.
@@ -98,6 +96,7 @@ No row needs restatement.
 | 22 | Each wire fault refused and named | unit `level-format`, loader | achievable as stated |
 | 23 | Spawn and arrival warnings | compile, log capture | achievable as stated |
 | 24 | Mover path warning | unit overlap, compile | achievable as stated |
+| 24b | Enemy placed inside a volume | sim, map-placed and spawner, log capture | achievable as stated |
 | 25 | Movement per tick, navmesh bake time, no second shape | ignored timing test, release; `None` meshes asserted | measure and report |
 | 26 | Owner plays the dev map | owner, in-engine | manual |
 | 27 | TrenchBroom and overlay | owner | manual |
@@ -112,7 +111,7 @@ No row needs restatement.
 | 3 | Enemies and the remaining player queries: agent motion, combat slots, vault refusal, stand-up, teleport, seam and respawn arrivals, overlap check; a source gate that movement and pin code call only body-aware casts (3–6, 10) | integrating executor | 1 | |
 | 4 | Movers, and downed against dead: pin, push, carry, escape, `move_corpse` (7–9) | integrating executor | 3 | |
 | 5 | What passes: one test per query and kind, with a drawn-wall control (11) | delegated | 3 | |
-| 6 | Item and held-enemy drops (12, 13) | delegated | 3 | |
+| 6 | Item and held-enemy drops, and the enemy placement warning (12, 13, 24b) | delegated | 3 | |
 | 7 | Compiler: baseline PRLs from `dc8f0319` first, then parse and route, errors, section write, FGD and editor gate, isolation and leak rows (1, 2, 18, 19) | delegated | 2 | |
 | 8 | Navmesh: span removal, link cut, lift links, stage key (14–17) | integrating executor | 7 | |
 | 9 | Build warnings: spawns, arrivals, mover paths (23, 24) | delegated, beside 8 | 7 | |

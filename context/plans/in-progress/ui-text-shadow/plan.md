@@ -76,7 +76,7 @@ Rows are numbered in the brief's order. GPU rows run here on a software Vulkan a
 | 31 | Look, default tuning | owner, in-engine | manual |
 | 32 | Moving 1 px outline, wide corners | owner, in-engine | manual |
 | 33 | Combat, before and after | engine run, CPU stage window | manual, measure and report |
-| 34 | Checkpoint | the task 1 test, Mac and Windows | Windows passes at 0.23 to 0.26 ms CPU, 0.075 ms GPU; Mac outstanding |
+| 34 | Checkpoint | the task 1 test, Mac and Windows | passes on both: Windows 0.23 to 0.26 ms CPU, 0.075 ms GPU; Mac 0.17 to 0.21 ms CPU, 0.31 ms GPU traced |
 | 35 | Finished costs | the same test with the brief's three screens, Mac and Windows | manual, measure and report |
 | 36 | Letter atlas starts large | pixel and atlas-size tests, one past the starting size, one on the pinned-atlas rig | achievable as stated |
 
@@ -86,7 +86,7 @@ Every task after the first waits for the checkpoint, except tasks 2 and 3, which
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | The brief's first slice: a hard-coded shadow on bare HUD text, on the real mask path and span gate, with GPU timing and the checkpoint test. A mask that does not fit is skipped. AC 34 | one worker; integrating executor owns the `UiText` seam | — | built, mask letters on a worker, 92 renderer UI tests pass; first Windows run, before the worker, sat on the 1 ms CPU limit; the second passes; waiting for the Mac |
+| 1 | The brief's first slice: a hard-coded shadow on bare HUD text, on the real mask path and span gate, with GPU timing and the checkpoint test. A mask that does not fit is skipped. AC 34 | one worker; integrating executor owns the `UiText` seam | — | built, mask letters on a worker, 92 renderer UI tests pass; first Windows run, before the worker, sat on the 1 ms CPU limit; the second passes, and so does the Mac |
 | 1b | Letter atlas starts at 2048², or the device limit if smaller: grow it once while empty with a throwaway custom glyph, then trim. Every prepare passes a rasterizer that returns blank coverage for that glyph, since glyphon panics if a later growth asks for it and gets nothing. The glyph fills the whole atlas: a smaller one leaves a shelf that halves the room for letters. Before the machine runs, so they measure the finished text path. AC 36 | same worker as 1 | 1 | done, 5 tests, 97 renderer UI tests pass |
 | 2 | Shadow types and limits, theme category, widget prop on four widgets, both runtimes, SDK factories, generated types, fixture mod. AC 1–4 | one worker | 1, Windows passing | done; tests in both runtimes and the serde path, goldens taken before the change |
 | 3 | `resolve_text_shadow`: the bare-text rule, tokens, literals, `"none"`, labels, glyph labels, presentation, scale. AC 5–8 | one worker | 2 | done, 18 tests; no golden changed |

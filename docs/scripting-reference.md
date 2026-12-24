@@ -370,6 +370,11 @@ defineEntity({
 });
 ```
 
+A script reload gives live enemies the edited block on the next tick, as it does
+live players. An entry the reload drops, or the whole block, goes back to its
+default. An enemy's `moveSpeed` lives in `behavior`, and an edit to it waits for
+the enemy's next spawn.
+
 The block is optional, and so is every field in it. Any other key fails load: a
 player's `capsule` or `ground` has no place on an enemy, whose capsule comes from
 the level's navigation mesh and whose speed is `behavior.moveSpeed`.
@@ -3048,8 +3053,7 @@ little too much is better than too little.
   reload changes it.
 - **It changes nothing else.** Hitboxes, wall collision, navigation and the
   space between enemies stay as they are. A value below the capsule's radius has
-  no effect. A live enemy keeps the value it spawned
-  with; a live player takes a new one when the script reloads.
+  no effect.
 
 ### `candidate.*` inputs
 

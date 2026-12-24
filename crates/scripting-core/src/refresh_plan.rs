@@ -6,6 +6,7 @@ mod equipment;
 mod movement;
 #[cfg(test)]
 mod movement_capsule_tests;
+mod npc_movement;
 mod presentation;
 
 use combat::*;
@@ -30,6 +31,7 @@ use crate::provenance::{
 use crate::registry::{
     ComponentKind, ComponentValue, EntityId, EntityRegistry, RegistryError, Transform,
 };
+use postretro_foundation::SharedMovementParams;
 use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -93,6 +95,12 @@ pub enum DescriptorRefreshAction {
         declared: bool,
         archetype: String,
         warning: Option<String>,
+    },
+    /// A live NPC takes the reloaded `movement` block, or the defaults where
+    /// the reload dropped it.
+    NpcMovement {
+        entity: EntityId,
+        movement: SharedMovementParams,
     },
     Replace {
         entity: EntityId,
@@ -187,6 +195,7 @@ pub fn plan_descriptor_refresh(
                     registry,
                     &mut plan,
                 );
+                npc_movement::plan_npc_movement(entity, new_descriptor, registry, &mut plan);
                 plan_existing_descriptor(entity, &provenance, new_descriptor, registry, &mut plan);
             }
             None => {
@@ -229,6 +238,18 @@ pub fn apply_descriptor_refresh_plan(
                     archetype,
                     warning.as_deref(),
                 );
+                summary.applied_actions += 1;
+            }
+            DescriptorRefreshAction::NpcMovement { entity, movement } => {
+                if !registry.exists(*entity) {
+                    log::warn!(
+                        "[Scripting] dropping descriptor refresh action for missing entity {entity}",
+                    );
+                    summary.dropped_missing_targets += 1;
+                    continue;
+                }
+                npc_movement::apply_npc_movement(registry, *entity, movement)
+                    .map_err(DescriptorRefreshApplyError::Registry)?;
                 summary.applied_actions += 1;
             }
             DescriptorRefreshAction::KeepOld { .. } => {

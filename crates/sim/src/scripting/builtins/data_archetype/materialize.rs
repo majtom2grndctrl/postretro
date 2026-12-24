@@ -230,13 +230,7 @@ pub(crate) fn attach_descriptor_components(
             .get_component::<postretro_entities::components::agent::AgentComponent>(id)
             .cloned()
         {
-            let shared = descriptor
-                .npc_movement
-                .as_ref()
-                .map(|movement| movement.shared.clone())
-                .unwrap_or_default();
-            agent.knockback = shared.knockback;
-            agent.authored_spacing_radius = shared.spacing_radius;
+            agent.set_movement(&descriptor.npc_shared_movement());
             let _ = registry.set_component(id, agent);
         }
 

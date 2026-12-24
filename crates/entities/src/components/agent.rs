@@ -14,11 +14,15 @@
 //      component, no script surface)
 //      context/lib/movement.md §1 (custom-kinematic capsule, collision-only)
 
+use std::sync::Arc;
+
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 use crate::registry::{EntityId, EntityRegistry, RegistryError};
-use postretro_foundation::{GroundRef, KnockbackResponse, NavAgentParams};
+use postretro_foundation::{
+    GroundRef, KnockbackResponse, NavAgentParams, SharedMovementParams, SlopeParams,
+};
 
 /// A bound on where a path-following arrival may end: the agent counts its
 /// destination reached only once it also stands within `radius` (XZ) of
@@ -151,6 +155,10 @@ pub struct AgentComponent {
     pub knockback_velocity: Vec3,
     #[serde(default)]
     pub knockback: KnockbackResponse,
+    /// How steep the agent climbs, and what happens past that. Shared, since
+    /// steering clones the component every tick.
+    #[serde(default)]
+    pub slopes: Arc<SlopeParams>,
     /// Pre-collision, smoothed XZ path-following velocity integrated by the
     /// steering system. Separation is added transiently after this value and is
     /// never folded back into it, so heading/acceleration state stays free of
@@ -316,6 +324,7 @@ impl AgentComponent {
             velocity: Vec3::ZERO,
             knockback_velocity: Vec3::ZERO,
             knockback: KnockbackResponse::default(),
+            slopes: Arc::default(),
             steer_velocity: Vec3::ZERO,
             stuck_ticks: 0,
             unstick_window_remaining: 0,
@@ -341,6 +350,25 @@ impl AgentComponent {
             arrived: false,
             blocked: false,
         }
+    }
+
+    /// Take how the body moves from the archetype's `movement` block, at spawn
+    /// and on a reload. A route was chosen for the slopes it was planned with,
+    /// so new ones owe the agent a plan.
+    pub fn set_movement(&mut self, movement: &SharedMovementParams) {
+        self.knockback = movement.knockback;
+        self.authored_spacing_radius = movement.spacing_radius;
+        if *self.slopes != movement.slopes {
+            self.slopes = Arc::new(movement.slopes.clone());
+            self.planned_destination = None;
+        }
+    }
+
+    /// Whether the body already moves by `movement`.
+    pub fn moves_by(&self, movement: &SharedMovementParams) -> bool {
+        *self.slopes == movement.slopes
+            && self.knockback == movement.knockback
+            && self.authored_spacing_radius == movement.spacing_radius
     }
 
     /// Add a scaled world-space velocity impulse, atomically rejecting invalid sums.

@@ -396,6 +396,25 @@ fn walking_into_a_body_that_holds_needs_no_correction() {
     }
 }
 
+/// A script reload can change a live NPC's reach under a client that already
+/// sees it. The client keeps the new distance, wider or narrower.
+#[test]
+fn a_client_keeps_a_live_npcs_reloaded_distance() {
+    for (from, to) in [(NPC_RADIUS, LARGE_REACH), (LARGE_REACH, NPC_RADIUS)] {
+        let what = format!("reach {from} reloaded to {to}");
+        let mut h = session(steady_links(), dead_end);
+        let x = CORRIDOR_HALF - NPC_RADIUS - SKIN_DISTANCE;
+        let z = WALL_Z + NPC_RADIUS + SKIN_DISTANCE;
+        let (body, _) = npc(&mut h, x, z);
+        author_reach(&mut h.host_registry, body, from);
+        join_and_settle(&mut h);
+        author_reach(&mut h.host_registry, body, to);
+        Felt::run(&mut h, 240, |_| press()).assert_none(&what);
+        let size = BodySize::npc(NPC_RADIUS).reaching(Some(to));
+        assert_held(&h, body, size, &what);
+    }
+}
+
 /// The client's own size counts as much: a large player predicts the distance
 /// the host holds it to from a smaller teammate.
 #[test]

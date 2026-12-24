@@ -10,7 +10,7 @@ use crate::components::brain::TravelVariant;
 use crate::components::mesh::{AnimationState, InterruptPolicy, RATE_MAX};
 use crate::data_descriptors::{
     BehaviorGraphDescriptor, DescriptorError, HealthDescriptor, NpcMovementDescriptor,
-    PlayerMovementDescriptor, TouchableDescriptor, WeaponDescriptor,
+    PlayerMovementDescriptor, SharedMovementParams, TouchableDescriptor, WeaponDescriptor,
 };
 use crate::provenance::DescriptorComponentKind;
 
@@ -447,6 +447,15 @@ pub struct EntityTypeDescriptor {
 }
 
 impl EntityTypeDescriptor {
+    /// How an NPC of this archetype moves: its `movement` block, or the
+    /// defaults without one.
+    pub fn npc_shared_movement(&self) -> SharedMovementParams {
+        self.npc_movement
+            .as_ref()
+            .map(|movement| movement.shared.clone())
+            .unwrap_or_default()
+    }
+
     /// The cross-component checks both entity readers run once each has
     /// parsed its own block: [`Self::validate_wieldable_weapons`], then a
     /// stance release that repeats (`passes`) plays a looping state, in its

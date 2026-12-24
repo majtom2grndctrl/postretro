@@ -54,7 +54,7 @@ Friction, in the agent's order of cost. "Checked" means reproduced or read in so
 | Group Selected | Goes to the first selected node's group, else its layer. A brush of a brush entity brings the entity | `parentForNodes`, `collectGroupableNodes` |
 | Empty group or layer | Loads and saves unchanged; an issue is listed | `EmptyGroupValidator` |
 | Linked duplicate | Keeps the link id and transformation, new `_tb_id`; source untouched | `Map_Groups.cpp` |
-| Separate | Selected copies share one new link id. `unlink` differs on purpose: each copy gets its own, so none stays linked, and inner links are cut at the copy's edge | `Map_Groups.cpp` |
+| Separate | Selected copies share one new link id. `unlink` differs on purpose: each copy gets its own, so none stays linked; inner links are cut at the copy's edge; and inside a linked copy it lands in every copy | `Map_Groups.cpp` |
 | New Map dialog | Preselects the first format the game config lists | `GameDialog.cpp` |
 
 `put` moves an object between groups, which TrenchBroom offers only by ungrouping. §Map editing allows it: "a verb need not copy an editor command".
@@ -157,7 +157,7 @@ An instance that holds what the prefab holds now needs no record. An outdated on
 
 An outdated instance's place comes from `_tb_transformation`, since its old geometry is gone and nothing remains to solve it from. A wrong transformation makes the digest differ, so the instance reads as edited and nothing is written without `--overwrite`. Testing that key for identity would miss a copy that was reset and then moved; whether its content overlaps the prefab's catches both, all but near the map's origin.
 
-"Current" is tested before the name, so an edit made alike in the prefab and its instances leaves them current, and so does a change of digest method. A name left behind is a hazard all the same: the next change to the prefab matches neither the content nor the name. So `update-prefabs`, `place` and `rename-texture` bring the name up to date wherever they write such a link.
+"Current" is tested before the name, so an edit made alike in the prefab and its instances leaves them current, and so does a change of digest method. A name left behind is a hazard all the same: the next change to the prefab matches neither the content nor the name. So `update-prefabs` and `rename-texture` bring the name up to date wherever they write such a link.
 
 Eight hex digits are 32 bits. Two versions of one prefab are the only things compared, so a clash needs a prefab with tens of thousands of versions.
 
@@ -172,9 +172,9 @@ TrenchBroom moves a face point to a whole number when it lies within 0.001 of on
 | Box, points one unit apart | Forty, any axis, far pivots | not modelled | not modelled | 0.0017 |
 | Cylinder, 8 to 16 sides | Two, any axis, own centre | 0.011 | 0.2% | 0.0012 in eight |
 
-A 64-unit cube at the origin with TrenchBroom's own points, turned 45° about `577 0 0`, moves a corner by 0.055. So **corners rounded to 1/64 do not absorb every turn**, as the Decision still says they do.
+A 64-unit cube at the origin with TrenchBroom's own points, turned 45° about `577 0 0`, moves a corner by 0.055. So corners rounded to 1/64 do not absorb every turn.
 
-Stated points do. TrenchBroom carries them through a motion (`BrushFace::transform`, which swaps two on a mirror) and writes them back as they are. It takes new ones from the corners only when a brush is reshaped (`Brush::updateFacesFromGeometry`). A digest over them would read a brush reshaped and put back as edited.
+Stated points do. TrenchBroom carries them through a motion (`BrushFace::transform`, which swaps two on a mirror) and writes them back as they are. It takes new ones from the corners only when a brush is reshaped (`Brush::updateFacesFromGeometry`). So the digest reads the points, and a brush reshaped and put back can read as edited. A point off TrenchBroom's grid can also lie near a rounding edge and fall the other way after a snap. Both an odd point and a snap are needed, so it is rare, and the verdict is again edited, which writes nothing. "Current" is compared with the prefab itself, so only an outdated instance depends on the rounding.
 
 The tool's own link proof has the same fault at a tighter bound. It allows 1e-4 on a plane's distance (`merge::linked` `carries`), a tenth of the snap. A two-cube link with one copy turned as above, the snap applied by hand, refuses `set` as "not proved copies". The model fails 1 to 2% of boxes on one turn about a far pivot.
 
@@ -198,6 +198,7 @@ The draft had `prl-build` refuse an instance with no prefab or an outdated prefa
 | Derived registry index under `.build-caches/` | Cut: §Read surface keeps no disk index |
 | Scaffold layer the tool owns and rewrites | Cut: design doc decision 4, no generator owns a map |
 | Byte parity with a Python library | Cut: the tool's oracle is TrenchBroom |
+| Instances of one prefab in a map share a link, so an author's edit reaches them all | `place` gives each its own. Sharing would let one scaled, locked or edited lamp hold back every other, and would keep a room with a placed lamp from being cloned as linked. An edit that reached one map's lamps and no other map's would also be half a change to the prefab |
 | `find --prefab` | `find <dir> 'group:prefab:lamp@*'` |
 
 ## Pins
@@ -207,9 +208,9 @@ The draft had `prl-build` refuse an instance with no prefab or an outdated prefa
 | MA-1 | `add` a door `name=gate`; `add` a trigger whose key names `gate`; `set` the door `name=portcullis`. And `hall` to `lobby` with `--with-refs`, then `lobby` to `foyer` without | Names carried after any line, not only in the first map, against references in the last | Both refuse at the end, naming the reference; one that dangled in the first map does not refuse |
 | MA-2 | `group` a lamp that has a linked copy elsewhere and a wall as `room`, then `clone group:room --linked` | The nesting test reads the links the run would leave, not those as read | Refuses naming the lamp's link; nothing written |
 | MA-3 | A link of three outdated instances, one in a locked region; a second map with an outdated link and no lock | Every map planned, the lock test on every copy, then writes | The first map unwritten, its link and region reported, the second updated; with `--force-lock` both write and the locked copy is flagged |
-| MA-4 | Prefab with two brushes and a light; `place` twice; TrenchBroom puts the first brush in a layer and saves; `place` again | The digest reads content, not order; the new copy takes the order and the inner groups of the link it joins | The two read current; the third joins; TrenchBroom keeps it linked. The same when the author groups two brushes inside an instance |
+| MA-4 | Prefab with two brushes and a light; `place` twice; TrenchBroom puts the first brush in a layer and saves; `place` again | The digest reads content, not order or groups | All three read current. The same when the author groups two brushes inside an instance |
 | MA-5 | `extract` with the map changed on disk after it was read; with it read-only; with the map's rename failing after the prefab is written | The map's save tests run before the prefab is written | The first two write nothing; the third leaves the prefab, says so, and leaves the map as it was |
-| MA-6 | TrenchBroom Duplicate of an instance, then `update-prefabs`; one copy of a link of four renamed `hall lamp`, then `update-prefabs` | State read per link, the lowest row any copy reaches | Both links update; the second case reads as edited and is left alone |
+| MA-6 | TrenchBroom Duplicate of an instance, then `update-prefabs`; one copy of a link of four renamed `hall lamp`, then `update-prefabs` | State read per link, the furthest down the table any copy has | Both links update; the second case reads as edited and is left alone |
 | MA-7 | A prefab with worldspawn `message`, saved unedited by TrenchBroom; its instance turned 45° and saved | The prefab's worldspawn keys stay out of the comparison; facing keys read in the prefab's frame | Current before and after |
 | MA-8 | Instance with `bulb.light` 450 protected; the prefab relabels `bulb` to `lamp`; `update-prefabs` | The instance is outdated; entities matched by label; none found | The prefab's value is written; the report names `light` 450 as not kept |
 | MA-9 | `rename-texture` over `maps/ prefabs/`, one map's write failing | Prefab files save first, whatever order the paths were typed | The prefab holds the new name; the unwritten map's instances read as outdated and update to it |

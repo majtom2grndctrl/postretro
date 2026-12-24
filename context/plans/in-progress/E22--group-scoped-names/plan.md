@@ -1,0 +1,104 @@
+# E22--group-scoped-names — plan of record
+
+mode: resumable
+status: proposed
+read at: ecd5d37ad
+branch: `claude/trusting-carson-kdo3tu`
+
+Every symbol Decisions and Path cite was re-read at this commit. No Decision rests on a false premise, and no Acceptance row needs a restatement. Source changed since the brief's read only in UI and options code.
+
+## Corrections
+
+**Path**
+- `AssemblyMembers` "holds triggers, movers and map entities" → it records `switch` triggers and point map entities only. The `trigger_volume` branch of `parse_map_file` records no group, nor do the companions of teleporters, seams and ghost links. Task 3 records the group of every member the section lists, in one place, and the section never reads `AssemblyMembers` as it stands.
+- The compiler keeps layers and groups as one kind of marker, and `MapAssembly` drops the marker's type → the group tree leaves layers out by `_tb_type`.
+- Teleport destinations and waypoints reach the end of parse with no group and no entity reference → both record it when read. `finish` on the teleporter, ghost link and seam parsers takes the tree.
+- Cycle and unreached checks compare names (`resolve_kinematic_path`), so another copy's node would read as a cycle or as reached → both compare the waypoint itself.
+- `prefab:<name>` "as the map tool reads it" → no code reads it yet, here or on the E26 branch. This build writes the first reader, beside the lookup, and E26 phase 4 calls it.
+- `kinematic_waypoint` `name` help does not say map-unique; only `teleport_destination` does. Both get new text.
+- Another walker of the waypoint table: `waypoint_chain` in the renderer's `shadow_reach_probes.rs`, test-only. It moves to resolved nodes.
+- `apply_direct_trigger_command` is given only the tag → its caller in `trigger_system.rs` passes the trigger too. In `warn_unaccepted_trigger_commands`, both halves of the test take the scope, not just the accepting one.
+- Two tests use the next free version as their unsupported one (`KinematicGeometry` 9, `TriggerVolumes` 3) → both move past it.
+- Luau's `scopeReactions` and named-from-handle path copy fixed fields, and TypeScript's spread everything → the mark would be lost in one and leak in the other. See the mark under Delegated answers.
+- `docs/teleporters.md` and `docs/level-seams.md` also state the old rule → added to the docs task.
+
+**Clarifications that keep a Decision's meaning**
+- The forgotten-key warning names "a grouped switch" → it covers a grouped `trigger_volume` too. The key works on both, and the mistake is as silent there.
+- "Unnamed reactions with the same body are one reaction" holds within a language. TypeScript and Luau name one body differently, as Path says, so a plate bound to both languages' copies runs both. P6 asks only that each one's trigger runs its own.
+- The map tool "judges references by the same rule" → it looks up every reference before and after an edit, so a change through `move`, `put`, `group` or `add` is seen as well as a lost name. Renames and removals refuse, as Acceptance states; other edits warn. A tag renamed on the only target of a scoped switch refuses, since the build would fail.
+- A group whose editor id is missing or repeated has no members today, with a warning → its contents count as ungrouped.
+
+## Delegated answers
+- Which crate holds the lookup — `postretro-level-compiler`, a module with no parser types, declared in both the library and the binary as `format::quake_map` is. The map tool already links the library for this reason, and no runtime crate needs it. The `prefab:` reader sits beside it.
+- Names no modder sees — `worldGroupQuery(name)` for the groups; `mapGroup` as the filter field on `worldQuery`; `derivedName` for the mark on an unnamed reaction, holding the derived name itself. A reaction counts as unnamed only while its name equals its mark, so a mark that leaks into a named one does nothing. The collapse compares bodies as well, since two bodies can derive one name.
+- Where the tree lives at run time — in the entity registry, beside each entity's group index, so one unload clears both (P1).
+- How the unknown-name warning gets out — the script tool writes it to its error output when the query is made, and `prl-build` passes that output on when the tool succeeds as well as when it fails (P7).
+- How the build and the level agree on groups — one function over the parsed map and the buried-light set makes both the level file's tree and the build table (P2).
+- Section and epoch numbers — `KinematicGeometry` 9, `TriggerVolumes` 3, digest epoch 6 (`main` has 4, `see-through-surfaces` has 5 on its branch). Re-check the first against `main` at each merge and before the pull request.
+
+## AC-to-proof
+Rows are numbered in the brief's order within each heading. "Map to play" means a map compiled by `prl-build`, loaded and stepped without a GPU, as `traps_surface_tests.rs` does.
+
+| AC | Proof | Status |
+|---|---|---|
+| **Copies stand alone** | | |
+| 1 three copies build, plain and linked | parse tests over inline maps, then map to play | achievable |
+| 2 a turned copy's poses (P3) | nav bake and mover light gate tests over a parsed map | achievable |
+| 3 a scoped press moves one door; key absent or blank moves all | map to play, on `switch` and on `trigger_volume` by touch and by use | achievable |
+| 4 a client's press moves one door on both | host and client loopback; `predict_reconcile_loopback_test_fixtures.rs` has movers but no press, so it needs extending | achievable |
+| 5 `goToPathNode` and the scoped command | map to play | achievable |
+| **Closest match** | | |
+| 1–5 lift beside a group, nested waypoints, room and door, ungrouped `next`, `next` from its waypoint | parse tests; unit tests on the lookup | achievable |
+| 6 every dev map resolves as before | a test that parses each dev map that has movers and walks a map-wide reference kept in the test | achievable |
+| 7 teleporter, seamless and ghost link pairs | parse tests | achievable |
+| 8 layers do not scope; seam names stay unique | parse tests | achievable |
+| **Refusals and warnings** | | |
+| 1–2 loose duplicates, waypoints and destinations | parse tests with captured logs | achievable |
+| 3–6 a broken copy: path, `carrier`, `landmark`, through inner groups | parse tests with captured logs | achievable |
+| 7–8 unreached, repeated node name, cycle | parse tests | achievable |
+| 9 every target kind, nested groups | parse test for the build; simulation test per kind, one switch per command | achievable |
+| 10–11 no target in the own group; blast door and airlock | parse tests; map to play for "each moves its own" | achievable |
+| 12–13 what counts as a copy | unit tests on the copy relation; parse tests for the warning | achievable |
+| 14 ungrouped key; bad value; no `target_tag` | parse tests; map to play for the reach | achievable |
+| 15 attack pool guard | parse test; the pools must carry a tag | achievable |
+| 16 unaccepted command | simulation test beside `install_warns_once_for_a_tag_no_member_accepts` | achievable |
+| 17 forgotten key | parse tests with captured logs | achievable |
+| **Scripts** | | |
+| 1–3 the example, both languages, a fourth copy, uneven copies | map to play | achievable |
+| 4 `prefab:`, `Unnamed`, blank | unit tests on the name reader; map to play | achievable |
+| 5 build and level agree (P2) | one script that states the expected members and throws on a difference, run by both, comparing positions and tags since ids differ; unit test for the fog-only group | achievable |
+| 6–7 every kind, any depth, nested and beside (P4) | map to play | achievable |
+| 8 a name that returns nothing | compiler integration test on `prl-build`'s output, and load | achievable |
+| 9 first of an empty result; mod start script (P7) | the same integration test on a failing build; query test in both languages | achievable |
+| 10 one unnamed reaction, one run | set composition tests; map to play counting sounds | achievable |
+| 11 two scopes and a level script, then a reload (P6) | set composition tests; SDK tests in both languages; map to play with a reload | achievable |
+| 12 no groups after groups; restart (P1) | map to play, reinstalled | achievable |
+| 13 the shared wait (P8) | map to play | achievable |
+| 14 hot reload (P5) | map to play with a staged reload | achievable |
+| **Level file and tool** | | |
+| 1 round trips, refusals, old versions | format tests; loader tests for the checks that cross sections | achievable |
+| 2 no editor ids in the level | whole-file search for distinctive ids planted in the map; query test for `tags` | achievable |
+| 3 the digest sees one node | digest test in `runtime_movers.rs` | achievable |
+| 4 rename and remove in one of two copies | map tool tests beside `refs_guard_rename_and_tag_drop` | achievable |
+| 5 `clone` warnings | map tool tests beside `clone_of_a_named_region_joins_it_and_warns` | achievable |
+| **Manual** | | |
+| 1 door group in TrenchBroom | owner, in-engine | manual |
+| 2 dart trap in TrenchBroom | owner, in-engine | manual |
+
+## Tasks
+The integrating executor owns shared contracts, every cargo run, this file and all commits.
+
+| # | Task | Owner | Depends on | Status |
+|---|---|---|---|---|
+| 0 | Move mover, waypoint and carrier resolution out of `parse.rs` into its own module. No behaviour change, own commit. | integrating executor | — | |
+| 1 | The brief's first slice: two copies of a mover with two waypoints, from map text to two moving doors. | integrating executor | 0 | |
+| 2 | Names in full: the closest match for every key, ambiguity, the copy relation and its warnings and refusals, unreached and cycle checks, the digest epoch, the dev map test. Copies 2; Closest match 1–8; Refusals 1–8; Level file 3. | integrating executor | 1 | |
+| 3 | Groups in the level file: section 67, the trigger section's scope, `target_scope` with its build checks, the group of each entity at install, scoped commands and the load warning, FGD. Copies 1, 3–5; Refusals 9–17; Level file 1, 2. | integrating executor | 2 | |
+| 4 | Unnamed reactions: the mark in both languages, the collapse, reload. Scripts 10, 11, 13. | worker | — (alongside 2 or 3) | |
+| 5 | `getMapGroups` at load: both queries, both languages, type definitions. Scripts 6, 7, 12, and the mod start part of 9. | integrating executor; the SDK half to a worker | 3 | |
+| 6 | The build's side of it: groups in the light table, the lights-only version gone, both warnings, the passed-on output. Scripts 1–5, 8, 9, 14. | integrating executor | 4, 5 | |
+| 7 | Docs and FGD help: `level_design.md`, `teleporters.md`, `level-seams.md`, `scripting-reference.md`, changelog. | worker | 6 | |
+| 8 | The map tool: references judged by the shared lookup, `clone` warnings, the light rule and its parity test, the agent guide. Level file 4, 5. | worker | 2, and E26 phases 1–3 on `main` | |
+| 9 | Preflight, the review loop, the full gate, results. | integrating executor | all | |
+
+**If E26 phases 1–3 are not on `main` when tasks 0–7 are done:** hold task 8, report, and let the owner choose between waiting and landing the rest first. That branch splits the reference guard this task changes and adds the light rule it moves, so building against today's `main` would be done twice. Until task 8 lands, the tool still lets a rename break one of two copies; the build then warns or fails.

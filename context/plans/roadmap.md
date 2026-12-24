@@ -282,7 +282,7 @@ Animated model glow fits any time after the motion layer. Briefs draft one at a 
 The canonical assembly with carried members and TrenchBroom group recognition have shipped. Epic hub: `context/plans/drafts/E22--kinematic-assemblies/`.
 
 - [ ] **`E22--kinematic-instancing`** — recognize instances of one template, by link id or by prefab name plus a content check (a placed prefab stands alone on its link, `E26--map-cli-authoring`), dedupe to one template + per-instance transforms, add the net-new instanced draw path (kinematic tier only). Forces the Chunk-Primitive converge-or-defer decision. Efficiency win is anticipated, not yet observed — most deferrable leg.
-- [ ] **`E22--group-scoped-names`** — a copied group works alone: names look up by group, `target_scope` keeps a switch to its own group, and `getMapGroups` lets one script loop wire every copy. Goes before the prefab phase of `E26--map-cli-authoring`. Brief: `ready/E22--group-scoped-names/`.
+- [ ] **`E22--group-scoped-names`** — a copied group works alone: names look up by group, `target_scope` keeps a switch to its own group, and `getMapGroups` lets one script loop wire every copy. Goes before the prefab phase of `E26--map-cli-authoring`. In progress: `in-progress/E22--group-scoped-names/`.
 - [ ] **`E22--runtime-addressable-assemblies`** — a command on a whole map group (toggle, target, batch), added to what `getMapGroups` returns. Gated on a concrete gameplay consumer; may land in Epic 18.
 
 **Testable outcome:** a linked-group prefab stamped N times compiles to one shared template drawn at N transforms; no `func_group`/`_tb_*` vocabulary reaches runtime.

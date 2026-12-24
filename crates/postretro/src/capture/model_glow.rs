@@ -10,7 +10,7 @@ use postretro_model::ModelHandle;
 use postretro_render_cpu::emissive_flash::EmissiveFlashSource;
 use serde::Deserialize;
 
-use crate::model_glow::{GlowFrame, ModelGlow, WeaponStates};
+use crate::model_glow::{FrameShots, GlowFrame, ModelGlow, WeaponStates};
 
 /// The glow every placed prop declares, as `glow.curve` would: samples spaced
 /// evenly over the period, looping, each prop at its own phase. One sample
@@ -98,6 +98,7 @@ pub(super) fn resolve_capture_glows(
             weapons: &WeaponStates::new(registry, None, &ai, None),
             replication: None,
             first_person: None,
+            shots: FrameShots::default(),
             anim_time,
             limiter: None,
             source_of,

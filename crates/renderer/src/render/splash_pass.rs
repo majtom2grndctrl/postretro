@@ -282,6 +282,11 @@ impl BootSplashPass {
         self.logo = None;
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
+    pub fn holds_logo(&self) -> bool {
+        self.logo.is_some()
+    }
+
     /// Record one splash frame into `view`: clear to `SPLASH_CLEAR_COLOR` (the
     /// splash art's background color), then draw the logo quad when one is
     /// installed. Pure GPU encode — the surface acquire/present stays in the

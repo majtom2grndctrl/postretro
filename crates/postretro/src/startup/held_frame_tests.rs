@@ -6,6 +6,7 @@ use std::time::Instant;
 use postretro_entities::slot_table::SlotValue;
 use postretro_test_log_capture::LogCapture;
 
+use crate::startup::loading_screen::LoadingFrame;
 use crate::startup::settle_test_fixtures::{
     ExitFlag, SETTLE_LINE, SETTLED, has_mark, held_app, observe, progress, release, unsettled,
 };
@@ -109,6 +110,26 @@ fn a_queued_request_holds_the_decision_and_the_bar() {
     assert!(release(&app).is_some(), "with nothing queued it decides");
     assert_eq!(progress(&app), SlotValue::Number(1.0));
     assert!(!exit.exited());
+}
+
+// A request that comes in after the redraw's drain holds a decided level once
+// more, for the next drain to end.
+#[test]
+fn a_request_past_the_drain_keeps_a_decided_level_from_committing() {
+    let started = Instant::now();
+    let mut app = held_app(started);
+    app.advance_settle(SETTLED, started);
+    app.enqueue_level_request(LevelRequest::Unload);
+    let exit = ExitFlag::default();
+    assert_eq!(app.step_loading_frame(&exit, 0.016), LoadingFrame::Paint);
+    assert!(app.held_level().is_some() && app.level.is_none());
+    app.drain_level_requests();
+    assert!(app.held_level().is_none());
+
+    let mut app = held_app(started);
+    app.advance_settle(SETTLED, started);
+    let step = app.step_loading_frame(&exit, 0.016);
+    assert_eq!(step, LoadingFrame::Committed, "with nothing queued");
 }
 
 // What a held frame's drain installs is settled; a play frame's fades in. The

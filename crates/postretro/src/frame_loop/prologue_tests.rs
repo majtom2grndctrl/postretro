@@ -48,3 +48,26 @@ fn the_frame_after_the_commit_ticks_only_for_the_time_since() {
     assert_eq!(next.ticks, 1);
     assert!((next.frame_dt - since.as_secs_f32()).abs() < 1e-6);
 }
+
+// `redraw` needs an event loop, so what keeps a held level from ticking is
+// read off it: a Loading redraw that commits nothing ends at boot dispatch,
+// ahead of the tick loop.
+#[test]
+fn a_loading_redraw_that_commits_nothing_ends_before_any_tick() {
+    let loading = include_str!("../startup/lifecycle_load.rs");
+    assert!(loading.contains("        frame == LoadingFrame::Committed\n    }"));
+    let prologue = include_str!("prologue.rs");
+    let ends = prologue
+        .split_once("if !app.drive_boot_state_for_redraw(event_loop, frame_dt) {")
+        .and_then(|(_, rest)| rest.split_once('}'))
+        .expect("boot dispatch may end the redraw");
+    assert!(ends.0.contains("return BootDispatch::FrameDone;"));
+    let redraw = include_str!("mod.rs");
+    let dispatched = redraw
+        .split_once("prologue::run_boot_dispatch(app, event_loop, clock)")
+        .expect("redraw dispatches")
+        .1;
+    let returns = dispatched.find("return;").expect("a done frame returns");
+    let ticks = dispatched.find("0..ticks").expect("the tick loop");
+    assert!(returns < ticks);
+}

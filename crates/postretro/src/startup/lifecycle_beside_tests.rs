@@ -23,6 +23,8 @@ mod bundle_ready;
 mod first_draw;
 #[path = "lifecycle_beside_frame_fixture.rs"]
 mod frame_fixture;
+#[path = "lifecycle_held_view_tests.rs"]
+mod held_view;
 #[path = "lifecycle_settle_tests.rs"]
 mod settle;
 #[path = "lifecycle_beside_sh_tests.rs"]

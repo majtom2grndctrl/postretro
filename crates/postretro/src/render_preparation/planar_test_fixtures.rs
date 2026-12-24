@@ -152,6 +152,13 @@ pub(crate) fn world_with_waters(locator_cell: u32, volumes: &[(f32, &[WaterRect]
         true,
     )
     .expect("planar fixture world is valid");
+    fill_with_water(&mut world, volumes);
+    world
+}
+
+/// `world`'s water becomes one volume per `(height, faces)` entry, every face
+/// bound to one probe.
+pub(crate) fn fill_with_water(world: &mut LevelWorld, volumes: &[(f32, &[WaterRect])]) {
     world.environment_volumes.volumes = volumes
         .iter()
         .map(|&(h, faces)| water_volume(h, faces))
@@ -159,7 +166,6 @@ pub(crate) fn world_with_waters(locator_cell: u32, volumes: &[(f32, &[WaterRect]
     world.reflection_probes = Some(probes_binding_every_face(
         &world.environment_volumes.volumes,
     ));
-    world
 }
 
 /// One water volume with an up-facing face at height `h` over each rect.

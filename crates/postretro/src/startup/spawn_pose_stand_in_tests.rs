@@ -13,14 +13,10 @@ use super::spawn_pose_stand_in_fixtures::{
     ClientView, OTHER_LEVEL, assert_pose, hint_pose, host_reinstalls, without_hints,
 };
 use super::*;
-use crate::session::level_streaming::settle::ResourceSettle;
 use crate::spawn_pose::{SpawnPose, UnbackedSpawn};
 use crate::startup::presented_pose::PresentedPose;
-use crate::startup::settle_decision::SETTLE_TIMEOUT;
-use crate::startup::settle_hold::SettleHold;
 use postretro_net::wire::{DivergenceReason, RevealedLevel, ServerControlMessage, SpawnPoseHint};
 use postretro_sim::scripting::map_entity::MapEntity;
-use std::time::{Duration, Instant};
 
 const CLIENT: u64 = 41;
 
@@ -268,48 +264,6 @@ fn host_same_map_restart_reloads_the_client_and_settles_it_at_the_new_lifes_hint
         Some(RevealedLevel::new(LEVEL, new_life.level_life)),
         "the reveal names the life the hint named"
     );
-}
-
-// C7, O20.
-#[test]
-fn hint_during_the_hold_retargets_the_settle_view_without_resetting_its_timer() {
-    let points = spawn_points(3);
-    let mut relay = Relay::admitted(&[CLIENT]);
-    relay.install(points.clone());
-    let hint = relay.await_hint(CLIENT);
-    let joining = relay.forward(CLIENT);
-    let mut client = ClientView::new(points);
-    // The client already holds its level when the hint lands.
-    client.drain(without_hints(&joining));
-    client.hold();
-    let stand_in = client.first_spawn_pose();
-    assert_pose(client.held_pose(), stand_in, "the first-spawn stand-in");
-    let started = Instant::now() - Duration::from_millis(9_500);
-    *client.app.level_loads.settle_hold_mut().unwrap() = SettleHold::new(started);
-
-    client.drain(vec![ServerControlMessage::SpawnPoseHint(hint.clone())]);
-    assert_pose(
-        client.held_pose(),
-        hint_pose(&hint),
-        "the held level now streams from the hint",
-    );
-
-    // The entry's deadline still counts from when its hold began: a reset
-    // timer would hold this unsettled frame for another 10 s.
-    let unsettled = crate::streaming::request::PerResource([
-        ResourceSettle::Unsettled(1),
-        ResourceSettle::NotStreamed,
-        ResourceSettle::NotStreamed,
-    ]);
-    client
-        .app
-        .advance_settle(unsettled, started + SETTLE_TIMEOUT);
-    assert!(
-        client.app.settle_release_decided(),
-        "the original deadline releases"
-    );
-    client.app.commit_held_level_without_renderer();
-    client.assert_at(hint_pose(&hint), "the timed-out commit");
 }
 
 // C8, O7.

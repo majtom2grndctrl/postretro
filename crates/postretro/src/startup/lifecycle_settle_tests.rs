@@ -5,16 +5,19 @@
 //! See: context/lib/boot_sequence.md §1 (Settling, Commit edge)
 
 use postretro_entities::SystemReactionCommand;
+use postretro_level_format::reflection_probes::ReflectionProbeClass::Water;
 
 use super::sh::{rows_composed, sh_case, sh_state};
+use super::streaming::probes_case;
 use super::*;
 use crate::sh_streaming::sync_manifest_test_fixture::{StoredChunk, write_one_cluster_prl_stored};
 use crate::startup::lifecycle::session_membership::LeaveCause;
 use crate::startup::settle_decision::SETTLE_TIMEOUT;
 use crate::startup::settle_test_fixtures::SETTLE_LINE;
+use crate::streaming::request::StreamResource;
 
 /// An App with the streamed-SH level in its catalog as `level`.
-fn catalog_app(test: &str, case: &CommitCase) -> Option<App> {
+pub(super) fn catalog_app(test: &str, case: &CommitCase) -> Option<App> {
     let mut app = gpu_app(test, case)?;
     let map = case.map.to_str().unwrap();
     script_ctx(&app)
@@ -54,13 +57,13 @@ fn show_backdrop(app: &mut App, _: &TestExit) {
     app.navigate_to_frontend();
 }
 
-fn follow_the_host(app: &mut App, _: &TestExit) {
+pub(super) fn follow_the_host(app: &mut App, _: &TestExit) {
     connect_test_app_as_client(app);
     app.follow_relevel_catalog("level".to_string(), 1);
 }
 
 /// Frames until the next redraw would commit.
-fn run_to_decision(app: &mut App, exit: &TestExit, what: &str) {
+pub(super) fn run_to_decision(app: &mut App, exit: &TestExit, what: &str) {
     run_until(app, exit, what, App::settle_release_decided);
 }
 
@@ -117,6 +120,56 @@ fn every_entry_commits_only_once_settled_and_first_draws_no_miss() {
         assert_eq!(state.counters.last_frame_drawn_not_resident, 0, "{entry}");
         retire_all(&mut app);
     }
+}
+
+// The lightmap's half and the probes': both settle in the hold, and the first
+// Running frame draws no block and no probe that is not resident.
+#[test]
+fn an_entrys_first_frame_draws_every_lightmap_block_and_probe_resident() {
+    let test = "an_entrys_first_frame_draws_every_lightmap_block_and_probe_resident";
+    let mut case = probes_case("lightmap and probes");
+    case.edit_world = Some(|world| world.cells[0].is_drawable = true);
+    let Some((mut app, exit, set)) = committed(test, &case) else {
+        return;
+    };
+    let settled = app.settle_answer(Some(set)).0;
+    for resource in [
+        StreamResource::LightmapBlock,
+        StreamResource::ReflectionProbe,
+    ] {
+        assert_eq!(settled[resource], ResourceSettle::Settled, "{resource:?}");
+    }
+    running_frame(&mut app, &exit).expect("Running");
+    let load = app.running_level_streaming().expect("the level streams");
+    assert_eq!(load.last_frame_lightmap_misses(), Some(0));
+    let probes = load.probe().expect("its probes stream").controller();
+    let counters = probes.counters(Water);
+    assert_eq!(counters.last_frame_drawn_not_resident, 0);
+}
+
+// The boot splash's logo waits under the hold and goes at the commit.
+#[test]
+fn a_boot_entrys_commit_clears_the_splash() {
+    let test = "a_boot_entrys_commit_clears_the_splash";
+    let case = sh_case();
+    let Some(mut app) = catalog_app(test, &case) else {
+        return;
+    };
+    let logo = postretro_ui::UiTexture {
+        data: vec![255; 4],
+        width: 1,
+        height: 1,
+    };
+    app.renderer.as_mut().unwrap().show_splash_for_test(&logo);
+    let shown = |app: &App| app.renderer.as_ref().unwrap().holds_splash_logo();
+    let exit = TestExit::default();
+    let map = catalog_path(&app);
+    app.start_boot_destination(BootDestination::BootMap(map));
+    run_to_decision(&mut app, &exit, "the boot load");
+    assert!(shown(&app), "until the commit");
+    assert_eq!(frame(&mut app, &exit), Some(LoadingFrame::Committed));
+    assert!(!shown(&app));
+    retire_all(&mut app);
 }
 
 fn catalog_path(app: &App) -> PathBuf {
@@ -310,6 +363,7 @@ fn a_failed_read_holds_to_the_timeout_then_commits_with_misses() {
     running_frame(&mut app, &exit).expect("Running");
     let state = sh_state(&app, active_set(&app).unwrap());
     assert_eq!(state.counters.last_frame_drawn_not_resident, 1);
+    assert_eq!(state.counters.miss_buckets.failed, 1, "by its cause");
     assert!(!exit.0.get(), "a failed read ends no session");
     retire_all(&mut app);
 }

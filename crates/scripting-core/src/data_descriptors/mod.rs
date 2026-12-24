@@ -90,6 +90,7 @@ mod vault_block;
 mod view_pose_block;
 mod viewmodel_motion_block;
 mod vm_adapters;
+mod weapon_speed;
 
 mod js {
     pub mod audio_profile;
@@ -109,6 +110,7 @@ mod js {
     pub mod ui_binds;
     pub mod ui_widgets;
     mod weapon;
+    mod weapon_speed;
 }
 
 mod lua {
@@ -130,6 +132,7 @@ mod lua {
     pub mod ui_binds;
     pub mod ui_widgets;
     mod weapon;
+    mod weapon_speed;
 }
 
 // Re-export every submodule item so external references to
@@ -165,6 +168,7 @@ pub(crate) use vault_block::*;
 pub(crate) use view_pose_block::*;
 pub(crate) use viewmodel_motion_block::*;
 pub use vm_adapters::*;
+pub(crate) use weapon_speed::*;
 
 pub use postretro_entities::data_descriptors::{
     ComposedPlayerEvent, CrossingCondition, CrossingDescriptor, EntityTypeDescriptor, GroupKind,

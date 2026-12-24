@@ -76,6 +76,9 @@ pub enum SimStage {
     /// chokepoint and their impact policies, then expiry: after `Weapons`,
     /// before the death sweep.
     Statuses,
+    /// Weapon-speed evaluation at tick start, beside `DefenseLayers`. Runs
+    /// outside `Tick`, so it reports beside it.
+    WeaponSpeeds,
 }
 
 impl StageSet for SimStage {
@@ -103,6 +106,7 @@ impl StageSet for SimStage {
         Self::AiGraph,
         Self::AiApply,
         Self::Statuses,
+        Self::WeaponSpeeds,
     ];
 
     fn index(self) -> usize {
@@ -134,12 +138,13 @@ impl StageSet for SimStage {
             Self::AiGraph => "sim_ai_graph",
             Self::AiApply => "sim_ai_apply",
             Self::Statuses => "sim_statuses",
+            Self::WeaponSpeeds => "sim_weapon_speeds",
         }
     }
 
     fn parent(self) -> Option<Self> {
         match self {
-            Self::Tick | Self::PlayerEvents | Self::DefenseLayers => None,
+            Self::Tick | Self::PlayerEvents | Self::DefenseLayers | Self::WeaponSpeeds => None,
             Self::SteerAgents | Self::SteerPose | Self::SteerMovers => Some(Self::Steering),
             Self::WeaponFluidCrossings => Some(Self::Weapons),
             Self::AiTargeting

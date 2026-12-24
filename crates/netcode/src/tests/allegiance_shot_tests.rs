@@ -144,7 +144,7 @@ fn client_leaves(fixture: &mut HitIngestFixture, pending: &mut PendingHitDeclara
         &mut fixture.open_shots,
         pending,
         &mut std::collections::HashSet::new(),
-        &mut HashMap::new(),
+        &mut SentTuning::default(),
         None,
         7,
         Some(pawn),

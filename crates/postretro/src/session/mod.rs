@@ -1189,6 +1189,7 @@ impl ScriptingCore {
             attack_budgets,
         );
         postretro_sim::sim::defense_parameters::DefenseParameters::install(&self.script_ctx);
+        postretro_sim::sim::weapon_speeds::WeaponSpeeds::install(&self.script_ctx);
         self.impact_policy_runtime.set_mod_id(mod_id);
         self.impact_policy_runtime.replace_global_events(events);
         self.impact_policy_runtime

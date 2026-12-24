@@ -75,6 +75,7 @@ fn base_descriptor(name: &str) -> EntityTypeDescriptor {
             view_feel: None,
         }),
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,

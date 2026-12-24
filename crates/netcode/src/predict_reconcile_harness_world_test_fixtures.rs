@@ -124,6 +124,31 @@ impl LoopbackHarness {
         self
     }
 
+    /// Drop the player's slide block, on the descriptor and the host pawn,
+    /// before the client joins. The full tuning payload exceeds one 1200-byte
+    /// slice, so a join carries it in several Control datagrams. These tests
+    /// time deliveries, or script losses, of single datagrams; without the
+    /// block, which a pawn that never slides does not read, the payload shares
+    /// one with the join's other messages.
+    pub(crate) fn without_player_slide(mut self) -> Self {
+        for descriptor in &mut self.descriptors {
+            if let Some(movement) = descriptor.movement.as_mut() {
+                movement.slide = None;
+            }
+        }
+        let movement = self.descriptors[0]
+            .movement
+            .as_ref()
+            .expect("the shared player descriptor has movement");
+        self.host_registry
+            .set_component(
+                self.host_pawn,
+                PlayerMovementComponent::from_descriptor(movement),
+            )
+            .unwrap();
+        self
+    }
+
     /// Give both peers' shared player descriptor a vault block and
     /// rematerialize the host pawn from it, as [`Self::with_player_swim`] does.
     pub(crate) fn with_player_vault(mut self, vault: VaultParams) -> Self {

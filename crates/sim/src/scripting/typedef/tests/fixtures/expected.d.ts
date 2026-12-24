@@ -310,6 +310,8 @@ declare module "postretro" {
     inventory?: InventoryDescriptor | null;
     /** Weapon tuning preset. Weapon archetypes are instantiated as wieldable entities when named by `components.inventory.loadout`. */
     weapon?: WeaponDescriptor | null;
+    /** How fast this player or NPC switches and reloads whatever weapon it wields. Valid only beside `movement` or `behavior`; omit for the weapon's authored durations. */
+    weaponSpeed?: WeaponSpeedDescriptor | null;
     /** Host-authoritative touch interaction tuning. Its presence makes a descriptor directly map-placeable and permits its weapon component to attach to that world instance. */
     touchable?: TouchableDescriptor | null;
     /** Mesh preset: model handle plus an optional per-state animation map. A descriptor carrying this is directly map-placeable by canonicalName. */
@@ -537,7 +539,7 @@ declare module "postretro" {
     costPerShot?: number;
     /** Starting reserve balance credited at spawn. Range: 0..=4,294,967,295. */
     reserve: number;
-    /** Duration of one reload step in milliseconds: the whole reload for `magazine`, one shell for `perShell`. Range: 1..=4,294,967,295; defaults to 1000. */
+    /** Duration of one reload step in milliseconds, at a reload speed of 1: the whole reload for `magazine`, one shell for `perShell`. Range: 1..=4,294,967,295; defaults to 1000. */
     reloadMs?: number;
     /** Reload behavior. `magazine` reloads the whole magazine in one step; `perShell` reloads one shell per step. Defaults to `magazine`. */
     reloadStyle?: ReloadStyle;
@@ -709,7 +711,7 @@ declare module "postretro" {
 
   /** How the first-person weapon moves, built with `defineViewmodelMotion`. Every group is optional and resolves on its own, replacing the next tier's group whole: per-instance (future) > weapon `viewmodelMotion` > character (future) > mod `defaultViewmodelMotion` > engine. Omit a group to inherit it; set it to `false` to turn its motion off. The engine lowers the weapon on a switch, and on a vault that blocks fire, and leaves every other group off. Presentation only: no group changes when a weapon may fire. Unknown keys reject content at every level. */
   export type ViewmodelMotionDescriptor = {
-    /** The fully lowered pose, reached over the weapon's own `lowerMs` and `raiseMs` on a switch and over the `vault` shares on a vault that blocks fire. The engine default drops the weapon 0.5 m and pitches it -15 degrees. The model swaps while fully lowered, so the pose must take the weapon out of view. */
+    /** The fully lowered pose, reached over the switch's own lower and raise times (`lowerMs` and `raiseMs` divided by the wielder's switch speed) and over the `vault` shares on a vault that blocks fire. The engine default drops the weapon 0.5 m and pitches it -15 degrees. The model swaps while fully lowered, so the pose must take the weapon out of view. */
     lowered?: ViewmodelLoweredGroup;
     /** How a vault that blocks fire times the lower. A vault with `allowFire` true never lowers the weapon. `false` keeps the weapon up through a vault; fire stays blocked. */
     vault?: ViewmodelVaultGroup;
@@ -860,9 +862,9 @@ declare module "postretro" {
     muzzleOffset?: readonly [number, number, number];
     /** Optional weapon resource tuning. Omit to preserve unlimited-fire behavior. */
     resource?: WeaponResource;
-    /** Lowering duration in milliseconds, for every wielder. Optional; defaults to 150. 0 repoints within the same tick. */
+    /** Lowering duration in milliseconds at a weapon speed of 1, at most 60000, for every wielder. Optional; defaults to 150. 0 repoints within the same tick. */
     lowerMs?: number;
-    /** Raising duration in milliseconds, for every wielder. Optional; defaults to 200. 0 is ready on the next tick. */
+    /** Raising duration in milliseconds at a weapon speed of 1, at most 60000, for every wielder. Optional; defaults to 200. 0 is ready on the next tick. */
     raiseMs?: number;
     /** Optional override of the mod-global switching rule. When present, it determines whether this weapon must finish reload activity before a switch can begin. */
     blockDuringReload?: boolean;
@@ -939,6 +941,14 @@ declare module "postretro" {
     rechargeRate?: NumberValue;
     /** This layer's resistance per damage type, keyed by the type's name: scales that type on this layer only. Each value is a literal in [0, 64] or a Number expression, clamped there. A missing type is ×1. */
     resist?: { readonly [damageType: string]: NumberValue };
+  };
+
+  /** Multipliers on a wielder's weapon timings, authored on the player or NPC and applied to every weapon it holds. A duration is the weapon's authored one divided by the multiplier, so 1.25 is 25% faster. Each entry is a literal in [0.1, 10] or a Number expression over global store values, the entity's own per-entity state and, on the player entity only, its seat's per-owner store values; results clamp into that range. An omitted entry is 1. */
+  export type WeaponSpeedDescriptor = {
+    /** Weapon switch speed: scales the weapon's `lowerMs` and `raiseMs` alike. Defaults to 1. */
+    switch?: NumberValue;
+    /** Reload speed: scales the weapon's `reloadMs`. Defaults to 1. An NPC never reloads, so authoring it beside `behavior` without `movement` warns once per load. */
+    reload?: NumberValue;
   };
 
   /** What a behavior activity does with the enemy's movement. Closed vocabulary: the engine owns steering; the activity picks the mode. Valid values: `chaseTarget`, `moveToAnchor`, `moveToLastKnown`, `patrol`, `hold`, `freeze`, `strafe`, `reposition`, `leap`. */

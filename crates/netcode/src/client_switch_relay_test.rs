@@ -10,7 +10,7 @@
 
 #![cfg(test)]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::time::Duration;
 
 use postretro_entities::components::inventory::Inventory;
@@ -80,7 +80,7 @@ struct SwitchRelay {
     open_shots: OpenAuthorizedShots,
     pending_hits: PendingHitDeclarations,
     weaponless: HashSet<EntityId>,
-    last_sent_tuning: HashMap<u64, postretro_combat_model::TuningPayload>,
+    last_sent_tuning: super::SentTuning,
     /// Client ticks of the commands the host resolved for real, in order.
     resolved_real: Vec<u32>,
 
@@ -197,7 +197,7 @@ impl SwitchRelay {
             open_shots: OpenAuthorizedShots::new(),
             pending_hits: PendingHitDeclarations::new(),
             weaponless: HashSet::new(),
-            last_sent_tuning: HashMap::new(),
+            last_sent_tuning: super::SentTuning::default(),
             resolved_real: Vec::new(),
             endpoint,
             client_registry: EntityRegistry::new(),
@@ -425,6 +425,7 @@ impl SwitchRelay {
                 0,
                 None,
                 wire::SwitchDeclarationKind::Switch,
+                Default::default(),
             );
         }
         if self.send_commands {

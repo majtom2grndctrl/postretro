@@ -1341,8 +1341,7 @@ fn level_install_returns_the_first_person_weapon_to_rest() {
     let descriptor =
         crate::viewmodel::test_support::weapon_viewmodel_descriptor("rifle", None, None);
     let mut component = WeaponComponent::from_descriptor(descriptor.weapon.as_ref().unwrap());
-    component.lower_ms = 150;
-    crate::sim::begin_wieldable_lower(&mut component);
+    crate::sim::begin_wieldable_lower(&mut component, 150);
     crate::sim::advance_wieldable_switch(&mut component, 0.1);
     let mut registry = postretro_entities::EntityRegistry::new();
     let pawn = registry.spawn(Transform::default());

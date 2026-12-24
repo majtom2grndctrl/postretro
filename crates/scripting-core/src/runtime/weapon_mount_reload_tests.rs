@@ -161,6 +161,7 @@ fn a_staged_weapon_mounts_edit_is_deferred_with_the_mesh_warning() {
         emitter: None,
         movement: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: Some(MeshDescriptor {
             model: "models/exo_red/model.gltf".to_string(),

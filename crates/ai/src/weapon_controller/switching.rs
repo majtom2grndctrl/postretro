@@ -1,10 +1,22 @@
 // Canonical NPC switch projection driven through sim's shared machine.
 // See: context/lib/entity_model.md §2, §7c.
 use super::*;
+use postretro_entities::components::weapon_speed::switch_speed;
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_entities::{NpcEquipmentSwitchPhase, NpcWeaponOperation, NpcWieldSource};
 
 impl ActorWeapons {
+    /// What an NPC's switch from `origin` at `switch_speed` latches at its press.
+    fn switch_durations(
+        &self,
+        origin: &str,
+        target: Option<&str>,
+        switch_speed: f32,
+    ) -> crate::sim::EquipDurations {
+        let weapon = |name: &str| self.weapons.get(name).map(|weapon| &weapon.component);
+        crate::sim::EquipDurations::at_speed(weapon(origin), target.and_then(weapon), switch_speed)
+    }
+
     pub(super) fn ready(&self, registry: &EntityRegistry, id: EntityId, name: &str) -> bool {
         registry.npc_equipment(id).is_none_or(|equipment| {
             equipment.carries(name)
@@ -48,8 +60,20 @@ impl AiWeaponControllers {
             for operation in operations.drain(..) {
                 match operation {
                     NpcWeaponOperation::BeginLower { origin } => {
+                        // The record's target is the latest press's, so a
+                        // re-target relatches its raise while the lower below
+                        // keeps its running timer.
+                        let target = registry
+                            .npc_equipment(id)
+                            .and_then(|equipment| equipment.switch_target());
+                        let durations =
+                            actor.switch_durations(&origin, target, switch_speed(registry, id));
+                        registry.latch_npc_equipment_raise(id, durations.raise_ms);
                         if let Some(weapon) = actor.weapons.get_mut(&origin) {
-                            crate::sim::begin_wieldable_lower(&mut weapon.component);
+                            crate::sim::begin_wieldable_lower(
+                                &mut weapon.component,
+                                durations.lower_ms,
+                            );
                             weapon.attack_name = None;
                         }
                         if actor.active.as_ref() == Some(&origin) {
@@ -78,11 +102,11 @@ impl AiWeaponControllers {
         {
             crate::sim::finish_wieldable_lower(&mut weapon.component);
         }
-        let Some(target) = registry.finish_npc_equipment_lower(id) else {
+        let Some((target, raise_ms)) = registry.finish_npc_equipment_lower(id) else {
             return;
         };
         if let Some(weapon) = actor.weapons.get_mut(&target) {
-            crate::sim::begin_wieldable_raise(&mut weapon.component);
+            crate::sim::begin_wieldable_raise(&mut weapon.component, raise_ms);
         }
         actor.hand = Some(target);
     }

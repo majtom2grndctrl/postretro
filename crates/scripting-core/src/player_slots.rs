@@ -356,10 +356,10 @@ pub fn weapon_slot_value(
                 SlotValue::Number(progress)
             })
         }
-        PlayerSlot::WeaponCooldownMs => weapon
-            .cooldown_remaining_ms
-            .is_finite()
-            .then_some(SlotValue::Number(weapon.cooldown_remaining_ms)),
+        PlayerSlot::WeaponCooldownMs => {
+            let shown = weapon.shown_cooldown_ms();
+            shown.is_finite().then_some(SlotValue::Number(shown))
+        }
     }
 }
 

@@ -62,6 +62,7 @@ impl App {
         let registry = session.scripting.script_ctx.registry.borrow();
         let Some(crate::netcode::NetEndpoint::Host {
             server,
+            tick,
             slot_pawns,
             last_sent_tuning,
             ..
@@ -79,6 +80,7 @@ impl App {
             &environment,
             &life_state_names,
             life_state_table_revision,
+            *tick,
         );
     }
 

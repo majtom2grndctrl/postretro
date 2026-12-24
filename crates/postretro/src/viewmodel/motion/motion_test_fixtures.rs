@@ -449,6 +449,7 @@ impl Rig {
             false,
             0.0,
             self.tick_dt,
+            postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED,
         );
     }
 

@@ -328,10 +328,8 @@ fn npc_equipment_spawner_reload_live_copies_add_and_remove_using_original_key_or
             let target = if hand == "rifle" { "plasma" } else { "rifle" };
             assert!(registry.begin_npc_equipment_switch(id, target, None));
             if index % 2 == 1 {
-                assert_eq!(
-                    registry.finish_npc_equipment_lower(id).as_deref(),
-                    Some(target)
-                );
+                let (hand, _) = registry.finish_npc_equipment_lower(id).unwrap();
+                assert_eq!(hand, target);
             }
             assert!(registry.npc_equipment(id).unwrap().switching());
         }

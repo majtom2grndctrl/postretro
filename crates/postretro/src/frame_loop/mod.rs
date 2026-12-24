@@ -682,21 +682,19 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                     registry.local_player_movement_pawn()
                 };
                 let predict_scope = prediction_cpu.scope(cpu_timing::PredictionStage::Wieldable);
-                let (switch_accepted, repointed) = {
-                    let hit_zone_store = &app
+                let (accepted_switch, repointed) = {
+                    let session = app
                         .session
                         .as_ref()
-                        .expect("connected client session installed")
-                        .hit_zone_store;
-                    sim::simulate_client_wieldable_tick(
-                        script_ctx.registry.clone(),
+                        .expect("connected client session installed");
+                    crate::client_weapon::client_equip_tick(
+                        &script_ctx.registry,
                         &app.collision_world,
-                        hit_zone_store,
+                        &session.hit_zone_store,
+                        session.net_endpoint.as_ref(),
                         local_pawn,
                         app.switching.block_during_reload,
-                        command.select_slot,
-                        command.fire_button,
-                        command.reload,
+                        &command,
                         frame_anim_time,
                         tick_dt,
                     )
@@ -705,8 +703,8 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 if let Some(pawn) = repointed {
                     repointed_pawns.push(pawn);
                 }
-                if switch_accepted && let Some(slot) = command.select_slot {
-                    app.client_declare_switch(slot, input_tick);
+                if let Some(switch) = accepted_switch {
+                    app.client_declare_switch(switch, input_tick);
                 }
                 app.client_observe_active_slot_resync(input_tick, tick_dt);
                 {
@@ -805,6 +803,13 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             {
                 let _scope = sim_cpu.scope(postretro_sim::sim::cpu_stages::SimStage::DefenseLayers);
                 postretro_sim::sim::defense_layers::recharge_defense_layers(
+                    &mut script_ctx.registry.borrow_mut(),
+                );
+            }
+            // Before any lane of this tick can begin a switch or a reload.
+            {
+                let _scope = sim_cpu.scope(postretro_sim::sim::cpu_stages::SimStage::WeaponSpeeds);
+                postretro_sim::sim::weapon_speeds::evaluate_weapon_speeds(
                     &mut script_ctx.registry.borrow_mut(),
                 );
             }

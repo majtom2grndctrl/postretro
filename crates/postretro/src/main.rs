@@ -222,7 +222,6 @@ use postretro_scripting_core::runtime::ScriptRuntime;
 pub(crate) use crate::startup::session::resolve_map_path;
 #[cfg(test)]
 use postretro_entities::Transform;
-use postretro_entities::components::inventory::Inventory;
 use postretro_entities::{ComponentKind, ComponentValue, ScriptCtx, SystemReactionCommand};
 #[cfg(test)]
 use postretro_foundation::resolve_weapon_placement;
@@ -4326,6 +4325,7 @@ impl App {
                                     last_sent_tuning,
                                     *client_id,
                                     payload,
+                                    *tick,
                                 );
                             }
                             if let Some(seats) = seat_table.as_deref_mut() {
@@ -4937,6 +4937,7 @@ impl App {
                     &netcode::host_environment_tuning(&script_ctx),
                     &data_registry.life_state_names,
                     data_registry.life_state_table_revision,
+                    *tick,
                 );
             }
             let slot_table = script_ctx.slot_table.borrow();
@@ -6083,38 +6084,19 @@ impl App {
     /// stamped with `client_tick`, the tick of the command it was made on.
     /// Occupancy and reload policy were checked before the immediate local lower,
     /// including a zero-duration lower that may already have repointed.
-    fn client_declare_switch(&mut self, slot: usize, client_tick: u32) {
-        let Ok(slot) = u8::try_from(slot) else {
+    fn client_declare_switch(&mut self, switch: sim::AcceptedSwitch, client_tick: u32) {
+        let Some(declaration) = client_weapon::SwitchDeclaration::accepted(switch) else {
             return;
         };
         let Some(session) = self.session.as_mut() else {
             return;
-        };
-        let rollback_slot = {
-            let registry = session.scripting.script_ctx.registry.borrow();
-            let Some(pawn) = registry.local_player_movement_pawn() else {
-                return;
-            };
-            let Ok(inventory) = registry.get_component::<Inventory>(pawn) else {
-                return;
-            };
-            let Some(rollback_slot) = inventory.switch_origin else {
-                return;
-            };
-            rollback_slot
         };
         let rollback_last_weapon_slot = session
             .gameplay_input_latch
             .wieldable_selection()
             .last_weapon_slot_before_latest_declaration();
         if let Some(endpoint) = session.net_endpoint.as_mut() {
-            endpoint.send_client_switch_declaration(
-                slot,
-                client_tick,
-                rollback_slot,
-                rollback_last_weapon_slot,
-                postretro_net::wire::SwitchDeclarationKind::Switch,
-            );
+            declaration.send(endpoint, client_tick, rollback_last_weapon_slot);
         }
     }
 
@@ -8865,6 +8847,7 @@ mod tests {
                 emitter: None,
                 movement: None,
                 weapon: Some(weapon),
+                weapon_speed: None,
                 touchable: None,
                 mesh: None,
                 health: None,
@@ -12170,6 +12153,7 @@ mod tests {
             emitter: None,
             movement: None,
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: Some(MeshDescriptor {
                 model: "models/remote_enemy/scene.gltf".to_string(),

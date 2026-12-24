@@ -2,6 +2,7 @@
 // See: context/lib/networking.md
 
 use postretro_entities::components::inventory::WIELDABLE_SLOT_CAPACITY;
+use postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED;
 use postretro_entities::{AmmoReserve, EntityId, EntityRegistry};
 use postretro_foundation::{
     AttackModeDescriptor, AttackModeRoute, KnockbackDescriptor, LifeStateProfile,
@@ -126,8 +127,10 @@ pub fn restore_carried_layers(
 /// and the mode it applies; an epoch-19 client would predict every weapon in
 /// its own primary and send numbers the host never interned. 21: the movement
 /// descriptor's `capsule` gains `spacing_radius`; an epoch-20 client would drop
-/// it and predict its pawn nearer to a teammate than the host lets it.
-pub const TUNING_PAYLOAD_EPOCH: u32 = 21;
+/// it and predict its pawn nearer to a teammate than the host lets it. 22: the
+/// payload gains `weapon_switch_speed`, the pawn's evaluated switch speed; an
+/// epoch-21 client would switch at the authored timing whatever its stats.
+pub const TUNING_PAYLOAD_EPOCH: u32 = 22;
 
 /// Host-resolved values for one occupied wieldable slot.
 ///
@@ -422,6 +425,13 @@ pub struct TuningPayload {
     /// first populated slot. Not pawn tuning: [`Self::same_pawn_tuning`]
     /// ignores it.
     pub spawn_active_slot: usize,
+    /// The speed the host last evaluated for this pawn's switches: the owning
+    /// client divides each weapon's lower and raise by it, at the press. Only
+    /// the result travels, because the authored expression may read host-local
+    /// slots. Not pawn tuning: [`Self::same_pawn_tuning`] ignores it, so a
+    /// change rebuilds nothing and leaves a switch in flight alone. The host
+    /// still resends it, a run of changes at most four times a second.
+    pub weapon_switch_speed: f32,
     pub environment: EnvironmentTuning,
     /// Player-declared names keyed by their id in the host's shared life-state
     /// table. A gap is a host-only state.
@@ -470,6 +480,7 @@ impl TuningPayload {
             movement,
             wieldables,
             spawn_active_slot: 0,
+            weapon_switch_speed: NEUTRAL_WEAPON_SPEED,
             life_state_names: Vec::new(),
             life_state_profiles: Vec::new(),
             life_state_table_revision: 0,
@@ -484,12 +495,18 @@ impl TuningPayload {
         self
     }
 
+    /// Name the speed this pawn switches at. See [`Self::weapon_switch_speed`].
+    pub fn with_weapon_switch_speed(mut self, speed: f32) -> Self {
+        self.weapon_switch_speed = speed;
+        self
+    }
+
     /// Whether `other` carries the same pawn-scoped tuning (movement,
     /// wieldables and life-state names/profiles/revision), whatever its
-    /// environment. A client keeps its live
-    /// descriptor-derived pawn state across an environment-only change, and
-    /// across a resend that moves only a slot's host instance or applied mode
-    /// ([`WieldableTuningPayload::same_tuning`]).
+    /// environment, spawn slot or switch speed. A client keeps its live
+    /// descriptor-derived pawn state across an environment-only or speed-only
+    /// change, and across a resend that moves only a slot's host instance or
+    /// applied mode ([`WieldableTuningPayload::same_tuning`]).
     pub fn same_pawn_tuning(&self, other: &Self) -> bool {
         self.movement == other.movement
             && self
@@ -520,6 +537,7 @@ impl TuningPayload {
             movement,
             wieldables,
             spawn_active_slot: 0,
+            weapon_switch_speed: NEUTRAL_WEAPON_SPEED,
             life_state_names: Vec::new(),
             life_state_profiles: Vec::new(),
             life_state_table_revision: 0,
@@ -593,6 +611,18 @@ mod tests {
         }
         assert_eq!(before, payload_with(-9.81, &water));
     }
+
+    // A speed-only change must reach the owner without costing it the switch,
+    // charge or burst it is in the middle of.
+    #[test]
+    fn switch_speed_change_is_a_new_payload_with_the_same_pawn_tuning() {
+        let before = payload_with(-9.81, &[]);
+        assert_eq!(before.weapon_switch_speed, 1.0);
+        let after = before.clone().with_weapon_switch_speed(1.25);
+        assert_ne!(before, after, "host dedupe must resend the change");
+        assert!(before.same_pawn_tuning(&after));
+    }
+
     #[test]
     fn each_life_state_payload_field_changes_pawn_tuning() {
         let before = payload_with(-9.81, &[]);

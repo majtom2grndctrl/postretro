@@ -2524,24 +2524,24 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             // client resolves its local asset by inventory or replicated
             // archetype, but always takes effective placement from host tuning.
             let descriptors = script_ctx.data_registry.borrow();
-            if let Some(local_pawn) = followed_player_pawn(&registry) {
-                if let Some(viewmodel) = drawn_viewmodel(
+            if let Some(local_pawn) = followed_player_pawn(&registry)
+                && let Some(viewmodel) = drawn_viewmodel(
                     &registry,
                     local_pawn,
                     &descriptors,
                     session.net_endpoint.as_ref(),
-                ) {
-                    session.mesh_render.collect_viewmodel(
-                        viewmodel.model,
-                        viewmodel_world_transform(
-                            &eye,
-                            &viewmodel.placement,
-                            app.viewmodel_motion.offset(),
-                        ),
-                        viewmodel.seed.to_raw(),
-                        session.model_glow.first_person(),
-                    );
-                }
+                )
+            {
+                session.mesh_render.collect_viewmodel(
+                    viewmodel.model,
+                    viewmodel_world_transform(
+                        &eye,
+                        &viewmodel.placement,
+                        app.viewmodel_motion.offset(),
+                    ),
+                    viewmodel.seed.to_raw(),
+                    session.model_glow.first_person(),
+                );
             }
             renderer.set_mesh_draws(session.mesh_render.instances());
 

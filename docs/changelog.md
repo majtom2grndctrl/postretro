@@ -206,6 +206,12 @@ someone holding the previous version's bundle takes.
   stores and the `player.*` values a HUD binds to, after the last tick. Set
   `"slots": false` in the runspec's `dump` to leave it out. See
   `docs/agent-runs.md`.
+- A headless run draws pictures. A `capture` section in the runspec writes a PNG
+  at each tick you name, from the player's view, with the first-person weapon if
+  you ask for it, or from a camera you place. It shows play as it stands then:
+  particles, dynamic lights, fog, ghosts and animated characters. Such a run
+  needs a GPU; one without the section still needs none. See "Captures" in
+  `docs/agent-runs.md`.
 
 ### Changed
 

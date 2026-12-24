@@ -1,14 +1,18 @@
 // UI theme authoring helpers.
 //
 // Authors declare nested singular token groups (`color`, `font`,
-// `fontWeight`, `spacing`). The returned value keeps the runtime manifest wire
-// shape: enumerable flat `colors`, `fonts`, `fontWeights`, and `spacing` maps,
-// with `fontWeights` only when the theme declares weights. The nested token tree
-// is SDK-only metadata for `getDesignTokens`.
+// `fontWeight`, `spacing`, `textShadow`). The returned value keeps the runtime
+// manifest wire shape: enumerable flat `colors`, `fonts`, `fontWeights`,
+// `spacing`, and `textShadows` maps, with `fontWeights` and `textShadows` only
+// when the theme declares them. The nested token tree is SDK-only metadata for
+// `getDesignTokens`.
+
+import type { ThemeTextShadow } from "./text_shadow";
+import { __readTextShadow } from "./text_shadow";
 
 export type ThemeColorValue = readonly [number, number, number, number];
 
-export type TokenCategory = "color" | "font" | "fontWeight" | "spacing";
+export type TokenCategory = "color" | "font" | "fontWeight" | "spacing" | "textShadow";
 
 declare const themeTokenBrand: unique symbol;
 
@@ -21,10 +25,16 @@ export type ColorToken = ThemeToken<"color">;
 export type FontToken = ThemeToken<"font">;
 export type FontWeightToken = ThemeToken<"fontWeight">;
 export type SpacingToken = ThemeToken<"spacing">;
+export type TextShadowToken = ThemeToken<"textShadow">;
 
 export type ThemeTokenTree<Leaf> = {
   readonly [key: string]: Leaf | ThemeTokenTree<Leaf>;
 };
+
+/** Nested shadows. An object with a `color` is a shadow, so no key here is `color`. */
+export type ThemeTextShadowTree = {
+  readonly [key: string]: ThemeTextShadow | ThemeTextShadowTree;
+} & { readonly color?: never };
 
 export type ThemeDefinition = {
   readonly color?: ThemeTokenTree<ThemeColorValue>;
@@ -32,9 +42,12 @@ export type ThemeDefinition = {
   /** Whole numbers from 1 to 1000. */
   readonly fontWeight?: ThemeTokenTree<number>;
   readonly spacing?: ThemeTokenTree<number>;
+  /** `default` is the shadow of text with no filled container above it. */
+  readonly textShadow?: ThemeTextShadowTree & { readonly none?: ThemeTextShadowTree };
   readonly colors?: never;
   readonly fonts?: never;
   readonly fontWeights?: never;
+  readonly textShadows?: never;
   readonly tokens?: never;
 };
 
@@ -81,6 +94,7 @@ export type DesignTokens<T extends ThemeDefinition> = {
   readonly font: DesignTokenGroup<T["font"], string, FontToken>;
   readonly fontWeight: DesignTokenGroup<T["fontWeight"], number, FontWeightToken>;
   readonly spacing: DesignTokenGroup<T["spacing"], number, SpacingToken>;
+  readonly textShadow: DesignTokenGroup<T["textShadow"], ThemeTextShadow, TextShadowToken>;
 };
 
 declare const definedThemeBrand: unique symbol;
@@ -90,6 +104,7 @@ export type DefinedTheme<T extends ThemeDefinition> = {
   readonly fonts: FlatTokenMap<T["font"], string, string>;
   readonly fontWeights?: FlatTokenMap<T["fontWeight"], number, number>;
   readonly spacing: FlatTokenMap<T["spacing"], number, number>;
+  readonly textShadows?: FlatTokenMap<T["textShadow"], ThemeTextShadow, ThemeTextShadow>;
   readonly [definedThemeBrand]: T;
 };
 
@@ -109,7 +124,7 @@ function assertDefinitionObject(value: unknown): asserts value is Record<Propert
 }
 
 function assertNoUnsupportedFields(theme: Record<PropertyKey, unknown>): void {
-  for (const key of ["colors", "fonts", "fontWeights", "tokens"] as const) {
+  for (const key of ["colors", "fonts", "fontWeights", "textShadows", "tokens"] as const) {
     if (Object.prototype.hasOwnProperty.call(theme, key)) {
       throw new Error(`defineTheme: \`${key}\` is unsupported`);
     }
@@ -196,6 +211,37 @@ function validateSpacingLeaf(value: unknown, path: string): number | undefined {
     throw new Error(`defineTheme: spacing.${path} must be a finite number`);
   }
   return value;
+}
+
+function validateTextShadowColor(value: unknown, name: string): ThemeColorValue {
+  if (
+    !Array.isArray(value) ||
+    value.length !== 4 ||
+    !value.every((channel) => isFiniteNumber(channel) && Number.isFinite(Math.fround(channel)))
+  ) {
+    throw new Error(
+      `${name} must be four finite numbers; an object with a \`color\` is a shadow, so no token or group may be named \`color\``,
+    );
+  }
+  return [value[0], value[1], value[2], value[3]];
+}
+
+/** A shadow leaf is an object, so its `color` tells it from a group. */
+function validateTextShadowLeaf(value: unknown, path: string): ThemeTextShadow | undefined {
+  if (path === "color") {
+    throw new Error("defineTheme: textShadow.color is not allowed: `color` is a shadow's own field");
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`defineTheme: textShadow.${path} must be a shadow, an object with a \`color\`, or a group of them`);
+  }
+  if (!Object.prototype.hasOwnProperty.call(value, "color")) {
+    return undefined;
+  }
+  if (path === "none") {
+    throw new Error('defineTheme: textShadow.none is not allowed: a widget\'s "none" means no shadow');
+  }
+  const name = (field: string): string => `defineTheme: textShadow.${path}.${field}`;
+  return __readTextShadow(value, name, (color) => validateTextShadowColor(color, name("color")));
 }
 
 function tokenLeaf<Category extends TokenCategory>(
@@ -327,12 +373,14 @@ export function defineTheme<const T extends ThemeDefinition>(theme: T): DefinedT
   const font = flattenThemeGroup(theme.font, "font", validateFontLeaf);
   const fontWeight = flattenThemeGroup(theme.fontWeight, "fontWeight", validateFontWeightLeaf);
   const spacing = flattenThemeGroup(theme.spacing, "spacing", validateSpacingLeaf);
+  const textShadow = flattenThemeGroup(theme.textShadow, "textShadow", validateTextShadowLeaf);
 
   const defined = {
     colors: color.flat,
     fonts: font.flat,
     ...(theme.fontWeight === undefined ? {} : { fontWeights: fontWeight.flat }),
     spacing: spacing.flat,
+    ...(theme.textShadow === undefined ? {} : { textShadows: textShadow.flat }),
   } as DefinedTheme<T>;
 
   const designTokens = {
@@ -340,6 +388,7 @@ export function defineTheme<const T extends ThemeDefinition>(theme: T): DefinedT
     font: font.tokens,
     fontWeight: fontWeight.tokens,
     spacing: spacing.tokens,
+    textShadow: textShadow.tokens,
   } as DesignTokens<T>;
 
   Object.defineProperty(defined, designTokensMetadata, {

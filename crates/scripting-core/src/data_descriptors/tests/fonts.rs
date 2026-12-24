@@ -467,37 +467,6 @@ fn presentation_text_keeps_its_font_weight_and_rejects_an_empty_token() {
 
 // --- SDK twins --------------------------------------------------------------
 
-/// Evaluate a function body against the TypeScript SDK prelude; `Err` carries
-/// the thrown message.
-fn sdk_js(body: &str) -> Result<Value, String> {
-    let runtime = rquickjs::Runtime::new().unwrap();
-    let context = rquickjs::Context::full(&runtime).unwrap();
-    context.with(|ctx| {
-        crate::quickjs::evaluate_prelude(&ctx).unwrap();
-        match ctx.eval::<JsValue, _>(format!("(() => {{ {body} }})()")) {
-            Ok(value) => Ok(conv::js_to_json(&ctx, value).expect("result converts")),
-            Err(_) => Err(ctx
-                .catch()
-                .as_object()
-                .and_then(|error| error.get::<_, String>("message").ok())
-                .expect("the SDK throws an Error")),
-        }
-    })
-}
-
-fn sdk_lua(body: &str) -> Result<Value, String> {
-    let lua = crate::luau::build_lua_state(&[], None, Some(&std::env::temp_dir())).unwrap();
-    let source = format!(
-        "local UI = require(\"postretro/ui\")
-         local Text, defineTheme, getDesignTokens = UI.Text, UI.defineTheme, UI.getDesignTokens
-         {body}"
-    );
-    lua.load(source)
-        .eval::<LuaValue>()
-        .map(|value| conv::lua_to_json(value).expect("result converts"))
-        .map_err(|error| error.to_string())
-}
-
 const THEME_JS: &str = r#"
     const theme = defineTheme({
         font: { primary: "Inter" },

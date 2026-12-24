@@ -767,6 +767,17 @@ pub fn evaluate_prelude(
         .map_err(|e| ScriptError::InvalidArgument {
             reason: format!("failed to install temporary theme-token validator: {e}"),
         })?;
+    let read_text_shadow_prop: mlua::Value =
+        ui_theme_sdk
+            .get("__readTextShadowProp")
+            .map_err(|e| ScriptError::InvalidArgument {
+                reason: format!("ui/theme.luau missing internal text-shadow validator: {e}"),
+            })?;
+    globals
+        .set("__postretroReadTextShadowProp", read_text_shadow_prop)
+        .map_err(|e| ScriptError::InvalidArgument {
+            reason: format!("failed to install temporary text-shadow validator: {e}"),
+        })?;
 
     // Evaluate the UI factory modules for the `postretro/ui` virtual module.
     // Widget/layout modules capture the temporary theme-token validator as an
@@ -792,6 +803,11 @@ pub fn evaluate_prelude(
         .set("__postretroUnwrapThemeToken", mlua::Value::Nil)
         .map_err(|e| ScriptError::InvalidArgument {
             reason: format!("failed to clear temporary theme-token validator: {e}"),
+        })?;
+    globals
+        .set("__postretroReadTextShadowProp", mlua::Value::Nil)
+        .map_err(|e| ScriptError::InvalidArgument {
+            reason: format!("failed to clear temporary text-shadow validator: {e}"),
         })?;
 
     let ui_tree_sdk: Table = lua

@@ -263,6 +263,7 @@ fn slider(id: &str, slot: &str, captures: &[&str]) -> Widget {
         disabled: false,
         visible_when: None,
         role: None,
+        text_shadow: None,
     })
 }
 
@@ -554,6 +555,7 @@ fn predicate_button(id: &str, bind: Predicate) -> Widget {
         visible_when: None,
         role: None,
         value_text: Vec::new(),
+        text_shadow: None,
     })
 }
 
@@ -694,6 +696,7 @@ fn a11y_button(
         visible_when: None,
         role: None,
         value_text: Vec::new(),
+        text_shadow: None,
     })
 }
 

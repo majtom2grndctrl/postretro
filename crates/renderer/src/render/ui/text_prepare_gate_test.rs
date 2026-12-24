@@ -1212,6 +1212,7 @@ fn tweened_health_layer(rig: &mut Rig, now: f64, snap: bool) -> UiDrawData {
             visible_when: None,
             role: None,
             mask: false,
+            text_shadow: None,
         }),
         capture_mode: CaptureMode::Passthrough,
         initial_focus: None,

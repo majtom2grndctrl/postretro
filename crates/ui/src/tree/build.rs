@@ -134,7 +134,7 @@ pub fn build_node(
                         predicate_scope: None,
                         last_predicate_resolved: None,
                         value_text: None,
-                        shadow: resolve_text_shadow(on_fill),
+                        shadow: resolve_text_shadow(on_fill, theme),
                     },
                 )
                 .expect("taffy leaf creation must succeed")
@@ -282,7 +282,7 @@ fn build_button(
                 predicate_scope,
                 last_predicate_resolved: None,
                 value_text: build_value_text(button, scope),
-                shadow: resolve_text_shadow(on_fill),
+                shadow: resolve_text_shadow(on_fill, theme),
             },
         )
         .expect("taffy leaf creation must succeed")
@@ -400,7 +400,7 @@ fn build_slider(
                 predicate_scope: None,
                 last_predicate_resolved: None,
                 value_text: None,
-                shadow: resolve_text_shadow(on_fill),
+                shadow: resolve_text_shadow(on_fill, theme),
             },
         )
         .expect("taffy slider value creation must succeed");

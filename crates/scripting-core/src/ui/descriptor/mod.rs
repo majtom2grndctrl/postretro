@@ -5,11 +5,13 @@
 // See: context/lib/ui.md
 
 mod accessibility;
+mod controls;
 mod envelope;
 mod focus;
 mod image;
 mod image_refs;
 mod predicate_compare;
+mod text_shadow;
 mod values;
 mod widgets;
 
@@ -19,23 +21,24 @@ pub use accessibility::Role;
 // deferred). Allow unconditionally so the test-target build stays clippy-clean.
 #[allow(unused_imports)]
 pub use accessibility::implicit_role;
+pub use controls::{ButtonWidget, SliderBind, SliderValueDisplay, SliderWidget, ValueTextCase};
 pub use envelope::{AnchoredTree, CaptureMode, TreeBackground};
 pub use focus::{FocusKind, FocusNeighbors, FocusPolicy, RepeatPolicy};
 pub use image::ImageWidget;
-pub use postretro_foundation::{FontStyle, FontWeight};
+pub use postretro_foundation::{FontStyle, FontWeight, TextShadow};
 pub use predicate_compare::{
     CompareOp, PredicateCompare, unknown_compare_op_reason, validate_predicate_compare,
 };
+pub use text_shadow::TextShadowValue;
 pub use values::{
     Align, BindSource, Border, BoundScalar, CellInit, ColorValue, Easing, FontWeightValue,
     LocalState, Predicate, PredicateValue, ScalarValue, SpacingValue, TextTween,
 };
 pub(crate) use values::{default_draw_center, validate_border_scale, validate_border_slice};
 pub use widgets::{
-    AnnounceWidget, BarExitFade, BarMax, BarMaxStateRef, BarWidget, ButtonWidget, ContainerWidget,
-    GlyphWidget, GridWidget, PanelBind, PanelTween, PanelWidget, Priority, RingRadiusRange,
-    RingWidget, ScrollProps, SliderBind, SliderValueDisplay, SliderWidget, SpacerWidget, TextBind,
-    TextWidget, ValueTextCase, Widget, warn_hstack_scroll_ignored,
+    AnnounceWidget, BarExitFade, BarMax, BarMaxStateRef, BarWidget, ContainerWidget, GlyphWidget,
+    GridWidget, PanelBind, PanelTween, PanelWidget, Priority, RingRadiusRange, RingWidget,
+    ScrollProps, SpacerWidget, TextBind, TextWidget, Widget, warn_hstack_scroll_ignored,
 };
 pub(crate) use widgets::{validate_scroll_max_height, validate_stack_width};
 

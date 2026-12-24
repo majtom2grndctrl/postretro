@@ -97,6 +97,7 @@ fn text_tree(content: &str, offset: [f32; 2]) -> AnchoredTree {
             visible_when: None,
             role: None,
             mask: false,
+            text_shadow: None,
         }),
         capture_mode: super::descriptor::CaptureMode::Passthrough,
         initial_focus: None,

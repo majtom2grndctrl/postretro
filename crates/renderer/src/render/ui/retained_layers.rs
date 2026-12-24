@@ -359,6 +359,7 @@ mod tests {
                 visible_when: None,
                 role: None,
                 mask: false,
+                text_shadow: None,
             }),
             capture_mode: descriptor::CaptureMode::Capture,
             initial_focus: None,

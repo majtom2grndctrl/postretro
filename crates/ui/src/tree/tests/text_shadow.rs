@@ -1,8 +1,9 @@
 // Tests: which text takes a shadow, and its size on screen.
 
 use super::common::*;
-use crate::descriptor::{Border, TreeBackground};
+use crate::descriptor::{Border, TextShadow, TreeBackground};
 use crate::output::UiTextShadow;
+use crate::theme::ThemeDescriptor;
 use crate::tree::PresentationTemplateLayout;
 
 const SMALL: [u32; 2] = [1280, 720];
@@ -66,7 +67,29 @@ fn slider() -> Widget {
         disabled: false,
         visible_when: None,
         role: None,
+        text_shadow: None,
     })
+}
+
+#[test]
+fn bare_text_takes_the_theme_s_own_default_shadow() {
+    let restyled = TextShadow {
+        color: [0.2, 0.0, 0.0, 1.0],
+        outline: 2.0,
+        blur: 6.0,
+        offset: [0.0, 2.0],
+        strength: 1.0,
+    };
+    let theme = theme().with_override(&ThemeDescriptor {
+        text_shadows: [("default".to_string(), restyled)].into(),
+        ..Default::default()
+    });
+    let mut ui = UiTree::from_descriptor(&anchored(text("42", 20.0)), &theme);
+    let drawn = ui.build_draw_data(SMALL, &mut font_system(), &no_images(), &no_slots());
+    let shadow = drawn.texts[0].shadow.expect("bare text takes a shadow");
+    assert_eq!(shadow.color, restyled.color);
+    assert!((shadow.outline - 2.0).abs() < 1e-6 && (shadow.blur - 6.0).abs() < 1e-6);
+    assert!((shadow.offset[1] - 2.0).abs() < 1e-6 && (shadow.strength - 1.0).abs() < 1e-6);
 }
 
 #[test]

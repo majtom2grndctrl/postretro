@@ -158,6 +158,7 @@ pub fn tweened_text(content: &str, slot: &str, format: Option<&str>, tween: Text
         visible_when: None,
         role: None,
         mask: false,
+        text_shadow: None,
     })
 }
 
@@ -215,6 +216,7 @@ pub fn bound_text(content: &str, slot: &str, format: Option<&str>) -> Widget {
         visible_when: None,
         role: None,
         mask: false,
+        text_shadow: None,
     })
 }
 
@@ -285,6 +287,7 @@ pub fn text_id(content: &str, id: &str) -> Widget {
         visible_when: None,
         role: None,
         mask: false,
+        text_shadow: None,
     })
 }
 
@@ -306,6 +309,7 @@ pub fn text(content: &str, font_size: f32) -> Widget {
         visible_when: None,
         role: None,
         mask: false,
+        text_shadow: None,
     })
 }
 
@@ -326,5 +330,6 @@ pub fn button(id: &str, on_press: &str) -> Widget {
         visible_when: None,
         role: None,
         value_text: Vec::new(),
+        text_shadow: None,
     })
 }

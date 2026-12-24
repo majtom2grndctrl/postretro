@@ -60,7 +60,7 @@ The Luau mirror has the same names, fields and defaults. Samples come from the s
 - **No declared glow, no change.** Such an instance draws byte for byte as before. "Declared at strength 0" and "not declared" are different states on the GPU.
 - **The instance record stays 80 bytes.** Glow fits the spare bits of its trailing vector. The skinned mesh, depth and ghost shaders share the record; the ghost look keeps its own packing. No new binding.
 - **Linear interpolation.** Heat fraction is heat ÷ `overheatAt`, cell is charge ÷ capacity, charge is the HUD's held fraction. Strength and colour each interpolate linearly between the two levels.
-- **`overheated` plays while the overheat latch holds**, not while the fraction is 1. Without it, the `cold`–`hot` blend continues as the weapon cools.
+- **`overheated` plays while the overheat latch holds**, not while the fraction is 1. Its clock starts when the latch sets. Without it, the `cold`–`hot` blend continues as the weapon cools.
 - **Clock.** Curves run on the animation clock that poses use. Looping curves take a per-instance phase. A finite curve starts at spawn. A state's glow starts when the state is entered, looping or not, and takes no phase.
 - **Order.** Glow resolves once a frame, after animation stamps resolve and before the light bridge packs, so a following light and its body show one value.
 - **Who glows with what.**
@@ -72,6 +72,8 @@ The Luau mirror has the same names, fields and defaults. Samples come from the s
 - **Limiter** (`rendering_pipeline.md` §7.8).
   - One clamp per glowing instance, keyed by that instance. The first-person and third-person copies of a weapon hold separate clamps.
   - Every declared glow is limited each frame, drawn or not.
+  - An entity that declares a glow only at times (one animation state has one, the next and the mesh do not) presents `AUTHORED_GLOW` at the others. It draws like undeclared and keeps the clamp's history.
+  - A glow that a light follows is also judged on the light's own swing: a white source at strength 1. Body and light both show the final value. A bright exhaust reads as white throughout, so the body's clamp alone would pass a strobe the light shows.
   - The judged input follows emissive volumes: strength × the luminance of the mean glow colour, capped at 1, on the model's brightest material, with the tint applied to the colour. The mean is taken over non-black texels at full resolution. One function computes it for the bake and the model loader.
   - It uses the ghosts' presented-frame time, enable flag and unpresented-frame merge. Capture bypasses it.
   - Scripts and gameplay never read a limited value.
@@ -92,7 +94,7 @@ Kept, because nothing here replaces them: the rocket's model, textures and smoke
 
 ## Tracks
 
-Sequential on this branch, one build at a time. Track 1 landed at `da5ec34f2`.
+Sequential on this branch, one build at a time. Track 1 landed at `da5ec34f2`, track 2 at `fe0be989a`.
 
 | Track | Owns | Model |
 |---|---|---|

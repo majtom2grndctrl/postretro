@@ -9,7 +9,7 @@ use postretro_stage_timing::TimingGate;
 use postretro_visibility::VisibleCells;
 
 use super::CaptureRun;
-use super::advance::TICK_END;
+use super::advance::{PRESENTATION_TICK, TICK_END};
 use super::not_wired::NotWired;
 use super::section::{CaptureFrame, CapturePose};
 use crate::camera::RenderCamera;
@@ -87,8 +87,7 @@ impl CaptureRun {
                 visible: &visible,
             },
             alpha: TICK_END,
-            // No net endpoint, so no replicated timing to present against.
-            presentation_tick: 0.0,
+            presentation_tick: PRESENTATION_TICK,
             viewmodel_aspect: width as f32 / height as f32,
         };
         collect(

@@ -9,6 +9,7 @@
 
 mod advance;
 mod collect;
+mod judge_ghosts;
 mod scene_draws;
 #[cfg(test)]
 mod source_gate_tests;
@@ -55,7 +56,8 @@ pub(crate) struct FrameView<'a> {
 /// The step's CPU stages. The host folds them where its frame accounts for
 /// them; a host that times nothing passes a gate that is off.
 pub(crate) struct PresentationCpu {
-    /// Emit and simulation from [`advance`], render collect from [`collect`].
+    /// Emit, simulation and the billboard ghosts' judging from [`advance`],
+    /// render collect from [`collect`].
     pub(crate) particle: StageFrame<ParticleStage>,
     pub(crate) emissive: StageFrame<EmissiveStage>,
 }
@@ -69,7 +71,7 @@ impl PresentationCpu {
     }
 }
 
-/// Tells the flash clamps whether the frame they ran for was shown. A frame
+/// Tells the flash clamps [`advance`] stepped whether the frame was shown. A frame
 /// whose surface acquire failed never consumes its presented time: the ghost
 /// look clamps and the emissive volume clamps, run before rendering, return to
 /// where they began and carry its time forward, as the resolve's limiter does.

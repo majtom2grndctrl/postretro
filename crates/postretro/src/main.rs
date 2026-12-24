@@ -148,6 +148,7 @@ mod trigger_diagnostics;
 use postretro_sim::{trigger_pools, trigger_system};
 mod view_feel;
 mod viewmodel;
+mod weapon_mount_sync;
 
 #[cfg(test)]
 use postretro_sim::alloc_probe;
@@ -5881,23 +5882,13 @@ impl App {
             None => {}
         }
 
-        let descriptors = script_ctx.data_registry.borrow().entities.clone();
-        let mut registry = script_ctx.registry.borrow_mut();
-        for &pawn in repointed_pawns {
-            if netcode::synchronize_weapon_attachment_for_pawn(
-                &mut registry,
-                pawn,
-                &descriptors,
-                &session.hit_zone_store,
-            ) {
-                crate::resolve_mesh_entity_bindings_for_entities(
-                    &mut registry,
-                    &session.mesh_clip_tables,
-                    &session.hit_zone_store,
-                    [pawn],
-                );
-            }
-        }
+        weapon_mount_sync::mount_held_weapons(
+            &mut script_ctx.registry.borrow_mut(),
+            repointed_pawns,
+            &script_ctx.data_registry.borrow().entities,
+            &session.mesh_clip_tables,
+            &session.hit_zone_store,
+        );
     }
 
     /// Register unheld descriptor-world entities after install and every host tick.

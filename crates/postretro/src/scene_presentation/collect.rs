@@ -36,7 +36,7 @@ pub(crate) struct BeforeDraws<'a> {
 
 /// Collects what `view` draws and hands it to the renderer. Runs once per
 /// drawn view, after [`super::advance`] and [`super::prepare_view`]. It moves
-/// no clock, but the ghost collectors step their flash clamps on each call.
+/// no clock, fade or flash clamp, so a frame may draw any number of views.
 ///
 /// `before_draws` runs while no draw collection is live, so what it makes
 /// resident is there for this view to sample; its error ends the collection,
@@ -123,21 +123,13 @@ fn collect_billboards(
         view,
         presentation_tick,
     );
-    // Projectile billboard ghosts: each at its mapped position, culled
-    // at its mapped cell, through the collections the billboards use.
+    // Projectile billboard ghosts, as `advance` judged them, each culled at
+    // its mapped cell.
     if let Some(level) = world.level {
         state.billboard_ghost_render.collect(
-            &registry,
-            state.ghost_links.members(),
-            &mut state.particle_render,
-            &crate::scripting_systems::billboard_ghost_render::BillboardGhostFrame {
+            &crate::scripting_systems::billboard_ghost_render::BillboardGhostView {
                 world: level,
                 visible: &view.visible.visible_cells,
-                presentation_tick,
-                limiter: Some(crate::scripting_systems::ghost_render::ghost_limiter_frame(
-                    &world.script_ctx.slot_table.borrow(),
-                    state.ghost_links.presented_elapsed(),
-                )),
             },
         );
         renderer.set_billboard_ghost_draws(

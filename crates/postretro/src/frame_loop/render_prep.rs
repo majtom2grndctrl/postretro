@@ -39,6 +39,7 @@ pub(super) fn run(
         environment_fluids: &app.environment_fluids,
     };
     let cpu = PresentationCpu::new(app.cpu_timer.gate());
+    let presentation_tick = net_view::presentation_tick(session.net_endpoint.as_ref());
     scene_presentation::advance(
         &mut app.presentation,
         renderer,
@@ -47,6 +48,7 @@ pub(super) fn run(
             frame_dt: times.frame_dt,
             script_delta: times.frame_script_delta,
             alpha: times.alpha,
+            presentation_tick,
         },
         &cpu,
     );
@@ -57,7 +59,7 @@ pub(super) fn run(
     let inputs = CollectInputs {
         view,
         alpha: times.alpha,
-        presentation_tick: net_view::presentation_tick(session.net_endpoint.as_ref()),
+        presentation_tick,
         viewmodel_aspect: app.camera.aspect(),
     };
     scene_presentation::collect(

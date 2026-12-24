@@ -9,10 +9,12 @@ use postretro_collision::EnvironmentVolumes;
 use postretro_combat_model::FluidMovementTable;
 use postretro_entities::ScriptCtx;
 use postretro_level_loader::LevelWorld;
+use postretro_scripting_core::runtime::ModRenderProfile;
 use postretro_stage_timing::TimingGate;
 
 use super::residency::ViewResidency;
-use super::{CaptureRun, CaptureSection};
+use super::settle::mount_weapons;
+use super::{CaptureRun, CaptureSection, render_options};
 use crate::capture::require_capture_sh_mode;
 use crate::fluid_presentation::{local_terminal_velocity, reflecting_volumes, surface_drift};
 use crate::render::Renderer;
@@ -25,13 +27,17 @@ use crate::startup::lifecycle::{
     install_level_sprites, start_installed_presentation_animations, upload_level_fog_masks,
     upload_parsed_models,
 };
-use crate::startup::worker::derive_prm_root_dev_layout;
+use crate::startup::worker::resolve_prm_root;
 
 /// What the renderer install reads of the run, before any entity spawns.
 #[derive(Clone, Copy)]
 pub(crate) struct RendererInstall<'a> {
     pub(crate) capture: &'a CaptureSection,
     pub(crate) content_root: &'a Path,
+    /// `--baked-root`: the directory holding the project's baked `materials/`.
+    pub(crate) baked_root: Option<&'a Path>,
+    /// The mod's own, from its manifest.
+    pub(crate) render_profile: ModRenderProfile,
     pub(crate) script_ctx: &'a ScriptCtx,
     pub(crate) environment_volumes: &'a EnvironmentVolumes,
     pub(crate) environment_fluids: &'a FluidMovementTable,
@@ -60,13 +66,10 @@ impl CaptureRun {
         let mut renderer = Renderer::new_offscreen(width, height)
             .context("failed to initialize the capture run's offscreen renderer")?;
         crate::telemetry::settle_gpu_timing(renderer.gpu_timing_support());
-        // Before the fluid install sizes a reflection target from the tier.
-        if let Some(quality) = inputs.capture.reflection_quality {
-            renderer.set_reflection_quality(quality.renderer());
-        }
+        render_options::apply(&mut renderer, inputs.capture, inputs.render_profile);
         install_planar_candidates(inputs, world, presentation, &mut renderer);
 
-        let prm_cache_root = derive_prm_root_dev_layout(inputs.content_root);
+        let prm_cache_root = resolve_prm_root(inputs.content_root, inputs.baked_root);
         install_level_into_renderer(&mut renderer, world, &prm_cache_root, timings)
             .context("the renderer refused the capture run's level")?;
         let residency = ViewResidency::open(world, &renderer)?;
@@ -75,6 +78,7 @@ impl CaptureRun {
             prm_cache_root,
             residency,
             cpu: PresentationCpu::new(TimingGate::OFF),
+            presented_mover_poses: Default::default(),
             frames,
             next_frame: 0,
         })
@@ -100,8 +104,8 @@ impl CaptureRun {
     }
 
     /// Readies presentation over what segment B spawned, as play does once
-    /// `levelLoad` has fired: ghost links, fluid drift, install-time
-    /// animations, fog masks and sprites.
+    /// `levelLoad` has fired: ghost links, fluid drift, the weapon on the
+    /// player's body, install-time animations, fog masks and sprites.
     pub(crate) fn install_presentation(
         &mut self,
         content_root: &Path,
@@ -121,6 +125,8 @@ impl CaptureRun {
             world.environment_fluids,
             terminal_velocity,
         ));
+        let local_pawn = script_ctx.registry.borrow().local_player_pawn();
+        mount_weapons(local_pawn.as_slice(), world);
         start_installed_presentation_animations(
             &script_ctx.registry.borrow(),
             &mut presentation.light_bridge,

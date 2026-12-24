@@ -283,26 +283,18 @@ impl App {
         // has already built both CPU tables; resolve only this changed pawn through
         // the standard socket-binding path.
         let local_pawn = script_ctx.registry.borrow().local_player_pawn();
-        let descriptors = script_ctx.data_registry.borrow().entities.clone();
         if let Some(pawn) = local_pawn {
             let session = self
                 .session
-                .as_mut()
+                .as_ref()
                 .expect("session installed before local weapon presentation install");
-            let mut registry = script_ctx.registry.borrow_mut();
-            if crate::netcode::synchronize_weapon_attachment_for_pawn(
-                &mut registry,
-                pawn,
-                &descriptors,
+            crate::weapon_mount_sync::mount_held_weapons(
+                &mut script_ctx.registry.borrow_mut(),
+                &[pawn],
+                &script_ctx.data_registry.borrow().entities,
+                &session.mesh_clip_tables,
                 &session.hit_zone_store,
-            ) {
-                crate::resolve_mesh_entity_bindings_for_entities(
-                    &mut registry,
-                    &session.mesh_clip_tables,
-                    &session.hit_zone_store,
-                    [pawn],
-                );
-            }
+            );
         }
 
         // Register host-authoritative map entities and PRL-loaded movers for outbound

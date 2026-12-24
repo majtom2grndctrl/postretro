@@ -1,7 +1,10 @@
-// The once-per-frame half: particles, lights, fog and emissive volumes move on
-// by the frame's time and upload.
+// The once-per-frame half: particles, lights, fog, emissive volumes and ghost
+// looks move on by the frame's time, and what the renderer keeps uploads.
 // See: context/lib/rendering_pipeline.md §1 · context/lib/entity_model.md
 
+use postretro_render_cpu::flash_limiter::LimiterFrameUniform;
+
+use super::judge_ghosts::{self, GhostJudging};
 use super::{PresentationCpu, PresentationState, PresentationWorld};
 use crate::cpu_timing::{EmissiveStage, ParticleStage};
 use crate::render::Renderer;
@@ -15,6 +18,9 @@ pub(crate) struct FrameStep {
     pub(crate) script_delta: f32,
     /// Render sub-tick: 0 is the previous tick's state, 1 the latest.
     pub(crate) alpha: f32,
+    /// The server tick a billboard's replicated timing presents against; zero
+    /// without a net endpoint.
+    pub(crate) presentation_tick: f64,
 }
 
 /// Moves presentation on by one frame or tick and uploads what changed. Runs
@@ -31,7 +37,23 @@ pub(crate) fn advance(
     step_particles(state, world, step.frame_dt, cpu);
     update_lights(state, renderer, world, step.alpha);
     update_fog(state, renderer, world);
-    update_emissive_volumes(state, renderer, world, cpu);
+    // One limiter input for every flash clamp of the frame.
+    let limiter = scripting_systems::ghost_render::ghost_limiter_frame(
+        &world.script_ctx.slot_table.borrow(),
+        state.ghost_links.presented_elapsed(),
+    );
+    update_emissive_volumes(state, renderer, world, limiter, cpu);
+    resolve_animation_stamps(state, world);
+    judge_ghosts::judge_ghosts(
+        state,
+        world,
+        GhostJudging {
+            limiter,
+            transparency: renderer.ghost_transparency(),
+            presentation_tick: step.presentation_tick,
+        },
+        cpu,
+    );
 }
 
 /// Emitter bridge — after script `tick` handler, before particle
@@ -208,15 +230,12 @@ fn update_emissive_volumes(
     state: &mut PresentationState,
     renderer: &mut Renderer,
     world: PresentationWorld<'_>,
+    limiter: LimiterFrameUniform,
     cpu: &PresentationCpu,
 ) {
     let mut uploaded_entries = 0u64;
     {
         let _scope = cpu.emissive.scope(EmissiveStage::Update);
-        let limiter = scripting_systems::ghost_render::ghost_limiter_frame(
-            &world.script_ctx.slot_table.borrow(),
-            state.ghost_links.presented_elapsed(),
-        );
         let mut registry = world.script_ctx.registry.borrow_mut();
         state
             .emissive_volume_bridge
@@ -234,4 +253,17 @@ fn update_emissive_volumes(
     }
     cpu.emissive
         .add_count(EmissiveStage::Uploaded, uploaded_entries);
+}
+
+/// Fills every pending animation entry stamp from this frame's post-advance
+/// animation clock before anything samples poses. Every same-tick switch has
+/// landed by now, so the last target's stamp is concrete. See mesh.rs.
+fn resolve_animation_stamps(state: &PresentationState, world: PresentationWorld<'_>) {
+    if world.level.is_none() {
+        return;
+    }
+    postretro_entities::components::mesh::resolve_pending_animation_stamps(
+        &mut world.script_ctx.registry.borrow_mut(),
+        state.anim_time,
+    );
 }

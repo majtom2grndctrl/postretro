@@ -4,7 +4,6 @@
 
 use postretro_entities::{DataRegistry, EntityId, EntityRegistry};
 use postretro_level_loader::LevelWorld;
-use postretro_render_cpu::flash_limiter::LimiterFrameUniform;
 use postretro_visibility::VisibleCells;
 
 use super::{FrameView, PresentationState, PresentationWorld};
@@ -32,19 +31,6 @@ pub(super) fn collect_scene(
         renderer.set_fluid_surface_draws(&[]);
         return;
     };
-    // Resolve pass: fill every pending animation entry
-    // stamp from this frame's post-advance animation clock
-    // before the collector samples poses. Runs with a
-    // mutable registry, immediately before the (read-only)
-    // collector, so same-tick switches have all landed and
-    // the last target's stamp is concrete. See mesh.rs.
-    {
-        let mut registry = world.script_ctx.registry.borrow_mut();
-        postretro_entities::components::mesh::resolve_pending_animation_stamps(
-            &mut registry,
-            state.anim_time,
-        );
-    }
     let registry = world.script_ctx.registry.borrow();
     let scene = SceneInputs {
         world,
@@ -55,15 +41,9 @@ pub(super) fn collect_scene(
     };
     collect_meshes(state, renderer, scene, viewmodel);
 
-    // Ghosts: each at its mapped pose, culled at its mapped cell, its
-    // presented opacity and tint limited on its one flash window.
-    let ghost_limiter = crate::scripting_systems::ghost_render::ghost_limiter_frame(
-        &world.script_ctx.slot_table.borrow(),
-        state.ghost_links.presented_elapsed(),
-    );
-    collect_ghosts(state, renderer, scene, ghost_limiter);
+    collect_ghosts(state, renderer, scene);
     collect_movers(state, renderer, scene);
-    collect_mover_ghosts(state, renderer, scene, ghost_limiter);
+    collect_mover_ghosts(state, renderer, scene);
     collect_fluid_surfaces(state, renderer, scene);
 }
 
@@ -141,32 +121,15 @@ fn mirror_cells(planar: &PlanarRenderPreparation) -> Option<&VisibleCells> {
     planar.camera().map(|_| planar.visible())
 }
 
-fn collect_ghosts(
-    state: &mut PresentationState,
-    renderer: &mut Renderer,
-    scene: SceneInputs<'_>,
-    ghost_limiter: LimiterFrameUniform,
-) {
-    let hit_zones = scene.world.hit_zone_store;
-    state.ghost_render.collect(
-        scene.registry,
-        state.ghost_links.members(),
-        &crate::scripting_systems::ghost_render::GhostDrawFrame {
+/// Ghosts, as `advance` judged them, each culled at its mapped cell.
+fn collect_ghosts(state: &mut PresentationState, renderer: &mut Renderer, scene: SceneInputs<'_>) {
+    state
+        .ghost_render
+        .collect(&crate::scripting_systems::ghost_render::GhostView {
             world: scene.level,
             visible: &scene.view.visible.visible_cells,
-            anim_time: state.anim_time,
             camera_pos: scene.view.eye.camera.eye_position,
-            tables: scene.world.mesh_clip_tables,
-            socket_poses: &crate::scripting_systems::attachments::SocketPoseResolver::new(
-                hit_zones,
-            ),
-            force_resample_model: &|handle| {
-                hit_zones.has_precise_zones(handle) || hit_zones.has_pose_modifiers(handle)
-            },
-            limiter: Some(ghost_limiter),
-            transparency: renderer.ghost_transparency(),
-        },
-    );
+        });
     renderer.set_ghost_mesh_draws(state.ghost_render.instances());
 }
 
@@ -189,23 +152,18 @@ fn collect_movers(state: &mut PresentationState, renderer: &mut Renderer, scene:
     );
 }
 
-/// Mover ghosts, after the real movers collect: each at its link's
-/// mapped model, culled at its mapped bounds, one per link.
+/// Mover ghosts, as `advance` judged them and after the real movers collect:
+/// each at its link's mapped model, culled at its mapped bounds, one per link.
 fn collect_mover_ghosts(
     state: &mut PresentationState,
     renderer: &mut Renderer,
     scene: SceneInputs<'_>,
-    ghost_limiter: LimiterFrameUniform,
 ) {
     state.mover_ghost_render.collect(
-        scene.registry,
-        state.ghost_links.members(),
-        &crate::scripting_systems::mover_ghost_render::MoverGhostFrame {
+        &crate::scripting_systems::mover_ghost_render::MoverGhostView {
             world: scene.level,
             visible: &scene.view.visible.visible_cells,
             movers: &state.kinematic_mover_render,
-            limiter: Some(ghost_limiter),
-            transparency: renderer.ghost_transparency(),
         },
     );
     renderer.set_kinematic_ghost_draws(state.mover_ghost_render.instances());

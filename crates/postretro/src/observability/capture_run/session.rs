@@ -9,10 +9,12 @@ use postretro_entities::ScriptCtx;
 
 use super::residency::ViewResidency;
 use super::section::CaptureFrame;
+use super::settle::SimulatedTick;
 use crate::render::Renderer;
 use crate::scene_presentation::{
     PresentationCpu, PresentationState, PresentationWorld, finish_presentation,
 };
+use crate::sim::PresentedMoverPoses;
 
 /// Ticks in one second of the script clock. A whole number, so tick `n` reads
 /// `n / 60` exactly as rounded once, however long the run.
@@ -26,6 +28,8 @@ pub(crate) struct CaptureRun {
     pub(super) prm_cache_root: PathBuf,
     pub(super) residency: ViewResidency,
     pub(super) cpu: PresentationCpu,
+    /// Where the tick being presented draws each mover, for its riders' feet.
+    pub(super) presented_mover_poses: PresentedMoverPoses,
     /// In tick order.
     pub(super) frames: Vec<CaptureFrame>,
     /// The first of `frames` not drawn yet.
@@ -45,6 +49,7 @@ impl CaptureRun {
 
     /// Puts the script clock where `tick`'s frame reads it, before the tick
     /// simulates: at the tick's end, as play sets it before the ticks it runs.
+    /// Then applies the ghost-link steps scripts queued before the tick.
     pub(crate) fn begin_tick(
         tick: u32,
         presentation: &mut PresentationState,
@@ -55,18 +60,19 @@ impl CaptureRun {
         script_ctx
             .presentation_script_time
             .set(presentation.script_time);
+        presentation.ghost_links.apply_pending_commands(script_ctx);
     }
 
-    /// Presents the state `tick` ended in, once its removals have run, and
-    /// draws the captures that want it.
+    /// Presents the state `simulated` ended in, once its removals have run,
+    /// and draws the captures that want it.
     pub(crate) fn end_tick(
         &mut self,
-        tick: u32,
-        tick_dt: f32,
+        simulated: SimulatedTick<'_>,
         presentation: &mut PresentationState,
         world: PresentationWorld<'_>,
     ) -> Result<()> {
-        self.present(tick + 1, tick_dt, presentation, world)
+        self.settle_tick(simulated, presentation, world);
+        self.present(simulated.tick + 1, simulated.dt, presentation, world)
     }
 
     fn present(
@@ -89,14 +95,5 @@ fn script_time_after(completed_ticks: u32) -> f64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn script_clock_reads_whole_seconds_at_whole_second_ticks() {
-        for seconds in [0u32, 1, 90, 3600] {
-            let read = script_time_after(seconds * 60);
-            assert!((read - f64::from(seconds)).abs() < 1.0e-12, "{read}");
-        }
-    }
-}
+#[path = "session_tests.rs"]
+mod tests;

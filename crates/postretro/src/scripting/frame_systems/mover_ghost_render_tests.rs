@@ -153,7 +153,7 @@ impl Fixture {
         }
     }
 
-    /// The frame-loop order: the real movers collect first, then their ghosts.
+    /// One judged frame and one view of it.
     fn collect(
         &mut self,
         registry: &EntityRegistry,
@@ -162,7 +162,6 @@ impl Fixture {
         look: impl Fn(&GhostMember) -> GhostLook,
         limiter: Option<LimiterFrameUniform>,
     ) {
-        self.movers.collect(registry, &self.world, visible, 1.0);
         let members: Vec<GhostMember> = members
             .iter()
             .map(|member| GhostMember {
@@ -170,17 +169,25 @@ impl Fixture {
                 ..*member
             })
             .collect();
-        self.ghosts.collect(
+        self.ghosts.judge(
             registry,
             &members,
-            &MoverGhostFrame {
-                world: &self.world,
-                visible,
-                movers: &self.movers,
+            &MoverGhostJudgeFrame {
                 limiter,
                 transparency: Default::default(),
             },
         );
+        self.view(registry, visible);
+    }
+
+    /// The frame-loop order: the real movers collect first, then their ghosts.
+    fn view(&mut self, registry: &EntityRegistry, visible: &VisibleCells) {
+        self.movers.collect(registry, &self.world, visible, 1.0);
+        self.ghosts.collect(&MoverGhostView {
+            world: &self.world,
+            visible,
+            movers: &self.movers,
+        });
     }
 }
 
@@ -297,6 +304,52 @@ fn non_mover_members_and_zero_opacity_mover_ghosts_draw_nothing() {
         None,
     );
     assert!(fixture.ghosts.instances().is_empty());
+}
+
+// Judged once, a mover ghost presents one look to every view, its clamp steps by
+// presented time alone, and a frame no view saw it on still counts.
+#[test]
+fn a_mover_ghost_look_steps_once_a_judged_frame_whatever_draws_it() {
+    let mut registry = EntityRegistry::new();
+    let mover = spawn_mover(&mut registry, SOURCE);
+    let ghost = |membership: f32| GhostMember {
+        membership,
+        look: GhostLook {
+            opacity: 1.0,
+            ..STYLE
+        },
+        ..member(mover, 0, pose(SOURCE), false)
+    };
+    let limiter = |elapsed_seconds: f32| {
+        Some(pack_limiter_frame(
+            LimiterFrameInput { elapsed_seconds },
+            true,
+            false,
+        ))
+    };
+    let unseen = VisibleCells::Culled(Vec::new());
+    let opacity = |fixture: &Fixture| fixture.ghosts.instances()[0].look.opacity;
+    let dt = 1.0 / 60.0;
+    let cap = postretro_render_cpu::flash_clamp::INTENSITY_RATE_PER_SECOND * dt;
+
+    let mut fixture = Fixture::new();
+    fixture.collect(&registry, &[ghost(0.5)], &unseen, |m| m.look, limiter(dt));
+    assert!(fixture.ghosts.instances().is_empty(), "culled");
+    // A small rise the rate cap alone holds, over one frame.
+    let asked = 0.5 + 1.4 * cap;
+    fixture.collect(&registry, &[ghost(asked)], &unseen, |m| m.look, limiter(dt));
+    for _ in 0..3 {
+        fixture.view(&registry, &VisibleCells::DrawAll);
+        assert!((opacity(&fixture) - (0.5 + cap)).abs() < 1e-4);
+    }
+    fixture.collect(
+        &registry,
+        &[ghost(asked)],
+        &VisibleCells::DrawAll,
+        |m| m.look,
+        limiter(0.0),
+    );
+    assert!((opacity(&fixture) - (0.5 + cap)).abs() < 1e-4, "no time");
 }
 
 // Wiring: a mover ghost's tint strobing white and black at 10 Hz at

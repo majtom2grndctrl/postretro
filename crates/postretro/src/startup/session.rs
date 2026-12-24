@@ -218,6 +218,9 @@ pub(crate) fn build_session() -> Result<BootSession> {
         }
     }
 
+    // Ahead of the headless branch: a run that draws reads its bakes there.
+    let baked_root = baked_root_arg(&args);
+
     // Headless observability batch mode terminates the process (exit code)
     // instead of returning a `BootSession`, so `main` never drives a windowless
     // event loop. Arg detection sits OUTSIDE the feature gate: the driver body is
@@ -228,6 +231,7 @@ pub(crate) fn build_session() -> Result<BootSession> {
         crate::observability::run_headless(
             runspec_arg,
             session_boot_config.headless_trigger_pool_policy(),
+            baked_root.as_deref(),
         );
         #[cfg(not(feature = "observability"))]
         {
@@ -257,17 +261,16 @@ pub(crate) fn build_session() -> Result<BootSession> {
     let app_dirs = resolve_app_dirs(&args)?;
     let boot_options = crate::options::boot::BootOptions::load(app_dirs.settings_path());
     let windowed = args.iter().any(|arg| arg == WINDOWED_FLAG);
-    // Logged because a mismatch between this and the directory `prl-build` wrote
-    // into surfaces only as per-texture placeholder warnings; the two paths in
-    // the log are what makes that diagnosable.
-    let baked_root = baked_root_arg(&args);
-    // Logged for the same reason: a `core/` the engine cannot find costs three
+    // Logged because a `core/` the engine cannot find costs three
     // screens and a splash, and every one of those degrades to a warning. The
     // resolved root in the log is what makes the absence attributable.
     let core_root = postretro_ui::CoreRoot::from_flag(core_root_arg(&args));
     log::info!("[Engine] Content root: {}", content_root.display());
     log::info!("[Engine] Core root: {}", core_root.path().display());
     log::info!("[Engine] Player data: {}", app_dirs.describe());
+    // Logged for the same reason: a mismatch between this and the directory
+    // `prl-build` wrote into surfaces only as per-texture placeholder warnings;
+    // the two paths in the log are what makes that diagnosable.
     if let Some(baked_root) = baked_root.as_ref() {
         log::info!(
             "[Engine] Baked root: {} (materials at {})",

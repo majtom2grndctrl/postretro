@@ -32,6 +32,7 @@ const FILES: &[(&str, &str)] = files![
     "visibility.rs",
     "../scene_presentation/advance.rs",
     "../scene_presentation/collect.rs",
+    "../scene_presentation/judge_ghosts.rs",
     "../scene_presentation/mod.rs",
     "../scene_presentation/scene_draws.rs",
     "../scene_presentation/state.rs",

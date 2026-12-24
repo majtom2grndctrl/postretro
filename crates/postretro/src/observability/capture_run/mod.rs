@@ -7,12 +7,15 @@ mod draw;
 mod install;
 mod not_wired;
 mod outputs;
+mod render_options;
 mod residency;
 mod section;
 mod session;
+mod settle;
 
 pub(crate) use install::RendererInstall;
 pub(crate) use not_wired::refuse_unwired;
 pub(crate) use outputs::check_capture_outputs;
 pub(crate) use section::CaptureSection;
 pub(crate) use session::CaptureRun;
+pub(crate) use settle::SimulatedTick;

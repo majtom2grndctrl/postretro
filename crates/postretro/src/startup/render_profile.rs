@@ -488,6 +488,71 @@ mod tests {
         assert_eq!(setters, 1, "capture sets the specular style in one place");
     }
 
+    // A capture run draws the mod's own profile over every player option at its
+    // default, before a level installs, and lets only its runspec move the
+    // reflection tier. The machine's saved options never reach it.
+    #[test]
+    fn a_capture_run_draws_the_mod_profile_over_default_player_options() {
+        let code_only = |source: &str| -> String {
+            source
+                .lines()
+                .map(|line| line.split("//").next().unwrap_or(""))
+                .collect::<String>()
+                .split_whitespace()
+                .collect()
+        };
+        let options = code_only(include_str!(
+            "../observability/capture_run/render_options.rs"
+        ));
+        for call in [
+            "renderer_spot_shadow_map_resolution(ShadowQuality::default(),)",
+            "renderer_fog_step_size(FogQuality::default())",
+            "renderer_surface_depth_quality(SurfaceDepthQuality::default(),)",
+            "capture.reflection_quality.map_or(\
+             renderer_reflection_quality(ReflectionQuality::default()),\
+             |quality|quality.renderer(),)",
+            "renderer.set_bloom_render_profile(renderer_bloom_profile(profile));",
+            "renderer.set_fluid_reflection_style(renderer_reflection_style(reflections.style));",
+            "renderer.set_specular_style(renderer_specular_style(specular.style));",
+            "renderer.set_ghost_transparency(renderer_ghost_transparency(ghosts));",
+        ] {
+            assert!(options.contains(call), "`{call}`");
+        }
+
+        let install = code_only(include_str!("../observability/capture_run/install.rs"));
+        let at = |call: &str| {
+            install
+                .find(call)
+                .unwrap_or_else(|| panic!("the install calls `{call}`"))
+        };
+        let applied = at("render_options::apply(");
+        assert!(at("Renderer::new_offscreen(") < applied);
+        assert!(applied < at("install_planar_candidates("));
+        assert!(applied < at("install_level_into_renderer(&mutrenderer"));
+
+        let mut sources = Vec::new();
+        capture_rust_sources(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/observability"),
+            &mut sources,
+        );
+        assert!(!sources.is_empty(), "headless sources were found");
+        for path in sources {
+            let source = std::fs::read_to_string(&path).expect("headless source reads");
+            for saved in [
+                "PlayerOptions",
+                "player_options",
+                "BootOptions",
+                "apply_player_",
+            ] {
+                assert!(
+                    !code_only(&source).contains(saved),
+                    "{} reaches the saved options through `{saved}`",
+                    path.display()
+                );
+            }
+        }
+    }
+
     // The kept tier reaches the renderer before anything sizes a reflection
     // target from it: before full init builds, before each level's fluid
     // install, and live from the options bridge. Frame capture reads no

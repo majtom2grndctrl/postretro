@@ -81,88 +81,105 @@ Acceptance, clarified with the same meaning:
 
 New test files: physics `movement/slope_tests.rs` (P) and `movement/stair_tests.rs` (S), sim `agent_steering/slope_tests.rs` (A) and `nav/slope_route_tests.rs` (R), ai `ai_tests.rs` (I), level-compiler `navmesh_bake/slope_tests.rs` (B), scripting-core `data_descriptors/tests/slopes.rs` (D), netcode `predict_reconcile_harness_slopes.rs` (N).
 
-| AC | Proof | Task | Status |
-|---|---|---|---|
-| 1 full speed to 50° | P | 1, 6 | achievable as stated |
-| 2 60° scale, 69° holds | P | 6 | achievable as stated |
-| 3 69.5° slips | P | 6 | achievable as stated |
-| 4 run-up onto 69° | P | 6 | achievable as stated |
-| 5 exactly 70° | P, rotated ramps | 6 | achievable as stated |
-| 6 71° slides | P | 6 | achievable as stated |
-| 7 ramp foot, both kinds | P, A | 1 | achievable as stated |
-| 8 crest and foot | P | 1 | achievable as stated |
-| 9 enemy on default slopes | A, every tick and dormant | 12 | achievable, reworded (R2) |
-| 10 ramp on a mover | P, A | 1, 12 | achievable as stated |
-| 11 curbs and bevels | S | 3, 6 | achievable as stated |
-| 12 four characters, own slopes | P, A, one shared course | 6, 12 | achievable as stated |
-| 13 one-point falloff | P, R | 6, 13 | achievable as stated |
-| 14 surface example and rejections | D, both languages | 2, 5 | achievable as stated |
-| 15 moved fields keep meaning | `data_archetype` spawn test, spacing tests, a scan of dev content and docs | 5, 8 | achievable as stated |
-| 16 NPC block is still an NPC | `data_archetype`, netcode replication, `sdk/type-tests/npc-movement.ts` run with `tsc` | 5, 8 | achievable as stated; the type half runs by command |
-| 17 reload | `refresh_plan` tests, netcode body-spacing harness | 8 | achievable as stated |
-| 18 player reload at any height | `refresh_plan` tests, netcode tuning install | 9 | achievable as stated |
-| 19 uphill jumps | P | 2 | achievable as stated |
-| 20 landing keeps speed | P | 2 | achievable as stated |
-| 21 no added climb | P | 2 | achievable as stated |
-| 22 stair flights | S, A | 3, 12 | achievable as stated |
-| 23 narrow treads | S, speeds reported | 3 | achievable as stated |
-| 24 step limit | S, `vault_tests` | 3 | achievable as stated |
-| 25 enemy speed on ramps | A | 1, 12 | achievable as stated |
-| 26 ramps join | B, `prl-build --no-cache` twice | 11 | achievable as stated |
-| 27 level foot and landing | B, R | 11, 13 | achievable, clarified |
-| 28 `targetReachable` per NPC | I | 14 | achievable as stated |
-| 29 route by time | R | 13 | achievable as stated |
-| 30 short bevel | B, R | 11, 13 | achievable as stated |
-| 31 slots in a mixed crowd | `positioning_equivalence_tests` | 14 | achievable, clarified |
-| 32 slots on 60° | I | 14 | achievable, clarified |
-| 33 leap landings | `leap.rs`, I | 14 | achievable, reworded (R1) |
-| 34 drops an unclimbable route | A | 13 | achievable as stated |
-| 35 knocked onto a face | A | 13 | achievable as stated |
-| 36 starts on refused ground | A, R | 13 | achievable, clarified |
-| 37 older map loads | `navmesh.rs`, `prl.rs`, R | 10, 13 | achievable as stated |
-| 38 crowd, route and bake cost | measured against b8770db0 | 15 | measured, below |
-| 39 enemy crest | A | 1 | achievable as stated |
-| 40 bursts | P | 7 | achievable as stated |
-| 41 dash at 50° | P | 1, 7 | achievable as stated |
-| 42 five dashes | P | 7 | achievable as stated |
-| 43 shove up 30° | P, A | 1 | achievable as stated |
-| 44 shove and push on 69° | P | 6 | achievable as stated |
-| 45 downhill slides, swim, vault | P, against numbers from b8770db0 | 1, 7 | achievable as stated |
-| 46 client and host agree | N, on a delay-only link | 1, 6, 7 | achievable as stated |
-| 47 host's slopes, older epoch refused | `tuning_payload.rs`, `client_tuning_install_tests.rs`, `remote_materialize.rs` | 2, 5 | achievable as stated |
-| 48 traces | re-recorded; mover golden also on Windows | 1, 3 | achievable; one owner command |
-| 49 course by feel | owner, in-engine | 4, 16 | manual, reworded (R3) |
-| 50 uphill jumps and dashes | owner, in-engine | 16 | manual |
-| 51 enemy chase and brute | owner, in-engine | 16 | manual |
-| 52 two-machine co-op | owner, two machines | 16 | manual |
+| AC | Proof | Task | Status | Result |
+|---|---|---|---|---|
+| 1 full speed to 50° | P | 1, 6 | achievable as stated | pass |
+| 2 60° scale, 69° holds | P | 6 | achievable as stated | pass |
+| 3 69.5° slips | P | 6 | achievable as stated | pass |
+| 4 run-up onto 69° | P | 6 | achievable as stated | pass |
+| 5 exactly 70° | P, rotated ramps | 6 | achievable as stated | pass |
+| 6 71° slides | P | 6 | achievable as stated | pass |
+| 7 ramp foot, both kinds | P, A | 1 | achievable as stated | pass |
+| 8 crest and foot | P | 1 | achievable as stated | pass |
+| 9 enemy on default slopes | A, every tick and dormant | 12 | achievable, reworded (R2) | pass |
+| 10 ramp on a mover | P, A | 1, 12 | achievable as stated | pass |
+| 11 curbs and bevels | S | 3, 6 | achievable as stated | pass |
+| 12 four characters, own slopes | P, A, one shared course | 6, 12 | achievable as stated | pass |
+| 13 one-point falloff | P, R | 6, 13 | achievable as stated | pass |
+| 14 surface example and rejections | D, both languages | 2, 5 | achievable as stated | pass |
+| 15 moved fields keep meaning | `data_archetype` spawn test, spacing tests, a scan of dev content and docs | 5, 8 | achievable as stated | pass |
+| 16 NPC block is still an NPC | `data_archetype`, netcode replication, `sdk/type-tests/npc-movement.ts` run with `tsc` | 5, 8 | achievable as stated; the type half runs by command | pass |
+| 17 reload | `refresh_plan` tests, netcode body-spacing harness | 8 | achievable as stated | pass |
+| 18 player reload at any height | `refresh_plan` tests, netcode tuning install | 9 | achievable as stated | pass |
+| 19 uphill jumps | P | 2 | achievable as stated | pass |
+| 20 landing keeps speed | P | 2 | achievable as stated | pass |
+| 21 no added climb | P | 2 | achievable as stated | pass |
+| 22 stair flights | S, A | 3, 12 | achievable as stated | pass |
+| 23 narrow treads | S, speeds reported | 3 | achievable as stated | pass; walk and run average 3.1 and 4.1 m/s on 8/8, 6.1 and 7.8 on 8/12 and 12/12 |
+| 24 step limit | S, `vault_tests` | 3 | achievable as stated | pass |
+| 25 enemy speed on ramps | A | 1, 12 | achievable as stated | pass |
+| 26 ramps join | B, `prl-build --no-cache` twice | 11 | achievable as stated | pass |
+| 27 level foot and landing | B, R | 11, 13 | achievable, clarified | pass |
+| 28 `targetReachable` per NPC | I | 14 | achievable as stated | pass |
+| 29 route by time | R | 13 | achievable as stated | pass |
+| 30 short bevel | B, R | 11, 13 | achievable as stated | pass |
+| 31 slots in a mixed crowd | `positioning_equivalence_tests` | 14 | achievable, clarified | pass |
+| 32 slots on 60° | I | 14 | achievable, clarified | pass |
+| 33 leap landings | `leap.rs`, I | 14 | achievable, reworded (R1) | pass |
+| 34 drops an unclimbable route | A | 13 | achievable as stated | pass |
+| 35 knocked onto a face | A | 13 | achievable as stated | pass |
+| 36 starts on refused ground | A, R | 13 | achievable, clarified | pass, but for the curb under Known limits |
+| 37 older map loads | `navmesh.rs`, `prl.rs`, R | 10, 13 | achievable as stated | pass |
+| 38 crowd, route and bake cost | measured against b8770db0 | 15 | measured, below | measured, below |
+| 39 enemy crest | A | 1 | achievable as stated | pass |
+| 40 bursts | P | 7 | achievable as stated | pass |
+| 41 dash at 50° | P | 1, 7 | achievable as stated | pass |
+| 42 five dashes | P | 7 | achievable as stated | pass |
+| 43 shove up 30° | P, A | 1 | achievable as stated | pass |
+| 44 shove and push on 69° | P | 6 | achievable as stated | pass |
+| 45 downhill slides, swim, vault | P, against numbers from b8770db0 | 1, 7 | achievable as stated | pass |
+| 46 client and host agree | N, on a delay-only link | 1, 6, 7 | achievable as stated | pass |
+| 47 host's slopes, older epoch refused | `tuning_payload.rs`, `client_tuning_install_tests.rs`, `remote_materialize.rs` | 2, 5 | achievable as stated | pass |
+| 48 traces | re-recorded; mover golden also on Windows | 1, 3 | achievable; one owner command | pass here; the mover trace on Windows is outstanding |
+| 49 course by feel | owner, in-engine | 4, 16 | manual, reworded (R3) | outstanding |
+| 50 uphill jumps and dashes | owner, in-engine | 16 | manual | outstanding |
+| 51 enemy chase and brute | owner, in-engine | 16 | manual | outstanding |
+| 52 two-machine co-op | owner, two machines | 16 | manual | outstanding |
+
+## Known limits
+
+- An eave over a drop, with only one row of cells left under its lip and a climbable ramp above, can still give an enemy stuck there a route up, and only off the grid's axes.
+- An enemy at the foot of a face it cannot climb, where the face ends against a curb lower than a step, may get no route off. Region heights cannot tell that curb from an eave, and refusing is the safer answer.
+- At cells of 0.125 m and less, a rounded route may still pass a wall closer than the enemy's radius. It slides along.
+- The slot-scoring fallback calls two decks connected when one lift can be boarded at one and left at the other, whatever the ground at each.
+- A ramp about one cell long or shorter may not join at 0.5 m and 1 m cells.
+- Headroom under a ceiling that slopes with the ramp is measured straight up, so a gap a body cannot fit through may bake as walkable.
+
+## Preflight
+
+On the finished branch, all pass: format, clippy, the crate graph, both reducers, the TypeScript type tests, and release checks with default and dev features. Tests, crate by crate, no failure: the last fixes' own crates and every crate above them ran again after those fixes, the level compiler's still under way. GPU-gated and on-demand tests stay ignored. `postretro-lighting` does not build alone, on code this branch does not touch; with `postretro-level-loader` beside it, its tests pass.
+
+## Review
+
+A whole-branch panel, then three narrower rounds on the fixes, each of which found faults in the round before, and a last check that found none to fix. The fixes of the last three rounds each have a test that failed on the code before it. Left with a reason: the limits above, and a dash over a short kicker pulled down when its tick begins at the kicker's foot.
 
 ## Measurements for 38
 
-Release build without LTO, in a cloud container, `b8770db0` against this branch. Timings there move by 10 to 25% between runs, so each figure is the range over two or three runs.
+Release build without LTO, in a cloud container, `b8770db0` against this branch. Timings there move by 10 to 25% between runs, so each figure is the range over two or three runs. The figures after were taken again on the finished branch, in a slower hour: bakes the later fixes did not touch took up to a third longer.
 
 `slope_crowd_row`, AI ms per tick, mean (worst), on about 3,000 regions:
 
 | Crowd | 32 before | 32 after | 128 before | 128 after |
 |---|---|---|---|---|
-| climbing 30° sides | 1.1–1.3 (10) | 1.4–2.1 (12–18) | 7.1–7.5 (40–44) | 8.0–8.5 (47–53) |
-| target out of reach, sides off the mesh | 48–51 (92) | 0.15–0.16 (0.4) | 195–206 (310) | 0.6–0.9 (5) |
-| target out of reach, one set of slopes | n/a | 0.15–0.19 (0.6) | n/a | 0.6–1.1 (2) |
-| target out of reach, three sets of slopes | n/a | 0.19–0.28 (0.4) | n/a | 0.7–1.1 (2) |
+| climbing 30° sides | 1.1–1.3 (10) | 1.3–1.4 (11–12) | 7.1–7.5 (40–44) | 8.0–8.6 (47–61) |
+| target out of reach, sides off the mesh | 48–51 (92) | 0.15–0.31 (0.7) | 195–206 (310) | 0.7–1.2 (2) |
+| target out of reach, one set of slopes | n/a | 0.16–0.28 (0.8) | n/a | 0.7–1.2 (3) |
+| target out of reach, three sets of slopes | n/a | 0.26–0.29 (1.3) | n/a | 0.8–1.2 (2) |
 
 `diagonal_ramp_row`, 16 ramps turned 20° and more off the grid on a 64 m floor, 2,000 routes between random regions:
 
 | Ramps | Regions | Bake ms | Routes found | Route µs, p50 / p95 / worst |
 |---|---|---|---|---|
 | 30° before | 2,946 | 260–275 | 85 | 45 / 63–76 / 192–315 |
-| 30° after | 3,953 | 277–296 | 2,000 | 313–321 / 1,230–1,310 / 3,100 |
+| 30° after | 3,953 | 294–407 | 2,000 | 367–540 / 1,430–2,090 / 5,560 |
 | 44° before | 1,859 | 233–240 | 124 | 27 / 65 / 619 |
-| 44° after | 2,546 | 229–245 | 2,000 | 189–199 / 723–786 / 2,465 |
+| 44° after | 2,546 | 260–349 | 2,000 | 272–307 / 998–1,128 / 2,400 |
 | 60° before | 462 | 199–239 | 484 | 10–14 / 269–442 / 1,742 |
-| 60° after | 1,615 | 207–213 | 2,000 | 183–187 / 667–670 / 1,397 |
+| 60° after | 1,615 | 210–306 | 2,000 | 258–311 / 943–1,137 / 2,513 |
 | 69° before | 462 | 198–287 | 537 | 9–14 / 241–411 / 1,597 |
-| 69° after | 1,231 | 196–217 | 1,086 | 203–212 / 555–569 / 1,663 |
+| 69° after | 1,231 | 199–270 | 428 | 14–18 / 135–205 / 1,337 |
 
-Before, most ramps were cut off from the floor or not walkable at all, so most queries failed after a short flood. A route after costs more because it exists. At 69° default slopes refuse the ramp, so only places on one side of it have a route.
+Before, most ramps were cut off from the floor or not walkable at all, so most queries failed after a short flood. A route after costs more because it exists. At 69° default slopes refuse the ramp, so only places on one side of it have a route: a check of the 1,572 refused found each to lead between a floor and a ledge, between two ledges, or to a spot halfway up a face, and all 743 cells of the ramps to lead down.
 
 ## Tasks
 

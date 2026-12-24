@@ -253,12 +253,20 @@ export function defineReaction(
   const tracedBody = lowerBody(typeof authored === "function"
     ? authored(DISPATCH_PARAMS)
     : authored as ReactionBody<any>);
-  const name = typeof nameOrBody === "string" ? nameOrBody : autoReactionId(tracedBody);
-  // `name` stays the first key, and wins over a body's own: a handle passed as
-  // a body registers under the name given here, as in Luau.
+  // A handle passed as a body gives up its name and its mark: it registers
+  // under the name given here, or under the one its body alone derives.
   const fields: Record<string, unknown> = { ...tracedBody };
   delete fields.name;
-  return { name, ...fields } as Reaction<any>;
+  delete fields.derivedName;
+  if (typeof nameOrBody === "string") {
+    return { name: nameOrBody, ...fields } as Reaction<any>;
+  }
+  // `derivedName` marks an unnamed reaction, so the engine can run equal ones
+  // as one. Private: the public types leave it out.
+  const derivedName = autoReactionId(
+    (tracedBody !== null && typeof tracedBody === "object" ? fields : tracedBody) as ManifestReactionBody<any>,
+  );
+  return { name: derivedName, derivedName, ...fields } as Reaction<any>;
 }
 
 /** Stamp a shared map-tag scope onto each reaction in a plain list. `tags` are matched against `ModMapEntry.tags`; omit scoping for every level. */

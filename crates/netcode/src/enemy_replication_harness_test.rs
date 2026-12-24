@@ -1282,6 +1282,7 @@ fn host_armed_trap_pool_spawn_reaches_client() {
         .populate_level_with_trigger_events(
             vec![NamedReaction {
                 name: "trapPools.spawn".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "spawnFromSpawner".to_string(),
                     target: None,

@@ -16,6 +16,7 @@ const FIXTURE_MAP_B: &str = "fixture_map_b_combat_lab";
 fn named_reaction(name: &str) -> NamedReaction {
     NamedReaction {
         name: name.to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: "testPrimitive".to_string(),
             target: None,

@@ -676,6 +676,8 @@ mod shot_damaged_pawns_tests;
 pub(crate) mod teleport_tick_tests;
 #[cfg(test)]
 mod trap_tick_tests;
+#[cfg(test)]
+mod unnamed_reaction_tick_tests;
 
 struct LocalMovementTickEvents {
     stepped_pawn: Option<EntityId>,
@@ -2446,6 +2448,7 @@ mod tests {
             .into_iter()
             .map(|(primitive, args)| NamedReaction {
                 name: "occupants".into(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: primitive.into(),
                     target: None,
@@ -2699,6 +2702,7 @@ mod tests {
         let primitive =
             |primitive: &str, tag: Option<&str>, args: serde_json::Value| NamedReaction {
                 name: "triggered".into(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: primitive.into(),
                     target: None,
@@ -3001,6 +3005,7 @@ mod tests {
                 vec![
                     NamedReaction {
                         name: "first".into(),
+                        unnamed: false,
                         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                             primitive: command.into(),
                             target: None,
@@ -3012,6 +3017,7 @@ mod tests {
                     },
                     NamedReaction {
                         name: "second".into(),
+                        unnamed: false,
                         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                             primitive: "applyDamage".into(),
                             target: None,

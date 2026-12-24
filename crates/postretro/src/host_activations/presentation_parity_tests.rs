@@ -637,6 +637,7 @@ fn p20_level_load_wait_tail_lands_on_the_host_and_reaches_the_client_as_state() 
         let reactions = vec![
             NamedReaction {
                 name: "levelLoad".into(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Sequence(vec![
                     SequenceStep {
                         id: SequenceTarget::Wait,

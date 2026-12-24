@@ -268,6 +268,22 @@ local function lowerBody(body: any, level: number): (any, boolean)
   return { sequence = flattenSteps(body, {}, level + 1) }, true
 end
 
+-- `body` without the name and mark a handle carries, so a handle passed as a
+-- body derives the name its body alone does. Raw, so a command target's strict
+-- metatable never fires.
+local function withoutIdentity(body: any): any
+  if type(body) ~= "table" then
+    return body
+  end
+  local fields = {}
+  for key, value in next, body do
+    if key ~= "name" and key ~= "derivedName" then
+      fields[key] = value
+    end
+  end
+  return fields
+end
+
 --- Build a named reaction descriptor. Pure: returns a plain table, no FFI.
 --- `descriptor` accepts one body shape: `progress`, `primitive`, `sequence`,
 --- or a table of steps, which lowers to a `sequence`; nested tables flatten,
@@ -283,25 +299,27 @@ function ReactionsSdk.defineReaction(
   descriptor: (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList | ((CrossingParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)))?
 ): NamedReactionDescriptor
   -- Level 3 from `lowerBody` is this function's caller: the author's line.
-  local name: string
+  local out: any
   local body: any
   local known: boolean
   if type(nameOrBody) == "string" then
-    name = nameOrBody
     body, known = lowerBody(if type(descriptor) == "function" then (descriptor :: any)(DISPATCH_PARAMS) else descriptor, 3)
+    body = withoutIdentity(body)
+    out = { name = nameOrBody }
   else
     body, known = lowerBody(if type(nameOrBody) == "function" then (nameOrBody :: any)(DISPATCH_PARAMS) else nameOrBody, 3)
-    name = autoReactionId(body)
+    body = withoutIdentity(body)
+    -- `derivedName` marks an unnamed reaction, so the engine can run equal
+    -- ones as one. Private: the public types leave it out.
+    local derivedName = autoReactionId(body)
+    out = { name = derivedName, derivedName = derivedName }
   end
-  local out: NamedReactionDescriptor = { name = name }
   if not known then
     -- The body's own raw keys, as TS spreads them, for the manifest parser to
-    -- skip by name; raw, so a command target's strict metatable never fires.
+    -- skip by name.
     if type(body) == "table" then
       for key, value in next, body do
-        if key ~= "name" then
-          out[key] = value
-        end
+        out[key] = value
       end
     end
     return out
@@ -322,7 +340,7 @@ end
 function ReactionsSdk.scopeReactions<S>(tags: {string}, list: {Reaction<S>}): {Reaction<S>}
   local out = {}
   for i, reaction in ipairs(list) do
-    local scoped: NamedReactionDescriptor = { name = reaction.name, levels = tags }
+    local scoped: any = { name = reaction.name, derivedName = (reaction :: any).derivedName, levels = tags }
     if reaction.progress ~= nil then
       scoped.progress = reaction.progress
     end

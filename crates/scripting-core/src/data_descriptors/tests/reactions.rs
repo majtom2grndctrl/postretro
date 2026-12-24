@@ -2306,3 +2306,33 @@ fn malformed_system_steps_are_rejected_naming_the_reaction_and_step_in_both_runt
         assert!(error.to_string().contains(expected), "Luau: {error}");
     }
 }
+
+// A reaction is unnamed only while its name is the one the SDK derived, so a
+// mark that reaches a named one does nothing.
+#[test]
+fn a_reaction_parses_as_unnamed_only_when_its_mark_equals_its_name_in_both_runtimes() {
+    for (js_mark, lua_mark, expected) in [
+        ("", "", false),
+        (
+            r#", derivedName: "auto_1""#,
+            r#", derivedName = "auto_1""#,
+            true,
+        ),
+        (
+            r#", derivedName: "auto_2""#,
+            r#", derivedName = "auto_2""#,
+            false,
+        ),
+    ] {
+        let js = eval_js(
+            &format!(r#"({{ name: "auto_1", sequence: []{js_mark} }})"#),
+            |ctx, value| named_reaction_from_js(ctx, value).unwrap(),
+        );
+        let lua = eval_lua(
+            &format!(r#"return {{ name = "auto_1", sequence = {{}}{lua_mark} }}"#),
+            |value| named_reaction_from_lua(value).unwrap(),
+        );
+        assert_eq!(js.unnamed, expected, "QuickJS: `{js_mark}`");
+        assert_eq!(lua.unnamed, expected, "Luau: `{lua_mark}`");
+    }
+}

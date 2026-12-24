@@ -13,6 +13,8 @@ pub fn named_reaction_from_js<'js>(
     })?;
 
     let name: String = get_required_string_js(&obj, "name")?;
+    // Equal, not just present: a mark that reaches a named reaction does nothing.
+    let unnamed = get_optional_string_js(&obj, "derivedName")?.as_ref() == Some(&name);
 
     // Discriminator: presence of `progress` / `primitive` / `sequence` keys.
     let has_progress = obj.contains_key("progress").map_err(js_err)?;
@@ -35,7 +37,11 @@ pub fn named_reaction_from_js<'js>(
         return Err(DescriptorError::UnknownShape);
     };
 
-    Ok(NamedReaction { name, descriptor })
+    Ok(NamedReaction {
+        name,
+        unnamed,
+        descriptor,
+    })
 }
 
 pub fn progress_descriptor_from_js<'js>(

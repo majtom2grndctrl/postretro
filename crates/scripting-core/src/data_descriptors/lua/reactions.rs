@@ -16,6 +16,8 @@ pub fn named_reaction_from_lua(value: LuaValue) -> Result<NamedReaction, Descrip
         }
     };
     let name = get_required_string_lua(&table, "name")?;
+    // Equal, not just present: a mark that reaches a named reaction does nothing.
+    let unnamed = get_optional_string_lua(&table, "derivedName")?.as_ref() == Some(&name);
 
     let has_progress = table.contains_key("progress").map_err(lua_err)?;
     let has_primitive = table.contains_key("primitive").map_err(lua_err)?;
@@ -38,7 +40,11 @@ pub fn named_reaction_from_lua(value: LuaValue) -> Result<NamedReaction, Descrip
         return Err(DescriptorError::UnknownShape);
     };
 
-    Ok(NamedReaction { name, descriptor })
+    Ok(NamedReaction {
+        name,
+        unnamed,
+        descriptor,
+    })
 }
 
 pub fn progress_descriptor_from_lua(table: &Table) -> Result<ProgressDescriptor, DescriptorError> {

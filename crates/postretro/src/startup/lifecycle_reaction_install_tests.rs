@@ -39,6 +39,7 @@ fn fresh_install_and_staged_reload_keep_callers_of_surviving_same_address_bodies
         .expect("fixture slot is vacant");
     let primitive = |primitive: &str, args| NamedReaction {
         name: "cue".into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: primitive.into(),
             target: None,
@@ -50,6 +51,7 @@ fn fresh_install_and_staged_reload_keep_callers_of_surviving_same_address_bodies
     };
     let fire = |name: &str, event: &str| NamedReaction {
         name: name.into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(vec![SequenceStep {
             id: SequenceTarget::Fire,
             primitive: "fire".into(),

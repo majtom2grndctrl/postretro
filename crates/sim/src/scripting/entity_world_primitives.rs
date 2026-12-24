@@ -685,6 +685,7 @@ mod tests {
     fn expected_trigger_fanout_reactions(trigger: EntityId) -> Vec<NamedReaction> {
         let by_tag = |name: &str, primitive: &str| NamedReaction {
             name: name.to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: primitive.to_string(),
                 target: None,
@@ -696,6 +697,7 @@ mod tests {
         };
         let by_id = |name: &str, primitive: &str| NamedReaction {
             name: format!("{name}.{}", trigger.to_raw()),
+            unnamed: false,
             descriptor: ReactionDescriptor::Sequence(vec![SequenceStep {
                 id: trigger.into(),
                 primitive: primitive.to_string(),
@@ -1070,6 +1072,7 @@ mod tests {
                 manifest.reactions,
                 vec![NamedReaction {
                     name: "seen".into(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Sequence(vec![SequenceStep {
                         id: plate.into(),
                         primitive: "armTrigger".into(),
@@ -1144,6 +1147,7 @@ mod tests {
             vec![
                 NamedReaction {
                     name: "fixture.presser.damage".into(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                         primitive: "applyDamage".into(),
                         target: Some("@activators".into()),
@@ -1155,6 +1159,7 @@ mod tests {
                 },
                 NamedReaction {
                     name: "fixture.presser.disarm".into(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                         primitive: "disarmTrigger".into(),
                         target: Some("@trigger".into()),

@@ -477,6 +477,7 @@ fn no_backdrop_frontend_button_activation_dispatches_load_command() {
         .reactions
         .push(NamedReaction {
             name: "startCampaign".to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "loadLevel".to_string(),
                 target: None,
@@ -901,6 +902,7 @@ fn e10_unload_and_restart_discard_npc_lifecycle_without_firing_events() {
             data.populate_level(
                 vec![NamedReaction {
                     name: "observeEntry".into(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                         primitive: "observeEntry".into(),
                         target: None,

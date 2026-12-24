@@ -68,6 +68,7 @@ fn install_captures_map_placed_descriptor_npcs_and_excludes_later_spawner_output
         data.replace_global_reactions(vec![ScopedReaction {
             reaction: NamedReaction {
                 name: "waveProgress".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Progress(ProgressDescriptor {
                     tag: WAVE.to_string(),
                     at: 1.0,

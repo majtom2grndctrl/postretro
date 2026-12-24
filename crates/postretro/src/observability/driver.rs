@@ -857,6 +857,7 @@ mod tests {
                 data.populate_level(
                     vec![NamedReaction {
                         name: "startWaveTimer".into(),
+                        unnamed: false,
                         descriptor: ReactionDescriptor::Sequence(vec![SequenceStep {
                             id: SequenceTarget::System,
                             primitive: "setState".into(),
@@ -1180,6 +1181,7 @@ mod tests {
         data.populate_level(
             vec![NamedReaction {
                 name: "wave_done".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Progress(ProgressDescriptor {
                     tag: "wave".to_string(),
                     at: 1.0,
@@ -1238,6 +1240,7 @@ mod tests {
         data.populate_level(
             vec![NamedReaction {
                 name: "half_wave".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Progress(ProgressDescriptor {
                     tag: "wave".to_string(),
                     at: 0.5,
@@ -1300,6 +1303,7 @@ mod tests {
         data.populate_level(
             vec![NamedReaction {
                 name: "wave_done".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Progress(ProgressDescriptor {
                     tag: "wave".to_string(),
                     at: 1.0,

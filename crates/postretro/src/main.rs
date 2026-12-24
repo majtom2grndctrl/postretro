@@ -8567,6 +8567,7 @@ mod tests {
         data_registry.populate_level(
             vec![NamedReaction {
                 name: "door.open".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "playSound".to_string(),
                     target: None,
@@ -8630,6 +8631,7 @@ mod tests {
         data_registry.populate_level(
             vec![NamedReaction {
                 name: "activate".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "playSound".to_string(),
                     target: None,
@@ -8722,6 +8724,7 @@ mod tests {
         data_registry.populate_level(
             vec![NamedReaction {
                 name: "door.open".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "playSound".to_string(),
                     target: None,
@@ -8876,6 +8879,7 @@ mod tests {
         data_registry.populate_level(
             vec![NamedReaction {
                 name: "activate".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "playSound".to_string(),
                     target: None,
@@ -8944,6 +8948,7 @@ mod tests {
                 .into_iter()
                 .map(|name| NamedReaction {
                     name: name.to_string(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Sequence(vec![
                         SequenceStep {
                             id: SequenceTarget::Fire,
@@ -8963,6 +8968,7 @@ mod tests {
         let mut reactions: Vec<_> = source_reactions.collect();
         reactions.push(NamedReaction {
             name: "postTickTarget".to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "playSound".to_string(),
                 target: None,

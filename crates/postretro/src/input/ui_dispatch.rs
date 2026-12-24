@@ -233,12 +233,11 @@ impl UiDispatch {
         }
     }
 
-    /// Enqueue an already-resolved intent that did not arrive through the
-    /// `dispatch_event` capture gate — gamepad nav, polled in the input stage
-    /// rather than delivered as a winit event. The poll runs only while a
-    /// capturing tree owns input, so the caller has already made the capture
-    /// decision; this shares the same `pending` queue and sequence stamp so
-    /// gamepad intents ride the identical N→N+1 contract.
+    /// Enqueue an intent whose capture decision the caller already made, past the
+    /// `dispatch_event` gate: gamepad nav and text shortcuts, resolved only while a
+    /// capturing tree owns input, and the moves, release or cancel owed to a
+    /// captured pointer press. They share the `pending` queue and sequence stamp,
+    /// so they ride the same N→N+1 contract in arrival order.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn enqueue_intent(&mut self, payload: UiIntentPayload) {
         let seq = self.next_seq;

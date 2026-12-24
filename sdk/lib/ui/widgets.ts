@@ -1120,10 +1120,12 @@ export type SliderProps = {
 } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
 
 /**
- * An interactive `slider`. Nav wires in `capturesNav` step the bound value by
- * `step` within `[min, max]`. Pressing or dragging the track with the mouse sets
- * the value and needs no `capturesNav`. `id` is required. Exactly one of `label` /
- * `labelledBy` is required (the bridge enforces the same precondition).
+ * An interactive `slider`. Pressing or dragging the track with the left mouse
+ * button sets the value; list nav wires in `capturesNav` so keyboard and gamepad
+ * can step it too. Values land on `min` plus whole steps, or on `max`. A slider
+ * bound to a local cell displays it, but input cannot change it. `id` is required.
+ * Exactly one of `label` / `labelledBy` is required (the bridge enforces the same
+ * precondition).
  */
 export function Slider(props: SliderProps): WidgetDescriptor {
   requireObject(props, "Slider");

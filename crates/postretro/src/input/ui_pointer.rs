@@ -24,10 +24,12 @@ pub enum PointerIntent {
 impl UiDispatch {
     /// A mouse button went down. Captured presses queue a click; a captured
     /// primary press also starts the hold that lets movement queue drags.
-    /// Without a cursor position there is nothing to hit.
+    /// Without a cursor position there is nothing to hit. A primary press while one
+    /// is held means the release was lost, so the old hold is cancelled first.
     pub fn press_pointer(&mut self, pos: Option<PointerPos>, primary: bool) -> UiDispatchOutcome {
         let press = pos.map(|pos| UiIntentPayload::Pointer(PointerIntent::Press { pos, primary }));
         if primary {
+            self.cancel_pointer();
             self.primary_held = press.is_some() && self.mode() == UiCaptureMode::Capture;
         }
         self.dispatch_event(press)
@@ -169,6 +171,22 @@ mod tests {
             delivered(&mut dispatch),
             [press(1.0), pointer(PointerIntent::Cancel)]
         );
+    }
+
+    #[test]
+    fn a_primary_press_during_a_hold_cancels_the_hold_first() {
+        for pos in [Some(at(5.0)), None] {
+            let mut dispatch = capturing();
+            dispatch.press_pointer(Some(at(1.0)), true);
+            dispatch.press_pointer(pos, true);
+            dispatch.move_pointer(at(6.0));
+
+            let mut expected = vec![press(1.0), pointer(PointerIntent::Cancel)];
+            if pos.is_some() {
+                expected.extend([press(5.0), drag(6.0)]);
+            }
+            assert_eq!(delivered(&mut dispatch), expected, "pressed at {pos:?}");
+        }
     }
 
     #[test]

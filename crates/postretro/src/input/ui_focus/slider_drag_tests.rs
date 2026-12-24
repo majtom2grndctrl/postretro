@@ -3,10 +3,12 @@
 // See: context/lib/ui.md §4
 
 use postretro_ui::modal_stack::ScopeTier;
-use postretro_ui::tree::{FocusRect, FocusRectList, FocusRectOwner, NodeInteraction};
+use postretro_ui::tree::{
+    FocusGroup, FocusKind, FocusRect, FocusRectList, FocusRectOwner, NodeInteraction, RepeatPolicy,
+};
 
-use super::{InputMode, SliderSet, UiFocusEngine};
-use crate::input::ui_dispatch::{PointerPos, UiIntent, UiIntentPayload};
+use super::{FocusEvent, FocusTickResult, InputMode, SliderSet, SliderWrite, UiFocusEngine};
+use crate::input::ui_dispatch::PointerPos;
 use crate::input::ui_nav::NavIntent;
 use crate::input::ui_pointer::PointerIntent;
 
@@ -60,41 +62,48 @@ fn menu() -> FocusRectList {
     }
 }
 
-fn press(x: f64) -> UiIntentPayload {
+fn press(x: f64) -> FocusEvent {
     press_at(at(x))
 }
 
-fn press_at(pos: PointerPos) -> UiIntentPayload {
-    UiIntentPayload::Pointer(PointerIntent::Press { pos, primary: true })
+fn press_at(pos: PointerPos) -> FocusEvent {
+    FocusEvent::Pointer(PointerIntent::Press { pos, primary: true })
 }
 
-fn drag(x: f64) -> UiIntentPayload {
-    UiIntentPayload::Pointer(PointerIntent::Drag { pos: at(x) })
+fn drag(x: f64) -> FocusEvent {
+    FocusEvent::Pointer(PointerIntent::Drag { pos: at(x) })
 }
 
-fn release(pos: Option<PointerPos>) -> UiIntentPayload {
-    UiIntentPayload::Pointer(PointerIntent::Release { pos })
+fn release(pos: Option<PointerPos>) -> FocusEvent {
+    FocusEvent::Pointer(PointerIntent::Release { pos })
 }
 
-const CANCEL: UiIntentPayload = UiIntentPayload::Pointer(PointerIntent::Cancel);
+const CANCEL: FocusEvent = FocusEvent::Pointer(PointerIntent::Cancel);
+
+fn advance(
+    engine: &mut UiFocusEngine,
+    list: &FocusRectList,
+    events: &[FocusEvent],
+    dt: f32,
+) -> FocusTickResult {
+    engine.advance(Some(TREE), Some(list), events, None, InputMode::Focus, dt)
+}
 
 fn drive_in(
     engine: &mut UiFocusEngine,
     tree: &str,
     rects: Option<&FocusRectList>,
-    events: &[UiIntentPayload],
+    events: &[FocusEvent],
 ) -> Vec<SliderSet> {
-    let intents: Vec<UiIntent> = events
-        .iter()
-        .map(|payload| UiIntent {
-            seq: 0,
-            payload: payload.clone(),
-        })
-        .collect();
-    engine.drive_slider_drag(tree, rects, &intents)
+    let result = engine.advance(Some(tree), rects, events, None, InputMode::Focus, 0.0);
+    let set = |write| match write {
+        SliderWrite::Set(set) => Some(set),
+        SliderWrite::Step(_) => None,
+    };
+    result.slider_writes.into_iter().filter_map(set).collect()
 }
 
-fn drive(engine: &mut UiFocusEngine, events: &[UiIntentPayload]) -> Vec<f32> {
+fn drive(engine: &mut UiFocusEngine, events: &[FocusEvent]) -> Vec<f32> {
     let sets = drive_in(engine, TREE, Some(&menu()), events);
     sets.into_iter().map(|set| set.value).collect()
 }
@@ -149,7 +158,7 @@ fn a_press_that_is_not_on_an_offered_track_drags_nothing() {
     let mut covered = menu();
     covered.rects[1].rect = [40.0, 0.0, 40.0, 20.0];
     covered.rects[1].z = 1;
-    let secondary = UiIntentPayload::Pointer(PointerIntent::Press {
+    let secondary = FocusEvent::Pointer(PointerIntent::Press {
         pos: at(50.0),
         primary: false,
     });
@@ -173,7 +182,7 @@ fn leaving_the_slider_or_the_window_keeps_the_drag() {
     let mut engine = UiFocusEngine::new();
     drive(&mut engine, &[press(50.0)]);
     let far = |x, y| {
-        UiIntentPayload::Pointer(PointerIntent::Drag {
+        FocusEvent::Pointer(PointerIntent::Drag {
             pos: PointerPos { x, y },
         })
     };
@@ -230,24 +239,11 @@ fn everything_that_takes_the_slider_away_ends_the_drag() {
 
 #[test]
 fn a_nav_press_ends_the_drag_after_the_moves_before_it() {
-    let nav = UiIntentPayload::Nav(NavIntent::Down);
+    let nav = FocusEvent::Nav(NavIntent::Down);
     let mut engine = UiFocusEngine::new();
     drive(&mut engine, &[press(50.0)]);
-    assert_eq!(
-        drive(&mut engine, &[drag(60.0), nav.clone(), drag(90.0)]),
-        [0.6]
-    );
+    assert_eq!(drive(&mut engine, &[drag(60.0), nav, drag(90.0)]), [0.6]);
     assert!(drive(&mut engine, &[drag(90.0)]).is_empty());
-
-    // A press after the nav is a new drag, marked to land after its step.
-    let sets = drive_in(
-        &mut engine,
-        TREE,
-        Some(&menu()),
-        &[press(20.0), nav, press(80.0)],
-    );
-    let landed: Vec<_> = sets.iter().map(|s| (s.value, s.after_nav)).collect();
-    assert_eq!(landed, [(0.2, false), (0.8, true)]);
 }
 
 #[test]
@@ -261,38 +257,160 @@ fn hover_moves_focus_only_when_no_drag_is_down() {
     assert_eq!(focus_after(&mut engine, &[], over_back), "back");
 }
 
+/// `writes` as `(slot, signed steps)` or `(slot, value)`, in order.
+fn landed(result: &FocusTickResult) -> Vec<(&str, f32)> {
+    let writes = result.slider_writes.iter();
+    writes
+        .map(|write| match write {
+            SliderWrite::Step(step) => (step.slot.as_str(), step.steps as f32),
+            SliderWrite::Set(set) => (set.slot.as_str(), set.value),
+        })
+        .collect()
+}
+
 #[test]
 fn a_drag_stops_a_held_arrow_from_repeating() {
     let list = menu();
     let mut engine = UiFocusEngine::new();
-    let tick = |engine: &mut UiFocusEngine, dt| {
-        engine
-            .tick(
-                Some(TREE),
-                Some(&list),
-                &[],
-                None,
-                &[],
-                InputMode::Focus,
-                dt,
-            )
-            .slider_steps
-    };
-    tick(&mut engine, 0.0);
-    let hold = |engine: &mut UiFocusEngine| engine.arm_slider_repeat(&list, NavIntent::Right);
+    let right = FocusEvent::Nav(NavIntent::Right);
+    advance(&mut engine, &list, &[right], 0.0);
+    let repeated = advance(&mut engine, &list, &[], 0.45);
+    assert_eq!(landed(&repeated), [("audio.master", 1.0)], "held");
+    advance(&mut engine, &list, &[press(50.0)], 0.0);
+    let after = advance(&mut engine, &list, &[], 0.45);
+    assert!(landed(&after).is_empty(), "pressed over a held arrow");
 
-    hold(&mut engine);
-    tick(&mut engine, 0.0);
-    assert_eq!(tick(&mut engine, 0.45), 1, "the held arrow repeats");
-    drive(&mut engine, &[press(50.0)]);
-    assert_eq!(tick(&mut engine, 0.45), 0, "pressed over a held arrow");
-
-    // An arrow captured on the drag's own frame, ahead of the press.
-    drive(
-        &mut engine,
-        &[UiIntentPayload::Nav(NavIntent::Right), press(50.0)],
+    // An arrow with a whole click after it on the same frame.
+    let events = [right, press(50.0), release(Some(at(50.0)))];
+    let clicked = advance(&mut engine, &list, &events, 0.0);
+    assert_eq!(
+        landed(&clicked),
+        [("audio.master", 1.0), ("audio.master", 0.5)]
     );
-    hold(&mut engine);
-    tick(&mut engine, 0.0);
-    assert_eq!(tick(&mut engine, 0.45), 0);
+    let after = advance(&mut engine, &list, &[], 0.45);
+    assert!(landed(&after).is_empty(), "the button is already up");
+}
+
+// --- Nav and pointer events that share a frame ---
+
+/// Slider `a`, slider `b` and button `c`, 40 px apart in one column, with `a`
+/// focused first.
+fn column() -> FocusRectList {
+    let mut list = menu();
+    let mut b = list.rects[0].clone();
+    b.id = "b".to_string();
+    b.rect[1] = 40.0;
+    let Some(NodeInteraction::Slider { slot, .. }) = &mut b.interaction else {
+        panic!("volume is a slider");
+    };
+    *slot = "audio.sfx".to_string();
+    list.rects[0].id = "a".to_string();
+    list.rects[1].id = "c".to_string();
+    list.rects[1].rect[1] = 80.0;
+    list.rects.insert(1, b);
+    for rect in &mut list.rects {
+        rect.group = Some(0);
+    }
+    list.groups = vec![FocusGroup {
+        kind: FocusKind::Linear,
+        wrap: false,
+        repeat: None,
+        members: vec![0, 1, 2],
+        parent: None,
+        bounds: [0.0, 0.0, 300.0, 100.0],
+        axis: None,
+    }];
+    list
+}
+
+const PRESS_B: FocusEvent = FocusEvent::Pointer(PointerIntent::Press {
+    pos: PointerPos { x: 50.0, y: 50.0 },
+    primary: true,
+});
+
+#[test]
+fn each_event_acts_on_the_focus_the_one_before_it_left() {
+    let nav = FocusEvent::Nav;
+    struct Case {
+        events: Vec<FocusEvent>,
+        focused: &'static str,
+        activated: Vec<&'static str>,
+        writes: Vec<(&'static str, f32)>,
+    }
+    let cases = [
+        // An arrow after a press steps the pressed slider, not the old one.
+        Case {
+            events: vec![PRESS_B, nav(NavIntent::Right)],
+            focused: "b",
+            activated: vec!["b"],
+            writes: vec![("audio.sfx", 0.5), ("audio.sfx", 1.0)],
+        },
+        // An arrow before it steps the slider focused then.
+        Case {
+            events: vec![nav(NavIntent::Right), PRESS_B],
+            focused: "b",
+            activated: vec!["b"],
+            writes: vec![("audio.master", 1.0), ("audio.sfx", 0.5)],
+        },
+        // A move after a press never activates where it lands.
+        Case {
+            events: vec![PRESS_B, nav(NavIntent::Down)],
+            focused: "c",
+            activated: vec!["b"],
+            writes: vec![("audio.sfx", 0.5)],
+        },
+        Case {
+            events: vec![nav(NavIntent::Down), PRESS_B],
+            focused: "b",
+            activated: vec!["b"],
+            writes: vec![("audio.sfx", 0.5)],
+        },
+        Case {
+            events: vec![nav(NavIntent::Confirm), nav(NavIntent::Down)],
+            focused: "b",
+            activated: vec!["a"],
+            writes: vec![],
+        },
+        Case {
+            events: vec![nav(NavIntent::Confirm), PRESS_B],
+            focused: "b",
+            activated: vec!["a", "b"],
+            writes: vec![("audio.sfx", 0.5)],
+        },
+    ];
+    let list = column();
+    for case in cases {
+        let mut engine = UiFocusEngine::new();
+        advance(&mut engine, &list, &[], 0.0);
+        let result = advance(&mut engine, &list, &case.events, 0.0);
+        let events = &case.events;
+        assert_eq!(result.focused.as_deref(), Some(case.focused), "{events:?}");
+        assert_eq!(result.activations, case.activated, "{events:?}");
+        assert_eq!(landed(&result), case.writes, "{events:?}");
+    }
+}
+
+#[test]
+fn a_held_confirm_repeats_only_the_button_it_was_pressed_on() {
+    let mut list = column();
+    for rect in &mut list.rects {
+        rect.interaction = Some(NodeInteraction::Button {
+            on_press: rect.id.clone(),
+            repeat_on_hold: Some(RepeatPolicy {
+                initial_delay_ms: 300.0,
+                interval_ms: 100.0,
+            }),
+        });
+    }
+    let confirm = FocusEvent::Nav(NavIntent::Confirm);
+    let mut engine = UiFocusEngine::new();
+    advance(&mut engine, &list, &[confirm], 0.0);
+    assert_eq!(advance(&mut engine, &list, &[], 0.35).activations, ["a"]);
+
+    let down = FocusEvent::Nav(NavIntent::Down);
+    let moved = advance(&mut engine, &list, &[confirm, down], 0.0);
+    assert_eq!(moved.activations, ["a"]);
+    engine.release_repeat();
+    let held = advance(&mut engine, &list, &[], 0.35);
+    assert!(held.activations.is_empty(), "never the button moved to");
 }

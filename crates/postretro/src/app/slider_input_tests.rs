@@ -9,8 +9,9 @@ use postretro_ui::theme::UiTheme;
 use postretro_ui::tree::{FocusRectOwner, ImageSizes, UiTree};
 use serde_json::json;
 
-use crate::App;
-use crate::input::{NavIntent, UiIntent, UiIntentPayload};
+use crate::input::{NavIntent, SliderSet, SliderWrite, UiIntent, UiIntentPayload};
+use crate::{App, LevelRequest};
+
 use crate::startup::lifecycle::tests::test_app;
 
 const DEVICE: [u32; 2] = [1280, 720];
@@ -115,7 +116,7 @@ impl QuietMenu {
             .collect();
         let result = self.app.run_ui_focus_step(&intents, false, "unused", dt);
         assert_eq!(result.focused.as_deref(), Some("viewFeel"));
-        assert!(!result.confirmed && !result.cancelled);
+        assert!(result.activations.is_empty() && !result.cancelled);
         self.assert_no_commands();
         self.app.dispatch_system_commands();
         self.assert_no_commands();
@@ -186,4 +187,36 @@ fn a_settled_menu_frame_leaves_the_slider_as_drawn() {
 
     assert_eq!(menu.quiet_frame(None, 0.016), stepped);
     assert!((menu.slot() - 0.9).abs() < 1e-6, "a step applies once");
+}
+
+// A session end returns before the drain, so a slider write queued that frame
+// is still waiting when the store changes hands. Only the player's own
+// options survive it.
+#[test]
+fn leaving_a_level_keeps_only_slider_writes_to_player_options() {
+    type Leave = fn(&mut App);
+    let leave: [Leave; 2] = [
+        |app| {
+            app.enqueue_level_request(LevelRequest::Unload);
+            app.drain_level_requests();
+        },
+        App::discard_pending_system_commands,
+    ];
+    for leave in leave {
+        let mut app = test_app();
+        let write = |slot: &str| {
+            SliderWrite::Set(SliderSet {
+                drag: 1,
+                slot: slot.to_string(),
+                owner: None,
+                value: 0.5,
+            })
+        };
+        let kept = write("options.viewFeelScale");
+        let session = app.session.as_mut().unwrap();
+        session.pending_slider_writes = vec![write("run.difficulty"), kept.clone()];
+        leave(&mut app);
+        let session = app.session.as_ref().unwrap();
+        assert_eq!(session.pending_slider_writes, [kept]);
+    }
 }

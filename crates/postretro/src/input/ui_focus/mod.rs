@@ -18,6 +18,7 @@
 
 use crate::input::ui_dispatch::PointerPos;
 use crate::input::ui_nav::NavIntent;
+use crate::input::ui_pointer::PointerIntent;
 use postretro_ui::tree::{FocusRectList, NodeInteraction, RepeatPolicy};
 
 mod nesting;
@@ -32,7 +33,7 @@ mod traversal;
 
 use nesting::{Candidate, first_enabled_stop, group_contains, step_from};
 use repeat::{ConfirmRepeatClock, ENGINE_DEFAULT_REPEAT, RepeatClock, RepeatTimer};
-pub use slider::{capture_slider_step, slider_value, snap_to_step};
+pub use slider::{SliderStep, SliderWrite, slider_value, snap_to_step};
 use slider_drag::SliderDragState;
 pub use slider_drag::SliderSet;
 use traversal::{Dir, hit_test_topmost, initial_focus_id, linear_index_step, neighbor_override};
@@ -105,14 +106,10 @@ pub struct UiFocusEngine {
     active_key: Option<String>,
     /// Hold-to-repeat clock for the active tree's currently held direction.
     repeat: Option<RepeatClock>,
-    /// A captured slider press armed `repeat` this frame, ahead of the tick.
-    /// The tick then treats the clock as freshly pressed and does not advance
-    /// it, exactly as a directional press arms on its own frame.
-    repeat_armed_before_tick: bool,
-    /// Activation-repeat clock for a held confirm on a `repeatOnHold` button
-    /// (the on-screen keyboard's backspace). `Some` only while such a button's
-    /// confirm is held.
-    confirm_repeat: Option<ConfirmRepeatClock>,
+    /// Activation-repeat clock for a held confirm: the `repeatOnHold` button it
+    /// landed on (the on-screen keyboard's backspace) and that button's timing.
+    /// `Some` only while the confirm is held and focus stays on the button.
+    confirm_repeat: Option<(String, ConfirmRepeatClock)>,
     /// Activation-repeat clock for a held text shortcut: the key it activates
     /// and that key's `repeatOnHold` timing.
     shortcut_repeat: Option<(String, ConfirmRepeatClock)>,
@@ -121,30 +118,43 @@ pub struct UiFocusEngine {
     /// rebuild may renumber groups or remove the member. Nested by tree so a
     /// lookup by `&str` key allocates nothing.
     group_memory: std::collections::HashMap<String, std::collections::HashMap<usize, String>>,
-    /// The pointer drag on a slider's track, driven ahead of the tick.
+    /// The pointer drag on a slider's track.
     drag: SliderDragState,
 }
 
+/// One input event of a tick. Nav and pointer events share one list, in the order
+/// they arrived, so each acts on the focus the one before it left.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum FocusEvent {
+    Nav(NavIntent),
+    Pointer(PointerIntent),
+}
+
 /// Result of one focus-engine tick: the focused node id to send back on the next
-/// snapshot (drives the focus ring) and any confirm/cancel activation intent that
-/// fired this tick.
+/// snapshot (drives the focus ring), and what the app carries out.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct FocusTickResult {
     /// The id of the focused node in the active tree, or `None` when nothing is
     /// focusable. Rides the next `UiReadSnapshot` so the UI pass draws the ring.
     pub focused: Option<String>,
-    /// True when a `confirm` (activate) intent landed on the focused node this
-    /// tick. The app fires the focused widget's reaction on this.
-    pub confirmed: bool,
     /// True when a `cancel` intent fired this tick. Wired to back-out by the app.
     pub cancelled: bool,
-    /// Signed value steps a held slider repeat produced this tick, already
-    /// multiplied by its acceleration. The app applies them to the focused
-    /// slider's slot.
-    pub slider_steps: i32,
-    /// Tabs a tab intent activated this tick, in order; the app fires each
-    /// one's `onPress` as a confirm would.
+    /// The nodes activated this tick, in order: each is the one a confirm, click
+    /// or tab intent landed on, wherever later events moved focus. The app fires
+    /// each one's `onPress`.
     pub activations: Vec<String>,
+    /// Slider steps and drag values this tick produced, in order.
+    pub slider_writes: Vec<SliderWrite>,
+}
+
+impl FocusTickResult {
+    /// A confirm or click landed on `id`. Two on one node in a tick activate it
+    /// once.
+    fn activate(&mut self, id: &str) {
+        if self.activations.last().is_none_or(|last| last != id) {
+            self.activations.push(id.to_string());
+        }
+    }
 }
 
 impl UiFocusEngine {
@@ -152,34 +162,28 @@ impl UiFocusEngine {
         Self::default()
     }
 
-    /// Drive one focus-engine tick for the active (top) tree.
+    /// Run one focus-engine tick for the active (top) tree.
     ///
     /// - `active_key`: the stable per-tree key of the top stack tree, or `None`
     ///   when no gameplay UI tree is active (the engine then focuses nothing).
     /// - `rects`: the focus rect list the renderer exported for the active tree
     ///   LAST frame (reverse N→N+1). `None` when none was published.
-    /// - `intents`: the directional/confirm/cancel nav intents delivered this
-    ///   frame (already filtered to the active tree by the capture seam).
+    /// - `events`: the nav and pointer events delivered this frame, in arrival
+    ///   order (already filtered to the active tree by the capture seam).
     /// - `cursor`: the tracked cursor position (device px), or `None`.
-    /// - `clicks`: pointer-click positions delivered this frame (topmost-z hit).
     /// - `mode`: pointer-vs-focus interaction mode (the app writes it).
     /// - `dt`: seconds since the last tick, for the hold-to-repeat clock.
-    // Wide by necessity: active key + rect list + intents + cursor + clicks + mode
-    // + dt are all distinct per-tick inputs from different subsystems; bundling
-    // them into a struct would only obscure the single call site in `main.rs`.
-    #[allow(clippy::too_many_arguments)]
-    pub fn tick(
+    pub fn advance(
         &mut self,
         active_key: Option<&str>,
         rects: Option<&FocusRectList>,
-        intents: &[NavIntent],
+        events: &[FocusEvent],
         cursor: Option<PointerPos>,
-        clicks: &[PointerPos],
         mode: InputMode,
         dt: f32,
     ) -> FocusTickResult {
-        // Consumed by this tick whatever path it takes.
-        let repeat_armed_before_tick = std::mem::take(&mut self.repeat_armed_before_tick);
+        // Whatever path the tick takes, a drag whose slider is gone ends.
+        self.drag.begin_frame(active_key, rects);
         let Some(active_key) = active_key else {
             // No active tree: clear the active marker and the repeat clock, focus
             // nothing. Lower trees' saved focus is retained for a future return.
@@ -221,11 +225,8 @@ impl UiFocusEngine {
 
         let mut result = FocusTickResult::default();
 
-        // Clicks always hit-test by topmost z (in either mode); hover-to-focus is
-        // the pointer-mode-only part. In Pointer mode cursor motion moves focus
-        // (hover), then any click below hit-tests and activates. Hover never
-        // enqueues an intent (it is tracked cursor state), so it is applied here
-        // directly from the tracked position; the click loop runs regardless of mode.
+        // In Pointer mode cursor motion moves focus (hover). Hover is tracked cursor
+        // state, never a queued event, so it applies here, ahead of the events.
         // A slider drag keeps focus while the cursor crosses other controls.
         if mode == InputMode::Pointer
             && !self.drag.is_live()
@@ -234,28 +235,51 @@ impl UiFocusEngine {
         {
             self.set_focused(active_key, Some(hit.to_string()));
         }
-        for click in clicks {
-            if let Some(hit) = hit_test_topmost(rects, *click) {
-                self.set_focused(active_key, Some(hit.to_string()));
-                // A click also activates the hit node (confirm-equivalent).
-                result.confirmed = true;
-            }
-        }
 
-        // Directional / activation nav. A directional press moves focus and arms
-        // the hold-to-repeat clock; cancel fires once and never repeats. Confirm
-        // fires once AND — on a `repeatOnHold` button — arms the activation-repeat
-        // clock so a held confirm re-fires below (the one activation-repeat
-        // exception; nav `confirm` is otherwise single-fire like F).
-        let mut held_dir: Option<Dir> = None;
+        // Each event acts on the focus the one before it left. A directional press
+        // moves focus and arms the hold-to-repeat clock; cancel fires once and never
+        // repeats. Confirm fires once AND, on a `repeatOnHold` button, arms the
+        // activation-repeat clock (the one activation-repeat exception).
+        let mut direction_pressed = false;
         let mut confirm_pressed = false;
         // The tab a tab intent selected earlier this tick: two intents on one
         // frame advance two tabs, though the export still shows the old one.
         let mut pending_tab: Option<usize> = None;
-        for &nav in intents {
+        for &event in events {
+            let nav = match event {
+                FocusEvent::Nav(nav) => nav,
+                FocusEvent::Pointer(pointer) => {
+                    self.drive_slider_drag(active_key, rects, pointer, &mut result.slider_writes);
+                    // A click hit-tests by topmost z in either mode, and activates
+                    // the node it focuses.
+                    if let PointerIntent::Press { pos, .. } = pointer
+                        && let Some(hit) = hit_test_topmost(rects, pos)
+                    {
+                        self.set_focused(active_key, Some(hit.to_string()));
+                        result.activate(hit);
+                    }
+                    continue;
+                }
+            };
+            // Any nav press ends a drag, then does its own job.
+            self.drag.end();
+            // The focused slider gets first refusal on its `capturesNav` names; a
+            // captured press never moves focus.
+            if let Some(capture) =
+                self.capture_slider_nav(active_key, rects, nav, &mut result.slider_writes)
+            {
+                if let Some(dir) = capture.held {
+                    self.arm_repeat(active_key, rects, dir);
+                    direction_pressed = true;
+                }
+                continue;
+            }
             match nav {
                 NavIntent::Confirm => {
-                    result.confirmed = true;
+                    if let Some(focused) = self.focused_id(active_key) {
+                        result.activate(focused);
+                    }
+                    self.arm_confirm_repeat(active_key, rects);
                     confirm_pressed = true;
                 }
                 NavIntent::Cancel => result.cancelled = true,
@@ -270,43 +294,25 @@ impl UiFocusEngine {
                 other => {
                     if let Some(dir) = Dir::from_nav(other) {
                         self.move_focus(active_key, rects, dir);
-                        held_dir = Some(dir);
+                        self.arm_repeat(active_key, rects, dir);
+                        direction_pressed = true;
                     }
                 }
             }
         }
 
-        // Hold-to-repeat: a fresh directional press (this tick) arms the clock; an
-        // absence of a directional intent this tick is treated as release ONLY when
-        // no clock is armed — the clock itself is advanced by `dt` below and a
-        // repeat fires a synthetic directional move. The intent stream carries one
-        // edge per physical press (held repeats are suppressed at the input edge),
-        // so a held direction shows up as: one intent on press, then none while
-        // held — exactly the signal the dt clock turns into repeats.
-        // A slider press captured before this tick armed the clock already:
-        // its frame is the press frame, so the clock starts advancing next tick.
-        result.slider_steps = if repeat_armed_before_tick && held_dir.is_none() {
-            0
-        } else {
-            self.advance_repeat(active_key, rects, held_dir, dt)
-        };
-
-        // Activation-repeat: a held confirm on a focused
-        // `repeatOnHold` button re-fires its activation on the SAME repeat timer.
-        // The confirm intent stream carries one edge per press (held confirms are
-        // suppressed at the input edge, exactly like directional nav), so a held
-        // confirm shows up as one `Confirm` on press then none while held — the dt
-        // clock turns that absence into repeats. Each repeat sets `confirmed` so the
-        // app fires `on_press` through the same activation path the initial press
-        // uses. Released externally (the app drives `release_confirm_repeat`).
-        if self.advance_confirm_repeat(active_key, rects, confirm_pressed, dt) {
-            result.confirmed = true;
+        // Hold-to-repeat: the intent stream carries one edge per physical press
+        // (held repeats are suppressed at the input edge), so a held direction shows
+        // up as one intent, then none. The clock turns that silence into repeats,
+        // from the tick after the press.
+        if !direction_pressed {
+            self.advance_repeat(active_key, rects, dt, &mut result.slider_writes);
         }
 
-        // A direction pressed earlier in the frame than the drag never repeats
-        // under it.
-        if self.drag.is_live() {
-            self.repeat = None;
+        // A held confirm repeats its button's activation the same way. Released
+        // externally (the app drives `release_confirm_repeat`).
+        if !confirm_pressed && let Some(button) = self.advance_confirm_repeat(active_key, dt) {
+            result.activate(&button);
         }
 
         self.remember_group_focus(active_key, rects);
@@ -575,45 +581,33 @@ impl UiFocusEngine {
         result.activations.push(id);
     }
 
-    /// Advance the hold-to-repeat clock. `pressed_dir` is the direction pressed
-    /// THIS tick (a fresh edge), if any. A press (re)arms the clock; with no press
-    /// this tick the clock is advanced by `dt` and fires a synthetic directional
-    /// move once the initial delay then each interval elapses. Confirm/cancel never
-    /// reach this function; confirm repeat for `repeatOnHold` buttons is handled by
-    /// [`advance_confirm_repeat`].
-    ///
-    /// Returns the signed slider steps a repeat produced: a repeat on a focused
-    /// slider that captures the held direction steps its value instead of
-    /// moving focus.
+    /// Arm the hold-to-repeat clock for a direction pressed this tick, at the
+    /// cadence of the group focus is in now.
+    fn arm_repeat(&mut self, key: &str, rects: &FocusRectList, dir: Dir) {
+        self.repeat = Some(RepeatClock::armed(dir, self.repeat_policy(key, rects)));
+    }
+
+    /// Advance the hold-to-repeat clock on a tick with no directional press. Once
+    /// the initial delay, then each interval, elapses it fires: a focused slider
+    /// that captures the held direction steps, anything else moves focus.
     fn advance_repeat(
         &mut self,
         key: &str,
         rects: &FocusRectList,
-        pressed_dir: Option<Dir>,
         dt: f32,
-    ) -> i32 {
-        if let Some(dir) = pressed_dir {
-            // Fresh press: arm (or re-arm to the new direction) the clock.
-            self.repeat = Some(RepeatClock::armed(dir, self.repeat_policy(key, rects)));
-            return 0;
-        }
-
-        // No press this tick. If a clock is armed, advance it and fire a repeat.
+        writes: &mut Vec<SliderWrite>,
+    ) {
         let Some(clock) = self.repeat.as_mut() else {
-            return 0;
+            return;
         };
         clock.held += dt;
         if !clock.timer.advance(dt) {
-            return 0;
+            return;
         }
         let dir = clock.dir;
         let multiplier = clock.slider_multiplier();
-        match self.focused_slider_sign(key, rects, dir) {
-            Some(sign) => sign * multiplier,
-            None => {
-                self.move_focus(key, rects, dir);
-                0
-            }
+        if !self.repeat_slider_step(key, rects, dir, multiplier, writes) {
+            self.move_focus(key, rects, dir);
         }
     }
 
@@ -627,79 +621,35 @@ impl UiFocusEngine {
             .unwrap_or(ENGINE_DEFAULT_REPEAT)
     }
 
-    /// `+1`/`-1` when the focused node is a slider that captures `dir`'s nav,
-    /// else `None`.
-    fn focused_slider_sign(&self, key: &str, rects: &FocusRectList, dir: Dir) -> Option<i32> {
-        let focused = self.focused_id(key)?;
-        let rect = rects.rects.iter().find(|r| r.id == focused)?;
-        let Some(NodeInteraction::Slider { captures_nav, .. }) = &rect.interaction else {
-            return None;
-        };
-        let nav = dir.to_nav();
-        captures_nav
-            .iter()
-            .any(|name| name == nav.wire_name())
-            .then_some(match dir {
-                Dir::Right | Dir::Up => 1,
-                Dir::Left | Dir::Down => -1,
-            })
-    }
-
-    /// Arm hold-to-repeat for a directional press a focused slider captured
-    /// before the tick (the press stepped the value once; holding repeats it).
-    /// The press is captured before this frame's tick, so the policy comes
-    /// from the tree active last tick; a stack change this frame clears it.
-    pub fn arm_slider_repeat(&mut self, rects: &FocusRectList, nav: NavIntent) {
-        let (Some(dir), Some(key)) = (Dir::from_nav(nav), self.active_key.clone()) else {
-            return;
-        };
-        self.repeat = Some(RepeatClock::armed(dir, self.repeat_policy(&key, rects)));
-        self.repeat_armed_before_tick = true;
-    }
-
     /// Clear the hold-to-repeat clock — called when the held direction releases
     /// (the app observes the directional key/stick return and drives release).
     pub fn release_repeat(&mut self) {
         self.repeat = None;
     }
 
-    /// Advance the activation (confirm) repeat clock,
-    /// returning `true` when a repeated activation fired this tick. A fresh confirm
-    /// press arms the clock ONLY when the focused node is a `button` carrying a
-    /// `repeat_on_hold` policy (the on-screen keyboard backspace); otherwise it
-    /// clears any armed clock, preserving F's single-fire rule for flag-less
-    /// confirms. With no press this tick the armed clock advances by `dt` on the
-    /// shared [`RepeatTimer`], firing once per elapsed delay/interval. The fired
-    /// activation re-targets the CURRENTLY focused button each tick (the same
-    /// node — confirm does not move focus), so the app fires its `on_press` again.
-    fn advance_confirm_repeat(
-        &mut self,
-        key: &str,
-        rects: &FocusRectList,
-        confirm_pressed: bool,
-        dt: f32,
-    ) -> bool {
-        if confirm_pressed {
-            // Fresh confirm: arm the clock only for a `repeatOnHold` button; any
-            // other focused node leaves activation single-fire (clear the clock).
-            match self.focused_button_repeat(key, rects) {
-                Some(policy) => {
-                    self.confirm_repeat = Some(ConfirmRepeatClock {
-                        timer: RepeatTimer::armed(policy.initial_delay_ms, policy.interval_ms),
-                    });
-                }
-                None => self.confirm_repeat = None,
-            }
-            return false;
-        }
+    /// A confirm landed on the focused node: arm the activation-repeat clock when
+    /// it is a `repeatOnHold` button, else clear it, so other confirms stay
+    /// single-fire.
+    fn arm_confirm_repeat(&mut self, key: &str, rects: &FocusRectList) {
+        self.confirm_repeat = self.focused_button_repeat(key, rects).and_then(|policy| {
+            let clock = ConfirmRepeatClock {
+                timer: RepeatTimer::armed(policy.initial_delay_ms, policy.interval_ms),
+            };
+            Some((self.focused_id(key)?.to_string(), clock))
+        });
+    }
 
-        // No confirm this tick. If a clock is armed, advance it; any fire is a
-        // repeated activation (a held confirm yields one edge then silence — the
-        // dt clock turns that silence into repeats, mirroring the nav clock).
-        let Some(clock) = self.confirm_repeat.as_mut() else {
-            return false;
-        };
-        clock.timer.advance(dt)
+    /// Advance the activation-repeat clock on a tick with no confirm press; the
+    /// button to activate again when it fires. Focus leaving that button ends the
+    /// repeat, so a held confirm never activates a node it was not pressed on.
+    fn advance_confirm_repeat(&mut self, key: &str, dt: f32) -> Option<String> {
+        let (button, _) = self.confirm_repeat.as_ref()?;
+        if self.focused_id(key) != Some(button.as_str()) {
+            self.confirm_repeat = None;
+            return None;
+        }
+        let (button, clock) = self.confirm_repeat.as_mut()?;
+        clock.timer.advance(dt).then(|| button.clone())
     }
 
     /// A text shortcut activated `key_id`: arm its hold-to-repeat when that key

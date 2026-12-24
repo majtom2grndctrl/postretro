@@ -105,7 +105,7 @@ pub(crate) struct Session {
 
     /// Slider steps and drag values queued this frame, applied at the command
     /// drain.
-    pub(crate) pending_slider_writes: Vec<crate::app::slider_input::PendingSliderWrite>,
+    pub(crate) pending_slider_writes: Vec<input::SliderWrite>,
 
     /// Per-tick gameplay-input latch; neutralized while a modal captures input.
     pub(crate) gameplay_input_latch: input::GameplayInputLatch,

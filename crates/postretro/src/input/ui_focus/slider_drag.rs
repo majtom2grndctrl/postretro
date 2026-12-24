@@ -5,9 +5,9 @@
 use postretro_ui::tree::{FocusRect, FocusRectList, FocusRectOwner, NodeInteraction};
 
 use super::UiFocusEngine;
-use super::slider::track_value;
+use super::slider::{SliderWrite, track_value};
 use super::traversal::hit_topmost;
-use crate::input::ui_dispatch::{PointerPos, UiIntent, UiIntentPayload};
+use crate::input::ui_dispatch::PointerPos;
 use crate::input::ui_pointer::PointerIntent;
 
 /// One live drag. The track and range are the press's: a relayout mid-drag
@@ -35,9 +35,6 @@ pub struct SliderSet {
     /// The tree that exported the slider when the drag started.
     pub owner: Option<FocusRectOwner>,
     pub value: f32,
-    /// Queued after a nav press in the same frame, so it lands after that
-    /// press's slider step.
-    pub after_nav: bool,
 }
 
 /// The engine's drag slot and its per-drag bookkeeping.
@@ -53,6 +50,21 @@ pub(super) struct SliderDragState {
 impl SliderDragState {
     pub(super) fn is_live(&self) -> bool {
         self.live.is_some()
+    }
+
+    /// End the drag, keeping its value.
+    pub(super) fn end(&mut self) {
+        self.live = None;
+    }
+
+    /// Open a tick: a drag whose tree or slider is no longer offered ends.
+    pub(super) fn begin_frame(&mut self, tree: Option<&str>, rects: Option<&FocusRectList>) {
+        self.held_this_frame = self.live.is_some();
+        if let Some(live) = &self.live
+            && !tree.is_some_and(|tree| live.still_offered(tree, rects))
+        {
+            self.live = None;
+        }
     }
 }
 
@@ -70,92 +82,65 @@ impl SliderDrag {
         })
     }
 
-    /// Set the value under `pos`. A drag's newest value replaces its earlier
-    /// one, except across a nav press.
-    fn set(&self, pos: PointerPos, after_nav: bool, sets: &mut Vec<SliderSet>) {
+    /// Set the value under `pos`. A drag's newest value replaces its own last one.
+    fn set(&self, pos: PointerPos, writes: &mut Vec<SliderWrite>) {
         let value = track_value(self.track, pos.x, self.min, self.max, self.step);
-        if let Some(last) = sets.last_mut()
+        if let Some(SliderWrite::Set(last)) = writes.last_mut()
             && last.drag == self.drag
-            && last.after_nav == after_nav
         {
             last.value = value;
             return;
         }
-        sets.push(SliderSet {
+        writes.push(SliderWrite::Set(SliderSet {
             drag: self.drag,
             slot: self.slot.clone(),
             owner: self.owner.clone(),
             value,
-            after_nav,
-        });
+        }));
     }
 }
 
 impl UiFocusEngine {
-    /// Run the frame's intents against the slider drag, in order, and return the
-    /// values it set. Runs before slider nav capture and the tick, against the
-    /// same active tree and export the tick takes.
-    ///
-    /// A nav press ends the drag and keeps its value. The cursor leaving the
-    /// slider or the window does not: only position along the track counts.
-    pub fn drive_slider_drag(
+    /// Run one pointer event against the slider drag. The cursor leaving the slider
+    /// or the window ends nothing: only position along the track counts.
+    pub(super) fn drive_slider_drag(
         &mut self,
         tree: &str,
-        rects: Option<&FocusRectList>,
-        intents: &[UiIntent],
-    ) -> Vec<SliderSet> {
-        let mut sets = Vec::new();
-        self.drag.held_this_frame = self.drag.live.is_some();
-        if let Some(live) = &self.drag.live
-            && !live.still_offered(tree, rects)
-        {
-            self.drag.live = None;
-        }
-        let mut after_nav = false;
-        for intent in intents {
-            match &intent.payload {
-                UiIntentPayload::Nav(_) => {
-                    self.drag.live = None;
-                    after_nav = true;
+        rects: &FocusRectList,
+        event: PointerIntent,
+        writes: &mut Vec<SliderWrite>,
+    ) {
+        match event {
+            PointerIntent::Press { pos, primary: true } => {
+                self.drag.live = hit_topmost(rects, pos)
+                    .and_then(|hit| slider_under(hit, pos, self.drag.started + 1, tree, rects));
+                if let Some(live) = &self.drag.live {
+                    self.drag.started = live.drag;
+                    self.drag.held_this_frame = true;
+                    // The pointer owns the slider now; a held arrow does not.
+                    self.repeat = None;
+                    live.set(pos, writes);
                 }
-                UiIntentPayload::Pointer(PointerIntent::Press { pos, primary: true }) => {
-                    self.drag.live = rects.and_then(|rects| {
-                        let hit = hit_topmost(rects, *pos)?;
-                        slider_under(hit, *pos, self.drag.started + 1, tree, rects)
-                    });
-                    if let Some(live) = &self.drag.live {
-                        self.drag.started = live.drag;
-                        self.drag.held_this_frame = true;
-                        // The pointer owns the slider now; a held arrow does not.
-                        self.repeat = None;
-                        live.set(*pos, after_nav, &mut sets);
-                    }
-                }
-                UiIntentPayload::Pointer(PointerIntent::Drag { pos }) => {
-                    if let Some(live) = &self.drag.live {
-                        live.set(*pos, after_nav, &mut sets);
-                    }
-                }
-                UiIntentPayload::Pointer(PointerIntent::Release { pos }) => {
-                    if let (Some(live), Some(pos)) = (self.drag.live.take(), pos) {
-                        live.set(*pos, after_nav, &mut sets);
-                    }
-                }
-                UiIntentPayload::Pointer(PointerIntent::Cancel) => self.drag.live = None,
-                UiIntentPayload::Pointer(PointerIntent::Press { primary: false, .. })
-                | UiIntentPayload::TextShortcut(_)
-                | UiIntentPayload::Text(_)
-                | UiIntentPayload::Backspace
-                | UiIntentPayload::Enter => {}
             }
+            PointerIntent::Press { primary: false, .. } => {}
+            PointerIntent::Drag { pos } => {
+                if let Some(live) = &self.drag.live {
+                    live.set(pos, writes);
+                }
+            }
+            PointerIntent::Release { pos } => {
+                if let (Some(live), Some(pos)) = (self.drag.live.take(), pos) {
+                    live.set(pos, writes);
+                }
+            }
+            PointerIntent::Cancel => self.drag.end(),
         }
-        sets
     }
 
     /// End a live drag, keeping its value: its input was dropped. Saves resume at
     /// once, since no focus step may run to clear the hold.
     pub fn end_slider_drag(&mut self) {
-        self.drag.live = None;
+        self.drag.end();
         self.drag.held_this_frame = false;
     }
 

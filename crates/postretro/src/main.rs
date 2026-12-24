@@ -9774,10 +9774,10 @@ mod tests {
         result: &input::FocusTickResult,
     ) -> String {
         assert!(
-            result.confirmed,
+            result.activations.len() == 1,
             "activation should confirm the focused button"
         );
-        focused_button_on_press(Some(rects), result.focused.as_deref())
+        focused_button_on_press(Some(rects), Some(&result.activations[0]))
             .expect("focused button exposes an onPress action")
     }
 
@@ -10001,8 +10001,8 @@ mod tests {
                 );
                 session.ui_focus_rects = Some(rects.clone());
                 app.ui_focused_id = result.focused.clone();
-                if result.confirmed {
-                    app.fire_focused_button_activation(result.focused.as_deref());
+                for id in &result.activations {
+                    app.fire_focused_button_activation(Some(id));
                 }
                 result
             };

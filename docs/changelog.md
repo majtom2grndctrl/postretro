@@ -197,6 +197,11 @@ someone holding the previous version's bundle takes.
   stores and the `player.*` values a HUD binds to, after the last tick. Set
   `"slots": false` in the runspec's `dump` to leave it out. See
   `docs/agent-runs.md`.
+- The mouse sets sliders. Press anywhere on a `Slider`'s track with the left
+  button, or hold and drag, in your menus and the engine's own, with nothing to
+  author. Mouse, keyboard and gamepad now land on the same values, `min` plus
+  whole steps, so a value off that grid moves onto it at the next step. See
+  `slider` in `docs/scripting-reference.md`.
 
 ### Changed
 
@@ -284,6 +289,9 @@ someone holding the previous version's bundle takes.
 - `postretro dist` ships the levels named in a file your `start-script.luau`
   requires. Before, only paths written in the start script itself counted, and
   the others were left out with no error.
+- An arrow key or gamepad step on a slider shows at once. Before, in a menu with
+  nothing else going on, the value, readout and thumb stayed put until something
+  else in the menu changed.
 
 ## 0.3.0 — 2026-12-12
 

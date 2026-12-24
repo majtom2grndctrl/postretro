@@ -260,8 +260,7 @@ impl App {
         };
 
         // Thread the currently-focused node's interaction (last frame's exported
-        // focus, the focus going into this frame — same source `apply_slider_nav_capture`
-        // reads) so `resolve_text_entry` can distinguish a confirm that lands on an
+        // focus, the focus going into this frame) so `resolve_text_entry` can distinguish a confirm that lands on an
         // on-screen keyboard key from a keyboardless hardware Enter. A confirm on a
         // focusable button must flow to the focus engine (Task 4 fires the key's
         // `on_press` — `kbAppend_*` to type, or `done`'s commit sentinel); only a
@@ -311,8 +310,7 @@ impl App {
     /// exported rect list) is an activatable `button`. The on-screen keyboard's
     /// keys are buttons, so this is the predicate `resolve_text_entry_intents` uses
     /// to keep a `nav.confirm` flowing to the focus engine (the key activates)
-    /// rather than consuming it as a text-entry commit. Reads the same
-    /// `ui_focused_id` + `ui_focus_rects` pair `apply_slider_nav_capture` does.
+    /// rather than consuming it as a text-entry commit.
     pub(crate) fn focused_node_is_activatable_button(&self) -> bool {
         use postretro_ui::tree::NodeInteraction;
         let Some(focused_id) = self.ui_focused_id.as_deref() else {

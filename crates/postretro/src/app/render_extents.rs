@@ -141,7 +141,8 @@ mod tests {
     }
 
     // Regression: both frame paths skipped the drain while no command was queued,
-    // which stranded slider writes until some other command ran.
+    // which stranded slider writes until some other command ran. A frame-order scan
+    // of both paths, so it sits with the others and shares their ranges.
     #[test]
     fn neither_frame_path_gates_the_command_drain_on_its_queue() {
         let redraw = &FRAME_LOOP[position(FRAME_LOOP, "fn redraw(", 0)..];

@@ -5,10 +5,10 @@
 use crate::*;
 
 impl App {
-    /// Run the slider drag, split the drained UI intents into nav and clicks, move
-    /// focus through the top tree, then step the focused slider and fire this
-    /// tick's activations.
-    /// `fallback_tree` is the tree that takes focus when no modal is up.
+    /// Offer the drained nav and pointer intents to the focus engine in arrival
+    /// order, queue the slider writes they produced, then fire this tick's
+    /// activations. `fallback_tree` is the tree that takes focus when no modal is
+    /// up.
     ///
     /// Focus resolves against the rects the renderer exported last frame, so the
     /// ring may trail a focus change by one frame. Only the top tree takes focus.
@@ -19,42 +19,18 @@ impl App {
         fallback_tree: &str,
         frame_dt: f32,
     ) -> input::FocusTickResult {
-        let Some(session) = self.session.as_mut() else {
-            return input::FocusTickResult::default();
-        };
-        let (active_key, active_name) = session.ui_focus_target(fallback_tree);
-        session.prune_ui_focus();
-        let rects = crate::session::focus_rects_for(session.ui_focus_rects.as_ref(), &active_name);
-        let mut sets = session
-            .ui_focus
-            .drive_slider_drag(&active_key, rects, ui_intents);
-        let before_nav = sets.iter().take_while(|set| !set.after_nav).count();
-        let sets_after_nav = sets.split_off(before_nav);
-        self.queue_slider_sets(sets);
-
-        let mut nav_intents: Vec<input::NavIntent> = Vec::new();
-        let mut click_positions: Vec<input::PointerPos> = Vec::new();
+        let mut events: Vec<input::FocusEvent> = Vec::new();
         for intent in ui_intents {
             match &intent.payload {
-                input::UiIntentPayload::Nav(nav) => {
-                    // A text-entry commit or cancel already took these; the
-                    // directional moves still drive the on-screen keyboard.
-                    if text_entry_consumed_nav
-                        && matches!(nav, input::NavIntent::Confirm | input::NavIntent::Cancel)
-                    {
-                        continue;
-                    }
-                    nav_intents.push(*nav);
+                // A text-entry commit or cancel already took these; the
+                // directional moves still drive the on-screen keyboard.
+                input::UiIntentPayload::Nav(
+                    input::NavIntent::Confirm | input::NavIntent::Cancel,
+                ) if text_entry_consumed_nav => {}
+                input::UiIntentPayload::Nav(nav) => events.push(input::FocusEvent::Nav(*nav)),
+                input::UiIntentPayload::Pointer(pointer) => {
+                    events.push(input::FocusEvent::Pointer(*pointer));
                 }
-                input::UiIntentPayload::Pointer(input::PointerIntent::Press { pos, .. }) => {
-                    click_positions.push(*pos);
-                }
-                // The rest of a slider drag, driven above.
-                input::UiIntentPayload::Pointer(
-                    input::PointerIntent::Drag { .. }
-                    | input::PointerIntent::Release { .. }
-                    | input::PointerIntent::Cancel,
-                ) => {}
                 // Text-entry input, resolved before this step.
                 input::UiIntentPayload::Text(_)
                 | input::UiIntentPayload::Backspace
@@ -62,35 +38,94 @@ impl App {
                 | input::UiIntentPayload::TextShortcut(_) => {}
             }
         }
-        // The focused slider gets first refusal on its `capturesNav` names;
-        // captured intents never reach the focus engine, so focus stays put.
-        self.apply_slider_nav_capture(&mut nav_intents);
-        self.queue_slider_sets(sets_after_nav);
 
         let cursor_pos = self.cursor_pos;
         let Some(session) = self.session.as_mut() else {
             return input::FocusTickResult::default();
         };
+        let (active_key, active_name) = session.ui_focus_target(fallback_tree);
+        session.prune_ui_focus();
         let rects = crate::session::focus_rects_for(session.ui_focus_rects.as_ref(), &active_name);
-        let focus_result = session.ui_focus.tick(
+        let mut result = session.ui_focus.advance(
             Some(active_key.as_str()),
             rects,
-            &nav_intents,
+            &events,
             cursor_pos,
-            &click_positions,
             session.ui_input_mode,
             frame_dt,
         );
-        self.ui_focused_id = focus_result.focused.clone();
-        self.apply_slider_repeat_steps(focus_result.slider_steps);
-        for tab in &focus_result.activations {
-            self.fire_focused_button_activation(Some(tab));
+        self.ui_focused_id = result.focused.clone();
+        self.queue_slider_writes(std::mem::take(&mut result.slider_writes));
+        for id in &result.activations {
+            self.fire_focused_button_activation(Some(id));
+            // An activation that opened or closed a tree leaves the later ones
+            // aimed at a tree that is no longer on top.
+            let still_on_top = self
+                .session
+                .as_ref()
+                .is_some_and(|session| session.ui_focus_target(fallback_tree).0 == active_key);
+            if !still_on_top {
+                break;
+            }
         }
-        // A gamepad confirm and a pointer click both report `confirmed`, so the
-        // two have the same effect.
-        if focus_result.confirmed {
-            self.fire_focused_button_activation(focus_result.focused.as_deref());
-        }
-        focus_result
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::input::{NavIntent, UiIntent, UiIntentPayload};
+    use postretro_ui::modal_stack::ScopeTier;
+    use postretro_ui::tree::UiTree;
+
+    #[test]
+    fn an_activation_that_closes_its_tree_ends_the_frames_activations() {
+        const DIALOG: &str = "leaveDialog";
+        let button = |id: &str, on_press: &str| serde_json::json!({"kind": "button", "id": id, "label": id, "onPress": on_press});
+        let dialog: postretro_ui::descriptor::AnchoredTree =
+            serde_json::from_value(serde_json::json!({
+                "anchor": "center", "offset": [0.0, 0.0], "captureMode": "capture",
+                "root": {
+                    "kind": "vstack", "gap": 8.0, "padding": 8.0, "align": "start",
+                    "focus": {"policy": "linear"},
+                    "children": [
+                        button("stay", postretro_ui::actions::CLOSE_DIALOG_ACTION),
+                        button("leave", "ui.exitToDesktop"),
+                    ],
+                },
+            }))
+            .unwrap();
+        let mut app = crate::startup::lifecycle::tests::test_app();
+        let session = app.session.as_mut().unwrap();
+        let mut tree =
+            UiTree::from_descriptor(&dialog, &postretro_ui::theme::UiTheme::engine_default());
+        let (slots, cells) = Default::default();
+        tree.build_draw_data_retained(
+            [1280, 720],
+            &mut session.font_system,
+            &postretro_ui::tree::ImageSizes::new(),
+            &slots,
+            &cells,
+            0.0,
+        );
+        session.ui_focus_rects =
+            Some(tree.export_focus_rects(&dialog, [1280, 720], &slots, &cells));
+        let stack = &mut session.modal_stack;
+        stack
+            .registry_mut()
+            .register(DIALOG, dialog, ScopeTier::Mod, false);
+        stack.push_named(DIALOG, None);
+
+        let press = |nav| UiIntent {
+            seq: 0,
+            payload: UiIntentPayload::Nav(nav),
+        };
+        let presses = [NavIntent::Confirm, NavIntent::Down, NavIntent::Confirm].map(press);
+        let result = app.run_ui_focus_step(&presses, false, "unused", 0.016);
+
+        assert_eq!(result.activations, ["stay", "leave"]);
+        let stack = &app.session.as_ref().unwrap().modal_stack;
+        assert_eq!(stack.active_name(), None, "stay closed the dialog");
+        assert!(!app.pending_exit_to_desktop, "leave was no longer on top");
     }
 }

@@ -4132,8 +4132,8 @@ export type TextBindProp = (ComputedRef<ScalarStateValue> | LocalBindRef | FactB
 --- array; `tween` eases the displayed color and never writes back to state.
 export type PanelBindProp = (ComputedRef<NumericArrayStateValue> | LocalBindRef) & { tween: ColorTween? }
 --- State binding for a writable numeric `Slider`. Engine refs must be writable;
---- local cells are valid. The optional number tween controls displayed thumb
---- movement only.
+--- a local cell is display-only. The optional number tween controls displayed
+--- thumb movement only.
 export type SliderBindProp = (Ref<number> | LocalBindRef) & { tween: NumberTween? }
 --- One band in a `styleRanges` map. `upTo` is an inclusive normalized threshold;
 --- omit it on the final entry to make that entry the default band. `color`,
@@ -4586,7 +4586,7 @@ export type PostretroUiModule = {
   Glyph: (props: GlyphProps) -> WidgetDescriptor,
   --- Build an interactive button descriptor. `onPress` accepts a reaction handle, bare reaction name, or reserved `ui.*` action.
   Button: (props: ButtonProps) -> WidgetDescriptor,
-  --- Build an interactive slider descriptor. `bind` is writable numeric state/local cell; writes clamp to `[min, max]`. Pressing or dragging the track with the mouse sets the value and needs no `capturesNav`.
+  --- Build an interactive slider descriptor. Pressing or dragging the track with the left mouse button sets the value; list nav wires in `capturesNav` so keyboard and gamepad can step it too. Values land on `min` plus whole steps, or on `max`. A slider bound to a local cell displays it, but input cannot change it.
   Slider: (props: SliderProps) -> WidgetDescriptor,
   --- Build a passive bar descriptor. Displayed fill is `value / max` clamped to `[0, 1]`.
   Bar: (props: BarProps) -> WidgetDescriptor,

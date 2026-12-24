@@ -20,6 +20,7 @@ use crate::startup::lifecycle::tests::test_app;
 
 const MOUSE_SENSITIVITY: &str = "optionsMouseSensitivity";
 const HOLD_TIMING: &str = "a11y_holdTimingScale";
+const VIEW_FEEL_SLOT: &str = "options.viewFeelScale";
 const FRAME: f32 = 0.016;
 
 struct Menu {
@@ -275,6 +276,22 @@ fn a_click_lands_the_frame_after_capture_at_its_release_position() {
     assert_eq!(menu.value(MOUSE_SENSITIVITY), 0.01);
 }
 
+// Regression: an arrow on a press's own frame stepped the slider focused before it.
+#[test]
+fn an_arrow_on_a_clicks_frame_steps_the_clicked_slider() {
+    let mut menu = Menu::dev_options();
+    menu.click(menu.along(MOUSE_SENSITIVITY, 9.0 / 19.0));
+    let clicked = menu.value(MOUSE_SENSITIVITY);
+    menu.nav(NavIntent::Down);
+    menu.press(menu.along(MOUSE_SENSITIVITY, 9.0 / 19.0));
+    menu.release();
+    menu.nav(NavIntent::Right);
+    let stepped = menu.value(MOUSE_SENSITIVITY) - clicked;
+    assert!((stepped - 0.0005).abs() < 1e-7, "{stepped}");
+    let focused = menu.app.ui_focused_id.as_deref();
+    assert_eq!(focused, Some(MOUSE_SENSITIVITY));
+}
+
 #[test]
 fn the_thumb_and_the_mapped_readout_follow_the_cursor() {
     let mut menu = Menu::dev_options();
@@ -314,28 +331,38 @@ fn another_write_survives_a_still_pointer_and_yields_to_a_moving_one() {
 
 #[test]
 fn a_refused_drag_warns_once_and_the_next_drag_warns_again() {
-    let slider = |bind: &str| -> AnchoredTree {
+    let slider = |bind: &str, max: f32| -> AnchoredTree {
         serde_json::from_value(serde_json::json!({
             "anchor": "topLeft", "offset": [0.0, 0.0], "captureMode": "capture",
             "root": {
                 "kind": "slider", "id": "refused", "label": "Refused",
-                "bind": {"slot": bind}, "min": 0.0, "max": 1.0, "step": 0.1,
+                "bind": {"slot": bind}, "min": 0.0, "max": max, "step": 0.1,
             },
         }))
         .unwrap()
     };
-    // A readonly slot from a mod tree, which gets no engine routing, and a slot
-    // nothing declares.
+    // A readonly slot from a mod tree, which gets no engine routing, a slot nothing
+    // declares, and one whose range `[0, 1]` ends short of the slider's.
     let cases = [
         (
             "accessibility.screenShakeScale",
+            1.0,
             "rejected write to readonly slot",
         ),
-        ("nobody.declares", "slider drag on `nobody.declares` failed"),
+        (
+            "nobody.declares",
+            1.0,
+            "slider drag on `nobody.declares` failed",
+        ),
+        (
+            VIEW_FEEL_SLOT,
+            5.0,
+            "slider drag on `options.viewFeelScale` stops at 1",
+        ),
     ];
-    for (slot, warning) in cases {
+    for (slot, max, warning) in cases {
         let capture = LogCapture::start();
-        let mut menu = Menu::with_tree("modSettings", slider(slot), ScopeTier::Mod);
+        let mut menu = Menu::with_tree("modSettings", slider(slot, max), ScopeTier::Mod);
         for _ in 0..2 {
             capture.clear();
             menu.press(menu.along("refused", 0.1));
@@ -346,7 +373,9 @@ fn a_refused_drag_warns_once_and_the_next_drag_warns_again() {
             menu.release();
             menu.settle();
             capture.assert_logged_once(Level::Warn, warning);
+            capture.assert_not_logged(Level::Warn, "clamped slot");
         }
+        assert_eq!(menu.slot(VIEW_FEEL_SLOT), 1.0, "{slot}");
         let shake = menu.app.session.as_ref().unwrap();
         let shake = shake.player_options.accessibility.screen_shake_scale;
         assert_eq!(shake, 1.0);

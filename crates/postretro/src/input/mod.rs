@@ -90,7 +90,6 @@ pub use ui_dispatch::{UiCaptureMode, UiDispatch};
 // vocabulary. The modal stack consumes the queued intents.
 #[allow(unused_imports)]
 pub use ui_dispatch::{PointerPos, UiDispatchOutcome, UiIntent, UiIntentPayload};
-pub use ui_pointer::PointerIntent;
 // Nav-intent vocabulary the input stage feeds into `UiDispatch`, plus
 // `StickNavTrackers` (per-stick past-deadzone edge detection). The input→intent
 // mapping lives in `ui_nav_map.rs`.
@@ -108,6 +107,6 @@ pub use text_entry::{
 // hold-to-repeat timer, and reports the focused id back for the focus ring.
 #[allow(unused_imports)]
 pub use ui_focus::{
-    FocusTickResult, InputMode, SliderSet, UiFocusEngine, capture_slider_step, slider_value,
-    snap_to_step,
+    FocusEvent, FocusTickResult, InputMode, SliderSet, SliderStep, SliderWrite, UiFocusEngine,
+    slider_value, snap_to_step,
 };

@@ -92,7 +92,8 @@ pub(super) fn dangling(view: &View<'_>, definitions: &Definitions, findings: &mu
                     Rule::DanglingReference,
                     Some(ObjectId::Entity(at)),
                     format!(
-                        "`{key}` names `{missing}`, which nothing in the map has {where_it_is}; {mend}"
+                        "`{key}` names `{missing}`, which nothing in the map has {where_it_is}; \
+                         {mend}"
                     ),
                     Fault::Reference {
                         key: key.clone(),

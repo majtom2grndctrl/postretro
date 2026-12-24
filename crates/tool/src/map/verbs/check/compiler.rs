@@ -91,7 +91,8 @@ fn leaks(view: &View<'_>, report: &Report, findings: &mut Findings) -> bool {
         let why = "the point the compiler takes for the map's outside lies in solid";
         (why, Some(Fault::ProbeInSolid))
     } else if seeds.is_empty() {
-        let why = "the map holds no point entity to test from; add a `player_spawn`";
+        let why = "the map holds no point entity that has to stand inside its walls; add a \
+                   `player_spawn`";
         (why, None)
     } else if !seeds.iter().any(|(_, seed)| is_tested(seed)) {
         let why = "every point entity lies inside a brush; `move` one into the open";

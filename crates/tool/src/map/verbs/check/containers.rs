@@ -110,8 +110,11 @@ pub(super) fn containers(view: &View<'_>, definitions: &Definitions, findings: &
             }
             // The same class, made of brushes, keeps it.
             let brushwork = definitions.class("func_group", ClassKind::Solid).found;
-            let kept_there = brushwork.is_some_and(|class| class.key(key).is_some());
-            let mend = if kept_there {
+            let kept_there = !entity.brushes.is_empty()
+                && brushwork.is_some_and(|class| class.key(key).is_some());
+            let mend = if key == "label" {
+                format!("the {noun}'s own name finds it: `{noun}:<name>`")
+            } else if kept_there {
                 let pair = format!("{key}={value}");
                 format!(
                     "`add <map> func_group <the brushes inside> {} --into <this {noun}>` makes an \
@@ -119,7 +122,7 @@ pub(super) fn containers(view: &View<'_>, definitions: &Definitions, findings: &
                     shell_word(&pair)
                 )
             } else {
-                "put it on the entities inside".to_string()
+                "put it on the entities inside that take it, if any do".to_string()
             };
             findings.add_fault(
                 Rule::DroppedKey,

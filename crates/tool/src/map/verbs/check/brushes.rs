@@ -114,7 +114,7 @@ pub(super) fn textures(index: &Index<'_>, file: &Path, findings: &mut Findings) 
     for (texture, faces) in faces {
         let message = match sizes.built(texture) {
             Lookup::Found(_) => continue,
-            Lookup::Missing => match sizes.file(texture) {
+            Lookup::Missing => match sizes.at_any_depth(texture) {
                 Some(path) => format!(
                     "the build finds no texture `{texture}`: it reads \
                      `textures/<folder>/<name>.png`, one folder deep; move {} there and \

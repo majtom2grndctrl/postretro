@@ -107,9 +107,7 @@ pub(super) fn definitions(view: &View<'_>, definitions: &Definitions, findings: 
             if value.trim().is_empty() {
                 continue;
             }
-            if let ValueCheck::Refuse(reason) = check_value(decl, value)
-                && !reads(class_use.name, decl, value)
-            {
+            if let Some(reason) = unread(class_use.name, decl, value) {
                 findings.add_fault(
                     Rule::Value,
                     Some(object),
@@ -122,6 +120,20 @@ pub(super) fn definitions(view: &View<'_>, definitions: &Definitions, findings: 
                 );
             }
         }
+    }
+}
+
+/// Why neither the build nor the engine reads `value`, `None` where one does.
+fn unread(class: &str, decl: &KeyDecl, value: &str) -> Option<String> {
+    let negative = value.parse::<i32>().is_ok_and(|number| number < 0);
+    if class == "entity_spawner" && decl.name == "count" && negative {
+        let reason = "it spawns nothing below 1; set it to how many it spawns each time it \
+                      fires, or to 0 to turn it off on purpose";
+        return Some(reason.to_string());
+    }
+    match check_value(decl, value) {
+        ValueCheck::Refuse(reason) if !reads(class, decl, value) => Some(reason),
+        _ => None,
     }
 }
 

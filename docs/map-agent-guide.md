@@ -601,7 +601,7 @@ Mend each error. Weigh each warning against the task: a warning can be meant, an
 | `rejected` | error | The compiler rejects the map; its message follows. The build fails. |
 | `leak` | error | The void outside the map reaches an entity. |
 | `not-solid` | error | A brush is no closed convex solid. |
-| `value` | error | A value its key's type does not take. |
+| `value` | error | A value its key's type does not take, or a `count` below 0 on `entity_spawner`. |
 | `needed-key` | error | A key the engine needs is absent or blank: `archetype` and `count` on `entity_spawner`, `model` on `prop_mesh`, `weapon` on `projectile_trap`. Or a `player_spawn` has a blank `entity_class`. |
 | `missing-texture` | error | The build finds no PNG for a texture on a brush it draws. It reads `textures/<folder>/<name>.png`, one folder deep. |
 | `fog-cap` | error | More fog volumes than the engine takes. |

@@ -176,12 +176,16 @@ impl TextureSizes {
     /// under `textures/`, the name read with either slash, a leading
     /// `textures/` or none, and no name excluded.
     pub(crate) fn built(&self, texture: &str) -> Lookup {
-        let plain = texture.to_lowercase().replace('\\', "/");
-        let key = plain.strip_prefix("textures/").unwrap_or(&plain);
-        match self.files.get(key).filter(|_| is_built(key)) {
-            Some(path) => self.read(key.to_string(), path),
+        let key = build_key(texture);
+        match self.files.get(&key).filter(|_| is_built(&key)) {
+            Some(path) => self.read(key, path),
             None => Lookup::Missing,
         }
+    }
+
+    /// The PNG a face named `texture` means, at whatever depth it lies.
+    pub(crate) fn at_any_depth(&self, texture: &str) -> Option<&Path> {
+        self.files.get(&build_key(texture)).map(PathBuf::as_path)
     }
 
     fn read(&self, key: String, path: &Path) -> Lookup {
@@ -193,6 +197,15 @@ impl TextureSizes {
         self.read.borrow_mut().insert(key, found.clone());
         found
     }
+}
+
+/// A face's texture name as the build looks it up.
+fn build_key(texture: &str) -> String {
+    let plain = texture.to_lowercase().replace('\\', "/");
+    plain
+        .strip_prefix("textures/")
+        .unwrap_or(&plain)
+        .to_string()
 }
 
 /// Whether the build indexes the name: `<collection>/<stem>`, no deeper and

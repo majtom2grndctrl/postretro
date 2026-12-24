@@ -112,6 +112,8 @@ One reviewer on `e484eb43b..956cb3d99`: `check`. Two must, six should, seven nit
 - **Advice that works when followed.** A key on a group of brushes alone had no entity to go to; the finding now gives the command that makes one.
 - **A folder with no map exits 2**, and so does a compiler with no leak-only mode. Both read as a result before.
 
+The same reviewer on those fixes: no must, no should, six nits, all fixed. No false error on a healthy map was found.
+
 Known: `check` waits for the compiler's own leak run, which takes 5.5 minutes on the 69,066-brush stress map; the 88 dev maps take 65 s.
 
 ## AC-to-proof

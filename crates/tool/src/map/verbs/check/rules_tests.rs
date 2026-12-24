@@ -11,7 +11,7 @@ use super::tests::{
     Bench, MANIFEST, brushes, found, group, light, of, on_floor, point, scaled_first_or_last,
     sealed, untested, world,
 };
-use crate::map::test_maps::{cuboid, plain, planes_brush};
+use crate::map::test_maps::{cuboid, entity, plain, planes_brush};
 use crate::map::verbs::edit::link_fixture::{about, mirror, quarter, rooms};
 use crate::map::verbs::edit::linked_inner_tests::turned_far;
 use crate::map::verbs::edit::moves_tests::write_png;
@@ -185,7 +185,7 @@ fn a_texture_is_missing_where_the_build_does_not_find_it() {
         }
         of(bench.check(&(vec![], sealed)))
     };
-    for lost in ["bare", "trim/deep/low"] {
+    for lost in ["bare", "textures/bare", "trim/deep/low", "TRIM/deep/low"] {
         let found = of_texture(lost);
         let [(Rule::MissingTexture, _, message)] = &found[..] else {
             panic!("{lost}: {found:#?}");
@@ -226,6 +226,7 @@ fn a_value_the_build_reads_is_no_error() {
         mover("4.0"),
         spawner("2.0"),
         spawner(" 2"),
+        spawner("-2"),
         light("64 32 32", &[("style", "1.5")]),
         light("64 32 32", &[("_color", "256 0 0")]),
     ] {
@@ -311,14 +312,34 @@ fn a_buried_light_says_what_it_does_there() {
 /// A group of brushes alone has no entity to take the key.
 #[test]
 fn a_key_brushwork_keeps_goes_on_an_entity_made_of_it() {
-    for (key, mend) in [
-        ("_reflection_capture", "`add <map> func_group"),
-        ("speed", "put it on the entities inside"),
+    let hall = |key| group("3", "hall", &[(key, "always")]);
+    let brushless = entity(
+        1,
+        &[
+            ("classname", "func_group"),
+            ("_tb_type", "_tb_group"),
+            ("_tb_name", "hall"),
+            ("_tb_id", "3"),
+            ("_reflection_capture", "always"),
+        ],
+        &[],
+    );
+    for (key, group, mend) in [
+        (
+            "_reflection_capture",
+            hall("_reflection_capture"),
+            "`add <map> func_group",
+        ),
+        ("speed", hall("speed"), "put it on the entities inside"),
+        ("label", hall("label"), "`group:<name>`"),
+        (
+            "_reflection_capture",
+            brushless,
+            "put it on the entities inside",
+        ),
     ] {
-        let found = found(
-            &on_floor(&[group("3", "hall", &[(key, "always")])]),
-            &(vec![], sealed),
-        );
+        let lamp = light("64 32 32", &[("_tb_group", "3")]);
+        let found = found(&on_floor(&[group, lamp]), &(vec![], sealed));
         let [(Rule::DroppedKey, _, message)] = &found[..] else {
             panic!("{key}: {found:#?}");
         };

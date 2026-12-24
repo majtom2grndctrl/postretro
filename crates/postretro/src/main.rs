@@ -6598,10 +6598,11 @@ mod tests {
             .split_once("#[cfg(test)]\nmod tests")
             .expect("main test module marker remains present")
             .0;
-        // The gameplay frame lives in `App::redraw`; frontend,
+        // The gameplay frame lives in `frame_loop`; frontend,
         // first-launch-hold, and Loading frames share the world-less
         // presenter.
-        let frame_loop = include_str!("frame_loop/mod.rs");
+        let frame_loop = crate::frame_loop::source::all();
+        let frame_loop = frame_loop.as_str();
         let world_less = include_str!("app/world_less_frame.rs");
         for source in [production, frame_loop, world_less] {
             assert!(

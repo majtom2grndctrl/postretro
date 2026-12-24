@@ -1361,7 +1361,7 @@ fn surface_proximity_ramps_monotonically_to_the_plane_and_never_jumps_under_head
 // same eye update, and unload writes the dry weight back.
 #[test]
 fn frame_fog_weight_is_sent_beside_the_view_tint_every_frame_and_reset_at_unload() {
-    let frame_loop = include_str!("../frame_loop/mod.rs");
+    let frame_loop = crate::frame_loop::source::all();
     let tint = "set_fluid_view_tint(";
     let weight = "set_fluid_fog_weight(";
     assert_eq!(

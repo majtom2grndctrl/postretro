@@ -376,11 +376,7 @@ fn received_out_of_range_look_values_clamp_into_range_and_warn_once_per_record()
 // before ghost-voice admission, and the membership update reads that history.
 #[test]
 fn received_link_state_drains_before_ghost_voice_admission_and_not_in_membership_update() {
-    let frame_loop = include_str!("../frame_loop/mod.rs");
-    let redraw = frame_loop
-        .split("pub(crate) fn redraw(")
-        .nth(1)
-        .expect("the frame loop keeps `redraw`");
+    let redraw = crate::frame_loop::source::redraw_in_execution_order();
     let drain = redraw
         .find("app.drain_received_ghost_link_state();")
         .expect("redraw drains received link state");
@@ -392,7 +388,7 @@ fn received_link_state_drains_before_ghost_voice_admission_and_not_in_membership
         "received link state enters history before ghost-voice admission reads it"
     );
     assert_eq!(
-        frame_loop
+        crate::frame_loop::source::all()
             .matches("drain_received_ghost_link_state(")
             .count(),
         1,

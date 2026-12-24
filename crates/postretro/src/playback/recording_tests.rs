@@ -801,7 +801,6 @@ fn a_recording_frame_within_capacity_allocates_nothing() {
 
 // --- Source order ---
 
-const FRAME_LOOP: &str = include_str!("../frame_loop/mod.rs");
 const MAIN: &str = include_str!("../main.rs");
 const BOOT_STATE: &str = include_str!("../startup/lifecycle_boot_state.rs");
 const SETTLING: &str = include_str!("../startup/settling.rs");
@@ -815,27 +814,23 @@ fn at(haystack: &str, needle: &str, from: usize) -> usize {
 
 #[test]
 fn frame_loop_records_the_eye_inputs_before_view_feel_and_after_the_aim() {
-    let redraw = at(FRAME_LOOP, "pub(crate) fn redraw(", 0);
-    let aim = at(FRAME_LOOP, "app.render_aim_pose(presented_aim)", redraw);
+    let redraw = &crate::frame_loop::source::redraw_in_execution_order();
+    let aim = at(redraw, "app.render_aim_pose(presented_aim)", 0);
     let inputs = at(
-        FRAME_LOOP,
+        redraw,
         "let eye_inputs = presented_aim.frame_eye_inputs(",
         aim,
     );
-    let record = at(
-        FRAME_LOOP,
-        "app.playback_record_eye(now, &eye_inputs);",
-        inputs,
-    );
-    let eye = at(FRAME_LOOP, "frame_eye::assemble_frame_eye(", record);
+    let record = at(redraw, "app.playback_record_eye(now, &eye_inputs);", inputs);
+    let eye = at(redraw, "frame_eye::assemble_frame_eye(", record);
     assert!(
-        FRAME_LOOP[eye..]
+        redraw[eye..]
             .trim_start_matches("frame_eye::assemble_frame_eye(")
             .trim_start()
             .starts_with("eye_inputs,")
     );
-    let presented = at(FRAME_LOOP, "app.playback.note_presented(presented);", eye);
-    let end = at(FRAME_LOOP, "app.playback_end_frame(event_loop);", presented);
+    let presented = at(redraw, "app.playback.note_presented(presented);", eye);
+    let end = at(redraw, "app.playback_end_frame(event_loop);", presented);
     assert!(aim < inputs && record < eye && eye < presented && presented < end);
     assert!(
         !SETTLING.contains("playback_record_eye"),

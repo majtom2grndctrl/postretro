@@ -3451,31 +3451,58 @@ fn the_frames_one_descriptor_flush_precedes_the_fluid_pass() {
     }
 
     // The app: script light writes, then the flush, then the frame.
-    for (file, source, writes) in [
+    let in_order = |code: &str, steps: &[&str]| {
+        let positions: Vec<usize> = steps
+            .iter()
+            .map(|step| {
+                assert_eq!(code.matches(step).count(), 1, "one `{step}`");
+                code.find(step).unwrap()
+            })
+            .collect();
+        assert!(positions.is_sorted(), "in order: {steps:?}");
+    };
+    let world_less = code_only(include_str!(
+        "../../../postretro/src/app/world_less_frame.rs"
+    ));
+    in_order(
+        &world_less,
+        &[
+            "renderer.update_per_frame_uniforms(",
+            "renderer.render_frame_indirect(",
+        ],
+    );
+    // The gameplay frame's three steps sit in stage functions: each function
+    // holds its step, and the stages call them in order.
+    let render_prep = include_str!("../../../postretro/src/frame_loop/render_prep.rs");
+    let submit = include_str!("../../../postretro/src/frame_loop/submit.rs");
+    let redraw = include_str!("../../../postretro/src/frame_loop/mod.rs");
+    for (source, stage, step) in [
         (
-            "frame_loop/mod.rs",
-            include_str!("../../../postretro/src/frame_loop/mod.rs"),
-            Some("renderer.upload_light_bridge_snapshot("),
+            render_prep,
+            "update_lights",
+            "renderer.upload_light_bridge_snapshot(",
         ),
         (
-            "app/world_less_frame.rs",
-            include_str!("../../../postretro/src/app/world_less_frame.rs"),
-            None,
+            render_prep,
+            "update_view_uniforms",
+            "renderer.update_per_frame_uniforms(",
+        ),
+        (
+            submit,
+            "render_and_present",
+            "renderer.render_frame_indirect(",
         ),
     ] {
-        let code = code_only(source);
-        let flush = code
-            .find("renderer.update_per_frame_uniforms(")
-            .unwrap_or_else(|| panic!("{file} flushes"));
-        let draw = code
-            .find("renderer.render_frame_indirect(")
-            .unwrap_or_else(|| panic!("{file} renders"));
-        assert!(flush < draw, "{file}: the flush precedes the frame");
-        if let Some(writes) = writes {
-            let at = code.find(writes).expect("light bridge upload");
-            assert!(at < flush, "{file}: script writes precede the flush");
-        }
+        in_order(&code_only(wgsl_fn(source, stage)), &[step]);
     }
+    in_order(
+        &code_only(wgsl_fn(render_prep, "run_bridges")),
+        &["update_lights(", "update_view_uniforms("],
+    );
+    in_order(
+        &code_only(wgsl_fn(redraw, "redraw")),
+        &["render_prep::run_bridges(", "submit::render_and_present("],
+    );
 }
 
 /// The frame's fluid pass block: from its gate to the end of its draws.

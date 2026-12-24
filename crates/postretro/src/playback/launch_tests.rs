@@ -152,15 +152,15 @@ fn renderer_builds_its_surface_with_the_launch_present_mode() {
 #[test]
 fn a_cap_slider_move_marks_rows_where_the_frame_loop_applies_it() {
     // The slider's write-back is where its change lands.
-    let frame_loop = include_str!("../frame_loop/mod.rs");
-    let apply = frame_loop
+    let dev_panels = crate::frame_loop::source::file("dev_panels.rs");
+    let apply = dev_panels
         .find("session.level_streaming.apply_drain_cap_lever(&drain_cap);")
         .expect("the frame loop applies a moved slider");
-    let mark = frame_loop[apply..]
+    let mark = dev_panels[apply..]
         .find("crate::playback::ChangeKind::DrainCap")
         .expect("and marks the playback rows");
     assert!(mark < 200, "the mark sits beside the apply");
-    let guard = frame_loop[..apply]
+    let guard = dev_panels[..apply]
         .rfind("if drain_cap != drain_cap_before {")
         .unwrap();
     assert!(apply - guard < 120, "both only when the slider moved");

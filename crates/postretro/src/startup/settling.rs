@@ -779,7 +779,7 @@ mod tests {
     // pawn, never by a world-less one.
     #[test]
     fn host_reveal_lands_before_the_reveal_frames_world_poll() {
-        let frame = include_str!("../frame_loop/mod.rs");
+        let frame = crate::frame_loop::source::redraw_in_execution_order();
         let dispatch = frame.find("app.drive_boot_state_for_redraw(").unwrap();
         let world_poll = frame
             .find("frame_order::run_snapshot_apply_stage(")
@@ -843,9 +843,11 @@ mod tests {
 
         // A held stick is persistent, not suspended: the frame loop applies
         // no look on the reveal frame instead.
-        let frame = include_str!("../frame_loop/mod.rs");
-        assert!(frame.contains("let reveal_frame = app.boot_state == BootState::Settling;"));
-        assert!(frame.contains("let look = if ui_captures_gameplay || reveal_frame {"));
+        let redraw = crate::frame_loop::source::file("mod.rs");
+        assert!(redraw.contains("let reveal_frame = app.boot_state == BootState::Settling;"));
+        assert!(redraw.contains("input_stage::gameplay_input(app, &times, routing, reveal_frame)"));
+        let input = crate::frame_loop::source::file("input_stage.rs");
+        assert!(input.contains("let look = if ui_captures_gameplay || reveal_frame {"));
     }
 
     // Commands install queued for the reveal frame die with an

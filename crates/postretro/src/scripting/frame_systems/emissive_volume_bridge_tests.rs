@@ -374,13 +374,12 @@ fn the_frame_path_allocates_nothing() {
 fn the_frame_packs_emissive_volumes_between_the_drain_and_the_render() {
     // Whitespace is stripped from both sides so rustfmt line breaks never move
     // a needle out of reach.
-    let frame_loop: String = include_str!("../../frame_loop/mod.rs")
-        .chars()
-        .filter(|c| !c.is_whitespace())
-        .collect();
+    let stripped = |text: &str| -> String { text.chars().filter(|c| !c.is_whitespace()).collect() };
+    let frame_loop = stripped(&crate::frame_loop::source::redraw_in_execution_order());
+    let every_file = stripped(&crate::frame_loop::source::all());
     let at = |needle: &str| {
-        let needle: String = needle.chars().filter(|c| !c.is_whitespace()).collect();
-        assert_eq!(frame_loop.matches(&needle).count(), 1, "one `{needle}`");
+        let needle = stripped(needle);
+        assert_eq!(every_file.matches(&needle).count(), 1, "one `{needle}`");
         frame_loop.find(&needle).unwrap()
     };
     let drain = at("cpu_stages.scope(cpu_timing::FrameStage::ScriptDrain)");

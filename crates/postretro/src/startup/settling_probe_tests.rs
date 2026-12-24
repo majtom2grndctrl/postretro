@@ -64,7 +64,7 @@ fn the_reveal_frame_is_the_first_frame_that_drains_in_play() {
     assert!(reveal < held, "a revealing redraw prepares no held frame");
     let held_frame = include_str!("../app/world_less_frame.rs");
     assert!(held_frame.contains("settling: true,"));
-    let play = include_str!("../frame_loop/mod.rs");
+    let play = crate::frame_loop::source::all();
     assert!(play.contains("settling: false,"));
     assert!(!play.contains("settling: true"));
 }

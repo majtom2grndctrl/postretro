@@ -129,6 +129,27 @@ Record test counts. A filter matching nothing prints `0 passed` and exits `ok`.
 
 **Manual, owner or a windowed run:** a hot, overheated and charging weapon in first person, bloom included, since capture excludes the viewmodel; the rocket in flight with its light; reduced flashing on and off.
 
+## Results
+
+At `b54ccaa5d`, Windows, GTX 1660 Super, 2026-12-24.
+
+| Row | Result |
+|---|---|
+| 1, 2, 3: tests | Pass. Full suite with the capture feature, less the `postretro-cli` crate: 21,377 passed, 3 failed, 221 ignored. None of the three is this branch's: `smooth_specular_matches_the_frozen_pre_change_function` fails on `main`, and two `xtask` `mover_shot_gates` tests fail on mixed Windows path separators |
+| 2: `dx12_fxc`, `pipeline_budget` | Passed at `fe0be989a`, limits unedited. The `dx12_fxc` tests are ignored by default and were not rerun after |
+| 2: retired keys | Only the warning and its test |
+| 3: rocket | Limiter off, the swing is 0.864, within 0.01 of the old pulse. Limiter on, 0.792: about 8% softer |
+| 1–3: layering | Pass |
+| 4: capture | Looked at. Two warriors pulse out of phase. The shotgun and the rifle, posed as a player holds them, show their charge and heat |
+
+Preflight: fmt, clippy, the release check, the crate graph and both reducers pass. `postretro-cli`'s tests do not compile on Windows, on `main` as here.
+
+Changed while building:
+
+- A following light was first judged at strength 1. It is now judged at its glow's own peak, so no light is capped.
+- The charge demo moved from the pistol to the shotgun, and the heat demo from the SMG to the rifle. Almost none of the first pair's glow faces the player.
+
+Not verified: the manual rows below the acceptance table, a real host and client session, the Mac's AMD GPU, the Luau type checker, and `sdk-check`.
 ## Non-goals
 
 - Replicating heat, charge or cell to observers: the follow-up brief.

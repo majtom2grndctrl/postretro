@@ -101,7 +101,7 @@ impl<'a> Transaction<'a> {
     /// Renumber comments, read back every node the run changed from the text
     /// it prints, and check what the operations require. The tree this
     /// leaves is the one a parse of its whole text gives, each node under
-    /// the id the run knew it by; [`proved`] tests that before a write. A
+    /// the id the run knew it by; tests compare the two on every run. A
     /// failure is an internal error: nothing may be written.
     pub(crate) fn settle(mut self) -> Result<Document, String> {
         renumber(self.before, &mut self.doc);
@@ -144,8 +144,9 @@ fn wrong(what: &str) -> String {
     format!("internal error: the edited map {what}; nothing written")
 }
 
-/// The text of `doc`, proved to read back as `doc` holds it. Every write
-/// passes through here, whole, however little the run changed.
+/// The text of `doc`, proved to read back with the entities, keys, brushes
+/// and faces `doc` holds. Every write passes through here, whole, however
+/// little the run changed.
 pub(crate) fn proved(doc: &Document) -> Result<String, String> {
     let text = doc.print();
     let reparsed = Document::parse(text.clone())

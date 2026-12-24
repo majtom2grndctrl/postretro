@@ -15,9 +15,10 @@ impl Document {
         let last = self.entities.len().saturating_sub(1);
         for at in 0..self.entities.len() {
             let entity = &self.entities[at];
-            // Only a file's last line can lack its ending; an entity now
-            // follows it.
-            if at < last && !entity.close.ends_with('\n') {
+            // Only a file's last line can lack its ending; an entity, or the
+            // text a moved one left, now follows it.
+            let followed = at < last || !self.trailing.is_empty();
+            if followed && !entity.close.ends_with('\n') {
                 self.entities[at].edit().close.push_str(newline);
             }
             let entity = &mut self.entities[at];
@@ -64,10 +65,10 @@ fn reread_brush(
     if brush.block.is_parsed() {
         return Ok(read);
     }
-    let mut text = String::from("{\n");
+    let mut text = format!("{{{newline}");
     super::print::print_block(brush, newline, &mut text);
     corrupt(&mut text);
-    text.push_str("}\n");
+    text.push('}');
     let parsed = one_entity(text)?;
     let [block] = &parsed.brushes[..] else {
         return Err("has an unplanned brush count".to_string());

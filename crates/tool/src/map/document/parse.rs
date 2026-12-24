@@ -1,6 +1,6 @@
 //! Reading a map's text into its tree, every byte kept.
 //!
-//! See: context/lib/build_pipeline.md §Edit verbs
+//! See: context/lib/build_pipeline.md §Map editing
 
 use std::ops::Range;
 

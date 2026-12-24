@@ -27,9 +27,6 @@ pub(super) enum MapSource<'m> {
     File(Option<String>),
     /// The map as the recipe's lines so far left it.
     Standing(&'m Opening),
-    /// A map no line may read yet: a verb gets as far as its arguments take
-    /// it.
-    Unread,
 }
 
 impl<'m> Map<'m> {
@@ -55,10 +52,6 @@ impl<'m> Map<'m> {
     pub(super) fn open(&self) -> Result<&Opening, Refusal> {
         let path = match &self.source {
             MapSource::Standing(opening) => return Ok(opening),
-            MapSource::Unread => {
-                let unread = Failure::Refused("the map is not read yet".to_string());
-                return Err(Refusal::failure(None, unread));
-            }
             MapSource::File(path) => path.as_deref().expect("a verb names its map first"),
         };
         if self.read.get().is_none() {
@@ -82,10 +75,35 @@ pub(super) struct Opening {
     pub(super) new_faces: NewFaces,
     /// What the recipe's lines so far named; `None` outside a recipe.
     pub(super) names: Option<Bound>,
+    /// [`Opening::blank`]: stands for a map not read yet.
+    pub(super) unread: bool,
     sizes: Rc<OnceCell<TextureSizes>>,
 }
 
+/// A map that holds nothing.
+const BLANK: &str = "\
+// Game: Postretro
+// Format: Valve
+// entity 0
+{
+\"classname\" \"worldspawn\"
+}
+";
+
 impl Opening {
+    /// A map with no object in it, for a recipe's lines to be read against
+    /// before any runs: a verb gets as far as its words take it.
+    pub(super) fn blank() -> Self {
+        let document = Document::parse(BLANK.to_string()).expect("the blank map parses");
+        Self {
+            input: Input::of("", document),
+            new_faces: NewFaces::new(None),
+            names: Some(Bound::default()),
+            unread: true,
+            sizes: Rc::default(),
+        }
+    }
+
     /// The same map as one edit left it, for the next to read. New faces
     /// count the textures afresh, as a run on the written file would.
     pub(super) fn next(&self, document: Document, names: Option<Bound>) -> Self {
@@ -93,6 +111,7 @@ impl Opening {
             input: Input::of(&self.input.typed, document),
             new_faces: self.new_faces.afresh(),
             names,
+            unread: false,
             sizes: Rc::clone(&self.sizes),
         }
     }
@@ -140,6 +159,7 @@ pub(super) fn open(path: &str) -> Result<(Opened, Opening), Refusal> {
         input: Input::of(&typed, document),
         new_faces: NewFaces::new(project),
         names: None,
+        unread: false,
         sizes: Rc::default(),
     };
     Ok((opened, opening))

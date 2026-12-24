@@ -18,6 +18,10 @@ impl Document {
             }
             self.print_entity(entity, &mut out);
         }
+        // As above, for the text a moved entity left at the end.
+        if !self.trailing.is_empty() && !out.ends_with('\n') {
+            out.push_str(self.newline);
+        }
         out.push_str(&self.trailing);
         out
     }

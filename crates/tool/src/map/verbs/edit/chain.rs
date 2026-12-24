@@ -5,7 +5,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -17,7 +17,7 @@ use super::refs::{self, Judged};
 use super::session::Notes;
 use super::written::written_objects;
 use super::{Opening, Seams, light, names, refused, rides};
-use crate::map::document::{Entity, NodeId};
+use crate::map::document::{Brush, Document, Entity, NodeId};
 use crate::map::edit::new_face::Resolved;
 use crate::map::edit::proved;
 use crate::map::edit::report;
@@ -47,7 +47,7 @@ impl How {
 }
 
 /// The line of a recipe a step came from.
-pub(super) struct Line<'l> {
+pub(super) struct FromLine<'l> {
     pub(super) number: usize,
     /// The name it binds, and what it made.
     pub(super) binds: Option<(&'l str, Vec<NodeId>)>,
@@ -120,6 +120,7 @@ pub(super) struct Chain<'a> {
     notes: Vec<Said>,
     warnings: Vec<Said>,
     losses: Vec<refs::Loss>,
+    broken_lights: light::Broken,
     pieces: Lineage,
     copied: Lineage,
     face_reports: Vec<(Option<usize>, FaceReport)>,
@@ -135,6 +136,7 @@ impl<'a> Chain<'a> {
             notes: Vec::new(),
             warnings: Vec::new(),
             losses: Vec::new(),
+            broken_lights: light::Broken::default(),
             pieces: Lineage::default(),
             copied: Lineage::default(),
             face_reports: Vec::new(),
@@ -156,8 +158,12 @@ impl<'a> Chain<'a> {
     }
 
     /// Take the next edit's step, `line` of a recipe or a verb run alone.
-    pub(super) fn take(&mut self, line: Option<Line<'_>>, step: Step) {
+    pub(super) fn take(&mut self, line: Option<FromLine<'_>>, step: Step) {
         let number = line.as_ref().map(|line| line.number);
+        if let Some(number) = number {
+            let standing = self.last.as_ref().unwrap_or(self.first).document();
+            self.broken_lights.follow(standing, &step.doc, number);
+        }
         let names = self.standing().names.as_ref().map(|names| {
             let mut names = names::carried(names, &step.doc, &step.pieces);
             if let Some((name, made)) = line.and_then(|line| line.binds) {
@@ -223,7 +229,8 @@ impl<'a> Chain<'a> {
         );
         if problems.is_empty() {
             let describe = |entity: &Entity| described(index, &links, entity);
-            problems = light::check(first.document(), doc, describe, &mut notes);
+            let broken = &self.broken_lights;
+            problems = light::check(first.document(), doc, broken, describe, &mut notes);
         }
         if !problems.is_empty() {
             return Err(refused(input, &problems));
@@ -261,6 +268,10 @@ impl<'a> Chain<'a> {
                 lost_write::store(root, path, doc, written);
             }
         }
+        // A later line can remove or retexture what an earlier one made.
+        let made = textures_made(first.document(), doc);
+        self.new_faces
+            .retain(|(texture, _)| made.contains(texture.as_str()));
         self.new_faces
             .sort_by(|(one, _), (other, _)| one.cmp(other));
         let report = Report {
@@ -278,6 +289,23 @@ impl<'a> Chain<'a> {
         };
         Ok(report.output())
     }
+}
+
+/// The textures on the brushes `after` holds otherwise than `before` does.
+fn textures_made<'d>(before: &'d Document, after: &'d Document) -> HashSet<&'d str> {
+    let brushes = |document: &'d Document| {
+        let entities = document.entities.iter();
+        entities.flat_map(|entity| &entity.brushes)
+    };
+    let before: HashMap<NodeId, &Brush> = brushes(before).map(|brush| (brush.id, brush)).collect();
+    brushes(after)
+        .filter(|brush| {
+            let old = before.get(&brush.id);
+            !old.is_some_and(|old| brush.shares_block(old) || brush.same_faces(old))
+        })
+        .flat_map(|brush| &brush.faces)
+        .map(|face| face.surface.texture.as_str())
+        .collect()
 }
 
 fn read(opening: &Opening) -> Read<'_> {

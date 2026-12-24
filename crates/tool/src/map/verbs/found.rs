@@ -56,6 +56,7 @@ fn ambiguous(input: &Input, map: usize, index: &Index<'_>, ambiguous: Ambiguous)
         with_files: false,
         counts: Vec::new(),
         line: None,
+        midway: false,
     }
 }
 
@@ -233,6 +234,7 @@ pub(super) fn exactly_one(
             with_files: input.is_directory,
             counts: Vec::new(),
             line: None,
+            midway: false,
         });
     }
     Ok(())

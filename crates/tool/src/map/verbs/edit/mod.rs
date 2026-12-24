@@ -112,7 +112,7 @@ use std::path::PathBuf;
 use super::args::Args;
 use super::found::{exactly_one, find_all, read_words};
 use super::input::Input;
-use super::refusal::{Refusal, usage};
+use super::refusal::{NOTHING_WRITTEN, Refusal, usage};
 use crate::map::document::NodeId;
 use crate::map::editor::{self, Detector};
 use crate::map::index::Index;
@@ -220,6 +220,9 @@ pub(in crate::map::verbs) fn valued(verb: &str) -> &'static [&'static str] {
     }
 }
 
+/// The options whose value selects an object.
+const OPTION_TERMS: &[&str] = &["--resolve", "--into", "--cutter"];
+
 /// Run one edit verb.
 pub(in crate::map::verbs) fn execute(
     verb: &str,
@@ -303,7 +306,7 @@ pub(super) fn entity_node(index: &Index<'_>, object: ObjectId) -> Option<NodeId>
 
 /// A refusal naming each object's problem, one per line.
 pub(super) fn refused(input: &Input, problems: &[String]) -> Refusal {
-    let mut message = String::from("refused; nothing written");
+    let mut message = NOTHING_WRITTEN.to_string();
     for problem in problems {
         let _ = write!(message, "\n  {problem}");
     }

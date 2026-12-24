@@ -11,6 +11,7 @@ use crate::map::document::NodeId;
 use crate::map::index::Index;
 use crate::map::index::descriptor::{self, Address, shell_word};
 use crate::map::query;
+use crate::map::verbs::found::read_words;
 use crate::map::verbs::refusal::Refusal;
 
 /// One face of the map as read, and where the run finds it.
@@ -41,6 +42,7 @@ pub(super) fn select(
 ) -> Result<Vec<HeldFace>, Refusal> {
     let index = &session.index;
     let input = &session.opening.input;
+    read_words(input, std::slice::from_ref(index), terms)?;
     let regions: Vec<String> = terms
         .iter()
         .filter_map(|word| members_term(index, word).map(|members| (word, members)))

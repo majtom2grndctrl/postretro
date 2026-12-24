@@ -291,6 +291,45 @@ add light --origin 300,300,64 label=spare light=200 _falloff_range=128
     assert!(written.contains("\"label\" \"spare\"\n"), "{written:?}");
 }
 
+/// A value of many lines, rewritten, keeps the file's line endings, so the
+/// next line's new text takes them too.
+#[test]
+fn a_rewritten_value_of_many_lines_keeps_the_files_line_endings() {
+    let many = format!("\"tar\nget\" \"door x{}\"", " \n y".repeat(200));
+    let long = hall().replace("\"target\" \"door\"", &many);
+    assert_ne!(long, hall());
+    let long = long.replace('\n', "\r\n");
+    let recipe = "\
+set label:the_door name=gate --with-refs
+add light --origin 300,0,64 label=new light=300 _falloff_range=64
+";
+    let text = applied(&long, recipe);
+    assert_eq!(text, singly(&long, recipe));
+    assert!(text.contains("\"gate x"));
+    assert_eq!(text.matches('\n').count(), text.matches("\r\n").count());
+}
+
+/// The text before an entity stays where it was when the entity moves up,
+/// though the file's last line has no ending.
+#[test]
+fn text_left_at_the_end_starts_a_line_of_its_own() {
+    for left in ["\n", "// my lamp\n", "// my lamp\n\n"] {
+        let lamp = "{\n\"classname\" \"light\"\n\"origin\" \"300 0 64\"\n\"label\" \"last\"\n\
+                    \"light\" \"9\"\n\"_falloff_range\" \"64\"\n}";
+        let before = format!("{}{left}{lamp}", hall());
+        let recipe = "\
+group label:last --name g
+add light --origin 300,0,96 label=new light=300 _falloff_range=64
+clone group:g --linked --by 0,0,8
+";
+        assert_eq!(
+            applied(&before, recipe),
+            singly(&before, recipe),
+            "{left:?}"
+        );
+    }
+}
+
 #[test]
 fn suffixes_and_comments_follow_line_by_line() {
     // Two lights at one point tie; removing the first leaves the second
@@ -315,6 +354,17 @@ fn a_refusal_or_a_malformed_line_writes_nothing() {
             "nothing written; line 2 names",
         ],
     );
+    // Said once where the verb says it, and not of a line that never ran.
+    let said = |recipe: &str, code: i32| {
+        let output = Bench::new(&hall()).apply(recipe, &[]);
+        assert_eq!(output.code, code, "{output:?}");
+        output.stderr
+    };
+    let own = said("set label:bulb _falloff_rnge=5", 1);
+    assert_eq!(own.matches("nothing written").count(), 1, "{own}");
+    assert!(own.contains("  line 1 names objects"), "{own}");
+    let unread = said("find label:lever", 1);
+    assert!(!unread.contains("names objects"), "{unread}");
     stopped(
         &hall(),
         &format!("remove label:nobody\n{good}move label:lever\n"),
@@ -403,6 +453,58 @@ fn references_are_judged_on_the_last_map() {
     );
 }
 
+/// A reference a later line made to a name the recipe took is one more it
+/// leaves dangling, though it is none the taking broke.
+#[test]
+fn a_reference_made_to_a_name_a_line_took_refuses() {
+    let rename = "set label:the_door name=gate\n";
+    let bare = "unset label:lever target\n";
+    let named = "set label:lever target=door";
+    refused(
+        &hall(),
+        &format!("{rename}{bare}set label:lever landmark=door --undeclared"),
+        &[
+            "line 1: renaming `door` to `gate` on label:the_door",
+            "a later line made label:lever: landmark = door",
+        ],
+    );
+    refused(
+        &hall(),
+        &format!(
+            "{rename}remove label:lever\nadd mod_trigger --origin 256,0,0 label=lever target=door"
+        ),
+        &["line 1: renaming `door` to `gate`", "= door"],
+    );
+    // Nothing named it when it went, the last time it went: the reference is
+    // the author's own.
+    applied(&hall(), &format!("{bare}{rename}{named}"));
+    applied(
+        &hall(),
+        &format!("{rename}set label:the_door name=door\n{bare}{rename}{named}"),
+    );
+    // An owner another line relabelled is named as the map on disk has it.
+    refused(
+        &hall(),
+        "set label:the_door label=x\nset label:x name=gate",
+        &["line 2: renaming `door` to `gate` on label:the_door"],
+    );
+}
+
+#[test]
+fn what_later_lines_undo_is_not_told() {
+    let bench = Bench::new(&hall());
+    let back = "set label:the_door name=gate\nset label:the_door name=door\n";
+    let made = "b = brush box 64,64,0..96,96,32 --texture zz/plain\nremove @b\n";
+    let named = "add mod_trigger --origin 0,0,300 target=door\n";
+    let output = bench.apply(&format!("{back}{named}{made}"), &[]);
+    ok(&output);
+    for said in ["left ", "new faces", "zz/plain"] {
+        assert!(!output.stdout.contains(said), "{}", output.stdout);
+    }
+    let kept = bench.apply(made.lines().next().expect("a line"), &[]);
+    assert!(kept.stdout.contains("zz/plain: scale"), "{}", kept.stdout);
+}
+
 #[test]
 fn a_reference_the_author_left_dangling_does_not_refuse() {
     let dangling = hall().replace("\"target\" \"door\"", "\"target\" \"attic\"");
@@ -421,7 +523,19 @@ fn lights_are_judged_on_the_last_map() {
     refused(
         &hall(),
         &format!("{add}set label:lever message=hi"),
-        &["the compiler refuses this light"],
+        &["line 1: ", "the compiler refuses this light"],
+    );
+    // The line that broke it answers for it, not a later one that touched it.
+    refused(
+        &hall(),
+        "set label:bulb light=250\nunset label:bulb _falloff_range\nset label:bulb light=200",
+        &["line 2: label:bulb: the compiler refuses this light"],
+    );
+    // One that mends a fault and makes another answers for that one.
+    refused(
+        &hall(),
+        "unset label:bulb _falloff_range\nset label:bulb _falloff_range=0",
+        &["line 2: label:bulb: the compiler refuses this light"],
     );
 }
 
@@ -491,6 +605,49 @@ fn a_name_holds_the_pieces_of_what_a_line_cut() {
         hall().matches("// brush").count()
     );
     assert_eq!(gone, hall());
+}
+
+/// A group whose brush is cut stays the name's, with its pieces inside; one
+/// cut alone gives the name its pieces.
+#[test]
+fn a_row_of_groups_keeps_its_name_through_cuts() {
+    let cut = format!("{ROW}clip 'brush[0,64,0..16,80,16]' z=8 --keep both\n");
+    assert_eq!(
+        names(&hall(), &cut)["row"],
+        serde_json::json!(["group#2", "group#3", "group#4"])
+    );
+    let moved = applied(&hall(), &format!("{cut}move @row 0,0,64\nremove @row"));
+    assert_eq!(moved, hall());
+}
+
+/// What a turn leaves can be cut, moved and removed by later lines, by the
+/// descriptor it then has or by name.
+#[test]
+fn later_lines_work_on_what_a_line_turned() {
+    let slab = "slab = brush box 64,64,0..128,96,32 --texture metal/plate\n";
+    for (turn, brush) in [
+        (
+            "rotate @slab 90 --about 96,80,16",
+            "brush[80,48,0..112,112,32]",
+        ),
+        ("rotate @slab 180 --about 96,80,16", "@slab"),
+        ("mirror @slab x --about 200", "brush[272,64,0..336,96,32]"),
+    ] {
+        let recipe = format!(
+            "{slab}{turn}\nclip '{brush}' z=16 --keep both\nmove @slab 0,0,8\nset label:lever message=hi\n"
+        );
+        let text = applied(&hall(), &recipe);
+        assert_eq!(
+            text.matches("// brush").count(),
+            hall().matches("// brush").count() + 2,
+            "{turn}"
+        );
+        let gone = applied(
+            &hall(),
+            &format!("{recipe}remove @slab\nunset label:lever message"),
+        );
+        assert_eq!(gone, hall(), "{turn}");
+    }
 }
 
 #[test]
@@ -645,6 +802,14 @@ fn a_lights_mover_is_reported_once_or_not_at_all() {
     assert_eq!(told.matches("now rides").count(), 1, "{told}");
     let undone = notes(&format!("{ride}\nungroup group:lift"));
     assert_eq!(undone.matches("rides").count(), 0, "{undone}");
+    // A copy of a copy rides the copy of its own mover, whatever became of
+    // the copy between.
+    let copies = notes(&format!(
+        "{ride}\none = clone group:lift --by 0,0,512\nset @one/class:kinematic_mover name=door1\n\
+         two = clone @one --by 0,0,512\nset @two/class:kinematic_mover name=door2\n\
+         unset @one/class:light_dynamic label\nset @one/class:light_dynamic carrier=door"
+    ));
+    assert!(!copies.contains("door2"), "{copies}");
 }
 
 #[test]
@@ -670,7 +835,7 @@ fn an_empty_recipe_writes_nothing_and_one_record_covers_a_recipe() {
 #[test]
 fn a_map_changed_on_disk_during_the_run_is_not_written() {
     use crate::map::editor::Detection;
-    use crate::map::verbs::edit::chain::{Chain, How, Line};
+    use crate::map::verbs::edit::chain::{Chain, FromLine, How};
     use crate::map::verbs::edit::opening::{Map, MapSource, open};
     use crate::map::verbs::edit::tests::Fixed;
     use crate::map::verbs::edit::{Seams, plan};
@@ -685,7 +850,7 @@ fn a_map_changed_on_disk_during_the_run_is_not_written() {
         let (step, _) = session.close().ok().expect("it closes");
         let number = line.number;
         chain.take(
-            Some(Line {
+            Some(FromLine {
                 number,
                 binds: None,
             }),
@@ -703,7 +868,10 @@ fn a_map_changed_on_disk_during_the_run_is_not_written() {
         dry_run: false,
         json: false,
     };
-    assert!(chain.finish(&opened, &how, &seams).is_err());
+    let refusal = chain.finish(&opened, &how, &seams).err();
+    let output = refusal.expect("it refuses").output(false);
+    assert_eq!(output.code, 1, "{output:?}");
+    assert!(output.stderr.contains("changed on disk"), "{output:?}");
     assert_eq!(bench.text(), theirs);
 }
 

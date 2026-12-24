@@ -1,7 +1,8 @@
 //! What ends one edit: `--resolve`, then the checks no single operation can
 //! make and no later line of a recipe can repair (the region names, faces no
-//! map can hold, the linked groups), then the text, read back and proved.
-//! What a later line can repair, `chain` judges once.
+//! map can hold, the linked groups), then each node it changed, read back.
+//! What a later line can repair `chain` judges once, on the last map, and
+//! it proves the whole text there before the write.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 

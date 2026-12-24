@@ -47,6 +47,14 @@ pub(super) fn read(index: &Index<'_>, word: &str) -> Option<Result<Term, Fault>>
     if !is_name(name) {
         return None;
     }
+    if index.unread {
+        // A line before this one may bind it, to anything.
+        let read = match rest.strip_prefix('/') {
+            Some(term) => inner(index, word, term).map(drop),
+            None => Ok(()),
+        };
+        return Some(read.map(|()| Term::Bound(Vec::new())).map_err(Fault::from));
+    }
     let Some(held) = names.get(name) else {
         return Some(Err(Fault::Refused(format!(
             "no line before this one binds `{name}`, as `{name} = <verb> \u{2026}` does"
@@ -82,16 +90,18 @@ fn scoped(
             list(index, held)
         )));
     };
-    let printed = |text: &str| {
-        let objects = index.printed(text);
-        (!objects.is_empty()).then_some(objects)
-    };
-    let malformed = || Malformed(format!("`{word}` is not a descriptor or selection term"));
     Ok(Term::Scoped {
         scope: Scope::Held(*group),
         typed: word[..word.len() - rest.len()].to_string(),
-        inner: Box::new(term::read(rest, &printed).map_err(|_| malformed())?),
+        inner: Box::new(inner(index, word, rest)?),
     })
+}
+
+/// The term `rest` that `word` ends in, after its `@name/`.
+fn inner(index: &Index<'_>, word: &str, rest: &str) -> Result<Term, Malformed> {
+    // The error names the word as typed, scope and all.
+    term::read(rest, &|text| index.prints(text))
+        .map_err(|_| Malformed(format!("`{word}` is not a descriptor or selection term")))
 }
 
 /// `@name:<normal>`: that face of each brush `@name` holds.

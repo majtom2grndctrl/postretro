@@ -10,7 +10,7 @@ mod recipe_tests;
 #[cfg(test)]
 mod tests;
 
-use super::chain::{Chain, How, Line};
+use super::chain::{Chain, FromLine, How};
 use super::opening::{Map, MapSource};
 use super::{Seams, open, plan};
 use crate::map::output::{Failure, Output};
@@ -29,7 +29,7 @@ pub(super) fn apply(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let mut chain = Chain::new(&opening);
     for line in &recipe {
         let number = line.number;
-        let refuse = |refusal: Refusal| refusal.on_line(number);
+        let refuse = |refusal: Refusal| refusal.midway(number);
         let (step, made) = {
             let map = Map::of(MapSource::Standing(chain.standing()));
             let session = plan(&line.verb, &line.args, &map).map_err(refuse)?;
@@ -49,7 +49,7 @@ pub(super) fn apply(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
             let refusal = Refusal::failure(Some(map.clone()), Failure::Refused(message));
             return Err(refuse(refusal));
         }
-        chain.take(Some(Line { number, binds }), step);
+        chain.take(Some(FromLine { number, binds }), step);
     }
     chain.finish(&opened, &How::of(args), seams)
 }

@@ -104,10 +104,63 @@ fn a_line_is_an_edit_verb_without_its_map() {
 
 #[test]
 fn bad_arguments_are_malformed_before_any_line_runs() {
-    malformed("set a b=c\nmove a", 2, "move");
+    malformed("set label:a b=c\nmove label:a", 2, "move");
     malformed("brush ball 0,0,0..8,8,8 --texture a", 1, "ball");
-    malformed("face set a offset=x", 1, "offset");
-    malformed("set a b=c\nadd", 2, "add needs");
+    malformed("face set label:a offset=x", 1, "offset");
+    malformed("set label:a b=c\nadd", 2, "add needs");
+}
+
+/// A term no map could spell, wherever a line holds it. One that a class of
+/// the map's own may spell waits for the map.
+#[test]
+fn a_term_no_map_can_print_is_malformed_before_any_line_runs() {
+    for line in [
+        "remove bounds:1,2",
+        "remove kind:lamp",
+        "remove @2x",
+        "remove lever",
+        "remove light@1,2",
+        "remove group#1/kind:lamp",
+        "face copy label:a:+z kind:lamp",
+        "put label:lever --into bounds:1",
+        "add light --origin 0,0,0 --into kind:lamp",
+        "carve label:a --cutter bounds:1,2",
+        "set label:lever a=b --resolve kind:lamp",
+        // Beside a word that only a line, or the map, can tell about.
+        "remove @lamp kind:lamp",
+        "remove @lamp/kind:lamp",
+        "brush box 0,0,0..8,8,8 --texture a --into @hall/kind:lamp",
+        "remove 'mod/lamp@1,2,3' kind:lamp",
+        "add func_wall 'mod/a[0,0,0..1,1,1]' kind:lamp",
+        // Beside a fault of the edit's own.
+        "retexture region:R kind:lamp a",
+        "face set region:R kind:lamp offset=1,1",
+        "set kind:lamp origin=1,2,3",
+        "unset kind:lamp classname",
+        "remove 'brush[0,0,0..1,1,1]lamp'",
+        "remove 'brush[0,0,0..1,1,1]:+q'",
+    ] {
+        malformed(
+            &format!("remove label:nobody\n{line}"),
+            2,
+            "is not a descriptor or selection term",
+        );
+    }
+    for line in [
+        "remove 'mod/lamp@1,2,3' 'mod/door[0,0,0..8,8,8]~2'",
+        "remove @lamp/kind:brush @lamp @lamp:+z '@lamp/mod/lamp@1,2,3'",
+    ] {
+        assert_eq!(read(line).len(), 1);
+    }
+}
+
+#[test]
+fn a_malformed_line_stops_the_run_before_one_no_recipe_takes() {
+    let text = "find label:lever\na = group --name x\na = group --name y\nmove a";
+    let (line, is_malformed, _) = fault(text);
+    assert_eq!((line, is_malformed), (4, true));
+    let (line, is_malformed, _) = fault(text.rsplit_once('\n').expect("four lines").0);
+    assert_eq!((line, is_malformed), (1, false));
 }
 
 #[test]
@@ -120,7 +173,7 @@ fn verbs_that_write_or_read_elsewhere_refuse_and_say_to_run_alone() {
         "leaks",
         "apply",
     ] {
-        let (line, is_malformed, message) = fault(&format!("set a b=c\n{verb} x"));
+        let (line, is_malformed, message) = fault(&format!("set label:a b=c\n{verb} x"));
         assert_eq!((line, is_malformed), (2, false), "{message}");
         assert!(message.contains("run it alone"), "{message}");
     }

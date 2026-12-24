@@ -15,7 +15,7 @@ use crate::map::view::{ObjectId, View};
 
 /// One line per change of mover, naming every light it holds for. A light
 /// the run added rode nothing before, unless it is a copy, by `copied`,
-/// riding the copy of what its source rode, or rides now.
+/// riding the copy of what a source of it rode, or rides now.
 pub(super) fn changes(before: &Index<'_>, after: &Index<'_>, copied: &Lineage) -> Vec<String> {
     let read: HashMap<NodeId, usize> = nodes(&before.view).map(|(at, id)| (id, at)).collect();
     let rode: HashMap<usize, usize> = carried_lights(&before.view)
@@ -43,8 +43,10 @@ pub(super) fn changes(before: &Index<'_>, after: &Index<'_>, copied: &Lineage) -
         }
     }
     let follows = |light: NodeId, mover: NodeId| {
-        let of_source = copied.sources(light).find_map(|source| movers.get(&source));
-        of_source.is_some_and(|movers| copied.sources(mover).any(|source| movers.contains(&source)))
+        copied
+            .sources(light)
+            .filter_map(|source| movers.get(&source))
+            .any(|movers| copied.sources(mover).any(|source| movers.contains(&source)))
     };
     // By what it says before and after the lights, in the order they come.
     let mut lines: Vec<(Change, Vec<usize>)> = Vec::new();

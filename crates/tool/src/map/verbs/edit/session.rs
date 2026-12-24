@@ -23,7 +23,7 @@ use crate::map::view::{ObjectId, View};
 
 /// One edit run: the map as read and its index, the working tree, the
 /// locked regions, and what the run has to say so far.
-pub(in crate::map::verbs) struct Session<'a> {
+pub(super) struct Session<'a> {
     pub(super) opening: &'a Opening,
     /// The map as read; every selection resolves against it.
     pub(super) index: Index<'a>,
@@ -55,6 +55,7 @@ impl<'a> Session<'a> {
         let document = &opening.input.maps[0].document;
         let mut index = Index::build(document);
         index.bound = opening.names.as_ref();
+        index.unread = opening.unread;
         let locks = Locks::of(&index);
         let links = Links::of(&index.view, |object| {
             shell_word(index.descriptor(object)).into_owned()
@@ -278,7 +279,7 @@ pub(super) fn inside_lock(object: &str, stands: &str, hit: &Hit) -> String {
 
 /// What a run says besides its changes.
 #[derive(Default)]
-pub(in crate::map::verbs) struct Notes {
+pub(super) struct Notes {
     /// Facts about the edit, such as a rounding.
     pub(super) notes: Vec<String>,
     /// Things the author may want to know before going on, without the
@@ -297,7 +298,7 @@ impl Notes {
 }
 
 /// Flags every edit verb reads for itself, one line of a recipe included.
-pub(in crate::map::verbs) struct Common {
+pub(super) struct Common {
     /// Edit objects inside locked regions, flagging each.
     pub(super) force_lock: bool,
     /// Rewrite the map references a rename leaves.

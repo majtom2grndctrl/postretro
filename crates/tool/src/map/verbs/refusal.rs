@@ -23,7 +23,12 @@ pub(crate) struct Refusal {
     pub(super) counts: Vec<(String, usize)>,
     /// The line of a recipe that did not run.
     pub(super) line: Option<NonZeroUsize>,
+    /// Whether that line was at work on the map the lines above it left.
+    pub(super) midway: bool,
 }
+
+/// How a refusal over a verb's own problems opens.
+pub(crate) const NOTHING_WRITTEN: &str = "refused; nothing written";
 
 impl Refusal {
     pub(crate) fn failure(file: Option<String>, failure: Failure) -> Self {
@@ -34,6 +39,7 @@ impl Refusal {
             with_files: false,
             counts: Vec::new(),
             line: None,
+            midway: false,
         }
     }
 
@@ -46,12 +52,11 @@ impl Refusal {
         self
     }
 
-    /// What is wrong with the command line, or with the text of a file; else
-    /// `None`.
-    pub(crate) fn input_fault(&self) -> Option<&str> {
-        match &self.failure {
-            Failure::Usage(message) | Failure::Input(message) => Some(message),
-            Failure::Refused(_) => None,
+    /// The same, from line `number` at work on the map the lines above left.
+    pub(crate) fn midway(self, number: usize) -> Self {
+        Self {
+            midway: true,
+            ..self.on_line(number)
         }
     }
 
@@ -89,10 +94,18 @@ impl Refusal {
                 let _ = writeln!(output.stderr, "  {descriptor}");
             }
         }
-        if let (Some(line), Failure::Refused(_)) = (self.line, &self.failure) {
+        if let (true, Some(line), Failure::Refused(message)) =
+            (self.midway, self.line, &self.failure)
+        {
+            let opening = format!("line {line}: {NOTHING_WRITTEN}");
+            let unwritten = if message.starts_with(&opening) {
+                ""
+            } else {
+                "nothing written; "
+            };
             let _ = writeln!(
                 output.stderr,
-                "  nothing written; line {line} names objects as the lines before it left them"
+                "  {unwritten}line {line} names objects as the lines before it left them"
             );
         }
         if json {

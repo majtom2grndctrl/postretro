@@ -17,7 +17,7 @@ use super::faces::{self, HeldFace};
 use super::{Map, Session, refused};
 use crate::map::verbs::args::Args;
 use crate::map::verbs::json::{Fields, Json};
-use crate::map::verbs::refusal::{Refusal, usage};
+use crate::map::verbs::refusal::{NOTHING_WRITTEN, Refusal, usage};
 
 pub(super) fn retexture<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal> {
     let mut terms = args.positionals.clone();
@@ -158,7 +158,7 @@ pub(super) fn selection_problems(refusal: Refusal) -> Result<Vec<String>, Refusa
 /// it; `None` for any other refusal.
 pub(super) fn listed_problems(refusal: &Refusal) -> Option<Vec<String>> {
     let message = refusal.as_problem()?;
-    let listed = message.strip_prefix("refused; nothing written")?;
+    let listed = message.strip_prefix(NOTHING_WRITTEN)?;
     Some(
         listed
             .split("\n  ")

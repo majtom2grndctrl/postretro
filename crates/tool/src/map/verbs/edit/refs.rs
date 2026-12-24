@@ -8,7 +8,7 @@
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -92,8 +92,8 @@ pub(super) struct Loss {
     /// The line of a recipe that lost it.
     pub(super) line: Option<usize>,
     token: String,
-    /// The entities that lost it, as the edit read them.
-    owners: Vec<String>,
+    /// The entities that lost it, each as the edit read it.
+    owners: Vec<(NodeId, String)>,
     /// The one new name every owner took, for a rename.
     renamed_to: Option<String>,
     with_refs: bool,
@@ -119,6 +119,15 @@ fn matches<'d>(document: &'d Document, token: &str) -> (Vec<Match<'d>>, Vec<Matc
     matches
         .filter(|held| holds_token(held.value, token))
         .partition(|held| is_reference(held.entity, held.key))
+}
+
+/// The entities of `document` that answer to `token`.
+fn carriers(document: &Document, token: &str) -> BTreeSet<NodeId> {
+    let entities = document.entities.iter();
+    entities
+        .filter(|entity| carries(entity, token))
+        .map(|entity| entity.id)
+        .collect()
 }
 
 fn carrier<'d>(document: &'d Document, token: &str) -> Option<&'d Entity> {
@@ -167,7 +176,7 @@ pub(super) fn losses(session: &mut Session<'_>) -> Vec<Loss> {
         let known = losses.iter_mut().find(|loss| loss.token == change.old);
         match known {
             Some(loss) => {
-                loss.owners.push(owner);
+                loss.owners.push((change.entity, owner));
                 if loss.renamed_to != change.new {
                     loss.renamed_to = None;
                 }
@@ -175,7 +184,7 @@ pub(super) fn losses(session: &mut Session<'_>) -> Vec<Loss> {
             None => losses.push(Loss {
                 line: None,
                 token: change.old,
-                owners: vec![owner],
+                owners: vec![(change.entity, owner)],
                 renamed_to: change.new,
                 with_refs: session.common.with_refs,
                 broken: Vec::new(),
@@ -223,10 +232,11 @@ pub(super) struct Judged<'j> {
     pub(super) copied: &'j Lineage,
 }
 
-/// Judge the last map: the problem of each edit whose broken references it
-/// still holds, with a note on every other value that holds a lost token and
-/// a warning for each script that names one nothing carries. A reference
-/// that named nothing in the first map either is the author's, and passes.
+/// Judge the last map: for each token its last loss left named and nothing
+/// carries now, a problem over the references to it, with a note on every
+/// other value that holds a lost token and a warning for each script that
+/// names one nothing carries. A reference that named nothing in the first
+/// map either is the author's, and passes.
 pub(super) fn judge(judged: &Judged<'_>, notes: &mut Notes) -> Vec<String> {
     let Judged {
         before,
@@ -263,6 +273,11 @@ pub(super) fn judge(judged: &Judged<'_>, notes: &mut Notes) -> Vec<String> {
     let first = before.view.document;
     let first_by_id = first.entities_by_id();
     for token in tokens {
+        // What carried it at the start carries it again: nothing was lost.
+        let carried = carriers(first, token);
+        if !carried.is_empty() && carried == carriers(after.view.document, token) {
+            continue;
+        }
         let (references, others) = matches(after.view.document, token);
         // A classname is never a name; one line says how many matched.
         let classnames = others.iter().filter(|m| m.key == "classname").count();
@@ -286,55 +301,77 @@ pub(super) fn judge(judged: &Judged<'_>, notes: &mut Notes) -> Vec<String> {
             }
             continue;
         }
-        let of_token = || losses.iter().enumerate().filter(|(_, l)| l.token == token);
-        let mut owners: Vec<&str> = Vec::new();
-        for owner in of_token().flat_map(|(_, loss)| &loss.owners) {
-            if !owners.contains(&owner.as_str()) {
-                owners.push(owner);
+        // As the first map's agent knows them, where it held them.
+        let owners = |lost: &mut dyn Iterator<Item = &Loss>| {
+            let mut named: Vec<String> = Vec::new();
+            for (id, then) in lost.flat_map(|loss| &loss.owners) {
+                let read = before_objects.get(id);
+                let owner = read.map_or_else(
+                    || then.clone(),
+                    |&object| before.shell_descriptor(object).into_owned(),
+                );
+                if !named.contains(&owner) {
+                    named.push(owner);
+                }
             }
-        }
+            named.join(", ")
+        };
         for row in &script_matches(&scripts, token) {
             notes.warnings.push(format!(
                 "warning: script {} still names `{token}`, which {} no longer carries",
                 script_line(row),
-                owners.join(", ")
+                owners(&mut losses.iter().filter(|loss| loss.token == token))
             ));
         }
-        let dangled = carrier(first, token).is_none();
-        let mut left: Vec<&Match<'_>> = references
-            .iter()
-            .filter(|m| {
-                let read = first_by_id.get(m.entity.id);
-                let read = read.and_then(|entity| entity.property(m.key));
-                !(dangled && read.is_some_and(|value| holds_token(value, token)))
-            })
-            .collect();
-        // The last edit to break a reference answers for it.
-        let losses: Vec<_> = of_token().collect();
-        for (place, loss) in losses.into_iter().rev() {
-            let broke = |m: &&Match<'_>| {
-                let held = std::iter::once(m.entity.id).chain(judged.copied.sources(m.entity.id));
-                held.into_iter().any(|id| {
-                    let mut broken = loss.broken.iter();
-                    broken.any(|(entity, key)| *entity == id && key == m.key)
-                })
-            };
-            let (broken, rest) = left.into_iter().partition::<Vec<_>, _>(broke);
-            left = rest;
-            if !broken.is_empty() {
-                let lines: Vec<String> = broken.into_iter().map(&line).collect();
-                problems.push((place, loss.problem(&lines)));
+        // The edit that took it off the last entity to carry it answers for
+        // what still names it, and for what a later line made name it. Where
+        // that edit left nothing naming it, a reference made since is the
+        // author's, as in runs alone.
+        let mut lost = losses.iter().enumerate().rev();
+        let last = lost.find(|(_, loss)| loss.token == token);
+        let Some((place, loss)) = last.filter(|(_, loss)| !loss.broken.is_empty()) else {
+            continue;
+        };
+        let mut left = Left::default();
+        for m in &references {
+            let read = first_by_id.get(m.entity.id);
+            let read = read.and_then(|entity| entity.property(m.key));
+            if carried.is_empty() && read.is_some_and(|value| holds_token(value, token)) {
+                continue;
             }
+            let id = m.entity.id;
+            let held: Vec<NodeId> = std::iter::once(id)
+                .chain(judged.copied.sources(id))
+                .collect();
+            let mut broken = loss.broken.iter();
+            if broken.any(|(entity, key)| held.contains(entity) && key == m.key) {
+                left.broken.push(line(m));
+            } else {
+                left.made.push(line(m));
+            }
+        }
+        if !(left.broken.is_empty() && left.made.is_empty()) {
+            let owners = owners(&mut std::iter::once(loss));
+            problems.push((place, loss.problem(&owners, &left)));
         }
     }
     problems.sort_by_key(|(place, _)| *place);
     problems.into_iter().map(|(_, problem)| problem).collect()
 }
 
+/// References to a token nothing carries, each a line of the refusal.
+#[derive(Default)]
+struct Left {
+    /// Those the loss broke.
+    broken: Vec<String>,
+    /// Those a later line made.
+    made: Vec<String>,
+}
+
 impl Loss {
-    /// The refusal over `references`, each a line of its own.
-    fn problem(&self, references: &[String]) -> String {
-        let (token, owners) = (&self.token, self.owners.join(", "));
+    /// The refusal over what `left` lists.
+    fn problem(&self, owners: &str, left: &Left) -> String {
+        let token = &self.token;
         let mut problem = match self.line {
             Some(line) => format!("line {line}: "),
             None => String::new(),
@@ -349,14 +386,23 @@ impl Loss {
                 "{owners} no longer carries `{token}`, and map references still name it"
             ),
         };
-        for reference in references {
+        for reference in left.broken.iter().chain(&left.made) {
             let _ = write!(problem, "\n    {reference}");
         }
-        problem.push_str(match (&self.renamed_to, self.with_refs) {
-            (Some(_), _) => "\n    pass --with-refs to rewrite them",
-            (None, true) => "\n    --with-refs rewrites a rename's references, never a drop's",
-            (None, false) => "\n    change or remove them in the same run, or keep the name",
-        });
+        if !left.broken.is_empty() {
+            problem.push_str(match (&self.renamed_to, self.with_refs) {
+                (Some(_), _) => "\n    pass --with-refs to rewrite them",
+                (None, true) => "\n    --with-refs rewrites a rename's references, never a drop's",
+                (None, false) => "\n    change or remove them in the same run, or keep the name",
+            });
+        }
+        if !left.made.is_empty() {
+            let _ = write!(
+                problem,
+                "\n    a later line made {}: name there what the map still holds",
+                left.made.join(", ")
+            );
+        }
         problem
     }
 }

@@ -22,17 +22,19 @@ RECIPE:
     move @row 0,0,16
   Words are split and quoted as a shell splits them, and a word starting
   with # opens a comment. A recipe has no shell behind it: no variables,
-  loops or line continuations, and an unquoted $ ` ; & | < > ( or ) is
-  malformed. Put such text in single quotes.
+  loops or line continuations. An unquoted ; & | < > ( or ), and a $ or `
+  outside single quotes, is malformed. Put such text in single quotes.
 
 NAMES:
   <name> = <verb> …  binds what the line adds: a letter, then letters,
-             digits or _, once a recipe. A group stands for what it holds
+             digits or _, once a recipe. A line that adds a group binds the
+             group, not its members
   @<name>    selects all the name holds, with no --all. A brush a later
              line cuts gives way to its pieces, and a removed object leaves
              the name; one that holds nothing refuses
   @<name>/<term>
-             the term's objects inside the one group the name holds
+             the term's objects inside the one group the name holds, as in
+             @lamp/kind:brush
   @<name>:<face>
              that face of each brush the name holds, as in @plate:+z
 
@@ -54,8 +56,11 @@ OPTIONS:
 
 The report compares the map as it was with the map as the last line left it,
 and starts a line's own note, warning or face count with its number. --json
-also gives, under names, the descriptors each name holds at the end, and a
-failure's line in error.line. TrenchBroom does not reload a map changed on
+also gives, under names, the descriptors each name holds at the end, and the
+line a failure stopped on in error.line. A refusal names objects as the lines
+above its line left them. One of the two last tests has no error.line: it
+begins each problem with the line behind it, and names objects as the map
+holds them now. TrenchBroom does not reload a map changed on
 disk: reopen it there before saving, or that save undoes the edit.
 
 EXIT STATUS:

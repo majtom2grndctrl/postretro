@@ -76,15 +76,11 @@ pub(crate) fn words<S: AsRef<str>>(typed: &[S]) -> Vec<Word> {
 /// What a map prints `text` for, when it prints it.
 pub(super) type Printed<'p> = &'p dyn Fn(&str) -> Option<Vec<ObjectId>>;
 
-/// The first word no map in `indices` reads, by printed text or grammar:
-/// exit status 2.
+/// The first word at fault: one no map in `indices` reads, by printed text
+/// or grammar (exit status 2), or a recipe's `@name` that holds nothing the
+/// word can stand for (exit status 1).
 pub(crate) fn check(words: &[Word], indices: &[Index<'_>]) -> Result<(), Fault> {
-    let printed = |text: &str| {
-        indices
-            .iter()
-            .any(|index| !index.printed(text).is_empty())
-            .then(Vec::<ObjectId>::new)
-    };
+    let printed = |text: &str| indices.iter().find_map(|index| index.prints(text));
     for word in words {
         // A recipe runs on one map.
         match indices
@@ -105,10 +101,7 @@ pub(crate) fn check(words: &[Word], indices: &[Index<'_>]) -> Result<(), Fault> 
 /// the grammar cannot parse included. A word only another map reads names
 /// nothing here.
 pub(crate) fn terms(index: &Index<'_>, words: &[Word]) -> Vec<Term> {
-    let printed = |text: &str| {
-        let objects = index.printed(text);
-        (!objects.is_empty()).then_some(objects)
-    };
+    let printed = |text: &str| index.prints(text);
     words
         .iter()
         .map(|word| {

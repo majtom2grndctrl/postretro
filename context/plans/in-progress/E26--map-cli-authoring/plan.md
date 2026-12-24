@@ -52,10 +52,10 @@ The brief's two open questions belong to phase 4. Settled here, each inside a De
 
 Release builds, 4-core cloud container. The recipe is 200 mixed lines: boxes, a clip, a push, lights, `set`, `retexture`, `group`, `move`, `clone`. "Before" is `28e0a0cdd`.
 
-| Map | Brushes | Before | Now | Same lines singly, now | Peak memory, before / now |
+| Map | Brushes | Before | Now | Same lines singly, now | Peak memory: before / now / singly |
 |---|---|---|---|---|---|
-| `stress-env-volumes`, the largest dev map | 2,608 | 21 s | 1.0 s | not timed again; 69 s before | 119 MB / 64 MB |
-| Stress fixture | 69,066 | 389 s | 29 s | about 14 minutes, from 10 lines in 43 s | 1,975 MB / 967 MB |
+| `stress-env-volumes`, the largest dev map | 2,608 | 21 s | 1.0 s | 48 s | 119 MB / 64 MB / 66 MB |
+| Stress fixture | 69,066 | 389 s | 29 s | about 14 minutes, from 10 lines in 43 s | 1,975 MB / 967 MB / 964 MB |
 
 Before, a line read, copied and indexed the whole map again: about 1.9 s on the fixture. The owner chose to share what a line did not change (2026-12-24), over keeping it as it was and over planning every verb against one live tree.
 
@@ -75,55 +75,66 @@ Done before task 1, in a commit of its own: `select`, `verbs`, `verbs/help` and 
 
 New verbs get a file each: `verbs/new.rs`, `verbs/edit/containers/{group,layer,put,ungroup,unlink}.rs`, `verbs/edit/apply/` with the recipe reader, `verbs/edit/{chain,names,print,opening}.rs`, `verbs/check/` with a file a rule family. `session.rs`, `select/mod.rs`, `help.rs` and `verbs/mod.rs` are past 500 lines, so each splits, behaviour kept, in the commit before it grows.
 
+## Phase 2 review
+
+Five reviewers on `0345dd300`, then one on the fixes. What changed a contract or a result:
+
+- **Two kinds of untidy file broke byte equality with single runs.** A multi-line value rewritten in a CRLF file took LF inside. An entity moved off the end of a file with no final line ending left a blank line, or a comment on the brace's own line, which `group` alone refused as an internal error. The writer now ends both as the file does. Then 2,250 random recipes (17,874 lines) over untidy maps wrote what their lines write singly.
+- **A malformed selection anywhere stops the recipe before any line runs**, one beside an unbound name or an owned key included. A term a map's own class might print still waits for the map.
+- **The edit that last took a name away answers for every reference to it**, one a later line made included. Where nothing named it when it went, a reference made since is the author's, as in single runs.
+- **What later lines undo is not told**: names taken and put back, textures on brushes made and removed.
+
+Left: a verb's internal error names no line, and a refusal by one of the last two tests has no `error.line`, which the guide says. The second round's fixes are reviewed with phase 3.
+
 ## AC-to-proof
 
 Rows number the brief's bullets in order under each heading. Proof names are planned; a task row records any that lands under another name.
 
-| AC | Proof | Status |
-|---|---|---|
-| Maps 1 — `new`, `brush room`, `add player_spawn`, both formats, builds | `a_new_map_builds_in_either_format` | achievable as stated |
-| Maps 2 — existing path refuses; game name | `new_refuses_an_existing_path`, `new_names_the_projects_game` | achievable as stated |
-| Maps 3 — Valve before Standard in both configs | `game_configs_list_valve_first` | achievable as stated |
-| Maps 4 — faceless map's format | `first_brush_takes_the_header_then_mapversion_then_valve` | achievable as stated |
-| Maps 5 — container verbs write what TrenchBroom writes | `container_verbs_write_trenchbrooms_keys_in_order`, against text derived from TrenchBroom's serializer | achievable as stated; the editor itself is Manual 1 |
-| Maps 6 — light and mover report | `an_edit_that_moves_a_light_to_another_mover_reports_it`; one parity test against the compiler's parse | achievable as stated; its `check` clause at phase 3, its last sentence at phase 4 |
-| Maps 7 — empty group fills and clones | `an_empty_group_fills_through_into` | achievable as stated |
-| Maps 8 — a brush of a door brings the door | `one_brush_of_an_entity_brings_it_whole` | achievable as stated |
-| Maps 9 — linked instances and container verbs | `container_verbs_refuse_inside_a_linked_copy` | achievable as stated |
-| Maps 10 — locked regions | `container_verbs_keep_locks` | achievable as stated |
-| Maps 11 — `clone --linked`, inner groups (MA-2) | `clone_linked_copies_follow_each_other`, `inner_groups_follow_their_outer_link`, `clone_linked_refuses_part_of_a_wider_link` | achievable as stated |
-| Maps 12 — `unlink` | `unlink_parts_the_selected_copies`, `unlink_lands_in_every_outer_copy`, on fixtures that hold what Separate and Duplicate write | achievable as stated |
-| Maps 13 — a snapped 45° copy | `a_copy_trenchbroom_turned_still_takes_edits` | achievable as stated; its `check` clause at phase 3 |
-| Maps 14 — containers and `members:` | `container_terms_select_the_container` | achievable as stated |
-| Maps 15 — several descriptors | `descriptors_select_all_they_name` | achievable as stated |
-| Maps 16 — `group:` beside `in:` | `a_group_term_beside_a_region_matches_by_members` | achievable as stated |
-| Maps 17 — `normal:` | `normal_selects_faces_on_one_axis` | achievable as stated |
-| Maps 18 — `--name=value` | `options_read_joined_or_apart` | achievable as stated |
-| Apply 1 — same bytes as single runs, every verb | `a_recipe_writes_what_its_lines_write_singly`, its verbs drawn from the edit verb list | achievable as stated |
-| Apply 2 — later lines reach earlier results | `a_line_edits_what_an_earlier_line_made` | achievable as stated |
-| Apply 3 — refusals and malformed lines | `a_refused_line_writes_nothing_and_is_named`, `a_malformed_line_runs_nothing` | achievable as stated |
-| Apply 4 — references and lights at the end (MA-1) | `references_and_lights_are_judged_on_the_finished_map` | achievable as stated |
-| Apply 5 — bound names | `a_bound_name_holds_what_its_line_made`, one test a clause | achievable as stated |
-| Apply 6 — locks per line | `force_lock_covers_its_own_line` | achievable as stated |
-| Apply 7 — report over the whole run | `the_recipe_report_compares_first_and_last` | achievable as stated |
-| Apply 8 — disk change, one record, empty recipe | `a_recipe_saves_once_or_not_at_all` | achievable as stated |
-| Apply 9 — 200 lines on two maps | `#[ignore]` measurement, `--release` | measure and report |
-| Check 1 — project FGD | `a_project_class_has_its_own_keys_and_facing` | achievable as stated |
-| Check 2 — redeclared class; broken FGD | `the_last_declaration_wins`, `an_unreadable_definition_file_warns` | achievable as stated |
-| Check 3 — one fixture a rule | `each_check_rule_reports_at_its_severity`, over every rule id | achievable as stated |
-| Check 4 — the dev maps' errors | `#[ignore]` `dev_map_errors_are_the_listed_faults` | achievable as stated; run by hand in task 14 |
-| Check 5 — exit statuses, folders | `check_exits_by_its_worst_finding` | achievable as stated |
-| Check 6 — the compiler's findings | `tests/map_check.rs`, against a built `prl-build` | achievable as stated |
-| Check 7 — guide and template name `check` | `the_guide_and_template_end_on_check` | achievable as stated |
-| Prefabs 1–20 | — | phase 4, not planned here |
-| Surface 1 — no compiler, level-format or engine file | `git diff --name-only` against the merge base, at each phase's gate | achievable as stated |
-| Surface 2 — each refusal names a way past that works | `every_blocked_reason_names_a_way_past_that_works` | achievable as stated; phase 4 adds the prefab reasons |
-| Surface 3 — the guide's examples run | `agent_guide_prints_doc_and_its_commands_exit_as_stated`, unmarked lines included | achievable as stated for phases 1–3; the prefab lines of the block at phase 4 |
-| Manual 1 — `new`, container verbs, `clone --linked`, New Map | owner, TrenchBroom 2026.2 | manual; the placed instances at phase 4 |
-| Manual 2 — protected `light` across linked copies | owner, before phase 4 | manual |
-| Manual 3 — prefab edited in TrenchBroom | — | phase 4 |
-| Manual 4 — a fresh agent repeats the trial | fresh agent, after phase 3 | manual |
-| Manual 5 — a fresh agent makes prefabs | — | phase 4 |
+| AC | Proof | Status | Result |
+|---|---|---|---|
+| Maps 1 — `new`, `brush room`, `add player_spawn`, both formats, builds | `a_new_map_builds_in_either_format` | achievable as stated | pass |
+| Maps 2 — existing path refuses; game name | `new_refuses_an_existing_path`, `new_names_the_projects_game` | achievable as stated | pass |
+| Maps 3 — Valve before Standard in both configs | `game_configs_list_valve_first` | achievable as stated | pass |
+| Maps 4 — faceless map's format | `first_brush_takes_the_header_then_mapversion_then_valve` | achievable as stated | pass |
+| Maps 5 — container verbs write what TrenchBroom writes | `container_verbs_write_trenchbrooms_keys_in_order`, against text derived from TrenchBroom's serializer | achievable as stated; the editor itself is Manual 1 | pass |
+| Maps 6 — light and mover report | `an_edit_that_moves_a_light_to_another_mover_reports_it`; one parity test against the compiler's parse | achievable as stated; its `check` clause at phase 3, its last sentence at phase 4 | pass; `check` clause at phase 3 |
+| Maps 7 — empty group fills and clones | `an_empty_group_fills_through_into` | achievable as stated | pass |
+| Maps 8 — a brush of a door brings the door | `one_brush_of_an_entity_brings_it_whole` | achievable as stated | pass |
+| Maps 9 — linked instances and container verbs | `container_verbs_refuse_inside_a_linked_copy` | achievable as stated | pass |
+| Maps 10 — locked regions | `container_verbs_keep_locks` | achievable as stated | pass |
+| Maps 11 — `clone --linked`, inner groups (MA-2) | `clone_linked_copies_follow_each_other`, `inner_groups_follow_their_outer_link`, `clone_linked_refuses_part_of_a_wider_link` | achievable as stated | pass |
+| Maps 12 — `unlink` | `unlink_parts_the_selected_copies`, `unlink_lands_in_every_outer_copy`, on fixtures that hold what Separate and Duplicate write | achievable as stated | pass |
+| Maps 13 — a snapped 45° copy | `a_copy_trenchbroom_turned_still_takes_edits` | achievable as stated; its `check` clause at phase 3 | pass; `check` clause at phase 3 |
+| Maps 14 — containers and `members:` | `container_terms_select_the_container` | achievable as stated | pass |
+| Maps 15 — several descriptors | `descriptors_select_all_they_name` | achievable as stated | pass |
+| Maps 16 — `group:` beside `in:` | `a_group_term_beside_a_region_matches_by_members` | achievable as stated | pass |
+| Maps 17 — `normal:` | `normal_selects_faces_on_one_axis` | achievable as stated | pass |
+| Maps 18 — `--name=value` | `options_read_joined_or_apart` | achievable as stated | pass |
+| Apply 1 — same bytes as single runs, every verb | `a_recipe_of_every_verb_writes_what_its_lines_write_run_singly`, `a_recipe_over_an_untidy_map_writes_what_its_lines_write_run_singly`, `suffixes_and_comments_follow_line_by_line`, `words_split_as_a_shell_splits_them` | achievable as stated | pass |
+| Apply 2 — later lines reach earlier results | `a_brush_made_cut_and_pushed_writes_what_three_runs_write`, `later_lines_work_on_what_a_line_turned`, `a_name_holds_the_pieces_of_what_a_line_cut` | achievable as stated | pass |
+| Apply 3 — refusals and malformed lines | `a_refusal_or_a_malformed_line_writes_nothing`, `a_term_no_map_can_print_is_malformed_before_any_line_runs`, `a_malformed_line_stops_the_run_before_one_no_recipe_takes`, `verbs_that_write_or_read_elsewhere_refuse_and_say_to_run_alone` | achievable as stated | pass |
+| Apply 4 — references and lights at the end (MA-1) | `references_are_judged_on_the_last_map`, `a_reference_made_to_a_name_a_line_took_refuses`, `a_reference_the_author_left_dangling_does_not_refuse`, `lights_are_judged_on_the_last_map` | achievable as stated | pass |
+| Apply 5 — bound names | `a_name_holds_the_outermost_objects_its_line_made`, `names_that_hold_nothing_or_are_not_bound_refuse`, `a_name_scopes_a_term_to_the_one_group_it_holds`, `a_name_in_a_linked_copy_holds_the_copy_its_line_named`, `a_row_of_groups_keeps_its_name_through_cuts` | achievable as stated | pass |
+| Apply 6 — locks per line | `a_force_lock_covers_its_own_line` | achievable as stated | pass |
+| Apply 7 — report over the whole run | `the_report_compares_the_first_map_with_the_last`, `a_lights_mover_is_reported_once_or_not_at_all`, `what_later_lines_undo_is_not_told` | achievable as stated | pass |
+| Apply 8 — disk change, one record, empty recipe | `an_empty_recipe_writes_nothing_and_one_record_covers_a_recipe`, `a_map_changed_on_disk_during_the_run_is_not_written` | achievable as stated | pass |
+| Apply 9 — 200 lines on two maps | `#[ignore]` measurement, `--release` | measure and report | dev map 1.0 s against 48 s singly; stress fixture 29 s against about 14 minutes; peaks alike (§Speed of a recipe) |
+| Check 1 — project FGD | `a_project_class_has_its_own_keys_and_facing` | achievable as stated |  |
+| Check 2 — redeclared class; broken FGD | `the_last_declaration_wins`, `an_unreadable_definition_file_warns` | achievable as stated |  |
+| Check 3 — one fixture a rule | `each_check_rule_reports_at_its_severity`, over every rule id | achievable as stated |  |
+| Check 4 — the dev maps' errors | `#[ignore]` `dev_map_errors_are_the_listed_faults` | achievable as stated; run by hand in task 14 |  |
+| Check 5 — exit statuses, folders | `check_exits_by_its_worst_finding` | achievable as stated |  |
+| Check 6 — the compiler's findings | `tests/map_check.rs`, against a built `prl-build` | achievable as stated |  |
+| Check 7 — guide and template name `check` | `the_guide_and_template_end_on_check` | achievable as stated |  |
+| Prefabs 1–20 | — | phase 4, not planned here |  |
+| Surface 1 — no compiler, level-format or engine file | `git diff --name-only` against the merge base, at each phase's gate | achievable as stated | pass at phases 1 and 2 |
+| Surface 2 — each refusal names a way past that works | `every_blocked_reason_names_a_way_past_that_works` | achievable as stated; phase 4 adds the prefab reasons | pass at phases 1 and 2 |
+| Surface 3 — the guide's examples run | `agent_guide_prints_doc_and_its_commands_exit_as_stated`, unmarked lines included | achievable as stated for phases 1–3; the prefab lines of the block at phase 4 | pass at phases 1 and 2 |
+| Manual 1 — `new`, container verbs, `clone --linked`, New Map | owner, TrenchBroom 2026.2 | manual; the placed instances at phase 4 |  |
+| Manual 2 — protected `light` across linked copies | owner, before phase 4 | manual |  |
+| Manual 3 — prefab edited in TrenchBroom | — | phase 4 |  |
+| Manual 4 — a fresh agent repeats the trial | fresh agent, after phase 3 | manual |  |
+| Manual 5 — a fresh agent makes prefabs | — | phase 4 |  |
 
 ## Tasks
 
@@ -143,7 +154,7 @@ The integrating executor owns shared contracts, Cargo runs across tasks, commits
 | 8 | The brief's first slice: `brush box`, `clip`, then `push` on a piece, chained and compared with single runs. | integrating executor | 7 | done. A verb run alone is a chain of one, its output unchanged. The slice held, so the recipe reader, names, report and judgement followed in the same commit: `edit/apply/tests.rs`, `recipe_tests.rs`; `a_brush_made_cut_and_pushed_writes_what_three_runs_write` is the slice. Package tests 1,267 passed. |
 | 9 | Measure the slice's speed over 200 lines on both maps. Stop for the owner if a stress-size recipe takes minutes. Apply 9 in part. | integrating executor | 8 | done. The stop held: 6.5 minutes on the stress fixture. The owner chose shared nodes; now 29 s (§Speed of a recipe). `document/{shared,reread}.rs`, `view/reading.rs`; `a_recipe_over_an_untidy_map_writes_what_its_lines_write_run_singly`, `a_line_after_a_removal_reads_the_map_the_removal_wrote` |
 | 10 | The recipe reader, bound names, every verb, the judgement on the finished map, the report, `--json`, one save and one record. Apply 1–8. | integrating executor; the reader to a worker | 9 | done with task 8, in `edit/apply/` and `edit/{chain,names,print,opening}.rs`. |
-| 11 | Apply 9 in full, phase 2 docs, preflight and the review loop. Surface 1–3. | worker, then integrating executor | 10 | |
+| 11 | Apply 9 in full, phase 2 docs, preflight and the review loop. Surface 1–3. | worker, then integrating executor | 10 | done (§Phase 2 review). Preflight passes at `0345dd300`: format, clippy, release checks, crate graph, reducers, and the tests of the crates this phase can reach, 1,384 passed. Nothing outside `crates/tool`, `context` and `docs` changed since phase 1's full gate, so the engine crates' tests wait for the gate at task 15. After the fixes `postretro-cli` passes 1,280 tests in 10 binaries, clippy clean. |
 | | **Phase 3** | | | |
 | 12 | Project definitions: files merged before `resolve`, the last declaration wins, a warning for a file that does not read, every consumer moved off the static. Check 1, 2. | worker | 11 | |
 | 13 | `check`: the tool's own rules, severities, folders, exit statuses, `--json`, linked groups in `ls`. Check 3, 5; the `check` clauses of Maps 6 and 13. | worker | 12 | |

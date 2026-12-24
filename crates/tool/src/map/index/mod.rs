@@ -1,5 +1,6 @@
 //! Every object's descriptor, and the lookup from a descriptor back to the
-//! objects it selects. Built in memory on each run; nothing is cached.
+//! objects it selects. Built in memory for each map a run reads or an edit
+//! leaves; a node keeps its own readings (`view/reading.rs`).
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
@@ -57,6 +58,9 @@ pub(crate) struct Index<'d> {
     /// What a recipe's `@name` holds; `None` where no recipe runs, and the
     /// grammar reads no such word.
     pub(crate) bound: Option<&'d Bound>,
+    /// Stands for a map not read yet: a selection's words are read for their
+    /// form alone, and one some map could print is no fault.
+    pub(crate) unread: bool,
     pub(crate) meta: Meta,
     entity_text: Vec<Cow<'d, str>>,
     group_text: Vec<String>,
@@ -289,6 +293,7 @@ impl<'d> Index<'d> {
         Self {
             view,
             bound: None,
+            unread: false,
             meta,
             entity_text,
             group_text,
@@ -302,6 +307,13 @@ impl<'d> Index<'d> {
             group_ids,
             layer_ids,
         }
+    }
+
+    /// What [`Index::printed`] finds, `None` when no object prints `text`
+    /// nor, on a map not read yet, could.
+    pub(crate) fn prints(&self, text: &str) -> Option<Vec<ObjectId>> {
+        let objects = self.printed(text);
+        (!objects.is_empty() || self.unread && descriptor::may_be_printed(text)).then_some(objects)
     }
 
     /// The object that prints exactly `text` as its descriptor, or none: no

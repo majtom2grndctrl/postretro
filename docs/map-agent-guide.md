@@ -536,11 +536,11 @@ postretro map apply maps/e1m1.map scratch/lamps.recipe --dry-run   # exit 0
 postretro map apply maps/e1m1.map scratch/lamps.recipe --json      # exit 0
 ```
 
-**A line** is the command without `postretro map` and without the map path. Words are split and quoted as a shell splits them, and a word that starts with `#` opens a comment. A recipe has no variables, loops or line continuations: write those in whatever makes the recipe. An unquoted `$`, backtick, `;`, `&`, `|`, `<`, `>` or parenthesis is malformed; put such text in single quotes. A malformed line exits 2 before any line runs.
+**A line** is the command without `postretro map` and without the map path. Words are split and quoted as a shell splits them, and a word that starts with `#` opens a comment. A recipe has no variables, loops or line continuations: write those in whatever makes the recipe. An unquoted `;`, `&`, `|`, `<`, `>` or parenthesis is malformed, and so is a `$` or backtick outside single quotes; put such text in single quotes. A malformed line exits 2 before any line runs.
 
 **Each line reads the map the line before it left**, so the file ends as the same commands run one at a time would leave it. A descriptor on a line names an object as the lines above left it: after `push` or `move`, the new one.
 
-**Names.** `<name> = <verb> …` binds what the line adds, and `@<name>` selects all of it on a later line, with no `--all`. A group stands for what it holds. A brush a later line cuts gives way to its pieces, and a removed object leaves the name.
+**Names.** `<name> = <verb> …` binds what the line adds, and `@<name>` selects all of it on a later line, with no `--all`. A line that adds a group binds the group, not its members: `@lamp/<term>` reaches those. A brush a later line cuts gives way to its pieces, and a removed object leaves the name.
 
 | Word | Selects |
 |---|---|
@@ -554,7 +554,7 @@ A name binds once. One bound to a line that adds nothing refuses, and so does on
 
 **Options.** `--dry-run` and `--json` go on `apply`; a line that carries either is malformed. Every other option belongs to its line, so `--force-lock` or `--with-refs` covers that line alone. `new`, `merge-brushes`, `rename-texture` and the read verbs refuse in a recipe: run them alone.
 
-**The report** compares the map before the first line with the map after the last, so an object one line adds and another removes is not in it. A line's own note, warning or face count starts with its number. Under `--json`, `names` gives the descriptors each name holds at the end, `face_edits` the face verbs' counts by `line`, and a failure's `error` the `line` it stopped on. A refusal names objects as the lines above it left them, though nothing was written.
+**The report** compares the map before the first line with the map after the last, so an object one line adds and another removes is not in it. A line's own note, warning or face count starts with its number. Under `--json`, `names` gives the descriptors each name holds at the end, `face_edits` the face verbs' counts by `line`, and a failure's `error` the `line` it stopped on. A refusal names objects as the lines above it left them, though nothing was written. A refusal by one of the last two tests is about the whole recipe, so its `error` has no `line`: each problem starts with the line behind it, and names objects as the map on disk holds them.
 
 ## Leaks
 

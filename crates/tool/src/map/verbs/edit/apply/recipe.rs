@@ -7,8 +7,8 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 
-use super::super::opening::{Map, MapSource};
-use super::super::{EDIT_VERBS, plan};
+use super::super::opening::{Map, MapSource, Opening};
+use super::super::{EDIT_VERBS, OPTION_TERMS, Session, plan};
 use crate::map::output::Failure;
 use crate::map::select::bound::is_name;
 use crate::map::verbs::args::{self, Args, map_place};
@@ -37,19 +37,36 @@ pub(super) fn read(path: &str, map: &str) -> Result<Vec<Line>, Refusal> {
         .map_err(|error| fail(Failure::Input(format!("the recipe does not read: {error}"))))?;
     let text = String::from_utf8(bytes)
         .map_err(|_| fail(Failure::Input("the recipe is not UTF-8 text".to_string())))?;
+    if text.contains('\0') {
+        let message = "the recipe holds a NUL character, which no command takes";
+        return Err(fail(Failure::Input(message.to_string())));
+    }
+    if text.contains('\r') && !text.contains('\n') {
+        let message = "the recipe's lines end in bare carriage returns (classic Mac OS); \
+                       convert them to LF or CRLF";
+        return Err(fail(Failure::Input(message.to_string())));
+    }
     parse(&text, map).map_err(|(number, failure)| fail(failure).on_line(number))
 }
 
-/// The lines of `text`, or the first line at fault.
+/// The lines of `text`, or the first line at fault: a malformed one before
+/// one that asks for what a recipe does not do.
 pub(super) fn parse(text: &str, map: &str) -> Result<Vec<Line>, (usize, Failure)> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut lines = Vec::new();
     let mut bound: HashMap<String, usize> = HashMap::new();
+    let blank = Opening::blank();
+    let mut refused = None;
     for (at, typed) in text.lines().enumerate() {
         let number = at + 1;
-        let line = line(number, typed, map).map_err(|failure| (number, failure))?;
-        let Some(line) = line else {
-            continue;
+        let line = match line(number, typed, map, &blank) {
+            Ok(Some(line)) => line,
+            Ok(None) => continue,
+            Err(failure @ Failure::Refused(_)) => {
+                refused.get_or_insert((number, failure));
+                continue;
+            }
+            Err(failure) => return Err((number, failure)),
         };
         if let Some(name) = &line.binds
             && let Some(first) = bound.insert(name.clone(), number)
@@ -57,15 +74,16 @@ pub(super) fn parse(text: &str, map: &str) -> Result<Vec<Line>, (usize, Failure)
             let message = format!(
                 "line {first} binds `{name}` already; give what this line makes a name of its own"
             );
-            return Err((number, Failure::Refused(message)));
+            refused.get_or_insert((number, Failure::Refused(message)));
         }
         lines.push(line);
     }
-    Ok(lines)
+    refused.map_or(Ok(lines), Err)
 }
 
-/// One line read; `None` for a blank or comment line.
-fn line(number: usize, typed: &str, map: &str) -> Result<Option<Line>, Failure> {
+/// One line read; `None` for a blank or comment line. `blank` is a map with
+/// nothing in it.
+fn line(number: usize, typed: &str, map: &str, blank: &Opening) -> Result<Option<Line>, Failure> {
     let malformed = |message: String| Failure::Input(message);
     let mut words = words(typed).map_err(malformed)?;
     let binds = binding(&mut words).map_err(malformed)?;
@@ -109,11 +127,8 @@ fn line(number: usize, typed: &str, map: &str) -> Result<Option<Line>, Failure> 
             "`{word}` is a map, and a line names none: every line edits the map given to `apply`"
         )));
     }
-    // With no map to read, a verb gets as far as its arguments take it.
-    if let Err(refusal) = plan(&verb, &args, &Map::of(MapSource::Unread))
-        && let Some(message) = refusal.input_fault()
-    {
-        return Err(malformed(message.to_string()));
+    if let Some(fault) = word_fault(&verb, &args, blank) {
+        return Err(malformed(fault));
     }
     Ok(Some(Line {
         number,
@@ -121,6 +136,26 @@ fn line(number: usize, typed: &str, map: &str) -> Result<Option<Line>, Failure> 
         verb,
         args,
     }))
+}
+
+/// What is wrong with a line's words whatever map it runs on: on `blank` a
+/// verb gets as far as its words take it.
+fn word_fault(verb: &str, args: &Args, blank: &Opening) -> Option<String> {
+    let map = Map::of(MapSource::Standing(blank));
+    let planned = plan(verb, args, &map).err();
+    // A verb that selects nothing reads no option.
+    let mut session = Session::new(blank, args);
+    let options = OPTION_TERMS.iter().filter_map(|option| {
+        let typed = args.value(option)?;
+        session.select_option(option, typed).err()
+    });
+    planned
+        .into_iter()
+        .chain(options)
+        .find_map(|refusal| match refusal.failure {
+            Failure::Usage(message) | Failure::Input(message) => Some(message),
+            Failure::Refused(_) => None,
+        })
 }
 
 /// Whether a line's first word is a map's path, where its selection goes.

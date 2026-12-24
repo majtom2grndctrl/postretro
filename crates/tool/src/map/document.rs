@@ -214,7 +214,7 @@ impl Deref for Brush {
 }
 
 impl Entity {
-    /// Whether the body is what the parser read, which no edit changed.
+    /// Whether the parser read the body and no edit changed it since.
     pub(crate) fn as_parsed(&self) -> bool {
         self.body.is_parsed()
     }
@@ -237,7 +237,12 @@ impl Entity {
 }
 
 impl Brush {
-    /// Whether the block is what the parser read, which no edit changed.
+    /// As [`Entity::shares_body`].
+    pub(crate) fn shares_block(&self, other: &Self) -> bool {
+        self.block.is(&other.block)
+    }
+
+    /// Whether the parser read the block and no edit changed it since.
     pub(crate) fn as_parsed(&self) -> bool {
         self.block.is_parsed()
     }

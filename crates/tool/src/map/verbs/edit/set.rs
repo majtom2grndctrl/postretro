@@ -17,6 +17,7 @@ use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
 use crate::map::select;
 use crate::map::verbs::args::Args;
+use crate::map::verbs::found::read_words;
 use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::ObjectId;
 
@@ -113,7 +114,15 @@ pub(super) fn suggest(problem: &mut String, close: &[String]) {
     }
 }
 
-fn owned_refusal(key: &str, reason: &str) -> Refusal {
+/// The refusal to change `key`, once `terms` read: bad input comes first.
+fn owned_refusal(map: &Map, args: &Args, terms: &[String], key: &str, reason: &str) -> Refusal {
+    let read = map.open().and_then(|opening| {
+        let session = Session::new(opening, args);
+        read_words(&opening.input, std::slice::from_ref(&session.index), terms).map(drop)
+    });
+    if let Err(refusal) = read {
+        return refusal;
+    }
     Refusal::failure(
         None,
         crate::map::output::Failure::Refused(format!("cannot change `{key}`: {reason}")),
@@ -134,7 +143,7 @@ pub(in crate::map::verbs) fn set<'a>(args: &Args, map: &'a Map) -> Result<Sessio
     }
     for assignment in &assignments {
         if let Some(reason) = owned(&assignment.key) {
-            return Err(owned_refusal(&assignment.key, reason));
+            return Err(owned_refusal(map, args, &terms, &assignment.key, reason));
         }
         if let Some(reason) = unwritable(&assignment.value) {
             return Err(usage(format!("`{}`: {reason}", assignment.typed())));
@@ -250,7 +259,7 @@ pub(in crate::map::verbs) fn unset<'a>(args: &Args, map: &'a Map) -> Result<Sess
         return Err(usage("unset needs a selection and a key"));
     }
     if let Some(reason) = owned(&key) {
-        return Err(owned_refusal(&key, reason));
+        return Err(owned_refusal(map, args, &terms, &key, reason));
     }
     let opening = map.open()?;
     edit_entities(
@@ -310,10 +319,10 @@ struct Class {
     protected: Vec<String>,
 }
 
-/// Select entities once as read, apply `edit` to each in file order, and
-/// finish. `edit` gets the working tree, the entity as read, the index as
-/// read and its object, the run's notes, and the problems that refuse the
-/// run; every problem across every object refuses the run together.
+/// Select entities once as read, and apply `edit` to each in file order.
+/// `edit` gets the working tree, the entity as read, the index as read and
+/// its object, the run's notes, and the problems that refuse the run; every
+/// problem across every object refuses the run together.
 fn edit_entities<'a>(
     opening: &'a Opening,
     args: &Args,

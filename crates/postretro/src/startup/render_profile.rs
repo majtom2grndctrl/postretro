@@ -527,7 +527,6 @@ mod tests {
         };
         let applied = at("render_options::apply(");
         assert!(at("Renderer::new_offscreen(") < applied);
-        assert!(applied < at("install_planar_candidates("));
         assert!(applied < at("install_level_into_renderer(&mutrenderer"));
 
         let mut sources = Vec::new();

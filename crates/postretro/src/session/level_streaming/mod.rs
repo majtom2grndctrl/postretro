@@ -26,8 +26,6 @@ use postretro_level_loader::{LightmapStreamManifest, ShDrainBatch, ShStreamingMo
 use postretro_stage_timing::StageFrame;
 use postretro_visibility::{VisibilityPath, VisibleCells};
 
-#[cfg(any(test, all(feature = "capture", feature = "observability")))]
-pub(crate) use drain_cap::PLAY_DRAIN_CAP_SEED_ENV;
 #[cfg(test)]
 pub(crate) use drain_cap::parse_cap_mib;
 #[cfg(any(test, feature = "dev-tools"))]
@@ -49,6 +47,17 @@ use crate::streaming::cluster_hints::ClusterHints;
 use crate::streaming::issuer_busy::IssuerBusyLog;
 use crate::streaming::request::{PerResource, StreamResource};
 use crate::streaming::shared_drain::{ResourceAdmission, SharedDrain};
+
+/// The dev-tools slider's launch seed, in decoded MiB: the slider's unit. A
+/// capture run names it in every build, to say that it is not read, so the
+/// name lives outside `drain_cap`, which a build without dev-tools keeps free
+/// of it.
+#[cfg(any(
+    test,
+    feature = "dev-tools",
+    all(feature = "capture", feature = "observability")
+))]
+pub(crate) const PLAY_DRAIN_CAP_SEED_ENV: &str = "POSTRETRO_PLAY_DRAIN_CAP_MIB";
 
 /// One frame's visibility, as every streamed resource reads it.
 #[derive(Debug, Clone, Copy)]

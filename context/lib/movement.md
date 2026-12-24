@@ -77,7 +77,7 @@ Life states are authored capability profiles, separate from native movement stat
 - **No hard cap on the trail.** On steep stairs every step would hit it, which brings the jolt back.
 - **Clear space.** The eye rises above the capsule only as far as the room overhead is clear.
 - **Resets.** A seamless crossing carries the ease. A classic teleport, a respawn and a loading-screen entry clear it.
-- **Tuning.** Per player class: `ground.cameraStepEase` (`rate`, `softness`), with a default that smooths stairs in every mod, and `crouch.cameraEaseRate`, which replaces `crouch.transitionRate`. A life state's `movement.cameraEaseRate` overrides the crouch rate while that state is live. The names say camera because none of them paces the body.
+- **Tuning.** Per player class: `ground.cameraStepEase` (`rate`, `softness`), with a default that smooths stairs in every mod, and `crouch.cameraEaseRate`, which replaces `crouch.transitionRate`. A life state's `movement.cameraEaseRate` overrides the crouch rate while that state is live. The names say camera because none of them paces the body (owner, 2026-12-24).
 
 ### The shape of the surface
 

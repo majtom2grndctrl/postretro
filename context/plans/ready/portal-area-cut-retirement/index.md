@@ -2,7 +2,7 @@
 
 Brief · compact · reads: `context/lib/build_pipeline.md` §Compiler pipeline (steps 2, 5), §Build Cache · `context/lib/rendering_pipeline.md` §2 · `context/lib/testing_guide.md` §Resource bounds · read at f27501c62 · evidence: `research.md`, `niche-repro.map`
 
-**Sequence:** needs no other brief. `in-progress/see-through-surfaces` edits other parts of one loader file. `in-progress/E25--seamless-seam` waits for closed doors to hide a seam: a door with a small gap stops doing so here, and the new warning names it.
+**Sequence:** needs no other brief. `in-progress/see-through-surfaces` edits other parts of one loader file, and its see-through movers seal no doorway; whichever lands second also exempts a mover wearing a see-through texture from the door warning. `in-progress/E25--seamless-seam` waits for closed doors to hide a seam: a door with a small gap stops doing so here, and the new warning names it.
 
 ## Problem
 

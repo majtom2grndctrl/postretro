@@ -479,6 +479,7 @@ Today's stack, finished, plus grafts and bake-only artefacts from the RTX-lite e
 Cell partition and portal-walk cost, outside a numbered epic. The occluder-first partition is done: `context/plans/done/occluder-first-partition/`.
 
 - [x] **Occluder-tier locality** — the walk's cost is cells in view, and in large open spaces the partition's occluder tier made too many. Each occluder's planes cut the whole region, then the cell-size cap, ranked last, cut every piece. The cap is now a front-end pitch under an engine ceiling, and its grid lines come first in wide open regions. A wall built from many brushes counts once, and a collapse pass undoes splits whose two sides see each other. Measured after the last phase: portal tests per pose down 61% on the showcase level and 26–92% on the kit maps, and up 11% on the stress street (reported, not gated). The nearby relations (ids 46 and 51) stay intact or better. Open after it: owner camera routes and late-surface walks (Man1, Man2), and a splitter brief to cut `kit_gallery_mid`'s cells further. Done (`plans/done/occluder-tier-locality`).
+- [ ] **Portal area cut retirement** — small niches, vents and the gap under a closed door draw what is behind them. Today the compiler drops every opening under 0.1 m², so the background colour shows there and baked light stops. The build also warns about a door with a narrow gap you can see through, since that door no longer hides its room. Found on a modder's door study map, 2026-11-29. Ready: `ready/portal-area-cut-retirement/`.
 
 ---
 

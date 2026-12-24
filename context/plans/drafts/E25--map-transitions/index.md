@@ -296,7 +296,7 @@ Players walk from one map into the next as if into the next room. A **seam** is 
 - **When to swap is the author's.** The seam arms by script (D5), for example as the ride starts with the room clear of hostiles; the blind check is unchanged. Hostile actors riding along follow U3's ruling on non-player entities in a seam.
 - **Without U5.** Under U3 alone, an elevator swaps while docked with its doors shut.
 - Co-op: client riders cross by U4, the mover drawn continuously across the swap.
-- Dev-mod content: an elevator pair and a chasm-platform pair.
+- Dev-mod content: an elevator pair and a chasm-platform pair. A third ride starts in a large space only A holds and ends in a small enclosed seam (owner, 2026-12-24); U3 builds it swapping at the dock. Swapping during the ride needs a mover whose path starts outside its seam (Open questions, Seam mover state).
 
 **Depends on.** U3. Its co-op half also needs U4 and Epic 17's client mover clock alignment.
 

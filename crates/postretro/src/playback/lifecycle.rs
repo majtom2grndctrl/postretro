@@ -1,4 +1,4 @@
-// Playback's App hooks: arming on install, the Settling view, each world
+// Playback's App hooks: arming as its level settles, the held view, each world
 // frame's begin and end, aborts on level requests and joins, the settle
 // outcome, and the stall timeout's event-loop wait.
 // See: context/lib/rendering_pipeline.md §12 · context/lib/boot_sequence.md §1 (Settling), §4
@@ -11,7 +11,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use crate::App;
 use crate::app::world_less_frame::HeldLevelView;
 use crate::session::Session;
-use crate::startup::{BootState, LevelRequest, LevelSource};
+use crate::startup::{BootState, LevelRequest, LevelSource, LoopExit};
 
 use super::ActivePlayback;
 use super::marks::LifeKey;
@@ -30,71 +30,84 @@ enum Ending {
     Failed(String),
 }
 
-/// What a Settling frame does with its held view.
-pub(crate) enum SettlingView {
+/// What a held frame does with its view.
+pub(crate) enum HeldView {
     Hold(HeldLevelView),
-    /// The installed level refused the route: the run stops, naming why.
+    /// The level refused the route: the run stops, naming why.
     Refused(String),
 }
 
 impl App {
-    /// Install's camera step on the session's first gameplay level: the
-    /// route's bake must be the level's (id-51 hash and walk epoch). A match
-    /// arms the run; a mismatch is held for the first Settling frame, which
-    /// stops the run. A frontend backdrop is never the route's level, nor
-    /// a recording's. A connected client's level is its host's world, which
-    /// a route cannot measure: the run aborts instead of arming. Arming takes
-    /// the pawn's life state as the baseline the first planned frame compares
-    /// with: a change by then is named before the first row, never on it.
+    /// The session's first gameplay level is ready and settling: the route's
+    /// bake must be the level's (id-51 hash and walk epoch). A match arms the
+    /// run; a mismatch answers why, and nothing commits. A frontend backdrop is
+    /// never the route's level. A connected client's level is its host's world,
+    /// which a route cannot measure: the run aborts instead of arming.
+    fn playback_match_held_level(&mut self) -> Option<String> {
+        let awaiting = self
+            .playback
+            .active
+            .as_ref()
+            .is_some_and(|active| active.run.phase() == Phase::AwaitingLevel);
+        if !awaiting {
+            return None;
+        }
+        let level = self.held_level()?;
+        if self.bundle_is_backdrop(level) {
+            return None;
+        }
+        let path = level.load.map_path.display().to_string();
+        if self.is_connected_client() {
+            self.playback_abort(Some(format!(
+                "level {path} loaded as a connected client: a route measures a local level"
+            )));
+            return None;
+        }
+        let bake = postretro_camera_route::bake_identity(&path, level.world);
+        let matched = self.playback.active.as_mut()?.match_level(&path, bake);
+        if matched.is_ok() {
+            self.playback_arm_timing();
+        }
+        matched.err()
+    }
+
+    /// Install's camera step on a gameplay level, never a frontend backdrop: a
+    /// recording takes the level's bake, and an armed route takes the pawn's
+    /// life state as the baseline its first planned frame compares with, so a
+    /// change by then is named before the first row, never on it.
     ///
     /// `start_pose_moved_pawn`: this install's `--start-pose` moved the local
     /// pawn. The record's pawn hold names what install did, not what the
     /// launch asked: a pawnless session's start pose places the camera only.
     pub(crate) fn playback_level_installed(&mut self, start_pose_moved_pawn: bool) {
-        let backdrop = self.frontend_menu_is_present();
-        if !backdrop {
-            self.recording_level_installed();
+        if self.frontend_menu_is_present() {
+            return;
         }
-        let path = self.installed_level_path();
-        let connected_client = self.is_connected_client();
+        self.recording_level_installed();
         let life_key = self.playback_life_key();
         let Some(active) = self.playback.active.as_mut() else {
             return;
         };
-        if backdrop || active.run.phase() != Phase::AwaitingInstall {
+        if active.run.phase() != Phase::Settling {
             return;
         }
         active
             .record
             .set_pawn_hold(super::record::PawnHold::of_install(start_pose_moved_pawn));
-        if connected_client {
-            active.run.abort();
-            self.end_playback_run(Ending::Aborted(format!(
-                "level {path} installed as a connected client: a route measures a local level"
-            )));
-            return;
-        }
-        let Some(world) = self.level.as_ref() else {
-            return;
-        };
-        let bake = postretro_camera_route::bake_identity(&path, world);
-        if active.level_installed(&path, bake) {
-            active.life.seed(life_key);
-            self.playback_arm_timing();
-        }
+        active.life.seed(life_key);
     }
 
-    /// A Settling frame's held view: the route's first pose at its FOV while
-    /// the run is armed, else `fallback`. `None` after stopping a run whose
-    /// route the level refused.
-    pub(crate) fn playback_settling_view(
+    /// A held frame's view: the route's first pose at its FOV once its level
+    /// armed the run, else `fallback`. `None` after stopping a run whose route
+    /// the level refused.
+    pub(crate) fn playback_held_view(
         &mut self,
-        event_loop: &ActiveEventLoop,
+        event_loop: &impl LoopExit,
         fallback: HeldLevelView,
     ) -> Option<HeldLevelView> {
-        match self.playback_settling_view_for(fallback) {
-            SettlingView::Hold(view) => Some(view),
-            SettlingView::Refused(refusal) => {
+        match self.playback_held_view_for(fallback) {
+            HeldView::Hold(view) => Some(view),
+            HeldView::Refused(refusal) => {
                 log::error!("[Playback] {refusal}");
                 self.exit_result = Err(anyhow::anyhow!(refusal));
                 event_loop.exit();
@@ -103,27 +116,25 @@ impl App {
         }
     }
 
-    pub(crate) fn playback_settling_view_for(&mut self, fallback: HeldLevelView) -> SettlingView {
-        let aspect = self.camera.aspect();
-        let Some(active) = self.playback.active.as_mut() else {
-            return SettlingView::Hold(fallback);
-        };
-        if let Some(refusal) = active.refusal.take() {
+    pub(crate) fn playback_held_view_for(&mut self, fallback: HeldLevelView) -> HeldView {
+        if let Some(refusal) = self.playback_match_held_level() {
             self.playback.active = None;
             self.playback.stall = None;
-            return SettlingView::Refused(refusal);
+            return HeldView::Refused(refusal);
         }
-        let held = active
-            .run
-            .settling_pose()
-            .and_then(|pose| active.view(pose, 0.0))
+        let aspect = self.camera.aspect();
+        let held = self
+            .playback
+            .active
+            .as_ref()
+            .and_then(|active| active.view(active.run.settling_pose()?, 0.0))
             .map(|view| view.held_view(aspect));
-        SettlingView::Hold(held.unwrap_or(fallback))
+        HeldView::Hold(held.unwrap_or(fallback))
     }
 
-    /// The reveal edge of a level entry: the route's Settling outcome goes in
-    /// the record header.
-    pub(crate) fn playback_level_revealed(&mut self, timed_out: bool) {
+    /// The commit edge: how the route's level settled goes in the record
+    /// header.
+    pub(crate) fn playback_level_settled(&mut self, timed_out: bool) {
         if let Some(active) = self.playback.active.as_mut()
             && active.run.phase() == Phase::Settling
         {
@@ -156,7 +167,7 @@ impl App {
         let first_row = active.memory.needs_baseline();
         observe_life_state(active, self.session.as_ref(), life_key, first_row);
         if first_row {
-            // The run's first row: load and Settling's peaks close apart, and
+            // The run's first row: load and settle peaks close apart, and
             // the first window's count from here. After the life-state check,
             // so a change since arming lands in this span, not on a window.
             let snapshot = active
@@ -276,12 +287,22 @@ impl App {
             LevelRequest::Seam { catalog_id, seam } => {
                 format!("level seam `{seam}` crossing to `{catalog_id}` requested")
             }
-            LevelRequest::Load(source) if self.active_level_source.as_ref() == Some(source) => {
+            LevelRequest::Load(source) if self.playback_level_source().as_ref() == Some(source) => {
                 format!("level reload requested ({})", describe_source(source))
             }
             LevelRequest::Load(source) => {
                 format!("level change requested ({})", describe_source(source))
             }
+        })
+    }
+
+    /// Where the playing run's level came from, installed or still settling.
+    fn playback_level_source(&self) -> Option<LevelSource> {
+        self.active_level_source.clone().or_else(|| {
+            let level = self.held_level()?;
+            Some(crate::startup::lifecycle::level_source_for_load_entry(
+                &level.load.entry,
+            ))
         })
     }
 
@@ -346,7 +367,7 @@ impl App {
         // Every ending reads its final memory snapshot here, while the level
         // is still installed and before the GPU wait, so the wait's own work
         // never lands in it. A run that wrote no row closes the span before
-        // the first row instead: its load and Settling peaks.
+        // the first row instead: its load and settle peaks.
         let before_first_row = active.memory.needs_baseline();
         if before_first_row {
             // No planned frame ran to look, so a change since arming would
@@ -390,7 +411,7 @@ impl App {
         let rows = active.record.next_frame();
         let written = active.record.write(&report);
         // The first error stays the exit: a `Failed` ending's own, or one
-        // set earlier in the same iteration (a refusal, a Settling error)
+        // set earlier in the same iteration (a refusal, a streaming error)
         // before the stall or an abort ended the run.
         match (ending, written) {
             (Ending::Complete, Ok(())) => log::info!(
@@ -478,8 +499,8 @@ impl App {
     fn playback_wait_screen(&self) -> WaitScreen {
         match self.boot_state {
             BootState::Booting | BootState::Splash => WaitScreen::Splash,
+            BootState::Loading if self.level_loads.held_bundle().is_some() => WaitScreen::Settling,
             BootState::Loading => WaitScreen::Loading,
-            BootState::Settling => WaitScreen::Settling,
             BootState::FirstLaunchHold => WaitScreen::FirstLaunchPanel,
             BootState::Frontend => WaitScreen::FrontendMenu,
             BootState::Running if self.frontend_menu_is_present() => WaitScreen::FrontendMenu,
@@ -489,12 +510,9 @@ impl App {
 }
 
 impl super::ActivePlayback {
-    /// A gameplay level installed with `bake` while the run awaits its
-    /// level. A match arms the run and drops any refusal an earlier level
-    /// left, so a Settling frame never stops a matching level naming another;
-    /// a mismatch holds its refusal for the next Settling frame. Returns
-    /// whether the run armed.
-    fn level_installed(&mut self, path: &str, bake: String) -> bool {
+    /// The level at `path`, baked as `bake`, is ready while the run awaits
+    /// its level. A match arms the run; a mismatch answers why.
+    fn match_level(&mut self, path: &str, bake: String) -> Result<(), String> {
         match route::match_level(&self.file, &bake) {
             Ok(identity) => {
                 if identity == Identity::Unproven {
@@ -503,25 +521,21 @@ impl super::ActivePlayback {
                         self.args.poses.display(),
                     );
                 }
-                self.refusal = None;
                 self.record.set_level(bake, identity);
                 self.run.arm();
-                true
+                Ok(())
             }
-            Err(reason) => {
-                self.refusal = Some(format!(
-                    "camera route {} does not match level {path}: {reason}",
-                    self.args.poses.display(),
-                ));
-                false
-            }
+            Err(reason) => Err(format!(
+                "camera route {} does not match level {path}: {reason}",
+                self.args.poses.display(),
+            )),
         }
     }
 }
 
 /// Logs a pawn life-state change against the last one seen. Before the first
 /// row it is named in the span before the first row and on no row: it
-/// happened during Settling, or in the first planned frame's ticks, which run
+/// happened during the install, or in the first planned frame's ticks, which run
 /// before that frame's row and before the span's snapshot. After it, the
 /// record names it on the next row written: this frame's, or a later one's
 /// when this frame writes none.

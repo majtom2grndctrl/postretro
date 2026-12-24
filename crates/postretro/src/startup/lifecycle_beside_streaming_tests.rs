@@ -150,7 +150,6 @@ fn a_held_level_streams_on_what_the_running_one_leaves_and_its_commit_keeps_it()
     assert_eq!(committed, set);
     assert_eq!(load_of(&app, set).rank(), LoadRank::Running);
     assert_eq!(generation(&app), session, "the same session streams on");
-    reveal(&mut app);
     for _ in 0..8 {
         running_frame_in(&mut app, &exit, &named, None).expect("Running");
         std::thread::sleep(Duration::from_millis(1));

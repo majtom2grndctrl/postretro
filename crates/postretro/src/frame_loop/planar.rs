@@ -32,8 +32,8 @@ impl App {
     /// The mirror step at `preset`, the tier's planar preset read once this
     /// frame (`None` below very high). It shares [`prepare_mirror`] with every
     /// held walk, so a held pose selects, crops and walks exactly as the
-    /// reveal frame at that pose does, and the settle set holds what the
-    /// reveal frame's mirror draws.
+    /// commit frame at that pose does, and the settle set holds what the
+    /// commit frame's mirror draws.
     pub(crate) fn prepare_planar_mirror_at(
         &mut self,
         camera: &RenderCamera,

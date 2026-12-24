@@ -266,7 +266,7 @@ fn append_tick_weapon_script_events(
 /// transport state and registry replication; level following, input latches,
 /// presentation pools, and client-local UI state remain above that boundary.
 fn client_drain_control(app: &mut App, controls: Vec<ServerControlMessage>) {
-    // A spawn-pose hint the reveal frame held moves a Running, unarmed
+    // A spawn-pose hint the commit frame held moves a Running, unarmed
     // stand-in before this drain and its snapshots.
     app.apply_held_spawn_pose_hint();
     app.client_left_in_control_drain = false;
@@ -471,9 +471,9 @@ fn client_drain_control(app: &mut App, controls: Vec<ServerControlMessage>) {
             }
         }
     }
-    // The reveal frame drains Control once, after the reveal edge, so a hint
-    // that drain brought waits for the next one.
-    app.end_reveal_frame_spawn_pose_hold();
+    // The commit frame drains Control once, after the commit, so a hint that
+    // drain brought waits for the next one.
+    app.end_commit_frame_spawn_pose_hold();
     app.client_left_in_control_drain = false;
     // Participation is read once the batch has drained: a hold then a
     // re-promotion in one update publishes `waiting`, then `playing`.
@@ -1246,14 +1246,14 @@ pub(crate) struct App {
     /// during the hold.
     boot_destination: Option<crate::startup::BootDestination>,
 
-    /// Set at the Settling → Running reveal; consumed at the bottom of the
-    /// reveal frame after `render_frame_indirect` returns. Ensures log line C
+    /// Set as a level commits; consumed by the first of its frames that
+    /// presents, after `render_frame_indirect` returns. Ensures log line C
     /// ends with `first_level_frame` covering the cost of the frame the user
     /// actually sees.
     pending_level_log: bool,
 
-    /// The level identity install published as parity, which the reveal
-    /// publishes again; `None` without an installed level or without a net
+    /// The level identity install published as parity, which the commit edge
+    /// publishes again as revealed; `None` without an installed level or without a net
     /// endpoint.
     published_level_identity: Option<String>,
 
@@ -1262,11 +1262,8 @@ pub(crate) struct App {
     /// own release does not reach.
     committing_set: Option<render::LevelSetId>,
 
-    /// The current level entry's Settling stretch; `Some` only in Settling.
-    settle: Option<crate::startup::settle_hold::SettleState>,
-
-    /// The revealed entry's Settling record, set at the reveal edge and
-    /// logged at the end of the reveal frame, once its misses are counted.
+    /// The committed entry's settle record, set at the commit edge and logged
+    /// at the end of the commit frame, once its misses are counted.
     settle_summary: Option<crate::startup::settle_log::SettleSummary>,
 
     /// Set during `mod_init` if a mod registers a `SplashSource` override.
@@ -2593,38 +2590,8 @@ impl App {
                 if admission.keeps_live_state {
                     join_seed_state.mark_reclaimed(*client_id);
                 }
-                // Admission while a level is installed (the host Settling)
-                // names it to the seat: Relevel went out in the transport's
-                // handshake, so the hint follows. With no level installed,
-                // the next install's send covers the seat.
-                let data_registry = script_ctx.data_registry.borrow();
-                if let Some(level_identity) = self.published_level_identity.as_deref()
-                    && let Some(placements) = crate::spawn_pose::SpawnPlacements::of_level(
-                        &self.host_spawn_points,
-                        &data_registry.entities,
-                        self.nav_graph.as_ref().map(|graph| graph.agent_params()),
-                    )
-                {
-                    let placements = placements.with_arrival_world(
-                        crate::collision::moving::CombinedCollisionWorld::new(
-                            &self.collision_world,
-                            &self.kinematic_mover_colliders,
-                            &self.kinematic_mover_tick_states,
-                        ),
-                    );
-                    self.spawn_poses.resolve_and_hint(
-                        &crate::spawn_pose::NamedLevel {
-                            placements: &placements,
-                            level_identity,
-                            script_ctx: &script_ctx,
-                        },
-                        server,
-                        seats,
-                        &registry,
-                        admission.seat,
-                        *client_id,
-                    );
-                }
+                // No level is installed here, so the next install's send names
+                // it to the seat.
             }
             for (client_id, arrival) in
                 join_seed_state.route_poll(host_poll, |id| server.is_participating(id))
@@ -2696,8 +2663,7 @@ impl App {
                         join_seed_state.remove_client(*client_id);
                     }
                     // Only the Running poll's demotion re-resolves a seat: here
-                    // unload and suspend have cleared the level identity, and a
-                    // Settling host promotes no one.
+                    // no level is installed, so none has an identity to hint.
                     postretro_net::slots::SlotEvent::Demoted { .. } => {}
                     postretro_net::slots::SlotEvent::Participating { client_id } => {
                         if !server.is_current_participation_entry(event) {
@@ -3119,7 +3085,7 @@ impl App {
     /// seam stays passthrough during boot). Returns true only after presentation
     /// so the splash schedule advances on a visible frame; a transient surface
     /// failure requests another redraw without advancing.
-    fn paint_splash(&mut self, event_loop: &ActiveEventLoop) -> bool {
+    fn paint_splash(&mut self, event_loop: &impl crate::startup::LoopExit) -> bool {
         match self.renderer.as_mut() {
             // Splash requires only boot-ready (surface/device/queue/boot-splash).
             Some(renderer) if renderer.is_boot_ready() => match renderer.render_splash_frame() {
@@ -6632,26 +6598,32 @@ mod tests {
             .split_once("#[cfg(test)]\nmod tests")
             .expect("main test module marker remains present")
             .0;
-        // The gameplay frame lives in `App::redraw`; frontend,
-        // first-launch-hold, and Loading frames share the world-less
-        // presenter.
+        // The gameplay frame lives in `App::redraw` and a held level's in
+        // `startup/held_frame.rs`; frontend, first-launch-hold, and Loading
+        // frames share the world-less presenter, which drains nothing.
         let frame_loop = include_str!("frame_loop/mod.rs");
         let world_less = include_str!("app/world_less_frame.rs");
+        let held = include_str!("startup/held_frame.rs");
         let prologue = include_str!("frame_loop/prologue.rs");
         let streaming_step = include_str!("frame_loop/streaming_step.rs");
-        for source in [production, frame_loop, prologue, streaming_step, world_less] {
+        for source in [
+            production,
+            frame_loop,
+            prologue,
+            streaming_step,
+            held,
+            world_less,
+        ] {
             assert!(
                 !source.contains("compose_submitted"),
                 "SH residency follows the drain outcome, not a frame's compose signal"
             );
         }
         assert_eq!(
-            [frame_loop, prologue, streaming_step, world_less]
-                .iter()
-                .map(|source| source.matches("drain_sh_streaming(").count())
-                .sum::<usize>(),
-            2,
-            "gameplay and world-less paths drain SH, which applies the renderer's outcome"
+            [frame_loop, prologue, streaming_step, held, world_less]
+                .map(|source| source.matches("drain_sh_streaming(").count()),
+            [0, 0, 1, 1, 0],
+            "gameplay and held frames drain SH, which applies the renderer's outcome"
         );
     }
 

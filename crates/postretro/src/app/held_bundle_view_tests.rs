@@ -18,8 +18,8 @@ use crate::lightmap_streaming::controller::BlockPhase;
 use crate::lightmap_streaming::test_fixtures::{Rig, headroom};
 use crate::render_preparation::VisibleRenderPreparation;
 use crate::render_preparation::planar_test_fixtures::{
-    MIRROR_ROOMS, PLANAR, ROOM_WATER, WATER_ROOM, WaterRect, camera, camera_aimed, cells, world,
-    world_with_waters,
+    MIRROR_ROOMS, PLANAR, ROOM_WATER, WATER_ROOM, WaterRect, camera, camera_aimed, cells,
+    play_frame_walk, world, world_with_waters,
 };
 use crate::runtime_movers::spawn_state_tests::door;
 use crate::startup::lifecycle::tests::{declare_fluids, load_entry, script_ctx, test_app};
@@ -172,7 +172,7 @@ fn walking_a_bundle_leaves_the_running_levels_view_as_it_was() {
     .unwrap();
     app.install_environment_volumes(&running);
     app.level = Some(running);
-    let before = app.held_level_visibility(&view(), planar()).unwrap();
+    let before = play_frame_walk(&mut app, &view().camera, planar());
     let state = running_state(&app);
     let [running_sealed, bundle_sealed] = MIRROR_ROOMS;
     assert!(!cells(app.planar_render.visible()).contains(&running_sealed));
@@ -187,7 +187,7 @@ fn walking_a_bundle_leaves_the_running_levels_view_as_it_was() {
     assert!(!mirrored.contains(&bundle_sealed), "{mirrored:?}");
     assert_eq!(running_state(&app), state);
 
-    let after = app.held_level_visibility(&view(), planar()).unwrap();
+    let after = play_frame_walk(&mut app, &view().camera, planar());
     assert_eq!(cells(&after.visible_cells), cells(&before.visible_cells));
     assert_eq!(running_state(&app), state);
 }
@@ -256,7 +256,7 @@ fn the_commit_carries_a_bundles_mirror_selection_into_its_first_frame() {
             bundle.view = held;
         }
         app.commit_checked_level_bundle(bundle);
-        app.held_level_visibility(&view(), planar()).unwrap();
+        play_frame_walk(&mut app, &view().camera, planar());
         let expected = if settled { 1 } else { 0 };
         assert_eq!(selected(&app), Some(expected), "settled: {settled}");
     }

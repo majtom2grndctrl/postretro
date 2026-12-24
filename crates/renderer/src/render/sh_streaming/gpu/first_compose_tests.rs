@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use super::direct_split_tests::read_pool;
+use super::pool_readback_test_support::read_pool;
 use super::shared_storage_tests::gpu_sampled_words;
 use super::stream_tests::{Rig, WIDE, eight_clusters};
 use super::*;

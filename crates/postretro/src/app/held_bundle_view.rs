@@ -4,10 +4,11 @@
 use postretro_collision::EnvironmentVolumes;
 use postretro_combat_model::FluidMovementTable;
 use postretro_render_cpu::planar_reflection::PlanarPreset;
-use postretro_visibility::PortalWalkScratch;
+use postretro_visibility::{PortalWalkScratch, VisibleCells};
 
-use super::world_less_frame::{HeldLevelView, HeldWalk};
+use super::world_less_frame::HeldLevelView;
 use crate::App;
+use crate::frame_loop::planar::prepare_mirror;
 use crate::level_load::BundleLevel;
 use crate::render_preparation::{PlanarRenderPreparation, VisibleRenderPreparation};
 use crate::startup::environment_install::{FluidTableSource, resolve_environment_volumes};
@@ -44,19 +45,23 @@ impl std::fmt::Debug for BundleView {
 
 impl BundleView {
     /// This view's planar mirror, prepared by its last walk.
-    // The level entry that settles a bundle before its commit reads it.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn planar(&self) -> &PlanarRenderPreparation {
         &self.planar
+    }
+
+    /// Give a finished walk's cell list back for the next one.
+    pub(crate) fn recycle(&mut self, visible: VisibleRenderPreparation) {
+        if let VisibleCells::Culled(cells) = visible.visible_cells {
+            self.scratch.recycle_cells(cells);
+        }
     }
 }
 
 impl App {
     /// `bundle`'s visibility from `view`, as its commit's first frame will walk
-    /// it: [`Self::held_level_visibility`] over level data, with the mirror
-    /// left in `held`.
-    // The level entry that settles a bundle before its commit calls it.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// it: the play frame's order over level data, the camera walk and then the
+    /// planar mirror at `preset` (`None` below very high), left in `held` with
+    /// its selection history.
     pub(crate) fn held_bundle_visibility(
         &self,
         bundle: BundleLevel<'_>,
@@ -74,15 +79,25 @@ impl App {
             );
             blocked
         });
-        HeldWalk {
-            world: bundle.world,
+        let main = VisibleRenderPreparation::for_level(
+            bundle.world,
+            view.camera.eye_position,
+            view.camera.view_projection,
             blocked_portals,
-            scratch: &mut held.scratch,
-            planar: &mut held.planar,
-            renderer: self.renderer.as_ref(),
-            gate: self.cpu_timer.gate(),
-        }
-        .walk(view, preset)
+            false,
+            &mut held.scratch,
+            self.cpu_timer.gate(),
+        );
+        prepare_mirror(
+            &mut held.planar,
+            self.renderer.as_ref(),
+            bundle.world,
+            &view.camera,
+            &main,
+            preset,
+            blocked_portals,
+        );
+        main
     }
 
     /// Resolve the bundle's water, again only when the fluid table changed

@@ -229,58 +229,15 @@ fn loading_slots_are_set_at_begin_and_reset_at_end() {
     );
 }
 
-/// Install hands the level to Settling with the loading screen still active;
-/// the reveal and the failure route end it. These need an event loop to run,
-/// so the routes are pinned in source. Every entry (boot map, catalog load,
-/// restart, backdrop, relevel) installs through `finish_level_payload`, so
-/// none reaches Running without Settling.
+/// The failure route ends the loading screen before a failed boot load exits.
+/// It needs an event loop to run, so the route is pinned in source.
 #[test]
-fn loading_screen_ends_at_reveal_and_on_failure() {
-    use crate::startup::lifecycle::lifecycle_test_fixtures::{commit_stage_source, method_source};
-    let success =
-        method_source(include_str!("lifecycle_finish.rs"), "finish_level_payload").unwrap();
-    let installed = success.find("self.install_level_payload(").unwrap();
-    let settling = success
-        .find("self.enter_installed_level_settling();")
-        .unwrap();
-    assert!(installed < settling);
-    // A level load's commit ends the same way: its last stage enters Settling.
-    let stages = commit_stage_source();
-    let tail = method_source(
-        include_str!("lifecycle_finish.rs"),
-        "enter_installed_level_settling",
-    )
-    .unwrap();
-    assert!(tail.contains("self.enter_settling("));
-    for source in [success, stages.as_str(), tail] {
-        assert!(
-            !source.contains("self.end_loading_screen();"),
-            "the loading tree stays active through Settling"
-        );
-        assert!(
-            !source.contains("BootState::Running"),
-            "install never enters Running directly"
-        );
-    }
-
-    let reveal_source = include_str!("settle_reveal.rs")
-        .split("#[cfg(test)]")
-        .next()
-        .unwrap();
-    let reveal = reveal_source.split("fn reveal_level(").nth(1).unwrap();
-    let ended = reveal.find("self.end_loading_screen();").unwrap();
-    let running = reveal
-        .find("self.boot_state = BootState::Running;")
-        .unwrap();
-    assert!(ended < running);
-
+fn loading_screen_ends_before_a_failed_boot_load_exits() {
+    use crate::startup::lifecycle::lifecycle_test_fixtures::method_source;
     let failure = method_source(include_str!("lifecycle.rs"), "finish_level_failure").unwrap();
     let ended = failure.find("self.end_loading_screen();").unwrap();
     let boot_exit = failure.find("if was_boot_load {").unwrap();
-    assert!(
-        ended < boot_exit,
-        "a failed boot load resets before it exits"
-    );
+    assert!(ended < boot_exit);
 }
 
 #[test]
@@ -295,7 +252,7 @@ fn loading_progress_follows_the_whole_load_counter_and_never_falls() {
     let half_parse = (LOAD_PHASE_WEIGHT_PARSE * 0.5) as f32;
     assert_eq!(slot(&app, PROGRESS_SLOT), SlotValue::Number(half_parse));
     // The parse finishing moves the bar to the parse's share and no further:
-    // prep, upload and Settling remain (pin P15).
+    // prep, upload and the settle remain (pin P15).
     progress.phase(LoadPhase::Parse).finish();
     app.advance_loading_screen(0.016);
     let SlotValue::Number(after_parse) = slot(&app, PROGRESS_SLOT) else {
@@ -860,7 +817,7 @@ fn dev_mod_defers_every_loading_screenshot_and_loads_no_image_eagerly() {
     }
 }
 
-/// Reveal, failure, abandon (unload during Settling, which a network relevel
+/// Commit, failure, abandon (unload of a held load, which a network relevel
 /// takes too) and suspend all end the loading screen through the one path
 /// that releases its images. These need an event loop to run, so the routes
 /// are pinned in source.
@@ -878,9 +835,9 @@ fn every_loading_screen_end_path_goes_through_the_releasing_end() {
     }
     for (file, source, function) in [
         (
-            "settle_reveal.rs",
-            include_str!("settle_reveal.rs"),
-            "reveal_level",
+            "commit_edge.rs",
+            include_str!("commit_edge.rs"),
+            "enter_running",
         ),
         (
             "lifecycle.rs",
@@ -918,7 +875,7 @@ fn every_loading_screen_end_path_goes_through_the_releasing_end() {
 
 /// The real renderer: a loading-only image is not uploaded at mod init,
 /// arrives from the decode worker while its tree shows, and is gone when the
-/// load ends, by reveal-style end and by suspend. Self-skips without a GPU
+/// load ends, by commit-style end and by suspend. Self-skips without a GPU
 /// adapter.
 #[test]
 fn loading_only_images_upload_while_the_tree_shows_and_release_when_it_ends() {

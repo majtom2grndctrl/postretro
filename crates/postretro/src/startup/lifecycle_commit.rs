@@ -20,7 +20,7 @@ impl App {
     ///
     /// Line C folds the commit frame into one `commit_frame` mark, its stage
     /// marks inside it and summing to it.
-    pub(super) fn commit_held_bundle(&mut self) -> Option<LevelCommitReport> {
+    pub(in crate::startup) fn commit_held_bundle(&mut self) -> Option<LevelCommitReport> {
         let level = postretro_telemetry::active()
             .then(|| self.level_loads.active())
             .flatten()
@@ -61,10 +61,10 @@ impl App {
             self.level_timings.record("running_release");
         }
         let active = self.level_loads.take_active()?;
-        let ActivePhase::Ready(bundle) = active.phase else {
+        let ActivePhase::Ready(held) = active.phase else {
             unreachable!("a load holding its bundle keeps it until it commits");
         };
-        let run = StageRun::of_bundle(self, *bundle);
+        let run = StageRun::of_bundle(self, *held);
         if let LoadOrder::Beside(load) = active.order {
             self.level_load = Some(*load);
         }

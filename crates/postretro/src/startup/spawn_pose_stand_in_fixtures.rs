@@ -1,19 +1,19 @@
 //! A connected client App for the stand-in tests. It drains the Control
 //! messages a relay client received from the real host, installs its own copy
-//! of the level through install's identity, segment-B and camera stages,
-//! settles and reveals through the Settling edge, and arms the way
+//! of the level behind a held load and through its commit, and arms the way
 //! `maybe_arm_local_pawn` does: by marking a pawn at the host's spawn as the
 //! local player before the predicted tick's camera follow.
 //! See: context/lib/testing_guide.md §4
 
 use super::lifecycle_test_fixtures::{
-    catalog_map, connect_test_app_as_client, drop_in_flight_load, install_capture_world,
-    level_world, script_ctx, test_app,
+    catalog_map, connect_test_app_as_client, drop_in_flight_load, level_world, script_ctx, test_app,
 };
 use super::spawn_pose_handoff_fixtures::{LEVEL, Relay, descriptors};
 use super::*;
-use crate::session::level_streaming::settle::{ResourceSettle, SettleReport};
+use crate::level_load::LevelEntry;
+use crate::scripting::builtins::player_spawn::first_spawn_pose;
 use crate::startup::presented_pose::PresentedPose;
+use crate::startup::settle_test_fixtures::{SETTLED, hold_level};
 use postretro_entities::{EntityId, Transform};
 use postretro_foundation::PlayerMovementComponent;
 use postretro_level_format::map_entity::MapEntityRecord;
@@ -24,13 +24,6 @@ use std::time::Instant;
 
 /// A second catalog level the host can move to.
 pub(super) const OTHER_LEVEL: &str = "other-arena";
-
-/// What a settle check reports for a level that streams nothing: settled.
-const SETTLED: SettleReport = crate::streaming::request::PerResource([
-    ResourceSettle::NotStreamed,
-    ResourceSettle::NotStreamed,
-    ResourceSettle::NotStreamed,
-]);
 
 /// The frontend menu's camera: far from every start, facing its own way.
 pub(super) fn menu_camera() -> MenuCamera {
@@ -144,8 +137,8 @@ pub(super) struct ClientView {
     /// This client's own copy of the level's `player_spawn` placements, in its
     /// local map order.
     points: Vec<MapEntity>,
-    /// Install's first-spawn stand-in on the last install: standing position
-    /// and angles.
+    /// The first-spawn stand-in of the last level held: standing position and
+    /// angles.
     first_spawn: Option<(Vec3, Vec3)>,
 }
 
@@ -214,45 +207,54 @@ impl ClientView {
         self.drain(messages);
     }
 
-    /// Install the level a relevel requested: the queued request unloads any
-    /// installed level and starts the load, then [`Self::commit`].
-    pub(super) fn install(&mut self) {
+    /// Hold the level a relevel requested: the queued request unloads any
+    /// installed level and starts the load, whose bundle is ready. With no load
+    /// in flight, the uncatalogued level the relay host installs, as a client
+    /// booted on it would.
+    pub(super) fn hold(&mut self) {
         if !self.app.level_requests.is_empty() {
             self.app.drain_level_requests();
         }
-        self.commit();
-    }
-
-    /// The load in flight commits, as a Loading frame's commit step runs it
-    /// after that frame's transport poll; the fixture stands in for its
-    /// stages. Requests queued since stay queued for the next frame's drain.
-    /// With no load in flight, the uncatalogued level the relay host
-    /// installs, as a client booted on it would.
-    pub(super) fn commit(&mut self) {
         let load = self
             .app
             .level_load
             .clone()
             .unwrap_or_else(uncatalogued_load);
-        // The load cannot read a fixture path; install its payload directly.
+        // The load cannot read a fixture path; hold its payload directly.
         drop_in_flight_load(&mut self.app);
-        self.app.level_load = Some(load);
         let world = client_world(&self.points);
-        self.app.install_level_identity(&world);
-        self.first_spawn = install_capture_world(&mut self.app, &world);
-        self.app.level = Some(world);
-        self.app.install_level_camera_pose(self.first_spawn);
-        self.app.enter_installed_level_settling();
+        self.first_spawn = first_spawn_pose(
+            &LevelEntry::of_level(&world).spawn_points,
+            None,
+            &descriptors(),
+            None,
+        );
+        hold_level(&mut self.app, load, world, Instant::now());
     }
 
-    /// The level the next [`Self::commit`] installs, and its load.
-    pub(super) fn loaded(&self) -> (postretro_level_loader::LevelWorld, InFlightLevelLoad) {
-        let load = self
-            .app
-            .level_load
-            .clone()
-            .unwrap_or_else(uncatalogued_load);
-        (client_world(&self.points), load)
+    /// The pose a held frame streams toward.
+    pub(super) fn held_pose(&self) -> PresentedPose {
+        let level = self.app.held_level().expect("a held level");
+        self.app.bundle_presented_pose(level)
+    }
+
+    /// The held level settled, and the next redraw commits it, without that
+    /// frame's Control drain.
+    pub(super) fn commit_edge(&mut self) {
+        self.app.advance_settle(SETTLED, Instant::now());
+        assert!(self.app.settle_release_decided(), "a settled level commits");
+        self.app.commit_held_level_without_renderer();
+        assert_eq!(self.app.boot_state, BootState::Running);
+    }
+
+    /// [`Self::hold`], then the commit frame, whose Control drain brings
+    /// nothing. It presents the pose the held frames streamed toward.
+    pub(super) fn install(&mut self) {
+        self.hold();
+        let settled = self.held_pose();
+        self.commit_edge();
+        self.assert_at(settled, "the commit presents the settled pose");
+        self.drain(Vec::new());
     }
 
     /// The stand-in install takes without a matching hint: this client's
@@ -264,22 +266,6 @@ impl ClientView {
             yaw: angles.y,
             pitch: angles.x,
         }
-    }
-
-    /// A settled check, then the reveal frame on the next redraw: the reveal
-    /// edge and that frame's Control drain, which brings nothing.
-    pub(super) fn reveal(&mut self) {
-        self.reveal_edge();
-        self.drain(Vec::new());
-    }
-
-    /// A settled check, then the reveal edge on the next redraw, without its
-    /// frame's Control drain.
-    pub(super) fn reveal_edge(&mut self) {
-        assert_eq!(self.app.boot_state, BootState::Settling);
-        self.app.advance_settle(SETTLED, Instant::now());
-        assert!(self.app.reveal_if_released(), "a settled level reveals");
-        assert_eq!(self.app.boot_state, BootState::Running);
     }
 
     pub(super) fn camera(&self) -> PresentedPose {

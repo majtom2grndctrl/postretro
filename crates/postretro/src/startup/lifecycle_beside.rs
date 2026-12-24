@@ -63,7 +63,7 @@ impl App {
             return false;
         };
         load.content_root = content_root;
-        // The running level's line C may still wait for its reveal frame's
+        // The running level's line C may still wait for its first frame's
         // present (`pending_level_log`): log it now, with the marks it has,
         // rather than let the reset below hand it this load's marks. Its
         // `first_level_frame` then closes here instead of at that present.
@@ -116,10 +116,10 @@ impl App {
     /// own set and frees no cache entry; the commit rebuilds the bundle's
     /// extent-bound groups once if the scene extent moved since its build (pin
     /// P16), loads its predicted models with no miss and no re-upload, and frees
-    /// the entries only the released level referenced. It enters Settling, as
-    /// every commit does (hub U3 owns the visual hand-off); with no loading
-    /// screen up, Settling credits no `loading.progress`. `None`, changing
-    /// nothing, when no beside load holds a ready bundle.
+    /// the entries only the released level referenced. The commit edge applies
+    /// as on a loading screen (hub U3 owns the visual hand-off), and what the
+    /// load streamed becomes the running level's. `None`, changing nothing,
+    /// when no beside load holds a ready bundle.
     // A test-only seam until hub U3 adds a production verb that commits one.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn commit_ready_beside_bundle(&mut self) -> Option<LevelCommitReport> {

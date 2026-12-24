@@ -16,7 +16,9 @@ use crate::level_load::{
     CheckedLevelBundle, LevelCollision, LevelCommitReport, ModelInstallParams, add_creation_counts,
 };
 use crate::render::LevelSetId;
+use crate::startup::level_loads::HeldBundle;
 use crate::startup::render_profile::renderer_surface_depth_quality;
+use crate::startup::settle_hold::SettleHold;
 use postretro_level_loader::LevelWorld;
 use postretro_renderer::gpu_creation_counts;
 
@@ -35,6 +37,9 @@ pub(super) struct CommitState {
     pub(super) role: WorldInstallRole,
     pub(super) installed: WorldInstallState,
     pub(super) report: LevelCommitReport,
+    /// How the load settled, until the level enters Running. `None` for an
+    /// install no load held.
+    pub(super) hold: Option<SettleHold>,
 }
 
 impl CommitState {
@@ -68,7 +73,8 @@ pub(super) struct StageRun {
 impl StageRun {
     /// Over a checked bundle: every stage when it brings a set to publish, else
     /// the renderer-less install.
-    pub(super) fn of_bundle(app: &mut App, bundle: CheckedLevelBundle) -> Self {
+    pub(super) fn of_bundle(app: &mut App, held: HeldBundle) -> Self {
+        let HeldBundle { bundle, settle } = held;
         let CheckedLevelBundle {
             world,
             collision,
@@ -102,6 +108,7 @@ impl StageRun {
                 role: app.world_install_role(),
                 installed: WorldInstallState::default(),
                 report: LevelCommitReport::default(),
+                hold: Some(settle),
             },
         )
     }
@@ -234,6 +241,7 @@ impl StageRun {
                 role: app.world_install_role(),
                 installed: WorldInstallState::default(),
                 report: LevelCommitReport::default(),
+                hold: None,
             },
         )
     }
@@ -244,6 +252,12 @@ impl StageRun {
         let mut run = Self::on_main_thread(app, world, collision, PathBuf::new());
         run.reach = InstallReach::World;
         run
+    }
+
+    /// The level settled under `hold`: its run ends in Running.
+    pub(super) fn settled_by(mut self, hold: SettleHold) -> Self {
+        self.state.hold = Some(hold);
+        self
     }
 
     pub(super) fn next_stage(&self) -> Option<&'static str> {
@@ -264,6 +278,11 @@ impl StageRun {
 
     pub(super) fn stop_short_of_the_world(&mut self) {
         self.reach = InstallReach::Level;
+    }
+
+    /// A bundle with no set installs its world too.
+    pub(super) fn reach_the_world(&mut self) {
+        self.reach = InstallReach::World;
     }
 
     pub(super) fn renderer_stage_inputs(&mut self) -> (&mut LevelWorld, &Path) {

@@ -60,7 +60,7 @@ impl App {
         #[cfg(not(feature = "dev-tools"))]
         let _ = start_pose_moved_pawn;
         // Both interpolation endpoints hold the pose too, so a frame before the
-        // first tick renders from the pose Settling made resident, and the
+        // first tick renders from the pose the settle made resident, and the
         // first tick blends from it rather than from the pawn's origin or the
         // previous level's pose.
         self.hold_camera_at(entry.resolve());

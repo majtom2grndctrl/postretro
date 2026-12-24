@@ -26,7 +26,6 @@ fn load_running(app: &mut App, exit: &TestExit, case: &CommitCase, what: &str) {
     use_case(app, case, |_| {});
     request_path(app, &case.map);
     run_to_commit(app, exit, what);
-    reveal(app);
     retire_all(app);
     running_frame(app, exit).expect("Running");
 }
@@ -78,8 +77,7 @@ fn each_way_a_level_ends_releases_its_streaming_and_the_next_installs() {
         assert!(streamed_set(&app).is_none(), "{label}: none runs");
 
         run_until(&mut app, &exit, label, load_ended);
-        if app.boot_state == BootState::Settling {
-            reveal(&mut app);
+        if app.boot_state == BootState::Running {
             retire_all(&mut app);
         } else {
             load_running(&mut app, &exit, &case, label);
@@ -184,7 +182,7 @@ fn unloading_the_running_level_leaves_the_load_beside_it() {
 
 /// One frame that draws no world, through the real presenter: its surface
 /// acquire is skipped, as an occluded window's is.
-pub(super) fn world_less_frame(app: &mut App, exit: &TestExit, export_focus_rects: bool) {
+fn world_less_frame(app: &mut App, exit: &TestExit, export_focus_rects: bool) {
     let renderer = app.renderer.as_mut().expect("a renderer");
     renderer.skip_next_surface_acquire();
     let presented = app.present_world_less_frame(
@@ -204,7 +202,8 @@ pub(super) fn world_less_frame(app: &mut App, exit: &TestExit, export_focus_rect
 #[test]
 fn a_loading_paint_and_a_frontend_frame_release_no_streaming() {
     let test = "a_loading_paint_and_a_frontend_frame_release_no_streaming";
-    let case = streamed_case();
+    // Its pose draws no cell, so its cluster streams in play and not before.
+    let case = CommitCase::streamed_sh();
     let Some((mut app, exit)) = running_level(test, &case) else {
         return;
     };
@@ -254,7 +253,6 @@ fn streaming_time_runs_on_across_an_unload_and_an_install() {
     run_to_commit(&mut app, &exit, "the next level");
     assert_eq!(app.script_time, 0.0, "the scene clock restarts");
     assert!(clock(&app) >= before, "streaming's never steps back");
-    reveal(&mut app);
     retire_all(&mut app);
     let installed = clock(&app);
     running_frame(&mut app, &exit).expect("the next level streams");

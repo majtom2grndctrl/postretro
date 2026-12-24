@@ -1,4 +1,4 @@
-// The settle hold: its decision, its timeout and the share of the bar it moves.
+// The settle hold: its release, its timeout and the share of the bar it moves.
 // See: context/lib/boot_sequence.md §1 (Settling)
 
 use postretro_entities::slot_table::SlotValue;
@@ -6,40 +6,18 @@ use postretro_level_loader::LoadPhase;
 use postretro_test_log_capture::LogCapture;
 
 use super::*;
+use crate::session::level_streaming::settle::ResourceSettle;
 use crate::startup::BootState;
-use crate::startup::settling_test_fixtures::{
-    BUNDLE_SHARE, TIMEOUT_WARNING, progress, release, report, settling_app, unsettled,
+use crate::startup::settle_test_fixtures::{
+    BUNDLE_SHARE, TIMEOUT_WARNING, held_app, progress, release, report, unsettled,
 };
 
-// A settle on the deadline frame is a settle, not a timeout.
-#[test]
-fn settle_on_deadline_frame_releases_without_warning() {
-    let settled = report(ResourceSettle::Settled, ResourceSettle::NotStreamed);
-    assert_eq!(
-        settle_decision(settled, SETTLE_TIMEOUT),
-        Some(SettleRelease::Settled)
-    );
-    assert_eq!(
-        settle_decision(settled, SETTLE_TIMEOUT - Duration::from_millis(1)),
-        Some(SettleRelease::Settled)
-    );
-    let pending = report(ResourceSettle::Unsettled(2), ResourceSettle::NotAsked);
-    assert_eq!(
-        settle_decision(pending, SETTLE_TIMEOUT - Duration::from_millis(1)),
-        None
-    );
-    assert_eq!(
-        settle_decision(pending, SETTLE_TIMEOUT),
-        Some(SettleRelease::TimedOut(pending))
-    );
-}
-
 // A growing shortfall holds the bar; a shrinking one advances it;
-// a release fills it. Settling's units go to the load's Settling phase.
+// a release fills it. The settle's units go to the load's Settling phase.
 #[test]
-fn settle_progress_is_monotone_and_reaches_one_before_reveal() {
+fn settle_progress_is_monotone_and_reaches_one_on_the_deciding_frame() {
     let started = Instant::now();
-    let mut app = settling_app(started);
+    let mut app = held_app(started);
     let shown = |app: &App| match progress(app) {
         SlotValue::Number(shown) => shown,
         other => panic!("progress is a number: {other:?}"),
@@ -65,7 +43,7 @@ fn settle_progress_is_monotone_and_reaches_one_before_reveal() {
 }
 
 #[test]
-fn device_limited_mandatory_sh_reveals_into_running_only_at_timeout() {
+fn device_limited_mandatory_sh_commits_into_running_only_at_timeout() {
     use crate::render::LevelSetId;
     use crate::session::level_streaming::WantedStreaming;
     use crate::session::level_streaming::test_fixture::OneLoadFrame;
@@ -81,12 +59,12 @@ fn device_limited_mandatory_sh_reveals_into_running_only_at_timeout() {
     let world = postretro_level_loader::load_prl(path.to_str().unwrap()).unwrap();
     let manifest = Arc::clone(world.sh_stream_manifest().unwrap());
     let started = Instant::now();
-    let mut app = settling_app(started);
+    let mut app = held_app(started);
     let capture = LogCapture::start();
     let streaming = &mut app.session.as_mut().unwrap().streaming;
     let set = LevelSetId::for_test(1);
     streaming
-        .install_empty(LoadRank::Running, set)
+        .install_empty(LoadRank::Beside, set)
         .ensure_sessions(
             WantedStreaming {
                 sh: Some((&manifest, ShStreamingMode::SyncProof)),
@@ -114,7 +92,7 @@ fn device_limited_mandatory_sh_reveals_into_running_only_at_timeout() {
         .prepare_drains(&cpu, std::iter::once(frame.load(set, None)))
         .unwrap();
     assert_eq!(prepared.sh.unwrap().batch.ready.len(), 1);
-    let load = streaming.running_mut().unwrap();
+    let load = streaming.load_mut(set).unwrap();
     load.sh_mut()
         .unwrap()
         .apply_controller_outcome(ShDrainOutcome {
@@ -129,9 +107,10 @@ fn device_limited_mandatory_sh_reveals_into_running_only_at_timeout() {
     );
     app.advance_settle(report, started + SETTLE_TIMEOUT - Duration::from_millis(1));
     assert_eq!(release(&app), None);
-    assert_eq!(app.boot_state, BootState::Settling);
+    assert_eq!(app.boot_state, BootState::Loading);
     app.advance_settle(report, started + SETTLE_TIMEOUT);
-    assert!(app.reveal_if_released());
+    assert!(app.settle_release_decided());
+    app.commit_settled_load();
     assert_eq!(app.boot_state, BootState::Running);
     assert!(app.exit_result.is_ok());
     capture.assert_logged_once(log::Level::Warn, "device limit refused cluster 0");
@@ -142,7 +121,7 @@ fn device_limited_mandatory_sh_reveals_into_running_only_at_timeout() {
 #[test]
 fn settle_progress_never_decreases_across_a_growing_set() {
     let started = Instant::now();
-    let mut app = settling_app(started);
+    let mut app = held_app(started);
     let mut last = BUNDLE_SHARE;
     for count in [4, 2, 6, 3, 0] {
         app.advance_settle(unsettled(count), started);

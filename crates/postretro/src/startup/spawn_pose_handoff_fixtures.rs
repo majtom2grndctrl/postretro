@@ -93,7 +93,7 @@ pub(super) struct Relay {
     mod_digest: [u8; 32],
     level_digest: [u8; 32],
     /// The host poll the frame runs: the Running net frame, or the world-less
-    /// poll a Loading, Settling or Frontend frame runs.
+    /// poll a Loading or Frontend frame runs.
     pub(super) world_less: bool,
     /// Every relay packet in both directions, once [`Self::record_packets`]
     /// turns recording on.
@@ -575,7 +575,7 @@ impl Relay {
         script_ctx(&self.app).data_registry.borrow_mut().entities = self.descriptors.clone();
     }
 
-    /// The host's reveal edge.
+    /// The host's commit edge.
     pub(super) fn host_reveal(&mut self) {
         self.app.publish_net_reveal();
     }

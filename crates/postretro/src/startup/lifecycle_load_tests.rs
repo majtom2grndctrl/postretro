@@ -15,7 +15,6 @@ use postretro_renderer::{PipelineBuildRelease, gpu_creation_counts};
 use postretro_test_log_capture::LogCapture;
 
 use super::lifecycle_commit_tests::{CommitCase, dev_content_root};
-use super::lifecycle_load::LoadingFrame;
 use super::lifecycle_test_fixtures::*;
 use super::*;
 use crate::level_load::test_support::{APP_LOAD_TIMEOUT, HOLD_TIMEOUT, UploadFault};
@@ -23,6 +22,7 @@ use crate::level_load::{LevelPrepInputs, PrepKind};
 use crate::render::{LevelBuildPart, Renderer};
 use crate::session::level_streaming::settle::{ResourceSettle, SettleReport};
 use crate::session::level_streaming::{LevelFrame, LevelStreaming, StreamingFrame, StreamingView};
+use crate::startup::loading_screen::LoadingFrame;
 use crate::startup::{BootDestination, LevelRequest};
 use crate::streaming::request::StreamResource;
 
@@ -130,11 +130,15 @@ fn paint_cpu(app: &mut App) {
 }
 
 /// One redraw's load-relevant part, in `redraw`'s order: the retirement poll
-/// (every boot state), the request drain (where the state drains), then the
-/// Loading step and, when it paints, the paint's CPU half. `None` on a frame
-/// that is not a Loading frame.
-fn frame(app: &mut App, exit: &TestExit) -> Option<LoadingFrame> {
+/// and streaming's clock (every boot state), the request drain (where the state drains), then the
+/// Loading step and, when it paints, the paint: its CPU half while the stages
+/// run, all of it on a held frame, whose surface acquire is skipped (an
+/// offscreen renderer has none). `None` on a frame that is not a Loading frame.
+pub(super) fn frame(app: &mut App, exit: &TestExit) -> Option<LoadingFrame> {
     app.poll_stage_retirements();
+    if let Some(session) = app.session.as_mut() {
+        session.streaming.advance_clock(DT);
+    }
     if super::lifecycle_boot_state::boot_state_drains_level_requests(&app.boot_state) {
         app.drain_level_requests();
     }
@@ -143,7 +147,13 @@ fn frame(app: &mut App, exit: &TestExit) -> Option<LoadingFrame> {
     }
     let step = app.step_loading_frame(exit, DT);
     if step == LoadingFrame::Paint {
-        paint_cpu(app);
+        match app.renderer.as_mut() {
+            Some(renderer) if app.level_loads.held_bundle().is_some() => {
+                renderer.skip_next_surface_acquire();
+                app.paint_loading_frame(exit, DT);
+            }
+            _ => paint_cpu(app),
+        }
     }
     Some(step)
 }
@@ -168,10 +178,35 @@ fn load_ended(app: &App) -> bool {
     !app.level_load_in_flight() && app.level_requests.is_empty()
 }
 
-/// Frames until the load requested commits (Settling) or ends otherwise.
-fn run_to_commit(app: &mut App, exit: &TestExit, what: &str) {
+/// Frames until the load requested commits, its hold included, or ends
+/// otherwise.
+pub(super) fn run_to_commit(app: &mut App, exit: &TestExit, what: &str) {
     run_until(app, exit, what, load_ended);
-    assert_eq!(app.boot_state, BootState::Settling, "{what}: committed");
+    assert_eq!(app.boot_state, BootState::Running, "{what}: committed");
+}
+
+/// Frames until the load holds its checked bundle: its first held frame ran.
+pub(super) fn run_to_hold(app: &mut App, exit: &TestExit, what: &str) {
+    run_until(app, exit, what, |app| {
+        app.level_loads.held_bundle().is_some()
+    });
+}
+
+/// [`run_to_hold`] with nothing decided, so the test scripts every answer: a
+/// request queued behind each frame's drain defers its decision, and is
+/// withdrawn after the frame.
+pub(super) fn run_to_undecided_hold(app: &mut App, exit: &TestExit, what: &str) {
+    let deadline = Instant::now() + APP_LOAD_TIMEOUT;
+    while app.level_loads.held_bundle().is_none() {
+        assert!(Instant::now() < deadline, "{what}: never held");
+        app.level_loads.test.on_transport_poll = Some(Box::new(|app| {
+            app.level_requests.push_back(LevelRequest::Unload);
+        }));
+        frame(app, exit);
+        app.level_requests.clear();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(!app.settle_release_decided());
 }
 
 /// Poll the retirement list empty, failing past [`APP_LOAD_TIMEOUT`].
@@ -504,98 +539,21 @@ fn loading_step_paints_when_bundle_not_ready() {
     retire_all(&mut app);
 }
 
-/// One Settling redraw's offscreen stand-in, in `run_settling_frame`'s
-/// order: a release decided on the previous frame reveals now (`None`);
-/// otherwise the held level's streaming step from the presented pose (the
-/// real `prepare_held_level_frame`), the settle check against the session's
-/// streaming state and its decision (`advance_settle`), the loading screen's
-/// paint, and the held frame drawn. The frame's report. (The windowed redraw
-/// also polls the transport and staged reloads, which no test here feeds; it
-/// presents through a surface, which an offscreen renderer lacks, so the
-/// held frame draws through `capture_held_level_frame`.)
-fn settling_frame(app: &mut App) -> Option<SettleReport> {
-    app.poll_stage_retirements();
-    if app.reveal_if_released() {
-        return None;
-    }
-    assert_eq!(app.boot_state, BootState::Settling, "a Settling frame");
-    let frame_start = Instant::now();
-    app.commit_render_extents();
-    let view = app.presented_pose().held_view(app.camera.aspect());
-    let held = app
-        .prepare_held_level_frame(view)
-        .expect("the held level streams")
-        .expect("a held level frame: a level, a session and a full renderer");
-    let report = app.settle_answer().0;
-    app.advance_settle(report, frame_start);
-    paint_cpu(app);
-    capture_held_level_frame(app, held);
-    Some(report)
+/// The held load's settle answers, as its sessions give them now.
+fn held_answer(app: &App) -> SettleReport {
+    let held = app.level_loads.held_bundle().expect("a held bundle");
+    app.settle_answer(held.set).0
 }
 
-/// Draw `held` through the offscreen capture where a Settling frame presents
-/// it on the surface: the same sample regions (main and mirror). An offscreen renderer has no surface, and a capture has no
-/// compose-only scene, so the frame also records the world draw a held
-/// frame skips; nothing it draws reaches the session's settle state.
-fn capture_held_level_frame(app: &mut App, held: crate::app::world_less_frame::HeldLevelFrame) {
-    let (view, visible_render) = held.into_parts();
-    let App {
-        renderer,
-        planar_render,
-        script_time,
-        ..
-    } = app;
-    let Some(renderer) = renderer.as_mut() else {
-        panic!("a held frame needs a renderer");
-    };
-    renderer.set_planar_reflection_view(planar_render.camera(), planar_render.visible());
-    renderer.set_planar_mirror_light_reach(planar_render.mirror_light_cell_aabbs());
-    renderer
-        .capture_frame_indirect(
-            visible_render.camera_cull(),
-            &visible_render.light_reachable_cell_mask,
-            &visible_render.reachable_cell_aabbs,
-            &visible_render.fog_reachable,
-            crate::render::ShSampleRegionSets {
-                visible_cells: planar_render.drawn_cells(&visible_render.visible_cells),
-                fog_cells: planar_render.sample_fog_cells(&visible_render.fog_reachable),
-                movers: &[],
-            },
-            Some(visible_render.stats.camera_cell),
-            view.camera.view_projection,
-            view.camera.eye_position,
-            &[],
-            &[],
-            *script_time as f32,
-            crate::render::SPLASH_CLEAR_COLOR,
-            true,
-        )
-        .frame
-        .expect("the held frame draws");
-}
-
-/// Settling frames until one reveals, failing past [`APP_LOAD_TIMEOUT`]:
-/// each frame's report, in order.
-fn settle_to_reveal(app: &mut App, what: &str) -> Vec<SettleReport> {
-    let deadline = Instant::now() + APP_LOAD_TIMEOUT;
-    let mut reports = Vec::new();
-    while let Some(report) = settling_frame(app) {
-        reports.push(report);
-        assert!(
-            Instant::now() < deadline,
-            "{what}: never revealed; last report {report:?}"
-        );
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    assert_eq!(app.boot_state, BootState::Running, "{what}: revealed");
-    reports
-}
-
-/// Off the main thread 5, the reveal half: `case` loads through Loading
-/// frames to its commit, then real Settling frames reach the release and the
-/// reveal, settled (the session's settle check answered, never the
-/// timeout). `check` reads the committed level first.
-fn assert_reaches_reveal(test: &str, case: &CommitCase, check: impl Fn(&App)) {
+/// Off the main thread 5, the entry half: `case` loads through Loading frames
+/// to its hold, then real held frames stream its settle set until it settles,
+/// the bar reaches 1.0, and the next redraw commits it, settled and never
+/// timed out. `check` reads the held level and its first answer.
+fn assert_settles_and_commits(
+    test: &str,
+    case: &CommitCase,
+    check: impl Fn(&postretro_level_loader::LevelWorld, &SettleReport),
+) {
     let Some(mut app) = gpu_app(test, case) else {
         return;
     };
@@ -604,24 +562,33 @@ fn assert_reaches_reveal(test: &str, case: &CommitCase, check: impl Fn(&App)) {
     let exit = TestExit::default();
     let capture = LogCapture::start();
     request_path(&mut app, &case.map);
-    run_to_commit(&mut app, &exit, case.label);
-    check(&app);
+    run_to_hold(&mut app, &exit, case.label);
+    check(
+        &app.level_loads.held_bundle().unwrap().world,
+        &held_answer(&app),
+    );
     let counter = app.loading_screen_progress().expect("the load's counter");
     let entered = Instant::now();
-    let reports = settle_to_reveal(&mut app, case.label);
-    let last = *reports.last().expect("at least one Settling frame decided");
+    run_until(&mut app, &exit, "the settle is decided", |app| {
+        assert!(app.level.is_none(), "nothing commits before the decision");
+        app.settle_release_decided()
+    });
+    let last = held_answer(&app);
     assert!(
         last.settled(),
         "{}: released settled, not timed out: {last:?}",
         case.label
     );
     assert!(
-        entered.elapsed() < super::super::settle_hold::SETTLE_TIMEOUT,
+        entered.elapsed() < super::super::settle_decision::SETTLE_TIMEOUT,
         "{}: before the timeout",
         case.label
     );
+    assert_eq!(counter.fraction(), 1.0, "{}: 1.0 when decided", case.label);
+    assert_eq!(progress_slot(&app), 1.0, "{}: and shown", case.label);
+    assert_eq!(frame(&mut app, &exit), Some(LoadingFrame::Committed));
+    assert_eq!(app.boot_state, BootState::Running);
     capture.assert_not_logged(log::Level::Warn, "settle timeout");
-    assert_eq!(counter.fraction(), 1.0, "{}: 1.0 at reveal", case.label);
     assert!(
         app.loading_screen_progress().is_none(),
         "{}: the loading screen ended",
@@ -631,26 +598,38 @@ fn assert_reaches_reveal(test: &str, case: &CommitCase, check: impl Fn(&App)) {
     retire_all(&mut app);
 }
 
-// Off the main thread 5: a map with no textures reaches reveal. The
-// streamed-SH level names no texture, so its texture prep is an empty kind;
-// its one SH cluster streams in through real Settling frames (the session's
-// SH answer moves from asked to settled), and the reveal follows.
+// Off the main thread 5: a map with no textures commits. The streamed-SH level
+// names no texture, so its texture prep is an empty kind; its one SH cluster
+// streams in through real held frames before the commit.
 #[test]
-fn no_texture_map_reaches_reveal() {
-    let case = CommitCase::streamed_sh();
-    assert_reaches_reveal("no_texture_map_reaches_reveal", &case, |app| {
-        let level = app.level.as_ref().expect("committed");
-        assert!(level.texture_names.is_empty(), "the level has no texture");
-        assert!(level.sh_stream_manifest().is_some(), "its SH streams");
-        let sh = app.settle_answer().0[StreamResource::Sh];
-        assert_ne!(sh, ResourceSettle::NotStreamed, "SH is a settle resource");
-    });
+fn no_texture_map_settles_and_commits() {
+    let mut case = CommitCase::streamed_sh();
+    // A cell with no face is never drawn, so no pose would ask for its cluster.
+    case.edit_world = Some(|world| world.cells[0].is_drawable = true);
+    assert_settles_and_commits(
+        "no_texture_map_settles_and_commits",
+        &case,
+        |level, answer| {
+            assert!(level.texture_names.is_empty(), "the level has no texture");
+            assert!(level.sh_stream_manifest().is_some(), "its SH streams");
+            assert_eq!(
+                answer[StreamResource::Sh],
+                ResourceSettle::Unsettled(1),
+                "the first held frame asks for the cluster it draws"
+            );
+        },
+    );
 }
 
 fn sh_controller_state(
     app: &App,
 ) -> crate::sh_streaming::controller::ShResidencyControllerSnapshot {
-    let load = app.running_level_streaming().expect("a streaming load");
+    let load = app
+        .level_loads
+        .held_bundle()
+        .and_then(|held| app.session.as_ref()?.streaming.load(held.set?))
+        .or_else(|| app.running_level_streaming())
+        .expect("a streaming load");
     let streaming = load.sh().expect("SH streams");
     streaming.controller().report_snapshot()
 }
@@ -667,12 +646,10 @@ fn a_frame_that_presents_nothing_still_applies_shs_outcome() {
     let Some(mut app) = gpu_app(test, &case) else {
         return;
     };
-    register_loading_tree(&mut app);
     use_case(&mut app, &case, |_| {});
     let exit = TestExit::default();
     request_path(&mut app, &case.map);
-    run_to_commit(&mut app, &exit, test);
-    app.camera.position = glam::Vec3::ZERO;
+    run_to_hold(&mut app, &exit, test);
     let deadline = Instant::now() + APP_LOAD_TIMEOUT;
     while sh_controller_state(&app).installed_uncomposed_clusters == 0 {
         assert!(
@@ -680,14 +657,11 @@ fn a_frame_that_presents_nothing_still_applies_shs_outcome() {
             "no outcome reached the session: {:?}",
             sh_controller_state(&app)
         );
-        app.commit_render_extents();
-        let view = app.presented_pose().held_view(app.camera.aspect());
-        let held = app.prepare_held_level_frame(view);
-        drop(held.expect("the held level streams").expect("a held frame"));
+        assert!(app.step_held_bundle(&exit));
         std::thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(sh_controller_state(&app).permits_in_use, 0);
-    retire_all(&mut app);
+    drop_in_flight_load(&mut app);
 }
 
 // A drain whose set is gone ends nothing: the session takes its ready
@@ -764,24 +738,26 @@ fn an_sh_drain_on_a_gone_set_gives_its_clusters_back() {
     retire_all(&mut app);
 }
 
-// Off the main thread 5: a map with no SH manifest reaches reveal. The
-// textured level's SH is a resident volume with no stream manifest, so no
-// residency plan or SH session exists (SH answers "not streamed"); its
-// baked texture uploads and its lightmap streams in through real Settling
-// frames until the settle check releases it, and the reveal follows.
+// Off the main thread 5: a map with no SH manifest commits. The textured
+// level's SH is a resident volume with no stream manifest, so no residency
+// plan or SH session exists (SH answers "not streamed"); its lightmap streams
+// in through real held frames before the commit.
 #[test]
-fn no_sh_manifest_map_reaches_reveal() {
+fn no_sh_manifest_map_settles_and_commits() {
     let case = CommitCase::textured();
-    assert_reaches_reveal("no_sh_manifest_map_reaches_reveal", &case, |app| {
-        let level = app.level.as_ref().expect("committed");
-        assert!(level.sh_stream_manifest().is_none(), "no SH manifest");
-        assert!(!level.texture_names.is_empty(), "a baked texture");
-        assert_eq!(
-            app.settle_answer().0[StreamResource::Sh],
-            ResourceSettle::NotStreamed,
-            "no SH session"
-        );
-    });
+    assert_settles_and_commits(
+        "no_sh_manifest_map_settles_and_commits",
+        &case,
+        |level, answer| {
+            assert!(level.sh_stream_manifest().is_none(), "no SH manifest");
+            assert!(!level.texture_names.is_empty(), "a baked texture");
+            assert_eq!(
+                answer[StreamResource::Sh],
+                ResourceSettle::NotStreamed,
+                "no SH session"
+            );
+        },
+    );
 }
 
 /// The first level frame's windowed entry with its surface acquire forced
@@ -861,8 +837,7 @@ fn skipped_level_frame(app: &mut App) {
 // the first frame that draws it presents, also when that frame's surface
 // acquire is skipped. A full App load of the textured level with a model
 // (a baked texture and a model, both written on the upload thread) runs
-// through Loading frames to its commit and through real Settling frames to
-// the reveal; the first two level frames run the windowed frame entry with
+// through Loading and held frames to its commit; the first two level frames run the windowed frame entry with
 // the surface acquire forced to skip (`skip_next_surface_acquire`: the
 // offscreen renderer has no surface, so this is the seam, and the frame
 // takes the occluded/timed-out path), and the third presents through the
@@ -902,12 +877,6 @@ fn upload_last_write_submitted_before_first_level_present() {
         at_commit.unsubmitted_bytes(),
         0,
         "every upload write was submitted before the commit: {at_commit:?}"
-    );
-    settle_to_reveal(&mut app, "the load");
-    assert_eq!(
-        writes(&app),
-        at_commit,
-        "Settling wrote nothing on the upload thread"
     );
     for skipped in 0..2 {
         skipped_level_frame(&mut app);
@@ -1380,12 +1349,12 @@ fn queued_request_cancels_ready_bundle() {
     retire_all(&mut app);
 }
 
-// Cancellation 4, P2: a relevel the commit frame's own transport poll
-// receives is handled on the next frame, after the commit, through the
-// ordinary unload.
+// Cancellation 4, P2: a relevel that a frame's own transport poll receives,
+// here on the frame whose bundle is ready, waits for the next frame's drain,
+// which cancels the load: a frame that polled never commits.
 #[test]
-fn same_frame_transport_relevel_handled_after_commit() {
-    let test = "same_frame_transport_relevel_handled_after_commit";
+fn same_frame_transport_relevel_cancels_the_held_load() {
+    let test = "same_frame_transport_relevel_cancels_the_held_load";
     let case = CommitCase::textured();
     let other = CommitCase::streamed_sh();
     let Some(mut app) = gpu_app(test, &case) else {
@@ -1410,26 +1379,25 @@ fn same_frame_transport_relevel_handled_after_commit() {
     app.level_loads.test.on_transport_poll = Some(Box::new(|app| {
         app.follow_relevel_catalog("relevel".to_string(), 1);
     }));
-    assert_eq!(frame(&mut app, &exit), Some(LoadingFrame::Ended));
-    assert_eq!(app.boot_state, BootState::Settling, "the load committed");
-    assert_eq!(
-        app.active_level_source,
-        Some(LevelSource::Catalog("first".into()))
-    );
+    assert_eq!(frame(&mut app, &exit), Some(LoadingFrame::Paint));
+    let held = app.level_loads.held_bundle().expect("the bundle was ready");
+    let set = held.set.expect("its set is resident");
+    assert!(!app.settle_release_decided(), "a queued request defers it");
     assert_eq!(
         app.level_requests.front(),
         Some(&LevelRequest::HostLevel("relevel".into())),
         "the relevel waits for the next frame's drain"
     );
-    // Next frame: the ordinary unload, then the relevel's load, dispatched
-    // with no level installed. (A fixture this small may commit on that
-    // same frame, so the level itself is not read here.)
     use_case(&mut app, &other, |_| {});
     frame(&mut app, &exit);
-    assert_eq!(
-        app.level_loads.test.dispatched.as_slice(),
-        [(1, false), (2, false)],
-        "the drain unloaded the committed level before the relevel dispatched"
+    assert!(app.level.is_none(), "the held level never committed");
+    assert!(
+        !app.renderer
+            .as_ref()
+            .unwrap()
+            .resident_level_sets()
+            .contains(&set),
+        "its set went with it"
     );
     run_to_commit(&mut app, &exit, "the relevel");
     assert_eq!(
@@ -1680,7 +1648,7 @@ fn queued_request_starts_no_stage_work() {
     request_path(&mut app, &case.map);
     run_to_commit(&mut app, &exit, "the first level");
     assert!(app.level.is_some());
-    // A level change from Settling (installed): unload, then dispatch.
+    // A level change from Running: unload, then dispatch.
     request_path(&mut app, &case.map);
     frame(&mut app, &exit);
     assert_eq!(
@@ -2205,20 +2173,20 @@ fn phase_index(phase: LoadPhase) -> usize {
 }
 
 // Progress 1: the whole load's counter never decreases; it rises during
-// the parse, prep, upload and Settling, stays below 1.0 until reveal and is
-// exactly 1.0 at reveal, a timed-out reveal included. A level with no
+// the parse, prep, upload and the settle, stays below 1.0 until the settle is
+// decided and is exactly 1.0 from there, a timed-out one included. A level with no
 // textures or models (an empty texture prep) reaches 1.0 too.
 //
 // Sampled at each stage boundary (each hand-out, a prep task finished while
-// prep still runs, each upload part, the commit, Settling, the release and
-// the reveal), every phase credits part of its own share before it ends: the
+// prep still runs, each upload part, the hold, the settle, its release and the
+// commit), every phase credits part of its own share before it ends: the
 // bar rises inside each phase, not only at its end. On the streamed-manifest
 // map the bar moved at hand-out 1, which the parse sends before its first
 // section read (the level loader's
 // `staged_parse_progress_moves_before_the_first_section_read`). The
 // streamed-SH case is the near-empty level: one cluster, no textures, models
 // or sounds, so its texture, sound and model prep kinds are empty; it reaches
-// 1.0 at a timed-out reveal (P15). The level loader's
+// 1.0 at a timed-out release (P15). The level loader's
 // `near_empty_level_and_empty_phases_reach_one` covers a prep set with no
 // kinds at all, which no App load has.
 #[test]
@@ -2304,16 +2272,16 @@ fn load_progress_spans_every_phase() {
         assert_eq!(load_counter.fraction(), 0.0);
         *counter.lock().unwrap() = Some(Arc::clone(&load_counter));
         queued.release();
-        run_to_commit(&mut app, &exit, case.label);
-        let at_commit = load_counter.fraction();
-        samples.lock().unwrap().push(("commit", at_commit));
+        run_to_undecided_hold(&mut app, &exit, case.label);
+        let at_hold = load_counter.fraction();
+        samples.lock().unwrap().push(("hold", at_hold));
         let settling_floor = (1.0 - postretro_level_loader::LOAD_PHASE_WEIGHT_SETTLING) as f32;
         assert!(
-            (at_commit - settling_floor).abs() < 1e-4,
-            "{}: parse, prep and upload are whole at commit: {at_commit}",
+            (at_hold - settling_floor).abs() < 1e-4,
+            "{}: parse, prep and upload are whole at the hold: {at_hold}",
             case.label
         );
-        // Settling credits its shortfall, then the release fills the bar.
+        // The settle credits its shortfall, then the release fills the bar.
         let started = Instant::now();
         let unsettled = |count| {
             crate::streaming::request::PerResource([
@@ -2334,13 +2302,13 @@ fn load_progress_spans_every_phase() {
             .push(("settling".to_string(), phase_fractions(&load_counter)));
         assert!(
             load_counter.fraction() < 1.0,
-            "{}: below 1.0 until reveal",
+            "{}: below 1.0 until the release",
             case.label
         );
         if timeout {
             app.advance_settle(
                 unsettled(1),
-                started + super::super::settle_hold::SETTLE_TIMEOUT,
+                started + super::super::settle_decision::SETTLE_TIMEOUT,
             );
         } else {
             app.advance_settle(
@@ -2355,7 +2323,7 @@ fn load_progress_spans_every_phase() {
         assert_eq!(
             load_counter.fraction(),
             1.0,
-            "{}: 1.0 at reveal",
+            "{}: 1.0 at the release",
             case.label
         );
         assert_eq!(
@@ -2364,14 +2332,14 @@ fn load_progress_spans_every_phase() {
             "{}: the bar paints 1.0",
             case.label
         );
-        // The reveal itself, on the next redraw: the load's counter reads
-        // exactly 1.0 there, every phase finished, timed out or not.
-        assert!(app.reveal_if_released(), "{}: revealed", case.label);
+        // The commit, on the next redraw: the load's counter reads exactly
+        // 1.0 there, every phase finished, timed out or not.
+        assert_eq!(frame(&mut app, &exit), Some(LoadingFrame::Committed));
         assert_eq!(app.boot_state, BootState::Running, "{}", case.label);
         assert_eq!(
             load_counter.fraction(),
             1.0,
-            "{}: exactly 1.0 at reveal",
+            "{}: exactly 1.0 at the commit",
             case.label
         );
         assert!(load_counter.is_finished(), "{}", case.label);
@@ -2437,7 +2405,7 @@ fn load_progress_spans_every_phase() {
         );
         assert!(parse_end > first, "{}: rose during the parse", case.label);
         assert!(
-            at_commit > parse_end,
+            at_hold > parse_end,
             "{}: rose through prep and upload",
             case.label
         );
@@ -2456,8 +2424,7 @@ fn load_progress_spans_every_phase() {
             .find(|(label, _)| *label == "settling")
             .unwrap()
             .1;
-        assert!(settling > at_commit, "{}: rose during Settling", case.label);
-        // Reveal ends the load; the next level change starts a new one.
+        assert!(settling > at_hold, "{}: rose during the settle", case.label);
         app.unload_level();
         retire_all(&mut app);
     }
@@ -2577,15 +2544,6 @@ fn hot_reload_then_load_predicts_the_reloaded_model() {
     let exit = TestExit::default();
     request_path(&mut app, &case.map);
     run_to_commit(&mut app, &exit, "the old level");
-    app.advance_settle(
-        crate::streaming::request::PerResource([
-            ResourceSettle::Settled,
-            ResourceSettle::Settled,
-            ResourceSettle::NotStreamed,
-        ]),
-        Instant::now(),
-    );
-    assert!(app.reveal_if_released());
     retire_all(&mut app);
     let old_set = app.renderer.as_ref().unwrap().active_level_set().unwrap();
     let old_entry = app
@@ -2805,26 +2763,26 @@ fn assert_group_sums(mark: &LineCMark) {
 }
 
 /// The edges a wall clock around a load sees outside line C: the request
-/// drain before `begin_level_load` resets the timings, and the reveal's tail
-/// after its mark (loading screen end, splash clear, reveal publish).
+/// drain before `begin_level_load` resets the timings, and what the commit
+/// frame runs after its mark.
 const LINE_C_EDGE_TOLERANCE_MS: f64 = 50.0;
 
 /// Line C's top-level marks before `first_level_frame` add up to the wall
-/// time from the load's start to its reveal, within each mark's rounding and
+/// time from the load's start to its commit, within each mark's rounding and
 /// [`LINE_C_EDGE_TOLERANCE_MS`]; `incl.` groups stay out of the sum.
 fn assert_adds_up_to(marks: &[LineCMark], wall: Duration) {
-    let through_reveal: Vec<&LineCMark> = marks
+    let through_commit: Vec<&LineCMark> = marks
         .iter()
         .take_while(|mark| mark.name != "first_level_frame")
         .collect();
     assert_eq!(
-        through_reveal.last().map(|mark| mark.name.as_str()),
-        Some("reveal"),
+        through_commit.last().map(|mark| mark.name.as_str()),
+        Some("commit_frame"),
         "{marks:?}"
     );
-    let sum: f64 = through_reveal.iter().map(|mark| mark.ms).sum();
+    let sum: f64 = through_commit.iter().map(|mark| mark.ms).sum();
     let wall_ms = wall.as_secs_f64() * 1000.0;
-    let rounding = LINE_C_ROUNDING_MS * through_reveal.len() as f64;
+    let rounding = LINE_C_ROUNDING_MS * through_commit.len() as f64;
     assert!(
         sum <= wall_ms + rounding,
         "the marks fit inside the wall clock: {sum} ms vs {wall_ms} ms ({marks:?})"
@@ -2835,31 +2793,13 @@ fn assert_adds_up_to(marks: &[LineCMark], wall: Duration) {
     );
 }
 
-/// Hold the committed level in Settling for a while, decide the release,
-/// wait a redraw's gap, and reveal: `settle_hold` and `reveal` each span a
-/// measurable interval of their own.
-fn settle_and_reveal(app: &mut App) {
-    std::thread::sleep(Duration::from_millis(20));
-    app.advance_settle(
-        crate::streaming::request::PerResource([
-            ResourceSettle::Settled,
-            ResourceSettle::Settled,
-            ResourceSettle::NotStreamed,
-        ]),
-        Instant::now(),
-    );
-    std::thread::sleep(Duration::from_millis(10));
-    assert!(app.reveal_if_released(), "the release reveals");
-    assert!(app.pending_level_log, "line C closes on the reveal frame");
-}
-
 // Marks: line C names each staged-load stage (dispatch; the stages inside
 // `bundle_ready`: the parse, the off-main set build as `upload`, each prep
-// kind), the commit's checks, the progress-membership capture and every other
-// stage of the commit frame inside `commit_frame`, the settle hold and the
-// reveal, then the reveal frame. Read from the real line an App load logs, its
-// top-level marks add up to the wall time from the load's start to its
-// reveal, and the commit frame's marks add up to it.
+// kind), the commit's checks, the settle hold up to the commit frame, the
+// progress-membership capture and every other stage of the commit frame inside
+// `commit_frame`, then the level's first frame. Read from the real line an App
+// load logs, its top-level marks add up to the wall time from the load's start
+// to its commit, and the commit frame's marks add up to it.
 #[test]
 fn line_c_names_staged_marks_and_adds_up() {
     let test = "line_c_names_staged_marks_and_adds_up";
@@ -2875,10 +2815,12 @@ fn line_c_names_staged_marks_and_adds_up() {
     let wall_start = Instant::now();
     app.drain_level_requests();
     assert_eq!(app.boot_state, BootState::Loading);
+    run_to_hold(&mut app, &exit, "the load");
+    std::thread::sleep(Duration::from_millis(20));
     run_to_commit(&mut app, &exit, "the load");
-    settle_and_reveal(&mut app);
     let wall = wall_start.elapsed();
-    // The reveal frame's tail, as the frame loop runs it after its present.
+    assert!(app.pending_level_log, "line C closes on the commit frame");
+    // The commit frame's tail, as the frame loop runs it after its present.
     app.level_timings.log_level_line();
     let line = logged_line_c(&capture);
     eprintln!("{test}: {line}");
@@ -2891,9 +2833,8 @@ fn line_c_names_staged_marks_and_adds_up() {
             "load_dispatch",
             "bundle_ready",
             "commit_checks",
-            "commit_frame",
             "settle_hold",
-            "reveal",
+            "commit_frame",
             "first_level_frame"
         ],
         "{line}"
@@ -2901,7 +2842,6 @@ fn line_c_names_staged_marks_and_adds_up() {
     assert_adds_up_to(&marks, wall);
     let mark = |name: &str| marks.iter().find(|mark| mark.name == name).unwrap();
     assert!(mark("settle_hold").ms >= 19.0, "{line}");
-    assert!(mark("reveal").ms >= 9.0, "{line}");
 
     // Inside `bundle_ready`: the stages that ran in it, overlapping, each
     // named once.
@@ -2937,7 +2877,7 @@ fn line_c_names_staged_marks_and_adds_up() {
     }
 
     // Inside `commit_frame`: the commit's stages from the first that marks to
-    // Settling entered, the progress-membership capture among them, adding
+    // Running entered, the progress-membership capture among them, adding
     // up to it.
     let commit = mark("commit_frame");
     let stages: Vec<&str> = commit
@@ -2946,7 +2886,7 @@ fn line_c_names_staged_marks_and_adds_up() {
         .map(|(name, _)| name.as_str())
         .collect();
     assert_eq!(stages.first(), Some(&"set_publish"), "{line}");
-    assert_eq!(stages.last(), Some(&"enter_settling"), "{line}");
+    assert_eq!(stages.last(), Some(&"enter_running"), "{line}");
     let at = |name: &str| {
         stages
             .iter()
@@ -2963,7 +2903,7 @@ fn line_c_names_staged_marks_and_adds_up() {
 
 // The retired worker and the main-thread install still run, from tests
 // only, as the oracle: the worker parses on its own thread and the oracle
-// installs its payload into Settling.
+// installs its payload into Running.
 #[test]
 fn retired_worker_and_oracle_install_still_run_from_tests() {
     let (level, prm_root) = crate::level_load::test_support::write_textured_level();
@@ -2992,7 +2932,7 @@ fn retired_worker_and_oracle_install_still_run_from_tests() {
     app.boot_state = BootState::Loading;
     let exit = TestExit::default();
     app.finish_level_payload(payload, &exit);
-    assert_eq!(app.boot_state, BootState::Settling);
+    assert_eq!(app.boot_state, BootState::Running);
     assert!(app.level.is_some());
     assert!(!exit.0.get());
 }
@@ -3052,8 +2992,8 @@ fn function_source<'a>(source: &'a str, name: &str) -> &'a str {
 
 // Off the main thread 3, the gate: the commit path and the Loading step
 // contain no blocking receive, thread join, device wait or oracle pipeline
-// wait. Read: the commit, its stage list and every stage method, the
-// Loading step and its dispatch, the stage handle's main-thread half, prep's
+// wait. Read: the commit, its stage list and every stage method, the held
+// frame and the commit edge, the Loading step and its dispatch, the stage handle's main-thread half, prep's
 // main-thread half, and the retirement polls.
 #[test]
 fn commit_path_has_no_blocking_wait() {
@@ -3061,10 +3001,24 @@ fn commit_path_has_no_blocking_wait() {
     let stages = include_str!("../level_load/stages.rs");
     let prep = include_str!("../level_load/mod.rs");
     let retirements = include_str!("../app/stage_retirements.rs");
-    let mut checked: Vec<(String, String)> = vec![(
-        "the commit and its stages".to_string(),
-        super::lifecycle_test_fixtures::commit_stage_source(),
-    )];
+    let mut checked: Vec<(String, String)> = vec![
+        (
+            "the commit and its stages".to_string(),
+            super::lifecycle_test_fixtures::commit_stage_source(),
+        ),
+        (
+            "the held frame".to_string(),
+            include_str!("held_frame.rs").to_string(),
+        ),
+        (
+            "the commit edge".to_string(),
+            include_str!("commit_edge.rs").to_string(),
+        ),
+        (
+            "the settle hold".to_string(),
+            include_str!("settle_hold.rs").to_string(),
+        ),
+    ];
     for name in [
         "begin_level_load",
         "try_dispatch_level_load",
@@ -3125,10 +3079,9 @@ fn commit_path_has_no_blocking_wait() {
     // What the commit calls outside its stage files: the commit
     // checks' streaming preparation and its install, the model sweep with
     // its miss fallback, sprite registration, the world's CPU install, the
-    // loading-tree promotion, Settling's entry, and the renderer's receipt,
+    // loading-tree promotion, the load's end, and the renderer's receipt,
     // publish and cache commit.
     let finish = include_str!("lifecycle_finish.rs");
-    let settling = include_str!("settling.rs");
     let residency = include_str!("lifecycle_spawn_residency.rs");
     let hooks = include_str!("../session/level_streaming/hooks.rs");
     let images = include_str!("loading_screen_images.rs");
@@ -3136,12 +3089,7 @@ fn commit_path_has_no_blocking_wait() {
     let publish = include_str!("../../../renderer/src/render/renderer_resources/publish.rs");
     let cache = include_str!("../../../renderer/src/render/model_cache.rs");
     for (name, source, function) in [
-        (
-            "enter_installed_level_settling",
-            finish,
-            "enter_installed_level_settling",
-        ),
-        ("enter_settling", settling, "enter_settling"),
+        ("finish_level_entry", finish, "finish_level_entry"),
         (
             "promote_committed_streaming",
             residency,
@@ -3500,9 +3448,8 @@ fn telemetry_level_change_orders_old_unload_before_new_install_and_phases() {
     let exit = TestExit::default();
     request_path(&mut app, &first.map);
     run_to_commit(&mut app, &exit, "the first level");
-    settle_to_reveal(&mut app, "the first level");
     app.level_timings.log_level_line();
-    // The held view targets no SH cell, so the level reveals with its window
+    // The held view targets no SH cell, so the level commits with its window
     // empty. An in-play frame that sees cell 0 targets its cluster and counts
     // the visible miss, so the window has counted something to close.
     skipped_level_frame(&mut app);
@@ -3518,7 +3465,6 @@ fn telemetry_level_change_orders_old_unload_before_new_install_and_phases() {
     use_case(&mut app, &second, |_| {});
     request_path(&mut app, &second.map);
     run_to_commit(&mut app, &exit, "the second level");
-    settle_and_reveal(&mut app);
     app.level_timings.log_level_line();
     retire_all(&mut app);
     let new_level = postretro_telemetry::level().expect("the second level is running");
@@ -3581,11 +3527,33 @@ fn telemetry_level_change_orders_old_unload_before_new_install_and_phases() {
 }
 
 // Telemetry P13: a load cancelled after its set build emits neither its
-// geometry install nor its phases; its generation shows as a gap.
+// geometry install nor its phases, whether its bundle still waits or is held;
+// its generation shows as a gap.
 #[test]
 fn telemetry_load_cancelled_after_set_build_emits_nothing() {
+    cancelled_load_emits_nothing(
+        "telemetry_load_cancelled_after_set_build_emits_nothing",
+        |app, _| {
+            let deadline = Instant::now() + APP_LOAD_TIMEOUT;
+            while !stages_ready(app) {
+                assert!(Instant::now() < deadline, "the first load never got ready");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        },
+    );
+}
+
+#[test]
+fn telemetry_load_cancelled_while_held_emits_nothing() {
+    cancelled_load_emits_nothing(
+        "telemetry_load_cancelled_while_held_emits_nothing",
+        |app, exit| run_to_hold(app, exit, "the first load"),
+    );
+}
+
+/// A load cancelled at the point `reach` runs it to.
+fn cancelled_load_emits_nothing(test: &str, reach: fn(&mut App, &TestExit)) {
     use postretro_telemetry::Kind;
-    let test = "telemetry_load_cancelled_after_set_build_emits_nothing";
     let case = CommitCase::textured();
     let other = CommitCase::streamed_sh();
     let (hub, _scope) = telemetry_hub();
@@ -3597,16 +3565,11 @@ fn telemetry_load_cancelled_after_set_build_emits_nothing() {
     request_path(&mut app, &case.map);
     frame(&mut app, &exit);
     let cancelled = active_generation(&app).unwrap();
-    let deadline = Instant::now() + APP_LOAD_TIMEOUT;
-    while !stages_ready(&app) {
-        assert!(Instant::now() < deadline, "the first load never got ready");
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    reach(&mut app, &exit);
     use_case(&mut app, &other, |_| {});
     request_path(&mut app, &other.map);
     frame(&mut app, &exit);
     run_to_commit(&mut app, &exit, "the superseding load");
-    settle_to_reveal(&mut app, "the superseding load");
     app.level_timings.log_level_line();
     retire_all(&mut app);
     let events = lifecycle_events(&hub);
@@ -3628,12 +3591,12 @@ fn telemetry_load_cancelled_after_set_build_emits_nothing() {
     );
 }
 
-// Telemetry: a level unloaded before its reveal writes its geometry install
-// and its unload naming it, and no load phases.
+// Telemetry: a level unloaded before a frame of it presents writes its geometry
+// install and its unload naming it, and no load phases.
 #[test]
-fn telemetry_level_unloaded_before_reveal_writes_install_and_unload_only() {
+fn telemetry_level_unloaded_before_it_presents_writes_install_and_unload_only() {
     use postretro_telemetry::Kind;
-    let test = "telemetry_level_unloaded_before_reveal_writes_install_and_unload_only";
+    let test = "telemetry_level_unloaded_before_it_presents_writes_install_and_unload_only";
     let case = CommitCase::textured();
     let (hub, _scope) = telemetry_hub();
     let Some(mut app) = gpu_app(test, &case) else {

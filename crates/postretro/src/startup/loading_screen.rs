@@ -13,12 +13,11 @@ use postretro_scripting_core::runtime::ModLoading;
 use postretro_ui::UiTreeEntry;
 use postretro_ui::descriptor::AnchoredTree;
 use postretro_ui::modal_stack::ScopeTier;
-use winit::event_loop::ActiveEventLoop;
 
 use crate::App;
 use crate::app::ui_images::ManifestImageRefs;
 use crate::level_load::LevelLoadFailure;
-use crate::startup::LevelLoadEntry;
+use crate::startup::{LevelLoadEntry, LoopExit};
 
 #[path = "loading_screen_images.rs"]
 mod images;
@@ -61,7 +60,7 @@ struct ActiveLoad {
     /// candidate, not even the engine fallback, is registered.
     tree: Option<String>,
     /// The whole load's counter, weighted across parse, prep, upload and
-    /// Settling. A superseding load swaps in its own.
+    /// settle. A superseding load swaps in its own.
     progress: Arc<LevelLoadProgress>,
     /// The last value written to `loading.progress`; it never decreases
     /// within one load, and restarts at 0 when a load supersedes it.
@@ -105,10 +104,22 @@ impl LoadingScreenState {
 pub(crate) enum LoadingStep {
     /// Keep painting the loading screen.
     Paint,
-    /// Commit the bundle the load holds now, on the frame it became ready.
-    Commit,
+    /// The load holds its checked bundle: settle it, or commit it once settled.
+    Hold,
     /// The load failed: its one failure.
     Fail(LevelLoadFailure),
+}
+
+/// What one Loading frame left to its caller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LoadingFrame {
+    /// Nothing ended: paint the loading screen.
+    Paint,
+    /// The load committed: this redraw goes on as its first Running frame.
+    Committed,
+    /// The load failed (Frontend, or the loop's exit for a CLI boot load), or
+    /// the session is exiting.
+    Ended,
 }
 
 /// Pick a load's tree: a uniform pick among the registered names of the
@@ -226,7 +237,7 @@ impl App {
         progress
     }
 
-    /// End the loading screen — reveal, failure, abandon, relevel or suspend:
+    /// End the loading screen — commit, failure, abandon, relevel or suspend:
     /// release the load's loading-only images and discard decodes still in
     /// flight, and reset both slots to their defaults.
     pub(crate) fn end_loading_screen(&mut self) {
@@ -292,7 +303,7 @@ impl App {
         self.publish_loading_progress();
     }
 
-    /// Settling's share of the bar: `unsettled` is the settle set's
+    /// The settle's share of the bar: `unsettled` is the settle set's
     /// shortfall this frame (`None` while a streamed resource has not yet
     /// been asked), which [`LoadPhase::Settling`] credits as it shrinks; a
     /// shortfall that grows stalls the bar instead of moving it back. A
@@ -353,27 +364,30 @@ impl App {
 
     /// Paint one Loading frame: the loading snapshot, world-less, over the
     /// splash background. Without a session, a full-ready renderer, or any
-    /// registered loading tree, paint the boot splash as before.
-    pub(crate) fn paint_loading_frame(&mut self, event_loop: &ActiveEventLoop, frame_dt: f32) {
+    /// registered loading tree, paint the boot splash as before. A held bundle's
+    /// frame presents world-less with or without a tree: what it streamed is
+    /// staged until such a frame submits it, one that acquires no surface
+    /// included, and the splash submits nothing staged.
+    pub(crate) fn paint_loading_frame(&mut self, event_loop: &impl LoopExit, frame_dt: f32) {
         let frame_start = Instant::now();
         self.advance_loading_screen(frame_dt);
         self.sync_glyph_art();
         self.poll_loading_images();
-        match self.loading_screen_snapshot() {
-            Some(snapshot) => {
-                if !self.present_world_less_frame(
-                    event_loop,
-                    frame_start,
-                    snapshot,
-                    crate::render::SPLASH_CLEAR_COLOR,
-                    false,
-                ) {
-                    let _ = self.paint_splash(event_loop);
-                }
-            }
-            None => {
-                let _ = self.paint_splash(event_loop);
-            }
+        let held = self.level_loads.held_bundle().is_some();
+        let snapshot = self
+            .loading_screen_snapshot()
+            .or_else(|| held.then(Default::default));
+        let painted = snapshot.is_some_and(|snapshot| {
+            self.present_world_less_frame(
+                event_loop,
+                frame_start,
+                snapshot,
+                crate::render::SPLASH_CLEAR_COLOR,
+                false,
+            )
+        });
+        if !painted {
+            let _ = self.paint_splash(event_loop);
         }
     }
 

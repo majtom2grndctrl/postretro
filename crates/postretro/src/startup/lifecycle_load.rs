@@ -1,25 +1,15 @@
 //! The level-load state machine's App side: starting a load, dispatching its
-//! stages, the Loading frame that polls the load and commits it on the frame
-//! its bundle is ready, and cancellation (supersede, a queued unload, suspend)
-//! with every cancelled load's stages handed to the App's one retirement list.
-//! Nothing here waits on a stage thread or the GPU.
+//! stages, the Loading frame that polls the load, holds its bundle until it
+//! settles and then commits it, and cancellation (supersede, a queued unload,
+//! suspend) with every cancelled load's stages handed to the App's one
+//! retirement list. Nothing here waits on a stage thread or the GPU.
 //! See: context/lib/boot_sequence.md §1 (Loading screen), §4 · context/plans/done/level-load-pipeline/index.md (Cancellation, The commit cannot fail on level data, Settings and scene extent, dispatch to commit) · research.md §9 (P1–P8, P10, P12, P20, P22, P24)
 
 use super::lifecycle_bundle_ready::BundlePoll;
 use super::*;
 use crate::level_load::LevelLoadFailure;
 use crate::startup::level_loads::{ActivePhase, LoadOrder};
-use crate::startup::loading_screen::LoadingStep;
-
-/// What one Loading frame left to its caller.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LoadingFrame {
-    /// Nothing ended: paint the loading screen.
-    Paint,
-    /// The load committed (Settling now) or failed (Frontend, or the loop's
-    /// exit for a CLI boot load).
-    Ended,
-}
+use crate::startup::loading_screen::{LoadingFrame, LoadingStep};
 
 impl App {
     /// Start a load: the loading screen and a queued load under the next
@@ -32,8 +22,10 @@ impl App {
     pub(in crate::startup) fn begin_level_load(&mut self, load: InFlightLevelLoad) {
         let superseded = self.cancel_active_level_load();
         if superseded {
-            // The superseded load's arrivals never reach a level.
+            // The superseded load's arrivals never reach a level, and a CLI
+            // boot load superseded while it settled leaves a runtime load.
             self.clear_seam_crossing();
+            self.boot_load = false;
         }
         self.level_timings = StartupTimings::new();
         let progress = superseded
@@ -125,39 +117,45 @@ impl App {
         event_loop: &ActiveEventLoop,
         frame_dt: f32,
     ) -> bool {
-        if self.step_loading_frame(event_loop, frame_dt) == LoadingFrame::Paint {
+        let frame = self.step_loading_frame(event_loop, frame_dt);
+        if frame == LoadingFrame::Paint {
             // Loading redraws unconditionally; painting never advances state.
             self.paint_loading_frame(event_loop, frame_dt);
             self.request_redraw();
         }
-        false
+        frame == LoadingFrame::Committed
     }
 
     /// One Loading frame up to its paint: poll the transport (a load may
-    /// outlast the netcode timeout), then decide the step. A bundle ready
-    /// this frame commits now, after this frame's transport poll (a relevel
-    /// it received drains next frame, after the commit, pin P2) and before
-    /// this frame's options and extent steps, which a Loading frame never
-    /// reaches.
+    /// outlast the netcode timeout), then decide the step. A ready bundle is
+    /// held, from this frame on, until a held frame decides its settle; the
+    /// next redraw commits it with no transport poll of its own. A request
+    /// queued by then cancels the load at the next drain instead, so it is
+    /// held once more.
     pub(in crate::startup) fn step_loading_frame(
         &mut self,
         event_loop: &impl LoopExit,
         frame_dt: f32,
     ) -> LoadingFrame {
-        let _ = self.poll_world_less_transport(frame_dt);
-        #[cfg(test)]
-        {
-            self.level_loads.test.transport_polls += 1;
-            if let Some(received) = self.level_loads.test.on_transport_poll.take() {
-                received(self);
+        let commits = self.settle_release_decided() && self.level_requests.is_empty();
+        if !commits {
+            let _ = self.poll_world_less_transport(frame_dt);
+            #[cfg(test)]
+            {
+                self.level_loads.test.transport_polls += 1;
+                if let Some(received) = self.level_loads.test.on_transport_poll.take() {
+                    received(self);
+                }
             }
         }
         match self.next_loading_step() {
             LoadingStep::Paint => LoadingFrame::Paint,
-            LoadingStep::Commit => {
-                self.commit_held_bundle();
-                LoadingFrame::Ended
+            LoadingStep::Hold if commits => {
+                self.commit_settled_load();
+                LoadingFrame::Committed
             }
+            LoadingStep::Hold if self.step_held_bundle(event_loop) => LoadingFrame::Paint,
+            LoadingStep::Hold => LoadingFrame::Ended,
             LoadingStep::Fail(failure) => {
                 self.finish_level_failure(failure.to_string(), event_loop);
                 LoadingFrame::Ended
@@ -174,7 +172,7 @@ impl App {
         self.try_dispatch_level_load();
         match self.poll_active_bundle() {
             BundlePoll::Pending => LoadingStep::Paint,
-            BundlePoll::Held => LoadingStep::Commit,
+            BundlePoll::Held => LoadingStep::Hold,
             BundlePoll::Failed(failure) => LoadingStep::Fail(failure),
         }
     }
@@ -201,9 +199,9 @@ impl App {
                 self.stage_retirements
                     .push_load(active.generation, retirement);
             }
-            ActivePhase::Ready(bundle) => {
+            ActivePhase::Ready(held) => {
                 // The model entries it would have offered drop uncommitted.
-                if let Some(set) = bundle.set {
+                if let Some(set) = held.bundle.set {
                     self.release_bundle_set(set);
                 }
             }
@@ -227,6 +225,7 @@ impl App {
         }
         self.clear_seam_crossing();
         self.level_load = None;
+        self.boot_load = false;
         self.end_loading_screen();
         if let Some(renderer) = self.renderer.as_mut() {
             renderer.clear_splash();

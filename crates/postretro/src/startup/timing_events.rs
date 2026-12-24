@@ -222,12 +222,18 @@ mod tests {
         ));
         timings
             .entries
+            .push(("commit_checks", Duration::from_micros(2_000)));
+        timings
+            .entries
+            .push(("settle_hold", Duration::from_micros(60_000)));
+        timings
+            .entries
             .push(("commit_frame", Duration::from_micros(9_000)));
         timings.contained.push((
-            2,
+            4,
             vec![
-                (Cow::Borrowed("commit_checks"), Duration::from_micros(2_000)),
                 (Cow::Borrowed("set_publish"), Duration::from_micros(7_000)),
+                (Cow::Borrowed("enter_running"), Duration::from_micros(2_000)),
             ],
         ));
         timings
@@ -249,7 +255,8 @@ mod tests {
             }
         }
         // The commit frame's marks sum to it, in the event as on the line.
-        let commit = &events[2];
+        let commit = &events[4];
+        assert_eq!(commit.name, "commit_frame");
         let sum: f64 = commit.marks.iter().map(|mark| mark.ms).sum();
         assert!((sum - commit.ms).abs() < 1e-9);
     }

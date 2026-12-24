@@ -266,7 +266,9 @@ pub(super) fn oracle_case(app: &mut App, case: &CommitCase) {
     app.promote_level_tree_images();
     app.install_level_streaming_sessions()
         .unwrap_or_else(|error| panic!("{}: the oracle's sessions: {error:#}", case.label));
-    app.enter_installed_level_settling();
+    app.finish_level_entry(crate::startup::settle_hold::SettleHold::new(
+        std::time::Instant::now(),
+    ));
 }
 
 /// Every id the registry holds of `kind`, in order.

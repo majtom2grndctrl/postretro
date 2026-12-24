@@ -100,8 +100,8 @@ impl App {
         self.viewmodel_motion = Default::default();
         self.retain_active_level_tags_for_install();
         // The host's level, never a backdrop: every frontend menu layer goes
-        // before anything reads the presented pose, so the stand-in is what
-        // Settling streams from and the reveal presents.
+        // before anything reads the presented pose, so the stand-in the held
+        // frames streamed toward is what the commit presents.
         if self.active_level_host_named {
             self.clear_frontend_menu_for_host_level();
         }

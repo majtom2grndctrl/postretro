@@ -1,5 +1,5 @@
 //! Level install's streaming step: the level's streaming sessions become the
-//! running level's, before Settling drains the presented pose's set.
+//! running level's, with what streamed into its held set.
 //! See: context/lib/boot_sequence.md §3 · context/lib/rendering_pipeline.md §4
 
 use crate::App;
@@ -7,8 +7,7 @@ use crate::render::LevelSetId;
 
 impl App {
     /// Creates the level's streaming sessions at install. Nothing is read
-    /// here; Settling's drains make the presented pose's set resident. A
-    /// failure is fatal, as it is for the frame's streaming step.
+    /// here. A failure is fatal, as it is for the frame's streaming step.
     ///
     /// The level-data checks run first, through the same
     /// `decode_streaming_level_data` load prep runs off the main thread; the

@@ -1049,7 +1049,7 @@ fn per_frame_miss_tally_files_each_frame_where_the_episode_files_the_first() {
     );
 }
 
-// A Settling frame presents nothing and counts nothing; the reveal frame
+// A Settling frame presents nothing and counts nothing; the commit frame
 // counts a still-cold visible cluster once.
 #[test]
 fn settling_records_no_visible_miss() {
@@ -1071,8 +1071,8 @@ fn settling_records_no_visible_miss() {
     assert_eq!(controller.counters().misses, 1, "one episode, counted once");
 }
 
-// SH's half of a settled reveal: once Settling reports the settle set
-// sampleable, the reveal frame's identical view counts no visible miss.
+// SH's half of a settled entry: once Settling reports the settle set
+// sampleable, the commit frame's identical view counts no visible miss.
 #[test]
 fn settled_reveal_frame_counts_no_sh_miss() {
     let set = corridor_set();

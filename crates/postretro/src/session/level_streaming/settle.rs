@@ -53,7 +53,7 @@ impl ResourceSettle {
 }
 
 /// Every streamed resource's answer, indexed by [`StreamResource`]; the level
-/// may be revealed once each is settled or does not stream.
+/// may commit once each is settled or does not stream.
 pub(crate) type SettleReport = PerResource<ResourceSettle>;
 
 impl SettleReport {
@@ -81,7 +81,7 @@ pub(crate) const fn resource_name(resource: StreamResource) -> &'static str {
 }
 
 /// How many units each streamed resource's settle set holds, usable or not:
-/// what the Settling log's peaks read. `None` for a resource that does not
+/// what the settle log's peaks read. `None` for a resource that does not
 /// stream or has not derived demand from a view yet.
 pub(crate) type SettleSetSize = PerResource<Option<usize>>;
 
@@ -117,7 +117,7 @@ impl LevelStreaming {
     /// `mirror_cells`, the mirror's drawable visible cells, that `main` does
     /// not draw, outside the baked set and the pins. `None` when the level's
     /// lightmap does not stream or has not derived demand yet. Read after a
-    /// Settling frame's streaming step, so the baked set is the held pose's.
+    /// held frame's streaming step, so the baked set is the held pose's.
     /// Allocates nothing.
     pub(crate) fn mirror_only_lightmap_blocks(
         &self,
@@ -129,7 +129,7 @@ impl LevelStreaming {
     }
 
     /// Lightmap blocks the latest frame drew while not installed; `None`
-    /// when the level's lightmap does not stream. Read after the reveal
+    /// when the level's lightmap does not stream. Read after the commit
     /// frame's drain, it is that frame's misses.
     pub(crate) fn last_frame_lightmap_misses(&self) -> Option<u32> {
         self.lightmap()

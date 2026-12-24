@@ -25,7 +25,7 @@ pub(super) struct CommitStage {
 /// How far an install goes; a stage runs in every install that reaches it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum InstallReach {
-    /// A renderer-less commit: the level and its collision, and Settling.
+    /// A renderer-less commit: the level and its collision, and Running.
     Level,
     /// The world the level places. No renderer needed.
     World,
@@ -280,6 +280,7 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
     }),
     app("camera_pose", Some("camera_pose"), World, |app, state| {
         app.install_level_camera_pose(state.installed.first_spawn);
+        app.check_presented_pose(state.hold.as_ref().and_then(|hold| hold.pose));
     }),
     app("fog_masks", Some("fog_masks"), Presented, |app, state| {
         app.install_level_fog_masks(state.fog_masks);
@@ -309,15 +310,21 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
     app("loading_images", None, Level, |app, _| {
         app.promote_level_tree_images();
     }),
-    // Before Settling asks the sessions anything, so a missing one means "not
-    // streamed".
+    // What streamed into the held set is the running level's from here.
     app(
         "streaming_sessions",
         Some("streaming_sessions"),
         Presented,
         |app, state| app.promote_committed_streaming(state.set),
     ),
-    app("enter_settling", Some("enter_settling"), Level, |app, _| {
-        app.enter_installed_level_settling()
-    }),
+    app(
+        "enter_running",
+        Some("enter_running"),
+        Level,
+        |app, state| {
+            if let Some(hold) = state.hold.take() {
+                app.finish_level_entry(hold);
+            }
+        },
+    ),
 ];

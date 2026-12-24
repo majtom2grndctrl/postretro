@@ -166,7 +166,7 @@ impl App {
     /// | progress tracker, death-event carryover, world presentation intake/pool/fact tracking, active wieldable, client weapon prediction state, camera pose | |
     /// | the level's streaming load: its SH, lightmap and probe sessions, routes and manifests | the streaming threads (read issuer, decode pool) and the play drain cap override; a load beside the level |
     /// | level parity, published level identity, this peer's reveal | |
-    /// | settle state and its timer, the active loading screen, undispatched system commands | |
+    /// | the active loading screen, undispatched system commands | |
     /// | respawn requests and placements, carried life-state names (held seats too) | the bound assist pair table (built from the descriptor set, not level state; rebound at install) |
     /// | assist progress, latches, row-6 records, last-pass pair values, stored per-pawn life states | |
     pub(crate) fn unload_level(&mut self) {
@@ -342,9 +342,6 @@ impl App {
         self.level_stopped_by_session_end = false;
 
         self.pending_level_log = false;
-        // An unload during Settling abandons the settle: no reveal edge fires,
-        // and the held level's loading screen ends with it.
-        self.settle = None;
         self.end_loading_screen();
         self.discard_level_system_commands();
         self.camera = Camera::new(Vec3::ZERO, 0.0, 0.0);
@@ -387,11 +384,9 @@ impl App {
     /// Drop system commands the outgoing level queued and never dispatched.
     /// Install's `levelLoad` store writes (`setState`, `addSlot`, text edits)
     /// already landed at install; its queued commands (presentation, UI trees,
-    /// level verbs, sentiment, the ghost bus) wait through Settling for the
-    /// reveal frame. An unload or suspend before reveal abandons those, so none
-    /// plays a sound or acts in the next level or the frontend. A Running
-    /// level's queue is normally empty here, since the frame loop dispatches
-    /// it every frame. That ordering is not checked: a command queued after
+    /// level verbs, sentiment, the ghost bus) dispatch later on the commit
+    /// frame. The queue is normally empty here, since the frame loop
+    /// dispatches it every frame. That ordering is not checked: a command queued after
     /// the last dispatch is dropped with the rest, never replayed into the
     /// next level.
     pub(crate) fn discard_pending_system_commands(&mut self) {
@@ -456,12 +451,12 @@ impl App {
         }
     }
 
-    /// The reveal edge's net half: publish that this peer has revealed the
+    /// The commit edge's net half: publish that this peer has revealed the
     /// installed level. A host records its own reveal, which may promote
     /// revealed, parity-matched clients; the world poll later this frame
     /// consumes that promotion and spawns their pawns. A client declares
     /// its reveal to the host, naming the host level life it followed when
-    /// the host's relevel loaded the installed map. A timed-out reveal
+    /// the host's relevel loaded the installed map. A timed-out settle
     /// publishes the same.
     pub(crate) fn publish_net_reveal(&mut self) {
         // The identity install published as parity, so the two match by

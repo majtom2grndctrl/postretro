@@ -2,7 +2,7 @@
 //! one issuer and drain: reveal waits for the settle set, a drawn probe past
 //! the pool counts as settled, all-resident and declined levels answer not
 //! streamed, a probe placed but not landed never settles, and what a drain
-//! lands switches from settled to fading exactly at reveal.
+//! lands switches from settled to fading exactly at the commit.
 //! See: context/lib/boot_sequence.md §1 (Settling) · context/lib/rendering_pipeline.md §4
 
 use postretro_level_format::reflection_probes::ReflectionProbeClass::Water;
@@ -17,7 +17,7 @@ use crate::session::level_streaming::settle::ResourceSettle;
 use crate::session::level_streaming::test_fixture::RunningLoad;
 
 // Before its first demand update the probe session answers not yet
-// asked; the settle pose's set then holds the reveal until every probe of it
+// asked; the settle pose's set then holds the entry until every probe of it
 // is resident, each installed settled, and the set's size is what the
 // Settling line's peak reads.
 #[test]
@@ -48,7 +48,7 @@ fn the_probe_settle_answer_waits_for_the_settle_set_then_settles() {
     );
     assert!(
         set_entries(&harness.pools).all(|(_, installed)| installed == PROBE_INSTALL_SETTLED_TIME),
-        "probes installed while settling draw at full weight on the reveal frame"
+        "probes installed while settling draw at full weight on the commit frame"
     );
 }
 
@@ -72,7 +72,7 @@ fn settle_past_the_pool(set: u64) -> (Harness, Vec<u32>, Vec<u32>) {
 
 // The pose draws all five probes into three slots. The
 // camera cell's fit set takes the slots; only the drawn probes outside it
-// are refused, and they count as settled, so the reveal does not wait out
+// are refused, and they count as settled, so the entry does not wait out
 // the timeout; the refusal logs once; no mandatory probe is evicted for a
 // refused one; and the same probes are refused on every run at that pose.
 #[test]
@@ -104,7 +104,7 @@ fn a_drawn_probe_past_its_pool_counts_as_settled_and_only_probes_outside_the_fit
 
 // A level whose probes do not stream (all-resident: no session) and
 // one that declined probe streaming both answer not streamed, so neither
-// holds the reveal.
+// holds the entry.
 #[test]
 fn all_resident_and_declined_levels_answer_not_streamed() {
     let all_resident = RunningLoad::default();
@@ -141,7 +141,7 @@ fn probes_placed_and_not_landed_never_settle_the_level() {
     assert_eq!(set_entries(&harness.pools).count(), PROBES as usize);
     assert!(
         set_entries(&harness.pools).all(|(_, installed)| installed == PROBE_INSTALL_SETTLED_TIME),
-        "full weight on the reveal frame"
+        "full weight on the commit frame"
     );
 }
 
@@ -178,9 +178,9 @@ fn a_probe_placed_while_settling_and_landed_after_reveal_fades_in() {
 }
 
 // Every probe a settling frame lands draws at full weight; the
-// first frame that is not settling (the reveal frame runs as Running) and
+// first frame that is not settling (the commit frame runs as Running) and
 // every frame after it land probes fading from their own scene clock, so a
-// probe landing on the reveal frame fades in from 0 there.
+// probe landing on the commit frame fades in from 0 there.
 #[test]
 fn the_drain_switches_from_settled_to_fading_installs_exactly_at_reveal() {
     let mut harness = Harness::new(5, 15);
@@ -192,7 +192,7 @@ fn the_drain_switches_from_settled_to_fading_installs_exactly_at_reveal() {
         set_entries(&harness.pools).all(|(_, installed)| installed == PROBE_INSTALL_SETTLED_TIME)
     );
 
-    // The reveal frame and the frames after it: play, at cell 4.
+    // The commit frame and the frames after it: play, at cell 4.
     harness.time += 1.0;
     let mut frame_times = std::collections::BTreeMap::new();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);

@@ -79,12 +79,12 @@ fn a_reinstall_mid_fade_restarts_at_zero() {
 }
 
 // Probes installed while settling draw at full weight on the
-// reveal frame R; a probe installing in R's own drain, in play, draws at 0
+// commit frame R; a probe installing in R's own drain, in play, draws at 0
 // on R and fades in from there.
 #[test]
 fn settled_installs_draw_at_full_weight_on_the_reveal_frame_and_a_reveal_frame_install_fades() {
     let mut map = ProbeSlotMap::new(6, 4);
-    // Settling frames before the reveal.
+    // Settling frames before the commit.
     map.plan(&[], &[0, 2], ProbeInstallMode::Settled);
     map.plan(&[], &[4], ProbeInstallMode::Settled);
     let reveal = T0;

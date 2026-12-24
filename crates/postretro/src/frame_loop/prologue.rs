@@ -22,8 +22,9 @@ pub(super) enum BootDispatch {
     /// The boot state ran its whole frame; the redraw ends.
     FrameDone,
     Continue {
-        /// This redraw released a Settling level: its first Running frame.
-        reveal_frame: bool,
+        clock: RedrawClock,
+        /// This redraw committed a level: its first Running frame.
+        commit_frame: bool,
     },
 }
 
@@ -32,32 +33,44 @@ pub(super) fn begin_frame_clock(app: &mut App) -> RedrawClock {
     let now = Instant::now();
     // Lead control: a client's tick rate follows the host's input-playout
     // record within ±5%; single player and the host seat stay at exactly 1.
-    // A reveal frame restarts it at 1. See: context/lib/networking.md
+    // A commit restarts it at 1. See: context/lib/networking.md
     // §Host input command queue (Lead control).
     let time_scale = netcode::client_time_scale(
         app.session.as_mut().and_then(|s| s.net_endpoint.as_mut()),
-        app.boot_state == BootState::Settling,
+        false,
     );
     app.frame_timing.set_time_scale(time_scale);
-    let frame_result = app.frame_timing.begin_frame(now);
-    let tick_dt = app.frame_timing.tick_dt();
 
     // CPU stage timing: frontend and early-returned frames never
     // commit. See: context/lib/rendering_pipeline.md §12
     app.cpu_timer.begin_frame(now);
+    clock_at(app, now)
+}
+
+fn clock_at(app: &mut App, now: Instant) -> RedrawClock {
     RedrawClock {
         now,
-        frame_result,
-        tick_dt,
+        frame_result: app.frame_timing.begin_frame(now),
+        tick_dt: app.frame_timing.tick_dt(),
     }
+}
+
+/// The clock of a redraw that committed a level, in place of the one fixed
+/// before the commit ran. The commit edge re-armed the frame timing, and it is
+/// read at that same instant, so nothing has elapsed: no tick, no frame time,
+/// and an alpha of 0 between endpoints the install holds at one pose.
+pub(super) fn commit_frame_clock(app: &mut App) -> RedrawClock {
+    let committed = app.frame_timing.last_frame;
+    clock_at(app, committed)
 }
 
 /// Run the housekeeping every boot state gets, then drive the boot state.
 pub(super) fn run_boot_dispatch(
     app: &mut App,
     event_loop: &ActiveEventLoop,
-    frame_dt: f32,
+    clock: RedrawClock,
 ) -> BootDispatch {
+    let frame_dt = clock.frame_result.frame_dt;
     // OS preference replies land ahead of the Input stage, so a
     // player write later this frame wins over them.
     app.poll_os_preferences();
@@ -71,7 +84,7 @@ pub(super) fn run_boot_dispatch(
     app.drain_observe_live_requests();
 
     // Seat holds measure elapsed rendered time rather than fixed
-    // simulation time: Frontend, Loading and Settling keep polling a
+    // simulation time: Frontend and Loading keep polling a
     // host even though none runs the simulation loop. Advance exactly
     // here, once per frame, because a Splash/install frame can drain the
     // transport more than once.
@@ -101,12 +114,24 @@ pub(super) fn run_boot_dispatch(
         app.drain_script_reload_requests();
     }
 
-    // A Settling redraw that reaches the Running path below is the reveal
-    // frame: its release was decided on the previous frame.
-    let reveal_frame = app.boot_state == BootState::Settling;
+    // A load commits only here, so a Loading redraw that ends Running is its
+    // level's first frame.
+    let was_loading = app.boot_state == BootState::Loading;
     if !app.drive_boot_state_for_redraw(event_loop, frame_dt) {
         app.service_window_modes();
         return BootDispatch::FrameDone;
     }
-    BootDispatch::Continue { reveal_frame }
+    let commit_frame = was_loading && app.boot_state == BootState::Running;
+    BootDispatch::Continue {
+        clock: if commit_frame {
+            commit_frame_clock(app)
+        } else {
+            clock
+        },
+        commit_frame,
+    }
 }
+
+#[cfg(test)]
+#[path = "prologue_tests.rs"]
+mod tests;

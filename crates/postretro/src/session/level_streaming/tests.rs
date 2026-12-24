@@ -1244,7 +1244,7 @@ fn no_production_path_calls_spawn_lightmap_preload() {
 #[test]
 fn sh_device_limit_refusal_holds_until_timeout_and_warns_once_across_mode_replacements() {
     use crate::session::level_streaming::settle::ResourceSettle;
-    use crate::startup::settle_hold::{SETTLE_TIMEOUT, SettleRelease, settle_decision};
+    use crate::startup::settle_decision::{SETTLE_TIMEOUT, SettleRelease, settle_decision};
     use postretro_level_loader::ShDrainOutcome;
     use postretro_test_log_capture::LogCapture;
 

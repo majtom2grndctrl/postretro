@@ -1,6 +1,6 @@
-//! The per-entry Settling log: what one level entry's Settling stretch saw,
+//! The per-entry settle log: what one level entry's held frames saw,
 //! accumulated per frame without allocating and logged as one `[Settling]`
-//! line on its reveal frame, once that frame's visible misses are counted.
+//! line on its commit frame, once that frame's visible misses are counted.
 //! See: context/lib/boot_sequence.md §1 (Settling)
 
 use std::fmt::{self, Display};
@@ -13,7 +13,7 @@ use crate::session::level_streaming::LevelStreaming;
 use crate::session::level_streaming::settle::{ResourceSettle, SettleReport, SettleSetSize};
 use crate::streaming::request::StreamResource::{LightmapBlock, ReflectionProbe, Sh};
 
-/// One entry's Settling frames, from install to the release decision. A
+/// One entry's held frames, from its ready bundle to the release decision. A
 /// resource that never answered (it does not stream, or was never asked)
 /// keeps its peaks `None`.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
@@ -52,7 +52,7 @@ fn unsettled(answer: ResourceSettle) -> Option<usize> {
 }
 
 impl SettleLog {
-    /// One Settling frame. `path` is the held view's visibility path, `None`
+    /// One held frame. `path` is the held view's visibility path, `None`
     /// when the frame walked nothing (no full-ready renderer yet); `report`
     /// and `set` are the frame's settle check and settle-set size.
     pub(crate) fn observe_frame(
@@ -102,7 +102,7 @@ impl SettleLog {
     }
 }
 
-/// A released entry's Settling record, waiting for its reveal frame's misses.
+/// A committed entry's settle record, waiting for its commit frame's misses.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SettleSummary {
     log: SettleLog,
@@ -136,12 +136,12 @@ impl Display for PlaneHeight {
 
 impl SettleSummary {
     /// The entry's one `[Settling]` line. `reveal_misses` is the lightmap
-    /// blocks the reveal frame drew while not installed, `None` when the
+    /// blocks the commit frame drew while not installed, `None` when the
     /// lightmap does not stream. On a settled entry every settle-set block
-    /// was installed, so when the reveal pose is the settled pose these lie
+    /// was installed, so when the presented pose is the settled pose these lie
     /// outside the settle set; a timed-out entry's count also holds
     /// settle-set blocks still missing. `planar_reveal` is the plane the
-    /// reveal frame's mirror drew: at the held pose it is `planar_held`'s.
+    /// commit frame's mirror drew: at the held pose it is `planar_held`'s.
     /// `mirror_only_blocks` counts the held pose's lightmap blocks that only
     /// the mirror draws and the camera cell's baked set does not hold: what
     /// planar adds to the settle set past the baked lead.
@@ -180,10 +180,9 @@ impl SettleSummary {
 }
 
 impl App {
-    /// The reveal frame's tail, after its lightmap drain counted the frame's
+    /// The commit frame's tail, after its lightmap drain counted the frame's
     /// visible misses: logs the entry's one `[Settling]` line, with the plane
-    /// the reveal frame's mirror drew. An entry abandoned before its reveal
-    /// logs none.
+    /// this frame's mirror drew. A load cancelled before its commit logs none.
     pub(crate) fn log_settle_summary(&mut self) {
         let Some(summary) = self.settle_summary.take() else {
             return;
@@ -326,7 +325,7 @@ mod tests {
     }
 
     // The line ends with the plane the held frames' mirror
-    // drew, the reveal frame's plane, and the held pose's mirror-only blocks
+    // drew, the commit frame's plane, and the held pose's mirror-only blocks
     // outside the baked set, from the latest held frame. A pose whose mirror
     // stopped drawing reads `none`; a streaming lightmap with nothing
     // mirror-only reads 0, not n/a.

@@ -270,9 +270,10 @@ fn bundle_pose_matches_install_for_a_class_that_spawns_crouched() {
 /// The bundle's pose and the camera a client's install of it leaves.
 #[track_caller]
 fn assert_client_bundle_matches_install(view: &mut ClientView) -> PresentedPose {
-    let (world, load) = view.loaded();
-    let settled = bundle_pose(&view.app, &load, &world);
-    view.commit();
+    view.hold();
+    let settled = view.held_pose();
+    assert_eq!(bits(view.held_pose()), bits(settled));
+    view.commit_edge();
     assert_eq!(bits(settled), bits(view.camera()));
     settled
 }
@@ -285,7 +286,6 @@ fn bundle_pose_matches_install_on_a_client_with_a_hint_and_keeps_it_unspent() {
     let hint = relay.await_hint(CLIENT);
     let mut view = ClientView::new(points);
     view.follow(&mut relay, CLIENT);
-    view.app.drain_level_requests();
     let settled = assert_client_bundle_matches_install(&mut view);
     assert_eq!(bits(settled), bits(hint_pose(&hint)));
 }
@@ -314,7 +314,6 @@ fn bundle_pose_beside_a_running_level_reads_and_moves_nothing_of_it() {
         SOURCE,
         seam_world(vec![source_door()], &turned_points()),
     );
-    reveal(&mut app);
     app.camera.yaw = 0.9;
     let host = local_pawn(&app);
     let (before, body) = (installed_pose(&app), transform(&app, host));

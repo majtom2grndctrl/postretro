@@ -190,40 +190,21 @@ fn seat_admitted_into_a_running_catalog_level_receives_relevel_then_its_hint() {
     assert_eq!(relay.placement(41), Some(1), "admission reserves the start");
 }
 
-// R9, host still Settling: the world-less poll admits the seat.
+// R9, uncatalogued level.
 #[test]
-fn seat_admitted_while_the_host_settles_receives_relevel_then_its_hint() {
+fn seat_admitted_into_an_uncatalogued_level_receives_the_hint_alone() {
     let mut relay = Relay::host();
-    relay.world_less = true;
     let points = spawn_points(3);
-    relay.install(points.clone());
+    relay.install_from(None, points.clone());
+    let identity = relay.app.published_level_identity.clone().unwrap();
 
     relay.admit(&[41]);
     let hint = relay.await_hint(41);
 
-    relevel_then_hint(&relay.naming(41));
+    assert_eq!(relay.naming(41), [Naming::Hint(hint.clone())]);
+    assert_eq!(hint.level_identity, identity);
+    assert_eq!(hint.level_life, None, "an uncatalogued level has no life");
     assert_hint_names(&hint, &points, 1);
-    assert_eq!(relay.placement(41), Some(1));
-}
-
-// R9, uncatalogued level, from both host polls.
-#[test]
-fn seat_admitted_into_an_uncatalogued_level_receives_the_hint_alone() {
-    for world_less in [false, true] {
-        let mut relay = Relay::host();
-        relay.world_less = world_less;
-        let points = spawn_points(3);
-        relay.install_from(None, points.clone());
-        let identity = relay.app.published_level_identity.clone().unwrap();
-
-        relay.admit(&[41]);
-        let hint = relay.await_hint(41);
-
-        assert_eq!(relay.naming(41), [Naming::Hint(hint.clone())]);
-        assert_eq!(hint.level_identity, identity);
-        assert_eq!(hint.level_life, None, "an uncatalogued level has no life");
-        assert_hint_names(&hint, &points, 1);
-    }
 }
 
 // R10, O3.

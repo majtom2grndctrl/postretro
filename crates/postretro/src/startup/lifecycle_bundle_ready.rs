@@ -10,7 +10,8 @@ use crate::render::LevelSetId;
 use crate::session::level_streaming::{
     PreparedLevelStreaming, StreamingLevelData, prepare_level_streaming,
 };
-use crate::startup::level_loads::ActivePhase;
+use crate::startup::level_loads::{ActivePhase, HeldBundle};
+use crate::startup::settle_hold::SettleHold;
 
 /// What polling the active load found.
 pub(super) enum BundlePoll {
@@ -78,8 +79,12 @@ impl App {
         let Some(active) = self.level_loads.active_mut() else {
             unreachable!("only the active load's stages yield a bundle");
         };
+        let held = HeldBundle {
+            bundle: checked,
+            settle: SettleHold::new(std::time::Instant::now()),
+        };
         let ActivePhase::Staged(stages) =
-            std::mem::replace(&mut active.phase, ActivePhase::Ready(Box::new(checked)))
+            std::mem::replace(&mut active.phase, ActivePhase::Ready(Box::new(held)))
         else {
             unreachable!("only a staged load yields a bundle");
         };

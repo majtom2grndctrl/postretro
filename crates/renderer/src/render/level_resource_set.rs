@@ -295,7 +295,7 @@ pub(in crate::render) struct LevelResourceSet {
     pub(in crate::render) promoted_static_weight_buffer: GpuBuffer,
     pub(in crate::render) promoted_static_weight_scratch: Vec<u8>,
     pub(in crate::render) promoted_baked_last_update_time: Option<f64>,
-    /// The next light-slot update is this level's reveal frame.
+    /// The next light-slot update is this level's first drawn frame.
     pub(in crate::render) promotions_start_whole: bool,
 
     // --- SH, lightmap and SDF families ---

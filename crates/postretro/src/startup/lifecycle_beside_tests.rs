@@ -19,8 +19,12 @@ use crate::startup::lifecycle::lifecycle_beside::BesideLoadStep;
 
 #[path = "lifecycle_bundle_ready_tests.rs"]
 mod bundle_ready;
+#[path = "lifecycle_first_draw_tests.rs"]
+mod first_draw;
 #[path = "lifecycle_beside_frame_fixture.rs"]
 mod frame_fixture;
+#[path = "lifecycle_settle_tests.rs"]
+mod settle;
 #[path = "lifecycle_beside_sh_tests.rs"]
 mod sh;
 #[path = "lifecycle_beside_streaming_tests.rs"]
@@ -75,22 +79,8 @@ fn retire_on_running_frames(app: &mut App, exit: &TestExit, each: impl FnMut(&Ap
     );
 }
 
-/// Reveal the committed, Settling level as a settled release does.
-fn reveal(app: &mut App) {
-    app.advance_settle(
-        crate::streaming::request::PerResource([
-            ResourceSettle::Settled,
-            ResourceSettle::Settled,
-            ResourceSettle::NotStreamed,
-        ]),
-        Instant::now(),
-    );
-    assert!(app.reveal_if_released(), "the release reveals");
-    assert_eq!(app.boot_state, BootState::Running);
-}
-
-/// An App running `case`: loaded in the loading-screen order, revealed,
-/// its load's stages joined, and one Running frame drawn, so the frame's
+/// An App running `case`: loaded in the loading-screen order, its load's
+/// stages joined, and one Running frame drawn, so the frame's
 /// extents are committed before a test reads the running level.
 pub(in super::super) fn running_level(test: &str, case: &CommitCase) -> Option<(App, TestExit)> {
     let mut app = gpu_app(test, case)?;
@@ -98,7 +88,6 @@ pub(in super::super) fn running_level(test: &str, case: &CommitCase) -> Option<(
     let exit = TestExit::default();
     request_path(&mut app, &case.map);
     run_to_commit(&mut app, &exit, "the running level");
-    reveal(&mut app);
     retire_all(&mut app);
     running_frame(&mut app, &exit).expect("Running");
     Some((app, exit))
@@ -113,7 +102,8 @@ fn settled_hash(app: &mut App, exit: &TestExit) -> u64 {
     loop {
         assert!(Instant::now() < deadline, "the running frame never settled");
         let frame = running_frame(app, exit).expect("Running");
-        let settled = app.settle_answer().0;
+        let running = app.renderer.as_ref().unwrap().active_level_set();
+        let settled = app.settle_answer(running).0;
         let answered = |answer: ResourceSettle| {
             matches!(
                 answer,
@@ -327,13 +317,12 @@ fn beside_load_runs_to_bundle_ready_while_level_runs() {
     );
     let own = app.level_loads.active().unwrap().progress.fraction();
     assert!(own > 0.0, "the load credits its own counter: {own}");
-    // It commits through the ordinary commit: Settling, its streaming
-    // sessions built against its set.
+    // It commits through the ordinary commit, into Running.
     let report = app
         .commit_ready_beside_bundle()
         .expect("the held bundle commits");
     assert_eq!(report.set, Some(beside_set));
-    assert_eq!(app.boot_state, BootState::Settling);
+    assert_eq!(app.boot_state, BootState::Running);
     assert_eq!(installed_path(&app).as_deref(), Some(beside.map.as_path()));
     retire_all(&mut app);
     // One renderer at a time: the suite shares one adapter's memory.
@@ -450,7 +439,7 @@ fn release_then_commit_frees_nothing_the_bundle_holds() {
             report.created,
             "{label}: the release created nothing; every creation is the commit's"
         );
-        assert_eq!(app.boot_state, BootState::Settling, "{label}");
+        assert_eq!(app.boot_state, BootState::Running, "{label}");
         assert!(
             app.stage_retirements.is_empty(),
             "{label}: the release cancelled nothing"
@@ -1315,7 +1304,6 @@ fn loading_screen_request_supersedes_beside_load() {
     retire_all(&mut app);
 
     // An unload request cancels a held one, and the level unloads.
-    reveal(&mut app);
     begin_beside(&mut app, &beside, |_| {});
     run_running_until(&mut app, &exit, "the held bundle", held, |_, _| {});
     app.enqueue_level_request(LevelRequest::Unload);
@@ -1331,12 +1319,12 @@ fn loading_screen_request_supersedes_beside_load() {
     );
 }
 
-// Marks, beside a running level: the load logs its own line C, after its
-// reveal like any load: dispatch, `bundle_ready` closed on the Running frame
+// Marks, beside a running level: the load logs its own line C, once its first
+// frame presents like any load: dispatch, `bundle_ready` closed on the Running frame
 // that took the bundle (its stages inside), the commit's checks on that frame,
-// `bundle_held` until its caller commits, the running level's release, the commit frame, the settle hold and the reveal. No
-// loading-screen mark: it has none. It adds up from the beside entry to the
-// reveal. The running level's own line C, still waiting for a present when
+// `bundle_held` until its caller commits, the running level's release, then
+// the commit frame. No `settle_hold`: it settles inside `bundle_held`, behind no
+// loading screen. It adds up from the beside entry to the commit. The running level's own line C, still waiting for a present when
 // the load begins beside it, is logged at the beside entry with its own
 // marks, not the load's.
 #[test]
@@ -1349,7 +1337,7 @@ fn beside_load_logs_its_own_line_c() {
     };
     assert!(
         app.pending_level_log,
-        "no frame presented since the running level's reveal: its line C waits"
+        "no frame presented since the running level's commit: its line C waits"
     );
     let capture = LogCapture::start();
     let wall_start = Instant::now();
@@ -1381,7 +1369,6 @@ fn beside_load_logs_its_own_line_c() {
         running_frame(&mut app, &exit).expect("Running while held");
     }
     commit_held(&mut app);
-    settle_and_reveal(&mut app);
     let wall = wall_start.elapsed();
     app.level_timings.log_level_line();
     let line = logged_line_c(&capture);
@@ -1397,8 +1384,6 @@ fn beside_load_logs_its_own_line_c() {
             "bundle_held",
             "running_release",
             "commit_frame",
-            "settle_hold",
-            "reveal",
             "first_level_frame"
         ],
         "{line}"
@@ -1507,7 +1492,6 @@ fn telemetry_beside_commit_orders_install_then_running_release_then_phases() {
     let before_commit = super::super::lifecycle_test_fixtures::lifecycle_events(&hub).len();
     run_running_until(&mut app, &exit, "the held bundle", held, |_, _| {});
     commit_held(&mut app);
-    settle_and_reveal(&mut app);
     app.level_timings.log_level_line();
     retire_all(&mut app);
 

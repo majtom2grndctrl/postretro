@@ -49,31 +49,31 @@ use crate::{
 /// self type's module, which would put this body back in the crate-root CGU
 /// and recompile it on every main.rs edit.
 pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
-    // Fixed-timestep loop: accumulate wall-clock time, tick at
-    // constant rate, interpolate for rendering.
+    // Fixed timestep: accumulate time, tick at a constant rate, interpolate.
     // See: context/lib/rendering_pipeline.md §1
+    let clock = prologue::begin_frame_clock(app);
+    let cpu_stages = app.cpu_timer.stages();
+    let stage_scope = cpu_stages.scope(cpu_timing::FrameStage::Housekeeping);
+    let BootDispatch::Continue {
+        clock,
+        commit_frame,
+    } = prologue::run_boot_dispatch(app, event_loop, clock)
+    else {
+        return;
+    };
     let RedrawClock {
         now,
         frame_result,
         tick_dt,
-    } = prologue::begin_frame_clock(app);
+    } = clock;
     let frame_dt = frame_result.frame_dt;
     let ticks = frame_result.ticks;
 
-    let cpu_stages = app.cpu_timer.stages();
-    let stage_scope = cpu_stages.scope(cpu_timing::FrameStage::Housekeeping);
-    let BootDispatch::Continue { reveal_frame } =
-        prologue::run_boot_dispatch(app, event_loop, frame_dt)
-    else {
-        return;
-    };
-
     // Advance the timed-reaction scheduler's monotonic frame counter
     // after the boot/install boundary but before any same-frame UI
-    // dispatch or gameplay ticks. A `levelLoad` wait enrolled at install,
-    // held through Settling, therefore advances on the reveal redraw's
-    // first tick. A UI wait enrolled below stamps the new counter and
-    // remains protected from this redraw's ticks.
+    // dispatch or gameplay ticks. A `levelLoad` wait this redraw's commit
+    // enrolled advances on the level's first tick. A UI wait enrolled below
+    // stamps the new counter and stays protected from this redraw's ticks.
     // Distinct from `frame_timing.begin_frame`.
     if let Some(session) = app.session.as_ref() {
         session.scripting.scheduler.begin_frame();
@@ -346,7 +346,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
 
     let ui_captures_gameplay = {
         let session = app.session.as_ref().expect("running session installed");
-        // A playing camera route suspends gameplay input as Settling does:
+        // A playing camera route suspends gameplay input as a commit does:
         // the sim ticks on neutral input, so nothing moves the pawn.
         gameplay_capture_gate_for_frame(
             ui_captured_gameplay_at_frame_start || playback_holds_input,
@@ -358,13 +358,13 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // mouse_axes and look state belongs to the render-rate path.
     // Capturing UI still drains raw input to prevent stale deltas from
     // replaying later, but the consumed look is neutral so player aim
-    // cannot move while a modal owns input. The reveal frame's look is
+    // cannot move while a modal owns input. The commit frame's look is
     // neutral too, so it presents the settled orientation even under a
-    // stick held through the hold.
+    // stick held through the loading screen.
     let (gameplay_snapshot, look_turn) = {
         let session = app.session.as_mut().expect("running session installed");
         let drained_look = session.input_system.drain_look_inputs();
-        let look = if ui_captures_gameplay || reveal_frame {
+        let look = if ui_captures_gameplay || commit_frame {
             input::LookInputs::default()
         } else {
             drained_look
@@ -3048,7 +3048,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 );
             }
             if app.pending_level_log {
-                // Reveal frame just presented — close out
+                // The level's first frame just presented — close out
                 // log line C with the present-cost of the frame
                 // the user is about to see.
                 app.level_timings.log_level_line();
@@ -3069,7 +3069,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
 
     drop(stage_scope);
     let stage_scope = cpu_stages.scope(cpu_timing::FrameStage::FrameTail);
-    if reveal_frame {
+    if commit_frame {
         // The frame's lightmap drain has counted its visible misses.
         app.log_settle_summary();
     }

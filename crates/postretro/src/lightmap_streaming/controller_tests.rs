@@ -1307,8 +1307,8 @@ fn settle_check_waits_on_drawn_blocks_on_every_visibility_path() {
     }
 }
 
-// Lightmap half of the no-visible-miss reveal: once Settling installs every
-// drawn block, the reveal frame's identical non-portal view counts none drawn
+// Lightmap half of the no-visible-miss entry: once Settling installs every
+// drawn block, the commit frame's identical non-portal view counts none drawn
 // and not resident.
 #[test]
 fn settled_reveal_frame_counts_no_drawn_block_missing() {

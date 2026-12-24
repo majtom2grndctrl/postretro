@@ -30,9 +30,6 @@ pub enum FrameScene {
     /// The level: every world pass, plus streamed SH compose for this frame's
     /// sample regions.
     World,
-    /// No world draw, but streamed SH compose for the sample regions, so a
-    /// held level's clusters become sampleable before it is first shown.
-    ComposeOnly,
     /// Neither: a clear and the UI (frontend, first-launch hold, Loading).
     Empty,
 }
@@ -40,10 +37,6 @@ pub enum FrameScene {
 impl FrameScene {
     pub fn draws_world(self) -> bool {
         self == Self::World
-    }
-
-    pub fn composes_sh(self) -> bool {
-        self != Self::Empty
     }
 }
 
@@ -333,49 +326,14 @@ impl Renderer {
                     true,
                 )?;
             }
-            compose_succeeded &= self.record_pre_scene_compute(
-                encoder,
-                cam_vis,
-                view_proj,
-                true,
-                true,
-                frame_light_term_mask,
-            );
+            compose_succeeded &=
+                self.record_pre_scene_compute(encoder, cam_vis, view_proj, frame_light_term_mask);
             let direct_scope = cpu.scope(RenderStage::DirectShCompose);
             compose_succeeded &= self.record_direct_sh_pre_scene_compute(encoder);
             drop(direct_scope);
-        } else {
-            let _pre_scene_scope = cpu.scope(RenderStage::PreScene);
-            let composes_sh = scene.composes_sh();
-            if composes_sh {
-                // No light slots run without the world, so no baked light is
-                // promoted: the held view composes its full baked direct SH.
-                let _prep_scope = cpu.scope(RenderStage::ShComposePrep);
-                self.prepare_streamed_sh_compose(
-                    sh_sample_regions,
-                    None,
-                    false,
-                    fog_reachable.is_empty(),
-                    true,
-                )?;
-            }
-            compose_succeeded &= self.record_pre_scene_compute(
-                encoder,
-                cam_vis,
-                view_proj,
-                false,
-                composes_sh,
-                frame_light_term_mask,
-            );
-            if composes_sh {
-                let _direct_scope = cpu.scope(RenderStage::DirectShCompose);
-                compose_succeeded &= self.record_direct_sh_pre_scene_compute(encoder);
-            }
-        }
-        // The passes above committed their bookkeeping as they encoded, so
-        // nothing past here may leave the encoder unsubmitted but an error,
-        // which ends the app.
-        if scene.composes_sh() {
+            // The passes above committed their bookkeeping as they encoded, so
+            // nothing past here may leave the encoder unsubmitted but an error,
+            // which ends the app.
             self.finish_streamed_sh_compose(compose_succeeded)?;
         }
 
@@ -996,7 +954,7 @@ impl Renderer {
 
         #[cfg(feature = "dev-tools")]
         if swapchain_view.is_some()
-            && (render_world || scene.composes_sh())
+            && render_world
             && compose_succeeded
             && let Some(streaming) = full
                 .level

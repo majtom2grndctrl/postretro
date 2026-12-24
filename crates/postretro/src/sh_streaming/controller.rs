@@ -526,7 +526,7 @@ impl ShResidencyController {
     /// While true (Settling, capture's preload), every path demands what it
     /// draws as Visible, so no frame holds and a level never starts dark.
     /// Target updates count no visible miss and leave the per-episode record
-    /// alone, so the reveal frame counts fresh.
+    /// alone, so the commit frame counts fresh.
     pub(crate) fn set_full_demand(&mut self, full_demand: bool) {
         self.full_demand = full_demand;
     }
@@ -536,7 +536,7 @@ impl ShResidencyController {
     /// first update: the controller has not been asked for a view yet. A
     /// failed target stays unsettled; the settle timeout bounds it.
     /// A replacement clear the renderer has not finished counts as one more:
-    /// Settling draws its first frame with the clear complete, even with no
+    /// A settled level draws its first frame with the clear complete, even with no
     /// settle target.
     pub(crate) fn unsettled_targets(&self) -> Option<usize> {
         self.demand_updated.then(|| {

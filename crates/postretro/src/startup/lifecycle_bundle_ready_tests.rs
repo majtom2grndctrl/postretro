@@ -7,7 +7,6 @@ use postretro_telemetry::Kind;
 
 use super::sh::sh_case;
 use super::streaming::probes_case;
-use super::streaming_release::world_less_frame;
 use super::*;
 use crate::level_load::{BundleSet, LevelBundle};
 use crate::session::level_streaming::{
@@ -18,7 +17,7 @@ use crate::startup::lifecycle::lifecycle_commit_tests::untouched_state;
 use crate::startup::lifecycle::lifecycle_test_fixtures::{
     lifecycle_events, payload_generation, telemetry_hub,
 };
-use crate::startup::settle_hold::SETTLE_TIMEOUT;
+use crate::startup::settle_decision::SETTLE_TIMEOUT;
 use crate::streaming::load::LoadRank;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -80,50 +79,24 @@ fn hold(app: &mut App, exit: &TestExit, order: Order, case: &CommitCase) -> Leve
 /// Commit the held bundle as its order does.
 fn commit(app: &mut App, exit: &TestExit, order: Order) {
     match order {
-        Order::LoadingScreen => assert_eq!(frame(app, exit), Some(LoadingFrame::Ended)),
+        Order::LoadingScreen => run_to_commit(app, exit, "the held bundle"),
         Order::Beside => assert!(app.commit_ready_beside_bundle().is_some()),
     }
-    assert_eq!(app.boot_state, BootState::Settling, "{order:?}: committed");
+    assert_eq!(app.boot_state, BootState::Running, "{order:?}: committed");
 }
 
-/// One frame that streams the held level from cell 0: the running level's own,
-/// or a loading screen's, whose present submits what the step wrote.
+/// One frame that streams the held level: from cell 0 beside the running level's
+/// own, or a loading screen's held frame.
 fn stream_held(app: &mut App, exit: &TestExit, order: Order) {
-    let cells = VisibleCells::Culled(vec![0]);
-    if order == Order::Beside {
-        running_frame_beside(app, exit, Some(&cells)).expect("Running");
-        return;
+    match order {
+        Order::LoadingScreen => {
+            assert_eq!(frame(app, exit), Some(LoadingFrame::Paint));
+        }
+        Order::Beside => {
+            let cells = VisibleCells::Culled(vec![0]);
+            running_frame_beside(app, exit, Some(&cells)).expect("Running");
+        }
     }
-    let cpu = postretro_stage_timing::StageFrame::default();
-    let bundle = app.level_loads.held_bundle().expect("a held bundle");
-    let session = app.session.as_mut().unwrap();
-    let renderer = app.renderer.as_mut().unwrap();
-    session.streaming.advance_clock(DT);
-    let step = session
-        .run_level_streaming_step(
-            renderer,
-            StreamingFrame {
-                scene_time: 0.0,
-                cpu: &cpu,
-            },
-            &[LevelFrame {
-                set: bundle.set.expect("a resident set"),
-                level: &bundle.world,
-                view: StreamingView {
-                    visible_cells: &cells,
-                    main_visible_cells: &cells,
-                    sh_visible_cells: &cells,
-                    camera_cell: Some(0),
-                    path: VisibilityPath::PrlPortal { walk_reach: 1 },
-                },
-                settling: true,
-            }],
-        )
-        .expect("the held level streams");
-    session
-        .drain_sh_streaming(renderer, step.sh)
-        .expect("its SH drains");
-    world_less_frame(app, exit, false);
 }
 
 fn load_of(app: &App, set: LevelSetId) -> Option<&LevelStreaming> {

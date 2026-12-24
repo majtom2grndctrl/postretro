@@ -13,8 +13,8 @@ use super::request::{ReadTier, StreamResource};
 /// first item is always admitted, so one oversized item still installs.
 pub(crate) const MAX_INSTALL_DECODED_BYTES_PER_DRAIN: u64 = 8 * 1024 * 1024;
 
-/// The per-drain budget while a level entry is Settling. No world frame is
-/// drawn, so a drain costs only loading-tree cadence; a larger budget shortens
+/// The per-drain budget while a level settles before its commit, alone. No
+/// world frame is drawn, so a drain costs only loading-tree cadence; a larger budget shortens
 /// the hold.
 pub(crate) const SETTLING_INSTALL_DECODED_BYTES_PER_DRAIN: u64 = 32 * 1024 * 1024;
 

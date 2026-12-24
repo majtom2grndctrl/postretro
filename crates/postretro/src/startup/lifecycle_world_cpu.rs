@@ -18,7 +18,7 @@ pub(crate) fn is_region_companion(classname: &str) -> bool {
 }
 
 /// Finish windowed CPU presentation install after reactions and attachment setup.
-/// Settling does not advance these clocks. The first running frame must sample
+/// The commit frame ticks nothing and advances no clock, and it must sample
 /// install-time animations from zero, matching their captured wire start.
 pub(crate) fn start_installed_presentation_animations(
     registry: &postretro_entities::EntityRegistry,

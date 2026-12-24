@@ -1,6 +1,6 @@
-//! The presented pose: the one position and orientation a level entry's
-//! install places, its Settling frames stream toward, and its first Running
-//! frame presents.
+//! The presented pose: the one position and orientation a level entry's held
+//! frames stream toward, its install places, and its first Running frame
+//! presents.
 //! See: context/lib/boot_sequence.md §3
 
 use glam::Vec3;
@@ -29,7 +29,7 @@ impl PresentedPose {
 
     /// The view a held level streams toward from this pose: the first
     /// Running frame's eye and matrix with no view-feel offset, which a
-    /// player at rest on the reveal frame does not have.
+    /// player at rest on that frame does not have.
     pub(crate) fn held_view(self, aspect: f32) -> HeldLevelView {
         let camera = RenderCamera::new(
             self.position,
@@ -42,16 +42,24 @@ impl PresentedPose {
         );
         HeldLevelView { camera }
     }
-}
 
-impl PresentedPose {
     /// Whether this pose, a commit's, presents anything but `settled`, the last
     /// one resolved before that commit: exact on position, yaw and pitch, since
     /// a settled view covers that pose alone.
-    // The level entry that settles a bundle before its commit asks it.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn differs_from(self, settled: Self) -> bool {
         self != settled
+    }
+}
+
+impl std::fmt::Display for PresentedPose {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{:?} yaw {:.1}° pitch {:.1}°",
+            self.position,
+            self.yaw.to_degrees(),
+            self.pitch.to_degrees(),
+        )
     }
 }
 
@@ -70,8 +78,8 @@ impl App {
     /// The chokepoint every reader of the presented pose goes through.
     /// Before install's camera step the spawn half is the previous camera.
     /// On a connected client the spawn half is its host's spawn-pose hint
-    /// when one names the install: install's camera step and a hint arriving
-    /// during Settling put it on the camera (`spawn_pose_stand_in`).
+    /// when one names the install: install's camera step, and a hint arriving
+    /// before the pawn arms, put it on the camera (`spawn_pose_stand_in`).
     pub(crate) fn presented_pose(&self) -> PresentedPose {
         resolve_presented_pose(
             self.frontend_menu_camera().as_ref(),

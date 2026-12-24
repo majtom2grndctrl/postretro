@@ -195,6 +195,15 @@ impl Renderer {
             .fail_compose_passes(passes);
     }
 
+    /// The published set's composed indirect atlas, every layer.
+    #[cfg(any(test, feature = "test-seams"))]
+    pub fn read_streamed_sh_indirect(&self) -> Vec<u8> {
+        let state = self.level().sh_streaming.as_ref();
+        let gpu = state.and_then(|state| state.gpu.as_ref());
+        let gpu = gpu.expect("the published set streams SH");
+        super::gpu::pool_readback_test_support::read_pool(&self.device, &self.queue, &gpu.total)
+    }
+
     /// The content checks `set`'s streamed SH chunks need, for whatever
     /// decodes them to run beside the decode: every chunk handed to
     /// [`Self::drain_sh_residency`] carries its verdict. `Ok(None)` when the

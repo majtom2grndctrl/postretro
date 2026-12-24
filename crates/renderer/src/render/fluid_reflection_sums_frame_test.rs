@@ -298,8 +298,7 @@ fn sums_pass_dispatches_once_per_reflecting_frame_and_never_without_a_reflecting
 // reflecting draw on the selected plane (no SSR pass), one dispatch, and the
 // frame matches the build before (the per-fragment oracle) with a stored
 // light forced off its reference, and shows that light against the same
-// tier's frame at reference; a compose-only frame with the level held
-// dispatches none.
+// tier's frame at reference; a frame that draws no world dispatches none.
 #[test]
 fn sums_pass_follows_the_fluid_pass_reflecting_draws_at_low_and_on_the_selected_plane() {
     let test = "sums_pass_follows_the_fluid_pass_reflecting_draws_at_low_and_on_the_selected_plane";
@@ -369,13 +368,13 @@ fn sums_pass_follows_the_fluid_pass_reflecting_draws_at_low_and_on_the_selected_
     }
 
     let sums = dispatches(&renderer);
-    frame_split_at_upload(&mut renderer, view, T, FrameScene::ComposeOnly, |_| {});
-    let compose_only = dispatches(&renderer) - sums;
+    frame_split_at_upload(&mut renderer, view, T, FrameScene::Empty, |_| {});
+    let worldless = dispatches(&renderer) - sums;
     assert!(renderer.has_level_resources(), "the level is held");
-    assert_eq!(compose_only, 0, "a compose-only frame dispatches none");
+    assert_eq!(worldless, 0, "a frame that draws no world dispatches none");
     eprintln!(
         "[FluidSumsProof] row 13 (case, worst gap, pixels showing the light): {report:?}; \
-         compose-only dispatches {compose_only}"
+         world-less dispatches {worldless}"
     );
 }
 

@@ -64,7 +64,7 @@ const PINNED_STAGES: &str = "
       model_cache_sweep        -
       loading_images           -
       streaming_sessions       streaming_sessions
-      enter_settling           enter_settling
+      enter_running            enter_running
 ";
 
 #[test]
@@ -144,7 +144,7 @@ fn stages_run_after_what_they_read() {
         ),
         (
             "level_load_registration",
-            "enter_settling",
+            "enter_running",
             "the own pawn is last",
         ),
         (
@@ -176,9 +176,9 @@ fn stages_run_after_what_they_read() {
         ),
         ("seams", "camera_pose", "the camera takes the arrival"),
         ("model_install", "model_cache_sweep", "a miss can still hit"),
-        ("streaming_sessions", "enter_settling", "Settling asks them"),
+        ("streaming_sessions", "enter_running", "the edge asks them"),
     ] {
         assert!(at(before) < at(after), "{before} before {after}: {why}");
     }
-    assert_eq!(at("enter_settling"), COMMIT_STAGES.len() - 1);
+    assert_eq!(at("enter_running"), COMMIT_STAGES.len() - 1);
 }

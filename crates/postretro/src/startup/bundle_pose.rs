@@ -5,9 +5,6 @@
 //! touches a level running beside the bundle.
 //! See: context/lib/boot_sequence.md §1 (Presented pose) · context/lib/networking.md §Slot lifecycle
 
-// The level entry that settles a bundle before its commit calls these.
-#![cfg_attr(not(test), allow(dead_code))]
-
 use glam::Vec3;
 use postretro_entities::{EntityRegistry, EntityTypeDescriptor, Transform};
 use postretro_foundation::{PlayerMovementComponent, Seat};
@@ -67,7 +64,7 @@ impl App {
 
     /// The bundle's install will sit under the frontend menu: one a host
     /// named clears every menu layer first.
-    fn bundle_is_backdrop(&self, bundle: BundleLevel<'_>) -> bool {
+    pub(crate) fn bundle_is_backdrop(&self, bundle: BundleLevel<'_>) -> bool {
         self.frontend_menu_is_present() && !bundle.load.host_named
     }
 
@@ -167,6 +164,8 @@ impl App {
     /// Empty off a host, under a frontend menu, on a level with no
     /// `player_spawn`, and beside a running level, whose own seats these are
     /// until its unload drops their assignments.
+    // Named to clients once a host's relevel goes out at bundle-ready.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn reserve_bundle_spawn_poses(
         &mut self,
         bundle: BundleLevel<'_>,

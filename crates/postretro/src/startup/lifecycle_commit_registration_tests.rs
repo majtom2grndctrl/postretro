@@ -11,6 +11,7 @@ use super::lifecycle_commit_run_fixtures::*;
 use super::lifecycle_test_fixtures::{level_world, script_ctx, test_app};
 use super::*;
 use crate::netcode::NetEndpoint;
+use crate::startup::settle_hold::SettleHold;
 
 /// The rate `levelLoad` gives the placed lamp.
 const LEVEL_LOAD_RATE: f32 = 7.0;
@@ -32,7 +33,9 @@ fn network_ids_number_level_load_spawns_after_the_level_and_before_the_own_pawn(
     let level = [GRUNT, LAMP, "mover", "teleporter", "ghost link"];
     for (reactions, spawned) in [(vec![], 0), (vec![spawn_the_wave()], 2)] {
         let mut app = test_app();
-        renderer_free_run(&mut app, reactions).run_all(&mut app);
+        renderer_free_run(&mut app, reactions)
+            .settled_by(SettleHold::new(std::time::Instant::now()))
+            .run_all(&mut app);
         let expected: Vec<String> = level
             .into_iter()
             .chain(std::iter::repeat_n(RAIDER, spawned))

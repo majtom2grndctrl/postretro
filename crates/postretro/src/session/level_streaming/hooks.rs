@@ -100,7 +100,7 @@ impl crate::session::Session {
 
     /// Level install: creates the level's streaming sessions, so the settle
     /// chokepoint reads a missing session as "not streamed". Reads nothing:
-    /// Settling's drains make the presented pose's set resident.
+    /// the held frames' drains make the presented pose's set resident.
     ///
     /// `data` is the level's decoded streaming data
     /// ([`super::decode_streaming_level_data`] on this `level`), so every

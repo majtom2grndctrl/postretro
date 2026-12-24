@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::sh_streaming::controller::ShResidencyControllerSnapshot;
-use crate::startup::settle_hold::SETTLE_TIMEOUT;
+use crate::startup::settle_decision::SETTLE_TIMEOUT;
 
 /// The one-cluster level whose SH streams, its cell drawn, so its cluster is
 /// a settle target from cell 0.
@@ -15,7 +15,7 @@ pub(super) fn sh_case() -> CommitCase {
     case
 }
 
-fn sh_state(app: &App, set: LevelSetId) -> ShResidencyControllerSnapshot {
+pub(super) fn sh_state(app: &App, set: LevelSetId) -> ShResidencyControllerSnapshot {
     let session = app.session.as_ref().expect("a session");
     let load = session.streaming.load(set).expect("the level streams");
     load.sh()
@@ -25,7 +25,7 @@ fn sh_state(app: &App, set: LevelSetId) -> ShResidencyControllerSnapshot {
 }
 
 /// The indirect rows `set`'s last recorded compose covered.
-fn rows_composed(app: &App, set: LevelSetId) -> u64 {
+pub(super) fn rows_composed(app: &App, set: LevelSetId) -> u64 {
     let renderer = app.renderer.as_ref().unwrap();
     let sh = renderer.sh_residency_snapshot(set).expect("its SH streams");
     sh.indirect_compose.rows_composed
@@ -36,7 +36,7 @@ fn cell_0() -> VisibleCells {
 }
 
 /// A level of [`sh_case`] running, another settled beside it with no frame
-/// having composed it, then committed and revealed: the published set.
+/// having composed it, then committed: the published set.
 fn settled_beside_then_committed(test: &str) -> Option<(App, TestExit, LevelSetId)> {
     let (mut app, exit) = running_level(test, &sh_case())?;
     let beside = sh_case();
@@ -62,7 +62,6 @@ fn settled_beside_then_committed(test: &str) -> Option<(App, TestExit, LevelSetI
     assert_eq!(sh_state(&app, set).sampleable_clusters, 1);
     assert_eq!(rows_composed(&app, set), 0, "no frame composed it");
     commit_held(&mut app);
-    reveal(&mut app);
     Some((app, exit, set))
 }
 

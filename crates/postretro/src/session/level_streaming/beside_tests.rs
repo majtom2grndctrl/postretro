@@ -207,7 +207,7 @@ fn a_load_beside_logs_no_window_before_its_promotion() {
 fn every_frame_path_drains_the_load_beside_after_the_running_levels_sh() {
     let paths = [
         ("play", include_str!("../../frame_loop/streaming_step.rs")),
-        ("world-less", include_str!("../../app/world_less_frame.rs")),
+        ("held", include_str!("../../startup/held_frame.rs")),
     ];
     for (path, source) in paths {
         let at = |call: &str| {

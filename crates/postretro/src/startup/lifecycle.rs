@@ -222,7 +222,7 @@ pub(crate) const FRONTEND_CLEAR_COLOR: render::ClearColor = render::ClearColor {
     a: 1.0,
 };
 
-pub(in crate::startup) fn level_source_for_load_entry(entry: &LevelLoadEntry) -> LevelSource {
+pub(crate) fn level_source_for_load_entry(entry: &LevelLoadEntry) -> LevelSource {
     if let Some(id) = entry.catalog_id.as_ref() {
         LevelSource::Catalog(id.clone())
     } else {

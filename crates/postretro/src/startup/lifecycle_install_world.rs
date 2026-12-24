@@ -291,7 +291,7 @@ impl App {
     }
 
     /// Enroll descriptor lights and start install-time animations at clock zero.
-    /// The first running frame advances from that origin after Settling.
+    /// The commit frame draws them at that origin.
     pub(super) fn start_level_animations(&mut self) {
         let session = self.level_session_mut();
         start_installed_presentation_animations(

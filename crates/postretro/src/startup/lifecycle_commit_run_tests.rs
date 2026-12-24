@@ -13,7 +13,7 @@ use super::lifecycle_commit_stages::COMMIT_STAGES;
 use super::lifecycle_commit_tests::{
     CommitCase, MODEL, add_model_and_entities, gpu_app, host_level_change, load_case,
 };
-use super::lifecycle_test_fixtures::script_ctx;
+use super::lifecycle_test_fixtures::{just_held, script_ctx};
 use super::*;
 use crate::level_load::LevelLoadStages;
 use crate::level_load::test_support::{retire_app_load, test_pool};
@@ -163,7 +163,7 @@ fn checked_run(app: &mut App, case: &CommitCase) -> (LevelLoadStages, StageRun) 
         .check_level_bundle(bundle)
         .unwrap_or_else(|failure| panic!("the checks pass: {failure}"));
     app.level_timings = StartupTimings::new();
-    let run = StageRun::of_bundle(app, checked);
+    let run = StageRun::of_bundle(app, just_held(checked));
     (stages, run)
 }
 
@@ -388,7 +388,7 @@ fn a_run_dropped_after_any_stage_unloads_clean() {
             session.streaming.load(set).is_some()
         };
         assert!(streams(&app), "{at}: it streams from its checks on");
-        let mut run = StageRun::of_bundle(&mut app, checked);
+        let mut run = StageRun::of_bundle(&mut app, just_held(checked));
         for _ in 0..ran {
             run.run_next(&mut app).expect("a stage left");
         }

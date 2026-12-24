@@ -326,3 +326,30 @@ pub(crate) fn cells(visible: &VisibleCells) -> &[u32] {
         VisibleCells::DrawAll => panic!("the fixture culls explicit cells"),
     }
 }
+
+/// The installed level's visibility from `camera`, in the play frame's order:
+/// its sealed portals, the camera walk, then the planar mirror at `preset`.
+pub(crate) fn play_frame_walk(
+    app: &mut crate::App,
+    camera: &RenderCamera,
+    preset: Option<postretro_render_cpu::planar_reflection::PlanarPreset>,
+) -> VisibleRenderPreparation {
+    let session = app.session.as_ref().expect("a session");
+    let world = app.level.as_ref().expect("an installed level");
+    crate::rebuild_blocked_portals(
+        &mut app.blocked_portals,
+        Some(world),
+        &session.scripting.script_ctx.registry.borrow(),
+    );
+    let main = VisibleRenderPreparation::for_level(
+        world,
+        camera.eye_position,
+        camera.view_projection,
+        &app.blocked_portals,
+        false,
+        &mut app.portal_walk_scratch,
+        app.cpu_timer.gate(),
+    );
+    app.prepare_planar_mirror_at(camera, &main, preset);
+    main
+}

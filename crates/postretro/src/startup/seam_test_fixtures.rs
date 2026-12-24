@@ -7,7 +7,7 @@ use super::lifecycle_test_fixtures::{
     catalog_map, drop_in_flight_load, level_world, script_ctx, test_app,
 };
 use super::*;
-use crate::session::level_streaming::settle::{ResourceSettle, SettleReport};
+use crate::startup::settle_hold::SettleHold;
 use glam::Quat;
 use postretro_entities::components::health::HealthComponent;
 use postretro_entities::data_descriptors::HealthDescriptor;
@@ -38,13 +38,6 @@ pub(super) const SOURCE_LANDMARK: Vec3 = Vec3::new(20.0, 0.0, 0.0);
 /// The destination seam's landmark, far from every start and turned.
 pub(super) const DESTINATION_LANDMARK: Vec3 = Vec3::new(-40.0, 2.0, 30.0);
 pub(super) const DESTINATION_YAW: f32 = std::f32::consts::FRAC_PI_2;
-
-/// What a settle check reports for a level that streams nothing: settled.
-const SETTLED: SettleReport = crate::streaming::request::PerResource([
-    ResourceSettle::NotStreamed,
-    ResourceSettle::NotStreamed,
-    ResourceSettle::NotStreamed,
-]);
 
 pub(super) fn box_brush(min: Vec3, max: Vec3) -> EnvironmentBrush {
     let mut planes = Vec::new();
@@ -175,8 +168,9 @@ pub(crate) fn load_entry(catalog_id: &str) -> InFlightLevelLoad {
 }
 
 /// Install `world` as catalog level `catalog_id` on the host or in single
-/// player, through every stage of the commit's list that needs no renderer. A
-/// load in flight stands in for its own stages: its entry names the level.
+/// player, through every stage of the commit's list that needs no renderer, and
+/// enter Running with it. A load in flight stands in for its own stages: its
+/// entry names the level.
 pub(super) fn install(app: &mut App, catalog_id: &str, world: postretro_level_loader::LevelWorld) {
     let load = app
         .level_load
@@ -187,7 +181,10 @@ pub(super) fn install(app: &mut App, catalog_id: &str, world: postretro_level_lo
         drop_in_flight_load(app);
     }
     app.level_load = Some(load);
-    StageRun::without_renderer(app, world).run_all(app);
+    StageRun::without_renderer(app, world)
+        .settled_by(SettleHold::new(Instant::now()))
+        .run_all(app);
+    assert_eq!(app.boot_state, BootState::Running);
 }
 
 /// Drain the queued level request, then install the load it began from
@@ -200,14 +197,6 @@ pub(super) fn drain_and_install(app: &mut App, world: postretro_level_loader::Le
         .and_then(|load| load.entry.catalog_id.clone())
         .expect("the drain began a catalog load");
     install(app, &catalog_id, world);
-}
-
-/// A settled check and the reveal edge: Settling ends at Running.
-pub(super) fn reveal(app: &mut App) {
-    assert_eq!(app.boot_state, BootState::Settling);
-    app.advance_settle(SETTLED, Instant::now());
-    assert!(app.reveal_if_released(), "a settled level reveals");
-    assert_eq!(app.boot_state, BootState::Running);
 }
 
 /// The local player's pawn.

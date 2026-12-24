@@ -252,7 +252,6 @@ pub(crate) fn test_app() -> App {
         last_resolve_at: None,
         boot_destination: None,
         pending_level_log: false,
-        settle: None,
         settle_summary: None,
         published_level_identity: None,
         committing_set: None,
@@ -789,9 +788,27 @@ impl App {
         &mut self,
         bundle: crate::level_load::CheckedLevelBundle,
     ) -> crate::level_load::LevelCommitReport {
-        let mut run = super::lifecycle_commit_run::StageRun::of_bundle(self, bundle);
+        let mut run = super::lifecycle_commit_run::StageRun::of_bundle(self, just_held(bundle));
         run.run_all(self);
         run.report()
+    }
+
+    /// Commit the bundle the active load holds, through every stage that needs
+    /// no renderer.
+    pub(in crate::startup) fn commit_held_level_without_renderer(&mut self) {
+        let mut run = self.begin_held_commit().expect("the load holds a bundle");
+        run.reach_the_world();
+        run.run_all(self);
+    }
+}
+
+/// `bundle` as the frame its checks passed on holds it, nothing settled yet.
+pub(super) fn just_held(
+    bundle: crate::level_load::CheckedLevelBundle,
+) -> crate::startup::level_loads::HeldBundle {
+    crate::startup::level_loads::HeldBundle {
+        bundle,
+        settle: crate::startup::settle_hold::SettleHold::new(Instant::now()),
     }
 }
 

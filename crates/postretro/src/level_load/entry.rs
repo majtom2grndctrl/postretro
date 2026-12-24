@@ -2,9 +2,6 @@
 //! the install otherwise reads off its entities, with the load it belongs to.
 //! See: context/lib/boot_sequence.md §1 (Presented pose)
 
-// The level entry that settles a bundle before its commit reads these.
-#![cfg_attr(not(test), allow(dead_code))]
-
 use postretro_foundation::NavAgentParams;
 use postretro_level_loader::LevelWorld;
 use postretro_sim::seam_stage::SeamStage;

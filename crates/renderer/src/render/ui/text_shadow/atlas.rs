@@ -364,8 +364,8 @@ impl ShadowAtlas {
         true
     }
 
-    /// Place each of `ids` that finds room, in order. Only one that could take
-    /// the room may have the unused masks make way.
+    /// Place each of `ids` that finds room, in order. The unused masks make
+    /// way once, and never for one an empty atlas could not hold.
     fn place_each(&mut self, ids: &[MaskId], builds: &mut Vec<(MaskKey, Mask)>) {
         let mut evicted = false;
         for &id in ids {

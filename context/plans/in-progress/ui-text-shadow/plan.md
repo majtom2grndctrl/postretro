@@ -130,14 +130,50 @@ At 95% about 2,000 different shadowed letters are on screen at once. No remedy b
 Eight reviewers read the branch at `bb3347852`: six depth lenses (frame encode, worker hand-over, atlas policy, mask math, theme to renderer, authored surface) and two breadth passes. No must-fix finding. All fixed:
 
 - Authored surface: TypeScript, Luau and docs mismatches. A misspelled field on a theme's shadow still type-checks; the docs say so.
-- Outlines came out thicker above and below a letter than beside it, by up to 0.74 px at outline 8 and 1.63 px at 24. Now within 0.04 and 0.36. A gently sloping top can still be up to about 0.5 px thick at wide outlines.
+- Outlines came out thicker above and below a letter than beside it, by up to 0.74 px at outline 8 and 1.63 px at 24. Now within 0.04 and 0.36. A gently sloping top can still be up to about 0.5 px thick at wide outlines, and a stem under 2 px wide up to 0.12 px thin on top.
 - The horizontal blur pass now stores square roots too; the faint end of medium blurs steps less.
 - A letter larger than the atlas no longer evicts cached masks or hides a later shortage warning.
 - Weak tests now fail when the rule they name is undone. The UI text tests share `render/ui/text_test_fixtures.rs`.
 
-The fixes add no measurable cost on the software adapter.
+The fixes add no measurable cost on the software adapter. A second, single reviewer of the fix commit found three nits, all in comments or this note.
+
+If `a_wide_strong_blur_falls_off_without_bands` fails on a real GPU, suspect its limit first: the reviewer's model of the shader sits close to it.
 
 At landing, `ui.md` §2 needs more than its status line: the token categories, the required set, the unknown-token bullet and the `defineTheme` groups all omit text shadows.
+
+## Last Windows run
+
+Everything still open that needs a real GPU. Work on this branch's head with no engine running, one step at a time. Commands are PowerShell.
+
+An agent runs steps 1 to 4, saves each full log, and commits them beside this file with the driver version and power plan. It fixes nothing and moves no limit: a failure comes back as its log.
+
+1. The renderer's tests, most of which cannot run on the container's software adapter:
+
+   `$env:POSTRETRO_REQUIRE_GPU = "1"; cargo test -p postretro-renderer --no-fail-fast -- --test-threads=1`
+
+2. The engine's tests:
+
+   `cargo test -p postretro-engine --no-fail-fast`
+
+3. The DirectX 12 shader check. The line "DX12 FXC test ran" must show; "skipped" proves nothing:
+
+   `cargo test -p postretro-renderer --lib dx12_fxc -- --ignored --nocapture`
+
+4. AC 35's last figures: the command under *Running the checkpoint*.
+
+The owner plays step 5, since a fight needs hands, and judges step 6.
+
+5. AC 33, steady combat, before and after. Build `main` at `717ed6ba7` and this branch in separate worktrees, and use one baked `combat-demo.prl` in both. In each, with `$env:POSTRETRO_CPU_TIMING = "1"` and `$env:RUST_LOG = "info"`:
+
+   `cargo run -p xtask -- run --release -- content/dev/maps/combat-demo.prl`
+
+   Shoot the dummies without a pause for 30 seconds, so numbers stay on screen. From the `[CpuTiming]` lines of those seconds, record `rec_ui` and `ui_text_spans_prepared`, average and max. Compare averages: the Balanced power plan inflates the max.
+
+6. AC 31 and 32, by eye, in this branch's build:
+   - The HUD and damage numbers over bright, dark and busy scenes, still, moving and fading.
+   - The on-screen keyboard and both fallback menus.
+   - Damage numbers in a 1280×720 window: the thin outline stays even as they drift.
+   - Whether the default's `outline`, `blur`, `strength` and color need tuning.
 
 ## Running the checkpoint
 

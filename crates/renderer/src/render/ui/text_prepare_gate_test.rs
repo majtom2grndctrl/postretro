@@ -255,8 +255,7 @@ fn zero_text_frame_prepares_nothing_and_defers_reclaim() {
     // The first frame reclaims (every span is new); then bring the cadence to
     // the brink with a change every frame. A zero-text frame neither counts
     // toward the cadence nor trims; it forgets every slot, so the next frame
-    // with text always reclaims — the deferral O9 asks for holds by
-    // construction.
+    // with text always reclaims, so a due reclaim is never lost.
     let first = rig.frame(&with_text(0));
     assert!(first.stats.reclaimed);
     for i in 1..TEXT_RECLAIM_CADENCE {
@@ -618,7 +617,7 @@ fn returning_layer_reprepares_and_draws_correct_text() {
     let hud = [layer(vec![t("HP 100", 8.0, 8.0)])];
     let with_menu = [hud[0].clone(), layer(vec![t("PAUSED", 60.0, 90.0)])];
 
-    // Away across a viewport change, then back at the stored size (O6).
+    // Away across a viewport change, then back at the stored size.
     rig.frame(&with_menu);
     rig.frame(&hud);
     rig.size = [320, 200];

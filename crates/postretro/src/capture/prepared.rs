@@ -7,8 +7,8 @@ use postretro_level_loader::explicit_streaming_mode;
 
 use crate::render::{
     CaptureAdapterIdentity, CaptureGpuTimingState, CaptureGpuTimingWindow, CapturePromotionPin,
-    CapturePromotionRow, ClearColor, LightmapResidencyReport, MemoryReads, Renderer,
-    ShResidencyReport, ShSampleRegion,
+    CapturePromotionRow, ClearColor, FirstPersonPass, LightmapResidencyReport, MemoryReads,
+    Renderer, ShResidencyReport, ShSampleRegion,
 };
 use crate::render_preparation::VisibleRenderPreparation;
 use crate::scripting_systems::ghost_render::GhostRenderCollector;
@@ -509,6 +509,7 @@ impl PreparedCapture {
                 a: 1.0,
             },
             true,
+            FirstPersonPass::Omit,
             sh_drain_batch,
         )?;
         if let Some(streaming) = self.sh_streaming.as_mut() {

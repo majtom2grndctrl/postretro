@@ -572,6 +572,7 @@ fn capture_held_level_frame(app: &mut App, held: crate::app::world_less_frame::H
             presentation.script_time as f32,
             crate::render::SPLASH_CLEAR_COLOR,
             true,
+            crate::render::FirstPersonPass::Omit,
             batch,
         )
         .expect("the held frame drains");

@@ -25,7 +25,7 @@ use crate::level_load::{
     BundleSet, LevelBundle, LevelCommitReport, LevelLoadStages, LevelPrepInputs, LoadStage,
 };
 use crate::load_pool::LoadPool;
-use crate::render::{ClearColor, ShSampleRegionSets};
+use crate::render::{ClearColor, FirstPersonPass, ShSampleRegionSets};
 use crate::startup::render_profile::{
     renderer_reflection_quality, renderer_spot_shadow_map_resolution,
     renderer_surface_depth_quality,
@@ -430,6 +430,7 @@ fn frame_hash(app: &mut App) -> u64 {
                 a: 1.0,
             },
             true,
+            FirstPersonPass::Omit,
             ShDrainBatch::default(),
         )
         .expect("the capture drains")

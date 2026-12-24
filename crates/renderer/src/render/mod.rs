@@ -153,6 +153,8 @@ mod world_specular_test;
 #[cfg(test)]
 mod area_glow_gpu_test;
 #[cfg(test)]
+mod first_person_frame_test;
+#[cfg(test)]
 mod fluid_baked_frame_test;
 #[cfg(test)]
 mod fluid_baked_frame_test_fixtures;
@@ -263,6 +265,7 @@ mod renderer_textures;
 mod renderer_types;
 mod renderer_ui_layer;
 mod renderer_view_history;
+mod renderer_viewmodel_frame;
 mod renderer_world_less_capture;
 #[cfg(test)]
 mod shadow_reach_probes;
@@ -384,6 +387,7 @@ pub use renderer_playback::{
 };
 pub use renderer_render_frame::{FrameScene, ShDrainFrameResult};
 pub use renderer_splash::PresentationDrawInput;
+pub use renderer_viewmodel_frame::FirstPersonPass;
 pub use residency::{
     ResidencyAllocation, ResidencyAllocationShape, ResidencyAllocationState, ResidencySource,
 };

@@ -141,3 +141,51 @@ GPU clock while busy had a median of 570 MHz in the last run (300 to 1530), and 
 In engine, on the merge's dev build, standing in `movement-feel` with its few bare labels, shadows on and off gave the same UI CPU time (0.12 ms) and UI pass time (0.02 ms).
 
 Not measured: atlas memory, AC 33's steady combat, and the Mac.
+
+## Windows measurements, second run, 2026-12-23
+
+At `809355ce5`, with mask letters on a worker and the letter atlas starting large. Full output, with the GPU clock samples: [`windows-run2-output.txt`](windows-run2-output.txt).
+
+Intel(R) Core(TM) i5-9400F CPU @ 2.90GHz, GeForce GTX 1660 SUPER (Vulkan, driver 621.47), `--release`, pass timestamps. Power plan: Balanced, with the Windows power mode set to Best performance (AC overlay `ded574b5-45a0-4f42-8737-46345c09c238`). GPU clock, sampled each second across each run: 300 to 1530 MHz, median 375 MHz in all three. Read the small GPU figures as rough.
+
+Three runs, each started after two minutes with no cargo, rustc, linker, bake or engine process, and none seen during the run. Other desktop apps stayed open. Four further runs were set aside: the script's overlap check flagged one `cargo.exe` in each, probably its own child, and the check was fixed before runs 2 and 3. Their 40-letter verdicts were in line with these.
+
+**AC 34, the checkpoint: within 1 ms on both CPU and GPU in every run.** Medians of what the shadow adds.
+
+| 40 new letters | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| `text_shadow_checkpoint`, CPU encode + finish + submit | 0.243 ms | 0.230 ms | 0.256 ms |
+| `text_shadow_checkpoint`, GPU mask and UI passes | 0.075 ms | 0.075 ms | 0.075 ms |
+| `text_shadow_scenarios`, CPU | 0.230 ms | 0.227 ms | 0.218 ms |
+| `text_shadow_stages`, frame thread, idle, with the worker | 0.303 ms | 0.324 ms | 0.286 ms |
+| `text_shadow_stages`, frame thread, idle, without it | 0.940 ms | 0.977 ms | 0.970 ms |
+| `text_shadow_stages`, frame thread, 5 busy threads, with the worker | 0.310 ms | 0.639 ms | 0.842 ms |
+| `text_shadow_stages`, frame thread, 5 busy threads, without it | 1.055 ms | 1.236 ms | 1.047 ms |
+
+With 5 busy threads and the worker, the p90 was 0.55, 1.68 and 1.85 ms, so it passed 1 ms in two of the three runs.
+
+**AC 35, finished costs** (`text_shadow_scenarios`, runs 1 / 2 / 3). As before, the widest style is passed to the renderer directly.
+
+| First frame, every letter new | Masks built | CPU added | GPU added |
+|---|---|---|---|
+| 40 letters, default | 40 | 0.23 / 0.23 / 0.22 ms | 0.07 to 0.08 ms |
+| 1,000 letters, default | 94 | 0.49 / 0.53 / 0.53 ms | 0.31 / 0.31 / 0.31 ms |
+| 300 distinct, default | 294 | 2.30 / 2.63 / 2.57 ms | 0.58 / 0.58 / 0.58 ms |
+| 300 distinct, widest | 294 | 1.85 / 2.21 / 2.25 ms | 6.25 / 7.62 / 8.18 ms |
+
+| Later frames, no masks built | CPU added | GPU added |
+|---|---|---|
+| 40 letters, unchanged | under 0.01 ms | 0.04 / 0.04 / 0.06 ms |
+| 1,000 letters, unchanged | under 0.01 ms | 0.19 / 0.45 / 0.50 ms |
+| 30 damage numbers moving | 0.02 to 0.03 ms | 0.02 ms |
+
+**Past 40 letters** (`text_shadow_stages`, runs 1 / 2 / 3). For 300 distinct letters the frame thread added:
+
+| 300 distinct letters | With the worker | Without it |
+|---|---|---|
+| Idle | 3.56 / 3.06 / 3.98 ms | 9.15 / 8.74 / 9.69 ms |
+| 5 busy threads | 5.84 / 7.34 / 6.12 ms | 9.43 / 9.93 / 9.40 ms |
+
+Starting the letter atlas large cut the first text frame with no shadow from about 1.8 to 1.2 ms for 40 letters, and from about 8.7 to 6.4 ms for 300.
+
+Not measured: atlas memory, AC 33's steady combat, and anything in engine.

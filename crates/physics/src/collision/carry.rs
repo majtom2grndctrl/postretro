@@ -40,6 +40,11 @@ impl CombinedCollisionWorld<'_> {
     /// above the ground until it is over `floor`, then set it down there without
     /// meeting an invisible volume. In the air it has no step to add: it goes at
     /// the height of its feet, or a step over the ground where that is higher.
+    /// Over falling ground it comes down only to pass under something. So it can
+    /// pass a wall on lower ground, or on a ramp, that the body could not step
+    /// over, but never one higher than that over the body's own feet or the
+    /// ground at the wall's foot.
+    ///
     /// Walls, movers and volumes that stop the body stop the carry; ground it
     /// could walk up or down does not. Drawn surfaces and movers do not stop the
     /// setting down, because the caller chose `floor` among them. `floor_normal`

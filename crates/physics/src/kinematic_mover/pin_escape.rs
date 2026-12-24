@@ -52,8 +52,8 @@ const MAX_DECK_COURSE_SWEEPS: u32 = 8;
 /// a floor of `GroundRef::Mover(mover_id)` marks a spot on the mover's own top,
 /// which moves with the mover once it is let go. `None` when no such point
 /// exists, as in a pit the mover fills. A blocking volume's top, with no route
-/// onward, serves only a body already on one that can reach no other floor. Ring order is fixed, so two runs pick
-/// the same point.
+/// onward, serves only a body already on one that can reach no other floor. Ring
+/// order is fixed, so two runs pick the same point.
 pub fn find_mover_clear_point(
     registry: &EntityRegistry,
     collision: &CombinedCollisionWorld<'_>,

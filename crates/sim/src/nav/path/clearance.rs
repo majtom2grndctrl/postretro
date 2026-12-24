@@ -215,6 +215,7 @@ pub(super) fn ensure_endpoint_clearance(
         points: repaired.iter().map(|waypoint| waypoint.point).collect(),
         mandatory_waypoints: repaired.iter().map(|waypoint| waypoint.mandatory).collect(),
         crossings: Vec::new(),
+        steepest_deg: 0.0,
         ride: None,
     })
 }

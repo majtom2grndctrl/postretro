@@ -6,11 +6,14 @@ use glam::Vec3;
 
 use super::{CombatCandidate, CombatQuery, path_length};
 use crate::collision::{CapsulePlacement, SKIN_DISTANCE, capsule_static_placement_center};
-use crate::nav::{
-    NavGraph, NavScratch, NavStart, distance_xz, find_path_from_in, find_path_gated_in,
-};
+use postretro_foundation::{GroundRef, SlopeParams};
 
-pub(super) fn capsule_placement(nav_graph: &NavGraph) -> Option<CapsulePlacement> {
+use crate::nav::{NavGraph, NavScratch, NavStart, distance_xz, find_path_from_in};
+
+pub(super) fn capsule_placement(
+    nav_graph: &NavGraph,
+    slopes: &SlopeParams,
+) -> Option<CapsulePlacement> {
     let params = nav_graph.agent_params();
     if !params.radius.is_finite()
         || !params.height.is_finite()
@@ -26,7 +29,16 @@ pub(super) fn capsule_placement(nav_graph: &NavGraph) -> Option<CapsulePlacement
         radius: params.radius,
         half_height: (params.height - params.radius * 2.0) * 0.5,
         step_height: params.step_height,
+        cos_footing: slopes.cos_footing(),
     })
+}
+
+/// How much higher than on level floor at a region's height a capsule may rest
+/// in it: what a face of `slope_deg` lifts it by, and one cell's climb, since a
+/// region's floor is read once per cell.
+pub(super) fn slope_rise(nav_graph: &NavGraph, slope_deg: f32, placement: CapsulePlacement) -> f32 {
+    let slope = slope_deg.to_radians();
+    placement.slope_lift(slope.cos()) + nav_graph.cell_size() * slope.tan()
 }
 
 /// Where a candidate's placement work comes from. [`Direct`] computes it for
@@ -164,6 +176,8 @@ pub(super) fn score_candidate_with(
         position: query.agent_pos,
         ground: query.agent_ground,
         height: query.agent_height,
+        slopes: query.agent_slopes,
+        on_unclimbable: query.agent_on_unclimbable,
     };
     let path = find_path_from_in(scratch, query.nav_graph, gate, from, position)?;
     let target_distance = distance_xz(position, query.target_pos);
@@ -254,8 +268,15 @@ fn has_tactically_direct_target_path(
     let gate = query.mover_nav.gate;
     // The slot is a floor placement, never a mover top, so it starts on world
     // ground.
+    let from = NavStart {
+        position,
+        ground: GroundRef::World,
+        height: query.agent_height,
+        slopes: query.agent_slopes,
+        on_unclimbable: false,
+    };
     let Some(target_path) =
-        find_path_gated_in(scratch, query.nav_graph, gate, position, query.target_pos)
+        find_path_from_in(scratch, query.nav_graph, gate, from, query.target_pos)
     else {
         // The funnel can conservatively refuse a route when a moving endpoint
         // grazes a clearance disk, even while its regions remain connected.
@@ -263,6 +284,7 @@ fn has_tactically_direct_target_path(
         // a disconnected corral still has no shared component and is rejected.
         return query.nav_graph.endpoints_are_topologically_connected(
             gate,
+            query.agent_slopes,
             position,
             query.target_pos,
         );
@@ -292,12 +314,16 @@ fn grounded_candidate_position(
     count_work(|work| work.groundings += 1);
     let region_index = query.nav_graph.region_at(position)?;
     let region = query.nav_graph.region(region_index)?;
+    if query.nav_graph.refuses(query.agent_slopes, region_index) {
+        return None;
+    }
     let probe = Vec3::new(
         position.x,
         region.floor_y_max + placement.rest_offset(),
         position.z,
     );
-    let grounded = capsule_static_placement_center(query.collision_world, probe, placement)?;
+    let rise = slope_rise(query.nav_graph, region.cell.slope_deg, placement);
+    let grounded = capsule_static_placement_center(query.collision_world, probe, rise, placement)?;
     (query.nav_graph.region_at(grounded) == Some(region_index)).then_some(grounded)
 }
 

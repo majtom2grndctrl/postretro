@@ -146,11 +146,13 @@ fn floor(x: f32, z: f32) -> Vec3 {
     Vec3::new(x, STAND, z)
 }
 
-fn on_ground(position: Vec3) -> NavStart {
+fn on_ground(position: Vec3) -> NavStart<'static> {
     NavStart {
         position,
         ground: GroundRef::World,
         height: 1.8,
+        slopes: default_slopes(),
+        on_unclimbable: false,
     }
 }
 
@@ -173,7 +175,7 @@ fn assert_scratch_matches_fresh(
     scratch: &mut NavScratch,
     graph: &NavGraph,
     gate: NavGate<'_>,
-    from: NavStart,
+    from: NavStart<'_>,
     goal: Vec3,
 ) -> Option<NavPath> {
     let reused = find_path_from_in(scratch, graph, gate, from, goal);
@@ -211,6 +213,8 @@ fn reused_scratch_routes_like_fresh_allocation_on_a_featured_large_level() {
                 position: Vec3::new(122.0, STAND, 11.0),
                 ground: GroundRef::Mover(LIFT),
                 height: 1.8,
+                slopes: default_slopes(),
+                on_unclimbable: false,
             }
         } else {
             on_ground(start)
@@ -372,7 +376,18 @@ fn search(scratch: &mut NavScratch, graph: &NavGraph, start: Vec3, goal: Vec3) -
     let gate = NavGate::OPEN;
     let goal_region = graph.resolve_region_at(goal).expect("goal on the mesh");
     let search_start = search_start(graph, gate, on_ground(start)).expect("start on the mesh");
-    astar_search(scratch, graph, gate, start, goal, search_start, goal_region)
+    astar_search(
+        scratch,
+        SlopeRules {
+            graph,
+            slopes: default_slopes(),
+        },
+        gate,
+        start,
+        goal,
+        search_start,
+        goal_region,
+    )
 }
 
 // Once warm, a search between adjacent regions allocates nothing, and the

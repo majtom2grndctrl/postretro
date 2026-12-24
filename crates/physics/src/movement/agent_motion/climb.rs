@@ -20,6 +20,24 @@ pub struct AgentClimb<'a> {
     pub walk_speed: f32,
 }
 
+/// Steering once the slope has taken its share.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HeldSteering {
+    pub steering: Vec3,
+    /// The body stands on a face it gains nothing up.
+    pub on_unclimbable: bool,
+}
+
+impl HeldSteering {
+    /// Steering no slope touches.
+    pub(super) fn free(steering: Vec3) -> Self {
+        Self {
+            steering,
+            on_unclimbable: false,
+        }
+    }
+}
+
 impl AgentClimb<'_> {
     pub(super) fn hold(
         &self,
@@ -27,9 +45,14 @@ impl AgentClimb<'_> {
         face: Face,
         step_height: f32,
         steering: Vec3,
-    ) -> Vec3 {
-        Grade::of(collision, face, self.slopes, step_height)
-            .map_or(steering, |grade| grade.holdable(steering, self.walk_speed))
+    ) -> HeldSteering {
+        Grade::of(collision, face, self.slopes, step_height).map_or(
+            HeldSteering::free(steering),
+            |grade| HeldSteering {
+                steering: grade.holdable(steering, self.walk_speed),
+                on_unclimbable: grade.scale <= 0.0,
+            },
+        )
     }
 }
 
@@ -43,9 +66,9 @@ pub fn steering_held_on_slope(
     position: Vec3,
     ground: GroundRef,
     steering: Vec3,
-) -> Vec3 {
+) -> HeldSteering {
     if !ground.is_grounded() {
-        return steering;
+        return HeldSteering::free(steering);
     }
     surface_follow::carrying_slope(
         collision,
@@ -53,7 +76,7 @@ pub fn steering_held_on_slope(
         apply_mover_carry(position, ground, collision),
         capsule.cos_footing,
     )
-    .map_or(steering, |face| {
+    .map_or(HeldSteering::free(steering), |face| {
         climb.hold(collision, face, capsule.step_height, steering)
     })
 }

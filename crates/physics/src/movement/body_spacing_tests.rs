@@ -426,6 +426,7 @@ fn shoved_npc(
         overlap: None,
         walled_by_moving_mover: None,
         lost_to_slope: Vec3::ZERO,
+        on_unclimbable: false,
     };
     for _ in 0..steps {
         let players = near(

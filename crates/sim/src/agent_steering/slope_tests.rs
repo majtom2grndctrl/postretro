@@ -11,6 +11,7 @@ use super::*;
 use crate::collision::CollisionWorld;
 use crate::collision::SKIN_DISTANCE;
 use crate::collision::moving::CombinedCollisionWorld;
+use crate::nav::slope_course::lame;
 
 /// Quarter turns and headings between them, so no result leans on an axis.
 pub(super) const HEADINGS_DEG: [f32; 5] = [0.0, 27.0, 90.0, 135.0, 211.0];
@@ -62,6 +63,19 @@ pub(super) fn drive(
     id: EntityId,
     stride: u32,
     ticks: u32,
+    each: impl FnMut(u32, Vec3, Vec3, &AgentComponent),
+) {
+    drive_on(registry, world, None, id, stride, ticks, each);
+}
+
+/// [`drive`] with a navmesh to plan on.
+pub(super) fn drive_on(
+    registry: &mut EntityRegistry,
+    world: &CollisionWorld,
+    nav_graph: Option<&NavGraph>,
+    id: EntityId,
+    stride: u32,
+    ticks: u32,
     mut each: impl FnMut(u32, Vec3, Vec3, &AgentComponent),
 ) {
     let collision = CombinedCollisionWorld::static_only(world);
@@ -77,7 +91,7 @@ pub(super) fn drive(
         tick_with_steps(
             registry,
             &collision,
-            None,
+            nav_graph,
             AgentSteps::scheduled(&schedule),
             ENV,
             DT,
@@ -230,11 +244,6 @@ fn an_idle_enemy_rests_on_a_ramp_without_creeping() {
         let drift = position(&registry, id).distance(settled);
         assert!(drift < 0.01, "every {stride} ticks: crept {drift} m");
     }
-}
-
-/// The brute's slopes: full speed to 35°, and the default curve past it.
-pub(super) fn lame() -> SlopeParams {
-    SlopeParams::validated(Some(35.0), None).expect("valid slopes")
 }
 
 /// Metres to a map unit.

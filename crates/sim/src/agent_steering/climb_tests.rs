@@ -6,13 +6,14 @@ use std::sync::Arc;
 
 use glam::{Quat, Vec3};
 use postretro_entities::Transform;
-use postretro_foundation::{GroundRef, SlopeFalloffPoint, SlopeParams};
+use postretro_foundation::{GroundRef, SlopeParams};
 
 use super::mover_contact_tests::{DT, ENV, HEIGHT, MOVER, RADIUS, SPEED, agent, position, spawn};
-use super::slope_tests::{HEADINGS_DEG, STRIDES, drive, horizontal, lame, strip};
+use super::slope_tests::{HEADINGS_DEG, STRIDES, drive, horizontal, strip};
 use super::*;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider, MoverPose, MoverPoseSource};
 use crate::collision::{CollisionWorld, SKIN_DISTANCE};
+use crate::nav::slope_course::{lame, slopes};
 
 /// One long face of `deg` through the origin, rising along `uphill`.
 struct FaceCourse {
@@ -155,18 +156,6 @@ fn an_enemy_slips_at_a_share_of_its_own_speed_whatever_it_is_doing() {
         (down + SPEED).abs() < 0.05,
         "walks down at full speed, {down}"
     );
-}
-
-/// Full speed to `climb_angle`, and the points given past it.
-fn slopes(climb_angle: f32, falloff: &[(f32, f32)]) -> SlopeParams {
-    let falloff = falloff
-        .iter()
-        .map(|&(degrees_past, speed_scale)| SlopeFalloffPoint {
-            degrees_past,
-            speed_scale,
-        })
-        .collect();
-    SlopeParams::validated(Some(climb_angle), Some(falloff)).expect("valid slopes")
 }
 
 #[test]

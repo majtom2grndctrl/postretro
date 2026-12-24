@@ -305,6 +305,8 @@ pub struct CapsulePlacement {
     pub radius: f32,
     pub half_height: f32,
     pub step_height: f32,
+    /// Cosine of the steepest floor the capsule stands on.
+    pub cos_footing: f32,
 }
 
 impl CapsulePlacement {
@@ -315,31 +317,42 @@ impl CapsulePlacement {
             && self.half_height >= 0.0
             && self.step_height.is_finite()
             && self.step_height > 0.0
+            && self.cos_footing.is_finite()
     }
 
     fn parry(self) -> ParryCapsule {
         ParryCapsule::new_y(self.half_height, self.radius)
     }
 
+    /// Height of the capsule's center over the level floor it rests on.
     pub fn rest_offset(self) -> f32 {
         self.half_height + self.radius + SKIN_DISTANCE
+    }
+
+    /// How much higher than [`Self::rest_offset`] a face whose normal rises
+    /// `up` holds the center, over the floor right under it.
+    pub fn slope_lift(self, up: f32) -> f32 {
+        (self.radius + SKIN_DISTANCE) * (1.0 / up - 1.0)
     }
 }
 
 /// Static-world-only capsule placement query. Returns the grounded capsule
 /// center when a capsule near `center` can rest on walkable floor without
-/// penetrating static geometry.
+/// penetrating static geometry. A steep floor holds a capsule higher than a
+/// level one at the same height: `rise` is how much higher it may rest here, 0
+/// on the level.
 pub fn capsule_static_placement_center(
     world: &CollisionWorld,
     center: Vec3,
+    rise: f32,
     placement: CapsulePlacement,
 ) -> Option<Vec3> {
-    if !center.is_finite() || !placement.is_valid() {
+    if !center.is_finite() || !rise.is_finite() || !placement.is_valid() {
         return None;
     }
 
     let capsule = placement.parry();
-    let center = capsule_walkable_floor_center(world, center, &capsule, placement)?;
+    let center = capsule_walkable_floor_center(world, center, rise, &capsule, placement)?;
     let capsule_pose = Pose::from_translation(center);
     intersection_test(&capsule_pose, &capsule, &Pose::IDENTITY, &world.mesh)
         .is_ok_and(|intersection| !intersection.intersecting)
@@ -349,13 +362,15 @@ pub fn capsule_static_placement_center(
 fn capsule_walkable_floor_center(
     world: &CollisionWorld,
     center: Vec3,
+    rise: f32,
     capsule: &ParryCapsule,
     placement: CapsulePlacement,
 ) -> Option<Vec3> {
-    let max_down = placement.step_height + STEP_UP_LIFT_MARGIN + SKIN_DISTANCE + 0.03;
+    let max_down = rise + placement.step_height + STEP_UP_LIFT_MARGIN + SKIN_DISTANCE + 0.03;
+    let center = center + Vec3::new(0.0, rise, 0.0);
 
     if let Some(h) = cast_capsule_parry(world, center, capsule, Vec3::NEG_Y, max_down)
-        && h.normal2.y >= COS_WALKABLE
+        && h.normal2.y >= placement.cos_footing
     {
         return Some(center - Vec3::new(0.0, h.time_of_impact, 0.0));
     }
@@ -363,11 +378,11 @@ fn capsule_walkable_floor_center(
     let ray_max = max_down + placement.half_height + placement.radius;
     let ray = cast_ray_parry(world, center, Vec3::NEG_Y, ray_max)?;
 
-    if ray.normal.y < COS_WALKABLE {
+    if ray.normal.y < placement.cos_footing {
         return None;
     }
 
-    let target_gap = placement.rest_offset();
+    let target_gap = placement.rest_offset() + placement.slope_lift(ray.normal.y);
     let drop = ray.time_of_impact - target_gap;
     if drop > 0.0 && drop <= max_down {
         Some(center - Vec3::new(0.0, drop, 0.0))

@@ -231,6 +231,8 @@ mod tests {
             agent_pos,
             agent_ground: GroundRef::World,
             agent_height: nav_graph.agent_params().height,
+            agent_slopes: crate::nav::default_slopes(),
+            agent_on_unclimbable: false,
             engagement_radius: RADIUS,
             target_pos: TARGET,
             enemy_eye_offset: EYE,

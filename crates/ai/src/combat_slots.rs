@@ -15,7 +15,7 @@ use crate::combat_positioning::{
     CombatAgentSnapshot, CombatCandidate, CombatQuery, PATH_LENGTH_SCORE_WEIGHT,
     select_combat_positions_batch_in,
 };
-use crate::nav::{NavGraph, NavScratch};
+use crate::nav::{NavGraph, NavScratch, default_slopes};
 use crate::sim::cpu_stages::SimStage;
 
 /// How many ticks a resolved combat slot is held for its incumbent before the
@@ -92,16 +92,14 @@ pub(super) fn resolve_combat_slots(
             .flatten();
         // Steering routes from the agent's ground; scoring a slot from the
         // floor under a lift would price a route the agent cannot walk.
-        let (agent_ground, agent_height) =
-            registry.get_component::<AgentComponent>(outcome.id).map_or(
-                (GroundRef::World, nav_graph.agent_params().height),
-                |agent| (agent.ground, agent.height),
-            );
+        let agent = registry.get_component::<AgentComponent>(outcome.id).ok();
         queries.push(CombatQuery {
             claimant_id: outcome.id.to_raw(),
             agent_pos: outcome.position,
-            agent_ground,
-            agent_height,
+            agent_ground: agent.map_or(GroundRef::World, |agent| agent.ground),
+            agent_height: agent.map_or(nav_graph.agent_params().height, |agent| agent.height),
+            agent_slopes: agent.map_or(default_slopes(), |agent| &agent.slopes),
+            agent_on_unclimbable: agent.is_some_and(|agent| agent.on_unclimbable),
             // The single query radius feeds both generated ring positions and
             // band scoring; it is the action-relative resolved standoff.
             engagement_radius: outcome.standoff_distance,

@@ -42,6 +42,9 @@ Path and source:
 - Phases: `slopes` and the NPC block are parsed in one task, since removing the four old fields touches about 90 files and would otherwise be swept twice.
 - `overlap_baseline_tracks.rs` says "Never re-record", to protect the change that recorded it. Acceptance 48 replaces three of its tracks; the header will say why and when.
 - The mover golden trace is compared bit for bit on Windows only, and within 1 mm elsewhere. It is re-recorded here, then once on the owner's Windows machine.
+- Routes resolve their ends by the region under a point → a nav cell on a ramp's foot or lip counts whole as ramp or as level, so a body standing on the landing could resolve to a face it cannot climb and get no route. A route's ends now resolve by the character's own slopes: ground it refuses is off its mesh, and the nearest ground it can climb, within the tolerance an off-mesh point already gets, stands in. A body on such a face starts from the face: the agent records which side it last stood on (`AgentComponent.on_unclimbable`). Slots and leap spots stay strict.
+- "Routes" between baked, eroded floors → `find_path` gave no route round many plain right-angle corners, flat ones too: erosion leaves a few regions in steps at each corner, and the clearance repair gives up there. A ramp's cell-wide regions made it common, and acceptance 31 needs those routes. Where the old repair gives up, `path/rounding.rs` now bends the path clear of the walls alone. Every route found before is unchanged.
+- An agent's sweep read the slope only at the start of each part, so an enemy updated every 6 ticks could rise up to 0.9 m on a face it cannot climb before the slope took hold. The sweep now reads a slope as it meets it.
 
 Acceptance, clarified with the same meaning:
 
@@ -56,7 +59,7 @@ Acceptance, clarified with the same meaning:
 
 ## AC-to-proof
 
-New test files: physics `movement/slope_tests.rs` (P) and `movement/stair_tests.rs` (S), sim `agent_steering/slope_tests.rs` (A) and `nav/slope_route_tests.rs` (R), ai `slope_tests.rs` (I), level-compiler `navmesh_bake/slope_tests.rs` (B), scripting-core `data_descriptors/tests/slopes.rs` (D), netcode `predict_reconcile_harness_slopes.rs` (N).
+New test files: physics `movement/slope_tests.rs` (P) and `movement/stair_tests.rs` (S), sim `agent_steering/slope_tests.rs` (A) and `nav/slope_route_tests.rs` (R), ai `ai_tests.rs` (I), level-compiler `navmesh_bake/slope_tests.rs` (B), scripting-core `data_descriptors/tests/slopes.rs` (D), netcode `predict_reconcile_harness_slopes.rs` (N).
 
 | AC | Proof | Task | Status |
 |---|---|---|---|
@@ -131,7 +134,7 @@ Phase one is 1–4, phase two 5–7, phase three 8–15. "Delegated" means one w
 | 10 | Navmesh version 4 format, with versions 2 and 3 still loading | delegated, beside 6 | 5 | done: `level-format/src/navmesh.rs` and `prl.rs` tests, with a version 3 load |
 | 11 | Bake: record steepness, join along a face, ceiling 70 | delegated | 10 | done: `navmesh_bake/slope_tests.rs`; in a sweep of 5–70° ramps at 0.25 m cells and no radius, 3,500 of 3,500 join where 3,186 did. A mover's own face carries no steepness in the section, so routes treat it as level |
 | 12 | Enemy footing, scale, slip and stuck recovery | integrating executor | 6, 8 | done: `agent_steering/climb_tests.rs`, stepped every tick and dormant; a slip now ends on the floor at a face's foot, for players too (`grade_tests.rs`) |
-| 13 | Routes: climb time, refusal, walking down off, dropping a dead route | integrating executor | 11, 12 | |
-| 14 | Consumers: reachability, combat slots, leaps | delegated | 13 | |
+| 13 | Routes: climb time, refusal, walking down off, dropping a dead route | integrating executor | 11, 12 | done: `nav/slope_route_tests.rs`, `nav/corner_route_tests.rs`, `agent_steering/slope_route_tests.rs` at strides of 1 to 30 ticks |
+| 14 | Consumers: reachability, combat slots, leaps | integrating executor | 13 | done: `slope_slot_tests.rs` beside the equivalence tests, `target_reachability_follows_each_enemys_own_slopes`, `leap.rs` |
 | 15 | Measurements for 38, old build against new; label connected regions if unreachable searches cost too much | delegated | 14 | |
 | 16 | Course finishing (second player class, `climbAngle: 35` brute), reference docs, changelog, FGD, `player-descriptor-composition` and other drafts' field names | delegated | 14 | |

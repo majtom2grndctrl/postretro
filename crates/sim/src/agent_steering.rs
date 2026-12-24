@@ -470,6 +470,7 @@ pub fn clear_destination(registry: &mut EntityRegistry, agent: EntityId) {
     updated.planned_destination = None;
     updated.path.clear();
     updated.path_crossings.clear();
+    updated.path_steepest_deg = 0.0;
     updated.planned_ride = None;
     updated.mandatory_waypoints.clear();
     updated.waypoint_cursor = 0;
@@ -776,6 +777,7 @@ fn tick_impl(
         // A step over several ticks moves at the ticks' mean knockback and
         // ends at the last tick's.
         agent.velocity -= agent.knockback_velocity;
+        let was_knocked = agent.knockback_velocity != Vec3::ZERO;
         let knockback_travel = crate::movement::knockback::decay_steps(
             &mut agent.knockback_velocity,
             &agent.knockback,
@@ -785,6 +787,11 @@ fn tick_impl(
         );
         agent.velocity += agent.knockback_velocity;
         let knocked = agent.knockback_velocity != Vec3::ZERO;
+        // A shove can leave the agent below a face its route was planned above.
+        // That route is gone, so it plans again now, not when the plan is stale.
+        if was_knocked && !knocked && route_ahead_too_steep(&agent, position, nav_graph) {
+            agent.planned_destination = None;
+        }
         let control = if knocked {
             agent.knockback.control
         } else {
@@ -889,10 +896,10 @@ fn tick_impl(
             agent.replan_cooldown_ticks = REPLAN_STALENESS_TICKS;
             agent.planned_destination = Some(destination);
             agent.gate_generation = gate.generation();
+            let slopes = agent.slopes.clone();
             let from = NavStart {
-                position,
-                ground: agent.ground,
-                height: agent.height,
+                slopes: &slopes,
+                ..nav_start(&agent, position)
             };
             match nav_graph.and_then(|graph| {
                 find_path_from_in(&mut route_scratch, graph, gate, from, destination)
@@ -900,6 +907,7 @@ fn tick_impl(
                 Some(path) => {
                     agent.path_crossings.clear();
                     agent.path_crossings.extend_from_slice(path.crossings());
+                    agent.path_steepest_deg = path.steepest_deg();
                     agent.planned_ride = path.ride();
                     (agent.path, agent.mandatory_waypoints) = path.into_parts();
                     agent.waypoint_cursor = 0;
@@ -925,10 +933,17 @@ fn tick_impl(
                     //
                     // A kept path through a closed door, or over a lift that
                     // has left, is no route at all. One the mover closed only
-                    // behind the agent still leads on.
-                    if agent.arrived || route_ahead_closed(&agent, position, nav_graph, gate) {
+                    // behind the agent still leads on. Nor is one up a face the
+                    // agent cannot climb. And a leap flies only along a route to
+                    // its own spot, never along the chase before it.
+                    if agent.arrived
+                        || agent.paced
+                        || route_ahead_closed(&agent, position, nav_graph, gate)
+                        || route_ahead_too_steep(&agent, position, nav_graph)
+                    {
                         agent.path.clear();
                         agent.path_crossings.clear();
+                        agent.path_steepest_deg = 0.0;
                         agent.planned_ride = None;
                         agent.mandatory_waypoints.clear();
                         agent.waypoint_cursor = 0;
@@ -1338,6 +1353,36 @@ fn route_ahead_closed(
     })
 }
 
+/// Whether the agent cannot climb the route it holds: its slopes no longer take
+/// the steepest ground on it, or they do not let the agent get from where it
+/// stands to the waypoint it walks toward. A body on a lift is judged by the
+/// route alone, since the ground under the lift says nothing about its way on.
+fn route_ahead_too_steep(
+    agent: &AgentComponent,
+    position: Vec3,
+    nav_graph: Option<&NavGraph>,
+) -> bool {
+    let (Some(graph), Some(&next)) = (nav_graph, agent.path.get(agent.waypoint_cursor)) else {
+        return false;
+    };
+    agent
+        .slopes
+        .climbing_scale(agent.path_steepest_deg)
+        .is_none()
+        || !graph.slopes_allow(nav_start(agent, position), next)
+}
+
+/// Where a route for `agent` starts, with its centre at `position`.
+fn nav_start(agent: &AgentComponent, position: Vec3) -> NavStart<'_> {
+    NavStart {
+        position,
+        ground: agent.ground,
+        height: agent.height,
+        slopes: &agent.slopes,
+        on_unclimbable: agent.on_unclimbable,
+    }
+}
+
 fn destination_topology_changed(
     nav_graph: Option<&NavGraph>,
     planned: Vec3,
@@ -1382,14 +1427,9 @@ fn blocked_destination_now_directly_routable(
         return false;
     };
 
-    let from = NavStart {
-        position,
-        ground: agent.ground,
-        height: agent.height,
-    };
     match (
-        from.region(graph, gate),
-        graph.resolve_region_at(destination),
+        nav_start(agent, position).region(graph, gate),
+        graph.region_to_walk(&agent.slopes, destination),
     ) {
         (Some(position_region), Some(destination_region)) => position_region == destination_region,
         _ => false,
@@ -1946,6 +1986,8 @@ mod mover_alloc_tests;
 mod mover_contact_tests;
 #[cfg(test)]
 mod mover_link_tests;
+#[cfg(test)]
+mod slope_route_tests;
 #[cfg(test)]
 mod slope_tests;
 

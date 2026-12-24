@@ -267,6 +267,15 @@ pub struct AgentComponent {
     /// that depends on no mover, and for a manual path.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub path_crossings: Vec<PathCrossing>,
+    /// The steepest ground `path` climbs, in degrees, so slopes that change
+    /// under a held route can be told from ones that still climb it.
+    #[serde(default, skip_serializing_if = "is_level")]
+    pub path_steepest_deg: f32,
+    /// The agent stood on a face its slopes gain nothing up as it last moved.
+    /// A navmesh cell at a slope's edge counts whole as slope or as level, so
+    /// planning asks this which side of the edge the body is on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_unclimbable: bool,
     /// The ride the current path ends in, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub planned_ride: Option<PlannedRide>,
@@ -296,6 +305,10 @@ fn unit_activity_speed() -> f32 {
 
 fn is_unit_activity_speed(value: &f32) -> bool {
     *value == 1.0
+}
+
+fn is_level(degrees: &f32) -> bool {
+    *degrees == 0.0
 }
 
 fn is_zero(value: &u64) -> bool {
@@ -331,6 +344,8 @@ impl AgentComponent {
             ground: GroundRef::Airborne,
             pin_escape: None,
             path_crossings: Vec::new(),
+            path_steepest_deg: 0.0,
+            on_unclimbable: false,
             planned_ride: None,
             ride: None,
             ride_airborne_ticks: 0,

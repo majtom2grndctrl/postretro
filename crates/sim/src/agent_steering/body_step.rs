@@ -68,6 +68,7 @@ pub(super) fn move_body(
         climb: Some(climb),
     };
     let mut lost_before_the_sweep = Vec3::ZERO;
+    let mut held_before_the_sweep = false;
     let mut spaced = false;
     if drive.escaping.is_none() && !drive.near_players.as_slice().is_empty() {
         // Spacing judges the velocity the step will have, so the slope takes
@@ -80,7 +81,7 @@ pub(super) fn move_body(
             agent.ground,
             drive.steering,
         );
-        let mut own = held + drive.knockback_travel;
+        let mut own = held.steering + drive.knockback_travel;
         if let Some(shove) = space_from_players(
             collision,
             &capsule,
@@ -93,7 +94,8 @@ pub(super) fn move_body(
             dt,
         ) {
             spaced = true;
-            lost_before_the_sweep = drive.steering - held;
+            lost_before_the_sweep = drive.steering - held.steering;
+            held_before_the_sweep = held.on_unclimbable;
             motion = AgentMotion {
                 steering: own - drive.knockback_travel,
                 shove,
@@ -140,6 +142,7 @@ pub(super) fn move_body(
     result.lost_to_slope += lost_before_the_sweep;
     agent.velocity = result.velocity;
     agent.ground = result.ground;
+    agent.on_unclimbable = result.on_unclimbable || held_before_the_sweep;
     Moved { result, spaced }
 }
 

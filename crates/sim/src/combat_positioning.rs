@@ -12,7 +12,7 @@
 use std::cmp::Ordering;
 
 use glam::Vec3;
-use postretro_foundation::GroundRef;
+use postretro_foundation::{GroundRef, SlopeParams};
 
 use crate::collision::{CapsulePlacement, CollisionWorld};
 use crate::nav::{NavGraph, NavScratch, distance_xz};
@@ -62,6 +62,10 @@ pub struct CombatQuery<'a> {
     pub agent_ground: GroundRef,
     /// The agent's full standing height, which places its feet on that lift.
     pub agent_height: f32,
+    /// What the agent can climb: it claims no slot its own routes would refuse.
+    pub agent_slopes: &'a SlopeParams,
+    /// The agent stands on ground its slopes gain nothing up.
+    pub agent_on_unclimbable: bool,
     pub engagement_radius: f32,
     pub target_pos: Vec3,
     /// Offset from the candidate slot's grounded center to the shared enemy
@@ -195,7 +199,7 @@ pub(super) fn select_batch_with(
         .map(|(query_index, query)| Pending {
             query_index,
             claimant_id: query.claimant_id,
-            min_spacing: capsule_placement(query.nav_graph)
+            min_spacing: capsule_placement(query.nav_graph, query.agent_slopes)
                 .map(dynamic_min_spacing)
                 .unwrap_or(0.0),
             candidates: candidates_for(query),
@@ -302,7 +306,7 @@ pub(super) fn combat_candidates_with(
         return Vec::new();
     }
 
-    let placement = match capsule_placement(query.nav_graph) {
+    let placement = match capsule_placement(query.nav_graph, query.agent_slopes) {
         Some(placement) => placement,
         None => return Vec::new(),
     };
@@ -425,6 +429,8 @@ fn compare_proposals(a: &CombatProposal, b: &CombatProposal) -> Ordering {
 
 #[cfg(test)]
 mod mover_sight_tests;
+#[cfg(test)]
+mod slope_slot_tests;
 
 #[cfg(test)]
 mod tests {
@@ -591,6 +597,8 @@ mod tests {
             agent_pos,
             agent_ground: GroundRef::World,
             agent_height: nav_graph.agent_params().height,
+            agent_slopes: crate::nav::default_slopes(),
+            agent_on_unclimbable: false,
             engagement_radius: 2.0,
             target_pos,
             enemy_eye_offset: LOS_EYE_OFFSET,
@@ -620,6 +628,8 @@ mod tests {
             agent_pos,
             agent_ground: GroundRef::World,
             agent_height: nav_graph.agent_params().height,
+            agent_slopes: crate::nav::default_slopes(),
+            agent_on_unclimbable: false,
             engagement_radius: 2.0,
             target_pos,
             enemy_eye_offset: LOS_EYE_OFFSET,
@@ -698,6 +708,8 @@ mod tests {
             agent_pos: Vec3::new(2.0, REST_Y, 2.0),
             agent_ground: GroundRef::World,
             agent_height: nav_graph.agent_params().height,
+            agent_slopes: crate::nav::default_slopes(),
+            agent_on_unclimbable: false,
             engagement_radius: 1.0,
             target_pos: Vec3::new(10.0, REST_Y, 10.0),
             enemy_eye_offset: LOS_EYE_OFFSET,
@@ -761,7 +773,8 @@ mod tests {
         assert!(
             path_length(&target_path)
                 > tactically_direct_path_length_limit(
-                    capsule_placement(&nav_graph).expect("valid fixture agent"),
+                    capsule_placement(&nav_graph, crate::nav::default_slopes())
+                        .expect("valid fixture agent"),
                     distance_xz(slot, target),
                 ) + EPS,
             "fixture route must exceed the tactical detour bound: {target_path:?}"
@@ -911,9 +924,10 @@ mod tests {
         section.agent_height = section.agent_radius * 2.0;
         let sphere_graph = NavGraph::from_section(&section);
 
-        assert!(capsule_placement(&graph).is_some());
+        assert!(capsule_placement(&graph, crate::nav::default_slopes()).is_some());
         assert_eq!(
-            capsule_placement(&sphere_graph).map(|placement| placement.half_height),
+            capsule_placement(&sphere_graph, crate::nav::default_slopes())
+                .map(|placement| placement.half_height),
             Some(0.0)
         );
     }

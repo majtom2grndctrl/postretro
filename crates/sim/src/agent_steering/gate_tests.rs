@@ -860,6 +860,8 @@ fn combat_positioning_never_picks_a_slot_overlapping_a_docked_door() {
             agent_pos: WEST,
             agent_ground: postretro_foundation::GroundRef::World,
             agent_height: HEIGHT,
+            agent_slopes: crate::nav::default_slopes(),
+            agent_on_unclimbable: false,
             engagement_radius: 0.9,
             target_pos: target,
             enemy_eye_offset: Vec3::Y * 0.7,

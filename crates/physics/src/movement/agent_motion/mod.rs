@@ -15,7 +15,7 @@ use parry3d::shape::Capsule;
 
 mod climb;
 mod spacing;
-pub use climb::{AgentClimb, steering_held_on_slope};
+pub use climb::{AgentClimb, HeldSteering, steering_held_on_slope};
 pub use spacing::space_from_players;
 
 use crate::collision::moving::{
@@ -155,6 +155,8 @@ pub struct SlideResult {
     /// The horizontal velocity the slope took from the agent's steering, the
     /// mean over the step. Steering expects that much less progress.
     pub lost_to_slope: Vec3,
+    /// The step's last part began on a face the agent gains nothing up.
+    pub on_unclimbable: bool,
 }
 
 /// Resolve one tick of agent motion: take what moves it horizontally, the
@@ -549,11 +551,16 @@ fn slide(
     // throws and shoves the body, and integrated gravity.
     let horizontal = |v: Vec3| Vec3::new(v.x, 0.0, v.z);
     let wanted = horizontal(motion.steering);
-    let mut steering = match (face, motion.climb) {
+    let HeldSteering {
+        mut steering,
+        mut on_unclimbable,
+    } = match (face, motion.climb) {
         (Some(face), Some(climb)) => climb.hold(collision, face, capsule.step_height, wanted),
-        _ => wanted,
+        _ => HeldSteering::free(wanted),
     };
-    let lost_to_slope = wanted - steering;
+    let mut lost_to_slope = wanted - steering;
+    // The slope that has had its share of the steering.
+    let mut graded = face.map(|face| face.normal);
     let mut shove = motion.shove;
     let mut velocity = steering
         + horizontal(motion.thrown)
@@ -633,6 +640,25 @@ fn slide(
                     knockback_velocity.y = 0.0;
                     shove.y = 0.0;
                     followed = surface_follow::is_sloped(normal).then_some(normal);
+                    // A slope met on the way takes its share from here on, or a
+                    // long step would run up a face the body cannot climb.
+                    if let Some(climb) = motion.climb
+                        && followed.is_some()
+                        && !graded.is_some_and(|face| surface_follow::is_same_face(face, normal))
+                        && let Some(met) = surface_follow::carrying_slope(
+                            collision,
+                            collision_shape,
+                            current_pos,
+                            capsule.cos_footing,
+                        )
+                    {
+                        graded = Some(met.normal);
+                        let held = climb.hold(collision, met, capsule.step_height, steering);
+                        lost_to_slope += steering - held.steering;
+                        velocity += held.steering - steering;
+                        steering = held.steering;
+                        on_unclimbable = held.on_unclimbable;
+                    }
                 } else {
                     if normal.y > 0.0 {
                         let off = climb::off_steep_face(steering, normal);
@@ -722,6 +748,7 @@ fn slide(
         ),
         walled_by_moving_mover,
         lost_to_slope,
+        on_unclimbable,
     };
     Swept {
         from: checked_start,

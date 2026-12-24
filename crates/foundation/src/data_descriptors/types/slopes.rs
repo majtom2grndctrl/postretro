@@ -107,6 +107,15 @@ impl SlopeParams {
         self.falloff.last().map_or(1.0, |point| point.speed_scale)
     }
 
+    /// [`Self::speed_scale`] where this character gains ground uphill, and
+    /// `None` where it cannot: no footing, or a scale of 0 or less.
+    pub fn climbing_scale(&self, angle_deg: f32) -> Option<f32> {
+        if angle_deg > self.footing_deg() + SLOPE_TOLERANCE_DEG {
+            return None;
+        }
+        Some(self.speed_scale(angle_deg)).filter(|&scale| scale > 0.0)
+    }
+
     /// Steepest angle, degrees, below which nothing slows this character: the
     /// climb angle, or further while the falloff's points stay at full speed.
     pub fn full_speed_deg(&self) -> f32 {

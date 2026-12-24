@@ -1,0 +1,180 @@
+// Which regions a body can get between, by portals, links and its own slopes,
+// without pricing or pulling a route.
+// See: context/lib/build_pipeline.md §Navigation bake (Slopes in routes)
+
+use glam::Vec3;
+use postretro_foundation::{GroundRef, SlopeParams};
+
+use super::path::SlopeRules;
+use super::{NavGate, NavGraph, NavStart, band_distance};
+
+impl NavGraph {
+    /// Whether two resolved endpoints connect through the portals and links
+    /// open now, over ground `slopes` can climb. Deliberately weaker than
+    /// [`super::find_path_from`]: it ignores funnel clearance and link
+    /// surfaces, so it tells a genuinely disconnected destination from a
+    /// transient funnel-clearance refusal without rerunning a graph search.
+    pub(crate) fn endpoints_are_topologically_connected(
+        &self,
+        gate: NavGate<'_>,
+        slopes: &SlopeParams,
+        start: Vec3,
+        goal: Vec3,
+    ) -> bool {
+        let (Some(start), Some(goal)) = (
+            self.region_to_walk(slopes, start),
+            self.region_to_walk(slopes, goal),
+        ) else {
+            return false;
+        };
+        // Components join every portal and link whatever the dock state or the
+        // slopes, so they are a superset of what connects now, and exact for a
+        // level with no mover records and no ground too steep.
+        if self.region_components.get(start) != self.region_components.get(goal) {
+            return false;
+        }
+        (self.gates.is_empty() && self.links.is_empty() && self.climbs_everywhere(slopes))
+            || self.connected(Some(gate), slopes, start, goal)
+    }
+
+    /// Whether slopes alone let the body at `from` get to `goal`, with every
+    /// mover taken as docked where it is needed. Also true where either end is
+    /// off the mesh or on a mover, which says nothing about slopes, and at no
+    /// cost in a level where nothing is too steep.
+    pub(crate) fn slopes_allow(&self, from: NavStart<'_>, goal: Vec3) -> bool {
+        if self.climbs_everywhere(from.slopes) || matches!(from.ground, GroundRef::Mover(_)) {
+            return true;
+        }
+        match (
+            self.region_stood_on(from),
+            self.region_to_walk(from.slopes, goal),
+        ) {
+            (Some(start), Some(goal)) => self.connected(None, from.slopes, start, goal),
+            _ => true,
+        }
+    }
+
+    /// The region a route for `slopes` ends in to reach `position`. Ground too
+    /// steep for them is off their mesh, so a position on it resolves to the
+    /// nearest ground they walk within the off-mesh snap tolerance, as one in
+    /// the eroded band does: a route to a target on the first metre of a cliff
+    /// ends at its foot. A refused region where there is none.
+    pub(crate) fn region_to_walk(&self, slopes: &SlopeParams, position: Vec3) -> Option<usize> {
+        self.region_on_side(slopes, position, false)
+    }
+
+    /// The region a body stands on. At a slope's edge the navmesh counts whole
+    /// cells as slope or as level, so what the body last stood on decides which
+    /// side it is on.
+    pub(crate) fn region_stood_on(&self, from: NavStart<'_>) -> Option<usize> {
+        self.region_on_side(from.slopes, from.position, from.on_unclimbable)
+    }
+
+    fn region_on_side(&self, slopes: &SlopeParams, position: Vec3, refused: bool) -> Option<usize> {
+        let region = self.resolve_region_at(position)?;
+        if self.refuses(slopes, region) == refused {
+            return Some(region);
+        }
+        // A floor a storey under a ramp is no nearer to a body on the ramp.
+        let near = |i: usize| band_distance(&self.regions[i], position.y) <= self.agent.height;
+        self.nearest_region(position, |i| self.refuses(slopes, i) == refused && near(i))
+            .or(Some(region))
+    }
+
+    /// Whether a route query can end at `position` for a body with `slopes`: it
+    /// lies on a region, or within the off-mesh snap tolerance of one, that the
+    /// body could walk onto.
+    pub fn holds(&self, slopes: &SlopeParams, position: Vec3) -> bool {
+        self.resolve_region_at(position)
+            .is_some_and(|region| !self.refuses(slopes, region))
+    }
+
+    /// Whether routes for `slopes` stay off `region`.
+    pub(crate) fn refuses(&self, slopes: &SlopeParams, region: usize) -> bool {
+        SlopeRules {
+            graph: self,
+            slopes,
+        }
+        .refuses(region)
+    }
+
+    fn climbs_everywhere(&self, slopes: &SlopeParams) -> bool {
+        slopes.climbing_scale(self.steepest_deg).is_some()
+    }
+
+    /// Flood from `start` across portals and links `slopes` allow. With a
+    /// `gate`, only those open now: a link is open while its mover docks at its
+    /// waypoint, and leads to the mover's other links as A* would, at the same
+    /// dock or by a ride between termini. Off the per-tick path: only a refused
+    /// route in a level with mover records or ground too steep reaches it.
+    fn connected(
+        &self,
+        gate: Option<NavGate<'_>>,
+        slopes: &SlopeParams,
+        start: usize,
+        goal: usize,
+    ) -> bool {
+        if start == goal {
+            return true;
+        }
+        let rules = SlopeRules {
+            graph: self,
+            slopes,
+        };
+        let mut seen = vec![false; self.regions.len()];
+        let mut frontier = vec![start];
+        seen[start] = true;
+        let mut reach = |region: usize, frontier: &mut Vec<usize>| {
+            if let Some(slot) = seen.get_mut(region)
+                && !*slot
+            {
+                *slot = true;
+                frontier.push(region);
+            }
+        };
+        while let Some(region) = frontier.pop() {
+            if region == goal {
+                return true;
+            }
+            for &portal_index in self.region_portal_indices(region) {
+                if gate.is_some_and(|gate| gate.portal_closed(self, portal_index)) {
+                    continue;
+                }
+                let portal = &self.portals[portal_index];
+                let next = if portal.region_a as usize == region {
+                    portal.region_b as usize
+                } else {
+                    portal.region_a as usize
+                };
+                if next < self.regions.len() && rules.may_enter(region, next) {
+                    reach(next, &mut frontier);
+                }
+            }
+            for &boarding in self.region_links(region) {
+                let board = &self.links[boarding];
+                if !rules.may_board(region, board.left[1]) {
+                    continue;
+                }
+                let rides = match gate {
+                    None => true,
+                    Some(gate) if !gate.docked_at(board.mover_id, board.waypoint) => continue,
+                    Some(gate) => {
+                        gate.rests_at_stops(board.mover_id)
+                            && gate.moves_on_its_own(board.mover_id)
+                            && self.is_terminus(board.mover_id, board.waypoint)
+                    }
+                };
+                for exit in self.mover_links(board.mover_id) {
+                    let exit = &self.links[exit];
+                    let same_dock = exit.waypoint == board.waypoint;
+                    let ridden =
+                        rides && (gate.is_none() || self.is_terminus(exit.mover_id, exit.waypoint));
+                    if (same_dock || ridden) && !rules.refuses(exit.region as usize) {
+                        reach(exit.region as usize, &mut frontier);
+                    }
+                }
+            }
+        }
+        false
+    }
+}

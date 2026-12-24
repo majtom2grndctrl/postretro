@@ -623,6 +623,8 @@ fn a_body_inside_the_lowered_room_routes_by_its_own_surface_only() {
         position: Vec3::new(12.0, rest_y(0.0), 5.0),
         ground: GroundRef::Mover(LIFT),
         height: HEIGHT,
+        slopes: crate::nav::default_slopes(),
+        on_unclimbable: false,
     };
     let path =
         crate::nav::find_path_from(&rig.graph, NavGate::new(rig.movers.docks()), on_floor, goal)

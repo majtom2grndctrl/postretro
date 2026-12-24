@@ -95,7 +95,7 @@ fn leaned_on(
         -touch.normal,
         capsule.radius + CARRY_GAP,
     )?;
-    (hit.normal.dot(touch.normal) > FACE_CONTACT_DOT).then_some(Face {
+    is_same_face(hit.normal, touch.normal).then_some(Face {
         normal: hit.normal,
         point: cap - touch.normal * hit.time_of_impact,
     })
@@ -113,6 +113,11 @@ pub(super) fn along(velocity: Vec3, normal: Vec3) -> Vec3 {
 /// would press up into it and stall.
 pub(super) fn after_wall(followed: Option<Vec3>, contact: Vec3) -> Option<Vec3> {
     followed.filter(|_| contact.y > OVERHEAD_UP_DOT)
+}
+
+/// Whether a contact's normal is the face's own.
+pub(super) fn is_same_face(face: Vec3, contact: Vec3) -> bool {
+    face.dot(contact) > FACE_CONTACT_DOT
 }
 
 /// Whether `normal` belongs to a slope rather than level ground.

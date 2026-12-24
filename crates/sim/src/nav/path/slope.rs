@@ -1,0 +1,77 @@
+// What a character's slopes make of the navmesh: which regions its route may
+// enter, and what a climb through one costs.
+// See: context/lib/build_pipeline.md §Navigation bake (Slopes in routes)
+
+use postretro_foundation::SlopeParams;
+
+use crate::nav::NavGraph;
+
+/// Metres one region's floor may stand above another's and still count as level
+/// with it. A region is one level; this only absorbs rounding.
+const LEVEL_TOLERANCE: f32 = 0.01;
+
+/// The navmesh as one character climbs it. A region is refused where the
+/// character has no footing or gains nothing uphill, whichever way a route
+/// would cross it, so none leads down a slope it could not climb back.
+#[derive(Clone, Copy)]
+pub(in crate::nav) struct SlopeRules<'a> {
+    pub(in crate::nav) graph: &'a NavGraph,
+    pub(in crate::nav) slopes: &'a SlopeParams,
+}
+
+impl SlopeRules<'_> {
+    /// Share of full speed kept uphill in `region`. `None` where it is refused.
+    fn scale(&self, region: usize) -> Option<f32> {
+        self.slopes
+            .climbing_scale(self.graph.regions()[region].cell.slope_deg)
+    }
+
+    pub(in crate::nav) fn refuses(&self, region: usize) -> bool {
+        self.scale(region).is_none()
+    }
+
+    /// Whether a route may cross from `left` into `entered`. A route is only
+    /// ever on refused ground because it started there, and then it may leave
+    /// downhill or along the level, never up.
+    pub(in crate::nav) fn may_enter(&self, left: usize, entered: usize) -> bool {
+        if self.refuses(left) {
+            self.floor(entered) <= self.floor(left) + LEVEL_TOLERANCE
+        } else {
+            !self.refuses(entered)
+        }
+    }
+
+    /// Whether a route may step from `left` onto a mover whose edge there
+    /// stands at `height`.
+    pub(in crate::nav) fn may_board(&self, left: usize, height: f32) -> bool {
+        !self.refuses(left) || height <= self.floor(left) + LEVEL_TOLERANCE
+    }
+
+    /// The region's floor height, midway through its band.
+    pub(super) fn floor(&self, region: usize) -> f32 {
+        let region = &self.graph.regions()[region];
+        0.5 * (region.floor_y_min + region.floor_y_max)
+    }
+
+    /// The height a route crosses `portal` at: midway between its two floors,
+    /// so each region answers for its own share of a climb.
+    pub(super) fn portal_height(&self, portal: usize) -> f32 {
+        let portal = &self.graph.portals()[portal];
+        0.5 * (self.floor(portal.region_a as usize) + self.floor(portal.region_b as usize))
+    }
+
+    /// The cost of `distance` metres on plan through `region`, rising `rise`:
+    /// how far the character would walk on the flat in the same time. Only the
+    /// uphill part is slowed, and never below the distance, so straight-line
+    /// distance stays an admissible heuristic.
+    pub(super) fn cost(&self, region: usize, rise: f32, distance: f32) -> f32 {
+        let scale = self.scale(region).unwrap_or(1.0);
+        if scale >= 1.0 || rise <= 0.0 {
+            return distance;
+        }
+        let slope = self.graph.regions()[region].cell.slope_deg.to_radians();
+        let uphill = (rise / slope.tan()).min(distance);
+        let across_sq = distance * distance - uphill * uphill;
+        ((uphill / scale).powi(2) + across_sq).sqrt()
+    }
+}

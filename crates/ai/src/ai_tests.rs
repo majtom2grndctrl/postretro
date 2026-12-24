@@ -9,6 +9,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use glam::{Vec2, Vec3};
 use log::Level;
@@ -779,6 +780,10 @@ fn target_is_unreachable() -> IrNode {
 }
 
 fn reachability_nav_graph(regions: Vec<NavRegion>) -> NavGraph {
+    joined_nav_graph(regions, Vec::new())
+}
+
+fn joined_nav_graph(regions: Vec<NavRegion>, portals: Vec<NavPortal>) -> NavGraph {
     NavGraph::from_section(&NavMeshSection {
         version: NAVMESH_VERSION,
         origin: [0.0, 0.0, 0.0],
@@ -788,12 +793,82 @@ fn reachability_nav_graph(regions: Vec<NavRegion>) -> NavGraph {
         agent_radius: 0.35,
         agent_height: 1.8,
         step_height: 0.4,
-        max_slope_deg: 45.0,
+        max_slope_deg: 70.0,
         regions,
-        portals: Vec::new(),
+        portals,
         gates: Vec::new(),
         links: Vec::new(),
     })
+}
+
+// Two enemies side by side, one target up a 60 degree ramp, one tick: each reads
+// the answer for its own `slopes`, in whichever order they think.
+#[test]
+fn target_reachability_follows_each_enemys_own_slopes() {
+    let region = |x0, x1, y: [f32; 2], slope_deg| NavRegion {
+        x0,
+        z0: 0,
+        x1,
+        z1: 8,
+        floor_y_min: y[0],
+        floor_y_max: y[1],
+        slope_deg,
+    };
+    let top = 2.0 * 60.0_f32.to_radians().tan();
+    let portal = |region_a, region_b, x, y| NavPortal {
+        region_a,
+        region_b,
+        left: [x, y, 0.0],
+        right: [x, y, 8.0],
+    };
+    let nav_graph = joined_nav_graph(
+        vec![
+            region(0, 6, [0.0, 0.0], 0.0),
+            region(6, 8, [0.0, top], 60.0),
+            region(8, 14, [top, top], 0.0),
+        ],
+        vec![portal(0, 1, 6.0, 0.0), portal(1, 2, 8.0, top)],
+    );
+    let poor = SlopeParams::validated(Some(35.0), None).unwrap();
+    let graph = reachability_graph();
+    for poor_first in [true, false] {
+        let mut registry = EntityRegistry::new();
+        spawn_player(&mut registry, Vec3::new(10.0, top + 0.9, 4.0));
+        let mut enemy = |z: f32, slopes: &SlopeParams| {
+            let id = spawn_enemy(
+                &mut registry,
+                Vec3::new(3.0, 0.9, z),
+                BrainComponent::from_graph(&graph),
+                50.0,
+            );
+            let mut agent = registry
+                .get_component::<AgentComponent>(id)
+                .unwrap()
+                .clone();
+            agent.slopes = Arc::new(slopes.clone());
+            registry.set_component(id, agent).unwrap();
+            id
+        };
+        let default = SlopeParams::default();
+        let (limps, climbs) = if poor_first {
+            let limps = enemy(3.0, &poor);
+            (limps, enemy(5.0, &default))
+        } else {
+            let climbs = enemy(5.0, &default);
+            (enemy(3.0, &poor), climbs)
+        };
+        let mut runtime = AiRuntime::deciding_every_tick();
+        run_ai_tick_with_navigation(&mut registry, &mut runtime, 0.016, Some(&nav_graph), None);
+
+        for (id, reachable, state) in [(climbs, true, "chase"), (limps, false, "hold")] {
+            let brain = registry.get_component::<BrainComponent>(id).unwrap();
+            assert_eq!(
+                brain.target_reachable, reachable,
+                "poor first: {poor_first}"
+            );
+            assert_eq!(brain.state_name(), Some(state));
+        }
+    }
 }
 
 #[test]

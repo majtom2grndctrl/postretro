@@ -16,7 +16,7 @@ use crate::nav::{NavGraph, find_path};
 /// `#[cfg(test)]`-private helper (those are private to the compiler crate, so
 /// this replicates rather than imports). The bake reads only vertex positions
 /// and index triples.
-fn geo_from_triangles(triangles: &[[[f32; 3]; 3]]) -> GeometryResult {
+pub(super) fn geo_from_triangles(triangles: &[[[f32; 3]; 3]]) -> GeometryResult {
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
     for tri in triangles {

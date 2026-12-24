@@ -23,6 +23,13 @@ Owner, 2026-12-23, unless marked *session*.
    - Charge is never held over: no answer means no held shot, so `idle`.
    - A weapon whose own state lacks the resource its glow follows has answered. It shows rest: a client keeps its own `glow` while the host tunes the weapon.
 8. **`charge` is a held shot; `cell` is the battery** (*session*). Both drive glow, under separate names.
+9. **`byHeat` can run on visual heat** (owner, 2026-12-24). A weapon with no heat resource may state its own in the glow, so an ammo gun warms as it fires and cools when it stops. No new builder: it is the heat idea modders know.
+   - Presentation only. It never gates a shot, and nothing in gameplay, scripts or the HUD reads it.
+   - Each shot adds `heatPerShot`, up to `hotAt`. A burst of three is three shots; one shot of many pellets is one. After `coolDelayMs` with no shot it falls by `coolPerSecond`. It cools in hand or put away.
+   - The fraction is heat ÷ `hotAt`. Nothing overheats, so `overheated` beside `visualHeat` is rejected.
+   - A shot counts once, whatever prediction, replay or reconciliation does to it.
+   - It answers for every holder whose shots this machine already observes. Where no signal carries them, the glow shows rest. No wire change is made for it.
+   - The reference rifle is the first consumer; the weapons that spread it inherit the glow.
 
 ## Scripting surface
 
@@ -37,6 +44,7 @@ glow.curve({ periodMs, strength: [..], playCount?, color? })
 
 // `weapon.glow` only. Each level is { strength, color? }.
 glow.byHeat({ cold, hot, overheated? })  // overheated: any glow from the first group
+glow.byHeat({ cold, hot, visualHeat: { heatPerShot, hotAt, coolPerSecond, coolDelayMs } })
 glow.byCharge({ idle, full })
 glow.byCell({ empty, full })
 ```
@@ -50,7 +58,10 @@ The Luau mirror has the same names, fields and defaults. Samples come from the s
 | `periodMs`, `rate` | Finite, > 0 |
 | `playCount` | Absent loops. A whole number ≥ 1 settles on the last sample |
 | Weapon-state glow outside `weapon.glow` | Rejected at parse |
-| `byHeat` without a heat resource, `byCell` without a cell | Rejected at parse |
+| `byHeat` with neither a heat resource nor `visualHeat`, `byCell` without a cell | Rejected at parse. The `byHeat` error names both remedies |
+| `visualHeat` on a weapon with a heat resource, or beside `overheated` | Rejected at parse |
+| `heatPerShot`, `hotAt`, `coolPerSecond` | Finite, > 0; all required |
+| `coolDelayMs` | Finite, ≥ 0; the default the heat resource has, if it has one, else required |
 | `byCharge` where no lane of the weapon or its modes charges | Rejected at parse |
 | `followGlow` on a sprite body, or a body without `glow` | Rejected at parse |
 | `min` above `max` | Accepted and swapped, as emissive volumes do |

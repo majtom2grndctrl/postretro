@@ -80,6 +80,15 @@ USAGE:
   postretro map clone <file.map> <term>… --by <x,y,z> [--count <n>]
       [--grid <step|none>] [--all] [--dry-run]
       [--resolve <note>] [--force-lock] [--json]
+  postretro map group <file.map> [<term>…] --name <name>
+      [--into <group or layer>] [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--json]
+  postretro map layer <file.map> --name <name> [--dry-run]
+      [--resolve <note>] [--force-lock] [--json]
+  postretro map put <file.map> <term>… --into <group or layer> [--all]
+      [--dry-run] [--resolve <note>] [--force-lock] [--json]
+  postretro map ungroup <file.map> <term>… [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--json]
   postretro map retexture <file.map> <term>… <texture> [--all] [--dry-run]
       [--resolve <note>] [--force-lock] [--json]
   postretro map rename-texture <old> <new> <file.map or directory>…
@@ -154,6 +163,12 @@ the report and writes nothing):
             axis, facing included
   clone     copy entities, brushes or groups, each copy one --by step from
             the last; --count gives how many
+  group     put entities, brushes and groups in a new group, or make an
+            empty one for brush and add --into to fill
+  layer     make an empty layer, for put to fill
+  put       move entities, brushes or groups into another group or layer
+  ungroup   dissolve groups, leaving what they hold in the group or layer
+            around them
   retexture set the texture name on every selected face, keeping its
             alignment; a brush, entity, group or layer stands for its faces;
             in:<name> takes the region's members, region:<name> refuses

@@ -1,5 +1,6 @@
 //! The edit verbs: `set`, `unset`, `add`, `remove`, the rigid verbs `move`,
-//! `rotate`, `mirror` and `clone`, the face verbs `retexture`, `rename-texture`,
+//! `rotate`, `mirror` and `clone`, the container verbs `group`, `layer`, `put`
+//! and `ungroup`, the face verbs `retexture`, `rename-texture`,
 //! `face set`, `face align` and `face copy`, and the geometry verbs `brush`,
 //! `push`, `clip`, `carve`, `intersect`, which make brushes and reshape them.
 //! Each opens one map and reads the project manifest above it, resolves its
@@ -19,6 +20,7 @@ mod clone_linked_tests;
 mod clone_resolve_tests;
 #[cfg(test)]
 mod clone_tests;
+mod containers;
 mod copies;
 mod ending;
 mod exact_args;
@@ -124,6 +126,10 @@ pub(crate) const EDIT_VERBS: &[&str] = &[
     "rotate",
     "mirror",
     "clone",
+    "group",
+    "layer",
+    "put",
+    "ungroup",
     "retexture",
     "rename-texture",
     "face",
@@ -161,7 +167,9 @@ pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
     match verb {
         "set" | "add" => &["--dry-run", "--undeclared", "--force-lock", "--with-refs"],
         "rotate" | "mirror" | "clone" | "retexture" | "rename-texture" | "face" | "brush"
-        | "push" | "clip" | "carve" | "intersect" => &["--dry-run", "--force-lock"],
+        | "push" | "clip" | "carve" | "intersect" | "group" | "layer" | "put" | "ungroup" => {
+            &["--dry-run", "--force-lock"]
+        }
         _ => &["--dry-run", "--force-lock", "--with-refs"],
     }
 }
@@ -183,6 +191,9 @@ pub(in crate::map::verbs) fn valued(verb: &str) -> &'static [&'static str] {
         ],
         "rotate" | "mirror" => &["--resolve", "--about", "--grid"],
         "clone" => &["--resolve", "--by", "--count", "--grid"],
+        "group" => &["--resolve", "--name", "--into"],
+        "layer" => &["--resolve", "--name"],
+        "put" => &["--resolve", "--into"],
         "face" => &["--resolve", "--wrap"],
         "push" => &["--resolve", "--by", "--grid"],
         "clip" => &["--resolve", "--keep", "--grid", "--texture"],
@@ -206,6 +217,10 @@ pub(in crate::map::verbs) fn execute(
         "rotate" => turn::rotate(args, seams),
         "mirror" => turn::mirror(args, seams),
         "clone" => clone::clone(args, seams),
+        "group" => containers::group::group(args, seams),
+        "layer" => containers::layer::layer(args, seams),
+        "put" => containers::put::put(args, seams),
+        "ungroup" => containers::ungroup::ungroup(args, seams),
         "retexture" => retexture::retexture(args, seams),
         "rename-texture" => rename_texture::rename_texture(args, seams),
         "face" => face::face(args, seams),

@@ -87,7 +87,7 @@ pub(super) fn owned(key: &str) -> Option<&'static str> {
         "origin" => Some("use `move` to change an origin"),
         "locked" => Some("`locked` is the author's alone; set it in TrenchBroom"),
         _ if key.starts_with("_tb_") => {
-            Some("`_tb_*` keys are TrenchBroom's; group and layer edits are their own commands")
+            Some("`_tb_*` keys are TrenchBroom's; use `group`, `layer`, `put` or `ungroup`")
         }
         _ => None,
     }

@@ -392,7 +392,7 @@ fn mirror(
 /// The group or layer `--into` names: exactly one. A name that matches
 /// nothing, several objects, or neither a group nor a layer joins the
 /// run's other problems and gives `None`.
-fn into(session: &mut Session<'_>, typed: &str) -> Result<Option<Container>, Refusal> {
+pub(super) fn into(session: &mut Session<'_>, typed: &str) -> Result<Option<Container>, Refusal> {
     let Some(object) = session.select_option("--into", typed)? else {
         return Ok(None);
     };

@@ -4,6 +4,8 @@
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
+use std::collections::HashMap;
+
 use super::{Brush, Document, Entity, Face, Node, NodeId, Part};
 use crate::map::style;
 
@@ -276,6 +278,33 @@ impl Document {
             None => self.trailing.insert_str(0, &entity.lead),
         }
         entity
+    }
+
+    /// Move the entities `ids`, in that order, to follow entity `after`, or
+    /// to the end for `None`. The text before each stays where it was, as
+    /// when a node is removed.
+    pub(crate) fn move_entities(&mut self, ids: &[NodeId], after: Option<NodeId>) {
+        let places: HashMap<NodeId, usize> =
+            ids.iter().enumerate().map(|(at, &id)| (id, at)).collect();
+        let mut moved: Vec<Option<Entity>> = ids.iter().map(|_| None).collect();
+        let mut kept = Vec::with_capacity(self.entities.len());
+        let mut lead = String::new();
+        for mut entity in std::mem::take(&mut self.entities) {
+            entity.lead.insert_str(0, &std::mem::take(&mut lead));
+            match places.get(&entity.id) {
+                Some(&at) => {
+                    lead = std::mem::take(&mut entity.lead);
+                    moved[at] = Some(entity);
+                }
+                None => kept.push(entity),
+            }
+        }
+        self.trailing.insert_str(0, &lead);
+        let position = after
+            .and_then(|id| kept.iter().position(|entity| entity.id == id))
+            .map_or(kept.len(), |at| at + 1);
+        kept.splice(position..position, moved.into_iter().flatten());
+        self.entities = kept;
     }
 }
 

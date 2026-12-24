@@ -1,11 +1,11 @@
 //! What every edit verb's `--help` shares, and the page built around one
 //! verb's own text. That text lives in its family's `entry`: `keys`, `rigid`,
-//! `texture` or `geometry`. A verb with a whole page of its own is matched
-//! first.
+//! `containers`, `texture` or `geometry`. A verb with a whole page of its own
+//! is matched first.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use super::{SELECTION, geometry, keys, new, rigid, texture};
+use super::{SELECTION, containers, geometry, keys, new, rigid, texture};
 
 /// One verb's own text: its usage, what it does, and the options only it
 /// takes.
@@ -66,9 +66,11 @@ pub(super) fn verb(name: &str) -> Option<String> {
         "rename-texture" => return Some(texture::RENAME_TEXTURE.to_string()),
         "brush" => return Some(format!("{}\n\n{EDIT_AFTER}", geometry::BRUSH)),
         "face" => return Some(texture::FACE.to_string()),
+        "layer" => return Some(format!("{}\n\n{EDIT_AFTER}", containers::LAYER)),
         _ => {}
     }
     let (usage, about, extra) = keys::entry(name)
+        .or_else(|| containers::entry(name))
         .or_else(|| rigid::entry(name))
         .or_else(|| texture::entry(name))
         .or_else(|| geometry::entry(name))?;
@@ -91,6 +93,9 @@ pub(super) fn verb(name: &str) -> Option<String> {
             | "clip"
             | "carve"
             | "intersect"
+            | "group"
+            | "put"
+            | "ungroup"
     ) {
         // These verbs take no --with-refs: they rename nothing, and what they
         // remove is brushes, which no key references.

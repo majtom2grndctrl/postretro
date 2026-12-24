@@ -1,4 +1,5 @@
-//! The ids a copied group takes, as TrenchBroom's Duplicate gives them.
+//! The ids a copied group takes, as TrenchBroom's Duplicate gives them, and
+//! those of a new group or layer.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -64,11 +65,19 @@ impl GroupIds {
                 self.number(members, member.id, numbers)?;
             }
         }
-        self.highest = self.highest.checked_add(1).ok_or(
-            "the map holds or names the highest _tb_id there is; no copied group can take the next",
-        )?;
-        numbers.insert(group, self.highest);
+        numbers.insert(group, self.next("copied group")?);
         Ok(())
+    }
+
+    /// The next `_tb_id`, which groups and layers share. `what` takes it, as
+    /// in "new layer".
+    pub(super) fn next(&mut self, what: &str) -> Result<u64, String> {
+        self.highest = self.highest.checked_add(1).ok_or_else(|| {
+            format!(
+                "the map holds or names the highest _tb_id there is; no {what} can take the next"
+            )
+        })?;
+        Ok(self.highest)
     }
 
     /// A link id the map has never held, in TrenchBroom's form: a version 4 UUID.

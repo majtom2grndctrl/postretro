@@ -81,6 +81,30 @@ impl Transaction<'_> {
         owner.remove_brushes(&mask).pop()
     }
 
+    /// Move brush `id`, its bytes intact, after the last brush of entity
+    /// `holder`.
+    pub(crate) fn move_brush(&mut self, id: NodeId, holder: NodeId) -> Result<(), Refused> {
+        let brush = self.take_brush(id).ok_or("the brush is gone")?;
+        let position = self
+            .entity_position(holder)
+            .ok_or("the entity the brush goes into is gone")?;
+        let held = &mut self.doc.entities[position];
+        self.places.brush_added(id, (position, held.brushes.len()));
+        held.push_brush(brush);
+        self.require(Post::Present(id));
+        Ok(())
+    }
+
+    /// Move entities `ids`, in that order and with their brushes, to follow
+    /// entity `after`, or to the end for `None`.
+    pub(crate) fn move_entities(&mut self, ids: &[NodeId], after: Option<NodeId>) {
+        self.doc.move_entities(ids, after);
+        self.locate();
+        for &id in ids {
+            self.require(Post::Present(id));
+        }
+    }
+
     /// Give face line `line` of brush `id` texture `name`, every other byte
     /// of the line kept. Returns the old name.
     pub(crate) fn retexture_face(

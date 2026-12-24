@@ -89,4 +89,13 @@ reasons! {
     CutterIsCopy { cutter, copy, link } =>
         "the --cutter {cutter} is also selected: {copy} is its copy in another instance of \
          `{link}`",
+    /// An object taken out of an instance alone, or grouped inside it.
+    InsideInstance { object, copy, link } =>
+        "{object} is inside {copy}, a copy linked by `link:{link}`, and the change would part it \
+         from the other copies; name {copy} to change it whole, or `unlink {copy}` first to change \
+         that one alone",
+    /// An object or a new group put into an instance.
+    IntoInstance { target, copy, link } =>
+        "--into {target} adds to {copy}, a copy linked by `link:{link}`, and the other copies \
+         would lack it; `unlink {copy}` first to change that one alone",
 }

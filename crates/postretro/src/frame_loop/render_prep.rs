@@ -26,7 +26,7 @@ pub(super) fn run(
     view: FrameView<'_>,
     times: &FrameTimes,
 ) -> anyhow::Result<ShDrainBatch> {
-    collect_presentation_draws(app, script_ctx, view, times);
+    advance_presentation_pool(app, script_ctx, view, times);
 
     let renderer = app.renderer.as_mut().expect("render prep has a renderer");
     let session = app.session.as_mut().expect("running session installed");
@@ -107,7 +107,7 @@ pub(super) fn run(
 }
 
 /// Advances the presentation pool and hands its draws to the renderer.
-fn collect_presentation_draws(
+fn advance_presentation_pool(
     app: &mut App,
     script_ctx: &ScriptCtx,
     view: FrameView<'_>,

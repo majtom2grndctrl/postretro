@@ -12,7 +12,7 @@ use serde_json::json;
 use super::*;
 use crate::camera::{PITCH_LIMIT, RenderCamera};
 use crate::frame_timing::{EyeBody, EyeMover, InterpolableState, present_eye};
-use crate::observability::driver::camera_aim_at;
+use crate::observability::commands::camera_aim_at;
 use crate::observability::{
     CommandEntry, build_player_summary, parse_runspec, to_deterministic_json,
 };
@@ -109,7 +109,7 @@ fn commands(aims: &[(u32, [f32; 3])]) -> Vec<CommandEntry> {
         .commands
 }
 
-// Row 26: a reader who adds the eye height to the dump, and turns the angles to
+// A reader who adds the eye height to the dump, and turns the angles to
 // degrees, names the player's own view exactly.
 #[test]
 fn player_view_equals_the_override_a_dump_describes() {
@@ -150,7 +150,7 @@ fn player_view_equals_the_windowed_camera_without_view_feel() {
     assert_eq!(bits(&player_camera(&registry, 0.3)), bits(&windowed));
 }
 
-// P13: a capture at tick N reads the aim tick N - 1 applied.
+// A capture at tick N reads the aim tick N - 1 applied.
 #[test]
 fn player_view_ignores_an_aim_its_own_tick_carries() {
     const N: u32 = 5;

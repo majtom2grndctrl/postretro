@@ -386,9 +386,10 @@ impl App {
         // Level install only runs in Loading/Running, where the session is
         // installed. Clone the `ScriptCtx` handle (cheap `Rc` bump) so the many
         // `script_ctx.*` reads below borrow nothing of `self` — the non-`Clone`
-        // session subsystems (bridges, collectors, registries) are reached
-        // through disjoint `self.session.as_mut()` borrows at each site, kept
-        // disjoint from the long-lived `renderer` borrow.
+        // session registries are reached through disjoint
+        // `self.session.as_mut()` borrows at each site, and the bridges and
+        // collectors through `self.presentation`, both kept disjoint from the
+        // long-lived `renderer` borrow.
         let script_ctx = self
             .session
             .as_ref()

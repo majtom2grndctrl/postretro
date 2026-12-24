@@ -7,6 +7,7 @@ mod compaction_timing_measurement;
 mod counters;
 mod drain_phases;
 mod execute;
+mod first_generation;
 mod growth;
 #[cfg(test)]
 mod growth_ledger;
@@ -180,6 +181,7 @@ pub(crate) struct LightmapStreamState {
     header: LightmapHeader,
     format: PoolFormat,
     content_tag: [u8; 32],
+    first_generation_layers: PerPool<u32>,
     max_array_layers: u32,
     /// Generation of the last accepted batch; 0 before the first. One
     /// generation is one controller: a batch under a new one comes from a
@@ -315,6 +317,7 @@ impl LightmapStreamState {
             header: plan.header,
             format,
             content_tag: plan.content_tag,
+            first_generation_layers: plan.first_generation_layers,
             max_array_layers: plan.max_array_layers,
             generation: 0,
             generation_floor,

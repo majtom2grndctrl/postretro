@@ -1,6 +1,10 @@
 // Which captures a tick draws, and in what order a continuous run draws them.
 // See: context/lib/testing_guide.md
 
+use std::path::PathBuf;
+
+use anyhow::anyhow;
+
 use super::*;
 use crate::capture::CameraPose;
 
@@ -31,6 +35,17 @@ fn names(due: &[DueCapture]) -> Vec<(usize, &str)> {
         .collect()
 }
 
+/// Where the tick's own frame is written.
+fn written(tick: &HeldTick) -> Vec<PathBuf> {
+    let mut outputs = Vec::new();
+    tick.write_player_views(|output| {
+        outputs.push(output.to_owned());
+        Ok(())
+    })
+    .expect("every write succeeds");
+    outputs
+}
+
 fn held(poses: &[(&str, CapturePose)]) -> HeldTick {
     let frames = poses
         .iter()
@@ -57,13 +72,13 @@ fn capture_list_hands_out_each_capture_at_its_own_tick_once() {
     assert_eq!(names(&drawn), [(0, "a"), (1, "b"), (2, "c"), (3, "d")]);
 }
 
-// Row 41: the tick's own frame comes first wherever its captures are listed.
+// The tick's own frame comes first wherever its captures are listed.
 #[test]
 fn held_tick_draws_its_own_frame_before_the_overrides_whatever_the_list_order() {
     let before = held(&[("x", posed()), ("y", posed()), ("p", PLAYER)]);
     let after = held(&[("p", PLAYER), ("x", posed()), ("y", posed())]);
     for tick in [&before, &after] {
-        assert_eq!(tick.outputs(), [Path::new("p")]);
+        assert_eq!(written(tick), [PathBuf::from("p")]);
         let overrides = names(&tick.overrides);
         assert_eq!(
             overrides.iter().map(|(_, name)| *name).collect::<Vec<_>>(),
@@ -75,7 +90,7 @@ fn held_tick_draws_its_own_frame_before_the_overrides_whatever_the_list_order() 
 #[test]
 fn held_tick_shares_one_frame_between_its_player_views() {
     let tick = held(&[("p", ARMED), ("x", posed()), ("q", ARMED)]);
-    assert_eq!(tick.outputs(), [Path::new("p"), Path::new("q")]);
+    assert_eq!(written(&tick), [PathBuf::from("p"), PathBuf::from("q")]);
     assert_eq!(tick.first_person(), FirstPersonPass::Record);
     assert_eq!(held(&[("p", PLAYER)]).first_person(), FirstPersonPass::Omit);
 }
@@ -83,10 +98,36 @@ fn held_tick_shares_one_frame_between_its_player_views() {
 #[test]
 fn held_tick_without_a_player_view_writes_nothing_and_shows_no_weapon() {
     for tick in [held(&[]), held(&[("x", posed())])] {
-        assert!(tick.outputs().is_empty());
+        assert!(!tick.has_player_view());
+        assert!(written(&tick).is_empty());
         assert_eq!(tick.first_person(), FirstPersonPass::Omit);
         assert_eq!(tick.failure(4), "the frame of tick 4 failed");
     }
+}
+
+// The frame is one between them, so a draw names the first; a PNG is its own.
+#[test]
+fn held_tick_names_the_player_view_whose_png_failed() {
+    let tick = held(&[("p.png", PLAYER), ("q.png", PLAYER), ("r.png", PLAYER)]);
+    let mut tried = 0;
+    let error = tick
+        .write_player_views(|output| {
+            tried += 1;
+            if output == Path::new("q.png") {
+                return Err(anyhow!("disk full"));
+            }
+            Ok(())
+        })
+        .unwrap_err();
+    assert_eq!(
+        format!("{error:#}"),
+        "capture.frames[1] at tick 4 to `q.png` failed: disk full"
+    );
+    assert_eq!(tried, 2, "the first failure ends the run");
+    assert_eq!(
+        tick.failure(4),
+        "capture.frames[0] at tick 4 to `p.png` failed"
+    );
 }
 
 #[test]

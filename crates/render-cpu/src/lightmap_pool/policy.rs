@@ -392,6 +392,11 @@ impl LightmapPoolModel {
         self.demand.block_count() as u32
     }
 
+    /// What the level's blocks ask of the pools, as the model was built with.
+    pub fn demand(&self) -> &PoolDemand {
+        &self.demand
+    }
+
     /// `block`'s true extent.
     pub fn extent(&self, block: u32) -> (u32, u32) {
         self.demand.extents()[block as usize]

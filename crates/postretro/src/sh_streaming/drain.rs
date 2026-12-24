@@ -16,10 +16,11 @@ impl ShResidencyController {
         self.take_drain_batch_alone(false)
     }
 
-    /// Play's drain policy, and a capture run's over many views. Departed residents leave first, capacity
-    /// victims only if mandatory work needs the room, and every eviction
-    /// remains only a request until the renderer reports the release. A pool
-    /// holding the whole map evicts nothing: see [`Self::begin_drain`].
+    /// Play's drain policy, and a capture run's over many views. Departed
+    /// residents leave first, capacity victims only if mandatory work needs the
+    /// room, and every eviction remains only a request until the renderer
+    /// reports the release. A pool holding the whole map evicts nothing: see
+    /// [`Self::begin_drain`].
     #[cfg(any(test, feature = "capture"))]
     pub(crate) fn take_async_drain_batch(
         &mut self,

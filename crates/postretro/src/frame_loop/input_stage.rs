@@ -29,10 +29,10 @@ pub(super) struct GameplayInput {
 pub(super) fn route_ui(app: &mut App, frame_dt: f32) -> UiRouting {
     // Tail of the Input stage: poll the gamepad, BEFORE the
     // `take_ready`/`advance_frame` pair below (see `poll_gamepad`).
-    // Reached only in Running (Frontend returned above), so the
-    // session is installed. Disjoint borrows of the session group and
-    // the non-session `nav_stick_tracker`; mode-signal and menu-toggle
-    // votes are collected and applied after the borrow ends.
+    // Reached only in Running (the frame loop ends a Frontend frame before
+    // this stage), so the session is installed. Disjoint borrows of the
+    // session group and the non-session `nav_stick_tracker`; mode-signal and
+    // menu-toggle votes are collected and applied after the borrow ends.
     let gamepad_votes = {
         let App {
             session,

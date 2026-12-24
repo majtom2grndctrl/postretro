@@ -30,8 +30,11 @@ impl LightmapResidencyController {
     /// Install time is not frame time. The shared per-drain budget bounds what
     /// a frame spends installing; no frame renders until this batch is
     /// installed, so the whole set goes in one batch. One batch also means at
-    /// most one growth per pool and no pool deferral: the pool is fresh, so no
-    /// generation is retiring. Should its repack or growth hold the level
+    /// most one growth per pool and no pool deferral, on two conditions the
+    /// caller keeps. No generation is retiring: each frame between two
+    /// preloads is waited out. No earlier session's entries are left: a new
+    /// session preloads into pools as a level load leaves them, and one that
+    /// preloads again holds its own. Should its repack or growth hold the level
     /// across drains, the hold's batches and then its waiters follow from
     /// [`Self::preload_followup`]. The cost is a transient: every pair's bytes
     /// are held together until the drain.

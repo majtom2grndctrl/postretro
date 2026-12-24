@@ -88,6 +88,7 @@ mod shadowmask;
 mod smoke;
 mod splash_pass;
 pub(crate) mod stream_thread;
+mod streamed_pool_restore;
 mod streaming_spend;
 pub(crate) mod texture_bytes;
 mod ui;

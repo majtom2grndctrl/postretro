@@ -4,11 +4,17 @@
 
 #[cfg(all(feature = "observability", feature = "capture"))]
 mod capture_run;
+#[cfg(feature = "observability")]
+mod commands;
 mod document;
 #[cfg(feature = "observability")]
 mod driver;
 mod live_memory;
+#[cfg(all(test, feature = "observability"))]
+mod npc_fixture;
 mod runspec;
+#[cfg(feature = "observability")]
+mod tick_loop;
 
 #[cfg(feature = "observability")]
 pub(crate) use driver::run_headless;

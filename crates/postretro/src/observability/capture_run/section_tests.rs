@@ -154,6 +154,25 @@ fn capture_outputs_must_be_named_and_distinct() {
     );
 }
 
+#[test]
+fn malformed_frame_values_are_refused_by_key() {
+    let good = frame(1, "a", r#", "viewmodel": true"#);
+    parse(&section("", std::slice::from_ref(&good))).expect("the frame they are made from");
+    for (value, malformed, key) in [
+        (r#""tick": 1"#, r#""tick": -1"#, "tick"),
+        (r#""tick": 1"#, r#""tick": 1.5"#, "tick"),
+        (r#""output": "a.png""#, r#""output": 7"#, "output"),
+        (r#""viewmodel": true"#, r#""viewmodel": "on""#, "viewmodel"),
+    ] {
+        let bad = good.replace(value, malformed);
+        assert_ne!(bad, good, "{value} is in the frame");
+        assert_refused(
+            &section("", &[bad]),
+            &[&format!("capture.frames[].{key}: ")],
+        );
+    }
+}
+
 // Forcing and measurement stay on the static scene spec.
 #[test]
 fn capture_frames_refuse_static_scene_fields_by_name() {

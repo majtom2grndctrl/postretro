@@ -12,6 +12,7 @@ use postretro_level_loader::LevelWorld;
 use postretro_scripting_core::runtime::ModRenderProfile;
 use postretro_stage_timing::TimingGate;
 
+use super::gpu_errors::{hold_gpu_errors, or_raised};
 use super::list::CaptureList;
 use super::residency::RunResidency;
 use super::settle::mount_weapons;
@@ -65,14 +66,16 @@ impl CaptureRun {
         let [width, height] = resolution;
         let mut renderer = Renderer::new_offscreen(width, height)
             .context("failed to initialize the capture run's offscreen renderer")?;
+        hold_gpu_errors(&renderer);
         crate::telemetry::settle_gpu_timing(renderer.gpu_timing_support());
         render_options::apply(&mut renderer, inputs.capture, inputs.render_profile);
         install_planar_candidates(inputs, world, presentation, &mut renderer);
 
         let prm_cache_root = resolve_prm_root(inputs.content_root, inputs.baked_root);
-        install_level_into_renderer(&mut renderer, world, &prm_cache_root, timings)
-            .context("the renderer refused the capture run's level")?;
-        let residency = RunResidency::open(*mode, world, &renderer)?;
+        let residency = install_level_into_renderer(&mut renderer, world, &prm_cache_root, timings)
+            .context("the renderer refused the capture run's level")
+            .and_then(|()| RunResidency::open(*mode, world, &renderer));
+        let residency = or_raised(residency, &renderer)?;
         Ok(Self {
             mode: *mode,
             renderer,

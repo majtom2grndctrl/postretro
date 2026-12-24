@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use postretro_entities::ScriptCtx;
 
 use super::advance::{ViewmodelStep, step_viewmodel_motion};
@@ -49,13 +49,15 @@ impl CaptureRun {
         presentation: &mut PresentationState,
         world: PresentationWorld<'_>,
     ) -> Result<()> {
+        self.or_raised(Ok(()))
+            .context("the capture run's renderer refused the level's models or sprites")?;
+        Self::present_statuses(0.0, presentation, world.script_ctx);
         step_viewmodel_motion(ViewmodelStep::default(), presentation, world.script_ctx);
         self.present(0, 0.0, presentation, world)
     }
 
     /// Puts the script clock where `tick`'s frame reads it, before the tick
     /// simulates: at the tick's end, as play sets it before the ticks it runs.
-    /// Then applies the ghost-link steps scripts queued before the tick.
     pub(crate) fn begin_tick(
         tick: u32,
         presentation: &mut PresentationState,
@@ -66,7 +68,6 @@ impl CaptureRun {
         script_ctx
             .presentation_script_time
             .set(presentation.script_time);
-        presentation.ghost_links.apply_pending_commands(script_ctx);
     }
 
     /// Presents the state `simulated` ended in, once its removals have run,
@@ -97,6 +98,8 @@ impl CaptureRun {
         world: PresentationWorld<'_>,
     ) -> Result<()> {
         self.advance_presentation(elapsed, presentation, world);
+        self.or_raised(Ok(()))
+            .with_context(|| format!("presenting the state at tick {completed_ticks} failed"))?;
         match self.mode {
             CaptureMode::Isolated => self.draw_isolated(completed_ticks, presentation, world)?,
             CaptureMode::Continuous { .. } => {

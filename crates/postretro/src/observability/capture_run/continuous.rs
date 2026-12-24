@@ -10,6 +10,7 @@ use super::CaptureRun;
 use super::draw::DrawnView;
 use super::eye::player_eye;
 use super::list::HeldTick;
+use crate::capture::write_capture_png;
 use crate::fluid_presentation::advance_fluid_eye;
 use crate::frame_eye::FrameEye;
 use crate::scene_presentation::{PresentationState, PresentationWorld};
@@ -36,8 +37,13 @@ impl CaptureRun {
         world: PresentationWorld<'_>,
     ) -> Result<()> {
         let tick = HeldTick::new(self.captures.take_due(completed_ticks));
-        self.draw_held_view(&tick, completed_ticks, elapsed, presentation, world)
+        let rgba = self
+            .draw_held_view(&tick, completed_ticks, elapsed, presentation, world)
             .with_context(|| tick.failure(completed_ticks))?;
+        if let Some(rgba) = rgba {
+            let [width, height] = self.resolution;
+            tick.write_player_views(|output| write_capture_png(output, &rgba, width, height))?;
+        }
         for due in &tick.overrides {
             self.draw_capture(due, false, presentation, world)
                 .with_context(|| due.failure())?;
@@ -52,7 +58,7 @@ impl CaptureRun {
         elapsed: f32,
         presentation: &mut PresentationState,
         world: PresentationWorld<'_>,
-    ) -> Result<()> {
+    ) -> Result<Option<Vec<u8>>> {
         let eye = held_eye(
             &world.script_ctx.registry.borrow(),
             self.aim_pitch,
@@ -77,7 +83,7 @@ impl CaptureRun {
             // which ticks a capture asks for.
             poses_viewmodel: true,
             first_person: tick.first_person(),
-            outputs: &tick.outputs(),
+            read_back: tick.has_player_view(),
         };
         self.draw_view(view, presentation, world)
     }
@@ -96,7 +102,6 @@ fn held_eye(
 mod tests {
     use super::*;
 
-    // Row 44.
     #[test]
     fn continuous_tick_without_a_local_pawn_fails_naming_the_mode() {
         let error = held_eye(&EntityRegistry::new(), 0.0, [64, 48], 7)

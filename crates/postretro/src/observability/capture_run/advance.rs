@@ -18,6 +18,23 @@ pub(super) const TICK_END: f32 = 1.0;
 pub(super) const PRESENTATION_TICK: f64 = 0.0;
 
 impl CaptureRun {
+    /// Attaches status effects' emitters to the entities that hold the statuses
+    /// now; the next [`Self::advance_presentation`] emits from them. Their
+    /// sounds go nowhere: the run plays none.
+    pub(crate) fn present_statuses(
+        elapsed: f32,
+        presentation: &mut PresentationState,
+        script_ctx: &ScriptCtx,
+    ) {
+        let registry = script_ctx.registry.borrow();
+        presentation.status_presentation.update(
+            &registry,
+            registry.local_player_movement_pawn(),
+            elapsed * 1000.0,
+            &mut Vec::new(),
+        );
+    }
+
     /// Moves presentation on by `elapsed` seconds over the clocks the driver
     /// has set. Reads no wall clock.
     pub(super) fn advance_presentation(
@@ -26,7 +43,6 @@ impl CaptureRun {
         presentation: &mut PresentationState,
         world: PresentationWorld<'_>,
     ) {
-        step_status_presentation(elapsed, presentation, world);
         presentation.ghost_links.step_elapsed(elapsed);
         let sources = presentation.ghost_links.single_player_sources();
         presentation
@@ -40,22 +56,6 @@ impl CaptureRun {
         };
         advance(presentation, &mut self.renderer, world, step, &self.cpu);
     }
-}
-
-/// Status effects' attached emitters follow each entity's statuses, which
-/// [`advance`] emits from. Their sounds go nowhere: the run plays none.
-fn step_status_presentation(
-    elapsed: f32,
-    presentation: &mut PresentationState,
-    world: PresentationWorld<'_>,
-) {
-    let registry = world.script_ctx.registry.borrow();
-    presentation.status_presentation.update(
-        &registry,
-        registry.local_player_movement_pawn(),
-        elapsed * 1000.0,
-        &mut Vec::new(),
-    );
 }
 
 /// What the first-person weapon moves by over one step; the default is the

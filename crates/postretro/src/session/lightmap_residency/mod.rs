@@ -92,8 +92,9 @@ pub(crate) struct LightmapPreloadSummary {
     pub(crate) reads: LightmapPreloadReads,
     pub(crate) installed: u32,
     /// Pairs the renderer handed back unplaced, a level hold's aside: the
-    /// preload drives a hold to its end, and its waiters install. A preload
-    /// into a fresh pool cannot defer; a nonzero count is a contract break.
+    /// preload drives a hold to its end, and its waiters install. Zero, or
+    /// the caller broke what [`LightmapResidencyController::preload_batch`]
+    /// asks of the pools.
     pub(crate) deferred: u32,
     /// Pairs whose payload could not fill their block.
     pub(crate) failed_installs: u32,

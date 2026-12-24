@@ -1,11 +1,12 @@
 // Live session-lifetime runtime container, built after the first visible frame.
-// Owns EVERY session-lifetime field: the input/UI/modal group, the scripting core
-// (script context + runtime, registries, and every system that captures a
-// `ScriptCtx` clone or a registry reference), the player options + settings path,
+// Owns the input/UI/modal group, the scripting core (script context + runtime,
+// registries, and every system that captures a `ScriptCtx` clone or a registry
+// reference), the player options + settings path,
 // the committed frontend declaration, the net endpoint, the audio subsystem, and
 // (dev-tools) the debug-UI state, and host-local seat/session-roster state.
-// `Session::build` is the sole session construction site; `App` holds only
-// boot-lifetime fields plus `session: Option<Session>`.
+// `Session::build` is the sole session construction site. `App` holds the
+// boot-lifetime fields, `session: Option<Session>` and, in `App::presentation`,
+// the bridges and collectors the scene is presented from.
 // Building the script tranche here moves the heaviest startup init
 // (`ScriptCtx::new` / `register_all` / `ScriptRuntime::new`) behind first pixels.
 // See: context/lib/boot_sequence.md §1 (Deferred-session boundary and single commit)

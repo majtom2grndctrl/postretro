@@ -1,28 +1,16 @@
 // How long a streamed run holds its level at entry: to play's own settled
-// test, and no longer than play would wait once nothing more arrives.
+// test, or until nothing more has arrived for as long as play would wait.
 // See: context/lib/boot_sequence.md §1, context/lib/rendering_pipeline.md §7.8
 
 use std::time::Instant;
 
-use thiserror::Error;
-
 use crate::session::level_streaming::settle::SettleReport;
 use crate::startup::settling::{SETTLE_TIMEOUT, SettleRelease, settle_decision, unsettled_units};
 
-#[derive(Debug, Error, PartialEq, Eq)]
-#[error(
-    "the level never settled for its first view: nothing more became resident for {} s ({}); \
-     capture.residency \"settled\" reads each view's resources without this wait",
-    SETTLE_TIMEOUT.as_secs(),
-    .report.describe()
-)]
-pub(super) struct EntryStalled {
-    report: SettleReport,
-}
-
-/// Play reveals a level its timeout after entry, whatever is missing. No
-/// player waits here, so the timeout runs from the last progress instead: a
-/// slow machine still settles, and one that is stuck fails.
+/// Play reveals a level its timeout after entry, settled or not, because a
+/// player is waiting. Nobody waits here and a capture machine can be slow, so
+/// the timeout runs from the last progress instead: it ends only a hold that
+/// has stopped getting anywhere.
 pub(super) struct EntryHold {
     last_progress: Instant,
     fewest_unsettled: Option<usize>,
@@ -36,13 +24,10 @@ impl EntryHold {
         }
     }
 
-    /// Whether the entry has settled, by what a frame completed at `now`
-    /// reported.
-    pub(super) fn has_settled(
-        &mut self,
-        report: SettleReport,
-        now: Instant,
-    ) -> Result<bool, EntryStalled> {
+    /// Whether the run goes on to its first view, by what a frame completed
+    /// at `now` reported. A hold that ends with something missing warns, as
+    /// play's reveal does, and goes on as play does.
+    pub(super) fn is_over(&mut self, report: SettleReport, now: Instant) -> bool {
         if let Some(unsettled) = unsettled_units(report)
             && self
                 .fewest_unsettled
@@ -51,11 +36,16 @@ impl EntryHold {
             self.fewest_unsettled = Some(unsettled);
             self.last_progress = now;
         }
-        match settle_decision(report, now.duration_since(self.last_progress)) {
-            Some(SettleRelease::Settled) => Ok(true),
-            Some(SettleRelease::TimedOut(report)) => Err(EntryStalled { report }),
-            None => Ok(false),
+        let release = settle_decision(report, now.duration_since(self.last_progress));
+        if let Some(SettleRelease::TimedOut(report)) = release {
+            log::warn!(
+                "[Capture] drawing the first view before its level settled: nothing more became \
+                 resident for {} s ({})",
+                SETTLE_TIMEOUT.as_secs(),
+                report.describe(),
+            );
         }
+        release.is_some()
     }
 }
 
@@ -63,10 +53,14 @@ impl EntryHold {
 mod tests {
     use std::time::Duration;
 
+    use log::Level;
+    use postretro_test_log_capture::LogCapture;
+
     use super::*;
     use crate::session::level_streaming::settle::ResourceSettle;
     use crate::streaming::request::PerResource;
 
+    const UNSETTLED: &str = "drawing the first view before its level settled";
     const BEFORE_TIMEOUT: Duration = Duration::from_secs(SETTLE_TIMEOUT.as_secs() - 1);
 
     fn unsettled(sh: usize) -> SettleReport {
@@ -79,10 +73,12 @@ mod tests {
 
     #[test]
     fn entry_hold_settles_on_plays_own_answer() {
+        let capture = LogCapture::start();
         let started = Instant::now();
         let mut hold = EntryHold::new(started);
-        assert_eq!(hold.has_settled(unsettled(2), started), Ok(false));
-        assert_eq!(hold.has_settled(unsettled(0), started), Ok(true));
+        assert!(!hold.is_over(unsettled(2), started));
+        assert!(hold.is_over(unsettled(0), started));
+        capture.assert_not_logged(Level::Warn, UNSETTLED);
     }
 
     #[test]
@@ -91,42 +87,33 @@ mod tests {
         let mut hold = EntryHold::new(now);
         for left in (1..5).rev() {
             now += BEFORE_TIMEOUT;
-            assert_eq!(hold.has_settled(unsettled(left), now), Ok(false));
+            assert!(!hold.is_over(unsettled(left), now));
         }
     }
 
     // A count that rises and falls back is no progress, or a run whose pools
-    // cannot hold the view would never end.
+    // cannot hold the view would never go on.
     #[test]
-    fn entry_hold_without_progress_fails_naming_what_is_missing() {
+    fn entry_hold_without_progress_goes_on_naming_what_is_missing() {
+        let capture = LogCapture::start();
         let started = Instant::now();
         let mut hold = EntryHold::new(started);
-        assert_eq!(hold.has_settled(unsettled(3), started), Ok(false));
-        assert_eq!(
-            hold.has_settled(unsettled(5), started + BEFORE_TIMEOUT),
-            Ok(false)
-        );
-        let error = hold
-            .has_settled(unsettled(3), started + SETTLE_TIMEOUT)
-            .expect_err("nothing arrived");
-        assert_eq!(
-            error,
-            EntryStalled {
-                report: unsettled(3)
-            }
-        );
-        let message = error.to_string();
+        assert!(!hold.is_over(unsettled(3), started));
+        assert!(!hold.is_over(unsettled(5), started + BEFORE_TIMEOUT));
+        capture.assert_not_logged(Level::Warn, UNSETTLED);
+        assert!(hold.is_over(unsettled(3), started + SETTLE_TIMEOUT));
+        capture.assert_logged_once(Level::Warn, UNSETTLED);
         for named in ["10 s", "SH 3 unsettled", "lightmap settled"] {
-            assert!(message.contains(named), "{message}");
+            capture.assert_logged_once(Level::Warn, named);
         }
     }
 
     #[test]
-    fn entry_hold_never_asked_fails_at_the_timeout() {
+    fn entry_hold_never_asked_goes_on_at_the_timeout() {
         let started = Instant::now();
         let mut hold = EntryHold::new(started);
         let unasked = PerResource([ResourceSettle::NotAsked; 3]);
-        assert_eq!(hold.has_settled(unasked, started), Ok(false));
-        assert!(hold.has_settled(unasked, started + SETTLE_TIMEOUT).is_err());
+        assert!(!hold.is_over(unasked, started));
+        assert!(hold.is_over(unasked, started + SETTLE_TIMEOUT));
     }
 }

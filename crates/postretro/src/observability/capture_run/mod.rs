@@ -7,6 +7,7 @@ mod continuous;
 mod draw;
 mod entry_hold;
 mod eye;
+mod gpu_errors;
 mod install;
 mod list;
 mod outputs;
@@ -16,6 +17,8 @@ mod section;
 mod session;
 mod settle;
 mod streaming;
+#[cfg(test)]
+mod tick_order_tests;
 
 pub(crate) use install::RendererInstall;
 pub(crate) use outputs::check_capture_outputs;

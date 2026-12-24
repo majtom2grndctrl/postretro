@@ -145,13 +145,15 @@ enum ModeJson {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, expecting = "a `capture.frames` entry")]
 struct FrameJson {
+    #[serde(deserialize_with = "tick")]
     tick: u32,
+    #[serde(deserialize_with = "output")]
     output: PathBuf,
     #[serde(deserialize_with = "resolution")]
     resolution: [u32; 2],
     #[serde(default, deserialize_with = "camera")]
     camera: Option<CameraPose>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "viewmodel")]
     viewmodel: bool,
 }
 
@@ -180,12 +182,24 @@ fn reflection_quality<'de, D: Deserializer<'de>>(
     named("capture.reflection_quality", deserializer)
 }
 
+fn tick<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    named("capture.frames[].tick", deserializer)
+}
+
+fn output<'de, D: Deserializer<'de>>(deserializer: D) -> Result<PathBuf, D::Error> {
+    named("capture.frames[].output", deserializer)
+}
+
 fn resolution<'de, D: Deserializer<'de>>(deserializer: D) -> Result<[u32; 2], D::Error> {
     named("capture.frames[].resolution", deserializer)
 }
 
 fn camera<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<CameraPose>, D::Error> {
     named("capture.frames[].camera", deserializer)
+}
+
+fn viewmodel<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    named("capture.frames[].viewmodel", deserializer)
 }
 
 impl TryFrom<SectionJson> for CaptureSection {

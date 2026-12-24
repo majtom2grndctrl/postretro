@@ -1,8 +1,6 @@
-// Drawing one view: its residency, the scene collected from it, the frame, and
-// the PNGs that hold it. An isolated run's tick is nothing more, once a capture.
+// Drawing one view: its residency, the scene collected from it and the frame,
+// and the PNG of a capture that has the frame to itself.
 // See: context/lib/rendering_pipeline.md §7.8
-
-use std::path::Path;
 
 use anyhow::{Context, Result};
 use glam::Vec3;
@@ -38,8 +36,9 @@ pub(super) struct DrawnView<'a> {
     pub(super) poses_viewmodel: bool,
     /// Whether the frame shows the weapon. Only one read back can.
     pub(super) first_person: FirstPersonPass,
-    /// The PNGs that hold the frame. With none, it is submitted and never read.
-    pub(super) outputs: &'a [&'a Path],
+    /// Whether a PNG holds the frame. If none does, it is submitted and never
+    /// read.
+    pub(super) read_back: bool,
 }
 
 impl CaptureRun {
@@ -80,19 +79,35 @@ impl CaptureRun {
             fresh,
             poses_viewmodel: first_person == FirstPersonPass::Record,
             first_person,
-            outputs: &[due.frame.output.as_path()],
+            read_back: true,
         };
-        self.draw_view(view, presentation, world)
+        let rgba = self
+            .draw_view(view, presentation, world)?
+            .context("a frame a PNG holds is read back")?;
+        let [width, height] = due.frame.resolution;
+        write_capture_png(&due.frame.output, &rgba, width, height)
+    }
+
+    /// Draws `view` and waits for the GPU, so an error it raised is its own.
+    /// Its RGBA pixels, where it is read back.
+    pub(super) fn draw_view(
+        &mut self,
+        view: DrawnView<'_>,
+        presentation: &mut PresentationState,
+        world: PresentationWorld<'_>,
+    ) -> Result<Option<Vec<u8>>> {
+        let drawn = self.draw_frame(view, presentation, world);
+        self.or_raised(drawn)
     }
 
     /// Draws `drawn` over whatever history the renderer and the mirror hold,
     /// or over none where it is fresh.
-    pub(super) fn draw_view(
+    fn draw_frame(
         &mut self,
         drawn: DrawnView<'_>,
         presentation: &mut PresentationState,
         world: PresentationWorld<'_>,
-    ) -> Result<()> {
+    ) -> Result<Option<Vec<u8>>> {
         let level = world
             .level
             .context("a capture run has its level installed")?;
@@ -164,7 +179,17 @@ impl CaptureRun {
         };
         let sh_landing = self.residency.sh_landing();
         let sh = self.residency.sh_mut();
-        if drawn.outputs.is_empty() {
+        let rgba = if drawn.read_back {
+            Some(read_back_frame(
+                &mut self.renderer,
+                sh,
+                sh_drain_batch,
+                view,
+                inputs,
+                drawn.first_person,
+                sh_landing,
+            )?)
+        } else {
             // The GPU timing it answers is a measurement's.
             submit_frame(
                 &mut self.renderer,
@@ -174,24 +199,12 @@ impl CaptureRun {
                 inputs,
                 sh_landing,
             )?;
-        } else {
-            let rgba = read_back_frame(
-                &mut self.renderer,
-                sh,
-                sh_drain_batch,
-                view,
-                inputs,
-                drawn.first_person,
-                sh_landing,
-            )?;
-            for output in drawn.outputs {
-                write_capture_png(output, &rgba, width, height)?;
-            }
-        }
+            None
+        };
         if let VisibleCells::Culled(cells) = visible.visible_cells {
             presentation.portal_walk_scratch.recycle_cells(cells);
         }
-        Ok(())
+        Ok(rgba)
     }
 }
 

@@ -4,6 +4,8 @@
 
 use std::path::Path;
 
+use anyhow::{Context, Result};
+
 use super::section::{CaptureFrame, CapturePose};
 use crate::render::FirstPersonPass;
 
@@ -85,12 +87,21 @@ impl HeldTick {
         }
     }
 
-    /// Where the tick's own frame is written; nowhere on most ticks.
-    pub(super) fn outputs(&self) -> Vec<&Path> {
-        self.player_views
-            .iter()
-            .map(|due| due.frame.output.as_path())
-            .collect()
+    /// Whether any capture holds the tick's own frame; none does on most ticks.
+    pub(super) fn has_player_view(&self) -> bool {
+        !self.player_views.is_empty()
+    }
+
+    /// Hands `write` each path the tick's own frame goes to, in list order. The
+    /// first that fails ends it, under its own capture's name.
+    pub(super) fn write_player_views(
+        &self,
+        mut write: impl FnMut(&Path) -> Result<()>,
+    ) -> Result<()> {
+        for due in &self.player_views {
+            write(&due.frame.output).with_context(|| due.failure())?;
+        }
+        Ok(())
     }
 
     /// Whether the tick's own frame shows the weapon. The section's checks hold

@@ -558,6 +558,8 @@ mod depth_tile_texel_tests;
 mod direct_split_tests;
 #[path = "eviction_equivalence_tests.rs"]
 mod eviction_equivalence_tests;
+#[path = "first_generation_tests.rs"]
+mod first_generation_tests;
 #[path = "growth_spread_tests.rs"]
 mod growth_spread_tests;
 #[path = "install_cost_measurement.rs"]

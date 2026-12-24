@@ -400,6 +400,38 @@ impl ShResidencyState {
         self.direct_compose_epoch = 0;
     }
 
+    /// Undo every growth of the pools, so the next session finds each family at
+    /// the size the level's load created it with. The mirrors empty with them:
+    /// what they address is gone. The grid's words stand, as the GPU holds
+    /// them, for the clear the next session opens with. Changes nothing where
+    /// no pool has grown.
+    pub(in crate::render) fn restore_first_generation(
+        &mut self,
+        device: &GpuDevice,
+        sh: &crate::render::sh_volume::ShVolumeResources,
+        selection_weights: &wgpu::Buffer,
+    ) -> Result<(), ShResidencyDrainError> {
+        let Some(pools) = self.gpu.as_mut() else {
+            return Ok(());
+        };
+        let grown = pools.past_first_generation();
+        if grown.is_empty() {
+            return Ok(());
+        }
+        pools.restore_first_generation(
+            &grown,
+            device,
+            &self.base_metadata,
+            sh,
+            selection_weights,
+        )?;
+        self.reset_fixed_session_state();
+        let fresh = SessionMirrors::fresh(&self.session_sizes());
+        drop(self.swap_in_mirrors(fresh));
+        self.session_clear.cpu_fresh = true;
+        Ok(())
+    }
+
     /// The CPU half of a whole session clear at once (tests): every mirror,
     /// the grid's words included.
     #[cfg(test)]

@@ -158,6 +158,9 @@ pub(super) struct StreamingGpuPools {
     /// against these and builds none.
     pipelines: super::StreamingShPipelines,
     pub(super) shape: AtlasShape,
+    /// What each family was created at, before any growth.
+    first_shape: AtlasShape,
+    first_sparse_capacities: SparseCapacities,
     limits: wgpu::Limits,
     pub(super) base_format: wgpu::TextureFormat,
     pub(super) direct_format: Option<wgpu::TextureFormat>,

@@ -68,9 +68,12 @@ impl RunResidency {
         script_time: f64,
     ) -> Result<()> {
         match self {
-            // New sessions hold nothing resident, and the renderer empties a
-            // pool for the first batch of a session it has not met.
+            // New sessions hold nothing resident, over pools no earlier view's
+            // growth shows in: where a block sits follows the pool's size.
             Self::Alone(views) => {
+                renderer
+                    .restore_streamed_pools()
+                    .context("[Capture] empty the streamed pools for a view of its own")?;
                 views.open_sessions(level, renderer)?;
                 views.preload(level, renderer, view, script_time as f32)
             }
@@ -194,7 +197,8 @@ impl StreamedViews {
     }
 
     /// Holds the level at its entry as play does: streams for `view`, over
-    /// frames nobody reads, until all it settles on is resident.
+    /// frames nobody reads, until all it settles on is resident or the hold
+    /// gives up on the rest.
     fn enter_once(
         &mut self,
         level: &LevelWorld,
@@ -227,7 +231,7 @@ impl StreamedViews {
                 inputs,
                 ShLanding::AsPlay,
             )?;
-            if hold.has_settled(report, Instant::now())? {
+            if hold.is_over(report, Instant::now()) {
                 self.entered = true;
                 return Ok(());
             }
@@ -266,15 +270,54 @@ impl Drop for StreamedViews {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
     use crate::session::level_streaming::PlayDrainCapSource;
 
-    // Row 46: the cap a streamed run drains under is the one play ships with,
-    // where a developer build could seed another.
+    // A developer's launch can seed another cap from the environment, or move
+    // it later. That reader never runs in a test whose environment sets
+    // nothing, so what shows a capture run never reaches it is the source.
     #[test]
     fn streamed_views_drain_under_the_production_cap() {
         let cap = StreamedViews::new().level.play_drain_cap_in_force();
         assert_eq!(cap.source, PlayDrainCapSource::Production);
+
+        let crate_src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let owner =
+            std::fs::read_to_string(crate_src.join("session/level_streaming/mod.rs")).unwrap();
+        let (_, constructor) = owner
+            .split_once("fn with_sh_mode(")
+            .expect("a capture run's streaming owner");
+        let (constructor, _) = constructor.split_once("\n    }\n").unwrap();
+        let mut sources = vec![("with_sh_mode".to_owned(), constructor.to_owned())];
+        for entry in std::fs::read_dir(crate_src.join("observability/capture_run")).unwrap() {
+            let path = entry.unwrap().path();
+            let source = std::fs::read_to_string(&path).unwrap();
+            let production = source.split("#[cfg(test)]\nmod tests {").next().unwrap();
+            sources.push((path.display().to_string(), production.to_owned()));
+        }
+        assert!(sources.len() > 1);
+        for (name, source) in sources {
+            for reader in [
+                "at_launch",
+                "seed_play_drain_cap",
+                "play_drain_cap_override",
+            ] {
+                assert!(!source.contains(reader), "{name} reaches `{reader}`");
+            }
+        }
+    }
+
+    // Growth an earlier view caused must not decide where this one's blocks sit.
+    #[test]
+    fn a_view_of_its_own_empties_the_pools_before_its_sessions_open() {
+        let source = include_str!("residency.rs");
+        let (_, alone) = source.split_once("Self::Alone(views) => {").unwrap();
+        let (alone, _) = alone.split_once("Self::Kept(views) =>").unwrap();
+        let restore = alone.find(".restore_streamed_pools()").expect("restores");
+        let open = alone.find(".open_sessions(").expect("opens sessions");
+        assert!(restore < open);
     }
 
     // Only a streamed run's bytes may depend on when a batch happens to land.

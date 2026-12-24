@@ -47,7 +47,7 @@ fn offsets(motion: ViewmodelMotionDescriptor) -> Vec<ViewmodelOffset> {
     offsets
 }
 
-// P25: the dip shows; a landing, a shot and standing idle do not.
+// The dip shows; a landing, a shot and standing idle do not.
 #[test]
 fn viewmodel_step_shows_the_reload_dip_and_no_view_feel() {
     let dip_alone = offsets(reload_dip(0.2, 0.2));

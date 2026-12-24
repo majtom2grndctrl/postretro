@@ -209,6 +209,19 @@ impl Project {
             "content/game/scripts/doors.ts",
             "export const door = \"door_east\";\n",
         );
+        // The recipes the guide shows, by the path on their first line.
+        let guide = std::fs::read_to_string(guide_path()).expect("the guide");
+        for block in guide.split("```text\n").skip(1) {
+            let (block, _) = block.split_once("```").expect("a closed block");
+            if let Some(path) = block
+                .lines()
+                .next()
+                .and_then(|line| line.strip_prefix("# "))
+                .filter(|path| path.ends_with(".recipe"))
+            {
+                write(&format!("content/game/{path}"), block);
+            }
+        }
         // The textures the face section fits, copies and checks.
         for texture in ["concrete/floor_01", "concrete/wall_03", "trim/cap"] {
             write_png(

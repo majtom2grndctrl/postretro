@@ -152,6 +152,11 @@ someone holding the previous version's bundle takes.
   or layer holds, and `normal:` for faces on one axis. Options also read as
   `--name=value`. See "Starting a map" and "Groups and layers" in
   `docs/map-agent-guide.md`.
+- `postretro map apply <map> <recipe>` runs a text file of edit commands on one
+  map as one write. Each line works on what the lines above it left, and
+  `<name> = <command>` names what a line adds, for later lines to select as
+  `@<name>`. A refusal on any line writes nothing. See "Several edits as one"
+  in `docs/map-agent-guide.md`.
 - TrenchBroom offers the Valve map format first for a new map. Run
   `postretro trenchbroom install` again to get it.
 - `--lightmap-first-generation <lightmap>,<mask>` starts each streamed

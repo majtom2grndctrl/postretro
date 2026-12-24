@@ -2,7 +2,7 @@
 
 This guide is for agents and scripts that read and edit TrenchBroom `.map` files. `postretro map --agent-guide` prints it.
 
-The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). The read verbs write no map: `render` writes only the image you name with `-o`, and `leaks --pointfile` only the map's `.pts` file. The edit verbs (`set`, `unset`, `add`, `remove`, `move`, `rotate`, `mirror`, `clone`, the container verbs `group`, `layer`, `put`, `ungroup`, `unlink`, the brush verbs `brush`, `push`, `clip`, `carve`, `intersect`, and the face verbs `retexture`, `face set`, `face align`, `face copy`) change one map in place; `rename-texture` renames a texture across many maps, and `new` writes an empty map. See [Starting a map](#starting-a-map), [Editing](#editing), [Turning, mirroring and cloning](#turning-mirroring-and-cloning), [Groups and layers](#groups-and-layers), [Building and reshaping brushes](#building-and-reshaping-brushes) and [Retexturing and aligning faces](#retexturing-and-aligning-faces).
+The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). The read verbs write no map: `render` writes only the image you name with `-o`, and `leaks --pointfile` only the map's `.pts` file. The edit verbs (`set`, `unset`, `add`, `remove`, `move`, `rotate`, `mirror`, `clone`, the container verbs `group`, `layer`, `put`, `ungroup`, `unlink`, the brush verbs `brush`, `push`, `clip`, `carve`, `intersect`, and the face verbs `retexture`, `face set`, `face align`, `face copy`) change one map in place; `rename-texture` renames a texture across many maps, and `new` writes an empty map. `apply` runs a file of edits on one map as one write; see [Several edits as one](#several-edits-as-one). See also [Starting a map](#starting-a-map), [Editing](#editing), [Turning, mirroring and cloning](#turning-mirroring-and-cloning), [Groups and layers](#groups-and-layers), [Building and reshaping brushes](#building-and-reshaping-brushes) and [Retexturing and aligning faces](#retexturing-and-aligning-faces).
 
 No command needs a project. Every edit verb reads the project's `postretro.toml` when one lies above the map, for the alignment a new face takes, and refuses when that file does not read; see [New-face alignment](#new-face-alignment). The read verbs do not read it, except `refs`, which searches the project's scripts and refuses a `postretro.toml` that does not read.
 
@@ -516,6 +516,45 @@ A missing or unreadable texture gives no size, texels or repeats, and a brush th
 Every map is planned before any is written, and a refusal in any map writes nothing in any: a renamed face in a locked region, a map the run changes that is read-only or changed on disk, or a `postretro.toml` above a map that does not read. A map with no face to rename is never written. Then each changed map is replaced on its own. A write that fails partway stops the run, exit 1, and the report names the maps written. A run in which no face holds `<old>` refuses, with close matches. It takes `--dry-run`, `--force-lock` and `--json`; `<old>` equal to `<new>`, `--resolve`, or a `<new>` a face line cannot hold (see Retexturing), is a bad argument. A `<new>` not under a map's textures folder warns once per textures folder, with close matches, and is written as typed.
 
 Under `--json` it prints one object: `old`, `new`, `dry_run`, `warnings`, and a `files` list with each map's `file`, `written`, `renamed` counts, `notes` and `warnings`. A run that refuses or stops adds `error`, with `kind`, `message` and its own `files`, every map the message names, where a one-map verb's error sits beside one `file`. `kind` is `refused` (exit 1) for a refusal, a run that matches no face, and a write that failed partway, as a failed write is in every edit verb; each map's `written` then says which maps were written. A map that cannot be read (`input`, exit 2), or a `postretro.toml` above one that does not read (`refused`), stops the run where the walk reaches it: nothing is written, and the top-level `files` lists the maps read before it. A bad argument, a `<new>` a face line cannot hold, or paths that reach no map stop the run before any map is read; it prints the `file` and `error` object every verb prints.
+
+## Several edits as one
+
+`apply` runs a recipe: a text file of edit commands, one a line, on one map. Use it when edits depend on each other. A line can work on what an earlier line made, and a refusal on any line writes nothing.
+
+```text
+# scratch/lamps.recipe
+lamp = group --name wall_lamp
+plate = brush box 1600,500,0..1608,532,32 --texture trim/cap --into @lamp
+add light --origin 1604,516,48 light=300 _falloff_range=256 --into @lamp
+push @plate:+x 8
+row = clone @lamp --linked --by 64,0,0 --count 3
+set @lamp/class:light light=250
+```
+
+```sh
+postretro map apply maps/e1m1.map scratch/lamps.recipe --dry-run   # exit 0
+postretro map apply maps/e1m1.map scratch/lamps.recipe --json      # exit 0
+```
+
+**A line** is the command without `postretro map` and without the map path. Words are split and quoted as a shell splits them, and a word that starts with `#` opens a comment. A recipe has no variables, loops or line continuations: write those in whatever makes the recipe. An unquoted `$`, backtick, `;`, `&`, `|`, `<`, `>` or parenthesis is malformed; put such text in single quotes. A malformed line exits 2 before any line runs.
+
+**Each line reads the map the line before it left**, so the file ends as the same commands run one at a time would leave it. A descriptor on a line names an object as the lines above left it: after `push` or `move`, the new one.
+
+**Names.** `<name> = <verb> …` binds what the line adds, and `@<name>` selects all of it on a later line, with no `--all`. A group stands for what it holds. A brush a later line cuts gives way to its pieces, and a removed object leaves the name.
+
+| Word | Selects |
+|---|---|
+| `@lamp` | Everything the name holds. |
+| `@lamp/<term>` | The term's objects inside the one group the name holds. |
+| `@plate:+z` | That face of each brush the name holds. |
+
+A name binds once. One bound to a line that adds nothing refuses, and so does one that holds nothing any more. Write `@lamp`, never `$lamp`: a shell that writes the recipe expands `$lamp` to nothing, and `remove $lamp class:light --all` would then remove every light in the map.
+
+**What waits for the last line.** References and lights are tested once, on the finished map. A line may rename a door and a later one repair the trigger that names it, or add a light and a later one complete it. Locks, linked groups, `--grid` and every other test hold line by line.
+
+**Options.** `--dry-run` and `--json` go on `apply`; a line that carries either is malformed. Every other option belongs to its line, so `--force-lock` or `--with-refs` covers that line alone. `new`, `merge-brushes`, `rename-texture` and the read verbs refuse in a recipe: run them alone.
+
+**The report** compares the map before the first line with the map after the last, so an object one line adds and another removes is not in it. A line's own note, warning or face count starts with its number. Under `--json`, `names` gives the descriptors each name holds at the end, `face_edits` the face verbs' counts by `line`, and a failure's `error` the `line` it stopped on. A refusal names objects as the lines above it left them, though nothing was written.
 
 ## Leaks
 

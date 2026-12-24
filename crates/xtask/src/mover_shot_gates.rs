@@ -118,7 +118,7 @@ const RETIRED_DOC_PHRASES: &[&str] = &[
 
 /// A file's production text: test-only files are skipped, and a trailing
 /// `#[cfg(test)]` test module is cut.
-fn production_text(path: &Path) -> Option<String> {
+pub(crate) fn production_text(path: &Path) -> Option<String> {
     let name = path.file_name()?.to_str()?;
     let in_tests_dir = path.components().any(|part| part.as_os_str() == "tests");
     if name.contains("test") || in_tests_dir || path.extension()? != "rs" {
@@ -136,7 +136,7 @@ fn production_text(path: &Path) -> Option<String> {
     Some(text[..cut].to_string())
 }
 
-fn sources(root: &Path, entries: &[&str]) -> Vec<std::path::PathBuf> {
+pub(crate) fn sources(root: &Path, entries: &[&str]) -> Vec<std::path::PathBuf> {
     let mut files = Vec::new();
     for entry in entries {
         let path = root.join(entry);

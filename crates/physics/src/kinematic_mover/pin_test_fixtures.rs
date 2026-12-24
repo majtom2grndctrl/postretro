@@ -20,7 +20,7 @@ use postretro_foundation::{
 };
 
 use super::{
-    MoverAutoCloseTimers, MoverEventKind, MoverTickStateTable, apply_mover_command,
+    MoverAutoCloseTimers, MoverEventKind, MoverTickStateTable, apply_mover_command, npc_body_kind,
     run_kinematic_mover_tick, run_mover_blocking_pass, run_mover_pin_pretest,
 };
 use crate::collision::MovingBody;
@@ -447,10 +447,16 @@ impl Rig {
         CollisionCapsule::new(capsule.radius, capsule.half_height)
     }
 
-    /// Depth the body's capsule overlaps static geometry.
-    pub(super) fn static_overlap(&self, pawn: EntityId) -> f32 {
+    /// Depth the body's capsule overlaps what is fixed in place and stops it.
+    pub(super) fn static_overlap(&self, body: EntityId) -> f32 {
+        let kind = if self.agents.contains(&body) {
+            npc_body_kind(&self.registry, body)
+        } else {
+            MovingBody::Player
+        };
         self.world
-            .overlap_depth_for_test(self.position(pawn), self.capsule(pawn))
+            .walls(kind)
+            .overlap_depth_for_test(self.position(body), self.capsule(body))
     }
 
     /// Depth the pawn's capsule overlaps any mover at its published pose,
@@ -575,7 +581,7 @@ impl Rig {
                 &self.world,
                 &self.colliders,
                 &self.table,
-                MovingBody::Player,
+                npc_body_kind(&self.registry, id),
             );
             let result = if is_quiescent(&self.registry, id) {
                 settle_corpse(

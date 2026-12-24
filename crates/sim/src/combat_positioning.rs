@@ -425,6 +425,8 @@ fn compare_proposals(a: &CombatProposal, b: &CombatProposal) -> Ordering {
 }
 
 #[cfg(test)]
+mod blocking_volume_tests;
+#[cfg(test)]
 mod mover_sight_tests;
 
 #[cfg(test)]

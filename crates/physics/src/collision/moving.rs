@@ -1212,15 +1212,17 @@ mod tests {
         let origin = Vec3::new(0.0, 2.0, 0.0);
         let dir = Vec3::NEG_Y;
 
-        let direct =
-            crate::collision::cast_capsule_parry(&world, origin, &capsule, dir, 10.0).unwrap();
+        let direct = world
+            .walls(MovingBody::Player)
+            .cast_capsule(origin, &capsule, dir, 10.0)
+            .unwrap();
         let combined = CombinedCollisionWorld::new(&world, &[], &poses, MovingBody::Nobody)
             .cast_capsule(origin, &capsule, dir, 10.0)
             .unwrap();
 
         assert_eq!(combined.source, CollisionSource::Static);
         assert!((combined.time_of_impact - direct.time_of_impact).abs() < EPS);
-        assert!((combined.normal - direct.normal2).length() < EPS);
+        assert!((combined.normal - direct.normal).length() < EPS);
     }
 
     #[test]

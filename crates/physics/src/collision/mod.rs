@@ -360,11 +360,12 @@ impl CapsulePlacement {
     }
 }
 
-/// Static-world-only capsule placement query. Returns the grounded capsule
-/// center when a capsule near `center` can rest on walkable floor without
-/// penetrating static geometry.
+/// Capsule placement against what is fixed in place and stops the body, movers
+/// aside. Returns the grounded capsule center when a capsule near `center` can
+/// rest on walkable floor without penetrating anything. A blocking volume's own
+/// top is no floor: nothing walks onto one.
 pub fn capsule_static_placement_center(
-    world: &CollisionWorld,
+    walls: BodyWalls<'_>,
     center: Vec3,
     placement: CapsulePlacement,
 ) -> Option<Vec3> {
@@ -373,31 +374,30 @@ pub fn capsule_static_placement_center(
     }
 
     let capsule = placement.parry();
-    let center = capsule_walkable_floor_center(world, center, &capsule, placement)?;
-    let capsule_pose = Pose::from_translation(center);
-    intersection_test(&capsule_pose, &capsule, &Pose::IDENTITY, &world.mesh)
-        .is_ok_and(|intersection| !intersection.intersecting)
-        .then_some(center)
+    let center = capsule_walkable_floor_center(walls, center, &capsule, placement)?;
+    // A tall volume can hold the whole capsule clear of its faces.
+    (!walls.touches(center, &capsule) && !walls.contains(center)).then_some(center)
 }
 
 fn capsule_walkable_floor_center(
-    world: &CollisionWorld,
+    walls: BodyWalls<'_>,
     center: Vec3,
     capsule: &ParryCapsule,
     placement: CapsulePlacement,
 ) -> Option<Vec3> {
     let max_down = placement.step_height + STEP_UP_LIFT_MARGIN + SKIN_DISTANCE + 0.03;
 
-    if let Some(h) = cast_capsule_parry(world, center, capsule, Vec3::NEG_Y, max_down)
-        && h.normal2.y >= COS_WALKABLE
+    if let Some(h) = walls.cast_capsule(center, capsule, Vec3::NEG_Y, max_down)
+        && h.normal.y >= COS_WALKABLE
     {
-        return Some(center - Vec3::new(0.0, h.time_of_impact, 0.0));
+        return (h.source() != moving::CollisionSource::Volume)
+            .then(|| center - Vec3::new(0.0, h.time_of_impact, 0.0));
     }
 
     let ray_max = max_down + placement.half_height + placement.radius;
-    let ray = cast_ray_parry(world, center, Vec3::NEG_Y, ray_max)?;
+    let ray = walls.cast_ray(center, Vec3::NEG_Y, ray_max)?;
 
-    if ray.normal.y < COS_WALKABLE {
+    if ray.normal.y < COS_WALKABLE || ray.source() == moving::CollisionSource::Volume {
         return None;
     }
 
@@ -410,55 +410,19 @@ fn capsule_walkable_floor_center(
     }
 }
 
-/// Sweep a capsule through the world trimesh along `dir` up to `max_toi`
-/// distance. The capsule pose sits at `pos` with identity rotation —
-/// the capsule's `+Y` axis maps directly to world `+Y`, matching the
-/// player-capsule convention documented at the top of this module.
+/// Sweep an upright capsule through one collision mesh along `dir` up to
+/// `max_toi` distance.
 ///
-/// `target_distance: SKIN_DISTANCE` keeps the capsule that far from surfaces.
-/// Paired with `stop_at_penetration: false` so parry sweeps cleanly when the
-/// capsule starts in contact — otherwise resting contact produces TOI=0 and
-/// stalls the sweep-and-slide loop in `movement::tick`.
+/// `target_distance` keeps the capsule that far from surfaces; movement passes
+/// [`SKIN_DISTANCE`]. Paired with `stop_at_penetration: false` so parry sweeps
+/// cleanly when the capsule starts in contact — otherwise resting contact
+/// produces TOI=0 and stalls the sweep-and-slide loop in `movement::tick`.
 ///
 /// Returns `None` when no impact occurs within `max_toi`. `cast_shapes` also
 /// returns `Err` for unsupported shape pairs, but that is impossible for
 /// Capsule × TriMesh (always supported by parry3d). Returning `None` on `Err`
 /// rather than panicking avoids a `Result` return type that would add noise at
 /// every call site for a condition that cannot occur.
-pub fn cast_capsule(
-    world: &CollisionWorld,
-    pos: Vec3,
-    capsule: CollisionCapsule,
-    dir: Vec3,
-    max_toi: f32,
-) -> Option<CastHit> {
-    let capsule = capsule.parry();
-    cast_capsule_parry(world, pos, &capsule, dir, max_toi).map(shape_cast_hit)
-}
-
-pub(crate) fn cast_capsule_parry(
-    world: &CollisionWorld,
-    pos: Vec3,
-    capsule: &ParryCapsule,
-    dir: Vec3,
-    max_toi: f32,
-) -> Option<ShapeCastHit> {
-    cast_capsule_parry_to(world, pos, capsule, dir, max_toi, SKIN_DISTANCE)
-}
-
-/// [`cast_capsule_parry`] stopping `target_distance` from surfaces instead of
-/// one skin width.
-pub(crate) fn cast_capsule_parry_to(
-    world: &CollisionWorld,
-    pos: Vec3,
-    capsule: &ParryCapsule,
-    dir: Vec3,
-    max_toi: f32,
-    target_distance: f32,
-) -> Option<ShapeCastHit> {
-    cast_capsule_mesh_to(&world.mesh, pos, capsule, dir, max_toi, target_distance)
-}
-
 fn cast_capsule_mesh_to(
     mesh: &TriMesh,
     pos: Vec3,
@@ -716,9 +680,15 @@ mod tests {
     fn glam_shape_adapters_preserve_toi_and_normal() {
         let floor = floor_world();
         let capsule = CollisionCapsule::new(0.25, 0.5);
-        let capsule_hit =
-            cast_capsule(&floor, Vec3::new(0.0, 2.0, 0.0), capsule, Vec3::NEG_Y, 10.0)
-                .expect("engine-native capsule should hit the floor");
+        let capsule_hit = floor
+            .walls(MovingBody::Player)
+            .cast_capsule(
+                Vec3::new(0.0, 2.0, 0.0),
+                &capsule.parry(),
+                Vec3::NEG_Y,
+                10.0,
+            )
+            .expect("engine-native capsule should hit the floor");
         // The capsule begins 2 m above the floor, with its lowest point
         // `half_height + radius` below its origin. The sweep must stop one
         // skin distance before contact. Parry's support-map cast terminates at

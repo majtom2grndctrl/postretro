@@ -702,6 +702,8 @@ fn agent_gravity(environment: EnvironmentView<'_>, position: Vec3) -> f32 {
 }
 
 #[cfg(test)]
+mod blocking_volume_tests;
+#[cfg(test)]
 mod overlap_tests;
 
 #[cfg(test)]

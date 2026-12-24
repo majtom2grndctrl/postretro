@@ -25,6 +25,8 @@ mod environment_gates;
 mod label_gates;
 #[cfg(test)]
 mod mover_shot_gates;
+#[cfg(test)]
+mod moving_body_gates;
 mod sdk_check;
 #[cfg(test)]
 mod seam_gates;

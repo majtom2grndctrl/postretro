@@ -108,8 +108,8 @@ No row needs restatement.
 |---|---|---|---|---|
 | 1 | The brief's first slice: the runtime side with a hand-built volume, player only: the boundary row, and hitscan through it (3 for the player) | integrating executor | — | done: `movement/blocking_volume_tests.rs`, `collision/blocking_tests.rs`; physics, collision, sim, ai, netcode, level-format, xtask suites pass |
 | 2 | Section 66: codec, faults, loader field, install into `CollisionWorld` on both paths, digest fold (20, 22) | delegated | 1 | done: `level-format` `blocking_volumes/tests.rs`, `level-loader` `prl_blocking_volumes.rs`, `physics` `blocking_level_tests.rs`, engine `blocking_volume_digest.rs`; those four suites pass. Row 20's compile proof waits for 7 |
-| 3 | Enemies and the remaining player queries: agent motion, combat slots, vault refusal, stand-up, teleport, seam and respawn arrivals, overlap check; a source gate that movement and pin code call only body-aware casts (3–6, 10) | integrating executor | 1 | |
-| 4 | Movers, and downed against dead: pin, push, carry, escape, `move_corpse` (7–9) | integrating executor | 3 | |
+| 3 | Enemies and the remaining player queries: agent motion, combat slots, vault refusal, stand-up, teleport, seam and respawn arrivals, overlap check; a source gate that movement and pin code call only body-aware casts (3–6, 10) | integrating executor | 1 | done: physics `movement/blocking_volume_tests.rs`, `agent_motion/blocking_volume_tests.rs`; sim `agent_steering/blocking_volume_tests.rs`, `combat_positioning/blocking_volume_tests.rs`; xtask `moving_body_gates.rs` |
+| 4 | Movers, and downed against dead: pin, push, carry, escape, `move_corpse` (7–9) | integrating executor | 3 | done: physics `pin_volume_tests.rs`, sim `agent_steering/blocking_volume_tests.rs` |
 | 5 | What passes: one test per query and kind, with a drawn-wall control (11) | delegated | 3 | |
 | 6 | Item and held-enemy drops, and the enemy placement warning (12, 13, 24b) | delegated | 3 | |
 | 7 | Compiler: baseline PRLs from `dc8f0319` first, then parse and route, errors, section write, FGD and editor gate, isolation and leak rows (1, 2, 18, 19) | delegated | 2 | |

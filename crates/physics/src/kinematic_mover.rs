@@ -25,6 +25,8 @@ mod pin_escape;
 mod pin_test_fixtures;
 #[cfg(test)]
 mod pin_tests;
+#[cfg(test)]
+mod pin_volume_tests;
 
 pub use auto_close::MoverAutoCloseTimers;
 pub use blocking::{

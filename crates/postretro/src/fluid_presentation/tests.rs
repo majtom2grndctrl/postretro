@@ -642,7 +642,7 @@ fn installed_fluid_surfaces_draw_only_where_the_fluid_has_a_local_presentation()
 
     let local = script_ctx(&app).data_registry.borrow().fluids.clone();
     let draws = collect_fluid_surface_draws(
-        &mut app.fluid_surface_render,
+        &mut app.presentation.fluid_surface_render,
         app.level.as_ref().expect("installed"),
         &VisibleCells::DrawAll,
         Vec3::ZERO,
@@ -719,17 +719,20 @@ fn app_fluid_eye_presents_the_local_fluid_and_unload_clears_it() {
     for _ in 0..30 {
         app.update_fluid_eye(under, 1.0 / 60.0);
     }
-    assert_eq!(app.fluid_eye.tint(), WATER.tint);
-    assert_eq!(app.fluid_eye.take_muffle_change(), Some(WATER.muffle));
+    assert_eq!(app.presentation.fluid_eye.tint(), WATER.tint);
     assert_eq!(
-        app.fluid_eye.take_muffle_change(),
+        app.presentation.fluid_eye.take_muffle_change(),
+        Some(WATER.muffle)
+    );
+    assert_eq!(
+        app.presentation.fluid_eye.take_muffle_change(),
         None,
         "written on change only"
     );
 
     app.unload_level();
-    assert_eq!(app.fluid_eye.tint()[3], 0.0);
-    assert_eq!(app.fluid_eye.muffle(), 0.0);
+    assert_eq!(app.presentation.fluid_eye.tint()[3], 0.0);
+    assert_eq!(app.presentation.fluid_eye.muffle(), 0.0);
 }
 
 // While on, moving straight into an adjacent fluid volume follows the same
@@ -939,7 +942,7 @@ fn suspend_clears_the_fluid_eye_presentation() {
     );
 
     let mut app = test_app();
-    app.fluid_eye = {
+    app.presentation.fluid_eye = {
         let volumes = pool();
         let view = EnvironmentView::new(LEVEL_GRAVITY, &volumes, &[]);
         let mut eye = FluidEye::default();
@@ -948,10 +951,10 @@ fn suspend_clears_the_fluid_eye_presentation() {
         }
         eye
     };
-    assert_eq!(app.fluid_eye.tint(), WATER.tint);
+    assert_eq!(app.presentation.fluid_eye.tint(), WATER.tint);
     app.suspend_platform();
-    assert_eq!(app.fluid_eye.tint(), [0.0; 4]);
-    assert_eq!(app.fluid_eye.muffle(), 0.0);
+    assert_eq!(app.presentation.fluid_eye.tint(), [0.0; 4]);
+    assert_eq!(app.presentation.fluid_eye.muffle(), 0.0);
 }
 
 // An eye swaying out through a pool's side face keeps the band there, even
@@ -1240,12 +1243,24 @@ fn eye_placed_under_a_fluid_or_in_an_unpresented_one_has_frame_fog_weight_zero_w
             volumes: vec![deep_water_record()],
         };
         install_environment(&mut app, world);
-        assert_eq!(app.fluid_eye.ramp(), 0.0, "{install}: the ramp starts dry");
+        assert_eq!(
+            app.presentation.fluid_eye.ramp(),
+            0.0,
+            "{install}: the ramp starts dry"
+        );
         app.update_fluid_eye(under, dt);
-        assert!((app.fluid_eye.ramp() - first_step).abs() < 1e-6);
-        assert_eq!(app.fluid_eye.fog_weight(), 0.0, "{install}: first frame");
+        assert!((app.presentation.fluid_eye.ramp() - first_step).abs() < 1e-6);
+        assert_eq!(
+            app.presentation.fluid_eye.fog_weight(),
+            0.0,
+            "{install}: first frame"
+        );
         app.unload_level();
-        assert_eq!(app.fluid_eye.fog_weight(), 1.0, "unload reads dry");
+        assert_eq!(
+            app.presentation.fluid_eye.fog_weight(),
+            1.0,
+            "unload reads dry"
+        );
     }
 
     // Into a neighbour with no local presentation: the held look ramps out,
@@ -1395,12 +1410,12 @@ fn frame_fog_weight_is_sent_beside_the_view_tint_every_frame_and_reset_at_unload
     let body = &presentation[start..];
     let body = &body[..body.find("\n    }\n").unwrap_or(body.len())];
     assert!(
-        body.contains("renderer.set_fluid_fog_weight(self.fluid_eye.fog_weight());"),
+        body.contains("renderer.set_fluid_fog_weight(self.presentation.fluid_eye.fog_weight());"),
         "unload sends the reset weight"
     );
 
     let mut app = test_app();
-    app.fluid_eye = {
+    app.presentation.fluid_eye = {
         let volumes = pool();
         let view = EnvironmentView::new(LEVEL_GRAVITY, &volumes, &[]);
         let mut eye = FluidEye::default();
@@ -1409,9 +1424,13 @@ fn frame_fog_weight_is_sent_beside_the_view_tint_every_frame_and_reset_at_unload
         }
         eye
     };
-    assert_eq!(app.fluid_eye.fog_weight(), 0.0);
+    assert_eq!(app.presentation.fluid_eye.fog_weight(), 0.0);
     app.clear_fluid_eye_presentation();
-    assert_eq!(app.fluid_eye.fog_weight(), 1.0, "the dry weight");
+    assert_eq!(
+        app.presentation.fluid_eye.fog_weight(),
+        1.0,
+        "the dry weight"
+    );
 }
 
 /// content/dev's water as its manifest declares it: `fogDistance` 3,
@@ -1514,7 +1533,7 @@ fn a_zero_opacity_fluid_draws_only_when_it_declares_fog() {
         let local = script_ctx(&app).data_registry.borrow().fluids.clone();
         assert_eq!(local.descriptors().len(), 1, "the declaration validates");
         let draws = collect_fluid_surface_draws(
-            &mut app.fluid_surface_render,
+            &mut app.presentation.fluid_surface_render,
             app.level.as_ref().expect("installed"),
             &VisibleCells::DrawAll,
             Vec3::ZERO,
@@ -1631,7 +1650,7 @@ fn a_zero_opacity_fog_free_fluid_draws_only_where_a_face_binds_a_probe() {
         install_environment(&mut app, world);
         let local = script_ctx(&app).data_registry.borrow().fluids.clone();
         let draws = collect_fluid_surface_draws(
-            &mut app.fluid_surface_render,
+            &mut app.presentation.fluid_surface_render,
             app.level.as_ref().expect("installed"),
             &VisibleCells::DrawAll,
             Vec3::ZERO,

@@ -54,14 +54,14 @@ pub(in super::super) fn running_frame(app: &mut App, exit: &TestExit) -> Option<
     }
     let step = app.poll_beside_level_load(exit);
     assert_eq!(app.boot_state, BootState::Running, "the poll keeps Running");
-    app.script_time += f64::from(DT);
+    app.presentation.script_time += f64::from(DT);
     if let Some(session) = app.session.as_ref() {
         session.scripting.scheduler.begin_frame();
     }
     app.commit_render_extents();
     let cells = VisibleCells::Culled(vec![0]);
     let cpu = postretro_stage_timing::StageFrame::default();
-    let monotonic_seconds = app.script_time;
+    let monotonic_seconds = app.presentation.script_time;
     let (Some(world), Some(session), Some(renderer)) = (
         app.level.as_ref(),
         app.session.as_mut(),
@@ -70,7 +70,9 @@ pub(in super::super) fn running_frame(app: &mut App, exit: &TestExit) -> Option<
         panic!("a Running frame has a level, a session and a renderer");
     };
     let batch = session
-        .run_level_streaming_step(
+        .level_streaming
+        .run_step(
+            &mut session.sh_streaming,
             world.sh_stream_manifest(),
             Some(world),
             renderer,

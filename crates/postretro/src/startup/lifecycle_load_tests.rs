@@ -544,10 +544,10 @@ fn capture_held_level_frame(app: &mut App, held: crate::app::world_less_frame::H
     let App {
         session,
         renderer,
-        planar_render,
-        script_time,
+        presentation,
         ..
     } = app;
+    let planar_render = &presentation.planar_render;
     let (Some(session), Some(renderer)) = (session.as_mut(), renderer.as_mut()) else {
         panic!("a held frame needs a session and a renderer");
     };
@@ -569,7 +569,7 @@ fn capture_held_level_frame(app: &mut App, held: crate::app::world_less_frame::H
             view.camera.eye_position,
             &[],
             &[],
-            *script_time as f32,
+            presentation.script_time as f32,
             crate::render::SPLASH_CLEAR_COLOR,
             true,
             batch,
@@ -682,11 +682,11 @@ fn skipped_level_frame(app: &mut App) {
     use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
     app.poll_stage_retirements();
     assert_eq!(app.boot_state, BootState::Running, "a level frame");
-    app.script_time += f64::from(DT);
+    app.presentation.script_time += f64::from(DT);
     app.commit_render_extents();
     let cells = VisibleCells::Culled(vec![0]);
     let cpu = postretro_stage_timing::StageFrame::default();
-    let now = app.script_time;
+    let now = app.presentation.script_time;
     let (Some(world), Some(session), Some(renderer)) = (
         app.level.as_ref(),
         app.session.as_mut(),
@@ -695,7 +695,9 @@ fn skipped_level_frame(app: &mut App) {
         panic!("a level frame has a level, a session and a renderer");
     };
     let batch = session
-        .run_level_streaming_step(
+        .level_streaming
+        .run_step(
+            &mut session.sh_streaming,
             world.sh_stream_manifest(),
             Some(world),
             renderer,

@@ -369,7 +369,7 @@ fn the_streaming_step_reports_each_resources_admission_from_the_shared_drain() {
         .find("let sh_batch = self.prepare_streaming_drains(")
         .expect("the step prepares");
     let read = hooks
-        .find("let admission = self.level_streaming.admission();")
+        .find("let admission = self.admission();")
         .expect("the step reads the admission");
     let drain = hooks
         .find("self.drain_lightmap_streaming(renderer, cpu, now_seconds)?;")
@@ -393,13 +393,13 @@ fn the_streaming_step_reports_each_resources_admission_from_the_shared_drain() {
     assert!(hooks.contains("renderer.add_streaming_drain_time(planned + started.elapsed());"));
     assert!(hooks.contains("renderer.drop_lightmap_batches();"));
     let applied = hooks
-        .find("self.level_streaming.apply_probe_drain(result)?;")
+        .find("self.apply_probe_drain(result)?;")
         .expect("the probe drain's answer is applied");
     let dropped = hooks
         .find("renderer.drop_reflection_probe_batches();")
         .expect("a declined level's batches drop");
     assert!(probes < applied && applied < dropped);
-    assert!(hooks.contains("self.level_streaming.clear_admission();"));
+    assert!(hooks.contains("self.clear_admission();"));
 }
 
 // AC 13 / P3: a reload while a pair's second half is being read discards the

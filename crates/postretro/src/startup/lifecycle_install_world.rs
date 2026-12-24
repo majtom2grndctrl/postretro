@@ -136,8 +136,8 @@ impl App {
             content_root: install_content_root.as_path(),
             active_level_tags: &self.active_level_tags,
             nav_graph: self.nav_graph.as_ref(),
-            fog_volume_bridge: &mut session.fog_volume_bridge,
-            emissive_volume_bridge: &mut session.emissive_volume_bridge,
+            fog_volume_bridge: &mut self.presentation.fog_volume_bridge,
+            emissive_volume_bridge: &mut self.presentation.emissive_volume_bridge,
             trigger_volume_bridge: &mut session.trigger_volume_bridge,
             classname_dispatch: &session.classname_dispatch,
             script_runtime: &session.scripting.script_runtime,
@@ -203,7 +203,7 @@ impl App {
                 &mut self.kinematic_mover_tick_states,
             );
         }
-        self.ghost_links = crate::ghost_links::GhostLinks::install(
+        self.presentation.ghost_links = crate::ghost_links::GhostLinks::install(
             self.level
                 .as_ref()
                 .expect("level installed before ghost links bind"),
@@ -213,10 +213,10 @@ impl App {
             self.level
                 .as_ref()
                 .map_or(0, |level| level.ghost_links.links.len()),
-            self.ghost_links.ghosts_movers(),
+            self.presentation.ghost_links.ghosts_movers(),
             &script_ctx.data_registry.borrow(),
         );
-        self.ghost_links.bind_styles(
+        self.presentation.ghost_links.bind_styles(
             self.level
                 .as_ref()
                 .expect("level installed before ghost styles bind"),
@@ -237,7 +237,7 @@ impl App {
             resolve_carried_light_bindings_after_mover_spawn(
                 &level.kinematic_geometry,
                 &products.spawned_mover_entities,
-                &session.light_bridge,
+                &self.presentation.light_bridge,
                 &mut registry,
             );
         }
@@ -312,16 +312,12 @@ impl App {
         // The first running frame advances from that origin after Settling.
         {
             let registry = script_ctx.registry.borrow();
-            let session = self
-                .session
-                .as_mut()
-                .expect("session installed before level install");
             start_installed_presentation_animations(
                 &registry,
-                &mut session.light_bridge,
-                &mut session.fog_volume_bridge,
-                &mut session.emissive_volume_bridge,
-                &mut session.emitter_bridge,
+                &mut self.presentation.light_bridge,
+                &mut self.presentation.fog_volume_bridge,
+                &mut self.presentation.emissive_volume_bridge,
+                &mut self.presentation.emitter_bridge,
             );
         }
         products.first_spawn

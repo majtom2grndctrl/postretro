@@ -176,10 +176,10 @@ impl App {
             self.install_level_sprite_collections(script_ctx, prm_cache_root, suppress);
         self.install_level_sounds(sounds);
 
-        self.script_time = 0.0;
+        self.presentation.script_time = 0.0;
         // Animation clock is level-relative like `script_time`. The scale field
         // is engine config, not level state, so it is not reset here.
-        self.anim_time = 0.0;
+        self.presentation.anim_time = 0.0;
         sprite_created
     }
 
@@ -196,7 +196,7 @@ impl App {
         self.life_state_eye = Default::default();
         self.view_feel_followed_pawn = None;
         self.view_feel_descriptor = None;
-        self.viewmodel_motion = Default::default();
+        self.presentation.viewmodel_motion = Default::default();
         self.retain_active_level_tags_for_install();
         // The host's level, never a backdrop: every frontend menu layer goes
         // before anything reads the presented pose, so the stand-in is what
@@ -487,9 +487,7 @@ impl App {
         // lifetime.
         {
             let mut registry = script_ctx.registry.borrow_mut();
-            self.session
-                .as_mut()
-                .expect("session installed before level install")
+            self.presentation
                 .light_bridge
                 .populate_from_level_with_influences(
                     &map_lights,
@@ -498,9 +496,7 @@ impl App {
                     &mut registry,
                     fgd_sample_float_count,
                 );
-            self.session
-                .as_mut()
-                .expect("session installed before level install")
+            self.presentation
                 .light_bridge
                 .set_animated_baked_promotion_roster(&animated_baked_descriptor_indices);
         }

@@ -383,7 +383,7 @@ fn the_frame_packs_emissive_volumes_between_the_drain_and_the_render() {
         frame_loop.find(&needle).unwrap()
     };
     let drain = at("cpu_stages.scope(cpu_timing::FrameStage::ScriptDrain)");
-    let update = at("bridge.update(&mut registry, app.script_time, Some(&limiter));");
+    let update = at("bridge.update(&mut registry, state.script_time, Some(&limiter));");
     let upload = at("renderer.upload_emissive_volume_table(upload)");
     let render = at("renderer.render_frame_indirect(");
     assert!(drain < update && update < upload && upload < render);
@@ -393,8 +393,8 @@ fn the_frame_packs_emissive_volumes_between_the_drain_and_the_render() {
     );
     // The flash limiter settles once the renderer knows whether the frame
     // presented (P17), beside the ghost clamps.
-    let settle = at("session.emissive_volume_bridge.finish_presentation(presented);");
-    let ghosts = at("app.ghost_render.finish_presentation(presented);");
+    let settle = at("state.emissive_volume_bridge.finish_presentation(presented);");
+    let ghosts = at("state.ghost_render.finish_presentation(presented);");
     assert!(render < settle && render < ghosts);
 }
 

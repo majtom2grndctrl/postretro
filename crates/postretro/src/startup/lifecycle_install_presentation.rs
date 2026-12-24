@@ -159,11 +159,7 @@ impl App {
                     &data_registry.entities,
                 )
             };
-            let particle_render = &mut self
-                .session
-                .as_mut()
-                .expect("session installed before level install")
-                .particle_render;
+            let particle_render = &mut self.presentation.particle_render;
             lifecycle_sprite_collections::install_sprite_collections(
                 renderer,
                 particle_render,

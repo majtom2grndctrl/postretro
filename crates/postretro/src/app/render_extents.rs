@@ -57,8 +57,8 @@ mod tests {
     // as a resize, and the camera is built from the committed extent.
     #[test]
     fn gameplay_frame_commits_extents_after_option_writes_and_before_the_camera() {
-        // The gameplay frame is the free fn `frame_loop::redraw` and its stage
-        // functions (`app`, not `self`); the frontend's own option writes and
+        // The gameplay frame is the free fn `frame_loop::redraw`, its stage
+        // functions (`app`, not `self`) and the scene presentation step; the frontend's own option writes and
         // commit stay in `run_frontend_ui_logic` in main.rs.
         let redraw = crate::frame_loop::source::redraw_in_execution_order();
         let options = position(
@@ -87,7 +87,8 @@ mod tests {
             redraw[viewmodel..]
                 .trim_start_matches(".update_viewmodel_view_projection(")
                 .trim_start()
-                .starts_with("app.camera.aspect()"),
+                .starts_with("viewmodel_aspect,")
+                && redraw[eye..viewmodel].contains("viewmodel_aspect: app.camera.aspect(),"),
             "the viewmodel projects at the camera's committed scene aspect (P17)"
         );
     }

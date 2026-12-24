@@ -26,7 +26,7 @@ fn planar() -> Option<PlanarPreset> {
 fn held_app(locator_cell: u32) -> App {
     let mut app = test_app();
     let world = world(locator_cell);
-    app.planar_render.install(&world, &[0]);
+    app.presentation.planar_render.install(&world, &[0]);
     app.level = Some(world);
     app
 }
@@ -43,12 +43,18 @@ fn reveal_frame(app: &mut App, view: &HeldLevelView) -> VisibleRenderPreparation
         world,
         view.camera.eye_position,
         view.camera.view_projection,
-        &app.blocked_portals,
+        &app.presentation.blocked_portals,
         false,
-        &mut app.portal_walk_scratch,
+        &mut app.presentation.portal_walk_scratch,
         app.cpu_timer.gate(),
     );
-    app.prepare_planar_mirror_at(&view.camera, &main, planar());
+    crate::scene_presentation::prepare_planar_mirror(
+        &mut app.presentation,
+        world,
+        &view.camera,
+        &main,
+        planar(),
+    );
     main
 }
 
@@ -64,16 +70,23 @@ fn settle(app: &mut App, rig: &mut Rig, path: fn(&VisibilityPath) -> bool) -> Op
             .expect("a level and a session");
         assert!(path(&held.stats.path), "{:?}", held.stats.path);
         assert_eq!(
-            app.planar_render.path(),
+            app.presentation.planar_render.path(),
             Some(MirrorVisibilityPath::Walked),
             "the held pose's mirror walk completes"
         );
-        let drawn = app.planar_render.drawn_cells(&held.visible_cells);
+        let drawn = app
+            .presentation
+            .planar_render
+            .drawn_cells(&held.visible_cells);
         for room in MIRROR_ROOMS {
             assert!(cells(drawn).contains(&room), "frame {frame}: room {room}");
             assert!(!cells(&held.visible_cells).contains(&room));
         }
-        plane = app.planar_render.camera().map(|mirror| mirror.h);
+        plane = app
+            .presentation
+            .planar_render
+            .camera()
+            .map(|mirror| mirror.h);
         let batch = rig.settling_frame(held.stats.camera_cell, held.stats.path, drawn);
         if frame == 0 {
             let requested = rig.requested_blocks();
@@ -102,8 +115,8 @@ fn settle(app: &mut App, rig: &mut Rig, path: fn(&VisibilityPath) -> bool) -> Op
 /// The mirror's drawable cells, as the `[Settling]` line reads them: none
 /// without a mirror view.
 fn mirror_cells(app: &App) -> &[u32] {
-    match app.planar_render.visible() {
-        VisibleCells::Culled(cells) if app.planar_render.camera().is_some() => cells,
+    match app.presentation.planar_render.visible() {
+        VisibleCells::Culled(cells) if app.presentation.planar_render.camera().is_some() => cells,
         _ => &[],
     }
 }
@@ -114,7 +127,10 @@ fn mirror_only_blocks(app: &mut App, rig: &Rig) -> Option<usize> {
     let held = app.held_level_visibility(&held_view(), planar()).unwrap();
     let only: Vec<u32> = mirror_only_cells(&held.visible_cells, mirror_cells(app)).collect();
     assert!(
-        app.planar_render.reach().contains(&EMPTY_ATTIC),
+        app.presentation
+            .planar_render
+            .reach()
+            .contains(&EMPTY_ATTIC),
         "the mirror reaches the empty attic"
     );
     assert_eq!(
@@ -133,11 +149,17 @@ fn assert_reveal_reads_nothing(app: &mut App, rig: &mut Rig, held_plane: Option<
     let view = held_view();
     let reveal = reveal_frame(app, &view);
     assert_eq!(
-        app.planar_render.camera().map(|mirror| mirror.h),
+        app.presentation
+            .planar_render
+            .camera()
+            .map(|mirror| mirror.h),
         held_plane,
         "the reveal frame selects the held frames' plane"
     );
-    let drawn = app.planar_render.drawn_cells(&reveal.visible_cells);
+    let drawn = app
+        .presentation
+        .planar_render
+        .drawn_cells(&reveal.visible_cells);
     for room in MIRROR_ROOMS {
         assert!(
             cells(drawn).contains(&room),
@@ -212,8 +234,11 @@ fn planar_settling_below_very_high_settles_the_main_view_alone() {
     let held = app
         .held_level_visibility(&held_view(), planar_preset(FluidReflectionQuality::High))
         .unwrap();
-    assert!(app.planar_render.camera().is_none());
-    let drawn = app.planar_render.drawn_cells(&held.visible_cells);
+    assert!(app.presentation.planar_render.camera().is_none());
+    let drawn = app
+        .presentation
+        .planar_render
+        .drawn_cells(&held.visible_cells);
     assert!(std::ptr::eq(drawn, &held.visible_cells));
     rig.settling_frame(held.stats.camera_cell, held.stats.path, drawn);
     let requested = rig.requested_blocks();

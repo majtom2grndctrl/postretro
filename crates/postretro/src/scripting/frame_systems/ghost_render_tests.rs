@@ -817,7 +817,10 @@ fn membership_strobe(
                 &members,
                 &VisibleCells::DrawAll,
                 |member| member.look,
-                Some(limiter(linked.app.ghost_links.presented_elapsed(), enabled)),
+                Some(limiter(
+                    linked.app.presentation.ghost_links.presented_elapsed(),
+                    enabled,
+                )),
             );
             (fixture.presented().0, handed)
         })

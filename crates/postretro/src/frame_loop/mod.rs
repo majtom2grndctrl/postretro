@@ -11,14 +11,10 @@ mod frame_tail;
 mod host_settle;
 mod host_tick;
 mod input_stage;
-mod mirror_content;
 pub(crate) mod named_drains;
 mod net_view;
-mod particles;
-mod planar;
 mod posed_frame;
 mod render_prep;
-mod scene_draws;
 mod script_drain;
 mod sounds;
 #[cfg(test)]
@@ -31,6 +27,7 @@ use std::time::Instant;
 use winit::event_loop::ActiveEventLoop;
 
 use crate::netcode::frame_order;
+use crate::scene_presentation::FrameView;
 use crate::startup::BootState;
 use crate::{App, cpu_timing, netcode};
 
@@ -283,14 +280,13 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // Handed over to `Render` when a renderer draws the frame.
     let prep_scope = cpu_stages.scope(cpu_timing::FrameStage::RenderPrep);
     if app.renderer.is_some() {
-        let view = render_prep::FrameView {
+        let view = FrameView {
             eye: &eye,
             visible: &visible_render,
         };
         #[cfg(feature = "dev-tools")]
         dev_panels::record_spatial_diagnostics(app, view);
-        render_prep::run_bridges(app, &script_ctx, view, &times);
-        let sh_drain_batch = match render_prep::stream_level(app, &visible_render) {
+        let sh_drain_batch = match render_prep::run(app, &script_ctx, view, &times) {
             Ok(batch) => batch,
             Err(err) => {
                 app.exit_result = Err(err);
@@ -298,7 +294,6 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 return;
             }
         };
-        scene_draws::collect(app, &script_ctx, view, times.alpha);
         #[cfg(feature = "dev-tools")]
         let debug_ui_frame = dev_panels::run(app, &script_ctx, view);
         submit::publish_ui(app, &script_ctx, &times);
@@ -354,12 +349,16 @@ fn begin_frame_clocks(
         .is_some_and(|renderer| renderer.freeze_time());
     #[cfg(not(feature = "dev-tools"))]
     let frozen = false;
-    let frame_anim_time =
-        App::frame_anim_time(app.anim_time, frame_dt as f64, app.anim_time_scale, frozen);
+    let frame_anim_time = App::frame_anim_time(
+        app.presentation.anim_time,
+        frame_dt as f64,
+        app.anim_time_scale,
+        frozen,
+    );
     // Clear the dispatch baseline before Input can fire a UI reaction. Capture,
     // serialization and bridge sampling share this advanced, unclamped clock.
     let frame_script_delta = if frozen { 0.0 } else { frame_dt };
-    let frame_script_time = app.script_time + f64::from(frame_script_delta);
+    let frame_script_time = app.presentation.script_time + f64::from(frame_script_delta);
     if let Some(session) = app.session.as_ref() {
         let ctx = &session.scripting.script_ctx;
         ctx.presentation_overrides.borrow_mut().begin_frame();

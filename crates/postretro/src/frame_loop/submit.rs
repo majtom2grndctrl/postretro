@@ -12,8 +12,8 @@ use postretro_visibility::CameraCullVisibility;
 use super::FrameTimes;
 #[cfg(feature = "dev-tools")]
 use super::dev_panels::DebugUiFrame;
-use super::render_prep::FrameView;
 use crate::render_preparation::VisibleRenderPreparation;
+use crate::scene_presentation::{self, FrameView};
 use crate::{App, cpu_timing, frontend_root_is_pushed, render};
 
 /// What render prep hands the render call beyond renderer state.
@@ -61,7 +61,7 @@ pub(super) fn publish_ui(app: &mut App, script_ctx: &ScriptCtx, times: &FrameTim
         &mut session.presentation_cells,
         &script_ctx.slot_table.borrow(),
         session.net_endpoint.as_ref(),
-        app.script_time,
+        app.presentation.script_time,
         session.ui_input_mode,
         app.ui_focused_id.clone(),
         frontend_menu_is_present,
@@ -84,8 +84,8 @@ pub(super) fn publish_ui(app: &mut App, script_ctx: &ScriptCtx, times: &FrameTim
     // Rewritten every frame with the effect uniform it rides, so a
     // recreated renderer picks it up on its first frame. The fog weight
     // travels beside it for the same reason, from the same eye update.
-    renderer.set_fluid_view_tint(app.fluid_eye.tint());
-    renderer.set_fluid_fog_weight(app.fluid_eye.fog_weight());
+    renderer.set_fluid_view_tint(app.presentation.fluid_eye.tint());
+    renderer.set_fluid_fog_weight(app.presentation.fluid_eye.fog_weight());
 }
 
 /// Renders and presents the frame. `prep_scope` is the open render-prep stage,
@@ -111,8 +111,11 @@ pub(super) fn render_and_present(
     } = view.visible;
     let renderer = app.renderer.as_mut().expect("render prep has a renderer");
     let session = app.session.as_mut().expect("running session installed");
-    let particle_collections: Vec<(&str, &[u8])> =
-        session.particle_render.iter_collections().collect();
+    let particle_collections: Vec<(&str, &[u8])> = app
+        .presentation
+        .particle_render
+        .iter_collections()
+        .collect();
 
     drop(prep_scope);
     let render_scope = cpu_stages.scope(cpu_timing::FrameStage::Render);
@@ -126,14 +129,17 @@ pub(super) fn render_and_present(
         reachable_cell_aabbs,
         fog_reachable,
         render::ShSampleRegionSets {
-            visible_cells: app.planar_render.drawn_cells(visible_cells),
-            fog_cells: app.planar_render.sample_fog_cells(fog_reachable),
-            movers: app.kinematic_mover_render.sh_sample_regions(),
+            visible_cells: app.presentation.planar_render.drawn_cells(visible_cells),
+            fog_cells: app
+                .presentation
+                .planar_render
+                .sample_fog_cells(fog_reachable),
+            movers: app.presentation.kinematic_mover_render.sh_sample_regions(),
         },
         Some(stats.camera_cell),
         view.eye.camera.view_projection,
         &particle_collections,
-        app.script_time,
+        app.presentation.script_time,
         render::ClearColor {
             r: 0.05,
             g: 0.05,
@@ -153,19 +159,10 @@ pub(super) fn render_and_present(
     }
     session.apply_sh_streaming_outcome(sh_frame_result.outcome, renderer)?;
     let present_handle = sh_frame_result.frame?;
-    // A frame whose surface acquire failed never consumes its presented
-    // time: the ghost look clamps and the emissive volume clamps, run
-    // before rendering, return to where they began and carry its time
-    // forward, as the resolve's limiter does.
     let presented = present_handle.is_some();
     #[cfg(feature = "dev-tools")]
     app.playback.note_presented(presented);
-    app.ghost_render.finish_presentation(presented);
-    app.mover_ghost_render.finish_presentation(presented);
-    app.billboard_ghost_render.finish_presentation(presented);
-    session
-        .emissive_volume_bridge
-        .finish_presentation(presented);
+    scene_presentation::finish_presentation(&mut app.presentation, presented);
     // Read back the focus rect list the renderer just exported
     // for the top stack layer (the gameplay render above laid it
     // out). The focus engine consumes it next frame's game-logic

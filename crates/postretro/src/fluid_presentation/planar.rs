@@ -14,7 +14,7 @@ impl App {
     /// candidate verdict its planar target lifetime follows.
     pub(crate) fn install_planar_candidates(&mut self, world: &LevelWorld) {
         let reflecting = self.planar_reflecting_volumes(world);
-        self.planar_render.install(world, &reflecting);
+        self.presentation.planar_render.install(world, &reflecting);
         self.sync_planar_candidate();
     }
 
@@ -25,7 +25,7 @@ impl App {
     pub(crate) fn reinstall_planar_candidates(&mut self) {
         if let Some(world) = self.level.as_ref() {
             let reflecting = self.planar_reflecting_volumes(world);
-            self.planar_render.install(world, &reflecting);
+            self.presentation.planar_render.install(world, &reflecting);
             self.sync_planar_candidate();
         }
     }
@@ -35,7 +35,7 @@ impl App {
     /// candidates (`rendering_pipeline.md` §7.3a, Target lifecycle).
     pub(crate) fn sync_planar_candidate(&mut self) {
         if let Some(renderer) = self.renderer.as_mut() {
-            renderer.set_planar_candidate(self.planar_render.has_candidate());
+            renderer.set_planar_candidate(self.presentation.planar_render.has_candidate());
         }
     }
 

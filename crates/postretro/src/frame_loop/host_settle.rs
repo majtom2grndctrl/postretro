@@ -88,7 +88,7 @@ pub(super) fn run(
     // Runtime descriptor spawns can carry dynamic lights.
     // Enroll them after the fixed tick; the renderer still
     // receives only the bridge's CPU-packed update.
-    session
+    app.presentation
         .light_bridge
         .absorb_dynamic_lights(&script_ctx.registry.borrow());
     // Session player counts from this tick's trigger-stage capture,
@@ -172,7 +172,7 @@ pub(super) fn run(
                 spawned_meshes,
             );
         }
-        session
+        app.presentation
             .light_bridge
             .absorb_dynamic_lights(&script_ctx.registry.borrow());
     }

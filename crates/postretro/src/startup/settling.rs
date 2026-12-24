@@ -143,12 +143,20 @@ impl App {
             // no held level frame walked nothing, so it leaves the last held
             // frame's values standing.
             let planar = held.as_ref().map(|held| {
-                let plane = self.planar_render.camera().map(|mirror| mirror.h);
+                let plane = self
+                    .presentation
+                    .planar_render
+                    .camera()
+                    .map(|mirror| mirror.h);
                 // The mirror's drawable cells: what its draw adds to the
                 // drawn set, and so to lightmap demand. Its empty reach
                 // demands no block.
-                let mirror_cells: &[u32] = match self.planar_render.visible() {
-                    VisibleCells::Culled(cells) if self.planar_render.camera().is_some() => cells,
+                let mirror_cells: &[u32] = match self.presentation.planar_render.visible() {
+                    VisibleCells::Culled(cells)
+                        if self.presentation.planar_render.camera().is_some() =>
+                    {
+                        cells
+                    }
                     _ => &[],
                 };
                 let mirror_only_blocks = self.session.as_ref().and_then(|session| {
@@ -316,7 +324,11 @@ impl App {
             .session
             .as_ref()
             .and_then(|session| session.last_frame_lightmap_misses());
-        let planar_reveal = self.planar_render.camera().map(|mirror| mirror.h);
+        let planar_reveal = self
+            .presentation
+            .planar_render
+            .camera()
+            .map(|mirror| mirror.h);
         summary.log(reveal_misses, planar_reveal);
     }
 }

@@ -911,7 +911,7 @@ fn frame_loop_calls_playback_hooks_in_frame_order() {
     let begin = at(redraw, "app.playback_begin_world_frame(now);", tick);
     let aim = at(redraw, "app.render_aim_pose(presented_aim)", begin);
     let eye = at(redraw, "frame_eye::assemble_frame_eye(", aim);
-    let streaming = at(redraw, "session.run_level_streaming_step(", eye);
+    let streaming = at(redraw, "level_streaming.run_step(", eye);
     let streamed = at(
         redraw,
         "app.playback.note_streamed(streaming_step.admission);",

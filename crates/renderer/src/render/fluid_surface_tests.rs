@@ -3471,19 +3471,22 @@ fn the_frames_one_descriptor_flush_precedes_the_fluid_pass() {
             "renderer.render_frame_indirect(",
         ],
     );
-    // The gameplay frame's three steps sit in stage functions: each function
-    // holds its step, and the stages call them in order.
+    // The gameplay frame's three steps sit in functions of the scene
+    // presentation step and the submit stage: each function holds its step,
+    // and the frame calls them in order.
     let render_prep = include_str!("../../../postretro/src/frame_loop/render_prep.rs");
+    let advance = include_str!("../../../postretro/src/scene_presentation/advance.rs");
+    let collect = include_str!("../../../postretro/src/scene_presentation/collect.rs");
     let submit = include_str!("../../../postretro/src/frame_loop/submit.rs");
     let redraw = include_str!("../../../postretro/src/frame_loop/mod.rs");
     for (source, stage, step) in [
         (
-            render_prep,
+            advance,
             "update_lights",
             "renderer.upload_light_bridge_snapshot(",
         ),
         (
-            render_prep,
+            collect,
             "update_view_uniforms",
             "renderer.update_per_frame_uniforms(",
         ),
@@ -3495,13 +3498,21 @@ fn the_frames_one_descriptor_flush_precedes_the_fluid_pass() {
     ] {
         in_order(&code_only(wgsl_fn(source, stage)), &[step]);
     }
+    in_order(&code_only(wgsl_fn(advance, "advance")), &["update_lights("]);
     in_order(
-        &code_only(wgsl_fn(render_prep, "run_bridges")),
-        &["update_lights(", "update_view_uniforms("],
+        &code_only(wgsl_fn(collect, "collect<T>")),
+        &["update_view_uniforms("],
+    );
+    in_order(
+        &code_only(wgsl_fn(render_prep, "run")),
+        &[
+            "scene_presentation::advance(",
+            "scene_presentation::collect(",
+        ],
     );
     in_order(
         &code_only(wgsl_fn(redraw, "redraw")),
-        &["render_prep::run_bridges(", "submit::render_and_present("],
+        &["render_prep::run(", "submit::render_and_present("],
     );
 }
 

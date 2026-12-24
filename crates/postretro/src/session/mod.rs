@@ -201,17 +201,6 @@ pub(crate) struct Session {
     /// See: context/lib/scripting.md.
     pub(crate) classname_dispatch: ClassnameDispatch,
 
-    /// Repacks `GpuLight` bytes when any `LightComponent` is dirty.
-    /// See: context/lib/scripting.md.
-    pub(crate) light_bridge: scripting_systems::light_bridge::LightBridge,
-
-    /// Per-level fog-volume registry side-table; packs `FogVolume` GPU bytes.
-    /// See: context/lib/rendering_pipeline.md §7.5.
-    pub(crate) fog_volume_bridge: scripting_systems::fog_volume_bridge::FogVolumeBridge,
-    /// Per-level emissive-volume entities and the forward shader's volume
-    /// table. See: context/lib/rendering_pipeline.md §7.3.
-    pub(crate) emissive_volume_bridge:
-        scripting_systems::emissive_volume_bridge::EmissiveVolumeBridge,
     pub(crate) trigger_volume_bridge: scripting_systems::trigger_volume_bridge::TriggerVolumeBridge,
     /// Per-level rising-overlap state for host-authoritative trigger evaluation.
     pub(crate) trigger_system: crate::trigger_system::TriggerSystem,
@@ -221,20 +210,6 @@ pub(crate) struct Session {
     /// player events. Session-owned, beside `touch_system`; a surface
     /// teardown leaves it, so a suspended world stays live.
     pub(crate) assist_state: crate::sim::assist::AssistState,
-
-    /// Walks every `BillboardEmitterComponent` after game logic and before
-    /// particle sim. See: context/lib/scripting.md.
-    pub(crate) emitter_bridge: scripting_systems::emitter_bridge::EmitterBridge,
-    pub(crate) particle_pool: postretro_sim::particle_pool::ParticlePool,
-    pub(crate) impact_particle_requests: Vec<postretro_foundation::ImpactParticleRequest>,
-
-    /// Packs `SpriteInstance` bytes per collection in the Render stage; never
-    /// touches wgpu directly. See: context/lib/scripting.md.
-    pub(crate) particle_render: scripting_systems::particle_render::ParticleRenderCollector,
-
-    /// Packs per-instance skinned-mesh world matrices in the Render stage; never
-    /// touches wgpu. See: context/lib/scripting.md.
-    pub(crate) mesh_render: scripting_systems::mesh_render::MeshRenderCollector,
 
     /// Game-side per-model animation clip tables (name → glTF index + per-index
     /// duration). Cleared on level unload. See: context/lib/scripting.md §10.3.
@@ -782,10 +757,6 @@ impl Session {
             pending_death_events: Vec::new(),
             crossing_detector: CrossingDetector::new(),
             classname_dispatch,
-            light_bridge: scripting_systems::light_bridge::LightBridge::new(),
-            fog_volume_bridge: scripting_systems::fog_volume_bridge::FogVolumeBridge::new(),
-            emissive_volume_bridge:
-                scripting_systems::emissive_volume_bridge::EmissiveVolumeBridge::new(),
             trigger_volume_bridge:
                 scripting_systems::trigger_volume_bridge::TriggerVolumeBridge::new(),
             trigger_system: crate::trigger_system::TriggerSystem::with_mover_auto_close_timers(
@@ -794,11 +765,6 @@ impl Session {
             .with_spawn_context(trigger_spawn_context),
             touch_system: crate::sim::touch::TouchSystem::default(),
             assist_state: crate::sim::assist::AssistState::default(),
-            emitter_bridge: scripting_systems::emitter_bridge::EmitterBridge::new(),
-            particle_pool: postretro_sim::particle_pool::ParticlePool::new(),
-            impact_particle_requests: Vec::new(),
-            particle_render: scripting_systems::particle_render::ParticleRenderCollector::new(),
-            mesh_render: scripting_systems::mesh_render::MeshRenderCollector::new(),
             mesh_clip_tables: scripting_systems::mesh_anim::MeshClipTables::new(),
             hit_zone_store: scripting_systems::hit_zones::HitZoneStore::new(),
             sh_streaming: None,

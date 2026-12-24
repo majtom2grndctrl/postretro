@@ -26,6 +26,8 @@ Source re-read at 47088b4d, 290 commits past the brief's read. No other Decision
 - State bundle: one `PresentationState`, owned by `App` and by a capture run's session, not nested in `Session`. `App` clears parts of it with no session present. Clip tables and hit zones stay outside, because the sim reads them.
 - The step takes net-only inputs as parameters: ghost clock source and candidate view, server render tick, frame alpha, view-feel scale. It returns no borrows. Streaming runs between particle and mesh collection today, so it becomes a hook the caller passes.
 - "an extra draw must not step the clamps again" → each ghost collector steps its clamp inside `collect`, before culling, and `limiter: None` turns clamping off rather than holding it. Judging a look splits from culling it: judge once per tick, cull per view.
+- The level streaming step moved from `Session` to `LevelStreaming::run_step`, since a capture run has no `Session`.
+- A client's billboard clock is now read just before the view uniforms upload, not after. It is the one read that moved.
 - `GhostLinks` elapsed time takes an `Instant` and gives 1/60 s on its first call. It gains a duration entry; tick 0 passes zero.
 
 ### Renderer
@@ -33,7 +35,7 @@ Source re-read at 47088b4d, 290 commits past the brief's read. No other Decision
 - Preload frames draw at time 0 in static capture. Mid-run that steps light fades and fog holds wrongly, so a scripted run's preload frames pass the run's time. Isolated mode resets after them; settled continuous keeps them as history.
 - Mirror light count: the fix also updates the planar pass's cached copy of the uniform, or its change check goes stale.
 - Viewmodel offscreen: SH compose skips the viewmodel's cells when there is no swapchain. The opt-in turns that on too.
-- "`apply_scene_reflection` maps the quality names" → it takes a whole `CaptureScene`. The mapping lifts out so a runspec reaches it.
+- "`apply_scene_reflection` maps the quality names" → `CaptureReflectionQuality::renderer()` does. The runspec shares that type.
 
 ### Residency
 - "`preload_batch` refuses once streaming has started" → it refuses only with a drain or bytes in hand. A finished synchronous preload may preload again.
@@ -44,6 +46,7 @@ Source re-read at 47088b4d, 290 commits past the brief's read. No other Decision
 - SH mode is read from the environment on every frame. A mode field on `LevelStreaming` replaces that read in a capture run, and the loader gains an entry naming all three modes.
 
 ### Entry and output
+- The batch driver's animation clock reads (N−1)/60 in the state after N ticks; windowed play's reads N/60. A capture run keeps the driver's clock, because the sim poses hit zones from it and moving it would change batch dumps. A clip running since install shows one tick earlier than in play; a clip a tick starts shows the same phase.
 - Headless runs exit before `--baked-root` is parsed, and `postretro run` always passes it. A batch run loads no textures, so nothing shows today. A capture run would draw placeholder materials in a bundle project, so it honours the flag.
 - `level_load/gpu_gate_tests.rs` pins every production renderer construction by file and count. The run's offscreen renderer goes on that list.
 - Integration capture tests skip with no adapter whatever `POSTRETRO_REQUIRE_GPU` says. Row 50 needs one shared helper that honours it.
@@ -57,7 +60,8 @@ Source re-read at 47088b4d, 290 commits past the brief's read. No other Decision
 ## Proof environment
 - The container's only adapter is lavapipe (software Vulkan). It binds 128 MiB of storage buffer where the renderer requires 2 GiB. GPU rows run here with a local clamp of that check, which is never committed (precedent: `plans/done/level-load-perf/contract.md`). Checked at 47088b4d: two processes captured `mover-closet` to byte-identical PNGs.
 - Rows are same-adapter byte identity, so lavapipe proves them. One pass on the owner's machine, without the clamp, stays outstanding at landing.
-- One static capture test fails at 47088b4d, before this brief: `spawner_capture_forced_alarm_reds_dynamic_receivers_and_keeps_baked_rest`. Its helper (`tests/capture_receiver_controls`) drops the mover from KinematicGeometry (id 43) and leaves its probe channel (id 57), which the loader refuses. Row 48 needs it green, so task 1 opens with that test-only fix, own commit. The other ignored GPU capture tests get a baseline run in the same step.
+- One static capture test fails at 47088b4d, before this brief: `spawner_capture_forced_alarm_reds_dynamic_receivers_and_keeps_baked_rest`. Its helper (`tests/capture_receiver_controls`) drops the mover from KinematicGeometry (id 43) and leaves its probe channel (id 57), which the loader refuses. Row 48 needs it green, so task 1 opens with that test-only fix, own commit. The other ignored GPU capture tests get a baseline run in the same step. Fixed in 1e1627b4.
+- Baseline so far, at 47088b4d with the clamp. `capture_frame`: 5 pass; `sampled_row_gate_capture_matches_full_resident_at_stepped_times` needs `stress-warren-mini.prl`, not baked here. `capture_lightmap_streaming`: one passes; `forced_missing_lightmap_block_drops_exactly_…` fails, its fixture carrying no id 51. `capture_mover_probe_channel`: `d2_…` passes, `k1_…` fails with its message not yet read. The other suites have not run.
 - Rows 3 and 48 compare with binaries and PNGs from 47088b4d, taken before the first engine edit.
 
 ## AC-to-proof
@@ -111,7 +115,7 @@ Rows are numbered in the brief's order. **G** needs an adapter. Test names are p
 | 44 | Continuous with no pawn | G `continuous_run_without_a_pawn_names_the_mode` | achievable as stated |
 | 45 | Settled misses nothing; streamed completes | G `settled_views_miss_nothing_and_streamed_runs_complete` | achievable as stated |
 | 46 | Streaming variables ignored, one warning each | G `streaming_environment_is_ignored_with_one_warning`; cap half under `dev-tools` | achievable as stated |
-| 47 | One presentation step | source gate `collectors_have_one_per_frame_caller` | achievable as stated |
+| 47 | One presentation step | source gate `collectors_have_one_per_frame_caller` | green |
 | 48 | Static capture and frame-loop tests hold | existing tests; G PNG comparison against 47088b4d | achievable as stated |
 | 49 | Mirror light count equals the main view's | G renderer test, promotion frame included | achievable as stated |
 | 50 | Capture rows fail with no adapter when required | shared helper; the gate pass sets `POSTRETRO_REQUIRE_GPU` | achievable as stated |
@@ -124,7 +128,7 @@ Task 1 is the brief's named first slice. Its three commits follow the brief's Pa
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | First slice. (a) Split `redraw`, behavior-preserving, own commit. (b) Extract the shared presentation step and `PresentationState`; rows 21, 47, 48. (c) A capture-bearing runspec on a fixture with one emitter, one dynamic light, one fog volume and one promotable light near a skinned mesh, captured at tick 0 and a later tick | integrating executor; worker for (a) | — | |
+| 1 | First slice. (a) Split `redraw`, behavior-preserving, own commit. (b) Extract the shared presentation step and `PresentationState`; rows 21, 47, 48. (c) A capture-bearing runspec on a fixture with one emitter, one dynamic light, one fog volume and one promotable light near a skinned mesh, captured at tick 0 and a later tick | integrating executor; workers for (a), (b), (c) | — | (a) and (b) landed. Engine `--bins`: 3,830 pass, 87 refused by the software adapter; those 87 pass with the clamp on (a). Row 47 green. (c) written, not compiled |
 | 2 | Mirror light count, own commit; row 49 | renderer worker | 1b | |
 | 3 | Run contract: full `capture` vocabulary and parse failures, feature refusal, output checks before tick 0, named failures, dump marker and `out_of_frame`; rows 3–7, 10, 28, 50 | runspec worker; executor integrates | 1 | |
 | 4 | Presentation parity: install passes, weapon on the body, ghost commands and history, limiter and fades on tick time with judging split from culling, mod profile and player defaults, `--baked-root`; rows 2, 8, 9, 11–20, 22–25 | integrating executor | 3 | |

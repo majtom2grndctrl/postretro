@@ -689,7 +689,7 @@ fn untouched_state(app: &App) -> String {
         app.level.is_some(),
         app.active_level_tags,
         app.active_level_source,
-        app.script_time,
+        app.presentation.script_time,
         app.nav_graph.is_some(),
         app.published_level_identity,
         app.collision_world.triangle_count(),
@@ -741,7 +741,7 @@ fn streaming_session_checks_fail_before_commit() {
         return;
     };
     host_level_change(&mut app, &streamed.map);
-    app.script_time = 17.0;
+    app.presentation.script_time = 17.0;
 
     // No residency snapshot: the streamed level's data over a set built for
     // a level that streams no SH.
@@ -1184,7 +1184,7 @@ fn commit_runs_its_checks_before_any_mutation_and_shares_the_install_stages() {
     assert!(checks < failure_return);
     for mutation in [
         "self.view_feel_state =",
-        "self.viewmodel_motion =",
+        "self.presentation.viewmodel_motion =",
         "endpoint.set_level_parity(",
         "self.nav_graph =",
         "renderer.publish_level_set(",

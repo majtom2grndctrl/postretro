@@ -259,7 +259,8 @@ impl crate::App {
             return;
         };
         let offset = host_clock_offset(replication, local_script_time, time_sync.rtt_micros());
-        self.ghost_links
+        self.presentation
+            .ghost_links
             .intake_received(replication.drain_ghost_link_updates(), offset);
     }
 }

@@ -6,7 +6,7 @@ use glam::Mat4;
 use postretro_entities::ScriptCtx;
 use postretro_visibility::CameraCullVisibility;
 
-use super::render_prep::FrameView;
+use crate::scene_presentation::FrameView;
 use crate::{
     App, agent_diagnostics, door_occluder_diagnostics, drawable_visible_cell_mask,
     mover_diagnostics, netcode, render, trigger_diagnostics,
@@ -149,7 +149,7 @@ fn collect_overlays(app: &App, script_ctx: &ScriptCtx, view_proj: Mat4) -> Overl
             .is_some_and(|debug_ui| debug_ui.is_visible());
         if diagnostics_visible {
             let registry = script_ctx.registry.borrow();
-            door_occluder_diagnostics::collect(&registry, &app.blocked_portals)
+            door_occluder_diagnostics::collect(&registry, &app.presentation.blocked_portals)
         } else {
             door_occluder_diagnostics::DoorOccluderDiagnostics::default()
         }
@@ -325,7 +325,7 @@ fn emit_debug_lines(
             door_occluder_diagnostics::emit_blocked_portal_geometry(
                 renderer,
                 world,
-                &app.blocked_portals,
+                &app.presentation.blocked_portals,
             );
         }
     }

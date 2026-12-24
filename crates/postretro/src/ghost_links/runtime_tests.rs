@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use glam::Vec3;
 use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
-use postretro_entities::{GhostLinkComponent, Transform};
+use postretro_entities::{GhostLinkComponent, ScriptCtx, Transform};
 use postretro_level_format::environment_volumes::{EnvironmentBrush, EnvironmentPlane};
 use postretro_level_format::ghost_links::{GhostLinkRecord, GhostMembers};
 use postretro_level_loader::CellLocatorChild;
@@ -552,6 +552,44 @@ fn ramp_continues_through_a_pause_and_a_hitch_steps_at_most_the_ceiling() {
         (after - before - 4.0 / 30.0).abs() < 1e-6,
         "P30: a 2 s hitch steps the 1/30 s ceiling"
     );
+}
+
+// A host with frames of a fixed length: the ramp advances by exactly the
+// seconds each frame names, however fast the frames run, and no wall clock is
+// read. The membership update is the one play runs.
+#[test]
+fn a_stepped_frame_ramps_by_the_seconds_it_names() {
+    const TICK: f32 = 1.0 / 60.0;
+    let mut level = Level::new(false);
+    let partner = level.pawn(inside_link_0_only(), DescriptorSpawnPath::PlayerSpawn);
+    // Past the install frame, so the arm ramps from 0.
+    level.single_player_frame(0.5);
+    level.set_armed(0, true);
+    let ctx = ScriptCtx::new();
+    *ctx.data_registry.borrow_mut() = super::opt_ins_test_fixtures::player_opted_in();
+    *ctx.registry.borrow_mut() = std::mem::take(&mut level.registry);
+
+    let mut step = |seconds: f32| {
+        level
+            .ghosts
+            .record_after_fixed_tick(&ctx.registry.borrow(), None);
+        level.ghosts.step_elapsed(seconds);
+        let sources = level.ghosts.single_player_sources();
+        level.ghosts.present_frame(&ctx, sources, 1.0);
+        assert_eq!(level.ghosts.presented_elapsed(), seconds);
+        assert!(level.ghosts.last_update.is_none(), "no wall clock is read");
+        level.ghost(0, partner).map(|member| member.membership)
+    };
+    step(TICK);
+    let mut before = step(TICK).expect("the armed link ghosts the partner");
+    for seconds in [TICK, TICK, 0.0, TICK * 0.5, TICK] {
+        let after = step(seconds).unwrap();
+        assert!(
+            (after - before - membership::ramp_step(seconds)).abs() < 1e-6,
+            "{seconds} s: {before} then {after}"
+        );
+        before = after;
+    }
 }
 
 #[test]

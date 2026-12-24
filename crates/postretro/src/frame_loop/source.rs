@@ -1,5 +1,6 @@
-// The frame loop's source text for tests that pin what a frame does and in
-// what order: every file once, and the redraw path as one sequence.
+// The frame loop's source text, and the scene presentation step it calls, for
+// tests that pin what a frame does and in what order: every file once, and the
+// redraw path as one sequence.
 // See: context/lib/testing_guide.md
 
 macro_rules! files {
@@ -8,7 +9,8 @@ macro_rules! files {
     };
 }
 
-/// Every production file of the frame loop.
+/// Every production file of the frame loop, then of scene presentation, whose
+/// names carry their directory.
 const FILES: &[(&str, &str)] = files![
     "client_tick.rs",
     "dev_panels.rs",
@@ -19,22 +21,27 @@ const FILES: &[(&str, &str)] = files![
     "host_settle.rs",
     "host_tick.rs",
     "input_stage.rs",
-    "mirror_content.rs",
     "mod.rs",
     "named_drains.rs",
     "net_view.rs",
-    "particles.rs",
-    "planar.rs",
     "posed_frame.rs",
     "render_prep.rs",
-    "scene_draws.rs",
     "script_drain.rs",
     "sounds.rs",
     "submit.rs",
     "visibility.rs",
+    "../scene_presentation/advance.rs",
+    "../scene_presentation/collect.rs",
+    "../scene_presentation/mod.rs",
+    "../scene_presentation/scene_draws.rs",
+    "../scene_presentation/state.rs",
+    "../scene_presentation/view.rs",
 ];
 
-/// One file's source, named as in this directory.
+/// How a path names scene presentation's re-exported functions.
+const SCENE: &str = "scene_presentation";
+
+/// One file's source, named by its path from this directory.
 pub(crate) fn file(name: &str) -> &'static str {
     FILES
         .iter()
@@ -49,14 +56,34 @@ pub(crate) fn all() -> String {
 }
 
 /// `redraw` with each stage function's text spliced in after its call, so an
-/// order test reads one frame as one sequence.
+/// order test reads one frame as one sequence. A closure argument's text sits
+/// at its call, ahead of the function it is passed to.
 pub(crate) fn redraw_in_execution_order() -> String {
     let mut visited = Vec::new();
     expand("mod", function("mod", "redraw").unwrap(), &mut visited)
 }
 
+/// The module, as [`FILES`] names it, that `callee` means in a path written in
+/// `module`: a re-export of scene presentation is the file declaring `name`.
+fn resolve(module: &str, callee: &str, name: &str) -> Option<String> {
+    if callee == SCENE {
+        return FILES
+            .iter()
+            .filter(|(file, _)| file.contains(SCENE))
+            .filter_map(|(file, _)| file.strip_suffix(".rs"))
+            .find(|file| function(file, name).is_some())
+            .map(str::to_owned);
+    }
+    let directory = module.rsplit_once('/').map(|(directory, _)| directory);
+    let resolved = match directory {
+        Some(directory) if callee != module => format!("{directory}/{callee}"),
+        _ => callee.to_owned(),
+    };
+    function(&resolved, name).map(|_| resolved)
+}
+
 /// A free function's text, signature to closing brace, or `None` when
-/// `module` is not a frame-loop file or has no such function.
+/// `module` is no listed file or has no such function.
 fn function(module: &str, name: &str) -> Option<&'static str> {
     let source = FILES
         .iter()
@@ -101,8 +128,8 @@ fn expand(module: &str, text: &str, visited: &mut Vec<(String, String)>) -> Stri
             visited.len() < 1_000,
             "`{callee}::{name}` calls itself through the frame loop"
         );
-        visited.push((callee.to_owned(), name.to_owned()));
-        out.push_str(&expand(callee, function(callee, name).unwrap(), visited));
+        visited.push((callee.clone(), name.to_owned()));
+        out.push_str(&expand(&callee, function(&callee, name).unwrap(), visited));
     }
     out.push_str(&text[from..]);
     out
@@ -110,7 +137,7 @@ fn expand(module: &str, text: &str, visited: &mut Vec<(String, String)>) -> Stri
 
 /// The next call of a frame-loop function at or after `from`: the offset of
 /// its opening parenthesis, its module and its name.
-fn next_call<'a>(module: &'a str, text: &'a str, from: usize) -> Option<(usize, &'a str, &'a str)> {
+fn next_call<'a>(module: &str, text: &'a str, from: usize) -> Option<(usize, String, &'a str)> {
     text[from..].match_indices('(').find_map(|(at, _)| {
         let open = from + at;
         let before = &text[..open];
@@ -121,7 +148,7 @@ fn next_call<'a>(module: &'a str, text: &'a str, from: usize) -> Option<(usize, 
         }
         let path = &before[head.len()..];
         let (callee, name) = path.rsplit_once("::").unwrap_or((module, path));
-        function(callee, name).map(|_| (open, callee, name))
+        resolve(module, callee, name).map(|callee| (open, callee, name))
     })
 }
 
@@ -143,21 +170,29 @@ fn closing_paren(text: &str) -> usize {
 
 #[test]
 fn source_list_names_every_production_file() {
-    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/frame_loop");
-    let mut on_disk: Vec<String> = std::fs::read_dir(directory)
-        .expect("the frame loop's directory")
-        .map(|entry| {
-            entry
-                .expect("a directory entry")
-                .file_name()
-                .into_string()
-                .expect("a UTF-8 file name")
-        })
-        .filter(|name| name.ends_with(".rs") && !name.ends_with("_tests.rs") && name != "source.rs")
-        .collect();
-    on_disk.sort();
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let production = |directory: &str, prefix: &str| {
+        let mut names: Vec<String> = std::fs::read_dir(source.join(directory))
+            .expect("a listed directory")
+            .map(|entry| {
+                entry
+                    .expect("a directory entry")
+                    .file_name()
+                    .into_string()
+                    .expect("a UTF-8 file name")
+            })
+            .filter(|name| {
+                name.ends_with(".rs") && !name.ends_with("_tests.rs") && name != "source.rs"
+            })
+            .map(|name| format!("{prefix}{name}"))
+            .collect();
+        names.sort();
+        names
+    };
+    let mut on_disk = production("frame_loop", "");
+    on_disk.extend(production(SCENE, "../scene_presentation/"));
     let listed: Vec<&str> = FILES.iter().map(|(name, _)| *name).collect();
-    assert_eq!(listed, on_disk, "list each production file once, sorted");
+    assert_eq!(listed, on_disk, "list each production file once, in order");
 }
 
 // An order test finds nothing in a function the splice misses, and a

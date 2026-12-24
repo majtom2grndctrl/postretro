@@ -196,24 +196,27 @@ impl App {
             .map(|session| session.scripting.script_ctx.data_registry.borrow());
         let volumes = &self.environment_volumes;
         let fluids = &self.environment_fluids;
-        self.fluid_eye.update(view, eye, frame_dt, |volume| {
-            let registry = registry.as_ref()?;
-            local_fluid_presentation(volumes, fluids, &registry.fluids, volume).map(FluidLook::of)
-        });
+        self.presentation
+            .fluid_eye
+            .update(view, eye, frame_dt, |volume| {
+                let registry = registry.as_ref()?;
+                local_fluid_presentation(volumes, fluids, &registry.fluids, volume)
+                    .map(FluidLook::of)
+            });
     }
 
     /// Drop the eye's fluid presentation at level unload: no tint, muffle or
     /// fog weight outlives its level, including on the world-less frames that
     /// follow.
     pub(crate) fn clear_fluid_eye_presentation(&mut self) {
-        self.fluid_eye = FluidEye::default();
+        self.presentation.fluid_eye = FluidEye::default();
         if let Some(renderer) = self.renderer.as_mut()
             && renderer.is_full_ready()
         {
             renderer.set_fluid_view_tint([0.0; 4]);
             // The dry weight (1): the next level's first frame fogs from
             // outside, as a freshly built renderer would.
-            renderer.set_fluid_fog_weight(self.fluid_eye.fog_weight());
+            renderer.set_fluid_fog_weight(self.presentation.fluid_eye.fog_weight());
         }
         if let Some(audio) = self
             .session

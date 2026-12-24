@@ -117,7 +117,7 @@ pub(super) fn assemble(
     // whether or not it goes on to draw a weapon.
     {
         let registry = script_ctx.registry.borrow();
-        app.viewmodel_motion.advance(
+        app.presentation.viewmodel_motion.advance(
             &registry,
             &script_ctx.data_registry.borrow(),
             FrameInputs {
@@ -180,9 +180,9 @@ pub(super) fn step_audio(app: &mut App, render_camera: &RenderCamera, times: &Fr
         let mut scene = sound_events::AnchorScene {
             registry: &registry,
             world: app.level.as_ref(),
-            movers: &mut app.kinematic_mover_render,
+            movers: &mut app.presentation.kinematic_mover_render,
         };
-        if let Some(muffle) = app.fluid_eye.take_muffle_change() {
+        if let Some(muffle) = app.presentation.fluid_eye.take_muffle_change() {
             audio.set_world_muffle(muffle);
         }
         audio.update(listener, frame_dt, |key| scene.presented_point(key, alpha));

@@ -380,10 +380,10 @@ fn planar_seeds_and_panel_compile_only_under_dev_tools() {
     // `#[path]` test module is.
     assert!(!module_is_gated(&render.join("planar_reflection/api.rs")));
     assert!(!module_is_gated(
-        &crates_dir().join("postretro/src/frame_loop/planar.rs")
+        &crates_dir().join("postretro/src/scene_presentation/view.rs")
     ));
     assert!(module_is_gated(
-        &crates_dir().join("postretro/src/frame_loop/planar_tests.rs")
+        &crates_dir().join("postretro/src/scene_presentation/planar_tests.rs")
     ));
     let panel = read(&render.join("debug_ui/planar_reflection.rs"));
     assert!(panel.contains("\"Planar reflection\"") && !panel.to_lowercase().contains("spike"));

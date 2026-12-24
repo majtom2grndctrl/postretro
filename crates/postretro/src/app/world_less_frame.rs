@@ -13,6 +13,7 @@ use winit::event_loop::ActiveEventLoop;
 
 use crate::camera::RenderCamera;
 use crate::render_preparation::VisibleRenderPreparation;
+use crate::scene_presentation::{ViewWalk, prepare_view_at};
 use crate::{App, cpu_timing, render};
 
 #[cfg(test)]
@@ -117,21 +118,24 @@ impl App {
         let streaming_cpu = postretro_stage_timing::StageFrame::<cpu_timing::StreamingStage>::new(
             self.cpu_timer.gate(),
         );
-        let streaming_step = session.run_level_streaming_step(
+        let streaming_step = session.level_streaming.run_step(
+            &mut session.sh_streaming,
             world.sh_stream_manifest(),
             Some(world),
             renderer,
             crate::session::level_streaming::StreamingFrame {
                 visible_cells: self
+                    .presentation
                     .planar_render
                     .drawn_cells(&visible_render.visible_cells),
                 main_visible_cells: &visible_render.visible_cells,
                 sh_visible_cells: self
+                    .presentation
                     .planar_render
                     .sh_visible_cells(&visible_render.visible_cells),
                 camera_cell: Some(visible_render.stats.camera_cell as usize),
                 path: visible_render.stats.path,
-                monotonic_seconds: self.script_time,
+                monotonic_seconds: self.presentation.script_time,
                 settling: true,
                 cpu: &streaming_cpu,
             },
@@ -158,28 +162,18 @@ impl App {
         let (Some(world), Some(session)) = (self.level.as_ref(), self.session.as_ref()) else {
             return None;
         };
-        {
-            let registry = session.scripting.script_ctx.registry.borrow();
-            crate::rebuild_blocked_portals(&mut self.blocked_portals, Some(world), &registry);
-            // Mover travel reads the same final post-tick phase, so a
-            // held level composes its seeded state before reveal.
-            self.kinematic_mover_render.hand_over_mover_travel(
-                &registry,
-                Some(world),
-                self.renderer.as_mut(),
-            );
-        }
-        let visible_render = VisibleRenderPreparation::for_level(
-            world,
-            view.camera.eye_position,
-            view.camera.view_projection,
-            &self.blocked_portals,
-            false,
-            &mut self.portal_walk_scratch,
-            self.cpu_timer.gate(),
-        );
-        self.prepare_planar_mirror_at(&view.camera, &visible_render, preset);
-        Some(visible_render)
+        Some(prepare_view_at(
+            &mut self.presentation,
+            self.renderer.as_mut(),
+            &session.scripting.script_ctx,
+            Some(world),
+            &view.camera,
+            ViewWalk {
+                preset,
+                capture_portal_walk: false,
+                gate: self.cpu_timer.gate(),
+            },
+        ))
     }
 
     /// Present a world-less frame over the held level `held` prepared:
@@ -238,18 +232,19 @@ impl App {
                 // as the reveal frame's will. A compose-only frame records no
                 // planar pass.
                 renderer.set_planar_reflection_view(
-                    self.planar_render.camera(),
-                    self.planar_render.visible(),
+                    self.presentation.planar_render.camera(),
+                    self.presentation.planar_render.visible(),
                 );
                 // Set for symmetry with the play frame, and harmless: a
                 // compose-only frame ranks no light, and the next world frame
                 // sets its own reach before it ranks.
-                renderer
-                    .set_planar_mirror_light_reach(self.planar_render.mirror_light_cell_aabbs());
+                renderer.set_planar_mirror_light_reach(
+                    self.presentation.planar_render.mirror_light_cell_aabbs(),
+                );
                 renderer.update_per_frame_uniforms(
                     held.view.camera.view_projection,
                     held.view.camera.eye_position,
-                    self.script_time as f32,
+                    self.presentation.script_time as f32,
                 );
                 let camera_cell = Some(held.visible_render.stats.camera_cell);
                 (
@@ -267,11 +262,13 @@ impl App {
                 // (none without a level), never a stale frame's.
                 {
                     let registry = session.scripting.script_ctx.registry.borrow();
-                    self.kinematic_mover_render.hand_over_mover_travel(
-                        &registry,
-                        self.level.as_ref(),
-                        Some(&mut *renderer),
-                    );
+                    self.presentation
+                        .kinematic_mover_render
+                        .hand_over_mover_travel(
+                            &registry,
+                            self.level.as_ref(),
+                            Some(&mut *renderer),
+                        );
                 }
                 renderer.set_planar_mirror_light_reach(&[]);
                 (
@@ -293,9 +290,11 @@ impl App {
             if scene == render::FrameScene::ComposeOnly {
                 render::ShSampleRegionSets {
                     visible_cells: self
+                        .presentation
                         .planar_render
                         .drawn_cells(&visible_render.visible_cells),
                     fog_cells: self
+                        .presentation
                         .planar_render
                         .sample_fog_cells(&visible_render.fog_reachable),
                     movers: &[],
@@ -310,7 +309,7 @@ impl App {
             camera_cell,
             view_proj,
             &[],
-            self.script_time,
+            self.presentation.script_time,
             clear_color,
             scene,
             sh_drain_batch,
@@ -344,7 +343,7 @@ impl App {
             self.playback.note_any_present();
         }
         if let VisibleCells::Culled(cells) = visible_render.visible_cells {
-            self.portal_walk_scratch.recycle_cells(cells);
+            self.presentation.portal_walk_scratch.recycle_cells(cells);
         }
 
         let frame_cpu = Instant::now().duration_since(frame_start);

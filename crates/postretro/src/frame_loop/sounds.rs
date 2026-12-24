@@ -32,8 +32,12 @@ pub(super) fn run(
         } else {
             registry.local_player_movement_pawn()
         };
-        app.status_presentation
-            .update(&registry, own_pawn, frame_dt * 1000.0, &mut status_sounds);
+        app.presentation.status_presentation.update(
+            &registry,
+            own_pawn,
+            frame_dt * 1000.0,
+            &mut status_sounds,
+        );
     }
     // Descriptor sounds for this frame's events, placed at fire time.
     // They play alongside any reaction addressed to the same event.
@@ -46,7 +50,7 @@ pub(super) fn run(
         let mut scene = sound_events::AnchorScene {
             registry: &registry,
             world: app.level.as_ref(),
-            movers: &mut app.kinematic_mover_render,
+            movers: &mut app.presentation.kinematic_mover_render,
         };
         let edges = sound_events::resolve_mover_edges(&outcome.mover_events, &mut scene);
         let mut requests: Vec<crate::ghost_links::LocalSound> = edges
@@ -83,7 +87,7 @@ pub(super) fn run(
                     // An impact's ghost voice needs its shot's owner, which
                     // the contact set does not carry.
                     let shot_owner = (emission.address == "impact")
-                        .then(|| app.ghost_links.shot_owner(emission.shot_id))
+                        .then(|| app.presentation.ghost_links.shot_owner(emission.shot_id))
                         .flatten();
                     requests.push(crate::ghost_links::LocalSound {
                         request,
@@ -94,7 +98,7 @@ pub(super) fn run(
         }
         for cue in &app.observer_weapon_cues {
             let shot_owner = (cue.kind == netcode::weapon_cues::WeaponCueKind::Impact)
-                .then(|| app.ghost_links.shot_owner(Some(cue.shot_id)))
+                .then(|| app.presentation.ghost_links.shot_owner(Some(cue.shot_id)))
                 .flatten();
             for key in [cue.sound.as_deref(), cue.additional_sound.as_deref()]
                 .into_iter()

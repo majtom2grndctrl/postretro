@@ -31,7 +31,7 @@ pub(super) fn report(
     app.poll_staged_manifest_results();
 
     if let VisibleCells::Culled(cells) = visible_cells {
-        app.portal_walk_scratch.recycle_cells(cells);
+        app.presentation.portal_walk_scratch.recycle_cells(cells);
     }
 
     let pos = render_eye_position;

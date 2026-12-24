@@ -46,7 +46,7 @@ fn streaming_events_match_pool_rows_after_drain() {
         let mut seen = windows(&hub, kind).len();
         let mut matched = false;
         for _ in 0..WINDOW_FRAMES {
-            app.script_time += WINDOW_STEP_SECONDS;
+            app.presentation.script_time += WINDOW_STEP_SECONDS;
             running_frame(&mut app, &exit).expect("Running");
             let windows = windows(&hub, kind);
             let closed = windows[seen..]

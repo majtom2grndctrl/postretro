@@ -36,7 +36,9 @@ You place a brush for the region that is seen, and reuse two
    watch through the link lined up.
 2. Put a `teleport_destination` in the first copy, say `era_a`, and one at the
    matching spot in the second, `era_b`. If the second copy is built rotated,
-   give `era_b` the same rotation in its yaw.
+   give `era_b` the same rotation in its yaw. If you made the second room by
+   copying a group, keep the two points and the links outside the groups: each
+   room needs its own names on them.
 3. Draw one or more convex brushes covering the first copy and tie them to a
    `ghost_link` (**Entity > Tie to Entity**, or `T`). Several brushes make one
    region.
@@ -77,7 +79,9 @@ copy as well as its ghost.
 | `name` | string | blank | An editor label. Scripts address links by tag. |
 
 `teleport_destination` keys are in [teleporters.md](teleporters.md#teleport_destination-keys);
-only the destination's yaw counts.
+only the destination's yaw counts. `landmark` and `target` each take the closest
+destination with that name, as a teleporter's do: see
+[Names and map groups](teleporters.md#names-and-map-groups).
 
 ---
 
@@ -407,6 +411,8 @@ end
 |---------|-----|
 | `landmark` or `target` is blank or missing | Set both to destination `name`s. |
 | `landmark` or `target` names no `teleport_destination` | Check the spelling against the destination's `name`. |
+| `landmark` or `target` is ambiguous: two destinations with that name are equally close | Rename one, or group each with its link. |
+| `landmark` is found only in another copy of the link's map group | Put the missing point back in this copy. |
 | `landmark` equals `target` | The link needs a point in each copy. |
 | `enabled_on_spawn` is not `0` or `1` | Use `0` or `1`. |
 | `ghost_members` names an unknown category | Use `players`, `entities`, `projectiles` or `movers`. |

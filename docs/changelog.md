@@ -58,9 +58,28 @@ someone holding the previous version's bundle takes.
    draws. List its `texture` in `uiImages`, or the panel gets a magenta rim, and
    replace any negative `slice` value, which is now refused. Remove a `border`
    you do not want drawn. See "Framed panels" in `docs/scripting-reference.md`.
+10. **Rebuild levels you built with an earlier `prl-build`.** The engine
+    refuses an older `.prl` that holds a mover, a `trigger_volume` or a
+    `switch`. `bin/postretro dist` rebuilds every level it ships.
+11. **Name unnamed reactions that must each run.** Two unnamed reactions with
+    the same body now count as one and run once, where both ran before. Give
+    each a name to keep both. See "Named and unnamed reactions" in
+    `docs/scripting-reference.md`.
 
 ### Added
 
+- Copy a group and each copy works on its own. A door, lift or teleporter
+  copied in TrenchBroom keeps to its own waypoints, mover and destinations,
+  with no key changed: `path`, `next`, `carrier`, `target` and `landmark` take
+  the closest match, looking outward from their own group. `target_scope` =
+  `group` on a `switch` or `trigger_volume` keeps its `target_tag` inside its
+  group. The build warns about a copy wired to another copy, or refuses it. Run
+  `bin/postretro trenchbroom install` again for the `target_scope` key in
+  TrenchBroom. See "Copying a Group" in `docs/level_design.md`.
+- `getMapGroups(name)` gives a level script every map group with that name, and
+  each one's `getMapEntities` answers only for what is inside it, so one loop
+  wires every copy of a trap. See "getMapGroups" in
+  `docs/scripting-reference.md`.
 - The first-person weapon moves. It lowers and raises on a switch, and lowers
   while a climb blocks fire, with nothing to author. `viewmodelMotion` on a
   weapon and `defaultViewmodelMotion` in `defineMod`, built with
@@ -214,6 +233,9 @@ someone holding the previous version's bundle takes.
 
 ### Changed
 
+- Two waypoints, or two `teleport_destination`s, may share a name. The build
+  fails only when a key names two equally close ones, where a repeated name
+  always failed before. A `level_seam`'s `name` stays unique in its map.
 - Players and living NPCs keep a short distance from each other instead of
   walking through one another. A player pressing into an NPC or a teammate
   pushes them slowly aside, never over a ledge; an NPC stops at a player and

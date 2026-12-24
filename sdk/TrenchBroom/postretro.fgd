@@ -277,7 +277,7 @@
 // parser sets is_dynamic = true from the CLASSNAME, not a KVP.
 @BaseClass = DynamicLight
 [
-    carrier(string) : "Carrier mover name" : ""
+    carrier(string) : "Carrier mover name" : "" : "The closest kinematic_mover with this name, looking outward from the light's own group. Blank rides the group's only mover."
     light(integer) : "Intensity" : 300
     _color(color255) : "Color" : "255 255 255"
     _falloff_range(integer) : "Falloff Distance (map units)"
@@ -450,7 +450,7 @@
     = kinematic_mover : "Kinematic moving brush"
 [
     name(string) : "Stable mover name" : ""
-    path(string) : "First kinematic_waypoint name" : ""
+    path(string) : "First kinematic_waypoint name" : "" : "The closest waypoint with this name, looking outward from the mover's own group."
     speed(float) : "Movement speed (meters per second)" : "1.0"
     wait_ms(float) : "Endpoint wait (milliseconds)" : "0"
     spin_axis(string) : "Local spin axis as x y z" : "0 0 0"
@@ -503,8 +503,8 @@
     = kinematic_waypoint : "Kinematic mover waypoint"
 [
     origin(origin)
-    name(string) : "Stable waypoint name" : ""
-    next(string) : "Next waypoint name" : ""
+    name(string) : "Stable waypoint name" : "" : "Can repeat in other groups; unique within one mover's path."
+    next(string) : "Next waypoint name" : "" : "The closest waypoint with this name, looking outward from this waypoint's own group. Blank ends the path."
 ]
 
 // Teleporter brushwork is a non-solid union; only player body points fire it.
@@ -519,8 +519,8 @@
         "classic" : "Classic (exact destination and facing)"
         "seamless" : "Seamless (relative to landmark)"
     ]
-    target(string) : "Destination name" : "" : "Required teleport_destination name."
-    landmark(string) : "Source landmark name" : "" : "Required in seamless mode; forbidden in classic. Must differ from target."
+    target(string) : "Destination name" : "" : "Required. The closest teleport_destination with this name, looking outward from the teleporter's own group."
+    landmark(string) : "Source landmark name" : "" : "Required in seamless mode; forbidden in classic. The closest teleport_destination with this name, never in another copy of its group. Must differ from target."
     enabled_on_spawn(choices) : "Armed on spawn" : 1 =
     [
         0 : "Off"
@@ -549,7 +549,7 @@
         "classic" : "Classic (loading screen)"
         "seamless" : "Seamless (crosses as classic for now)"
     ]
-    landmark(string) : "Landmark name" : "" : "Optional teleport_destination. Blank uses the seam's bounds centre at yaw 0."
+    landmark(string) : "Landmark name" : "" : "Optional. The closest teleport_destination with this name, never in another copy of its group. Blank uses the seam's bounds centre at yaw 0."
     enabled_on_spawn(choices) : "Armed on spawn" : 1 =
     [
         0 : "Off"
@@ -567,8 +567,8 @@
 [
     name(string) : "Link name" : ""
     _tags(string) : "Space-delimited tags" : ""
-    landmark(string) : "Source landmark name" : "" : "Required teleport_destination inside this room copy. Must differ from target."
-    target(string) : "Target name" : "" : "Required teleport_destination in the other room copy, where ghosts draw."
+    landmark(string) : "Source landmark name" : "" : "Required. The closest teleport_destination with this name, inside this room copy. Must differ from target."
+    target(string) : "Target name" : "" : "Required. The closest teleport_destination with this name, in the other room copy, where ghosts draw."
     enabled_on_spawn(choices) : "Armed on spawn" : 1 =
     [
         0 : "Off"
@@ -585,7 +585,7 @@
     = teleport_destination : "Teleporter destination or source landmark"
 [
     origin(origin)
-    name(string) : "Unique destination name" : ""
+    name(string) : "Destination name" : "" : "Required. Can repeat in other groups: a key that names it takes the closest match."
     angles(angles) : "Pitch yaw roll (degrees)" : "0 0 0" : "Only yaw is used; pitch or roll emits a compile warning."
 ]
 

@@ -149,13 +149,14 @@ export const referenceRocketEntity = defineEntity({
             sprite: "smoke_puff/smoke_puff_00.png",
             rate: 60.0,
             lifetime: 1.75,
-            spread: 0.55,
-            velocity: [0.3, 0.15, 0.08],
+            spread: 1.75,
+            velocity: [0.8, 0.4, 0.2],
             buoyancy: 0.03,
             drag: 1.0,
-            // Keep fresh puffs small around the rocket. Older smoke expands behind it.
-            sizeOverLifetime: [0.12, 0.24, 0.38, 1.5, 2.5],
-            opacityOverLifetime: [0.24, 0.3, 0.0],
+            // Small as it leaves the rocket, most of the way to full size a
+            // quarter of a second later, then a slow swell as it fades.
+            sizeOverLifetime: [0.33, 1.6, 2.0, 2.2, 2.3, 2.4, 2.45, 2.5],
+            opacityOverLifetime: [0.9, 0.3, 0.0],
             color: [0.9, 0.9, 0.9],
             spinRate: -1.5,
           },

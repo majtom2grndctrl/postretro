@@ -158,24 +158,43 @@ pub(super) fn capture_command(workspace: &Path, scene_path: &Path) -> Command {
     command
 }
 
-/// Runs a capture child to success. `None` where the machine has no adapter;
-/// any other failure fails the test.
+/// Runs a capture child to success. `None`, with a note, where the machine has
+/// no adapter; a failure there instead under `POSTRETRO_REQUIRE_GPU`, so a pass
+/// that must draw cannot succeed by skipping. Any other failure fails the test.
 #[allow(dead_code)]
-pub(super) fn run_or_skip_without_adapter(mut child: Command) -> Option<Output> {
-    let result = child.output().expect("launch postretro capture");
-    if result.status.success() {
-        return Some(result);
-    }
-    let output = format!(
-        "stdout:\n{}\nstderr:\n{}",
+pub(super) fn run_or_skip_without_adapter(child: Command) -> Option<Output> {
+    let result = output_or_skip_without_adapter(child)?;
+    assert!(
+        result.status.success(),
+        "capture failed\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr),
     );
-    if output.contains("frame capture requires a GPU adapter") {
+    Some(result)
+}
+
+/// As [`run_or_skip_without_adapter`], for a child that may fail for a reason
+/// of its own.
+#[allow(dead_code)]
+pub(super) fn output_or_skip_without_adapter(mut child: Command) -> Option<Output> {
+    let result = child.output().expect("launch postretro capture");
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    if !result.status.success() && stderr.contains("frame capture requires a GPU adapter") {
+        assert!(
+            !gpu_required(),
+            "POSTRETRO_REQUIRE_GPU is set but no GPU adapter is available\n{stderr}"
+        );
         eprintln!("skipping capture: no GPU adapter available");
         return None;
     }
-    panic!("capture failed\n{output}");
+    Some(result)
+}
+
+/// Whether `POSTRETRO_REQUIRE_GPU` demands an adapter, read as the crates' own
+/// GPU harnesses read it: any non-empty value other than `0`.
+#[allow(dead_code)]
+fn gpu_required() -> bool {
+    std::env::var("POSTRETRO_REQUIRE_GPU").is_ok_and(|value| !value.is_empty() && value != "0")
 }
 
 pub(super) fn load_capture_rgba(path: &Path) -> RgbaImage {

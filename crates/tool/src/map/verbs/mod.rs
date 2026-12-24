@@ -10,6 +10,7 @@ pub(crate) mod args;
 mod args_tests;
 #[cfg(test)]
 mod changes_tests;
+mod check;
 pub(crate) mod edit;
 mod found;
 #[cfg(test)]
@@ -19,6 +20,7 @@ mod input;
 pub(crate) mod json;
 mod leaks;
 mod new;
+mod prl_build;
 mod read;
 #[cfg(test)]
 mod refs_tests;
@@ -40,7 +42,7 @@ use crate::map::output::{Failure, Output};
 /// [`edit::EDIT_VERBS`].
 pub(crate) const VERBS: &[&str] = &[
     "ls", "show", "get", "find", "textures", "stats", "measure", "notes", "refs", "diff",
-    "changes", "render", "leaks",
+    "changes", "render", "leaks", "check",
 ];
 
 /// Run one read or edit verb.
@@ -89,6 +91,7 @@ pub(crate) fn execute_with(verb: &str, args: Vec<OsString>, seams: &edit::Seams<
         "changes" => read::changes(&args),
         "render" => render::render(&args),
         "leaks" => leaks::leaks(&args, seams),
+        "check" => check::check(&args, seams),
         _ => Err(Refusal::failure(
             None,
             Failure::Usage(format!("unknown map command `{verb}`")),
@@ -157,6 +160,10 @@ fn spec(verb: &str) -> Spec {
         "leaks" => Spec {
             valued: &["--from", "--prl-build"],
             switches: &["--pointfile"],
+            ..Spec::default()
+        },
+        "check" => Spec {
+            valued: &["--prl-build"],
             ..Spec::default()
         },
         // The file it names does not exist yet: nothing to select in it.

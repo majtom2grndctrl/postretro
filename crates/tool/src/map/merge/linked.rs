@@ -6,7 +6,7 @@
 
 use glam::{DMat3, DMat4, DVec3};
 
-use crate::map::document::{Brush, Document};
+use crate::map::document::{Brush, Document, Entity};
 use crate::map::geometry::{ON_PLANE_EPSILON, Plane};
 use crate::map::scope::LinkSet;
 
@@ -108,6 +108,89 @@ pub(crate) fn still_match(
                 Instance::read(document, members)
                     .is_some_and(|copy| proof.motion.follows(&reference, &copy, order))
             })
+}
+
+/// Whether `group`'s recorded placement scales or shears.
+pub(crate) fn placed_out_of_shape(group: &Entity) -> bool {
+    group
+        .property("_tb_transformation")
+        .and_then(parse_placement)
+        .is_some_and(|placement| Motion::placed(&placement).is_none())
+}
+
+/// Whether `copy` is `reference` scaled or sheared, as the placements
+/// TrenchBroom records say: they carry every point the copy's faces state
+/// onto the plane of a face of the reference with the same texture. Both are
+/// an instance's members, as in [`LinkSet::instances`]. With no brush to
+/// test, the placements' word stands.
+pub(crate) fn is_scaled_copy(document: &Document, reference: &[usize], copy: &[usize]) -> bool {
+    let (Some(reference), Some(copy)) = (
+        Instance::read(document, reference),
+        Instance::read(document, copy),
+    ) else {
+        return false;
+    };
+    let (Some(to), Some(from)) = (reference.placement, copy.placement) else {
+        return false;
+    };
+    let between = to * from.inverse();
+    if copy.layout() != reference.layout()
+        || !between.is_finite()
+        || !is_affine(&between)
+        || Motion::placed(&between).is_some()
+    {
+        return false;
+    }
+    let slack = STATED_EPSILON
+        * DMat3::from_mat4(between)
+            .to_cols_array()
+            .map(f64::abs)
+            .iter()
+            .sum::<f64>()
+            .max(1.0);
+    let carries = |from: &BrushFaces, face: usize, to: &BrushFaces, onto: usize| {
+        from.textures[face] == to.textures[onto]
+            && from.stated[face].iter().all(|&point| {
+                to.planes[onto]
+                    .offset(between.transform_point3(point))
+                    .abs()
+                    <= slack
+            })
+    };
+    let brushes = |instance: &Instance<'_>| instance.brushes.iter().flatten().count();
+    let mut pairs = reference
+        .brushes
+        .iter()
+        .flatten()
+        .zip(copy.brushes.iter().flatten());
+    brushes(&reference) == brushes(&copy)
+        && pairs.all(|(to, from)| {
+            pair_faces(to.planes.len(), from.planes.len(), |onto, face| {
+                carries(from, face, to, onto)
+            })
+            .is_some()
+        })
+}
+
+fn is_affine(placement: &DMat4) -> bool {
+    placement.row(3).abs_diff_eq(glam::DVec4::W, NORMAL_EPSILON)
+}
+
+/// For each of `expected` faces, a face among `held` that `carries` takes
+/// onto it, none twice; `None` when some face finds none.
+fn pair_faces(
+    expected: usize,
+    held: usize,
+    carries: impl Fn(usize, usize) -> bool,
+) -> Option<Vec<usize>> {
+    let mut taken = vec![false; held];
+    (0..expected)
+        .map(|face| {
+            let found = (0..held).find(|&from| !taken[from] && carries(face, from))?;
+            taken[found] = true;
+            Some(found)
+        })
+        .collect()
 }
 
 struct Instance<'a> {
@@ -268,6 +351,13 @@ impl Motion {
         })
     }
 
+    /// The motion `placement` states, `None` where it scales or shears.
+    fn placed(placement: &DMat4) -> Option<Self> {
+        is_affine(placement)
+            .then(|| Self::rigid(DMat3::from_mat4(*placement), placement.w_axis.truncate()))
+            .flatten()
+    }
+
     /// Whether face `from` of `copy` lands on face `to` of `reference`, with
     /// its texture: plane on plane, or the points it states on those the
     /// other states.
@@ -316,17 +406,10 @@ impl Motion {
     /// The face correspondence under this motion, or `None` when some face
     /// of the reference has no face of the copy on it with its texture.
     fn face_order(&self, reference: &Instance, copy: &Instance) -> Option<FaceOrder> {
-        let brush_order = |expected: &BrushFaces, brush: &BrushFaces| -> Option<Vec<usize>> {
-            let mut taken = vec![false; brush.planes.len()];
-            (0..expected.planes.len())
-                .map(|face| {
-                    let found = (0..brush.planes.len()).find(|&candidate| {
-                        !taken[candidate] && self.carries(brush, candidate, expected, face)
-                    })?;
-                    taken[found] = true;
-                    Some(found)
-                })
-                .collect()
+        let brush_order = |expected: &BrushFaces, brush: &BrushFaces| {
+            pair_faces(expected.planes.len(), brush.planes.len(), |onto, face| {
+                self.carries(brush, face, expected, onto)
+            })
         };
         reference
             .brushes
@@ -376,11 +459,7 @@ impl Motion {
 
 /// The motion the two groups' `_tb_transformation` keys record.
 fn recorded_motion(reference: &Instance, copy: &Instance) -> Option<Motion> {
-    let between = reference.placement? * copy.placement?.inverse();
-    let affine = between.row(3).abs_diff_eq(glam::DVec4::W, NORMAL_EPSILON);
-    affine
-        .then(|| Motion::rigid(DMat3::from_mat4(between), between.w_axis.truncate()))
-        .flatten()
+    Motion::placed(&(reference.placement? * copy.placement?.inverse()))
 }
 
 /// Motions solved from one brush: the first of the reference with three

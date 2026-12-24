@@ -43,14 +43,14 @@ mod light;
 #[cfg(test)]
 mod light_tests;
 #[cfg(test)]
-mod link_fixture;
+pub(in crate::map::verbs) mod link_fixture;
 mod linked;
 mod linked_exact;
 mod linked_facing;
 #[cfg(test)]
 mod linked_facing_tests;
 #[cfg(test)]
-mod linked_inner_tests;
+pub(in crate::map::verbs) mod linked_inner_tests;
 mod linked_keys;
 mod linked_proof;
 mod linked_sync;
@@ -60,7 +60,7 @@ mod linked_tests;
 mod lock_tests;
 mod moves;
 #[cfg(test)]
-mod moves_tests;
+pub(in crate::map::verbs) mod moves_tests;
 mod names;
 mod new_face_report;
 #[cfg(test)]
@@ -124,6 +124,7 @@ use crate::map::view::ObjectId;
 
 use chain::{Chain, How};
 pub(in crate::map::verbs) use face::COMMANDS as FACE_COMMANDS;
+pub(in crate::map::verbs) use linked::Links;
 use opening::{Map, Opening, open};
 use session::{Notes, Session};
 pub(crate) use written::record_write;

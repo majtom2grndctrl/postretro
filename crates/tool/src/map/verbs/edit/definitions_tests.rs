@@ -347,10 +347,11 @@ fn a_project_class_is_carried_into_every_linked_copy() {
     assert!(proves(&engine(&after)), "{after}");
 }
 
-/// Whether copies differ is unknown while the class they hold is unread, so
-/// the refusal says so and parts nothing: the repaired FGD proves them.
+/// Whether turned copies differ is unknown while no FGD in force declares a
+/// class they hold, so the refusal says that first: the repaired FGD proves
+/// them with no copy parted.
 #[test]
-fn a_link_that_holds_an_unread_class_says_so() {
+fn a_link_that_holds_an_undeclared_class_says_so() {
     let before = rooms(
         &[plain([0.0; 3], [64.0, 32.0, 16.0])],
         &[("player_spawn", "16 8 40")],
@@ -363,10 +364,14 @@ fn a_link_that_holds_an_unread_class_says_so() {
     let broken = HERO.replacen("base(", "base(Gone, ", 1);
     assert_ne!(broken, HERO);
     defining(&bench, &[("game.fgd", &broken)]);
-    let says = ["link:room", "game.fgd: line 1: ", "`Gone`", "repair that"];
+    let says = [
+        "link:room",
+        "game.fgd: line 1: ",
+        "`Gone`",
+        "declare it",
+        "`unlink 'group#2'`",
+    ];
     refuses(&bench, "push", &push, &says);
-    let output = bench.run("push", &push);
-    assert!(!output.stderr.contains("unlink"), "{}", output.stderr);
 
     defining(&bench, &[("game.fgd", HERO)]);
     ok(&bench.run("push", &push));

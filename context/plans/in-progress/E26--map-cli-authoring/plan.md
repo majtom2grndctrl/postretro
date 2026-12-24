@@ -43,6 +43,10 @@ The brief's two open questions belong to phase 4. Settled here, each inside a De
 - **An empty `group`** goes in the default layer or `--into`. `layer` takes no selection; `put --into layer:<name>` fills it.
 - **`check` counts a value of spaces only as blank.** The engine looks such a name up and finds nothing, which is the same dead entity.
 - **`check` over a folder** runs the compiler once a map, one after another. A map that does not parse ends the run, exit 2, as the other directory verbs do.
+- **A `kinematic_waypoint` past the walls is no leak to `check`.** A sliding door's far end is often out of sight; seven dev maps would fail for it. `leaks` still reports it, as the build does.
+- **`check` with no compiler to ask** prints the tool's own findings and exits 2, as does a map saved while the compiler read it.
+- **A value off a `choices` list is no finding**: the brief's table has no row for it, and an edit warns when it writes one.
+- **A plane that adds no face to a closed brush is no finding.** The solid is what the author drew.
 - **`@<name>:<face>`**, as in `push @plate:+z 16`, names that face of each brush the name holds. The brief's grammar has `@<name>` and `@<name>/<term>` only; without this a recipe names a brush's face by coordinates it was meant to free the author from.
 - **What several lines say alike is said once**, with the lines it holds for: `lines 1, 2, 3 and 97 more: …`.
 - **A line a shell would act on is malformed**: an unquoted `$`, backtick, `;`, `&`, `|`, `<`, `>` or parenthesis. A recipe has no shell, and taking them as text would hide a heredoc that expanded some and not others.
@@ -111,14 +115,14 @@ Rows number the brief's bullets in order under each heading. Proof names are pla
 | Maps 3 — Valve before Standard in both configs | `game_configs_list_valve_first` | achievable as stated | pass |
 | Maps 4 — faceless map's format | `first_brush_takes_the_header_then_mapversion_then_valve` | achievable as stated | pass |
 | Maps 5 — container verbs write what TrenchBroom writes | `container_verbs_write_trenchbrooms_keys_in_order`, against text derived from TrenchBroom's serializer | achievable as stated; the editor itself is Manual 1 | pass |
-| Maps 6 — light and mover report | `an_edit_that_moves_a_light_to_another_mover_reports_it`; one parity test against the compiler's parse | achievable as stated; its `check` clause at phase 3, its last sentence at phase 4 | pass; `check` clause at phase 3 |
+| Maps 6 — light and mover report | `an_edit_that_moves_a_light_to_another_mover_reports_it`, `lamps_beside_a_door_in_its_own_group_give_no_finding`; one parity test against the compiler's parse | achievable as stated; its `check` clause at phase 3, its last sentence at phase 4 | pass |
 | Maps 7 — empty group fills and clones | `an_empty_group_fills_through_into` | achievable as stated | pass |
 | Maps 8 — a brush of a door brings the door | `one_brush_of_an_entity_brings_it_whole` | achievable as stated | pass |
 | Maps 9 — linked instances and container verbs | `container_verbs_refuse_inside_a_linked_copy` | achievable as stated | pass |
 | Maps 10 — locked regions | `container_verbs_keep_locks` | achievable as stated | pass |
 | Maps 11 — `clone --linked`, inner groups (MA-2) | `clone_linked_copies_follow_each_other`, `inner_groups_follow_their_outer_link`, `clone_linked_refuses_part_of_a_wider_link` | achievable as stated | pass |
 | Maps 12 — `unlink` | `unlink_parts_the_selected_copies`, `unlink_lands_in_every_outer_copy`, on fixtures that hold what Separate and Duplicate write | achievable as stated | pass |
-| Maps 13 — a snapped 45° copy | `a_copy_trenchbroom_turned_still_takes_edits` | achievable as stated; its `check` clause at phase 3 | pass; `check` clause at phase 3 |
+| Maps 13 — a snapped 45° copy | `a_copy_trenchbroom_turned_still_takes_edits`, `true_copies_give_no_finding_and_are_counted`, `a_copy_a_point_moved_in_has_changed` | achievable as stated; its `check` clause at phase 3 | pass |
 | Maps 14 — containers and `members:` | `container_terms_select_the_container` | achievable as stated | pass |
 | Maps 15 — several descriptors | `descriptors_select_all_they_name` | achievable as stated | pass |
 | Maps 16 — `group:` beside `in:` | `a_group_term_beside_a_region_matches_by_members` | achievable as stated | pass |
@@ -135,10 +139,10 @@ Rows number the brief's bullets in order under each heading. Proof names are pla
 | Apply 9 — 200 lines on two maps | `#[ignore]` measurement, `--release` | measure and report | dev map 1.0 s against 48 s singly; stress fixture 29 s against about 14 minutes; peaks alike (§Speed of a recipe) |
 | Check 1 — project FGD | `a_project_class_has_its_own_keys_and_facing` | achievable as stated | pass |
 | Check 2 — redeclared class; broken FGD | `the_last_declaration_wins`, `an_unreadable_definition_file_warns` | achievable as stated | pass |
-| Check 3 — one fixture a rule | `each_check_rule_reports_at_its_severity`, over every rule id | achievable as stated |  |
-| Check 4 — the dev maps' errors | `#[ignore]` `dev_map_errors_are_the_listed_faults` | achievable as stated; run by hand in task 14 |  |
-| Check 5 — exit statuses, folders | `check_exits_by_its_worst_finding` | achievable as stated |  |
-| Check 6 — the compiler's findings | `tests/map_check.rs`, against a built `prl-build` | achievable as stated |  |
+| Check 3 — one fixture a rule | `each_check_rule_reports_at_its_severity`, over every rule id; `a_healthy_map_has_no_finding` for what each permits | achievable as stated | pass |
+| Check 4 — the dev maps' errors | `#[ignore]` `dev_map_errors_are_the_listed_faults` | achievable as stated; run by hand in task 14 | pass: 4 errors in 3 of 88 maps, each a real fault |
+| Check 5 — exit statuses, folders | `check_exits_by_its_worst_finding`, `a_directory_names_the_map_of_each_finding_and_a_broken_map_ends_the_run` | achievable as stated | pass |
+| Check 6 — the compiler's findings | `tests/map_check.rs`, against a built `prl-build` | achievable as stated | pass |
 | Check 7 — guide and template name `check` | `the_guide_and_template_end_on_check` | achievable as stated |  |
 | Prefabs 1–20 | — | phase 4, not planned here |  |
 | Surface 1 — no compiler, level-format or engine file | `git diff --name-only` against the merge base, at each phase's gate | achievable as stated | pass at phases 1 and 2 |
@@ -171,6 +175,6 @@ The integrating executor owns shared contracts, Cargo runs across tasks, commits
 | 11 | Apply 9 in full, phase 2 docs, preflight and the review loop. Surface 1–3. | worker, then integrating executor | 10 | done (§Phase 2 review). Preflight passes at `0345dd300`: format, clippy, release checks, crate graph, reducers, and the tests of the crates this phase can reach, 1,384 passed. Nothing outside `crates/tool`, `context` and `docs` changed since phase 1's full gate, so the engine crates' tests wait for the gate at task 15. After the fixes `postretro-cli` passes 1,280 tests in 10 binaries, clippy clean. |
 | | **Phase 3** | | | |
 | 12 | Project definitions: files merged before `resolve`, the last declaration wins, a warning for a file that does not read, every consumer moved off the static. Check 1, 2. | worker | 11 | done, in `map/fgd/{mod,reader,merge,value,definitions}.rs` and `edit/definitions_tests.rs`. One `Definitions` a run, shared by every recipe line and read once. Beyond the rows: `a_project_class_is_carried_into_every_linked_copy`, `a_default_pivot_measures_a_project_classs_box`, `a_point_and_a_brush_class_of_one_name_each_check_their_own`. Package tests 1,296 passed. |
-| 13 | `check`: the tool's own rules, severities, folders, exit statuses, `--json`, linked groups in `ls`. Check 3, 5; the `check` clauses of Maps 6 and 13. | worker | 12 | |
-| 14 | `check` and the compiler: refusal, leaks, warnings once each with a count, which to leave out, descriptors from its words; the dev map list, each entry confirmed. Check 4, 6. | worker | 13 | |
+| 13 | `check`: the tool's own rules, severities, folders, exit statuses, `--json`, linked groups in `ls`. Check 3, 5; the `check` clauses of Maps 6 and 13. | worker | 12 | done, in `verbs/check/`, a file a rule family; the rules are one list in `finding.rs`, so a rule with no fixture or no line in the help fails a test. A 69,066-brush map takes 1.9 s without the compiler. |
+| 14 | `check` and the compiler: refusal, leaks, warnings once each with a count, which to leave out, descriptors from its words; the dev map list, each entry confirmed. Check 4, 6. | worker | 13 | done, in `verbs/check/compiler.rs`, with the runner `leaks` and `check` share in `verbs/prl_build.rs`. On merge, a class no FGD declares in a turned linked copy stopped counting as a changed copy, in `check` and in the edit verbs' refusal. The 88 dev maps take 65 s. Package tests 1,334 passed. |
 | 15 | Phase 3 docs, the `AGENTS.md` template, preflight and the review loop, the full gate. Check 7; Surface 1–3. Then the bundle for the trial. | worker, then integrating executor | 14 | |

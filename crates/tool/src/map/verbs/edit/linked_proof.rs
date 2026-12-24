@@ -13,7 +13,9 @@ use crate::map::document::{Document, Entity};
 use crate::map::edit::facing::{self, carried_origin};
 use crate::map::edit::ops::parse_vector;
 use crate::map::fgd::{ClassUse, Definitions};
-use crate::map::merge::linked::{Motion, match_instances_where};
+use crate::map::merge::linked::{
+    Motion, is_scaled_copy, match_instances_where, placed_out_of_shape,
+};
 use crate::map::scope::LinkSet;
 use crate::map::view::containers::{GROUP_CLASS, GROUP_KEY, ID_KEY, parse_id};
 
@@ -28,60 +30,106 @@ pub(super) fn prove(
     definitions: &Definitions,
 ) -> Result<Proof, String> {
     let instances: Vec<&Instance> = link.instances.iter().collect();
-    copies(document, link, &instances, definitions).ok_or_else(|| {
-        let link_id = link.id.clone();
-        match unread(document, &instances, definitions) {
-            Some(why) => Blocked::UnreadClass { link: link_id, why },
+    let strict = Undeclared::Fails;
+    copies(document, link, &instances, definitions, strict).ok_or_else(|| {
+        let id = link.id.clone();
+        let differ = odd(document, link, definitions, Undeclared::Passes);
+        let why = if differ.is_empty() {
+            undeclared(document, link, definitions)
+        } else {
+            None
+        };
+        match why {
+            Some(why) => Blocked::UnknownClass {
+                link: id,
+                why,
+                odd: names(&odd(document, link, definitions, strict)),
+            },
             None => Blocked::UnprovedLink {
-                link: link_id,
-                odd: differing(document, link, definitions).join(" "),
+                link: id,
+                odd: names(&differ),
             },
         }
         .to_string()
     })
 }
 
-/// Of the point classes `instances` hold, that no FGD in force declares the
-/// first a definition left out may declare, and which that is. Until it is
-/// read, whether the copies differ is unknown.
-fn unread(
-    document: &Document,
-    instances: &[&Instance],
-    definitions: &Definitions,
-) -> Option<String> {
-    instances
+/// What a proof makes of a point entity of a class no FGD in force declares,
+/// in a copy turned or flipped against the other: where it belongs there is
+/// unknown.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Undeclared {
+    /// Not proved in place, as an edit needs.
+    Fails,
+    /// No difference anyone can point at.
+    Passes,
+}
+
+/// The first point class in `link` that no FGD in force declares, and what
+/// was left out that may declare it.
+fn undeclared(document: &Document, link: &Link, definitions: &Definitions) -> Option<String> {
+    link.instances
         .iter()
         .flat_map(|instance| &instance.members)
         .map(|&member| &document.entities[member])
         .filter(|entity| entity.brushes.is_empty() && entity.classname() != GROUP_CLASS)
         .map(|entity| definitions.of_entity(entity))
-        .find(|class| class.found.is_none() && !class.unread().is_empty())
+        .find(|class| class.found.is_none())
         .map(|class| class.undeclared_since())
 }
 
-/// The instances of `link` outside its largest set of copies, the first such
-/// set where several are as large.
-fn differing(document: &Document, link: &Link, definitions: &Definitions) -> Vec<String> {
+fn names(odd: &[Odd<'_>]) -> String {
+    let names: Vec<&str> = odd.iter().map(|odd| odd.instance.name.as_str()).collect();
+    names.join(" ")
+}
+
+/// An instance that is no copy of the most of its link.
+pub(super) struct Odd<'l> {
+    pub(super) instance: &'l Instance,
+    /// It is one of them scaled or sheared, and otherwise a copy.
+    pub(super) scaled: bool,
+}
+
+/// The instances of `link` outside its largest set of copies, in file order.
+/// Of sets as large, the one kept is the first that no scale or shear placed,
+/// so the scaled copy of a pair is the odd one whichever comes first.
+pub(super) fn odd<'l>(
+    document: &Document,
+    link: &'l Link,
+    definitions: &Definitions,
+    unknown: Undeclared,
+) -> Vec<Odd<'l>> {
     let mut alike: Vec<Vec<&Instance>> = Vec::new();
     for instance in &link.instances {
-        let set = alike
-            .iter_mut()
-            .find(|set| copies(document, link, &[set[0], instance], definitions).is_some());
+        let set = alike.iter_mut().find(|set| {
+            copies(document, link, &[set[0], instance], definitions, unknown).is_some()
+        });
         match set {
             Some(set) => set.push(instance),
             None => alike.push(vec![instance]),
         }
     }
+    let rank = |set: &[&Instance]| {
+        let group = &document.entities[set[0].members[0]];
+        (set.len(), !placed_out_of_shape(group))
+    };
     let mut largest = 0;
     for set in 1..alike.len() {
-        if alike[set].len() > alike[largest].len() {
+        if rank(&alike[set]) > rank(&alike[largest]) {
             largest = set;
         }
     }
-    alike.remove(largest);
-    let mut odd: Vec<&Instance> = alike.into_iter().flatten().collect();
-    odd.sort_unstable_by_key(|instance| instance.group);
-    odd.iter().map(|instance| instance.name.clone()).collect()
+    let kept = alike.remove(largest)[0];
+    let mut odd: Vec<Odd> = alike
+        .into_iter()
+        .flatten()
+        .map(|instance| Odd {
+            instance,
+            scaled: is_scaled_copy(document, &kept.members, &instance.members),
+        })
+        .collect();
+    odd.sort_unstable_by_key(|odd| odd.instance.group);
+    odd
 }
 
 /// Proof that `instances` of `link` are copies of the first of them.
@@ -90,6 +138,7 @@ fn copies(
     link: &Link,
     instances: &[&Instance],
     definitions: &Definitions,
+    unknown: Undeclared,
 ) -> Option<Proof> {
     let set = LinkSet {
         link_id: link.id.clone(),
@@ -118,6 +167,7 @@ fn copies(
                     &document.entities[original],
                     brushless,
                     definitions,
+                    unknown,
                 )
             })
     };
@@ -151,6 +201,7 @@ fn carries(
     original: &Entity,
     brushless: bool,
     definitions: &Definitions,
+    unknown: Undeclared,
 ) -> bool {
     if copy.classname() != original.classname() {
         return false;
@@ -165,13 +216,14 @@ fn carries(
             .unwrap_or(DVec3::ZERO)
     };
     let class = definitions.of_entity(copy);
+    let passes = class.found.is_none() && unknown == Undeclared::Passes;
     let Some(carried) = carried_origin(motion, &class, origin(copy)) else {
-        return false;
+        return passes;
     };
     if (carried - origin(original)).abs().max_element() > ORIGIN_EPSILON {
         return false;
     }
-    !brushless || faces_alike(motion, &class, copy, original)
+    !brushless || passes || faces_alike(motion, &class, copy, original)
 }
 
 /// Whether `motion` turns `copy`'s facing onto `original`'s. A facing key

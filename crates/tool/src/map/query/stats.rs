@@ -9,24 +9,31 @@ use postretro_level_format::fog_volumes::MAX_FOG_VOLUMES;
 use super::ls::class_counts;
 use crate::map::index::Index;
 use crate::map::verbs::json::{Fields, Json};
+use crate::map::view::View;
 
 /// Classes the engine counts against its fog cap, together.
 const FOG_CLASSES: [&str; 3] = ["fog_volume", "fog_lamp", "fog_tube"];
 const REFLECTION_CLASS: &str = "reflection_volume";
 
+/// The entities (view indices) the engine counts against its fog cap, in
+/// file order.
+pub(crate) fn fog_volumes(view: &View<'_>) -> Vec<usize> {
+    (0..view.entities.len())
+        .filter(|&entity| FOG_CLASSES.contains(&view.entity(entity).classname()))
+        .collect()
+}
+
 pub(crate) fn stats(index: &Index<'_>) -> Fields {
     let view = &index.view;
-    let count = |classes: &[&str]| {
-        (0..view.entities.len())
-            .filter(|&entity| classes.contains(&view.entity(entity).classname()))
-            .count()
-    };
-    let fog = count(&FOG_CLASSES);
+    let reflections = (0..view.entities.len())
+        .filter(|&entity| view.entity(entity).classname() == REFLECTION_CLASS)
+        .count();
+    let fog = fog_volumes(view).len();
     Fields::new()
         .with("brushes", view.brushes.len())
         .with("faces", view.faces.len())
         .with("entities", class_counts(index))
-        .with("reflection_volumes", count(&[REFLECTION_CLASS]))
+        .with("reflection_volumes", reflections)
         .with(
             "fog_volumes",
             Fields::new()

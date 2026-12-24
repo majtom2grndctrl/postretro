@@ -139,6 +139,13 @@ fn case(reason: &Blocked) -> Option<Case> {
             vec!["light@8,8,8", "light=200"],
             Past::Unlink,
         ),
+        // `a_link_that_holds_an_undeclared_class_says_so` walks the other way.
+        Blocked::UnknownClass { .. } => (
+            pair(quarter()).replace("\"light\"", "\"misc_thing\""),
+            "push",
+            vec!["brush[0,0,0..64,32,16]:+x", "16"],
+            Past::Unlink,
+        ),
         Blocked::OffAxes { .. } => (
             pair(thirty()),
             "clip",
@@ -238,9 +245,6 @@ fn case(reason: &Blocked) -> Option<Case> {
             vec!["label:loose", "--into", "group#3"],
             Past::Unlink,
         ),
-        // The way past is a repaired FGD:
-        // `a_link_that_holds_an_unread_class_says_so` walks it.
-        Blocked::UnreadClass { .. } => return None,
         // No verb is known to do this: the run checks its own result.
         // `an_edit_that_parts_a_link_names_the_copy_to_unlink` covers it.
         Blocked::PartsLink { .. } => return None,

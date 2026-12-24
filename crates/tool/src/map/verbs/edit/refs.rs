@@ -17,33 +17,16 @@ use super::{Notes, Session};
 use crate::map::document::{Document, Entity, NodeId};
 use crate::map::edit::report::objects;
 use crate::map::index::Index;
-use crate::map::meta::{NAME_KEY, NOTE_CLASS};
-use crate::map::query::refs::{holds_token, script_matches, scripts_for};
+use crate::map::query::refs::{
+    carries, holds_token, is_reference, name, script_matches, scripts_for, tags,
+};
 use crate::map::verbs::json::Json;
-
-const TAGS_KEY: &str = "_tags";
 
 /// A token one entity lost: renamed to `new`, or dropped.
 struct Change {
     entity: NodeId,
     old: String,
     new: Option<String>,
-}
-
-fn tags(entity: &Entity) -> Vec<&str> {
-    entity
-        .property(TAGS_KEY)
-        .map(|value| value.split(' ').filter(|token| !token.is_empty()).collect())
-        .unwrap_or_default()
-}
-
-fn name(entity: &Entity) -> Option<&str> {
-    entity.property(NAME_KEY).filter(|name| !name.is_empty())
-}
-
-/// Whether `entity` answers to `token` by name or by tag.
-fn carries(entity: &Entity, token: &str) -> bool {
-    name(entity) == Some(token) || tags(entity).contains(&token)
 }
 
 /// Every name and tag each entity of `before` no longer carries in
@@ -133,18 +116,6 @@ fn carriers(document: &Document, token: &str) -> BTreeSet<NodeId> {
 fn carrier<'d>(document: &'d Document, token: &str) -> Option<&'d Entity> {
     let mut entities = document.entities.iter();
     entities.find(|entity| carries(entity, token))
-}
-
-/// Whether a match is a reference the guard counts, or text it only lists:
-/// `classname`, TrenchBroom's `_tb_*` keys, a `label`, a note's `text`, and
-/// an entity's own `name` and `_tags` (those are what the guard tracks).
-fn is_reference(entity: &Entity, key: &str) -> bool {
-    !(key == "classname"
-        || key.starts_with("_tb_")
-        || key == "label"
-        || key == NAME_KEY
-        || key == TAGS_KEY
-        || entity.classname() == NOTE_CLASS && key == "text")
 }
 
 /// The token `value` holds `old` as, replaced by `new`.

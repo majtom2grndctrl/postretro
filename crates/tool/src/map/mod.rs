@@ -122,6 +122,7 @@ USAGE:
   postretro map merge-brushes <file.map> [--check] [--linked-groups] [--json]
   postretro map leaks <file.map> [--from x,y,z]… [--pointfile]
       [--prl-build <path>] [--json]
+  postretro map check <file.map or directory> [--prl-build <path>] [--json]
   postretro map --agent-guide     print the guide for agents and scripts
   An option takes its value apart or joined: --origin -320,320,24 and
   --origin=-320,320,24 are one.
@@ -144,6 +145,9 @@ skipping TrenchBroom's autosave/ folders):
   leaks     where the outside reaches into a map: each entity or --from
             point it reaches, with its path out (runs prl-build; exit 1 on
             a leak; --pointfile writes <map>.pts)
+  check     what is wrong with a map before it is handed back: faults the
+            compiler lets pass, and the compiler's own refusal, leaks and
+            warnings (runs prl-build; exit 1 on an error)
   Every object prints a descriptor that selects it again. Run
   `postretro map <command> --help` for a command's selection terms.
 
@@ -222,13 +226,15 @@ read-only file is refused. Save and close the map in TrenchBroom
 first, and reopen it after: TrenchBroom does not reload a file changed on disk.
 An edit reads the postretro.toml above the map, when there is one, for the
 alignment a new face takes (`postretro map brush --help`), and new for the
-game its header names; a read command does not.
+game its header names. Of the read commands, check reads it for the
+project's own FGDs, and refs for where the scripts lie.
 
 EXIT STATUS:
   0  done, or --check found nothing to change
   1  refused (nothing matches, a selection names more than one object
      where one is needed, a path step or in: names several groups or
-     regions, or get's key is missing), or --check found changes. An edit
+     regions, or get's key is missing), leaks found a leak, check found an
+     error, or --check found changes. An edit
      also refuses for a locked region, a map reference a rename or removal
      would leave, a light the compiler would refuse, a linked group that
      cannot be edited alike, a vertex taken off the grid, a copy that

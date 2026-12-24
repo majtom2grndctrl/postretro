@@ -65,10 +65,71 @@ EXIT STATUS:
      compiler rejects (its message follows), a map saved while the
      compiler read it, or a report from a prl-build of another SDK";
 
+const CHECK: &str = "\
+Report what is wrong with a map, or every map under a directory, before it is
+handed back: the tool's own findings, and what the compiler says of the map in
+its leak-only mode. Each finding prints its rule, the descriptors of the
+objects it holds for, what is wrong, and what mends it. Run it last, once a
+map is built; an edit never runs it.
+
+ERRORS (the build fails, or what is placed is lost or does nothing):
+  rejected            the compiler rejects the map; its message follows
+  leak                the void outside the map reaches an entity
+  not-solid           a brush is no closed convex solid
+  value               a value its key's type does not take
+  needed-key          the engine needs a key the compiler does not ask for:
+                      archetype and count on entity_spawner, model on
+                      prop_mesh, weapon on projectile_trap; or a player_spawn
+                      has a blank entity_class
+  missing-texture     no PNG for a texture on a brush the build draws
+  fog-cap             more fog volumes than the engine takes
+  shared-id           groups or layers with one _tb_id
+
+WARNINGS (probably a mistake):
+  unknown-class       no FGD declares the class
+  unknown-key         the class declares no such key
+  dangling-reference  a key names an object, and nothing has that name or tag
+  buried-light        a light inside a brush
+  changed-copy        a linked copy no longer matches the others
+  scaled-copy         a linked copy is scaled or sheared
+  dropped-key         TrenchBroom drops a key from a group or layer
+  dropped-container   TrenchBroom drops a group or layer
+  leaks-untested      nothing in the map could be tested for leaks
+  unread-definitions  an FGD the project lists does not read
+  compiler-warning    a warning of the compiler's, once with a count
+
+A map under a postretro.toml is read with the FGDs its [trenchbroom]
+definitions lists. An archetype, weapon or model is not looked up. Lighting,
+the texture bake and scripts are not tested: only a full build finds their
+errors.
+
+USAGE:
+  postretro map check <map or directory> [--prl-build <path>] [--json]
+
+OPTIONS:
+  --prl-build <path>
+             the compiler to run (default: prl-build beside this tool)
+  --json     print one JSON object on stdout: findings (file, rule, severity,
+             objects, count, message), maps (each with its counts and
+             leaks_tested), and error when the compiler could not be asked
+  -h, --help print this help
+
+Writes nothing. A directory runs the compiler on one map at a time.
+
+EXIT STATUS:
+  0  no finding, or warnings alone
+  1  an error; or refused: a postretro.toml above the map does not read
+  2  bad arguments, or a map that cannot be read, which ends the run; or the
+     compiler could not be asked: no prl-build, one from another SDK, or a
+     map saved while it read it. The tool's own findings still print";
+
 /// The help text for one read verb, empty for a name that is none.
 pub(super) fn verb(name: &str) -> String {
     if name == "leaks" {
         return LEAKS.to_string();
+    }
+    if name == "check" {
+        return CHECK.to_string();
     }
     let (usage, about, takes_selection) = match name {
         "ls" => (

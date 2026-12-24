@@ -60,10 +60,12 @@ reasons! {
         "the instances of `link:{link}` are not proved copies of each other, so an edit cannot \
          reach each one alike; `unlink {odd}` first, which parts what differs and changes nothing \
          it holds",
-    /// Instances holding a class whose declaration the tool cannot read.
-    UnreadClass { link, why } =>
+    /// Turned instances that differ in nothing but hold a class whose place
+    /// in them is unknown. `odd` holds all but one.
+    UnknownClass { link, why, odd } =>
         "whether the instances of `link:{link}` are copies of each other hangs on a class the tool \
-         cannot read: {why}; repair that definition first",
+         does not know: {why}; declare it in an FGD that `[trenchbroom] definitions` in \
+         `postretro.toml` lists, or `unlink {odd}` first, which parts copies that may be alike",
     /// An edit after which the instances would no longer be copies.
     PartsLink { link, copy } =>
         "the edit would leave the instances of `link:{link}` no longer copies of each other, and \

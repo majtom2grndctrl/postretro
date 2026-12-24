@@ -83,8 +83,8 @@ directory for `postretro.toml`, the way cargo finds `Cargo.toml`. Pass
 --project <dir> or --manifest <path> to name one instead. A command that works
 on one file needs no project: solve-weapon-mount, prl-sections,
 generate-camera-route and map. A map edit still reads the postretro.toml
-above the map, when there is one, for the alignment a new face takes, and
-map new for the game the map is made for.
+above the map, when there is one, for the alignment a new face takes, map new
+for the game the map is made for, and map check for the project's own FGDs.
 
 The engine-owned trees (core/, sdk/, docs/, tools/) are a separate lookup that
 never consults the project: they resolve under the install root, which defaults
@@ -146,8 +146,9 @@ COMMANDS:
   map                  Read, check, edit and create TrenchBroom .map files;
                        needs no project. Read, writing no map: ls, find,
                        show, get, textures, stats, measure, notes, refs,
-                       diff, changes, render, and leaks, which finds where
-                       the void outside a map reaches into it. Write an
+                       diff, changes, render, leaks, which finds where the
+                       void outside a map reaches into it, and check, which
+                       reports a map's faults before it is handed back. Write an
                        empty map: new. Edit one map in place: set, unset,
                        add, remove, move, rotate, mirror, clone, group,
                        layer, put, ungroup, unlink, retexture, face set,

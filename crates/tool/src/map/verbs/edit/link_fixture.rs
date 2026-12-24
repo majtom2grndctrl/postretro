@@ -25,13 +25,13 @@ pub(super) const SIZE: u32 = 64;
 
 /// Where an instance stands against the first.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Placed {
+pub(in crate::map::verbs) struct Placed {
     linear: DMat3,
     shift: DVec3,
 }
 
 /// Where the first instance stands.
-pub(super) fn still() -> Placed {
+pub(in crate::map::verbs) fn still() -> Placed {
     Placed {
         linear: DMat3::IDENTITY,
         shift: DVec3::ZERO,
@@ -39,7 +39,7 @@ pub(super) fn still() -> Placed {
 }
 
 /// A quarter turn about z, then 512 along x.
-pub(super) fn quarter() -> Placed {
+pub(in crate::map::verbs) fn quarter() -> Placed {
     Placed {
         linear: DMat3::from_cols(DVec3::Y, DVec3::NEG_X, DVec3::Z),
         shift: DVec3::new(512.0, 0.0, 0.0),
@@ -47,7 +47,7 @@ pub(super) fn quarter() -> Placed {
 }
 
 /// Mirrored across x, then 512 back along it.
-pub(super) fn mirror() -> Placed {
+pub(in crate::map::verbs) fn mirror() -> Placed {
     Placed {
         linear: DMat3::from_diagonal(DVec3::new(-1.0, 1.0, 1.0)),
         shift: DVec3::new(-512.0, 0.0, 0.0),
@@ -55,7 +55,7 @@ pub(super) fn mirror() -> Placed {
 }
 
 /// `degrees` about z, then `shift`.
-pub(super) fn turned(degrees: f64, shift: DVec3) -> Placed {
+pub(in crate::map::verbs) fn turned(degrees: f64, shift: DVec3) -> Placed {
     Placed {
         linear: DMat3::from_rotation_z(degrees.to_radians()),
         shift,
@@ -63,7 +63,7 @@ pub(super) fn turned(degrees: f64, shift: DVec3) -> Placed {
 }
 
 /// `linear` about `pivot`.
-pub(super) fn about(linear: DMat3, pivot: DVec3) -> Placed {
+pub(in crate::map::verbs) fn about(linear: DMat3, pivot: DVec3) -> Placed {
     Placed {
         linear,
         shift: pivot - linear * pivot,
@@ -245,7 +245,7 @@ pub(super) const TEXTURES: [&str; 5] = ["kit/a", "kit/b", "kit/c", "kit/d", "kit
 /// each of `points`, a class and an origin; one more instance stands at each
 /// of `placements`. Entities `1..` are the instances in order, each group
 /// followed by its point entities; `after` follows.
-pub(super) fn rooms(
+pub(in crate::map::verbs) fn rooms(
     brushes: &[String],
     points: &[(&str, &str)],
     placements: &[Placed],

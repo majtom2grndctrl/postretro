@@ -177,7 +177,7 @@ fn copies_that_hold_a_member_in_different_groups_are_no_copies() {
 /// A box TrenchBroom drew, its faces stated by points one unit apart, and
 /// the same turned 45 degrees about a point 577 units away: the corner the
 /// turn lands 0.0009 from a whole number snaps to it and tilts its faces.
-pub(super) fn turned_far() -> String {
+pub(in crate::map::verbs) fn turned_far() -> String {
     let pivot = DVec3::new(-408.0, -408.0, 0.0);
     let placed = about(DMat3::from_rotation_z(45f64.to_radians()), pivot);
     rooms(

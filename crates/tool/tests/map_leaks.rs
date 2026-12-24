@@ -6,91 +6,15 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
-use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Value, json};
 
+#[path = "support/project.rs"]
+mod project;
 mod support;
 
-use support::{postretro, prl_build};
-
-/// Every write of an executable and every start of a child goes through here,
-/// one at a time. A child started mid-write inherits the write handle until it
-/// execs, and running the new file meanwhile fails with "text file busy".
-/// `prl_build`'s cargo needs no turn: every test waits for it before writing.
-fn write_or_spawn<T>(work: impl FnOnce() -> T) -> T {
-    static TURN: Mutex<()> = Mutex::new(());
-    let _guard = TURN.lock().unwrap_or_else(PoisonError::into_inner);
-    work()
-}
-
-/// A project folder holding the named fixtures under `maps/`.
-struct Project {
-    root: tempfile::TempDir,
-}
-
-impl Project {
-    fn with(fixtures: &[&str]) -> Self {
-        prl_build();
-        let root = tempfile::tempdir().expect("a temp dir");
-        std::fs::create_dir_all(root.path().join("maps")).expect("a maps folder");
-        let project = Self { root };
-        for name in fixtures {
-            let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join(format!("../level-compiler/tests/fixtures/leaks/{name}.map"));
-            std::fs::copy(source, project.map(name)).expect("the fixture copies");
-        }
-        project
-    }
-
-    fn map(&self, name: &str) -> PathBuf {
-        self.root.path().join(format!("maps/{name}.map"))
-    }
-
-    /// `postretro map <verb> <maps/name.map> <rest>…`.
-    fn run(&self, verb: &str, name: &str, rest: &[&str]) -> Output {
-        self.run_with(postretro(), verb, name, rest)
-    }
-
-    fn run_with(&self, binary: &Path, verb: &str, name: &str, rest: &[&str]) -> Output {
-        let mut command = Command::new(binary);
-        command
-            .args(["map", verb])
-            .arg(self.map(name))
-            .args(rest)
-            .current_dir(self.root.path())
-            .env("POSTRETRO_MAP_CACHE_DIR", self.root.path().join(".cache"))
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        // Only the start takes a turn, so the runs themselves still overlap.
-        write_or_spawn(|| command.spawn())
-            .and_then(|child| child.wait_with_output())
-            .expect("postretro runs")
-    }
-
-    /// `leaks --json`, its exit status and its one JSON object.
-    fn leaks(&self, name: &str, rest: &[&str]) -> (i32, Value) {
-        let mut args = rest.to_vec();
-        args.push("--json");
-        let output = self.run("leaks", name, &args);
-        (
-            output.status.code().expect("an exit status"),
-            json_of(&output),
-        )
-    }
-}
-
-fn json_of(output: &Output) -> Value {
-    serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
-        panic!(
-            "one JSON object ({error}):\n{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        )
-    })
-}
+use project::{Project, json_of, write_or_spawn};
+use support::postretro;
 
 fn point(value: &Value) -> [f64; 3] {
     let array = value.as_array().expect("a point");
@@ -106,11 +30,11 @@ fn within_bounds(at: [f64; 3]) -> bool {
 #[test]
 fn a_sealed_room_reports_nothing_and_the_same_room_opened_reports_its_light() {
     let project = Project::with(&["sealed", "opened"]);
-    let (code, sealed) = project.leaks("sealed", &[]);
+    let (code, sealed) = project.json("leaks", "sealed", &[]);
     assert_eq!(code, 0, "{sealed}");
     assert_eq!(sealed["leaks"], json!([]));
 
-    let (code, opened) = project.leaks("opened", &[]);
+    let (code, opened) = project.json("leaks", "opened", &[]);
     assert_eq!(code, 1, "a leak exits 1: {opened}");
     assert!(opened.get("error").is_none(), "a leak is records: {opened}");
     let leaks = opened["leaks"].as_array().expect("leaks");
@@ -138,10 +62,10 @@ fn a_sealed_room_reports_nothing_and_the_same_room_opened_reports_its_light() {
 #[test]
 fn from_finds_a_room_no_entity_reaches_and_skips_a_point_in_solid() {
     let project = Project::with(&["annex", "annex-sealed"]);
-    let (code, report) = project.leaks("annex", &[]);
+    let (code, report) = project.json("leaks", "annex", &[]);
     assert_eq!(code, 0, "the hall's light is sealed: {report}");
 
-    let (code, report) = project.leaks("annex", &["--from", "128,640,64"]);
+    let (code, report) = project.json("leaks", "annex", &["--from", "128,640,64"]);
     assert_eq!(code, 1, "{report}");
     let leaks = report["leaks"].as_array().expect("leaks");
     assert_eq!(leaks.len(), 1, "{report}");
@@ -149,10 +73,10 @@ fn from_finds_a_room_no_entity_reaches_and_skips_a_point_in_solid() {
     assert_eq!(leaks[0]["from"], json!([128, 640, 64]));
     assert_eq!(leaks[0]["regions"], json!(["region:annex"]));
 
-    let (code, report) = project.leaks("annex-sealed", &["--from", "128,640,64"]);
+    let (code, report) = project.json("leaks", "annex-sealed", &["--from", "128,640,64"]);
     assert_eq!(code, 0, "{report}");
 
-    let (code, report) = project.leaks("annex", &["--from", "-8,128,64"]);
+    let (code, report) = project.json("leaks", "annex", &["--from", "-8,128,64"]);
     assert_eq!(code, 0, "{report}");
     assert_eq!(
         report["skipped"],
@@ -167,11 +91,11 @@ fn a_spawn_on_the_floor_and_a_light_flush_on_a_wall_leak_by_their_descriptors() 
     let found = json_of(&found);
     let descriptor = found["objects"][0]["descriptor"].clone();
     assert!(descriptor.is_string(), "{found}");
-    let (code, report) = project.leaks("spawn", &[]);
+    let (code, report) = project.json("leaks", "spawn", &[]);
     assert_eq!(code, 1, "{report}");
     assert_eq!(report["leaks"][0]["seed"], descriptor, "{report}");
 
-    let (code, report) = project.leaks("flush", &[]);
+    let (code, report) = project.json("leaks", "flush", &[]);
     assert_eq!(code, 1, "{report}");
     assert_eq!(report["leaks"][0]["seed"], "light@0,192,64");
     assert_eq!(report["skipped"], json!([]));
@@ -184,7 +108,7 @@ fn twin_lights_report_once_each_in_file_order_then_from_and_runs_repeat() {
     let first = project.run("leaks", "twins", &args);
     let second = project.run("leaks", "twins", &args);
     assert_eq!(first.stdout, second.stdout, "two runs print the same");
-    let (code, report) = project.leaks("twins", &args);
+    let (code, report) = project.json("leaks", "twins", &args);
     assert_eq!(code, 1);
     let seeds: Vec<Value> = report["leaks"]
         .as_array()
@@ -242,14 +166,14 @@ fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 fn leaks_writes_only_its_point_file_and_leaves_an_earlier_one_when_none_has_a_path() {
     let project = Project::with(&["opened", "sealed", "note-outside"]);
     let before = files(project.root.path());
-    project.leaks("opened", &[]);
-    project.leaks("sealed", &[]);
+    project.json("leaks", "opened", &[]);
+    project.json("leaks", "sealed", &[]);
     assert!(
         files(project.root.path()) == before,
         "leaks without --pointfile writes nothing"
     );
 
-    let (_, report) = project.leaks("opened", &["--pointfile"]);
+    let (_, report) = project.json("leaks", "opened", &["--pointfile"]);
     let written = project.map("opened").with_extension("pts");
     assert_eq!(report["pointfile"], written.display().to_string());
     let mut after = files(project.root.path());
@@ -258,7 +182,7 @@ fn leaks_writes_only_its_point_file_and_leaves_an_earlier_one_when_none_has_a_pa
 
     let earlier = project.map("sealed").with_extension("pts");
     std::fs::write(&earlier, "1 2 3\n4 5 6\n").expect("an earlier point file");
-    let (code, report) = project.leaks("sealed", &["--pointfile"]);
+    let (code, report) = project.json("leaks", "sealed", &["--pointfile"]);
     assert_eq!(code, 0);
     assert_eq!(report["pointfile"], Value::Null);
     assert_eq!(std::fs::read_to_string(&earlier).unwrap(), "1 2 3\n4 5 6\n");
@@ -271,7 +195,7 @@ fn leaks_writes_only_its_point_file_and_leaves_an_earlier_one_when_none_has_a_pa
 
     // A map_note is no seed; a light past the brushes leaks with no path,
     // so no point file is written.
-    let (code, report) = project.leaks("note-outside", &["--pointfile"]);
+    let (code, report) = project.json("leaks", "note-outside", &["--pointfile"]);
     assert_eq!(code, 1, "{report}");
     assert_eq!(
         report["leaks"],
@@ -291,7 +215,7 @@ fn leaks_writes_only_its_point_file_and_leaves_an_earlier_one_when_none_has_a_pa
 fn a_run_with_no_seed_to_test_refuses_naming_from() {
     let project = Project::with(&["empty"]);
     for rest in [&[][..], &["--from", "-8,128,64"][..]] {
-        let (code, report) = project.leaks("empty", rest);
+        let (code, report) = project.json("leaks", "empty", rest);
         assert_eq!(code, 1, "{rest:?}: {report}");
         assert_eq!(report["error"]["kind"], "refused");
         assert!(
@@ -307,7 +231,7 @@ fn a_run_with_no_seed_to_test_refuses_naming_from() {
 fn bad_points_a_missing_compiler_and_a_rejected_map_exit_2() {
     let project = Project::with(&["sealed"]);
     for bad in ["1,2", "a,b,c"] {
-        let (code, report) = project.leaks("sealed", &["--from", bad]);
+        let (code, report) = project.json("leaks", "sealed", &["--from", bad]);
         assert_eq!(code, 2, "{bad}: {report}");
         assert_eq!(report["error"]["kind"], "input");
     }
@@ -336,7 +260,7 @@ fn bad_points_a_missing_compiler_and_a_rejected_map_exit_2() {
             "\"light\" \"200\"\n\"always_active\" \"2\"",
         );
     std::fs::write(project.map("rejected"), rejected).expect("writes");
-    let (code, report) = project.leaks("rejected", &[]);
+    let (code, report) = project.json("leaks", "rejected", &[]);
     assert_eq!(code, 2, "{report}");
     assert_eq!(report["error"]["kind"], "input");
     assert!(
@@ -354,7 +278,7 @@ fn bad_points_a_missing_compiler_and_a_rejected_map_exit_2() {
 fn a_probe_in_solid_refuses() {
     let project = Project::with(&["sealed"]);
     let fake = stand_in(&project, "echo '{\"probe\":\"solid\",\"seeds\":[]}'");
-    let (code, report) = project.leaks("sealed", &["--prl-build", &fake]);
+    let (code, report) = project.json("leaks", "sealed", &["--prl-build", &fake]);
     assert_eq!(code, 1, "{report}");
     assert_eq!(report["error"]["kind"], "refused");
     assert!(
@@ -392,7 +316,7 @@ fn a_map_saved_mid_run_and_an_unknown_outcome_exit_2() {
         &project,
         "echo '// saved' >> \"$1\"\necho '{\"probe\":\"empty\",\"seeds\":[]}'",
     );
-    let (code, report) = project.leaks("sealed", &["--prl-build", &saved]);
+    let (code, report) = project.json("leaks", "sealed", &["--prl-build", &saved]);
     assert_eq!(code, 2, "{report}");
     assert_eq!(report["error"]["kind"], "input");
     assert!(
@@ -406,7 +330,11 @@ fn a_map_saved_mid_run_and_an_unknown_outcome_exit_2() {
         &project,
         "echo '{\"probe\":\"empty\",\"seeds\":[{\"from\":0,\"origin\":[0,0,0],\"outcome\":\"maybe\",\"path\":[]}]}'",
     );
-    let (code, report) = project.leaks("sealed", &["--prl-build", &unknown, "--from", "0,0,0"]);
+    let (code, report) = project.json(
+        "leaks",
+        "sealed",
+        &["--prl-build", &unknown, "--from", "0,0,0"],
+    );
     assert_eq!(code, 2, "{report}");
     assert!(
         report["error"]["message"]
@@ -421,7 +349,7 @@ fn a_point_file_that_cannot_be_written_is_noted_and_the_leaks_still_report() {
     let project = Project::with(&["opened"]);
     let blocked = project.map("opened").with_extension("pts");
     std::fs::create_dir(&blocked).expect("a folder where the point file goes");
-    let (code, report) = project.leaks("opened", &["--pointfile"]);
+    let (code, report) = project.json("leaks", "opened", &["--pointfile"]);
     assert_eq!(code, 1, "{report}");
     assert_eq!(
         report["leaks"].as_array().map(Vec::len),
@@ -448,7 +376,7 @@ fn entities_with_no_or_an_empty_classname_pair_with_the_compiler() {
         ("blank", "\"classname\" \"\"\n\"origin\" \"96 96 64\""),
     ] {
         std::fs::write(project.map(name), format!("{sealed}{{\n{keys}\n}}\n")).expect("writes");
-        let (code, report) = project.leaks(name, &[]);
+        let (code, report) = project.json("leaks", name, &[]);
         assert_eq!(code, 0, "{name}: {report}");
     }
 }

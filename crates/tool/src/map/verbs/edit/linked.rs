@@ -9,7 +9,7 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
-use super::linked_proof::prove;
+use super::linked_proof::{Odd, Undeclared, odd, prove};
 use crate::map::blocked::Blocked;
 use crate::map::document::Document;
 use crate::map::fgd::Definitions;
@@ -39,6 +39,15 @@ pub(super) struct Link {
     pub(super) instances: Vec<Instance>,
     /// Solved when first asked.
     proof: OnceCell<Result<Proof, String>>,
+}
+
+/// A linked copy that is not the same as the others on its link.
+pub(in crate::map::verbs) struct OddCopy<'l> {
+    pub(in crate::map::verbs) link: &'l str,
+    /// Its group (view index).
+    pub(in crate::map::verbs) group: usize,
+    /// It is scaled or sheared, and nothing else.
+    pub(in crate::map::verbs) scaled: bool,
 }
 
 /// Proof that a link's instances are copies, from the map as read.
@@ -77,7 +86,7 @@ pub(super) struct FaceCounterpart {
     pub(super) line: usize,
 }
 
-pub(super) struct Links {
+pub(in crate::map::verbs) struct Links {
     pub(super) links: Vec<Link>,
     /// Document entity → its place in the innermost link holding it, and
     /// that instance group's depth.
@@ -91,7 +100,7 @@ pub(super) struct Links {
 
 impl Links {
     /// The linked groups of `view`, each named as `describe` does.
-    pub(super) fn of(
+    pub(in crate::map::verbs) fn of(
         view: &View<'_>,
         definitions: &Rc<Definitions>,
         describe: impl Fn(ObjectId) -> String,
@@ -366,6 +375,26 @@ impl Links {
             .get_or_init(|| prove(document, held, &self.definitions))
             .as_ref()
             .map_err(Clone::clone)
+    }
+
+    /// Each link's instances that are no copies of the rest, with the link's
+    /// id. One that only an undeclared class keeps from being proved is no
+    /// difference. A link inside another counts as any other here: it is judged, not
+    /// edited.
+    pub(in crate::map::verbs) fn odd_copies(&self, document: &Document) -> Vec<OddCopy<'_>> {
+        let mut found = Vec::new();
+        for (at, link) in self.links.iter().enumerate() {
+            if self.matched(document, at).is_ok() {
+                continue;
+            }
+            let odd = odd(document, link, &self.definitions, Undeclared::Passes);
+            found.extend(odd.iter().map(|Odd { instance, scaled }| OddCopy {
+                link: &link.id,
+                group: instance.group,
+                scaled: *scaled,
+            }));
+        }
+        found
     }
 
     /// Which of `link`'s instances to unlink so that the rest can take an

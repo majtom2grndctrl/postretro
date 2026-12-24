@@ -174,6 +174,7 @@ fn verbs_that_write_or_read_elsewhere_refuse_and_say_to_run_alone() {
         "rename-texture",
         "find",
         "leaks",
+        "check",
         "apply",
     ] {
         let (line, is_malformed, message) = fault(&format!("set label:a b=c\n{verb} x"));

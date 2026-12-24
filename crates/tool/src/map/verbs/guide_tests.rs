@@ -15,19 +15,15 @@ use crate::map::query::diff::tests::fixtures::{
     NO_OFFSETS, cube, ent, group, light, map, textured_box, ws,
 };
 
-/// `leaks` runs the workspace's `prl-build`; every other verb runs as
-/// `postretro map` does.
+/// `leaks` and `check` run the workspace's `prl-build`; every other verb runs
+/// as `postretro map` does.
 fn run(args: &[String]) -> Output {
-    if args.first().map(String::as_str) == Some("leaks") {
+    if let Some(verb @ ("leaks" | "check")) = args.first().map(String::as_str) {
         let seams = Seams {
             prl_build: Some(prl_build()),
             ..Seams::system()
         };
-        return super::execute_with(
-            "leaks",
-            args[1..].iter().map(OsString::from).collect(),
-            &seams,
-        );
+        return super::execute_with(verb, args[1..].iter().map(OsString::from).collect(), &seams);
     }
     crate::map::execute(args.iter().map(OsString::from).collect())
 }
@@ -1086,6 +1082,7 @@ fn read_verbs_change_no_file() {
         vec!["notes", &maps],
         vec!["refs", &map, "door_east"],
         vec!["leaks", &map, "--from", "256,192,96"],
+        vec!["check", &maps],
         vec!["diff", &map, &sketch],
         vec!["changes", &map],
         vec![

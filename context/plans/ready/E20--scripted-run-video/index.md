@@ -157,7 +157,7 @@ Rows that read the frames sent to the encoder pass a stand-in program through `-
 - **Commands:** `driver.rs` hardcodes `select_slot: None`. Its post-movement closure already receives the registry, so the eye comes from `pawn_eye_position` there. `camera_aim_at` rebuilds the yaw from the commands on every tick and knows no teleporter's turn; play adds it through `apply_local_camera_turn`. Every runspec in tests, docs and scripted-run capture's fixtures moves to the new aim.
 - **Labels:** a small built-in digit bitmap is enough; no text crate reaches this code.
 - **Prototype:** `tools/video-capture-prototype` on branch `video-capture-prototype` is input only. Delete the branch at landing, with the owner's word.
-- **Docs at landing:** `docs/agent-runs.md` gains the video keys, the new commands, how to install ffmpeg, and that a slow span does not show the step play gives sprite projectiles above 60 Hz. It also tells the author to start a camera path inside a room when reflections matter: a camera that has never stood in one loads no reflection probe. `rendering_pipeline.md` §7.8 gains the video run. `entity_model.md` §5 gains the between-tick exception for sprite bodies.
+- **Docs at landing:** `docs/agent-runs.md` gains the video keys, the new commands, how to install ffmpeg, and that a slow span does not show the step play gives sprite projectiles above 60 Hz. It also tells the author to start a camera path inside a room when reflections matter: a camera that has never stood in one loads no reflection probe. `rendering_pipeline.md` §7.8, `entity_model.md` §5 and `development_guide.md` §Build and run drop their "not yet built" marks for this work.
 
 ## Open questions
 - Blend or scratch copy between ticks — **delegated**, after the prototype

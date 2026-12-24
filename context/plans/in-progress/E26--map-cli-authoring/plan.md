@@ -48,6 +48,23 @@ The brief's two open questions belong to phase 4. Settled here, each inside a De
 - **A line a shell would act on is malformed**: an unquoted `$`, backtick, `;`, `&`, `|`, `<`, `>` or parenthesis. A recipe has no shell, and taking them as text would hide a heredoc that expanded some and not others.
 - **A recipe's path** is read from the working directory, as the map's is.
 
+## Speed of a recipe
+
+Release build at `555688150`, 4-core cloud container with a test gate running beside it. The recipe is 200 mixed lines: boxes, a clip, a push, lights, `set`, `retexture`, `group`, `move`, `clone`.
+
+| Map | Brushes | One write (`apply`) | Same lines singly | Peak memory, `apply` / singly |
+|---|---|---|---|---|
+| `stress-env-volumes`, the largest dev map | 2,608 | 21 s | 69 s, the same bytes | 119 MB / 88 MB |
+| Stress fixture | 69,066 | 389 s | about 18 minutes, from 10 lines in 53 s | 1,975 MB / 1,406 MB |
+
+Time grows with the map, not with what a line changes: about 1.9 s a line on the fixture. By instruction count on the dev map, a line spends 45% reading the whole map again, 32% indexing it again and 15% copying it.
+
+Options:
+
+1. **Share what a line did not change** (recommended). Brushes become shared nodes that keep their solid and descriptor text; only changed ones are read and indexed again. The full read-back and compare stay, once, on the last map. No change to the brief, a verb or the bytes. Not built, so its gain is an estimate: 10 to 30 s for the 200 lines on the fixture.
+2. **Keep it as it is.** Fast enough on today's maps, minutes on maps ten times the largest.
+3. **Plan every verb against one live tree.** The rival the brief turned down. Fastest, and it gives up the plain rule that a line does what the command does.
+
 ## Shared contracts
 
 The integrating executor owns these; each is settled by the first task that needs it.
@@ -128,7 +145,7 @@ The integrating executor owns shared contracts, Cargo runs across tasks, commits
 | 7 | Phase 1 docs: agent guide, `level_design.md`, changelog, `build_pipeline.md`; the guide test runs unmarked lines. Then preflight and the review loop. Surface 1, 3. | worker, then integrating executor | 6 | |
 | | **Phase 2** | | | |
 | 8 | The brief's first slice: `brush box`, `clip`, then `push` on a piece, chained and compared with single runs. | integrating executor | 7 | done. A verb run alone is a chain of one, its output unchanged. The slice held, so the recipe reader, names, report and judgement followed in the same commit: `edit/apply/tests.rs`, `recipe_tests.rs`; `a_brush_made_cut_and_pushed_writes_what_three_runs_write` is the slice. Package tests 1,267 passed. |
-| 9 | Measure the slice's speed over 200 lines on both maps. Stop for the owner if a stress-size recipe takes minutes. Apply 9 in part. | integrating executor | 8 | |
+| 9 | Measure the slice's speed over 200 lines on both maps. Stop for the owner if a stress-size recipe takes minutes. Apply 9 in part. | integrating executor | 8 | measured; the stop holds: a stress-size recipe takes 6.5 minutes. Waits for the owner (§Speed of a recipe). |
 | 10 | The recipe reader, bound names, every verb, the judgement on the finished map, the report, `--json`, one save and one record. Apply 1–8. | integrating executor; the reader to a worker | 9 | |
 | 11 | Apply 9 in full, phase 2 docs, preflight and the review loop. Surface 1–3. | worker, then integrating executor | 10 | |
 | | **Phase 3** | | | |

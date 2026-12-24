@@ -194,3 +194,68 @@ With 5 busy threads and the worker, the p90 was 0.55, 1.68 and 1.85 ms, so it pa
 Starting the letter atlas large cut the first text frame with no shadow from about 1.8 to 1.2 ms for 40 letters, and from about 8.7 to 6.4 ms for 300.
 
 Not measured: atlas memory, AC 33's steady combat, and anything in engine.
+
+## Mac measurements, 2026-12-24
+
+At `d3235ff03`. The renderer's shadow code and the checkpoint tests are unchanged since the second Windows run. Full output, with the GPU clock samples and the trace figures: [`mac-run2-output.txt`](mac-run2-output.txt).
+
+Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz, AMD Radeon Pro 5300M (Metal), macOS 26.7.3, `--release`. On AC power with Low Power Mode off, automatic graphics switching on, and no thermal or CPU speed limit recorded before or after any run. GPU core clock, sampled about each second across each run: 2 to 458 MHz, medians 213, 195 and 198 MHz. Memory clock: 192 to 1406 MHz, medians 434, 528 and 514 MHz.
+
+Three runs, each started after two minutes with no cargo, rustc, linker, bake or engine process, and none seen during the run. The screen stayed unlocked. Other desktop apps stayed open.
+
+This adapter has no pass timestamps, so the test's GPU figure is submit-and-wait time, an upper bound.
+
+**AC 34, the checkpoint: within 1 ms on both CPU and GPU in every run.** Medians of what the shadow adds.
+
+| 40 new letters | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| `text_shadow_checkpoint`, CPU encode + finish + submit | 0.213 ms | 0.172 ms | 0.205 ms |
+| `text_shadow_checkpoint`, GPU, upper bound | 0.588 ms | 0.512 ms | 0.587 ms |
+| `text_shadow_scenarios`, CPU | 0.209 ms | 0.155 ms | 0.170 ms |
+| `text_shadow_scenarios`, GPU, upper bound | 0.445 ms | 0.459 ms | 0.563 ms |
+| `text_shadow_stages`, frame thread, idle, with the worker | -0.080 ms | 0.198 ms | 0.297 ms |
+| `text_shadow_stages`, frame thread, idle, without it | 1.168 ms | 1.366 ms | 0.892 ms |
+| `text_shadow_stages`, frame thread, 15 busy threads, with the worker | 0.235 ms | 0.387 ms | 0.371 ms |
+| `text_shadow_stages`, frame thread, 15 busy threads, without it | 1.179 ms | 1.021 ms | 1.182 ms |
+
+The upper bound's p90 was 1.11, 1.24 and 1.29 ms in the checkpoint test, so an Instruments trace checked it.
+
+**GPU time from the trace.** One Metal System Trace of `text_shadow_checkpoint` alone, 60 pairs of frames, the mask passes and the UI pass only. The GPU stayed in its minimum performance state throughout.
+
+| 40 new letters, GPU added | Median | p90 | Largest |
+|---|---|---|---|
+| Mask passes | 0.304 ms | 0.332 ms | 0.675 ms |
+| UI pass | 0.009 ms | 0.087 ms | 0.128 ms |
+| Both | 0.313 ms | 0.412 ms | 0.730 ms |
+
+No frame added 1 ms. The coverage copies between passes are not in these figures. The same run's submit-and-wait figure was 0.759 ms.
+
+**CPU spread.** The medians are steady, but single frames vary more than on Windows, mostly inside glyphon's own prepare. In the stages test with the worker, the p90 was 1.32, 2.22 and 1.90 ms idle, and 0.76, 0.83 and 1.10 ms beside 15 busy threads. The idle p10 was -1.59, -1.45 and -1.16 ms, so most of that spread is noise between frames, not shadow cost. In the checkpoint test the p90 was 0.61 to 0.68 ms.
+
+**AC 35, finished costs** (`text_shadow_scenarios`, runs 1 / 2 / 3). The widest style is passed to the renderer directly. GPU figures are upper bounds and were not traced.
+
+| First frame, every letter new | Masks built | CPU added | GPU added, upper bound |
+|---|---|---|---|
+| 40 letters, default | 40 | 0.21 / 0.16 / 0.17 ms | 0.45 / 0.46 / 0.56 ms |
+| 1,000 letters, default | 94 | 0.64 / 1.03 / 0.70 ms | 1.96 / 1.45 / 1.42 ms |
+| 300 distinct, default | 294 | 1.46 / 1.41 / 1.50 ms | 3.37 / 2.01 / 3.74 ms |
+| 300 distinct, widest | 294 | 1.30 / 1.05 / 0.53 ms | 9.04 / 5.76 / 10.23 ms |
+
+The GPU figures past 40 letters are rough: their p10 to p90 spread is 12 to 28 ms.
+
+| Later frames, no masks built | CPU added | GPU added, upper bound |
+|---|---|---|
+| 40 letters, unchanged | under 0.01 ms | 0.02 ms |
+| 1,000 letters, unchanged | under 0.01 ms | 0.50 / 0.51 / 0.51 ms |
+| 30 damage numbers moving | 0.02 ms | 0.06 ms |
+
+**Past 40 letters** (`text_shadow_stages`, runs 1 / 2 / 3). For 300 distinct letters the frame thread added:
+
+| 300 distinct letters | With the worker | Without it |
+|---|---|---|
+| Idle | 4.23 / 2.82 / 2.07 ms | 7.32 / 9.03 / 9.97 ms |
+| 15 busy threads | 4.06 / 3.48 / 3.32 ms | 11.19 / 10.55 / 10.52 ms |
+
+Starting the letter atlas large cut the first text frame with no shadow from about 5.4 to 3.4 ms for 40 letters, and from about 24.6 to 17.7 ms for 300.
+
+Not measured: atlas memory, AC 33's steady combat, and anything in engine.

@@ -2,7 +2,9 @@ use std::collections::{BTreeMap, HashMap};
 
 use anyhow::Result;
 use glam::DVec3;
-use postretro_level_format::trigger_volumes::{TriggerVolumeRecord, TriggerVolumesSection};
+use postretro_level_format::trigger_volumes::{
+    TargetScope, TriggerVolumeRecord, TriggerVolumesSection,
+};
 use shambler::GeoMap;
 use shambler::brush::{BrushId, brush_hulls};
 use shambler::face::{face_planes, face_vertices};
@@ -106,6 +108,16 @@ pub(crate) fn resolve_trigger_volume(
         .get("target_tag")
         .map(|v| v.trim().to_owned())
         .unwrap_or_default();
+    let target_scope = match authored(props, "target_scope") {
+        None => TargetScope::Map,
+        Some("group") if target_tag.is_empty() => anyhow::bail!(
+            "{classname} `{name}` states `target_scope` with no `target_tag` for it to narrow"
+        ),
+        Some("group") => TargetScope::Group,
+        Some(other) => anyhow::bail!(
+            "{classname} `{name}` has unknown `target_scope` `{other}`; the only value is `group`, and leaving it out reaches the whole map"
+        ),
+    };
     let on_fire = props
         .get("on_fire")
         .map(|v| v.trim().to_owned())
@@ -166,6 +178,7 @@ pub(crate) fn resolve_trigger_volume(
         enabled_on_spawn,
         on_fire,
         on_exit,
+        target_scope,
     })
 }
 
@@ -189,6 +202,7 @@ pub fn encode_trigger_volumes_section(
                 enabled_on_spawn: t.enabled_on_spawn,
                 on_fire: t.on_fire.clone(),
                 on_exit: t.on_exit.clone(),
+                target_scope: t.target_scope,
             })
             .collect(),
     })

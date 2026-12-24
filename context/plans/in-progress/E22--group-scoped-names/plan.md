@@ -44,27 +44,27 @@ Rows are numbered in the brief's order within each heading. "Map to play" means 
 | AC | Proof | Status |
 |---|---|---|
 | **Copies stand alone** | | |
-| 1 three copies build, plain and linked | parse tests over inline maps, then map to play | achievable |
-| 2 a turned copy's poses (P3) | nav bake and mover light gate tests over a parsed map | achievable |
-| 3 a scoped press moves one door; key absent or blank moves all | map to play, on `switch` and on `trigger_volume` by touch and by use | achievable |
-| 4 a client's press moves one door on both | host and client loopback; `predict_reconcile_loopback_test_fixtures.rs` has movers but no press, so it needs extending | achievable |
+| 1 three copies build, plain and linked | parse tests over inline maps, then map to play | pass: `each_copy_of_a_door_keeps_its_nodes_and_its_light`, `each_copy_of_a_mover_travels_its_own_nodes_when_played` |
+| 2 a turned copy's poses (P3) | nav bake and mover light gate tests over a parsed map | pass: `copies_of_a_door_are_posed_for_navigation_along_their_own_nodes`, `copies_of_a_door_are_posed_at_their_own_termini_however_they_are_turned` |
+| 3 a scoped press moves one door; key absent or blank moves all | map to play, on `switch` and on `trigger_volume` by touch and by use | pass: `a_scoped_button_opens_its_own_copys_door_and_an_unscoped_one_opens_all` |
+| 4 a client's press moves one door on both | host and client loopback; `predict_reconcile_loopback_test_fixtures.rs` has movers but no press, so it needs extending | pass: `a_clients_press_moves_only_its_own_copy_on_both_peers` |
 | 5 `goToPathNode` and the scoped command | map to play | achievable |
 | **Closest match** | | |
-| 1–5 lift beside a group, nested waypoints, room and door, ungrouped `next`, `next` from its waypoint | parse tests; unit tests on the lookup | achievable |
-| 6 every dev map resolves as before | a test that parses each dev map that has movers and walks a map-wide reference kept in the test | achievable |
-| 7 teleporter, seamless and ghost link pairs | parse tests | achievable |
-| 8 layers do not scope; seam names stay unique | parse tests | achievable |
+| 1–5 lift beside a group, nested waypoints, room and door, ungrouped `next`, `next` from its waypoint | parse tests; unit tests on the lookup | pass: five tests in `parse/map_group_tests.rs` |
+| 6 every dev map resolves as before | a test that parses each dev map that has movers and walks a map-wide reference kept in the test | pass: `every_dev_map_resolves_its_paths_as_a_map_wide_lookup_does` |
+| 7 teleporter, seamless and ghost link pairs | parse tests | pass: `teleporters_ghost_links_and_seams_find_their_own_groups_destinations`, `a_teleporter_may_target_another_copy_of_its_room` |
+| 8 layers do not scope; seam names stay unique | parse tests | pass: `layers_do_not_scope_names`, `a_seam_name_stays_unique_across_groups` |
 | **Refusals and warnings** | | |
-| 1–2 loose duplicates, waypoints and destinations | parse tests with captured logs | achievable |
-| 3–6 a broken copy: path, `carrier`, `landmark`, through inner groups | parse tests with captured logs | achievable |
-| 7–8 unreached, repeated node name, cycle | parse tests | achievable |
-| 9 every target kind, nested groups | parse test for the build; simulation test per kind, one switch per command | achievable |
-| 10–11 no target in the own group; blast door and airlock | parse tests; map to play for "each moves its own" | achievable |
-| 12–13 what counts as a copy | unit tests on the copy relation; parse tests for the warning | achievable |
-| 14 ungrouped key; bad value; no `target_tag` | parse tests; map to play for the reach | achievable |
-| 15 attack pool guard | parse test; the pools must carry a tag | achievable |
-| 16 unaccepted command | simulation test beside `install_warns_once_for_a_tag_no_member_accepts` | achievable |
-| 17 forgotten key | parse tests with captured logs | achievable |
+| 1–2 loose duplicates, waypoints and destinations | parse tests with captured logs | pass: `a_repeated_waypoint_name_fails_only_when_something_refers_to_it`, and the same for destinations |
+| 3–6 a broken copy: path, `carrier`, `landmark`, through inner groups | parse tests with captured logs | pass: four tests in `parse/map_group_tests.rs` |
+| 7–8 unreached, repeated node name, cycle | parse tests | pass: `a_waypoint_no_mover_reaches_warns_though_another_copys_is_reached`, `a_path_through_two_waypoints_of_one_name_fails` |
+| 9 every target kind, nested groups | parse test for the build; simulation test per kind, one switch per command | pass: `a_scoped_switch_builds_with_any_kind_of_target_in_or_under_its_group`, `a_scoped_command_keeps_to_its_group_for_every_kind_it_drives` |
+| 10–11 no target in the own group; blast door and airlock | parse tests; map to play for "each moves its own" | pass: `a_scoped_switch_with_no_target_in_its_own_group_fails`, `each_door_of_a_room_needs_its_own_target` |
+| 12–13 what counts as a copy | unit tests on the copy relation; parse tests for the warning | pass: `a_shared_name_or_link_id_makes_a_copy_and_a_stock_name_does_not` |
+| 14 ungrouped key; bad value; no `target_tag` | parse tests; map to play for the reach | pass: `an_ungrouped_scoped_switch_warns_and_reaches_the_map`, `the_key_reads_group_or_nothing` |
+| 15 attack pool guard | parse test; the pools must carry a tag | pass: `two_copies_of_an_attack_pool_still_fail` |
+| 16 unaccepted command | simulation test beside `install_warns_once_for_a_tag_no_member_accepts` | pass: `the_unaccepted_warning_looks_only_inside_a_scoped_triggers_group` |
+| 17 forgotten key | parse tests with captured logs | pass: `a_copied_switch_without_the_key_warns_until_it_leaves_its_group`, `a_copied_room_warns_for_a_switch_in_an_inner_group` |
 | **Scripts** | | |
 | 1–3 the example, both languages, a fourth copy, uneven copies | map to play | achievable |
 | 4 `prefab:`, `Unnamed`, blank | unit tests on the name reader; map to play | achievable |
@@ -78,9 +78,9 @@ Rows are numbered in the brief's order within each heading. "Map to play" means 
 | 13 the shared wait (P8) | map to play | achievable |
 | 14 hot reload (P5) | map to play with a staged reload | achievable |
 | **Level file and tool** | | |
-| 1 round trips, refusals, old versions | format tests; loader tests for the checks that cross sections | achievable |
-| 2 no editor ids in the level | whole-file search for distinctive ids planted in the map; query test for `tags` | achievable |
-| 3 the digest sees one node | digest test in `runtime_movers.rs` | achievable |
+| 1 round trips, refusals, old versions | format tests; loader tests for the checks that cross sections | pass: section tests in `postretro-level-format`, `load_prl_rejects_a_mover_with_a_malformed_path` |
+| 2 no editor ids in the level | whole-file search for distinctive ids planted in the map; query test for `tags` | pass: `a_compiled_level_holds_no_editor_id_link_id_or_prefab_version` |
+| 3 the digest sees one node | digest test in `runtime_movers.rs` | pass: `level_content_digest_changes_for_prediction_inputs` |
 | 4 rename and remove in one of two copies | map tool tests beside `refs_guard_rename_and_tag_drop` | achievable |
 | 5 `clone` warnings | map tool tests beside `clone_of_a_named_region_joins_it_and_warns` | achievable |
 | **Manual** | | |
@@ -93,9 +93,9 @@ The integrating executor owns shared contracts, every cargo run, this file and a
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
 | 0 | Move mover, waypoint and carrier resolution out of `parse.rs` into its own module. No behaviour change, own commit. | integrating executor | — | done: 243 parser tests pass unchanged |
-| 1 | The brief's first slice: two copies of a mover with two waypoints, from map text to two moving doors. | integrating executor | 0 | |
-| 2 | Names in full: the closest match for every key, ambiguity, the copy relation and its warnings and refusals, unreached and cycle checks, the digest epoch, the dev map test. Copies 2; Closest match 1–8; Refusals 1–8; Level file 3. | integrating executor | 1 | |
-| 3 | Groups in the level file: section 67, the trigger section's scope, `target_scope` with its build checks, the group of each entity at install, scoped commands and the load warning, FGD. Copies 1, 3–5; Refusals 9–17; Level file 1, 2. | integrating executor | 2 | |
+| 1 | The brief's first slice: two copies of a mover with two waypoints, from map text to two moving doors. | integrating executor | 0 | done: `each_copy_of_a_mover_travels_its_own_nodes_when_played` |
+| 2 | Names in full: the closest match for every key, ambiguity, the copy relation and its warnings and refusals, unreached and cycle checks, the digest epoch, the dev map test. Copies 2; Closest match 1–8; Refusals 1–8; Level file 3. | integrating executor | 1 | done: 23 tests on map text, 12 on the lookup |
+| 3 | Groups in the level file: section 67, the trigger section's scope, `target_scope` with its build checks, the group of each entity at install, scoped commands and the load warning, FGD. Copies 1, 3–5; Refusals 9–17; Level file 1, 2. | integrating executor | 2 | done: 9 tests on `target_scope`, map-to-play tests on six button forms, a client press over loopback |
 | 4 | Unnamed reactions: the mark in both languages, the collapse, reload. Scripts 10, 11, 13. | worker | — (alongside 2 or 3) | |
 | 5 | `getMapGroups` at load: both queries, both languages, type definitions. Scripts 6, 7, 12, and the mod start part of 9. | integrating executor; the SDK half to a worker | 3 | |
 | 6 | The build's side of it: groups in the light table, the lights-only version gone, both warnings, the passed-on output. Scripts 1–5, 8, 9, 14. | integrating executor | 4, 5 | |

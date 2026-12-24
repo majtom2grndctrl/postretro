@@ -146,6 +146,7 @@ fn trigger(name: &str, x: f32, fire: &str) -> TriggerVolumeRecord {
         enabled_on_spawn: true,
         on_fire: fire.into(),
         on_exit: String::new(),
+        target_scope: Default::default(),
     }
 }
 fn primitive(name: &str, verb: &str, tag: Option<&str>, args: Value) -> NamedReaction {
@@ -419,6 +420,7 @@ fn installed_with_reactions(
             content_root: &content,
             active_level_tags: &[],
             nav_graph: None,
+            light_bridge: &session.light_bridge,
             fog_volume_bridge: &mut session.fog_volume_bridge,
             emissive_volume_bridge: &mut session.emissive_volume_bridge,
             trigger_volume_bridge: &mut session.trigger_volume_bridge,

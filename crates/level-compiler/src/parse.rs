@@ -13,12 +13,15 @@ use shambler::entity::EntityId;
 use crate::format::quake_map;
 use crate::map_data::{
     BrushPlane, BrushSide, BrushVolume, EntityInfo, EntityShadowParams, LeakSeed, MapAreaLight,
-    MapData, MapEntityRecord, MapFogVolume, MapKinematicWaypoint, MapLight, MapLightmapScaleRegion,
+    MapData, MapEntityRecord, MapFogVolume, MapLight, MapLightmapScaleRegion,
     MapStreamingHintRegion, MapStreamingPriorityRegion, MapTriggerVolume, NavParams,
     TextureProjection,
 };
 use crate::map_format::MapFormat;
+use crate::member_groups::MemberGroups;
+use crate::name_scope::GroupId;
 use crate::surface_radiance;
+use postretro_level_format::assemblies::AssemblyTable;
 use postretro_level_format::environment_volumes::DEFAULT_WORLD_GRAVITY_MPS2;
 use postretro_level_format::fog_volumes::MAX_FOG_VOLUMES;
 
@@ -32,6 +35,8 @@ mod authoring_regions;
 mod brush_sources;
 #[path = "parse/carried_lights.rs"]
 mod carried_lights;
+#[path = "parse/destinations.rs"]
+mod destinations;
 #[path = "parse/emissive_volumes.rs"]
 mod emissive_volumes;
 #[cfg(test)]
@@ -46,10 +51,18 @@ mod ghost_links;
 #[path = "parse/kinematic_movers.rs"]
 mod kinematic_movers;
 #[cfg(test)]
+#[path = "parse/map_group_tests.rs"]
+mod map_group_tests;
+#[path = "parse/map_groups.rs"]
+mod map_groups;
+#[cfg(test)]
 #[path = "parse/map_marker_tests.rs"]
 mod map_marker_tests;
 #[path = "parse/map_source.rs"]
 mod map_source;
+#[cfg(test)]
+#[path = "parse/map_text_test_fixtures.rs"]
+pub(crate) mod map_text_test_fixtures;
 #[path = "parse/mover_paths.rs"]
 mod mover_paths;
 #[path = "parse/player_starts.rs"]
@@ -73,6 +86,8 @@ mod streaming_hint_source;
 #[cfg(test)]
 #[path = "parse/streaming_hint_tests.rs"]
 mod streaming_hint_tests;
+#[path = "parse/target_scope.rs"]
+mod target_scope;
 #[path = "parse/teleporters.rs"]
 mod teleporters;
 
@@ -86,9 +101,11 @@ use authoring_regions::{
 use carried_lights::{resolve_carried_light_links, synthesize_grouped_light_carriers};
 use fog_volumes::{resolve_fog_ellipsoid, resolve_fog_lamp, resolve_fog_tube, resolve_fog_volume};
 use kinematic_movers::{PendingKinematicMover, parse_kinematic_mover};
+use map_groups::MapGroups;
 use map_source::{normalize_map_source, parse_complete_map};
-use mover_paths::resolve_kinematic_movers;
+use mover_paths::{PendingWaypoint, resolve_kinematic_movers};
 use streaming_hint_source::reject_invalid_streaming_hint_source_hulls;
+use target_scope::resolve_target_scopes;
 
 /// Convert a shambler nalgebra Vector3 to glam DVec3.
 ///
@@ -416,6 +433,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
     // brush entity has none and is not counted.
     let mut empty_marker_count = 0usize;
     let mut marker_links = Vec::new();
+    let mut marker_ids = Vec::new();
     for entity_id in geo_map.entities.iter() {
         let classname = get_property(&geo_map, entity_id, "classname");
         if classname.as_deref() != Some("func_group") {
@@ -432,6 +450,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         }
         assemblies.push(assembly);
         marker_links.push(marker_tree_link(&geo_map, entity_id));
+        marker_ids.push(*entity_id);
     }
 
     if empty_marker_count > 0 {
@@ -466,6 +485,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         }
     }
     assign_assembly_addresses(&mut assemblies, &marker_links, &assembly_by_group_id);
+    let groups = MapGroups::from_markers(&geo_map, &marker_ids, &assemblies, &assembly_by_group_id);
     let mut assembly_members: Vec<AssemblyMembers> = (0..assemblies.len())
         .map(|_| AssemblyMembers::default())
         .collect();
@@ -544,7 +564,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
     // separately by their dedicated subsystems (e.g. `fog_volume`).
     let mut map_entities: Vec<MapEntityRecord> = Vec::new();
     let mut pending_kinematic_movers: Vec<PendingKinematicMover> = Vec::new();
-    let mut kinematic_waypoints: Vec<MapKinematicWaypoint> = Vec::new();
+    let mut kinematic_waypoints: Vec<PendingWaypoint> = Vec::new();
     // Resolved fog volume entities (brush `fog_volume` plus point `fog_lamp`
     // and `fog_tube`). Walked alongside the entity pass; brush AABBs come from
     // brush-face vertices, point-entity AABBs from origin + radius/height.
@@ -559,6 +579,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
     let mut stream_resident_regions: Vec<MapStreamingHintRegion> = Vec::new();
     let mut stream_priority_regions: Vec<MapStreamingPriorityRegion> = Vec::new();
     let mut trigger_volumes = Vec::new();
+    let mut trigger_labels: Vec<String> = Vec::new();
     let mut environment_volumes = Vec::new();
     let mut teleporters = teleporters::TeleporterParser::default();
     let mut ghost_links = ghost_links::GhostLinkParser::default();
@@ -803,6 +824,8 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         }
     }
 
+    let mut member_groups = MemberGroups::new(groups.tree.clone());
+    let mut group: Option<GroupId> = None;
     for entity_id in geo_map.entities.iter() {
         let classname =
             get_property(&geo_map, entity_id, "classname").unwrap_or_else(|| "unknown".to_string());
@@ -826,6 +849,20 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         let sibling_assembly_index = get_property(&geo_map, entity_id, "_tb_group")
             .map(|value| value.trim().to_owned())
             .and_then(|group_id| assembly_by_group_id.get(&group_id).copied());
+
+        // Whatever the entity before this one added is in that one's group.
+        member_groups.record_new(
+            member_table_lengths(
+                &lights,
+                &map_entities,
+                &fog_volumes,
+                &pending_kinematic_movers,
+                &trigger_volumes,
+                &pending_emissive_volumes,
+            ),
+            group,
+        );
+        group = groups.of(&geo_map, entity_id);
 
         if !entity_classnames.contains(&classname) {
             entity_classnames.push(classname.clone());
@@ -1000,6 +1037,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
                 scale,
                 &classname,
                 entities.len() - 1,
+                group,
                 &mut map_entities,
             )?;
             continue;
@@ -1013,6 +1051,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
                 &props,
                 scale,
                 entities.len() - 1,
+                group,
                 &mut map_entities,
             )?;
             continue;
@@ -1026,6 +1065,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
                 &props,
                 scale,
                 entities.len() - 1,
+                group,
                 &mut map_entities,
             )?;
             continue;
@@ -1161,9 +1201,15 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
             }
             if classname == "trigger_volume" {
                 let props = collect_entity_properties(&geo_map, entity_id);
-                trigger_volumes.push(crate::trigger_volumes::resolve_trigger_volume(
+                let trigger = crate::trigger_volumes::resolve_trigger_volume(
                     &geo_map, &brush_ids, &props, scale, &classname,
-                )?);
+                )?;
+                trigger_labels.push(format!(
+                    "entity {} '{classname}' `{}`",
+                    entities.len() - 1,
+                    trigger.name
+                ));
+                trigger_volumes.push(trigger);
                 continue;
             }
             // A brush volume marking world space where SH probe coarsening must
@@ -1299,6 +1345,11 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
                     brush_ids: brush_ids.clone(),
                 });
                 let trigger_index = trigger_volumes.len();
+                trigger_labels.push(format!(
+                    "entity {} '{classname}' `{}`",
+                    entities.len() - 1,
+                    trigger.name
+                ));
                 trigger_volumes.push(trigger);
                 if let Some(assembly_index) = sibling_assembly_index {
                     assembly_members[assembly_index]
@@ -1316,7 +1367,8 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
             if classname == "kinematic_mover" {
                 let props = collect_entity_properties(&geo_map, entity_id);
                 let pending_mover_index = pending_kinematic_movers.len();
-                pending_kinematic_movers.push(parse_kinematic_mover(&props, origin, brush_ids)?);
+                pending_kinematic_movers
+                    .push(parse_kinematic_mover(&props, origin, brush_ids, group)?);
                 if let Some(assembly_index) = sibling_assembly_index {
                     assembly_members[assembly_index]
                         .pending_mover_indices
@@ -1420,10 +1472,16 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
                 .get("next")
                 .map(|value| value.trim().to_string())
                 .unwrap_or_default();
-            kinematic_waypoints.push(MapKinematicWaypoint {
+            kinematic_waypoints.push(PendingWaypoint {
                 name,
                 next,
                 origin: entity_origin,
+                group,
+                source_label: quake_map::entity_source_label(
+                    entities.len() - 1,
+                    &classname,
+                    &get_property(&geo_map, entity_id, "origin").unwrap_or_default(),
+                ),
             });
             continue;
         }
@@ -1460,6 +1518,17 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
                 .push(map_entity_index);
         }
     }
+    member_groups.record_new(
+        member_table_lengths(
+            &lights,
+            &map_entities,
+            &fog_volumes,
+            &pending_kinematic_movers,
+            &trigger_volumes,
+            &pending_emissive_volumes,
+        ),
+        group,
+    );
 
     #[cfg(debug_assertions)]
     debug_assert!(
@@ -1530,9 +1599,23 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         &geo_map,
         pending_kinematic_movers,
         &kinematic_waypoints,
+        &member_groups.tree,
         scale,
     )?;
-    let carried_light_links = resolve_carried_light_links(&mut lights, &kinematic_movers);
+    let carried_light_links = resolve_carried_light_links(
+        &mut lights,
+        member_groups.of_table(AssemblyTable::Lights),
+        &kinematic_movers,
+        member_groups.of_table(AssemblyTable::Movers),
+        &member_groups.tree,
+    );
+    resolve_target_scopes(
+        &mut trigger_volumes,
+        &trigger_labels,
+        &kinematic_movers,
+        &map_entities,
+        &member_groups,
+    )?;
 
     // Stat logging
     let total_brushes = geo_map.brushes.len();
@@ -1550,10 +1633,11 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
     log::info!("Environment volumes: {}", environment_volumes.len());
     log::info!("Reflection volumes: {}", reflection_volumes.len());
     log::info!("Emissive volumes: {}", emissive_volumes.len());
-    let ghost_links = ghost_links.finish(teleporters.destinations())?;
+    let ghost_links = ghost_links.finish(teleporters.destinations(), &member_groups.tree)?;
     player_starts::warn_without_player_spawn(&map_entities);
     seams.warn_without_player_spawn(&map_entities);
-    let seams = seams.finish(teleporters.destinations())?;
+    let seams = seams.finish(teleporters.destinations(), &member_groups.tree)?;
+    let teleporters = teleporters.finish(&member_groups.tree)?;
 
     Ok(MapData {
         brush_volumes,
@@ -1563,6 +1647,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         brush_source_labels,
         brush_owner_digests,
         entity_brushes: entity_brushes_summary,
+        member_groups,
         entities,
         leak_seeds,
         lights,
@@ -1573,12 +1658,11 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         data_script,
         map_entities,
         kinematic_movers,
-        kinematic_waypoints,
         trigger_volumes,
         environment_volumes,
         reflection_volumes,
         emissive_volumes,
-        teleporters: teleporters.finish()?,
+        teleporters,
         ghost_links,
         seams,
         sh_protect_aabbs,
@@ -1599,6 +1683,26 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         nav_params,
         entity_shadow_params,
     })
+}
+
+/// How many records each table a level script can reach holds so far. The movers
+/// and emissive volumes are resolved later, one for one and in this order.
+fn member_table_lengths(
+    lights: &[MapLight],
+    map_entities: &[MapEntityRecord],
+    fog_volumes: &[MapFogVolume],
+    movers: &[PendingKinematicMover],
+    triggers: &[MapTriggerVolume],
+    emissive_volumes: &[emissive_volumes::PendingEmissiveVolume],
+) -> [(AssemblyTable, usize); AssemblyTable::COUNT] {
+    [
+        (AssemblyTable::Lights, lights.len()),
+        (AssemblyTable::MapEntities, map_entities.len()),
+        (AssemblyTable::FogVolumes, fog_volumes.len()),
+        (AssemblyTable::Movers, movers.len()),
+        (AssemblyTable::Triggers, triggers.len()),
+        (AssemblyTable::EmissiveVolumes, emissive_volumes.len()),
+    ]
 }
 
 /// Each area light's brushes as indices into the retained world hulls, the

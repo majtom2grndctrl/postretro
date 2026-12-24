@@ -1,35 +1,53 @@
 // Mover paths: each mover's waypoint chain, resolved once every entity is read.
-// See: context/lib/build_pipeline.md §Custom FGD
+// See: context/lib/build_pipeline.md §Map groups, §Custom FGD
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
+use glam::DVec3;
 use postretro_level_format::kinematic_geometry::KINEMATIC_WAYPOINT_MIN_SEGMENT_LENGTH;
 use shambler::GeoMap;
 
 use super::build_brush_volumes;
 use super::kinematic_movers::PendingKinematicMover;
-use crate::map_data::{MapKinematicMover, MapKinematicWaypoint};
+use crate::map_data::{MapKinematicMover, MapPathNode};
+use crate::name_scope::{GroupId, GroupTree, Lookup, NameTable};
+
+/// A `kinematic_waypoint`, read before anything refers to it.
+pub(super) struct PendingWaypoint {
+    pub(super) name: String,
+    /// The waypoint after this one; blank ends the path.
+    pub(super) next: String,
+    pub(super) origin: DVec3,
+    pub(super) group: Option<GroupId>,
+    /// How a diagnostic points at the entity in the source map.
+    pub(super) source_label: String,
+}
 
 pub(super) fn resolve_kinematic_movers(
     geo_map: &GeoMap,
     pending_movers: Vec<PendingKinematicMover>,
-    waypoints: &[MapKinematicWaypoint],
+    waypoints: &[PendingWaypoint],
+    groups: &GroupTree,
     scale: f64,
 ) -> anyhow::Result<Vec<MapKinematicMover>> {
-    validate_kinematic_waypoints(waypoints)?;
-    let waypoint_by_name: HashMap<&str, &MapKinematicWaypoint> = waypoints
-        .iter()
-        .map(|waypoint| (waypoint.name.as_str(), waypoint))
-        .collect();
-    let mut reached_waypoints = HashSet::new();
+    let mut names = NameTable::default();
+    for (index, waypoint) in waypoints.iter().enumerate() {
+        if !waypoint.origin.is_finite() {
+            anyhow::bail!(
+                "kinematic_waypoint `{}` origin is non-finite: {:?}",
+                waypoint.name,
+                waypoint.origin
+            );
+        }
+        names.insert(&waypoint.name, waypoint.group, index);
+    }
+    let mut reached = HashSet::new();
     let mut movers = Vec::with_capacity(pending_movers.len());
 
     for pending in pending_movers {
-        let path = resolve_kinematic_path(&pending, &waypoint_by_name)?;
-        for waypoint_name in &path {
-            reached_waypoints.insert(waypoint_name.clone());
-        }
-        let first = waypoint_by_name[pending.path.as_str()];
+        let path = resolve_path(&pending, waypoints, &names, groups)?;
+        reached.extend(path.iter().copied());
+        let first = &waypoints[path[0]];
         if let Some(authored_origin) = pending.authored_origin {
             let delta = authored_origin - first.origin;
             if delta.length() > 0.001 {
@@ -50,7 +68,13 @@ pub(super) fn resolve_kinematic_movers(
             tags: pending.tags,
             origin: first.origin,
             authored_origin: pending.authored_origin,
-            path: pending.path,
+            nodes: path
+                .iter()
+                .map(|&index| MapPathNode {
+                    name: waypoints[index].name.clone(),
+                    origin: waypoints[index].origin,
+                })
+                .collect(),
             speed: pending.speed,
             wait_ms: pending.wait_ms,
             spin_axis: pending.spin_axis,
@@ -80,11 +104,13 @@ pub(super) fn resolve_kinematic_movers(
         });
     }
 
-    for waypoint in waypoints {
-        if !reached_waypoints.contains(&waypoint.name) {
+    for (index, waypoint) in waypoints.iter().enumerate() {
+        if !reached.contains(&index) {
             log::warn!(
-                "[Compiler] kinematic_waypoint `{}` is not reached by any kinematic_mover path",
-                waypoint.name
+                "[Compiler] kinematic_waypoint `{}` ({}, {}) is not reached by any kinematic_mover path",
+                waypoint.name,
+                waypoint.source_label,
+                groups.describe(waypoint.group)
             );
         }
     }
@@ -92,49 +118,76 @@ pub(super) fn resolve_kinematic_movers(
     Ok(movers)
 }
 
-pub(super) fn validate_kinematic_waypoints(
-    waypoints: &[MapKinematicWaypoint],
-) -> anyhow::Result<()> {
-    let mut names = HashSet::new();
-    for waypoint in waypoints {
-        if !waypoint.origin.is_finite() {
-            anyhow::bail!(
-                "kinematic_waypoint `{}` origin is non-finite: {:?}",
-                waypoint.name,
-                waypoint.origin
-            );
-        }
-        if !names.insert(waypoint.name.as_str()) {
-            anyhow::bail!("duplicate kinematic_waypoint name `{}`", waypoint.name);
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn resolve_kinematic_path(
+/// The waypoints on a mover's path, in travel order, as indices into
+/// `waypoints`. `path` is looked up from the mover, and each `next` from the
+/// waypoint that states it, so a path that enters a group stays in it.
+fn resolve_path(
     mover: &PendingKinematicMover,
-    waypoint_by_name: &HashMap<&str, &MapKinematicWaypoint>,
-) -> anyhow::Result<Vec<String>> {
-    let mut path: Vec<String> = Vec::new();
-    let mut current = mover.path.as_str();
-    let mut seen = HashSet::new();
+    waypoints: &[PendingWaypoint],
+    names: &NameTable,
+    groups: &GroupTree,
+) -> anyhow::Result<Vec<usize>> {
+    let mut path: Vec<usize> = Vec::new();
+    let mut from = mover.group;
+    let mut name = mover.path.as_str();
 
     loop {
-        if !seen.insert(current.to_string()) {
+        let index = match names.closest(groups, from, name) {
+            Lookup::Found(index) => index,
+            Lookup::Missing => anyhow::bail!(
+                "kinematic_mover `{}` path references unknown waypoint `{name}`",
+                mover.name
+            ),
+            Lookup::Ambiguous(matches) => {
+                let matches: Vec<String> = matches
+                    .iter()
+                    .map(|&index| {
+                        let waypoint = &waypoints[index];
+                        format!(
+                            "{} {}",
+                            waypoint.source_label,
+                            groups.describe(waypoint.group)
+                        )
+                    })
+                    .collect();
+                anyhow::bail!(
+                    "kinematic_mover `{}` path reaches an ambiguous waypoint name `{name}`; these are equally close: {}",
+                    mover.name,
+                    matches.join("; ")
+                );
+            }
+        };
+        let waypoint = &waypoints[index];
+        if let Some((own, other)) = groups.copies_between(from, waypoint.group) {
+            log::warn!(
+                "[Compiler] kinematic_mover `{}` path leaves its own copy, {}, for waypoint `{name}` in another copy, {}; its own copy has none it can reach",
+                mover.name,
+                groups.label(own),
+                groups.label(other)
+            );
+        }
+        if path.contains(&index) {
             anyhow::bail!(
-                "kinematic_mover `{}` path `{}` contains waypoint cycle at `{current}`",
+                "kinematic_mover `{}` path `{}` contains waypoint cycle at `{name}`",
                 mover.name,
                 mover.path
             );
         }
-        let Some(waypoint) = waypoint_by_name.get(current) else {
+        if let Some(&earlier) = path
+            .iter()
+            .find(|&&index| waypoints[index].name == waypoint.name)
+        {
             anyhow::bail!(
-                "kinematic_mover `{}` path references unknown waypoint `{current}`",
-                mover.name
+                "kinematic_mover `{}` path reaches two waypoints named `{name}`: {} {}, and {} {}; a node name must be unique within one path",
+                mover.name,
+                waypoints[earlier].source_label,
+                groups.describe(waypoints[earlier].group),
+                waypoint.source_label,
+                groups.describe(waypoint.group)
             );
-        };
-        if let Some(previous_name) = path.last() {
-            let previous = waypoint_by_name[previous_name.as_str()];
+        }
+        if let Some(&previous) = path.last() {
+            let previous = &waypoints[previous];
             if (previous.origin - waypoint.origin).length()
                 <= KINEMATIC_WAYPOINT_MIN_SEGMENT_LENGTH as f64
             {
@@ -146,11 +199,12 @@ pub(super) fn resolve_kinematic_path(
                 );
             }
         }
-        path.push(waypoint.name.clone());
+        path.push(index);
         if waypoint.next.trim().is_empty() {
             break;
         }
-        current = waypoint.next.as_str();
+        from = waypoint.group;
+        name = waypoint.next.as_str();
     }
 
     if path.len() < 2 && mover.spin_speed_deg_s == 0.0 {

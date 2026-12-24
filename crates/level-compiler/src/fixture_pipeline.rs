@@ -22,7 +22,7 @@ use bvh::bvh::Bvh;
 
 use crate::bvh_build::{BvhPrimitive, build_bvh};
 use crate::geometry::{GeometryResult, extract_geometry};
-use crate::map_data::{Face, MapKinematicMover, MapKinematicWaypoint, MapLight};
+use crate::map_data::{Face, MapKinematicMover, MapLight};
 use crate::map_format::MapFormat;
 use crate::parse;
 use crate::partition::BspTree;
@@ -80,7 +80,6 @@ pub struct FixturePipeline {
     pub faces: Vec<Face>,
     pub lights: Vec<MapLight>,
     pub kinematic_movers: Vec<MapKinematicMover>,
-    pub kinematic_waypoints: Vec<MapKinematicWaypoint>,
 }
 
 impl FixturePipeline {
@@ -101,10 +100,7 @@ impl FixturePipeline {
         &self,
         probe_spacing: f32,
     ) -> crate::mover_light_gate::MoverPoses {
-        let mut poses = crate::mover_light_gate::MoverPoses::resolve(
-            &self.kinematic_movers,
-            &self.kinematic_waypoints,
-        );
+        let mut poses = crate::mover_light_gate::MoverPoses::resolve(&self.kinematic_movers);
         poses
             .place_poses(
                 &self.kinematic_movers,
@@ -182,6 +178,5 @@ pub fn load_map(path: &Path) -> FixturePipeline {
         faces: result.faces,
         lights: map_data.lights,
         kinematic_movers: map_data.kinematic_movers,
-        kinematic_waypoints: map_data.kinematic_waypoints,
     }
 }

@@ -586,6 +586,7 @@ mod tests {
             teleporters: Default::default(),
             ghost_links: Default::default(),
             seams: Default::default(),
+            assemblies: Default::default(),
             environment_push_forces: Vec::new(),
             reflection_probes: None,
             reflection_probe_streaming: Default::default(),

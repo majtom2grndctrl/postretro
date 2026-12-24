@@ -125,18 +125,21 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// packed before this change and a Windows one did not. The new keys name
 /// another first `high` pose, and serving that one from `low` moves the
 /// corrupt-high row.
+/// Recaptured on `E22--group-scoped-names` for KinematicGeometry (id 43) v9,
+/// whose movers carry their own path nodes: a section A/B of all five rows
+/// against 38b3a0404 moved id 43 alone.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "4717501fec1e3337d7a1291c0bf2213827ed001f5f16f149ec9b6d6cc5846cbc",
-        ("closet", "high") => "fe1cadb46f129069e1358a86924254db4020694f9e78da5014e66ee5ba508ba8",
+        ("closet", "low") => "ce86a3b6bcd575d24510d2e6c8ad90206af8f1f3b5517cf18a0eb87a17699ad8",
+        ("closet", "high") => "57212a306c5c84df76321c9b2a9a53a9cea7e33f03cf948c4d818fbe0158ef4d",
         ("closet-two-doors", "low") => {
-            "ccad063470013804f7cf7ea7192be8fe28efd2d8928a4cf26ef26716904b2cdd"
+            "5fa2ddf47f6f15f24da5888bbc23addabc67a5d3a9dc6ce55006e6c3bdeacb30"
         }
         ("closet-two-doors", "high") => {
-            "753af8c4edb50d7dc852ab323848251760eff4c1e084d1408f78f5121bb54e6a"
+            "f8bc097a591eb7153a8f223958ca90b4346a1906db430bd6a09305232bda3918"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "7045a06456db8fff7a91457f96d8122ac21a78b460ec5f78164d1fd97d73cd75"
+            "5c619c9f7bfe8de3082c2bcbb5dbf660b4b8c6453535371dab058b93868fa4bb"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

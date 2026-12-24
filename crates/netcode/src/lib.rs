@@ -237,6 +237,9 @@ mod predict_reconcile_harness_landing;
 mod predict_reconcile_harness_riders;
 #[cfg(test)]
 mod predict_reconcile_harness_vault;
+// A client's press on one copy of a map group moves that copy on both peers.
+#[cfg(test)]
+mod predict_reconcile_harness_map_groups;
 // E24 swim slots: the output-only immersion component is never read by prediction,
 // replay or the wire merge.
 #[cfg(test)]

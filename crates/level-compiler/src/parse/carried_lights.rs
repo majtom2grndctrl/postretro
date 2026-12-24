@@ -4,6 +4,7 @@
 use super::assemblies::{AssemblyMembers, assembly_reference};
 use super::kinematic_movers::PendingKinematicMover;
 use crate::map_data::{LightType, MapAssembly, MapKinematicMover, MapLight};
+use crate::name_scope::{GroupId, GroupTree, Lookup, NameTable};
 
 /// Fill eligible dynamic-light carrier names from unambiguous editor assemblies.
 ///
@@ -93,13 +94,23 @@ pub(super) fn synthesize_grouped_light_carriers(
 
 /// Resolve dynamic-light carrier names after all movers are available.
 ///
+/// `light_groups` and `mover_groups` hold the innermost group around each light
+/// and mover: a carrier name means the closest mover to its light.
+///
 /// Carrier bindings are presentation-only authoring, so malformed bindings warn
 /// and leave the light unbound rather than failing the map build. Baked lights
 /// cannot carry because their contribution is already fixed in the bake.
 pub(super) fn resolve_carried_light_links(
     lights: &mut [MapLight],
+    light_groups: &[Option<GroupId>],
     movers: &[MapKinematicMover],
+    mover_groups: &[Option<GroupId>],
+    groups: &GroupTree,
 ) -> Vec<crate::map_data::CarriedLightLink> {
+    let mut names = NameTable::default();
+    for (index, (mover, &group)) in movers.iter().zip(mover_groups).enumerate() {
+        names.insert(&mover.name, group, index);
+    }
     let mut links = Vec::new();
 
     for (source_light_index, light) in lights.iter_mut().enumerate() {
@@ -127,12 +138,10 @@ pub(super) fn resolve_carried_light_links(
             continue;
         }
 
-        let matching_movers: Vec<_> = movers
-            .iter()
-            .filter(|mover| mover.name == light.carrier)
-            .collect();
-        let mover = match matching_movers.as_slice() {
-            [] => {
+        let light_group = light_groups[source_light_index];
+        let mover_index = match names.closest(groups, light_group, &light.carrier) {
+            Lookup::Found(index) => index,
+            Lookup::Missing => {
                 log::warn!(
                     "[Compiler] dynamic light at {:?} carrier `{}` matches no kinematic_mover; leaving it unbound",
                     light.origin,
@@ -140,21 +149,38 @@ pub(super) fn resolve_carried_light_links(
                 );
                 continue;
             }
-            [mover] => *mover,
-            movers => {
-                let duplicate_movers = movers
+            Lookup::Ambiguous(matches) => {
+                let matches = matches
                     .iter()
-                    .map(|mover| format!("`{}` (id {})", mover.name, mover.mover_id))
+                    .map(|&index| {
+                        let mover = &movers[index];
+                        format!(
+                            "`{}` (id {}) {}",
+                            mover.name,
+                            mover.mover_id,
+                            groups.describe(mover_groups[index])
+                        )
+                    })
                     .collect::<Vec<_>>()
                     .join(", ");
                 log::warn!(
-                    "[Compiler] dynamic light at {:?} carrier `{}` matches duplicate kinematic_movers {duplicate_movers}; leaving it unbound",
+                    "[Compiler] dynamic light at {:?} carrier `{}` is ambiguous; these kinematic_movers are equally close: {matches}; leaving it unbound",
                     light.origin,
                     light.carrier,
                 );
                 continue;
             }
         };
+        let mover = &movers[mover_index];
+        if let Some((own, other)) = groups.copies_between(light_group, mover_groups[mover_index]) {
+            log::warn!(
+                "[Compiler] dynamic light at {:?} carrier `{}` leaves its own copy, {}, for the kinematic_mover in another copy, {}; its own copy has none it can reach",
+                light.origin,
+                light.carrier,
+                groups.label(own),
+                groups.label(other),
+            );
+        }
 
         if light.light_type == LightType::Spot && mover.spin_axis != [0.0; 3] {
             log::warn!(

@@ -4,6 +4,7 @@ use super::lifecycle_model_sweep::ModelSweep;
 #[cfg(any(test, feature = "observability"))]
 use super::lifecycle_model_sweep::{ParsedModelSweep, ParsedSweepModel};
 use super::*;
+use postretro_level_format::assemblies::AssemblyTable;
 use postretro_scripting_core::occupancy_references::FamilyReferences;
 
 use crate::scripting::builtins::data_archetype::projectile_presentation_assets;
@@ -118,6 +119,7 @@ pub(crate) fn install_world_cpu_with_models(
         content_root,
         active_level_tags,
         nav_graph,
+        light_bridge,
         fog_volume_bridge,
         emissive_volume_bridge,
         trigger_volume_bridge,
@@ -270,6 +272,19 @@ pub(crate) fn install_world_cpu_with_models(
         }
         handled
     };
+    // Every member a script can ask for has spawned, and the script has not run.
+    crate::startup::map_groups_install::install_map_groups(
+        &mut script_ctx.registry.borrow_mut(),
+        &world.assemblies,
+        |table, position| match table {
+            AssemblyTable::Lights => light_bridge.entity_for_map_index(position),
+            AssemblyTable::MapEntities => None,
+            AssemblyTable::FogVolumes => fog_volume_bridge.entity_for_map_index(position),
+            AssemblyTable::Movers => spawned_mover_entities.get(position).copied(),
+            AssemblyTable::Triggers => trigger_volume_bridge.entity_for_map_index(position),
+            AssemblyTable::EmissiveVolumes => emissive_volume_bridge.entity_for_map_index(position),
+        },
+    );
     timings.record("classname_dispatch");
 
     // Data script runs once at level open. Errors surface as an empty manifest so

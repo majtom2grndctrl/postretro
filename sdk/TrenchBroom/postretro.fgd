@@ -600,6 +600,10 @@
         "use" : "Use"
     ]
     target_tag(string) : "Target tag: movers, projectile traps, spawners and attack pools carrying it take the command" : ""
+    target_scope(choices) : "How far the target tag reaches (unset = the whole map)" =
+    [
+        "group" : "Only targets in the same TrenchBroom group, so each copy drives its own"
+    ]
     on_fire(string) : "Reaction on activation" : "" : "Name of the reaction fired when this trigger activates."
     on_exit(string) : "Reaction on exit" : "" : "Name of the reaction fired when a player leaves after activating this trigger."
     command(choices) : "Command on enter: movers take start/stop/reverse/go_to_path_node, projectile traps fire/start/stop, spawners fire, attack pools start/stop" : "start" =
@@ -705,6 +709,10 @@
     name(string) : "Switch name" : ""
     use_reach(float) : "Press reach in map units — how far each face of the use volume grows into the space in front of it, or up to the nearest solid standing there, whichever is less. Must clear the compiler's flush-tolerance floor (a few hundredths of a unit — a margin below it grows no face at all) and be no more than 128; outside that range is a compile error, and the error names the floor. Blank falls back to the default, about 0.61 m" : "24"
     target_tag(string) : "Target tag: movers, projectile traps, spawners and attack pools carrying it take the command" : ""
+    target_scope(choices) : "How far the target tag reaches (unset = the whole map)" =
+    [
+        "group" : "Only targets in the same TrenchBroom group, so each copy drives its own"
+    ]
     on_fire(string) : "Reaction on activation" : "" : "Name of the reaction fired when this switch is pressed."
     on_exit(string) : "Reaction on exit" : "" : "Name of the reaction fired when a player leaves after pressing this switch."
     command(choices) : "Command on enter: movers take start/stop/reverse/go_to_path_node, projectile traps fire/start/stop, spawners fire, attack pools start/stop" : "start" =

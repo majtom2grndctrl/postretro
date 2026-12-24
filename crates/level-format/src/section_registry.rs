@@ -285,6 +285,11 @@ pub enum SectionId {
     /// Written only when the map has an area light; absent means none.
     /// See `area_glow::AreaGlowSection`.
     AreaGlow = 62,
+    /// Optional map groups: the group tree with each group's name, and the
+    /// innermost group around each entity a level script can ask for. Absent
+    /// means none of those is in a group.
+    /// See `assemblies::AssembliesSection`.
+    Assemblies = 67,
 }
 
 impl SectionId {
@@ -340,6 +345,7 @@ impl SectionId {
             60 => Some(Self::Emissive),
             61 => Some(Self::Seams),
             62 => Some(Self::AreaGlow),
+            67 => Some(Self::Assemblies),
             _ => None,
         }
     }
@@ -402,6 +408,7 @@ mod tests {
             SectionId::Emissive,
             SectionId::Seams,
             SectionId::AreaGlow,
+            SectionId::Assemblies,
         ];
 
         for section_id in registered {

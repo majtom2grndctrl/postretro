@@ -6979,7 +6979,7 @@ mod tests {
     /// the host-only presentation path: section-43 bytes -> loader-shaped
     /// geometry -> spawned mover -> per-frame blocked portal input -> public
     /// visible-cell result. The compact two-cell world is the fixture's main
-    /// room / closet doorway, using the authored closed-door waypoint and
+    /// room / closet doorway, using the authored closed-door path node and
     /// doorway dimensions; it keeps this regression CPU-only.
     #[test]
     fn closet_reveal_closed_loaded_door_hides_interior_until_it_moves() {
@@ -6988,8 +6988,7 @@ mod tests {
         use postretro_entities::{EntityRegistry, Transform, components::mesh::MeshComponent};
         use postretro_level_format::geometry::Vertex;
         use postretro_level_format::kinematic_geometry::{
-            KINEMATIC_GEOMETRY_VERSION, KinematicGeometrySection, KinematicMoverRecord,
-            KinematicWaypointRecord,
+            KinematicGeometrySection, KinematicMoverRecord, KinematicPathNode,
         };
         use postretro_level_loader::{
             CellData, CellLocatorChild, CellLocatorNodeData, KinematicGeometry, LevelWorld,
@@ -7003,13 +7002,21 @@ mod tests {
         assert!(fixture.contains("\"origin\" \"168 -16 48\""));
 
         let mover_section = KinematicGeometrySection {
-            version: KINEMATIC_GEOMETRY_VERSION,
             movers: vec![KinematicMoverRecord {
                 mover_id: 3,
                 name: "closet_door".to_string(),
                 tags: vec!["closet_door".to_string()],
                 origin: [168.0, -16.0, 48.0],
-                path: "closet_door_closed".to_string(),
+                nodes: vec![
+                    KinematicPathNode {
+                        name: "closet_door_closed".to_string(),
+                        origin: [168.0, -16.0, 48.0],
+                    },
+                    KinematicPathNode {
+                        name: "closet_door_open".to_string(),
+                        origin: [168.0, -16.0, -64.0],
+                    },
+                ],
                 speed: 4.0,
                 wait_ms: 0.0,
                 move_mode: 0,
@@ -7065,21 +7072,9 @@ mod tests {
                 carried_lights: Vec::new(),
                 crush_damage_type: None,
             }],
-            waypoints: vec![
-                KinematicWaypointRecord {
-                    name: "closet_door_closed".to_string(),
-                    next: "closet_door_open".to_string(),
-                    origin: [168.0, -16.0, 48.0],
-                },
-                KinematicWaypointRecord {
-                    name: "closet_door_open".to_string(),
-                    next: String::new(),
-                    origin: [168.0, -16.0, -64.0],
-                },
-            ],
         };
         let decoded = KinematicGeometrySection::from_bytes(&mover_section.to_bytes())
-            .expect("closet door v5 section must load");
+            .expect("closet door section must load");
 
         let mut world = LevelWorld::new_visibility_only(
             vec![
@@ -7129,7 +7124,6 @@ mod tests {
         .expect("closet doorway visibility world must be valid");
         world.kinematic_geometry = KinematicGeometry {
             movers: decoded.movers.into_iter().map(Into::into).collect(),
-            waypoints: decoded.waypoints.into_iter().map(Into::into).collect(),
         };
 
         let mut registry = EntityRegistry::new();
@@ -8744,7 +8738,6 @@ mod tests {
         register_system_reaction_primitives(&mut system_registry);
         let world = single_cell_world(KinematicGeometry {
             movers: vec![mover(1)],
-            waypoints: Vec::new(),
         });
         let mut movers = runtime_movers::KinematicMoverRenderCollector::new();
 

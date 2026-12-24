@@ -257,7 +257,7 @@ fn mover(mover_id: u32, quads: &[[Vertex; 4]]) -> postretro_level_loader::Loaded
         name: format!("ghost-depth-{mover_id}"),
         tags: Vec::new(),
         origin: Vec3::ZERO,
-        path: String::new(),
+        nodes: Vec::new(),
         speed_mps: 1.0,
         wait_ms: 0.0,
         move_mode: 1,
@@ -301,7 +301,6 @@ fn install_movers(renderer: &mut Renderer) {
             mover(FAR_GHOST, &far_ghost_quads()),
             mover(PLATFORM, &platform_quads()),
         ],
-        waypoints: Vec::new(),
     };
     let device = renderer.device.clone();
     renderer

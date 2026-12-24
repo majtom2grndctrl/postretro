@@ -9,9 +9,12 @@ use shambler::brush::BrushId;
 use super::{non_blank, parse_finite_f32, parse_optional_finite_f32, quake_to_engine};
 use crate::map_data::KinematicMoveMode;
 use crate::mover_light_gate::MAX_POSES;
+use crate::name_scope::GroupId;
 
 #[derive(Debug)]
 pub(super) struct PendingKinematicMover {
+    /// The innermost group that holds the mover, where its `path` lookup starts.
+    pub(super) group: Option<GroupId>,
     pub(super) name: String,
     pub(super) tags: Vec<String>,
     pub(super) authored_origin: Option<DVec3>,
@@ -48,6 +51,7 @@ pub(super) fn parse_kinematic_mover(
     props: &HashMap<String, String>,
     authored_origin: Option<DVec3>,
     brush_ids: Vec<BrushId>,
+    group: Option<GroupId>,
 ) -> anyhow::Result<PendingKinematicMover> {
     let name = props
         .get("name")
@@ -208,6 +212,7 @@ pub(super) fn parse_kinematic_mover(
         .unwrap_or_default();
 
     Ok(PendingKinematicMover {
+        group,
         name,
         tags,
         authored_origin,

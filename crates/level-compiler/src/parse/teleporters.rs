@@ -1,6 +1,8 @@
 //! Quake teleporter authoring; downstream data uses engine axes and metres.
 //! See: context/lib/build_pipeline.md §Custom FGD, §PRL section IDs (Teleporters, id 55)
+use super::destinations::{Destination, Destinations, Referrer};
 use crate::map_data::MapEntityRecord;
+use crate::name_scope::{GroupId, GroupTree};
 use anyhow::{Result, bail};
 use glam::DVec3;
 use postretro_level_format::environment_volumes::{EnvironmentBrush, EnvironmentPlane};
@@ -11,19 +13,15 @@ use postretro_level_format::teleporters::{
 use shambler::{GeoMap, brush::BrushId};
 use std::collections::HashMap;
 
-/// A resolved `teleport_destination`: teleporters and ghost links both name these.
-pub(super) struct Destination {
-    pub(super) origin: [f32; 3],
-    pub(super) yaw: f32,
-}
 struct Pending {
     record: TeleporterRecord,
+    group: Option<GroupId>,
     target: String,
     landmark: String,
 }
 #[derive(Default)]
 pub(super) struct TeleporterParser {
-    destinations: HashMap<String, Destination>,
+    destinations: Destinations,
     pending: Vec<Pending>,
 }
 impl TeleporterParser {
@@ -37,6 +35,7 @@ impl TeleporterParser {
         scale: f64,
         classname: &str,
         index: usize,
+        group: Option<GroupId>,
         companions: &mut Vec<MapEntityRecord>,
     ) -> Result<bool> {
         if !matches!(classname, "trigger_teleport" | "teleport_destination") {
@@ -64,13 +63,15 @@ impl TeleporterParser {
                     "[Compiler] {entity} angles pitch and roll are ignored; only yaw is used"
                 );
             }
-            if self
-                .destinations
-                .insert(name.to_owned(), Destination { origin, yaw })
-                .is_some()
-            {
-                bail!("{entity} duplicate teleport_destination name `{name}`");
-            }
+            self.destinations.insert(
+                name,
+                Destination {
+                    origin,
+                    yaw,
+                    group,
+                    source_label: entity,
+                },
+            );
             return Ok(true);
         }
         if self.pending.len() >= MAX_TELEPORTERS {
@@ -123,31 +124,33 @@ impl TeleporterParser {
                     .unwrap_or_default()
                     .to_owned(),
             },
+            group,
             target,
             landmark,
         });
         Ok(true)
     }
-    /// Every `teleport_destination` by name. Complete once every entity has
-    /// been extracted, so sibling region parsers resolve against it at finish.
-    pub(super) fn destinations(&self) -> &HashMap<String, Destination> {
+    /// Every `teleport_destination`. Complete once every entity has been
+    /// extracted, so sibling region parsers resolve against it at finish.
+    pub(super) fn destinations(&self) -> &Destinations {
         &self.destinations
     }
-    pub(super) fn finish(self) -> Result<TeleportersSection> {
+    pub(super) fn finish(self, groups: &GroupTree) -> Result<TeleportersSection> {
         let mut teleporters = Vec::with_capacity(self.pending.len());
         for pending in self.pending {
             let mut record = pending.record;
             let entity = format!("entity {} 'trigger_teleport'", record.source_entity);
-            let destination = self
-                .destinations
-                .get(&pending.target)
-                .ok_or_else(|| anyhow::anyhow!("{entity} unknown target `{}`", pending.target))?;
+            let from = Referrer {
+                entity: &entity,
+                group: pending.group,
+            };
+            let destination = self.destinations.target(groups, from, &pending.target)?;
             record.destination_origin = destination.origin;
             record.destination_yaw = destination.yaw;
             if record.mode == TeleportMode::Seamless {
-                let landmark = self.destinations.get(&pending.landmark).ok_or_else(|| {
-                    anyhow::anyhow!("{entity} unknown landmark `{}`", pending.landmark)
-                })?;
+                let landmark = self
+                    .destinations
+                    .landmark(groups, from, &pending.landmark)?;
                 record.landmark_origin = landmark.origin;
                 record.landmark_yaw = landmark.yaw;
             }

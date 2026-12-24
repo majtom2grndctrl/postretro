@@ -639,7 +639,7 @@ fn cache_key_changes_with_each_nav_param() {
     let base = no_erode_params();
 
     let key_for = |params: &NavParams| -> String {
-        super::stage::stage_key(&[7; 32], params, &[], &[]).as_filename()
+        super::stage::stage_key(&[7; 32], params, &[]).as_filename()
     };
 
     let base_key = key_for(&base);
@@ -650,7 +650,7 @@ fn cache_key_changes_with_each_nav_param() {
     );
     assert_ne!(
         base_key,
-        super::stage::stage_key(&[8; 32], &base, &[], &[]).as_filename(),
+        super::stage::stage_key(&[8; 32], &base, &[]).as_filename(),
         "another geometry digest misses"
     );
 

@@ -10,6 +10,8 @@ use postretro_level_format::light_membership::{
     MapMemberKind,
 };
 
+use postretro_level_format::seams::SEAM_CLASSNAME;
+
 use crate::buried_lights::BuriedLights;
 use crate::map_data::{
     FalloffModel, LightType, MapEntityRecord, MapKinematicMover, MapLight, MapTriggerVolume,
@@ -19,15 +21,38 @@ use crate::map_data::{
 /// Runtime classname whose built-in handler places a spawner
 /// (`postretro-sim` `scripting::builtins::entity_spawner::CLASSNAME`). The
 /// level compiler interprets no other map-entity classname as a member.
-const ENTITY_SPAWNER_CLASSNAME: &str = "entity_spawner";
+pub(crate) const ENTITY_SPAWNER_CLASSNAME: &str = "entity_spawner";
 
 /// Runtime classname whose built-in handler places a projectile trap
 /// (`postretro-sim` `scripting::builtins::projectile_trap::CLASSNAME`).
-const PROJECTILE_TRAP_CLASSNAME: &str = "projectile_trap";
+pub(crate) const PROJECTILE_TRAP_CLASSNAME: &str = "projectile_trap";
 
 /// Runtime classname whose built-in handler places an attack pool
 /// (`postretro-sim` `scripting::builtins::attack_pool::CLASSNAME`).
 pub(crate) const ATTACK_POOL_CLASSNAME: &str = "ai_attack_pool";
+
+/// Runtime classname whose built-in handler places an emitter
+/// (`postretro-sim` `scripting::builtins::billboard_emitter::CLASSNAME`).
+pub(crate) const BILLBOARD_EMITTER_CLASSNAME: &str = "billboard_emitter";
+
+/// Classname of the map entity the compiler writes for each teleporter.
+const TELEPORTER_CLASSNAME: &str = "trigger_teleport";
+
+/// Whether a map entity of this classname is a member a level script can reach:
+/// the runtime places it before the script runs, and some `getMapEntities` kind
+/// answers it. Props, enemies and player starts are placed after.
+pub(crate) fn is_script_member_classname(classname: &str) -> bool {
+    [
+        ENTITY_SPAWNER_CLASSNAME,
+        PROJECTILE_TRAP_CLASSNAME,
+        ATTACK_POOL_CLASSNAME,
+        BILLBOARD_EMITTER_CLASSNAME,
+        TELEPORTER_CLASSNAME,
+        GHOST_LINK_CLASSNAME,
+        SEAM_CLASSNAME,
+    ]
+    .contains(&classname)
+}
 
 /// Raw KVP the runtime spawner handler splits on whitespace into the tags its
 /// spawns carry.
@@ -140,7 +165,7 @@ pub(crate) fn map_members_from_map(
         });
     let teleporters = entities
         .iter()
-        .filter(|entity| entity.classname == "trigger_teleport")
+        .filter(|entity| entity.classname == TELEPORTER_CLASSNAME)
         .map(|entity| MapMember {
             kind: MapMemberKind::Teleporter,
             tags: entity.tags.clone(),
@@ -180,7 +205,7 @@ pub(crate) fn map_members_from_map(
     // at its companion's origin with its tags.
     let seams = entities
         .iter()
-        .filter(|entity| entity.classname == postretro_level_format::seams::SEAM_CLASSNAME)
+        .filter(|entity| entity.classname == SEAM_CLASSNAME)
         .map(|entity| MapMember {
             kind: MapMemberKind::Seam,
             tags: entity.tags.clone(),

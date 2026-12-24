@@ -38,8 +38,8 @@ use crate::geometry::{FaceIndexRange, GeometryResult};
 use crate::light_seed_axis::light_seed_axis;
 use crate::lightmap_bake::DEFAULT_AREA_SAMPLE_COUNT;
 use crate::map_data::{
-    BrushVolume, FalloffModel, KinematicMoveMode, LightType, MapKinematicMover,
-    MapKinematicWaypoint, MapLight, ShadowType,
+    BrushVolume, FalloffModel, KinematicMoveMode, LightType, MapKinematicMover, MapLight,
+    MapPathNode, ShadowType,
 };
 use crate::mover_light_gate::{MoverPoses, Terminus};
 use crate::partition::{Aabb, BspLeaf, BspTree};
@@ -63,8 +63,8 @@ fn box_brush(min: DVec3, max: DVec3) -> BrushVolume {
     super::posed_solid::box_brush(min + phase(), max + phase())
 }
 
-/// Mover `id`, holding `brushes` at its first waypoint, the origin; its path
-/// is [`waypoints`]'.
+/// Mover `id`, holding `brushes` at its first node, the origin. Its path is
+/// [`path`]'s, ending at [`LAST`] for mover 0 and 40 m east for any other.
 fn mover(id: u32, brushes: Vec<BrushVolume>, spin: bool) -> MapKinematicMover {
     MapKinematicMover {
         mover_id: id,
@@ -72,7 +72,7 @@ fn mover(id: u32, brushes: Vec<BrushVolume>, spin: bool) -> MapKinematicMover {
         tags: Vec::new(),
         origin: phase(),
         authored_origin: None,
-        path: format!("first{id}"),
+        nodes: path(id, if id == 0 { LAST } else { DVec3::X * 40.0 }),
         speed: 1.0,
         wait_ms: 0.0,
         spin_axis: if spin { [0.0, 1.0, 0.0] } else { [0.0; 3] },
@@ -102,16 +102,14 @@ fn mover(id: u32, brushes: Vec<BrushVolume>, spin: bool) -> MapKinematicMover {
     }
 }
 
-fn waypoints(id: u32, last: DVec3) -> [MapKinematicWaypoint; 2] {
-    [
-        MapKinematicWaypoint {
+fn path(id: u32, last: DVec3) -> Vec<MapPathNode> {
+    vec![
+        MapPathNode {
             name: format!("first{id}"),
-            next: format!("last{id}"),
             origin: phase(),
         },
-        MapKinematicWaypoint {
+        MapPathNode {
             name: format!("last{id}"),
-            next: String::new(),
             origin: last + phase(),
         },
     ]
@@ -215,7 +213,7 @@ fn open_tree() -> BspTree {
 }
 
 /// The slab under the light at y 1.5–1.6, covering z ≥ 0.05, plus a block
-/// around the probe at (2, 0, 2); the last waypoint parks both 100 m up.
+/// around the probe at (2, 0, 2); the last node parks both 100 m up.
 fn slab_mover() -> MapKinematicMover {
     mover(
         0,
@@ -340,26 +338,9 @@ fn static_light(light: &MapLight, index: u32) -> ChannelLight<'_> {
     }
 }
 
+/// `movers` posed along their paths as solids.
 fn poses_of(movers: &[MapKinematicMover]) -> PosedMovers {
-    let waypoints: Vec<MapKinematicWaypoint> = movers
-        .iter()
-        .flat_map(|mover| {
-            waypoints(
-                mover.mover_id,
-                if mover.mover_id == 0 {
-                    LAST
-                } else {
-                    DVec3::X * 40.0
-                },
-            )
-        })
-        .collect();
-    posed(movers, &waypoints)
-}
-
-/// `movers` posed along `waypoints` as solids.
-fn posed(movers: &[MapKinematicMover], waypoints: &[MapKinematicWaypoint]) -> PosedMovers {
-    let poses = MoverPoses::resolve(movers, waypoints);
+    let poses = MoverPoses::resolve(movers);
     PosedMovers::resolve(&poses, movers, &TextureNamesSection { names: Vec::new() })
         .expect("every analysed mover is a map mover")
 }

@@ -96,6 +96,7 @@ fn fresh_install_and_staged_reload_keep_callers_of_surviving_same_address_bodies
             content_root: std::path::Path::new("content/dev"),
             active_level_tags: &[],
             nav_graph: None,
+            light_bridge: &session.light_bridge,
             fog_volume_bridge: &mut session.fog_volume_bridge,
             emissive_volume_bridge: &mut session.emissive_volume_bridge,
             trigger_volume_bridge: &mut session.trigger_volume_bridge,

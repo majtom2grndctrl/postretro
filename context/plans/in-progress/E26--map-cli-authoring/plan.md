@@ -1,7 +1,7 @@
 # E26--map-cli-authoring — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: 539ef54d
 
 Baseline at 539ef54d: `cargo test -p postretro-cli --no-fail-fast`, 1,124 passed, 0 failed, 8 ignored, over 8 test binaries.

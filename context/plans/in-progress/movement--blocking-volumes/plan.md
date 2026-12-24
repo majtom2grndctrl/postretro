@@ -1,0 +1,116 @@
+# movement--blocking-volumes — plan of record
+
+mode: resumable
+status: proposed
+read at: dc8f0319
+
+## Resume state
+- Claim: move-only commit `dc8f0319`, pushed to `origin/main` 2026-12-24. Feature branch: `claude/great-darwin-k8c1px`.
+- Source verification: four read-only agents re-opened every symbol the Decisions and Path cite, at `dc8f0319`. The integrator re-read `collision/`, `solid_cells`, the death latch, `pin.rs`, `probe_ledge`, `resolve_drop_position` and `wall_between`. Nothing was run.
+- After approval every task runs through preflight and review with no per-task check-in. Stop only for a false Decision premise or a material change to a Decision or Acceptance row.
+
+## Unmerged work in the same files
+| Brief | State at 2026-12-24 | What it moves under this build |
+|---|---|---|
+| `see-through-surfaces` | `claude/transparency-translucency-textures-52c79b` at `1c1b87ce`; first stride built, playtests and Mac runs left | `StopRule` on ray and ball casts, section 64, digest epoch 5, and a navmesh pass that drops spans by brush hull (`navmesh_bake/see_through.rs`) |
+| `movement--slope-following` | `claude/exciting-sagan-0vypvy` at `f938f82c`; 14 of 16 tasks done | Splits `navmesh_bake.rs` into modules (`walk_grid.rs`, `FloorSpan`), NavMesh version 4, `agent_motion`, `swept`, `substrate` |
+| `E25--seamless-seam` | Claimed; its branch has nothing main lacks | Section 63, level install wiring |
+
+Merge `main` before each compiler or controller task and again before review. New code goes in its own files, called from one line in the shared ones.
+
+## Corrections
+No false Decision premise. Claims that moved, or that the Path leaves out:
+
+**Runtime**
+- Carrying the body kind on `CombinedCollisionWorld` → the casts take its parts (`static_world, movers, poses`), so the kind would never reach them. Body-aware casts go in a new `collision/blocking.rs` and take the whole world. Movement calls only those; the shared ray and ball casts keep their signatures, which `see-through-surfaces` changes.
+- "Some movement code rebuilds the world from its parts (`agent_motion`, `teleport`)" → so do `netcode/reconcile.rs`, `tick_start.rs` (respawn), `pin_escape.rs`, and `movement/mod.rs`'s `impl MovementCollisionSource for CollisionWorld`. The kind is required in `new` and in `static_only`, so each one is a compile error until it says whom it serves.
+- "Queries outside it" → also `capsule_fits_combined` (teleport, seam and spawn arrival), `PinWorld::sweep_is_blocked`, `blocked_carry` and `is_embedded`, and every `overlaps_static` caller. `PinWorld` is built in five places.
+- One combined world serves living, downed and dead agents (`tick.rs` → `tick_corpses`) → `move_corpse` sets the kind per body.
+- "Split them by the death sweep's own rule" → `EntityRegistry::npc_death_has_settled`. `npc_is_dead` is wrong here: it reads true for a stateless body before the sweep, so it would sink on the tick of the hit. `settle_corpse` does not read `is_quiescent`; its caller does.
+- "a hit already names a `CollisionSource`" → the enum is only `Static` and `Mover`. It gains a volume variant. A drawn surface wins a tie, so a volume flush with a drawn top changes nothing.
+- `CollisionWorld::from_level` returns early for a level with no triangles → volumes are installed on both paths.
+- `capsule_static_placement_center` places combat slots only. Enemy spawns, like player spawns, query no collision; a spawn inside a volume embeds as one inside a wall does.
+- `resolve_drop_position` sees no mover at all, so an item can land behind a closed door today → it takes the combined world. Shipped weapons have a 1 m touch radius, so they pass only very thin or low walls; the test uses a small radius or it proves nothing.
+- A drop on a lift today → the item goes through the deck to the floor below when that is in reach, else stays in hand. The row asks for no change, so that stays.
+- A held enemy's drop spot is tested with the item's sphere, then used as the agent's capsule centre → test the agent's own capsule against volumes that stop NPCs. No shipped enemy can be picked up, so the proof is a fixture.
+
+**Compiler**
+- `MoverFootprints`' brush-against-span test covers the whole cell square and is conservative → on a slope resting on a wedge volume it would drop the span above. Use the test `see-through-surfaces` built instead: the upright line at the cell centre, plus a cut of each link a hull crosses between two centres, which closes a thin or diagonal wall. Its band starts a step above the floor; ours starts at the floor.
+- That test's code is on an unmerged branch → write ours in `navmesh_bake/blocking.rs` with the band's bottom as a parameter. Whichever brief lands second folds the two into one.
+- "give `wall_between` the volumes too, and probe from the floor" → it probes two heights, so a volume between them is missed. Volumes get an area test over the whole body height instead; drawn walls keep their two probes.
+- "Laid out as `Teleporters` is" → that decoder accepts a count of 0. Ours refuses it.
+- The shared convex-leaf codec checks counts, bounds and normals, never that the planes enclose anything → the level load also refuses a brush that encloses no space.
+- `region_brushes` errors name the entity's number and class, not its position → ours adds the origin, else the brush centre, else the place in the file.
+- "Files past 800 lines" → also `pipeline.rs`, `pack.rs`, `map_data.rs`, `prl.rs` and `runtime_movers.rs`.
+- `FINGERPRINT_EPOCH` stays: the fold writes nothing when no volume stops players, as `hash_push_forces` does. `NAVMESH_STAGE_VERSION` stays for the same reason.
+- `GameConfig.cfg` already draws `*_volume` see-through. Only `editor_tag_gates.rs` and the FGD change.
+
+**Risk to settle by fixture:** a volume tucked inside a drawn step, or a thin one at a riser's foot. The body's sweep between two floors slopes. Started at the floor, it clips the first, which should block nothing. Started at the higher floor, it misses the second, which should block. Task 8 pins both before choosing.
+
+## Delegated answers
+- Does the loader rebuild each volume's faces, or does a query sweep the planes? — **It rebuilds the faces**, once at level load, into one collision mesh per kind of body stopped. Every capsule cast, exact contact and overlap tolerance is then the code drawn walls already use, so "a static wall of that shape" holds by construction. `postretro-collision` clips the faces; parry stays in physics. The planes answer only "is this point inside", through that crate's tree. A kind with no volumes has no mesh and costs one branch.
+
+Clarifications, same meaning:
+- **What an item may not pass** (AC 12): whatever stops the pawn's own capsule, carried a step's height above its feet from the pawn to the drop spot. So a waist-high wall or a window sill now keeps a drop on the near side, and a curb does not. An item never comes to rest on a volume's invisible top.
+- **"Inside" for the warnings** (AC 23): the point the mapper placed. `player_spawn` is stored at the feet, so it is raised back to its authored origin. A spawn resting on a volume's top or floor stays quiet.
+- **A spinning mover's path** (AC 24): its brushes at every 5° of turn, the runtime's own sweep step, swept along each leg. A mover that neither travels nor spins has no path.
+- **"No body ends a tick deeper"** (AC 10): the shipped check exempts what a mover does to a body (`movement.md` §1), and so does this row.
+- **Parity "by shape"** (AC 20): bounds and planes, in map order, of the volumes that stop players.
+
+## AC-to-proof
+Rows are numbered in the brief's order. Kinds:
+- **unit**: a `#[test]` in the owning crate.
+- **compile**: a small map through `prl-build`.
+- **sim**: headless physics, sim, AI or netcode test.
+- **baseline**: also needs PRLs from `dc8f0319`'s compiler, and fails without them.
+
+No row needs restatement.
+
+| AC | Row | Proof | Status |
+|---|---|---|---|
+| 1 | Whom each kind stops; blank key | compile `blocking_volumes_compile`, sim player and enemy walk | achievable as stated |
+| 2 | Bad `blocks`, no brushes: build fails, named and placed | unit `parse/blocking_volumes`, compile | achievable as stated |
+| 3 | Boundary holds a player in every state, and an enemy | sim, overlap check armed | achievable as stated |
+| 4 | No vault onto a volume | sim, beside `vault_tests` | achievable as stated |
+| 5 | Stands on top; cannot stand up under one | sim | achievable as stated |
+| 6 | Teleport and seam arrival | sim, beside `teleport_arrival_tests`, `seam_arrival_tests` | achievable as stated |
+| 7 | Mover pushes and carries, both kinds | sim, `pin_test_fixtures` rig | achievable as stated |
+| 8 | Downed on top, gets up, walks off | sim. Relies on today's route snap, so the top is at most about 0.75 m wide | achievable as stated |
+| 9 | Dead falls through after settling; never pinned | sim, with and without life states | achievable as stated |
+| 10 | No body ends a tick deeper | overlap check armed in every row above | achievable as stated |
+| 11 | Shots, splash, strike, sight and host check pass | sim per query, plus a source gate | achievable as stated |
+| 12 | Item drops | sim, `touch` drop tests | achievable as stated |
+| 13 | Held enemy drop | sim, fixture enemy | achievable as stated |
+| 14 | Routes round, unreachable, thin, low and high | unit bake, sim route | achievable as stated |
+| 15 | Lift to landing | unit bake, `mover_links` | achievable as stated |
+| 16 | Own top has no route; drawn floors above keep theirs | unit bake | achievable as stated |
+| 17 | Cold bakes identical; warm equals cold | compile | achievable as stated |
+| 18 | Only the new section and the navmesh change; none = today's bytes | compile, and baseline | achievable as stated |
+| 19 | Sealed only by a volume still leaks | compile | achievable as stated |
+| 20 | Parity by shape and by who is stopped | unit `level_content_digest_*`, compile | achievable as stated |
+| 21 | Client and host agree under latency | sim, `predict_reconcile_harness_*` on `mandated_link` | achievable as stated |
+| 22 | Each wire fault refused and named | unit `level-format`, loader | achievable as stated |
+| 23 | Spawn and arrival warnings | compile, log capture | achievable as stated |
+| 24 | Mover path warning | unit overlap, compile | achievable as stated |
+| 25 | Movement per tick, navmesh bake time, no second shape | ignored timing test, release; `None` meshes asserted | measure and report |
+| 26 | Owner plays the dev map | owner, in-engine | manual |
+| 27 | TrenchBroom and overlay | owner | manual |
+| 28 | Two-machine co-op | owner | manual |
+
+## Tasks
+
+| # | Task | Owner | Depends on | Status |
+|---|---|---|---|---|
+| 1 | The brief's first slice: the runtime side with a hand-built volume, player only: the boundary row, and hitscan through it (3 for the player) | integrating executor | — | |
+| 2 | Section 66: codec, faults, loader field, install into `CollisionWorld` on both paths, digest fold (20, 22) | delegated | 1 | |
+| 3 | Enemies and the remaining player queries: agent motion, combat slots, vault refusal, stand-up, teleport, seam and respawn arrivals, overlap check; a source gate that movement and pin code call only body-aware casts (3–6, 10) | integrating executor | 1 | |
+| 4 | Movers, and downed against dead: pin, push, carry, escape, `move_corpse` (7–9) | integrating executor | 3 | |
+| 5 | What passes: one test per query and kind, with a drawn-wall control (11) | delegated | 3 | |
+| 6 | Item and held-enemy drops (12, 13) | delegated | 3 | |
+| 7 | Compiler: baseline PRLs from `dc8f0319` first, then parse and route, errors, section write, FGD and editor gate, isolation and leak rows (1, 2, 18, 19) | delegated | 2 | |
+| 8 | Navmesh: span removal, link cut, lift links, stage key (14–17) | integrating executor | 7 | |
+| 9 | Build warnings: spawns, arrivals, mover paths (23, 24) | delegated, beside 8 | 7 | |
+| 10 | Co-op: volumes in the latency harness (21) | delegated | 2, 3 | |
+| 11 | Dev-tools overlay with its toggle, dev map and README, end-to-end run of all three kinds (1, 26–28 ready to play) | delegated | 8 | |
+| 12 | Measurements (25), into `measurements/blocking-volumes/` | integrating executor | 8 | |
+| 13 | Author docs: `docs/level_design.md`, `docs/map-agent-guide.md`, changelog | delegated | 11 | |

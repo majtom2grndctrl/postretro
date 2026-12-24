@@ -219,6 +219,78 @@ fn a_recipe_of_every_verb_writes_what_its_lines_write_run_singly() {
     assert_eq!(applied(&hall(), &crlf), one);
 }
 
+/// `text` as hands and other tools leave a map: comments of their own, nodes
+/// without a number or misnumbered, and no line ending after the last brace.
+fn untidy(text: &str) -> String {
+    text.replacen("// entity 1\n", "// the lamp\n\n// entity 41\n", 1)
+        .replacen("// entity 3\n", "", 1)
+        .replacen("// entity 4\n", "// entity 4\n// entity 4\n", 1)
+        .replacen("// brush 0\n", "// floor\n// brush 0\n", 1)
+        .replacen("// brush 1\n", "  // brush 01 \n", 1)
+        .trim_end()
+        .to_string()
+}
+
+/// Each line rereads only what it changed; a run alone rereads the file.
+#[test]
+fn a_recipe_over_an_untidy_map_writes_what_its_lines_write_run_singly() {
+    let untidy = untidy(&hall());
+    // Near half the lines in each ending, so an edit can turn which is most.
+    let mixed = |crlf: usize| -> String {
+        let lines = untidy.split_inclusive('\n').enumerate();
+        lines
+            .map(|(at, line)| match at < crlf {
+                true => line.replace('\n', "\r\n"),
+                false => line.to_string(),
+            })
+            .collect()
+    };
+    let half = untidy.lines().count() / 2;
+    let maps = [untidy.clone(), untidy.replace('\n', "\r\n")];
+    for before in maps.into_iter().chain((half - 6..half + 6).map(mixed)) {
+        assert_eq!(applied(&before, EVERY_VERB), singly(&before, EVERY_VERB));
+    }
+}
+
+/// What a removal leaves can read otherwise than it did: the text before
+/// the removed node, and which line ending most lines take.
+#[test]
+fn a_line_after_a_removal_reads_the_map_the_removal_wrote() {
+    // The lever's stray comment comes to number the region, which had no
+    // number: the map is numbered throughout again, so the next line
+    // renumbers it.
+    let commented = hall()
+        .replacen("// entity 4\n", "// entity 4\n// entity 4\n", 1)
+        .replacen("// entity 5\n", "", 1)
+        .replacen("\"locked\" \"1\"\n", "", 1);
+    let recipe = "\
+remove label:lever label:safe
+remove label:the_door
+";
+    let written = applied(&commented, recipe);
+    assert_eq!(written, singly(&commented, recipe));
+    assert!(
+        written.contains("// entity 3\n{\n\"classname\" \"map_region\""),
+        "{written}"
+    );
+
+    // CRLF through the door: most lines by two, until the door goes.
+    let (crlf, lf) = hall()
+        .replacen("\"target\" \"door\"\n", "", 1)
+        .split_once("// entity 4\n")
+        .map(|(crlf, lf)| (crlf.replace('\n', "\r\n"), format!("// entity 4\n{lf}")))
+        .expect("the hall has a lever");
+    let notes = "// a note\n".repeat(crlf.lines().count() - lf.lines().count() - 2);
+    let recipe = "\
+remove label:the_door label:bulb
+add light --origin 300,300,64 label=spare light=200 _falloff_range=128
+";
+    let before = crlf + &lf + &notes;
+    let written = applied(&before, recipe);
+    assert_eq!(written, singly(&before, recipe));
+    assert!(written.contains("\"label\" \"spare\"\n"), "{written:?}");
+}
+
 #[test]
 fn suffixes_and_comments_follow_line_by_line() {
     // Two lights at one point tie; removing the first leaves the second

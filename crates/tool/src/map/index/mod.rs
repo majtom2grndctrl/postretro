@@ -4,6 +4,7 @@
 //! See: context/lib/build_pipeline.md §Map editing
 
 pub(crate) mod descriptor;
+mod forms;
 pub(crate) mod number;
 #[cfg(test)]
 mod pin_tests;
@@ -11,7 +12,9 @@ mod pin_tests;
 mod tests;
 
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 use super::document::Document;
 pub(crate) use super::meta::NAME_KEY;
@@ -19,6 +22,7 @@ use super::meta::{Meta, REGION_CLASS};
 use super::select::bound::Bound;
 use super::view::{Container, ObjectId, View};
 use descriptor::{Address, GroupBase, GroupPath, prints_as_identity, prints_as_step, shell_word};
+use forms::{Forms, Holders, first_unique_forms};
 
 pub(crate) const LABEL_KEY: &str = "label";
 
@@ -54,22 +58,21 @@ pub(crate) struct Index<'d> {
     /// grammar reads no such word.
     pub(crate) bound: Option<&'d Bound>,
     pub(crate) meta: Meta,
-    entity_text: Vec<String>,
+    entity_text: Vec<Cow<'d, str>>,
     group_text: Vec<String>,
     layer_text: Vec<String>,
-    brush_text: Vec<String>,
-    face_text: Vec<String>,
+    brush_text: Vec<Cow<'d, str>>,
+    /// Per brush, its faces' texts, worked out when one is asked for.
+    face_text: Vec<OnceCell<Box<[String]>>>,
     /// Per region, `region:<name>`, tied when an entity's geometric form
     /// spells it; used only by regions several entities form.
     region_text: Vec<String>,
-    /// Canonical normal text per face.
-    face_normal: Vec<String>,
     /// Geometric form, `~N` aside → objects holding it, file order.
-    shapes: HashMap<String, Vec<ObjectId>>,
+    shapes: HashMap<Cow<'d, str>, Holders>,
     /// Entity indices by non-empty `label`, file order.
-    labels: HashMap<String, Vec<usize>>,
+    labels: HashMap<&'d str, Vec<usize>>,
     /// By non-empty `name`, `map_region` aside.
-    names: HashMap<String, Vec<usize>>,
+    names: HashMap<&'d str, Vec<usize>>,
     group_ids: HashMap<u64, usize>,
     layer_ids: HashMap<u64, usize>,
 }
@@ -83,22 +86,20 @@ impl<'d> Index<'d> {
     pub(crate) fn build(document: &'d Document) -> Self {
         let view = View::of(document);
         let meta = Meta::of(&view);
-        let mut shapes: HashMap<String, Vec<ObjectId>> = HashMap::new();
-        let mut labels: HashMap<String, Vec<usize>> = HashMap::new();
-        let mut names: HashMap<String, Vec<usize>> = HashMap::new();
-        let mut regions: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut shapes: HashMap<Cow<'d, str>, Holders> =
+            HashMap::with_capacity(view.entities.len() + view.brushes.len());
+        let mut hold = |text: Cow<'d, str>, object: ObjectId| match shapes.entry(text) {
+            Entry::Vacant(entry) => {
+                entry.insert(Holders::One(object));
+            }
+            Entry::Occupied(mut entry) => entry.get_mut().push(object),
+        };
+        let mut labels: HashMap<&'d str, Vec<usize>> = HashMap::new();
+        let mut names: HashMap<&'d str, Vec<usize>> = HashMap::new();
+        let mut regions: HashMap<&'d str, Vec<usize>> = HashMap::new();
 
-        let entity_shape: Vec<String> = view
-            .entities
-            .iter()
-            .enumerate()
-            .map(|(index, entity)| {
-                let class = view.entity(index).classname();
-                match entity.origin {
-                    Some(origin) => format!("{class}@{}", number::point(origin)),
-                    None => format!("{class}[{}]", number::bounds(&entity.bounds)),
-                }
-            })
+        let entity_shape: Vec<&'d str> = (0..view.entities.len())
+            .map(|index| view.entity(index).reading().text.as_str())
             .collect();
         let group_shape: Vec<String> = view
             .groups
@@ -108,19 +109,14 @@ impl<'d> Index<'d> {
                 None => "group[]".to_string(),
             })
             .collect();
-        let brush_shape: Vec<String> = view
-            .brushes
-            .iter()
-            .map(|brush| format!("brush[{}]", number::bounds(&brush.bounds)))
+        let brush_shape: Vec<&'d str> = (0..view.brushes.len())
+            .map(|index| view.brush_reading(index).text.as_str())
             .collect();
-        for (index, text) in entity_shape.iter().enumerate() {
-            shapes
-                .entry(text.clone())
-                .or_default()
-                .push(ObjectId::Entity(index));
+        for (index, &text) in entity_shape.iter().enumerate() {
+            hold(Cow::Borrowed(text), ObjectId::Entity(index));
             let entity = view.entity(index);
             if let Some(label) = nonempty(entity.property(LABEL_KEY)) {
-                labels.entry(label.to_string()).or_default().push(index);
+                labels.entry(label).or_default().push(index);
             }
             if let Some(name) = nonempty(entity.property(NAME_KEY)) {
                 let names = if entity.classname() == REGION_CLASS {
@@ -128,20 +124,14 @@ impl<'d> Index<'d> {
                 } else {
                     &mut names
                 };
-                names.entry(name.to_string()).or_default().push(index);
+                names.entry(name).or_default().push(index);
             }
         }
         for (index, text) in group_shape.iter().enumerate() {
-            shapes
-                .entry(text.clone())
-                .or_default()
-                .push(ObjectId::Group(index));
+            hold(Cow::Owned(text.clone()), ObjectId::Group(index));
         }
-        for (index, text) in brush_shape.iter().enumerate() {
-            shapes
-                .entry(text.clone())
-                .or_default()
-                .push(ObjectId::Brush(index));
+        for (index, &text) in brush_shape.iter().enumerate() {
+            hold(Cow::Borrowed(text), ObjectId::Brush(index));
         }
         // A region several entities form has no other form to fall back
         // to, so when an entity's geometric form spells the same text (a
@@ -166,24 +156,30 @@ impl<'d> Index<'d> {
                 .map(str::to_string);
             if let Some(key) = key {
                 shapes
-                    .get_mut(&key)
+                    .get_mut(key.as_str())
                     .expect("the key was just found")
                     .push(ObjectId::Region(index));
                 region_key[index] = Some(key);
             }
         }
-        let tied = |text: &str, object: ObjectId| -> String {
-            let Some(holders) = shapes.get(text) else {
-                return text.to_string();
-            };
-            if holders.len() == 1 {
-                return text.to_string();
+        // The place of each object among those that share its shape.
+        let ties: HashMap<ObjectId, usize> = shapes
+            .values()
+            .filter_map(|holders| match holders {
+                Holders::One(_) => None,
+                Holders::Several(objects) => Some(objects),
+            })
+            .flat_map(|objects| objects.iter().copied().zip(1..))
+            .collect();
+        let tied = |text: &'d str, object: ObjectId| -> Cow<'d, str> {
+            match ties.get(&object) {
+                None => Cow::Borrowed(text),
+                Some(tie) => Cow::Owned(format!("{text}~{tie}")),
             }
-            let place = holders
-                .iter()
-                .position(|&holder| holder == object)
-                .expect("an object holds its own shape");
-            format!("{text}~{}", place + 1)
+        };
+        let tied_owned = |text: &str, object: ObjectId| match ties.get(&object) {
+            None => text.to_string(),
+            Some(tie) => format!("{text}~{tie}"),
         };
 
         let group_ids = view
@@ -202,7 +198,7 @@ impl<'d> Index<'d> {
         let group_text: Vec<String> = (0..view.groups.len())
             .map(|index| {
                 group_path_text(&view, index)
-                    .unwrap_or_else(|| tied(&group_shape[index], ObjectId::Group(index)))
+                    .unwrap_or_else(|| tied_owned(&group_shape[index], ObjectId::Group(index)))
             })
             .collect();
         let layer_text = view
@@ -218,7 +214,7 @@ impl<'d> Index<'d> {
             .iter()
             .enumerate()
             .map(|(index, text)| match &region_key[index] {
-                Some(key) => tied(key, ObjectId::Region(index)),
+                Some(key) => tied_owned(key, ObjectId::Region(index)),
                 None => text.clone(),
             })
             .collect();
@@ -232,9 +228,16 @@ impl<'d> Index<'d> {
 
         // Each entity's forms in print order: label, then `region:` or
         // `name:`, then the geometric form, which is unique.
-        let entity_forms: Vec<Vec<String>> = (0..view.entities.len())
+        let entity_forms: Vec<Forms<'d>> = (0..view.entities.len())
             .map(|index| {
                 let entity = view.entity(index);
+                let shape = tied(entity_shape[index], ObjectId::Entity(index));
+                if [LABEL_KEY, NAME_KEY]
+                    .iter()
+                    .all(|key| entity.property(key).is_none())
+                {
+                    return Forms::only(shape);
+                }
                 // The innermost linked instance holding it, when that group
                 // prints as an address a scope can use.
                 let scope = view
@@ -252,7 +255,7 @@ impl<'d> Index<'d> {
                 };
                 let identity = |prefix: &str,
                                 value: Option<&str>,
-                                table: &HashMap<String, Vec<usize>>,
+                                table: &HashMap<&'d str, Vec<usize>>,
                                 scoped: bool|
                  -> Option<String> {
                     let value = nonempty(value).filter(|value| prints_as_identity(value))?;
@@ -269,41 +272,19 @@ impl<'d> Index<'d> {
                 } else {
                     identity("name", entity.property(NAME_KEY), &names, true)
                 };
-                identity("label", entity.property(LABEL_KEY), &labels, true)
-                    .into_iter()
-                    .chain(name)
-                    .chain([tied(&entity_shape[index], ObjectId::Entity(index))])
-                    .collect()
+                let label = identity("label", entity.property(LABEL_KEY), &labels, true);
+                Forms {
+                    identities: label.into_iter().chain(name).collect(),
+                    shape,
+                }
             })
             .collect();
         let entity_text = first_unique_forms(entity_forms, &printed_regions);
 
-        let brush_text: Vec<String> = (0..view.brushes.len())
-            .map(|index| tied(&brush_shape[index], ObjectId::Brush(index)))
+        let brush_text: Vec<Cow<'d, str>> = (0..view.brushes.len())
+            .map(|index| tied(brush_shape[index], ObjectId::Brush(index)))
             .collect();
-        let face_normal: Vec<String> = view
-            .faces
-            .iter()
-            .map(|face| number::normal(face.normal()))
-            .collect();
-        let mut face_text = Vec::with_capacity(view.faces.len());
-        for brush in &view.brushes {
-            let range = brush.faces.clone();
-            for face in range.clone() {
-                let normal = &face_normal[face];
-                let base = format!("{}:{normal}", brush_text[view.faces[face].brush]);
-                let twins: Vec<usize> = range
-                    .clone()
-                    .filter(|&other| &face_normal[other] == normal)
-                    .collect();
-                face_text.push(if twins.len() == 1 {
-                    base
-                } else {
-                    let place = twins.iter().position(|&twin| twin == face).unwrap_or(0);
-                    format!("{base}~{}", place + 1)
-                });
-            }
-        }
+        let face_text = vec![OnceCell::new(); view.brushes.len()];
 
         Self {
             view,
@@ -315,7 +296,6 @@ impl<'d> Index<'d> {
             brush_text,
             face_text,
             region_text,
-            face_normal,
             shapes,
             labels,
             names,
@@ -329,11 +309,45 @@ impl<'d> Index<'d> {
     /// before the grammar reads it, so a classname the grammar cannot
     /// parse, or a brush entity of class `group`, still selects itself. A
     /// scan rather than a table: a selection holds a few words, while a
-    /// table would copy every descriptor, faces included, on every run.
+    /// table would copy every descriptor on every run. Of the faces, only a
+    /// brush whose own text starts `text` has one that can print it.
     pub(crate) fn printed(&self, text: &str) -> Vec<ObjectId> {
-        self.objects()
+        let view = &self.view;
+        let faces = (0..view.brushes.len())
+            .filter(|&brush| {
+                text.strip_prefix(&*self.brush_text[brush])
+                    .is_some_and(|rest| rest.starts_with(':'))
+            })
+            .flat_map(|brush| view.brushes[brush].faces.clone())
+            .map(ObjectId::Face);
+        view.whole_objects()
+            .chain(faces)
+            .chain(self.meta.region_objects())
             .filter(|&object| self.descriptor(object) == text)
             .collect()
+    }
+
+    /// The texts of brush `brush`'s faces, one per line.
+    fn face_texts(&self, brush: usize) -> &[String] {
+        self.face_text[brush].get_or_init(|| {
+            let normals = self.view.brush_reading(brush).normals();
+            let place = |line: usize| {
+                let twins = |lines: &[String]| {
+                    let normal = &normals[line];
+                    lines.iter().filter(|&other| other == normal).count()
+                };
+                (twins(normals) > 1).then(|| twins(&normals[..=line]))
+            };
+            let text = &self.brush_text[brush];
+            normals
+                .iter()
+                .enumerate()
+                .map(|(line, normal)| match place(line) {
+                    None => format!("{text}:{normal}"),
+                    Some(place) => format!("{text}:{normal}~{place}"),
+                })
+                .collect()
+        })
     }
 
     /// The object's descriptor, as `--json` prints it.
@@ -344,7 +358,10 @@ impl<'d> Index<'d> {
             ObjectId::Group(index) => &self.group_text[index],
             ObjectId::Layer(index) => &self.layer_text[index],
             ObjectId::Brush(index) => &self.brush_text[index],
-            ObjectId::Face(index) => &self.face_text[index],
+            ObjectId::Face(index) => {
+                let face = &self.view.faces[index];
+                &self.face_texts(face.brush)[face.line]
+            }
             ObjectId::Region(index) => &self.region_text[index],
         }
     }
@@ -371,7 +388,8 @@ impl<'d> Index<'d> {
 
     /// A face's outward normal as its descriptor prints it, `+z` say.
     pub(crate) fn face_normal(&self, face: usize) -> &str {
-        &self.face_normal[face]
+        let face = &self.view.faces[face];
+        &self.view.brush_reading(face.brush).normals()[face.line]
     }
 
     /// Where an object comes in the file: an entity, group or layer at its
@@ -427,7 +445,7 @@ impl<'d> Index<'d> {
 
     /// The objects `address` selects, file order within a kind.
     pub(crate) fn resolve(&self, address: &Address) -> Result<Vec<ObjectId>, Ambiguous> {
-        let entities = |table: &HashMap<String, Vec<usize>>, key: &str| {
+        let entities = |table: &HashMap<&'d str, Vec<usize>>, key: &str| {
             table
                 .get(key)
                 .map(|holders| {
@@ -458,9 +476,7 @@ impl<'d> Index<'d> {
             Address::Group(GroupPath {
                 base: GroupBase::Shape { text, tie },
                 steps,
-            }) if steps.is_empty() => {
-                pick(self.shapes.get(text).cloned().unwrap_or_default(), *tie)
-            }
+            }) if steps.is_empty() => pick(self.holding(text), *tie),
             Address::Group(path) => self
                 .resolve_group(path)?
                 .into_iter()
@@ -473,9 +489,7 @@ impl<'d> Index<'d> {
                 .into_iter()
                 .collect(),
             Address::DefaultLayer => vec![ObjectId::Layer(0)],
-            Address::Shape { text, tie } => {
-                pick(self.shapes.get(text).cloned().unwrap_or_default(), *tie)
-            }
+            Address::Shape { text, tie } => pick(self.holding(text), *tie),
             Address::Face { brush, normal, tie } => {
                 let mut faces = Vec::new();
                 for object in self.resolve(brush)? {
@@ -486,7 +500,7 @@ impl<'d> Index<'d> {
                         self.view.brushes[brush]
                             .faces
                             .clone()
-                            .filter(|&face| &self.face_normal[face] == normal)
+                            .filter(|&face| self.face_normal(face) == normal)
                             .map(ObjectId::Face),
                     );
                 }
@@ -507,21 +521,26 @@ impl<'d> Index<'d> {
         })
     }
 
+    /// The objects whose geometric form, `~N` aside, is `text`.
+    fn holding(&self, text: &str) -> Vec<ObjectId> {
+        self.shapes
+            .get(text)
+            .map_or_else(Vec::new, |holders| holders.as_slice().to_vec())
+    }
+
     /// The groups a group descriptor and its path steps select.
     pub(crate) fn resolve_group(&self, path: &GroupPath) -> Result<Vec<usize>, Ambiguous> {
         let mut current: Vec<usize> = match &path.base {
             GroupBase::Id(id) => self.group_ids.get(id).copied().into_iter().collect(),
             // `~N` counts every holder of the shape, as printing does, and
             // then names a group or nothing.
-            GroupBase::Shape { text, tie } => {
-                pick(self.shapes.get(text).cloned().unwrap_or_default(), *tie)
-                    .into_iter()
-                    .filter_map(|object| match object {
-                        ObjectId::Group(index) => Some(index),
-                        _ => None,
-                    })
-                    .collect()
-            }
+            GroupBase::Shape { text, tie } => pick(self.holding(text), *tie)
+                .into_iter()
+                .filter_map(|object| match object {
+                    ObjectId::Group(index) => Some(index),
+                    _ => None,
+                })
+                .collect(),
         };
         for step in &path.steps {
             let parent = match current.as_slice() {
@@ -541,43 +560,6 @@ impl<'d> Index<'d> {
         }
         Ok(current)
     }
-}
-
-/// Each entity's printed text: the first of its forms that no other object
-/// prints. An identity form (label, `region:` or `name:`, scoped or not)
-/// that spells another object's descriptor falls through to the next form;
-/// the last, geometric form is unique already. Only entities and regions
-/// several entities form can spell an identity form: every other descriptor
-/// starts `brush[`, `group[`, `layer#` or `worldspawn`, or is a `group#`
-/// path whose steps hold no `:`. A fall-through can print a geometric form
-/// another entity's identity spells, so this repeats until nothing falls;
-/// each round moves an entity one form on, so it ends.
-fn first_unique_forms(forms: Vec<Vec<String>>, regions: &[&str]) -> Vec<String> {
-    let mut chosen = vec![0; forms.len()];
-    loop {
-        let mut printed: HashMap<&str, usize> = HashMap::new();
-        let current = forms.iter().zip(&chosen).map(|(own, &at)| own[at].as_str());
-        for text in current.chain(regions.iter().copied()) {
-            *printed.entry(text).or_default() += 1;
-        }
-        let falling: Vec<usize> = (0..forms.len())
-            .filter(|&entity| {
-                let at = chosen[entity];
-                at + 1 < forms[entity].len() && printed[forms[entity][at].as_str()] > 1
-            })
-            .collect();
-        if falling.is_empty() {
-            break;
-        }
-        for entity in falling {
-            chosen[entity] += 1;
-        }
-    }
-    forms
-        .into_iter()
-        .zip(chosen)
-        .map(|(mut own, at)| own.swap_remove(at))
-        .collect()
 }
 
 /// The `~N`th of `objects`, or all of them without a tie.

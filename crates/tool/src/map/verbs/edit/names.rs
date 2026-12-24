@@ -4,8 +4,6 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use std::collections::HashSet;
-
 use crate::map::document::{Document, NodeId};
 use crate::map::select::bound::Bound;
 
@@ -15,21 +13,27 @@ pub(super) fn carried(names: &Bound, after: &Document, pieces: &[(NodeId, NodeId
     if names.is_empty() {
         return Bound::new();
     }
-    let entities = after.entities.iter();
-    let standing: HashSet<NodeId> = entities
-        .flat_map(|entity| {
-            let brushes = entity.brushes.iter().map(|brush| brush.id);
-            brushes.chain([entity.id])
-        })
-        .collect();
+    // By node id: a map holds far more nodes than names do.
+    let mut standing = vec![false; after.next_id().0 as usize];
+    for entity in &after.entities {
+        for id in entity
+            .brushes
+            .iter()
+            .map(|brush| brush.id)
+            .chain([entity.id])
+        {
+            standing[id.0 as usize] = true;
+        }
+    }
+    let stands = |node: NodeId| standing[node.0 as usize];
     let held_now = |&node: &NodeId| -> Vec<NodeId> {
-        if standing.contains(&node) {
+        if stands(node) {
             return vec![node];
         }
         let of_node = pieces.iter().filter(|(_, source)| *source == node);
         of_node
             .map(|&(piece, _)| piece)
-            .filter(|piece| standing.contains(piece))
+            .filter(|&piece| stands(piece))
             .collect()
     };
     names

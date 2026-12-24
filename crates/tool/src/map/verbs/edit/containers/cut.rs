@@ -117,7 +117,7 @@ type Ids = Vec<Option<String>>;
 pub(super) fn part(
     session: &mut Session<'_>,
     table: &mut Table,
-    ids: &mut GroupIds,
+    ids: &mut GroupIds<'_>,
     group: usize,
     own: bool,
     targets: &[Vec<usize>],

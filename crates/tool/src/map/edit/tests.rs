@@ -26,7 +26,7 @@ fn transaction_key_set_then_move_writes_both() {
     assert_eq!(run.entity(light).unwrap().property("light"), Some("300"));
     let done = run.finish().expect("the run checks");
     assert_eq!(
-        done.text(),
+        done.text,
         "// entity 0\n{\n\"classname\" \"worldspawn\"\n}\n\
          // entity 1\n{\n\"classname\" \"light\"\n\"origin\" \"0 128 64\"\n\"light\" \"300\"\n}\n"
     );
@@ -71,7 +71,7 @@ fn transaction_removal_replaces_earlier_requirements_on_the_node() {
     run.remove_entity(light).expect("remove");
     // The key's requirement went with the light; it is no contradiction.
     let done = run.finish().expect("the run checks");
-    assert!(!done.text().contains("\"light\""), "{}", done.text());
+    assert!(!done.text.contains("\"light\""), "{}", done.text);
     assert_eq!(done.doc.entities.len(), 1);
 }
 
@@ -82,10 +82,10 @@ fn removing_and_adding_entities_renumber_an_exact_entity_sequence_only() {
     run.doc.remove_entity(0);
     let done = run.finish().expect("the run checks");
     assert!(
-        done.text()
+        done.text
             .starts_with("// entity 0\n{\n\"classname\" \"light\""),
         "{}",
-        done.text()
+        done.text
     );
 
     let hand = LIGHTS.replace("// entity 1", "// entity 7");
@@ -93,7 +93,7 @@ fn removing_and_adding_entities_renumber_an_exact_entity_sequence_only() {
     let mut run = Transaction::new(&before);
     run.doc.remove_entity(0);
     let done = run.finish().expect("the run checks");
-    assert!(done.text().starts_with("// entity 7\n"), "{}", done.text());
+    assert!(done.text.starts_with("// entity 7\n"), "{}", done.text);
 }
 
 #[test]
@@ -106,10 +106,10 @@ fn a_new_key_goes_before_the_keys_trenchbroom_writes_from_its_tree() {
     run.set_key(light, "light", "300").expect("set");
     let done = run.finish().expect("the run checks");
     assert!(
-        done.text()
+        done.text
             .ends_with("\"origin\" \"0 0 0\"\n\"light\" \"300\"\n\"_tb_group\" \"4\"\n}\n"),
         "{}",
-        done.text()
+        done.text
     );
 }
 
@@ -137,16 +137,16 @@ fn key_values_stream_as_trenchbroom_writes_them() {
 fn a_renumbered_label_drops_its_leading_zeros_and_a_kept_one_keeps_them() {
     use crate::map::document::Label;
     let label = |before: &str, number| Label {
-        before: before.to_string(),
+        before: before.into(),
         number,
-        after: "\n".to_string(),
+        after: "\n".into(),
     };
     let mut kept = label("// brush 00", 7);
     super::renumbered(&mut kept, 7);
-    assert_eq!(kept.before, "// brush 00");
+    assert_eq!(&*kept.before, "// brush 00");
     let mut moved = label("// brush 00", 9);
     super::renumbered(&mut moved, 10);
-    assert_eq!((moved.before.as_str(), moved.number), ("// brush ", 10));
+    assert_eq!((&*moved.before, moved.number), ("// brush ", 10));
 }
 
 #[test]
@@ -175,7 +175,7 @@ fn a_move_whose_result_overflows_refuses_and_changes_nothing() {
         .expect_err("a transformation past f64 refuses");
     assert!(error.contains("largest number"), "{error}");
     let done = run.finish().expect("the run checks");
-    assert!(!done.text().contains("inf"), "{}", done.text());
+    assert!(!done.text.contains("inf"), "{}", done.text);
 
     // A brush's texture coordinates are `f32`: they overflow first.
     let before = parse(&map(&[worldspawn(&[plain([0.0; 3], [64.0; 3])])]));
@@ -188,7 +188,7 @@ fn a_move_whose_result_overflows_refuses_and_changes_nothing() {
         .expect_err("an offset past f32 refuses");
     assert!(error.contains("largest number"), "{error}");
     let done = run.finish().expect("the run checks");
-    assert_eq!(done.text(), before.print());
+    assert_eq!(done.text, before.print());
 }
 
 #[test]
@@ -228,7 +228,7 @@ fn removing_an_entity_drops_what_the_run_required_of_its_brushes() {
     run.remove_entity(note).expect("remove");
     let done = run.finish().expect("the run checks");
     assert_eq!(done.doc.entities.len(), 1);
-    assert!(!done.text().contains("map_note"), "{}", done.text());
+    assert!(!done.text.contains("map_note"), "{}", done.text);
 }
 
 /// A reshaped brush whose printed line reads back as the same doubles but

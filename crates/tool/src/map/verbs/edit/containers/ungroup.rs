@@ -35,7 +35,7 @@ pub(in crate::map::verbs::edit) fn ungroup<'a>(
     if !session.problems.is_empty() {
         return Ok(session);
     }
-    cut_inner_links(&mut session, opening.document().source(), &groups);
+    cut_inner_links(&mut session, &groups);
     let moves: Vec<(ObjectId, Home)> = groups
         .iter()
         .flat_map(|&group| {
@@ -99,10 +99,10 @@ fn children(session: &Session<'_>, group: usize) -> Vec<ObjectId> {
 /// leaves them, and then the group they reach nests one link in another,
 /// which takes no edit in either. Groups linked to each other inside the
 /// copy stay so, on one new id.
-fn cut_inner_links(session: &mut Session<'_>, text: &str, dissolved: &[usize]) {
+fn cut_inner_links(session: &mut Session<'_>, dissolved: &[usize]) {
     let read = Table::of(&session.index.view);
     let mut table = Table::of(&session.index.view);
-    let mut ids = GroupIds::of(&session.run.doc, text);
+    let mut ids = GroupIds::of(&session.run.doc, session.opening.document());
     for &copy in dissolved {
         if session.links.is_instance(copy) {
             let held = with_inner(session, copy);

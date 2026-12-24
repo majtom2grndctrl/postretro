@@ -22,7 +22,7 @@ use crate::map::view::{Container, ObjectId, Owner};
 
 /// The copies one run makes. Each stands at the end of the working tree
 /// until [`Copier::settle`], so that none moves the others.
-pub(super) struct Copier {
+pub(super) struct Copier<'a> {
     /// Each entity and brush as read.
     read: HashMap<NodeId, ObjectId>,
     /// The entities added so far.
@@ -38,7 +38,7 @@ pub(super) struct Copier {
     /// The members of each group copied since the last settling. No copy
     /// made in between lands in a group copied then.
     members: HashMap<usize, Rc<[Member]>>,
-    ids: GroupIds,
+    ids: GroupIds<'a>,
     /// The link id of each group copied inside a linked instance, by copy
     /// number, link and child position: every instance's copy takes the
     /// same, so it follows that link.
@@ -102,8 +102,8 @@ pub(super) struct Member {
     pub(super) parent: Option<NodeId>,
 }
 
-impl Copier {
-    pub(super) fn new(session: &mut Session<'_>, linked: bool) -> Self {
+impl<'a> Copier<'a> {
+    pub(super) fn new(session: &mut Session<'a>, linked: bool) -> Self {
         // The run may have removed a note.
         session.run.locate();
         Self {
@@ -114,7 +114,7 @@ impl Copier {
             waiting: HashMap::new(),
             next_tails: HashMap::new(),
             members: HashMap::new(),
-            ids: GroupIds::of(&session.run.doc, session.opening.document().source()),
+            ids: GroupIds::of(&session.run.doc, session.opening.document()),
             inner_links: HashMap::new(),
             linked,
             copies: HashMap::new(),
@@ -206,7 +206,7 @@ impl Copier {
         let mut copy = session.run.doc.copy_entity(source);
         let new: Vec<NodeId> = copy.brushes.iter().map(|brush| brush.id).collect();
         let dropped: Vec<bool> = brushes.iter().map(Option::is_none).collect();
-        copy.remove_brushes(&dropped);
+        copy.edit().remove_brushes(&dropped);
         let part = self.part(work, number, object, source.id, copy.id);
         match kind {
             Kind::Point => parts.points.push(part),
@@ -288,19 +288,21 @@ impl Copier {
             let mut copy = session.run.doc.copy_entity(&source);
             new_ids.insert(member.id, copy.id);
             if member.kind == Kind::Group {
-                copy.set_property(ID_KEY, &numbers[&member.id].to_string());
+                copy.edit()
+                    .set_property(ID_KEY, &numbers[&member.id].to_string());
                 let link = self.link_id(session, number, group, member.id, &source)?;
-                copy.set_property(LINK_KEY, &link);
+                copy.edit().set_property(LINK_KEY, &link);
             } else if number == 1 {
                 warn_of_names(session, &source);
             }
             if member.id == root {
                 if looped {
-                    copy.remove_property(GROUP_KEY);
-                    copy.remove_property(LAYER_KEY);
+                    copy.edit().remove_property(GROUP_KEY);
+                    copy.edit().remove_property(LAYER_KEY);
                 }
             } else if let Some(parent) = member.parent {
-                copy.set_property(GROUP_KEY, &numbers[&parent].to_string());
+                copy.edit()
+                    .set_property(GROUP_KEY, &numbers[&parent].to_string());
             }
             // What this run added has no name as read; the group stands for it.
             let as_read = |id: &NodeId| self.read.get(id).copied().unwrap_or(object);

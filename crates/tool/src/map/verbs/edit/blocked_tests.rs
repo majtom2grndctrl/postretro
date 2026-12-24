@@ -315,7 +315,9 @@ fn an_edit_that_parts_a_link_names_the_copy_to_unlink() {
         .entities
         .iter_mut()
         .rfind(|e| e.classname() == "light");
-    lamp.expect("a light").set_property("origin", "0 0 0");
+    lamp.expect("a light")
+        .edit()
+        .set_property("origin", "0 0 0");
     let parted = links.parted(&after);
     assert_eq!(parted.len(), 1);
     assert!(parted[0].contains("`unlink group#2`"), "{parted:?}");

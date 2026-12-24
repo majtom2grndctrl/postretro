@@ -29,7 +29,7 @@ pub(in crate::map::verbs::edit) fn layer<'a>(
     let name = typed_name(args, "layer")?;
     let opening = map.open()?;
     let mut session = Session::new(opening, args);
-    let mut ids = GroupIds::of(&session.run.doc, opening.document().source());
+    let mut ids = GroupIds::of(&session.run.doc, opening.document());
     match ids.next("new layer") {
         Ok(id) => {
             let mut properties = vec![

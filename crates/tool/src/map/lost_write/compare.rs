@@ -46,7 +46,7 @@ fn read_brush(text: &str) -> Option<Brush> {
     if entity.brushes.len() != 1 || !entity.properties.is_empty() {
         return None;
     }
-    entity.brushes.pop()
+    entity.edit().brushes.pop()
 }
 
 /// An object in a form that compares by value and ignores order.

@@ -43,7 +43,7 @@ pub(super) fn check(
         if !is_light_classname(entity.classname()) {
             continue;
         }
-        let old = before_by_id.get(&entity.id).copied();
+        let old = before_by_id.get(entity.id);
         if old.is_some_and(|old| old.properties == entity.properties) {
             continue;
         }

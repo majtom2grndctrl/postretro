@@ -67,7 +67,7 @@ pub(super) fn leaks(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     // The compiler read the file again; a save in between would pair its
     // entity numbers with the wrong objects, or explain its rejection.
     let unchanged =
-        std::fs::read(&map.file).is_ok_and(|bytes| bytes == map.document.source().as_bytes());
+        std::fs::read(&map.file).is_ok_and(|bytes| bytes == map.document.print().as_bytes());
     if !unchanged {
         return Err(failure(Failure::Input(
             "the map changed while the compiler read it; run leaks again".to_string(),

@@ -31,7 +31,7 @@ impl Transaction<'_> {
         value: &str,
     ) -> Result<Option<String>, Refused> {
         let entity = self.entity_mut(id).ok_or("the object is gone")?;
-        let old = entity.set_property(key, value);
+        let old = entity.edit().set_property(key, value);
         self.require(Post::Key {
             entity: id,
             key: key.to_string(),
@@ -43,7 +43,7 @@ impl Transaction<'_> {
     /// Remove `key` from entity `id`; returns the old value.
     pub(crate) fn unset_key(&mut self, id: NodeId, key: &str) -> Result<Option<String>, Refused> {
         let entity = self.entity_mut(id).ok_or("the object is gone")?;
-        let old = entity.remove_property(key);
+        let old = entity.edit().remove_property(key);
         self.require(Post::Key {
             entity: id,
             key: key.to_string(),
@@ -78,7 +78,7 @@ impl Transaction<'_> {
         let owner = &mut self.doc.entities[entity];
         let mut mask = vec![false; owner.brushes.len()];
         mask[held] = true;
-        owner.remove_brushes(&mask).pop()
+        owner.edit().remove_brushes(&mask).pop()
     }
 
     /// Move brush `id`, its bytes intact, after the last brush of entity
@@ -90,7 +90,7 @@ impl Transaction<'_> {
             .ok_or("the entity the brush goes into is gone")?;
         let held = &mut self.doc.entities[position];
         self.places.brush_added(id, (position, held.brushes.len()));
-        held.push_brush(brush);
+        held.edit().push_brush(brush);
         self.require(Post::Present(id));
         Ok(())
     }
@@ -114,7 +114,8 @@ impl Transaction<'_> {
         name: &str,
     ) -> Result<String, Refused> {
         let (entity, held) = self.brush_position(id).ok_or("the brush is gone")?;
-        let face = self.doc.entities[entity].brushes[held]
+        let face = self.doc.entities[entity].edit().brushes[held]
+            .edit()
             .faces
             .get_mut(line)
             .ok_or("the face is gone")?;
@@ -140,7 +141,8 @@ impl Transaction<'_> {
         face: Face,
     ) -> Result<Face, Refused> {
         let (entity, held) = self.brush_position(id).ok_or("the brush is gone")?;
-        let slot = self.doc.entities[entity].brushes[held]
+        let slot = self.doc.entities[entity].edit().brushes[held]
+            .edit()
             .faces
             .get_mut(line)
             .ok_or("the face is gone")?;
@@ -185,7 +187,7 @@ impl Transaction<'_> {
         let holder = &mut self.doc.entities[position];
         self.places
             .brush_added(id, (position, holder.brushes.len()));
-        holder.push_brush(copy);
+        holder.edit().push_brush(copy);
         self.require(Post::Present(id));
         Ok(id)
     }
@@ -227,7 +229,7 @@ impl Transaction<'_> {
             if !finite {
                 return Err(format!("the brush {PAST_LIMIT}"));
             }
-            self.doc.entities[entity].brushes[held] = moved;
+            self.doc.entities[entity].edit().brushes[held] = moved;
         }
         self.require(Post::Present(id));
         Ok(())

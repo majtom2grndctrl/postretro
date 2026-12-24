@@ -53,7 +53,7 @@ fn changes(before: &Document, after: &Document) -> Vec<Change> {
     let mut out = Vec::new();
     let after_by_id = after.entities_by_id();
     for old in &before.entities {
-        let new = after_by_id.get(&old.id).copied();
+        let new = after_by_id.get(old.id);
         let Some(new) = new else {
             out.extend(name(old).into_iter().chain(tags(old)).map(|token| Change {
                 entity: old.id,
@@ -62,6 +62,9 @@ fn changes(before: &Document, after: &Document) -> Vec<Change> {
             }));
             continue;
         };
+        if new.shares_body(old) {
+            continue;
+        }
         if let Some(was) = name(old)
             && name(new) != Some(was)
         {
@@ -301,7 +304,7 @@ pub(super) fn judge(judged: &Judged<'_>, notes: &mut Notes) -> Vec<String> {
         let mut left: Vec<&Match<'_>> = references
             .iter()
             .filter(|m| {
-                let read = first_by_id.get(&m.entity.id);
+                let read = first_by_id.get(m.entity.id);
                 let read = read.and_then(|entity| entity.property(m.key));
                 !(dangled && read.is_some_and(|value| holds_token(value, token)))
             })

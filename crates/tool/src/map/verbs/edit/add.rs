@@ -237,7 +237,7 @@ fn run<'a>(
             .filter_map(|&id| session.run.take_brush(id))
             .collect();
         for brush in moved {
-            entity.push_brush(brush);
+            entity.edit().push_brush(brush);
         }
         let position = match after {
             Some(id) => session

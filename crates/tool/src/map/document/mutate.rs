@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use super::{Brush, Document, Entity, Face, Node, NodeId, Part};
+use super::{Block, Body, Brush, Document, Entity, Face, Node, NodeId, Part, Shared};
 use crate::map::style;
 
 /// Keys TrenchBroom writes after an entity's own, from its tree: a new key
@@ -14,25 +14,13 @@ use crate::map::style;
 const TRAILING_KEYS: &[&str] = &["_tb_group", "_tb_layer", "_tb_protected_properties"];
 
 impl Document {
-    /// Take the node ids of `from`, a tree of the same shape, node for node,
-    /// and go on numbering where it stopped.
-    pub(crate) fn take_ids(&mut self, from: &Self) {
-        for (entity, held) in self.entities.iter_mut().zip(&from.entities) {
-            entity.id = held.id;
-            for (brush, held) in entity.brushes.iter_mut().zip(&held.brushes) {
-                brush.id = held.id;
-            }
-        }
-        self.next_id = from.next_id;
-    }
-
     /// The first id no node held yet: one at or past it is new since.
     pub(crate) fn next_id(&self) -> NodeId {
         NodeId(self.next_id)
     }
 }
 
-impl Entity {
+impl Body {
     /// Remove the brushes `remove` names, by index, keeping the order of the
     /// rest. Each removed brush takes its label and lines with it; the text
     /// before it joins whatever follows.
@@ -120,7 +108,7 @@ impl Entity {
     }
 }
 
-impl Entity {
+impl Body {
     /// Set `key` to `value`. An existing key changes in place; a new one goes
     /// after the entity's other keys, before those TrenchBroom writes from
     /// its tree. Returns the old value.
@@ -231,12 +219,14 @@ impl Document {
         let newline = self.newline;
         Brush {
             id: self.fresh_id(),
-            label: None,
-            faces,
             lead: String::new(),
-            open: format!("{{{newline}"),
-            tail: String::new(),
-            close: format!("}}{newline}"),
+            label: None,
+            block: Shared::new(Block {
+                faces,
+                open: format!("{{{newline}"),
+                tail: String::new(),
+                close: format!("}}{newline}"),
+            }),
         }
     }
 
@@ -252,15 +242,17 @@ impl Document {
             .collect();
         Entity {
             id: self.fresh_id(),
-            order: (0..properties.len()).map(Part::Property).collect(),
-            properties,
-            brushes: Vec::new(),
-            property_text,
             lead: String::new(),
             label: None,
-            open: format!("{{{newline}"),
-            tail: String::new(),
-            close: format!("}}{newline}"),
+            body: Shared::new(Body {
+                order: (0..properties.len()).map(Part::Property).collect(),
+                properties,
+                brushes: Vec::new(),
+                property_text,
+                open: format!("{{{newline}"),
+                tail: String::new(),
+                close: format!("}}{newline}"),
+            }),
         }
     }
 
@@ -271,11 +263,13 @@ impl Document {
         copy.id = self.fresh_id();
         copy.lead.clear();
         copy.label = None;
-        copy.brushes = source
-            .brushes
-            .iter()
-            .map(|brush| self.copy_brush(brush))
-            .collect();
+        if !source.brushes.is_empty() {
+            copy.edit().brushes = source
+                .brushes
+                .iter()
+                .map(|brush| self.copy_brush(brush))
+                .collect();
+        }
         copy
     }
 
@@ -327,7 +321,7 @@ impl Document {
     }
 }
 
-impl Brush {
+impl Block {
     /// Give the brush `faces`. Text before each face line stays where it
     /// was, by position, as the faces under it change; text before a line
     /// the brush no longer has joins the brush's tail.
@@ -356,7 +350,7 @@ impl Face {
     /// changed already prints whole through `style`.
     pub(crate) fn set_texture(&mut self, name: &str) {
         if let Some(text) = &mut self.source.text {
-            match super::texture_span(text) {
+            match super::parse::texture_span(text) {
                 Some(span) => text.replace_range(span, &style::texture_name(name)),
                 // A line the parser read always has its token; reprint
                 // rather than guess.

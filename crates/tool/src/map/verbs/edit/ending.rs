@@ -5,7 +5,8 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use std::collections::{HashMap, HashSet};
+use std::cell::OnceCell;
+use std::collections::HashMap;
 
 use super::face::FaceReport;
 use super::linked::Links;
@@ -13,7 +14,7 @@ use super::refs::{self, Loss};
 use super::refused;
 use super::session::{Notes, Session};
 use crate::map::blocked::Blocked;
-use crate::map::document::{Document, NodeId};
+use crate::map::document::{ById, Document, NodeId};
 use crate::map::edit::new_face::Resolved;
 use crate::map::edit::uv;
 use crate::map::geometry::{ON_PLANE_EPSILON, Plane};
@@ -34,7 +35,7 @@ const SAME_NORMAL: f64 = 1e-6;
 /// One edit, closed: the map it left, and what a chain needs of it for the
 /// judgements and the report at the end.
 pub(super) struct Step {
-    /// The map as the edit left it, read back from its text.
+    /// The map as the edit left it, what it changed read back from its text.
     pub(super) doc: Document,
     pub(super) notes: Notes,
     /// The names and tags it took away, and the references that named them.
@@ -73,12 +74,12 @@ impl<'a> Session<'a> {
         if !self.problems.is_empty() {
             return Err(refused(input, &self.problems));
         }
-        let finished = self.run.finish().map_err(|message| {
+        let doc = self.run.settle().map_err(|message| {
             Refusal::failure(Some(input.typed.clone()), Failure::Refused(message))
         })?;
         let used = self.opening.new_faces.used();
         let step = Step {
-            doc: finished.doc,
+            doc,
             notes: self.notes,
             losses,
             pieces: self.pieces,
@@ -120,7 +121,9 @@ impl Session<'_> {
             .doc
             .entities
             .iter()
+            .filter(|entity| !entity.as_parsed())
             .flat_map(|entity| &entity.brushes)
+            .filter(|brush| !brush.as_parsed())
         {
             // A line that kept its text kept its plane: the brush was
             // reshaped in place, not moved.
@@ -157,7 +160,7 @@ impl Session<'_> {
                     .faces
                     .clone()
                     .filter_map(|face| {
-                        let read = view.faces[face].plane?;
+                        let read = view.plane(face)?;
                         let dot = read.normal.dot(plane.normal);
                         (dot > 1.0 - SAME_NORMAL).then_some((face, dot, read.distance))
                     })
@@ -214,21 +217,19 @@ impl Session<'_> {
 
     /// No `map_region` the run writes may take a locked region's name.
     fn region_names(&mut self) {
-        let before: HashSet<(NodeId, Option<&str>)> = self
-            .run
-            .before
-            .entities
-            .iter()
-            .map(|entity| (entity.id, entity.property(NAME_KEY)))
-            .collect();
+        let first_new = self.run.before.next_id();
+        let before: OnceCell<ById<'_>> = OnceCell::new();
         for entity in &self.run.doc.entities {
-            if entity.classname() != REGION_CLASS {
+            // One the map as read holds as it stands took no name.
+            if entity.as_parsed() && entity.id < first_new || entity.classname() != REGION_CLASS {
                 continue;
             }
             let Some(name) = entity.property(NAME_KEY) else {
                 continue;
             };
-            if before.contains(&(entity.id, Some(name))) {
+            let before = before.get_or_init(|| self.run.before.entities_by_id());
+            let old = before.get(entity.id);
+            if old.is_some_and(|old| old.property(NAME_KEY) == Some(name)) {
                 continue;
             }
             if self.locks.names_locked(&self.index, name) {

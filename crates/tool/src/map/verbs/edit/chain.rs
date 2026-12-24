@@ -19,6 +19,7 @@ use super::written::written_objects;
 use super::{Opening, Seams, light, names, refused, rides};
 use crate::map::document::{Entity, NodeId};
 use crate::map::edit::new_face::Resolved;
+use crate::map::edit::proved;
 use crate::map::edit::report;
 use crate::map::editor;
 use crate::map::index::Index;
@@ -204,6 +205,7 @@ impl<'a> Chain<'a> {
         let index = &index;
         let last = self.last.as_ref().unwrap_or(first);
         let doc = last.document();
+        let text = proved(doc).map_err(refuse)?;
         let after = Index::build(doc);
         let mut notes = Notes {
             notes: self.notes.iter().map(Said::text).collect(),
@@ -248,9 +250,9 @@ impl<'a> Chain<'a> {
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
-        let write = doc.source() != opened.text && !how.dry_run;
+        let write = text != opened.text && !how.dry_run;
         if write {
-            opened.replace_with(doc.source()).map_err(refuse)?;
+            opened.replace_with(&text).map_err(refuse)?;
             if let Some(notice) = editor::write_notice(seams.detector.detect()) {
                 notes.warnings.push(notice);
             }

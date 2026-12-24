@@ -50,20 +50,16 @@ The brief's two open questions belong to phase 4. Settled here, each inside a De
 
 ## Speed of a recipe
 
-Release build at `555688150`, 4-core cloud container with a test gate running beside it. The recipe is 200 mixed lines: boxes, a clip, a push, lights, `set`, `retexture`, `group`, `move`, `clone`.
+Release builds, 4-core cloud container. The recipe is 200 mixed lines: boxes, a clip, a push, lights, `set`, `retexture`, `group`, `move`, `clone`. "Before" is `28e0a0cdd`.
 
-| Map | Brushes | One write (`apply`) | Same lines singly | Peak memory, `apply` / singly |
-|---|---|---|---|---|
-| `stress-env-volumes`, the largest dev map | 2,608 | 21 s | 69 s, the same bytes | 119 MB / 88 MB |
-| Stress fixture | 69,066 | 389 s | about 18 minutes, from 10 lines in 53 s | 1,975 MB / 1,406 MB |
+| Map | Brushes | Before | Now | Same lines singly, now | Peak memory, before / now |
+|---|---|---|---|---|---|
+| `stress-env-volumes`, the largest dev map | 2,608 | 21 s | 1.0 s | not timed again; 69 s before | 119 MB / 64 MB |
+| Stress fixture | 69,066 | 389 s | 29 s | about 14 minutes, from 10 lines in 43 s | 1,975 MB / 967 MB |
 
-Time grows with the map, not with what a line changes: about 1.9 s a line on the fixture. By instruction count on the dev map, a line spends 45% reading the whole map again, 32% indexing it again and 15% copying it.
+Before, a line read, copied and indexed the whole map again: about 1.9 s on the fixture. The owner chose to share what a line did not change (2026-12-24), over keeping it as it was and over planning every verb against one live tree.
 
-Options:
-
-1. **Share what a line did not change** (recommended). Brushes become shared nodes that keep their solid and descriptor text; only changed ones are read and indexed again. The full read-back and compare stay, once, on the last map. No change to the brief, a verb or the bytes. Not built, so its gain is an estimate: 10 to 30 s for the 200 lines on the fixture.
-2. **Keep it as it is.** Fast enough on today's maps, minutes on maps ten times the largest.
-3. **Plan every verb against one live tree.** The rival the brief turned down. Fastest, and it gives up the plain rule that a line does what the command does.
+Now trees share each brush and entity they hold alike, with the solid, box and descriptor read from it. A line reads back only the nodes it changed; the whole map is printed, read back and compared once, before the write. A line costs about 0.1 s on the fixture. What still grows with the map: the descriptor index a line builds, and one hash of the map's text when a line makes a link id. The bytes are the same: the recipe's output matches the old build's on both maps (200 lines on the dev map, 10 on the fixture), and in tests every tree read back in part is compared with a parse of its whole text.
 
 ## Shared contracts
 
@@ -142,11 +138,11 @@ The integrating executor owns shared contracts, Cargo runs across tasks, commits
 | 4 | `group`, `layer`, `put`, `ungroup`. Maps 5, 7–10. | worker | 3 | done: the planned proofs, plus `ungroup_of_a_linked_copy_cuts_its_inner_links`, `one_brush_of_an_entity_brings_it_whole` and the rest of `containers/*_tests`. Package: 1,193 passed, 0 failed, 8 ignored. Expected bytes come from TrenchBroom's serializer source, not from a file it saved. |
 | 5 | `clone --linked`, inner link ids, `unlink`, each message that can now name a command, the walk test. Maps 11, 12; Surface 2. | integrating executor | 3 (alongside 4) | done: `clone_linked_tests`, `unlink_tests`, `blocked_tests` over every reason, the two from task 4 included. `ungroup` and `unlink` share one cut (`containers/cut.rs`). Package: with task 6. |
 | 6 | The light and mover report, on every edit verb. Maps 6. | integrating executor | 5 | done: `rides_tests`, and `tests/map_carried_lights.rs`, which holds the rule against a level `prl-build` makes. Package with tasks 4 and 5: 1,219 passed, 0 failed, 8 ignored; Linux only. |
-| 7 | Phase 1 docs: agent guide, `level_design.md`, changelog, `build_pipeline.md`; the guide test runs unmarked lines. Then preflight and the review loop. Surface 1, 3. | worker, then integrating executor | 6 | |
+| 7 | Phase 1 docs: agent guide, `level_design.md`, changelog, `build_pipeline.md`; the guide test runs unmarked lines. Then preflight and the review loop. Surface 1, 3. | worker, then integrating executor | 6 | done. Preflight passes at `875315f9d`: 142 test binaries, 22,401 passed, 0 failed, 195 ignored; release, crate graph and reducer steps clean. The last review round's eight findings are fixed in `fb87aa5b0`, which the phase 2 gate covers. |
 | | **Phase 2** | | | |
 | 8 | The brief's first slice: `brush box`, `clip`, then `push` on a piece, chained and compared with single runs. | integrating executor | 7 | done. A verb run alone is a chain of one, its output unchanged. The slice held, so the recipe reader, names, report and judgement followed in the same commit: `edit/apply/tests.rs`, `recipe_tests.rs`; `a_brush_made_cut_and_pushed_writes_what_three_runs_write` is the slice. Package tests 1,267 passed. |
-| 9 | Measure the slice's speed over 200 lines on both maps. Stop for the owner if a stress-size recipe takes minutes. Apply 9 in part. | integrating executor | 8 | measured; the stop holds: a stress-size recipe takes 6.5 minutes. Waits for the owner (§Speed of a recipe). |
-| 10 | The recipe reader, bound names, every verb, the judgement on the finished map, the report, `--json`, one save and one record. Apply 1–8. | integrating executor; the reader to a worker | 9 | |
+| 9 | Measure the slice's speed over 200 lines on both maps. Stop for the owner if a stress-size recipe takes minutes. Apply 9 in part. | integrating executor | 8 | done. The stop held: 6.5 minutes on the stress fixture. The owner chose shared nodes; now 29 s (§Speed of a recipe). `document/{shared,reread}.rs`, `view/reading.rs`; `a_recipe_over_an_untidy_map_writes_what_its_lines_write_run_singly`, `a_line_after_a_removal_reads_the_map_the_removal_wrote` |
+| 10 | The recipe reader, bound names, every verb, the judgement on the finished map, the report, `--json`, one save and one record. Apply 1–8. | integrating executor; the reader to a worker | 9 | done with task 8, in `edit/apply/` and `edit/{chain,names,print,opening}.rs`. |
 | 11 | Apply 9 in full, phase 2 docs, preflight and the review loop. Surface 1–3. | worker, then integrating executor | 10 | |
 | | **Phase 3** | | | |
 | 12 | Project definitions: files merged before `resolve`, the last declaration wins, a warning for a file that does not read, every consumer moved off the static. Check 1, 2. | worker | 11 | |

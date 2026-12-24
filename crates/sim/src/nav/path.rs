@@ -1072,6 +1072,7 @@ mod tests {
             z1,
             floor_y_min: 0.0,
             floor_y_max: 0.5,
+            slope_deg: 0.0,
         }
     }
 
@@ -1934,6 +1935,7 @@ mod tests {
             z1,
             floor_y_min: low,
             floor_y_max: high,
+            slope_deg: 0.0,
         };
         let mut section = section(
             vec![
@@ -2067,6 +2069,7 @@ mod tests {
             z1: 127,
             floor_y_min: 0.0,
             floor_y_max: 0.0,
+            slope_deg: 0.0,
         };
         let step = |region_a: u32, x: f32, z: f32| NavPortal {
             region_a,

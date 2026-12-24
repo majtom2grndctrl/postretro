@@ -58,6 +58,7 @@ fn featured_level() -> NavGraph {
         z1: 16,
         floor_y_min: BALCONY_Y,
         floor_y_max: BALCONY_Y,
+        slope_deg: 0.0,
     };
     section.regions.push(balcony_region(124, 132));
     section.regions.push(balcony_region(132, 140));

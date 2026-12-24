@@ -142,6 +142,7 @@ fn open_floor_nav_graph() -> NavGraph {
             z1: 64,
             floor_y_min: 0.0,
             floor_y_max: 0.25,
+            slope_deg: 0.0,
         }],
         portals: vec![],
         gates: Vec::new(),

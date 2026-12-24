@@ -67,6 +67,10 @@ someone holding the previous version's bundle takes.
     `behavior` and a player's `movement` used to spawn as a player. It is now an
     enemy, and a player field such as `capsule` in its `movement` fails load.
     Drop `behavior` to keep a player.
+12. **Rebuild maps so enemies route by slope.** Maps now record how steep their
+    ground is, and `nav_max_slope` defaults to 70 where it was 45. An older map
+    still loads, with a warning, and its enemies plan as if all its walkable
+    ground were level. See "Slopes in enemy routes" in `docs/level_design.md`.
 
 ### Added
 

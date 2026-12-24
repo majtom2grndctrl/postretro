@@ -43,6 +43,7 @@ fn section(gated: bool) -> NavMeshSection {
         z1,
         floor_y_min: 0.0,
         floor_y_max: 0.0,
+        slope_deg: 0.0,
     };
     let portal = |region_a, region_b, x: f32| NavPortal {
         region_a,

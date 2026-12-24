@@ -798,6 +798,7 @@ mod tests {
                 z1: 6,
                 floor_y_min: 0.0,
                 floor_y_max: 0.25,
+                slope_deg: 0.0,
             }],
             portals: Vec::new(),
             gates: Vec::new(),
@@ -826,6 +827,7 @@ mod tests {
                     z1: 4,
                     floor_y_min: 0.0,
                     floor_y_max: 0.1,
+                    slope_deg: 0.0,
                 },
                 NavRegion {
                     x0: 0,
@@ -834,6 +836,7 @@ mod tests {
                     z1: 8,
                     floor_y_min: 0.5,
                     floor_y_max: 0.6,
+                    slope_deg: 0.0,
                 },
             ],
             portals: vec![NavPortal {
@@ -1045,6 +1048,7 @@ mod tests {
             z1,
             floor_y_min: 0.0,
             floor_y_max: 0.1,
+            slope_deg: 0.0,
         };
         NavMeshSection {
             version: NAVMESH_VERSION,

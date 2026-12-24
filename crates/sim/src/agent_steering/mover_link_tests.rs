@@ -38,6 +38,7 @@ fn section(east_floor: f32) -> NavMeshSection {
         z1: 10,
         floor_y_min: floor,
         floor_y_max: floor,
+        slope_deg: 0.0,
     };
     let west_link = |waypoint| NavMoverLink {
         mover_id: LIFT,
@@ -761,6 +762,7 @@ fn a_blocked_agent_on_a_docked_lift_waits_out_its_cooldown() {
         z1: 10,
         floor_y_min: -8.0,
         floor_y_max: -8.0,
+        slope_deg: 0.0,
     });
     rig.graph = NavGraph::from_section(&section);
     crate::nav::install_mover_records(&mut rig.graph, &rig.registry, &mut rig.movers);

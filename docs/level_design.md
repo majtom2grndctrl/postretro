@@ -699,6 +699,15 @@ A crush hit raises an impact on a living enemy or a corpse alike, so a script ca
 
 An enemy is crush-immune when its health and every defense layer resist the crush damage type at `0`. Declare `resist: { crush: 0 }` on its `health`, and on each entry in `layers`. It takes no damage, and the crusher passes through it rather than stopping. An immune enemy left under a crusher is pushed out on the first tick the crusher no longer pins it. If the crusher engulfs it completely, it stays inside until the crusher moves off. See [Attaching layers to health](scripting-reference.md#attaching-layers-to-health).
 
+#### Slopes in enemy routes
+
+The map records how steep its ground is, and each enemy decides from its own slopes which of it to climb. Changing an enemy's slopes needs no rebuild. **Rebuild a map built before this existed**: until then it logs one warning, and enemies plan routes as if all its walkable ground were level.
+
+- **A face no taller than a step counts as level.** Curbs, stairs and bevels up to `nav_step_height` never turn an enemy away, however steep. A taller face counts its full angle, even where the compiler cuts it into short pieces.
+- **`nav_max_slope` is the map's ceiling**, a `worldspawn` key in degrees, `70` by default. No enemy routes over a steeper face, whatever its own slopes allow. Raise it for an enemy that climbs steeper, or lower it to keep every enemy off steep ground.
+- **A ramp joins the floors it touches.** It joins at its foot, its head, and along its sides where they stand within a step of the ground beside them. Leave no lip taller than a step at its foot or head.
+- **Give a steep ramp some length.** One whose run, measured flat, is shorter than a nav cell (`nav_cell_size`, 0.25 m by default) can be missed.
+
 #### Doors and lifts in enemy routes
 
 Enemies plan around doors and lifts. This needs data that `prl-build` writes into the map, so **rebuild the map** after you add or change a mover. A map built before this existed loads without door or lift routing and logs one warning asking you to rebuild. On such a map a lift still carries an enemy standing on it, and a door still blocks enemies by collision, but enemies do not route through doors or lifts and do not ride lifts on purpose.

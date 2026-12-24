@@ -1515,7 +1515,7 @@ mod tests {
     };
     use postretro_level_format::geometry::{FaceMeta as FormatFaceMeta, GeometrySection, Vertex};
     use postretro_level_format::geometry::{GEOMETRY_CONTAINER_VERSION, NO_TEXTURE};
-    use postretro_level_format::navmesh::{NAVMESH_VERSION, NavRegion};
+    use postretro_level_format::navmesh::{HEADER_SIZE, NAVMESH_VERSION, NavRegion, REGION_STRIDE};
     use postretro_level_format::portals::{PortalRecord, PortalsSection};
     use postretro_level_format::reflection_probes::{
         REFLECTION_DISTANCE_METRES, REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT,
@@ -3740,13 +3740,9 @@ mod tests {
         let _ = std::fs::remove_file(&tmp);
     }
 
-    // Regression: version-1 navmesh portals used the wrong handedness at runtime.
-    #[test]
-    fn load_prl_stale_navmesh_version_warns_and_disables_navigation() {
-        const STALE_NAVMESH_VERSION: u16 = 1;
-
-        let stale_navmesh = NavMeshSection {
-            version: STALE_NAVMESH_VERSION,
+    fn single_cell_navmesh(slope_deg: f32) -> NavMeshSection {
+        NavMeshSection {
+            version: NAVMESH_VERSION,
             origin: [0.0, 0.0, 0.0],
             cell_size: 0.25,
             dim_x: 1,
@@ -3762,14 +3758,15 @@ mod tests {
                 z1: 1,
                 floor_y_min: 0.0,
                 floor_y_max: 0.0,
+                slope_deg,
             }],
             portals: Vec::new(),
             gates: Vec::new(),
             links: Vec::new(),
-        };
-        // `to_bytes` always writes the current version.
-        let mut stale_bytes = stale_navmesh.to_bytes();
-        stale_bytes[0..2].copy_from_slice(&STALE_NAVMESH_VERSION.to_le_bytes());
+        }
+    }
+
+    fn navmesh_fixture(navmesh_bytes: Vec<u8>, name: &str) -> std::path::PathBuf {
         let sections = vec![
             geometry_blob(sample_geometry()),
             bvh_blob(sample_bvh_section()),
@@ -3778,10 +3775,21 @@ mod tests {
             prl_format::SectionBlob {
                 section_id: SectionId::NavMesh as u32,
                 version: 1,
-                data: stale_bytes,
+                data: navmesh_bytes,
             },
         ];
-        let tmp = write_prl_fixture(sections, "postretro_test_stale_navmesh_version.prl");
+        write_prl_fixture(sections, name)
+    }
+
+    // Regression: version-1 navmesh portals used the wrong handedness at runtime.
+    #[test]
+    fn load_prl_stale_navmesh_version_warns_and_disables_navigation() {
+        const STALE_NAVMESH_VERSION: u16 = 1;
+
+        // `to_bytes` always writes the current version.
+        let mut stale_bytes = single_cell_navmesh(0.0).to_bytes();
+        stale_bytes[0..2].copy_from_slice(&STALE_NAVMESH_VERSION.to_le_bytes());
+        let tmp = navmesh_fixture(stale_bytes, "postretro_test_stale_navmesh_version.prl");
         let capture = LogCapture::start();
 
         let world = load_prl(tmp.to_str().unwrap())
@@ -3794,9 +3802,27 @@ mod tests {
         capture.assert_logged_once(
             log::Level::Warn,
             &format!(
-                "navmesh section version {STALE_NAVMESH_VERSION}, expected 2 or {NAVMESH_VERSION} — recompile the map"
+                "navmesh section version {STALE_NAVMESH_VERSION}, expected 2 to {NAVMESH_VERSION} — recompile the map"
             ),
         );
+        std::fs::remove_file(&tmp).ok();
+    }
+
+    #[test]
+    fn load_prl_navmesh_baked_before_slopes_loads_level_with_one_rebake_warning() {
+        const SLOPE_FIELD: std::ops::Range<usize> = HEADER_SIZE + 24..HEADER_SIZE + REGION_STRIDE;
+
+        // Version 3 is version 4 without the f32 that closes each region.
+        let mut version_3_bytes = single_cell_navmesh(60.0).to_bytes();
+        version_3_bytes.drain(SLOPE_FIELD);
+        version_3_bytes[0..2].copy_from_slice(&3u16.to_le_bytes());
+        let tmp = navmesh_fixture(version_3_bytes, "postretro_test_navmesh_before_slopes.prl");
+        let capture = LogCapture::start();
+
+        let world = load_prl(tmp.to_str().unwrap()).expect("an older navmesh still loads");
+
+        assert_eq!(world.navmesh, Some(single_cell_navmesh(0.0)));
+        capture.assert_logged_once(log::Level::Warn, "rebake the map");
         std::fs::remove_file(&tmp).ok();
     }
 

@@ -1,7 +1,9 @@
 // Navmesh bake tests cover rasterization, erosion, region decomposition, and portals.
 // See: context/lib/build_pipeline.md §Navigation bake
 
+use super::join::SlopedGround;
 use super::mover_footprint::MoverFootprints;
+use super::slope::FaceSlope;
 use super::*;
 use postretro_level_format::geometry::{FaceMeta, GeometrySection, Vertex};
 use postretro_level_format::texture_names::TextureNamesSection;
@@ -80,6 +82,24 @@ fn no_erode_params() -> NavParams {
     }
 }
 
+/// A 0.25 m grid of level floors, `heights` per column in row-major order.
+fn level_grid(dim_x: u32, dim_z: u32, heights: impl Iterator<Item = Vec<f32>>) -> WalkGrid {
+    let level = |floor_y| FloorSpan {
+        floor_y,
+        slope: FaceSlope::LEVEL,
+    };
+    WalkGrid {
+        origin: Vec3::ZERO,
+        cell_size: 0.25,
+        dim_x,
+        dim_z,
+        cells: heights
+            .map(|column| column.into_iter().map(level).collect())
+            .collect(),
+        ground: SlopedGround::default(),
+    }
+}
+
 #[test]
 fn flat_floor_produces_single_region_no_portals() {
     // 2 m x 2 m floor at y = 0; with zero radius and open sky, every cell
@@ -105,14 +125,7 @@ fn region_claim_uses_locally_accepted_row_heights() {
     // row directly below. A long run can accumulate more total float drift
     // than LEVEL_EPS, so claiming from the final row back to the seed row
     // used to miss the seed span and panic with "claimed span exists".
-    let heights: Vec<Vec<f32>> = (0..8).map(|z| vec![z as f32 * 0.0006]).collect();
-    let grid = WalkGrid {
-        origin: Vec3::ZERO,
-        cell_size: 0.25,
-        dim_x: 1,
-        dim_z: heights.len() as u32,
-        cells: heights,
-    };
+    let grid = level_grid(1, 8, (0..8).map(|z| vec![z as f32 * 0.0006]));
 
     let regions = decompose_regions(&grid, &MoverFootprints::default());
 
@@ -310,22 +323,15 @@ fn euclidean_erosion_is_isotropic_and_bounded_by_one_cell() {
         cell_size: CELL_SIZE,
         ..no_erode_params()
     };
-    let make_grid = |is_walkable: &dyn Fn(u32, u32) -> bool| WalkGrid {
-        origin: Vec3::ZERO,
-        cell_size: CELL_SIZE,
-        dim_x: DIM,
-        dim_z: DIM,
-        cells: (0..DIM)
-            .flat_map(|z| {
-                (0..DIM).map(move |x| {
-                    if is_walkable(x, z) {
-                        vec![0.0]
-                    } else {
-                        Vec::new()
-                    }
-                })
-            })
-            .collect(),
+    let make_grid = |is_walkable: &dyn Fn(u32, u32) -> bool| {
+        let columns = (0..DIM * DIM).map(|cell| {
+            if is_walkable(cell % DIM, cell / DIM) {
+                vec![0.0]
+            } else {
+                Vec::new()
+            }
+        });
+        level_grid(DIM, DIM, columns)
     };
 
     // The empty half-grid is the non-walkable side of a straight wall. The
@@ -337,7 +343,7 @@ fn euclidean_erosion_is_isotropic_and_bounded_by_one_cell() {
     let erased_run = |grid: &WalkGrid, start_x: u32, start_z: u32, dx: u32, dz: u32| {
         let count = (0..(DIM - WALL))
             .take_while(|&offset| {
-                grid.heights_at(start_x + offset * dx, start_z + offset * dz)
+                grid.spans_at(start_x + offset * dx, start_z + offset * dz)
                     .is_empty()
             })
             .count();

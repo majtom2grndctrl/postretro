@@ -1,11 +1,13 @@
 // Mover links: boarding edges from a posed mover's walkable top to landing regions.
 // See: context/lib/build_pipeline.md §Navigation bake
 
-use glam::DVec3;
+use glam::{DVec2, DVec3};
 use postretro_level_format::navmesh::{NavMoverLink, NavRegion, sorted_unique_links};
 
+use super::join::floors_meet;
 use super::mover_poses::{NavPose, WalkableSurface, lane_quad};
-use super::{STEP_EPS, Triangle, WalkGrid, region_ref_height};
+use super::slope::FaceSlope;
+use super::{FloorSpan, STEP_EPS, Triangle, WalkGrid, region_ref_height};
 use crate::bake_math;
 use crate::map_data::NavParams;
 
@@ -29,10 +31,12 @@ const SURFACE_CLEARANCE_M: f64 = 1.0e-2;
 /// Wall probes stay this far inside the agent band, off its exact limits.
 const WALL_PROBE_INSET_M: f64 = 1.0e-2;
 
-/// A region as a landing: its world footprint and floor level.
+/// A region as a landing: its world footprint, and its floor at the footprint's
+/// centre.
 struct Landing {
     region: u32,
     floor: f64,
+    slope: FaceSlope,
     min_x: f64,
     max_x: f64,
     min_z: f64,
@@ -42,12 +46,55 @@ struct Landing {
 impl Landing {
     /// Whether this region can land any lane of `surface`.
     fn near_surface(&self, surface: &WalkableSurface, reach: f64, step: f64) -> bool {
+        // A ramp may climb this much between the rim and here.
+        let step = step + f64::from(self.slope.gradient.length()) * reach;
         self.min_x <= surface.max.x + reach
             && self.max_x >= surface.min.x - reach
             && self.min_z <= surface.max.z + reach
             && self.max_z >= surface.min.z - reach
             && self.floor >= surface.min.y - step
             && self.floor <= surface.max.y + step
+    }
+
+    /// The floor at `at`'s `(x, z)`, carried on along this region's slope.
+    fn floor_at(&self, at: DVec3) -> f64 {
+        let center = DVec2::new(self.min_x + self.max_x, self.min_z + self.max_z) * 0.5;
+        self.floor
+            + self
+                .slope
+                .gradient
+                .as_dvec2()
+                .dot(DVec2::new(at.x, at.z) - center)
+    }
+
+    /// The ground a lane leaves rim point `at` over to end at `onto`, as corners
+    /// after the rim: level until it meets this region's slope, then along it.
+    /// `None` when the two never come within `step`, the rule grid cells join by.
+    fn ground_from_rim(&self, at: DVec3, onto: DVec3, step: f64) -> Option<Vec<DVec3>> {
+        let at_height = |point: DVec3, y: f64| DVec3::new(point.x, y, point.z);
+        let onto_floor = self.floor_at(onto);
+        let rim = FloorSpan {
+            floor_y: at.y as f32,
+            slope: FaceSlope::LEVEL,
+        };
+        let landing = FloorSpan {
+            floor_y: onto_floor as f32,
+            slope: self.slope,
+        };
+        let offset = DVec2::new(onto.x - at.x, onto.z - at.z).as_vec2();
+        if !floors_meet(&rim, &landing, offset, step as f32) {
+            return None;
+        }
+        if self.slope.is_level() {
+            return Some(vec![at_height(onto, at.y)]);
+        }
+        let (behind, ahead) = (self.floor_at(at) - at.y, onto_floor - at.y);
+        let mut ground = Vec::with_capacity(2);
+        if (behind < 0.0) != (ahead < 0.0) {
+            ground.push(at_height(at.lerp(onto, behind / (behind - ahead)), at.y));
+        }
+        ground.push(at_height(onto, onto_floor));
+        Some(ground)
     }
 
     /// Where the ray from `at` along `direction` enters and leaves this region's
@@ -130,6 +177,14 @@ fn landings(grid: &WalkGrid, regions: &[NavRegion]) -> Vec<Landing> {
         .map(|(index, region)| Landing {
             region: index as u32,
             floor: f64::from(region_ref_height(region)),
+            slope: grid
+                .span_near(
+                    region.x0,
+                    region.z0,
+                    region_ref_height(region),
+                    f32::INFINITY,
+                )
+                .map_or(FaceSlope::LEVEL, |span| span.slope),
             min_x: origin.x + f64::from(region.x0) * cell,
             max_x: origin.x + f64::from(region.x1) * cell,
             min_z: origin.z + f64::from(region.z0) * cell,
@@ -213,42 +268,46 @@ impl SurfaceBoarding<'_> {
     /// static wall does. The mover's own test is what leaves only a hollow
     /// mover's doorway open.
     fn lane_landing(&self, at: DVec3, outward: DVec3) -> Option<u32> {
-        let (landing, enter, exit) = self
+        let (landing, _, ground) = self
             .candidates
             .iter()
-            .filter(|landing| (landing.floor - at.y).abs() <= self.step)
             .filter_map(|landing| {
                 let (enter, exit) = landing.ray_span(at, outward, self.reach)?;
-                Some((*landing, enter, exit))
+                let onto = at + outward * (enter + ((exit - enter) * 0.5).min(self.cell * 0.5));
+                let ground = landing.ground_from_rim(at, onto, self.step)?;
+                Some((landing, enter, ground))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.region.cmp(&b.0.region)))?;
 
-        let onto = at + outward * (enter + ((exit - enter) * 0.5).min(self.cell * 0.5));
         let behind = at - outward * (self.cell * 0.5);
-        let on_surface = DVec3::new(behind.x, at.y + SURFACE_CLEARANCE_M, behind.z);
-        let boxed_in = self.pose.covers(on_surface)
-            || self
-                .pose
-                .blocks(&lane_quad(behind, at.y, onto, at.y, self.params));
-        if boxed_in || self.wall_between(at.y, onto) {
+        let behind = DVec3::new(behind.x, at.y, behind.z);
+        let boxed_in = self.pose.covers(behind + DVec3::Y * SURFACE_CLEARANCE_M)
+            || legs(behind, &ground).any(|(from, to)| {
+                self.pose
+                    .blocks(&lane_quad(from, from.y, to, to.y, self.params))
+            });
+        if boxed_in || self.wall_between(at.y, &ground) {
             return None;
         }
         Some(landing.region)
     }
 
-    /// Whether static geometry stands between the surface and `onto`, probed at
-    /// both limits of the agent band. The surface's centroid is open space even
-    /// where its rim sits inside a wall, so the probe starts there.
-    fn wall_between(&self, floor: f64, onto: DVec3) -> bool {
-        let low = floor + f64::from(self.params.step_height) + WALL_PROBE_INSET_M;
-        let high = floor + f64::from(self.params.agent_height) - WALL_PROBE_INSET_M;
+    /// Whether static geometry stands between the surface and the end of
+    /// `ground`, probed at both limits of the agent band. The surface's centroid
+    /// is open space even where its rim sits inside a wall, so the probe starts
+    /// there.
+    fn wall_between(&self, floor: f64, ground: &[DVec3]) -> bool {
+        let low = f64::from(self.params.step_height) + WALL_PROBE_INSET_M;
+        let high = f64::from(self.params.agent_height) - WALL_PROBE_INSET_M;
         let centroid = self.surface.centroid;
-        [low, high].into_iter().any(|y| {
-            let from = DVec3::new(centroid.x, y, centroid.z);
-            let to = DVec3::new(onto.x, y, onto.z);
-            self.walls
-                .iter()
-                .any(|wall| segment_crosses_triangle(from, to, wall))
+        let start = DVec3::new(centroid.x, floor, centroid.z);
+        [low, high].into_iter().any(|height| {
+            let lift = DVec3::Y * height;
+            legs(start, ground).any(|(from, to)| {
+                self.walls
+                    .iter()
+                    .any(|wall| segment_crosses_triangle(from + lift, to + lift, wall))
+            })
         })
     }
 
@@ -268,6 +327,13 @@ impl SurfaceBoarding<'_> {
             right: right.as_vec3().to_array(),
         }
     }
+}
+
+/// The straight legs of a lane from `start` over each corner of `ground`.
+fn legs(start: DVec3, ground: &[DVec3]) -> impl Iterator<Item = (DVec3, DVec3)> + '_ {
+    std::iter::once(start)
+        .chain(ground.iter().copied())
+        .zip(ground.iter().copied())
 }
 
 /// Möller–Trumbore over the segment `from..=to`, either facing.

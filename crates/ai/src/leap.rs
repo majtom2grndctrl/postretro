@@ -179,6 +179,7 @@ mod tests {
                     z1: 4,
                     floor_y_min: 0.0,
                     floor_y_max: 0.25,
+                    slope_deg: 0.0,
                 })
                 .collect(),
             portals: Vec::new(),

@@ -128,8 +128,8 @@ Phase one is 1–4, phase two 5–7, phase three 8–15. "Delegated" means one w
 | 7 | Dashes and slides get no higher than a running start | delegated | 6 | |
 | 8 | NPC `movement` reaches the agent at spawn and on reload | delegated | 5 | |
 | 9 | Player reload at any world height: drop the height-0 refusal, keep the feet in place | integrating executor | — | host side done: `movement_capsule_tests.rs`; the client row follows |
-| 10 | Navmesh version 4 format, with versions 2 and 3 still loading | delegated, beside 6 | 5 | |
-| 11 | Bake: record steepness, join along a face, ceiling 70 | delegated | 10 | |
+| 10 | Navmesh version 4 format, with versions 2 and 3 still loading | delegated, beside 6 | 5 | done: `level-format/src/navmesh.rs` and `prl.rs` tests, with a version 3 load |
+| 11 | Bake: record steepness, join along a face, ceiling 70 | delegated | 10 | done: `navmesh_bake/slope_tests.rs`; in a sweep of 5–70° ramps at 0.25 m cells and no radius, 3,500 of 3,500 join where 3,186 did. A mover's own face carries no steepness in the section, so routes treat it as level |
 | 12 | Enemy footing, scale, slip and stuck recovery | integrating executor | 6, 8 | |
 | 13 | Routes: climb time, refusal, walking down off, dropping a dead route | integrating executor | 11, 12 | |
 | 14 | Consumers: reachability, combat slots, leaps | delegated | 13 | |

@@ -849,6 +849,7 @@ fn target_reachability_uses_the_nav_pathfinder_verdict() {
         z1: 8,
         floor_y_min: 0.0,
         floor_y_max: 0.25,
+        slope_deg: 0.0,
     }]);
     let disconnected_regions = reachability_nav_graph(vec![
         NavRegion {
@@ -858,6 +859,7 @@ fn target_reachability_uses_the_nav_pathfinder_verdict() {
             z1: 4,
             floor_y_min: 0.0,
             floor_y_max: 0.25,
+            slope_deg: 0.0,
         },
         NavRegion {
             x0: 5,
@@ -866,6 +868,7 @@ fn target_reachability_uses_the_nav_pathfinder_verdict() {
             z1: 4,
             floor_y_min: 0.0,
             floor_y_max: 0.25,
+            slope_deg: 0.0,
         },
     ]);
 
@@ -912,6 +915,7 @@ fn target_reachability_reads_the_door_that_cuts_the_only_route() {
         z1: 4,
         floor_y_min: 0.0,
         floor_y_max: 0.25,
+        slope_deg: 0.0,
     };
     let mut nav_graph = NavGraph::from_section(&NavMeshSection {
         version: NAVMESH_VERSION,
@@ -1034,6 +1038,7 @@ fn a_riders_target_reachability_holds_its_boarding_value_and_recomputes_after_ex
         z1: 4,
         floor_y_min: 0.0,
         floor_y_max: 0.25,
+        slope_deg: 0.0,
     }]);
     let mut registry = EntityRegistry::new();
     spawn_player(&mut registry, Vec3::new(6.0, 0.0, 1.0));
@@ -1109,6 +1114,7 @@ fn reachability_carried_between_docks(wait_ms: f32) -> (bool, bool) {
         z1: 4,
         floor_y_min: 0.0,
         floor_y_max: 0.25,
+        slope_deg: 0.0,
     };
     let link = |waypoint| NavMoverLink {
         mover_id: LIFT,
@@ -1231,6 +1237,7 @@ fn target_reachability_cache_holds_until_the_next_acquisition_tick() {
             z1: 10,
             floor_y_min: 0.0,
             floor_y_max: 0.25,
+            slope_deg: 0.0,
         },
         NavRegion {
             x0: 0,
@@ -1239,6 +1246,7 @@ fn target_reachability_cache_holds_until_the_next_acquisition_tick() {
             z1: 50,
             floor_y_min: 0.0,
             floor_y_max: 0.25,
+            slope_deg: 0.0,
         },
     ]);
     let mut registry = EntityRegistry::new();
@@ -5549,6 +5557,7 @@ impl OpenFloor {
                 z1: self.extent as u32,
                 floor_y_min: 0.0,
                 floor_y_max: 0.25,
+                slope_deg: 0.0,
             }],
             portals: vec![],
             gates: Vec::new(),
@@ -5640,6 +5649,7 @@ impl JumpableCorral {
                     z1: 12,
                     floor_y_min: 0.0,
                     floor_y_max: 0.25,
+                    slope_deg: 0.0,
                 },
                 NavRegion {
                     x0: 4,
@@ -5648,6 +5658,7 @@ impl JumpableCorral {
                     z1: 8,
                     floor_y_min: 0.0,
                     floor_y_max: 0.25,
+                    slope_deg: 0.0,
                 },
             ],
             portals: vec![],
@@ -6160,6 +6171,7 @@ fn ai_combat_positioning_scarce_slots_leave_extras_on_raw_target_chase() {
         z1: 2,
         floor_y_min: 0.0,
         floor_y_max: 0.25,
+        slope_deg: 0.0,
     }]);
 
     let mut reg = EntityRegistry::new();
@@ -7059,6 +7071,7 @@ impl CornerArena {
                     z1: 11,
                     floor_y_min: 0.0,
                     floor_y_max: 0.25,
+                    slope_deg: 0.0,
                 },
                 NavRegion {
                     x0: 0,
@@ -7067,6 +7080,7 @@ impl CornerArena {
                     z1: 24,
                     floor_y_min: 0.0,
                     floor_y_max: 0.25,
+                    slope_deg: 0.0,
                 },
             ],
             portals: vec![NavPortal {

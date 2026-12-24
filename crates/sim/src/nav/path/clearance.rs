@@ -242,6 +242,7 @@ mod tests {
             z1,
             floor_y_min: 0.0,
             floor_y_max: 0.5,
+            slope_deg: 0.0,
         }
     }
 

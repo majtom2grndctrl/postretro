@@ -1731,6 +1731,7 @@ pub(super) fn open_floor_nav_graph() -> NavGraph {
             z1: 64,
             floor_y_min: 0.0,
             floor_y_max: 0.25,
+            slope_deg: 0.0,
         }],
         portals: vec![],
         gates: Vec::new(),
@@ -1758,6 +1759,7 @@ fn test_tick_runner_nav_bridge_preserves_section_and_path_queries() {
                 z1: 4,
                 floor_y_min: 0.2,
                 floor_y_max: 0.3,
+                slope_deg: 0.0,
             },
             NavRegion {
                 x0: 4,
@@ -1766,6 +1768,7 @@ fn test_tick_runner_nav_bridge_preserves_section_and_path_queries() {
                 z1: 4,
                 floor_y_min: 0.3,
                 floor_y_max: 0.4,
+                slope_deg: 0.0,
             },
             NavRegion {
                 x0: 8,
@@ -1774,6 +1777,7 @@ fn test_tick_runner_nav_bridge_preserves_section_and_path_queries() {
                 z1: 4,
                 floor_y_min: 0.4,
                 floor_y_max: 0.5,
+                slope_deg: 0.0,
             },
         ],
         portals: vec![

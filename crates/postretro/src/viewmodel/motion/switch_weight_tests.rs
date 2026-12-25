@@ -2,7 +2,6 @@
 // runs itself.
 
 use super::super::motion_test_fixtures::*;
-use super::*;
 
 fn last(frames: &[Shown]) -> Shown {
     *frames.last().unwrap()

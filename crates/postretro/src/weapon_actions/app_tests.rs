@@ -189,8 +189,8 @@ fn example_rifle_reload_runs_whole_through_the_apps_frame() {
         for (alpha, ticks) in [(0.2, 1), (0.7, 0)] {
             rig.frame(alpha, ticks);
             assert_eq!(rig.first_person(), [VIEWMODEL, &arms], "tick {tick}");
-            let on_body = rig.session().weapon_actions.drain_body_sounds();
-            sounds.extend(on_body.map(|body| body.sound));
+            let from_body = rig.session().weapon_actions.drain_body_sounds();
+            sounds.extend(from_body.map(|body| body.sound));
             let pawn = rig.rig.pawn;
             let actions = &rig.app.session.as_ref().unwrap().weapon_actions;
             sounds.extend(actions.view_sounds().map(|(_, sound)| sound.to_owned()));

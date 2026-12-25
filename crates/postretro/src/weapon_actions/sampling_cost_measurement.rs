@@ -20,9 +20,9 @@ use postretro_model::fade_store::FadePoseStore;
 use postretro_render_cpu::mesh_instances::MeshInstanceInput;
 use postretro_visibility::VisibleCells;
 
-use super::clip_links::named;
 use super::dev_body_test_fixtures::{DevBody, Move, TICK, aiming_on_a_step};
 use crate::model_glow::ModelGlow;
+use crate::scripting::builtins::data_archetype::find_descriptor;
 use crate::scripting_systems::attachments::SocketPoseResolver;
 use crate::scripting_systems::hit_zones::{HitZoneStore, ModelLoadWarningOwner};
 use crate::scripting_systems::mesh_render::MeshRenderCollector;
@@ -220,8 +220,8 @@ fn weapon_clip_sampling_cost() {
     let content = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../content/dev");
     let (body_model, arms_model, placement) = {
         let data = body.ctx.data_registry.borrow();
-        let player = named(&data, "player").unwrap();
-        let rifle = named(&data, "reference_rifle").unwrap();
+        let player = find_descriptor(&data.entities, "player").unwrap();
+        let rifle = find_descriptor(&data.entities, "reference_rifle").unwrap();
         (
             player.mesh.as_ref().unwrap().model.clone(),
             player.arms.as_ref().unwrap().model.clone(),

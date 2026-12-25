@@ -2,12 +2,15 @@
 // the locomotion state and the gun in the hand.
 // See: context/lib/entity_model.md §7b · context/lib/rendering_pipeline.md §9
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
+use std::path::Path;
 
 use glam::Mat4;
+use log::Level;
 use postretro_entities::PoseInputs;
 use postretro_entities::components::mesh::{ActionBlend, ActionClip, ActionLayer};
 use postretro_entities::components::wieldable_state::WieldableState;
+use postretro_foundation::WeaponClipAction;
 use postretro_model::BonePaletteEntry;
 use postretro_model::anim::{
     ActionLayerMask, BlendSource, PosedModel, resolve_drawn_pose, sample_blended_modified,
@@ -20,9 +23,11 @@ use postretro_model::sample_params::{
 };
 use postretro_render_cpu::mesh_instances::MeshInstanceInput;
 use postretro_renderer::sample_palette_for_test;
+use postretro_test_log_capture::LogCapture;
 
 use super::dev_body_test_fixtures::{AT_TICK, DevBody, Move, TICK, aiming_on_a_step};
 use crate::alloc_probe::AllocSnapshot;
+use crate::scripting_systems::hit_zones::ModelLoadWarningOwner;
 
 const RELOAD_MS: u32 = 1500;
 /// Long enough for every crossfade to finish.
@@ -42,6 +47,47 @@ fn move_for(body: &mut DevBody, how: Move, reloading: bool) -> f64 {
         body.present(false, AT_TICK);
     }
     now
+}
+
+/// A misspelled clip, event, socket or sound only warns, and a map plays on without it.
+#[test]
+fn the_dev_mods_clips_resolve_on_its_own_models_and_sounds() {
+    let content = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev");
+    let mut body = DevBody::new();
+    let data = body.ctx.data_registry.borrow();
+    let mut models = BTreeSet::new();
+    let mut sounds = BTreeSet::new();
+    for entity in &data.entities {
+        models.extend(entity.mesh.iter().map(|mesh| mesh.model.as_str()));
+        models.extend(entity.arms.iter().map(|arms| arms.model.as_str()));
+        let Some(weapon) = &entity.weapon else {
+            continue;
+        };
+        models.extend(weapon.viewmodel.as_deref());
+        let Some(clips) = &weapon.clips else {
+            continue;
+        };
+        for action in WeaponClipAction::ALL {
+            let view = clips.view.get(action).into_iter();
+            let view = view.flat_map(|entry| entry.events.values());
+            sounds.extend(view.filter_map(|event| event.sound.as_deref()));
+            let body = clips.body.get(action).into_iter();
+            let body = body.flat_map(|entry| entry.events.values());
+            sounds.extend(body.map(|event| event.sound.as_str()));
+        }
+    }
+    assert!(!sounds.is_empty());
+    for sound in sounds {
+        let file = content.join("sounds").join(sound).with_extension("ogg");
+        assert!(file.is_file(), "`{sound}` has no file");
+    }
+    for model in models {
+        body.store
+            .insert_from_load(model, &content, ModelLoadWarningOwner::GameSide);
+    }
+    let logs = LogCapture::start();
+    body.actions.check_loadouts(&data, &body.store);
+    logs.assert_not_logged(Level::Warn, "[Weapon clips]");
 }
 
 #[test]

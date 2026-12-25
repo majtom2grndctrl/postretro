@@ -9831,7 +9831,7 @@ mod tests {
             None
         }
 
-        if let Some(path) = scripts_build_binary() {
+        if let Some(path) = postretro_test_built_binary::fresh_binary("scripts-build", "debug") {
             return path;
         }
         let status = std::process::Command::new(env!("CARGO"))

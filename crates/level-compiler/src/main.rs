@@ -928,7 +928,8 @@ fn built_executable(messages: &[u8], bin: &str) -> Option<PathBuf> {
 
 /// Locate the `scripts-build` sidecar for compiling and evaluating worldspawn
 /// data scripts: beside this executable, then on `PATH`. With the checkout
-/// present, Cargo rebuilds it when missing or stale, and always in tests.
+/// present, Cargo rebuilds it when missing or stale. Tests take only one the
+/// outer build left up to date, else always rebuild.
 ///
 // TODO(scripting-tools-dedup): the first two steps repeat
 // `TsCompilerPath::detect` in `crates/scripting-core/src/watcher.rs`, and
@@ -938,6 +939,18 @@ fn built_executable(messages: &[u8], bin: &str) -> Option<PathBuf> {
 // level-compiler gains more scripting integration. See:
 // context/plans/drafts/scripting-tools-dedup/index.md
 fn find_scripts_build() -> Option<PathBuf> {
+    #[cfg(test)]
+    {
+        let profile = if cfg!(debug_assertions) {
+            "debug"
+        } else {
+            "release"
+        };
+        if let Some(built) = postretro_test_built_binary::fresh_binary("scripts-build", profile) {
+            return Some(built);
+        }
+    }
+
     let name = if cfg!(windows) {
         "scripts-build.exe"
     } else {

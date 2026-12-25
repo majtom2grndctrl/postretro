@@ -32,12 +32,15 @@ fn run(args: &[String]) -> Output {
     crate::map::execute(args.iter().map(OsString::from).collect())
 }
 
-/// The workspace's `prl-build`, built once per test run; Cargo names the
-/// executable it built.
+/// The workspace's debug `prl-build`: the outer build's when up to date, else
+/// built once per test run, where Cargo names the executable it built.
 fn prl_build() -> PathBuf {
     static BUILT: OnceLock<PathBuf> = OnceLock::new();
     BUILT
         .get_or_init(|| {
+            if let Some(binary) = postretro_test_built_binary::fresh_binary("prl-build", "debug") {
+                return binary;
+            }
             let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
             let output = Command::new(cargo)
                 .args([

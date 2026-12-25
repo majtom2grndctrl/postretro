@@ -15,14 +15,22 @@ fn postretro() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_postretro"))
 }
 
-/// `prl-build` beside the built `postretro`, built there once per test run
-/// so the compiler under test is never a stale one.
+/// `prl-build` beside the built `postretro`: the outer build's when up to date,
+/// else built there once per test run, so the compiler under test is never a
+/// stale one.
 fn prl_build() -> PathBuf {
     static BUILT: OnceLock<PathBuf> = OnceLock::new();
     BUILT
         .get_or_init(|| {
             let folder = postretro().parent().expect("the binary's folder");
             let profile = folder.file_name().and_then(|name| name.to_str());
+            // The verb takes the one in its own folder, so no other will do.
+            if let Some(binary) = profile
+                .and_then(|profile| postretro_test_built_binary::fresh_binary("prl-build", profile))
+                .filter(|binary| binary.parent() == Some(folder))
+            {
+                return binary;
+            }
             let target = folder.parent().expect("the target folder");
             let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
             let mut build = Command::new(cargo);

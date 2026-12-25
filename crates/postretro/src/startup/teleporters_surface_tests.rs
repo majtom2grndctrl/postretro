@@ -90,22 +90,32 @@ fn run_prl_build(map: &str) -> Vec<u8> {
     )
 }
 
+/// The debug `prl-build` of this checkout, awaiting its arguments. Cargo builds
+/// it when the outer build left none up to date.
+fn prl_build_command() -> Command {
+    if let Some(binary) = postretro_test_built_binary::fresh_binary("prl-build", "debug") {
+        return Command::new(binary);
+    }
+    let mut cargo = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    cargo.args([
+        "run",
+        "--quiet",
+        "-p",
+        "postretro-level-compiler",
+        "--bin",
+        "prl-build",
+        "--",
+    ]);
+    cargo
+}
+
 /// Compile `source` with the real `prl-build`, cold, with `extra` arguments
 /// after the defaults, and return the PRL bytes.
 pub(crate) fn run_prl_build_on(source: &Path, extra: &[&str]) -> Vec<u8> {
     let out = tempfile::tempdir().unwrap();
     let map = source.file_stem().unwrap().to_string_lossy();
     let prl = out.path().join(format!("{map}.prl"));
-    let output = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-        .args([
-            "run",
-            "--quiet",
-            "-p",
-            "postretro-level-compiler",
-            "--bin",
-            "prl-build",
-            "--",
-        ])
+    let output = prl_build_command()
         .arg(source)
         .arg("-o")
         .arg(&prl)

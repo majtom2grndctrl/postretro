@@ -618,9 +618,9 @@ mod tests {
         );
     }
 
-    /// Locate the freshly-built `scripts-build` binary. `env!` only works
-    /// for binaries declared as a dep of the current crate; falls back to
-    /// walking relative to `CARGO_MANIFEST_DIR`.
+    /// Locate the `scripts-build` that `ensure_scripts_build` just built.
+    /// `env!` only works for binaries declared as a dep of the current crate;
+    /// walks up from `CARGO_MANIFEST_DIR` instead.
     fn scripts_build_binary() -> Option<PathBuf> {
         // `CARGO_MANIFEST_DIR` is always set under `cargo test`. Walk up until
         // we find a `target/` directory — the workspace root sits two parents
@@ -645,10 +645,10 @@ mod tests {
         None
     }
 
-    /// Build `scripts-build` on demand if not already present. No-op when the
-    /// workspace has already been built.
+    /// Build `scripts-build` on demand if it is missing or stale. No-op when
+    /// the workspace has already been built.
     fn ensure_scripts_build() -> PathBuf {
-        if let Some(p) = scripts_build_binary() {
+        if let Some(p) = postretro_test_built_binary::fresh_binary("scripts-build", "debug") {
             return p;
         }
         let status = std::process::Command::new(env!("CARGO"))

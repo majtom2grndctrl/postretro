@@ -70,14 +70,17 @@ const COMMANDS: &[&[&str]] = &[
     ],
 ];
 
-/// `prl-build` beside the built `postretro`, built there first when absent.
+/// `prl-build` beside the built `postretro`, built there first when absent or
+/// stale.
 fn prl_build(postretro: &Path) -> PathBuf {
     let folder = postretro.parent().expect("the binary's folder");
-    let binary = folder.join(format!("prl-build{}", std::env::consts::EXE_SUFFIX));
-    if binary.is_file() {
+    let profile = folder.file_name().and_then(|name| name.to_str());
+    if let Some(binary) = profile
+        .and_then(|profile| postretro_test_built_binary::fresh_binary("prl-build", profile))
+        .filter(|binary| binary.parent() == Some(folder))
+    {
         return binary;
     }
-    let profile = folder.file_name().and_then(|name| name.to_str());
     let target = folder.parent().expect("the target folder");
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut build = Command::new(cargo);
@@ -96,7 +99,7 @@ fn prl_build(postretro: &Path) -> PathBuf {
     }
     let status = build.status().expect("cargo runs");
     assert!(status.success(), "prl-build builds");
-    binary
+    folder.join(format!("prl-build{}", std::env::consts::EXE_SUFFIX))
 }
 
 #[test]

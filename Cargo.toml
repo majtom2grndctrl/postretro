@@ -24,6 +24,7 @@ members = [
     "crates/level-compiler",
     "crates/script-compiler",
     "crates/net",
+    "crates/test-built-binary",
     "crates/test-log-capture",
     "crates/stage-timing",
     "crates/memory",
@@ -238,6 +239,7 @@ postretro-collision = { path = "crates/collision" }
 postretro-ai = { path = "crates/ai" }
 postretro-sim = { path = "crates/sim" }
 postretro-netcode = { path = "crates/netcode" }
+postretro-test-built-binary = { path = "crates/test-built-binary" }
 postretro-test-log-capture = { path = "crates/test-log-capture" }
 postretro-stage-timing = { path = "crates/stage-timing" }
 postretro-memory = { path = "crates/memory" }

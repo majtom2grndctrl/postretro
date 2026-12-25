@@ -47,6 +47,15 @@ pub(super) fn compile_dev_map_with(
     map_name: &str,
     flags: &[&str],
 ) -> tempfile::TempPath {
+    compile_dev_map_by(prl_build_command(), workspace, map_name, flags)
+}
+
+/// The debug `prl-build` of this checkout, awaiting its arguments. Cargo builds
+/// it when the outer build left none up to date.
+fn prl_build_command() -> Command {
+    if let Some(binary) = postretro_test_built_binary::fresh_binary("prl-build", "debug") {
+        return Command::new(binary);
+    }
     let mut cargo = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
     cargo.args([
         "run",
@@ -57,7 +66,7 @@ pub(super) fn compile_dev_map_with(
         "prl-build",
         "--",
     ]);
-    compile_dev_map_by(cargo, workspace, map_name, flags)
+    cargo
 }
 
 /// [`compile_dev_map_with`] through a prebuilt `prl-build` at `compiler`, e.g.

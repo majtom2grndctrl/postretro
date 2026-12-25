@@ -1,0 +1,10 @@
+[package]
+name = "postretro-test-built-binary"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Finds an up-to-date prebuilt workspace binary for Postretro tests"
+license.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

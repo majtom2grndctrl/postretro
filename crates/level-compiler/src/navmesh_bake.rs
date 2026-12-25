@@ -157,7 +157,7 @@ pub fn bake_navmesh_with_movers(
     }
 
     let mut hulls: Vec<Hull> = blocking_volumes::npc_hulls(volumes).collect();
-    let undrawn = hulls.len();
+    let volume_hulls = hulls.len();
     hulls.extend(see_through::solid_hulls(see_through));
     let grid = rasterize(&triangles, &hulls, params)?;
     let poses = nav_poses(movers, waypoints, params);
@@ -169,8 +169,8 @@ pub fn bake_navmesh_with_movers(
     let portals = extract_portals(&grid, &regions, params);
     let gates = mover_gates::bake_gates(&grid, &regions, &portals, &poses, params);
     // A see-through brush is among the triangles, which a link tests as walls.
-    let undrawn = &hulls[..undrawn];
-    let links = mover_links::bake_links(&grid, &regions, &poses, &triangles, undrawn, params);
+    let volume_hulls = &hulls[..volume_hulls];
+    let links = mover_links::bake_links(&grid, &regions, &poses, &triangles, volume_hulls, params);
 
     log::info!(
         "[Compiler] NavMesh: {} regions, {} portals ({}x{} grid @ {} m)",

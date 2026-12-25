@@ -9,7 +9,7 @@ use crate::map_data::BrushVolume;
 
 /// Bump when what see-through brushes do to the bake changes. Only maps that have
 /// one fold it, so every other map keeps its entry.
-const SEE_THROUGH_VERSION: u32 = 3;
+const SEE_THROUGH_VERSION: u32 = 2;
 
 /// The brushes of `brushes` that `see_through` flags, in map order.
 pub fn see_through_hulls<'a>(

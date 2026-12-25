@@ -27,7 +27,7 @@ pub struct NpcEquipmentItems {
 
 /// Durable spawn inputs for a reload that first adds equipment. A spawner id
 /// identifies the owner of its key and warn-once scope, not an equipment set.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NpcEquipmentSpawn {
     pub draw_seed: u64,
     /// Original authored key only; guards, attack gates and wire never read it.

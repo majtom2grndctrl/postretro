@@ -7,6 +7,7 @@
 // See: context/lib/networking.md §Wire/codec invariants · §Channel model
 
 use postretro_entities::AmmoReserve;
+use postretro_entities::components::grant::{GrantOutcome, grant_ammo};
 use postretro_net::harness::{RenetDatagram, parse_renet_datagram, participation_frame_payload};
 use postretro_net::transport::Channel;
 use postretro_net::wire::{
@@ -42,9 +43,10 @@ fn unload(fixture: &Fixture) {
     weapon.magazine = 1;
     let kind = weapon.ammo.as_ref().unwrap().ammo_type.clone();
     let pawn = fixture.host_actors.pawn;
-    let mut reserve = registry.get_component::<AmmoReserve>(pawn).unwrap().clone();
-    reserve.set_exact(&kind, 100);
-    registry.set_component(pawn, reserve).unwrap();
+    let reserve = registry.get_component::<AmmoReserve>(pawn).unwrap();
+    let spent = 100_u32.saturating_sub(reserve.available(&kind));
+    let granted = grant_ammo(&mut registry, pawn, &kind, spent as f32);
+    assert_eq!(granted, GrantOutcome::Applied);
 }
 
 /// The snapshots a client was sent, each whole in one datagram.

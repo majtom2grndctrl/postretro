@@ -78,13 +78,8 @@ fn a_client_draws_a_hosts_wield_at_the_speed_its_lower_latched() {
         wielded_weapon: Some("rifle".into()),
         ..Default::default()
     };
-    let spawn = NpcEquipmentSpawn {
-        draw_seed: 0,
-        key: None,
-        spawner: None,
-    };
     h.host_registry
-        .install_npc_equipment(enemy, items, spawn)
+        .install_npc_equipment(enemy, items, NpcEquipmentSpawn::default())
         .unwrap();
     h.host_register_descriptors();
     let net_id = h.enemy_network_id(enemy);

@@ -25,7 +25,12 @@ struct Peer {
 
 impl Peer {
     fn new() -> Self {
-        let rig = MachineRig::new(vec![weapon("rifle", &Action::ALL, |weapon| {
+        Self::with_clips(&Action::ALL)
+    }
+
+    /// Its rifle has clips for `actions` alone.
+    fn with_clips(actions: &[Action]) -> Self {
+        let rig = MachineRig::new(vec![weapon("rifle", actions, |weapon| {
             weapon.resource = reloading(ReloadStyle::Magazine, 1500);
         })]);
         let pawn = rig.spawn_pawn();
@@ -193,13 +198,17 @@ fn walled_world() -> LevelWorld {
 }
 
 /// Four pawns do the same, through the collection that decides which of them is posed.
+/// One far off is posed on every frame its clip moves, and so on each that passes a
+/// mark. It is thinned at rest, and while a clip that ran out holds its last pose.
 #[test]
 fn a_body_out_of_sight_sounds_like_one_in_view() {
-    const FRAMES: u32 = 120;
+    const FIRST: u32 = 100;
+    const FRAMES: u32 = 140;
     let world = walled_world();
     let visible = VisibleCells::Culled(vec![0]);
     let camera = Vec3::X * 5.0;
-    let mut peer = Peer::new();
+    // A weapon that rests in a clip of its own would never leave its body still.
+    let mut peer = Peer::with_clips(&[Action::Reload]);
     // Ahead of the camera, behind it, past the wall, and far off.
     let pawns = [10.0, 2.0, -5.0, 90.0].map(|x| {
         let pawn = peer.rig.spawn_pawn();
@@ -214,11 +223,15 @@ fn a_body_out_of_sight_sounds_like_one_in_view() {
     let mut heard: [Vec<(u32, String)>; 4] = Default::default();
     // The frames each was collected on, and those it was posed afresh on.
     let mut drawn = [(0, 0); 4];
-    peer.timeline.observe(100, 98, Some("rifle"), None);
-    for tick in 100..100 + FRAMES {
+    // The same of the far one's, where its clip stood still: at rest, and held.
+    let mut still = [(0, 0); 2];
+    let mut before = None;
+    peer.timeline.observe(FIRST, FIRST - 2, Some("rifle"), None);
+    for tick in FIRST..FIRST + FRAMES {
         match tick {
             110 => peer.reload(110),
-            200 => peer.timeline.observe(200, 199, Some("rifle"), None),
+            // It ran out ten ticks ago.
+            210 => peer.timeline.observe(210, 209, Some("rifle"), None),
             _ => {}
         }
         peer.timeline.present(Some(f64::from(tick)));
@@ -253,26 +266,38 @@ fn a_body_out_of_sight_sounds_like_one_in_view() {
             &ModelGlow::default(),
         );
         fades.end_collection();
+        drop((registry, content));
+        let mut far_posed = false;
         for (pawn, (collected, posed)) in pawns.iter().zip(&mut drawn) {
             let owner = FadeOwner::Entity(pawn.to_raw());
             let mut instances = collector.instances().iter();
             if let Some(body) = instances.find(|instance| instance.fade_owner == owner) {
                 *collected += 1;
                 *posed += u32::from(body.resample);
+                far_posed = body.resample;
             }
+        }
+        let shown = peer.rig.layer_on(pawns[3]).blend();
+        if before.replace(shown) == Some(shown) {
+            let (frames, posed) = &mut still[usize::from(shown.is_some())];
+            *frames += 1;
+            *posed += u32::from(far_posed);
+        } else {
+            assert!(far_posed, "its clip moved at {tick}");
         }
     }
 
-    let [ahead, behind, walled, (far, far_posed)] = drawn;
+    let [ahead, behind, walled, (far, _)] = drawn;
     assert_eq!([ahead, behind], [(FRAMES, FRAMES); 2]);
     assert_eq!(walled, (0, 0));
     assert_eq!(far, FRAMES);
-    assert!(far_posed < FRAMES / 2, "it is posed on {far_posed} frames");
+    for (frames, posed) in still {
+        assert!(frames >= 8 && posed * 2 < frames, "{posed} of {frames}");
+    }
 
-    let [ahead, others @ ..] = heard;
-    let sounds = ahead.iter().map(|(_, sound)| sound.as_str());
-    let reload: Vec<_> = sounds.filter(|sound| sound.starts_with("reload")).collect();
     let marks = ["reload_start", "reload_early", "reload_late", "reload_end"];
-    assert_eq!(reload, marks);
+    let sounds: Vec<_> = heard[0].iter().map(|(_, sound)| sound.as_str()).collect();
+    assert_eq!(sounds, marks);
+    let [ahead, others @ ..] = heard;
     assert_eq!(others, [ahead.clone(), ahead.clone(), ahead]);
 }

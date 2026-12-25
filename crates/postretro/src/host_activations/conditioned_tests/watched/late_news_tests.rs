@@ -8,15 +8,27 @@ use super::*;
 use WeaponClipAction as Action;
 
 const BODY_FADE_MS: f32 = 100.0;
+const LOWER_MS: u32 = 300;
+const RAISE_MS: u32 = 250;
+/// As long as the clip itself.
+const RELOAD_MS: u32 = 1000;
+
+/// How far a tick moves `action`'s clip.
+fn a_tick_of(action: Action) -> f32 {
+    let lasts_ms = match action {
+        Action::PutAway => LOWER_MS,
+        Action::Draw => RAISE_MS,
+        Action::Reload => RELOAD_MS,
+        Action::Fire | Action::Idle => 1000,
+    };
+    DT * 1000.0 / lasts_ms as f32
+}
 
 /// Assert that every fade `log` began leaves from the pose its last frame drew, moved on
-/// by no more than the time since. Returns how many began, and how many of them cut
-/// another short.
+/// by no more than the time since, or from the last pose of an action that ran out.
+/// Returns how many began, and how many of them cut another short.
 #[track_caller]
 fn assert_fades_leave_what_was_drawn(log: &Log, label: &str) -> (usize, usize) {
-    // A draw of 250 ms moves its clip on the fastest. An action may run out half a tick
-    // early.
-    let fastest = 1000.0 * DT / 250.0;
     let (mut begun, mut cut_short) = (0, 0);
     for pair in log.frames().windows(2) {
         let (last, frame) = (&pair[0], &pair[1]);
@@ -39,6 +51,7 @@ fn assert_fades_leave_what_was_drawn(log: &Log, label: &str) -> (usize, usize) {
             continue;
         }
         let drawn = was.to().expect("every weapon has every clip");
+        let (action, _) = last.clip().unwrap();
         assert_eq!(
             from.clip_index, drawn.clip_index,
             "{label} at {}",
@@ -47,7 +60,11 @@ fn assert_fades_leave_what_was_drawn(log: &Log, label: &str) -> (usize, usize) {
         let moved = from.time - drawn.time;
         // Past its end the idle clip starts over.
         let moved = if moved < -0.5 { moved + 1.0 } else { moved };
-        let most = ((frame.tick - last.tick).max(0.0) as f32 + 0.5) * fastest;
+        // One that ends within two ticks of its time has run out, and shows its end.
+        let fitted = !matches!(action, Action::Fire | Action::Idle);
+        let early = if fitted && from.time == 1.0 { 2.0 } else { 0.0 };
+        let ticks = (frame.tick - last.tick).max(0.0) as f32 + early;
+        let most = ticks * a_tick_of(action) + 1.0e-4;
         assert!(
             (-1.0e-4..=most).contains(&moved),
             "{label} at {}: it leaves {moved} s from what was drawn",
@@ -62,7 +79,7 @@ fn assert_fades_leave_what_was_drawn(log: &Log, label: &str) -> (usize, usize) {
 /// clip going on.
 #[test]
 fn a_body_told_late_fades_from_the_pose_it_was_drawn_in() {
-    let mut cast = Cast::new(timed(300, 250));
+    let mut cast = Cast::new(timed(LOWER_MS, RAISE_MS));
     let states = &mut cast.descriptors[0].mesh.as_mut().unwrap().animations;
     for state in states.values_mut() {
         state.crossfade_ms = BODY_FADE_MS;
@@ -72,7 +89,7 @@ fn a_body_told_late_fades_from_the_pose_it_was_drawn_in() {
     watched.watch_and_settle(lossy());
     watched.watchers[near].clock = Clock::Behind(0.0);
     watched.idle(120);
-    watched.short(0, ReloadStyle::Magazine, 1000);
+    watched.short(0, ReloadStyle::Magazine, RELOAD_MS);
     watched.clear_logs();
     let since = watched.now();
     // A reload cut once its fade is over and one cut during it, and a shot.

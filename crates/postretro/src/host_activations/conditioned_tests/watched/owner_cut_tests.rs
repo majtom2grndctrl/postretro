@@ -8,7 +8,8 @@ use WeaponClipAction as Action;
 
 const LINKS: [fn() -> LinkConfig; 3] = [LinkConfig::perfect, || delayed(75), lossy];
 
-/// The first weapon needs rounds, and nothing keeps it in hand through a reload.
+/// The first weapon needs rounds, and nothing keeps it in hand through a reload. The
+/// shooter knows how it loads them.
 pub(super) fn before_a_reload(
     cast: Cast,
     link: LinkConfig,
@@ -18,6 +19,12 @@ pub(super) fn before_a_reload(
     let mut watched = Watched::new(cast, link);
     watched.idle(120);
     watched.short(0, style, ms);
+    watched.idle_until(|watched| {
+        let registry = watched.fixture.local.borrow();
+        let (_, weapon) = crate::local_active_wieldable(&registry).unwrap();
+        let weapon = registry.get_component::<WeaponComponent>(weapon).unwrap();
+        weapon.effective().ammo.unwrap().reload_style == style
+    });
     watched.owner.clear();
     watched
 }
@@ -275,9 +282,11 @@ fn a_refused_shot_returns_to_the_shell() {
             let into = if heard { 70 } else { 1 };
             watched.press(reloading(true), into);
             watched.fixture.vault_ticks = Some(watched.next..watched.next + 4);
-            let pressed = watched.press(firing(), 180 - into);
+            let pressed = watched.press(firing(), 1);
             let start = token(pressed, ActivationLane::Primary);
-            assert!(rejected(&watched.fixture, start), "{label}");
+            watched.idle_until(|watched| rejected(&watched.fixture, start));
+            let answered = watched.owner.last().at;
+            watched.idle(180 - into - (watched.next - pressed));
 
             let changes = watched.owner.changes();
             let from = changes.iter().position(|it| it.0 >= f64::from(pressed));
@@ -289,8 +298,7 @@ fn a_refused_shot_returns_to_the_shell() {
             let owner = &watched.owner;
             let back = owner.showing(Action::Reload).into_iter();
             let back: Vec<_> = back.filter(|seen| seen.at > pressed.into()).collect();
-            let waited = back[0].at - f64::from(pressed);
-            assert!(waited >= 5.0, "{label}: not before the answer, {waited}");
+            assert_eq!(back[0].at, answered, "{label}: with the answer");
             assert!(back[0].fades(), "{label}");
 
             let (shell, ended) = watched.actions_since(since)[0];

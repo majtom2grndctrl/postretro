@@ -236,6 +236,18 @@ impl Watched {
         }
     }
 
+    /// Idle until `done`, which has ten seconds to come.
+    #[track_caller]
+    fn idle_until(&mut self, done: impl Fn(&Self) -> bool) {
+        for _ in 0..600 {
+            if done(self) {
+                return;
+            }
+            self.idle(1);
+        }
+        panic!("it never came");
+    }
+
     /// The stamp of the host tick that ran the shooter's command `command_tick`.
     fn applied(&self, command_tick: u32) -> u32 {
         let mut resolved = self.fixture.resolved_commands.iter();

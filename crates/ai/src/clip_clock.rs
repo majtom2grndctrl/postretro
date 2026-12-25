@@ -228,6 +228,11 @@ pub(super) fn settle(
     sync_drawn_state(brain, source, travel_variant);
     let gate = release_gate(brain);
     let passes = gate.map_or(1, |depth| release_passes(brain, depth));
+    if gate.is_some() && brain.clip_clock.release_cut_short {
+        // Its rows open on the next decide. Until then a release whose clip
+        // times no moment would begin its attack over again.
+        return Moment::Pending;
+    }
 
     let Some(owner) = owner else {
         // No moment: the release lasts its passes of its clip.

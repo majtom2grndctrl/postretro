@@ -132,9 +132,9 @@ const AFTER: &str = "after";
 /// Outlasts every run, so one a whiff started would still show.
 const COOLDOWN_MS: f32 = 60_000.0;
 
-/// A stance release on `swing`, struck at its clip's `hit`, once a pass.
-fn release_graph(passes: Option<u32>) -> BehaviorGraphDescriptor {
-    let mut swing = act("swing", Some(hit_jab()));
+/// A stance release on `swing`, making `strike` once a pass.
+fn release_graph(passes: Option<u32>, strike: ActionVerb) -> BehaviorGraphDescriptor {
+    let mut swing = act("swing", Some(strike));
     swing.passes = passes;
     clip_graph(
         "swing",
@@ -161,7 +161,7 @@ fn release_scene(passes: Option<u32>) -> (Scene, EntityId) {
         Some(_) => looping("swing", 1.0, &[("hit", SWING_HIT)]),
         None => one_shot("swing", 1.0, &[("hit", SWING_HIT)]),
     };
-    let graph = release_graph(passes);
+    let graph = release_graph(passes, hit_jab());
     let mut scene = Scene::new(vec![swing, death]);
     let animation = scene.mesh.animation.take().expect("the rig animates");
     scene.mesh.animation = Some(animation.with_zero_phase_states(ZeroPhaseStates::of(
@@ -206,6 +206,42 @@ fn a_strike_its_death_cut_short_ends_on_revival() {
             let cooling = cooldowns.get(JAB).is_some_and(|left| *left > 0.0);
             assert_eq!(cooling, !hits.is_empty(), "{label}: cut short is no whiff");
         }
+    }
+}
+
+// Regression: a release whose clip times no moment has no latch to close, so
+// between its revival and the decide that leaves it, it struck afresh.
+#[test]
+fn an_untimed_release_its_death_cut_short_does_not_strike_before_it_leaves() {
+    for phase in 0..crate::decide::DECIDE_INTERVAL_TICKS as usize {
+        let defaulted = ActionVerb::Attack {
+            name: JAB.to_string(),
+            at: Some("hit".to_string()),
+            at_default: true,
+        };
+        let graph = release_graph(None, defaulted);
+        let swing = one_shot("swing", 1.0, &[]);
+        let mut scene = Scene::new(vec![swing, one_shot(DEATH, 0.5, &[])]);
+        scene.runtime = AiRuntime::noticing_on_sight();
+        let enemy = scene.spawn(0, &graph, "swing");
+        let back = KILLED + phase;
+        // Out of reach until the revival, so the strike is still owed.
+        let far = Vec3::new(10.0, 0.0, 0.0);
+        set_enemy_position(&mut scene.reg, scene.pawn, far);
+        let mut left = None;
+        let struck = scene.hits_with(back + 30, |scene, tick| {
+            if tick == back {
+                assert_eq!(scene.state(enemy), "swing", "{phase}: fixture");
+                set_enemy_position(&mut scene.reg, scene.pawn, player_spot());
+                kill(scene, enemy, false);
+                heal(scene, enemy);
+            }
+            if left.is_none() && scene.state(enemy) == AFTER {
+                left = Some(tick);
+            }
+        });
+        assert!(struck.is_empty(), "{phase}: {struck:?}");
+        assert!(left.is_some(), "{phase}: it leaves");
     }
 }
 

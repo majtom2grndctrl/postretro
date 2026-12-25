@@ -1,7 +1,7 @@
 # E10--npc-pose-and-stagger — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: 90ff0306
 branch: claude/trusting-wright-ivmlhj
 

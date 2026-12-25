@@ -40,6 +40,8 @@ Every source symbol Decisions and Path cite was re-read at `90ff0306`. No Decisi
 - 600 ms stays `DEFAULT_RECOVERY_MS`, counted in game time from the first switch. At that limit a new reaction does not extend or restart the flinch (ES-14).
 - New modules: `clip_clock/{flinch,release,warnings}.rs`, `apply/{draw,commit,steer}.rs`, `compute/{attack,target,sight}.rs`, `attack_cut.rs`. New tests: `flinch_tests.rs`, `flinch_attack_tests.rs`, `stagger_entry_tests.rs`, `staggered_activity_tests.rs`, each in `crates/ai/src/`. Nothing is added to `ai_tests.rs`.
 - Both SDK languages, the typedef templates and their fixtures change in one task.
+- A staggered activity that authors no `motion` inherits the outer one, so the recipe and docs say to write `motion: "hold"`.
+- A guard inside a staggered activity still reads the outer attack's cooldown, and losing an outer attack's weapon does not evict the enemy.
 - `docs/` holds only what a person with the SDK bundle can run.
 
 ## AC-to-proof
@@ -58,7 +60,7 @@ Test names are planned.
 | 8 | `naming_the_drawn_state_changes_nothing` | achievable as stated |
 | 9 | `a_flinch_and_launch_show_reaction_then_airborne_then_own_state` | achievable as stated |
 | 10 | `a_revived_enemy_drops_its_flinch` (deferred heal, immediate heal, life-state change) | achievable as stated |
-| 11 | `heal_and_reaction_on_the_killing_hit_read_in_order`, both orders through a real impact policy | achievable once effects apply in authored order (Corrections) |
+| 11 | `heal_and_reaction_on_the_killing_hit_read_in_order`, both orders through a real impact policy | achievable as stated |
 | 12 | Existing `release_exit_tests.rs`, assertions unchanged | achievable as stated |
 | 13 | `a_flinch_cancels_a_burst_unspent` (with route, without route) | achievable as stated |
 | 14 | `rows_into_attacks_wait_and_others_leave` (plain, `"*"`, rest, hold; attack, windup, selector sibling; retreat, knockdown) | achievable as stated |
@@ -102,8 +104,8 @@ Task 0 is the brief's "rename first" and "split first". It changes no behavior a
 |---|---|---|---|---|
 | 0 | Rename the flinch from "stagger" to "flinch" in engine code (one commit), then split `clip_clock.rs`, `apply.rs`, `compute.rs` and move `graph_eval.rs`'s tests (one commit). Existing tests pass unedited except for names. | worker | — | rename done: the six touched crates pass with unchanged counts. Split done: `postretro-ai` 720 passed, `postretro-sim` 2549 passed, as before |
 | 1 | First slice: `staggered` on a root activity entered mid-burst by a marker, using the dev brute clips. | integrating executor | 0 | done: `stagger_entry_tests.rs`, four tests on the real brute body (burst cut between shots and on a due shot, turn freed that tick, control without `staggered`, attacks again after). `postretro-ai` 724 passed. The premise holds. |
-| 2 | Flinch ownership and the final aiming rule: every flinch ends and redraws, rows into attacks wait, contact strikes and turn grants hold, revival hands the pose back. Rows 1–19. | worker; executor owns the clock/apply seam | 1 | done: `flinch_tests.rs`, `flinch_attack_tests.rs`, `flinch_recovery_tests.rs`, `attack_turns/tests/tick/flinch_turns.rs`. ai 764, entities 417, sim 2549, netcode 1503, engine 3819 passed. Row 11's one-policy order lands with task 3 |
-| 3 | The rest of `staggered` at run time: all attack systems cut on entry, target kept, facing, outer attacks and marks inert, script switches ignored, save and dormancy. Impact effects apply in authored order (owner ruling). Rows 11, 21–24, 26–33, 36–39. | worker; executor owns the shared cut | 2 | |
+| 2 | Flinch ownership and the final aiming rule: every flinch ends and redraws, rows into attacks wait, contact strikes and turn grants hold, revival hands the pose back. Rows 1–19. | worker; executor owns the clock/apply seam | 1 | done: `flinch_tests.rs`, `flinch_attack_tests.rs`, `flinch_recovery_tests.rs`, `attack_turns/tests/tick/flinch_turns.rs`. ai 764, entities 417, sim 2549, netcode 1503, engine 3819 passed. Row 11's one-policy order landed with task 3 |
+| 3 | The rest of `staggered` at run time: all attack systems cut on entry, target kept, facing, outer attacks and marks inert, script switches ignored, save and dormancy. Impact effects apply in authored order (owner ruling). Rows 11, 21–24, 26–33, 36–39. | worker; executor owns the shared cut | 2 | done: `staggered_{activity,attack,target,lifecycle}_tests.rs`, `stagger_turns.rs`, `npc_switch_stagger_tests.rs`, `effect_order_tests.rs`. ai 795, entities 417 (all features), sim 2551, netcode 1503, engine 3819 passed |
 | 4 | `staggered` as authored: load rejections, the no-way-out warning, TS and Luau types, SDK comments, typedef fixtures, the example running in both languages. Rows 20, 34, 35. | worker | 3 | |
 | 5 | Content and docs: the champion and poise policy on `movement-feel`, the posed champion on `closet-reveal` in both languages, the poise recipe, scripting reference (including that a hit's effects run in the order written), stale comments, changelog. Rows 43–45 prepared. | worker | 4 | |
 | 6 | Integration: compile both maps, capture stills for the owner's checks where the container can render, the row 40 diff gate, the full relevant test run. | integrating executor | 5 | |

@@ -13,7 +13,9 @@ use crate::brain_programs::BrainPrograms;
 use crate::brain_scope::{BrainFacts, SelectorChoices};
 use crate::clip_clock::{self, ClipSource};
 use crate::engine_floor::SteeringIntent;
-use crate::graph_eval::{ResolvedMotion, action_for_path, resolved_motion, select_transitions};
+use crate::graph_eval::{
+    ResolvedMotion, action_for_path, offered_action, resolved_motion, select_transitions,
+};
 use crate::leap;
 use crate::nav::NavGraph;
 use crate::steering::position_goal_steering;
@@ -154,7 +156,7 @@ pub(super) fn evaluate(
             programs.scope_mut().refresh(registry, id, facts);
             let attack_cooldown_ms = programs
                 .with_entry_scope(id, |bound, scope| {
-                    action_for_path(bound, scope, brain).and_then(|action| match action {
+                    offered_action(bound, scope, brain).and_then(|action| match action {
                         ActionVerb::Attack { name, .. } => {
                             brain.attack_cooldown_remaining_ms.get(name).copied()
                         }

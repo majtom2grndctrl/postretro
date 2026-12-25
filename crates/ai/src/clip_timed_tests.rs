@@ -27,6 +27,9 @@ mod stance_lowering;
 #[path = "flinch_tests.rs"]
 mod flinch;
 
+#[path = "staggered_activity_tests.rs"]
+mod staggered_activity;
+
 use super::*;
 use crate::alloc_probe::AllocSnapshot;
 use crate::attack_turns::{AttackBudgets, BudgetTable, TokenBudget, attack_index};

@@ -1,0 +1,208 @@
+// The poise recipe the staggered-activity proofs run, as its scripts lower it:
+// the marker, the knockdown graph and the policy that breaks an enemy.
+// See: context/lib/entity_model.md §7c
+
+use super::*;
+
+/// Registered in this order, so each name's status index is its place.
+pub(super) const BROKEN: u16 = 0;
+/// `broken` with no duration: it holds until cleared.
+pub(super) const HELD: u16 = 1;
+/// The duration of `brief`: one dormant interval.
+pub(super) const BRIEF_MS: usize = 500;
+pub(super) const POISE_LIMIT: f32 = 60.0;
+/// The recipe's stage clips, in seconds.
+pub(super) const FALL_S: f32 = 0.8;
+pub(super) const SIT_S: f32 = 1.2;
+pub(super) const RISE_S: f32 = 1.1;
+
+pub(super) const IDLE: &str = "idle";
+pub(super) const ENGAGE: &str = "engage";
+pub(super) const FALL: &str = "knockdown/stages/fall";
+pub(super) const SIT: &str = "knockdown/stages/sit";
+pub(super) const RISE: &str = "knockdown/stages/rise";
+
+/// The clip each stage draws.
+pub(super) const FALL_CLIP: &str = "knocked_back";
+pub(super) const SIT_CLIP: &str = "sit_dazed";
+pub(super) const RISE_CLIP: &str = "get_up";
+/// A script's hurt clip and death clip.
+pub(super) const HURT: &str = "hit_reaction";
+pub(super) const DEATH: &str = "death";
+/// The engaged enemy's attack.
+pub(super) const BLAST: &str = "blast";
+pub(super) const BLAST_COOLDOWN_MS: f32 = 500.0;
+
+pub(super) fn has_status(name: &str) -> IrNode {
+    brain_input(&format!("@status.{name}"))
+}
+
+pub(super) fn not(x: IrNode) -> IrNode {
+    IrNode::Not { x: Box::new(x) }
+}
+
+pub(super) fn and(a: IrNode, b: IrNode) -> IrNode {
+    IrNode::And {
+        a: Box::new(a),
+        b: Box::new(b),
+    }
+}
+
+pub(super) fn nested(
+    initial: &str,
+    activities: Vec<(&str, BehaviorActivityDescriptor)>,
+    transitions: Vec<(&str, Vec<GuardedRow>)>,
+) -> BehaviorLayerDescriptor {
+    BehaviorLayerDescriptor::Graph(BehaviorGraphEnvelope {
+        rest_exits: Default::default(),
+        initial: initial.to_string(),
+        activities: activities
+            .into_iter()
+            .map(|(name, activity)| (name.to_string(), activity))
+            .collect(),
+        transitions: transitions
+            .into_iter()
+            .map(|(from, rows)| (from.to_string(), rows))
+            .collect(),
+    })
+}
+
+/// The recipe's `knockdown`: fall, sit while the marker lives, rise, and fall
+/// again if broken while rising.
+pub(super) fn knockdown(marker: &str) -> BehaviorActivityDescriptor {
+    BehaviorActivityDescriptor {
+        staggered: true,
+        animation: None,
+        motion: None,
+        layers: BTreeMap::from([(
+            "stages".to_string(),
+            nested(
+                "fall",
+                vec![
+                    ("fall", act(FALL_CLIP, None)),
+                    ("sit", act(SIT_CLIP, None)),
+                    ("rise", act(RISE_CLIP, None)),
+                ],
+                vec![
+                    ("fall", vec![edge("sit", guard_done())]),
+                    ("sit", vec![edge("rise", not(has_status(marker)))]),
+                    ("rise", vec![edge("fall", has_status(marker))]),
+                ],
+            ),
+        )]),
+        ..act(FALL_CLIP, None)
+    }
+}
+
+/// The recipe's graph around it, on `marker`: `idle` engages a target, `engage`
+/// attacks it from where it stands and leaves on losing it, `"*"` reads the
+/// marker, and the knockdown ends once the marker is gone and the rise is over.
+pub(super) fn recipe_on(marker: &str) -> BehaviorGraphDescriptor {
+    let mut blast = contact_attack(BLAST_COOLDOWN_MS);
+    blast.max_range = Some(50.0);
+    clip_graph(
+        IDLE,
+        vec![
+            (IDLE, act("idle", None)),
+            (ENGAGE, act("aim", Some(untimed(BLAST)))),
+            ("knockdown", knockdown(marker)),
+        ],
+        vec![
+            ("*", vec![edge("knockdown", has_status(marker))]),
+            (
+                IDLE,
+                vec![edge(ENGAGE, brain_input(BRAIN_HAS_TARGET_INPUT))],
+            ),
+            (
+                ENGAGE,
+                vec![edge(IDLE, not(brain_input(BRAIN_HAS_TARGET_INPUT)))],
+            ),
+            (
+                "knockdown",
+                vec![edge(ENGAGE, and(not(has_status(marker)), guard_done()))],
+            ),
+        ],
+        vec![(BLAST, blast)],
+    )
+    .validate()
+    .expect("the recipe loads")
+}
+
+pub(super) fn recipe() -> BehaviorGraphDescriptor {
+    recipe_on("broken")
+}
+
+fn policy_input(name: &str) -> serde_json::Value {
+    serde_json::json!({ "op": "input", "name": name })
+}
+
+fn policy_number(value: f32) -> serde_json::Value {
+    serde_json::json!({ "op": "const", "value": value })
+}
+
+pub(super) fn on_target(primitive: &str, args: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({ "primitive": primitive, "target": "@impact.target", "args": args })
+}
+
+pub(super) fn apply_broken() -> serde_json::Value {
+    on_target(
+        "applyStatus",
+        serde_json::json!({ "status": { "kind": "status", "name": "broken" } }),
+    )
+}
+
+pub(super) fn play_anim(clip: &str) -> serde_json::Value {
+    on_target("playAnim", serde_json::json!({ "clip": clip }))
+}
+
+/// A policy for enemies tagged `tag`.
+pub(super) fn policy(
+    id: &str,
+    tag: &str,
+    effects: Vec<serde_json::Value>,
+) -> ImpactEventDescriptor {
+    ImpactEventDescriptor {
+        id: id.to_string(),
+        is_override: false,
+        levels: Vec::new(),
+        filter_tag: Some(tag.to_string()),
+        policy: effects,
+    }
+}
+
+/// The recipe's poise policy: a hit on a standing champion adds to its total,
+/// and one that reaches the limit empties it and applies the marker.
+pub(super) fn poise() -> ImpactEventDescriptor {
+    use serde_json::json;
+    let total = json!({
+        "op": "add",
+        "a": policy_input("@state.poise"),
+        "b": policy_input("@impact.amount"),
+    });
+    let standing = json!({
+        "op": "and",
+        "a": { "op": "gt", "a": policy_input("@impact.healthAfter"), "b": policy_number(0.0) },
+        "b": { "op": "not", "x": policy_input("@status.broken") },
+    });
+    let group = |compare: &str, effects: Vec<serde_json::Value>| {
+        json!({
+            "when": {
+                "op": "and",
+                "a": standing,
+                "b": { "op": compare, "a": total, "b": policy_number(POISE_LIMIT) },
+            },
+            "do": effects,
+        })
+    };
+    let set_poise = |value: serde_json::Value| {
+        on_target("setState", json!({ "name": "poise", "value": value }))
+    };
+    policy(
+        "poise",
+        "champion",
+        vec![
+            group("lt", vec![set_poise(total.clone())]),
+            group("ge", vec![set_poise(policy_number(0.0)), apply_broken()]),
+        ],
+    )
+}

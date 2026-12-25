@@ -1,11 +1,12 @@
 // Command-buffer effects applied to live recipients resolved from impact target tokens.
 // See: context/lib/scripting.md §11 · context/lib/entity_model.md §5.
 
+use postretro_entities::components::brain::script_switch_animation_state;
 use postretro_entities::components::grant::{grant_ammo, grant_health, grant_layer};
 use postretro_entities::components::health::{
     HealthComponent, PendingKillCredit, set_health_absolute,
 };
-use postretro_entities::components::mesh::{SwitchResult, switch_animation_state};
+use postretro_entities::components::mesh::SwitchResult;
 use postretro_entities::{
     DeferredEffectKind, EntityId, EntityRegistry, MAX_PENDING_EFFECTS_PER_ENTITY, PendingEffect,
 };
@@ -250,13 +251,14 @@ fn despawn_inner(registry: &mut EntityRegistry, target: EntityId, after_ms: Opti
 
 /// Switch a declared mesh animation state synchronously while the target is
 /// still live. This deliberately bypasses tag-targeted reaction/app-drain
-/// dispatch so an in-group `playAnim` following `despawn()` still lands.
+/// dispatch so an in-group `playAnim` following `despawn()` still lands. `None`
+/// when the target is staggered, which takes no script switch.
 #[cfg(not(feature = "test-support"))]
 pub(crate) fn play_animation(
     registry: &mut EntityRegistry,
     target: EntityId,
     state: &str,
-) -> SwitchResult {
+) -> Option<SwitchResult> {
     play_animation_inner(registry, target, state)
 }
 
@@ -265,7 +267,7 @@ pub fn play_animation(
     registry: &mut EntityRegistry,
     target: EntityId,
     state: &str,
-) -> SwitchResult {
+) -> Option<SwitchResult> {
     play_animation_inner(registry, target, state)
 }
 
@@ -273,8 +275,8 @@ fn play_animation_inner(
     registry: &mut EntityRegistry,
     target: EntityId,
     state: &str,
-) -> SwitchResult {
-    switch_animation_state(registry, target, state)
+) -> Option<SwitchResult> {
+    script_switch_animation_state(registry, target, state)
 }
 
 /// Advance active deferred-effect queues after the weapon and enemy-melee

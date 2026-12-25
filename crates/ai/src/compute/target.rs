@@ -7,7 +7,7 @@ use postretro_entities::{EntityId, EntityRegistry, LiveFactionSentiment};
 
 use crate::brain_programs::BrainPrograms;
 use crate::collision::moving::CombinedCollisionWorld;
-use crate::graph_eval::engages_active;
+use crate::graph_eval::retains_target;
 use crate::nav::NavGraph;
 use crate::pawn_index::PawnIndex;
 use crate::perception;
@@ -53,10 +53,10 @@ pub(super) fn select(
     } = query;
     if brain.aggro_armed {
         // A target is retained across ticks only while the brain is engaged
-        // — chasing one, or acting on one. A resting brain notices through
-        // its awareness meters on each check instead of honoring a stale
-        // acquired id.
-        let retained_target = engages_active(brain)
+        // — chasing one, or acting on one — or staggered. A resting brain
+        // notices through its awareness meters on each check instead of
+        // honoring a stale acquired id.
+        let retained_target = retains_target(brain)
             .then_some(brain.acquired_target)
             .flatten();
         let retained =

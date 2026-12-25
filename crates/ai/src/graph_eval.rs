@@ -77,13 +77,19 @@ pub(super) fn resolved_motion(
     None
 }
 
-/// The authored `facing` of the deepest active activity that declares one. An
-/// activity's `facing` covers the motion its own selector layer supplies, and
-/// any deeper activity that names none.
-pub(super) fn authored_facing(brain: &BrainComponent) -> Option<FacingPolicy> {
-    (0..brain.active_depth())
+/// The `facing` the active path declares: that of the deepest active activity
+/// to author one. An activity's `facing` covers the motion its own selector
+/// layer supplies, and any deeper activity that names none.
+///
+/// A staggered activity that authors none declares `travel`, which holds the
+/// heading of a body that stands still. One authored around it does not reach
+/// in.
+pub(super) fn declared_facing(brain: &BrainComponent) -> Option<FacingPolicy> {
+    let stagger = brain.stagger_depth();
+    (stagger.unwrap_or(0)..brain.active_depth())
         .rev()
         .find_map(|depth| brain.activity_at_depth(depth)?.1.facing)
+        .or_else(|| stagger.map(|_| FacingPolicy::Travel))
 }
 
 /// The `speed` multiplier of the deepest active activity that sets one, so an
@@ -96,23 +102,39 @@ pub(super) fn speed_for_path(brain: &BrainComponent) -> f32 {
         .unwrap_or(1.0)
 }
 
+/// The action the enemy takes: what it fires, stands off for and engages by.
+/// While it is staggered, an action offered around the staggered activity is
+/// not taken.
 pub(super) fn action_for_path<'a>(
     bound: &'a BrainEntityPrograms,
     scope: &mut BrainScope,
     brain: &'a BrainComponent,
 ) -> Option<&'a ActionVerb> {
-    if motion_for_path(bound, scope, brain).is_some_and(MotionVerb::is_position_goal) {
-        return None;
-    }
-    action_for_path_from_depth(bound, scope, brain, 0)
+    action_from_depth(bound, scope, brain, brain.stagger_depth().unwrap_or(0))
 }
 
-fn action_for_path_from_depth<'a>(
+/// The action the path offers, whether or not a stagger keeps the enemy from
+/// taking it. Guards read its cooldown, so a row around a staggered activity
+/// reads what it would read around any other.
+pub(super) fn offered_action<'a>(
+    bound: &'a BrainEntityPrograms,
+    scope: &mut BrainScope,
+    brain: &'a BrainComponent,
+) -> Option<&'a ActionVerb> {
+    action_from_depth(bound, scope, brain, 0)
+}
+
+/// The deepest action offered at or below `start_depth`. A path whose motion is
+/// a position goal offers none.
+fn action_from_depth<'a>(
     bound: &'a BrainEntityPrograms,
     scope: &mut BrainScope,
     brain: &'a BrainComponent,
     start_depth: usize,
 ) -> Option<&'a ActionVerb> {
+    if motion_for_path(bound, scope, brain).is_some_and(MotionVerb::is_position_goal) {
+        return None;
+    }
     for depth in (start_depth.min(brain.active_depth())..brain.active_depth()).rev() {
         let (_, activity) = brain.activity_at_depth(depth)?;
         if let Some(action) = activity.action.as_ref()
@@ -162,6 +184,20 @@ pub(super) fn engages_active(brain: &BrainComponent) -> bool {
             activity_can_engage(activity) || commits_to_target(activity)
         })
     })
+}
+
+/// Whether the active path keeps an acquired target from tick to tick: one that
+/// engages it, or a staggered one, whatever it does. A target that ducks behind
+/// cover would otherwise end a knockdown through its lost-target row.
+pub(super) fn retains_target(brain: &BrainComponent) -> bool {
+    brain.is_staggered() || engages_active(brain)
+}
+
+/// [`retains_target`] once this tick's motion has resolved: an enemy on its way
+/// to a position goal lets its target go, unless it is staggered.
+pub(super) fn keeps_target(brain: &BrainComponent, motion: Option<MotionVerb>) -> bool {
+    brain.is_staggered()
+        || (!motion.is_some_and(MotionVerb::is_position_goal) && engages_active(brain))
 }
 
 /// A stance's rest or hold, or an activity marked for an attack.

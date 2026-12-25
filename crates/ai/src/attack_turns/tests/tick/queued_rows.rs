@@ -13,6 +13,8 @@ use serde_json::json;
 
 #[path = "flinch_turns.rs"]
 mod flinch_turns;
+#[path = "stagger_turns.rs"]
+mod stagger_turns;
 
 use super::refresh::install_budgets;
 use super::*;

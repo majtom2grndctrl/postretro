@@ -11,8 +11,9 @@ pub(crate) enum AttackCut {
     /// A flinch: the burst in flight cancels unspent, and a turn the enemy
     /// holds stays under the ordinary rules.
     Flinch,
-    /// The active path is staggered: the burst cancels unspent, and every
-    /// turn the enemy holds ends before this tick's grants.
+    /// The active path is staggered: the burst cancels unspent, every turn the
+    /// enemy holds ends before this tick's grants, and it gives up its place
+    /// in line.
     Stagger,
 }
 
@@ -36,7 +37,7 @@ impl AttackCut {
         self != Self::None
     }
 
-    /// Whether every held turn ends.
+    /// Whether every held turn ends, and the place in line with it.
     pub(crate) fn ends_turns(self) -> bool {
         self == Self::Stagger
     }

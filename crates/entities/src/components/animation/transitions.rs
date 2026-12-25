@@ -54,9 +54,12 @@ pub enum SwitchResult {
     UnknownState,
 }
 
-/// Switch an entity's animation state by name. The single validated path the
-/// `setAnimationState` reaction, the future AI plan, and future command-buffer
-/// guards all route through.
+/// Switch an entity's animation state by name. The single validated path every
+/// switch routes through. A script's switch reaches it by
+/// [`script_switch_animation_state`], which first asks whether the entity's
+/// brain takes one.
+///
+/// [`script_switch_animation_state`]: crate::components::brain::script_switch_animation_state
 ///
 /// Records the target state, a pending entry stamp, the previous state, the new
 /// fade's SOURCE KIND (per the entered state's interrupt policy: a smooth

@@ -218,6 +218,13 @@ pub(crate) fn arbitrate_attack_turns(
             weapons.cancel_actor(outcome.id);
         }
 
+        // A stagger costs the enemy its place in line: its first request after
+        // it waits as any new one does. Until then it makes none, since a
+        // staggered path attacks nothing and is under no mark.
+        if ends_turns {
+            turns.wait = None;
+        }
+
         let request = target
             .filter(|_| !spent_release && !switch_action && !flinching)
             .and_then(|target| {

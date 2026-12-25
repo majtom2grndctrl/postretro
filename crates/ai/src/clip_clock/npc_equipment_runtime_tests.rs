@@ -8,6 +8,8 @@ mod queue_resources;
 mod reload;
 #[path = "npc_switch_speed_tests.rs"]
 mod speeds;
+#[path = "npc_switch_stagger_tests.rs"]
+mod stagger;
 use crate::ai_host::{AiRun, AiSchedule};
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_entities::data_descriptors::{MeshDescriptor, MountDescriptor};

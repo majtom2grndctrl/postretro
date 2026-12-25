@@ -17,7 +17,7 @@ pub(super) fn entity_faction(registry: &EntityRegistry, entity: EntityId) -> f32
 }
 
 use super::engine_floor::SteeringIntent;
-use super::graph_eval::{action_for_path, engages_active, engages_path};
+use super::graph_eval::{action_for_path, engages_path, keeps_target};
 use super::targeting::{is_hostile, target_distance};
 use super::{EnemyOutcome, EnteredActivity};
 use super::{attack_turns, clip_clock, engaged_motion, leap};
@@ -334,10 +334,10 @@ pub(super) fn evaluate(
         // The acquired id is the cross-tick retention marker. Keep it while the
         // active path remains capable of engagement, even when an in-range move
         // selector currently resolves to `hold` and the committed leaf has no
-        // action. A transition to a genuinely idle or position-goal path still
-        // clears it here.
+        // action, and while the enemy is staggered. A transition to a genuinely
+        // idle or position-goal path still clears it here.
         let resolved_position_goal = motion.is_some_and(MotionVerb::is_position_goal);
-        let retains_target = target.is_some() && !resolved_position_goal && engages_active(&brain);
+        let retains_target = target.is_some() && keeps_target(&brain, motion);
         (brain.acquired_target, brain.acquired_target_life) = match target {
             Some(target) if retains_target => (Some(target.entity), target.life),
             _ => (None, 0),

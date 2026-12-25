@@ -139,13 +139,68 @@ fn entering_a_staggered_activity_mid_burst_cancels_the_rest_unspent() {
     }
 }
 
+/// The burst and the knockdown side by side inside an activity that chases, so
+/// it is engaging whichever of them runs.
+fn nested_brute_graph(staggered: bool) -> BehaviorGraphDescriptor {
+    let BehaviorGraphEnvelope {
+        initial,
+        activities,
+        transitions,
+        rest_exits,
+    } = brute_graph(staggered).envelope;
+    let mut engage = act("idle", None);
+    engage.motion = Some(MotionVerb::ChaseTarget);
+    engage.layers.insert(
+        "combat".to_string(),
+        BehaviorLayerDescriptor::Graph(BehaviorGraphEnvelope {
+            initial,
+            activities,
+            transitions,
+            rest_exits,
+        }),
+    );
+    volley_graph("engage", vec![("engage", engage)], vec![])
+}
+
+// At the shipped decide rate, whichever of its four ticks the marker lands on.
 #[test]
-fn an_activity_that_is_not_staggered_lets_the_burst_finish() {
-    let mut scene = brute_scene(burst_rifle());
-    let enemy = scene.spawn(0, &brute_graph(false), FIRE);
-    let shots = shot_ticks(&mut scene, enemy, 30, Some(1));
-    assert_eq!(scene.state(enemy), KNOCKDOWN, "fixture: it entered");
-    assert_eq!(shots.len(), 3, "the burst outlives the entry: {shots:?}");
+fn only_staggered_stops_the_burst() {
+    for staggered in [true, false] {
+        for offset in 0..4 {
+            let label = format!("staggered {staggered}, offset {offset}");
+            let mut scene = brute_scene(burst_rifle());
+            scene.runtime = AiRuntime::noticing_on_sight();
+            let enemy = scene.spawn(0, &nested_brute_graph(staggered), "engage");
+            let open = CollisionWorld::new();
+            let fires = |scene: &mut Scene| !tick_in(scene, &open).projectile_spawns.is_empty();
+            let mut waited = 0;
+            while !fires(&mut scene) {
+                waited += 1;
+                assert!(waited < 60, "{label}: fixture: it opens fire");
+            }
+            for _ in 0..offset {
+                assert!(!fires(&mut scene), "{label}: fixture: between shots");
+            }
+            apply_marker(&mut scene, enemy);
+            let mut after_entry = 0;
+            let mut before_entry = 1;
+            for _ in 0..60 {
+                let fired = u32::from(fires(&mut scene));
+                if enemy_state_path(&scene.reg, enemy).ends_with(KNOCKDOWN) {
+                    after_entry += fired;
+                } else {
+                    before_entry += fired;
+                }
+            }
+            assert!(before_entry < 3, "{label}: fixture: it entered mid-burst");
+            if staggered {
+                assert_eq!(after_entry, 0, "{label}");
+                assert_eq!(magazine(&scene, enemy), 30 - before_entry, "{label}");
+            } else {
+                assert_eq!(before_entry + after_entry, 3, "{label}: it finishes");
+            }
+        }
+    }
 }
 
 // The turn goes to a waiting enemy on the tick of the entry itself, though the

@@ -101,7 +101,10 @@ pub(crate) fn select_transitions(
         // drawn release time and its turn on the current target, a queued
         // row its attack's turn, and a release's own rows its moment. Neither
         // a release row's waits nor a moment holds an unavailable activity.
-        let unavailable = !activity_available(bound, current);
+        // An attack or mark around a staggered activity does nothing until the
+        // enemy leaves, so losing it turns no one out.
+        let inert = brain.stagger_depth().is_some_and(|stagger| depth < stagger);
+        let unavailable = !inert && !activity_available(bound, current);
         let wildcard_rows = RowSelection {
             bound,
             leaving_unavailable: unavailable,

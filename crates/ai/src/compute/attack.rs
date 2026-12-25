@@ -151,8 +151,8 @@ pub(super) fn propose(
 /// The enemy committed: a stance release left having struck nothing,
 /// every moment whiffed, starts its attack's cooldown as a hit would,
 /// so a whiffed leap is not queued again at once. A release a flinch
-/// cut short is not a whiff. Set after this tick's proposal, which the
-/// entered path formed.
+/// cut short is not a whiff, nor is one the enemy left staggered. Set after
+/// this tick's proposal, which the entered path formed.
 pub(super) fn start_whiff_cooldown(
     brain: &mut BrainComponent,
     programs: &mut BrainPrograms,
@@ -161,6 +161,7 @@ pub(super) fn start_whiff_cooldown(
     entry_depth: Option<usize>,
 ) {
     if let Some((depth, attack)) = whiffed_release
+        && !brain.is_staggered()
         && entry_depth.is_some_and(|entry| entry <= depth)
         && let Some((name, cooldown_ms)) =
             attack_turns::attack_name(&brain.graph, attack).and_then(|name| {

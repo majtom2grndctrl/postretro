@@ -1,8 +1,9 @@
 // Per-brain clip clock: game-time clip time for the animation an enemy's path
 // selects, the per-entry moment latch of a clip-timed attack, and the flinch
-// playing over either. Storage, plus the two hand-offs that give a brain back
-// its mesh (a held enemy's drop, a stopped brain's recovery); `postretro-ai`
-// owns every rule that reads it.
+// playing over either. Storage, plus what decides who draws the mesh outside an
+// AI run: the two hand-offs that give a brain back its mesh (a held enemy's
+// drop, a stopped brain's recovery) and the switch a script asks for.
+// `postretro-ai` owns every rule that reads it.
 // See: context/lib/entity_model.md §7c (Clip-timed attacks)
 
 use std::sync::Arc;
@@ -11,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::BrainComponent;
 use crate::components::health::is_quiescent;
-use crate::components::mesh::{MeshComponent, switch_animation_state};
+use crate::components::mesh::{MeshComponent, SwitchResult, switch_animation_state};
 use crate::registry::{EntityId, EntityRegistry};
 
 /// The clip time an enemy's AI tick accumulates for its drawn animation state.
@@ -170,6 +171,26 @@ impl PartialEq for ClipClock {
 /// entity without a brain.
 pub fn note_replaced_mesh(registry: &mut EntityRegistry, id: EntityId) {
     reclaim_mesh(registry, id);
+}
+
+/// Switch `id`'s animation state for a script. A staggered enemy takes no
+/// script switch, so a hurt clip on every hit can neither stand a seated body
+/// up nor restart its get-up: `None`, and nothing changed. A brain that has
+/// stopped (zero health, a body life state, a queued despawn) owns no pose, so
+/// a death clip still draws whatever the enemy was doing. Every script route
+/// comes through here; the engine's own draws do not.
+pub fn script_switch_animation_state(
+    registry: &mut EntityRegistry,
+    id: EntityId,
+    target: &str,
+) -> Option<SwitchResult> {
+    let staggered = registry
+        .get_component::<BrainComponent>(id)
+        .is_ok_and(BrainComponent::is_staggered);
+    if staggered && !is_quiescent(registry, id) {
+        return None;
+    }
+    Some(switch_animation_state(registry, id, target))
 }
 
 /// Give the mesh back to a brain that was stopped and no longer is: health

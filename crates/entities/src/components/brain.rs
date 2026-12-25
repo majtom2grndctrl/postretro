@@ -46,7 +46,9 @@ pub use awareness::{
     AwarenessMeters,
 };
 pub(crate) use clip_clock::note_brain_recovered;
-pub use clip_clock::{ClipClock, ClipFacts, Flinch, note_replaced_mesh};
+pub use clip_clock::{
+    ClipClock, ClipFacts, Flinch, note_replaced_mesh, script_switch_animation_state,
+};
 
 /// Maximum number of distinct damagers remembered by one brain. Entries age to
 /// the shared damage-recency sentinel and remain until this bounded ledger must
@@ -580,12 +582,20 @@ impl BrainComponent {
             .map(|(name, activity)| (name.as_str(), activity))
     }
 
+    /// The depth of the outermost active activity that declares `staggered`.
+    /// Everything at or below it is staggered; an activity above it is one the
+    /// enemy is staggered inside of.
+    pub fn stagger_depth(&self) -> Option<usize> {
+        (0..self.active_depth()).find(|&depth| {
+            self.activity_at_depth(depth)
+                .is_some_and(|(_, activity)| activity.staggered)
+        })
+    }
+
     /// Whether any activity on the active path declares `staggered`. It holds
     /// for everything nested inside one.
     pub fn is_staggered(&self) -> bool {
-        (0..self.active_depth())
-            .filter_map(|depth| self.activity_at_depth(depth))
-            .any(|(_, activity)| activity.staggered)
+        self.stagger_depth().is_some()
     }
 
     /// Names in root-to-leaf order for diagnostics. This presentation helper is

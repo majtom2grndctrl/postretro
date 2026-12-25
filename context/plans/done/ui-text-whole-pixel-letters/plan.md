@@ -1,7 +1,7 @@
 # ui-text-whole-pixel-letters — plan of record
 
 mode: compact
-status: active
+status: done
 read at: d8eab11c0
 
 Branch `claude/sweet-gauss-yuguiz` is `main` plus `claude/kind-curie-ts7nei`, which holds the finished `ui-text-shape-cache`. That branch merges to `main` before this one.

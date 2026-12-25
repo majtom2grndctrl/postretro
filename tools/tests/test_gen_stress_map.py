@@ -530,6 +530,162 @@ class WarrenPlacementTests(unittest.TestCase):
                                                 GENERATOR.SPAWN_SPACING, (seed, a, b))
 
 
+MAPS_DIR = Path(__file__).parents[2] / "content" / "dev" / "maps"
+UNITS_PER_M = 1 / 0.0254
+# The dev player (content/dev/scripts/player.ts): `stepHeight` 0.5 m, and a
+# standing capsule 2.0 m tall.
+PLAYER_STEP = 0.5 * UNITS_PER_M
+PLAYER_HEIGHT = 2.0 * UNITS_PER_M
+
+# Every committed map holding an arena, and so a walkable staircase.
+ARENA_MAPS = (
+    "stress-env-volumes", "stress-env-volumes-baseline",
+    "stress-warren-hallway-inspection", "stress-warren-hallway-inspection-mini",
+    "stress-warren-mini", "stress-warren-mini-glossy", "stress-warren-showcase",
+)
+
+
+def map_entities(path):
+    """A `.map` file's entities as line lists, the shape the generator emits."""
+    entities, depth = [], 0
+    for line in path.read_text().splitlines():
+        if line.startswith("//"):
+            continue
+        if line == "{":
+            depth += 1
+            if depth == 1:
+                entities.append([])
+        entities[-1].append(line)
+        if line == "}":
+            depth -= 1
+    return entities
+
+
+def bounds(planes):
+    """(x0, y0, z0, x1, y1, z1) round a brush's plane points."""
+    points = [p for plane in planes for p in plane]
+    return (tuple(min(p[k] for p in points) for k in range(3))
+            + tuple(max(p[k] for p in points) for k in range(3)))
+
+
+def overlap(a, b, axis):
+    """Length two bounds share on one axis; 0 when they touch, negative when apart."""
+    return min(a[axis + 3], b[axis + 3]) - max(a[axis], b[axis])
+
+
+def abuts(a, b):
+    """True when two bounds share a stretch of vertical face and no footprint."""
+    near, far = sorted((overlap(a, b, 0), overlap(a, b, 1)))
+    return near == 0 < far
+
+
+def split_staircase(boxes):
+    """(treads, other brushes): treads are the longest run of consecutive
+    brushes that stand on one floor, abut in turn and keep rising."""
+    best, start = (0, 0), 0
+    for n in range(1, len(boxes) + 1):
+        if n < len(boxes) and (boxes[n][2] == boxes[n - 1][2]
+                               and boxes[n][5] > boxes[n - 1][5]
+                               and abuts(boxes[n], boxes[n - 1])):
+            continue
+        best = max(best, (n - start, -start))
+        start = n
+    length, start = best[0], -best[1]
+    return boxes[start:start + length], boxes[:start] + boxes[start + length:]
+
+
+class ArenaStaircaseTests(unittest.TestCase):
+    """The arena staircase carries a walking player from floor to mezzanine."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.worlds = {}      # name -> (treads, other world brushes, entities)
+        for name in ARENA_MAPS:
+            entities = map_entities(MAPS_DIR / f"{name}.map")
+            boxes = [bounds(planes) for planes in brush_planes(entities[0])]
+            cls.worlds[name] = (*split_staircase(boxes), entities[1:])
+        for preset in ("warren", "env-volumes"):
+            with tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / "arena.map"
+                with contextlib.redirect_stdout(io.StringIO()):
+                    GENERATOR.main(["--preset", preset, "-o", str(out)])
+                entities = map_entities(out)
+            boxes = [bounds(planes) for planes in brush_planes(entities[0])]
+            cls.worlds[f"--preset {preset}"] = (*split_staircase(boxes), entities[1:])
+
+    def test_every_arena_map_has_a_staircase(self):
+        for name, (treads, _, _) in self.worlds.items():
+            self.assertGreater(len(treads), 20, name)
+
+    def test_a_standing_player_fits_above_every_tread(self):
+        # Regression: the run climbed under the -Y rim slab, so the player's
+        # head met its underside partway up.
+        for name, (treads, others, _) in self.worlds.items():
+            with self.subTest(name):
+                for tread in treads:
+                    blocking = [box for box in others
+                                if overlap(box, tread, 0) > 0 and overlap(box, tread, 1) > 0
+                                and tread[2] < box[5] and box[2] < tread[5] + PLAYER_HEIGHT]
+                    self.assertEqual(blocking, [], f"over tread {tread}")
+
+    def test_every_riser_is_within_the_player_step_height(self):
+        for name, (treads, _, _) in self.worlds.items():
+            with self.subTest(name):
+                heights = [treads[0][2]] + [tread[5] for tread in treads]
+                for low, high in zip(heights, heights[1:]):
+                    self.assertLessEqual(high - low, PLAYER_STEP)
+
+    def test_top_tread_is_level_with_a_rim_it_touches(self):
+        # Regression: a rounded step count left the top tread 4 u above the rim.
+        for name, (treads, others, _) in self.worlds.items():
+            with self.subTest(name):
+                top = treads[-1]
+                rims = [box for box in others if box[5] == top[5] and abuts(box, top)]
+                # The rim ahead of the last step, and the one beside the run.
+                self.assertEqual(len(rims), 2, f"rims level with and touching {top}")
+
+    def test_no_entity_stands_in_or_over_the_staircase(self):
+        for name, (treads, _, entities) in self.worlds.items():
+            with self.subTest(name):
+                run = (*(min(t[k] for t in treads) for k in range(3)),
+                       *(max(t[k] for t in treads) for k in range(3, 5)),
+                       treads[-1][5] + PLAYER_HEIGHT)
+                for entity in entities:
+                    boxes = [bounds(planes) for planes in brush_planes(entity)]
+                    if origin := origin_of(entity):
+                        boxes.append(origin + origin)
+                    for box in boxes:
+                        self.assertFalse(all(box[k] <= run[k + 3] and run[k] <= box[k + 3]
+                                             for k in range(3)), entity[:4])
+
+    def test_staircase_leaves_the_entryway_lanes_open(self):
+        # Each side's entryway is centred, so the lanes cross mid-arena.
+        starts = [0, GENERATOR.LATTICE_PITCH_XY, 2 * GENERATOR.LATTICE_PITCH_XY]
+        ends = [start + GENERATOR.PITCH_XY for start in starts]
+        brushes = []
+        info = GENERATOR.emit_arena(
+            brushes, starts, ends, starts, ends, [0, GENERATOR.PITCH_Z],
+            dict(i0=0, j0=0, i1=3, j1=2, k0=0, k1=1), None)
+        treads, _ = split_staircase([bounds(brush_text_planes(b)) for b in brushes])
+        self.assertEqual(treads[-1][5], info["mezz_z"])
+        half = GENERATOR.DOOR_W // 2
+        for axis, (lo, hi) in enumerate(((info["x0i"], info["x1i"]),
+                                         (info["y0i"], info["y1i"]))):
+            centre = (lo + hi) // 2
+            for tread in treads:
+                self.assertTrue(tread[axis + 3] <= centre - half
+                                or tread[axis] >= centre + half, tread)
+
+    def test_an_uneven_climb_is_spread_over_the_risers(self):
+        for climb in (1, 100, 320, 384):
+            brushes = []
+            GENERATOR.emit_walk_stairs(brushes, 0, 0, "x", -1, 64, 64, climb, "test")
+            tops = [64] + [bounds(brush_text_planes(b))[5] for b in brushes]
+            self.assertEqual(tops[-1], 64 + climb)
+            for low, high in zip(tops, tops[1:]):
+                self.assertTrue(0 < high - low <= GENERATOR.STAIR_WALK_RISE, tops)
+
+
 class ZoneGuaranteeTests(unittest.TestCase):
     SEEDS = (1, 2, 7, 42, 1000)
 

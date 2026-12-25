@@ -16,6 +16,15 @@ someone holding the previous version's bundle takes.
 - `levelLoad` reactions run on the frame that first shows the level. Before,
   they ran while the loading screen was still up. A loading tree no longer sees
   what they write, and a load cancelled before that frame never runs them.
+- The first bake after moving to this version redoes some cached work, lightmaps
+  among it. It is slower once.
+
+### Fixed
+
+- **Security:** the JavaScript engine that runs mod scripts had memory-safety
+  bugs (RUSTSEC-2026-0709) that a hostile mod could use to corrupt the game's
+  memory. 0.4.0 is affected. If you ship a game on it, rebuild your payload with
+  this version.
 
 ## 0.4.0 — 2026-12-24
 

@@ -1,6 +1,8 @@
 # ui-text-shape-cache
 
-Brief · compact · reads: `context/lib/ui.md` §1, §5 · `context/lib/development_guide.md` §1.4 · `context/lib/testing_guide.md` §3 · read at 61e1e2484 (`claude/kind-curie-ts7nei`, which lands `ui-text-shadow`) · evidence: `research.md` · starts after `ui-text-shadow` lands
+Brief · compact · reads: `context/lib/ui.md` §1, §5 · `context/lib/development_guide.md` §1.4 · `context/lib/testing_guide.md` §3 · read at 61e1e2484 (`claude/kind-curie-ts7nei`, which lands `ui-text-shadow`) · evidence: `research.md`
+
+**Sequence:** `ui-text-shadow` is a prerequisite. This builds after it lands, on the text code it leaves. `ui-text-whole-pixel-letters` builds after this.
 
 ## Problem
 The owner, from the text shadow benchmarks: UI text costs too much on frames where it moves, fades or first appears. One cause is repeated shaping. The renderer reshapes every text in a changed span, even when only a position or color changed, and it shapes again what layout shaped moments earlier. When this is done, a run shaped recently in a face is reused, whichever of layout and drawing asks, and no pixel changes.

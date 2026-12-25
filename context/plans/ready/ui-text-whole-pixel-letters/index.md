@@ -1,6 +1,8 @@
 # ui-text-whole-pixel-letters
 
-Brief · compact · reads: `context/lib/ui.md` §1, §5 · `context/lib/testing_guide.md` §3 · read at 61e1e2484 (`claude/kind-curie-ts7nei`, which lands `ui-text-shadow`) · evidence: `research.md` · starts after `ui-text-shadow` and `ui-text-shape-cache` land
+Brief · compact · reads: `context/lib/ui.md` §1, §5 · `context/lib/testing_guide.md` §3 · read at 61e1e2484 (`claude/kind-curie-ts7nei`, which lands `ui-text-shadow`) · evidence: `research.md`
+
+**Sequence:** `ui-text-shadow` and `ui-text-shape-cache` are prerequisites. This builds after both land: shadows must follow the letters it moves, and layout and drawing already share shaped text by then.
 
 ## Problem
 The owner, from the text shadow benchmarks: a screen of new text can cost a whole frame. At 4K without shadows, the first frame of 1,000 letters takes 17.7 ms of frame-thread time on the Mac and 7.4 ms on Windows. The cause is that glyphon stores a letter once for each quarter-pixel x position it lands on, so that screen's 94 different letters rasterize and upload 349 times. When this is done, large text in menus and the HUD draws each letter, face and size from one stored image, and boxes, centering and shadows match the letters as drawn.
@@ -12,7 +14,7 @@ The big win is anticipated, for mods with mission logs. The one on a real screen
 - **Smaller text does not change.** Rounding would move its letters by a visible share of their width.
 - **The rule is the engine's, with no author or player switch.** It follows from the display, which an author cannot see.
 - **Layout measures text as it will draw.** It shapes at device size under the same rule, adds up the letters' rounded advances, and converts back to logical pixels. Otherwise text overflows its box or sits off center.
-- **Text widths may differ by up to about 3% between 1080p, 1440p and 4K** (owner, 2026-12-25). Long monospace lines move the most, and boxes sized to text follow (`research.md` §Width). This departs from the uniform scaling `done/M13--descriptor-tree-layout` accepted and the glyph exemption in `ui.md` §1, which changes at promotion.
+- **Text widths may differ by up to about 3% between 1080p, 1440p and 4K** (owner, 2026-12-25). Long monospace lines move the most, and boxes sized to text follow (`research.md` §Width). This departs from the uniform scaling `done/M13--descriptor-tree-layout` accepted, and `ui.md` §1 records the new contract.
 - **A change of UI scale measures every text again.** At one aspect ratio the logical canvas is the same at every resolution, so layout would otherwise reuse the old widths.
 - **World-anchored text keeps its smooth sideways motion** (owner, 2026-12-25). Its position is the only one not already whole, so a drifting line still stores up to four images per letter, as it does today. Rounding the position would save those and make damage numbers step sideways.
 - **The look is judged before layout is touched.** Snapping alone is a few lines and shows the final spacing. If the owner rejects it at every threshold, the brief ends there.

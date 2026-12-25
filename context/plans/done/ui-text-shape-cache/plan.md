@@ -1,7 +1,7 @@
 # ui-text-shape-cache — plan of record
 
 mode: compact
-status: active
+status: done
 read at: fd2d5cd1c
 
 ## Corrections
@@ -30,11 +30,13 @@ Tests are in `text_run_cache_test.rs` unless named otherwise. GPU rows ran on ll
 
 ## Verification
 
+Run at 76e6396f9, merged with `main` at c10f491f3, in the cloud container (llvmpipe).
+
 - fmt, clippy, both release checks, the crate graph and both reducer suites pass.
-- `cargo test --no-fail-fast` in the cloud container: 22,787 pass, 420 fail. No failure traces to this change.
-  - 418 stop at renderer start-up: llvmpipe binds 128 MiB of storage and the engine asks for 2 GiB. With that limit lowered in the working tree only, the `ui_text_timing`, `render_extent`, `font_weight` and `ui_lifecycle` tests all pass (27). The rest of the 418 have not run against this change.
-  - `a_declared_glow_scales_and_tints_the_glow_alone_on_both_targets` fails with the same figure on the base commit.
-  - `reload_while_a_generation_retires_releases_both_pools_and_refuses_the_old_generation` failed once in the parallel run and passed three times of three alone. It looks like a timing flake; it was not run on the base commit.
+- Everything but the renderer: 21,134 pass, 126 fail. Renderer, one test thread: 1,844 pass, 293 fail. No failure traces to this change.
+  - 418 stop at renderer start-up: llvmpipe binds 128 MiB of storage and the engine asks for 2 GiB. Before the merge, with that limit lowered in the working tree only, the `ui_text_timing`, `render_extent`, `font_weight` and `ui_lifecycle` tests all passed (27). The rest have not run against this change.
+  - `a_declared_glow_scales_and_tints_the_glow_alone_on_both_targets` fails with the same figure on the commit this branch started from.
+  - `reload_while_a_generation_retires_releases_both_pools_and_refuses_the_old_generation` failed once in an earlier parallel run, then passed three times alone and in this run. It looks like a timing flake.
 - Review: one read-only reviewer over four lenses. Approved; two stale comments and six small items, all fixed.
 
 ## Tasks

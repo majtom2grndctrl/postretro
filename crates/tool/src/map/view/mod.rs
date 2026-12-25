@@ -5,18 +5,20 @@
 //! See: context/lib/build_pipeline.md §Map editing
 
 pub(crate) mod containers;
+pub(crate) mod reading;
 
 use std::collections::HashSet;
 use std::ops::Range;
 
 use glam::DVec3;
 
-use super::document::{Document, Entity};
+use super::document::{Document, Entity, NodeId};
 use super::geometry::{Hull, Plane};
 use containers::{
     ContainerTable, DEFAULT_LAYER_NAME, GROUP_KEY, ID_KEY, LAYER_KEY, LINK_KEY, TB_NAME_KEY,
     Warning, container_kind, parse_id,
 };
+use reading::BrushReading;
 
 pub(crate) const WORLDSPAWN: &str = "worldspawn";
 
@@ -107,16 +109,14 @@ impl EntityView {
     }
 }
 
-#[derive(Debug)]
-pub(crate) struct BrushView {
+pub(crate) struct BrushView<'d> {
     /// Document entity index, and the brush's index within that entity.
     pub(crate) source: (usize, usize),
     pub(crate) owner: Owner,
     /// For a brush entity's brush, the entity's container.
     pub(crate) container: Container,
     pub(crate) faces: Range<usize>,
-    pub(crate) hull: Option<Hull>,
-    /// The hull's bounds; without a hull, the bounds of its face points.
+    pub(crate) hull: Option<&'d Hull>,
     pub(crate) bounds: Bounds,
 }
 
@@ -125,15 +125,6 @@ pub(crate) struct FaceView {
     pub(crate) brush: usize,
     /// Index among the document brush's face lines.
     pub(crate) line: usize,
-    /// `None` when the line's three points are collinear.
-    pub(crate) plane: Option<Plane>,
-}
-
-impl FaceView {
-    /// The outward unit normal, zero for a face with no plane.
-    pub(crate) fn normal(&self) -> DVec3 {
-        self.plane.map_or(DVec3::ZERO, |plane| plane.normal)
-    }
 }
 
 #[derive(Debug)]
@@ -167,7 +158,7 @@ pub(crate) struct View<'d> {
     /// Document entity index of worldspawn.
     pub(crate) worldspawn: Option<usize>,
     pub(crate) entities: Vec<EntityView>,
-    pub(crate) brushes: Vec<BrushView>,
+    pub(crate) brushes: Vec<BrushView<'d>>,
     pub(crate) faces: Vec<FaceView>,
     pub(crate) groups: Vec<Group>,
     /// `layers[0]` is the default layer.
@@ -313,7 +304,7 @@ impl<'d> View<'d> {
 
         let mut entities = Vec::with_capacity(entity_count);
         let mut brushes = Vec::with_capacity(document.brush_count());
-        let mut faces = Vec::new();
+        let mut faces = Vec::with_capacity(document.brush_count() * 6);
         for (index, entity) in document.entities.iter().enumerate() {
             let (owner, container) = match roles[index] {
                 Role::Worldspawn | Role::Dropped => (Owner::World, DEFAULT_LAYER),
@@ -324,52 +315,28 @@ impl<'d> View<'d> {
             let first = brushes.len();
             for (brush_index, brush) in entity.brushes.iter().enumerate() {
                 let face_start = faces.len();
-                let planes: Vec<Option<Plane>> = brush
-                    .faces
-                    .iter()
-                    .map(|face| Plane::from_points(&face.points))
-                    .collect();
-                for (line, plane) in planes.iter().enumerate() {
-                    faces.push(FaceView {
-                        brush: brushes.len(),
-                        line,
-                        plane: *plane,
-                    });
-                }
-                let hull = Hull::of(&planes);
-                let bounds = match &hull {
-                    Some(hull) => Bounds::of_points(hull.vertices()),
-                    None => Bounds::of_points(brush.faces.iter().flat_map(|face| face.points)),
-                }
-                .unwrap_or(Bounds::point(DVec3::ZERO));
+                let reading = brush.reading();
+                faces.extend((0..reading.planes.len()).map(|line| FaceView {
+                    brush: brushes.len(),
+                    line,
+                }));
                 brushes.push(BrushView {
                     source: (index, brush_index),
                     owner,
                     container,
                     faces: face_start..faces.len(),
-                    hull,
-                    bounds,
+                    hull: reading.hull.as_ref(),
+                    bounds: reading.bounds,
                 });
             }
             if let Role::Entity(_) = roles[index] {
-                let range = first..brushes.len();
-                let (origin, bounds) = if range.is_empty() {
-                    let origin = parse_origin(entity.property("origin"));
-                    (Some(origin), Bounds::point(origin))
-                } else {
-                    let bounds = brushes[range.clone()]
-                        .iter()
-                        .map(|brush| brush.bounds)
-                        .reduce(Bounds::union)
-                        .expect("a brush entity has a brush");
-                    (None, bounds)
-                };
+                let reading = entity.reading();
                 entities.push(EntityView {
                     source: index,
                     container,
-                    brushes: range,
-                    origin,
-                    bounds,
+                    brushes: first..brushes.len(),
+                    origin: reading.origin,
+                    bounds: reading.bounds,
                 });
             }
         }
@@ -412,8 +379,26 @@ impl<'d> View<'d> {
         self.worldspawn.map(|index| &self.document.entities[index])
     }
 
+    /// Brush `index` as its document brush reads by itself.
+    pub(crate) fn brush_reading(&self, index: usize) -> &'d BrushReading {
+        let (entity, held) = self.brushes[index].source;
+        self.document.entities[entity].brushes[held].reading()
+    }
+
+    /// A face's plane; `None` when its line's three points are collinear.
+    pub(crate) fn plane(&self, face: usize) -> Option<Plane> {
+        let FaceView { brush, line } = self.faces[face];
+        self.brush_reading(brush).planes[line]
+    }
+
     /// Every object, in kind order and file order within a kind.
     pub(crate) fn objects(&self) -> impl Iterator<Item = ObjectId> + '_ {
+        self.whole_objects()
+            .chain((0..self.faces.len()).map(ObjectId::Face))
+    }
+
+    /// [`View::objects`] without the faces.
+    pub(crate) fn whole_objects(&self) -> impl Iterator<Item = ObjectId> + '_ {
         let worldspawn = self.worldspawn.map(|_| ObjectId::Worldspawn);
         worldspawn
             .into_iter()
@@ -421,7 +406,6 @@ impl<'d> View<'d> {
             .chain((0..self.groups.len()).map(ObjectId::Group))
             .chain((0..self.layers.len()).map(ObjectId::Layer))
             .chain((0..self.brushes.len()).map(ObjectId::Brush))
-            .chain((0..self.faces.len()).map(ObjectId::Face))
     }
 
     /// The container an object sits in directly; `None` for worldspawn, a
@@ -436,6 +420,56 @@ impl<'d> View<'d> {
         }
     }
 
+    /// The node `object` stands for; `None` for a face, a region and the
+    /// default layer, which have none.
+    pub(crate) fn node_of(&self, object: ObjectId) -> Option<NodeId> {
+        let position = match object {
+            ObjectId::Brush(brush) => {
+                let (entity, held) = self.brushes[brush].source;
+                return Some(self.document.entities[entity].brushes[held].id);
+            }
+            ObjectId::Worldspawn => self.worldspawn?,
+            ObjectId::Entity(entity) => self.entities[entity].source,
+            ObjectId::Group(group) => self.groups[group].source,
+            ObjectId::Layer(layer) => self.layers[layer].source?,
+            ObjectId::Face(_) | ObjectId::Region(_) => return None,
+        };
+        Some(self.document.entities[position].id)
+    }
+
+    /// The brush entity a brush belongs to; `None` for a world brush and for
+    /// anything but a brush.
+    pub(crate) fn owner_of(&self, object: ObjectId) -> Option<ObjectId> {
+        let ObjectId::Brush(brush) = object else {
+            return None;
+        };
+        match self.brushes[brush].owner {
+            Owner::Entity(entity) => Some(ObjectId::Entity(entity)),
+            _ => None,
+        }
+    }
+
+    /// The object node `id` is, if it stands in the map.
+    pub(crate) fn object_at(&self, id: NodeId) -> Option<ObjectId> {
+        let Some(source) = self.document.entity_position(id) else {
+            let place = self.document.brush_position(id)?;
+            let brush = self.brushes.iter().position(|held| held.source == place)?;
+            return Some(ObjectId::Brush(brush));
+        };
+        if self.worldspawn == Some(source) {
+            return Some(ObjectId::Worldspawn);
+        }
+        let entity = self.entities.iter().position(|held| held.source == source);
+        if let Some(entity) = entity {
+            return Some(ObjectId::Entity(entity));
+        }
+        if let Some(group) = self.groups.iter().position(|held| held.source == source) {
+            return Some(ObjectId::Group(group));
+        }
+        let layer = |held: &Layer| held.source == Some(source);
+        self.layers.iter().position(layer).map(ObjectId::Layer)
+    }
+
     /// The groups enclosing `object`, innermost first, itself excluded.
     pub(crate) fn enclosing_groups(&self, object: ObjectId) -> impl Iterator<Item = usize> + '_ {
         let mut cursor = self.container_of(object);
@@ -448,17 +482,4 @@ impl<'d> View<'d> {
             _ => None,
         })
     }
-}
-
-/// An `origin` value; a missing or unreadable component reads as 0.
-fn parse_origin(value: Option<&str>) -> DVec3 {
-    let mut components = value.unwrap_or_default().split_whitespace().map(|token| {
-        token
-            .parse::<f64>()
-            .ok()
-            .filter(|v| v.is_finite())
-            .unwrap_or(0.0)
-    });
-    let mut next = || components.next().unwrap_or(0.0);
-    DVec3::new(next(), next(), next())
 }

@@ -1,5 +1,5 @@
 //! What an edit run's operations require of the result, and whether the
-//! re-parsed text holds it.
+//! text read back holds it.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -9,8 +9,8 @@ use super::places::Places;
 use crate::map::document::{Brush, Document, NodeId, Surface};
 use crate::map::exact::{Q, Solid};
 
-/// What the result must hold once written, checked against the re-parsed
-/// text.
+/// What the result must hold once written, checked against the text read
+/// back.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Post {
     /// Entity `entity` holds `key` with `value`, or lacks it for `None`.
@@ -105,30 +105,23 @@ impl Post {
         }
     }
 
-    /// Whether it holds in `reparsed`. The re-parse numbers its nodes
-    /// afresh, so a node is found by its place in `doc`, which
-    /// `structure_fault` has matched to `reparsed` entity for entity and
-    /// brush for brush. A key and a present node are read in `reparsed` at that
-    /// place; an absent node has no place, so its absence is read in `doc` and
-    /// carries over through that match.
-    pub(super) fn holds(&self, doc: &Document, places: &Places, reparsed: &Document) -> bool {
+    /// Whether it holds in `doc`, each changed node read back from its text.
+    pub(super) fn holds(&self, doc: &Document, places: &Places) -> bool {
         match self {
             Post::Key { entity, key, value } => places
                 .entity(doc, *entity)
-                .and_then(|position| reparsed.entities.get(position))
+                .and_then(|position| doc.entities.get(position))
                 .is_some_and(|entity| entity.property(key) == value.as_deref()),
             Post::Absent(id) => {
                 places.entity(doc, *id).is_none() && places.brush(doc, *id).is_none()
             }
-            Post::Shape { brush, solid } => reparsed_brush(doc, places, reparsed, *brush)
+            Post::Shape { brush, solid } => brush_of(doc, places, *brush)
                 .and_then(|held| Solid::of_brush(held).ok())
                 .is_some_and(|read| read.same_as(solid)),
             Post::Volume { brushes, volume } => {
                 let mut sum = <Q as num_traits::Zero>::zero();
                 for &brush in brushes {
-                    match reparsed_brush(doc, places, reparsed, brush)
-                        .and_then(|held| Solid::of_brush(held).ok())
-                    {
+                    match brush_of(doc, places, brush).and_then(|held| Solid::of_brush(held).ok()) {
                         Some(read) => sum += read.volume,
                         None => return false,
                     }
@@ -139,36 +132,24 @@ impl Post {
                 brush,
                 line,
                 texture,
-            } => reparsed_brush(doc, places, reparsed, *brush)
+            } => brush_of(doc, places, *brush)
                 .and_then(|held| held.faces.get(*line))
                 .is_some_and(|face| &face.surface.texture == texture),
             Post::Surface {
                 brush,
                 line,
                 surface,
-            } => reparsed_brush(doc, places, reparsed, *brush)
+            } => brush_of(doc, places, *brush)
                 .and_then(|held| held.faces.get(*line))
                 .is_some_and(|face| face.surface == **surface),
-            Post::Present(id) => match places.entity(doc, *id) {
-                Some(position) => reparsed.entities.get(position).is_some(),
-                None => places.brush(doc, *id).is_some_and(|(entity, held)| {
-                    reparsed
-                        .entities
-                        .get(entity)
-                        .is_some_and(|entity| held < entity.brushes.len())
-                }),
-            },
+            Post::Present(id) => {
+                places.entity(doc, *id).is_some() || places.brush(doc, *id).is_some()
+            }
         }
     }
 }
 
-/// Brush `id` of `doc` as `reparsed` holds it, at the same place.
-fn reparsed_brush<'a>(
-    doc: &Document,
-    places: &Places,
-    reparsed: &'a Document,
-    id: NodeId,
-) -> Option<&'a Brush> {
+fn brush_of<'a>(doc: &'a Document, places: &Places, id: NodeId) -> Option<&'a Brush> {
     let (entity, held) = places.brush(doc, id)?;
-    reparsed.entities.get(entity)?.brushes.get(held)
+    doc.entities.get(entity)?.brushes.get(held)
 }

@@ -41,6 +41,12 @@ someone holding the previous version's bundle takes.
    `docs/scripting-reference.md`.
 9. **Package your game again for every co-op player.** This version does not
    connect to a 0.4.0 host or client.
+10. **Write `members:` where a `postretro map` script selects a group's
+    contents.** `group:`, `layer:` and `link:` now select the groups and layers
+    themselves, so `remove group:booth` takes the group whole. Use
+    `members:booth` for what it holds. Several descriptors in one command now
+    select all they name, where they matched nothing before. See "Selecting"
+    in `docs/map-agent-guide.md`.
 
 ### Added
 
@@ -78,6 +84,32 @@ someone holding the previous version's bundle takes.
   particles, dynamic lights, fog, ghosts and animated characters. Such a run
   needs a GPU; one without the section still needs none. See "Captures" in
   `docs/agent-runs.md`.
+- `postretro map` starts a level and organizes it. `new` writes an empty map
+  for your project's TrenchBroom game, in the Valve format unless you ask for
+  Standard. `group` and `layer` make groups and layers, `put` moves objects
+  between them, and `ungroup` dissolves a group, each as TrenchBroom writes it.
+  `clone --linked` makes copies of a group that follow it, and `unlink` lets
+  one copy differ. An edit reports each light that starts or stops riding a
+  mover because of its group. New selection terms: `members:` for what a group
+  or layer holds, and `normal:` for faces on one axis. Options also read as
+  `--name=value`. See "Starting a map" and "Groups and layers" in
+  `docs/map-agent-guide.md`.
+- `postretro map apply <map> <recipe>` runs a text file of edit commands on one
+  map as one write. Each line works on what the lines above it left, and
+  `<name> = <command>` names what a line adds, for later lines to select as
+  `@<name>`. A refusal on any line writes nothing. See "Several edits as one"
+  in `docs/map-agent-guide.md`.
+- `postretro map check <map or folder>` lists what is wrong with a map before
+  it is handed on: the tool's own findings beside the compiler's refusal,
+  leaks and warnings, each with what mends it. It exits 1 on an error and 0
+  on warnings alone. The starter's `AGENTS.md` makes it an agent's last step
+  on a map; copy that line into an existing project's.
+- `postretro map` edits check keys against the project's own FGDs, listed under
+  `[trenchbroom] definitions`, as well as the engine's.
+- TrenchBroom offers the Valve map format first for a new map. Run
+  `bin/postretro trenchbroom install` again to get it.
+- `billboard_emitter` and `prop_mesh` declare `_tags` in `postretro.fgd`, which
+  the engine already read.
 
 ### Changed
 

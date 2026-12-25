@@ -1,29 +1,36 @@
-//! The ids a copied group takes, as TrenchBroom's Duplicate gives them.
+//! The ids a copied group takes, as TrenchBroom's Duplicate gives them, and
+//! those of a new group or layer.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use std::collections::{HashMap, HashSet};
+use std::cell::OnceCell;
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 use super::copies::{Kind, Member};
 use crate::map::document::{Document, NodeId};
 use crate::map::view::containers::{GROUP_KEY, ID_KEY, LAYER_KEY, LINK_KEY, parse_id};
 
-/// The ids TrenchBroom gives the groups it duplicates (`WorldNode.cpp`
+/// The ids a run gives new groups and layers, new links, and copies: those
+/// TrenchBroom gives the groups it duplicates (`WorldNode.cpp`
 /// `doDescendantWasAdded`, `LinkedGroupUtils.cpp`
 /// `copyAndSetLinkIdsBeforeAddingNodes`).
-pub(super) struct GroupIds {
+pub(super) struct GroupIds<'a> {
     /// The highest id in the map: one a group or layer holds, or one a
     /// member names though nothing holds it, which a new group would adopt.
     highest: u64,
-    /// Every link id in the map.
-    links: HashSet<String>,
-    /// What minted link ids derive from: the map's text.
-    seed: blake3::Hash,
+    /// How many groups hold each link id, copies made so far included.
+    links: HashMap<String, usize>,
+    /// What minted link ids derive from: the text of the map as read, hashed
+    /// once an id is minted.
+    before: &'a Document,
+    seed: OnceCell<blake3::Hash>,
     minted: u64,
 }
 
-impl GroupIds {
-    pub(super) fn of(document: &Document, text: &str) -> Self {
+impl<'a> GroupIds<'a> {
+    /// The ids of `document`, the working tree of a run that read `before`.
+    pub(super) fn of(document: &Document, before: &'a Document) -> Self {
         let values = |key: &'static str| {
             document
                 .entities
@@ -37,8 +44,16 @@ impl GroupIds {
                 .filter_map(parse_id)
                 .max()
                 .unwrap_or(0),
-            links: values(LINK_KEY).map(str::to_string).collect(),
-            seed: blake3::hash(text.as_bytes()),
+            // A blank id links nothing.
+            links: values(LINK_KEY).filter(|id| !id.is_empty()).fold(
+                HashMap::new(),
+                |mut links, id| {
+                    *links.entry(id.to_string()).or_default() += 1;
+                    links
+                },
+            ),
+            before,
+            seed: OnceCell::new(),
             minted: 0,
         }
     }
@@ -56,18 +71,28 @@ impl GroupIds {
                 self.number(members, member.id, numbers)?;
             }
         }
-        self.highest = self.highest.checked_add(1).ok_or(
-            "the map holds or names the highest _tb_id there is; no copied group can take the next",
-        )?;
-        numbers.insert(group, self.highest);
+        numbers.insert(group, self.next("copied group")?);
         Ok(())
     }
 
-    /// A link id no group holds, in TrenchBroom's form: a version 4 UUID.
+    /// The next `_tb_id`, which groups and layers share. `what` takes it, as
+    /// in "new layer".
+    pub(super) fn next(&mut self, what: &str) -> Result<u64, String> {
+        self.highest = self.highest.checked_add(1).ok_or_else(|| {
+            format!(
+                "the map holds or names the highest _tb_id there is; no {what} can take the next"
+            )
+        })?;
+        Ok(self.highest)
+    }
+
+    /// A link id the map has never held, in TrenchBroom's form: a version 4 UUID.
     /// It derives from the map, so a dry run gives the ids the run writes.
     pub(super) fn link(&mut self) -> String {
+        let text = || blake3::hash(self.before.print().as_bytes());
+        let seed = *self.seed.get_or_init(text);
         loop {
-            let mut hasher = blake3::Hasher::new_keyed(self.seed.as_bytes());
+            let mut hasher = blake3::Hasher::new_keyed(seed.as_bytes());
             hasher.update(&self.minted.to_le_bytes());
             self.minted += 1;
             let mut id = [0; 16];
@@ -83,9 +108,20 @@ impl GroupIds {
                 &hex[20..],
             ]
             .join("-");
-            if self.links.insert(text.clone()) {
+            if let Entry::Vacant(free) = self.links.entry(text.clone()) {
+                free.insert(0);
                 return text;
             }
         }
+    }
+
+    /// Whether more than one group holds link id `id`.
+    pub(super) fn shared(&self, id: &str) -> bool {
+        self.links.get(id).is_some_and(|&holders| holders > 1)
+    }
+
+    /// Count one more group that holds link id `id`.
+    pub(super) fn hold(&mut self, id: &str) {
+        *self.links.entry(id.to_string()).or_default() += 1;
     }
 }

@@ -5,6 +5,8 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use crate::map::verbs::args::no_value;
+
 #[derive(Debug, PartialEq)]
 pub(super) enum Command {
     /// Print the usage and exit 0.
@@ -35,6 +37,11 @@ pub(super) fn parse_args(args: Vec<OsString>) -> Result<Command, String> {
             Some("--linked-groups") => linked_groups = true,
             Some("--json") => json = true,
             Some(option) if option.starts_with('-') => {
+                if let Some((switch, _)) = option.split_once('=')
+                    && ["--help", "-h", "--check", "--linked-groups", "--json"].contains(&switch)
+                {
+                    return Err(no_value("merge-brushes", switch));
+                }
                 return Err(format!("unknown merge-brushes option {option:?}"));
             }
             _ => {

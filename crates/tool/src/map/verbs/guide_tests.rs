@@ -15,19 +15,15 @@ use crate::map::query::diff::tests::fixtures::{
     NO_OFFSETS, cube, ent, group, light, map, textured_box, ws,
 };
 
-/// `leaks` runs the workspace's `prl-build`; every other verb runs as
-/// `postretro map` does.
+/// `leaks` and `check` run the workspace's `prl-build`; every other verb runs
+/// as `postretro map` does.
 fn run(args: &[String]) -> Output {
-    if args.first().map(String::as_str) == Some("leaks") {
+    if let Some(verb @ ("leaks" | "check")) = args.first().map(String::as_str) {
         let seams = Seams {
             prl_build: Some(prl_build()),
             ..Seams::system()
         };
-        return super::execute_with(
-            "leaks",
-            args[1..].iter().map(OsString::from).collect(),
-            &seams,
-        );
+        return super::execute_with(verb, args[1..].iter().map(OsString::from).collect(), &seams);
     }
     crate::map::execute(args.iter().map(OsString::from).collect())
 }
@@ -209,6 +205,19 @@ impl Project {
             "content/game/scripts/doors.ts",
             "export const door = \"door_east\";\n",
         );
+        // The recipes the guide shows, by the path on their first line.
+        let guide = std::fs::read_to_string(guide_path()).expect("the guide");
+        for block in guide.split("```text\n").skip(1) {
+            let (block, _) = block.split_once("```").expect("a closed block");
+            if let Some(path) = block
+                .lines()
+                .next()
+                .and_then(|line| line.strip_prefix("# "))
+                .filter(|path| path.ends_with(".recipe"))
+            {
+                write(&format!("content/game/{path}"), block);
+            }
+        }
         // The textures the face section fits, copies and checks.
         for texture in ["concrete/floor_01", "concrete/wall_03", "trim/cap"] {
             write_png(
@@ -272,8 +281,9 @@ fn words(line: &str) -> Vec<String> {
     words
 }
 
-/// Each `postretro map` command in the guide that states its exit status,
-/// as its words after `map` and that status.
+/// Each `postretro map` command in the guide, as its words after `map` and
+/// the exit status it states, 0 where it states none. A line that holds a
+/// placeholder, such as `<map>`, is a usage line and runs nothing.
 fn guide_commands(guide: &str) -> Vec<(String, Vec<String>, i32)> {
     let mut commands = Vec::new();
     let mut in_code = false;
@@ -282,10 +292,11 @@ fn guide_commands(guide: &str) -> Vec<(String, Vec<String>, i32)> {
             in_code = !in_code;
             continue;
         }
-        let Some((command, status)) = line.rsplit_once("# exit ") else {
-            continue;
-        };
+        let (command, status) = line.rsplit_once("# exit ").unwrap_or((line, "0"));
         if !in_code || !command.trim_start().starts_with("postretro map ") {
+            continue;
+        }
+        if command.contains(" <") {
             continue;
         }
         let status: i32 = status.trim().parse().expect("an exit status");
@@ -293,6 +304,18 @@ fn guide_commands(guide: &str) -> Vec<(String, Vec<String>, i32)> {
         commands.push((line.to_string(), words[2..].to_vec(), status));
     }
     commands
+}
+
+#[test]
+fn a_guide_command_with_no_status_exits_0_and_a_usage_line_runs_nothing() {
+    let guide = "```sh\npostretro map ls a.map\npostretro map ls b.map # exit 1\n\
+                 postretro map ls <map> -o <image>\n```\npostretro map ls c.map\n";
+    let commands: Vec<(Vec<String>, i32)> = guide_commands(guide)
+        .into_iter()
+        .map(|(_, words, status)| (words, status))
+        .collect();
+    let ls = |map: &str| vec!["ls".to_string(), map.to_string()];
+    assert_eq!(commands, [(ls("a.map"), 0), (ls("b.map"), 1)]);
 }
 
 /// The guide's paths, resolved in `project`; `-o` writes into `out`.
@@ -1059,6 +1082,7 @@ fn read_verbs_change_no_file() {
         vec!["notes", &maps],
         vec!["refs", &map, "door_east"],
         vec!["leaks", &map, "--from", "256,192,96"],
+        vec!["check", &maps],
         vec!["diff", &map, &sketch],
         vec!["changes", &map],
         vec![

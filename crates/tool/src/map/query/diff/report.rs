@@ -1,13 +1,15 @@
 //! What a pair of objects reports. Reports come from the pair, not from the
 //! step that paired it: keys changed, moved, reshaped, faces retextured,
-//! owner changed, group or layer changed, renamed, and readdressed when the
-//! pair reports nothing else but prints another descriptor.
+//! owner changed, group or layer changed, renamed, link changed, and
+//! readdressed when the pair reports nothing else but prints another
+//! descriptor.
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
 use glam::DVec3;
 
 use super::content;
+use super::links;
 use super::lock::{Alignment, locked_by_moves, same_in_place};
 use super::pair::Pairs;
 use super::textures::{TextureSizes, common};
@@ -48,6 +50,14 @@ pub(crate) enum Report {
     Renamed {
         from: String,
         to: String,
+    },
+    /// Old and new link id of a group that now shares its id with other
+    /// groups than before, and how many others shared each.
+    Link {
+        from: Option<String>,
+        to: Option<String>,
+        followed: usize,
+        follows: usize,
     },
     Readdressed,
     /// An added brush an edit cut from another, or an object it copied: the
@@ -188,6 +198,7 @@ pub(crate) fn diff(
         }
         pair(ObjectId::Layer(x), ObjectId::Layer(y), reports);
     }
+    let mut relinked = links::changed(&a.view, &b.view, &pairs.groups);
     for (x, y) in pairs
         .groups
         .forward
@@ -209,6 +220,7 @@ pub(crate) fn diff(
                 to: container_text(b, new.parent),
             });
         }
+        reports.extend(relinked.remove(&x));
         pair(ObjectId::Group(x), ObjectId::Group(y), reports);
     }
     for (x, y) in pairs

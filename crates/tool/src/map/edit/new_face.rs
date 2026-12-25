@@ -7,7 +7,7 @@
 
 use std::cell::{OnceCell, Ref, RefCell};
 use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::uv::{self, Attributes};
 use crate::manifest::FaceDefaults;
@@ -32,22 +32,11 @@ pub(crate) struct ProjectDefaults {
 }
 
 impl ProjectDefaults {
-    /// The defaults of the project above `map`, found by walking up from
-    /// the map's folder whatever the working directory. `None` outside any
-    /// project. A manifest found that the shared reader refuses is the
-    /// reader's message.
-    pub(crate) fn above(map: &Path) -> Result<Option<Self>, String> {
-        let folder = map
-            .parent()
-            .filter(|folder| !folder.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        let Ok(start) = std::fs::canonicalize(folder) else {
-            return Ok(None);
-        };
-        Ok(Project::discover_if_any(&start)?.map(|project| Self {
+    pub(crate) fn of(project: &Project) -> Self {
+        Self {
             manifest: project.manifest_path().to_path_buf(),
             defaults: project.manifest().trenchbroom.face_defaults.clone(),
-        }))
+        }
     }
 }
 
@@ -93,6 +82,11 @@ impl NewFaces {
             used: RefCell::new(BTreeMap::new()),
             refusals: RefCell::new(Vec::new()),
         }
+    }
+
+    /// The same project's rule for another map, or this one after an edit.
+    pub(crate) fn afresh(&self) -> Self {
+        Self::new(self.project.clone())
     }
 
     /// Why the run refuses: each project value a new face took that
@@ -231,7 +225,9 @@ struct Scales {
 
 impl Tally {
     fn of(document: &Document) -> Self {
-        let mut by_texture: HashMap<String, Scales> = HashMap::new();
+        // By each face's own spelling first: a map spells few names and
+        // holds many faces.
+        let mut by_spelling: HashMap<&str, Scales> = HashMap::new();
         let faces = document
             .entities
             .iter()
@@ -244,11 +240,17 @@ impl Tally {
             // A held scale within 0.001 of 0 reads as 1, as TrenchBroom
             // draws it.
             let key = scale.map(|axis| uv::drawn_scale(axis).to_bits());
-            let scales = by_texture
-                .entry(face.surface.texture.to_lowercase())
-                .or_default();
+            let scales = by_spelling.entry(&face.surface.texture).or_default();
             scales.faces += 1;
             *scales.counts.entry(key).or_default() += 1;
+        }
+        let mut by_texture: HashMap<String, Scales> = HashMap::new();
+        for (spelling, held) in by_spelling {
+            let scales = by_texture.entry(spelling.to_lowercase()).or_default();
+            scales.faces += held.faces;
+            for (key, faces) in held.counts {
+                *scales.counts.entry(key).or_default() += faces;
+            }
         }
         Self(by_texture)
     }

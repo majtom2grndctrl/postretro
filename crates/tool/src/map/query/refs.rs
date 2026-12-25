@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::map::document::Entity;
 use crate::map::index::Index;
+use crate::map::meta::{NAME_KEY, NOTE_CLASS};
 use crate::map::verbs::json::{Fields, Json};
 use crate::map::view::ObjectId;
 use crate::map::view::containers::{ContainerKind, Warning};
@@ -16,11 +18,43 @@ use crate::project::Project;
 /// Extensions the compiler accepts for a worldspawn `data_script`.
 const DATA_SCRIPT_EXTENSIONS: [&str; 3] = ["ts", "js", "luau"];
 
+const TAGS_KEY: &str = "_tags";
+
 /// Whether `value` equals `name` or holds it as a space-delimited token. An
 /// empty name matches nothing; the empty tokens a doubled, leading or
 /// trailing space leaves are not tokens.
 pub(crate) fn holds_token(value: &str, name: &str) -> bool {
     !name.is_empty() && (value == name || value.split(' ').any(|token| token == name))
+}
+
+/// The space-separated tokens of `entity`'s `_tags`.
+pub(crate) fn tags(entity: &Entity) -> Vec<&str> {
+    entity
+        .property(TAGS_KEY)
+        .map(|value| value.split(' ').filter(|token| !token.is_empty()).collect())
+        .unwrap_or_default()
+}
+
+/// `entity`'s `name`, unless empty.
+pub(crate) fn name(entity: &Entity) -> Option<&str> {
+    entity.property(NAME_KEY).filter(|name| !name.is_empty())
+}
+
+/// Whether `entity` answers to `token` by name or by tag.
+pub(crate) fn carries(entity: &Entity, token: &str) -> bool {
+    name(entity) == Some(token) || tags(entity).contains(&token)
+}
+
+/// Whether a key that holds a name can refer to what carries it. Not so:
+/// `classname`, TrenchBroom's `_tb_*` keys, a `label`, a note's `text`, and
+/// an entity's own `name` and `_tags`, which carry names.
+pub(crate) fn is_reference(entity: &Entity, key: &str) -> bool {
+    !(key == "classname"
+        || key.starts_with("_tb_")
+        || key == "label"
+        || key == NAME_KEY
+        || key == TAGS_KEY
+        || entity.classname() == NOTE_CLASS && key == "text")
 }
 
 /// Every key value in the map that holds `name`, in file order.

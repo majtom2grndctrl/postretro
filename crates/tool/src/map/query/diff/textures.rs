@@ -6,8 +6,9 @@
 //!
 //! TrenchBroom looks a face's name up as `<content root>/textures/<name>.png`
 //! without regard to case and with no other alias, and never finds a name the
-//! game config excludes. The compiler's lookup (bare-stem alias, `textures/`
-//! strip, `\` reading) is not this one and is not used.
+//! game config excludes. The compiler's lookup differs (`textures/` strip, `\`
+//! reading, one folder deep, nothing excluded); `check` alone asks for it,
+//! through [`TextureSizes::built`].
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
@@ -165,16 +166,52 @@ impl TextureSizes {
     /// What TrenchBroom finds for a face named `texture`. Each PNG is read
     /// once per run.
     pub(crate) fn lookup(&self, texture: &str) -> Lookup {
-        let Some((key, path)) = self.resolve(texture) else {
-            return Lookup::Missing;
-        };
+        match self.resolve(texture) {
+            Some((key, path)) => self.read(key, path),
+            None => Lookup::Missing,
+        }
+    }
+
+    /// What the build finds for a face named `texture`: a PNG one folder
+    /// under `textures/`, the name read with either slash, a leading
+    /// `textures/` or none, and no name excluded.
+    pub(crate) fn built(&self, texture: &str) -> Lookup {
+        let key = build_key(texture);
+        match self.files.get(&key).filter(|_| is_built(&key)) {
+            Some(path) => self.read(key, path),
+            None => Lookup::Missing,
+        }
+    }
+
+    /// The PNG a face named `texture` means, at whatever depth it lies.
+    pub(crate) fn at_any_depth(&self, texture: &str) -> Option<&Path> {
+        self.files.get(&build_key(texture)).map(PathBuf::as_path)
+    }
+
+    fn read(&self, key: String, path: &Path) -> Lookup {
         if let Some(found) = self.read.borrow().get(&key) {
             return found.clone();
         }
-        let found = png_size(path).map_or_else(|| Lookup::Unreadable(path.clone()), Lookup::Found);
+        let found =
+            png_size(path).map_or_else(|| Lookup::Unreadable(path.to_path_buf()), Lookup::Found);
         self.read.borrow_mut().insert(key, found.clone());
         found
     }
+}
+
+/// A face's texture name as the build looks it up.
+fn build_key(texture: &str) -> String {
+    let plain = texture.to_lowercase().replace('\\', "/");
+    plain
+        .strip_prefix("textures/")
+        .unwrap_or(&plain)
+        .to_string()
+}
+
+/// Whether the build indexes the name: `<collection>/<stem>`, no deeper and
+/// no shallower.
+pub(crate) fn is_built(name: &str) -> bool {
+    name.matches('/').count() == 1
 }
 
 /// `path` against `working` when relative, with `.` dropped and each `..`

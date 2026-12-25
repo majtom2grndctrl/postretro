@@ -6,7 +6,8 @@ use bvh::bounding_hierarchy::BHShape;
 use bvh::bvh::{Bvh, BvhNode};
 use nalgebra::Point3;
 use postretro_level_format::bvh::{
-    BVH_NODE_FLAG_LEAF, BvhLeaf, BvhNode as FlatNode, BvhSection, derive_bucket_ranges,
+    BVH_NODE_FLAG_LEAF, BVH_NODE_FLAG_NO_SHADOW, BvhLeaf, BvhNode as FlatNode, BvhSection,
+    derive_bucket_ranges,
 };
 use postretro_level_format::geometry::GeometrySection;
 
@@ -17,7 +18,7 @@ use crate::geometry::GeometryResult;
 /// by the traversal shader, so BVH construction rejects it at compile time.
 const MAX_CELL_ID_EXCLUSIVE: u32 = 131072;
 
-/// `bvh` 0.12's allocation-free traversal iterator has a fixed 32-entry
+/// `bvh`'s allocation-free traversal iterator has a fixed 32-entry
 /// stack. Keep every compiled tree within that limit so bake-time traversal
 /// reports a map-build error instead of panicking while tracing a ray.
 const MAX_BVH_TRAVERSE_ITERATOR_DEPTH: usize = 32;
@@ -50,6 +51,9 @@ pub struct BvhPrimitive {
     pub index_count: u32,
     /// Stable sort key for deterministic builder input regardless of face interleaving order.
     pub sort_key: u64,
+    /// A see-through brush's face: it draws, so the section keeps it, and no
+    /// tree a bake traces holds it.
+    see_through: bool,
     /// Written by `Bvh::build`; not set by this module.
     node_index: usize,
 }
@@ -96,11 +100,21 @@ pub fn collect_primitives(geo: &GeometryResult) -> Vec<BvhPrimitive> {
             index_offset: range.index_offset,
             index_count: range.index_count,
             sort_key: primitive_sort_key(face.texture_index, face.leaf_index, range.index_offset),
+            see_through: geo.is_see_through(face_idx),
             node_index: 0,
         });
     }
 
     primitives.sort_by_key(|p| p.sort_key);
+    primitives
+}
+
+/// [`collect_primitives`] of the faces that block light: the set a bake
+/// tree holds.
+#[cfg(test)]
+pub(crate) fn collect_occluders(geo: &GeometryResult) -> Vec<BvhPrimitive> {
+    let mut primitives = collect_primitives(geo);
+    primitives.retain(|prim| !prim.see_through);
     primitives
 }
 
@@ -137,8 +151,13 @@ fn face_aabb(
 /// Returns the live `bvh::Bvh` and primitive vector alongside the flattened
 /// section so callers (e.g. SH baker) can traverse the tree on the CPU without
 /// rebuilding from the PRL file. Leaves in `BvhSection` are sorted so each
-/// material bucket owns a contiguous range. The section keeps the exact boxes;
-/// the live tree and primitives come back padded for the bake tracer
+/// material bucket owns a contiguous range.
+///
+/// The section holds every face, since every face draws. The live tree and
+/// primitives hold only the faces that block light: a see-through brush's
+/// are left out, so no bake ray can hit one and the per-ray loop needs no
+/// check. With no such face the two are one tree. The section keeps the exact
+/// boxes; the live tree and primitives come back padded for the bake tracer
 /// (`ray_traversal::pad_bake_tree`), so every tree a bake traces is padded.
 pub fn build_bvh(
     geo: &GeometryResult,
@@ -152,9 +171,9 @@ pub fn build_bvh(
 pub(crate) fn build_bvh_exact(
     geo: &GeometryResult,
 ) -> Result<(Bvh<f32, 3>, Vec<BvhPrimitive>, BvhSection), BvhBuildError> {
-    let mut primitives = collect_primitives(geo);
+    let mut drawn = collect_primitives(geo);
 
-    for prim in &primitives {
+    for prim in &drawn {
         if prim.cell_id >= MAX_CELL_ID_EXCLUSIVE {
             return Err(BvhBuildError::CellIdOutOfRange {
                 cell_id: prim.cell_id,
@@ -163,22 +182,26 @@ pub(crate) fn build_bvh_exact(
         }
     }
 
-    if primitives.is_empty() {
-        return Ok((
-            Bvh { nodes: Vec::new() },
-            primitives,
-            BvhSection {
-                nodes: Vec::new(),
-                leaves: Vec::new(),
-                root_node_index: 0,
-            },
-        ));
+    let bvh = build_tree(&mut drawn)?;
+    let section = flatten(&bvh, &drawn);
+    if !drawn.iter().any(|prim| prim.see_through) {
+        return Ok((bvh, drawn, section));
     }
+    let mut occluders = drawn;
+    occluders.retain(|prim| !prim.see_through);
+    let bvh = build_tree(&mut occluders)?;
+    Ok((bvh, occluders, section))
+}
 
-    let bvh = Bvh::build(&mut primitives);
+/// The SAH tree over `primitives`, within the traversal's depth limit; no
+/// node for no primitive.
+fn build_tree(primitives: &mut [BvhPrimitive]) -> Result<Bvh<f32, 3>, BvhBuildError> {
+    if primitives.is_empty() {
+        return Ok(Bvh { nodes: Vec::new() });
+    }
+    let bvh = Bvh::build(primitives);
     validate_traverse_iterator_depth(&bvh)?;
-    let section = flatten(&bvh, &primitives);
-    Ok((bvh, primitives, section))
+    Ok(bvh)
 }
 
 fn validate_traverse_iterator_depth(bvh: &Bvh<f32, 3>) -> Result<(), BvhBuildError> {
@@ -227,6 +250,13 @@ fn bvh_max_depth(bvh: &Bvh<f32, 3>) -> usize {
 /// the current subtree.
 fn flatten(bvh: &Bvh<f32, 3>, primitives: &[BvhPrimitive]) -> BvhSection {
     let src_nodes = &bvh.nodes;
+    if src_nodes.is_empty() {
+        return BvhSection {
+            nodes: Vec::new(),
+            leaves: Vec::new(),
+            root_node_index: 0,
+        };
+    }
 
     // Iterative DFS to avoid stack overflow on deep trees.
     let mut flat_index_of: Vec<u32> = vec![u32::MAX; src_nodes.len()];
@@ -275,7 +305,11 @@ fn flatten(bvh: &Bvh<f32, 3>, primitives: &[BvhPrimitive]) -> BvhSection {
                     skip_index: 0, // patched in subtree_end pass below
                     aabb_max: prim.aabb_max,
                     left_child_or_leaf_index: unsorted_slot,
-                    flags: BVH_NODE_FLAG_LEAF,
+                    flags: if prim.see_through {
+                        BVH_NODE_FLAG_LEAF | BVH_NODE_FLAG_NO_SHADOW
+                    } else {
+                        BVH_NODE_FLAG_LEAF
+                    },
                     _padding: 0,
                 });
                 leaf_slot_for_flat.push(Some(unsorted_slot));
@@ -435,6 +469,7 @@ mod tests {
             texture_names: TextureNamesSection { names: Vec::new() },
             face_index_ranges,
             face_ids: Vec::new(),
+            see_through: Vec::new(),
         }
     }
 
@@ -547,6 +582,67 @@ mod tests {
         assert_eq!(section, restored);
     }
 
+    /// Leaf slots of `section` whose node is flagged to cast no shadow.
+    fn unshadowed_slots(section: &BvhSection) -> Vec<u32> {
+        let mut slots: Vec<u32> = section
+            .nodes
+            .iter()
+            .filter(|node| node.flags & BVH_NODE_FLAG_NO_SHADOW != 0)
+            .map(|node| {
+                assert_eq!(node.flags, BVH_NODE_FLAG_LEAF | BVH_NODE_FLAG_NO_SHADOW);
+                node.left_child_or_leaf_index
+            })
+            .collect();
+        slots.sort_unstable();
+        slots
+    }
+
+    #[test]
+    fn see_through_faces_stay_in_the_section_and_leave_the_bake_tree() {
+        let opaque = multi_face_geometry();
+        let (_, _, opaque_section) = build_bvh(&opaque).unwrap();
+        let mut geo = multi_face_geometry();
+        // Face 1: cell 0, bucket 0, indices 3..6.
+        geo.see_through = vec![false, true, false, false];
+        let (bvh, primitives, section) = build_bvh(&geo).unwrap();
+
+        assert_eq!(section.leaves, opaque_section.leaves, "every face draws");
+        assert!(unshadowed_slots(&opaque_section).is_empty());
+        let flagged: Vec<u32> = unshadowed_slots(&section)
+            .into_iter()
+            .map(|slot| section.leaves[slot as usize].index_offset)
+            .collect();
+        assert_eq!(flagged, [3]);
+
+        let mut held: Vec<u32> = primitives.iter().map(|prim| prim.index_offset).collect();
+        held.sort_unstable();
+        assert_eq!(held, [0, 6, 9]);
+        let leaf_count = bvh
+            .nodes
+            .iter()
+            .filter(|node| matches!(node, BvhNode::Leaf { .. }))
+            .count();
+        assert_eq!(leaf_count, 3, "the tree holds the occluders alone");
+    }
+
+    // A map of nothing but glass still draws, and a bake ray meets no tree.
+    #[test]
+    fn a_geometry_of_see_through_faces_alone_builds_an_empty_bake_tree() {
+        let mut geo = multi_face_geometry();
+        geo.see_through = vec![true; 4];
+        let (bvh, primitives, section) = build_bvh(&geo).unwrap();
+        assert_eq!(section.leaves.len(), 4);
+        assert_eq!(unshadowed_slots(&section), [0, 1, 2, 3]);
+        assert!(bvh.nodes.is_empty() && primitives.is_empty());
+        assert!(crate::ray_traversal::segment_clear(
+            &bvh,
+            &primitives,
+            &geo,
+            glam::Vec3::new(0.2, 0.2, -1.0),
+            glam::Vec3::new(0.2, 0.2, 1.0),
+        ));
+    }
+
     #[test]
     fn build_bvh_rejects_cell_id_at_or_above_limit() {
         let geo = make_geometry(
@@ -604,6 +700,7 @@ mod tests {
             texture_names: TextureNamesSection { names: Vec::new() },
             face_index_ranges: Vec::new(),
             face_ids: Vec::new(),
+            see_through: Vec::new(),
         };
         let (_, prims, section) = build_bvh(&geo).unwrap();
         assert!(prims.is_empty());

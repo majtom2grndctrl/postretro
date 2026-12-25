@@ -1,14 +1,13 @@
-//! Level seam lifecycle fixtures: seam records, a CPU host install that runs
-//! segment B's world install, the post-load passes, the seam install and the
-//! camera pose in production order, and seam activations through the stage.
+//! Level seam lifecycle fixtures: seam records, a CPU host install over the
+//! commit's renderer-free stages, and seam activations through the stage.
 //! See: context/lib/testing_guide.md §4 · context/lib/entity_model.md §7e
 
+use super::lifecycle_commit_run::StageRun;
 use super::lifecycle_test_fixtures::{
     catalog_map, drop_in_flight_load, level_world, script_ctx, test_app,
 };
-use super::lifecycle_world_handles::bind_installed_first_player;
 use super::*;
-use crate::session::level_streaming::settle::{ResourceSettle, SettleReport};
+use crate::startup::settle_hold::SettleHold;
 use glam::Quat;
 use postretro_entities::components::health::HealthComponent;
 use postretro_entities::data_descriptors::HealthDescriptor;
@@ -39,13 +38,6 @@ pub(super) const SOURCE_LANDMARK: Vec3 = Vec3::new(20.0, 0.0, 0.0);
 /// The destination seam's landmark, far from every start and turned.
 pub(super) const DESTINATION_LANDMARK: Vec3 = Vec3::new(-40.0, 2.0, 30.0);
 pub(super) const DESTINATION_YAW: f32 = std::f32::consts::FRAC_PI_2;
-
-/// What a settle check reports for a level that streams nothing: settled.
-const SETTLED: SettleReport = crate::streaming::request::PerResource([
-    ResourceSettle::NotStreamed,
-    ResourceSettle::NotStreamed,
-    ResourceSettle::NotStreamed,
-]);
 
 pub(super) fn box_brush(min: Vec3, max: Vec3) -> EnvironmentBrush {
     let mut planes = Vec::new();
@@ -160,7 +152,7 @@ pub(super) fn seam_app() -> App {
     app
 }
 
-fn load_entry(catalog_id: &str) -> InFlightLevelLoad {
+pub(crate) fn load_entry(catalog_id: &str) -> InFlightLevelLoad {
     InFlightLevelLoad {
         map_path: PathBuf::from(format!("content/dev/maps/{catalog_id}.prl")),
         content_root: PathBuf::from("content/dev"),
@@ -176,11 +168,9 @@ fn load_entry(catalog_id: &str) -> InFlightLevelLoad {
 }
 
 /// Install `world` as catalog level `catalog_id` on the host or in single
-/// player, through every renderer-free install stage in production order:
-/// identity, segment B (the host's pawn at its start, bound to seat 0), the
-/// post-load passes, the seam install, the hints, the camera pose, then
-/// Settling. A load in flight stands in for its own stages: its entry names
-/// the level.
+/// player, through every stage of the commit's list that needs no renderer, and
+/// enter Running with it. A load in flight stands in for its own stages: its
+/// entry names the level.
 pub(super) fn install(app: &mut App, catalog_id: &str, world: postretro_level_loader::LevelWorld) {
     let load = app
         .level_load
@@ -191,87 +181,10 @@ pub(super) fn install(app: &mut App, catalog_id: &str, world: postretro_level_lo
         drop_in_flight_load(app);
     }
     app.level_load = Some(load);
-    app.install_level_identity(&world);
-    app.collision_world =
-        crate::collision::CollisionWorld::from_level(&world).expect("fixture collision is valid");
-    app.level = Some(world);
-    let ctx = script_ctx(app);
-    let content_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev");
-    let products = {
-        let world = app.level.as_ref().unwrap();
-        let session = app.session.as_mut().unwrap();
-        let handles = WorldInstallHandles {
-            world,
-            script_ctx: &ctx,
-            command_diagnostics: Default::default(),
-            mover_auto_close_ms: crate::runtime_movers::ENGINE_AUTO_CLOSE_MS,
-            spawn_context: Default::default(),
-            content_root: &content_root,
-            active_level_tags: &[],
-            nav_graph: None,
-            fog_volume_bridge: &mut session.fog_volume_bridge,
-            emissive_volume_bridge: &mut session.emissive_volume_bridge,
-            trigger_volume_bridge: &mut session.trigger_volume_bridge,
-            classname_dispatch: &session.classname_dispatch,
-            script_runtime: &session.scripting.script_runtime,
-            sequence_registry: &session.scripting.sequence_registry,
-            reaction_registry: &session.scripting.reaction_registry,
-            system_registry: &session.scripting.system_registry,
-            modal_stack: &mut session.modal_stack,
-            progress_tracker: &mut session.progress_tracker,
-            crossing_detector: &mut session.crossing_detector,
-            slot_accumulator_bindings: &mut session.scripting.slot_accumulator_bindings,
-            system_reaction_ir_bindings: &session.scripting.system_reaction_ir_bindings,
-            impact_policy_runtime: &mut session.scripting.impact_policy_runtime,
-            mesh_clip_tables: &mut session.mesh_clip_tables,
-            hit_zone_store: &mut session.hit_zone_store,
-            occupancy_families: &mut session.occupancy_families,
-            trigger_pool_policy: crate::trigger_pools::TriggerPoolSeedPolicy::ArmAll,
-            suppress_host_replicated: false,
-            suppress_boot_pawn: false,
-            frontend_backdrop: app.backdrop_installed,
-            local_carried_loadout: session
-                .seat_table
-                .as_ref()
-                .and_then(|seats| seats.carried_state(Seat(0)))
-                .cloned(),
-            spawn_checkpoint: session.saves.spawn_checkpoint().map(str::to_owned),
-            spawn_checkpoint_seam: session.saves.spawn_checkpoint_is_seam(),
-        };
-        let mut first_player_placement = None;
-        let products = install_world_cpu(
-            handles,
-            &mut StartupTimings::new(),
-            |_models, _clips| crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide,
-            |first_player| {
-                first_player_placement = first_player.map(|spawned| spawned.placement);
-                if let Some(seats) = session.seat_table.as_mut() {
-                    bind_installed_first_player(
-                        seats,
-                        &mut ctx.registry.borrow_mut(),
-                        first_player,
-                    );
-                }
-            },
-        );
-        crate::respawn_placements::publish(
-            &ctx,
-            &products.spawn_points,
-            &ctx.data_registry.borrow().entities,
-            session.seat_table.as_ref(),
-            first_player_placement,
-        );
-        products
-    };
-    crate::runtime_teleporters::bind_loaded_teleporters(
-        &mut app.collision_world.teleporters,
-        &ctx.registry.borrow(),
-    );
-    let first_spawn = app.install_level_post_load_passes(&ctx, products);
-    let first_spawn = app.install_level_seams(first_spawn);
-    app.send_install_spawn_pose_hints();
-    app.install_level_camera_pose(first_spawn);
-    app.enter_installed_level_settling();
+    StageRun::without_renderer(app, world)
+        .settled_by(SettleHold::new(Instant::now()))
+        .run_all(app);
+    assert_eq!(app.boot_state, BootState::Running);
 }
 
 /// Drain the queued level request, then install the load it began from
@@ -284,14 +197,6 @@ pub(super) fn drain_and_install(app: &mut App, world: postretro_level_loader::Le
         .and_then(|load| load.entry.catalog_id.clone())
         .expect("the drain began a catalog load");
     install(app, &catalog_id, world);
-}
-
-/// A settled check and the reveal edge: Settling ends at Running.
-pub(super) fn reveal(app: &mut App) {
-    assert_eq!(app.boot_state, BootState::Settling);
-    app.advance_settle(SETTLED, Instant::now());
-    assert!(app.reveal_if_released(), "a settled level reveals");
-    assert_eq!(app.boot_state, BootState::Running);
 }
 
 /// The local player's pawn.
@@ -421,6 +326,18 @@ pub(super) fn request_seam(app: &mut App, target: &str, seam: &str) {
         catalog_id: target.into(),
         seam: seam.into(),
     });
+}
+
+/// `world` with a door mover whose wall stands through `at` at its first
+/// waypoint, and through `opens_to` once it opened: closed at spawn state on
+/// `at`, open on `opens_to`.
+pub(super) fn door_from(
+    mut world: postretro_level_loader::LevelWorld,
+    at: Vec3,
+    opens_to: Vec3,
+) -> postretro_level_loader::LevelWorld {
+    world.kinematic_geometry = crate::runtime_movers::spawn_state_tests::door(at, opens_to);
+    world
 }
 
 /// `world` with a wall standing through `point`: a capsule there does not fit.

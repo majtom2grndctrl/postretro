@@ -9,7 +9,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::rc::Rc;
 use std::sync::{Mutex, OnceLock};
 
@@ -65,7 +65,7 @@ pub(super) fn workspace() -> PathBuf {
 /// does, and load the PRL the engine would load from its own copy in `out`.
 ///
 /// The compiler pipeline lives in the `prl-build` binary, not the library, so each
-/// compile is a nested `cargo run`. One compile per map per test process: tests
+/// compile runs that binary. One compile per map per test process: tests
 /// running in parallel would otherwise contend on cargo's build lock and rebuild
 /// the same map. Each test still writes and loads its own PRL, since a loaded
 /// level may keep its file open for streaming.
@@ -93,37 +93,43 @@ fn run_prl_build(map: &str) -> Vec<u8> {
 /// Compile `source` with the real `prl-build`, cold, with `extra` arguments
 /// after the defaults, and return the PRL bytes.
 pub(crate) fn run_prl_build_on(source: &Path, extra: &[&str]) -> Vec<u8> {
+    run_prl_build_reporting(source, extra).0
+}
+
+/// [`run_prl_build_on`], with what the compiler printed on stdout: its summary,
+/// warnings counted and listed.
+pub(super) fn run_prl_build_reporting(source: &Path, extra: &[&str]) -> (Vec<u8>, String) {
     let out = tempfile::tempdir().unwrap();
     let map = source.file_stem().unwrap().to_string_lossy();
     let prl = out.path().join(format!("{map}.prl"));
-    let output = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-        .args([
-            "run",
-            "--quiet",
-            "-p",
-            "postretro-level-compiler",
-            "--bin",
-            "prl-build",
-            "--",
-        ])
-        .arg(source)
-        .arg("-o")
-        .arg(&prl)
-        .arg("--no-tui")
-        .arg("--no-cache")
-        .arg("--baked-root")
-        .arg(out.path().join("baked"))
-        .args(extra)
-        .current_dir(workspace())
-        .output()
-        .expect("launch prl-build");
+    let output = prl_build(source, &prl, extra);
     assert!(
         output.status.success(),
         "`{map}` failed to compile\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr),
     );
-    std::fs::read(&prl).expect("read the compiled PRL")
+    (
+        std::fs::read(&prl).expect("read the compiled PRL"),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+    )
+}
+
+/// Run the real `prl-build` on `source`, cold, writing `prl`, whether or not
+/// the map compiles.
+pub(super) fn prl_build(source: &Path, prl: &Path, extra: &[&str]) -> Output {
+    Command::new(postretro_test_built_binary::built_binary("prl-build"))
+        .arg(source)
+        .arg("-o")
+        .arg(prl)
+        .arg("--no-tui")
+        .arg("--no-cache")
+        .arg("--baked-root")
+        .arg(prl.with_file_name("baked"))
+        .args(extra)
+        .current_dir(workspace())
+        .output()
+        .expect("launch prl-build")
 }
 
 /// Keys sorted; values untouched, so an explicit `null` is a divergence. The
@@ -200,12 +206,13 @@ impl Level {
         let nav_graph = crate::startup::lifecycle::install_world_gravity_and_nav(&world, &ctx);
         let products = {
             let session = app.session.as_mut().unwrap();
-            session.light_bridge.populate_from_level(
+            app.presentation.light_bridge.populate_from_level(
                 &world.lights,
                 &mut ctx.registry.borrow_mut(),
                 0,
             );
             let handles = WorldInstallHandles {
+                npc_volumes: Default::default(),
                 world: &world,
                 script_ctx: &ctx,
                 command_diagnostics: session.scripting.command_diagnostics.clone(),
@@ -214,8 +221,9 @@ impl Level {
                 content_root: &content_root,
                 active_level_tags: &[],
                 nav_graph: nav_graph.as_ref(),
-                fog_volume_bridge: &mut session.fog_volume_bridge,
-                emissive_volume_bridge: &mut session.emissive_volume_bridge,
+                light_bridge: &app.presentation.light_bridge,
+                fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
+                emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
                 trigger_volume_bridge: &mut session.trigger_volume_bridge,
                 classname_dispatch: &session.classname_dispatch,
                 script_runtime: &session.scripting.script_runtime,
@@ -235,28 +243,24 @@ impl Level {
                 suppress_host_replicated: false,
                 suppress_boot_pawn: false,
                 frontend_backdrop: false,
-                local_carried_loadout: None,
+                seat_table: None,
                 spawn_checkpoint: None,
                 spawn_checkpoint_seam: false,
             };
-            install_world_cpu(
-                handles,
-                &mut StartupTimings::new(),
-                |_models, _clips| {
-                    crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
-                },
-                |_first_player| {},
-            )
+            install_world_cpu(handles, &mut StartupTimings::new(), |_models, _clips| {
+                crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
+            })
         };
         // The windowed install's post-install wiring (`lifecycle.rs`).
-        app.collision_world =
-            crate::collision::CollisionWorld::from_level(&world).expect("static collision builds");
+        let collision =
+            crate::level_load::LevelCollision::from_level(&world).expect("static collision builds");
+        app.collision_world = collision.static_world;
+        app.kinematic_mover_colliders = collision.movers;
         crate::runtime_teleporters::bind_loaded_teleporters(
             &mut app.collision_world.teleporters,
             &ctx.registry.borrow(),
         );
         app.rebuild_active_system_reaction_bindings();
-        app.kinematic_mover_colliders = products.mover_colliders;
         app.kinematic_mover_tick_states = products.mover_tick_states;
         app.trigger_bindings = products.trigger_bindings;
         app.teleporter_bindings = products.teleporter_bindings;

@@ -7,14 +7,18 @@ use postretro_visibility::VisibleCells;
 
 use super::super::sh_async_workers::ShWorkerResult;
 use super::ShStreamingSession;
-use crate::sh_streaming::controller::{SyncReadResult, WorkerTargets};
+use crate::sh_streaming::controller::{OfferedShDrain, SyncReadResult, WorkerTargets};
 use crate::streaming::cell_demand::DemandFrame;
+#[cfg(test)]
+use crate::streaming::load::LoadRank;
+#[cfg(test)]
 use crate::streaming::shared_drain::SharedDrain;
+use crate::streaming::shared_drain::{LoadOffers, LoadShare};
 
-/// SH's half-built batch between the two halves of a level-scope drain.
+/// SH's offers between the two halves of a level-scope drain.
 #[derive(Debug)]
 pub(in crate::session) struct PendingShDrain {
-    batch: ShDrainBatch,
+    offered: OfferedShDrain,
     /// Take and submit new read requests after admission (async mode with
     /// workers running).
     submit_requests: bool,
@@ -24,7 +28,7 @@ impl ShStreamingSession {
     /// The frame thread only drains completed ownership transfers and queues
     /// work. Positional I/O, hash verification and decode stay on workers.
     /// A test shim: SH as the drain's only resource, over its own issuer.
-    /// Production runs the same halves through `LevelStreaming::prepare_drains`,
+    /// Production runs the same halves through `SessionStreaming::prepare_drains`,
     /// which its own SH-only test covers.
     #[cfg(test)]
     pub(super) fn prepare_async_batch(
@@ -34,10 +38,14 @@ impl ShStreamingSession {
         monotonic_seconds: f64,
     ) -> Result<ShDrainBatch> {
         let mut drain = SharedDrain::default();
-        let pending =
-            self.begin_async_drain(visible_cells, reach, monotonic_seconds, &mut drain)?;
+        let pending = self.begin_async_drain(
+            visible_cells,
+            reach,
+            monotonic_seconds,
+            &mut drain.offers(LoadRank::Running),
+        )?;
         drain.admit()?;
-        self.finish_drain(pending, &drain)
+        self.finish_drain(pending, drain.share(LoadRank::Running))
     }
 
     /// First half of this frame's drain in the loaded mode: target update,
@@ -55,7 +63,7 @@ impl ShStreamingSession {
         reach: Option<DemandFrame<'_>>,
         settling: bool,
         monotonic_seconds: f64,
-        drain: &mut SharedDrain,
+        drain: &mut LoadOffers<'_>,
     ) -> Result<PendingShDrain> {
         self.set_full_demand(settling);
         match self.mode {
@@ -63,7 +71,7 @@ impl ShStreamingSession {
                 self.update_targets(visible_cells, reach, monotonic_seconds)?;
                 while matches!(self.read_one_sync()?, SyncReadResult::Prepared(_)) {}
                 Ok(PendingShDrain {
-                    batch: self.controller.begin_drain(false, drain)?,
+                    offered: self.controller.begin_drain(false, drain)?,
                     submit_requests: false,
                 })
             }
@@ -79,15 +87,14 @@ impl ShStreamingSession {
         visible_cells: &VisibleCells,
         reach: Option<DemandFrame<'_>>,
         monotonic_seconds: f64,
-        drain: &mut SharedDrain,
+        drain: &mut LoadOffers<'_>,
     ) -> Result<PendingShDrain> {
         self.update_targets(visible_cells, reach, monotonic_seconds)?;
         let Some(workers) = self.workers.as_ref() else {
-            // A prior generation may still be finishing an uncancellable OS
-            // read. Publish target deltas and miss fallback without waiting;
-            // the level-scope owner starts this generation's workers after join.
+            // Before its owner opens its reads: targets and the miss fallback
+            // still publish.
             return Ok(PendingShDrain {
-                batch: self.controller.begin_drain(true, drain)?,
+                offered: self.controller.begin_drain(true, drain)?,
                 submit_requests: false,
             });
         };
@@ -104,7 +111,10 @@ impl ShStreamingSession {
             self.controller.target_classes().collect::<Vec<_>>(),
             "the workers' table holds exactly this frame's targets"
         );
-        while let Some(completion) = workers.try_completion().map_err(anyhow::Error::msg)? {
+        workers
+            .check()
+            .map_err(|error| anyhow::anyhow!("[SH streaming] {error}"))?;
+        while let Some(completion) = workers.try_completion() {
             if !self
                 .controller
                 .matches_completion_identity(completion.request)
@@ -142,33 +152,48 @@ impl ShStreamingSession {
         }
         // Requests are taken only after the drain, in `finish_drain`.
         Ok(PendingShDrain {
-            batch: self.controller.begin_drain(true, drain)?,
+            offered: self.controller.begin_drain(true, drain)?,
             submit_requests: true,
         })
     }
 
-    /// Second half: SH's admitted clusters join the batch; then, with workers
+    /// Second half: the batch, with SH's admitted clusters; then, with workers
     /// running, new requests are taken and submitted.
     pub(in crate::session) fn finish_drain(
         &mut self,
         pending: PendingShDrain,
-        drain: &SharedDrain,
+        drain: LoadShare<'_>,
     ) -> Result<ShDrainBatch> {
-        let PendingShDrain {
-            mut batch,
-            submit_requests,
-        } = pending;
-        self.controller.finish_drain(&mut batch, drain)?;
-        if submit_requests {
+        let batch = self.controller.finish_drain(pending.offered, drain)?;
+        self.submit_requests(pending.submit_requests)?;
+        Ok(batch)
+    }
+
+    /// In place of [`Self::finish_drain`] on a frame whose SH drain does not
+    /// run: no batch, and the admitted clusters wait for the next drain that
+    /// does. Reads go on.
+    pub(in crate::session) fn park_drain(
+        &mut self,
+        pending: PendingShDrain,
+        drain: LoadShare<'_>,
+    ) -> Result<()> {
+        self.controller.park_drain(drain)?;
+        self.submit_requests(pending.submit_requests)
+    }
+
+    fn submit_requests(&mut self, submit: bool) -> Result<()> {
+        if submit {
             let requests = self.controller.take_requests()?;
             let workers = self
                 .workers
                 .as_ref()
                 .expect("async workers were present when the drain began");
             for request in requests {
-                workers.submit(request).map_err(anyhow::Error::msg)?;
+                workers
+                    .submit(request)
+                    .map_err(|error| anyhow::anyhow!("[SH streaming] {error}"))?;
             }
         }
-        Ok(batch)
+        Ok(())
     }
 }

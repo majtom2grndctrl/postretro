@@ -2,7 +2,6 @@
 // See: context/lib/rendering_pipeline.md §7.8
 
 use super::*;
-use postretro_level_loader::ShDrainBatch;
 
 impl Renderer {
     /// Plain adapter identity retained for a capture measurement report.
@@ -48,8 +47,8 @@ impl Renderer {
     /// Submit one prepared static capture scene and wait until the GPU has
     /// completed it. This deliberately records no PNG/readback copy; callers
     /// use it for warmup and sample work, then use `capture_frame_indirect`
-    /// once to produce the inspectable PNG. The SH drain outcome remains
-    /// available even if the later capture recording or readback fails.
+    /// once to produce the inspectable PNG. Drain the level's streamed SH
+    /// first.
     #[allow(clippy::too_many_arguments)]
     pub fn capture_measurement_frame_indirect(
         &mut self,
@@ -66,22 +65,14 @@ impl Renderer {
         animation_time_seconds: f32,
         clear_color: ClearColor,
         render_world: bool,
-        sh_drain_batch: ShDrainBatch,
-    ) -> std::result::Result<
-        ShDrainFrameResult<Option<CaptureGpuTimingWindow>>,
-        ShResidencyDrainError,
-    > {
+    ) -> FrameResult<Option<CaptureGpuTimingWindow>> {
         // Capture reports the renderer's CPU stages but no submit: its submit
         // blocks on the device, which is not CPU recording cost.
-        self.cpu_frame.clear();
+        self.begin_cpu_frame();
         self.commit_native_capture_extents();
-        let cpu = std::rc::Rc::clone(&self.cpu_frame);
-        let drain_scope = cpu.scope(super::cpu_stages::RenderStage::ShDrain);
-        self.land_sh_synchronously();
-        let outcome = self.drain_sh_residency(sh_drain_batch)?;
-        drop(drain_scope);
         let mut compose_submitted = false;
         let frame = (|| -> Result<Option<CaptureGpuTimingWindow>> {
+            self.write_mover_depth_tiles()?;
             self.update_per_frame_uniforms(view_proj, camera_position, animation_time_seconds);
 
             let mut encoder = self
@@ -109,6 +100,7 @@ impl Renderer {
                 } else {
                     FrameScene::Empty
                 },
+                FirstPersonPass::Omit,
             )?;
 
             if self.capture_gpu_timing_state == CaptureGpuTimingState::Active
@@ -122,12 +114,12 @@ impl Renderer {
         if frame.is_ok() {
             self.queue.complete_frame();
         }
-        Ok(ShDrainFrameResult {
-            outcome,
+        FrameResult {
             compose_submitted,
+            sh_withdrawn: std::mem::take(&mut self.sh_withdrawn),
             frame,
             acquire_nanos: None,
-        })
+        }
     }
 
     fn complete_capture_measurement_submission(
@@ -173,8 +165,9 @@ impl Renderer {
     /// Render the world scene into the renderer-owned pre-resolve target and
     /// return tight RGBA8 pixels. The supplied camera updates both culling and
     /// forward-pass uniforms at the fixed capture time. This path has no UI,
-    /// debug overlay, resolve, swapchain acquisition, or present step. The SH
-    /// drain outcome remains available if later capture work fails.
+    /// debug overlay, resolve, swapchain acquisition, or present step, and
+    /// draws viewmodel instances only when `first_person` asks for them. Drain
+    /// the level's streamed SH first.
     #[allow(clippy::too_many_arguments)]
     pub fn capture_frame_indirect(
         &mut self,
@@ -191,15 +184,14 @@ impl Renderer {
         animation_time_seconds: f32,
         clear_color: ClearColor,
         render_world: bool,
-        sh_drain_batch: ShDrainBatch,
-    ) -> std::result::Result<ShDrainFrameResult<Vec<u8>>, ShResidencyDrainError> {
-        // The PNG frame is never folded into a CPU window, so its drain goes
-        // untimed; clearing keeps a prior sample's stages from reading as its.
-        self.cpu_frame.clear();
+        first_person: FirstPersonPass,
+    ) -> FrameResult<Vec<u8>> {
+        // The PNG frame is never folded into a CPU window; beginning one keeps
+        // a prior sample's stages from reading as its.
+        self.begin_cpu_frame();
         self.commit_native_capture_extents();
-        self.land_sh_synchronously();
-        let outcome = self.drain_sh_residency(sh_drain_batch)?;
         let frame = (|| -> Result<(Vec<u8>, bool)> {
+            self.write_mover_depth_tiles()?;
             self.update_per_frame_uniforms(view_proj, camera_position, animation_time_seconds);
 
             let mut encoder = self
@@ -227,6 +219,7 @@ impl Renderer {
                 } else {
                     FrameScene::Empty
                 },
+                first_person,
             )?;
 
             let capture_extent = self.render_extents().surface;
@@ -262,12 +255,12 @@ impl Renderer {
         if frame.is_ok() {
             self.queue.complete_frame();
         }
-        Ok(ShDrainFrameResult {
-            outcome,
+        FrameResult {
             compose_submitted,
+            sh_withdrawn: std::mem::take(&mut self.sh_withdrawn),
             frame,
             acquire_nanos: None,
-        })
+        }
     }
 }
 
@@ -292,7 +285,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn capture_entries_drain_once_before_scene_composition() {
+    fn capture_entries_write_the_mover_depth_tiles_once_before_scene_composition() {
         let source = include_str!("renderer_capture.rs");
         let measurement = source
             .find("pub fn capture_measurement_frame_indirect(")
@@ -308,22 +301,22 @@ mod tests {
         let png_body = &source[png..png_end];
 
         for body in [measurement_body, png_body] {
-            let drain = body
-                .find("self.drain_sh_residency(sh_drain_batch)")
-                .expect("capture entry must accept its drain batch");
+            let write = body
+                .find("self.write_mover_depth_tiles()?")
+                .expect("capture entry must write the mover depth tiles");
             let scene = body
                 .find("self.record_scene_passes(")
                 .expect("capture entry must record scene passes");
             assert_eq!(
-                body.matches("self.drain_sh_residency(sh_drain_batch)")
-                    .count(),
+                body.matches("write_mover_depth_tiles(").count(),
                 1,
-                "each capture entry has exactly one renderer admission point"
+                "the mover depth tiles are written once a frame"
             );
             assert!(
-                drain < scene,
-                "draining must precede capture scene composition"
+                write < scene,
+                "the write must precede capture scene composition"
             );
+            assert!(!body.contains("drain_sh_residency("), "no frame drains");
         }
     }
 

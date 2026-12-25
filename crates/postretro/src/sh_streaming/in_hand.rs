@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::streaming::drain_budget::{DrainItem, DrainRank};
-use crate::streaming::shared_drain::SharedDrain;
+use crate::streaming::shared_drain::LoadOffers;
 
 /// The most SH payload bytes in hand: placed and unlanded, with every
 /// cluster the hand-off carries, riders and offers alike. A cluster larger
@@ -212,7 +212,7 @@ impl ShResidencyController {
     /// stream. Returns whether a mandatory cluster was held back only by an
     /// optional rider whose placement is open
     /// (`ShDrainBatch::mandatory_cap_held`).
-    pub(super) fn offer_ready(&mut self, drain: &mut SharedDrain) -> bool {
+    pub(super) fn offer_ready(&mut self, drain: &mut LoadOffers<'_>) -> bool {
         for &cluster_id in self.ready.keys() {
             let state = &mut self.states[cluster_id as usize];
             if state.growth_charged {

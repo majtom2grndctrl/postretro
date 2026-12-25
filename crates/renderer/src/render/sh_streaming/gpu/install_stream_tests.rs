@@ -147,7 +147,7 @@ fn an_install_into_a_range_whose_zeroing_is_out_is_placed_that_drain() {
     f.state.set_landing_bound(WIDE);
     f.state.set_landing_policy(LandingPolicy::Synchronous);
     let thread = StreamThread::spawn(device.clone()).expect("spawn the stream thread");
-    f.state.attach_stream(&thread);
+    f.state.attach_stream(&thread, &Default::default());
     let mut rig = Rig {
         f,
         thread,

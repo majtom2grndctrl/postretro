@@ -80,8 +80,8 @@ export function fire(reaction: Reaction<{}> | string): SequenceStep[] {
  * reference it, so it must not vary across runs.
  *
  * NOTE: the auto-id is run-stable within a runtime but NOT identical across
- * TS and Luau — each uses a different stable-stringify implementation. Do not
- * assume cross-runtime id parity; use an explicit `name` when the id must
+ * TS and Luau: the Luau one hashes a prefix too, so that the two never meet for
+ * one body. Do not assume cross-runtime id parity; use an explicit `name` when the id must
  * match across both runtimes.
  */
 function autoReactionId(descriptor: ManifestReactionBody<any>): string {
@@ -204,9 +204,11 @@ function lowerBody(body: ReactionBody<any>): ManifestReactionBody<any> {
  * is not a step throws. Any other body, a misspelled key or an empty object
  * `{}` included, passes through, and the level load skips that one reaction
  * with a warning. `name` is optional; when omitted a deterministic, run-stable
- * id is derived from the lowered body. An explicit `name` wins over a body's
- * own. Use explicit names when TS and Luau scripts must agree. The returned
- * handle can be passed to `Button.onPress` or crossing `fire` entries.
+ * id is derived from the lowered body. Unnamed reactions with the same body are
+ * one reaction, which runs once each time it fires; name them to have each run.
+ * An explicit `name` wins over a body's own. Use explicit names when TS and
+ * Luau scripts must agree. The returned handle can be passed to
+ * `Button.onPress` or crossing `fire` entries.
  *
  * @param name Stable event/reaction name consumed by dispatch. Optional.
  * @param descriptor Reaction body data consumed later by Rust.
@@ -253,12 +255,20 @@ export function defineReaction(
   const tracedBody = lowerBody(typeof authored === "function"
     ? authored(DISPATCH_PARAMS)
     : authored as ReactionBody<any>);
-  const name = typeof nameOrBody === "string" ? nameOrBody : autoReactionId(tracedBody);
-  // `name` stays the first key, and wins over a body's own: a handle passed as
-  // a body registers under the name given here, as in Luau.
+  // A handle passed as a body gives up its name and its mark: it registers
+  // under the name given here, or under the one its body alone derives.
   const fields: Record<string, unknown> = { ...tracedBody };
   delete fields.name;
-  return { name, ...fields } as Reaction<any>;
+  delete fields.derivedName;
+  if (typeof nameOrBody === "string") {
+    return { name: nameOrBody, ...fields } as Reaction<any>;
+  }
+  // `derivedName` marks an unnamed reaction, so the engine can run equal ones
+  // as one. Private: the public types leave it out.
+  const derivedName = autoReactionId(
+    (tracedBody !== null && typeof tracedBody === "object" ? fields : tracedBody) as ManifestReactionBody<any>,
+  );
+  return { name: derivedName, derivedName, ...fields } as Reaction<any>;
 }
 
 /** Stamp a shared map-tag scope onto each reaction in a plain list. `tags` are matched against `ModMapEntry.tags`; omit scoping for every level. */

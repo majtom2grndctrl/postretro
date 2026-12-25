@@ -32,8 +32,8 @@ pub(super) struct RecordHeader {
     /// The play drain cap in force at the latest written row, hold rows
     /// included; production before the first row.
     pub(super) cap: CapReport,
-    /// How Settling ended: `settled` or `timed_out`; `null` when the run
-    /// ended before Settling did.
+    /// How the level's settle ended: `settled` or `timed_out`; `null` when the run
+    /// ended before its level committed.
     pub(super) settle: Option<&'static str>,
     /// `complete` or `aborted`; `null` only in a record never written.
     pub(super) outcome: Option<&'static str>,
@@ -58,7 +58,7 @@ pub(super) struct RecordHeader {
 }
 
 /// The pawn under playback: placed where the session put it, its gameplay
-/// input suspended from Settling to the run's end, while the sim ticks on.
+/// input suspended from the commit to the run's end, while the sim ticks on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub(crate) struct PawnHold {
     /// `spawn`, or `start_pose` when install's `--start-pose` moved it.
@@ -291,7 +291,7 @@ pub(crate) struct LifeStateEntry {
     /// The first row written from the frame that saw it on: that frame's
     /// own, or the next one when that frame wrote none. `null` when the run
     /// ended before another row, or when the change came before the first
-    /// row (during Settling): the span before the first row names it, and
+    /// row (during the settle): the span before the first row names it, and
     /// no route row does.
     pub(super) frame: Option<u64>,
     /// What changed, by name: `pawn` (another pawn followed, or none),

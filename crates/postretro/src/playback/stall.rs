@@ -51,7 +51,7 @@ impl StallWatch {
         self.deadline
     }
 
-    /// A frame of any kind presented: splash, loading, Settling, frontend or
+    /// A frame of any kind presented: splash, loading, settling, frontend or
     /// the first-launch panel.
     pub(crate) fn note_present(&mut self) {
         self.presented_any = true;

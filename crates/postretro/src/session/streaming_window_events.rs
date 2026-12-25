@@ -37,7 +37,8 @@ pub(crate) fn next_streaming_session() -> u64 {
 /// its field-wise window delta. Counters only rise; a `signed` group's
 /// fields can also fall (SH's miss buckets: an episode moving into the
 /// wait's bucket leaves the one it was first counted in), so their delta is
-/// signed and window deltas sum to the totals.
+/// signed and window deltas sum to the totals, less what a load beside a
+/// running level counted before its commit.
 macro_rules! counters {
     (
         $name:ident, $live:ty, { $($field:ident: $pick:expr),* $(,)? }

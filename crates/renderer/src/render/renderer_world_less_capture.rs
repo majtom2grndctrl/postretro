@@ -13,14 +13,14 @@ impl Renderer {
     ///
     /// Offscreen renderers only. Unlike `capture_frame_indirect` this keeps
     /// the UI and the resolve, so it shows what a player sees on a world-less
-    /// frame; it admits no SH drain, since a world-less frame streams nothing.
+    /// frame.
     pub fn capture_world_less_frame(
         &mut self,
         font_system: &mut postretro_ui::text::FontSystem,
         clear_color: ClearColor,
         now_seconds: f64,
     ) -> Result<Vec<u8>> {
-        self.cpu_frame.clear();
+        self.begin_cpu_frame();
         self.commit_native_capture_extents();
         let extent = self.render_extents().surface;
         let (width, height) = (extent.width, extent.height);
@@ -70,6 +70,7 @@ impl Renderer {
             now_seconds,
             clear_color,
             FrameScene::Empty,
+            FirstPersonPass::Record,
         )?;
         self.queue.submit(std::iter::once(encoder.finish()));
         self.queue.assert_empty("world-less capture submit");

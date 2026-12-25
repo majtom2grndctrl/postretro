@@ -67,6 +67,18 @@ const _: fn() = || {
     assert_send_sync::<LevelPrepInputs>();
 };
 
+/// The descriptors the next level install will spawn from: a staged reload's
+/// deferred presentation snapshot when one is pending (the install promotes it
+/// before its model sweep), else the committed registry's (pin P9).
+pub(crate) fn next_install_descriptors<'a>(
+    runtime: &'a postretro_scripting_core::runtime::ScriptRuntime,
+    registry: &'a postretro_entities::DataRegistry,
+) -> &'a [postretro_entities::EntityTypeDescriptor] {
+    runtime
+        .deferred_mesh_descriptors()
+        .unwrap_or(&registry.entities)
+}
+
 impl App {
     /// Capture one load's prep inputs at dispatch. `None` before the
     /// renderer or the session exists: prep plans against the device's
@@ -94,19 +106,10 @@ impl App {
                 reflection_quality: options.reflection_quality,
             },
             audio_enabled: session.audio.is_some(),
-            // The descriptors this load's install will spawn from: a staged
-            // reload's deferred presentation snapshot when one is pending
-            // (the install promotes it before its model sweep), else the
-            // committed registry's (pin P9).
             models: {
                 let registry = session.scripting.script_ctx.data_registry.borrow();
-                let descriptors = session
-                    .scripting
-                    .script_runtime
-                    .deferred_mesh_descriptors()
-                    .unwrap_or(&registry.entities);
                 ModelPredictionInputs::capture(
-                    descriptors,
+                    next_install_descriptors(&session.scripting.script_runtime, &registry),
                     &session.classname_dispatch,
                     self.is_connected_client(),
                 )

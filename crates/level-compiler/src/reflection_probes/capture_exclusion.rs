@@ -147,7 +147,7 @@ impl ReflectorPlane {
                             .dot(normal)
                     })
                     .sum();
-                (!indices.is_empty()).then(|| sum / indices.len() as f64)
+                (!indices.is_empty()).then_some(sum / indices.len() as f64)
             })
             .max_by(f64::total_cmp)
             .map(|height| Self { normal, height })
@@ -203,12 +203,16 @@ impl<'a> ProbeExclusion<'a> {
             )
         };
         // One pass over the hulls per probe; every contact scan after it is
-        // bounded by the brushes near the box.
+        // bounded by the brushes near the box. A see-through brush is as
+        // absent as a deleted one: no contact.
         let near: Vec<u32> = if excluded.is_empty() {
             Vec::new()
         } else {
             (0..brushes.volumes.len() as u32)
-                .filter(|&brush| projection_box.touches(&brushes.volumes[brush as usize].aabb))
+                .filter(|&brush| {
+                    projection_box.touches(&brushes.volumes[brush as usize].aabb)
+                        && !brushes.see_through[brush as usize]
+                })
                 .collect()
         };
         let mut touching: Vec<(Vec<u32>, Vec<usize>)> = Vec::with_capacity(excluded.len());

@@ -5,13 +5,14 @@
 //! exactly as `sdk-dist` does, copies it to a temp directory with no repository
 //! above it, makes an external game project there by following the bundle's own
 //! docs, bakes its fixture level with the bundle's `bin/prl-build` and boots it
-//! headless through `bin/postretro run --headless`, then runs the bundle's
-//! `bin/postretro dist` in it. A pass proves a game developer holding only a
-//! bundle can build, run and ship a level.
+//! headless through `bin/postretro run --headless`, captures it from a scripted
+//! run, then runs the bundle's `bin/postretro dist` in it. A pass proves a game
+//! developer holding only a bundle can build, run, capture and ship a level.
 //!
-//! The headless run is the only engine boot. It opens no window and needs no
-//! GPU, so it runs on CI runners that have no adapter; capture needs one, and
-//! camera-route playback, the one windowed run that exits on its own, waits
+//! No engine boot opens a window. The headless run needs no GPU, so it runs on
+//! CI runners that have no adapter; the capture run needs one, and is skipped
+//! aloud without it unless `POSTRETRO_REQUIRE_GPU` is set. Camera-route
+//! playback, the one windowed run that exits on its own, stays out: it waits
 //! behind the first-launch accessibility panel of an app name that has never
 //! launched.
 //!
@@ -26,10 +27,12 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use crate::dist::{self, binary_name};
 use crate::{run_checked, workspace_root};
 
+mod capture;
 mod headless;
 mod project;
 mod verify;
 
+use capture::CaptureOutcome;
 use verify::{ExpectedPayload, verify_payload};
 
 /// The SDK bundle's fixed name under the workspace's `dist/`: the tool's
@@ -41,6 +44,9 @@ const TOOL_STEM: &str = "postretro";
 /// The level compiler in a bundle's `bin/`; the tool's `Helper::PrlBuild`
 /// stem, pinned by a test below.
 const PRL_BUILD_STEM: &str = "prl-build";
+/// The engine a payload gets, in a bundle's `bin/`; the tool's
+/// `RELEASE_ENGINE_STEM`, pinned by a test below.
+const RELEASE_ENGINE_STEM: &str = "postretro-engine-release";
 
 pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
     if let Some(extra) = args.first() {
@@ -51,7 +57,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
     }
     let started = Instant::now();
 
-    println!("sdk-check 1/6: build the SDK bundle (sdk-dist)");
+    println!("sdk-check 1/7: build the SDK bundle (sdk-dist)");
     let code = dist::sdk_dist(Vec::new())?;
     if code != 0 {
         return Err(format!("sdk-check: sdk-dist exited with {code}"));
@@ -98,13 +104,13 @@ fn bundle_command(program: &Path, project_root: &Path) -> Command {
     command
 }
 
-/// Steps 2 through 6, all inside `scratch`, which the caller keeps on failure.
+/// Steps 2 through 7, all inside `scratch`, which the caller keeps on failure.
 fn check_outside_repository(bundle: &Path, scratch: &Path) -> Result<(), String> {
-    println!("sdk-check 2/6: copy the bundle to {}", scratch.display());
+    println!("sdk-check 2/7: copy the bundle to {}", scratch.display());
     let installed = scratch.join(SDK_BUNDLE_NAME);
     copy_tree(bundle, &installed)?;
 
-    println!("sdk-check 3/6: create an external project from the bundle's starter");
+    println!("sdk-check 3/7: create an external project from the bundle's starter");
     let project_root = scratch.join(project::PACKAGE);
     project::create(&installed, &project_root)?;
     project::check_agent_guides(&installed, &project_root)?;
@@ -116,7 +122,7 @@ fn check_outside_repository(bundle: &Path, scratch: &Path) -> Result<(), String>
     project::check_editor_types(&project_root)?;
 
     println!(
-        "sdk-check 4/6: bake the fixture level with bin/prl-build and boot it with \
+        "sdk-check 4/7: bake the fixture level with bin/prl-build and boot it with \
          bin/postretro run --headless"
     );
     let prl_build = installed.join("bin").join(binary_name(PRL_BUILD_STEM));
@@ -127,13 +133,26 @@ fn check_outside_repository(bundle: &Path, scratch: &Path) -> Result<(), String>
         report.entities, report.player
     );
 
-    println!("sdk-check 5/6: bin/postretro dist in the project");
+    println!(
+        "sdk-check 5/7: capture the fixture level from a scripted run, which the release engine \
+         must refuse"
+    );
+    let release_engine = installed.join("bin").join(binary_name(RELEASE_ENGINE_STEM));
+    match capture::check(&tool, &release_engine, &project_root)? {
+        CaptureOutcome::Captured => println!("  capture run passed: PNGs and dump written"),
+        CaptureOutcome::SkippedWithoutAdapter => println!(
+            "  capture run SKIPPED: no GPU adapter; set POSTRETRO_REQUIRE_GPU to fail instead. \
+             The release engine's refusal passed"
+        ),
+    }
+
+    println!("sdk-check 6/7: bin/postretro dist in the project");
     run_checked(
         &mut bundle_tool(&tool, &project_root, "dist"),
         "sdk-check: bundle postretro dist",
     )?;
 
-    println!("sdk-check 6/6: verify the payload");
+    println!("sdk-check 7/7: verify the payload");
     let payload = project_root.join("dist").join(project::PACKAGE);
     verify_payload(
         &payload,
@@ -237,6 +256,9 @@ mod tests {
         )));
         assert!(binaries.contains(&format!(
             "pub(crate) const TOOL_STEM: &str = \"{TOOL_STEM}\";"
+        )));
+        assert!(binaries.contains(&format!(
+            "pub(crate) const RELEASE_ENGINE_STEM: &str = \"{RELEASE_ENGINE_STEM}\";"
         )));
         assert!(binaries.contains(&format!("Self::PrlBuild => &[\"{PRL_BUILD_STEM}\"],")));
         assert!(

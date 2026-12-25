@@ -133,6 +133,7 @@ impl Scene {
                 })
                 .collect(),
             face_ids: Vec::new(),
+            see_through: Vec::new(),
         };
         let (bvh, primitives, _) = build_bvh(&geometry).expect("fixture BVH");
         World {

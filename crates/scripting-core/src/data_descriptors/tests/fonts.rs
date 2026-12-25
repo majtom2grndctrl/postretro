@@ -333,6 +333,22 @@ fn drain_theme_skips_a_bad_font_weight_token_alone_in_both_runtimes() {
     capture.assert_logged(Level::Warn, "theme `fontWeights` must be a map of numbers");
 }
 
+#[test]
+fn drain_theme_registers_no_font_weight_from_a_list_in_both_runtimes() {
+    let capture = LogCapture::start();
+    let js = eval_js("({ theme: { fontWeights: [400] } })", |_, value| {
+        drain_theme_js(&Object::from_value(value).unwrap(), "test").unwrap()
+    });
+    capture.assert_logged_once(Level::Warn, "theme `fontWeights` must be a map");
+    capture.clear();
+    let lua = eval_lua("return { theme = { fontWeights = { 400 } } }", |value| {
+        drain_theme_lua(&lua_table(value, "manifest").unwrap(), "test").unwrap()
+    });
+    capture.assert_logged_once(Level::Warn, "theme `fontWeights` must be a map");
+    assert_eq!(js.font_weights, HashMap::new());
+    assert_eq!(lua.font_weights, HashMap::new());
+}
+
 fn raw_text_js(extra: &str) -> Result<TextWidget, DescriptorError> {
     let source = format!(
         r#"({{ kind: "text", content: "x", fontSize: 12, color: [1, 1, 1, 1], {extra} }})"#
@@ -466,37 +482,6 @@ fn presentation_text_keeps_its_font_weight_and_rejects_an_empty_token() {
 }
 
 // --- SDK twins --------------------------------------------------------------
-
-/// Evaluate a function body against the TypeScript SDK prelude; `Err` carries
-/// the thrown message.
-fn sdk_js(body: &str) -> Result<Value, String> {
-    let runtime = rquickjs::Runtime::new().unwrap();
-    let context = rquickjs::Context::full(&runtime).unwrap();
-    context.with(|ctx| {
-        crate::quickjs::evaluate_prelude(&ctx).unwrap();
-        match ctx.eval::<JsValue, _>(format!("(() => {{ {body} }})()")) {
-            Ok(value) => Ok(conv::js_to_json(&ctx, value).expect("result converts")),
-            Err(_) => Err(ctx
-                .catch()
-                .as_object()
-                .and_then(|error| error.get::<_, String>("message").ok())
-                .expect("the SDK throws an Error")),
-        }
-    })
-}
-
-fn sdk_lua(body: &str) -> Result<Value, String> {
-    let lua = crate::luau::build_lua_state(&[], None, Some(&std::env::temp_dir())).unwrap();
-    let source = format!(
-        "local UI = require(\"postretro/ui\")
-         local Text, defineTheme, getDesignTokens = UI.Text, UI.defineTheme, UI.getDesignTokens
-         {body}"
-    );
-    lua.load(source)
-        .eval::<LuaValue>()
-        .map(|value| conv::lua_to_json(value).expect("result converts"))
-        .map_err(|error| error.to_string())
-}
 
 const THEME_JS: &str = r#"
     const theme = defineTheme({

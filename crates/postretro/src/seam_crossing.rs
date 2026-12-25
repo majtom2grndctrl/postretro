@@ -6,13 +6,15 @@ use std::collections::BTreeMap;
 
 use glam::{EulerRot, Quat, Vec3};
 use postretro_entities::{EntityId, EntityRegistry, Transform};
-use postretro_foundation::{PlayerMovementComponent, Seat};
+use postretro_foundation::{CapsuleParams, PlayerMovementComponent, Seat};
 use postretro_physics::collision::moving::CombinedCollisionWorld;
 use postretro_physics::movement::seam_arrival::{
     Landmark, LandmarkRelative, SeamArrivalPose, apply_seam_arrival,
 };
 use postretro_sim::placement_occupancy::PlacementOccupancy;
 use postretro_sim::seam_stage::{SeamStage, pawn_capsule};
+
+use crate::session::saves::ContinueSeamPose;
 
 /// A seam level change's arrivals: the crossing seam's name and, for each
 /// seat whose pawn was inside it at the harvest, its landmark-relative pose
@@ -32,6 +34,51 @@ impl SeamCrossing {
             arrivals: BTreeMap::new(),
         }
     }
+
+    /// Every remaining seat's arrival through `stage`, for the host's
+    /// spawn-pose resolver; `missing` hears each seat whose seam the level
+    /// lacks.
+    pub(crate) fn offers(
+        &self,
+        stage: &SeamStage,
+        mut missing: impl FnMut(Seat),
+    ) -> BTreeMap<Seat, SeamSpawnArrival> {
+        let mut offers = BTreeMap::new();
+        for (&seat, motion) in &self.arrivals {
+            match SeamSpawnArrival::resolve(stage, &self.seam, motion.clone()) {
+                Some(arrival) => {
+                    offers.insert(seat, arrival);
+                }
+                None => missing(seat),
+            }
+        }
+        offers
+    }
+}
+
+/// The seam and pose `seat`'s own first spawn arrives by: the crossing's, else
+/// Continue's saved pose, at rest. Spends neither.
+pub(crate) fn local_arrival(
+    crossing: Option<&SeamCrossing>,
+    seat: Seat,
+    continue_pose: Option<&ContinueSeamPose>,
+) -> Option<(String, LandmarkRelative)> {
+    crossing
+        .and_then(|crossing| {
+            let motion = crossing.arrivals.get(&seat)?;
+            Some((crossing.seam.clone(), motion.clone()))
+        })
+        .or_else(|| {
+            let saved = continue_pose?;
+            Some((
+                saved.seam.clone(),
+                LandmarkRelative::at_rest(
+                    Vec3::from(saved.pose.offset),
+                    saved.pose.view_yaw,
+                    saved.pose.view_pitch,
+                ),
+            ))
+        })
 }
 
 /// A seat's arrival through a destination seam: which seam, its landmark, and
@@ -70,31 +117,47 @@ impl SeamSpawnArrival {
         self.motion.world_view_yaw(self.landmark)
     }
 
-    /// Whether the arrival capsule fits: the static world and movers, then
-    /// every live pawn but `arriving`. Tested at spawn, never at harvest.
+    /// The capsule the arrival leaves on its pawn: the one it crossed
+    /// crouched in, else the one the pawn `spawned` with.
+    pub(crate) fn capsule<'a>(&'a self, spawned: &'a CapsuleParams) -> &'a CapsuleParams {
+        self.motion.crouched_capsule.as_ref().unwrap_or(spawned)
+    }
+
+    /// Whether the arrival capsule fits the static world and movers. Tested
+    /// at spawn, never at harvest.
+    pub(crate) fn fits_level(
+        &self,
+        collision: &CombinedCollisionWorld<'_>,
+        spawned: &CapsuleParams,
+    ) -> bool {
+        let collision = &collision.for_body(postretro_physics::collision::MovingBody::Player);
+        let body = self.body_point();
+        body.is_finite()
+            && self.view_yaw().is_finite()
+            && self.motion.view_pitch.is_finite()
+            && postretro_physics::collision::capsule_fits_combined(
+                collision,
+                body,
+                self.capsule(spawned),
+            )
+    }
+
+    /// Whether the arrival capsule fits the level ([`Self::fits_level`]) and
+    /// every live pawn but `arriving`.
     pub(crate) fn fits(
         &self,
         collision: &CombinedCollisionWorld<'_>,
         registry: &EntityRegistry,
         arriving: Option<EntityId>,
-        spawn_capsule: &postretro_foundation::CapsuleParams,
+        spawned: &CapsuleParams,
     ) -> bool {
-        let body = self.body_point();
-        let capsule = self
-            .motion
-            .crouched_capsule
-            .clone()
-            .unwrap_or_else(|| spawn_capsule.clone());
-        if !body.is_finite()
-            || !self.view_yaw().is_finite()
-            || !self.motion.view_pitch.is_finite()
-            || !postretro_physics::collision::capsule_fits_combined(collision, body, &capsule)
-        {
+        if !self.fits_level(collision, spawned) {
             return false;
         }
-        let feet = body - Vec3::Y * (capsule.radius + capsule.half_height);
+        let capsule = self.capsule(spawned);
+        let feet = self.body_point() - Vec3::Y * (capsule.radius + capsule.half_height);
         !PlacementOccupancy::new(registry, arriving, std::iter::empty())
-            .live_pawn_overlaps(feet, Some(&capsule))
+            .live_pawn_overlaps(feet, Some(capsule))
     }
 }
 

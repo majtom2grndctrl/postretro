@@ -5,29 +5,17 @@
 use std::time::Duration;
 
 use postretro_level_format::reflection_probes::{WATER_PROBE_CEILING, WORLD_PROBE_CEILING};
+use postretro_level_loader::{DrainBounds, ProbeLeft};
 use postretro_render_cpu::frame_budget::{BudgetClock, BudgetLimits, FrameBudget};
 use postretro_render_cpu::streaming_gpu_limits::streaming_gpu_limits;
+use postretro_render_cpu::streaming_ledger::PROBE_DRAIN_SHARE;
 
 use super::MAX_PROBE_STREAM_PERMITS;
 
-/// The probes' CPU share: the worst probe drain at the largest tile with
-/// permits full on the slower measured target, 1.04 ms (Mac, glossy 512
-/// teleport, run 3), plus a quarter (plan.md, *Figures for part 2*).
-pub(crate) const PROBE_CPU_SHARE: Duration = Duration::from_micros(1_300);
-
-/// The probe drain's worst work outside its budgeted step: the renderer's
-/// probe drain, the landing, and the plan's bookkeeping around its steps.
-/// Measured at checkpoint 3 as `probe_drain` less the plan's steps, on the
-/// slower measured target: 0.82 ms (Mac, glossy 512 teleport; the 1660's
-/// worst is 0.61). Readings: the streaming-frame-bounds brief's plan.md,
-/// *Checkpoint 3*.
-pub(crate) const PROBE_DRAIN_WORK_OUTSIDE_PLAN: Duration = Duration::from_micros(820);
-
 /// A play drain's time for the plan's steps: the probes' share less the
-/// drain's work outside them, 0.48 ms. A settling drain, and capture's
-/// synchronous preload, plan lifted.
-pub(crate) const PROBE_PLAN_TIME_BUDGET: Duration =
-    PROBE_CPU_SHARE.saturating_sub(PROBE_DRAIN_WORK_OUTSIDE_PLAN);
+/// drain's work outside them, 0.48 ms. A drain behind a loading screen, and
+/// capture's synchronous preload, plan lifted.
+pub(crate) const PROBE_PLAN_TIME_BUDGET: Duration = PROBE_DRAIN_SHARE.budget;
 
 const _: () = assert!(!PROBE_PLAN_TIME_BUDGET.is_zero());
 
@@ -118,6 +106,25 @@ impl ProbePlanCounters {
             ceiling_stops: std::array::from_fn(|step| {
                 self.ceiling_stops[step].saturating_sub(before.ceiling_stops[step])
             }),
+        }
+    }
+}
+
+/// A plan's budget under `bounds`: `play`'s limits, none, or what the running
+/// level left of them.
+pub(crate) fn probe_plan_budget(
+    play: &ProbePlanLimits,
+    bounds: &DrainBounds<ProbeLeft>,
+) -> ProbePlanBudget {
+    match bounds {
+        DrainBounds::Lifted => ProbePlanBudget::lifted(),
+        DrainBounds::Play => ProbePlanBudget::open(play),
+        DrainBounds::Left(left) => {
+            let mut limits = play.clone();
+            limits.time = left.time;
+            let installs = &mut limits.ceilings[ProbePlanStep::Installs.index()];
+            *installs = (*installs).min(left.installs as u64);
+            ProbePlanBudget::open_leftover(&limits)
         }
     }
 }

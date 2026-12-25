@@ -13,7 +13,7 @@ use super::*;
 use crate::frame_budget::{BudgetClock, BudgetLimits, ScriptedClock};
 
 /// Every drain from now on reaches its budget after `units` units.
-fn priced(model: &mut LightmapPoolModel, units: u64) {
+pub(super) fn priced(model: &mut LightmapPoolModel, units: u64) {
     model.budget_drains(BudgetLimits {
         time: Duration::from_nanos(units),
         clock: BudgetClock::UnitPriced([1; LIGHTMAP_BUDGET_STEPS]),
@@ -30,7 +30,7 @@ fn frozen(model: &mut LightmapPoolModel) {
     });
 }
 
-fn request<'a>(
+pub(super) fn request<'a>(
     set: &'a [LightmapTarget],
     ready: &'a [u32],
     waiters: &'a [u32],
@@ -52,7 +52,7 @@ fn sorted(blocks: &[u32]) -> Vec<u32> {
 }
 
 /// `count` equal blocks, every one with room: a layer apiece.
-fn roomy(count: usize) -> Harness {
+pub(super) fn roomy(count: usize) -> Harness {
     Harness::new(&vec![(32, 32); count], count as u32)
 }
 
@@ -267,7 +267,7 @@ fn a_settling_drain_ignores_the_budget_and_the_ceilings() {
     let set: Vec<LightmapTarget> = (0..8).map(mandatory).collect();
     let ready: Vec<u32> = (0..8).collect();
     h.model.plan_drain(DrainRequest {
-        settling: true,
+        bounds: DrainBounds::Lifted,
         ..request(&set, &ready, &[], &[])
     });
     let plan = h.model.plan();

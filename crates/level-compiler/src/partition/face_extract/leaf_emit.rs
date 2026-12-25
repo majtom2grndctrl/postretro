@@ -2,6 +2,8 @@
 // dedup against the faces that leaf already lists.
 // See: context/lib/build_pipeline.md §PRL Compilation
 
+use std::collections::BTreeSet;
+
 use glam::DVec3;
 
 use super::CoplanarConflict;
@@ -10,17 +12,51 @@ use super::planes::planes_match_oriented;
 use super::side_record::SideRecord;
 use crate::map_data::Face;
 use crate::partition::types::BspTree;
+use crate::texture_mips::normalize_map_texture_name;
+
+/// What coplanar dedup dropped, for the build to warn about.
+#[derive(Default)]
+pub(super) struct DedupLosses {
+    pub(super) conflicts: Vec<CoplanarConflict>,
+    /// Texture pairs where a see-through brush's side yielded to an opaque
+    /// brush's face: the face's texture, then the side's, by normalised name.
+    pub(super) yielded: BTreeSet<(String, String)>,
+}
+
+impl DedupLosses {
+    /// `loser`'s side lost overlap to the face `winner`; `yielded` says it is
+    /// a see-through brush's side and the face an opaque brush's. Two
+    /// surfaces of one texture lose nothing worth a warning.
+    fn record(&mut self, winner: &Face, loser: &SideRecord, yielded: bool) {
+        if yielded {
+            let face = normalize_map_texture_name(&winner.texture);
+            let side = normalize_map_texture_name(&loser.texture);
+            if face != side {
+                self.yielded.insert((face, side));
+            }
+        } else if winner.texture != loser.texture {
+            self.conflicts.push(CoplanarConflict {
+                winner_brush: winner.brush_index,
+                loser_brush: loser.brush_index,
+                winner_texture: winner.texture.clone(),
+                loser_texture: loser.texture.clone(),
+            });
+        }
+    }
+}
 
 /// Emit `polygon`, a piece of `record`'s side, as faces listed in leaf
 /// `idx`: every face of one pocket is listed in the same leaf, so coplanar
-/// dedup runs over the pocket.
+/// dedup runs over the pocket. `see_through` flags brushes; every opaque
+/// brush's side is emitted before any see-through brush's.
 pub(super) fn emit_into_leaf(
     tree: &mut BspTree,
     idx: usize,
     polygon: &[DVec3],
     record: &SideRecord,
+    see_through: &[bool],
     faces: &mut Vec<Face>,
-    conflicts: &mut Vec<CoplanarConflict>,
+    losses: &mut DedupLosses,
 ) {
     if polygon.len() < 3 {
         return;
@@ -41,6 +77,11 @@ pub(super) fn emit_into_leaf(
     //     so no general polygon union is needed.
     //   • Disjoint or edge-sharing → emit both.
     //
+    // A see-through brush's side yields to an opaque brush's face whichever
+    // contains the other, so a pane never deletes a wall face: the pane keeps
+    // only what lies outside the face. The rule reads the brush, not the
+    // texture, so opaque trim on a see-through brush yields too.
+    //
     // Unlinked entries stay in `faces` as orphans until
     // `compact_unlinked_faces` drops them after the walk, so indices
     // already on other leaves stay valid mid-walk.
@@ -58,25 +99,27 @@ pub(super) fn emit_into_leaf(
         })
         .collect();
 
+    let yields_to =
+        |existing: &Face| see_through[record.brush_index] && !see_through[existing.brush_index];
+
     for &existing_idx in &coplanar_existing {
         if convex_contains(&faces[existing_idx].vertices, polygon, record.plane_normal) {
-            if faces[existing_idx].texture != record.texture {
-                conflicts.push(CoplanarConflict {
-                    winner_brush: faces[existing_idx].brush_index,
-                    loser_brush: record.brush_index,
-                    winner_texture: faces[existing_idx].texture.clone(),
-                    loser_texture: record.texture.clone(),
-                });
-            }
+            losses.record(
+                &faces[existing_idx],
+                record,
+                yields_to(&faces[existing_idx]),
+            );
             return;
         }
     }
 
     let mut newly_orphaned: Vec<usize> = Vec::new();
     for &existing_idx in &coplanar_existing {
-        if convex_contains(polygon, &faces[existing_idx].vertices, record.plane_normal) {
+        if !yields_to(&faces[existing_idx])
+            && convex_contains(polygon, &faces[existing_idx].vertices, record.plane_normal)
+        {
             if faces[existing_idx].texture != record.texture {
-                conflicts.push(CoplanarConflict {
+                losses.conflicts.push(CoplanarConflict {
                     winner_brush: record.brush_index,
                     loser_brush: faces[existing_idx].brush_index,
                     winner_texture: record.texture.clone(),
@@ -99,14 +142,11 @@ pub(super) fn emit_into_leaf(
         {
             continue;
         }
-        if faces[existing_idx].texture != record.texture {
-            conflicts.push(CoplanarConflict {
-                winner_brush: faces[existing_idx].brush_index,
-                loser_brush: record.brush_index,
-                winner_texture: faces[existing_idx].texture.clone(),
-                loser_texture: record.texture.clone(),
-            });
-        }
+        losses.record(
+            &faces[existing_idx],
+            record,
+            yields_to(&faces[existing_idx]),
+        );
         pieces = pieces
             .iter()
             .flat_map(|piece| {

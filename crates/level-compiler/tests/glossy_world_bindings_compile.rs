@@ -286,6 +286,7 @@ fn compiled_glossy_verdicts_equal_the_runtime_opt_in_on_the_same_sidecars() {
         &world.texture_names,
         &world.texture_cache_keys,
         &dir.path().join("baked").join("materials"),
+        &[],
     );
     let mut runtime: BTreeMap<&str, bool> = BTreeMap::new();
     for &texture in &used {

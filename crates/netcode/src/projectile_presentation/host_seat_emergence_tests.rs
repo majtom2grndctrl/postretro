@@ -14,6 +14,7 @@ use postretro_net::wire::{ComponentPayload, NetworkId};
 use super::super::tests::{FIRING_CLIENT, OBSERVING_CLIENT, descriptor};
 use super::super::{HostProjectilePresentations, PresentationFlight};
 use super::{Observer, TICK_DT, shot};
+use crate::collision::MovingBody;
 use crate::host_presentation::{
     PRESENTATION_DELAY_TICKS, present_client_pawns, presentation_target_tick,
     record_client_pawn_poses, restore_client_pawn_authoritative_poses,
@@ -764,7 +765,7 @@ fn raw_offset(registry: &mut EntityRegistry, id: EntityId) -> Vec3 {
 fn host_marched_flight_ends_the_offset_where_it_stops_drawing() {
     use super::{CombinedCollisionWorld, HostSeatRig, wall_at_x, world_point};
     let wall = wall_at_x(8.0);
-    let world = CombinedCollisionWorld::static_only(&wall);
+    let world = CombinedCollisionWorld::static_only(&wall, MovingBody::Nobody);
     let offset = Vec3::new(-1.0, 0.5, 0.0);
 
     // Declared up front: the release undraws it.

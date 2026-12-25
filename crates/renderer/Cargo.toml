@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 bytemuck.workspace = true
+etagere.workspace = true
 glam.workspace = true
 glyphon.workspace = true
 image.workspace = true
@@ -30,9 +31,11 @@ postretro-visibility.workspace = true
 wgpu.workspace = true
 winit.workspace = true
 
-egui = { version = "0.36", optional = true }
-egui-wgpu = { version = "0.36", optional = true, features = ["winit"] }
-egui-winit = { version = "0.36", optional = true }
+# egui bundles no font unless asked; without `default_fonts` the debug panel
+# draws no text.
+egui = { version = "0.38", optional = true, features = ["default_fonts"] }
+egui-wgpu = { version = "0.38", optional = true, features = ["winit"] }
+egui-winit = { version = "0.38", optional = true }
 
 # The Metal device's `currentAllocatedSize`, the independent device total a
 # memory snapshot reads on macOS; dev-tools builds only.
@@ -51,9 +54,9 @@ dev-tools = [
 # preset override a capture scene sets. Adds no dependencies.
 capture = []
 # Fault-injection seams for the app's binary-owned tests (a provoked wgpu
-# validation error, on the main thread or in a level build). Adds no
-# dependencies; production callers never enable it.
-test-seams = []
+# validation error, on the main thread or in a level build; a scripted
+# streaming ledger). Adds no dependencies; production callers never enable it.
+test-seams = ["postretro-render-cpu/test-support"]
 
 [dev-dependencies]
 blake3.workspace = true

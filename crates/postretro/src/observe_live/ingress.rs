@@ -190,6 +190,7 @@ fn no_world_document(memory: LiveMemorySection) -> OutputDocument {
     OutputDocument {
         map: String::new(),
         ticks_run: 0,
+        capture: false,
         entities: Vec::new(),
         truncated: 0,
         events: Vec::new(),

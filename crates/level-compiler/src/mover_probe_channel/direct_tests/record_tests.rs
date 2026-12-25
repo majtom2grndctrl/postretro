@@ -3,7 +3,7 @@
 use super::*;
 
 /// The slab mover and a second mover holding the same brushes at its first
-/// waypoint, so both gate the light under the slab at the same probes.
+/// node, so both gate the light under the slab at the same probes.
 fn twin_slab_movers() -> [MapKinematicMover; 2] {
     let slab = slab_mover();
     let twin = mover(1, slab.brush_volumes.clone(), false);

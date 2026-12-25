@@ -91,7 +91,8 @@ pub struct Section {
 
 /// Find and judge every cluster of touching brushes whose `verdicts` are
 /// exempt. A brush that occludes alone never joins one, so tiles touching
-/// only through an occluding floor form no cluster. Clusters are components
+/// only through an occluding floor form no cluster; nor does a see-through
+/// brush. Clusters are components
 /// of the contact graph and their sections sets of members, so neither
 /// depends on brush order.
 pub(super) fn find_clusters(
@@ -100,7 +101,12 @@ pub(super) fn find_clusters(
     space: &OpenSpace<'_>,
 ) -> Vec<Cluster> {
     let exempt: Vec<usize> = (0..brushes.len())
-        .filter(|&i| verdicts[i] != OccluderVerdict::Occludes)
+        .filter(|&i| {
+            !matches!(
+                verdicts[i],
+                OccluderVerdict::Occludes | OccluderVerdict::SeeThrough
+            )
+        })
         .collect();
     let mut hulls = Vec::with_capacity(exempt.len());
     let mut frames = Vec::with_capacity(exempt.len());

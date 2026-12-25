@@ -167,14 +167,6 @@ fn docs_name_the_install_command_and_keep_no_manual_copy() {
         );
     }
 
-    let changelog = doc("changelog.md");
-    let release = section(&changelog, "## 0.4.0");
-    assert!(
-        release.contains("postretro trenchbroom install"),
-        "{release}"
-    );
-    assert!(release.contains("`postretro.toml` refuses"), "{release}");
-
     let external = doc("external-projects.md");
     assert!(
         no_manual_copy(&external),

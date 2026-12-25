@@ -231,7 +231,7 @@ const COMBAT_LUAU_SRC: &str = include_str!("../../../sdk/lib/combat.luau");
 const GAME_STATE_LUAU_SRC: &str = include_str!("../../../sdk/lib/game_state.luau");
 
 /// Map-member SDK fields lifted to globals after evaluating `map_entities.luau`.
-const MAP_ENTITIES_FIELDS: &[&str] = &["getMapEntities"];
+const MAP_ENTITIES_FIELDS: &[&str] = &["getMapEntities", "getMapGroups"];
 
 /// Gravity SDK fields lifted to globals after evaluating `gravity.luau`.
 const GRAVITY_FIELDS: &[&str] = &["getGravity", "setGravity"];
@@ -498,6 +498,7 @@ pub const POSTRETRO_ROOT_MODULE_EXPORTS: &[&str] = &[
     "activation",
     "glow",
     "getMapEntities",
+    "getMapGroups",
     "getGravity",
     "setGravity",
     "getGameState",
@@ -625,7 +626,7 @@ pub fn evaluate_prelude(
     }
     set_global(&globals, GLOW_SHAPES_GLOBAL, mlua::Value::Nil)?;
 
-    // Step 2: evaluate `map_entities.luau`, lift `getMapEntities`, then nil out
+    // Step 2: evaluate `map_entities.luau`, lift its fields, then nil out
     // the wrapper bridges so author scripts never see them once
     // `sandbox(true)` freezes `_G`. The captured upvalues keep working.
     let map_entities_sdk = eval_sdk_table(lua, MAP_ENTITIES_LUAU_SRC, "map_entities.luau")?;
@@ -786,6 +787,17 @@ pub fn evaluate_prelude(
         .map_err(|e| ScriptError::InvalidArgument {
             reason: format!("failed to install temporary theme-token validator: {e}"),
         })?;
+    let read_text_shadow_prop: mlua::Value =
+        ui_theme_sdk
+            .get("__readTextShadowProp")
+            .map_err(|e| ScriptError::InvalidArgument {
+                reason: format!("ui/theme.luau missing internal text-shadow validator: {e}"),
+            })?;
+    globals
+        .set("__postretroReadTextShadowProp", read_text_shadow_prop)
+        .map_err(|e| ScriptError::InvalidArgument {
+            reason: format!("failed to install temporary text-shadow validator: {e}"),
+        })?;
 
     // Evaluate the UI factory modules for the `postretro/ui` virtual module.
     // Widget/layout modules capture the temporary theme-token validator as an
@@ -811,6 +823,11 @@ pub fn evaluate_prelude(
         .set("__postretroUnwrapThemeToken", mlua::Value::Nil)
         .map_err(|e| ScriptError::InvalidArgument {
             reason: format!("failed to clear temporary theme-token validator: {e}"),
+        })?;
+    globals
+        .set("__postretroReadTextShadowProp", mlua::Value::Nil)
+        .map_err(|e| ScriptError::InvalidArgument {
+            reason: format!("failed to clear temporary text-shadow validator: {e}"),
         })?;
 
     let ui_tree_sdk: Table = lua

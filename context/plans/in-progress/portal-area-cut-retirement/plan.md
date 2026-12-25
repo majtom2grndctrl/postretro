@@ -10,6 +10,8 @@ read at: 717ed6ba
 - *Every mover stands at its first waypoint, the only place the engine lets a door hide a room* → a mover with one waypoint never docks closed there (`mover_is_docked_closed` needs two), so it never hides a room and closing its gap would gain nothing. The warning skips it, such as a spinning fan.
 - Path, *Door warning* → "take the other axis when what bounds the door covers its whole face" needed three refinements, none of them a change to a Decision or a row. Only static solid counts as covering, or two doors in one doorway silence each other. A door that slides along that second axis has been drawn aside, so while static solid runs on past the door, as a pocket's sides do, the pocket's end counts up to the door's own length further off; without that, a pocket more than about 10 units deeper than the door warned falsely. The door's frame is the smallest *upright* box, or an eight-sided hatch and a leaf with slanted sides are never judged.
 - Known limit of the warning, left as it is: a block door deeper than it is wide that stands proud of a thin wall is judged across the wall and stays silent.
+- *Whichever lands second also exempts a mover wearing a see-through texture* → `see-through-surfaces` merged its first stride before this. A mover with any see-through brush is not judged, though until the second stride it still draws opaque and hides its room; that build already warns to give it an opaque texture. A see-through brush, static or on another mover, bounds no gap: the room shows through it. Test: `a_see_through_door_or_frame_is_silent`.
+- Movers now carry their own path nodes instead of naming waypoints (map groups), so the warning reads a door's first leg from those.
 
 ## Delegated answers
 - *The minimum area's value* — 1e-6 m², the existing `FRAGMENT_DUST_AREA_M2`. Pockets already join down to it, so an opening that can join two pockets can also carry a portal; it is twice the loader's refusal floor (5e-7 m²) and 600 times under the smallest opening on any dev map.
@@ -93,7 +95,7 @@ Three rounds, one read-only reviewer each (the diff was under the 2,500-line Rus
 
 Format, clippy with warnings denied, the workspace tests, both release-profile checks, the crate graph and both reducer suites pass. The renderer's tests ran one at a time and with no GPU, so its GPU-gated tests skipped.
 
-`postretro-cli`'s `docs_name_the_install_command_and_keep_no_manual_copy` was already broken on main: it read the changelog's `## Unreleased` section, which the 0.4.0 release renamed. It now reads `## 0.4.0`, with the same assertions.
+The gate above ran before `main` was merged in at `1ccedf295` (Rust 1.101, see-through surfaces, map groups). After the merge only the tests of what it touched ran; the full preflight runs again at landing.
 
 ## Left for landing
 

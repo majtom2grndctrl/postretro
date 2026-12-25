@@ -14,7 +14,9 @@ use postretro_level_format::animated_billboard_direct_scatter_delta_volumes::{
 use postretro_level_format::animated_direct_sh_delta_volumes::AnimatedDirectShDeltaVolumesSection;
 use postretro_level_format::animated_light_chunks::AnimatedLightChunksSection;
 use postretro_level_format::animated_light_weight_maps::AnimatedLightWeightMapsSection;
+use postretro_level_format::assemblies::AssembliesSection;
 use postretro_level_format::billboard_direct_scatter_volume::BillboardDirectScatterVolumeSection;
+use postretro_level_format::blocking_volumes::{BlockingVolumeRecord, BlockingVolumesSection};
 use postretro_level_format::bsp::BspLeavesSection;
 use postretro_level_format::bvh::BvhSection;
 use postretro_level_format::cell_draw_index::CellDrawIndexSection;
@@ -56,6 +58,7 @@ use postretro_level_format::sdf_atlas::SdfAtlasSection;
 use postretro_level_format::seams::SeamsSection;
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 use postretro_level_format::shadowmask_atlas::ShadowmaskAtlasSection;
+use postretro_level_format::surface_class::SurfaceClassSection;
 use postretro_level_format::teleporters::TeleportersSection;
 use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
 use postretro_level_format::trigger_volumes::TriggerVolumesSection;
@@ -491,6 +494,8 @@ pub fn pack_and_write_portals_with_billboard_scatter(
     // Nor a material stage: no texture is known to have an `_e` map, so every
     // texture packs no glow.
     let emissive = EmissiveSection::dark(geo_result.texture_names.names.len());
+    // Nor a class pass: every texture is opaque.
+    let surface_classes = SurfaceClassSection::opaque(geo_result.texture_names.names.len());
     pack_and_write_portals_with_billboard_scatter_finalized(
         output,
         geo_result,
@@ -522,6 +527,7 @@ pub fn pack_and_write_portals_with_billboard_scatter(
         fog_cell_masks,
         &emissive,
         None,
+        &surface_classes,
         sdf_atlas,
         navmesh,
         kinematic_geometry,
@@ -530,6 +536,8 @@ pub fn pack_and_write_portals_with_billboard_scatter(
         &TeleportersSection::default(),
         &GhostLinksSection::default(),
         &SeamsSection::default(),
+        &[],
+        None,
         None,
         None,
         None,
@@ -586,6 +594,8 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
     emissive: &EmissiveSection,
     // AreaGlow (id 62); written only when the map has an area light.
     area_glow: Option<&postretro_level_format::area_glow::AreaGlowSection>,
+    // SurfaceClass (id 64), written for every map.
+    surface_classes: &SurfaceClassSection,
     sdf_atlas: Option<&SdfAtlasSection>,
     navmesh: Option<&NavMeshSection>,
     kinematic_geometry: Option<&KinematicGeometrySection>,
@@ -596,6 +606,9 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
     ghost_links: &GhostLinksSection,
     // Seams (id 61); written only when non-empty.
     seams: &SeamsSection,
+    // BlockingVolumes (id 66); written only when non-empty.
+    blocking_volumes: &[BlockingVolumeRecord],
+    assemblies: Option<&AssembliesSection>,
     // MoverProbeChannel (id 57), or `None` when no mover changes the probe
     // data.
     mover_probe_channel: Option<&MoverProbeChannelSection>,
@@ -769,6 +782,7 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
         fog_cell_masks,
         emissive,
         area_glow,
+        surface_classes,
         sdf_atlas,
         navmesh,
         kinematic_geometry,
@@ -777,6 +791,8 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
         teleporters,
         ghost_links,
         seams,
+        blocking_volumes,
+        assemblies,
         mover_probe_channel,
         push_forces,
         reflection_probes,

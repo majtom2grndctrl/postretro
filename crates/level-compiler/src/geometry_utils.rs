@@ -3,6 +3,21 @@
 
 use glam::DVec3;
 
+/// How far a thing must reach into a solid to be in it, in metres. Map text is
+/// read in `f32`, so two faces drawn flush can stand tens of microns apart far
+/// from the origin. Well under the 1 mm a volume's brush must measure, so the
+/// thinnest one still has an inside.
+pub(crate) const CONTACT_M: f64 = 1.0e-4;
+
+/// Four directions round an upright line. Turned off the grid, and off its
+/// diagonals, so a face or a seam through the line leaves two on each side.
+pub(crate) const AROUND: [DVec3; 4] = [
+    DVec3::new(0.940, 0.0, 0.342),
+    DVec3::new(-0.342, 0.0, 0.940),
+    DVec3::new(-0.940, 0.0, -0.342),
+    DVec3::new(0.342, 0.0, -0.940),
+];
+
 /// Initial plane-winding half-extent. Covers any reasonable level geometry.
 const WINDING_HALF_EXTENT: f64 = 16384.0;
 

@@ -24,6 +24,7 @@ use super::HostProjectilePresentations;
 use super::PresentationFlight;
 use super::tests::{FIRING_CLIENT, OBSERVING_CLIENT, descriptor};
 use crate::collision::CollisionWorld;
+use crate::collision::MovingBody;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::emission::{Emitter, ImpactContact, WeaponEmission};
 use crate::netcode::replication::produce_owned_snapshots;
@@ -850,7 +851,7 @@ fn late_admitted_fire_retired_at_once_flies_to_its_nominal_end_before_publishing
 #[test]
 fn marched_flight_ending_at_its_blast_flashes_once_there_with_the_contact_reason() {
     let wall = wall_at_x(8.0);
-    let world = CombinedCollisionWorld::static_only(&wall);
+    let world = CombinedCollisionWorld::static_only(&wall, MovingBody::Nobody);
     let blast = Vec3::new(8.0, 0.0, 0.0);
 
     let mut rig = HostSeatRig::marched(30.0);
@@ -901,7 +902,7 @@ fn marched_flight_ending_at_its_blast_flashes_once_there_with_the_contact_reason
 #[test]
 fn marched_flight_standing_past_its_blast_flashes_once_at_the_blast_never_at_its_end() {
     let wall = wall_at_x(8.0);
-    let world = CombinedCollisionWorld::static_only(&wall);
+    let world = CombinedCollisionWorld::static_only(&wall, MovingBody::Nobody);
     let mut rig = HostSeatRig::marched(30.0);
     rig.acking = false;
     for _ in 0..5 {
@@ -924,7 +925,7 @@ fn marched_flight_standing_past_its_blast_flashes_once_at_the_blast_never_at_its
 #[test]
 fn marched_flight_of_a_refused_shot_ends_at_the_last_cursor_unflashed() {
     let wall = wall_at_x(8.0);
-    let world = CombinedCollisionWorld::static_only(&wall);
+    let world = CombinedCollisionWorld::static_only(&wall, MovingBody::Nobody);
     let mut rig = HostSeatRig::marched(5.5);
     rig.acking = false;
     // Off the host's path: only the host's own contact could count, and the
@@ -980,7 +981,7 @@ fn client_splash_flight_follows_the_march_and_flashes_once_at_a_blast_behind_it(
             // declaration arrives after the march reached the wall.
             rig.declare(vec![world_point(4.9)]);
         }
-        let world = CombinedCollisionWorld::new(&wall, &movers, &poses);
+        let world = CombinedCollisionWorld::new(&wall, &movers, &poses, MovingBody::Nobody);
         let released = rig.march_tick(&world);
         if let [released] = released.as_slice() {
             let blast = released.result.projectile_contact.expect("a blast");
@@ -1014,7 +1015,7 @@ fn client_splash_flight_follows_the_march_and_flashes_once_at_a_blast_behind_it(
     assert_eq!(released_on, Some(FIRE_TICK + 10), "released on binding");
     let end = flight_end.expect("the march reached the wall");
     assert!(near(end, Vec3::new(8.0, 0.0, 0.0)), "{end}");
-    let world = CombinedCollisionWorld::new(&wall, &movers, &poses);
+    let world = CombinedCollisionWorld::new(&wall, &movers, &poses, MovingBody::Nobody);
     rig.run_to_retirement(&world);
     assert_eq!(rig.tombstone, Some(0), "its end is not the blast");
     assert_eq!(rig.host_flashes().len(), 1, "never twice");
@@ -1030,7 +1031,7 @@ fn observed_splash(
     deliver_cue: bool,
 ) -> (Vec<Vec3>, Vec3, Option<u8>) {
     let wall = wall_at_x(8.0);
-    let world = CombinedCollisionWorld::static_only(&wall);
+    let world = CombinedCollisionWorld::static_only(&wall, MovingBody::Nobody);
     let mut rig = HostSeatRig::marched(30.0);
     let mut blast = None;
     for step in 0..40 {

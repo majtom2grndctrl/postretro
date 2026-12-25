@@ -101,8 +101,8 @@ impl LinkedApp {
             .script_ctx
             .clone();
         spawn_loaded_ghost_links(&mut ctx.registry.borrow_mut(), world);
-        app.ghost_links = GhostLinks::install(world, &ctx.registry.borrow());
-        app.ghost_links.bind_styles(world, &styles);
+        app.presentation.ghost_links = GhostLinks::install(world, &ctx.registry.borrow());
+        app.presentation.ghost_links.bind_styles(world, &styles);
         {
             // What mod init committed: the descriptors and the style table.
             let mut data = ctx.data_registry.borrow_mut();
@@ -194,7 +194,7 @@ impl LinkedApp {
 
     /// This frame's ghosts.
     pub(crate) fn members(&self) -> &[GhostMember] {
-        self.app.ghost_links.members()
+        self.app.presentation.ghost_links.members()
     }
 
     /// `entity`'s ghost through link `link` this frame.

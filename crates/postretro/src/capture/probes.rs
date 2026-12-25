@@ -4,6 +4,7 @@
 use anyhow::{Context, Result};
 use postretro_level_loader::LevelWorld;
 
+use crate::probe_streaming::tables::PerClass;
 use crate::render::Renderer;
 use crate::render_preparation::VisibleRenderPreparation;
 use crate::session::probe_residency::{
@@ -15,7 +16,7 @@ use crate::streaming::cluster_hints::ClusterHints;
 /// The probe preload a capture rendered with: `None` where the level's
 /// probes are all-resident or absent, so nothing streamed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) struct CaptureProbeResidency {
+pub(crate) struct CaptureProbeResidency {
     pub(super) streamed: Option<ProbePreloadSummary>,
 }
 
@@ -40,14 +41,17 @@ impl CaptureProbeResidency {
 /// probe its main view draws (never the planar mirror's cells alone), world
 /// probes past the reflection distance never among them, installed settled
 /// so they draw at full weight from the first frame. A drawn probe past its
-/// pool takes the miss policy and the capture report counts it. Capture
-/// runs no further probe drain, so the pools never change after this.
-/// `hints` is the level's id 49.
-pub(super) fn preload_capture_probes(
+/// pool takes the miss policy and the capture report counts it. The
+/// pools never change until another view preloads.
+/// `hints` is the level's id 49. `resident` names the probes an earlier view's
+/// preload left in the pools, and this view's on return; one both views want is
+/// not read again.
+pub(crate) fn preload_capture_probes(
     world: &LevelWorld,
     renderer: &mut Renderer,
     visible_render: &VisibleRenderPreparation,
     hints: Option<&ClusterHints>,
+    resident: &mut PerClass<Vec<u32>>,
 ) -> Result<CaptureProbeResidency> {
     let Some(view) = ProbeLevelView::of(world) else {
         return Ok(CaptureProbeResidency::default());
@@ -68,7 +72,7 @@ pub(super) fn preload_capture_probes(
         &visible_render.visible_cells,
     );
     // Capture waits for every batch: a probe draws from the drain that asks.
-    renderer.land_reflection_probes_synchronously();
+    renderer.land_reflection_probes_synchronously(set)?;
     let summary = preload_probes(
         data,
         &view.section.probes,
@@ -77,6 +81,7 @@ pub(super) fn preload_capture_probes(
             cells,
             main_view_cells: &visible_render.visible_cells,
         },
+        resident,
         |batch| renderer.drain_reflection_probe_residency(batch),
     )
     .context("[Capture] reflection probe preload")?;

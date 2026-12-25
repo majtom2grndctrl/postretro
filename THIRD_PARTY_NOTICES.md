@@ -24,6 +24,8 @@ Licenses present in the tree:
   BSD-2-Clause, BSD-3-Clause, ISC, Zlib, CC0-1.0, Unicode-3.0, BSL-1.0,
   Unlicense.
 - **Weak / file-level copyleft:** MPL-2.0.
+- **Fonts:** OFL-1.1 and Ubuntu-font-1.0, for the fonts `epaint_default_fonts`
+  embeds in `dev-tools` builds (the SDK's debug panel).
 
 ### MPL-2.0 components
 

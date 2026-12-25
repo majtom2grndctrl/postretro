@@ -17,17 +17,17 @@ use postretro_test_log_capture::LogCapture;
 use postretro_visibility::VisibleCells;
 
 use super::test_fixture::{PROBES, PoolStandIn, StreamedProbePrl, stored_tiles};
-use super::{ProbeLevelData, ProbeLevelView, ProbeStreamingSession, landing_mode};
+use super::{ProbeLevelData, ProbeLevelView, ProbePlanRun, ProbeStreamingSession, landing_mode};
 use crate::cpu_timing::StreamingStage;
 use crate::lightmap_streaming::test_fixtures::PORTAL;
 use crate::probe_streaming::MAX_PROBE_STREAM_PERMITS;
 use crate::probe_streaming::route::ProbeRouteLedger;
 use crate::probe_streaming::tables::PerClass;
-use crate::session::level_streaming::{
-    DrainAdmission, LevelStreaming, MAX_CONSECUTIVE_ROLLED_BACK_DRAINS, StreamingFrame,
-};
+use crate::session::level_streaming::test_fixture::{OneLoadFrame, RunningLoad};
+use crate::session::level_streaming::{DrainAdmission, MAX_CONSECUTIVE_ROLLED_BACK_DRAINS};
 use crate::streaming::cell_demand::CellDemand;
 use crate::streaming::drain_budget::MAX_INSTALL_DECODED_BYTES_PER_DRAIN;
+use crate::streaming::load::LoadRank;
 use crate::streaming::request::StreamResource;
 
 /// A streamed-probe level on the level-scope streaming owner, its renderer
@@ -35,7 +35,7 @@ use crate::streaming::request::StreamResource;
 pub(super) struct Harness {
     _prl: StreamedProbePrl,
     pub(super) world: LevelWorld,
-    pub(super) level: LevelStreaming,
+    pub(super) level: RunningLoad,
     pub(super) pools: PoolStandIn,
     pub(super) slots: usize,
     pub(super) time: f64,
@@ -57,7 +57,7 @@ impl Harness {
     /// `set`'s pools.
     pub(super) fn over(prl: StreamedProbePrl, world: LevelWorld, set: u64) -> Self {
         let probes = world.reflection_probes.as_ref().unwrap().probes.len() as u32;
-        let mut level = LevelStreaming::default();
+        let mut level = RunningLoad::on(LevelSetId::for_test(set));
         let session = session(&world, set);
         let slots = session.controller().tables().slots(Water);
         level.install_cell_demand(CellDemand::new(
@@ -91,7 +91,7 @@ impl Harness {
         visible: VisibleCells,
         settling: bool,
     ) -> DrainAdmission {
-        let frame = StreamingFrame {
+        let frame = OneLoadFrame {
             visible_cells: &visible,
             main_visible_cells: &visible,
             sh_visible_cells: &visible,
@@ -102,9 +102,9 @@ impl Harness {
             cpu: &self.cpu,
         };
         self.level
-            .prepare_drains(&mut None, self.world.cell_residency_set.as_ref(), frame)
+            .prepare_drains(self.world.cell_residency_set.as_ref(), frame)
             .unwrap();
-        let admission = self.level.admission();
+        let admission = self.level.streaming.admission();
         let records = match self.hide_records {
             false => self
                 .world
@@ -115,10 +115,13 @@ impl Harness {
                 .as_slice(),
             true => &[],
         };
-        let mode = landing_mode(settling, self.time);
+        let mode = landing_mode(LoadRank::Running, settling, self.time);
         let pools = &mut self.pools;
         let result = match self.level.probe_mut() {
-            Some(probe) => probe.drain_to_renderer(records, mode, |batch| Ok(pools.drain(batch))),
+            Some(probe) => {
+                let bounds = probe.plan_run.unwrap_or_default().bounds;
+                probe.drain_to_renderer(records, mode, bounds, |batch| Ok(pools.drain(batch)))
+            }
             None => Ok(None),
         };
         self.level
@@ -173,7 +176,7 @@ impl Harness {
 pub(super) fn session(world: &LevelWorld, set: u64) -> ProbeStreamingSession {
     let view = ProbeLevelView::of(world).expect("a streamed probe level");
     let data = ProbeLevelData::build(view, None).unwrap();
-    ProbeStreamingSession::new(data, view.section, Some(LevelSetId::for_test(set))).unwrap()
+    ProbeStreamingSession::new(data, view.section, LevelSetId::for_test(set)).unwrap()
 }
 
 /// Every resident probe's slot holds its own stored tiles, byte for byte.
@@ -437,6 +440,24 @@ fn a_refused_renderer_drain_rolls_back_and_repeated_refusals_decline() {
     assert_eq!(kept, resident, "a declined level keeps its landed records");
 }
 
+// A drain that names a set which is gone says nothing of the level's probes:
+// however often it recurs, the session keeps streaming, counts no failed
+// drain, and lands its probes once the set is there.
+#[test]
+fn a_drain_on_a_gone_set_never_declines_the_probes() {
+    let mut harness = Harness::new(2, 44);
+    let live = std::mem::replace(&mut harness.pools.set, LevelSetId::for_test(45));
+    harness.run_until(0, true, "refused batches past the decline bound", |h| {
+        assert_eq!(h.probe().consecutive_rolled_back_drains(), 0);
+        assert!(h.resident().is_empty());
+        h.pools.batches > 2 * MAX_CONSECUTIVE_ROLLED_BACK_DRAINS
+    });
+    harness.pools.set = live;
+    harness.run_until(0, true, "cell 0's three probes landed", |h| {
+        h.resident() == [0, 1, 2]
+    });
+}
+
 // AC 33 (P16): a batch refused while an earlier one is out, one that would
 // evict that one's probes, rolls back in its own drain: the same probes
 // planned, and the batch out lands in that very drain, its probes shown.
@@ -621,9 +642,9 @@ fn each_frames_planning_time_is_reported_once() {
             .level
             .probe_mut()
             .expect("the probe session streams");
-        let planned = probe.plan_time.expect("the frame planned");
-        assert_eq!(probe.take_plan_time(), planned);
-        assert_eq!(probe.take_plan_time(), Duration::ZERO);
+        let planned = probe.plan_run.expect("the frame planned");
+        assert_eq!(probe.take_plan_run(), planned);
+        assert_eq!(probe.take_plan_run(), ProbePlanRun::default());
     }
 }
 
@@ -660,12 +681,12 @@ fn a_level_change_drops_in_flight_reads_and_nothing_of_a_reaches_b() {
         a.probe().reads().permits_in_use() > 0,
         "reads in flight at unload"
     );
-    a.level.clear(&mut None);
+    a.level.next_level(LevelSetId::for_test(8));
     let deadline = Instant::now() + Duration::from_secs(10);
-    while a.level.is_retiring() {
-        assert!(Instant::now() < deadline, "A's I/O never retired");
-        a.level.poll_retirement();
-        std::thread::sleep(Duration::from_millis(1));
+    // The route's own handle on the ledger goes last, once its bytes are back.
+    while Arc::strong_count(&a_ledger) > 1 {
+        assert!(Instant::now() < deadline, "A's route never retired");
+        std::thread::yield_now();
     }
     assert_eq!(
         a_ledger.in_memory_bytes(),

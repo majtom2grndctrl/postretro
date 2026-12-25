@@ -2121,3 +2121,6 @@ mod for_each_sdk;
 
 #[path = "session_membership_sdk_tests.rs"]
 mod session_membership_sdk;
+
+#[path = "unnamed_reaction_sdk_tests.rs"]
+mod unnamed_reaction_sdk;

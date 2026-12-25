@@ -103,15 +103,19 @@ end
 -- Deterministic, run-stable id derived from a reaction body via FNV-1a (32-bit)
 -- over its order-stable serialization. Re-running registration yields the same
 -- id — crossings and the `onPress` wire form reference it. Bit ops use bit32.
--- NOTE: run-stable within Luau but NOT identical to the TS auto-id (different
--- stable-stringify). Do not assume cross-runtime id parity; use an explicit
--- name when the id must match between TS and Luau runtimes.
+-- NOTE: run-stable within Luau but NOT identical to the TS auto-id. The two
+-- stringify alike for some bodies only, so the prefix keeps the ids apart for
+-- all: equal ids would make two unnamed reactions one. Do not assume
+-- cross-runtime id parity; use an explicit name when the id must match between
+-- TS and Luau runtimes.
 local function autoReactionId(descriptor: any): string
-  local serialized = stableStringify(descriptor)
+  local serialized = "luau:" .. stableStringify(descriptor)
   local hash = 0x811c9dc5
   for i = 1, #serialized do
     hash = bit32.bxor(hash, string.byte(serialized, i))
-    hash = bit32.band(hash * 0x01000193, 0xffffffff)
+    -- Times 0x01000193, by halves: the whole product does not fit a double.
+    local low, high = hash % 0x10000, hash // 0x10000
+    hash = (low * 0x01000193 + (high * 0x0193 % 0x10000) * 0x10000) % 0x100000000
   end
   return string.format("reaction_%08x", hash)
 end
@@ -268,6 +272,22 @@ local function lowerBody(body: any, level: number): (any, boolean)
   return { sequence = flattenSteps(body, {}, level + 1) }, true
 end
 
+-- `body` without the name and mark a handle carries, so a handle passed as a
+-- body derives the name its body alone does. Raw, so a command target's strict
+-- metatable never fires.
+local function withoutIdentity(body: any): any
+  if type(body) ~= "table" then
+    return body
+  end
+  local fields = {}
+  for key, value in next, body do
+    if key ~= "name" and key ~= "derivedName" then
+      fields[key] = value
+    end
+  end
+  return fields
+end
+
 --- Build a named reaction descriptor. Pure: returns a plain table, no FFI.
 --- `descriptor` accepts one body shape: `progress`, `primitive`, `sequence`,
 --- or a table of steps, which lowers to a `sequence`; nested tables flatten,
@@ -275,33 +295,36 @@ end
 --- step raises. Any other body, a misspelled key included, passes through, and
 --- the level load skips that one reaction with a warning. `name` is optional;
 --- when omitted a deterministic, run-stable id is derived from the lowered
---- body. An explicit `name` wins over a body's own. Use explicit names when TS
---- and Luau scripts must agree. The returned handle can be passed to button
---- `onPress` or crossing `fire` entries.
+--- body. Unnamed reactions with the same body are one reaction, which runs once
+--- each time it fires; name them to have each run. An explicit `name` wins over
+--- a body's own. Use explicit names when TS and Luau scripts must agree. The
+--- returned handle can be passed to button `onPress` or crossing `fire` entries.
 function ReactionsSdk.defineReaction(
   nameOrBody: string | (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList) | ((CrossingParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)),
   descriptor: (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList | ((CrossingParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)))?
 ): NamedReactionDescriptor
   -- Level 3 from `lowerBody` is this function's caller: the author's line.
-  local name: string
+  local out: any
   local body: any
   local known: boolean
   if type(nameOrBody) == "string" then
-    name = nameOrBody
     body, known = lowerBody(if type(descriptor) == "function" then (descriptor :: any)(DISPATCH_PARAMS) else descriptor, 3)
+    body = withoutIdentity(body)
+    out = { name = nameOrBody }
   else
     body, known = lowerBody(if type(nameOrBody) == "function" then (nameOrBody :: any)(DISPATCH_PARAMS) else nameOrBody, 3)
-    name = autoReactionId(body)
+    body = withoutIdentity(body)
+    -- `derivedName` marks an unnamed reaction, so the engine can run equal
+    -- ones as one. Private: the public types leave it out.
+    local derivedName = autoReactionId(body)
+    out = { name = derivedName, derivedName = derivedName }
   end
-  local out: NamedReactionDescriptor = { name = name }
   if not known then
     -- The body's own raw keys, as TS spreads them, for the manifest parser to
-    -- skip by name; raw, so a command target's strict metatable never fires.
+    -- skip by name.
     if type(body) == "table" then
       for key, value in next, body do
-        if key ~= "name" then
-          out[key] = value
-        end
+        out[key] = value
       end
     end
     return out
@@ -322,7 +345,7 @@ end
 function ReactionsSdk.scopeReactions<S>(tags: {string}, list: {Reaction<S>}): {Reaction<S>}
   local out = {}
   for i, reaction in ipairs(list) do
-    local scoped: NamedReactionDescriptor = { name = reaction.name, levels = tags }
+    local scoped: any = { name = reaction.name, derivedName = (reaction :: any).derivedName, levels = tags }
     if reaction.progress ~= nil then
       scoped.progress = reaction.progress
     end

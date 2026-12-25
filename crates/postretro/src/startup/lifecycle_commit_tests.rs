@@ -1,6 +1,6 @@
 //! The one-frame commit of a level bundle against the main-thread install,
 //! the oracle: equal results on the app's fixtures, no GPU creation beyond
-//! its counted fallbacks, every failing check before any mutation, parity at
+//! its counted fallbacks, a failing check mutating nothing, parity at
 //! the commit, tiers from dispatch, one extent rebuild, and a forced model
 //! miss loaded and logged once.
 //! See: context/plans/done/level-load-pipeline/index.md (Acceptance: Off the main thread 2, Settings, Equivalence 2–3, Failure 4, Co-op, Models 1) · research.md §9 (P14, P16, P17, P23)
@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
 use postretro_level_format::map_entity::MapEntityRecord;
-use postretro_level_loader::{HandOut, LevelWorld, ShDrainBatch};
+use postretro_level_loader::{HandOut, LevelWorld};
 use postretro_renderer::gpu_creation_counts;
 use postretro_test_log_capture::LogCapture;
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
@@ -26,9 +26,9 @@ use crate::level_load::{
 };
 use crate::load_pool::LoadPool;
 use crate::render::{ClearColor, ShSampleRegionSets};
+use crate::session::level_streaming::LevelStreaming;
 use crate::startup::render_profile::{
-    renderer_reflection_quality, renderer_spot_shadow_map_resolution,
-    renderer_surface_depth_quality,
+    renderer_reflection_quality, renderer_spot_shadow_map_resolution, renderer_surface_depth_tier,
 };
 
 /// A small skinned model with hit zones, all buffers in `data:` URIs.
@@ -193,7 +193,7 @@ pub(super) fn add_entities(world: &mut LevelWorld) {
     world.fog_pixel_scale = FOG_SCALE;
 }
 
-fn add_model_and_entities(world: &mut LevelWorld) {
+pub(super) fn add_model_and_entities(world: &mut LevelWorld) {
     add_entities(world);
     if !world
         .map_entities
@@ -223,6 +223,7 @@ fn trigger_record(
         enabled_on_spawn: true,
         on_fire: String::new(),
         on_exit: String::new(),
+        target_scope: Default::default(),
     }
 }
 
@@ -251,7 +252,7 @@ pub(super) fn load_case(
 pub(super) fn commit_case(app: &mut App, pool: &LoadPool, case: &CommitCase) -> LevelCommitReport {
     let (stages, bundle) = load_case(app, pool, case, |_| {});
     let report = app
-        .commit_level_bundle(bundle)
+        .check_and_commit_level_bundle(bundle)
         .unwrap_or_else(|failure| panic!("{}: the commit failed: {failure}", case.label));
     retire_app_load(stages, app);
     report
@@ -265,7 +266,9 @@ pub(super) fn oracle_case(app: &mut App, case: &CommitCase) {
     app.promote_level_tree_images();
     app.install_level_streaming_sessions()
         .unwrap_or_else(|error| panic!("{}: the oracle's sessions: {error:#}", case.label));
-    app.enter_installed_level_settling();
+    app.finish_level_entry(crate::startup::settle_hold::SettleHold::new(
+        std::time::Instant::now(),
+    ));
 }
 
 /// Every id the registry holds of `kind`, in order.
@@ -352,13 +355,14 @@ fn app_summary(app: &App, models: &[&str]) -> Vec<(String, String)> {
             app.collision_world.vertex_count()
         ),
     ));
+    let streaming = session.streaming.running();
     rows.push((
         "streaming".to_string(),
         format!(
             "sh={} lightmap={} cell_demand={}",
-            session.sh_streaming.is_some(),
-            session.level_streaming.lightmap().is_some(),
-            session.level_streaming.cell_demand().is_some()
+            streaming.and_then(LevelStreaming::sh).is_some(),
+            streaming.and_then(LevelStreaming::lightmap).is_some(),
+            streaming.and_then(LevelStreaming::cell_demand).is_some()
         ),
     ));
     let level = app.level.as_ref().expect("the level is installed");
@@ -430,9 +434,8 @@ fn frame_hash(app: &mut App) -> u64 {
                 a: 1.0,
             },
             true,
-            ShDrainBatch::default(),
+            crate::render::FirstPersonPass::Omit,
         )
-        .expect("the capture drains")
         .frame
         .expect("the capture records");
     pixels.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
@@ -469,7 +472,7 @@ fn assert_commit_matches_oracle(test: &str, case: &CommitCase) -> Option<LevelCo
         case.label
     );
     let report = committed
-        .commit_level_bundle(bundle)
+        .check_and_commit_level_bundle(bundle)
         .unwrap_or_else(|failure| panic!("{}: the commit failed: {failure}", case.label));
     retire_app_load(stages, &mut committed);
 
@@ -577,7 +580,7 @@ fn pipeline_install_matches_main_thread_oracle_on_dev_maps() {
             .map(String::from)
             .collect();
         let report = committed
-            .commit_level_bundle(bundle)
+            .check_and_commit_level_bundle(bundle)
             .unwrap_or_else(|failure| panic!("{label}: the commit failed: {failure}"));
         retire_app_load(stages, &mut committed);
         let Some(mut oracle) = gpu_app(test, &content_root) else {
@@ -625,7 +628,7 @@ fn pipeline_commit_creates_no_gpu_objects() {
     let (stages, bundle) = load_case(&mut app, &pool, &case, |_| {});
     let before = gpu_creation_counts();
     let report = app
-        .commit_level_bundle(bundle)
+        .check_and_commit_level_bundle(bundle)
         .expect("the fixture commits");
     let created = gpu_creation_counts().since(before);
     retire_app_load(stages, &mut app);
@@ -681,7 +684,7 @@ fn creation_counter_counts_oracle_install() {
 }
 
 /// What a failed commit must leave untouched, read from `app`.
-fn untouched_state(app: &App) -> String {
+pub(super) fn untouched_state(app: &App) -> String {
     let renderer = app.renderer.as_ref().unwrap();
     format!(
         "level={} tags={:?} source={:?} script_time={} nav={} identity={:?} collision={} \
@@ -689,7 +692,7 @@ fn untouched_state(app: &App) -> String {
         app.level.is_some(),
         app.active_level_tags,
         app.active_level_source,
-        app.script_time,
+        app.presentation.script_time,
         app.nav_graph.is_some(),
         app.published_level_identity,
         app.collision_world.triangle_count(),
@@ -704,7 +707,7 @@ fn untouched_state(app: &App) -> String {
 
 /// A host endpoint and an in-flight catalog load, as a hosted level change
 /// has when its bundle commits.
-fn host_level_change(app: &mut App, map: &Path) {
+pub(super) fn host_level_change(app: &mut App, map: &Path) {
     use crate::netcode::{NetEndpoint, NetRole};
     app.session.as_mut().unwrap().net_endpoint = Some(
         NetEndpoint::from_role(&NetRole::Host { port: 0 }, None)
@@ -741,7 +744,7 @@ fn streaming_session_checks_fail_before_commit() {
         return;
     };
     host_level_change(&mut app, &streamed.map);
-    app.script_time = 17.0;
+    app.presentation.script_time = 17.0;
 
     // No residency snapshot: the streamed level's data over a set built for
     // a level that streams no SH.
@@ -757,7 +760,7 @@ fn streaming_session_checks_fail_before_commit() {
     let before = untouched_state(&app);
     let created = gpu_creation_counts();
     let failure = app
-        .commit_level_bundle(bundle)
+        .check_and_commit_level_bundle(bundle)
         .expect_err("a set without a snapshot fails the commit");
     assert_eq!(failure.stage, LoadStage::Commit, "{failure}");
     assert!(
@@ -793,7 +796,7 @@ fn streaming_session_checks_fail_before_commit() {
         .break_for_tests();
     let before = untouched_state(&app);
     let failure = app
-        .commit_level_bundle(bundle)
+        .check_and_commit_level_bundle(bundle)
         .expect_err("a rejected topology fails the commit");
     assert_eq!(failure.stage, LoadStage::Commit, "{failure}");
     assert!(failure.message.contains("topology"), "{failure}");
@@ -814,11 +817,14 @@ fn streaming_session_checks_fail_before_commit() {
 
     // The same level with nothing broken commits, and publishes parity.
     let (stages, bundle) = load_case(&mut app, &pool, &streamed, |_| {});
-    app.commit_level_bundle(bundle)
+    app.check_and_commit_level_bundle(bundle)
         .expect("the unbroken level commits");
     retire_app_load(stages, &mut app);
     assert!(app.published_level_identity.is_some());
-    assert!(app.session.as_ref().unwrap().sh_streaming.is_some());
+    assert!(
+        app.running_level_streaming()
+            .is_some_and(|load| load.sh().is_some())
+    );
 }
 
 // Co-op, P14: on a host level change, parity, the relevel id and the join
@@ -857,11 +863,11 @@ fn host_level_change_publishes_parity_at_commit() {
         "unset when the bundle is ready"
     );
     let collision = (
-        bundle.collision.triangle_count(),
-        bundle.collision.vertex_count(),
+        bundle.collision.static_world.triangle_count(),
+        bundle.collision.static_world.vertex_count(),
     );
     assert!(collision.0 > 0, "prep built the collision mesh");
-    app.commit_level_bundle(bundle)
+    app.check_and_commit_level_bundle(bundle)
         .expect("the fixture commits");
     retire_app_load(stages, &mut app);
     assert_eq!(
@@ -882,24 +888,6 @@ fn host_level_change_publishes_parity_at_commit() {
         collision,
         "the bundle's collision installed"
     );
-    // Parity publishes after the commit's checks, and the collision installs
-    // in segment B, where the oracle installs it.
-    let commit = commit_level_bundle_source();
-    let checks = commit.find("self.check_level_commit(").unwrap();
-    let parity = commit.find("endpoint.set_level_parity(").unwrap();
-    let relevel = commit.find("endpoint.set_relevel_catalog_id(").unwrap();
-    let seed = commit.find("endpoint.set_join_seed(").unwrap();
-    let collision_install = commit
-        .find("self.collision_world = static_collision;")
-        .unwrap();
-    for (at, what) in [
-        (parity, "parity"),
-        (relevel, "relevel id"),
-        (seed, "join seed"),
-    ] {
-        assert!(checks < at, "{what} publishes after the commit's checks");
-    }
-    assert!(parity < collision_install);
 }
 
 /// The renderer tiers `tiers`' options map to.
@@ -910,7 +898,7 @@ fn renderer_tiers(
 ) -> postretro_renderer::LevelBuildSnapshotInputs {
     postretro_renderer::LevelBuildSnapshotInputs {
         spot_shadow_map_resolution: renderer_spot_shadow_map_resolution(shadow),
-        surface_depth_quality: renderer_surface_depth_quality(surface_depth),
+        surface_depth: renderer_surface_depth_tier(surface_depth),
         reflection_quality: renderer_reflection_quality(reflection),
     }
 }
@@ -968,7 +956,7 @@ fn commit_frame_tier_change_applies_after_commit() {
         options.reflection_quality = reflection;
     }
     let report = app
-        .commit_level_bundle(bundle)
+        .check_and_commit_level_bundle(bundle)
         .expect("the fixture commits");
     retire_app_load(stages, &mut app);
     assert_eq!(report.reflection_tier_rebuilds, 0, "{report:?}");
@@ -986,11 +974,18 @@ fn commit_frame_tier_change_applies_after_commit() {
 
     // The frame's options, after the commit.
     app.configure_player_shadow_quality(shadow);
+    let capture = LogCapture::start();
     app.apply_player_surface_depth_quality(surface_depth);
+    // One rewrite of the just-committed level's materials.
+    capture.assert_logged_once(
+        log::Level::Info,
+        "[Renderer] Surface Depth: Off at 1x range (",
+    );
+    capture.assert_not_logged(log::Level::Info, "(0 materials)");
     app.apply_player_reflection_quality(reflection);
     let live = renderer_tiers(shadow, surface_depth, reflection);
     let held = app.renderer.as_ref().unwrap().level_build_tiers();
-    assert_eq!(held.surface_depth_quality, live.surface_depth_quality);
+    assert_eq!(held.surface_depth, live.surface_depth);
     assert_eq!(held.reflection_quality, live.reflection_quality);
     assert_ne!(
         live.spot_shadow_map_resolution,
@@ -1041,7 +1036,7 @@ fn extent_change_before_commit_rebuilds_once() {
             renderer.commit_extents();
         }
         let report = app
-            .commit_level_bundle(bundle)
+            .check_and_commit_level_bundle(bundle)
             .expect("the fixture commits");
         retire_app_load(stages, &mut app);
         assert_eq!(report.extent_rebuilds, 1, "{sizes:?}: {report:?}");
@@ -1079,7 +1074,7 @@ fn resize_after_last_loading_paint_counts_no_rebuild() {
     let built_at = app.renderer.as_ref().unwrap().scene_extent();
     app.renderer.as_mut().unwrap().record_surface_size(96, 80);
     let report = app
-        .commit_level_bundle(bundle)
+        .check_and_commit_level_bundle(bundle)
         .expect("the fixture commits");
     retire_app_load(stages, &mut app);
     assert_eq!(report.extent_rebuilds, 0, "{report:?}");
@@ -1133,7 +1128,7 @@ fn forced_model_miss_loads_and_logs_once() {
     );
     let capture = LogCapture::start();
     let report = app
-        .commit_level_bundle(bundle)
+        .check_and_commit_level_bundle(bundle)
         .expect("the fixture commits");
     retire_app_load(stages, &mut app);
     assert_eq!(report.model_misses, 1, "{report:?}");
@@ -1168,42 +1163,26 @@ fn forced_model_miss_loads_and_logs_once() {
     );
 }
 
-// Equivalence 3, the commit's source half of the install-order guards: every
-// check that can fail runs before the first mutation; light entity ids are
-// assigned before segment B creates the fog entities; and the commit applies
-// no player tier (P17) and parses nothing a prepared product covers.
+// Equivalence 3, what the list's order cannot show: the commit runs no check,
+// for its bundle comes checked, and starts its run only once the running level
+// it replaces went; and no stage applies a player tier (P17) or does what the
+// bundle's set already holds.
 #[test]
-fn commit_runs_its_checks_before_any_mutation_and_shares_the_install_stages() {
-    let commit = commit_level_bundle_source();
-    let checks = commit
-        .find("self.check_level_commit(")
-        .expect("the commit checks first");
-    let failure_return = commit
-        .find("return Err(failure);")
-        .expect("a failed check returns");
-    assert!(checks < failure_return);
-    for mutation in [
-        "self.view_feel_state =",
-        "self.viewmodel_motion =",
-        "endpoint.set_level_parity(",
-        "self.nav_graph =",
-        "renderer.publish_level_set(",
-        "self.collision_world =",
-        "self.level = Some(",
-        "self.install_environment_volumes(",
-        "self.level_timings.record(",
-    ] {
-        let at = commit
-            .find(mutation)
-            .unwrap_or_else(|| panic!("the commit reaches {mutation}"));
-        assert!(
-            failure_return < at,
-            "the commit's checks and failure return precede {mutation}"
-        );
+fn commit_runs_no_check_and_builds_nothing_the_set_holds() {
+    let source = include_str!("lifecycle_commit.rs");
+    for check in ["check_level_bundle(", "LevelLoadFailure", "Err("] {
+        assert!(!source.contains(check), "the commit fails nowhere: {check}");
     }
-    let light_bridge = commit.find("self.install_level_light_bridge(").unwrap();
-    let fog = commit.find("install_world_cpu_with_models(").unwrap();
-    assert!(light_bridge < fog, "light ids before fog ids");
+    let begin = method_source(source, "begin_held_commit").unwrap();
+    let at = |needle: &str| {
+        begin
+            .find(needle)
+            .unwrap_or_else(|| panic!("the commit reaches `{needle}`"))
+    };
+    assert!(at("self.report_geometry_install()") < at("self.unload_level()"));
+    assert!(at("self.unload_level()") < at("self.level_loads.take_active()"));
+    assert!(at("self.level_loads.take_active()") < at("StageRun::of_bundle("));
+    let stages = commit_stage_source();
     for forbidden in [
         "apply_player_",
         "configure_player_shadow_quality",
@@ -1214,7 +1193,7 @@ fn commit_runs_its_checks_before_any_mutation_and_shares_the_install_stages() {
         "commit_render_extents(",
     ] {
         assert!(
-            !commit.contains(forbidden),
+            !stages.contains(forbidden),
             "the commit never calls {forbidden}"
         );
     }

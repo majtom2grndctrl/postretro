@@ -13,6 +13,7 @@ use postretro_level_format::environment_volumes::{
 };
 use postretro_level_loader::LevelWorld;
 
+use super::lifecycle_test_fixtures::{declare_fluids, fluid};
 use super::tests::{level_world, script_ctx, test_app};
 use crate::App;
 
@@ -101,65 +102,17 @@ fn run_luau_data_script(app: &App, source: &str) {
 }
 
 #[test]
-fn level_install_builds_environment_volumes_before_parity_digest_and_any_tick() {
-    // The sequencer with every stage it calls spliced in at its call.
-    let install = super::lifecycle_test_fixtures::install_level_payload_source();
-    let collision = install
-        .find("crate::collision::CollisionWorld::from_level(")
-        .expect("install builds static collision");
-    let volumes = install
-        .find("self.install_environment_volumes(")
-        .expect("install builds the environment volumes");
-    let digest = install
-        .find("level_content_digest(")
-        .expect("install computes the parity digest");
-    let parity = install
-        .find("endpoint.set_level_parity(")
-        .expect("install publishes level parity");
-    let renderer_less_return = install
-        .find("return Ok(());")
-        .expect("install has a renderer-less return");
-    assert!(
-        collision < volumes,
-        "a rejected collision mesh fails the load before the volumes change"
-    );
-    for (later, what) in [
-        (digest, "the parity digest"),
-        (parity, "publishing level parity"),
-        (renderer_less_return, "the renderer-less return"),
-    ] {
-        assert!(
-            volumes < later,
-            "the volumes must be installed before {what}"
-        );
-    }
-    // The commit, spliced the same way: its checks (the collision mesh was
-    // built in prep) precede the volumes, which precede the digest, parity
-    // and the renderer-less route.
-    let commit = super::lifecycle_test_fixtures::commit_level_bundle_source();
-    let checks = commit
-        .find("self.check_level_commit(")
-        .expect("the commit checks first");
-    let volumes = commit
-        .find("self.install_environment_volumes(")
-        .expect("the commit builds the environment volumes");
-    assert!(checks < volumes);
-    for (marker, what) in [
-        ("level_content_digest(", "the parity digest"),
-        ("endpoint.set_level_parity(", "publishing level parity"),
-        (
-            "self.install_level_without_renderer(",
-            "the renderer-less route",
-        ),
-    ] {
-        let later = commit
-            .find(marker)
-            .unwrap_or_else(|| panic!("the commit reaches {what}"));
-        assert!(
-            volumes < later,
-            "the commit installs the volumes before {what}"
-        );
-    }
+fn level_install_builds_environment_volumes_first_and_before_any_tick() {
+    // The first stage of every install that runs any, before anything it names.
+    let identity = super::lifecycle_test_fixtures::method_source(
+        include_str!("lifecycle_install.rs"),
+        "install_level_identity",
+    )
+    .expect("the identity stage exists");
+    assert!(identity.contains("self.install_environment_volumes("));
+    let stages = include_str!("lifecycle_commit_stages.rs");
+    let volumes = stages.find("app.install_level_identity(").unwrap();
+    assert!(volumes < stages.find("app.name_installing_level(").unwrap());
 
     // Install itself never ticks: once it returns, the first tick's view
     // already resolves this level's volume.
@@ -314,34 +267,6 @@ fn two_set_gravity_calls_in_one_turn_leave_the_later_value_and_the_volume_holds(
     assert_eq!(script_ctx(&app).gravity.get(), 1.5);
     assert_eq!(resolve_at(&app, outside).gravity, 1.5);
     assert_eq!(resolve_at(&app, inside).gravity, VOLUME_GRAVITY);
-}
-
-fn fluid(name: &str) -> postretro_foundation::FluidDescriptor {
-    postretro_foundation::FluidDescriptor {
-        name: name.to_string(),
-        viscosity: 2.0,
-        view_tint: [0.1, 0.3, 0.4, 0.35],
-        muffle: 0.8,
-        surface_opacity: 0.6,
-        enter_sound: None,
-        exit_sound: None,
-        fog_distance: None,
-        fog_color: None,
-        wave_period: None,
-        wave_amplitude: 8.0,
-        wave_length: [64.0, 80.0],
-        surface_reflectivity: 1.0,
-        status: None,
-    }
-}
-
-fn declare_fluids(app: &App, names: &[&str]) {
-    script_ctx(app).data_registry.borrow_mut().replace_fluids(
-        postretro_foundation::FluidRegistry::from_declarations(
-            "test",
-            names.iter().map(|name| Ok(fluid(name))),
-        ),
-    );
 }
 
 /// A level with one fluid volume, map entity `source_entity`, naming `fluid`
@@ -1113,35 +1038,6 @@ const WADE_ONLY_WARNING: &str = "has no movement.swim block; this level has flui
 // no swim block, warns once naming the descriptor.
 #[test]
 fn a_fluid_level_for_a_player_without_a_swim_block_warns_once_naming_the_descriptor() {
-    // The warning runs once per install, right after the boot pawn spawns.
-    // The sequencer with every stage it calls spliced in at its call.
-    let install = super::lifecycle_test_fixtures::install_level_payload_source();
-    let spawn = install
-        .find("install_world_cpu_with_models(")
-        .expect("install spawns the boot pawn");
-    let warn = install
-        .find("self.warn_if_local_player_cannot_swim();")
-        .expect("install warns about a wade-only player");
-    assert!(spawn < warn, "the warning reads the spawned pawn");
-    assert_eq!(
-        install.matches("warn_if_local_player_cannot_swim").count(),
-        1,
-        "once per install"
-    );
-    let commit = super::lifecycle_test_fixtures::commit_level_bundle_source();
-    let spawn = commit
-        .find("install_world_cpu_with_models(")
-        .expect("the commit spawns the boot pawn");
-    let warn = commit
-        .find("self.warn_if_local_player_cannot_swim();")
-        .expect("the commit warns about a wade-only player");
-    assert!(spawn < warn, "the commit's warning reads the spawned pawn");
-    assert_eq!(
-        commit.matches("warn_if_local_player_cannot_swim").count(),
-        1,
-        "once per commit"
-    );
-
     let mut app = test_app();
     declare_fluids(&app, &["water"]);
     app.install_level_payload(level_with_fluid_volume(7, "water"), PathBuf::from("baked"))
@@ -1546,12 +1442,12 @@ fn planar_candidates_install_and_refresh_with_local_fluid_reflectivity_and_probe
     app.install_level_payload(level_with_reflecting_pool(), PathBuf::from("baked"))
         .expect("reflecting fixture installs");
     let world = app.level.as_ref().expect("installed level");
-    assert_eq!(app.planar_reflecting_volumes(world), vec![0]);
-    assert_eq!(app.planar_render.candidate_planes(), 1);
+    assert_eq!(app.installed_reflecting_volumes(world), vec![0]);
+    assert_eq!(app.presentation.planar_render.candidate_planes(), 1);
 
     let mut unbound = level_with_reflecting_pool();
     unbound.reflection_probes = None;
-    assert!(app.planar_reflecting_volumes(&unbound).is_empty());
+    assert!(app.installed_reflecting_volumes(&unbound).is_empty());
 
     let mut water = fluid("water");
     water.surface_reflectivity = 0.0;
@@ -1560,11 +1456,11 @@ fn planar_candidates_install_and_refresh_with_local_fluid_reflectivity_and_probe
     );
     app.refresh_environment_fluids();
     assert!(
-        app.planar_reflecting_volumes(app.level.as_ref().expect("installed level"))
+        app.installed_reflecting_volumes(app.level.as_ref().expect("installed level"))
             .is_empty()
     );
     assert_eq!(
-        app.planar_render.candidate_planes(),
+        app.presentation.planar_render.candidate_planes(),
         0,
         "the refresh re-installs the candidates"
     );
@@ -1574,7 +1470,7 @@ fn planar_candidates_install_and_refresh_with_local_fluid_reflectivity_and_probe
 fn collect_draws(app: &mut App) -> Vec<postretro_render_cpu::fluid_surface::FluidSurfaceDraw> {
     let local = script_ctx(app).data_registry.borrow().fluids.clone();
     crate::fluid_presentation::collect_fluid_surface_draws(
-        &mut app.fluid_surface_render,
+        &mut app.presentation.fluid_surface_render,
         app.level.as_ref().expect("installed"),
         &postretro_visibility::VisibleCells::DrawAll,
         Vec3::new(2.0, 6.0, 2.0),

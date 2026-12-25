@@ -55,9 +55,7 @@ fn sweep(tag: &str) -> NamedReaction {
 }
 
 fn light_entity(app: &App, index: usize) -> EntityId {
-    app.session
-        .as_ref()
-        .unwrap()
+    app.presentation
         .light_bridge
         .entity_for_map_index(index)
         .expect("fixture light")

@@ -99,7 +99,10 @@ fn resolve(
             can_fire: true,
         },
         &Default::default(),
-        &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+        &crate::collision::moving::CombinedCollisionWorld::static_only(
+            &world,
+            crate::collision::MovingBody::Nobody,
+        ),
         postretro_collision::EnvironmentView::level_only(0.0),
         &HitZoneStore::new(),
         postretro_entities::LiveFriendlyFire::engine_defaults(),

@@ -10,7 +10,7 @@ use std::ops::ControlFlow;
 use glam::{DVec2, DVec3};
 
 use crate::format::quake_map::engine_to_map_units;
-use crate::map_data::{BrushVolume, MapKinematicMover, MapKinematicWaypoint};
+use crate::map_data::{BrushVolume, MapKinematicMover};
 use crate::map_format::MapFormat;
 use crate::partition::Aabb;
 use crate::partition::occluder_classify::{
@@ -68,22 +68,31 @@ pub(crate) struct DoorGaps {
 /// shows straight through, each judged at its authored pose: its first
 /// waypoint, the only place a closed door hides a room. A mover with one
 /// waypoint never hides one, so it is not judged.
+///
+/// A brush `is_see_through` names bounds no gap, since the room shows through
+/// it, and a mover made of one hides nothing, so it is not judged either.
 pub(crate) fn check(
     static_brushes: &[BrushVolume],
     movers: &[MapKinematicMover],
-    waypoints: &[MapKinematicWaypoint],
+    is_see_through: impl Fn(&BrushVolume) -> bool,
 ) -> Vec<DoorGaps> {
+    let is_solid = |brush: &&BrushVolume| !is_see_through(brush);
+    let fixed: Vec<&BrushVolume> = static_brushes.iter().filter(is_solid).collect();
     movers
         .iter()
         .enumerate()
         .filter_map(|(mover_index, mover)| {
-            let first_leg = first_leg(mover, waypoints)?;
+            if mover.brush_volumes.iter().any(&is_see_through) {
+                return None;
+            }
+            let first_leg = first_leg(mover)?;
             let others = movers
                 .iter()
                 .enumerate()
                 .filter(|&(index, _)| index != mover_index)
-                .flat_map(|(_, other)| &other.brush_volumes);
-            let gaps = gaps(&mover.brush_volumes, first_leg, static_brushes, others)?;
+                .flat_map(|(_, other)| &other.brush_volumes)
+                .filter(is_solid);
+            let gaps = gaps(&mover.brush_volumes, first_leg, &fixed, others)?;
             Some(DoorGaps { mover_index, gaps })
         })
         .collect()
@@ -91,10 +100,11 @@ pub(crate) fn check(
 
 /// From a mover's first waypoint to its second, or `None` when it has only
 /// one.
-fn first_leg(mover: &MapKinematicMover, waypoints: &[MapKinematicWaypoint]) -> Option<DVec3> {
-    let named = |name: &str| waypoints.iter().find(|waypoint| waypoint.name == name);
-    let start = named(&mover.path)?;
-    Some(named(&start.next)?.origin - start.origin)
+fn first_leg(mover: &MapKinematicMover) -> Option<DVec3> {
+    let [start, next, ..] = mover.nodes.as_slice() else {
+        return None;
+    };
+    Some(next.origin - start.origin)
 }
 
 /// Warn once per door, naming it and where each of its gaps is.
@@ -108,7 +118,7 @@ pub(crate) fn warn(doors: &[DoorGaps], movers: &[MapKinematicMover], format: Map
 fn gaps<'a>(
     mover: &[BrushVolume],
     first_leg: DVec3,
-    static_brushes: &'a [BrushVolume],
+    static_brushes: &[&'a BrushVolume],
     other_movers: impl Iterator<Item = &'a BrushVolume>,
 ) -> Option<Vec<Gap>> {
     let UprightBox { frame, thin, broad } = UprightBox::around(mover)?;
@@ -122,7 +132,7 @@ fn gaps<'a>(
     let is_near = |brush: &&BrushVolume| {
         brush.aabb.min.cmple(reach_max).all() && brush.aabb.max.cmpge(reach_min).all()
     };
-    let fixed: Vec<&BrushVolume> = static_brushes.iter().filter(is_near).collect();
+    let fixed: Vec<&BrushVolume> = static_brushes.iter().copied().filter(is_near).collect();
     let mut all = fixed.clone();
     all.extend(other_movers.filter(is_near));
 

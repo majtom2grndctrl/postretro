@@ -104,6 +104,7 @@ impl ExclusionFixture {
         classify_probes_within_boxes(
             &ExclusionScene {
                 brush_volumes: &self.brush_volumes,
+                see_through_brushes: &vec![false; self.brush_volumes.len()],
                 capture_override: &self.capture_override,
                 face_brush: &self.face_brush,
                 geometry: &self.geometry,
@@ -121,6 +122,7 @@ impl ExclusionFixture {
         classify_probes(
             &ExclusionScene {
                 brush_volumes: &self.brush_volumes,
+                see_through_brushes: &vec![false; self.brush_volumes.len()],
                 capture_override: &overrides,
                 face_brush: &self.face_brush,
                 geometry: &self.geometry,
@@ -240,6 +242,7 @@ fn classify_with(brushes: &[BrushVolume], overrides: &[ReflectionCapture], width
     classify_probes(
         &ExclusionScene {
             brush_volumes: brushes,
+            see_through_brushes: &vec![false; brushes.len()],
             capture_override: overrides,
             face_brush: &[],
             geometry: &geometry,
@@ -274,6 +277,7 @@ fn quad_brush_excluded(hull_min: [f64; 3], hull_max: [f64; 3], center: Vec3, deg
     let excluded = classify_probes(
         &ExclusionScene {
             brush_volumes: &brushes,
+            see_through_brushes: &[false],
             capture_override: &[ReflectionCapture::Auto],
             face_brush: &[Some(0)],
             geometry: &geometry,
@@ -465,6 +469,7 @@ fn stage_sets_keep_only_brushes_touching_the_projection_box_floor_ignored() {
     let environment = volumes(Vec::new());
     let scene = ExclusionScene {
         brush_volumes: &brushes,
+        see_through_brushes: &[false; 7],
         capture_override: &overrides,
         face_brush: &[],
         geometry: &geometry,

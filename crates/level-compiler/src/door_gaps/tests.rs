@@ -1,11 +1,15 @@
 use glam::DVec3;
 
 use super::*;
+use crate::map_data::MapData;
 use crate::pipeline::runtime_cells::test_fixtures::{MapText, prism_brush};
 
 /// A box in the doorway's own frame, map units: x across the doorway, y
 /// through it, z up.
 type Box3 = ([f64; 3], [f64; 3]);
+
+/// Corners in order, counter-clockwise.
+type Polygon = Vec<[f64; 2]>;
 
 /// Where the doorway's own origin stands in the map.
 const AT: [f64; 2] = [512.0, 256.0];
@@ -17,13 +21,13 @@ const EIGHTH_TURN: f64 = std::f64::consts::FRAC_PI_4;
 struct Scene {
     solids: Vec<Box3>,
     /// Upright prisms: a counter-clockwise plan, then the height range.
-    prisms: Vec<(Vec<[f64; 2]>, [f64; 2])>,
+    prisms: Vec<(Polygon, [f64; 2])>,
     movers: Vec<(&'static str, Vec<Box3>)>,
     /// Solids, or the one mover named, of any outline seen through the
     /// doorway, from the front of the depth range to its back.
-    outlined: Vec<(Option<&'static str>, Vec<[f64; 2]>, [f64; 2])>,
+    outlined: Vec<(Option<&'static str>, Polygon, [f64; 2])>,
     /// Upright movers over a counter-clockwise plan, and their height range.
-    prism_movers: Vec<(&'static str, Vec<[f64; 2]>, [f64; 2])>,
+    prism_movers: Vec<(&'static str, Polygon, [f64; 2])>,
     /// How the movers leave their first waypoint, along x and y: up when
     /// `None`.
     slides: Option<[f64; 2]>,
@@ -149,11 +153,9 @@ impl Scene {
         }
         let map_data = map.parse();
         assert_eq!(map_data.kinematic_movers.len(), movers.len());
-        let doors = check(
-            &map_data.brush_volumes,
-            &map_data.kinematic_movers,
-            &map_data.kinematic_waypoints,
-        );
+        let doors = check(&map_data.brush_volumes, &map_data.kinematic_movers, |_| {
+            false
+        });
         doors
             .iter()
             .map(|door| {
@@ -730,6 +732,41 @@ fn a_lift_in_its_shaft_and_a_free_standing_panel_are_silent() {
 }
 
 #[test]
+fn a_see_through_door_or_frame_is_silent() {
+    // An opaque door a unit off the floor, then the same with one brush at a
+    // time worn as a fence: the door, a jamb, or the floor of both rooms.
+    let mut map = MapText::new();
+    let brush = |b: &Box3| prism_brush(&plan(b), [b.0[2], b.1[2]], |p| p);
+    map.solid_brushes(doorway().solids.iter().map(brush).collect());
+    map.mover_brushes(
+        "door",
+        &[brush(&door([0.0, 0.0, 1.0, 0.0]))],
+        [DVec3::new(32.0, 8.0, 56.0), DVec3::new(32.0, 8.0, 184.0)],
+    );
+    let warned = |wear: &dyn Fn(&mut MapData)| {
+        let mut map_data = map.parse();
+        wear(&mut map_data);
+        let is_fence = |brush: &BrushVolume| brush.sides[0].texture == "fence";
+        check(
+            &map_data.brush_volumes,
+            &map_data.kinematic_movers,
+            is_fence,
+        )
+        .len()
+    };
+    let fence = |brush: &mut BrushVolume| brush.sides[0].texture = "fence".into();
+    let [floor, jamb] = [0, 2];
+
+    assert_eq!(warned(&|_| ()), 1);
+    assert_eq!(
+        warned(&|map| fence(&mut map.kinematic_movers[0].brush_volumes[0])),
+        0
+    );
+    assert_eq!(warned(&|map| fence(&mut map.brush_volumes[floor])), 0);
+    assert_eq!(warned(&|map| fence(&mut map.brush_volumes[jamb])), 0);
+}
+
+#[test]
 fn a_mover_that_never_travels_is_not_judged() {
     let mut map = MapText::new();
     let brush = |b: &Box3| prism_brush(&plan(b), [b.0[2], b.1[2]], |p| p);
@@ -739,22 +776,13 @@ fn a_mover_that_never_travels_is_not_judged() {
         &[brush(&door([0.0, 0.0, 1.0, 0.0]))],
         [DVec3::new(32.0, 8.0, 56.0), DVec3::new(32.0, 8.0, 184.0)],
     );
-    let mut map_data = map.parse();
-    let judged = |waypoints: &[MapKinematicWaypoint]| {
-        check(
-            &map_data.brush_volumes,
-            &map_data.kinematic_movers,
-            waypoints,
-        )
-        .len()
-    };
-    assert_eq!(judged(&map_data.kinematic_waypoints), 1);
-    let mut still = std::mem::take(&mut map_data.kinematic_waypoints);
-    for waypoint in &mut still {
-        waypoint.next.clear();
-    }
-    let map_data = &map_data;
-    assert!(check(&map_data.brush_volumes, &map_data.kinematic_movers, &still).is_empty());
+    let map_data = map.parse();
+    let judged =
+        |movers: &[MapKinematicMover]| check(&map_data.brush_volumes, movers, |_| false).len();
+    assert_eq!(judged(&map_data.kinematic_movers), 1);
+    let mut still = map_data.kinematic_movers.clone();
+    still[0].nodes.truncate(1);
+    assert_eq!(judged(&still), 0);
 }
 
 #[test]

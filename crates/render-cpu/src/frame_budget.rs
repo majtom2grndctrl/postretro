@@ -1,7 +1,7 @@
 //! A drain's frame-thread time budget: steps that read a clock between their
 //! units and stop at the first unit boundary at or past the budget, each step
-//! pass taking at least one unit, under counted ceilings that hold whatever
-//! the clock reads.
+//! pass taking at least one unit unless the budget is another drain's
+//! leftover, under counted ceilings that hold whatever the clock reads.
 //! See: context/lib/rendering_pipeline.md §4 (Streaming frame bounds)
 
 use std::time::{Duration, Instant};
@@ -80,6 +80,8 @@ pub struct FrameBudget<const N: usize> {
     priced_ns: u64,
     /// The clock read at or past the deadline: every later boundary stops.
     spent: bool,
+    /// A pass's first unit goes whatever the clock reads.
+    owes_first: bool,
     units: [u64; N],
     pass_units: [u64; N],
     ceilings: [u64; N],
@@ -96,6 +98,7 @@ impl<const N: usize> FrameBudget<N> {
             clock: BudgetClock::Wall,
             priced_ns: 0,
             spent: false,
+            owes_first: true,
             units: [0; N],
             pass_units: [0; N],
             ceilings: [u64::MAX; N],
@@ -111,6 +114,7 @@ impl<const N: usize> FrameBudget<N> {
             clock: limits.clock.clone(),
             priced_ns: 0,
             spent: false,
+            owes_first: true,
             units: [0; N],
             pass_units: [0; N],
             ceilings: limits.ceilings,
@@ -121,19 +125,29 @@ impl<const N: usize> FrameBudget<N> {
         budget
     }
 
+    /// [`Self::open`] over what another drain left: a spent clock takes no
+    /// unit, a pass's first included.
+    pub fn open_leftover(limits: &BudgetLimits<N>) -> Self {
+        Self {
+            owes_first: false,
+            ..Self::open(limits)
+        }
+    }
+
     /// Whether the budget has no deadline and no ceiling.
     pub fn is_lifted(&self) -> bool {
         self.deadline_ns.is_none() && self.ceilings.iter().all(|&c| c == u64::MAX)
     }
 
     /// Whether `step` may take another unit: while its ceiling, counted
-    /// over the whole drain, has room, and then always its pass's first,
-    /// otherwise while the clock reads short of the budget. Reads the clock.
+    /// over the whole drain, has room, and then always its pass's first
+    /// (short of a leftover), otherwise while the clock reads short of the
+    /// budget. Reads the clock.
     pub fn may_continue(&mut self, step: usize) -> bool {
         if self.stopped_at_ceiling(step) {
             return false;
         }
-        self.pass_units[step] == 0 || !self.time_spent()
+        self.owes_unit(step) || !self.time_spent()
     }
 
     /// [`Self::may_continue`] for a step of cheap units: a wall or scripted
@@ -143,10 +157,10 @@ impl<const N: usize> FrameBudget<N> {
         if self.stopped_at_ceiling(step) {
             return false;
         }
-        let units = self.pass_units[step];
-        if units == 0 {
+        if self.owes_unit(step) {
             return true;
         }
+        let units = self.pass_units[step];
         if !self.reads_free() && !units.is_multiple_of(CHEAP_UNITS_PER_CLOCK_READ) {
             return !self.spent;
         }
@@ -190,6 +204,11 @@ impl<const N: usize> FrameBudget<N> {
         self.spent
     }
 
+    /// Whether `step`'s next unit goes whatever the clock reads.
+    fn owes_unit(&self, step: usize) -> bool {
+        self.owes_first && self.pass_units[step] == 0
+    }
+
     fn charge(&mut self, step: usize) {
         #[cfg(any(test, feature = "test-support"))]
         if let BudgetClock::UnitPriced(prices) = &self.clock {
@@ -201,11 +220,13 @@ impl<const N: usize> FrameBudget<N> {
 
     /// Whether reading the clock costs nothing: a priced clock's.
     fn reads_free(&self) -> bool {
-        #[cfg(any(test, feature = "test-support"))]
-        if matches!(self.clock, BudgetClock::UnitPriced(_)) {
-            return true;
+        match self.clock {
+            BudgetClock::Wall => false,
+            #[cfg(any(test, feature = "test-support"))]
+            BudgetClock::Scripted(_) => false,
+            #[cfg(any(test, feature = "test-support"))]
+            BudgetClock::UnitPriced(_) => true,
         }
-        false
     }
 
     fn elapsed_ns(&self) -> u64 {
@@ -242,7 +263,7 @@ impl<const N: usize> FrameBudget<N> {
         if self.units[step] < self.ceilings[step] {
             return false;
         }
-        let clock_stops = self.pass_units[step] > 0 && self.time_spent();
+        let clock_stops = !self.owes_unit(step) && self.time_spent();
         if !clock_stops {
             self.at_ceiling[step] = true;
         }
@@ -310,6 +331,28 @@ mod tests {
         assert_eq!(take(&mut budget, B), 1);
         assert!(budget.spent());
         assert_eq!(budget.units(), [3, 2]);
+    }
+
+    // What another drain left owes nothing: a spent clock takes no unit of
+    // any step, a later pass's first and a cheap step's included, while one
+    // with time left goes as any budget does.
+    #[test]
+    fn a_leftover_with_no_time_takes_no_unit() {
+        let open = |time_ns| {
+            FrameBudget::<2>::open_leftover(&BudgetLimits {
+                time: Duration::from_nanos(time_ns),
+                clock: BudgetClock::UnitPriced([10, 10]),
+                ceilings: [u64::MAX; 2],
+            })
+        };
+        let mut none = open(0);
+        assert_eq!(take(&mut none, A), 0);
+        assert!(!none.may_continue_cheap(B));
+        let mut some = open(25);
+        assert_eq!(take(&mut some, A), 3);
+        assert_eq!(take(&mut some, B), 0);
+        some.begin_pass(A);
+        assert_eq!(take(&mut some, A), 0);
     }
 
     // P9: an exempt unit is never refused, and spends the budget.

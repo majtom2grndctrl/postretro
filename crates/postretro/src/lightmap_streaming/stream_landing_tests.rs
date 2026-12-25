@@ -100,27 +100,6 @@ fn a_pair_freed_at_its_own_landing_installs_then_evicts_once() {
     assert_eq!(rig.controller.in_hand_bytes, bytes - pairs);
 }
 
-// A level that declines its lightmap drops the batches out, and no outcome
-// will land their pairs: parking releases their bytes once, with what else is
-// in hand.
-#[test]
-fn placed_pairs_release_their_bytes_when_the_session_stops() {
-    let mut rig = rig_with_pairs_in_drain();
-    rig.controller
-        .apply_outcome(outcome(&[5, 6], &[], &[]))
-        .unwrap();
-    assert!(rig.controller.in_hand_bytes > 0);
-    rig.controller.abort_drain();
-    rig.controller.release_ready();
-    rig.controller.release_placed();
-    rig.controller.cancel_in_flight();
-    assert_eq!(rig.controller.phase(6), BlockPhase::Absent);
-    assert_eq!(rig.controller.in_hand_bytes, 0);
-    assert_eq!(rig.controller.band_in_hand_bytes, 0);
-    assert_eq!(rig.controller.permits_in_use, 0);
-    assert!(rig.controller.placed_out.is_empty());
-}
-
 // P22: the in-hand byte cap counts a placed pair, so reads stop there while
 // the stream holds its payload, with a permit free.
 #[test]

@@ -3,9 +3,14 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use glam::Vec3;
+use postretro_combat_model::CarriedState;
 use postretro_entities::components::{brain::BrainComponent, health::HealthComponent};
-use postretro_entities::{EntityId, EntityRegistry};
-use postretro_foundation::{Capability, PlayerMovementComponent, player_capability};
+use postretro_entities::{EntityId, EntityRegistry, EntityTypeDescriptor, LifeStatesDescriptor};
+use postretro_foundation::{
+    Capability, CapsuleParams, CrouchParams, LifeStatePosture, LifeStateProfile, MovementState,
+    PlayerMovementComponent, player_capability,
+};
 
 use crate::trigger_system::{AuthoritativePlayer, PlayerId, canonical_player_pawns};
 
@@ -201,23 +206,91 @@ pub fn life_state_name(
     names.get(usize::from(movement.life_state)).cloned()
 }
 
+/// The state a pawn spawns in: the rejoin target of the one `carried` left in,
+/// else the initial.
+fn spawn_life_state<'a>(
+    states: &'a LifeStatesDescriptor,
+    carried: Option<&CarriedState>,
+) -> (u8, &'a LifeStateProfile) {
+    carried
+        .and_then(|carried| carried.life_state.as_deref())
+        .filter(|name| states.states.contains_key(*name))
+        .and_then(|name| states.rejoin.get(name))
+        .and_then(|target| states.state(target))
+        .unwrap_or_else(|| states.initial_state())
+}
+
+/// The capsule a pawn spawns with and how far its centre sits from its class's
+/// standing centre, feet held.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpawnedBody {
+    pub capsule: CapsuleParams,
+    centre_shift: f32,
+}
+
+impl SpawnedBody {
+    /// The body a pawn of `descriptor` spawns with from `carried`, before any
+    /// pawn exists: what [`restore_carried_life_state`] leaves on it. `None`
+    /// for a class without movement. Silent, so a pose may resolve on any
+    /// frame.
+    pub fn of(descriptor: &EntityTypeDescriptor, carried: Option<&CarriedState>) -> Option<Self> {
+        let movement = descriptor.movement.as_ref()?;
+        let posture = descriptor
+            .life_states
+            .as_ref()
+            .map_or(LifeStatePosture::Stand, |states| {
+                spawn_life_state(states, carried).1.movement.posture
+            });
+        let standing = &movement.capsule;
+        let capsule = posture_capsule(standing, movement.crouch.as_ref(), posture);
+        Some(Self {
+            centre_shift: capsule.half_height - standing.half_height,
+            capsule,
+        })
+    }
+
+    /// The body's centre where its class stands at `standing_centre`.
+    pub fn centre(&self, standing_centre: Vec3) -> Vec3 {
+        let mut centre = standing_centre;
+        shift_centre(&mut centre, self.centre_shift);
+        centre
+    }
+}
+
+fn shift_centre(centre: &mut Vec3, shift: f32) {
+    if shift != 0.0 {
+        centre.y += shift;
+    }
+}
+
+/// `standing` in `posture`: crouched only by a descriptor that can crouch.
+fn posture_capsule(
+    standing: &CapsuleParams,
+    crouch: Option<&CrouchParams>,
+    posture: LifeStatePosture,
+) -> CapsuleParams {
+    match crouch.filter(|_| posture == LifeStatePosture::Crouch) {
+        Some(crouch) => CapsuleParams {
+            half_height: crouch.half_height,
+            eye_height: crouch.eye_height,
+            ..standing.clone()
+        },
+        None => standing.clone(),
+    }
+}
+
 /// Materialization runs before a net-slot pawn is bound to its seat. Resolve
 /// through its lowered descriptor directly, without a membership/role query.
 pub fn restore_carried_life_state(
-    carried: Option<&postretro_combat_model::CarriedState>,
+    carried: Option<&CarriedState>,
     registry: &mut EntityRegistry,
     pawn: EntityId,
-    descriptor: &postretro_entities::EntityTypeDescriptor,
+    descriptor: &EntityTypeDescriptor,
 ) {
     let Some(states) = descriptor.life_states.as_ref() else {
         return;
     };
-    let target = carried
-        .and_then(|carried| carried.life_state.as_deref())
-        .filter(|name| states.states.contains_key(*name))
-        .and_then(|name| states.rejoin.get(name))
-        .and_then(|target| states.state(target));
-    let (id, profile) = target.unwrap_or_else(|| states.initial_state());
+    let (id, profile) = spawn_life_state(states, carried);
     let delta = match registry
         .get_component_value_mut(pawn, postretro_entities::ComponentKind::PlayerMovement)
     {
@@ -231,7 +304,7 @@ pub fn restore_carried_life_state(
         && let Ok(transform) = registry.get_component::<postretro_entities::Transform>(pawn)
     {
         let mut pose = *transform;
-        pose.position.y += delta;
+        shift_centre(&mut pose.position, delta);
         let _ = registry.set_presentation_transform(pawn, pose);
     }
 }
@@ -240,22 +313,20 @@ pub fn restore_carried_life_state(
 /// in the target posture even before the first remote command, with feet held.
 pub(crate) fn apply_spawn_life_posture(movement: &mut PlayerMovementComponent) -> f32 {
     let previous_height = movement.capsule.half_height;
-    let crouch = if movement.life_posture == postretro_foundation::LifeStatePosture::Crouch {
-        movement.crouch.as_ref()
-    } else {
-        None
+    let standing = CapsuleParams {
+        half_height: movement.standing_half_height,
+        eye_height: movement.standing_eye_height,
+        ..movement.capsule.clone()
     };
-    if let Some(crouch) = crouch {
-        movement.capsule.half_height = crouch.half_height;
-        movement.capsule.eye_height = crouch.eye_height;
-        movement.movement_state = postretro_foundation::MovementState::Crouching {
-            eye_current: crouch.eye_height,
-        };
-    } else {
-        movement.capsule.half_height = movement.standing_half_height;
-        movement.capsule.eye_height = movement.standing_eye_height;
-        movement.movement_state = postretro_foundation::MovementState::Normal;
-    }
+    movement.capsule = posture_capsule(&standing, movement.crouch.as_ref(), movement.life_posture);
+    movement.movement_state = match movement.crouch.as_ref() {
+        Some(crouch) if movement.life_posture == LifeStatePosture::Crouch => {
+            MovementState::Crouching {
+                eye_current: crouch.eye_height,
+            }
+        }
+        _ => MovementState::Normal,
+    };
     movement.capsule.half_height - previous_height
 }
 

@@ -168,7 +168,7 @@ mod tests {
 
     #[test]
     fn npc_equipment_version_gate_refuses_previous_snapshot_epoch() {
-        assert!(crate::handshake::WIRE_VERSION > 47);
+        const { assert!(crate::handshake::WIRE_VERSION > 47) };
         let mut server = ServerReplication::new();
         server.register_client(1);
         let mut snapshot = server.encode_for_client(1, 0).unwrap();

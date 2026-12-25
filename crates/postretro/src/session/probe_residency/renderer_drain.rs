@@ -4,6 +4,7 @@
 //! See: context/lib/rendering_pipeline.md §4 (Reflection-probe residency)
 
 use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbeRecord};
+use postretro_level_loader::{DrainBounds, ProbeLeft};
 use postretro_render_cpu::reflection_probe_pool::ProbeInstallMode;
 use postretro_renderer::{
     ReflectionProbeClassDrain, ReflectionProbeDrainBatch, ReflectionProbeDrainError,
@@ -15,16 +16,21 @@ use super::{PendingProbeDrain, ProbeStreamingSession};
 use crate::probe_streaming::drain::ProbeDrainPlan;
 use crate::probe_streaming::reads::ReadyRecord;
 use crate::probe_streaming::tables::PerClass;
+use crate::streaming::load::LoadRank;
 
 /// What a failed renderer probe drain means for the level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProbeRendererFailure {
-    /// The active level holds no streamed probe pools: the session has no
+    /// The level's set holds no streamed probe pools: the session has no
     /// pool to fill. The level stops streaming its probes.
     NotStreaming,
-    /// The renderer refused the batch whole and placed none of it (another
-    /// load's pools, or a record whose bytes do not fit its pool). The
-    /// controller takes the drain back; its installs are read again.
+    /// The set the batch named is gone, whose session its owner retires. Says
+    /// nothing of the level's probes, so the session neither declines nor
+    /// counts a failed drain. The controller takes the drain back.
+    SetGone,
+    /// The renderer refused the batch whole and placed none of it (a record
+    /// whose bytes do not fit its pool). The controller takes the drain back;
+    /// its installs are read again.
     RolledBack,
 }
 
@@ -32,8 +38,8 @@ impl ProbeRendererFailure {
     pub(crate) fn of(error: &ReflectionProbeDrainError) -> Self {
         match error {
             ReflectionProbeDrainError::NotStreaming => Self::NotStreaming,
-            ReflectionProbeDrainError::StaleSet { .. }
-            | ReflectionProbeDrainError::InvalidBatch(_) => Self::RolledBack,
+            ReflectionProbeDrainError::UnknownSet(_) => Self::SetGone,
+            ReflectionProbeDrainError::InvalidBatch(_) => Self::RolledBack,
         }
     }
 }
@@ -43,16 +49,18 @@ impl ProbeRendererFailure {
 pub(crate) type ProbeDrainAnswer =
     Option<Result<ReflectionProbeDrainOutcome, (ProbeRendererFailure, ReflectionProbeDrainError)>>;
 
-/// How the probes a frame lands start their fade. `monotonic_seconds` is the
-/// frame's `script_time`, the scene clock its frame uniforms carry: in play a
-/// probe fades in from weight 0 on the frame that first draws it. A settling
-/// drain's probes draw at full weight.
-pub(crate) fn landing_mode(settling: bool, monotonic_seconds: f64) -> ProbeInstallMode {
-    if settling {
+/// How the probes a frame lands start their fade. `scene_time` is the frame's
+/// `script_time`, which its uniforms carry: in play a probe fades in from
+/// weight 0 on the frame that first draws it. A settling drain's probes draw at
+/// full weight, and so do all of a load beside the running level: none is drawn
+/// before that load commits, when the scene clock may restart below any stamp
+/// taken here.
+pub(crate) fn landing_mode(rank: LoadRank, settling: bool, scene_time: f64) -> ProbeInstallMode {
+    if settling || rank == LoadRank::Beside {
         ProbeInstallMode::Settled
     } else {
         ProbeInstallMode::Play {
-            scene_time: monotonic_seconds as f32,
+            scene_time: scene_time as f32,
         }
     }
 }
@@ -63,7 +71,7 @@ impl ProbeStreamingSession {
     /// parked drain as one batch for this session's load (an empty one when
     /// none is parked), its installs' records read from `records` (the
     /// level's section 54 records), and applies the result. `mode` is this
-    /// frame's ([`landing_mode`]).
+    /// frame's ([`landing_mode`]) and `bounds` the ones its plan ran on.
     ///
     /// A refused install returns to unplanned. A refused batch is taken back
     /// whole: installs unplanned, evictions as they were, so the controller
@@ -74,15 +82,12 @@ impl ProbeStreamingSession {
         &mut self,
         records: &[ReflectionProbeRecord],
         mode: ProbeInstallMode,
+        bounds: DrainBounds<ProbeLeft>,
         drain: impl FnOnce(
             ReflectionProbeDrainBatch,
         ) -> Result<ReflectionProbeDrainReport, ReflectionProbeStreamFailed>,
     ) -> Result<ProbeDrainAnswer, ReflectionProbeStreamFailed> {
         let pending = self.awaiting_renderer.take();
-        let Some(set) = self.set else {
-            return Ok(pending
-                .map(|pending| self.take_back(pending, ReflectionProbeDrainError::NotStreaming)));
-        };
         let (plans, classes) = match pending {
             Some(PendingProbeDrain { plans, installs }) => {
                 let classes = self.batch_classes(&plans, installs, records);
@@ -91,8 +96,12 @@ impl ProbeStreamingSession {
             None => (None, Vec::new()),
         };
         let sent: usize = classes.iter().map(|class| class.installs.len()).sum();
-        let ReflectionProbeDrainReport { outcome, landed } =
-            drain(ReflectionProbeDrainBatch { set, mode, classes })?;
+        let ReflectionProbeDrainReport { outcome, landed } = drain(ReflectionProbeDrainBatch {
+            set: self.set,
+            mode,
+            bounds,
+            classes,
+        })?;
         let answer = plans.map(|plans| match outcome {
             Ok(outcome) => {
                 self.apply_outcome(&outcome);
@@ -179,17 +188,6 @@ impl ProbeStreamingSession {
         }
     }
 
-    /// Takes a drain back before it reached a renderer.
-    fn take_back(
-        &mut self,
-        pending: PendingProbeDrain,
-        error: ReflectionProbeDrainError,
-    ) -> Result<ReflectionProbeDrainOutcome, (ProbeRendererFailure, ReflectionProbeDrainError)>
-    {
-        self.reads.release_placed(pending.installs.len());
-        Err(self.roll_back(&pending.plans, error))
-    }
-
     /// Takes a refused drain's plans back, its permits already freed.
     fn roll_back(
         &mut self,
@@ -223,5 +221,31 @@ fn class_index(class: ReflectionProbeClass) -> usize {
     match class {
         ReflectionProbeClass::Water => 0,
         ReflectionProbeClass::World => 1,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use postretro_render_cpu::reflection_probe_pool::probe_install_fade;
+
+    use super::*;
+
+    // In play the fade starts on the scene clock its shader reads. A settling
+    // probe, or any of a load no frame draws yet, is at full weight whatever
+    // that clock reads at the commit, a restart included.
+    #[test]
+    fn a_landed_probe_fades_only_when_a_frame_already_draws_its_load() {
+        let fade = |rank, settling, landed_at, drawn_at| {
+            probe_install_fade(
+                landing_mode(rank, settling, landed_at).install_time(),
+                drawn_at,
+            )
+        };
+        assert_eq!(fade(LoadRank::Running, false, 2.0, 2.0), 0.0);
+        assert_eq!(fade(LoadRank::Running, false, 2.0, 2.125), 0.5);
+        assert_eq!(fade(LoadRank::Running, true, 0.0, 0.0), 1.0);
+        for settling in [false, true] {
+            assert_eq!(fade(LoadRank::Beside, settling, 300.0, 0.0), 1.0);
+        }
     }
 }

@@ -233,11 +233,11 @@ pub struct NetServer {
     /// Cleared by the engine at unload and suspend, so a reinstall of the same
     /// level holds every slot until the host's new reveal.
     revealed_level: Option<String>,
-    /// The installed catalog level clients should follow, with the level life
-    /// its install allocated. `None` off a catalog level.
+    /// The named catalog level clients should follow, with the level life its
+    /// naming allocated. `None` off a catalog level.
     relevel: Option<(String, u64)>,
-    /// Monotonic per host endpoint: every catalog install takes the next one,
-    /// so a same-map restart names a life its clients have not followed.
+    /// Monotonic per host endpoint: every catalog level named takes the next
+    /// one, so a same-map restart names a life its clients have not followed.
     next_level_life: u64,
     // Retained only for the Phase-2 compatibility setter below.
     legacy_kinematic_static_fingerprint: Option<[u8; 32]>,
@@ -341,21 +341,22 @@ impl NetServer {
         self.revealed_level.as_deref()
     }
 
-    /// The level life of the installed catalog level: the life a client's
-    /// `Revealed` must name. `None` on an uncatalogued install and with no
-    /// level installed.
+    /// The level life of the catalog level last named to clients, installed or
+    /// still settling: the life a client's `Revealed` must name. `None` on an
+    /// uncatalogued level and with none named.
     #[must_use]
     pub fn installed_level_life(&self) -> Option<u64> {
         self.relevel.as_ref().map(|(_, level_life)| *level_life)
     }
 
-    /// Install the catalog id clients should follow, or `None` at unload and
-    /// suspend. This is intentionally separate from level parity: the net
-    /// crate cannot distinguish a catalog id from a raw-path fallback inside
-    /// that opaque identity string. Each install allocates a new level life,
-    /// a reinstall of the same id included, so a client reinstalls on a host
-    /// restart rather than mistaking it for a duplicate. The life is a
-    /// participation input, so either edge re-evaluates every slot.
+    /// Name the catalog id clients should follow, or `None` at unload, at
+    /// suspend and when the named load is cancelled. This is intentionally
+    /// separate from level parity: the net crate cannot distinguish a catalog
+    /// id from a raw-path fallback inside that opaque identity string. Each
+    /// naming allocates a new level life, one of the same id included, so a
+    /// client reinstalls on a host restart rather than mistaking it for a
+    /// duplicate. The life is a participation input, so either edge
+    /// re-evaluates every slot.
     pub fn set_relevel_catalog_id(&mut self, catalog_id: Option<String>) {
         match catalog_id {
             None => self.relevel = None,
@@ -2741,17 +2742,17 @@ mod tests {
     }
 
     // `harness::renet_packet_channel` and the resend arithmetic above read
-    // renet 2.0.0's behaviour; an upgrade must re-check both.
+    // renet 2.0.1's behaviour; an upgrade must re-check both.
     #[test]
-    fn renet_stays_pinned_at_2_0_0() {
+    fn renet_stays_pinned_at_2_0_1() {
         let manifest = include_str!("../Cargo.toml");
         for dependency in ["renet", "renet_netcode"] {
-            let pin = format!("{dependency} = {{ version = \"=2.0.0\"");
+            let pin = format!("{dependency} = {{ version = \"=2.0.1\"");
             assert!(
                 manifest
                     .lines()
                     .any(|line| line.trim_start().starts_with(&pin)),
-                "crates/net/Cargo.toml pins {dependency} at =2.0.0"
+                "crates/net/Cargo.toml pins {dependency} at =2.0.1"
             );
         }
     }

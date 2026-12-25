@@ -1,10 +1,10 @@
 // Repack chains between a level's drains and its planning worker, and growth between them and the upload thread: the request once nothing can fail its drain, the result offered as the landing policy allows, and the wait only the synchronous preload and harnesses make.
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool)
 
-use postretro_render_cpu::lightmap_pool::{PlanCounts, PlannedChain, PoolKind};
+use postretro_render_cpu::lightmap_pool::{PerPool, PlanCounts, PlannedChain, PoolKind};
 
-use super::LightmapStreamState;
 use super::plan_worker::WorkerGone;
+use super::{LightmapDrainWork, LightmapStreamState};
 use crate::render::{GpuDevice, UploadSubmitter};
 
 /// When a chain the worker returned lands under test. Production lands it
@@ -196,6 +196,29 @@ impl LightmapStreamState {
                 );
             }
         }
+    }
+
+    /// The drain planned and asked: what counts against the frame.
+    pub(super) fn note_drain_work(&mut self) {
+        let plan = self.model.plan();
+        let growth = &self.growth;
+        self.drain_work = LightmapDrainWork {
+            landed: self.drain_work.landed,
+            budgeted: self.model.budgeted_time(),
+            repack_copies: PoolKind::ALL
+                .into_iter()
+                .map(|kind| plan.pools[kind].copies.len())
+                .sum(),
+            growth_layers: PerPool::from_fn(|kind| {
+                let copied = plan.pools[kind].growth_slice.map_or(0, |slice| slice.count);
+                copied + growth.layers_asked(kind)
+            }),
+        };
+    }
+
+    /// What the last drain landed and asked of the GPU.
+    pub(crate) fn drain_work(&self) -> LightmapDrainWork {
+        self.drain_work
     }
 
     /// Whether growth has no upload thread to build on yet.

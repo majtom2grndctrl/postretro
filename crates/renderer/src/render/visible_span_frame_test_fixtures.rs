@@ -4,6 +4,7 @@
 use crate::render::{LevelGeometry, LevelGeometryShStorage, Renderer};
 use glam::Vec3;
 use postretro_level_format::cell_draw_index::{CellDrawIndexSection, Span};
+use postretro_level_format::surface_class::TextureSurface;
 use postretro_level_loader::{CellData, MapLight};
 use postretro_render_data::geometry::{BVH_NODE_FLAG_LEAF, BvhLeaf, BvhNode, BvhTree, WorldVertex};
 
@@ -14,6 +15,8 @@ pub(super) struct World {
     indices: Vec<u32>,
     cells: Vec<CellData>,
     pub(super) lights: Vec<MapLight>,
+    /// Each bucket's see-through class; empty is all opaque.
+    pub(super) surfaces: Vec<TextureSurface>,
 }
 
 impl World {
@@ -141,6 +144,7 @@ impl World {
             indices,
             cells,
             lights: vec![],
+            surfaces: vec![],
         }
     }
 
@@ -181,6 +185,7 @@ impl World {
                     kinematic_geometry: None,
                     cells: &self.cells,
                     texture_materials: &[],
+                    texture_surfaces: &self.surfaces,
                 },
                 Default::default(),
             )

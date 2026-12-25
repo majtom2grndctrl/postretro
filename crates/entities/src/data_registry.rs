@@ -21,6 +21,7 @@ use postretro_foundation::{
 
 mod friendly_fire;
 mod friendly_fire_overlay;
+mod unnamed_reactions;
 use friendly_fire::FriendlyFireTable;
 pub use friendly_fire::{
     FriendlyFireCompatibility, FriendlyFireDefaultsDescriptor, FriendlyFireDescriptor,
@@ -918,14 +919,16 @@ impl DataRegistry {
     /// Rebuild the active per-level sets from durable globals plus retained
     /// level-local definitions. Empty `levels` scopes match every level;
     /// otherwise matching is exact, case-sensitive intersection with `tags`.
+    /// Equal unnamed reactions collapse to one here, in the active set alone:
+    /// the retained lists stay whole for the next recomposition.
     pub fn recompose_active_sets(&mut self, tags: &[String]) {
-        let mut reactions: Vec<NamedReaction> = self
-            .global_reactions
-            .iter()
-            .filter(|reaction| Self::levels_match(&reaction.levels, tags))
-            .map(|reaction| reaction.reaction.clone())
-            .collect();
-        reactions.extend(self.level_reactions.iter().cloned());
+        let reactions = unnamed_reactions::collapse(
+            self.global_reactions
+                .iter()
+                .filter(|reaction| Self::levels_match(&reaction.levels, tags))
+                .map(|reaction| &reaction.reaction)
+                .chain(&self.level_reactions),
+        );
         Self::warn_duplicate_reaction_names(&reactions);
 
         let mut crossings: Vec<CrossingDescriptor> = self
@@ -1304,6 +1307,7 @@ mod tests {
     fn sample_level_reactions() -> Vec<NamedReaction> {
         vec![NamedReaction {
             name: "wave1Complete".to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "moveGeometry".to_string(),
                 target: None,
@@ -1379,6 +1383,7 @@ mod tests {
         ScopedReaction {
             reaction: NamedReaction {
                 name: name.to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "moveGeometry".to_string(),
                     target: None,
@@ -1672,6 +1677,7 @@ mod tests {
         r.populate_level(
             vec![NamedReaction {
                 name: "levelLoad".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "activateGroup".to_string(),
                     target: None,

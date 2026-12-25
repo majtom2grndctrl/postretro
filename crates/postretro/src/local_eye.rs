@@ -592,10 +592,7 @@ pub(crate) fn local_pawn_eye_position(
 }
 
 /// A movement pawn's presented eye: its registry position, plus the
-/// presentation offset, plus the capsule's eye height. The one place the eye
-/// offset is applied, so level install holds, and preloads lightmaps for, the
-/// same point the first tick moves the camera to, and an adoption's camera cut
-/// holds the eye the next tick presents.
+/// presentation offset, raised to its capsule's eye ([`body_eye`]).
 pub(crate) fn pawn_eye_position(
     registry: &postretro_entities::EntityRegistry,
     pawn: postretro_entities::EntityId,
@@ -607,11 +604,46 @@ pub(crate) fn pawn_eye_position(
         .get_component::<postretro_foundation::PlayerMovementComponent>(pawn)
         .ok()?;
     let transform = registry.get_component::<Transform>(pawn).ok()?;
-    Some(
-        transform.position
-            + presentation_offset
-            + Vec3::new(0.0, component.capsule.eye_height, 0.0),
-    )
+    Some(body_eye(
+        transform.position + presentation_offset,
+        &component.capsule,
+    ))
+}
+
+/// The eye of a body centred at `centre` with `capsule`. The one place the eye
+/// offset is applied, whether a pawn holds that body or a pose is resolved
+/// before one spawns: level install holds, and preloads lightmaps for, the same
+/// point the first tick moves the camera to, a seat's hint names the eye its
+/// pawn spawns with, and an adoption's camera cut holds the eye the next tick
+/// presents.
+pub(crate) fn body_eye(centre: Vec3, capsule: &postretro_foundation::CapsuleParams) -> Vec3 {
+    centre + Vec3::new(0.0, capsule.eye_height, 0.0)
+}
+
+/// The followed local pawn's view as its last tick left it, with nothing eased
+/// or felt on top: [`pawn_eye_position`], the pawn's own yaw, and `aim_pitch`
+/// held to the look limit. `None` with no local pawn.
+///
+/// The eye height is the capsule's live one, so a crouch or a downed body
+/// lowers it, and a dead pawn keeps its eye until it is removed. On a mover this
+/// is where [`frame_timing::present_eye`] ends the tick, when the deck draws
+/// where it was simulated.
+#[cfg(all(feature = "observability", feature = "capture"))]
+pub(crate) fn settled_local_view(
+    registry: &postretro_entities::EntityRegistry,
+    aim_pitch: f32,
+) -> Option<PresentedAimPose> {
+    let pawn = followed_player_pawn(registry)?;
+    let position = pawn_eye_position(registry, pawn, Vec3::ZERO)?;
+    let transform = registry
+        .get_component::<postretro_entities::Transform>(pawn)
+        .ok()?;
+    let (yaw, _, _) = transform.rotation.to_euler(glam::EulerRot::YXZ);
+    Some(PresentedAimPose {
+        position,
+        yaw,
+        pitch: aim_pitch.clamp(-camera::PITCH_LIMIT, camera::PITCH_LIMIT),
+    })
 }
 
 #[cfg(test)]

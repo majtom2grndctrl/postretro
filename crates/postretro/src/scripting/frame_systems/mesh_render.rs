@@ -713,6 +713,7 @@ mod tests {
             texture_cache_keys: TextureCacheKeysSection { keys: vec![] },
             emissive: Default::default(),
             area_glow: Default::default(),
+            surface_classes: Default::default(),
             bvh: postretro_render_data::geometry::BvhTree {
                 nodes: vec![],
                 leaves: vec![],
@@ -752,6 +753,8 @@ mod tests {
             teleporters: Default::default(),
             ghost_links: Default::default(),
             seams: Default::default(),
+            blocking_volumes: Vec::new(),
+            assemblies: Default::default(),
             environment_push_forces: Vec::new(),
             reflection_probes: None,
             reflection_probe_streaming: Default::default(),

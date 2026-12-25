@@ -399,6 +399,10 @@ fn capture_entries_commit_native_extents_before_recording() {
             include_str!("renderer_world_less_capture.rs"),
             "pub fn capture_world_less_frame(",
         ),
+        (
+            include_str!("renderer_timed_frame.rs"),
+            "pub fn timed_frame_indirect(",
+        ),
     ] {
         let start = capture.find(entry).expect("capture entry");
         let pin = start

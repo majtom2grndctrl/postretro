@@ -198,7 +198,8 @@ pub(crate) fn cut_map_key_bytes(cut_parents: &[CutParent]) -> Vec<u8> {
 /// its own slot, in window order. Every face owns its vertices afterwards;
 /// uncut faces keep their triangles, attributes and stable id, and each
 /// sub-face takes an id from its parent's and its own corners
-/// ([`crate::geometry::StableFaceId::sub_face`]).
+/// ([`crate::geometry::StableFaceId::sub_face`]) and its parent's
+/// see-through flag.
 /// A no-op without cuts.
 pub(crate) fn apply_face_cuts(
     geometry: &mut GeometryResult,
@@ -308,6 +309,13 @@ pub(crate) fn apply_face_cuts(
     geometry.geometry.faces = faces;
     geometry.face_index_ranges = ranges;
     geometry.face_ids = face_ids;
+    if !geometry.see_through.is_empty() {
+        geometry.see_through = face_remap
+            .iter()
+            .zip(&geometry.see_through)
+            .flat_map(|(range, &flag)| std::iter::repeat_n(flag, range.len()))
+            .collect();
+    }
     *charts = new_charts;
     CutFaces {
         face_remap,

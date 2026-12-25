@@ -80,7 +80,7 @@ Rows are numbered in the brief's order. GPU rows run here on a software Vulkan a
 | 30 | Docs advice | grep gate | achievable as stated | pass: `the_reference_tells_authors_to_put_long_passages_on_a_filled_container` |
 | 31 | Look, default tuning | owner, in-engine | manual | outstanding: owner, in engine |
 | 32 | Moving 1 px outline, wide corners | owner, in-engine | manual | outstanding: owner, in engine. Corners checked in offscreen images here |
-| 33 | Combat, before and after | engine run, CPU stage window | manual, measure and report | outstanding: Windows run |
+| 33 | Combat, before and after | engine run, CPU stage window | manual, measure and report | outstanding: owner plays step 5 of *Last Windows run* |
 | 34 | Checkpoint | the task 1 test, Mac and Windows | passes on both: Windows 0.23 to 0.26 ms CPU, 0.075 ms GPU; Mac 0.17 to 0.21 ms CPU, 0.31 ms GPU traced | pass on both machines; figures at left |
 | 35 | Finished costs | the same test with the brief's three screens, Mac and Windows | manual, measure and report | measured on both machines, tables below; settled 1,000-letter screen on Windows, 0.19 ms GPU at the default and 3.3 ms at the widest. Landed code measured on Windows 2026-12-24 (*Last Windows run*) |
 | 36 | Letter atlas starts large | pixel and atlas-size tests, one past the starting size, one on the pinned-atlas rig | achievable as stated | pass: `three_hundred_new_hud_letters_do_not_grow_the_atlas`, `text_that_outgrows_the_starting_size_draws_every_letter`, `a_small_texture_limit_is_the_starting_size` |
@@ -205,7 +205,7 @@ The owner plays step 5, since a fight needs hands, and judges step 6.
 | 3. DX12 | "DX12 FXC test ran", passed |
 | 4. Shadow measurements | 4 passed. Checkpoint, 40 new letters: +0.23 ms CPU, +0.08 ms GPU |
 
-The first pass of step 4 read 2.39 ms of added GPU time for 300 new letters at the default style, against 0.58 ms in the 2026-12-23 runs. The same case without shadows also read about six times higher. One rerun of the screen scenarios read 0.57 ms (`windows-final-step4-rerun-scenarios.txt`), so the high figure is taken as a one-off; the GPU clock is the likely cause, not measured.
+The first pass of step 4 read 2.39 ms of added GPU time for 300 new letters at the default style, against 0.58 ms in the 2026-12-23 runs. The same case without shadows also read about six times higher. One rerun of the screen scenarios read 0.57 ms (`windows-final-step4-rerun-scenarios.txt`), so the high figure is a one-off. The clock samples at the end of the first pass's log point to the cause: while the screen scenarios ran, the GPU spent about four seconds at 360 to 435 MHz with its memory at 405 MHz, against 1,530 and 7,000 MHz when busy. The rerun was not sampled.
 
 Near the atlas limit, default style at 95%, a repack frame added a median 56 ms of CPU with known digits and 16 ms with new letters (up to 82 ms), with the same repack counts as *Changing text near the atlas's limit*.
 

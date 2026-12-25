@@ -6,12 +6,12 @@ read at: 1a7097f87; what `see-through-surfaces` changed re-read at 9382b5952
 
 **Checkpoint 2 is the current work**, in one pull request into `main`. Branch `e25-seam-windows`. Checkpoint 1 landed in PR #784; its record is below, under *Checkpoint 1*. Checkpoints 3 and 4 extend this file later, each with its own approval and pull request.
 
-Every source symbol checkpoint 2's Decisions and Path cite was re-read at 1a7097f87. No Decision premise is false. No Acceptance row changes meaning. The owner approved this plan and how three passages read (*Confirmed readings*).
+Every source symbol checkpoint 2's Decisions and Path cite was re-read at 1a7097f87. No Decision premise is false. One Acceptance row changed meaning during the build, on the owner's ruling of 2026-12-25: lightmap resizes hold (row 6). The owner approved this plan and how three passages read (*Confirmed readings*).
 
 ## Scope
 - **Builds:** seam windows (PRL id 63), generated and authored prefetch regions, resizes of the SH, lightmap and mask pools, the fit guard, the Build Summary's window lines and the stress seam pair.
 - **Not here:** prefetch targeting, the measured distance and the blind check (3); the swap, the capped stepper, the wait and D8 conversion (4). No production code loads beside a level yet, so the test-only beside verb holds B, and tests supply B's matching seam and whose eyes are where.
-- **What a player sees change:** one thing. A lightmap or mask pool that grows during play no longer stops surfaces from loading while it copies. `seamless` seams still cross as classic.
+- **What a player sees change:** nothing. `seamless` seams still cross as classic, and pools grow as before.
 - **What an author sees change:** the `level_seam_prefetch` brush, new build errors and warnings, and window lines in the Build Summary.
 - **Foundation (owner, 2026-12-24):** this work builds on `see-through-surfaces` (PR #792), its SH probe lookup fix included. The owner accepted merging it here before it reached `main`; #792 has since landed (a6925cc9b) and `main` is merged in. The task order did not change for it.
 - After landing, the brief stays in `in-progress/` and U3 stays unticked.
@@ -21,12 +21,12 @@ Approved by the owner with this plan, 2026-12-24. Each keeps its rule's meaning.
 
 1. **R2, "copies whole records byte for byte".** An SH sparse row stores where its tiles sit as absolute addresses. When a shrink moves a row, its tiles and light list copy byte for byte, and its address table is rewritten. That table is read as the map entry R2 already lets repoint, and it repoints only once the tiles are in place.
 2. **Wire format, id 63's SH figures.** The brief gives their units, not how a reader finds the count of leads and families. The record holds id 49's bound tail in its existing layout, which carries its own counts, so one codec serves both. The loader refuses a record whose leads or families differ from id 49's.
-3. **P7, "no install lands in the old pool once it is swapped out".** A batch asked for before the swap can land after it. It writes both pools, nothing samples the old one, and the old one drops only after that batch lands. The pin is read as: no install lands *only* in the old pool.
+3. **P7, "no install lands in the old pool once it is swapped out".** A batch asked for before the swap can land after it. It writes both pools, nothing samples the old one, and the old one drops only after that batch lands. The pin is read as: no install lands *only* in the old pool. This is SH's case; a lightmap resize holds, so no batch spans its swap.
 
 ## Corrections
 - "Warns as today's net does" → growth during play logs no warning; the "outgrew" lines sit on the synchronous path only capture and tests take. The warning is new, logged where a growth is granted, once per ask (P74).
 - "A growth after a jam already reuses the last size, and a waiting growth can too" → true of the lightmap after a jam only. SH holds its plan while an old generation drops, which serves a waiting growth. The lightmap needs a new state, sized and not begun, that returns the seats it planned past the live layers.
-- "The growth's waiters stay counted misses under the 24-frame ceiling" → the lightmap ceiling counts held drains only (`note_hold`). Unheld waits get their own count under the same ceiling.
+- "The growth's waiters stay counted misses under the 24-frame ceiling" → the lightmap ceiling counts held drains only (`note_hold`). A guarded growth's wait gets its own count under the same ceiling.
 - "A step's transient peak is its family's old and new pools" → true of planned steps. One need growth can cover the lightmap and mask pools together, so the guard projects every pool a change creates.
 - "`HubGraph::within_distances`" → it is on `Neighbors`, which stops at 32 m. Regions use `HubGraph::settle_from`, which has no cap.
 - "Map an authored brush to cells as `teleport_routes.rs` does" → that code is private, needs cell hulls that never reach packing, and sits behind a cache whose key ignores seams. The brush-to-cell test moves to a shared function, run in its own step before packing.
@@ -39,7 +39,8 @@ Approved by the owner with this plan, 2026-12-24. Each keeps its rule's meaning.
 ## Delegated answers
 - **SH shrink: clear the tail, then copy.** Growth's copy needs every address equal in both pools, and dense addresses live in one shared table. So a shrink first empties the slots past the new size inside the live pool: placement is capped, undemanded residents there are evicted, and demanded ones copy down and recompose before their words repoint. Then today's growth copy runs into the smaller pool. The clearing creates nothing and can stop at any drain (P46, P49). Evicting and re-reading instead was rejected: it darkens surfaces A still needs.
 - **SH words of one node change together.** The SH probe lookup fix on the `see-through-surfaces` branch makes the shader read a merged node through its first valid word. A move that repoints part of a node before a draw would sample the wrong slot, so a node's words repoint in one write or are zeroed first. A test moves nodes live and checks it.
-- **Lightmap double write.** While a pool copies, each install lands in the live pool, then copies region by region into the new one in the same job, so staging does not double.
+- **A guarded growth in the pool model.** Today's hold keeps the seats a growth plans past the live layers, so it cannot wait. While a level is held beside, the model sizes a growth apart, as `GrowthHold::WhilePlanning` does, waits unheld for the arbiter, then holds from its start to its swap. Alone, a level keeps `ThroughSwap` as it is. A growth open when the other level arrives finishes as it began.
+- **A shrink's evictions are bounded.** A landed layout leaves some band blocks out. They leave at a fixed number a drain, under the hold, before the first copy.
 - **A pair waiting for a swap** is set aside and charged nothing against the install cap, as a held pair is today.
 - **Planning a shrink again** waits on its own gate, which lifts only when demanded texels fall. Today's repack gate also lifts on any eviction.
 - **The guard's reading** is the ledger's running total (`held_bytes`), projected from sizing code, not rows. Lightmap generations are relabelled retiring at their swap, as SH's are, so "an old pool has left" needs no level id while one resize runs at a time. A released level has left once its set holds no bytes and its build has ended.
@@ -60,7 +61,7 @@ Approved by the owner with this plan, 2026-12-24. Each keeps its rule's meaning.
 | 3 | A mirror past window size draws misses, grows nothing (P38) | App test on the planar fixture with A shrunk | achievable |
 | 4 | B regrows after the swap or a D8 commit (P26) | beside verb's commit of a window-sized B, then the eye leaves its region | partly open: the swap and D8, 4 |
 | 5 | Resizes charge no installs, keep per-drain counts, never overlap (P6–P9, P23, P76) | counts read per drain; ledger read per step; compose during a copy read back on the GPU | partly open: P76's swap and D8, 4 |
-| 6 | Installs go on while a lightmap or mask pool changes size (P103–P108) | model property tests; GPU read-back of every resident block after the swap; walk harness figures and GPU cost reported | achievable |
+| 6 | The level holds while a lightmap or mask pool changes size, and holds nothing while one waits (P103–P108) | model property tests; GPU read-back of every resident block after the swap; walk harness figures reported | achievable; restated on the owner's ruling of 2026-12-25 |
 | 7 | A family that does not stream never resizes (P27) | guard and policy tests on such a map | achievable |
 | 8 | Release by window, by eye cell, clipped eye holds (P16, P42, P98) | policy tests with scripted eye cells | partly open: an open wait, P16, 4; region entry starting a prefetch, 3 |
 | 9 | A refusal never fails the seam; a need releases B with one warning (P17, P29, P30, P52, P56, P57, P67, P74, P75) | guard tests per pin, log capture | partly open: re-dispatch, 3; P17's and P57's waits, P29, P56 and the swap, 4 |
@@ -84,19 +85,19 @@ In order on the feature branch, one commit or more each, this file updated in th
 | 2 | Splits with no behaviour change, each its own commit: `level_build.rs` (1,366), `sh_streaming/growth.rs` (795), `memory/src/ledger.rs` (867), `pack.rs` (854) | builder | 1 | done: four commits, moves only, checked by comparing every line. The largest file left is 476 lines. Memory 48, renderer 2,051 and pack 162 tests pass |
 | 3 | Lightmap model: unheld growth with both pools written, the sized-and-waiting state, the size-change guard against repacks (P67, P74, P103, P104, P106, P108) | builder | 2 | done: `sized_growth.rs`, `second_writes.rs`, `swap_wait.rs`; one test per pin and 512 random cases under each hold. The renderer still passes today's hold (`GrowthHold::ThroughSwap`) until Task 6. A growth needs no slice skip for P104, since its slices read the live pool in order at equal addresses; the shrink will. Found and fixed apart: a compaction that seated one plane of a two-plane mask block crashed |
 | 4 | Lightmap model: the shrink. Second allocator and slots, packing into a smaller pool, the demand gate, aborts (P105, P107) | builder | 3 | done: `resize.rs` (the ask), `shrink_layout.rs`, `shrink.rs`, `shrink_copy.rs`, `next_generation.rs`; 30 new tests, and random sequences of shrink, regrow, growth and repack that check who owns every texel in both pools. Landing a layout evicts every left-out band block in one drain, unbounded: Task 5 measures it |
-| 5 | Walk harness learns sliced growth, a region switch, and a shrink-and-regrow walk. **Report late block-frames before any GPU work on the shrink** | builder | 4 | **stopped at the gate, 2026-12-25: not clearly better by the rule set before the runs.** Figures below; the owner decides |
-| 6 | Lightmap renderer: unheld growth, second writes, the unheld wait count, capture's preload waiting for the swap; GPU read-back | builder | 3, 5 | |
-| 7 | Lightmap renderer: shrink job, second block table and its swap, full-bound size kept for the regrow; GPU read-back | builder | 4, 6 | |
+| 5 | Walk harness learns sliced growth, a region switch, and a shrink-and-regrow walk. **Report late block-frames before any GPU work on the shrink** | builder | 4 | done: letting installs go on was not clearly better by the rule set before the runs, so the owner ruled that a resize holds (2026-12-25) |
+| 6 | Lightmap model: a growth sized apart, waiting unheld, then held to its swap (P67, P74, P106); a shrink's evictions bounded a drain. Renderer: the guarded growth's wait count. A level alone behaves as before | builder | 3, 5 | |
+| 7 | Lightmap renderer, all under the hold: shrink job, second block table and its swap, full-bound size kept for the regrow; GPU read-back | builder | 4, 6 | |
 | 8 | SH sizing and whole-load pricing move into `level-format`; the renderer and the Build Summary call them. Pool sizes unchanged, pinned by test | builder | 2 | done on `e25-cp2-pricing`: old and new sizing agree on the 9 pinned bounds and 11,000 random ones |
 | 9 | SH shrink and planned regrow: capped placement, clearing the tail, the copy down, the node-word rule and its live-move test, warnings where a growth is granted (P6–P9, P23) | builder | 8 | |
 | 10 | Id 63: codec, registry, loader and its refusals. Compiler: brushes to cells, regions, windows and their bounds, `level_seam_prefetch` with its errors, FGD, editor gates | builder | 8 | done on `e25-cp2-pricing`: two maps with no seamless seam compile byte for byte as before; level compiler 4,201 tests pass |
 | 11 | Build Summary window lines, share and warning; author docs | builder | 10 | done on `e25-cp2-pricing`: the two maps share 597 MiB, which leaves each side 725.5 MiB. Row 13's shrink-role comparison lands with Tasks 7 and 9 |
-| 12 | Ledger answers, retiring lightmap rows, per-step peak read. B's geometry job parked until released; cancelling a parked build frees everything | builder | 2 | |
+| 12 | Ledger answers, retiring lightmap rows, per-step peak read. B's geometry job parked until released; cancelling a parked build frees everything | builder | 2 | done: memory 51 and renderer 2,076 tests pass, and the engine's suite three ways; 22 of 23 deliberate breaks caught, the last a redundant guard. Also fixed: a lightmap that stopped streaming mid-growth kept the half-made generation until the level ended |
 | 13 | Fit guard and arbiter in the renderer, need growth first, P75's entry, shared zeroing bound; the need that releases B with one warning | builder | 7, 9, 12 | |
 | 14 | Resize policy: eye membership, A's moves, B's allocation and growth, release, a need raising the window size, the mirror's optional class | builder | 10, 13 | |
 | 15 | Small seamless fixture pair for routine tests, and the stress pair from the map generator. Pilot the generator small first | builder | 11, 14 | |
 | 16 | Row sweep: every row and pin above has its own named test, each shown to fail with its production code broken | builder that wrote none of 13 or 14 | 15 | |
-| 17 | Pictures against Task 1. Then, on a quiet Mac: each resize step's frames, the GPU cost of double writes, the two-level peak on the stress pair, a held level's cost at window size | measurement agent | 16 | |
+| 17 | Pictures against Task 1. Then, on a quiet Mac: each resize step's frames, the longest lightmap hold, the two-level peak on the stress pair, a held level's cost at window size | measurement agent | 16 | |
 | 18 | `/preflight`, then the review panel and fix loop | executor | 17 | |
 | 19 | `context/lib` text for what is now built, this file's results, push and pull request, on "land the plane" | executor | 18 | |
 
@@ -124,7 +125,8 @@ In order on the feature branch, one commit or more each, this file updated in th
 
 ## Risks
 - **Deadlock to design out:** B's allocation waits for room that A's shrink makes on the upload thread. Nothing of B's may wait inside a job on that thread.
-- **Ordinary play changes.** Task 6 alters lightmap growth on every level, not only at seams. About a dozen tests pin today's hold and change with it; each is listed in its commit.
+- **A long hold on a huge level.** The longest measured is 42 drains, about 0.7 s at 60 fps, or 10 m of the 16 m lead at 15 m/s; a slower graphics card takes longer. Task 17 measures it. The remedy is modelled and tested: `GrowthHold::WhilePlanning`, whose renderer half is not built.
+- **Kept without a runtime caller.** That mode, its second writes and swap waits stay in the pool model for this remedy, used by tests and the walk harness. Task 18's review weighs whether they earn their place.
 - **The stress pair may not shrink.** Pool sizes already come from a level's single worst cell, so a window is smaller only when that cell is far from the seam. Each map needs its dense area well away from the door. Two full hallway-sized levels come to about 3,410 MiB, shadows counted once.
 - **Slot moves and compose.** A moved SH slot recomposes before it is sampled; P23 and the node-word test cover it.
 
@@ -156,7 +158,7 @@ Read on 2026-12-24; recheck before Tasks 2, 10 and 18, merging `origin/main` eac
   - *Two loads:* `run_beside_streaming_step` (`session/level_streaming/beside.rs`); shared spend in `render-cpu/src/streaming_ledger.rs`; the policy's inputs reach `run_streaming_step` (`frame_loop/streaming_step.rs`).
   - *Eyes:* `locate_cell` always returns a cell, solid and exterior included, and nothing keeps the last good one. `pawn_eye_position` gives any pawn's eye on the host.
   - *Compiler:* `touched_cells` and `brush_hull` in `cell_residency_bake/teleport_routes.rs`; the two bounds in `pack/sh_mandatory_bound.rs` and `pack/lightmap_pool_bound.rs`, each taking its camera cells as input and both counting pinned clusters; `section_registry.rs` has a test that id 63 is unknown. The lightmap bound of a union is packed afresh, since packing is not monotone.
-- **For Tasks 6 to 14, from the model:** `full_layers` is a pool's first size, which for a level loaded beside another is its window, so the policy passes the whole-map size to a regrow itself. A planned regrow must not set off the "pool grew" warning. Run second writes after a job's uploads, keep plan jobs in request order, and keep the old generation until every batch asked for before the swap has landed.
+- **For Tasks 6 to 14, from the model:** `full_layers` is a pool's first size, which for a level loaded beside another is its window, so the policy passes the whole-map size to a regrow itself. A planned regrow must not set off the "pool grew" warning. Keep plan jobs in request order, and keep the old generation until every batch asked for before the swap has landed.
 - **Whole-load prices:** campaign-test holds at least 272 MiB outside its window pools, 184 MiB of it animated lightmap data. A level's streaming staging pools (up to 64 MiB each) are in no price: Task 17 measures what they hold.
 - **For checkpoints 3 and 4:** an uncapped swap costs 47 ms on the seam pair and 144 ms on the campaign pair, against 16.7, and the first compose is much of it. B's last frame before ready takes 28 to 30 ms of GPU, untraced. The horde and docked-platform pairs come with 4; the airlock and bent-hallway pairs open 3.
 - **Disk:** 24 GB free at planning; below 15 GB, only caches and this worktree's old test objects go.

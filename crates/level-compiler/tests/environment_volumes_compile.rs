@@ -19,6 +19,7 @@ use postretro_level_format::push_forces::PushForcesSection;
 use postretro_level_format::reflection_probes::{
     REFLECTION_PROBE_TILE_DIMENSION, ReflectionProbeClass, ReflectionProbesSection,
 };
+use postretro_level_format::surface_class::SurfaceClassSection;
 use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
 use postretro_level_format::texture_names::TextureNamesSection;
 use postretro_level_format::{SectionId, read_container, read_section_data};
@@ -543,12 +544,14 @@ fn fluid_surface_texture_appends_to_the_texture_tables_and_changes_no_other_sect
         expected_sections(&base, true),
         "the same sections are emitted, plus the fluid's reflection probes"
     );
-    // Emissive (id 60) carries one texture record per TextureNames entry.
+    // Emissive (id 60) and SurfaceClass (id 64) carry one texture record per
+    // TextureNames entry.
     let tables = [
         SectionId::EnvironmentVolumes as u32,
         SectionId::TextureNames as u32,
         SectionId::TextureCacheKeys as u32,
         SectionId::Emissive as u32,
+        SectionId::SurfaceClass as u32,
     ];
     for (id, payload) in &base {
         if !tables.contains(id) {
@@ -593,6 +596,9 @@ fn fluid_surface_texture_appends_to_the_texture_tables_and_changes_no_other_sect
         "only the fluid texture's record is appended"
     );
     assert_eq!(emissive.volumes, base_emissive.volumes);
+    let classes =
+        SurfaceClassSection::from_bytes(section(&with_fluid, SectionId::SurfaceClass)).unwrap();
+    assert_eq!(classes, SurfaceClassSection::opaque(names.names.len()));
 
     let environment = environment(&with_fluid);
     let record = &environment.volumes[0];

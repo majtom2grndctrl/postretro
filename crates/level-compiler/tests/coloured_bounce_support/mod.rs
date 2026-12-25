@@ -6,7 +6,7 @@
 #[path = "../../src/coloured_bounce_test_fixtures.rs"]
 pub mod fixtures;
 #[path = "../prl_build_support/mod.rs"]
-mod prl_build_support;
+pub mod prl_build_support;
 
 use std::collections::BTreeMap;
 use std::io::Cursor;

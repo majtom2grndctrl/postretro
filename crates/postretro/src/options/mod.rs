@@ -199,7 +199,7 @@ pub struct PlayerOptions {
     /// Volumetric-fog march density tier, applied live and on renderer full-init.
     pub fog_quality: FogQuality,
 
-    /// Surface Depth (texel-space parallax) switch, applied live by rewriting
+    /// Surface Depth (texel-space parallax) level, applied live by rewriting
     /// the per-material uniform buffers, and re-applied on renderer full-init.
     pub surface_depth_quality: SurfaceDepthQuality,
 

@@ -292,9 +292,12 @@ fn bake_or_load_with(
     // runs on every build: each probe's excluded set keys its capture.
     anyhow::ensure!(
         inputs.capture_override.len() == inputs.brush_volumes.len()
+            && inputs.see_through_brushes.len() == inputs.brush_volumes.len()
             && inputs.face_brushes.len() == inputs.geometry.face_index_ranges.len(),
-        "{} capture override(s) for {} brush(es), {} face brush(es) for {} face(s)",
+        "{} capture override(s) and {} see-through flag(s) for {} brush(es), \
+         {} face brush(es) for {} face(s)",
         inputs.capture_override.len(),
+        inputs.see_through_brushes.len(),
         inputs.brush_volumes.len(),
         inputs.face_brushes.len(),
         inputs.geometry.face_index_ranges.len(),
@@ -302,6 +305,7 @@ fn bake_or_load_with(
     let excluded = classify(
         &ExclusionScene {
             brush_volumes: inputs.brush_volumes,
+            see_through_brushes: inputs.see_through_brushes,
             capture_override: inputs.capture_override,
             face_brush: inputs.face_brushes,
             geometry: inputs.geometry,
@@ -321,6 +325,7 @@ fn bake_or_load_with(
     let brush_ids = crate::brush_identity::StableBrushId::of_all(inputs.brush_volumes);
     let brushes = CaptureBrushes {
         volumes: inputs.brush_volumes,
+        see_through: inputs.see_through_brushes,
         face_brushes: inputs.face_brushes,
         faces: &brush_faces,
         ids: &brush_ids,

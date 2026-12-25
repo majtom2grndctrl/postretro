@@ -67,38 +67,32 @@ impl FogQuality {
 /// renderer rewrites every installed material's uniform buffer, with no level
 /// reload.
 ///
-/// Off/on rather than the low/medium/high used by shadows and fog, because this
-/// is a pure cost lever rather than a quality ladder — design D5. The middle
-/// tier this replaces never changed the carve DEPTH (it only capped the march
-/// budget and shortened the fade), so it read as identical to the full effect
-/// except at grazing angles, where it read as a shallower carve.
+/// Two states, because no middle one is worth having. Reach is the only lever
+/// that costs no artifacts, and a shorter one saves almost nothing: the march's
+/// cost is in close surfaces, not far ones. A tier that once cut the march's
+/// steps read as a shallower carve at grazing angles.
 ///
-/// Defaults to `On`. The feature ships enabled; this setting exists as an
-/// escape hatch for hardware that struggles, not as an opt-in.
+/// Defaults to `On`: the setting is an escape hatch for hardware that
+/// struggles, not an opt-in.
 ///
-/// **Stale persisted values.** `settings.toml` files written before the
-/// collapse carry `"low"` or `"high"` — `"high"` being what every save wrote,
-/// since it was the default. Both are accepted as `On` through serde aliases
-/// and rewritten as `"on"` on the next save. This is not a compatibility shim
-/// for a code API (see `development_guide.md` §1.6): a settings file is PLAYER
-/// DATA, and treating the retired names as unrecognized would fall this field
-/// back to its default and keep the stale text in the file indefinitely.
+/// Files written while this was a ladder carry `"low"` or `"high"`. Both named
+/// a state that marched, so both load as `On` and are rewritten as `"on"` on
+/// the next save. A settings file is PLAYER DATA, so this is no compatibility
+/// shim for a code API (`development_guide.md` §1.6). Scripts cannot write the
+/// retired names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SurfaceDepthQuality {
-    /// Force flat — byte-identical to the pre-Surface-Depth render; the march never runs.
+    /// Flat: the march never runs, as if no texture had a height map.
     Off,
-    /// The full effect: every material's per-prefix values verbatim, with the
-    /// full self-shadow budget.
+    /// Every material's own carve, drawn out to the reach
+    /// `startup/render_profile.rs` sets.
     #[default]
     #[serde(alias = "low", alias = "high")]
     On,
 }
 
 impl SurfaceDepthQuality {
-    /// The live slot vocabulary, which is deliberately only the two current
-    /// values: the retired names are tolerated when READING a settings file,
-    /// never as a script-writable state.
     pub(super) fn slot_value(self) -> &'static str {
         match self {
             Self::Off => "off",
@@ -247,6 +241,33 @@ mod tests {
                 | RenderResolution::Half
                 | RenderResolution::Third
                 | RenderResolution::Quarter => {}
+            }
+            assert!(
+                values.contains(&variant.slot_value()),
+                "variant {variant:?} (`{}`) missing from the catalog's allowed values",
+                variant.slot_value()
+            );
+        }
+        assert_eq!(values.len(), variants.len(), "catalog has extra values");
+    }
+
+    // The same drift guard for the Surface Depth switch.
+    #[test]
+    fn surface_depth_quality_catalog_values_round_trip_through_slot_parser() {
+        let values = catalog_enum_values("options.surfaceDepthQuality");
+        for value in &values {
+            assert_eq!(
+                SurfaceDepthQuality::from_slot_value(value).map(SurfaceDepthQuality::slot_value),
+                Some(*value),
+                "catalog value `{value}` must parse and round-trip"
+            );
+        }
+        // Exhaustive match (no `_`): adding a variant fails to compile here
+        // until it is also checked against the catalog list.
+        let variants = [SurfaceDepthQuality::Off, SurfaceDepthQuality::On];
+        for variant in variants {
+            match variant {
+                SurfaceDepthQuality::Off | SurfaceDepthQuality::On => {}
             }
             assert!(
                 values.contains(&variant.slot_value()),

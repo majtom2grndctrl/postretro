@@ -104,6 +104,8 @@ const bringDown = defineReaction("boss.bringDown", npcs({ tag: "boss" }).applySt
 
 Only `staggered` is new. A `"*"` row still runs during a knockdown, as it does during every activity. If another one is true while the marker is live, the two trade the enemy back and forth on every decide, so the recipe keys its other exits by activity.
 
+The dev cannon brute uses `content/dev/models/clip_libraries/mixamo_brute/library.gltf`. Declare mesh animation states for `knocked_back`, `sit_dazed` and `get_up` with matching clip names. Set `sit_dazed` to loop. The fall lasts 0.8 s, the seated loop 1.2 s and the rise 1.1 s. Declare `reveal_hold` as a looping state for the closet reveal. The model loader resolves the clips and checks their pose transitions. A Blender preview shows the motion. In-engine proof remains open. Rebuild them with `tools/mutant_stagger.py` as described in `tools/README.md`.
+
 ### Boundary inventory
 
 | Name | Rust | Wire / serde | JS / TS | Luau | FGD KVP |
@@ -163,7 +165,7 @@ Pins are in `research.md` §Ordering pins.
 - [ ] Diff gate: no wire record gains a field, and the wire version is unchanged.
 
 ### Manual
-- [ ] The champion on `movement-feel` reads clearly in the middle of the fight: the break is obvious, a burst it was firing stops, the free hits land on the seated body, and it gets up without a pop. The stock brutes there behave as before. The dev clip libraries lack sit and get-up clips. The build lands on placeholders, and this row stays open until the owner supplies real ones.
+- [ ] The champion on `movement-feel` reads clearly in the middle of the fight: the break is obvious, a burst it was firing stops, the free hits land on the seated body, and it gets up without a pop. The stock brutes there behave as before.
 - [ ] A connected client under the dev lag profile sees the same knockdown.
 - [ ] On `closet-reveal`, a champion holds an authored pose, set by a marker, until the reveal clears it. The residents placed with aggro off still wake as before.
 - [ ] The scripting reference says a script animation on a living enemy is a flinch, and does nothing to a staggered one. It says how to hold an enemy in a pose: a marker, with the aggro gate open, because an enemy whose gate is closed ignores the marker. It and the SDK's comments use "stagger" only for an activity that declares `staggered`, apart from engine-only field names.
@@ -171,7 +173,7 @@ Pins are in `research.md` §Ordering pins.
 
 ## Path
 
-- **First slice:** `staggered` on a root activity entered mid-burst by a marker, with a placeholder clip. It tests the riskiest claim, that one entry can clear every attack system cleanly.
+- **First slice:** `staggered` on a root activity entered mid-burst by a marker, using the dev brute clips. It tests the riskiest claim, that one entry can clear every attack system cleanly.
 - **Then in order,** each a checkpoint: flinch ownership and the aiming rule; the rest of `staggered` in both languages; the champion, recipe and docs.
 - **Flinch seams:** `clip_clock::begin_tick` detects the switch, and `stagger` returns early without a route. `Interruption` and `npc_launch::classify` carry the interim rule. `apply` also sees switches made after compute. `RowSelection` and `TurnGate` already gate rows into attacks.
 - **Stagger seams:** `AiWeaponControllers::cancel_actor` ends a burst; `apply` calls it only for a flinch today. `whiffed_release` already exempts a flinched release. `engages_active` gates target keeping, and `attack_turn` marks already count there. `heading::resolve` turns any holding enemy that keeps a target, unless `authored_facing` answers first. `action_for_path` and `path_mark` read outer activities too. `impact_effects::play_animation` serves scripts and the engine's own revive draw; only the script's is ignored under a stagger.
@@ -180,7 +182,7 @@ Pins are in `research.md` §Ordering pins.
 - **Split first:** `clip_clock.rs`, `apply.rs` and `graph_eval.rs` pass 800 lines, and `compute.rs` reaches it. Put new tests in their own files, not `ai_tests.rs`.
 - **Stale text:** the `hit_reaction` comment in `limitator.ts`; in `docs/scripting-reference.md`, the paragraph on withheld shots, the `breakOn` and flinch passages, and the `state("staggered")` example, which a marker replaces and the SDK's comments repeat.
 - **Dev champion:** copy `cannonBruteEntity` by spread, as `damage-triangle.ts` copies the reference enemy, with enough health to outlive its first knockdown (the stock brute has 100, against the example's limit of 60). Its `"*"` exits move to the activities they leave, and its tag `champion` turns the poise policy on. The stock brute stays as it is.
-- **Dev reveal:** add a champion to `closet-reveal.map` with its aggro gate open. Its pose is a second staggered activity, on a marker with no duration. Both residents there start with `enabled_on_spawn` off and show the aggro wake, so leave them. `closet-reveal.ts` and its Luau twin must stay byte-identical on the wire.
+- **Dev reveal:** add a champion to `closet-reveal.map` with its aggro gate open. Its pose uses the looping `reveal_hold` clip in a second staggered activity, on a marker with no duration. Both residents there start with `enabled_on_spawn` off and show the aggro wake, so leave them. `closet-reveal.ts` and its Luau twin must stay byte-identical on the wire.
 
 ## Open questions
 

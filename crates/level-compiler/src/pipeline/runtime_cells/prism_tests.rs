@@ -33,7 +33,7 @@ const AFTER_HALL: usize = 6;
 /// first pass, as the production partition builds them.
 fn prisms_of(brushes: &[BrushVolume]) -> Vec<ShadowPrism> {
     let classification = classify(brushes).expect("classifies");
-    let first_pass = FirstPass::build(brushes)
+    let first_pass = FirstPass::build(brushes, &vec![false; brushes.len()])
         .expect("first pass builds")
         .expect("brushes");
     shadow_prisms(brushes, &classification, &first_pass.space())

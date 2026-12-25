@@ -484,8 +484,8 @@ const INPUT_MODE_VALUES: &[&str] = &["pointer", "focus"];
 const CROUCH_MODE_VALUES: &[&str] = &["hold", "toggle"];
 const SPRINT_MODE_VALUES: &[&str] = &["hold", "toggle"];
 const QUALITY_VALUES: &[&str] = &["low", "medium", "high"];
-/// Surface Depth is off/on, not a low/medium/high ladder: it is a pure cost
-/// lever, and the middle tier it once had never changed the carve depth.
+/// Surface Depth is off/on, not a low/medium/high ladder: a shorter reach saves
+/// almost nothing, and no state changes how deep a height map carves.
 /// See `context/lib/player_options.md` §4.
 const SURFACE_DEPTH_QUALITY_VALUES: &[&str] = &["off", "on"];
 /// Fluid reflections: Off removes both reflection layers, Low keeps the probe

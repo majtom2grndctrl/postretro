@@ -195,7 +195,7 @@ pub(super) fn set_bucket_material(
         texture_material.emissive_strength = strength;
     }
     texture.reflects = reflects;
-    let surface_depth_quality = renderer.surface_depth_quality;
+    let surface_depth = renderer.surface_depth;
     let full = renderer.full();
     let sampler = full
         .samplers
@@ -209,7 +209,7 @@ pub(super) fn set_bucket_material(
         &texture,
         &sampler,
         texture_material,
-        surface_depth_quality,
+        surface_depth,
         "Glossy Floor Material",
     );
     let level = renderer.level_mut();
@@ -390,6 +390,7 @@ pub(super) fn with_faces<R>(
         kinematic_geometry: None,
         cells: &cells,
         texture_materials: &[],
+        texture_surfaces: &[],
     })
 }
 

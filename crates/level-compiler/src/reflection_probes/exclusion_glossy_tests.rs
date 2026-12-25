@@ -112,6 +112,7 @@ impl Scene {
         classify_probes_within_boxes(
             &ExclusionScene {
                 brush_volumes: &self.brushes,
+                see_through_brushes: &vec![false; self.brushes.len()],
                 capture_override: &self.overrides,
                 face_brush: &self.face_brush,
                 geometry: &self.geometry,

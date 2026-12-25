@@ -58,9 +58,11 @@ type FaceEdge = (Bits, Bits, Bits, Bits, usize);
 /// inside one face that runs both ways between the same two welded corners:
 /// a fan diagonal, which lies on both its triangles and so is matched
 /// exactly. Edges whose welded corners coincide bound nothing and are left
-/// out. Sorted by their stored corners, the corners of the triangle they
-/// bound, their brush and their face, so the order depends on the geometry,
-/// and only geometry-identical edges fall back to face order.
+/// out. A see-through brush's faces block no ray, so they add no edge: they
+/// close nothing and leave nothing open. Sorted by their stored corners, the
+/// corners of the triangle they bound, their brush and their face, so the
+/// order depends on the geometry, and only geometry-identical edges fall back
+/// to face order.
 pub(super) fn boundary_edges(
     geometry: &GeometryResult,
     face_brushes: &[Option<u32>],
@@ -69,7 +71,7 @@ pub(super) fn boundary_edges(
     type Key = ([Bits; 2], [Bits; 3], Option<u32>, u32);
     let mut keyed: Vec<(Key, DirectedEdge)> = Vec::new();
     let mut face_edges: Vec<FaceEdge> = Vec::new();
-    for (face, range) in geometry.face_index_ranges.iter().enumerate() {
+    for (face, range) in geometry.occluding_faces() {
         face_edges.clear();
         for tri in face_triangles(range) {
             let corners = corner_bits(geometry, tri);

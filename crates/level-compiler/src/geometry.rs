@@ -47,6 +47,57 @@ pub struct GeometryResult {
     /// Whole-geometry keys fold it with the rest of the result: an id also
     /// covers the face's source side, which no output byte carries.
     pub face_ids: Vec<StableFaceId>,
+    /// Whether each face is a side of a see-through brush, index-aligned with
+    /// `geometry.faces`; empty when no face is. Such a face draws and
+    /// receives light, but blocks none. The flag is the brush's, so an
+    /// opaque-textured side carries it too. Read it through
+    /// [`GeometryResult::is_see_through`].
+    pub see_through: Vec<bool>,
+}
+
+impl GeometryResult {
+    /// Whether output face `face` is a side of a see-through brush: light
+    /// passes it in every bake, and it casts no dynamic shadow.
+    pub fn is_see_through(&self, face: usize) -> bool {
+        self.see_through.get(face).copied().unwrap_or(false)
+    }
+
+    /// Flag every face whose brush `see_through_brushes` names. Both tables
+    /// index the map's whole brush list; `face_brushes` is index-aligned
+    /// with `geometry.faces`. Leaves the flags empty when no face is a
+    /// see-through brush's, so an opaque map's geometry digests as before.
+    pub fn flag_see_through_faces(
+        &mut self,
+        face_brushes: &[Option<u32>],
+        see_through_brushes: &[bool],
+    ) {
+        debug_assert_eq!(face_brushes.len(), self.face_index_ranges.len());
+        let flags: Vec<bool> = face_brushes
+            .iter()
+            .map(|brush| {
+                brush.is_some_and(|brush| {
+                    see_through_brushes
+                        .get(brush as usize)
+                        .copied()
+                        .unwrap_or(false)
+                })
+            })
+            .collect();
+        self.see_through = if flags.contains(&true) {
+            flags
+        } else {
+            Vec::new()
+        };
+    }
+
+    /// The index ranges of the faces that block light, with their face
+    /// indices, in face order: what every occluder set is built from.
+    pub fn occluding_faces(&self) -> impl Iterator<Item = (usize, &FaceIndexRange)> {
+        self.face_index_ranges
+            .iter()
+            .enumerate()
+            .filter(move |&(face, _)| !self.is_see_through(face))
+    }
 }
 
 /// Fan-triangulate faces, compute texel-space UVs and tangent-space basis,
@@ -105,6 +156,7 @@ pub fn extract_geometry_with_brushes(
             texture_names: TextureNamesSection { names: Vec::new() },
             face_index_ranges: Vec::new(),
             face_ids: Vec::new(),
+            see_through: Vec::new(),
         };
         return (empty, Vec::new());
     }
@@ -218,6 +270,7 @@ pub fn extract_geometry_with_brushes(
         },
         face_index_ranges,
         face_ids,
+        see_through: Vec::new(),
     };
     (result, face_brushes)
 }

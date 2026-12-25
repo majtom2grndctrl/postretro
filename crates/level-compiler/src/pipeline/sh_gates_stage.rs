@@ -150,7 +150,7 @@ pub(super) fn run_sh_gates(inputs: ShGatesInputs<'_, '_>) -> anyhow::Result<ShGa
 
     // Static lights whose emitter sphere reaches into geometry, tested once
     // on the pre-cut geometry after both SH gates admit and before any
-    // texture read. The bounce family's set, for the SH base bake's patch
+    // texture bake. The bounce family's set, for the SH base bake's patch
     // direct, tests every static light with a sphere, `sdf` included; the
     // probe-point set (direct SH, its deltas, billboard scatter) is filtered
     // from it, so no light is traced twice. The lightmap stage tests the

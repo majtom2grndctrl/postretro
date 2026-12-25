@@ -11,6 +11,7 @@ use postretro_level_format::reflection_probes::ReflectionProbesSection;
 use postretro_test_log_capture::LogCapture;
 
 use super::capture_brushes::BrushFaces;
+use super::capture_exclusion::ProbeExclusion;
 use super::capture_exclusion_test_fixtures::{
     CEILING_DEPTH, CaptureFixture, PILLAR_TEXTURE, ROOM_MAX, pillar, pool_entity, textured_room,
 };
@@ -66,6 +67,7 @@ fn stage_sets_under(room: &CaptureFixture, constants: &ExclusionConstants) -> Ve
 fn scene<'a>(inputs: &ReflectionProbeInputs<'a>) -> ExclusionScene<'a> {
     ExclusionScene {
         brush_volumes: inputs.brush_volumes,
+        see_through_brushes: inputs.see_through_brushes,
         capture_override: inputs.capture_override,
         face_brush: inputs.face_brushes,
         geometry: inputs.geometry,
@@ -401,6 +403,60 @@ fn capture_key_misses_on_any_rule_constant_or_a_moved_set_and_hits_otherwise() {
     ];
     for (what, constants) in perturbed {
         assert_ne!(base, stage_key(&room, &constants), "{what}");
+    }
+}
+
+// A see-through brush buried in the pillar keeps no face to tell its class
+// by. Opaque it is excluded, or set `always` a kept contact of the pillar;
+// see-through it is neither, and the flip alone misses the capture.
+#[test]
+fn a_faceless_see_through_brush_is_neither_excluded_nor_a_contact_and_its_flip_misses() {
+    let mut world = textured_room();
+    world.push(textured_box_brush(
+        [44.0, -4.0, 40.0],
+        [52.0, 4.0, 60.0],
+        PILLAR_TEXTURE,
+    ));
+    world.push(pillar(ROOM_MAX[2]));
+    let mut room = CaptureFixture::compile(&world, &[pool_entity()]);
+    let buried = room.brush_at([48.0, 0.0, 50.0]);
+    let pillar = room.brush_at(IN_PILLAR);
+    assert_ne!(buried, pillar);
+    assert!(room.brush_faces.of(buried).is_empty(), "no face is left");
+
+    // The pillar's contacts, kept then excluded, under the stage's own set.
+    let contacts = |room: &CaptureFixture, set: &[u32]| {
+        room.with_scene(|scene, probes| {
+            let exclusion =
+                ProbeExclusion::new(&scene.tracer, scene.brushes, set, only_probe(probes));
+            let slot = set.binary_search(&pillar).expect("the pillar is excluded");
+            exclusion.contacts_of(slot)
+        })
+    };
+    let production = ExclusionConstants::PRODUCTION;
+    for (capture, opaque_set) in [
+        (ReflectionCapture::Auto, vec![buried, pillar]),
+        (ReflectionCapture::Always, vec![pillar]),
+    ] {
+        room.world.capture_override[buried as usize] = capture;
+        assert_eq!(
+            stage_sets(&room),
+            std::slice::from_ref(&opaque_set),
+            "{capture:?}"
+        );
+        let (kept, excluded) = contacts(&room, &opaque_set);
+        assert!(
+            kept.contains(&buried) || excluded.contains(&buried),
+            "{capture:?}: an opaque one touches the pillar"
+        );
+        let opaque_key = stage_key(&room, &production);
+
+        room.world.see_through_brushes[buried as usize] = true;
+        assert_eq!(stage_sets(&room), [vec![pillar]], "{capture:?}");
+        let (kept, excluded) = contacts(&room, &[pillar]);
+        assert!(!kept.contains(&buried) && !excluded.contains(&buried));
+        assert_ne!(opaque_key, stage_key(&room, &production), "{capture:?}");
+        room.world.see_through_brushes[buried as usize] = false;
     }
 }
 

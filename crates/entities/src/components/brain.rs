@@ -402,17 +402,18 @@ pub struct BrainComponent {
     /// envelope's rows. This host-only state does not alter snapshot payloads.
     #[serde(default = "default_activity_attack_counts")]
     pub attacks_fired_in_activity: [u32; MAX_BEHAVIOR_NESTING_DEPTH],
-    /// Shots the near-path test held while the matching active activity has
-    /// been active, read as `@brain.attacksHeldInActivity`. Host-only, like the
-    /// fired count: it is never in a snapshot payload, and an older brain reads
-    /// zeros.
+    /// Attacks the near-path test or the shot line held while the matching
+    /// active activity has been active, read as `@brain.attacksHeldInActivity`.
+    /// Host-only, like the fired count: it is never in a snapshot payload, and
+    /// an older brain reads zeros.
     #[serde(default = "default_activity_attack_counts")]
     pub attacks_held_in_activity: [u32; MAX_BEHAVIOR_NESTING_DEPTH],
-    /// The near-path holds of attacks with no clip moment, one per attack:
-    /// which depths have already counted it, so a hold lasting many ticks
-    /// counts once at each depth. An attack's own launched shot ends its hold;
-    /// a depth's entry and exit clear that depth for every hold. Another
-    /// attack's shot, or another attack becoming held, leaves a hold running.
+    /// The holds of attacks with no clip moment, one per attack: which depths
+    /// have already counted it, so a hold lasting many ticks counts once at
+    /// each depth. An attack's own launched shot or landed contact strike ends
+    /// its hold; a depth's entry and exit clear that depth for every hold.
+    /// Another attack's shot or strike, or another attack becoming held, leaves
+    /// a hold running.
     /// A held attack is one the graph names, so the list stays that short; an
     /// entry may outlive its attack's last proposal, and one counted nowhere
     /// acts as no entry.
@@ -886,8 +887,8 @@ impl BrainComponent {
             .find(|entry| entry.attacker == attacker)
     }
 
-    /// Shots the near-path test held since the activity active at `depth` was
-    /// entered. Parent activities include holds from active descendants.
+    /// Attacks held since the activity active at `depth` was entered. Parent
+    /// activities include holds from active descendants.
     pub fn activity_held_count(&self, depth: usize) -> Option<u32> {
         if depth < self.active_depth() {
             Some(self.attacks_held_in_activity[depth])
@@ -960,8 +961,8 @@ impl BrainComponent {
         self.held_holds.iter().any(|hold| hold.attack == attack)
     }
 
-    /// A projectile shot of `attack` launched: its hold ends, so its next hold
-    /// counts afresh. Other attacks' holds keep running.
+    /// A shot of `attack` launched or its contact strike landed: its hold ends,
+    /// so its next hold counts afresh. Other attacks' holds keep running.
     pub fn end_held_hold(&mut self, attack: &str) {
         self.held_holds.retain(|hold| hold.attack != attack);
     }
@@ -1339,7 +1340,7 @@ const fn default_activity_attack_counts() -> [u32; MAX_BEHAVIOR_NESTING_DEPTH] {
     [0; MAX_BEHAVIOR_NESTING_DEPTH]
 }
 
-/// One attack's near-path hold: the depths that have counted it.
+/// One attack's hold: the depths that have counted it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldHold {
     pub attack: String,

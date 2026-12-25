@@ -121,8 +121,10 @@ fn install_mip_coded_material(renderer: &mut Renderer) {
         TextureMaterial {
             material: Material::Default,
             emissive_strength: 0.0,
+            cutout: false,
+            translucent: false,
         },
-        renderer.surface_depth_quality,
+        renderer.surface_depth,
         "Glossy March Inputs Material",
     );
     let level = renderer.level_mut();

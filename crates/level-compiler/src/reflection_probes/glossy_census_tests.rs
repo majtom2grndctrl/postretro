@@ -9,6 +9,7 @@ use postretro_level_format::prm::{
     PrmFile, PrmFormat, PrmHeader, PrmSlot, PrmSlots, STAGE_VERSION, cache_filename_for_key,
     expected_level_count,
 };
+use postretro_level_format::surface_class::{SurfaceClass, SurfaceClassSection, TextureSurface};
 
 use crate::bake_control::BakeControl;
 use crate::geometry::GeometryResult;
@@ -112,7 +113,13 @@ fn glossy_materials_read_reflects_only_a_four_channel_slot_past_both_conditions(
     )
     .finish(names);
     let control = BakeControl::unrestricted();
-    let materials = GlossyMaterials::read(&geometry, &keys, dir.path(), control.governor());
+    let materials = GlossyMaterials::read(
+        &geometry,
+        &SurfaceClassSection::default(),
+        &keys,
+        dir.path(),
+        control.governor(),
+    );
     assert_eq!(
         (0..5).map(|i| materials.reflects(i)).collect::<Vec<_>>(),
         vec![true, false, false, false, false]
@@ -121,6 +128,48 @@ fn glossy_materials_read_reflects_only_a_four_channel_slot_past_both_conditions(
         (materials.used, materials.glossy(), materials.unreadable),
         (4, 1, 0)
     );
+}
+
+// The runtime never draws a translucent bucket glossy, so a probe derived for
+// one would serve no pixel; a cutout with the same map reflects as an opaque
+// texture does.
+#[test]
+fn glossy_materials_read_never_reflects_a_translucent_texture() {
+    let dir = tempfile::tempdir().unwrap();
+    write_specular(
+        dir.path(),
+        [1; 32],
+        specular_slot(PrmFormat::Rgba8Unorm, &[200, 127, 200, 255]),
+    );
+    let names: Vec<String> = ["plate", "grate", "pane"].map(String::from).to_vec();
+    let keys = names.iter().map(|name| (name.clone(), [1u8; 32])).collect();
+    let geometry = floor_quads(
+        &[
+            ([0.0, 0.0, 1.0, 1.0], 0),
+            ([1.0, 0.0, 2.0, 1.0], 1),
+            ([2.0, 0.0, 3.0, 1.0], 2),
+        ],
+        0.0,
+    )
+    .finish(names);
+    let control = BakeControl::unrestricted();
+    let read = |classes: SurfaceClassSection| {
+        let materials =
+            GlossyMaterials::read(&geometry, &classes, &keys, dir.path(), control.governor());
+        [0, 1, 2].map(|texture| materials.reflects(texture))
+    };
+    let classed = [
+        SurfaceClass::Opaque,
+        SurfaceClass::Cutout,
+        SurfaceClass::Translucent,
+    ];
+    assert_eq!(
+        read(SurfaceClassSection {
+            textures: classed.map(TextureSurface::with_default_rules).to_vec(),
+        }),
+        [true, true, false]
+    );
+    assert_eq!(read(SurfaceClassSection::opaque(3)), [true; 3]);
 }
 
 // The loader binds a layered world sidecar a placeholder, so its material
@@ -143,7 +192,13 @@ fn glossy_materials_read_never_reflects_a_layered_sidecar() {
     let geometry =
         floor_quads(&[([0.0, 0.0, 1.0, 1.0], 0), ([1.0, 0.0, 2.0, 1.0], 1)], 0.0).finish(names);
     let control = BakeControl::unrestricted();
-    let materials = GlossyMaterials::read(&geometry, &keys, dir.path(), control.governor());
+    let materials = GlossyMaterials::read(
+        &geometry,
+        &SurfaceClassSection::default(),
+        &keys,
+        dir.path(),
+        control.governor(),
+    );
     assert_eq!(
         (materials.reflects(0), materials.reflects(1)),
         (true, false)
@@ -161,7 +216,13 @@ fn glossy_materials_read_counts_a_missing_sidecar_unreadable_and_not_glossy() {
     let keys = HashMap::from([(names[0].clone(), [9u8; 32])]);
     let geometry = floor_quads(&[([0.0, 0.0, 1.0, 1.0], 0)], 0.0).finish(names);
     let control = BakeControl::unrestricted();
-    let materials = GlossyMaterials::read(&geometry, &keys, dir.path(), control.governor());
+    let materials = GlossyMaterials::read(
+        &geometry,
+        &SurfaceClassSection::default(),
+        &keys,
+        dir.path(),
+        control.governor(),
+    );
     assert!(!materials.reflects(0));
     assert_eq!((materials.used, materials.unreadable), (1, 1));
 }
@@ -287,8 +348,13 @@ fn census_of_a_level_without_glossy_materials_reads_no_face() {
     let geometry: GeometryResult =
         floor_quads(&[([0.0, 0.0, 1.0, 1.0], 0)], 0.0).finish(vec!["matte".to_string()]);
     let control = BakeControl::unrestricted();
-    let materials =
-        GlossyMaterials::read(&geometry, &HashMap::new(), dir.path(), control.governor());
+    let materials = GlossyMaterials::read(
+        &geometry,
+        &SurfaceClassSection::default(),
+        &HashMap::new(),
+        dir.path(),
+        control.governor(),
+    );
     let census = take_census(&geometry, &materials);
     assert_eq!(
         (

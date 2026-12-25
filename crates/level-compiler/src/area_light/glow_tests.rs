@@ -475,6 +475,7 @@ fn many_faces(count: usize) -> (crate::geometry::GeometryResult, Vec<Option<u32>
             })
             .collect(),
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     };
     (geometry, vec![Some(0); count])
 }

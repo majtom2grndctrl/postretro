@@ -16,6 +16,7 @@ use super::sh_analysis_span::SH_ANALYSIS_ROW;
 use super::sh_gates_stage::SH_GATES_ROW;
 use super::stage_costs::SH_COST_ROW;
 use super::stamp_encode_stage::STAMP_ENCODE_ROW;
+use super::surface_class_stage::SURFACE_CLASSES_ROW;
 use super::{CACHE_OPEN_ROW, LIGHT_FOG_ENCODE_ROW, StageId};
 use crate::coloured_bounce_test_fixtures::{
     Appearance, mover_entity, room_map, without_fluid, write_texture, write_textures,
@@ -124,6 +125,7 @@ fn assert_summary_structure(name: &str, built: &Built) {
         .map(|row| (row.parent, row.label, row.duration, row.spans.len()))
         .collect();
     for label in [
+        SURFACE_CLASSES_ROW,
         LIGHT_SETUP_ROW,
         WATERTIGHTNESS_ROW,
         PROBE_GRID_ROW,

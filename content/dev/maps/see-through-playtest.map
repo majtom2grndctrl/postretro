@@ -1,0 +1,1546 @@
+// Game: Generic
+// Format: Standard
+// see-through-playtest: one walk east through eight rooms of fences, grates
+// and glass. see-through-playtest.README.md lists the stations.
+// Written by tools/gen_see_through_maps.py; edit that, not this.
+// entity 0
+{
+"classname" "worldspawn"
+"wad" ""
+"_lightmap_density" "0.05"
+// catwalk floor
+{
+( -16 0 0 ) ( -16 1 0 ) ( -16 0 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 848 0 0 ) ( 848 0 1 ) ( 848 1 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 -240 ) ( 1 0 -240 ) ( 0 1 -240 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 -224 ) ( 0 1 -224 ) ( 1 0 -224 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// catwalk ceiling
+{
+( -16 0 0 ) ( -16 1 0 ) ( -16 0 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 848 0 0 ) ( 848 0 1 ) ( 848 1 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 192 ) ( 1 0 192 ) ( 0 1 192 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 208 ) ( 0 1 208 ) ( 1 0 208 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+}
+// catwalk south wall
+{
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 832 0 0 ) ( 832 0 1 ) ( 832 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// catwalk north wall
+{
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 832 0 0 ) ( 832 0 1 ) ( 832 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 512 0 ) ( 0 512 1 ) ( 1 512 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// catwalk west wall
+{
+( -16 0 0 ) ( -16 1 0 ) ( -16 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// catwalk east wall, south of the door
+{
+( 832 0 0 ) ( 832 1 0 ) ( 832 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 848 0 0 ) ( 848 0 1 ) ( 848 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// catwalk east wall, north of the door
+{
+( 832 0 0 ) ( 832 1 0 ) ( 832 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 848 0 0 ) ( 848 0 1 ) ( 848 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 320 0 ) ( 0 320 1 ) ( 1 320 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// catwalk east wall, over the door
+{
+( 832 0 0 ) ( 832 1 0 ) ( 832 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 848 0 0 ) ( 848 0 1 ) ( 848 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 320 0 ) ( 1 320 0 ) ( 0 320 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 112 ) ( 1 0 112 ) ( 0 1 112 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// catwalk east wall, under the door
+{
+( 832 0 0 ) ( 832 1 0 ) ( 832 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 848 0 0 ) ( 848 0 1 ) ( 848 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 320 0 ) ( 1 320 0 ) ( 0 320 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// catwalk west ledge
+{
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 128 0 0 ) ( 128 0 1 ) ( 128 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 512 0 ) ( 1 512 0 ) ( 0 512 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// catwalk east ledge
+{
+( 704 0 0 ) ( 704 1 0 ) ( 704 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 832 0 0 ) ( 832 0 1 ) ( 832 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 512 0 ) ( 1 512 0 ) ( 0 512 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// catwalk, flat half
+{
+( 128 0 0 ) ( 128 1 0 ) ( 128 0 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 416 0 0 ) ( 416 0 1 ) ( 416 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 320 0 ) ( 1 320 0 ) ( 0 320 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 -8 ) ( 1 0 -8 ) ( 0 1 -8 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) test/metal_fence_cutout 0 0 0 4 4
+}
+// catwalk, height-mapped half
+{
+( 416 0 0 ) ( 416 1 0 ) ( 416 0 1 ) test/grate_deep_cutout 0 0 0 4 4
+( 704 0 0 ) ( 704 0 1 ) ( 704 1 0 ) test/grate_deep_cutout 0 0 0 4 4
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) test/grate_deep_cutout 0 0 0 4 4
+( 0 320 0 ) ( 1 320 0 ) ( 0 320 1 ) test/grate_deep_cutout 0 0 0 4 4
+( 0 0 -8 ) ( 1 0 -8 ) ( 0 1 -8 ) test/grate_deep_cutout 0 0 0 4 4
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) test/grate_deep_cutout 0 0 0 4 4
+}
+// catwalk south rail, left untrimmed to compare
+{
+( 128 0 0 ) ( 128 1 0 ) ( 128 0 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 704 0 0 ) ( 704 0 1 ) ( 704 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 196 0 ) ( 1 196 0 ) ( 0 196 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 32 ) ( 0 1 32 ) ( 1 0 32 ) test/metal_fence_cutout 0 0 0 4 4
+}
+// catwalk north rail, trimmed
+{
+( 128 0 0 ) ( 128 1 0 ) ( 128 0 1 ) metal/metal_rough_046a 0 0 0 1 1
+( 716 0 0 ) ( 716 0 1 ) ( 716 1 0 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 316 0 ) ( 0 316 1 ) ( 1 316 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 320 0 ) ( 1 320 0 ) ( 0 320 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 32 ) ( 0 1 32 ) ( 1 0 32 ) metal/metal_rough_046a 0 0 0 1 1
+}
+// block under the flat half
+{
+( 240 0 0 ) ( 240 1 0 ) ( 240 0 1 ) DebugTextures/debug_wall_red 0 0 0 1 1
+( 304 0 0 ) ( 304 0 1 ) ( 304 1 0 ) DebugTextures/debug_wall_red 0 0 0 1 1
+( 0 224 0 ) ( 0 224 1 ) ( 1 224 0 ) DebugTextures/debug_wall_red 0 0 0 1 1
+( 0 288 0 ) ( 1 288 0 ) ( 0 288 1 ) DebugTextures/debug_wall_red 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) DebugTextures/debug_wall_red 0 0 0 1 1
+( 0 0 -160 ) ( 0 1 -160 ) ( 1 0 -160 ) DebugTextures/debug_wall_red 0 0 0 1 1
+}
+// block under the height-mapped half
+{
+( 528 0 0 ) ( 528 1 0 ) ( 528 0 1 ) DebugTextures/debug_wall_blue 0 0 0 1 1
+( 592 0 0 ) ( 592 0 1 ) ( 592 1 0 ) DebugTextures/debug_wall_blue 0 0 0 1 1
+( 0 224 0 ) ( 0 224 1 ) ( 1 224 0 ) DebugTextures/debug_wall_blue 0 0 0 1 1
+( 0 288 0 ) ( 1 288 0 ) ( 0 288 1 ) DebugTextures/debug_wall_blue 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) DebugTextures/debug_wall_blue 0 0 0 1 1
+( 0 0 -160 ) ( 0 1 -160 ) ( 1 0 -160 ) DebugTextures/debug_wall_blue 0 0 0 1 1
+}
+// stair 1
+{
+( 128 0 0 ) ( 128 1 0 ) ( 128 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 152 0 0 ) ( 152 0 1 ) ( 152 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 64 0 ) ( 1 64 0 ) ( 0 64 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -16 ) ( 0 1 -16 ) ( 1 0 -16 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// stair 2
+{
+( 152 0 0 ) ( 152 1 0 ) ( 152 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 176 0 0 ) ( 176 0 1 ) ( 176 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 64 0 ) ( 1 64 0 ) ( 0 64 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -32 ) ( 0 1 -32 ) ( 1 0 -32 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// stair 3
+{
+( 176 0 0 ) ( 176 1 0 ) ( 176 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 200 0 0 ) ( 200 0 1 ) ( 200 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 64 0 ) ( 1 64 0 ) ( 0 64 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -48 ) ( 0 1 -48 ) ( 1 0 -48 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// stair 4
+{
+( 200 0 0 ) ( 200 1 0 ) ( 200 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 224 0 0 ) ( 224 0 1 ) ( 224 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 64 0 ) ( 1 64 0 ) ( 0 64 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -64 ) ( 0 1 -64 ) ( 1 0 -64 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// stair 5
+{
+( 224 0 0 ) ( 224 1 0 ) ( 224 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 248 0 0 ) ( 248 0 1 ) ( 248 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 64 0 ) ( 1 64 0 ) ( 0 64 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -80 ) ( 0 1 -80 ) ( 1 0 -80 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// stair 6
+{
+( 248 0 0 ) ( 248 1 0 ) ( 248 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 272 0 0 ) ( 272 0 1 ) ( 272 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 64 0 ) ( 1 64 0 ) ( 0 64 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -96 ) ( 0 1 -96 ) ( 1 0 -96 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// stair 7
+{
+( 272 0 0 ) ( 272 1 0 ) ( 272 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 296 0 0 ) ( 296 0 1 ) ( 296 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 64 0 ) ( 1 64 0 ) ( 0 64 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -112 ) ( 0 1 -112 ) ( 1 0 -112 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// stair 8
+{
+( 296 0 0 ) ( 296 1 0 ) ( 296 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 320 0 0 ) ( 320 0 1 ) ( 320 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 64 0 ) ( 1 64 0 ) ( 0 64 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -128 ) ( 0 1 -128 ) ( 1 0 -128 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// stair 9
+{
+( 320 0 0 ) ( 320 1 0 ) ( 320 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 344 0 0 ) ( 344 0 1 ) ( 344 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 64 0 ) ( 1 64 0 ) ( 0 64 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -144 ) ( 0 1 -144 ) ( 1 0 -144 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// stair 10
+{
+( 344 0 0 ) ( 344 1 0 ) ( 344 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 368 0 0 ) ( 368 0 1 ) ( 368 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 64 0 ) ( 1 64 0 ) ( 0 64 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -160 ) ( 0 1 -160 ) ( 1 0 -160 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// stair 11
+{
+( 368 0 0 ) ( 368 1 0 ) ( 368 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 392 0 0 ) ( 392 0 1 ) ( 392 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 64 0 ) ( 1 64 0 ) ( 0 64 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -176 ) ( 0 1 -176 ) ( 1 0 -176 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// stair 12
+{
+( 392 0 0 ) ( 392 1 0 ) ( 392 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 416 0 0 ) ( 416 0 1 ) ( 416 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 64 0 ) ( 1 64 0 ) ( 0 64 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -192 ) ( 0 1 -192 ) ( 1 0 -192 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// stair 13
+{
+( 416 0 0 ) ( 416 1 0 ) ( 416 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 440 0 0 ) ( 440 0 1 ) ( 440 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 64 0 ) ( 1 64 0 ) ( 0 64 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -224 ) ( 1 0 -224 ) ( 0 1 -224 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -208 ) ( 0 1 -208 ) ( 1 0 -208 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// gallery floor
+{
+( 848 0 0 ) ( 848 1 0 ) ( 848 0 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 1392 0 0 ) ( 1392 0 1 ) ( 1392 1 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 80 0 ) ( 0 80 1 ) ( 1 80 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 432 0 ) ( 1 432 0 ) ( 0 432 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// gallery ceiling
+{
+( 848 0 0 ) ( 848 1 0 ) ( 848 0 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 1392 0 0 ) ( 1392 0 1 ) ( 1392 1 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 80 0 ) ( 0 80 1 ) ( 1 80 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 432 0 ) ( 1 432 0 ) ( 0 432 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 144 ) ( 1 0 144 ) ( 0 1 144 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 160 ) ( 0 1 160 ) ( 1 0 160 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+}
+// gallery south wall
+{
+( 864 0 0 ) ( 864 1 0 ) ( 864 0 1 ) DebugTextures/debug_wall_blue 0 0 0 1 1
+( 1376 0 0 ) ( 1376 0 1 ) ( 1376 1 0 ) DebugTextures/debug_wall_blue 0 0 0 1 1
+( 0 80 0 ) ( 0 80 1 ) ( 1 80 0 ) DebugTextures/debug_wall_blue 0 0 0 1 1
+( 0 96 0 ) ( 1 96 0 ) ( 0 96 1 ) DebugTextures/debug_wall_blue 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_blue 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) DebugTextures/debug_wall_blue 0 0 0 1 1
+}
+// gallery north wall
+{
+( 864 0 0 ) ( 864 1 0 ) ( 864 0 1 ) DebugTextures/debug_wall_green 0 0 0 1 1
+( 1376 0 0 ) ( 1376 0 1 ) ( 1376 1 0 ) DebugTextures/debug_wall_green 0 0 0 1 1
+( 0 416 0 ) ( 0 416 1 ) ( 1 416 0 ) DebugTextures/debug_wall_green 0 0 0 1 1
+( 0 432 0 ) ( 1 432 0 ) ( 0 432 1 ) DebugTextures/debug_wall_green 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_green 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) DebugTextures/debug_wall_green 0 0 0 1 1
+}
+// gallery west wall, south of the door
+{
+( 848 0 0 ) ( 848 1 0 ) ( 848 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 864 0 0 ) ( 864 0 1 ) ( 864 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 80 0 ) ( 0 80 1 ) ( 1 80 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// gallery west wall, north of the door
+{
+( 848 0 0 ) ( 848 1 0 ) ( 848 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 864 0 0 ) ( 864 0 1 ) ( 864 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 320 0 ) ( 0 320 1 ) ( 1 320 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 432 0 ) ( 1 432 0 ) ( 0 432 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// gallery west wall, over the door
+{
+( 848 0 0 ) ( 848 1 0 ) ( 848 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 864 0 0 ) ( 864 0 1 ) ( 864 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 320 0 ) ( 1 320 0 ) ( 0 320 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 112 ) ( 1 0 112 ) ( 0 1 112 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// gallery east wall, south of the door
+{
+( 1376 0 0 ) ( 1376 1 0 ) ( 1376 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 1392 0 0 ) ( 1392 0 1 ) ( 1392 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 80 0 ) ( 0 80 1 ) ( 1 80 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// gallery east wall, north of the door
+{
+( 1376 0 0 ) ( 1376 1 0 ) ( 1376 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 1392 0 0 ) ( 1392 0 1 ) ( 1392 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 320 0 ) ( 0 320 1 ) ( 1 320 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 432 0 ) ( 1 432 0 ) ( 0 432 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// gallery east wall, over the door
+{
+( 1376 0 0 ) ( 1376 1 0 ) ( 1376 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 1392 0 0 ) ( 1392 0 1 ) ( 1392 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 320 0 ) ( 1 320 0 ) ( 0 320 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 112 ) ( 1 0 112 ) ( 0 1 112 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// gallery flat grate
+{
+( 864 0 0 ) ( 864 1 0 ) ( 864 0 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 1376 0 0 ) ( 1376 0 1 ) ( 1376 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 160 0 ) ( 0 160 1 ) ( 1 160 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 164 0 ) ( 1 164 0 ) ( 0 164 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) test/metal_fence_cutout 0 0 0 4 4
+}
+// gallery height-mapped grate
+{
+( 864 0 0 ) ( 864 1 0 ) ( 864 0 1 ) test/grate_deep_cutout 0 0 0 4 4
+( 1376 0 0 ) ( 1376 0 1 ) ( 1376 1 0 ) test/grate_deep_cutout 0 0 0 4 4
+( 0 348 0 ) ( 0 348 1 ) ( 1 348 0 ) test/grate_deep_cutout 0 0 0 4 4
+( 0 356 0 ) ( 1 356 0 ) ( 0 356 1 ) test/grate_deep_cutout 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/grate_deep_cutout 0 0 0 4 4
+( 0 0 144 ) ( 0 1 144 ) ( 1 0 144 ) test/grate_deep_cutout 0 0 0 4 4
+}
+// cracked floor
+{
+( 1392 0 0 ) ( 1392 1 0 ) ( 1392 0 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 1936 0 0 ) ( 1936 0 1 ) ( 1936 1 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// cracked ceiling
+{
+( 1392 0 0 ) ( 1392 1 0 ) ( 1392 0 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 1936 0 0 ) ( 1936 0 1 ) ( 1936 1 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 192 ) ( 1 0 192 ) ( 0 1 192 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 208 ) ( 0 1 208 ) ( 1 0 208 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+}
+// cracked south wall
+{
+( 1408 0 0 ) ( 1408 1 0 ) ( 1408 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 1920 0 0 ) ( 1920 0 1 ) ( 1920 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// cracked north wall
+{
+( 1408 0 0 ) ( 1408 1 0 ) ( 1408 0 1 ) DebugTextures/debug_wall_purple 0 0 0 1 1
+( 1920 0 0 ) ( 1920 0 1 ) ( 1920 1 0 ) DebugTextures/debug_wall_purple 0 0 0 1 1
+( 0 512 0 ) ( 0 512 1 ) ( 1 512 0 ) DebugTextures/debug_wall_purple 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_wall_purple 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_purple 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_purple 0 0 0 1 1
+}
+// cracked west wall, south of the door
+{
+( 1392 0 0 ) ( 1392 1 0 ) ( 1392 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 1408 0 0 ) ( 1408 0 1 ) ( 1408 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// cracked west wall, north of the door
+{
+( 1392 0 0 ) ( 1392 1 0 ) ( 1392 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 1408 0 0 ) ( 1408 0 1 ) ( 1408 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 320 0 ) ( 0 320 1 ) ( 1 320 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// cracked west wall, over the door
+{
+( 1392 0 0 ) ( 1392 1 0 ) ( 1392 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 1408 0 0 ) ( 1408 0 1 ) ( 1408 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 320 0 ) ( 1 320 0 ) ( 0 320 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 112 ) ( 1 0 112 ) ( 0 1 112 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// cracked east wall, south of the door
+{
+( 1920 0 0 ) ( 1920 1 0 ) ( 1920 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 1936 0 0 ) ( 1936 0 1 ) ( 1936 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// cracked east wall, north of the door
+{
+( 1920 0 0 ) ( 1920 1 0 ) ( 1920 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 1936 0 0 ) ( 1936 0 1 ) ( 1936 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 320 0 ) ( 0 320 1 ) ( 1 320 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// cracked east wall, over the door
+{
+( 1920 0 0 ) ( 1920 1 0 ) ( 1920 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 1936 0 0 ) ( 1936 0 1 ) ( 1936 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 320 0 ) ( 1 320 0 ) ( 0 320 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 112 ) ( 1 0 112 ) ( 0 1 112 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// cracked pane
+{
+( 1472 0 0 ) ( 1472 1 0 ) ( 1472 0 1 ) test/glass_cracked 0 0 0 4 4
+( 1856 0 0 ) ( 1856 0 1 ) ( 1856 1 0 ) test/glass_cracked 0 0 0 4 4
+( 0 352 0 ) ( 0 352 1 ) ( 1 352 0 ) test/glass_cracked 0 0 0 4 4
+( 0 356 0 ) ( 1 356 0 ) ( 0 356 1 ) test/glass_cracked 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/glass_cracked 0 0 0 4 4
+( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) test/glass_cracked 0 0 0 4 4
+}
+// shadow floor
+{
+( 1936 0 0 ) ( 1936 1 0 ) ( 1936 0 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 2480 0 0 ) ( 2480 0 1 ) ( 2480 1 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 672 0 ) ( 1 672 0 ) ( 0 672 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// shadow ceiling
+{
+( 1936 0 0 ) ( 1936 1 0 ) ( 1936 0 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 2480 0 0 ) ( 2480 0 1 ) ( 2480 1 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 672 0 ) ( 1 672 0 ) ( 0 672 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 192 ) ( 1 0 192 ) ( 0 1 192 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 208 ) ( 0 1 208 ) ( 1 0 208 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+}
+// shadow south wall
+{
+( 1952 0 0 ) ( 1952 1 0 ) ( 1952 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 2464 0 0 ) ( 2464 0 1 ) ( 2464 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// shadow north wall
+{
+( 1952 0 0 ) ( 1952 1 0 ) ( 1952 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 2464 0 0 ) ( 2464 0 1 ) ( 2464 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 656 0 ) ( 0 656 1 ) ( 1 656 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 672 0 ) ( 1 672 0 ) ( 0 672 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// shadow west wall, south of the door
+{
+( 1936 0 0 ) ( 1936 1 0 ) ( 1936 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 1952 0 0 ) ( 1952 0 1 ) ( 1952 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// shadow west wall, north of the door
+{
+( 1936 0 0 ) ( 1936 1 0 ) ( 1936 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 1952 0 0 ) ( 1952 0 1 ) ( 1952 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 320 0 ) ( 0 320 1 ) ( 1 320 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 672 0 ) ( 1 672 0 ) ( 0 672 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// shadow west wall, over the door
+{
+( 1936 0 0 ) ( 1936 1 0 ) ( 1936 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 1952 0 0 ) ( 1952 0 1 ) ( 1952 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 320 0 ) ( 1 320 0 ) ( 0 320 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 112 ) ( 1 0 112 ) ( 0 1 112 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// shadow east wall, south of the door
+{
+( 2464 0 0 ) ( 2464 1 0 ) ( 2464 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 2480 0 0 ) ( 2480 0 1 ) ( 2480 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// shadow east wall, north of the door
+{
+( 2464 0 0 ) ( 2464 1 0 ) ( 2464 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 2480 0 0 ) ( 2480 0 1 ) ( 2480 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 320 0 ) ( 0 320 1 ) ( 1 320 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 672 0 ) ( 1 672 0 ) ( 0 672 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// shadow east wall, over the door
+{
+( 2464 0 0 ) ( 2464 1 0 ) ( 2464 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 2480 0 0 ) ( 2480 0 1 ) ( 2480 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 320 0 ) ( 1 320 0 ) ( 0 320 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 112 ) ( 1 0 112 ) ( 0 1 112 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// shadow fence
+{
+( 2016 0 0 ) ( 2016 1 0 ) ( 2016 0 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 2176 0 0 ) ( 2176 0 1 ) ( 2176 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 336 0 ) ( 0 336 1 ) ( 1 336 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 344 0 ) ( 1 344 0 ) ( 0 344 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 112 ) ( 0 1 112 ) ( 1 0 112 ) test/metal_fence_cutout 0 0 0 4 4
+}
+// shadow wall
+{
+( 2240 0 0 ) ( 2240 1 0 ) ( 2240 0 1 ) metal/metal_rough_046a 0 0 0 1 1
+( 2400 0 0 ) ( 2400 0 1 ) ( 2400 1 0 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 336 0 ) ( 0 336 1 ) ( 1 336 0 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 344 0 ) ( 1 344 0 ) ( 0 344 1 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 0 112 ) ( 0 1 112 ) ( 1 0 112 ) metal/metal_rough_046a 0 0 0 1 1
+}
+// tints floor
+{
+( 2480 0 0 ) ( 2480 1 0 ) ( 2480 0 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 3024 0 0 ) ( 3024 0 1 ) ( 3024 1 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// tints ceiling
+{
+( 2480 0 0 ) ( 2480 1 0 ) ( 2480 0 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 3024 0 0 ) ( 3024 0 1 ) ( 3024 1 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 192 ) ( 1 0 192 ) ( 0 1 192 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 208 ) ( 0 1 208 ) ( 1 0 208 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+}
+// tints south wall
+{
+( 2496 0 0 ) ( 2496 1 0 ) ( 2496 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 3008 0 0 ) ( 3008 0 1 ) ( 3008 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// tints north wall
+{
+( 2496 0 0 ) ( 2496 1 0 ) ( 2496 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 3008 0 0 ) ( 3008 0 1 ) ( 3008 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 512 0 ) ( 0 512 1 ) ( 1 512 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// tints west wall, south of the door
+{
+( 2480 0 0 ) ( 2480 1 0 ) ( 2480 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 2496 0 0 ) ( 2496 0 1 ) ( 2496 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// tints west wall, north of the door
+{
+( 2480 0 0 ) ( 2480 1 0 ) ( 2480 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 2496 0 0 ) ( 2496 0 1 ) ( 2496 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 320 0 ) ( 0 320 1 ) ( 1 320 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// tints west wall, over the door
+{
+( 2480 0 0 ) ( 2480 1 0 ) ( 2480 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 2496 0 0 ) ( 2496 0 1 ) ( 2496 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 320 0 ) ( 1 320 0 ) ( 0 320 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 112 ) ( 1 0 112 ) ( 0 1 112 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// tints east wall, south of the door
+{
+( 3008 0 0 ) ( 3008 1 0 ) ( 3008 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 3024 0 0 ) ( 3024 0 1 ) ( 3024 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// tints east wall, north of the door
+{
+( 3008 0 0 ) ( 3008 1 0 ) ( 3008 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 3024 0 0 ) ( 3024 0 1 ) ( 3024 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 320 0 ) ( 0 320 1 ) ( 1 320 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// tints east wall, over the door
+{
+( 3008 0 0 ) ( 3008 1 0 ) ( 3008 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 3024 0 0 ) ( 3024 0 1 ) ( 3024 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 320 0 ) ( 1 320 0 ) ( 0 320 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 112 ) ( 1 0 112 ) ( 0 1 112 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// teal pane
+{
+( 2656 0 0 ) ( 2656 1 0 ) ( 2656 0 1 ) test/glass_tank 0 0 0 4 4
+( 2660 0 0 ) ( 2660 0 1 ) ( 2660 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 352 0 ) ( 0 352 1 ) ( 1 352 0 ) test/glass_tank 0 0 0 4 4
+( 0 480 0 ) ( 1 480 0 ) ( 0 480 1 ) test/glass_tank 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 0 112 ) ( 0 1 112 ) ( 1 0 112 ) test/glass_tank 0 0 0 4 4
+}
+// amber pane
+{
+( 2752 0 0 ) ( 2752 1 0 ) ( 2752 0 1 ) test/glass_amber 0 0 0 4 4
+( 2756 0 0 ) ( 2756 0 1 ) ( 2756 1 0 ) test/glass_amber 0 0 0 4 4
+( 0 352 0 ) ( 0 352 1 ) ( 1 352 0 ) test/glass_amber 0 0 0 4 4
+( 0 480 0 ) ( 1 480 0 ) ( 0 480 1 ) test/glass_amber 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/glass_amber 0 0 0 4 4
+( 0 0 112 ) ( 0 1 112 ) ( 1 0 112 ) test/glass_amber 0 0 0 4 4
+}
+// tank west pane
+{
+( 2688 0 0 ) ( 2688 1 0 ) ( 2688 0 1 ) test/glass_tank 0 0 0 4 4
+( 2692 0 0 ) ( 2692 0 1 ) ( 2692 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 48 0 ) ( 0 48 1 ) ( 1 48 0 ) test/glass_tank 0 0 0 4 4
+( 0 144 0 ) ( 1 144 0 ) ( 0 144 1 ) test/glass_tank 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 0 80 ) ( 0 1 80 ) ( 1 0 80 ) test/glass_tank 0 0 0 4 4
+}
+// tank east pane
+{
+( 2812 0 0 ) ( 2812 1 0 ) ( 2812 0 1 ) test/glass_tank 0 0 0 4 4
+( 2816 0 0 ) ( 2816 0 1 ) ( 2816 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 48 0 ) ( 0 48 1 ) ( 1 48 0 ) test/glass_tank 0 0 0 4 4
+( 0 144 0 ) ( 1 144 0 ) ( 0 144 1 ) test/glass_tank 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 0 80 ) ( 0 1 80 ) ( 1 0 80 ) test/glass_tank 0 0 0 4 4
+}
+// tank south pane
+{
+( 2692 0 0 ) ( 2692 1 0 ) ( 2692 0 1 ) test/glass_tank 0 0 0 4 4
+( 2812 0 0 ) ( 2812 0 1 ) ( 2812 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 48 0 ) ( 0 48 1 ) ( 1 48 0 ) test/glass_tank 0 0 0 4 4
+( 0 52 0 ) ( 1 52 0 ) ( 0 52 1 ) test/glass_tank 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 0 80 ) ( 0 1 80 ) ( 1 0 80 ) test/glass_tank 0 0 0 4 4
+}
+// tank north pane
+{
+( 2692 0 0 ) ( 2692 1 0 ) ( 2692 0 1 ) test/glass_tank 0 0 0 4 4
+( 2812 0 0 ) ( 2812 0 1 ) ( 2812 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 140 0 ) ( 0 140 1 ) ( 1 140 0 ) test/glass_tank 0 0 0 4 4
+( 0 144 0 ) ( 1 144 0 ) ( 0 144 1 ) test/glass_tank 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 0 80 ) ( 0 1 80 ) ( 1 0 80 ) test/glass_tank 0 0 0 4 4
+}
+// pool floor
+{
+( 3024 0 0 ) ( 3024 1 0 ) ( 3024 0 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 3952 0 0 ) ( 3952 0 1 ) ( 3952 1 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 -208 0 ) ( 0 -208 1 ) ( 1 -208 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 720 0 ) ( 1 720 0 ) ( 0 720 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 -144 ) ( 1 0 -144 ) ( 0 1 -144 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 -128 ) ( 0 1 -128 ) ( 1 0 -128 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// pool ceiling
+{
+( 3024 0 0 ) ( 3024 1 0 ) ( 3024 0 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 3952 0 0 ) ( 3952 0 1 ) ( 3952 1 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 -208 0 ) ( 0 -208 1 ) ( 1 -208 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 720 0 ) ( 1 720 0 ) ( 0 720 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 224 ) ( 1 0 224 ) ( 0 1 224 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 240 ) ( 0 1 240 ) ( 1 0 240 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+}
+// pool south wall
+{
+( 3040 0 0 ) ( 3040 1 0 ) ( 3040 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 3936 0 0 ) ( 3936 0 1 ) ( 3936 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -208 0 ) ( 0 -208 1 ) ( 1 -208 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -192 0 ) ( 1 -192 0 ) ( 0 -192 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 -128 ) ( 1 0 -128 ) ( 0 1 -128 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 224 ) ( 0 1 224 ) ( 1 0 224 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// pool north wall
+{
+( 3040 0 0 ) ( 3040 1 0 ) ( 3040 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 3936 0 0 ) ( 3936 0 1 ) ( 3936 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 704 0 ) ( 0 704 1 ) ( 1 704 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 720 0 ) ( 1 720 0 ) ( 0 720 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 -128 ) ( 1 0 -128 ) ( 0 1 -128 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 224 ) ( 0 1 224 ) ( 1 0 224 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// pool west wall, south of the door
+{
+( 3024 0 0 ) ( 3024 1 0 ) ( 3024 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 3040 0 0 ) ( 3040 0 1 ) ( 3040 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -208 0 ) ( 0 -208 1 ) ( 1 -208 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 -128 ) ( 1 0 -128 ) ( 0 1 -128 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 224 ) ( 0 1 224 ) ( 1 0 224 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// pool west wall, north of the door
+{
+( 3024 0 0 ) ( 3024 1 0 ) ( 3024 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 3040 0 0 ) ( 3040 0 1 ) ( 3040 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 320 0 ) ( 0 320 1 ) ( 1 320 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 720 0 ) ( 1 720 0 ) ( 0 720 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 -128 ) ( 1 0 -128 ) ( 0 1 -128 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 224 ) ( 0 1 224 ) ( 1 0 224 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// pool west wall, over the door
+{
+( 3024 0 0 ) ( 3024 1 0 ) ( 3024 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 3040 0 0 ) ( 3040 0 1 ) ( 3040 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 320 0 ) ( 1 320 0 ) ( 0 320 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 112 ) ( 1 0 112 ) ( 0 1 112 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 224 ) ( 0 1 224 ) ( 1 0 224 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// pool west wall, under the door
+{
+( 3024 0 0 ) ( 3024 1 0 ) ( 3024 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 3040 0 0 ) ( 3040 0 1 ) ( 3040 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 320 0 ) ( 1 320 0 ) ( 0 320 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 -128 ) ( 1 0 -128 ) ( 0 1 -128 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// pool east wall, south of the door
+{
+( 3936 0 0 ) ( 3936 1 0 ) ( 3936 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 3952 0 0 ) ( 3952 0 1 ) ( 3952 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -208 0 ) ( 0 -208 1 ) ( 1 -208 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 64 0 ) ( 1 64 0 ) ( 0 64 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 -128 ) ( 1 0 -128 ) ( 0 1 -128 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 224 ) ( 0 1 224 ) ( 1 0 224 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// pool east wall, north of the door, south part
+{
+( 3936 0 0 ) ( 3936 1 0 ) ( 3936 0 1 ) "Level Eleven Games Sci-Fi Texture Pack v1/CorrugatedMetalPanel-01V_64" 0 0 0 4 4
+( 3952 0 0 ) ( 3952 0 1 ) ( 3952 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 272 0 ) ( 1 272 0 ) ( 0 272 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 -128 ) ( 1 0 -128 ) ( 0 1 -128 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 224 ) ( 0 1 224 ) ( 1 0 224 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// pool east wall, north of the door, north part
+{
+( 3936 0 0 ) ( 3936 1 0 ) ( 3936 0 1 ) test/concrete_carved_gloss 0 0 0 8 8
+( 3952 0 0 ) ( 3952 0 1 ) ( 3952 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 272 0 ) ( 0 272 1 ) ( 1 272 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 720 0 ) ( 1 720 0 ) ( 0 720 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 -128 ) ( 1 0 -128 ) ( 0 1 -128 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 224 ) ( 0 1 224 ) ( 1 0 224 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// pool east wall, over the door
+{
+( 3936 0 0 ) ( 3936 1 0 ) ( 3936 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 3952 0 0 ) ( 3952 0 1 ) ( 3952 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 64 0 ) ( 0 64 1 ) ( 1 64 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 112 ) ( 1 0 112 ) ( 0 1 112 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 224 ) ( 0 1 224 ) ( 1 0 224 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// pool east wall, under the door
+{
+( 3936 0 0 ) ( 3936 1 0 ) ( 3936 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 3952 0 0 ) ( 3952 0 1 ) ( 3952 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 64 0 ) ( 0 64 1 ) ( 1 64 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 -128 ) ( 1 0 -128 ) ( 0 1 -128 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// pool near bank
+{
+( 3040 0 0 ) ( 3040 1 0 ) ( 3040 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 3168 0 0 ) ( 3168 0 1 ) ( 3168 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 -192 0 ) ( 0 -192 1 ) ( 1 -192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 704 0 ) ( 1 704 0 ) ( 0 704 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -128 ) ( 1 0 -128 ) ( 0 1 -128 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// pool far bank
+{
+( 3776 0 0 ) ( 3776 1 0 ) ( 3776 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 3936 0 0 ) ( 3936 0 1 ) ( 3936 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 -192 0 ) ( 0 -192 1 ) ( 1 -192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 704 0 ) ( 1 704 0 ) ( 0 704 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -128 ) ( 1 0 -128 ) ( 0 1 -128 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// pool bridge
+{
+( 3168 0 0 ) ( 3168 1 0 ) ( 3168 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 3776 0 0 ) ( 3776 0 1 ) ( 3776 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 320 0 ) ( 1 320 0 ) ( 0 320 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -12 ) ( 1 0 -12 ) ( 0 1 -12 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// pool north balcony
+{
+( 3168 0 0 ) ( 3168 1 0 ) ( 3168 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 3312 0 0 ) ( 3312 0 1 ) ( 3312 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 320 0 ) ( 0 320 1 ) ( 1 320 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 448 0 ) ( 1 448 0 ) ( 0 448 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -12 ) ( 1 0 -12 ) ( 0 1 -12 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// pool south balcony
+{
+( 3168 0 0 ) ( 3168 1 0 ) ( 3168 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 3312 0 0 ) ( 3312 0 1 ) ( 3312 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 64 0 ) ( 0 64 1 ) ( 1 64 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 -12 ) ( 1 0 -12 ) ( 0 1 -12 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// pool north railing
+{
+( 3440 0 0 ) ( 3440 1 0 ) ( 3440 0 1 ) test/glass_tank 0 0 0 4 4
+( 3444 0 0 ) ( 3444 0 1 ) ( 3444 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 320 0 ) ( 0 320 1 ) ( 1 320 0 ) test/glass_tank 0 0 0 4 4
+( 0 704 0 ) ( 1 704 0 ) ( 0 704 1 ) test/glass_tank 0 0 0 4 4
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) test/glass_tank 0 0 0 4 4
+( 0 0 48 ) ( 0 1 48 ) ( 1 0 48 ) test/glass_tank 0 0 0 4 4
+}
+// pool south railing
+{
+( 3440 0 0 ) ( 3440 1 0 ) ( 3440 0 1 ) test/glass_tank 0 0 0 4 4
+( 3444 0 0 ) ( 3444 0 1 ) ( 3444 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 -192 0 ) ( 0 -192 1 ) ( 1 -192 0 ) test/glass_tank 0 0 0 4 4
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) test/glass_tank 0 0 0 4 4
+( 0 0 -4 ) ( 1 0 -4 ) ( 0 1 -4 ) test/glass_tank 0 0 0 4 4
+( 0 0 48 ) ( 0 1 48 ) ( 1 0 48 ) test/glass_tank 0 0 0 4 4
+}
+// booths floor
+{
+( 3952 0 0 ) ( 3952 1 0 ) ( 3952 0 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 4592 0 0 ) ( 4592 0 1 ) ( 4592 1 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 656 0 ) ( 1 656 0 ) ( 0 656 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// booths ceiling
+{
+( 3952 0 0 ) ( 3952 1 0 ) ( 3952 0 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 4592 0 0 ) ( 4592 0 1 ) ( 4592 1 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 656 0 ) ( 1 656 0 ) ( 0 656 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 192 ) ( 1 0 192 ) ( 0 1 192 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 208 ) ( 0 1 208 ) ( 1 0 208 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+}
+// booths south wall
+{
+( 3968 0 0 ) ( 3968 1 0 ) ( 3968 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 4576 0 0 ) ( 4576 0 1 ) ( 4576 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// booths north wall
+{
+( 3968 0 0 ) ( 3968 1 0 ) ( 3968 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 4576 0 0 ) ( 4576 0 1 ) ( 4576 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 640 0 ) ( 0 640 1 ) ( 1 640 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 656 0 ) ( 1 656 0 ) ( 0 656 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// booths west wall, south of the door
+{
+( 3952 0 0 ) ( 3952 1 0 ) ( 3952 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 3968 0 0 ) ( 3968 0 1 ) ( 3968 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 64 0 ) ( 1 64 0 ) ( 0 64 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// booths west wall, north of the door
+{
+( 3952 0 0 ) ( 3952 1 0 ) ( 3952 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 3968 0 0 ) ( 3968 0 1 ) ( 3968 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 656 0 ) ( 1 656 0 ) ( 0 656 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// booths west wall, over the door
+{
+( 3952 0 0 ) ( 3952 1 0 ) ( 3952 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 3968 0 0 ) ( 3968 0 1 ) ( 3968 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 64 0 ) ( 0 64 1 ) ( 1 64 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 112 ) ( 1 0 112 ) ( 0 1 112 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// booths east wall, south of the door
+{
+( 4576 0 0 ) ( 4576 1 0 ) ( 4576 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 4592 0 0 ) ( 4592 0 1 ) ( 4592 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 64 0 ) ( 1 64 0 ) ( 0 64 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// booths east wall, north of the door
+{
+( 4576 0 0 ) ( 4576 1 0 ) ( 4576 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 4592 0 0 ) ( 4592 0 1 ) ( 4592 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 656 0 ) ( 1 656 0 ) ( 0 656 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// booths east wall, over the door
+{
+( 4576 0 0 ) ( 4576 1 0 ) ( 4576 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 4592 0 0 ) ( 4592 0 1 ) ( 4592 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 64 0 ) ( 0 64 1 ) ( 1 64 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 112 ) ( 1 0 112 ) ( 0 1 112 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// booth glass, stops shots
+{
+( 3968 0 0 ) ( 3968 1 0 ) ( 3968 0 1 ) test/glass_tank 0 0 0 4 4
+( 4256 0 0 ) ( 4256 0 1 ) ( 4256 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 448 0 ) ( 0 448 1 ) ( 1 448 0 ) test/glass_tank 0 0 0 4 4
+( 0 452 0 ) ( 1 452 0 ) ( 0 452 1 ) test/glass_tank 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) test/glass_tank 0 0 0 4 4
+}
+// booth wing
+{
+( 4256 0 0 ) ( 4256 1 0 ) ( 4256 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 4288 0 0 ) ( 4288 0 1 ) ( 4288 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 256 0 ) ( 0 256 1 ) ( 1 256 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 640 0 ) ( 1 640 0 ) ( 0 640 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// booth glass, passes shots
+{
+( 4288 0 0 ) ( 4288 1 0 ) ( 4288 0 1 ) test/glass_shots_pass 0 0 0 4 4
+( 4576 0 0 ) ( 4576 0 1 ) ( 4576 1 0 ) test/glass_shots_pass 0 0 0 4 4
+( 0 448 0 ) ( 0 448 1 ) ( 1 448 0 ) test/glass_shots_pass 0 0 0 4 4
+( 0 452 0 ) ( 1 452 0 ) ( 0 452 1 ) test/glass_shots_pass 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/glass_shots_pass 0 0 0 4 4
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) test/glass_shots_pass 0 0 0 4 4
+}
+// arena floor
+{
+( 4592 0 0 ) ( 4592 1 0 ) ( 4592 0 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 5904 0 0 ) ( 5904 0 1 ) ( 5904 1 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 912 0 ) ( 1 912 0 ) ( 0 912 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// arena ceiling
+{
+( 4592 0 0 ) ( 4592 1 0 ) ( 4592 0 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 5904 0 0 ) ( 5904 0 1 ) ( 5904 1 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 912 0 ) ( 1 912 0 ) ( 0 912 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 256 ) ( 1 0 256 ) ( 0 1 256 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 272 ) ( 0 1 272 ) ( 1 0 272 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+}
+// arena south wall
+{
+( 4608 0 0 ) ( 4608 1 0 ) ( 4608 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 5888 0 0 ) ( 5888 0 1 ) ( 5888 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// arena north wall
+{
+( 4608 0 0 ) ( 4608 1 0 ) ( 4608 0 1 ) DebugTextures/debug_wall_red 0 0 0 1 1
+( 5888 0 0 ) ( 5888 0 1 ) ( 5888 1 0 ) DebugTextures/debug_wall_red 0 0 0 1 1
+( 0 896 0 ) ( 0 896 1 ) ( 1 896 0 ) "Level Eleven Games Sci-Fi Texture Pack v1/CorrugatedMetalPanel-01V_64" 0 0 0 4 4
+( 0 912 0 ) ( 1 912 0 ) ( 0 912 1 ) DebugTextures/debug_wall_red 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_red 0 0 0 1 1
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) DebugTextures/debug_wall_red 0 0 0 1 1
+}
+// arena west wall, south of the door
+{
+( 4592 0 0 ) ( 4592 1 0 ) ( 4592 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 4608 0 0 ) ( 4608 0 1 ) ( 4608 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 64 0 ) ( 1 64 0 ) ( 0 64 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// arena west wall, north of the door
+{
+( 4592 0 0 ) ( 4592 1 0 ) ( 4592 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 4608 0 0 ) ( 4608 0 1 ) ( 4608 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 912 0 ) ( 1 912 0 ) ( 0 912 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// arena west wall, over the door
+{
+( 4592 0 0 ) ( 4592 1 0 ) ( 4592 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 4608 0 0 ) ( 4608 0 1 ) ( 4608 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 64 0 ) ( 0 64 1 ) ( 1 64 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 112 ) ( 1 0 112 ) ( 0 1 112 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// arena east wall
+{
+( 5888 0 0 ) ( 5888 1 0 ) ( 5888 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 5904 0 0 ) ( 5904 0 1 ) ( 5904 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 912 0 ) ( 1 912 0 ) ( 0 912 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// arena baffle
+{
+( 4736 0 0 ) ( 4736 1 0 ) ( 4736 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 4752 0 0 ) ( 4752 0 1 ) ( 4752 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 288 0 ) ( 1 288 0 ) ( 0 288 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// arena fence
+{
+( 5248 0 0 ) ( 5248 1 0 ) ( 5248 0 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 5252 0 0 ) ( 5252 0 1 ) ( 5252 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 440 0 ) ( 1 440 0 ) ( 0 440 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) test/metal_fence_cutout 0 0 0 4 4
+}
+// arena middle post
+{
+( 5240 0 0 ) ( 5240 1 0 ) ( 5240 0 1 ) metal/metal_rough_046a 0 0 0 1 1
+( 5260 0 0 ) ( 5260 0 1 ) ( 5260 1 0 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 440 0 ) ( 0 440 1 ) ( 1 440 0 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 456 0 ) ( 1 456 0 ) ( 0 456 1 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 0 136 ) ( 0 1 136 ) ( 1 0 136 ) metal/metal_rough_046a 0 0 0 1 1
+}
+// arena glass
+{
+( 5248 0 0 ) ( 5248 1 0 ) ( 5248 0 1 ) test/glass_tank 0 0 0 4 4
+( 5252 0 0 ) ( 5252 0 1 ) ( 5252 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 456 0 ) ( 0 456 1 ) ( 1 456 0 ) test/glass_tank 0 0 0 4 4
+( 0 736 0 ) ( 1 736 0 ) ( 0 736 1 ) test/glass_tank 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 0 128 ) ( 0 1 128 ) ( 1 0 128 ) test/glass_tank 0 0 0 4 4
+}
+// arena end post
+{
+( 5240 0 0 ) ( 5240 1 0 ) ( 5240 0 1 ) metal/metal_rough_046a 0 0 0 1 1
+( 5260 0 0 ) ( 5260 0 1 ) ( 5260 1 0 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 736 0 ) ( 0 736 1 ) ( 1 736 0 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 752 0 ) ( 1 752 0 ) ( 0 752 1 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 0 136 ) ( 0 1 136 ) ( 1 0 136 ) metal/metal_rough_046a 0 0 0 1 1
+}
+// arena west cover, south
+{
+( 4928 0 0 ) ( 4928 1 0 ) ( 4928 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 4992 0 0 ) ( 4992 0 1 ) ( 4992 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 256 0 ) ( 1 256 0 ) ( 0 256 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 40 ) ( 0 1 40 ) ( 1 0 40 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// arena west cover, north
+{
+( 4992 0 0 ) ( 4992 1 0 ) ( 4992 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 5056 0 0 ) ( 5056 0 1 ) ( 5056 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 576 0 ) ( 0 576 1 ) ( 1 576 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 640 0 ) ( 1 640 0 ) ( 0 640 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 40 ) ( 0 1 40 ) ( 1 0 40 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// arena east cover, south
+{
+( 5568 0 0 ) ( 5568 1 0 ) ( 5568 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 5632 0 0 ) ( 5632 0 1 ) ( 5632 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 192 0 ) ( 0 192 1 ) ( 1 192 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 256 0 ) ( 1 256 0 ) ( 0 256 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 40 ) ( 0 1 40 ) ( 1 0 40 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+// arena east cover, north
+{
+( 5504 0 0 ) ( 5504 1 0 ) ( 5504 0 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 5568 0 0 ) ( 5568 0 1 ) ( 5568 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 576 0 ) ( 0 576 1 ) ( 1 576 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 640 0 ) ( 1 640 0 ) ( 0 640 1 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+( 0 0 40 ) ( 0 1 40 ) ( 1 0 40 ) 50-free-textures/concrete_stone_021 0 0 0 1 1
+}
+}
+// entity 1
+{
+"classname" "player_spawn"
+"origin" "64 256 24"
+"angles" "0 0 0"
+}
+// entity 2
+{
+"classname" "light"
+"origin" "416 256 160"
+"light" "700"
+"_color" "255 255 255"
+"_falloff_range" "700"
+}
+// entity 3
+{
+"classname" "light"
+"origin" "240 416 -72"
+"light" "250"
+"_color" "255 190 120"
+"_falloff_range" "420"
+}
+// entity 4
+{
+"classname" "light"
+"origin" "592 416 -72"
+"light" "250"
+"_color" "120 190 255"
+"_falloff_range" "420"
+}
+// entity 5
+{
+"classname" "light"
+"origin" "992 128 104"
+"light" "180"
+"_color" "255 255 255"
+"_falloff_range" "400"
+}
+// entity 6
+{
+"classname" "light"
+"origin" "1248 128 104"
+"light" "180"
+"_color" "255 255 255"
+"_falloff_range" "400"
+}
+// entity 7
+{
+"classname" "light"
+"origin" "992 386 104"
+"light" "180"
+"_color" "255 255 255"
+"_falloff_range" "400"
+}
+// entity 8
+{
+"classname" "light"
+"origin" "1248 386 104"
+"light" "180"
+"_color" "255 255 255"
+"_falloff_range" "400"
+}
+// entity 9
+{
+"classname" "light"
+"origin" "1120 256 128"
+"light" "120"
+"_color" "255 255 255"
+"_falloff_range" "400"
+}
+// entity 10
+{
+"classname" "light"
+"origin" "1664 96 160"
+"light" "120"
+"_color" "255 255 255"
+"_falloff_range" "500"
+}
+// entity 11
+{
+"classname" "light"
+"origin" "1664 448 160"
+"light" "90"
+"_color" "255 255 255"
+"_falloff_range" "400"
+}
+// entity 12
+{
+"classname" "kinematic_mover"
+"name" "cracked_lamp"
+"path" "cracked_lamp_west"
+"speed" "1"
+"wait_ms" "500"
+"move_mode" "ping_pong"
+"start_on_spawn" "1"
+"block_policy" "displace"
+// cracked_lamp
+{
+( 1480 0 0 ) ( 1480 1 0 ) ( 1480 0 1 ) metal/metal_rough_046a 0 0 0 1 1
+( 1496 0 0 ) ( 1496 0 1 ) ( 1496 1 0 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 304 0 ) ( 0 304 1 ) ( 1 304 0 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 320 0 ) ( 1 320 0 ) ( 0 320 1 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 0 140 ) ( 1 0 140 ) ( 0 1 140 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 0 156 ) ( 0 1 156 ) ( 1 0 156 ) metal/metal_rough_046a 0 0 0 1 1
+}
+}
+// entity 13
+{
+"classname" "kinematic_waypoint"
+"name" "cracked_lamp_west"
+"next" "cracked_lamp_east"
+"origin" "1488 312 148"
+}
+// entity 14
+{
+"classname" "kinematic_waypoint"
+"name" "cracked_lamp_east"
+"origin" "1840 312 148"
+}
+// entity 15
+{
+"classname" "light_dynamic"
+"carrier" "cracked_lamp"
+"origin" "1488 312 128"
+"light" "500"
+"_color" "255 220 170"
+"_falloff_range" "400"
+}
+// entity 16
+{
+"classname" "light"
+"origin" "2208 256 176"
+"light" "90"
+"_color" "255 255 255"
+"_falloff_range" "600"
+}
+// entity 17
+{
+"classname" "kinematic_mover"
+"name" "shadow_lamp"
+"path" "shadow_lamp_west"
+"speed" "1"
+"wait_ms" "500"
+"move_mode" "ping_pong"
+"start_on_spawn" "1"
+"block_policy" "displace"
+// shadow_lamp
+{
+( 2136 0 0 ) ( 2136 1 0 ) ( 2136 0 1 ) metal/metal_rough_046a 0 0 0 1 1
+( 2152 0 0 ) ( 2152 0 1 ) ( 2152 1 0 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 612 0 ) ( 0 612 1 ) ( 1 612 0 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 628 0 ) ( 1 628 0 ) ( 0 628 1 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 0 132 ) ( 1 0 132 ) ( 0 1 132 ) metal/metal_rough_046a 0 0 0 1 1
+( 0 0 148 ) ( 0 1 148 ) ( 1 0 148 ) metal/metal_rough_046a 0 0 0 1 1
+}
+}
+// entity 18
+{
+"classname" "kinematic_waypoint"
+"name" "shadow_lamp_west"
+"next" "shadow_lamp_east"
+"origin" "2144 620 140"
+}
+// entity 19
+{
+"classname" "kinematic_waypoint"
+"name" "shadow_lamp_east"
+"origin" "2272 620 140"
+}
+// entity 20
+{
+"classname" "light_dynamic_spot"
+"carrier" "shadow_lamp"
+"origin" "2144 596 140"
+"light" "1200"
+"_color" "255 255 255"
+"_falloff_range" "1000"
+"_cone" "45"
+"_cone2" "55"
+"angles" "-12 270 0"
+}
+// entity 21
+{
+"classname" "light"
+"origin" "2560 256 160"
+"light" "300"
+"_color" "255 255 255"
+"_falloff_range" "600"
+}
+// entity 22
+{
+"classname" "light"
+"origin" "2944 256 160"
+"light" "300"
+"_color" "255 255 255"
+"_falloff_range" "600"
+}
+// entity 23
+{
+"classname" "fluid_volume"
+"fluid" "water"
+// the tank's water
+{
+( 2692 0 0 ) ( 2692 1 0 ) ( 2692 0 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 2812 0 0 ) ( 2812 0 1 ) ( 2812 1 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 52 0 ) ( 0 52 1 ) ( 1 52 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 140 0 ) ( 1 140 0 ) ( 0 140 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 48 ) ( 0 1 48 ) ( 1 0 48 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+}
+}
+// entity 24
+{
+"classname" "light"
+"origin" "3264 0 192"
+"light" "450"
+"_color" "255 255 255"
+"_falloff_range" "800"
+}
+// entity 25
+{
+"classname" "light"
+"origin" "3680 0 192"
+"light" "450"
+"_color" "255 255 255"
+"_falloff_range" "800"
+}
+// entity 26
+{
+"classname" "light"
+"origin" "3264 512 192"
+"light" "450"
+"_color" "255 255 255"
+"_falloff_range" "800"
+}
+// entity 27
+{
+"classname" "light"
+"origin" "3680 512 192"
+"light" "450"
+"_color" "255 255 255"
+"_falloff_range" "800"
+}
+// entity 28
+{
+"classname" "fluid_volume"
+"fluid" "water"
+// the pool
+{
+( 3168 0 0 ) ( 3168 1 0 ) ( 3168 0 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 3776 0 0 ) ( 3776 0 1 ) ( 3776 1 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 -192 0 ) ( 0 -192 1 ) ( 1 -192 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 704 0 ) ( 1 704 0 ) ( 0 704 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 -128 ) ( 1 0 -128 ) ( 0 1 -128 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 -16 ) ( 0 1 -16 ) ( 1 0 -16 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+}
+}
+// entity 29
+{
+"classname" "light"
+"origin" "4112 160 168"
+"light" "300"
+"_color" "255 255 255"
+"_falloff_range" "600"
+}
+// entity 30
+{
+"classname" "light"
+"origin" "4432 160 168"
+"light" "300"
+"_color" "255 255 255"
+"_falloff_range" "600"
+}
+// entity 31
+{
+"classname" "light"
+"origin" "4112 600 168"
+"light" "200"
+"_color" "255 255 255"
+"_falloff_range" "400"
+}
+// entity 32
+{
+"classname" "light"
+"origin" "4432 600 168"
+"light" "200"
+"_color" "255 255 255"
+"_falloff_range" "400"
+}
+// entity 33
+{
+"classname" "rifle_trooper"
+"origin" "4112 560 4"
+"angles" "0 270 0"
+"_tags" "enemy rifle_trooper"
+}
+// entity 34
+{
+"classname" "rifle_trooper"
+"origin" "4432 560 4"
+"angles" "0 270 0"
+"_tags" "enemy rifle_trooper"
+}
+// entity 35
+{
+"classname" "light"
+"origin" "4928 224 224"
+"light" "600"
+"_color" "255 255 255"
+"_falloff_range" "900"
+}
+// entity 36
+{
+"classname" "light"
+"origin" "5568 224 224"
+"light" "600"
+"_color" "255 255 255"
+"_falloff_range" "900"
+}
+// entity 37
+{
+"classname" "light"
+"origin" "4928 672 224"
+"light" "600"
+"_color" "255 255 255"
+"_falloff_range" "900"
+}
+// entity 38
+{
+"classname" "light"
+"origin" "5568 672 224"
+"light" "600"
+"_color" "255 255 255"
+"_falloff_range" "900"
+}
+// entity 39
+{
+"classname" "rifle_trooper"
+"origin" "5696 160 4"
+"angles" "0 180 0"
+"_tags" "enemy rifle_trooper"
+}
+// entity 40
+{
+"classname" "rifle_trooper"
+"origin" "5728 448 4"
+"angles" "0 180 0"
+"_tags" "enemy rifle_trooper"
+}
+// entity 41
+{
+"classname" "rifle_trooper"
+"origin" "5696 736 4"
+"angles" "0 180 0"
+"_tags" "enemy rifle_trooper"
+}

@@ -12,7 +12,7 @@ use crate::area_light::AreaEmitter;
 use crate::bake_content_keys::{bounce_material_hash, fold_bounce_hash};
 use crate::bake_control::BakeControl;
 use crate::cache::{CacheKey, EntryIdentity};
-use crate::digest::{GeometryDigests, GeometryState, fold};
+use crate::digest::{GeometryDigests, GeometryState, fold, fold_see_through};
 use crate::geometry::GeometryResult;
 use crate::lightmap_bake::{
     DEFAULT_AREA_SAMPLE_COUNT, fold_soft_visibility_constants, soft_visibility_early_out,
@@ -403,7 +403,8 @@ pub(crate) fn layer_cache_key(input: &[u8; 32]) -> CacheKey {
 /// normals from the positions; bounces and the gather trace those
 /// triangles; albedo follows the texture index. Each face's stable geometry
 /// id too: patch seeds read it, and it covers the face's source side, which
-/// no other folded byte carries. A face's cell id (`leaf_index`) stays out:
+/// no other folded byte carries. And which faces are see-through: those hold
+/// no patch and block no ray. A face's cell id (`leaf_index`) stays out:
 /// it only orders BVH primitives. The texture-name table stays out too:
 /// albedo enters through the bounce-material fold, by index, and the
 /// pipeline appends mover-only names before this stage.
@@ -419,6 +420,7 @@ fn layer_geometry_digest(digests: &GeometryDigests) -> [u8; 32] {
     ] {
         fold(&mut hasher, label, digest);
     }
+    fold_see_through(&mut hasher, digests.see_through);
     *hasher.finalize().as_bytes()
 }
 

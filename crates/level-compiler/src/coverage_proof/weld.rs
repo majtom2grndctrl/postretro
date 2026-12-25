@@ -90,18 +90,18 @@ impl Weld {
     }
 }
 
-/// Every group of two or more distinct stored corners linked, pair by pair,
-/// within `rule.radius`: single linkage over all pairs, so the groups do
-/// not depend on face or corner order. Each carries its verdict.
+/// Every group of two or more distinct stored corners of a face that blocks
+/// light linked, pair by pair, within `rule.radius`: single linkage over all
+/// pairs, so the groups do not depend on face or corner order. Each carries
+/// its verdict.
 pub(super) fn clusters(geometry: &GeometryResult, rule: WeldRule) -> Vec<Cluster> {
     if rule.radius <= 0.0 {
         return Vec::new();
     }
     // Every (corner, triangle) incidence, by corner bits then triangle.
     let mut incidence: Vec<(Bits, usize)> = geometry
-        .face_index_ranges
-        .iter()
-        .flat_map(face_triangles)
+        .occluding_faces()
+        .flat_map(|(_, range)| face_triangles(range))
         .flat_map(|tri| corner_bits(geometry, tri).map(|bits| (bits, tri)))
         .collect();
     incidence.sort_unstable();

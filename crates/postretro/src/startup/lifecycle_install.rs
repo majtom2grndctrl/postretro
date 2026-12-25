@@ -188,8 +188,11 @@ impl App {
         // texture's baked glow strength, so the renderer can populate
         // per-material uniforms without re-parsing. Load prep builds the same
         // table with the same function.
-        let texture_materials =
-            crate::level_load::level_texture_materials(&world.texture_names, &world.emissive);
+        let texture_materials = crate::level_load::level_texture_materials(
+            &world.texture_names,
+            &world.emissive,
+            &world.surface_classes,
+        );
 
         let (shadow_quality, surface_depth_quality, reflection_quality) = {
             let options = &self

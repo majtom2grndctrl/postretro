@@ -7,7 +7,7 @@ use glam::DVec3;
 
 use super::PocketScope;
 use super::convex::polygon_area;
-use super::planes::{PlaneMatch, SPLIT_EPSILON, classify_plane_vs_node};
+use super::planes::{PlaneMatch, SPLIT_EPSILON, classify_plane_vs_node, route_see_through_side};
 use crate::geometry_utils::split_polygon;
 use crate::partition::types::{BspChild, BspTree};
 
@@ -31,16 +31,18 @@ enum Front {
     Exterior,
 }
 
-/// List `piece`, on the plane (`normal`, `distance`) inside the tier leaf
+/// List `piece`, on `plane` (normal, distance) inside the tier leaf
 /// whose sub-tree is `subtree`. The open space in front of a convex visible
 /// piece is one pocket or the exterior; where tolerance lets it front more
 /// than one, the one fronting the most area wins, ties to the interior and
 /// then to the lower pocket, so the listing is a function of geometry alone.
+/// `see_through` says whether the piece's brush is.
 pub(super) fn list_piece(
     tree: &BspTree,
     subtree: &BspChild,
     piece: &[DVec3],
-    (normal, distance): (DVec3, f64),
+    plane: (DVec3, f64),
+    see_through: bool,
     scope: &PocketScope<'_>,
 ) -> Listing {
     if let BspChild::Leaf(leaf) = subtree {
@@ -55,7 +57,8 @@ pub(super) fn list_piece(
         tree,
         subtree,
         piece.to_vec(),
-        (normal, distance),
+        plane,
+        see_through,
         scope,
         &mut areas,
     );
@@ -86,6 +89,7 @@ fn walk(
     child: &BspChild,
     polygon: Vec<DVec3>,
     plane: (DVec3, f64),
+    see_through: bool,
     scope: &PocketScope<'_>,
     areas: &mut Vec<(Front, f64)>,
 ) {
@@ -106,21 +110,22 @@ fn walk(
         BspChild::Node(idx) => *idx,
     };
     let node = &tree.nodes[idx];
-    match classify_plane_vs_node(plane.0, plane.1, node.plane_normal, node.plane_distance) {
-        PlaneMatch::Same => walk(tree, &node.front, polygon, plane, scope, areas),
-        PlaneMatch::Opposite => walk(tree, &node.back, polygon, plane, scope, areas),
+    let (node_normal, node_distance) = (node.plane_normal, node.plane_distance);
+    let matched = if see_through {
+        route_see_through_side(plane, &polygon, node_normal, node_distance)
+    } else {
+        classify_plane_vs_node(plane.0, plane.1, node_normal, node_distance)
+    };
+    match matched {
+        PlaneMatch::Same => walk(tree, &node.front, polygon, plane, see_through, scope, areas),
+        PlaneMatch::Opposite => walk(tree, &node.back, polygon, plane, see_through, scope, areas),
         PlaneMatch::Different => {
-            let (front, back) = split_polygon(
-                &polygon,
-                node.plane_normal,
-                node.plane_distance,
-                SPLIT_EPSILON,
-            );
+            let (front, back) = split_polygon(&polygon, node_normal, node_distance, SPLIT_EPSILON);
             if let Some(front) = front {
-                walk(tree, &node.front, front, plane, scope, areas);
+                walk(tree, &node.front, front, plane, see_through, scope, areas);
             }
             if let Some(back) = back {
-                walk(tree, &node.back, back, plane, scope, areas);
+                walk(tree, &node.back, back, plane, see_through, scope, areas);
             }
         }
     }

@@ -5,7 +5,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
 
 use postretro_level_format::emissive::EmissiveTexture;
 
@@ -13,9 +12,11 @@ use super::{StageId, begin_stage, finish_stage, stage_units};
 use crate::emissive_textures::build_emissive_textures;
 use crate::materials_toml::MaterialsToml;
 use crate::reporter::{Reporter, Timings, UnitKind};
+use crate::surface_classes::SurfaceClasses;
 use crate::surface_materials::stats::{
     BOUNCE_SATURATION, BounceMaterials, EmissiveGlow, validate_saturation,
 };
+use crate::texture_mips::TextureIndex;
 use crate::{
     Args, bake_model_textures, bake_sprite_textures, content_root_for_map, map_data,
     resolve_prm_root, resolve_texture_root, texture_mips, texture_validation,
@@ -25,8 +26,8 @@ pub(super) struct MaterialStageResult {
     pub name_to_key: HashMap<String, [u8; 32]>,
     pub texture_bytes: texture_mips::StageTextureBytes,
     pub bounce_materials: BounceMaterials,
-    /// The mod's `materials.toml`, read once at this stage; its strengths
-    /// resolve after the fluid tail, when TextureNames is complete.
+    /// The mod's `materials.toml`, from the class pass; its strengths resolve
+    /// after the fluid tail, when TextureNames is complete.
     materials_toml: MaterialsToml,
     /// Per-name `_e` facts, world names first, fluid-only names appended.
     glow: Vec<EmissiveGlow>,
@@ -45,13 +46,15 @@ impl MaterialStageResult {
 
 pub(super) fn bake_world_materials(
     names: &[String],
-    texture_root: &Path,
+    textures: &TextureIndex,
+    classes: &SurfaceClasses,
     prm_root: &Path,
     materials_toml: MaterialsToml,
 ) -> anyhow::Result<MaterialStageResult> {
     bake_world_materials_at(
         names,
-        texture_root,
+        textures,
+        classes,
         prm_root,
         materials_toml,
         BOUNCE_SATURATION,
@@ -60,12 +63,13 @@ pub(super) fn bake_world_materials(
 
 fn bake_world_materials_at(
     names: &[String],
-    texture_root: &Path,
+    textures: &TextureIndex,
+    classes: &SurfaceClasses,
     prm_root: &Path,
     materials_toml: MaterialsToml,
     saturation: f32,
 ) -> anyhow::Result<MaterialStageResult> {
-    // Validate even an empty material stage before walking the texture root.
+    // Validate even an empty material stage before reading any texture.
     validate_saturation(saturation)?;
     let mut texture_bytes = texture_mips::StageTextureBytes::new();
     let texture_mips::MaterialBake {
@@ -73,7 +77,14 @@ fn bake_world_materials_at(
         stats,
         glow,
         units,
-    } = texture_mips::bake_materials_into(names, texture_root, prm_root, &mut texture_bytes, true)?;
+    } = texture_mips::bake_materials_into(
+        names,
+        textures,
+        &|name| classes.surface(name).class(),
+        prm_root,
+        &mut texture_bytes,
+        true,
+    )?;
     // SH hits index the table by texture index, so one record per name is the contract.
     anyhow::ensure!(
         stats.len() == names.len(),
@@ -95,11 +106,14 @@ fn bake_world_materials_at(
 /// Bake the fluid, model and sprite tail, then resolve every TextureNames
 /// entry's glow strength and colour for the Emissive section. Also hands
 /// back the tail's per-texture units: the TextureMips stage's.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn bake_remaining_textures(
     input: &Path,
     texture_names: &[String],
     map_entities: &[map_data::MapEntityRecord],
     texture_root: &Path,
+    textures: &TextureIndex,
+    classes: &SurfaceClasses,
     prm_root: &Path,
     materials: &mut MaterialStageResult,
 ) -> anyhow::Result<(Vec<EmissiveTexture>, texture_mips::TextureUnits)> {
@@ -114,7 +128,9 @@ pub(super) fn bake_remaining_textures(
     if !fluid_names.is_empty() {
         let fluid = texture_mips::bake_materials_into(
             fluid_names,
-            texture_root,
+            textures,
+            // A fluid may spell a brush's texture its own way: one class.
+            &|name| classes.surface(name).class(),
             prm_root,
             &mut materials.texture_bytes,
             false,
@@ -175,26 +191,21 @@ pub(super) fn run_texture_validation(
     Ok(texture_root)
 }
 
-/// The Materials stage over the world's texture names, with the mod's
-/// `materials.toml` read as its sub-line. Returns the `.prm` root beside
-/// the material table.
+/// The Materials stage over the world's texture names. Returns the `.prm`
+/// root beside the material table, which keeps `materials_toml`.
 pub(super) fn run_materials(
     args: &Args,
     texture_names: &[String],
-    texture_root: &Path,
+    textures: &TextureIndex,
+    classes: &SurfaceClasses,
+    materials_toml: MaterialsToml,
     reporter: &Arc<dyn Reporter>,
     timings: &mut Timings,
 ) -> anyhow::Result<(PathBuf, MaterialStageResult)> {
     let stage_start = begin_stage(reporter.as_ref(), StageId::Materials);
     let prm_root = resolve_prm_root(&args.input, args.baked_root.as_deref());
-    // Read every build, warm or cold: only reflection capture and id 60
-    // see its values, and both are computed from them each time.
-    let materials_toml_start = Instant::now();
-    let materials_toml =
-        crate::materials_toml::MaterialsToml::load(&content_root_for_map(&args.input));
-    let materials_toml_elapsed = materials_toml_start.elapsed();
     let material_stage =
-        bake_world_materials(texture_names, texture_root, &prm_root, materials_toml)?;
+        bake_world_materials(texture_names, textures, classes, &prm_root, materials_toml)?;
     // One unit per world texture: a stored sidecar served it, or it baked.
     stage_units::settled(
         reporter.as_ref(),
@@ -209,13 +220,6 @@ pub(super) fn run_materials(
         stage_start,
         true,
     );
-    // A sub-row of Materials, not a stage: reading and parsing the mod's
-    // `materials.toml`, uncached, on every build.
-    timings.sub_row(
-        StageId::Materials.label(),
-        "materials.toml",
-        materials_toml_elapsed,
-    );
     Ok((prm_root, material_stage))
 }
 
@@ -226,6 +230,8 @@ pub(super) struct TextureMipsInputs<'a> {
     pub(super) texture_names: &'a [String],
     pub(super) map_entities: &'a [map_data::MapEntityRecord],
     pub(super) texture_root: &'a Path,
+    pub(super) textures: &'a TextureIndex,
+    pub(super) classes: &'a SurfaceClasses,
     pub(super) prm_root: &'a Path,
     pub(super) material_stage: MaterialStageResult,
     pub(super) reporter: &'a Arc<dyn Reporter>,
@@ -249,6 +255,8 @@ pub(super) fn run_texture_mips(inputs: TextureMipsInputs<'_>) -> anyhow::Result<
         texture_names,
         map_entities,
         texture_root,
+        textures,
+        classes,
         prm_root,
         mut material_stage,
         reporter,
@@ -260,6 +268,8 @@ pub(super) fn run_texture_mips(inputs: TextureMipsInputs<'_>) -> anyhow::Result<
         texture_names,
         map_entities,
         texture_root,
+        textures,
+        classes,
         prm_root,
         &mut material_stage,
     )?;

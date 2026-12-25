@@ -202,6 +202,7 @@ pub(super) fn segment_oracle(
         let brush_ids = Vec::new();
         let brushes = CaptureBrushes {
             volumes: inputs.brush_volumes,
+            see_through: inputs.see_through_brushes,
             face_brushes: inputs.face_brushes,
             faces: &brush_faces,
             ids: &brush_ids,

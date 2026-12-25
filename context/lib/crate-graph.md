@@ -12,7 +12,7 @@ Generate the full edge diagram on demand with `cargo run -p xtask -- crate-graph
 
 ## Layers
 
-- **Layer 0 (leaves):** audio, collision, foundation, level-format, memory, net, render-data, stage-timing, telemetry, test-log-capture, xtask
+- **Layer 0 (leaves):** audio, collision, foundation, level-format, memory, net, render-data, stage-timing, telemetry, test-built-binary, test-log-capture, xtask
 - **Layer 1:** entities, level-loader, model, script-compiler
 - **Layer 2:** combat-model, physics, scripting-core, visibility
 - **Layer 3:** camera-route, level-compiler, lighting, render-cpu, ui

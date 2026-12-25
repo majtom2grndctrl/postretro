@@ -4,9 +4,11 @@
 //!
 //! See: context/lib/testing_guide.md
 
+#[cfg(unix)]
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
+#[cfg(unix)]
 use std::path::PathBuf;
 
 use super::Seams;
@@ -14,9 +16,9 @@ use super::tests::{Fixed, changed_lines, json};
 use crate::map::editor::Detection;
 use crate::map::output::Output;
 use crate::map::save::batch::AFTER_PLAN;
-use crate::map::test_maps::{
-    RefusesNewFiles, cuboid, entity, map, plain, set_read_only, worldspawn,
-};
+#[cfg(unix)]
+use crate::map::test_maps::RefusesNewFiles;
+use crate::map::test_maps::{cuboid, entity, host_path, map, plain, set_read_only, worldspawn};
 
 /// A folder of maps with its own lost-write cache.
 struct Tree {
@@ -33,12 +35,12 @@ impl Tree {
     }
 
     fn path(&self, relative: &str) -> String {
-        self.root.path().join(relative).display().to_string()
+        host_path(self.root.path(), relative).display().to_string()
     }
 
     /// Write `text` at `relative`, folders made, and return its path.
     fn write(&self, relative: &str, text: &str) -> String {
-        let path = self.root.path().join(relative);
+        let path = host_path(self.root.path(), relative);
         fs::create_dir_all(path.parent().expect("a folder")).expect("the folder makes");
         fs::write(&path, text).expect("the map writes");
         path.display().to_string()
@@ -62,6 +64,7 @@ impl Tree {
 
     /// Each lost-write record in the cache: the map's canonical path to the
     /// record's text.
+    #[cfg(unix)]
     fn records(&self) -> HashMap<PathBuf, String> {
         let Ok(entries) = fs::read_dir(self.cache.path().join("map-writes")) else {
             return HashMap::new();
@@ -76,6 +79,7 @@ impl Tree {
             .collect()
     }
 
+    #[cfg(unix)]
     fn canonical(&self, relative: &str) -> PathBuf {
         fs::canonicalize(self.root.path().join(relative)).expect("the map exists")
     }

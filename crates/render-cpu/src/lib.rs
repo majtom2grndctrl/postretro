@@ -38,6 +38,7 @@ pub mod sh_depth_tiles;
 pub mod sh_residency;
 pub mod sh_volume;
 pub mod shadow_reach;
+pub mod sorted_stage;
 pub mod specular_texel;
 pub mod streaming_gpu_limits;
 pub mod streaming_ledger;

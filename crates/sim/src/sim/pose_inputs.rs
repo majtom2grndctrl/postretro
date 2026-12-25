@@ -897,6 +897,7 @@ pub(super) fn probe_foot(
             origin,
             down,
             max_toi,
+            StopRule::EveryClass,
         )
         .map(|h| (h.time_of_impact, h.normal))
     };

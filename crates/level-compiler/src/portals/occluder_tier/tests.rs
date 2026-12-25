@@ -63,7 +63,7 @@ fn first_pass(brushes: &[BrushVolume]) -> FirstPass {
     FirstPass {
         leaf_count: tree.leaves.len(),
         portal_count: portals.len(),
-        classification: classify_occluders(brushes, &space),
+        classification: classify_occluders(brushes, &vec![false; brushes.len()], &space),
     }
 }
 

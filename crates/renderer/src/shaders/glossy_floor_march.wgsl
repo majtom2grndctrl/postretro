@@ -209,7 +209,8 @@ fn glossy_floor_march(in: GlossyVertexOutput, pixel: bool, carve: bool,
 // overlay's: pixel marches once per albedo texel, from its texel-centre
 // point; smooth per fragment. `fs_pixel` and `fs_smooth` run forward's march
 // and sample the normal map; `_flat` draws materials that never march,
-// `_plain` those that also bind the neutral normal placeholder.
+// `_plain` those that also bind the neutral normal placeholder. `_cut` draws
+// every cutout material, whichever of those it is.
 @fragment
 fn fs_pixel(in: GlossyVertexOutput) -> @location(0) vec4<f32> {
     return glossy_floor_march(in, true, true, true);
@@ -238,4 +239,35 @@ fn fs_pixel_plain(in: GlossyVertexOutput) -> @location(0) vec4<f32> {
 @fragment
 fn fs_smooth_plain(in: GlossyVertexOutput) -> @location(0) vec4<f32> {
     return glossy_floor_march(in, false, false, false);
+}
+
+// Whether this fragment lies in a cutout's hole: the depth pre-pass's cut, on
+// the texel forward shades, at the scene's footprint. This pass keeps its own
+// depth, so an uncut grate would take the layer from the floor under its
+// holes. A flat material marches nothing here.
+fn glossy_floor_in_hole(in: GlossyVertexOutput) -> bool {
+    let d = glossy_floor_derivatives(in);
+    let uv = glossy_overlay_depth(in, d, true).uv;
+    return sample_post_retro(base_texture, aniso_sampler, uv, d.ddx, d.ddy).a < 0.5;
+}
+
+// The hole drops after the march, whose derivatives need every fragment alive.
+@fragment
+fn fs_pixel_cut(in: GlossyVertexOutput) -> @location(0) vec4<f32> {
+    let hole = glossy_floor_in_hole(in);
+    let layer = glossy_floor_march(in, true, true, true);
+    if hole {
+        discard;
+    }
+    return layer;
+}
+
+@fragment
+fn fs_smooth_cut(in: GlossyVertexOutput) -> @location(0) vec4<f32> {
+    let hole = glossy_floor_in_hole(in);
+    let layer = glossy_floor_march(in, false, true, true);
+    if hole {
+        discard;
+    }
+    return layer;
 }

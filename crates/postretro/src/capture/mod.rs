@@ -24,6 +24,8 @@ mod report;
 mod report_memory;
 mod report_residency;
 mod scene;
+#[cfg(test)]
+mod see_through_frame_tests;
 mod setup;
 #[cfg(test)]
 mod specular_frame_tests;

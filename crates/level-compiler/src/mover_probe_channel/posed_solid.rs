@@ -117,6 +117,8 @@ impl PosedSolid {
             texture_names: TextureNamesSection { names: Vec::new() },
             face_index_ranges,
             face_ids,
+            // Movers draw their see-through sides opaque, and block light.
+            see_through: Vec::new(),
         };
         let faces = face_bounds(&geometry);
         Self {

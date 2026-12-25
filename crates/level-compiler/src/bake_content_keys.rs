@@ -95,6 +95,7 @@ mod tests {
                 },
             ],
             face_ids: Vec::new(),
+            see_through: Vec::new(),
         }
     }
 

@@ -338,11 +338,16 @@ fn write_prl_with(
             1,
             TextureCacheKeysSection::default().to_bytes(),
         ),
-        // No TextureNames: an Emissive section with no texture record.
+        // No TextureNames: per-texture tables with no texture record.
         blob(
             SectionId::Emissive,
             postretro_level_format::emissive::EMISSIVE_VERSION,
             postretro_level_format::emissive::EmissiveSection::default().to_bytes(),
+        ),
+        blob(
+            SectionId::SurfaceClass,
+            postretro_level_format::surface_class::SURFACE_CLASS_VERSION,
+            postretro_level_format::surface_class::SurfaceClassSection::default().to_bytes(),
         ),
     ];
     if let Some(delta) = delta {

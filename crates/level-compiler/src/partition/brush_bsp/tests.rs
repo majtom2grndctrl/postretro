@@ -164,7 +164,7 @@ fn world_aabb_unions_brush_bounds_with_slack() {
         box_brush(DVec3::ZERO, DVec3::splat(10.0)),
         box_brush(DVec3::splat(50.0), DVec3::splat(60.0)),
     ];
-    let world = world_aabb_from_brushes(&brushes);
+    let world = world_aabb_from_brushes(&brushes, &[0, 1]);
     assert!((world.min.x - (-WORLD_AABB_SLACK)).abs() < 1e-9);
     assert!((world.min.y - (-WORLD_AABB_SLACK)).abs() < 1e-9);
     assert!((world.min.z - (-WORLD_AABB_SLACK)).abs() < 1e-9);

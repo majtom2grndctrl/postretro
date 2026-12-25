@@ -40,9 +40,10 @@ local BrainSdk = {}
 --- `attacksFiredInActivity` (number; successful fires since the current
 --- activity entered, visible to guards on the next refresh), and
 --- `targetVisible` (boolean; the eye's debounced line-of-sight verdict, shared
---- by perception and the engine fire gate, which static geometry and movers at
---- their current pose block, false with no target; the fire gate also tests the
---- gun's near path, so it can read true while every shot is held), and
+--- by perception and the engine fire gate, which movers at their current pose
+--- and static surfaces that stop sight block, false with no target; the fire
+--- gate also tests the gun's near path and whether the sightline passes shots,
+--- so it can read true through glass while every attack is held), and
 --- `timeSinceDamageMs` (number; `1e9` before the first hit, then zero at a landed hit and monotonically aged back
 --- to that sentinel by AI ticks), and `timeSinceTargetVisible` (number; `1e9`
 --- before the first sighting, then zero while a selected target is visible and
@@ -67,9 +68,11 @@ local BrainSdk = {}
 --- to 0 when that level is entered), and `awareness` (number; highest
 --- awareness of any candidate, 0 to 1, 1 once it has a target; a guard on a
 --- decide reads the value that decide's acquisition check produced), and
---- `attacksHeldInActivity` (number; shots the gun's near-path test held since
---- the current activity entered, visible to guards on the next refresh;
---- host-only).
+--- `attacksHeldInActivity` (number; attacks held since the current activity
+--- entered, a gun's by a blocked near path, and a gun's or a contact strike's
+--- at any distance by a surface on the sightline that passes sight and stops
+--- shots, such as glass; a launched shot or a landed contact strike ends that
+--- attack's hold; visible to guards on the next refresh; host-only).
 BrainSdk.brain = table.freeze({
   hasTarget = input("@brain.hasTarget"),
   targetDistance = input("@brain.targetDistance"),

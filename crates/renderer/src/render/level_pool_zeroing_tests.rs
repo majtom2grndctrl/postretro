@@ -84,8 +84,12 @@ fn a_streamed_sh_level_arrives_with_every_pool_zeroed_on_the_upload_thread() {
     let root = tempfile::tempdir().unwrap();
     let mut world = postretro_level_loader::load_prl(path.to_str().unwrap()).unwrap();
     let materials = vec![TextureMaterial::DEFAULT; world.texture_names.len()];
-    let prepared =
-        prepare_world_textures(&world.texture_names, &world.texture_cache_keys, root.path());
+    let prepared = prepare_world_textures(
+        &world.texture_names,
+        &world.texture_cache_keys,
+        root.path(),
+        &materials,
+    );
     normalize_world_uvs_with_dims(&mut world, &diffuse_dims(&prepared));
     let sh_plan = world.sh_stream_manifest().map(|manifest| {
         plan_sh_residency(manifest, &world.cells, world.baked_max_lead()).expect("the plan accepts")

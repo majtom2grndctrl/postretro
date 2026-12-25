@@ -129,7 +129,7 @@ fn protected_only_blast_reports_no_accepted_hit() {
 
 /// Client 7 leaves through the host's disconnect path, its pawn going with
 /// it. `pending` holds whatever declarations of its arrived and still wait.
-fn client_leaves(fixture: &mut HitIngestFixture, pending: &mut PendingHitDeclarations) {
+pub(super) fn client_leaves(fixture: &mut HitIngestFixture, pending: &mut PendingHitDeclarations) {
     let pawn = fixture.pawn;
     let _ = host_handle_transport_disconnect(
         &mut fixture.registry,
@@ -154,7 +154,10 @@ fn client_leaves(fixture: &mut HitIngestFixture, pending: &mut PendingHitDeclara
 }
 
 /// March the orphaned rocket from `from` until it releases.
-fn orphan_release(fixture: &mut HitIngestFixture, from: u32) -> crate::splash_march::Released {
+pub(super) fn orphan_release(
+    fixture: &mut HitIngestFixture,
+    from: u32,
+) -> crate::splash_march::Released {
     (from..from + 40)
         .find_map(|tick| fixture.march_tick(tick).pop())
         .expect("the orphaned march lands")

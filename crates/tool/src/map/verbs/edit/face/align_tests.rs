@@ -14,7 +14,7 @@ use crate::map::document::{Document, Face};
 use crate::map::edit::uv::{self, Alignment};
 use crate::map::geometry::{Hull, Plane};
 use crate::map::output::Output;
-use crate::map::test_maps::{cuboid, map, parse, worldspawn};
+use crate::map::test_maps::{cuboid, host_path, map, parse, worldspawn};
 
 /// A Valve 220 slab 256 wide, 16 deep and 64 tall, every face `texture`.
 fn slab(texture: &str) -> String {
@@ -134,7 +134,7 @@ fn shown_alignment(bench: &Bench, term: &str) -> serde_json::Value {
 fn show_face_alignment_numbers() {
     let at_two = slab("stone/a").replace("] 0 1 1", "] 0 2 2");
     let (root, bench) = in_mod(&at_two, &["stone/a"]);
-    let png = root.path().join("textures/stone/a.png");
+    let png = host_path(root.path(), "textures/stone/a.png");
     assert_eq!(
         shown_alignment(&bench, FRONT),
         serde_json::json!({

@@ -199,6 +199,8 @@ impl ScreenSpaceLayers {
 pub(crate) struct ExclusionScene<'a> {
     /// Hulls in engine metres; `aabb` is the unclipped hull.
     pub brush_volumes: &'a [BrushVolume],
+    /// Which of them are see-through, index-aligned with `brush_volumes`.
+    pub see_through_brushes: &'a [bool],
     /// Index-aligned with `brush_volumes`.
     pub capture_override: &'a [ReflectionCapture],
     /// Each post-cut face's source brush, index-aligned with `geometry`'s
@@ -219,7 +221,9 @@ pub(crate) struct ExclusionScene<'a> {
 /// threshold in the reflector's plane, at least the floor thick along its
 /// normal, and has no underside over the probe's bound reflector, its water
 /// and glossy floor. `Always` keeps. A probe the rule does not classify
-/// ([`classifies`]) excludes nothing, `Never` brushes included.
+/// ([`classifies`]) excludes nothing, `Never` brushes included. A
+/// see-through brush is never listed: no capture ray hits it, so there is
+/// nothing to exclude.
 /// Every brush of the map is classified for every probe, under the
 /// production constants.
 #[cfg(test)]
@@ -258,6 +262,7 @@ fn classify(
     in_scope: impl Fn(&ProjectionBox, &BrushVolume) -> bool,
 ) -> Vec<Vec<u32>> {
     debug_assert_eq!(scene.capture_override.len(), scene.brush_volumes.len());
+    debug_assert_eq!(scene.see_through_brushes.len(), scene.brush_volumes.len());
     debug_assert_eq!(
         scene.face_brush.len(),
         scene.geometry.face_index_ranges.len()
@@ -283,6 +288,7 @@ fn classify(
                 bound_reflectors(scene.environment_volumes, scene.world_faces, probe, &basis);
             let projection_box = ProjectionBox::of(probe);
             (0..scene.brush_volumes.len())
+                .filter(|&brush| !scene.see_through_brushes[brush])
                 .filter(|&brush| in_scope(&projection_box, &scene.brush_volumes[brush]))
                 .filter(|&brush| {
                     let capture = scene

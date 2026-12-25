@@ -65,7 +65,7 @@ pub(super) fn workspace() -> PathBuf {
 /// does, and load the PRL the engine would load from its own copy in `out`.
 ///
 /// The compiler pipeline lives in the `prl-build` binary, not the library, so each
-/// compile is a nested `cargo run`. One compile per map per test process: tests
+/// compile runs that binary. One compile per map per test process: tests
 /// running in parallel would otherwise contend on cargo's build lock and rebuild
 /// the same map. Each test still writes and loads its own PRL, since a loaded
 /// level may keep its file open for streaming.
@@ -96,16 +96,7 @@ pub(crate) fn run_prl_build_on(source: &Path, extra: &[&str]) -> Vec<u8> {
     let out = tempfile::tempdir().unwrap();
     let map = source.file_stem().unwrap().to_string_lossy();
     let prl = out.path().join(format!("{map}.prl"));
-    let output = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-        .args([
-            "run",
-            "--quiet",
-            "-p",
-            "postretro-level-compiler",
-            "--bin",
-            "prl-build",
-            "--",
-        ])
+    let output = Command::new(postretro_test_built_binary::built_binary("prl-build"))
         .arg(source)
         .arg("-o")
         .arg(&prl)

@@ -184,10 +184,9 @@ impl Renderer {
             reflection_quality: Default::default(),
             spot_shadow_map_resolution:
                 crate::lighting::spot_shadow::DEFAULT_SPOT_SHADOW_MAP_RESOLUTION,
-            // The feature ships on; the tier is an escape hatch. The app
+            // The feature ships on; the switch is an escape hatch. The app
             // overwrites this from `PlayerOptions` during boot.
-            surface_depth_quality:
-                postretro_render_cpu::surface_depth::SurfaceDepthQuality::default(),
+            surface_depth: postretro_render_cpu::surface_depth::SurfaceDepthTier::default(),
             boot_splash: Some(boot_splash),
             // Full renderer is built on the first `finish_full_init` /
             // `ensure_full_ready`, after the boot splash has presented.
@@ -265,10 +264,9 @@ impl Renderer {
         let bloom_render_profile = BloomRenderProfile::default();
         let spot_shadow_map_resolution =
             crate::lighting::spot_shadow::DEFAULT_SPOT_SHADOW_MAP_RESOLUTION;
-        // Offscreen capture is deterministic and has no player: it always
-        // renders the default (full) tier.
-        let surface_depth_quality =
-            postretro_render_cpu::surface_depth::SurfaceDepthQuality::default();
+        // Offscreen capture is deterministic and has no player: it renders on,
+        // at the materials' authored range, unless its scene says otherwise.
+        let surface_depth = postretro_render_cpu::surface_depth::SurfaceDepthTier::default();
         // Capture renders at its requested resolution, divisor 1, with no
         // window scale factor.
         let extent_state = postretro_render_cpu::render_extent::ExtentState::new(
@@ -336,7 +334,7 @@ impl Renderer {
             // pass was built at.
             reflection_quality: Default::default(),
             spot_shadow_map_resolution,
-            surface_depth_quality,
+            surface_depth,
             boot_splash: None,
             full: Some(Box::new(full)),
         })

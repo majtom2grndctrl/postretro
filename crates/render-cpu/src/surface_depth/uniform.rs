@@ -1,6 +1,7 @@
-//! The per-material uniform: the packed `march` word, the player's on/off
-//! switch, and the resolve that decides what one material uploads.
+//! The per-material uniform: the packed `march` word, the tier the player's
+//! level maps to, and the resolve that decides what one material uploads.
 
+use super::cutout::{CutoutClosing, CutoutHoles};
 use super::height::{SurfaceRelief, SurfaceReliefLevels};
 use postretro_render_data::material::{SurfaceDepth, surface_depth_max_authored};
 
@@ -17,9 +18,10 @@ pub const SURFACE_DEPTH_HAS_DEPTH_BIT: u32 = 1 << 12;
 /// Uniform-word bit offset of the packed per-fragment self-shadow budget.
 ///
 /// The budget is per-MATERIAL data rather than a shader constant because the
-/// player-facing on/off switch is applied by rewriting this buffer, not by
-/// compiling a shader variant — this engine has no variant system. Bit 13..16
-/// stay free between the has-depth flag and this field.
+/// player's Surface Depth switch is applied by rewriting this buffer, not by
+/// compiling a shader variant — this engine has no variant system. Bits 13..16
+/// below this field and 20..32 above it are a cutout's
+/// (`CUTOUT_COVERAGE_SHIFT`, `CUTOUT_REACH_U_SHIFT`), so the word is full.
 pub const SURFACE_DEPTH_SHADOW_BUDGET_SHIFT: u32 = 16;
 /// Bit width (and therefore ceiling) of the packed self-shadow budget.
 pub const SURFACE_DEPTH_SHADOW_BUDGET_MASK: u32 = 0xF;
@@ -51,6 +53,9 @@ pub struct SurfaceDepthMarch {
     /// Per-fragment cap on dynamic-light self-shadow marches. Zero means the
     /// fragment never runs the second (shadow) DDA at all.
     pub shadow_light_budget: u32,
+    /// How far a cutout's holes stay open at a slant; all zero on any other
+    /// material.
+    pub cutout: CutoutClosing,
 }
 
 /// Pack the trailing `march` word of the material uniform.
@@ -67,6 +72,7 @@ pub fn pack_surface_depth_march(march: SurfaceDepthMarch) -> u32 {
     steps
         | (mip << SURFACE_DEPTH_BASE_MIP_SHIFT)
         | (shadow << SURFACE_DEPTH_SHADOW_BUDGET_SHIFT)
+        | march.cutout.pack()
         | if march.has_depth {
             SURFACE_DEPTH_HAS_DEPTH_BIT
         } else {
@@ -82,6 +88,7 @@ pub fn unpack_surface_depth_march(packed: u32) -> SurfaceDepthMarch {
         has_depth: (packed & SURFACE_DEPTH_HAS_DEPTH_BIT) != 0,
         shadow_light_budget: (packed >> SURFACE_DEPTH_SHADOW_BUDGET_SHIFT)
             & SURFACE_DEPTH_SHADOW_BUDGET_MASK,
+        cutout: CutoutClosing::unpack(packed),
     }
 }
 
@@ -94,13 +101,13 @@ pub fn surface_depth_has_map(march_word: u32, depth_meters: f32) -> bool {
     (march_word & SURFACE_DEPTH_HAS_DEPTH_BIT) != 0 && depth_meters > 0.0
 }
 
-/// Player-facing Surface Depth switch.
+/// Whether a material carves at all, before how far off it does.
 ///
-/// Two states, not a graded tier ladder: the feature is a per-fragment cost a
-/// weak GPU either can or cannot afford, and a middle setting that kept the
-/// march but capped its budget never changed the carve DEPTH — it only made the
-/// march resolve short at grazing angles. That is a cost lever priced in
-/// artifacts, so the ladder collapsed to on/off.
+/// The player's switch picks `On` with a longer [`SurfaceDepthTier::range`],
+/// which buys reach and never carve quality. There is no third state: a tier
+/// that kept the march but capped its step budget existed once. It never changed
+/// the carve DEPTH; it only made the march resolve short at grazing angles, a
+/// cost lever priced in artifacts.
 ///
 /// The state is applied by rewriting the per-material uniform BUFFER
 /// (`queue.write_buffer`) — never by rebuilding bind groups (which would
@@ -117,21 +124,16 @@ pub enum SurfaceDepthQuality {
     /// and the render is byte-identical to the pre-Surface-Depth engine.
     Off,
     /// The full effect: the per-prefix values from `Material::surface_depth()`
-    /// verbatim, with the full self-shadow budget. The default; the setting
-    /// exists as an escape hatch, not as an opt-in.
+    /// verbatim, with the full self-shadow budget. The default: Off exists as
+    /// an escape hatch, not the effect as an opt-in.
     #[default]
     On,
 }
 
 impl SurfaceDepthQuality {
-    /// Every state, in presentation order.
-    ///
-    /// This crate carries no serde and does not depend on `postretro-entities`,
-    /// so nothing here can pin the list against the `options.surfaceDepthQuality`
-    /// enum set that `engine_state_catalog` declares. The two are kept in step by
-    /// `postretro`, which depends on both — see the chokepoint in
-    /// `startup/render_profile.rs`, whose `match` has no `_` arm so a new state is
-    /// a compile error there rather than a silent degrade.
+    /// Both states, Off first. The player's switch is a separate enum in
+    /// `postretro`, which maps each state to a [`SurfaceDepthTier`] in
+    /// `startup/render_profile.rs`; this crate carries no serde.
     pub const ALL: [Self; 2] = [Self::Off, Self::On];
 
     /// Per-fragment dynamic-light self-shadow budget this state allows.
@@ -157,6 +159,43 @@ impl SurfaceDepthQuality {
     }
 }
 
+/// What the player's Surface Depth switch comes to: whether materials carve, and
+/// how far off the carving stays visible.
+///
+/// The two travel as one value so no path that builds a material can apply one
+/// and drop the other. A bare [`SurfaceDepthQuality`] converts to that
+/// state at the authored range, `1.0`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SurfaceDepthTier {
+    pub quality: SurfaceDepthQuality,
+    /// Multiplier on every material's `fade_distance_meters`; finite and
+    /// positive, which each caller's own option boundary checks. `1.0` uploads
+    /// the authored bytes.
+    ///
+    /// It scales the fade distance alone. The screen-space LOD fade still
+    /// flattens a surface once its texels go sub-pixel, so a long range spends
+    /// nothing on relief too small to see. The step cap does not follow it: a
+    /// far floor is seen at a steeper slant, but the LOD fade shrinks its relief
+    /// first, and the rays that starve past the authored range stay as rare as
+    /// those inside it.
+    pub range: f32,
+}
+
+impl Default for SurfaceDepthTier {
+    fn default() -> Self {
+        SurfaceDepthQuality::default().into()
+    }
+}
+
+impl From<SurfaceDepthQuality> for SurfaceDepthTier {
+    fn from(quality: SurfaceDepthQuality) -> Self {
+        Self {
+            quality,
+            range: 1.0,
+        }
+    }
+}
+
 /// Everything the bind-group builder must decide about one material's march.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SurfaceDepthUniform {
@@ -167,12 +206,14 @@ pub struct SurfaceDepthUniform {
     pub has_depth: bool,
     /// Resident base mip the DDA reads at.
     pub base_mip: u32,
-    /// Per-fragment dynamic-light self-shadow budget, from the player's
-    /// on/off switch. Zero means the fragment never runs the shadow DDA.
+    /// Per-fragment dynamic-light self-shadow budget: full at
+    /// `On`, zero at `Off`. Zero means the fragment never runs the shadow DDA.
     pub shadow_light_budget: u32,
     /// The material's relief band, QUANTIZED with its level count. These are
     /// the two floats at uniform bytes 8..16.
     pub relief: SurfaceRelief,
+    /// Set by [`Self::with_cutout`]; [`Self::resolve`] leaves it empty.
+    pub cutout: CutoutClosing,
 }
 
 impl SurfaceDepthUniform {
@@ -183,13 +224,15 @@ impl SurfaceDepthUniform {
         base_mip: SURFACE_DEPTH_RESIDENT_BASE_MIP,
         shadow_light_budget: 0,
         relief: SurfaceRelief::FLAT,
+        cutout: CutoutClosing::NONE,
     };
 
-    /// Resolve a material's prefix-driven tuning against the player's on/off
-    /// switch and against what actually loaded.
+    /// Resolve a material's prefix-driven tuning against the player's setting
+    /// and against what actually loaded.
     ///
-    /// `quality` is the persisted player setting; it is applied FIRST, so `Off`
-    /// collapses to [`Self::FLAT`] before any other decision is made.
+    /// `tier`'s state is applied FIRST, so `Off` collapses to [`Self::FLAT`]
+    /// before any other decision is made, whatever the range. Its range scales
+    /// the fade distance and nothing else.
     /// `specular_is_surface_map` comes from the bound texture's format.
     /// `requested_base_mip` is the residency decision — today always
     /// [`SURFACE_DEPTH_RESIDENT_BASE_MIP`], later whatever streaming has kept
@@ -211,12 +254,13 @@ impl SurfaceDepthUniform {
     /// reaching the GPU.
     pub fn resolve(
         depth: SurfaceDepth,
-        quality: SurfaceDepthQuality,
+        tier: impl Into<SurfaceDepthTier>,
         specular_is_surface_map: bool,
         specular_mip_count: u32,
         requested_base_mip: u32,
         relief: SurfaceReliefLevels,
     ) -> Self {
+        let SurfaceDepthTier { quality, range } = tier.into();
         let mut tuned = quality.apply(depth);
         if !specular_is_surface_map || !tuned.is_enabled() {
             return Self::FLAT;
@@ -235,22 +279,43 @@ impl SurfaceDepthUniform {
         }
         // Cap against whichever unit the field is carrying.
         tuned.depth_meters = tuned.depth_meters.min(surface_depth_max_authored());
+        tuned.fade_distance_meters *= range;
         Self {
             depth: tuned,
             has_depth: true,
             base_mip,
             shadow_light_budget: quality.shadow_light_budget(),
             relief: band,
+            cutout: CutoutClosing::NONE,
+        }
+    }
+
+    /// This resolve with a cutout's holes on it. A flat resolve keeps none, so
+    /// Off never fills. Neither does a coarser base mip: `holes` was measured on
+    /// the finest level, and is a count of its texels.
+    pub fn with_cutout(self, holes: CutoutHoles) -> Self {
+        if !self.has_depth || self.base_mip != SURFACE_DEPTH_RESIDENT_BASE_MIP {
+            return self;
+        }
+        Self {
+            cutout: holes.closing(self.depth.quantize_levels as f32),
+            ..self
+        }
+    }
+
+    /// The fields of the trailing word.
+    pub fn march(self) -> SurfaceDepthMarch {
+        SurfaceDepthMarch {
+            max_steps: self.depth.max_steps,
+            base_mip: self.base_mip,
+            has_depth: self.has_depth,
+            shadow_light_budget: self.shadow_light_budget,
+            cutout: self.cutout,
         }
     }
 
     /// The packed trailing word this resolves to.
     pub fn march_word(self) -> u32 {
-        pack_surface_depth_march(SurfaceDepthMarch {
-            max_steps: self.depth.max_steps,
-            base_mip: self.base_mip,
-            has_depth: self.has_depth,
-            shadow_light_budget: self.shadow_light_budget,
-        })
+        pack_surface_depth_march(self.march())
     }
 }

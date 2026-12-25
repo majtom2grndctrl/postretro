@@ -56,6 +56,7 @@ fn three_leaf_fixture() -> (GeometryResult, BspLeavesSection) {
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges: Vec::new(),
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     };
     push_quad(&mut geometry, 0.0, 1.0, 1);
     push_quad(&mut geometry, 2.0, 9.0, 1);

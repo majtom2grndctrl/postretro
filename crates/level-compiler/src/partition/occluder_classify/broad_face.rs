@@ -74,7 +74,8 @@ impl OccluderVerdict {
     pub(crate) fn furthest(self, other: Self) -> Self {
         fn order(verdict: OccluderVerdict) -> u8 {
             match verdict {
-                OccluderVerdict::UnderFloor => 0,
+                // No box is judged see-through; its brush never reaches the rule.
+                OccluderVerdict::SeeThrough | OccluderVerdict::UnderFloor => 0,
                 OccluderVerdict::NoOpenFace => 1,
                 OccluderVerdict::ShortSpan => 2,
                 OccluderVerdict::LowTop => 3,

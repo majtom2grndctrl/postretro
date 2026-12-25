@@ -84,6 +84,7 @@ fn quad_geometry() -> GeometryResult {
             index_count: 6,
         }],
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     }
 }
 

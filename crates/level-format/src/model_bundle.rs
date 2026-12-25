@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::bundle_key::{
     BUNDLE_SIBLING_SUFFIXES, BundleSources, bundle_hash_for, filename_key_for,
 };
+use crate::surface_class::SurfaceClass;
 
 /// Where a model texture's bundle inputs live. A sibling sits in the base-color
 /// PNG's directory, named the base file's stem plus its suffix plus `.png`,
@@ -169,6 +170,8 @@ impl ModelBundle {
             height,
             smoothness,
             tint,
+            // The class table covers world and mover brushes, never a model.
+            class: SurfaceClass::Opaque,
         }
     }
 
@@ -283,6 +286,7 @@ mod tests {
             height: Some(b"_h"),
             smoothness: Some(b"_p"),
             tint: Some(b"_t"),
+            class: SurfaceClass::Opaque,
         });
         assert_eq!(bundle.key(), expected);
         assert_ne!(bundle.key(), *blake3::hash(b"rifle-png").as_bytes());

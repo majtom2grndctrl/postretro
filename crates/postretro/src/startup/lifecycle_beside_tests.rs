@@ -844,7 +844,7 @@ fn hot_reload_beside_load_installs_reloaded_models() {
         "the load hit the running level's entry"
     );
     let params = crate::level_load::ModelInstallParams::at_tier(
-        crate::startup::render_profile::renderer_surface_depth_quality(
+        crate::startup::render_profile::renderer_surface_depth_tier(
             bundle.tiers.surface_depth_quality,
         ),
     );
@@ -1142,10 +1142,10 @@ fn running_frame_tier_change_skips_beside_load() {
     } else {
         ShadowQuality::Low
     };
-    let depth = if options.surface_depth_quality == SurfaceDepthQuality::Off {
-        SurfaceDepthQuality::On
-    } else {
+    let depth = if options.surface_depth_quality == SurfaceDepthQuality::On {
         SurfaceDepthQuality::Off
+    } else {
+        SurfaceDepthQuality::On
     };
     let running_materials: usize = {
         let summary = app

@@ -15,8 +15,8 @@ use std::path::Path;
 
 use warm_matrix_support::{
     Brush, Built, Cache, Cost, Scene, WALL, assert_costs_no_more_than_a_no_op, assert_same_prl,
-    build, build_at, build_named, cache_files, copied, seeded, seeded_at, warm_equals_cold,
-    warm_equals_cold_at,
+    build_at, build_named, cache_files, cold_reference, copied, seeded, seeded_at,
+    warm_equals_cold, warm_equals_cold_at,
 };
 
 /// One edit to the base scene.
@@ -196,9 +196,14 @@ fn w17_two_worktrees_alternating_on_one_cache() {
         let scene = scene(&[edit]);
         let before = copied(state.path());
         let warm = build_at(&scene, Cache::Warm(state.path()), &[], Some(worktree));
-        let cold = build(&scene, Cache::Cold, &[]);
         let case = format!("W17 step {step}");
-        assert_same_prl(&case, &scene, &warm, &cold, Some(before.path()));
+        assert_same_prl(
+            &case,
+            &scene,
+            &warm,
+            &cold_reference(&scene),
+            Some(before.path()),
+        );
         for (stage, (samples, rays)) in work(&warm) {
             let (max_samples, max_rays) = bound.get(&stage).copied().unwrap_or_default();
             assert!(
@@ -341,9 +346,8 @@ fn f9_two_maps_interleaved_in_one_cache() {
         let held = content_files(state.path());
         let before = copied(state.path());
         let warm = build_named(&scene, Cache::Warm(state.path()), &[], None, name);
-        let cold = build(&scene, Cache::Cold, &[]);
         let _ = before;
-        assert_same_prl(case, &scene, &warm, &cold, None);
+        assert_same_prl(case, &scene, &warm, &cold_reference(&scene), None);
         let after = content_files(state.path());
         for (path, digest) in &held {
             assert_eq!(

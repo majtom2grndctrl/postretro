@@ -72,6 +72,16 @@ impl Patch {
     }
 }
 
+/// The frame face `face`'s patches lie in. `None`, and so no patch, for a
+/// face with no area and for a see-through brush's: light passes it, so no
+/// gather ray can hit it to read one.
+fn bounce_frame(geo: &GeometryResult, face: usize, triangles: &[[DVec3; 3]]) -> Option<FaceFrame> {
+    if geo.is_see_through(face) {
+        return None;
+    }
+    face_normal(triangles).map(FaceFrame::new)
+}
+
 /// SplitMix-style avalanche of `(face, i, j)`: a pure function of the
 /// geometry part of the face's stable id (`GeometryResult::face_id`) and the
 /// cell, so a renumbering, a retexture or a face added anywhere leaves this
@@ -197,7 +207,7 @@ impl PatchSet {
             #[cfg(test)]
             let _triangles_held =
                 crate::live_bytes::hold_vec("patch set face triangles", &triangles);
-            let frame = face_normal(&triangles).map(FaceFrame::new);
+            let frame = bounce_frame(geo, face, &triangles);
             frames.push(frame);
             if let Some(frame) = frame {
                 push_face_patches(
@@ -252,7 +262,7 @@ impl PatchSet {
         let mut face_patches = Vec::new();
         for (face, meta) in section.faces.iter().enumerate() {
             let triangles = face_triangles(geo, face);
-            if let Some(frame) = face_normal(&triangles).map(FaceFrame::new) {
+            if let Some(frame) = bounce_frame(geo, face, &triangles) {
                 face_patches.clear();
                 push_face_patches(
                     &mut face_patches,

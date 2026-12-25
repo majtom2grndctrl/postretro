@@ -16,7 +16,8 @@ impl Renderer {
     /// frame that runs the glossy floor layer (`floor_layer`), every bucket
     /// also writes the colour with its highlight left out, a third output
     /// cleared to `clear_color` like the colour, so pixels no draw covers
-    /// match the scene colour there.
+    /// match the scene colour there. A cutout with relief draws after the rest,
+    /// through its own copy of the same forms.
     pub(super) fn record_world_forward_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -116,27 +117,85 @@ impl Renderer {
 
             if let Some(cull) = &self.level().compute_cull {
                 let level = self.level();
+                // A pane has no depth to match: the sorted stage draws it.
+                let translucent = |bucket: u32| level.bucket_is_translucent(bucket);
                 let bind_material = |pass: &mut wgpu::RenderPass<'_>, bucket: u32| {
                     pass.set_bind_group(1, level.material_bind_group(bucket), &[]);
                 };
+                let cutout_fill = &self.full().cutout_fill;
                 if static_diffuse.is_some() {
                     // Two sweeps, each binding its materials once per bucket
-                    // as the one-output draw does: two pipeline switches.
+                    // as the one-output draw does: two pipeline switches, and
+                    // one more for each sort of carved cutout in view.
                     let forms = self
                         .full()
                         .glossy_overlay
                         .forward_forms()
                         .sweeps(highlight_free.is_some());
                     let glossy = |bucket: u32| self.level().bucket_is_glossy(bucket);
+                    let filled_masked = cutout_fill.masked(highlight_free.is_some());
+                    let filled_written = cutout_fill.written(highlight_free.is_some());
+                    let carved_masked = |bucket: u32| {
+                        filled_masked.is_some()
+                            && !glossy(bucket)
+                            && level.bucket_is_carved_cutout(bucket)
+                    };
+                    let carved_written = |bucket: u32| {
+                        filled_written.is_some()
+                            && glossy(bucket)
+                            && level.bucket_is_carved_cutout(bucket)
+                    };
                     render_pass.set_pipeline(&forms.masked);
                     cull.draw_indirect_subset(&mut render_pass, Some(&bind_material), &|bucket| {
-                        !glossy(bucket)
+                        !glossy(bucket) && !translucent(bucket) && !carved_masked(bucket)
                     });
                     render_pass.set_pipeline(&forms.written);
-                    cull.draw_indirect_subset(&mut render_pass, Some(&bind_material), &glossy);
+                    cull.draw_indirect_subset(&mut render_pass, Some(&bind_material), &|bucket| {
+                        glossy(bucket) && !carved_written(bucket)
+                    });
+                    if let Some(filled_masked) = filled_masked
+                        && cull.draws_bucket(carved_masked)
+                    {
+                        render_pass.set_pipeline(filled_masked);
+                        cull.draw_indirect_subset(
+                            &mut render_pass,
+                            Some(&bind_material),
+                            &carved_masked,
+                        );
+                    }
+                    if let Some(filled_written) = filled_written
+                        && cull.draws_bucket(carved_written)
+                    {
+                        render_pass.set_pipeline(filled_written);
+                        cull.draw_indirect_subset(
+                            &mut render_pass,
+                            Some(&bind_material),
+                            &carved_written,
+                        );
+                    }
                 } else {
+                    let filled = cutout_fill.one_output();
+                    let carved =
+                        |bucket: u32| filled.is_some() && level.bucket_is_carved_cutout(bucket);
+                    let apart = |bucket: u32| translucent(bucket) || carved(bucket);
                     render_pass.set_pipeline(&self.full().pipeline);
-                    cull.draw_indirect(&mut render_pass, Some(&bind_material));
+                    if (level.has_translucent_texture || level.has_cutout_texture)
+                        && cull.draws_bucket(apart)
+                    {
+                        cull.draw_indirect_subset(
+                            &mut render_pass,
+                            Some(&bind_material),
+                            &|bucket| !apart(bucket),
+                        );
+                    } else {
+                        cull.draw_indirect(&mut render_pass, Some(&bind_material));
+                    }
+                    if let Some(filled) = filled
+                        && cull.draws_bucket(carved)
+                    {
+                        render_pass.set_pipeline(filled);
+                        cull.draw_indirect_subset(&mut render_pass, Some(&bind_material), &carved);
+                    }
                 }
             }
         }

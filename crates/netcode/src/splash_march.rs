@@ -8,6 +8,7 @@ use glam::Vec3;
 use postretro_combat_model::AuthorizedShot;
 use postretro_net::wire;
 
+use crate::collision::StopRule;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::shot_queries::{cast_sphere_exact_combined, mover_enclosing_point};
 use crate::scripting_systems::hit_zones::HitZoneStore;
@@ -422,7 +423,14 @@ impl Flight {
         length: f32,
     ) -> Option<MarchContact> {
         let position = self.origin + self.direction * travelled;
-        let hit = cast_sphere_exact_combined(world, position, self.radius, self.direction, length)?;
+        let hit = cast_sphere_exact_combined(
+            world,
+            position,
+            self.radius,
+            self.direction,
+            length,
+            StopRule::Shots,
+        )?;
         let toi = hit.time_of_impact.max(0.0);
         Some(MarchContact {
             distance: travelled + toi,

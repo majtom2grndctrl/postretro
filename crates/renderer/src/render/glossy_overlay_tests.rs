@@ -746,9 +746,15 @@ fn overlay_shades_from_forwards_march_normal_and_texel_point() {
     let march = squashed(include_str!("glossy_floor/march.rs"));
     assert!(march.contains("letkeep=|bucket:u32|glossy(bucket)&&form(bucket)==drawn;"));
     assert!(march.contains("pass.set_pipeline(self.march.for_style(style,drawn));"));
-    assert!(squashed(include_str!("level_resource_set.rs")).contains(
-        "GlossyOverlayForm::of(material.uniform_plan.can_march(),texture.normal_mapped)"
-    ));
+    assert!(
+        squashed(include_str!("level_resource_set.rs"))
+            .contains("GlossyOverlayForm::of(material.can_march,texture.normal_mapped)")
+    );
+    assert!(
+        squashed(include_str!("material_plan.rs"))
+            .contains("uniform_plan,can_march:uniform_plan.can_march(),")
+    );
+    assert!(squashed(include_str!("renderer_types.rs")).contains("can_march:binding.can_march,"));
     // The plain form reads the neutral placeholder's one texel and decodes
     // it as forward's `sample_normal` decodes a sample; a material binds the
     // placeholder exactly when its normal slot was not consumed or did not

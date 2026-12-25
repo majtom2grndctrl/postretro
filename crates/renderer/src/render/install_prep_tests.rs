@@ -98,7 +98,12 @@ fn prepared_diffuse_dims_match_the_uploaded_textures() {
     let materials = vec![TextureMaterial::DEFAULT; names.len()];
 
     renderer.install_textures(&names, &keys, dir.path(), &materials);
-    let prepared = diffuse_dims(&prepare_world_textures(&names, &keys, dir.path()));
+    let prepared = diffuse_dims(&prepare_world_textures(
+        &names,
+        &keys,
+        dir.path(),
+        &materials,
+    ));
     assert_eq!(prepared, uploaded_diffuse_dims(&renderer));
     assert_eq!(prepared, [(4, 4), (64, 64), (64, 64), (8, 4), (64, 64)]);
 
@@ -106,7 +111,7 @@ fn prepared_diffuse_dims_match_the_uploaded_textures() {
     // and packs fluids by it.
     let none = TextureCacheKeysSection { keys: Vec::new() };
     renderer.install_textures(&[], &none, dir.path(), &[]);
-    let prepared = diffuse_dims(&prepare_world_textures(&[], &none, dir.path()));
+    let prepared = diffuse_dims(&prepare_world_textures(&[], &none, dir.path(), &[]));
     assert_eq!(prepared, uploaded_diffuse_dims(&renderer));
     assert_eq!(prepared, [(64, 64)]);
 }
@@ -200,6 +205,7 @@ fn assert_prep_matches_install(
                 &world.texture_names,
                 &world.texture_cache_keys,
                 root,
+                &materials,
             ));
             assert_eq!(
                 prepared,

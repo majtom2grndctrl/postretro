@@ -10,7 +10,9 @@ use std::path::Path;
 use super::batch::{Batch, Saved, Unsaved};
 use crate::map::document::Document;
 use crate::map::edit::Finished;
-use crate::map::test_maps::{RefusesNewFiles, map, plain, set_read_only, worldspawn};
+#[cfg(unix)]
+use crate::map::test_maps::RefusesNewFiles;
+use crate::map::test_maps::{map, plain, set_read_only, worldspawn};
 
 fn before() -> String {
     map(&[worldspawn(&[plain([0.0; 3], [64.0; 3])])])

@@ -8,11 +8,13 @@ mod targets;
 
 #[cfg(test)]
 pub(crate) use march::{
-    GLOSSY_FLOOR_LAYER_FORMAT, GLOSSY_FLOOR_MARCH_SHADER_SOURCE, GLOSSY_FLOOR_MARCH_UNIFORM_BYTES,
-    glossy_floor_depth_stencil_state, glossy_floor_level_layout_entries,
-    glossy_floor_scene_layout_entries, march_pipeline,
+    GLOSSY_FLOOR_LAYER_FORMAT, GLOSSY_FLOOR_MARCH_UNIFORM_BYTES, glossy_floor_depth_stencil_state,
+    glossy_floor_level_layout_entries, glossy_floor_scene_layout_entries,
 };
-pub(crate) use march::{GLOSSY_FLOOR_MATERIAL_GROUP, GlossyFloorMarchPipelines};
+pub(crate) use march::{
+    GLOSSY_FLOOR_MARCH_SHADER_SOURCE, GLOSSY_FLOOR_MATERIAL_GROUP, GlossyFloorMarchPipelines,
+    cut_entry, march_pipeline,
+};
 pub use targets::{
     GLOSSY_FLOOR_LAYER, GLOSSY_FLOOR_LAYER_DEPTH, GLOSSY_HIGHLIGHT_FREE, GLOSSY_SCENE_COLOUR_CHAIN,
 };
@@ -87,8 +89,7 @@ pub(crate) struct GlossyFloorPass {
     /// Marches recorded so far; tests read it.
     #[cfg(test)]
     marches: std::cell::Cell<u32>,
-    /// The march's layout, for test-only variant pipelines.
-    #[cfg(test)]
+    /// The march's layout, for its cutout copy and test-only variants.
     march_layout: wgpu::PipelineLayout,
 }
 
@@ -231,9 +232,14 @@ impl GlossyFloorPass {
             chains: std::cell::Cell::new(0),
             #[cfg(test)]
             marches: std::cell::Cell::new(0),
-            #[cfg(test)]
             march_layout,
         }
+    }
+
+    /// The march's layout, for its cutout copy
+    /// ([`super::cutout_fill::CutoutFillPipelines`]).
+    pub(crate) fn march_layout(&self) -> &wgpu::PipelineLayout {
+        &self.march_layout
     }
 
     /// Follow a recreated scene depth: the march's scene group rebuilds over

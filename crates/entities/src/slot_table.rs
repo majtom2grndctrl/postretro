@@ -951,7 +951,7 @@ mod tests {
         assert_eq!(
             table.get("options.surfaceDepthQuality").unwrap().value,
             Some(SlotValue::Enum("on".into())),
-            "the feature ships on; the switch is an escape hatch",
+            "the feature ships on; Off is an escape hatch",
         );
         // Reflections put Off and the probe-only Low below the screen-space
         // tiers and default to High; the player picks cost, never the

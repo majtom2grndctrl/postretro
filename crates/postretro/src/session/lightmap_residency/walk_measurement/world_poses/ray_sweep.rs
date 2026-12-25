@@ -1,6 +1,8 @@
 //! The ray-grid visibility guard: every cell a ray from the eye reaches is in
 //! the walk's reach, and no pose trips the step cap; plus per-pose walk,
 //! draw and residency counts, and the uncapped walk's work and drawn surface.
+//! A ray ends at the first surface, fences and glass included, so a cell seen
+//! only through one is never checked.
 //! See: context/lib/rendering_pipeline.md §2
 
 use std::collections::HashSet;

@@ -354,7 +354,7 @@ declare module "postretro" {
 
   /** Valid values: `hitscan`, `projectile`. */
   export type ResolutionMode =
-    /** Resolve instantly against the world collision ray: static geometry and movers at their current pose. */
+    /** Resolve instantly against the world collision ray: static surfaces that stop shots, and movers at their current pose. */
     | "hitscan"
     /** Launch a straight-line projectile that resolves contact on a later simulation pass. Without `splash`, contact applies one direct hit; with `splash`, contact anchors radial damage and applies no separate direct hit. */
     | "projectile";
@@ -1112,7 +1112,7 @@ declare module "postretro" {
     | "hold"
     /** Touch neither destination nor steering — terminal presentation. */
     | "freeze"
-    /** Engaged: circle the target at standoff in one direction as a continuous orbit, reversing when the way ahead is unreachable, occupied or out of sight. Faces the target by default. Takes no parameters. */
+    /** Engaged: circle the target at standoff in one direction as a continuous orbit, reversing when the way ahead is unreachable, occupied, out of sight or behind glass. Faces the target by default. Takes no parameters. */
     | "strafe"
     /** Engaged: claim a combat slot at least one slot spacing from the slot held at entry, within the activity's `reposition` bounds, and hold on arrival or when none qualifies. Never backs straight off. Faces the target by default. */
     | "reposition"
@@ -3901,7 +3901,7 @@ declare module "postretro" {
     readonly targetReachable: RuntimeGuardNode;
     /** Successful attack fires since the currently-evaluated activity was entered. It is scope-relative and a fire becomes visible on the next tick's guard refresh (number). */
     readonly attacksFiredInActivity: RuntimeGuardNode;
-    /** `true` when the selected target is clear on the enemy's shared, debounced sightline, which static geometry and movers at their current pose block (a closed door hides the target); false with no target. This is the eye's line-of-sight verdict, which perception and the engine fire gate share, before the gate's range, cooldown, and facing requirements. The fire gate also tests the gun's near path, so `targetVisible` can read true while every shot is held (see `attacksHeldInActivity`) (boolean). */
+    /** `true` when the selected target is clear on the enemy's shared, debounced sightline, which movers at their current pose and static surfaces that stop sight block (a closed door hides the target, glass does not); false with no target. This is the eye's line-of-sight verdict, which perception and the engine fire gate share, before the gate's range, cooldown, and facing requirements. The fire gate also tests the gun's near path and whether the sightline passes shots, so `targetVisible` can read true through glass while every attack is held (see `attacksHeldInActivity`) (boolean). */
     readonly targetVisible: RuntimeGuardNode;
     /** Milliseconds since this enemy last took damage. A fresh never-hit brain reads `1e9`; a landed hit resets it to zero and later AI ticks monotonically age it back to that sentinel (number). */
     readonly timeSinceDamageMs: RuntimeGuardNode;
@@ -3925,7 +3925,7 @@ declare module "postretro" {
     readonly damageInActivity: RuntimeGuardNode;
     /** Highest awareness of any candidate, 0 to 1; 1 once it has a target. A guard on a decide reads the value that decide's acquisition check produced (number). */
     readonly awareness: RuntimeGuardNode;
-    /** Shots the gun's near-path test held since the currently-evaluated activity was entered: a clip moment that whiffed on a blocked near path, a burst shot skipped on one, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance count nothing. Host-only (number). */
+    /** Attacks held since the currently-evaluated activity was entered, a gun's by a blocked near path, and a gun's or a contact strike's at any distance by a surface on the sightline that passes sight and stops shots, such as glass: a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a landed contact strike ends that attack's hold. Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only (number). */
     readonly attacksHeldInActivity: RuntimeGuardNode;
   }
 

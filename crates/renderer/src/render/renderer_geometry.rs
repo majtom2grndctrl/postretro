@@ -187,6 +187,7 @@ pub fn level_world_to_geometry<'a>(
         kinematic_geometry: Some(&world.kinematic_geometry),
         cells: &world.cells,
         texture_materials,
+        texture_surfaces: &world.surface_classes.textures,
     }
 }
 

@@ -370,6 +370,9 @@ pub enum OccluderVerdict {
     ShortSpan,
     /// A counted face's vertical axis tops out under the see-over height.
     LowTop,
+    /// Seen through, so judged for nothing: it hides no space and joins no
+    /// cluster.
+    SeeThrough,
 }
 
 /// Per-brush verdicts, index-aligned with the classified brush slice, and the
@@ -386,13 +389,15 @@ impl OccluderClassification {
     /// One role per brush, the shape `build_bsp_with_occluder_tier` takes: a
     /// brush that occludes alone is an occluder; an in-slab member of an
     /// occluding section splits in the tier on its section's bounding face
-    /// and box edges only; every other brush splits only beneath the tier.
+    /// and box edges only; a see-through brush is outside the tree; every
+    /// other brush splits only beneath the tier.
     pub fn tier_roles(&self) -> Vec<TierRole> {
         let mut roles: Vec<TierRole> = self
             .verdicts
             .iter()
             .map(|&verdict| match verdict {
                 OccluderVerdict::Occludes => TierRole::Occluder,
+                OccluderVerdict::SeeThrough => TierRole::SeeThrough,
                 _ => TierRole::Exempt,
             })
             .collect();
@@ -409,7 +414,7 @@ impl OccluderClassification {
                             *flag |= on_box;
                         }
                     }
-                    TierRole::Occluder => {}
+                    TierRole::Occluder | TierRole::SeeThrough => {}
                 }
             }
         }
@@ -434,7 +439,7 @@ impl OccluderClassification {
         self.tier_roles()
             .iter()
             .map(|role| match role {
-                TierRole::Exempt => false,
+                TierRole::Exempt | TierRole::SeeThrough => false,
                 TierRole::Occluder => true,
                 TierRole::SectionMember(outline) => outline.contains(&true),
             })
@@ -442,16 +447,25 @@ impl OccluderClassification {
     }
 }
 
-/// Classify every brush, then judge the clusters of touching exempt brushes.
+/// Classify every brush `see_through` does not flag, then judge the clusters
+/// of touching exempt brushes.
 /// Each verdict reads only that brush's geometry and `space`, and clusters
 /// are sets judged on their own geometry, so nothing depends on brush order.
 pub fn classify_occluders(
     brushes: &[BrushVolume],
+    see_through: &[bool],
     space: &OpenSpace<'_>,
 ) -> OccluderClassification {
     let verdicts: Vec<OccluderVerdict> = brushes
         .iter()
-        .map(|brush| classify_brush(brush, space))
+        .zip(see_through)
+        .map(|(brush, &see_through)| {
+            if see_through {
+                OccluderVerdict::SeeThrough
+            } else {
+                classify_brush(brush, space)
+            }
+        })
         .collect();
     let clusters = find_clusters(brushes, &verdicts, space);
     OccluderClassification { verdicts, clusters }

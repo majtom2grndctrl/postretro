@@ -30,5 +30,6 @@ postretro-level-format = { workspace = true }
 postretro-script-compiler = { path = "../script-compiler" }
 
 [dev-dependencies]
+postretro-test-built-binary.workspace = true
 postretro-test-log-capture.workspace = true
 postretro-script-compiler = { path = "../script-compiler" }

@@ -46,13 +46,16 @@ pub enum TierRole {
     /// plane crosses the slab, crosses into the leaf in front through one
     /// portal.
     SectionMember(Vec<bool>),
+    /// See-through: outside the tree. It splits nothing and makes no leaf
+    /// solid, in the tier or beneath it.
+    SeeThrough,
 }
 
 impl TierRole {
     /// True when plane `plane` of the brush splits at occluder rank.
     fn occluder_rank(&self, plane: usize) -> bool {
         match self {
-            TierRole::Exempt => false,
+            TierRole::Exempt | TierRole::SeeThrough => false,
             TierRole::Occluder => true,
             TierRole::SectionMember(outline) => outline[plane],
         }
@@ -179,7 +182,7 @@ pub(super) struct TierPlanes<'a> {
 }
 
 /// Build a two-tier BSP tree. `roles[i]` says how brush `i`'s planes split
-/// inside the tier, and `sections` lists each occluding cluster section's
+/// inside the tier, or that the brush is outside the tree, and `sections` lists each occluding cluster section's
 /// members, which the occluder rank's score counts as one unit per section; a
 /// `SectionMember` brush in no listed section is not counted. With `cap`, a
 /// region whose open space is wider than the grid-first limit takes the cap's
@@ -217,7 +220,10 @@ pub fn build_bsp_with_occluder_tier(
         doors,
         cap,
     };
-    let tree = build_tree(brushes, SplitTier::Occluder(planes), &mut recorder)?;
+    let in_tree = (0..brushes.len())
+        .filter(|&idx| roles[idx] != TierRole::SeeThrough)
+        .collect();
+    let tree = build_tree(brushes, in_tree, SplitTier::Occluder(planes), &mut recorder)?;
     let tier = recorder.finish(&tree);
     Ok((tree, tier))
 }

@@ -231,6 +231,8 @@ pub struct FluidSurfaceSlots {
     params: Vec<FluidParamsRow>,
     dirty: Option<Range<u32>>,
     frame_slots: Vec<u32>,
+    /// Whether each slot is in `frame_slots`.
+    drawn: Vec<bool>,
 }
 
 impl FluidSurfaceSlots {
@@ -251,6 +253,7 @@ impl FluidSurfaceSlots {
             params: vec![FluidParamsRow::UNWRITTEN; mesh_volumes.len()],
             dirty: None,
             frame_slots: Vec::with_capacity(mesh_volumes.len()),
+            drawn: vec![false; mesh_volumes.len()],
         }
     }
 
@@ -268,6 +271,7 @@ impl FluidSurfaceSlots {
     /// frame that changes nothing uploads nothing.
     pub fn set_draws(&mut self, draws: &[FluidSurfaceDraw]) {
         self.frame_slots.clear();
+        self.drawn.fill(false);
         for draw in draws {
             let Some(&slot) = self.slot_of_volume.get(draw.volume_index as usize) else {
                 continue;
@@ -284,6 +288,7 @@ impl FluidSurfaceSlots {
                 });
             }
             self.frame_slots.push(slot);
+            self.drawn[slot as usize] = true;
         }
     }
 
@@ -309,12 +314,25 @@ impl FluidSurfaceSlots {
         light_term_mask: u32,
         quality: FluidReflectionQuality,
     ) -> impl Iterator<Item = (u32, FluidShaderVariant)> + '_ {
-        self.frame_slots.iter().map(move |&slot| {
-            (
-                slot,
-                self.params[slot as usize].shader_variant(light_term_mask, quality),
-            )
-        })
+        self.frame_slots
+            .iter()
+            .map(move |&slot| (slot, self.slot_variant(slot, light_term_mask, quality)))
+    }
+
+    /// The shader variant slot `slot`'s row takes, by [`Self::frame_draws`]'
+    /// rule.
+    pub fn slot_variant(
+        &self,
+        slot: u32,
+        light_term_mask: u32,
+        quality: FluidReflectionQuality,
+    ) -> FluidShaderVariant {
+        self.params[slot as usize].shader_variant(light_term_mask, quality)
+    }
+
+    /// Whether slot `slot` draws this frame.
+    pub fn draws_slot(&self, slot: u32) -> bool {
+        self.drawn[slot as usize]
     }
 
     pub fn has_draws(&self) -> bool {

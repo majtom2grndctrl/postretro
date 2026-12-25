@@ -10,6 +10,7 @@ use postretro_entities::{
     ComponentKind, ComponentValue, EntityId, EntityRegistry, LiveFriendlyFire, Transform,
 };
 
+use crate::collision::StopRule;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::shot_queries::cast_sphere_exact_combined;
 use crate::emission::{Emitter, ImpactContact, WeaponEmission};
@@ -645,12 +646,19 @@ fn nearest_projectile_hit(
     allegiance: ShotAllegiance<'_>,
 ) -> Option<NearestProjectileHit> {
     // A mover contact is a world contact: the same tie rule against entities.
-    let world_hit = cast_sphere_exact_combined(collision_world, origin, radius, direction, range)
-        .map(|hit| WorldHit {
-            toi: hit.time_of_impact.max(0.0),
-            point: origin + direction * hit.time_of_impact.max(0.0),
-            normal: hit.normal,
-        });
+    let world_hit = cast_sphere_exact_combined(
+        collision_world,
+        origin,
+        radius,
+        direction,
+        range,
+        StopRule::Shots,
+    )
+    .map(|hit| WorldHit {
+        toi: hit.time_of_impact.max(0.0),
+        point: origin + direction * hit.time_of_impact.max(0.0),
+        normal: hit.normal,
+    });
     let entity_hit = nearest_entity_hit_ignoring(
         registry,
         hit_zone_store,

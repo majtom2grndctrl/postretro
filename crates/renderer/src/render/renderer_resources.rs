@@ -20,6 +20,7 @@ use super::level_resource_set::{LevelSetId, PreviousLevelSet};
 use super::renderer_types::FullRenderer;
 use super::smoke::SpriteCollectionAssetSource;
 use super::*;
+use postretro_level_format::surface_class::SurfaceClass;
 use postretro_memory::{Family, Lifetime};
 use postretro_render_cpu::sh_residency::{ShResidencyDrainError, ShResidencyPlan};
 
@@ -179,7 +180,7 @@ impl Renderer {
             .as_mut()
             .expect("renderer full-init must complete before full-ready paths run");
         // This main-thread build is the oracle: it may wait for the
-        // renderer's one pipeline build, and builds no pipeline itself.
+        // renderer's one pipeline build, and builds none of those itself.
         let pipelines = full.install_pipelines.wait_for_oracle();
         let mut level = build_level_set_core(
             &context,
@@ -207,6 +208,7 @@ impl Renderer {
             }
         };
         level.install_textures(textures);
+        context.cutout_fill.prepare(&context.device, &level);
         level.samplers.absorb(&mut full.pending_samplers);
         level.models = std::mem::take(&mut full.pending_models);
         level.models.retag_set_rows(level.id.lifetime());
@@ -427,6 +429,21 @@ pub(in crate::render) fn build_level_set_core(
         loaded_textures: Vec::new(),
         gpu_textures: Vec::new(),
         stored_texture_materials: geometry.texture_materials.to_vec(),
+        texture_surfaces: geometry.texture_surfaces.to_vec(),
+        has_cutout_texture: geometry
+            .texture_surfaces
+            .iter()
+            .any(|surface| surface.class() == SurfaceClass::Cutout),
+        has_translucent_texture: geometry
+            .texture_surfaces
+            .iter()
+            .any(|surface| surface.class() == SurfaceClass::Translucent),
+        panes: sorted_stage::LevelPanes::collect(
+            geometry.texture_surfaces,
+            &geometry.bvh.leaves,
+            geometry.vertices,
+            geometry.indices,
+        ),
         vertex_buffer: world.vertex_buffer,
         spec_owner_buffer: world.spec_owner_buffer,
         emissive_volumes,
@@ -563,6 +580,7 @@ fn reset_level_frame_state(full: &mut FullRenderer) {
     full.bone_palette_scratch.clear();
     full.mesh_pass.clear_for_level_load();
     full.planar_reflection.clear_level();
+    full.sorted_stage.clear();
     full.fog.clear_frame_counts();
     clear_kinematic_mover_frame_state(
         &mut full.kinematic_mover_draws,

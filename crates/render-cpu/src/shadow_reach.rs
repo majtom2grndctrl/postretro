@@ -6,15 +6,18 @@ use std::ops::Range;
 
 use glam::{Vec3, Vec4};
 use postretro_render_data::cone_frustum::{Aabb, aabb_intersects_frustum};
-use postretro_render_data::geometry::{BVH_NODE_FLAG_LEAF, BvhLeaf, BvhNode};
+use postretro_render_data::geometry::{
+    BVH_NODE_FLAG_LEAF, BVH_NODE_FLAG_NO_SHADOW, BvhLeaf, BvhNode,
+};
 
 #[derive(Debug, Clone, Copy)]
 struct ReachNode {
     aabb: Aabb,
     skip_index: u32,
     is_leaf: bool,
-    /// Leaf slot, when the node is a leaf whose slot is in range. A leaf node
-    /// pointing past the leaf array reaches nothing.
+    /// Leaf slot, when the node is a leaf whose slot is in range and whose
+    /// face casts a shadow. A leaf node pointing past the leaf array reaches
+    /// nothing, and neither does one flagged to cast none.
     leaf: Option<u32>,
 }
 
@@ -22,6 +25,7 @@ struct ReachNode {
 struct ReachLeaf {
     aabb: Aabb,
     cell_id: u32,
+    casts_shadow: bool,
 }
 
 /// Install-time reach data for one level: the BVH nodes, each leaf's box and
@@ -29,7 +33,8 @@ struct ReachLeaf {
 ///
 /// Built from the loaded BVH leaves alone, so a level without a per-cell draw
 /// index still has reach. Ranges come from leaves, never from baked cell
-/// bounds, which a leaf can overhang.
+/// bounds, which a leaf can overhang. A leaf whose node is flagged to cast no
+/// shadow gives no range and reaches no cell, so no shadow draw holds it.
 #[derive(Debug, Clone)]
 pub struct ShadowReachIndex {
     nodes: Vec<ReachNode>,
@@ -85,13 +90,22 @@ impl ShadowReachIndex {
     /// level's cell count, which sizes the dedupe bitset. The saturating range
     /// end below is defence in depth, not a substitute for that validation.
     pub fn new(nodes: &[BvhNode], leaves: &[BvhLeaf]) -> Self {
-        let reach_leaves: Vec<ReachLeaf> = leaves
+        let mut reach_leaves: Vec<ReachLeaf> = leaves
             .iter()
             .map(|leaf| ReachLeaf {
                 aabb: aabb(leaf.aabb_min, leaf.aabb_max),
                 cell_id: leaf.cell_id,
+                casts_shadow: true,
             })
             .collect();
+        for node in nodes {
+            if node.flags & BVH_NODE_FLAG_LEAF != 0
+                && node.flags & BVH_NODE_FLAG_NO_SHADOW != 0
+                && let Some(leaf) = reach_leaves.get_mut(node.left_child_or_leaf_index as usize)
+            {
+                leaf.casts_shadow = false;
+            }
+        }
         let reach_nodes = nodes
             .iter()
             .map(|node| ReachNode {
@@ -99,7 +113,9 @@ impl ShadowReachIndex {
                 skip_index: node.skip_index,
                 is_leaf: node.flags & BVH_NODE_FLAG_LEAF != 0,
                 leaf: (node.flags & BVH_NODE_FLAG_LEAF != 0
-                    && (node.left_child_or_leaf_index as usize) < leaves.len())
+                    && reach_leaves
+                        .get(node.left_child_or_leaf_index as usize)
+                        .is_some_and(|leaf| leaf.casts_shadow))
                 .then_some(node.left_child_or_leaf_index),
             })
             .collect();
@@ -112,11 +128,13 @@ impl ShadowReachIndex {
         // Group each cell's leaf ranges, then sort and merge abutting ones.
         // Cell-major geometry collapses a cell to one range; a cell that is not
         // contiguous keeps one range per run and never borrows another cell's
-        // indices.
+        // indices. A leaf that casts no shadow is dropped before the merge, so
+        // the gap it leaves ends its run and no merged range spans it.
         let mut by_cell: Vec<(u32, Range<u32>)> = leaves
             .iter()
-            .filter(|leaf| leaf.index_count > 0)
-            .map(|leaf| {
+            .zip(&reach_leaves)
+            .filter(|(leaf, reach)| leaf.index_count > 0 && reach.casts_shadow)
+            .map(|(leaf, _)| {
                 (
                     leaf.cell_id,
                     leaf.index_offset..leaf.index_offset.saturating_add(leaf.index_count),
@@ -184,9 +202,10 @@ impl ShadowReachIndex {
     }
 
     /// Walk the BVH against `planes` and return the merged index ranges of
-    /// every reached cell. A cell is reached when any of its leaves' boxes
-    /// passes [`aabb_intersects_frustum`]; a node whose box misses is skipped
-    /// with its whole subtree, mirroring `bvh_cull.wgsl` `cull_main`.
+    /// every reached cell. A cell is reached when the box of any of its
+    /// leaves that cast a shadow passes [`aabb_intersects_frustum`]; a node
+    /// whose box misses is skipped with its whole subtree, mirroring
+    /// `bvh_cull.wgsl` `cull_main`.
     pub fn reach<'s>(
         &self,
         planes: &[Vec4; 6],
@@ -239,13 +258,14 @@ impl ShadowReachIndex {
         &scratch.ranges
     }
 
-    /// Oracle: every cell owning a leaf whose box passes the frustum, by testing
-    /// every leaf. Ascending, deduplicated. Allocates; proofs only.
+    /// Oracle: every cell owning a shadow-casting leaf whose box passes the
+    /// frustum, by testing every leaf. Ascending, deduplicated. Allocates;
+    /// proofs only.
     pub fn brute_force_reached_cells(&self, planes: &[Vec4; 6]) -> Vec<u32> {
         let mut cells: Vec<u32> = self
             .leaves
             .iter()
-            .filter(|leaf| aabb_intersects_frustum(&leaf.aabb, planes))
+            .filter(|leaf| leaf.casts_shadow && aabb_intersects_frustum(&leaf.aabb, planes))
             .map(|leaf| leaf.cell_id)
             .collect();
         cells.sort_unstable();

@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Value, json};
 
@@ -15,37 +15,11 @@ fn postretro() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_postretro"))
 }
 
-/// `prl-build` beside the built `postretro`, built there once per test run
-/// so the compiler under test is never a stale one.
+/// The built `prl-build`. The verb takes the one in its own folder.
 fn prl_build() -> PathBuf {
-    static BUILT: OnceLock<PathBuf> = OnceLock::new();
-    BUILT
-        .get_or_init(|| {
-            let folder = postretro().parent().expect("the binary's folder");
-            let profile = folder.file_name().and_then(|name| name.to_str());
-            let target = folder.parent().expect("the target folder");
-            let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-            let mut build = Command::new(cargo);
-            build
-                .args([
-                    "build",
-                    "-p",
-                    "postretro-level-compiler",
-                    "--bin",
-                    "prl-build",
-                ])
-                .arg("--target-dir")
-                .arg(target);
-            if profile == Some("release") {
-                build.arg("--release");
-            }
-            assert!(
-                build.status().expect("cargo runs").success(),
-                "prl-build builds"
-            );
-            folder.join(format!("prl-build{}", std::env::consts::EXE_SUFFIX))
-        })
-        .clone()
+    let binary = postretro_test_built_binary::built_binary("prl-build");
+    assert_eq!(binary.parent(), postretro().parent());
+    binary
 }
 
 /// Every write of an executable and every start of a child goes through here,
@@ -318,6 +292,64 @@ fn leaks_writes_only_its_point_file_and_leaves_an_earlier_one_when_none_has_a_pa
         "{report}"
     );
     assert!(!project.map("note-outside").with_extension("pts").exists());
+}
+
+// The hall's window closed by a grate: the texture alone decides whether the
+// brush seals it, and naming the brush writes nothing.
+#[test]
+fn a_leak_through_a_see_through_brush_names_the_brush_and_its_texture() {
+    let project = Project::with(&["opened"]);
+    let opened = std::fs::read_to_string(project.map("opened"))
+        .expect("the map reads")
+        .replace("\r\n", "\n");
+    let grate = "{
+( 256 0 0 ) ( 256 1 0 ) ( 256 0 1 ) fences/grate 0 0 0 1 1
+( 272 0 0 ) ( 272 0 1 ) ( 272 1 0 ) fences/grate 0 0 0 1 1
+( 0 96 0 ) ( 0 96 1 ) ( 1 96 0 ) fences/grate 0 0 0 1 1
+( 0 160 0 ) ( 1 160 0 ) ( 0 160 1 ) fences/grate 0 0 0 1 1
+( 0 0 32 ) ( 1 0 32 ) ( 0 1 32 ) fences/grate 0 0 0 1 1
+( 0 0 96 ) ( 0 1 96 ) ( 1 0 96 ) fences/grate 0 0 0 1 1
+}
+";
+    let world = "\"classname\" \"worldspawn\"\n";
+    assert_eq!(opened.matches(world).count(), 1);
+    let plugged = opened.replacen(world, &format!("{world}{grate}"), 1);
+    std::fs::write(project.map("plugged"), &plugged).expect("the map writes");
+    let holed = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../content/dev/textures/test/metal_fence_cutout.png");
+    let textures = project.root.path().join("textures/fences");
+    std::fs::create_dir_all(&textures).expect("a textures folder");
+    std::fs::copy(holed, textures.join("grate.png")).expect("the texture copies");
+
+    let before = files(project.root.path());
+    let (code, report) = project.leaks("plugged", &[]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(report["leaks"][0]["seed"], "light@128,128,64");
+    assert_eq!(
+        report["leaks"][0]["see_through"],
+        json!([{"brush": "brush[256,96,32..272,160,96]", "texture": "fences/grate"}])
+    );
+    let text = project.run("leaks", "plugged", &[]);
+    let stdout = String::from_utf8_lossy(&text.stdout);
+    assert!(
+        stdout.contains("brush[256,96,32..272,160,96]") && stdout.contains("fences/grate"),
+        "{stdout}"
+    );
+    assert!(
+        files(project.root.path()) == before,
+        "naming the brush wrote or changed a file"
+    );
+
+    // The same brush opaque seals the window, and an open window names none.
+    let solid = plugged.replace("fences/grate", "fences/plate");
+    std::fs::write(project.map("solid"), solid).expect("the map writes");
+    let (code, report) = project.leaks("solid", &[]);
+    assert_eq!(code, 0, "{report}");
+    let (_, report) = project.leaks("opened", &[]);
+    assert!(
+        report["leaks"][0].get("see_through").is_none(),
+        "no brush to name: {report}"
+    );
 }
 
 #[test]

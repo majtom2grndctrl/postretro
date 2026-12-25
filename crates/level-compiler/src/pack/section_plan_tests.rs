@@ -114,6 +114,7 @@ fn geometry_with_a_triangle_less_face() -> GeometryResult {
             },
         ],
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     }
 }
 

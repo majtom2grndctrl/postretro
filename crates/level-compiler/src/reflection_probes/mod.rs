@@ -156,6 +156,7 @@ use postretro_level_format::reflection_probes::{
     reflection_probe_colour_chain_bytes, reflection_probe_distance_tile_bytes,
 };
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
+use postretro_level_format::surface_class::SurfaceClassSection;
 
 use crate::bake_control::BakeControl;
 use crate::bvh_build::BvhPrimitive;

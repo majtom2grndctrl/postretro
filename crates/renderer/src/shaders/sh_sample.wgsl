@@ -135,37 +135,63 @@ struct ProbeAtlasLocation {
     tile_origin: vec2<u32>,
 };
 
+// (value / divisor, value % divisor), exact while the quotient stays under
+// 2^16; an atlas's layer and row counts are texture extents, far below that. The
+// GPU has no integer divide; its emulation, run per stored tile, was measurable
+// on the Mac. The float quotient is off by at most one, which the two selects
+// put right.
+fn sh_slot_div_rem(value: u32, divisor: u32) -> vec2<u32> {
+    var quotient = u32(f32(value) / f32(divisor));
+    quotient = quotient - select(0u, 1u, quotient * divisor > value);
+    quotient = quotient + select(0u, 1u, value - quotient * divisor >= divisor);
+    return vec2<u32>(quotient, value - quotient * divisor);
+}
+
 fn probe_slot_location(slot: u32) -> ProbeAtlasLocation {
-    let tiles_per_layer = max(sh_grid.tiles_per_layer, 1u);
-    let layer = slot / tiles_per_layer;
-    let tile_slot = slot - layer * tiles_per_layer;
-    let tiles_per_row = max(sh_grid.atlas_tiles_per_row, 1u);
+    let layer = sh_slot_div_rem(slot, max(sh_grid.tiles_per_layer, 1u));
+    let row = sh_slot_div_rem(layer.y, max(sh_grid.atlas_tiles_per_row, 1u));
     return ProbeAtlasLocation(
-        layer,
+        layer.x,
         vec2<u32>(
-            (tile_slot % tiles_per_row) * sh_grid.physical_tile_stride,
-            (tile_slot / tiles_per_row) * sh_grid.physical_tile_stride,
+            row.y * sh_grid.physical_tile_stride,
+            row.x * sh_grid.physical_tile_stride,
         ),
     );
 }
 
-// Atlas-parameterized stored-slot fetch. Indirect and direct atlas tiles share
-// the same word-derived slot geometry, while their physical extents may differ.
-fn sample_probe_atlas_slot(atlas: texture_2d_array<f32>, slot: u32, dir: vec3<f32>) -> vec4<f32> {
-    let location = probe_slot_location(slot);
+// What every stored tile read in one direction shares: the texel offset inside
+// a tile and the atlas extent. An L1 read makes it once for its eight tiles.
+struct ShTileLookup {
+    offset: vec2<f32>,
+    atlas_dimensions: vec2<f32>,
+}
+
+fn sh_tile_lookup(atlas: texture_2d_array<f32>, dir: vec3<f32>) -> ShTileLookup {
     let oct = oct_encode_unquantized(dir);
     let interior = max(sh_grid.tile_interior, 1u);
     // Mirror `irradiance_interior_texel_direction`: interior texel centers
     // live at `border + (i + 0.5)`, so the inverse sample coordinate is
     // `border + oct * interior`. The 1-texel copied border catches seam taps.
-    let texel = vec2<f32>(location.tile_origin)
-        + vec2<f32>(f32(sh_grid.tile_border))
-        + oct * vec2<f32>(f32(interior));
+    let offset = vec2<f32>(f32(sh_grid.tile_border)) + oct * vec2<f32>(f32(interior));
     // The direct BC6H atlas can have right/bottom block padding, so normalize by
     // the sampled texture's physical extent rather than logical grid dimensions.
-    let atlas_dimensions = max(textureDimensions(atlas), vec2<u32>(1u));
-    let uv = texel / vec2<f32>(atlas_dimensions);
+    return ShTileLookup(offset, vec2<f32>(max(textureDimensions(atlas), vec2<u32>(1u))));
+}
+
+fn sample_probe_atlas_tile(
+    atlas: texture_2d_array<f32>,
+    slot: u32,
+    lookup: ShTileLookup,
+) -> vec4<f32> {
+    let location = probe_slot_location(slot);
+    let uv = (vec2<f32>(location.tile_origin) + lookup.offset) / lookup.atlas_dimensions;
     return textureSampleLevel(atlas, sh_atlas_sampler, uv, i32(location.layer), 0.0);
+}
+
+// Atlas-parameterized stored-slot fetch. Indirect and direct atlas tiles share
+// the same word-derived slot geometry, while their physical extents may differ.
+fn sample_probe_atlas_slot(atlas: texture_2d_array<f32>, slot: u32, dir: vec3<f32>) -> vec4<f32> {
+    return sample_probe_atlas_tile(atlas, slot, sh_tile_lookup(atlas, dir));
 }
 
 fn sh_node_probe_edge(scale: u32) -> u32 {
@@ -173,9 +199,8 @@ fn sh_node_probe_edge(scale: u32) -> u32 {
 }
 
 fn sh_l1_local(idx: vec3<i32>, scale: u32) -> vec3<u32> {
-    let probe = vec3<u32>(u32(idx.x), u32(idx.y), u32(idx.z));
-    let node_probe_edge = sh_node_probe_edge(scale);
-    return probe - (probe / vec3<u32>(node_probe_edge)) * vec3<u32>(node_probe_edge);
+    // A node edge is a power of two, so the mask is the remainder.
+    return vec3<u32>(idx) & vec3<u32>(sh_node_probe_edge(scale) - 1u);
 }
 
 // Exact WGSL mirror of `sh_reconstruct::node_l1_corner_weight`. `corner`
@@ -196,6 +221,7 @@ fn sample_l1_probe_atlas(
     dir: vec3<f32>,
 ) -> vec4<f32> {
     let local = sh_l1_local(idx, scale);
+    let lookup = sh_tile_lookup(atlas, dir);
     var sum = vec3<f32>(0.0);
     var weight_sum = 0.0;
     for (var corner: u32 = 0u; corner < 8u; corner = corner + 1u) {
@@ -203,7 +229,7 @@ fn sample_l1_probe_atlas(
         if (weight <= 0.0) {
             continue;
         }
-        let sample = sample_probe_atlas_slot(atlas, slot + corner, dir);
+        let sample = sample_probe_atlas_tile(atlas, slot + corner, lookup);
         let present_weight = weight * sample.a;
         sum = sum + present_weight * max(sample.rgb, vec3<f32>(0.0));
         weight_sum = weight_sum + present_weight;
@@ -332,6 +358,11 @@ fn sh_probe_weight(
     let validity = select(0.0, 1.0, is_valid);
     let trilinear = sh_trilinear_weight(corner_offset, gfrac);
     let backface = sh_backface_weight(corner_offset, gfrac, geo_normal, backface_mode);
+    // A weight already exactly zero needs no depth read. Depth visibility itself
+    // never reaches zero for a valid probe.
+    if (trilinear * validity * backface <= 0.0) {
+        return 0.0;
+    }
     var depth_visibility = 1.0;
     if (use_depth_visibility && probe_occlusion_enabled) {
         depth_visibility = sh_corner_depth_visibility(idx, sample_world, is_valid);
@@ -349,48 +380,21 @@ struct ShWholeCellResolution {
 // The whole-cell path is legal only when all eight base lattice corners stay
 // within one aligned node. Face/edge/corner straddles use the per-corner path:
 // node-face weights still cap the union at eight distinct tiles.
+//
+// Every valid probe of a merged node carries that node's word, so the cell's
+// first valid probe names the node and the cell's near and far corners bound it.
 fn sh_whole_cell_resolution(gi: vec3<u32>) -> ShWholeCellResolution {
-    var found = false;
-    var level = 0u;
-    var scale = 0u;
-    var slot = 0u;
-    for (var c: u32 = 0u; c < 8u; c = c + 1u) {
-        let idx = sh_corner_index(gi, sh_corner_offset(c));
-        let indirection = sh_probe_indirection(idx);
-        if (!indirection.valid) {
-            continue;
-        }
-        if (indirection.level != 1u && indirection.level != 2u) {
-            return ShWholeCellResolution(false, 0u, 0u, 0u);
-        }
-        if (!found) {
-            found = true;
-            level = indirection.level;
-            scale = indirection.scale;
-            slot = indirection.slot;
-        } else if (
-            indirection.level != level
-                || indirection.scale != scale
-                || indirection.slot != slot
-        ) {
-            return ShWholeCellResolution(false, 0u, 0u, 0u);
-        }
+    let near = sh_corner_index(gi, vec3<u32>(0u));
+    let far = sh_corner_index(gi, vec3<u32>(1u));
+    var word = sh_probe_indirection(near);
+    for (var c: u32 = 1u; c < 8u && !word.valid; c = c + 1u) {
+        word = sh_probe_indirection(sh_corner_index(gi, sh_corner_offset(c)));
     }
-    if (!found) {
-        return ShWholeCellResolution(false, 0u, 0u, 0u);
-    }
-    let node_probe_edge = sh_node_probe_edge(scale);
-    let first = sh_corner_index(gi, vec3<u32>(0u));
-    let first_probe = vec3<u32>(u32(first.x), u32(first.y), u32(first.z));
-    let node = first_probe / vec3<u32>(node_probe_edge);
-    for (var c: u32 = 1u; c < 8u; c = c + 1u) {
-        let idx = sh_corner_index(gi, sh_corner_offset(c));
-        let probe = vec3<u32>(u32(idx.x), u32(idx.y), u32(idx.z));
-        if (any(probe / vec3<u32>(node_probe_edge) != node)) {
-            return ShWholeCellResolution(false, 0u, 0u, 0u);
-        }
-    }
-    return ShWholeCellResolution(true, level, scale, slot);
+    let merged = word.valid && (word.level == 1u || word.level == 2u);
+    // log2 of the node's probe edge, `SH_AFFINITY_FACTOR << scale`.
+    let node_shift = vec3<u32>(firstTrailingBit(sh_node_probe_edge(word.scale)));
+    let one_node = all((vec3<u32>(near) >> node_shift) == (vec3<u32>(far) >> node_shift));
+    return ShWholeCellResolution(merged && one_node, word.level, word.scale, word.slot);
 }
 
 fn sh_whole_cell_weight_sum(
@@ -415,11 +419,38 @@ fn sh_whole_cell_weight_sum(
     return sum;
 }
 
-// P9's mandatory L1 path. The eight stored corners are sampled once then
-// reused to reconstruct all eight lattice values, exactly preserving the
-// per-probe `reconstruct_l1_tile` weights under depth/backface weighting.
-fn sample_l1_whole_cell_atlas(
-    atlas: texture_2d_array<f32>,
+// The cell's probe weights folded onto the node. A probe's eight node-corner
+// weights are products of its node-local fractions, so the weighted sum over the
+// cell's probes needs only w * {1, x, y, xy} (`low`) and w * z * {1, x, y, xy}
+// (`high`).
+struct ShNodeWeights {
+    low: vec4<f32>,
+    high: vec4<f32>,
+}
+
+fn sh_node_fold(weights: ShNodeWeights, weight: f32, fraction: vec3<f32>) -> ShNodeWeights {
+    let terms = weight * vec4<f32>(1.0, fraction.x, fraction.y, fraction.x * fraction.y);
+    return ShNodeWeights(weights.low + terms, weights.high + fraction.z * terms);
+}
+
+const SH_NODE_CORNERS_ALL: u32 = 0xffu;
+
+// The part of a probe's node-corner weights that falls on `present` corners, one
+// bit per stored corner.
+fn sh_l1_present_share(local: vec3<u32>, present: u32, scale: u32) -> f32 {
+    var share = 0.0;
+    for (var corner: u32 = 0u; corner < 8u; corner = corner + 1u) {
+        if ((present & (1u << corner)) != 0u) {
+            share = share + sh_l1_corner_weight(local, corner, scale);
+        }
+    }
+    return share;
+}
+
+// Each probe reconstructs from the `present` corners alone, as
+// `reconstruct_l1_tile` does: dividing its weight by their share renormalizes
+// it, and a probe with none of them drops out.
+fn sh_l1_whole_cell_weights(
     resolution: ShWholeCellResolution,
     gi: vec3<u32>,
     gfrac: vec3<f32>,
@@ -428,44 +459,122 @@ fn sample_l1_whole_cell_atlas(
     backface_mode: u32,
     use_depth_visibility: bool,
     probe_occlusion_enabled: bool,
-    dir: vec3<f32>,
-) -> vec3<f32> {
-    var stored: array<vec4<f32>, 8>;
-    for (var corner: u32 = 0u; corner < 8u; corner = corner + 1u) {
-        stored[corner] = sample_probe_atlas_slot(atlas, resolution.slot + corner, dir);
-    }
-
-    var sum = vec3<f32>(0.0);
-    var weight_sum = 0.0;
+    present: u32,
+) -> ShNodeWeights {
+    let node_span = f32(sh_node_probe_edge(resolution.scale) - 1u);
+    var weights = ShNodeWeights(vec4<f32>(0.0), vec4<f32>(0.0));
     for (var c: u32 = 0u; c < 8u; c = c + 1u) {
         let corner_offset = sh_corner_offset(c);
         let idx = sh_corner_index(gi, corner_offset);
         let indirection = sh_probe_indirection(idx);
-        let outer_weight = sh_probe_weight(
+        var weight = sh_probe_weight(
             idx, corner_offset, gfrac, sample_world, geo_normal, indirection.valid,
             backface_mode, use_depth_visibility, probe_occlusion_enabled,
         );
-        if (outer_weight <= 0.0) {
-            continue;
-        }
         let local = sh_l1_local(idx, resolution.scale);
-        var reconstructed = vec3<f32>(0.0);
-        var reconstruction_weight = 0.0;
-        for (var corner: u32 = 0u; corner < 8u; corner = corner + 1u) {
-            let w = sh_l1_corner_weight(local, corner, resolution.scale) * stored[corner].a;
-            reconstructed = reconstructed + w * max(stored[corner].rgb, vec3<f32>(0.0));
-            reconstruction_weight = reconstruction_weight + w;
+        if (present != SH_NODE_CORNERS_ALL && weight > 0.0) {
+            let share = sh_l1_present_share(local, present, resolution.scale);
+            weight = select(weight / share, 0.0, share < SH_WEIGHT_EPSILON);
         }
-        if (reconstruction_weight < SH_WEIGHT_EPSILON) {
+        let fraction = vec3<f32>(local) / node_span;
+        weights = sh_node_fold(weights, weight, fraction);
+    }
+    return weights;
+}
+
+// One stored node corner's share of the folded weights, x-fastest order. The
+// clamp takes off rounding below zero.
+fn sh_node_corner_share(weights: ShNodeWeights, corner: u32) -> f32 {
+    let high = sh_corner_offset(corner) != vec3<u32>(0u);
+    let plane = select(weights.low - weights.high, weights.high, high.z);
+    let edge = select(plane.xy - plane.zw, plane.zw, high.y);
+    return max(select(edge.x - edge.y, edge.y, high.x), 0.0);
+}
+
+struct ShNodeRead {
+    sum: vec3<f32>,
+    weight: f32,
+    // Stored corners read and found absent (alpha 0), one bit each.
+    absent: u32,
+}
+
+fn sample_l1_node(
+    atlas: texture_2d_array<f32>,
+    slot: u32,
+    weights: ShNodeWeights,
+    dir: vec3<f32>,
+) -> ShNodeRead {
+    let lookup = sh_tile_lookup(atlas, dir);
+    var read = ShNodeRead(vec3<f32>(0.0), 0.0, 0u);
+    for (var corner: u32 = 0u; corner < 8u; corner = corner + 1u) {
+        let share = sh_node_corner_share(weights, corner);
+        if (share <= 0.0) {
             continue;
         }
-        sum = sum + outer_weight * (reconstructed / reconstruction_weight);
-        weight_sum = weight_sum + outer_weight;
+        let stored = sample_probe_atlas_tile(atlas, slot + corner, lookup);
+        if (stored.a <= 0.0) {
+            read.absent = read.absent | (1u << corner);
+            continue;
+        }
+        read.sum = read.sum + share * stored.a * max(stored.rgb, vec3<f32>(0.0));
+        read.weight = read.weight + share * stored.a;
     }
-    if (weight_sum < SH_WEIGHT_EPSILON) {
+    return read;
+}
+
+fn sh_node_read_resolve(read: ShNodeRead) -> vec3<f32> {
+    if (read.weight < SH_WEIGHT_EPSILON) {
         return vec3<f32>(0.0);
     }
-    return sum / weight_sum;
+    return read.sum / read.weight;
+}
+
+// P9's mandatory L1 path, for two reads that share the cell's probe weights.
+// Stored corners are read one at a time: holding all eight in an array for a
+// per-probe reconstruction spilled to memory and cost most of the forward pass's
+// SH time on the Mac.
+//
+// A node may store absent corners, known only once read. The first round takes
+// all eight as present, which is exact when every corner it reads is; a read that
+// met an absent one goes again, weighed over the present ones. The two atlases
+// can disagree: an uncomposed direct base has no alpha, so its absent corners
+// read as present and black, and its first round stands.
+fn sample_l1_whole_cell_pair(
+    atlas_a: texture_2d_array<f32>,
+    atlas_b: texture_2d_array<f32>,
+    dir_a: vec3<f32>,
+    dir_b: vec3<f32>,
+    want_b: bool,
+    resolution: ShWholeCellResolution,
+    gi: vec3<u32>,
+    gfrac: vec3<f32>,
+    sample_world: vec3<f32>,
+    geo_normal: vec3<f32>,
+    backface_mode: u32,
+    use_depth_visibility: bool,
+    probe_occlusion_enabled: bool,
+) -> ShDirPair {
+    var present = SH_NODE_CORNERS_ALL;
+    var a = ShNodeRead(vec3<f32>(0.0), 0.0, 0u);
+    var b = ShNodeRead(vec3<f32>(0.0), 0.0, 0u);
+    for (var round: u32 = 0u; round < 2u; round = round + 1u) {
+        let weights = sh_l1_whole_cell_weights(
+            resolution, gi, gfrac, sample_world, geo_normal, backface_mode,
+            use_depth_visibility, probe_occlusion_enabled, present,
+        );
+        if (round == 0u || a.absent != 0u) {
+            a = sample_l1_node(atlas_a, resolution.slot, weights, dir_a);
+        }
+        if (want_b && (round == 0u || b.absent != 0u)) {
+            b = sample_l1_node(atlas_b, resolution.slot, weights, dir_b);
+        }
+        let absent = a.absent | b.absent;
+        if (absent == 0u) {
+            break;
+        }
+        present = SH_NODE_CORNERS_ALL & ~absent;
+    }
+    return ShDirPair(sh_node_read_resolve(a), sh_node_read_resolve(b));
 }
 
 fn sample_sh_indirect_corners_pair(
@@ -482,19 +591,11 @@ fn sample_sh_indirect_corners_pair(
 ) -> ShDirPair {
     let whole = sh_whole_cell_resolution(gi);
     if (whole.available && whole.level == 1u) {
-        var result: ShDirPair;
-        result.a = sample_l1_whole_cell_atlas(
-            sh_total_atlas, whole, gi, gfrac, sample_world, geo_normal,
-            backface_mode, use_depth_visibility, probe_occlusion_enabled, normal_a,
+        return sample_l1_whole_cell_pair(
+            sh_total_atlas, sh_total_atlas, normal_a, normal_b, reconstruct_b,
+            whole, gi, gfrac, sample_world, geo_normal, backface_mode,
+            use_depth_visibility, probe_occlusion_enabled,
         );
-        result.b = vec3<f32>(0.0);
-        if (reconstruct_b) {
-            result.b = sample_l1_whole_cell_atlas(
-                sh_total_atlas, whole, gi, gfrac, sample_world, geo_normal,
-                backface_mode, use_depth_visibility, probe_occlusion_enabled, normal_b,
-            );
-        }
-        return result;
     }
     if (whole.available && whole.level == 2u) {
         let weight_sum = sh_whole_cell_weight_sum(
@@ -522,7 +623,6 @@ fn sample_sh_indirect_corners_pair(
         let idx = sh_corner_index(gi, corner_offset);
 
         let indirection = sh_probe_indirection(idx);
-        let sample_a = sample_probe_atlas_resolved(sh_total_atlas, idx, indirection, normal_a);
         let w = sh_probe_weight(
             idx,
             corner_offset,
@@ -534,6 +634,10 @@ fn sample_sh_indirect_corners_pair(
             use_depth_visibility,
             probe_occlusion_enabled,
         );
+        if (w <= 0.0) {
+            continue;
+        }
+        let sample_a = sample_probe_atlas_resolved(sh_total_atlas, idx, indirection, normal_a);
         sum_a = sum_a + w * max(sample_a.rgb, vec3<f32>(0.0));
         if (reconstruct_b) {
             sum_b = sum_b + w * max(
@@ -575,16 +679,11 @@ fn sample_sh_indirect_direct_corners(
 ) -> ShDirPair {
     let whole = sh_whole_cell_resolution(gi);
     if (whole.available && whole.level == 1u) {
-        var result: ShDirPair;
-        result.a = sample_l1_whole_cell_atlas(
-            sh_total_atlas, whole, gi, gfrac, sample_world, geo_normal,
-            backface_mode, true, probe_occlusion_enabled, shading_normal,
+        return sample_l1_whole_cell_pair(
+            sh_total_atlas, direct_atlas, shading_normal, shading_normal, true,
+            whole, gi, gfrac, sample_world, geo_normal, backface_mode,
+            true, probe_occlusion_enabled,
         );
-        result.b = sample_l1_whole_cell_atlas(
-            direct_atlas, whole, gi, gfrac, sample_world, geo_normal,
-            backface_mode, true, probe_occlusion_enabled, shading_normal,
-        );
-        return result;
     }
     if (whole.available && whole.level == 2u) {
         let weight_sum = sh_whole_cell_weight_sum(
@@ -609,9 +708,6 @@ fn sample_sh_indirect_direct_corners(
         let idx = sh_corner_index(gi, corner_offset);
 
         let indirection = sh_probe_indirection(idx);
-        let sample_indirect = sample_probe_atlas_resolved(
-            sh_total_atlas, idx, indirection, shading_normal,
-        );
         let w = sh_probe_weight(
             idx,
             corner_offset,
@@ -622,6 +718,12 @@ fn sample_sh_indirect_direct_corners(
             backface_mode,
             true,
             probe_occlusion_enabled,
+        );
+        if (w <= 0.0) {
+            continue;
+        }
+        let sample_indirect = sample_probe_atlas_resolved(
+            sh_total_atlas, idx, indirection, shading_normal,
         );
         sum_indirect = sum_indirect + w * max(sample_indirect.rgb, vec3<f32>(0.0));
         let sample_direct = sample_probe_atlas_resolved(

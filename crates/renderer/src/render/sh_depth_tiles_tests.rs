@@ -144,7 +144,7 @@ fn every_depth_aware_path_weighs_depth_through_the_shared_decode() {
     const SH_SAMPLE: &str = include_str!("../shaders/sh_sample.wgsl");
     for path in [
         "sample_sh_indirect_corners_pair",
-        "sample_l1_whole_cell_atlas",
+        "sh_l1_whole_cell_weights",
         "sh_whole_cell_weight_sum",
         "sample_sh_indirect_direct_corners",
     ] {
@@ -464,6 +464,7 @@ fn tile_texture_bytes_are_ledgered_while_installed_and_gone_after_unload() {
                     kinematic_geometry: None,
                     cells: &[],
                     texture_materials: &[],
+                    texture_surfaces: &[],
                 },
                 Default::default(),
             )

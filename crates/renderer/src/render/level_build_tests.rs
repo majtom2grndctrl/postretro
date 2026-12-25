@@ -18,7 +18,7 @@ use postretro_render_cpu::lightmap_family::{
 };
 use postretro_render_cpu::sh_residency::plan_sh_residency;
 use postretro_render_cpu::sh_volume::{animated_light_count, usable_sh_volume};
-use postretro_render_cpu::surface_depth::SurfaceDepthQuality;
+use postretro_render_cpu::surface_depth::{SurfaceDepthQuality, SurfaceDepthTier};
 use postretro_render_cpu::texture_prep::{prepare_model_materials, prepare_world_textures};
 use postretro_render_cpu::uv_normalize::{diffuse_dims, normalize_world_uvs_with_dims};
 use postretro_render_data::material::TextureMaterial;
@@ -184,7 +184,7 @@ impl LegacyFixture {
     /// The same level queued on the upload thread.
     pub(in crate::render) fn queue(&self, builder: &LevelSetBuilder, with_presentation: bool) {
         builder.textures(
-            prepare_world_textures(&self.names, &self.keys, self.dir.path()),
+            prepare_world_textures(&self.names, &self.keys, self.dir.path(), &self.materials),
             self.materials.clone(),
         );
         builder.geometry_from(self.geometry_source(), rest());
@@ -369,8 +369,12 @@ fn off_main_build_matches_the_oracle_set() {
         let oracle = active_summary(&renderer);
 
         let mut world = load();
-        let prepared =
-            prepare_world_textures(&world.texture_names, &world.texture_cache_keys, root.path());
+        let prepared = prepare_world_textures(
+            &world.texture_names,
+            &world.texture_cache_keys,
+            root.path(),
+            &materials,
+        );
         let dims = diffuse_dims(&prepared);
         normalize_world_uvs_with_dims(&mut world, &dims);
         let limits = renderer.install_device_limits();
@@ -521,8 +525,12 @@ fn off_main_build_matches_the_oracle_set_on_dev_maps() {
 
         let mut world = load().unwrap();
         let streams_lightmap = world.lightmap_stream_manifest().is_some();
-        let prepared =
-            prepare_world_textures(&world.texture_names, &world.texture_cache_keys, &cache);
+        let prepared = prepare_world_textures(
+            &world.texture_names,
+            &world.texture_cache_keys,
+            &cache,
+            &materials,
+        );
         let dims = diffuse_dims(&prepared);
         normalize_world_uvs_with_dims(&mut world, &dims);
         let sh_plan = world.sh_stream_manifest().map(|manifest| {
@@ -727,7 +735,12 @@ fn upload_errors_end_the_build_once() {
     for row in ["validation", "panic"] {
         let (builder, mut pending) = renderer.begin_level_set_build(tiers);
         builder.textures(
-            prepare_world_textures(&fixture.names, &fixture.keys, fixture.dir.path()),
+            prepare_world_textures(
+                &fixture.names,
+                &fixture.keys,
+                fixture.dir.path(),
+                &fixture.materials,
+            ),
             fixture.materials.clone(),
         );
         builder.test_part(move |upload| {
@@ -1149,7 +1162,7 @@ fn tier_change_after_begin_skips_the_pending_build() {
     renderer.set_reflection_quality(FluidReflectionQuality::Off);
     let fixture = legacy_fixture(0x5A);
     let tiers = renderer.level_build_tiers();
-    let other_depth = match tiers.surface_depth_quality {
+    let other_depth = match tiers.surface_depth.quality {
         SurfaceDepthQuality::Off => SurfaceDepthQuality::On,
         _ => SurfaceDepthQuality::Off,
     };
@@ -1158,7 +1171,10 @@ fn tier_change_after_begin_skips_the_pending_build() {
     let (fluid_builder, mut fluid_pending) = renderer.begin_level_set_build(tiers);
     // Running-frame tier changes after dispatch.
     renderer.set_spot_shadow_map_resolution(tiers.spot_shadow_map_resolution / 2);
-    renderer.set_surface_depth_quality(other_depth);
+    renderer.set_surface_depth(SurfaceDepthTier {
+        quality: other_depth,
+        range: tiers.surface_depth.range * 2.0,
+    });
     renderer.set_reflection_quality(FluidReflectionQuality::High);
     fixture.queue(&builder, false);
     builder.finish();
@@ -1171,7 +1187,7 @@ fn tier_change_after_begin_skips_the_pending_build() {
         level.shadow.tier.resolution(),
         tiers.spot_shadow_map_resolution
     );
-    assert_eq!(level.gpu_textures[0].built_at, tiers.surface_depth_quality);
+    assert_eq!(level.gpu_textures[0].built_at, tiers.surface_depth);
 
     let fluid = take(&mut renderer, &mut fluid_pending).unwrap();
     assert!(
@@ -1330,11 +1346,11 @@ fn specular_style_committed_mid_build_reaches_the_published_level() {
 fn the_level_build_snapshot_carries_no_specular_style() {
     let LevelBuildSnapshotInputs {
         spot_shadow_map_resolution: _,
-        surface_depth_quality: _,
+        surface_depth: _,
         reflection_quality: _,
     } = LevelBuildSnapshotInputs {
         spot_shadow_map_resolution: 512,
-        surface_depth_quality: SurfaceDepthQuality::On,
+        surface_depth: SurfaceDepthQuality::On.into(),
         reflection_quality: FluidReflectionQuality::High,
     };
     let source = include_str!("level_build.rs");

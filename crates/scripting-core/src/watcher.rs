@@ -618,53 +618,6 @@ mod tests {
         );
     }
 
-    /// Locate the freshly-built `scripts-build` binary. `env!` only works
-    /// for binaries declared as a dep of the current crate; falls back to
-    /// walking relative to `CARGO_MANIFEST_DIR`.
-    fn scripts_build_binary() -> Option<PathBuf> {
-        // `CARGO_MANIFEST_DIR` is always set under `cargo test`. Walk up until
-        // we find a `target/` directory — the workspace root sits two parents
-        // above this crate, but be tolerant of layout changes by searching
-        // upward.
-        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let name = if cfg!(windows) {
-            "scripts-build.exe"
-        } else {
-            "scripts-build"
-        };
-        let mut dir: Option<&std::path::Path> = Some(manifest.as_path());
-        while let Some(d) = dir {
-            for profile in ["debug", "release"] {
-                let candidate = d.join("target").join(profile).join(name);
-                if candidate.is_file() {
-                    return Some(candidate);
-                }
-            }
-            dir = d.parent();
-        }
-        None
-    }
-
-    /// Build `scripts-build` on demand if not already present. No-op when the
-    /// workspace has already been built.
-    fn ensure_scripts_build() -> PathBuf {
-        if let Some(p) = scripts_build_binary() {
-            return p;
-        }
-        let status = std::process::Command::new(env!("CARGO"))
-            .args([
-                "build",
-                "-p",
-                "postretro-script-compiler",
-                "--bin",
-                "scripts-build",
-            ])
-            .status()
-            .expect("cargo build scripts-build");
-        assert!(status.success(), "failed to build scripts-build");
-        scripts_build_binary().expect("scripts-build should exist after build")
-    }
-
     #[test]
     fn ts_edit_forwards_path_without_running_scripts_build() {
         let dir = temp_dir("ts_edit");
@@ -731,7 +684,7 @@ human diagnostic
         // engine executable, the cascade picks step 1. We simulate by pointing
         // `exe_dir` at the directory containing the freshly-built sidecar and
         // passing an empty PATH.
-        let binary = ensure_scripts_build();
+        let binary = postretro_test_built_binary::built_binary("scripts-build");
         let dir = binary.parent().unwrap().to_path_buf();
 
         let detected = TsCompilerPath::detect_with(Some(&dir), Some(std::ffi::OsStr::new("")));
@@ -832,7 +785,7 @@ human diagnostic
     fn detect_falls_through_to_scripts_build_on_path() {
         // Step 2 of the cascade: no `scripts-build` next to current_exe, but
         // one on PATH.
-        let binary = ensure_scripts_build();
+        let binary = postretro_test_built_binary::built_binary("scripts-build");
         let dir = binary.parent().unwrap().to_path_buf();
 
         // Empty exe_dir — point at a directory we know doesn't contain the

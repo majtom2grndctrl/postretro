@@ -1,0 +1,593 @@
+"""Tests for gen_see_through_maps.py: the committed maps, read back from their text.
+
+The committed files must equal a fresh run. The rest reads those `.map` files
+with its own parser: opaque brushes seal each map, nothing overlaps, entities
+stand in the open, the walk is walkable, and each measurement view shows what
+its README says it does.
+
+Run with `python3 -m unittest discover -s tools/tests -p test_gen_see_through_maps.py`.
+"""
+
+import importlib.util
+import json
+import math
+import re
+import struct
+import unittest
+import zlib
+from bisect import bisect_left
+from collections import deque
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+MAPS = ROOT / "content/dev/maps"
+TEXTURES = ROOT / "content/dev/textures"
+SPEC = importlib.util.spec_from_file_location(
+    "gen_see_through_maps", ROOT / "tools/gen_see_through_maps.py"
+)
+GENERATOR = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(GENERATOR)
+
+PLAYTEST = "see-through-playtest"
+FLOORS = "see-through-floors"
+PAIRS = [
+    ("see-through-perf", "see-through-perf-opaque"),
+    ("see-through-units", "see-through-units-opaque"),
+]
+LEVELS = [PLAYTEST, FLOORS] + [name for pair in PAIRS for name in pair]
+
+FENCES = {"test/metal_fence_cutout", "test/grate_deep_cutout"}
+PANES = {"test/glass_tank", "test/glass_amber", "test/glass_cracked", "test/glass_shots_pass"}
+SEE_THROUGH = FENCES | PANES
+
+# The opaque textures with height maps, and the eyes the README compares Surface
+# Depth Off and On from: 60 units above the floor.
+CHUNKY = "test/concrete_carved_gloss"
+FINE = "Level Eleven Games Sci-Fi Texture Pack v1/CorrugatedMetalPanel-01V_64"
+CATWALK_EYE = (128, 256, 60)
+SHADOW_ROOM_EYE = (2000, 256, 60)
+ARENA_EYE = (4624, 640, 60)
+
+# Descriptor classes the mod declares, absent from the FGD.
+MOD_CLASS_KEYS = {"rifle_trooper": {"origin", "angles", "_tags"}}
+
+# The player's box about a spawn origin, and a trooper's about its feet.
+PLAYER_BOX = (-16, 16, -16, 16, -24, 55)
+TROOPER_BOX = (-16, 16, -16, 16, 0, 72)
+STEP = 19
+STANDING = 79
+
+
+class Brush:
+    """An axis-aligned box: its bounds and the texture of each side, as the
+    file orders them: -x, +x, -y, +y, -z, +z."""
+
+    def __init__(self, lines, owner):
+        planes = [re.findall(r"\( (\S+) (\S+) (\S+) \)", line) for line in lines]
+        assert len(planes) == 6 and all(len(points) == 3 for points in planes), lines
+        self.bounds = []
+        for side, points in enumerate(planes):
+            a, b, c = (tuple(int(value) for value in point) for point in points)
+            axis = side // 2
+            assert a[axis] == b[axis] == c[axis], lines[side]
+            # The outward normal is (c - a) x (b - a).
+            u = [q - p for p, q in zip(a, c)]
+            v = [q - p for p, q in zip(a, b)]
+            normal = [
+                u[1] * v[2] - u[2] * v[1],
+                u[2] * v[0] - u[0] * v[2],
+                u[0] * v[1] - u[1] * v[0],
+            ]
+            assert (normal[axis] > 0) == (side % 2 == 1), lines[side]
+            self.bounds.append(a[axis])
+        # A name with spaces is quoted.
+        fields = [re.match(r'\s*(?:"([^"]*)"|(\S+)) 0 0 0 (\d+) \3$', line.rsplit(")", 1)[1]) for line in lines]
+        self.textures = [field[1] or field[2] for field in fields]
+        self.scales = [int(field[3]) for field in fields]
+        self.owner = owner
+        assert all(lo < hi for lo, hi in self.spans()), self.bounds
+
+    def spans(self):
+        return list(zip(self.bounds[::2], self.bounds[1::2]))
+
+    def see_through(self):
+        return any(texture in SEE_THROUGH for texture in self.textures)
+
+    def meets(self, bounds):
+        """Whether the two boxes share volume."""
+        other = zip(bounds[::2], bounds[1::2])
+        return all(lo < hi2 and lo2 < hi for (lo, hi), (lo2, hi2) in zip(self.spans(), other))
+
+
+class Level:
+    def __init__(self, name):
+        self.text = (MAPS / f"{name}.map").read_bytes().decode("utf-8")
+        self.entities, brush = [], None
+        depth = 0
+        for line in self.text.splitlines():
+            if line.startswith("//"):
+                continue
+            if line == "{":
+                depth += 1
+                if depth == 1:
+                    self.entities.append(({}, []))
+                else:
+                    brush = []
+            elif line == "}":
+                if depth == 2:
+                    keys, brushes = self.entities[-1]
+                    brushes.append(Brush(brush, keys["classname"]))
+                depth -= 1
+            elif depth == 2:
+                brush.append(line)
+            else:
+                key, value = re.fullmatch(r'"([^"]*)" "([^"]*)"', line).groups()
+                assert key not in self.entities[-1][0], line
+                self.entities[-1][0][key] = value
+        assert depth == 0
+        self.world = self.entities[0][1]
+        self.opaque = [b for b in self.world if not b.see_through()]
+        self.clear = [b for b in self.world if b.see_through()]
+
+    def of(self, classname):
+        return [keys for keys, _ in self.entities if keys["classname"] == classname]
+
+    def brushes_of(self, classname):
+        return [b for keys, brushes in self.entities if keys["classname"] == classname for b in brushes]
+
+
+def origin(keys):
+    return tuple(int(value) for value in keys["origin"].split())
+
+
+def around(point, reach):
+    return [point[i // 2] + offset for i, offset in enumerate(reach)]
+
+
+def seals(brushes, start):
+    """Whether `brushes` shut `start` in: a flood over the grid of their planes."""
+    planes = [sorted({v for b in brushes for v in b.spans()[axis]}) for axis in range(3)]
+    size = [len(axis) + 1 for axis in planes]
+    solid = set()
+    for b in brushes:
+        spans = [
+            range(planes[axis].index(lo) + 1, planes[axis].index(hi) + 1)
+            for axis, (lo, hi) in enumerate(b.spans())
+        ]
+        solid.update((x, y, z) for x in spans[0] for y in spans[1] for z in spans[2])
+    cell = tuple(bisect_left(planes[axis], start[axis]) for axis in range(3))
+    seen, queue = {cell}, deque([cell])
+    while queue:
+        cell = queue.popleft()
+        if any(index in (0, size[axis] - 1) for axis, index in enumerate(cell)):
+            return False
+        for axis in range(3):
+            for step in (-1, 1):
+                near = cell[:axis] + (cell[axis] + step,) + cell[axis + 1 :]
+                if near not in seen and near not in solid:
+                    seen.add(near)
+                    queue.append(near)
+    return True
+
+
+def walkable(solids, start, grid=16, half=16):
+    """Every (x, y, z) a player's box reaches from `start` by stepping, on a
+    grid: up or down a step, never a fall or a jump."""
+
+    def floors(x, y):
+        square = (x - half, x + half, y - half, y + half)
+        near = [b.spans() for b in solids if b.meets(square + (-(10**6), 10**6))]
+        for top in {spans[2][1] for spans in near}:
+            if not any(spans[2][0] < top + STANDING and spans[2][1] > top for spans in near):
+                yield top
+
+    known = {}
+    seen, queue = {start}, deque([start])
+    while queue:
+        x, y, z = queue.popleft()
+        for dx, dy in ((grid, 0), (-grid, 0), (0, grid), (0, -grid)):
+            spot = (x + dx, y + dy)
+            if spot not in known:
+                known[spot] = list(floors(*spot))
+            for floor in known[spot]:
+                if abs(floor - z) <= STEP and spot + (floor,) not in seen:
+                    seen.add(spot + (floor,))
+                    queue.append(spot + (floor,))
+    return seen
+
+
+def crosses(brush, start, end):
+    """Whether the segment from `start` to `end` passes through `brush`."""
+    enter, leave = 0.0, 1.0
+    for (lo, hi), a, b in zip(brush.spans(), start, end):
+        if a == b:
+            if not lo < a < hi:
+                return False
+            continue
+        near, far = sorted(((lo - a) / (b - a), (hi - a) / (b - a)))
+        enter, leave = max(enter, near), min(leave, far)
+    return enter < leave
+
+
+def metres(start, end):
+    return math.dist(start, end) * 0.0254
+
+
+def fgd_keys():
+    """Classname to the keys the FGD gives it, its bases' included."""
+    text = (ROOT / "sdk/TrenchBroom/postretro.fgd").read_text(encoding="utf-8")
+    classes = {}
+    heads = list(re.finditer(r"^@(?:Point|Solid|Base)Class([^\[]*?)=\s*(\w+)", text, re.M))
+    for head, following in zip(heads, heads[1:] + [None]):
+        body = text[head.end() : following.start() if following else len(text)]
+        bases = [b.strip() for group in re.findall(r"base\(([^)]*)\)", head[1]) for b in group.split(",")]
+        classes[head[2]] = (bases, set(re.findall(r"^\s*(\w+)\((?:\w+)\)", body, re.M)))
+
+    def keys(name):
+        bases, own = classes[name]
+        return own.union(*(keys(base) for base in bases))
+
+    return {name: keys(name) for name in classes}
+
+
+def alphas(path):
+    """Every texel's alpha in an unfiltered RGBA PNG."""
+    data = path.read_bytes()
+    at, idat, width = 8, b"", 0
+    while at < len(data):
+        (length,) = struct.unpack(">I", data[at : at + 4])
+        body = data[at + 8 : at + 8 + length]
+        if data[at + 4 : at + 8] == b"IHDR":
+            (width,) = struct.unpack(">I", body[:4])
+        elif data[at + 4 : at + 8] == b"IDAT":
+            idat += body
+        at += 12 + length
+    raw, stride = zlib.decompress(idat), 1 + 4 * width
+    return [value for row in range(0, len(raw), stride) for value in raw[row + 4 : row + stride : 4]]
+
+
+class SeeThroughMaps(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.levels = {name: Level(name) for name in LEVELS}
+
+    def test_committed_files_match_a_fresh_run(self):
+        for name, text in GENERATOR.outputs().items():
+            with self.subTest(name):
+                data = (MAPS / name).read_bytes()
+                self.assertNotIn(b"\r", data)
+                self.assertEqual(data, text.encode("utf-8"))
+
+    def test_textures_exist_with_the_class_the_maps_rely_on(self):
+        for name, level in self.levels.items():
+            used = {t for _, brushes in level.entities for b in brushes for t in b.textures}
+            for texture in used:
+                self.assertTrue((TEXTURES / f"{texture}.png").is_file(), (name, texture))
+        declared = (ROOT / "content/dev/materials.toml").read_text(encoding="utf-8")
+        for texture in FENCES:
+            self.assertEqual(min(alphas(TEXTURES / f"{texture}.png")), 0)
+            self.assertNotIn(f'["{texture}"]', declared)
+        for texture in PANES:
+            self.assertIn(f'["{texture}"]\nsurface = "translucent"\n', declared)
+        self.assertEqual(declared.count('shots = "pass"'), 1)
+        self.assertIn('["test/glass_shots_pass"]\nsurface = "translucent"\nshots = "pass"', declared)
+
+    def test_entity_keys_are_ones_their_class_takes(self):
+        known = {**fgd_keys(), **MOD_CLASS_KEYS}
+        for name, level in self.levels.items():
+            for keys, _ in level.entities:
+                extra = set(keys) - known[keys["classname"]] - {"classname", "wad", "origin"}
+                self.assertEqual(extra, set(), (name, keys))
+
+    def test_opaque_brushes_alone_seal_every_map(self):
+        for name, level in self.levels.items():
+            start = origin(level.of("player_spawn")[0])
+            self.assertTrue(seals(level.opaque, start), name)
+            # The flood does find a way out once one shell brush is gone.
+            self.assertFalse(seals(level.opaque[1:], start), name)
+
+    def test_brushes_share_no_volume(self):
+        for name, level in self.levels.items():
+            brushes = [b for _, group in level.entities for b in group]
+            for i, one in enumerate(brushes):
+                for other in brushes[:i]:
+                    self.assertFalse(one.meets(other.bounds), (name, one.bounds, other.bounds))
+
+    def test_see_through_faces_share_no_plane_with_an_opaque_face_facing_the_same_way(self):
+        for name, level in self.levels.items():
+            for pane in level.clear:
+                for solid in level.opaque:
+                    for side in range(6):
+                        if pane.bounds[side] != solid.bounds[side]:
+                            continue
+                        across = [
+                            min(p[1], s[1]) - max(p[0], s[0])
+                            for axis, (p, s) in enumerate(zip(pane.spans(), solid.spans()))
+                            if axis != side // 2
+                        ]
+                        self.assertFalse(min(across) > 0, (name, pane.bounds, solid.bounds, side))
+
+    def test_point_entities_stand_in_the_open(self):
+        for name, level in self.levels.items():
+            solids = [b for keys, group in level.entities for b in group if keys["classname"] != "fluid_volume"]
+            for keys, brushes in level.entities:
+                # A waypoint marks the middle of its own mover.
+                if brushes or keys["classname"] in ("worldspawn", "kinematic_waypoint"):
+                    continue
+                reach = {"player_spawn": PLAYER_BOX, "rifle_trooper": TROOPER_BOX}.get(
+                    keys["classname"], (-4, 4) * 3
+                )
+                place = around(origin(keys), reach)
+                for solid in solids:
+                    self.assertFalse(solid.meets(place), (name, keys, solid.bounds))
+
+    def test_movers_wear_nothing_see_through(self):
+        for name, level in self.levels.items():
+            for brush in level.brushes_of("kinematic_mover"):
+                self.assertFalse(brush.see_through(), name)
+
+    def test_the_trimmed_catwalk_rail_ends_on_bars_and_the_untrimmed_one_does_not(self):
+        level = self.levels[PLAYTEST]
+        fence = "test/metal_fence_cutout"
+        rails = {b.bounds[2]: b for b in level.clear if b.bounds[0] == 128 and b.bounds[4:] == [0, 32]}
+        south, north = rails[192], rails[316]
+        # At scale 4 a cell is 32 units: a bar over the first 12, then a hole.
+        self.assertTrue(0 < north.bounds[1] % 32 <= 12)
+        self.assertEqual([t in SEE_THROUGH for t in north.textures], [False, False, True, True, True, False])
+        self.assertEqual(south.bounds[1] % 32, 0)
+        self.assertEqual(set(south.textures), {fence})
+        # Its top draws at v = -y / 4, which lies in a hole's rows.
+        self.assertTrue(all(-y % 32 >= 12 for y in range(south.bounds[2] + 1, south.bounds[3])))
+
+    def wearing(self, texture):
+        """(brush, side) of every face of the playtest map in `texture`."""
+        level = self.levels[PLAYTEST]
+        return [(b, side) for b in level.world for side, worn in enumerate(b.textures) if worn == texture]
+
+    def assert_in_sight(self, eye, spot):
+        """Nothing, see-through brushes included, stands between `eye` and `spot`."""
+        level = self.levels[PLAYTEST]
+        solids = [b for keys, group in level.entities for b in group if keys["classname"] != "fluid_volume"]
+        short = tuple(a + 0.999 * (b - a) for a, b in zip(eye, spot))
+        for brush in solids:
+            self.assertFalse(crosses(brush, eye, short), (eye, spot, brush.bounds))
+
+    def test_height_mapped_textures_wear_only_the_faces_the_readme_compares(self):
+        for texture in (CHUNKY, FINE):
+            self.assertTrue((TEXTURES / f"{texture}_h.png").is_file(), texture)
+        # West face of the far wall's north half, scale 8.
+        ((chunky, side),) = self.wearing(CHUNKY)
+        self.assertEqual((chunky.bounds, side, chunky.scales[side]), ([3936, 3952, 272, 720, -128, 224], 0, 8))
+        # West face of its south half, and the south face of the arena's north wall.
+        fine = sorted((b.bounds, side, b.scales[side]) for b, side in self.wearing(FINE))
+        self.assertEqual(
+            fine,
+            [([3936, 3952, 192, 272, -128, 224], 0, 4), ([4608, 5888, 896, 912, 0, 256], 2, 4)],
+        )
+
+    def test_the_far_wall_shows_both_textures_through_the_doorways(self):
+        for eye, least in ((CATWALK_EYE, 96), (SHADOW_ROOM_EYE, 45)):
+            for y in (224, 320):
+                spot = (3936, y, 64)
+                self.assert_in_sight(eye, spot)
+                self.assertGreater(metres(eye, spot), least)
+        # The nearer eye is inside High's reach for the fine texture, 75 m at full.
+        self.assertLess(metres(SHADOW_ROOM_EYE, (3936, 224, 64)), 75)
+
+    def test_the_arena_wall_runs_in_sight_past_low_reach_for_the_fine_texture(self):
+        for x in (5000, 5472, 5872):
+            self.assert_in_sight(ARENA_EYE, (x, 896, 128))
+        self.assertGreater(metres(ARENA_EYE, (5872, 896, 128)), 30)
+
+    def test_carried_lamps_travel_in_the_open_from_their_first_waypoint(self):
+        level = self.levels[PLAYTEST]
+        points = {keys["name"]: keys for keys in level.of("kinematic_waypoint")}
+        names = {keys["name"] for keys in level.of("kinematic_mover")}
+        carried = level.of("light_dynamic") + level.of("light_dynamic_spot")
+        self.assertEqual({keys["carrier"] for keys in carried}, names)
+        movers = [entity for entity in level.entities if entity[0]["classname"] == "kinematic_mover"]
+        for keys, (brush,) in movers:
+            first = points[keys["path"]]
+            last = points[first["next"]]
+            middle = tuple((lo + hi) // 2 for lo, hi in brush.spans())
+            self.assertEqual(origin(first), middle)
+            swept = list(brush.bounds)
+            swept[1] += origin(last)[0] - origin(first)[0]
+            for solid in level.world:
+                self.assertFalse(solid.meets(swept), solid.bounds)
+
+    def test_playtest_walk_reaches_every_station_and_neither_booth(self):
+        level = self.levels[PLAYTEST]
+        x, y, z = origin(level.of("player_spawn")[0])
+        reached = walkable(level.world, (x, y, z - 24))
+        stations = {
+            "the catwalk's flat half": (272, 256, 0),
+            "the catwalk's height-mapped half": (560, 256, 0),
+            "the room under the catwalk": (416, 416, -224),
+            "the gallery lane": (1120, 256, 0),
+            "in front of the cracked pane": (1664, 320, 0),
+            "behind the cracked pane": (1664, 448, 0),
+            "between the shadow panels and the wall": (2208, 160, 0),
+            "the lamp's side of the shadow panels": (2208, 480, 0),
+            "in line with the tinted panes": (2560, 416, 0),
+            "beside the tank": (2752, 192, 0),
+            "the balcony over the pool": (3264, 384, 0),
+            "the far bank": (3856, 512, 0),
+            "at the first booth": (4112, 416, 0),
+            "at the second booth": (4432, 416, 0),
+            "the arena, west of the fence": (5120, 224, 0),
+            "the arena, east of the fence": (5376, 224, 0),
+        }
+        for eye in (CATWALK_EYE, SHADOW_ROOM_EYE, ARENA_EYE):
+            stations[f"the comparing spot at x {eye[0]}"] = (eye[0], eye[1], 0)
+        for name, spot in stations.items():
+            self.assertIn(spot, reached, name)
+        troopers = [origin(keys) for keys in level.of("rifle_trooper")]
+        in_arena = [(x // 16 * 16, y, 0) in reached for x, y, _ in troopers]
+        self.assertEqual(in_arena, [False, False, True, True, True])
+
+    def floor_heights(self):
+        return {name: dz for name, _, _, _, dz in GENERATOR.floor_plan()}
+
+    def test_every_floor_opens_onto_its_lifts(self):
+        """Each lift rests flush in both its doorways, and each floor's walk
+        reaches the lift below it from the one above, and its own room."""
+        level = self.levels[FLOORS]
+        heights = sorted(self.floor_heights().values())
+        points = {keys["name"]: origin(keys) for keys in level.of("kinematic_waypoint")}
+        lifts = [
+            (keys["name"], brushes[0])
+            for keys, brushes in level.entities
+            if keys["classname"] == "kinematic_mover" and keys["name"].startswith("lift_from_")
+        ]
+        self.assertEqual(len(lifts), len(heights) - 1)
+        decks = {height: [] for height in heights}
+        for (name, brush), low, high in zip(lifts, heights, heights[1:]):
+            rise = points[f"{name}_east"][2] - points[f"{name}_west"][2]
+            self.assertEqual((brush.bounds[5], brush.bounds[5] + rise), (low, high))
+            for height in (low, high):
+                deck = Brush.__new__(Brush)
+                deck.bounds = brush.bounds[:4] + [height - 12, height]
+                decks[height].append(deck)
+            swept = brush.bounds[:5] + [high]
+            for solid in level.world:
+                self.assertFalse(solid.meets(swept), (name, solid.bounds))
+        for height, here in decks.items():
+            spots = [tuple((lo + hi) // 2 // 16 * 16 for lo, hi in d.spans()[:2]) + (height,) for d in here]
+            reached = walkable(level.world + here, spots[0])
+            self.assertTrue(set(spots) <= reached, height)
+            self.assertGreater(len(reached), 100)
+
+    def test_no_light_reaches_another_floor(self):
+        """Nor does the engine load one floor's baked light from another: it
+        looks 32 m ahead of the camera."""
+        level = self.levels[FLOORS]
+        heights = sorted(self.floor_heights().values())
+        for below, above in zip(heights, heights[1:]):
+            self.assertGreater(above - below, 32 / 0.0254)
+        for keys, _ in level.entities:
+            if not keys["classname"].startswith("light") or keys["_falloff_range"] == "300":
+                continue  # A lift tube's own light sits in its tube.
+            z, reach = origin(keys)[2], int(keys["_falloff_range"])
+            touched = [h for h in heights if z - reach < h + 192 and z + reach > h]
+            self.assertEqual(len(touched), 1, keys)
+
+    def test_the_plain_floors_differ_in_one_thing_each(self):
+        plan = {name: scene for name, scene, *_ in GENERATOR.floor_plan()}
+
+        def shape(name):
+            return [b["bounds"] for b in plan[name][0]]
+
+        def lights(name, classname="light"):
+            return [e["keys"] for e in plan[name][1] if e["classname"] == classname]
+
+        # One doorway more on every floor but the first.
+        self.assertEqual(shape("static"), shape("dynamic"))
+        self.assertEqual(shape("static"), shape("relief"))
+        self.assertEqual(lights("static"), lights("dynamic"))
+        self.assertEqual(lights("static"), lights("relief"))
+        self.assertEqual(
+            [dict(keys, light=0) for keys in lights("control")], [dict(keys, light=0) for keys in lights("static")]
+        )
+        # Live shadows go to static lights at least half as bright as the brightest.
+        brightest = max(int(keys["light"]) for keys in self.levels[FLOORS].of("light"))
+        self.assertEqual({keys["light"] for keys in lights("static")}, {brightest})
+        self.assertTrue(all(keys["light"] < brightest / 2 for keys in lights("control")))
+        self.assertEqual(len(lights("dynamic", "light_dynamic")), 6)
+        self.assertEqual(self.levels[FLOORS].of("light_dynamic_spot"), [])
+        self.assertEqual(len(self.levels[FLOORS].of("light_dynamic")), 6)
+
+    def test_the_long_floor_outruns_both_surface_depth_levels(self):
+        x0, x1 = GENERATOR.LONG_ROOM[:2]
+        # High draws carved concrete to 14 m x 10.
+        self.assertGreater((x1 - x0) * 0.0254, 140)
+
+    def test_opaque_twin_differs_from_its_map_in_textures_alone(self):
+        for name, twin in PAIRS:
+            with self.subTest(name):
+                first, second = self.levels[name], self.levels[twin]
+                self.assertEqual(second.clear, [])
+                self.assertEqual(len(first.entities), len(second.entities))
+                for (keys, brushes), (twin_keys, twin_brushes) in zip(first.entities, second.entities):
+                    self.assertEqual(keys, twin_keys)
+                    self.assertEqual([b.bounds for b in brushes], [b.bounds for b in twin_brushes])
+                    for brush, twin_brush in zip(brushes, twin_brushes):
+                        kept = [t for t in brush.textures if t not in SEE_THROUGH]
+                        if kept:
+                            self.assertEqual(brush.textures, twin_brush.textures)
+
+    def scene(self, name):
+        return json.loads((MAPS / f"test-fixtures/{name}.scene.json").read_text(encoding="utf-8"))
+
+    def eye(self, scene):
+        """The scene's eye in map units, from engine metres."""
+        x, y, z = scene["camera"]["position"]
+        return tuple(round(v / 0.0254) for v in (-z, -x, y))
+
+    def test_scene_pairs_share_a_pose_in_the_open(self):
+        for name, twin in PAIRS:
+            with self.subTest(name):
+                scene, other = self.scene(name), self.scene(twin)
+                self.assertEqual(scene["map"], f"content/dev/maps/{name}.prl")
+                self.assertEqual(other["map"], f"content/dev/maps/{twin}.prl")
+                for key in ("camera", "resolution", "reflection_quality"):
+                    self.assertEqual(scene[key], other[key])
+                self.assertNotEqual(scene["output"], other["output"])
+                self.assertNotEqual(scene["measurement"]["report"], other["measurement"]["report"])
+                place = around(self.eye(scene), (-4, 4) * 3)
+                for brush in self.levels[name].world:
+                    self.assertFalse(brush.meets(place), brush.bounds)
+
+    def view(self, name):
+        """The eye and the half-extents of its frame one unit ahead, along +x."""
+        scene = self.scene(name)
+        self.assertEqual((scene["camera"]["yaw_deg"], scene["camera"]["pitch_deg"]), (0.0, 0.0))
+        across = math.tan(math.radians(scene["camera"]["fov_deg"]) / 2)
+        width, height = scene["resolution"]
+        return self.eye(scene), across, across * height / width
+
+    def test_perf_view_is_filled_by_eight_fences_then_a_glass_wall(self):
+        level = self.levels["see-through-perf"]
+        eye, across, up = self.view("see-through-perf")
+        layers = sorted(level.clear, key=lambda b: b.bounds[0])
+        self.assertEqual([b.textures[0] for b in layers], ["test/metal_fence_cutout"] * 8 + ["test/glass_tank"])
+        room = [(0, 512), (0, 256)]
+        self.assertTrue(all(b.spans()[1:] == room for b in layers))
+        # The nearest layer fills the frame, so each layer crosses every line
+        # of sight that leaves it.
+        ahead = layers[0].bounds[0] - eye[0]
+        for (lo, hi), middle, half in zip(room, eye[1:], (across, up)):
+            self.assertLess(lo, middle - half * ahead)
+            self.assertGreater(hi, middle + half * ahead)
+        opaque = [b for b in level.opaque if b.meets((eye[0], 740, 0, 512, 0, 256))]
+        self.assertEqual(opaque, [])
+
+    def test_units_view_holds_two_hundred_sorted_units(self):
+        level = self.levels["see-through-units"]
+        eye, across, up = self.view("see-through-units")
+
+        def in_view(brush):
+            (x0, _), y_span, z_span = brush.spans()
+            return all(
+                abs(edge - middle) < half * (x0 - eye[0])
+                for span, middle, half in ((y_span, eye[1], across), (z_span, eye[2], up))
+                for edge in span
+            )
+
+        panes, blocks = level.clear, level.brushes_of("fluid_volume")
+        self.assertTrue(all(in_view(b) for b in panes + blocks))
+        # A pane draws the faces turned to the eye, water every plane.
+        facing = sum(
+            (eye[axis] < lo) + (eye[axis] > hi) for b in panes for axis, (lo, hi) in enumerate(b.spans())
+        )
+        self.assertEqual((facing, 6 * len(blocks)), (128, 72))
+        self.assertEqual(len(level.of("fluid_volume")), len(blocks))
+        # Nothing touches a pane or a block, so no face is clipped away.
+        for brush in panes + blocks:
+            grown = [v + (1 if side % 2 else -1) for side, v in enumerate(brush.bounds)]
+            others = [b for b in level.world + blocks if b is not brush]
+            self.assertFalse(any(other.meets(grown) for other in others), brush.bounds)
+
+
+if __name__ == "__main__":
+    unittest.main()

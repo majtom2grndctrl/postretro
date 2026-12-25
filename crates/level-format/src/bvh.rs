@@ -6,6 +6,11 @@ use crate::FormatError;
 /// Flag bit 0 on `BvhNode.flags`: set iff the node is a leaf.
 pub const BVH_NODE_FLAG_LEAF: u32 = 1 << 0;
 
+/// Flag bit 1 on `BvhNode.flags`: the leaf's face casts no dynamic shadow.
+/// Set on the leaf node of every face of a see-through brush; never set on
+/// an internal node.
+pub const BVH_NODE_FLAG_NO_SHADOW: u32 = 1 << 1;
+
 /// One entry in the flat BVH node array.
 ///
 /// Nodes are written in DFS order. For internal nodes, the left child is always
@@ -39,7 +44,9 @@ pub struct BvhNode {
     /// For leaves, index into `BvhSection::leaves`. Unused (zero) for internal
     /// nodes — the left child is always `current_index + 1`.
     pub left_child_or_leaf_index: u32,
-    /// Bit 0 (`BVH_NODE_FLAG_LEAF`) set iff this node is a leaf.
+    /// Bit 0 (`BVH_NODE_FLAG_LEAF`) set iff this node is a leaf; bit 1
+    /// (`BVH_NODE_FLAG_NO_SHADOW`) only on a leaf whose face casts no dynamic
+    /// shadow. Every other bit is zero.
     pub flags: u32,
     /// Reserved, always zero.
     pub _padding: u32,

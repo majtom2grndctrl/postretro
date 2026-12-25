@@ -1,0 +1,24 @@
+{
+  "map": "content/dev/maps/see-through-perf-opaque.prl",
+  "camera": {
+    "position": [
+      -6.5024,
+      3.2512,
+      -1.2192
+    ],
+    "yaw_deg": 0.0,
+    "pitch_deg": 0.0,
+    "fov_deg": 100.0
+  },
+  "resolution": [
+    1920,
+    1080
+  ],
+  "reflection_quality": "high",
+  "output": "target/captures/see-through-perf-opaque.png",
+  "measurement": {
+    "report": "target/captures/see-through-perf-opaque.measure.json",
+    "warmup_frames": 120,
+    "sample_frames": 960
+  }
+}

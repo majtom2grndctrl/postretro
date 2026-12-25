@@ -196,6 +196,7 @@ fn geometry() -> GeometryResult {
             index_count: 3,
         }],
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     }
 }
 

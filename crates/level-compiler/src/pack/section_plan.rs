@@ -72,6 +72,8 @@ pub(super) struct FinalizedSectionPlanInputs<'a> {
     pub(super) emissive: &'a EmissiveSection,
     /// Id 62, written only when the map has an area light.
     pub(super) area_glow: Option<&'a postretro_level_format::area_glow::AreaGlowSection>,
+    /// Id 64, written for every map.
+    pub(super) surface_classes: &'a SurfaceClassSection,
     pub(super) sdf_atlas: Option<&'a SdfAtlasSection>,
     pub(super) navmesh: Option<&'a NavMeshSection>,
     pub(super) kinematic_geometry: Option<&'a KinematicGeometrySection>,
@@ -210,6 +212,7 @@ pub(super) fn build_finalized_section_plan<'a>(
         fog_cell_masks,
         emissive,
         area_glow,
+        surface_classes,
         sdf_atlas,
         navmesh,
         kinematic_geometry,
@@ -544,6 +547,18 @@ pub(super) fn build_finalized_section_plan<'a>(
             || Ok(section.to_bytes()),
         ));
     }
+    anyhow::ensure!(
+        surface_classes.textures.len() == geo_result.texture_names.names.len(),
+        "SurfaceClass carries {} texture records for {} texture names",
+        surface_classes.textures.len(),
+        geo_result.texture_names.names.len()
+    );
+    sections.push(PlannedSection::new(
+        SectionId::SurfaceClass as u32,
+        postretro_level_format::surface_class::SURFACE_CLASS_VERSION,
+        surface_classes.byte_len(),
+        || Ok(surface_classes.to_bytes()),
+    ));
     if let Some(section) = sdf_atlas {
         sections.push(PlannedSection::new(
             SectionId::SdfAtlas as u32,

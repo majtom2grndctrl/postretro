@@ -1,13 +1,22 @@
 // The material bundle's content address: one recipe for the compiler, the CLI and the model loader.
 // See: context/lib/build_pipeline.md §Baked texture mips
 
+use crate::surface_class::SurfaceClass;
+
+/// Epoch of what a see-through bundle bakes from its PNGs: the alpha-weighted
+/// colour, the held coverage of the cut, the height sunk under holes. A change
+/// to any of them bumps this, never `prm::STAGE_VERSION`, which would re-bake
+/// every opaque sidecar too.
+pub const SEE_THROUGH_FILTER_VERSION: u8 = 1;
+
 /// Sibling suffixes in digest order after the diffuse: `_s`, `_n`, `_e`, `_h`,
 /// `_p`, `_t`. Index `i` names input `i + 1` of [`BundleSources::tagged`].
 pub const BUNDLE_SIBLING_SUFFIXES: [&str; 6] = ["_s", "_n", "_e", "_h", "_p", "_t"];
 
 /// Raw source PNG bytes for every input a bundle can have, `None` where the
 /// sibling is absent. Height, smoothness and tint are not wire slots: each
-/// rides the specular slot, but each is a separately addressed input.
+/// rides the specular slot, but each is a separately addressed input. `class`
+/// is no input of its own: it picks the filters the same PNGs bake through.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BundleSources<'a> {
     pub diffuse: Option<&'a [u8]>,
@@ -17,6 +26,10 @@ pub struct BundleSources<'a> {
     pub height: Option<&'a [u8]>,
     pub smoothness: Option<&'a [u8]>,
     pub tint: Option<&'a [u8]>,
+    /// The class the texture's map name takes. A caller with no class table,
+    /// as for a model, leaves it opaque. The shot and sight rules move no
+    /// sidecar byte, so they have no way in here.
+    pub class: SurfaceClass,
 }
 
 impl<'a> BundleSources<'a> {
@@ -37,6 +50,22 @@ impl<'a> BundleSources<'a> {
     }
 }
 
+/// `opaque_key` for the class the bundle bakes as: itself when opaque, and a
+/// digest over it, the class and the filter epoch when see-through. The prefix
+/// keeps it apart from every opaque key: no PNG and no presence mask starts so.
+fn key_for_class(class: SurfaceClass, opaque_key: [u8; 32]) -> [u8; 32] {
+    let tag: u8 = match class {
+        SurfaceClass::Opaque => return opaque_key,
+        SurfaceClass::Cutout => 1,
+        SurfaceClass::Translucent => 2,
+    };
+    let mut h = blake3::Hasher::new();
+    h.update(b"see-through bundle\0");
+    h.update(&[tag, SEE_THROUGH_FILTER_VERSION]);
+    h.update(&opaque_key);
+    *h.finalize().as_bytes()
+}
+
 /// Content address for a complete texture bundle.
 ///
 /// The digest is a leading presence mask followed by, for each present input
@@ -54,6 +83,9 @@ impl<'a> BundleSources<'a> {
 /// combination, and the level compiler's
 /// `bundle_without_smoothness_or_tint_is_a_cache_hit_and_is_not_rewritten`
 /// proves sidecars written by older bakers survive a build byte-for-byte.
+///
+/// A see-through class wraps that digest ([`key_for_class`]); an opaque bundle
+/// folds nothing for its class, so it too keeps its bytes.
 pub fn bundle_hash_for(sources: &BundleSources) -> [u8; 32] {
     // Bits 4-6 of this *hashing* mask are not `PrmSlots` bits — height,
     // smoothness and tint are not wire slots, and `PrmSlots` bits 4-7 stay
@@ -73,7 +105,7 @@ pub fn bundle_hash_for(sources: &BundleSources) -> [u8; 32] {
             h.update(b);
         }
     }
-    *h.finalize().as_bytes()
+    key_for_class(sources.class, *h.finalize().as_bytes())
 }
 
 /// `.prm` filename stem for a bundle: the address every baker writes and
@@ -83,13 +115,16 @@ pub fn bundle_hash_for(sources: &BundleSources) -> [u8; 32] {
 /// [`bundle_hash_for`]: each counts toward the present-input tally and, alone,
 /// gets its own tagged key. A bundle with none of them reaches the same arm —
 /// and the same 32 bytes — it always did.
+///
+/// The class counts as it does there: two names over the same PNGs share a
+/// sidecar only when they share a class.
 pub fn filename_key_for(sources: &BundleSources) -> [u8; 32] {
     let mut present = sources
         .tagged()
         .into_iter()
         .filter_map(|(tag, bytes)| bytes.map(|bytes| (tag, bytes)));
-    match (present.next(), present.next()) {
-        (None, _) => [0u8; 32],
+    let opaque_key = match (present.next(), present.next()) {
+        (None, _) => return [0u8; 32],
         // Diffuse-only keeps its historical key: world and model diffuse-only
         // materials share one sidecar, and model sidecars baked before models
         // read siblings stay hits.
@@ -108,8 +143,9 @@ pub fn filename_key_for(sources: &BundleSources) -> [u8; 32] {
         // overwrite another that happens to share a diffuse. A diffuse plus a
         // height, smoothness or tint sibling is a *different* bundle from that
         // diffuse alone, so it correctly leaves the shared diffuse-only address.
-        (Some(_), Some(_)) => bundle_hash_for(sources),
-    }
+        (Some(_), Some(_)) => return bundle_hash_for(sources),
+    };
+    key_for_class(sources.class, opaque_key)
 }
 
 #[cfg(test)]
@@ -286,6 +322,7 @@ mod tests {
             height,
             smoothness: None,
             tint: None,
+            class: SurfaceClass::Opaque,
         }
     }
 
@@ -428,7 +465,41 @@ mod tests {
 
     #[test]
     fn all_absent_key_is_zero() {
-        assert_eq!(filename_key_for(&BundleSources::default()), [0u8; 32]);
+        for class in CLASSES {
+            let absent = BundleSources {
+                class,
+                ..Default::default()
+            };
+            assert_eq!(filename_key_for(&absent), [0u8; 32], "{class:?}");
+        }
+    }
+
+    const CLASSES: [SurfaceClass; 3] = [
+        SurfaceClass::Opaque,
+        SurfaceClass::Cutout,
+        SurfaceClass::Translucent,
+    ];
+
+    /// One content bakes three ways, so it needs three addresses and three
+    /// header hashes, whether or not a sibling sits beside the diffuse. That
+    /// the opaque one is today's is what the tests above pin.
+    #[test]
+    fn each_class_gives_one_content_its_own_key_and_hash() {
+        for height in [None, Some(SHARED)] {
+            let of = |class| BundleSources {
+                diffuse: Some(DIFFUSE),
+                height,
+                class,
+                ..Default::default()
+            };
+            let keys = CLASSES.map(|class| filename_key_for(&of(class)));
+            let hashes = CLASSES.map(|class| bundle_hash_for(&of(class)));
+            for table in [keys, hashes] {
+                assert_ne!(table[0], table[1]);
+                assert_ne!(table[0], table[2]);
+                assert_ne!(table[1], table[2]);
+            }
+        }
     }
 
     /// Pins the leading `slot_mask` byte and bit-index prefixes: a diffuse-only

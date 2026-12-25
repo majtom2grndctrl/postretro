@@ -462,7 +462,7 @@ fn diff_entries(
             Want::Link { target, dir } => {
                 let linked = !fresh
                     && fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_symlink())
-                    && fs::read_link(&path).is_ok_and(|current| current == *target);
+                    && fs::read_link(&path).is_ok_and(|current| same_target(&current, target));
                 if linked {
                     continue;
                 }
@@ -491,6 +491,12 @@ fn diff_entries(
         copies,
         kept_copies,
     }
+}
+
+/// Whether a link read back as `current` points at `target`. Windows reads one
+/// back without the verbatim prefix a canonical `target` carries.
+fn same_target(current: &Path, target: &Path) -> bool {
+    current == target || (cfg!(windows) && display_path(current) == display_path(target))
 }
 
 /// A path as TrenchBroom writes one: the host's separator, and no `\\?\`

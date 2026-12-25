@@ -86,7 +86,7 @@ impl MoverFootprints {
 }
 
 /// The columns `[first, end)` a world extent offset from the grid origin touches.
-fn column_span(min_offset: f64, max_offset: f64, cell: f64, dim: u32) -> (u32, u32) {
+pub(super) fn column_span(min_offset: f64, max_offset: f64, cell: f64, dim: u32) -> (u32, u32) {
     let limit = f64::from(dim);
     let first = (min_offset / cell).floor().clamp(0.0, limit) as u32;
     let end = (max_offset / cell).ceil().clamp(0.0, limit) as u32;

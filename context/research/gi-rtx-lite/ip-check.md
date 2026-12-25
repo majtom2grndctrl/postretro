@@ -77,7 +77,7 @@ Not found: Geomerics/ARM filings on the Enlighten runtime solve or radiosity-der
 **'372 rules for any probe-weight change** (from [ip-372-direction-aware-visibility.md](ip-372-direction-aware-visibility.md) §Design levers):
 - Sample per-direction depth bilinearly through a linear sampler; never `textureLoad` or nearest, which picks one cell per point.
 - Keep the point's distance inside the visibility function. Store moments, never verdicts: no per-probe or per-texel blocked flag, visible bit or per-direction mask, even as an optimisation.
-- Keep the Chebyshev floor at 0.03 until counsel answers; never 0, where the L1 whole-cell path would drop the probe outright.
+- Keep the Chebyshev floor at 0.03 until counsel answers; never 0, where the L1 whole-cell path would drop the probe outright. *As of 2026-12-24 that path has no explicit drop; the rule stands,* since a zero weight still gives the probe no share.
 - No per-probe planes, half-space tests or stored region-to-probe tables.
 - Tile selection is a representation choice: never let tile presence gate a probe's inclusion, never ship the score. Mover tiles switch or blend moment sets, never set an occluded flag or force a weight to zero.
 - The backface factor `max(dot, 0)` is the blend's one point-dependent hard zero; a smooth or floored form needs a capture A/B and the owner's call.

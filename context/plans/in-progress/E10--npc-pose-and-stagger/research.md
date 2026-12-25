@@ -47,7 +47,7 @@ Source read at ead7ca2c0.
 - A status applied inside a fixed tick is readable at once, so later pellets see it. One applier counts once a tick. A target at zero health takes none, a settled death clears all, and a save records none. An enemy in `down` has not settled, so it keeps them.
 - A `"*"` row into the current activity is skipped, and an entered activity's own rows start on the next evaluation.
 - Per-entity state is written by impact policies and reactions. The graph reads it and cannot clear it. An unset name reads 0.
-- The dev clip libraries have `falling`, `death` and `hit_reaction`, and no sit or get-up clip.
+- The brute clip library has `falling`, `death` and `hit_reaction`. It now also has `knocked_back`, `sit_dazed`, `get_up` and `reveal_hold`. The dev scripts still need to declare states for those four clips.
 
 ## Earlier patterns this replaces
 

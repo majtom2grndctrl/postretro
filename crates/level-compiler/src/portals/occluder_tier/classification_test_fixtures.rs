@@ -39,7 +39,11 @@ impl FirstPass {
     }
 
     pub(crate) fn classification(&self, brushes: &[BrushVolume]) -> OccluderClassification {
-        classify_occluders(brushes, &OpenSpace::new(&self.tree, &self.exterior))
+        classify_occluders(
+            brushes,
+            &vec![false; brushes.len()],
+            &OpenSpace::new(&self.tree, &self.exterior),
+        )
     }
 }
 

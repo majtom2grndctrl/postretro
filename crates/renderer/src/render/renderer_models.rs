@@ -84,7 +84,7 @@ impl Renderer {
         };
 
         let prepared = prepare_model_materials(&model.submeshes, prm_cache_root);
-        let surface_depth_quality = self.surface_depth_quality;
+        let surface_depth = self.surface_depth;
         let Self {
             device,
             queue,
@@ -102,7 +102,7 @@ impl Renderer {
         let entry = build_model_entry(
             device,
             queue.raw(),
-            &full.material_bind(surface_depth_quality),
+            &full.material_bind(surface_depth),
             &mut samplers,
             model,
             prepared,
@@ -405,7 +405,7 @@ pub(in crate::render) fn build_model_entry(
                 samplers.character(bind.renderer_samplers, device, tex.mip_count);
             // Skinned models are outside Surface Depth's scope: they never
             // read the bundle's surface map, so their uniform is flat
-            // whatever the switch says, and nothing rewrites it. Its buffer
+            // whatever the player's setting says, and nothing rewrites it. Its buffer
             // is held beside the textures only so its ledger row lives as
             // long as the group.
             let binding = build_material_bind_group_with_plan(
@@ -414,7 +414,7 @@ pub(in crate::render) fn build_model_entry(
                 tex,
                 &character_model_sampler,
                 model_material_uniform_plan(material.emissive_strength),
-                bind.surface_depth_quality,
+                bind.surface_depth,
                 &format!(
                     "Skinned Model Material {key_hex} glow {}",
                     material.emissive_strength

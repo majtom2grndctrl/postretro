@@ -324,7 +324,7 @@ fn surface_depth_marches_the_overlay_as_forward_and_a_toggle_takes_the_same_fram
         SurfaceDepthQuality::Off,
         SurfaceDepthQuality::On,
     ] {
-        renderer.set_surface_depth_quality(quality);
+        renderer.set_surface_depth(quality);
         let (drawn, forward) = variant_frame(&mut renderer, view, "fs_test_march_albedo");
         let (counts, albedos) = albedo_matches(view, &drawn, &forward);
         for (face, (matched, checked)) in Face::ALL.iter().zip(&counts) {
@@ -386,7 +386,7 @@ fn a_carved_side_mirrors_about_the_flat_face_normal_in_front_of_the_face() {
     };
     let room = Room::new([gradient, gradient, gradient]);
     room.install(&mut renderer, &CARVED);
-    renderer.set_surface_depth_quality(SurfaceDepthQuality::On);
+    renderer.set_surface_depth(SurfaceDepthQuality::On);
     let view = room_view();
     for entry in ["fs_test_side_mirror_smooth", "fs_test_side_mirror_pixel"] {
         let (drawn, forward) = variant_frame(&mut renderer, view, entry);
@@ -589,7 +589,7 @@ fn every_overlay_form_draws_the_full_pipelines_frame_for_the_materials_it_takes(
     );
     renderer.set_fluid_reflection_style(FluidReflectionStyle::Smooth);
     for quality in [SurfaceDepthQuality::On, SurfaceDepthQuality::Off] {
-        renderer.set_surface_depth_quality(quality);
+        renderer.set_surface_depth(quality);
         let production = room_frame(&mut renderer, view, 0.0);
         for entry in ["fs_smooth_flat_floor", "fs_smooth_plain_floor"] {
             let flat = entry_frame(&mut renderer, view, entry);

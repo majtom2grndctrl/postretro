@@ -63,6 +63,7 @@ fn multi_triangle_geometry(triangles: &[[[f32; 3]; 3]]) -> GeometryResult {
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges,
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     }
 }
 
@@ -1011,6 +1012,7 @@ fn empty_geometry_returns_empty_direct_section() {
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges: Vec::new(),
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     };
     let bvh = bvh::bvh::Bvh { nodes: Vec::new() };
     let prims: Vec<crate::bvh_build::BvhPrimitive> = Vec::new();

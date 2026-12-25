@@ -214,6 +214,7 @@ impl NoCutScene {
                 },
                 face_index_ranges: Vec::new(),
                 face_ids: Vec::new(),
+                see_through: Vec::new(),
             },
         }
     }
@@ -1631,6 +1632,7 @@ fn floor_under_raised_quad() -> crate::geometry::GeometryResult {
         },
         face_index_ranges: Vec::new(),
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     };
     for (x, z, size, y) in [(0.0f32, 0.0f32, 9.0f32, 0.0f32), (3.5, 3.5, 2.0, 1.0)] {
         let base = geometry.geometry.vertices.len() as u32;

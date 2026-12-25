@@ -9,6 +9,44 @@ pub(crate) fn normalize_map_texture_name(name: &str) -> String {
         .unwrap_or(lowered)
 }
 
+/// Every texture file under one texture root, by the key a normalized map
+/// name reads. Listing the root warns about each fault in it, so a build
+/// lists it once and hands this to every reader.
+pub(crate) struct TextureIndex {
+    name_to_path: HashMap<String, PathBuf>,
+}
+
+impl TextureIndex {
+    pub(crate) fn of_root(texture_root: &Path) -> Self {
+        Self {
+            name_to_path: build_name_to_path_map(texture_root),
+        }
+    }
+
+    /// The bundle of `normalized`, a [`normalize_map_texture_name`] result.
+    pub(super) fn bundle(&self, normalized: &str) -> TextureBundlePaths {
+        resolve_texture_bundle_paths(&self.name_to_path, normalized)
+    }
+
+    /// The diffuse file of `normalized`, when the root holds one.
+    // The library target classes no texture.
+    #[allow(dead_code)]
+    pub(crate) fn diffuse(&self, normalized: &str) -> Option<PathBuf> {
+        self.bundle(normalized).diffuse
+    }
+
+    /// Whether a map texture name's bundle has an `_e` map, by the directory
+    /// listing alone: nothing is read or decoded. Area-light exposure runs
+    /// before the material stage, so this is how it tells an emitting face.
+    // The library target resolves no area light.
+    #[allow(dead_code)]
+    pub(crate) fn has_emissive_map(&self, name: &str) -> bool {
+        self.bundle(&normalize_map_texture_name(name))
+            .emissive
+            .is_some()
+    }
+}
+
 pub(super) struct TextureBundlePaths {
     pub diffuse: Option<PathBuf>,
     pub specular: Option<PathBuf>,

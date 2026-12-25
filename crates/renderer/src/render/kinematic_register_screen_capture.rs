@@ -196,9 +196,10 @@ fn kinematic_pipeline_msl_capture_for_the_register_screen() {
     write_color_formats(&out, &formats);
 }
 
-/// Builds world forward's one-output pipeline and its static-diffuse forms
-/// (D_static, and the floor layer's highlight-free colour) through the
-/// production constructors over the production layout entries, with
+/// Builds world forward's one-output pipeline, its static-diffuse forms
+/// (D_static, and the floor layer's highlight-free colour) and the glass
+/// pipeline, which shades with forward's text, through the production
+/// constructors over the production layout entries, with
 /// cube-array shadows on, and writes each entry's MSL, `color_formats` and
 /// `vertex_layout` (forward's three vertex streams). A measurement, not a
 /// check: run it through `tools/metal_register_screen/screen_forward.sh`.
@@ -238,6 +239,7 @@ fn forward_pipeline_msl_capture_for_the_register_screen() {
         ("fs_main_static_diffuse", vec![colour, static_diffuse]),
         ("fs_main_highlight_free", three.clone()),
         ("fs_main_static_diffuse_highlight_free", three),
+        ("fs_glass", vec![colour]),
     ];
     let scene_colour_target = Some(wgpu::ColorTargetState {
         format: colour,
@@ -264,6 +266,8 @@ fn forward_pipeline_msl_capture_for_the_register_screen() {
                 &shader,
                 &scene_colour_target,
             );
+            let _glass =
+                super::sorted_stage::pipeline::build_glass_pipeline(device, &pipeline_layout, true);
         }
         Some(main) => {
             // The older source's forms it declares, each with its targets.

@@ -10,3 +10,21 @@ emissive = 4.0
 
 ["neon/dim_panel"]
 emissive = 4.0
+
+# see-through-cutouts' tank, and the glass of the see-through-playtest, -perf and
+# -units maps. Its diffuse is one tint under half alpha, which would read as a hole
+# without the key; so would the three below.
+["test/glass_tank"]
+surface = "translucent"
+
+# see-through-playtest's other glass: a second tint, a cracked pane with a height
+# map, and a pane that shots pass.
+["test/glass_amber"]
+surface = "translucent"
+
+["test/glass_cracked"]
+surface = "translucent"
+
+["test/glass_shots_pass"]
+surface = "translucent"
+shots = "pass"

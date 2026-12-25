@@ -143,15 +143,7 @@ pub(super) struct HostJoinSeed {
 
 /// The dev mod's script context and its registered entity descriptors.
 pub(super) fn dev_mod_descriptors() -> (ScriptCtx, Vec<EntityTypeDescriptor>) {
-    use crate::startup::lifecycle::tests::{script_ctx, test_app};
-    use postretro_scripting_core::primitives_registry::PrimitiveRegistry;
-
-    let mut app = test_app();
-    let ctx = script_ctx(&app);
-    let mut primitives = PrimitiveRegistry::new();
-    crate::scripting::primitives::register_all(&mut primitives, ctx.clone());
-    let manifest = crate::coop_fixture_tests::initialize_dev_mod(&mut app, &primitives);
-    (ctx, manifest.entities)
+    crate::coop_fixture_tests::dev_mod_ctx()
 }
 
 pub(super) fn descriptor_named(

@@ -138,7 +138,6 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     }
     let ui = load_clamped(ui_layer_tex, ui_coord);
     color = color * (1.0 - ui.a) + ui.rgb;
-    let alpha = scene.a * (1.0 - ui.a) + ui.a;
 
     // HUD-covering effects run over the composited frame.
     if covers_vignette {
@@ -148,5 +147,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         color = apply_flash(color);
     }
 
-    return vec4<f32>(color, alpha);
+    // The frame is opaque. Scene alpha is never read: opaque passes store
+    // their diffuse's alpha in it, which a cutout's bar edge leaves under 1.
+    return vec4<f32>(color, 1.0);
 }

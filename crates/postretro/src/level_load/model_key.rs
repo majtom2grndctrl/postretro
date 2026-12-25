@@ -5,7 +5,7 @@
 
 use postretro_model::gltf_loader::ModelSources;
 use postretro_render_cpu::material_plan::model_materials_shape_surface_depth;
-use postretro_render_cpu::surface_depth::SurfaceDepthQuality;
+use postretro_render_cpu::surface_depth::{SurfaceDepthQuality, SurfaceDepthTier};
 use postretro_render_cpu::texture_prep::ModelSidecars;
 
 use crate::render::ModelContentKey;
@@ -30,12 +30,12 @@ pub(crate) const MODEL_CONTENT_KEY_VERSION: u32 = 4;
 pub(crate) struct ModelInstallParams {
     /// The Surface Depth tier, when it shapes model materials; `None` while
     /// it cannot.
-    surface_depth: Option<SurfaceDepthQuality>,
+    surface_depth: Option<SurfaceDepthTier>,
     /// The Surface Depth tier a model built under these parameters binds its
     /// materials at: the tier they were derived from. Not hashed: it shapes
     /// the upload only through `surface_depth`, which carries it whenever
     /// it does.
-    build_tier: SurfaceDepthQuality,
+    build_tier: SurfaceDepthTier,
 }
 
 /// Equal when the key is: `build_tier` is not hashed, so two parameter sets
@@ -46,12 +46,10 @@ impl PartialEq for ModelInstallParams {
     }
 }
 
-impl Eq for ModelInstallParams {}
-
 impl ModelInstallParams {
     /// The parameters a load dispatched at the `surface_depth` tier builds
     /// its models at.
-    pub(crate) fn at_tier(surface_depth: SurfaceDepthQuality) -> Self {
+    pub(crate) fn at_tier(surface_depth: SurfaceDepthTier) -> Self {
         Self {
             surface_depth: model_materials_shape_surface_depth().then_some(surface_depth),
             build_tier: surface_depth,
@@ -60,14 +58,14 @@ impl ModelInstallParams {
 
     /// The tier a model built under these parameters binds its materials
     /// at, so a build and the key it is entered under agree.
-    pub(crate) fn build_tier(self) -> SurfaceDepthQuality {
+    pub(crate) fn build_tier(self) -> SurfaceDepthTier {
         self.build_tier
     }
 
     /// Parameters with an explicit Surface Depth input, whatever the slot
     /// policy says: the key's tests show a parameter change misses.
     #[cfg(test)]
-    pub(crate) fn with_surface_depth(surface_depth: Option<SurfaceDepthQuality>) -> Self {
+    pub(crate) fn with_surface_depth(surface_depth: Option<SurfaceDepthTier>) -> Self {
         Self {
             surface_depth,
             build_tier: surface_depth.unwrap_or_default(),
@@ -75,13 +73,16 @@ impl ModelInstallParams {
     }
 
     fn hash_into(self, hasher: &mut blake3::Hasher) {
-        let surface_depth: u8 = match self.surface_depth {
+        let quality: u8 = match self.surface_depth.map(|tier| tier.quality) {
             None => 0,
             Some(SurfaceDepthQuality::Off) => 1,
             Some(SurfaceDepthQuality::On) => 2,
         };
         hasher.update(b"params");
-        hasher.update(&[surface_depth]);
+        hasher.update(&[quality]);
+        if let Some(tier) = self.surface_depth {
+            hasher.update(&tier.range.to_le_bytes());
+        }
     }
 }
 
@@ -183,19 +184,19 @@ mod tests {
     fn install_params_differing_only_in_build_tier_are_equal() {
         let off = ModelInstallParams {
             surface_depth: None,
-            build_tier: SurfaceDepthQuality::Off,
+            build_tier: SurfaceDepthQuality::Off.into(),
         };
         let on = ModelInstallParams {
             surface_depth: None,
-            build_tier: SurfaceDepthQuality::On,
+            build_tier: SurfaceDepthQuality::On.into(),
         };
         assert_eq!(off, on);
         assert_eq!(digest_of(off), digest_of(on));
         assert_ne!(off.build_tier(), on.build_tier());
 
         let keyed = ModelInstallParams {
-            surface_depth: Some(SurfaceDepthQuality::On),
-            build_tier: SurfaceDepthQuality::On,
+            surface_depth: Some(SurfaceDepthQuality::On.into()),
+            build_tier: SurfaceDepthQuality::On.into(),
         };
         assert_ne!(off, keyed, "a keyed input still separates parameter sets");
         assert_ne!(digest_of(off), digest_of(keyed));
@@ -203,7 +204,11 @@ mod tests {
 
     #[test]
     fn install_params_at_tier_build_at_the_dispatch_tier() {
-        for tier in [SurfaceDepthQuality::Off, SurfaceDepthQuality::On] {
+        for quality in [SurfaceDepthQuality::Off, SurfaceDepthQuality::On] {
+            let tier = SurfaceDepthTier {
+                quality,
+                range: 2.0,
+            };
             assert_eq!(ModelInstallParams::at_tier(tier).build_tier(), tier);
         }
     }

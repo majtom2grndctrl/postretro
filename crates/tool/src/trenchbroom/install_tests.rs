@@ -14,6 +14,7 @@ use crate::editor_process::{Detection, Detector};
 use super::apply::{Linker, SystemLinker};
 use super::install::{Output, Seams, execute};
 use super::marker::{MARKER_FILE, Marker};
+use super::plan::display_path;
 
 const SDK_CONFIG: &str = include_str!("../../../../sdk/TrenchBroom/GameConfig.cfg");
 const SDK_FGD: &str = "@PointClass = light : \"Light\" []\n";
@@ -97,6 +98,12 @@ impl Fixture {
         self.user().join("games").join(folder)
     }
 
+    /// The game path a preference holds: the project's content folder as
+    /// TrenchBroom writes a path.
+    fn content_path(&self) -> String {
+        display_path(&self.project().join("content"))
+    }
+
     fn prefs(&self) -> serde_json::Value {
         serde_json::from_slice(&fs::read(self.user().join("Preferences.json")).unwrap()).unwrap()
     }
@@ -140,6 +147,63 @@ impl Fixture {
         assert_eq!(output.code, 0, "{output:?}");
         output
     }
+
+    /// Each of `files`, an entry of the game folder `folder` and its source,
+    /// stands as this host allows after the run that printed `output`: a
+    /// link, or a copy the report and the marker both list. No other entry
+    /// is a copy.
+    fn assert_files_follow(&self, folder: &str, output: &Output, files: &[(&str, PathBuf)]) {
+        let mut copied = Vec::new();
+        for (name, source) in files {
+            let entry = self.games(folder).join(name);
+            if host_links_files() {
+                assert_links_to(&entry, source);
+                continue;
+            }
+            assert!(
+                fs::symlink_metadata(&entry).unwrap().is_file(),
+                "{} is a copy",
+                entry.display()
+            );
+            assert_eq!(
+                fs::read(&entry).unwrap(),
+                fs::read(source).unwrap(),
+                "{name}"
+            );
+            copied.push(*name);
+        }
+        copied.sort();
+        assert_eq!(self.marker(folder).copies, copied);
+        let listed: Vec<String> = copied
+            .iter()
+            .map(|name| self.games(folder).join(name).display().to_string())
+            .collect();
+        assert_eq!(listed_copies(&output.stdout), listed, "{}", output.stdout);
+        assert_eq!(
+            output.stdout.contains("Copied, not linked"),
+            !copied.is_empty(),
+            "{}",
+            output.stdout
+        );
+    }
+}
+
+/// Whether this host lets the tests make a file link, probed once. Windows
+/// refuses one without Developer Mode or elevation, and the install then
+/// copies the file.
+fn host_links_files() -> bool {
+    #[cfg(windows)]
+    {
+        static ALLOWED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ALLOWED.get_or_init(|| {
+            let temp = tempfile::tempdir().expect("temporary folder");
+            let target = temp.path().join("target");
+            fs::write(&target, "").unwrap();
+            std::os::windows::fs::symlink_file(&target, temp.path().join("link")).is_ok()
+        })
+    }
+    #[cfg(not(windows))]
+    true
 }
 
 /// Every entry under `root`, links recorded by target and never followed.
@@ -178,6 +242,12 @@ fn link_target(path: &Path) -> PathBuf {
         path.display()
     );
     fs::read_link(path).unwrap()
+}
+
+/// `entry` is a link to `source`. Windows reads a link back without the
+/// verbatim prefix a canonical `source` carries.
+fn assert_links_to(entry: &Path, source: &Path) {
+    assert_eq!(display_path(&link_target(entry)), display_path(source));
 }
 
 fn config(folder: &Path) -> serde_json::Value {
@@ -245,7 +315,7 @@ fn with_every_key() -> Fixture {
 #[test]
 fn install_with_every_key_writes_config_fgd_links_and_marker() {
     let fixture = with_every_key();
-    fixture.installed(&[]);
+    let output = fixture.installed(&[]);
     let folder = fixture.games("MyGame");
 
     let mut generated = config(&folder);
@@ -287,27 +357,23 @@ fn install_with_every_key_writes_config_fgd_links_and_marker() {
         includes,
         ["@include \"postretro-sdk.fgd\"", "@include \"my_game.fgd\""]
     );
-    assert_eq!(
-        link_target(&folder.join("postretro-sdk.fgd")),
-        fixture.sdk().join("postretro.fgd")
+    fixture.assert_files_follow(
+        "MyGame",
+        &output,
+        &[
+            ("postretro-sdk.fgd", fixture.sdk().join("postretro.fgd")),
+            ("my_game.fgd", fixture.project().join("tools/my_game.fgd")),
+        ],
     );
-    assert_eq!(
-        link_target(&folder.join("my_game.fgd")),
-        fixture.project().join("tools/my_game.fgd")
-    );
-    assert_eq!(
-        link_target(&folder.join("assets")),
-        fixture.sdk().join("assets")
-    );
+    assert_links_to(&folder.join("assets"), &fixture.sdk().join("assets"));
 
     let marker = fixture.marker("MyGame");
     assert_eq!(marker.project, fixture.project());
     assert_eq!(marker.manifest, fixture.project().join("postretro.toml"));
     assert_eq!(marker.game, "My Game");
-    assert!(marker.copies.is_empty());
     assert_eq!(
         fixture.prefs()["Games/My Game/Path"],
-        fixture.project().join("content").display().to_string()
+        fixture.content_path()
     );
 }
 
@@ -315,13 +381,13 @@ fn install_with_every_key_writes_config_fgd_links_and_marker() {
 fn install_without_definitions_links_the_sdk_fgd() {
     let fixture = Fixture::new();
     fixture.manifest("[trenchbroom]\ngame = \"Neon\"\n");
-    fixture.installed(&[]);
-    let folder = fixture.games("Neon");
-    assert_eq!(
-        link_target(&folder.join("postretro.fgd")),
-        fixture.sdk().join("postretro.fgd")
+    let output = fixture.installed(&[]);
+    fixture.assert_files_follow(
+        "Neon",
+        &output,
+        &[("postretro.fgd", fixture.sdk().join("postretro.fgd"))],
     );
-    assert!(fs::symlink_metadata(folder.join("postretro-sdk.fgd")).is_err());
+    assert!(fs::symlink_metadata(fixture.games("Neon").join("postretro-sdk.fgd")).is_err());
 }
 
 #[test]
@@ -384,10 +450,7 @@ fn preferences_keep_other_keys_create_a_missing_file_and_refuse_one_that_does_no
     assert_eq!(prefs["Games/Quake/Path"], "/quake");
     assert_eq!(prefs["Renderer/Brightness"], 1.5);
     assert_eq!(prefs["Menu/Undo"], serde_json::json!(["Ctrl+Z"]));
-    assert_eq!(
-        prefs["Games/Postretro/Path"],
-        fixture.project().join("content").display().to_string()
-    );
+    assert_eq!(prefs["Games/Postretro/Path"], fixture.content_path());
 
     let fresh = Fixture::new();
     fresh.installed(&[]);
@@ -472,13 +535,17 @@ fn dry_run_lists_every_write_and_writes_nothing() {
         .lines()
         .filter(|line| line.starts_with("  "))
         .collect();
-    assert_eq!(
-        steps,
-        [format!(
-            "  write  {}",
-            folder.join("GameConfig.cfg").display()
-        )]
-    );
+    let mut expected = vec![format!(
+        "  write  {}",
+        folder.join("GameConfig.cfg").display()
+    )];
+    if !host_links_files() {
+        // The copies the run would keep are listed after the steps.
+        for name in ["postretro-sdk.fgd", "my_game.fgd"] {
+            expected.push(format!("  {}", folder.join(name).display()));
+        }
+    }
+    assert_eq!(steps, expected);
 }
 
 /// Another project's install in the folder: its manifest still exists.
@@ -619,15 +686,16 @@ fn manual_install_refuses_and_force_keeps_its_profiles() {
         error.contains("no install marker") && error.contains("--force"),
         "{error}"
     );
-    fixture.installed(&["--force"]);
+    let output = fixture.installed(&["--force"]);
     let folder = fixture.games("Postretro");
     for profile in ["CompilationProfiles.cfg", "GameEngineProfiles.cfg"] {
         assert_eq!(fs::read_to_string(folder.join(profile)).unwrap(), PROFILE);
     }
     assert_eq!(config(&folder)["name"], "Postretro");
-    assert_eq!(
-        link_target(&folder.join("postretro.fgd")),
-        fixture.sdk().join("postretro.fgd")
+    fixture.assert_files_follow(
+        "Postretro",
+        &output,
+        &[("postretro.fgd", fixture.sdk().join("postretro.fgd"))],
     );
 }
 

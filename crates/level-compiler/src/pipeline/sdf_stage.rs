@@ -114,8 +114,9 @@ pub(super) fn bake_or_load_sdf_atlas(
     config: &sdf_bake::SdfConfig,
     keyed: Option<(&StageCache, SurfaceDigests)>,
 ) -> (SdfAtlasSection, UnitKind) {
-    // Positions, indices and BSP solidity only: the key captures triangle
-    // order, and the lightmap attributes atlas preparation wrote stay out of it.
+    // Positions, indices, see-through faces and BSP solidity only: the key
+    // captures triangle order, and the lightmap attributes atlas preparation
+    // wrote stay out of it.
     let keyed = keyed.map(|(cache, surface)| (cache, sdf_bake::cache_key(&surface, tree, config)));
 
     let cached = keyed.as_ref().and_then(|(cache, key)| cache.get(key));

@@ -39,8 +39,8 @@ pub(crate) use pad::{box_pad, pad_box};
 /// `PORTAL_WALK_EPOCH`, so one bump re-keys them all (`build_pipeline.md`
 /// §Build Cache).
 ///
-/// Current version: 8, faces per (brush side, pre-collapse pocket).
-pub(crate) const TRACER_EPOCH: u32 = 8;
+/// Current version: 9, a see-through brush's faces are out of the bake tree.
+pub(crate) const TRACER_EPOCH: u32 = 9;
 
 /// The first index-buffer offsets of a BVH primitive's triangles.
 pub(crate) fn primitive_triangles(prim: &BvhPrimitive) -> impl Iterator<Item = usize> {

@@ -345,6 +345,7 @@ fn with_sh_level<R>(
         kinematic_geometry: None,
         cells: &[],
         texture_materials: &[],
+        texture_surfaces: &[],
     })
 }
 

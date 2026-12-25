@@ -13,6 +13,7 @@ use crate::mover_probe_channel::DepthReservation;
 use crate::reflection_probes::ProbePoolReport;
 use crate::reporter::{BuildSummary, CostCauses, Reporter, Timings, WallSpan};
 use crate::sh_bake::ProbeDepthTiles;
+use crate::surface_classes::SurfaceClasses;
 use crate::{Args, cache};
 
 /// The Build Summary row after Packing: filing the brush sources, the
@@ -28,6 +29,7 @@ pub(super) struct PackingInputs<'a> {
     pub(super) pack: FinalizedPrlPackInputs<'a>,
     pub(super) stage_cache: &'a Option<cache::StageCache>,
     pub(super) brush_sources: &'a BrushSources,
+    pub(super) surface_classes: &'a SurfaceClasses,
     pub(super) mover_light_summary: &'a MoverLightSummary,
     pub(super) probe_depth_tiles: &'a ProbeDepthTiles,
     pub(super) mover_depth_reservation: &'a DepthReservation,
@@ -46,6 +48,7 @@ pub(super) fn pack_and_summarize(inputs: PackingInputs<'_>) -> anyhow::Result<()
         pack,
         stage_cache,
         brush_sources,
+        surface_classes,
         mover_light_summary,
         probe_depth_tiles,
         mover_depth_reservation,
@@ -97,7 +100,8 @@ pub(super) fn pack_and_summarize(inputs: PackingInputs<'_>) -> anyhow::Result<()
     });
     let lightmap_family_bytes =
         footprint.payload_bytes_of(&crate::mover_light_gate::LIGHTMAP_FAMILY);
-    let mut details = mover_light_summary.lines(lightmap_family_bytes);
+    let mut details = surface_classes.lines();
+    details.extend(mover_light_summary.lines(lightmap_family_bytes));
     details.extend(footprint.sh_mandatory.lines());
     details.push(probe_depth_tiles.summary_line(
         mover_depth_reservation.shrunk_cap,

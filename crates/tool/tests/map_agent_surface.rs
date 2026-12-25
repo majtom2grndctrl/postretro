@@ -4,7 +4,7 @@
 //!
 //! See: context/lib/testing_guide.md
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 /// The Agent surface block, as words after `postretro map`. `maps/e1m1.map`
@@ -70,35 +70,6 @@ const COMMANDS: &[&[&str]] = &[
     ],
 ];
 
-/// `prl-build` beside the built `postretro`, built there first when absent.
-fn prl_build(postretro: &Path) -> PathBuf {
-    let folder = postretro.parent().expect("the binary's folder");
-    let binary = folder.join(format!("prl-build{}", std::env::consts::EXE_SUFFIX));
-    if binary.is_file() {
-        return binary;
-    }
-    let profile = folder.file_name().and_then(|name| name.to_str());
-    let target = folder.parent().expect("the target folder");
-    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let mut build = Command::new(cargo);
-    build
-        .args([
-            "build",
-            "-p",
-            "postretro-level-compiler",
-            "--bin",
-            "prl-build",
-        ])
-        .arg("--target-dir")
-        .arg(target);
-    if profile == Some("release") {
-        build.arg("--release");
-    }
-    let status = build.status().expect("cargo runs");
-    assert!(status.success(), "prl-build builds");
-    binary
-}
-
 #[test]
 fn agent_surface_commands_run_and_map_compiles() {
     let postretro = Path::new(env!("CARGO_BIN_EXE_postretro"));
@@ -133,7 +104,7 @@ fn agent_surface_commands_run_and_map_compiles() {
     assert!(left.contains("\"name\" \"door_north\""), "{left}");
     assert!(!left.contains("map_note"), "{left}");
 
-    let output = Command::new(prl_build(postretro))
+    let output = Command::new(postretro_test_built_binary::built_binary("prl-build"))
         .arg(&map)
         .args([
             "--no-tui",

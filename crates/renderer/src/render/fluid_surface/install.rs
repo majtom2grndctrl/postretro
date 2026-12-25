@@ -11,7 +11,7 @@ use postretro_render_cpu::fluid_surface::prepared::PreparedFluidSurfaces;
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 use postretro_render_cpu::fluid_surface::{
     FLUID_DRIFT_RATE_STRIDE, FLUID_PARAMS_STRIDE, FLUID_PARAMS_WINDOW_BYTES, FluidFaceDriftMap,
-    FluidSurfaceDraw, FluidSurfaceSlots, FluidSurfaceVolume, fill_drift_rates,
+    FluidSurfaceDraw, FluidSurfacePlane, FluidSurfaceSlots, FluidSurfaceVolume, fill_drift_rates,
 };
 
 use super::{planar_routing, reflection_pass};
@@ -48,6 +48,9 @@ pub(crate) struct InstalledFluidSurfaces {
     pub(super) reflection_probe_bind_group: Option<wgpu::BindGroup>,
     /// Indexed by draw slot.
     pub(super) volumes: Vec<FluidSurfaceVolume>,
+    /// Every volume's surface by plane, in slot order: the sorted stage's
+    /// fluid units.
+    pub(super) planes: Vec<FluidSurfacePlane>,
     pub(super) slots: FluidSurfaceSlots,
     /// Every material range's triangles in runs by plane, for per-draw
     /// planar routing.
@@ -70,6 +73,16 @@ impl InstalledFluidSurfaces {
     /// index-stream row.
     pub(crate) fn probe_index_buffer(&self) -> &GpuBuffer {
         &self.probe_index_buffer
+    }
+
+    /// Every volume's surface by plane, in slot order.
+    pub(in crate::render) fn planes(&self) -> &[FluidSurfacePlane] {
+        &self.planes
+    }
+
+    /// Whether draw slot `slot` draws this frame.
+    pub(in crate::render) fn draws_slot(&self, slot: u32) -> bool {
+        self.slots.draws_slot(slot)
     }
 
     /// Whether any face is bound to a reflection probe: fixed at install,
@@ -227,6 +240,7 @@ impl FluidLevelLayout {
             params_bind_group,
             reflection_probe_bind_group,
             volumes: mesh.volumes,
+            planes: mesh.planes,
             slots,
             planar_parts,
             planar_candidate: planar_routing::has_candidate_plane(volumes, reflection_probes),

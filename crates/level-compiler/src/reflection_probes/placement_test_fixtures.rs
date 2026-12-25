@@ -104,6 +104,8 @@ pub(crate) struct PlacementFixture {
     /// `MapData::brush_volumes`, and each face's brush in that list.
     pub brushes: Vec<BrushVolume>,
     pub face_brushes: Vec<Option<u32>>,
+    /// Which of `brushes` are see-through: none, until a test flips one.
+    pub see_through_brushes: Vec<bool>,
     /// `MapData::brush_capture_override`, index-aligned with `brushes`.
     pub capture_override: Vec<ReflectionCapture>,
 }
@@ -137,6 +139,7 @@ impl PlacementFixture {
             exterior,
             environment,
             authored: map.reflection_volumes,
+            see_through_brushes: vec![false; map.brush_volumes.len()],
             brushes: map.brush_volumes,
             face_brushes,
             capture_override: map.brush_capture_override,

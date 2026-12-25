@@ -17,7 +17,7 @@ mkdir -p "$1"
 out=${1:A}
 shift
 entries=("$@")
-(( ${#entries} )) || entries=(fs_pixel fs_smooth fs_pixel_flat fs_smooth_flat fs_pixel_plain fs_smooth_plain)
+(( ${#entries} )) || entries=(fs_pixel fs_smooth fs_pixel_flat fs_smooth_flat fs_pixel_plain fs_smooth_plain fs_pixel_cut fs_smooth_cut)
 
 (cd "$root" && POSTRETRO_REGISTER_SCREEN_OUT="$out" nice cargo test -j 6 -p postretro-renderer --lib -- --ignored --exact \
     render::glossy_floor::register_screen_test::glossy_floor_march_msl_capture_for_the_register_screen \

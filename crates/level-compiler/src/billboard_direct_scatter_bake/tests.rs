@@ -89,6 +89,7 @@ fn cube_geometry() -> GeometryResult {
             index_count: 3,
         }],
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     }
 }
 
@@ -449,6 +450,7 @@ fn triangle_geometry(triangles: &[[[f32; 3]; 3]]) -> GeometryResult {
             })
             .collect(),
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     }
 }
 

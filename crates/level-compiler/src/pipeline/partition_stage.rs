@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use super::{StageId, begin_stage, finish_stage, runtime_cells, stage_units};
 use crate::reporter::{Reporter, Timings, UnitKind, WallSpan};
+use crate::surface_classes::SurfaceClasses;
 use crate::{leaks, map_data, partition};
 
 /// Resolve an open-edge sample to its assembly provenance, when the source
@@ -41,13 +42,19 @@ pub(crate) fn watertight_open_edge_provenance(
 }
 
 /// The Partitioning stage: the occluder-tier partition, its exterior flood,
-/// and the world faces per (side, pre-collapse pocket). Every face reader
+/// and the world faces per (side, pre-collapse pocket), `see_through`
+/// flagging the brushes that seal nothing. Every face reader
 /// (area-light exposure, the watertightness check, the runtime cells,
 /// geometry and the leaf face counts) reads these faces, after the flood.
 /// The leak test runs on the same flood's portals: each leaking point entity
-/// warns, and `fail_on_leak` fails the build on one.
+/// warns, naming by `surface_classes` any see-through brush its way out
+/// crosses, and `fail_on_leak` fails the build on one. A map whose every brush
+/// is see-through has no solid to build cells from, so it stops here, its leaks
+/// told.
 pub(super) fn run_partitioning(
     map_data: &map_data::MapData,
+    see_through: &[bool],
+    surface_classes: &SurfaceClasses,
     verbose: bool,
     fail_on_leak: bool,
     reporter: &Arc<dyn Reporter>,
@@ -57,6 +64,7 @@ pub(super) fn run_partitioning(
     let cell_pitch_m = partition::resolve_cell_pitch(map_data.cell_grid_pitch_m)?;
     let partition = runtime_cells::partition_with_occluders(
         &map_data.brush_volumes,
+        see_through,
         &map_data.kinematic_movers,
         cell_pitch_m,
     )?
@@ -76,11 +84,25 @@ pub(super) fn run_partitioning(
         &partition.result.tree,
         &partition.void_reach,
         &map_data.brush_volumes,
+        see_through,
         map_data.leak_seeds.iter().map(|seed| seed.point),
     );
-    leaks::warn_leaks(&leaks, &map_data.leak_seeds);
+    let brush_name = |brush: usize| {
+        let label = &map_data.brush_source_labels[brush];
+        match surface_classes.see_through_texture(&map_data.brush_volumes[brush]) {
+            Some(texture) => format!("{label} ('{texture}')"),
+            None => label.clone(),
+        }
+    };
+    leaks::warn_leaks(&leaks, &map_data.leak_seeds, &brush_name);
     if fail_on_leak {
-        leaks::fail_on_leak(&leaks, &map_data.leak_seeds)?;
+        leaks::fail_on_leak(&leaks, &map_data.leak_seeds, &brush_name)?;
+    }
+    if !see_through.is_empty() && see_through.iter().all(|&brush| brush) {
+        anyhow::bail!(
+            "every world brush is see-through, and a see-through brush seals nothing, so the map \
+             has no solid to build: close it with opaque brushes"
+        );
     }
     Ok(partition)
 }

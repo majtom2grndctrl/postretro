@@ -414,7 +414,7 @@ Water-surface briefs outside a numbered epic.
 
 Fences, grates and glass, outside a numbered epic.
 
-- [ ] **See-through surfaces** — a brush or mover whose texture has alpha holes is a fence: players walk on it, and see and shoot through it. A texture marked translucent is glass: seen through, lit and shot-proof. A height map gives holes and cracks visible inner walls. Builds after Epic 16's combat allegiance. Ready: `ready/see-through-surfaces/`.
+- [ ] **See-through surfaces** — a brush or mover whose texture has alpha holes is a fence: players walk on it, and see and shoot through it. A texture marked translucent is glass: seen through, lit and shot-proof. A height map gives holes and cracks visible inner walls. First stride, everything but movers, landed 2026-12-24; movers are next. In progress: `in-progress/see-through-surfaces/`.
 - [ ] **Shadows through cutouts** — a fence casts a shadow with its holes in it, baked and dynamic. Until then a fence casts none. Not yet drafted.
 - [ ] **Probe reflections on glass** — glass reflects the room from the baked reflection probes. Not yet drafted.
 

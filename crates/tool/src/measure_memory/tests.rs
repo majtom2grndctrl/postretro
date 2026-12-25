@@ -141,6 +141,10 @@ fn a_missing_level_stops_before_launch_naming_it() {
         error.contains("did you mean content/game/maps/door.prl"),
         "{error}"
     );
+    assert!(
+        error.contains("such as content/game/maps/<name>.prl"),
+        "{error}"
+    );
 }
 
 #[test]

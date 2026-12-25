@@ -1,6 +1,5 @@
 // Static overlap query, its mapper-facing report, and the per-level-load state the
-// tick overlap check keeps: which texture each triangle carries, the warn-once
-// latch and the check's CPU timer.
+// tick overlap check keeps: the warn-once latch and the check's CPU timer.
 // See: context/lib/movement.md §1 · context/lib/entity_model.md §7
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -10,8 +9,6 @@ use glam::Vec3;
 use parry3d::math::Pose;
 use parry3d::query::intersection_test;
 use parry3d::shape::{Capsule as ParryCapsule, Shape, Triangle};
-
-use postretro_level_loader::LevelWorld;
 
 use super::{CollisionCapsule, CollisionWorld, OVERLAP_TOLERANCE, capsule_triangle};
 
@@ -41,74 +38,6 @@ impl StaticOverlap {
     pub fn map_position(&self) -> Vec3 {
         let p = self.position;
         Vec3::new(-p.z, -p.x, p.y) / MAP_UNIT_METRES
-    }
-}
-
-/// Texture per collision triangle, from the level's BVH leaves (each face has
-/// one leaf with its index range, and its bucket id is the texture index).
-#[derive(Debug, Default)]
-pub(super) struct SurfaceTable {
-    triangle_textures: Vec<u16>,
-    texture_names: Vec<String>,
-}
-
-const NO_TEXTURE: u16 = u16::MAX;
-
-/// What [`SurfaceTable`] reads from one BVH leaf.
-struct LeafSurface {
-    texture: u32,
-    index_offset: u32,
-    index_count: u32,
-}
-
-impl SurfaceTable {
-    pub(super) fn from_level(world: &LevelWorld) -> Self {
-        let leaves = world.bvh.leaves.iter().map(|leaf| LeafSurface {
-            texture: leaf.material_bucket_id,
-            index_offset: leaf.index_offset,
-            index_count: leaf.index_count,
-        });
-        Self::from_leaves(world.indices.len() / 3, leaves, world.texture_names.clone())
-    }
-
-    /// A leaf naming a texture outside `texture_names`, or indices past the
-    /// mesh, leaves its triangles untextured rather than failing the load.
-    fn from_leaves(
-        triangle_count: usize,
-        leaves: impl IntoIterator<Item = LeafSurface>,
-        texture_names: Vec<String>,
-    ) -> Self {
-        let mut triangle_textures = vec![NO_TEXTURE; triangle_count];
-        for leaf in leaves {
-            let texture = u16::try_from(leaf.texture)
-                .ok()
-                .filter(|&index| usize::from(index) < texture_names.len())
-                .unwrap_or(NO_TEXTURE);
-            let first = (leaf.index_offset / 3) as usize;
-            let last = (leaf.index_offset.saturating_add(leaf.index_count) / 3) as usize;
-            if let Some(range) = triangle_textures.get_mut(first..last.min(triangle_count)) {
-                range.fill(texture);
-            }
-        }
-        Self {
-            triangle_textures,
-            texture_names,
-        }
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub(super) fn for_test(triangle_textures: Vec<u16>, texture_names: Vec<String>) -> Self {
-        Self {
-            triangle_textures,
-            texture_names,
-        }
-    }
-
-    fn texture_of(&self, triangle: u32) -> Option<u16> {
-        self.triangle_textures
-            .get(triangle as usize)
-            .copied()
-            .filter(|&texture| texture != NO_TEXTURE)
     }
 }
 
@@ -232,38 +161,5 @@ pub(super) fn triangle_depth(pose: &Pose, shape: &ParryCapsule, triangle: &Trian
     match capsule_triangle::contact(&pose.inverse(), shape, triangle) {
         Some(contact) => (-contact.dist).max(0.0),
         None => shape.radius,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn leaf(texture: u32, first_triangle: u32, triangles: u32) -> LeafSurface {
-        LeafSurface {
-            texture,
-            index_offset: first_triangle * 3,
-            index_count: triangles * 3,
-        }
-    }
-
-    #[test]
-    fn each_leaf_textures_its_own_triangle_range() {
-        let names = vec![
-            String::from("metal/floor_grate"),
-            String::from("concrete/wall"),
-        ];
-        let table = SurfaceTable::from_leaves(5, [leaf(1, 0, 2), leaf(0, 2, 2)], names);
-        let textures: Vec<_> = (0..5).map(|triangle| table.texture_of(triangle)).collect();
-        assert_eq!(textures, [Some(1), Some(1), Some(0), Some(0), None]);
-    }
-
-    #[test]
-    fn a_leaf_past_the_names_or_the_mesh_leaves_its_triangles_untextured() {
-        let names = vec![String::from("metal/floor_grate")];
-        // Texture 3 has no name; the second leaf runs past the mesh's end.
-        let table = SurfaceTable::from_leaves(3, [leaf(3, 0, 1), leaf(0, 2, 4)], names);
-        let textures: Vec<_> = (0..4).map(|triangle| table.texture_of(triangle)).collect();
-        assert_eq!(textures, [None, None, Some(0), None]);
     }
 }

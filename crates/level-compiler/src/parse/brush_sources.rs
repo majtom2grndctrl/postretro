@@ -7,29 +7,39 @@ use shambler::GeoMap;
 use shambler::brush::BrushId;
 
 use crate::format::quake_map;
-use crate::map_data::{BrushVolume, EntityInfo};
+use crate::map_data::{BrushSource, BrushVolume, EntityInfo};
 
-/// One label per retained hull: its entity's position in the file and
-/// classname, and its position among that entity's brushes, as TrenchBroom
-/// numbers them. Read by the Build Summary's cost lines, which name the
-/// source brush an edit changed.
-pub(super) fn brush_source_labels(
+/// One source per retained hull: its entity's position in the file and its
+/// position among that entity's brushes, as TrenchBroom numbers them.
+pub(super) fn brush_sources(
     geo_map: &GeoMap,
     retained_hulls: &[(BrushId, BrushVolume)],
-    entities: &[EntityInfo],
-) -> Vec<String> {
-    let mut source: HashMap<BrushId, (usize, usize)> = HashMap::new();
-    for (entity_index, entity_id) in geo_map.entities.iter().enumerate() {
+) -> Vec<Option<BrushSource>> {
+    let mut source: HashMap<BrushId, BrushSource> = HashMap::new();
+    for (entity, entity_id) in geo_map.entities.iter().enumerate() {
         if let Some(brushes) = geo_map.entity_brushes.get(entity_id) {
-            for (brush_index, brush_id) in brushes.iter().enumerate() {
-                source.insert(*brush_id, (entity_index, brush_index));
+            for (brush, brush_id) in brushes.iter().enumerate() {
+                source.insert(*brush_id, BrushSource { entity, brush });
             }
         }
     }
     retained_hulls
         .iter()
-        .map(|(brush_id, _)| match source.get(brush_id) {
-            Some(&(entity, brush)) => {
+        .map(|(brush_id, _)| source.get(brush_id).copied())
+        .collect()
+}
+
+/// One label per source, naming its entity's classname too. Read by the Build
+/// Summary's cost lines, which name the source brush an edit changed, and by
+/// the leak warning, which names the see-through brush a leak goes through.
+pub(super) fn brush_source_labels(
+    sources: &[Option<BrushSource>],
+    entities: &[EntityInfo],
+) -> Vec<String> {
+    sources
+        .iter()
+        .map(|source| match *source {
+            Some(BrushSource { entity, brush }) => {
                 let classname = entities
                     .get(entity)
                     .map_or("unknown", |info| info.classname.as_str());

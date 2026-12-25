@@ -1,12 +1,12 @@
 #!/bin/zsh
 # Register screen for the world forward pipelines: capture wgpu's MSL for the
 # one-output form and the static-diffuse forms (D_static, and the glossy floor
-# layer's highlight-free colour), compile each named fragment entry for the
+# layer's highlight-free colour) and the glass form, compile each named fragment entry for the
 # discrete GPU, print its registers.
 #
 # usage: tools/metal_register_screen/screen_forward.sh <out dir> [fragment entry...]
 #        (default entries: fs_main fs_main_static_diffuse fs_main_highlight_free
-#         fs_main_static_diffuse_highlight_free)
+#         fs_main_static_diffuse_highlight_free fs_glass)
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
@@ -19,7 +19,7 @@ mkdir -p "$1"
 out=${1:A}
 shift
 entries=("$@")
-(( ${#entries} )) || entries=(fs_main fs_main_static_diffuse fs_main_highlight_free fs_main_static_diffuse_highlight_free)
+(( ${#entries} )) || entries=(fs_main fs_main_static_diffuse fs_main_highlight_free fs_main_static_diffuse_highlight_free fs_glass)
 
 (cd "$root" && POSTRETRO_REGISTER_SCREEN_OUT="$out" nice cargo test -j 6 -p postretro-renderer --lib -- --ignored --exact \
     render::kinematic_register_screen_capture::forward_pipeline_msl_capture_for_the_register_screen \

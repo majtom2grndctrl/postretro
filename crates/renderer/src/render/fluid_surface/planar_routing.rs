@@ -122,6 +122,10 @@ pub(super) struct PlanarRouting {
     app_candidate: Option<bool>,
     #[cfg(test)]
     layer_builds: u32,
+    /// The reflection passes' draws since tests last took them, by pass and
+    /// index range.
+    #[cfg(test)]
+    reflection_draws: std::cell::RefCell<Vec<(&'static str, std::ops::Range<u32>)>>,
 }
 
 /// A level set's planar layer and the group 5 over it, held by the set
@@ -372,6 +376,11 @@ impl FluidSurfacePass {
         element: u32,
         route: Option<f32>,
     ) {
+        #[cfg(test)]
+        self.planar.reflection_draws.borrow_mut().push((
+            "screen-space",
+            range.index_start..range.index_start + range.index_count,
+        ));
         let Some(height) = route else {
             pass.draw_indexed(
                 range.index_start..range.index_start + range.index_count,
@@ -417,9 +426,7 @@ impl FluidSurfacePass {
             .material_ranges
             .iter()
             .any(|range| {
-                parts_of(installed, range)
-                    .iter()
-                    .any(|part| !same_plane(part.height, Some(height)))
+                parts_of(installed, range).any(|part| !same_plane(part.height, Some(height)))
             })
     }
 
@@ -443,7 +450,6 @@ impl FluidSurfacePass {
                         .iter()
                         .any(|range| {
                             parts_of(installed, range)
-                                .iter()
                                 .any(|part| same_plane(part.height, Some(height)))
                         })
                 })
@@ -490,6 +496,15 @@ impl FluidSurfacePass {
                 for part in parts_of(installed, range) {
                     if same_plane(part.height, Some(height)) {
                         pass.draw_indexed(part.start..part.start + part.count, 0, 0..1);
+                        #[cfg(test)]
+                        self.planar.reflection_draws.borrow_mut().push((
+                            if materials.is_some() {
+                                "planar resolve"
+                            } else {
+                                "planar mask"
+                            },
+                            part.start..part.start + part.count,
+                        ));
                     }
                 }
             }
@@ -513,19 +528,44 @@ impl FluidSurfacePass {
     pub(crate) fn planar_layer_builds(&self) -> u32 {
         self.planar.layer_builds
     }
+
+    /// The reflection passes' draws since the last call, in record order. A
+    /// screen-space entry is the whole range offered, before any routing.
+    #[cfg(test)]
+    pub(crate) fn take_reflection_draws(&self) -> Vec<(&'static str, std::ops::Range<u32>)> {
+        self.planar.reflection_draws.take()
+    }
 }
 
-/// The runs of `range`, in index order: runs never cross a range, so they are
-/// a contiguous slice of the installed runs.
+/// The runs of `range`, in index order, each cut to it. Runs never cross a
+/// volume's material range, but one plane's share of that range can start or
+/// end inside a run.
 fn parts_of<'a>(
     installed: &'a InstalledFluidSurfaces,
     range: &FluidMaterialRange,
-) -> &'a [PlanarIndexRange] {
-    let parts = &installed.planar_parts;
-    let end = range.index_start + range.index_count;
-    let first = parts.partition_point(|part| part.start < range.index_start);
-    let last = parts.partition_point(|part| part.start < end);
-    &parts[first..last.max(first)]
+) -> impl Iterator<Item = PlanarIndexRange> + use<'a> {
+    let start = range.index_start;
+    let end = start + range.index_count;
+    cut_parts(&installed.planar_parts, start..end)
+}
+
+/// [`parts_of`] over the installed runs: ascending, none overlapping.
+fn cut_parts(
+    parts: &[PlanarIndexRange],
+    range: std::ops::Range<u32>,
+) -> impl Iterator<Item = PlanarIndexRange> + '_ {
+    let first = parts.partition_point(|part| part.start + part.count <= range.start);
+    parts[first..]
+        .iter()
+        .take_while(move |part| part.start.max(range.start) < range.end)
+        .map(move |part| {
+            let start = part.start.max(range.start);
+            PlanarIndexRange {
+                start,
+                count: (part.start + part.count).min(range.end) - start,
+                ..*part
+            }
+        })
 }
 
 #[cfg(test)]

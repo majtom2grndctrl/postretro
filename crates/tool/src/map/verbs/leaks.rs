@@ -1,6 +1,7 @@
 //! `leaks`: run `prl-build`'s leak-only mode on one map and report each seed
-//! the outside reaches, by descriptor or point, with its regions and its
-//! path out; `--pointfile` writes the first path for TrenchBroom.
+//! the outside reaches, by descriptor or point, with its regions, its path
+//! out and the see-through brushes on it; `--pointfile` writes the first
+//! path for TrenchBroom.
 //!
 //! See: context/lib/build_pipeline.md §Read surface
 
@@ -37,6 +38,15 @@ struct Leak {
     /// The seed lies outside the map's brush bounds, so it has no path.
     outside: bool,
     path: Vec<DVec3>,
+    /// The see-through brushes the way out crosses, nearest the seed first.
+    see_through: Vec<SeeThroughBrush>,
+}
+
+/// A brush that closes nothing, by view index, and the texture that makes it
+/// see-through.
+struct SeeThroughBrush {
+    brush: usize,
+    texture: String,
 }
 
 pub(super) fn leaks(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
@@ -125,11 +135,13 @@ pub(super) fn leaks(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
             .as_array()
             .map(|points| points.iter().filter_map(point_of).collect())
             .unwrap_or_default();
+        let see_through = see_through_brushes(&index, record).map_err(failure)?;
         leaks.push(Leak {
             seed,
             at,
             outside: outcome == "outside",
             path,
+            see_through,
         });
     }
     if tested == 0 {
@@ -251,6 +263,33 @@ fn entity_seed(index: &Index<'_>, entity: u64, record: &Value) -> Result<Seed, F
         .ok_or_else(|| Failure::Input(malformed(&format!("no entity {entity} of its class"))))
 }
 
+/// The see-through brushes a record lists, none when it has no such list.
+/// Both programs number brushes in file order within their entity, so one the
+/// map does not hold is a compiler from another SDK.
+fn see_through_brushes(index: &Index<'_>, record: &Value) -> Result<Vec<SeeThroughBrush>, Failure> {
+    let Some(listed) = record["see_through"].as_array() else {
+        return Ok(Vec::new());
+    };
+    listed
+        .iter()
+        .map(|entry| {
+            let brush = index.view.brushes.iter().position(|brush| {
+                let (entity, within) = brush.source;
+                entry["entity"] == entity as u64 && entry["brush"] == within as u64
+            });
+            match (brush, entry["texture"].as_str()) {
+                (Some(brush), Some(texture)) => Ok(SeeThroughBrush {
+                    brush,
+                    texture: texture.to_string(),
+                }),
+                _ => Err(Failure::Input(malformed(&format!(
+                    "no see-through brush {entry}"
+                )))),
+            }
+        })
+        .collect()
+}
+
 /// How a record names its seed: `seed`, the entity's descriptor, or `from`,
 /// the point.
 fn seed_fields(index: &Index<'_>, seed: &Seed) -> Fields {
@@ -286,6 +325,18 @@ fn leak_json(index: &Index<'_>, leak: &Leak) -> Json {
         "path",
         Json::Array(leak.path.iter().map(|&point| Json::point(point)).collect()),
     );
+    if !leak.see_through.is_empty() {
+        let brushes = leak.see_through.iter().map(|crossed| {
+            Fields::new()
+                .with(
+                    "brush",
+                    Json::descriptor(index.descriptor(ObjectId::Brush(crossed.brush))),
+                )
+                .with("texture", crossed.texture.as_str())
+                .build()
+        });
+        fields.push("see_through", Json::Array(brushes.collect()));
+    }
     fields.build()
 }
 
@@ -304,7 +355,7 @@ fn write_pointfile(map: &Path, leaks: &[Leak], notes: &mut Vec<String>) -> Optio
         };
         if !leaks.is_empty() {
             notes.push(format!(
-                "no leak has a path to write: each leaking seed lies in the void or at its edge{kept}"
+                "no leak has a path to write: each leaking seed lies in the void or at its edge, or no brush of the map is solid{kept}"
             ));
         } else if !kept.is_empty() {
             notes.push(format!("no leak has a path to write{kept}"));

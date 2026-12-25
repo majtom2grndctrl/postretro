@@ -9,7 +9,10 @@ use postretro_level_format::lightmap::LIGHTMAP_POOL_LAYER_EDGE;
 use crate::buried_lights::BuriedLights;
 use crate::geometry::GeometryResult;
 use crate::light_namespaces::StaticBakedLights;
+use crate::materials_toml::MaterialsToml;
 use crate::pipeline::runtime_cells;
+use crate::surface_classes::SurfaceClasses;
+use crate::texture_mips::TextureIndex;
 
 /// The two geometries the bake tracers trace, built by the pipeline's own
 /// stage functions in its order: the pre-cut set (SH, delta and direct SH,
@@ -42,8 +45,16 @@ pub(crate) fn map_geometries(map: &str) -> MapGeometries {
     let mut map_data = crate::parse::parse_map_file(&args.input, args.format).expect("map parses");
     let pitch_m = crate::partition::resolve_cell_pitch(map_data.cell_grid_pitch_m)
         .expect("cell-grid pitch resolves");
+    let surface_classes = SurfaceClasses::of_map(
+        &map_data,
+        &TextureIndex::of_root(&crate::resolve_texture_root(&args.input)),
+        &MaterialsToml::load(&crate::content_root_for_map(&args.input)),
+        None,
+    );
+    let see_through = surface_classes.see_through_brushes(&map_data.brush_volumes);
     let partition = runtime_cells::partition_with_occluders(
         &map_data.brush_volumes,
+        &see_through,
         &map_data.kinematic_movers,
         pitch_m,
     )
@@ -80,6 +91,7 @@ pub(crate) fn map_geometries(map: &str) -> MapGeometries {
         &runtime.cells.tree,
         &runtime.cells.exterior_cells,
     );
+    post_cut.flag_see_through_faces(&pre_cut_brushes, &see_through);
     let pre_cut = post_cut.clone();
     let config = crate::lightmap_config(&args, map_data.lightmap_density);
     let cut = crate::lightmap_bake::plan_cut_charts(

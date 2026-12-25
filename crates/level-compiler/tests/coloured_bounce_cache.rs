@@ -25,18 +25,20 @@ const LABEL: &str = "room";
 /// room. Coloured bounce added none; the SH base's patch layers and gathered
 /// volume have since replaced its grouped entries, the colour-blind direct
 /// delta bakes (ids 41 and 45) gained per-light memos, id 35 its section
-/// memo, the SH analysis span its memo, and reflection capture a placement
-/// memo. The cell residency set is absent: the room is one cell with no
-/// portals, so that stage omits id 51 before it reads or writes the cache.
+/// memo, the SH analysis span its memo, reflection capture a placement memo,
+/// and the class pass its diffuse alphas. The cell residency set is absent:
+/// the room is one cell with no portals, so that stage omits id 51 before it
+/// reads or writes the cache.
 /// Entry kinds without a line of their own are counted by
 /// [`summarised_writes`].
-const CACHED_STAGES: [&str; 19] = [
+const CACHED_STAGES: [&str; 20] = [
     "animated_billboard_direct_scatter",
     "animated_direct_sh_delta_light",
     "animated_lm_weight_maps",
     "billboard_direct_scatter",
     "cell_visibility",
     "chunk_light_list",
+    "diffuse_alpha",
     "direct_sh_delta_light",
     "direct_sh_section",
     "direct_sh_volume",
@@ -697,7 +699,7 @@ fn budget_and_invalid_animation_fail_before_corrupt_world_texture_is_read() {
     );
     assert!(
         !log.contains(TEXTURE_VALIDATION_START),
-        "a refusing gate must precede texture-root reads: {log}"
+        "a refusing gate must precede texture-root validation: {log}"
     );
     assert!(
         !log.contains("decoding PNG"),

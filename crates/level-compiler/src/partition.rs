@@ -21,8 +21,8 @@ pub use brush_bsp::{
     FREE_END_MIN_OPEN_PROBES, FREE_END_PROBE_DEPTHS_M, FREE_END_PROBE_FRACTIONS,
     FREE_END_PROBE_OFFSET_M, GRID_FIRST_MIN_OPEN_SLICE_FRACTION, GRID_FIRST_MIN_WIDTH_PITCHES,
     OccluderTier, RegionKey, SHADOW_PRISM_LENGTH_FACTOR, ShadowPrism, TierLeaf, TierRegions,
-    TierRole, build_bsp_from_brushes, build_bsp_with_occluder_tier, resolve_cell_pitch,
-    shadow_prisms,
+    TierRole, build_bsp_from_brushes, build_bsp_from_solid_brushes, build_bsp_with_occluder_tier,
+    resolve_cell_pitch, shadow_prisms,
 };
 pub use bsp::find_leaf_for_point;
 pub use cell_hull::{CellHull, HullPiece};
@@ -60,7 +60,8 @@ pub fn partition(brush_volumes: &[BrushVolume]) -> Result<PartitionResult> {
 }
 
 /// Partition world brushes into a two-tier BSP tree: `roles[i]` says how
-/// brush `i` splits inside the occluder tier, each of `prisms` splits the
+/// brush `i` splits inside the occluder tier, or that it is see-through and
+/// outside the tree, each of `prisms` splits the
 /// tier regions it overlaps on its free end planes, each of `doors` splits the
 /// tier leaf holding its doorway, and `cap` divides tier leaves wider than
 /// the cell-size cap, with the cell pitch also ranking its grid line ahead of

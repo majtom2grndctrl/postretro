@@ -179,14 +179,10 @@ fn write_state_slot_json_validates_every_option_slot() {
     assert!(write_state_slot_json(&ctx, CROUCH_MODE_SLOT, &json!("invalid")).is_err());
     assert!(write_state_slot_json(&ctx, SHADOW_QUALITY_SLOT, &json!("ultra")).is_err());
     assert!(write_state_slot_json(&ctx, FOG_QUALITY_SLOT, &json!("ultra")).is_err());
-    // The slot vocabulary is strictly off/on. The retired `low`/`high`
-    // names are accepted only when reading a persisted TOML file (serde
-    // aliases on `SurfaceDepthQuality::On`), never through the slot layer
-    // — so both must still be rejected here, alongside a genuinely bogus
-    // value.
-    assert!(write_state_slot_json(&ctx, SURFACE_DEPTH_QUALITY_SLOT, &json!("high")).is_err());
+    // The retired level names load from a settings file alone.
     assert!(write_state_slot_json(&ctx, SURFACE_DEPTH_QUALITY_SLOT, &json!("low")).is_err());
-    assert!(write_state_slot_json(&ctx, SURFACE_DEPTH_QUALITY_SLOT, &json!("medium")).is_err());
+    assert!(write_state_slot_json(&ctx, SURFACE_DEPTH_QUALITY_SLOT, &json!("high")).is_err());
+    assert!(write_state_slot_json(&ctx, SURFACE_DEPTH_QUALITY_SLOT, &json!(2.5)).is_err());
     // The dropped probes tier is no tier.
     assert!(write_state_slot_json(&ctx, REFLECTION_QUALITY_SLOT, &json!("probes")).is_err());
     // The player owns cost, never style: a style name is no tier.
@@ -312,35 +308,26 @@ fn every_remaining_option_slot_updates_its_matching_field() {
         "untouched slots keep their value",
     );
 
-    write(&ctx, SURFACE_DEPTH_QUALITY_SLOT, json!("off"));
-    let effects = bridge.update(
-        0.0,
-        &mut ctx.slot_table.borrow_mut(),
-        &mut options,
-        &mut input,
-        None,
-    );
-    assert_eq!(options.surface_depth_quality, SurfaceDepthQuality::Off);
-    assert_eq!(
-        effects.surface_depth_quality,
-        Some(SurfaceDepthQuality::Off),
-        "the state must be reported so the app can apply it live",
-    );
-    assert_eq!(effects.fog_quality, None);
+    // Both Surface Depth states report so the app can apply them live; the
+    // default (On) comes last, so each write is a change.
+    for (value, quality) in [
+        ("off", SurfaceDepthQuality::Off),
+        ("on", SurfaceDepthQuality::On),
+    ] {
+        write(&ctx, SURFACE_DEPTH_QUALITY_SLOT, json!(value));
+        let effects = bridge.update(
+            0.0,
+            &mut ctx.slot_table.borrow_mut(),
+            &mut options,
+            &mut input,
+            None,
+        );
+        assert_eq!(options.surface_depth_quality, quality);
+        assert_eq!(effects.surface_depth_quality, Some(quality), "`{value}`");
+        assert_eq!(effects.fog_quality, None);
+        assert_eq!(effects.render_resolution, None);
+    }
     assert_eq!(options.fog_quality, FogQuality::High);
-
-    // Turning it back on reports too: the live path is two-way.
-    write(&ctx, SURFACE_DEPTH_QUALITY_SLOT, json!("on"));
-    let effects = bridge.update(
-        0.0,
-        &mut ctx.slot_table.borrow_mut(),
-        &mut options,
-        &mut input,
-        None,
-    );
-    assert_eq!(options.surface_depth_quality, SurfaceDepthQuality::On);
-    assert_eq!(effects.surface_depth_quality, Some(SurfaceDepthQuality::On));
-    assert_eq!(effects.render_resolution, None);
     assert_eq!(options.render_resolution, RenderResolution::Auto);
 
     write(&ctx, RENDER_RESOLUTION_SLOT, json!("half"));

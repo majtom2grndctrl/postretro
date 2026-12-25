@@ -52,6 +52,7 @@ fn cube_geometry() -> GeometryResult {
             index_count: 3,
         }],
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     }
 }
 
@@ -65,6 +66,7 @@ fn empty_geometry() -> GeometryResult {
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges: Vec::new(),
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     }
 }
 
@@ -326,6 +328,7 @@ fn occluded_floor_geometry() -> GeometryResult {
             })
             .collect(),
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     }
 }
 

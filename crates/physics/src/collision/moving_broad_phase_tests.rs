@@ -110,8 +110,9 @@ fn assert_all_queries_match(
         cast_capsule_combined_with::<false>(world, movers, poses, pos, &capsule, dir, max_toi);
     prop_assert_eq!(culled, full, "capsule cast {:?} {:?} {}", pos, dir, max_toi);
 
-    let culled_ray = cast_ray_combined_with::<true>(world, movers, poses, pos, dir, max_toi);
-    let full_ray = cast_ray_combined_with::<false>(world, movers, poses, pos, dir, max_toi);
+    let rule = StopRule::EveryClass;
+    let culled_ray = cast_ray_combined_with::<true>(world, movers, poses, pos, dir, max_toi, rule);
+    let full_ray = cast_ray_combined_with::<false>(world, movers, poses, pos, dir, max_toi, rule);
     prop_assert_eq!(culled_ray, full_ray, "ray {:?} {:?} {}", pos, dir, max_toi);
 
     let culled_pen = deepest_mover_penetration_with::<true>(movers, poses, pos, &capsule);
@@ -521,7 +522,9 @@ fn unbounded_finite_queries_fall_through_instead_of_overflowing() {
             max_toi,
         };
         assert_all_queries_match(&world, &movers, &poses, &query).unwrap();
-        let ray = cast_ray_combined_with::<true>(&world, &movers, &poses, far, Vec3::X, max_toi);
+        let rule = StopRule::EveryClass;
+        let ray =
+            cast_ray_combined_with::<true>(&world, &movers, &poses, far, Vec3::X, max_toi, rule);
         assert_eq!(ray.map(|hit| hit.source), Some(CollisionSource::Mover(1)));
     }
 }
@@ -670,13 +673,25 @@ fn mover_query_cost() {
     });
     time("ray, 12 far, exhaustive", &|| {
         black_box(cast_ray_combined_with::<false>(
-            &world, &movers, &poses, pos, dir, 2.0,
+            &world,
+            &movers,
+            &poses,
+            pos,
+            dir,
+            2.0,
+            StopRule::EveryClass,
         ))
         .is_some()
     });
     time("ray, 12 far, culled", &|| {
         black_box(cast_ray_combined_with::<true>(
-            &world, &movers, &poses, pos, dir, 2.0,
+            &world,
+            &movers,
+            &poses,
+            pos,
+            dir,
+            2.0,
+            StopRule::EveryClass,
         ))
         .is_some()
     });

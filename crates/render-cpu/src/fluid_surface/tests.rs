@@ -1915,6 +1915,20 @@ fn slots_pair_each_frame_draw_with_its_shader_variant_in_draw_order() {
             (1, FluidShaderVariant::ReflectionFree),
         ]
     );
+    // The sorted stage draws a plane at a time, so it asks slot by slot.
+    for &(slot, variant) in &variants {
+        assert!(slots.draws_slot(slot));
+        assert_eq!(
+            slots.slot_variant(slot, all, FluidReflectionQuality::High),
+            variant
+        );
+    }
+    slots.set_draws(&[draw(1, unbound)]);
+    assert_eq!(
+        [0, 1, 2].map(|slot| slots.draws_slot(slot)),
+        [false, true, false]
+    );
+    slots.set_draws(&[draw(2, unbound), draw(0, reflecting), draw(1, unbound)]);
     for quality in FluidReflectionQuality::ALL {
         assert!(
             slots

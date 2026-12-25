@@ -381,6 +381,7 @@ impl CaptureFixture {
     pub(super) fn brushes(&self) -> CaptureBrushes<'_> {
         CaptureBrushes {
             volumes: &self.world.brushes,
+            see_through: &self.world.see_through_brushes,
             face_brushes: &self.world.face_brushes,
             faces: &self.brush_faces,
             ids: &self.brush_ids,
@@ -402,6 +403,7 @@ impl CaptureFixture {
             environment_volumes: &Digested::new(&world.environment),
             reflection_volumes: &world.authored,
             brush_volumes: &world.brushes,
+            see_through_brushes: &world.see_through_brushes,
             face_brushes: &world.face_brushes,
             capture_override: &world.capture_override,
             tree: &world.tree,
@@ -415,6 +417,7 @@ impl CaptureFixture {
             alpha_lights: &self.alpha_lights,
             chunk_light_list: &self.chunk_list,
             texture_keys: &self.keys,
+            surface_classes: &postretro_level_format::surface_class::SurfaceClassSection::default(),
             emissive_textures: &[],
             emissive_volumes: &[],
             area_glow: None,

@@ -153,9 +153,10 @@ fn assert_before_lightmap_work(log: &str) {
     }
 }
 
-/// Markers of the work an SH gate refusal must precede: texture reads (the
-/// colour-space validation and the material stage), the static emitter
-/// tests, and the SH base bake's patch shading and rays.
+/// Markers of the work an SH gate refusal must precede: the colour-space
+/// validation and the material stage's texture bakes (the class pass reads
+/// diffuses earlier and bakes none), the static emitter tests, and the SH
+/// base bake's patch shading and rays.
 fn assert_before_sh_work(log: &str) {
     for marker in [
         "Texture color-space validation...",
@@ -224,7 +225,7 @@ fn sh_gates_cheaper_first(log: &str) -> (ShGate, ShGate) {
 
 // The SH base gate admits at its own logged
 // prediction and refuses one byte under it by name, before any texture
-// read, emitter test, patch shading or SH ray, cold and warm. Both SH gates
+// bake, emitter test, patch shading or SH ray, cold and warm. Both SH gates
 // predict first and check cheapest first, whichever that is: a budget
 // between them refuses by the one it fails, and a budget under both by the
 // cheaper one.

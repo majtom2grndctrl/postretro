@@ -17,6 +17,8 @@ use prl_build_support::{REACH_VERIFY_ENV, prl_build};
 
 const SUMMARY_LABELS: &[&str] = &[
     "Parsing",
+    "Surface Classes",
+    "  materials.toml",
     "Partitioning",
     "DataScript",
     "Light Setup",
@@ -30,7 +32,6 @@ const SUMMARY_LABELS: &[&str] = &[
     "SH Gates",
     "TexValidation",
     "Materials",
-    "  materials.toml",
     "SH Bake",
     "SH Cost Accounting",
     "Delta SH Bake",

@@ -12,6 +12,7 @@ use postretro_level_format::prm_accounting::{MaterialBytes, TextureByteSummary, 
 use postretro_level_format::sprite_collection::{
     SpriteSlot, collection_frame_paths, sprite_collection_key_from_frame_bytes,
 };
+use postretro_level_format::surface_class::SurfaceClass;
 
 use crate::bake_math;
 
@@ -25,6 +26,7 @@ mod probe;
 #[cfg(test)]
 pub(crate) mod probe_test_metrics;
 mod resolution;
+mod see_through;
 mod specular_slot;
 mod world;
 #[cfg(test)]
@@ -37,8 +39,12 @@ pub use world::bake_world_texture_mips;
 pub(crate) use world::{MaterialBake, bake_materials_into};
 // `materials.toml` keys match texture names as source lookup normalizes them.
 // The binary reads it; the helper library omits it.
+pub(crate) use resolution::TextureIndex;
 #[allow(unused_imports)]
 pub(crate) use resolution::normalize_map_texture_name;
+// The class pass reads it in the binary; the helper library classes nothing.
+#[allow(unused_imports)]
+pub(crate) use see_through::HOLE_ALPHA_MAX;
 
 use bake::{
     build_diffuse_chain, build_normal_bc5_chain, build_specular_chain, build_surface_chain,
@@ -47,22 +53,8 @@ use cache::{
     BundleSources, SLOT_MASK_BITS, bundle_hash_for, cache_entry_has_valid_declared_slots,
     filename_key_for, stored_sidecar_matches,
 };
+#[cfg(test)]
 use resolution::{build_name_to_path_map, resolve_texture_bundle_paths};
-
-/// Whether a map texture name's bundle has an `_e` map under `texture_root`,
-/// resolved as the material stage resolves it but from the directory listing
-/// alone: nothing is read or decoded. Area-light exposure runs before the
-/// material stage, so this is how it tells an emitting face.
-// The library target bakes textures but resolves no area light.
-#[allow(dead_code)]
-pub(crate) fn emissive_map_lookup(texture_root: &Path) -> impl Fn(&str) -> bool + use<> {
-    let name_to_path = build_name_to_path_map(texture_root);
-    move |name| {
-        resolve_texture_bundle_paths(&name_to_path, &normalize_map_texture_name(name))
-            .emissive
-            .is_some()
-    }
-}
 
 // -- Gamma helpers --------------------------------------------------------
 

@@ -6,7 +6,8 @@ use super::specular_slot::{
 };
 use super::*;
 
-/// Every present input of one bundle, with the file it came from.
+/// Every present input of one bundle, with the file it came from, and the
+/// class it bakes as.
 #[derive(Clone, Copy, Default)]
 pub(super) struct BundleInputs<'a> {
     pub diffuse: Option<SourcePng<'a>>,
@@ -16,6 +17,7 @@ pub(super) struct BundleInputs<'a> {
     pub height: Option<SourcePng<'a>>,
     pub smoothness: Option<SourcePng<'a>>,
     pub tint: Option<SourcePng<'a>>,
+    pub class: SurfaceClass,
 }
 
 impl<'a> BundleInputs<'a> {
@@ -29,6 +31,7 @@ impl<'a> BundleInputs<'a> {
             height: bytes(self.height),
             smoothness: bytes(self.smoothness),
             tint: bytes(self.tint),
+            class: self.class,
         }
     }
 
@@ -78,12 +81,18 @@ pub(super) fn encode_bundle(
     let mut slot_mask = PrmSlots::empty();
 
     if let Some(diffuse) = inputs.diffuse {
-        slots[0] = Some(srgb_colour_slot(diffuse, lut)?);
+        slots[0] = Some(srgb_colour_slot(diffuse, inputs.class, lut)?);
         slot_mask |= PrmSlots::DIFFUSE;
     }
     // Slot 1 is the specular slot in whichever of its three forms the
     // siblings call for; any of `_s`, `_h`, `_p` or `_t` bakes it.
-    if let Some(slot) = bake_specular_slot(&inputs.specular_sources())? {
+    if let Some(mut slot) = bake_specular_slot(&inputs.specular_sources())? {
+        // The dimension bail holds a height map to the diffuse's lattice.
+        if let (SurfaceClass::Cutout, Some(_), Some(diffuse)) =
+            (inputs.class, inputs.height, &slots[0])
+        {
+            see_through::sink_height_under_holes(&mut slot, diffuse);
+        }
         slots[1] = Some(slot);
         slot_mask |= PrmSlots::SPECULAR;
     }
@@ -112,7 +121,8 @@ pub(super) fn encode_bundle(
         }
     }
     if let Some(emissive) = inputs.emissive {
-        slots[3] = Some(srgb_colour_slot(emissive, lut)?);
+        // The emissive map's alpha means nothing, whatever the class.
+        slots[3] = Some(srgb_colour_slot(emissive, SurfaceClass::Opaque, lut)?);
         slot_mask |= PrmSlots::EMISSIVE;
     }
 
@@ -128,14 +138,24 @@ pub(super) fn encode_bundle(
     })
 }
 
-/// A diffuse or emissive slot: sRGB decode, linear filter, sRGB encode.
-fn srgb_colour_slot(png: SourcePng<'_>, lut: &[f32; 256]) -> anyhow::Result<PrmSlot> {
+/// A diffuse or emissive slot: sRGB decode, linear filter, sRGB encode. A
+/// see-through `class` weights the colour by alpha.
+fn srgb_colour_slot(
+    png: SourcePng<'_>,
+    class: SurfaceClass,
+    lut: &[f32; 256],
+) -> anyhow::Result<PrmSlot> {
     let (rgba, w, h) = decode_png_rgba(png.bytes, png.path)?;
+    let payload = match class {
+        SurfaceClass::Opaque => build_diffuse_chain(&rgba, w, h, lut),
+        SurfaceClass::Cutout => see_through::build_cutout_chain(&rgba, w, h, lut),
+        SurfaceClass::Translucent => see_through::build_translucent_chain(&rgba, w, h, lut),
+    };
     Ok(PrmSlot {
         format: PrmFormat::Rgba8UnormSrgb,
         width: w as u16,
         height: h as u16,
         level_count: expected_level_count(w as u16, h as u16),
-        payload: build_diffuse_chain(&rgba, w, h, lut),
+        payload,
     })
 }

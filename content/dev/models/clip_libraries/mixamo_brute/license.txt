@@ -81,3 +81,9 @@ Packaging notes (PostRetro):
   events and each strike carries its attack's hit, shifted by its cut's
   key: smash_strike at 1200 ms, swipe_strike at 400 ms, and punch_strike
   and jab_quick at 100 ms, each to the nearest millisecond.
+* Postretro additions on the same rig, posed from the start of idle.
+  After the Mixamo export above, run from the checkout root with Blender 5.3:
+    blender -b --factory-startup --python-exit-code 1 -P tools/mutant_stagger.py
+  knocked_back falls into sit_dazed, a seated loop. get_up returns from
+  that pose to idle. reveal_hold is a separate crouched loop for reveals.
+  These clips are shared by mutant and mutant_arm_cannon.

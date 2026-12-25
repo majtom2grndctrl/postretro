@@ -154,6 +154,7 @@ mod tests {
     #[test]
     fn readme_covers_the_install_check_the_starter_and_shipping() {
         let readme = render_readme();
+        let run = format!("bin/{} run", binary_name(TOOL_STEM));
         for needle in [
             "no game\ncontent",
             "starter project",
@@ -172,7 +173,7 @@ mod tests {
             "trenchbroom install",
             "prl-build",
             "scripts-build",
-            "bin/postretro run",
+            run.as_str(),
             "postretro-engine",
             "--baked-root",
             "content/base/maps/<name>.prl",

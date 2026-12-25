@@ -1,16 +1,47 @@
-// The frame's fluid passes: the scene-input upload, the screen-space
-// reflection pass and the fluid surface pass, in that order. The sums they
-// read dispatch earlier (`renderer_probe_sums_frame.rs`).
+// The frame's see-through passes: the sort of its glass and fluid units, then
+// fluid's scene-input upload and screen-space reflection pass, then the one
+// pass that draws them all. The sums fluid reads dispatch earlier
+// (`renderer_probe_sums_frame.rs`).
 // See: context/lib/rendering_pipeline.md §7.3a
 
+use super::cpu_stages::RenderStage;
+use super::sorted_stage::StageRun;
 use super::*;
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 
 impl Renderer {
-    /// Record the fluid surface pass and the reflection work it reads this
-    /// frame. The caller gates on the pass's own visible draws;
-    /// `frame_light_term_mask` and `frame_reflection_quality` are the frame's
-    /// one mask snapshot and tier, which pick every draw's shader variant.
+    /// Sort this frame's glass faces and fluid planes as the camera sees
+    /// them. Whether any is in view: false opens no pass.
+    pub(super) fn sort_see_through_units(
+        &mut self,
+        visible: &VisibleCells,
+        view_proj: Mat4,
+    ) -> bool {
+        let cpu = std::rc::Rc::clone(&self.cpu_frame);
+        let full = self.full_mut();
+        let level = full
+            .level
+            .as_ref()
+            .expect("a world frame requires an active level set");
+        let fluids = level.fluid_surfaces.as_ref();
+        let _sort_scope = (level.has_translucent_texture || full.fluid_surface.has_draws(fluids))
+            .then(|| cpu.scope(RenderStage::SeeThroughSort));
+        // The eye `view_proj` was built from, stored with it this frame.
+        full.sorted_stage.sort(
+            fluids,
+            &level.panes,
+            visible,
+            view_proj,
+            full.last_camera_position,
+        );
+        full.sorted_stage.has_draws()
+    }
+
+    /// Record the pass that draws the sorted units, and the reflection work
+    /// its fluid reads this frame. The caller gates on
+    /// [`Self::sort_see_through_units`]; `frame_light_term_mask` and
+    /// `frame_reflection_quality` are the frame's one mask snapshot and tier,
+    /// which pick every fluid draw's shader variant.
     pub(super) fn record_fluid_surface_passes(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -18,32 +49,40 @@ impl Renderer {
         frame_light_term_mask: LightTermMask,
         frame_reflection_quality: FluidReflectionQuality,
     ) {
-        // Only a drawing frame reads the scene inputs (fog weight,
-        // reflection style, target scale). The weight is stored every
-        // frame; all upload here lazily, only when changed, before the
-        // reflection pass, so both passes draw this frame's style; the
-        // batched write copies ahead of this frame's submission.
+        #[cfg(test)]
         {
-            let Self { queue, full, .. } = self;
-            let full = full
-                .as_mut()
-                .expect("renderer full-init must complete before full-ready paths run");
-            full.fluid_surface.upload_scene_inputs(queue);
+            self.full_mut().sorted_stage.passes += 1;
         }
-        // The screen-space reflection layer, resolved into its own target
-        // before the fluid pass samples it: the frame's reflecting draws,
-        // by the same mask snapshot and tier the fluid pass picks variants
-        // by. Off, Low and a frame with no reflecting draw record none.
-        if self.full().fluid_surface.has_reflecting_draws(
-            self.fluid_surfaces(),
-            frame_light_term_mask,
-            frame_reflection_quality,
-        ) {
-            self.record_fluid_reflection_pass(
-                encoder,
+        // Fluid's own work runs for fluid in view alone: a pane changes none
+        // of it.
+        if self.full().sorted_stage.draws_fluid() {
+            // Only a drawing frame reads the scene inputs (fog weight,
+            // reflection style, target scale). The weight is stored every
+            // frame; all upload here lazily, only when changed, before the
+            // reflection pass, so both passes draw this frame's style; the
+            // batched write copies ahead of this frame's submission.
+            {
+                let Self { queue, full, .. } = self;
+                let full = full
+                    .as_mut()
+                    .expect("renderer full-init must complete before full-ready paths run");
+                full.fluid_surface.upload_scene_inputs(queue);
+            }
+            // The screen-space reflection layer, resolved into its own target
+            // before the fluid draws sample it: the frame's reflecting draws,
+            // by the same mask snapshot and tier the fluid draws pick variants
+            // by. Off, Low and a frame with no reflecting draw record none.
+            if self.full().fluid_surface.has_reflecting_draws(
+                self.fluid_surfaces(),
                 frame_light_term_mask,
                 frame_reflection_quality,
-            );
+            ) {
+                self.record_fluid_reflection_pass(
+                    encoder,
+                    frame_light_term_mask,
+                    frame_reflection_quality,
+                );
+            }
         }
         let fluid_ts = self
             .full()
@@ -61,7 +100,7 @@ impl Renderer {
                     store: wgpu::StoreOp::Store,
                 },
             })],
-            // Read-only: the pass tests depth without writing it, and its
+            // Read-only: the pass tests depth without writing it, and fluid's
             // group 5 loads the same texture for depth fog.
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &self.full().depth_view,
@@ -74,14 +113,28 @@ impl Renderer {
         fluid_pass.set_bind_group(0, &self.full().uniform_bind_group, &[]);
         fluid_pass.set_bind_group(2, &self.level().lighting_bind_group, &[]);
         fluid_pass.set_bind_group(3, self.level().sh_bind_group(), &[]);
-        // The frame's group-0 mask and tier pick each draw's shader
-        // variant.
-        self.full().fluid_surface.record_draws(
-            &mut fluid_pass,
-            self.fluid_surfaces(),
-            &self.level().gpu_textures,
-            frame_light_term_mask,
-            frame_reflection_quality,
-        );
+        // Farthest first. Glass and fluid fill groups 1, 4 and 5 their own
+        // way, so each run binds its own.
+        for run in self.full().sorted_stage.runs() {
+            match run {
+                StageRun::Panes { ids, first } => self.level().panes.record(
+                    &mut fluid_pass,
+                    &self.full().glass_pipeline,
+                    self.level(),
+                    ids,
+                    first,
+                ),
+                // The frame's group-0 mask and tier pick each draw's shader
+                // variant.
+                StageRun::Fluid(planes) => self.full().fluid_surface.record_draws(
+                    &mut fluid_pass,
+                    self.fluid_surfaces(),
+                    &self.level().gpu_textures,
+                    frame_light_term_mask,
+                    frame_reflection_quality,
+                    planes,
+                ),
+            }
+        }
     }
 }

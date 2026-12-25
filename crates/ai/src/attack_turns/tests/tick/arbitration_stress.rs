@@ -164,6 +164,8 @@ fn ready_attack() -> PendingAttack {
         effect: AttackOutcome::Contact {
             damage: 1.0,
             damage_type: None,
+            clip_moment: false,
+            shot_line_clear: true,
         },
     }
 }

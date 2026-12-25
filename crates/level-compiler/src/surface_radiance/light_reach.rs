@@ -183,7 +183,8 @@ pub(crate) fn patch_digest(
 /// base gate to price before any layer resolves: the triangles of every face
 /// whose exact box, grown by twice the bake tree's pad, overlaps the light's
 /// influence bound. The bake tree's primitive box is the face's box grown by
-/// one pad, so this holds every triangle [`reach_triangles`] returns.
+/// one pad, so this holds every triangle [`reach_triangles`] returns. A
+/// see-through brush's faces are in no bake tree, so they count nothing.
 pub(crate) fn reach_triangle_bounds(geometry: &GeometryResult, lights: &[&MapLight]) -> Vec<u64> {
     let section = &geometry.geometry;
     let extent = section
@@ -193,8 +194,8 @@ pub(crate) fn reach_triangle_bounds(geometry: &GeometryResult, lights: &[&MapLig
         .fold(0.0f32, |extent, c| extent.max(c.abs()));
     let pad = 2.0 * crate::ray_traversal::box_pad(extent);
     let faces: Vec<([f32; 3], [f32; 3], u64)> = geometry
-        .face_index_ranges
-        .iter()
+        .occluding_faces()
+        .map(|(_, range)| range)
         .filter(|range| range.index_count > 0)
         .map(|range| {
             let mut min = [f32::INFINITY; 3];

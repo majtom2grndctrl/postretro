@@ -428,7 +428,7 @@ fn specular_style_and_surface_depth_switch_independently() {
     let mut capture = CARVED.prepare(None);
     let visit = |capture: &mut Capture, style: SpecularStyle, depth: SurfaceDepthQuality| {
         capture.renderer().set_specular_style(style);
-        capture.renderer().set_surface_depth_quality(depth);
+        capture.renderer().set_surface_depth(depth);
         capture.settled()
     };
     use SpecularStyle::{Pixel, Smooth};
@@ -503,21 +503,21 @@ fn dev_map_per_texel_specular_holds_through_surface_depth_off_and_on() {
             let on = built_on.settled();
             built_on
                 .renderer()
-                .set_surface_depth_quality(SurfaceDepthQuality::Off);
+                .set_surface_depth(SurfaceDepthQuality::Off);
             let on_then_off = built_on.settled();
             built_on
                 .renderer()
-                .set_surface_depth_quality(SurfaceDepthQuality::On);
+                .set_surface_depth(SurfaceDepthQuality::On);
             let on_off_on = built_on.settled();
 
             let mut built_off = fixture.prepare_with(None, |renderer| {
-                renderer.set_surface_depth_quality(SurfaceDepthQuality::Off);
+                renderer.set_surface_depth(SurfaceDepthQuality::Off);
             });
             built_off.renderer().set_specular_style(style);
             let off = built_off.settled();
             built_off
                 .renderer()
-                .set_surface_depth_quality(SurfaceDepthQuality::On);
+                .set_surface_depth(SurfaceDepthQuality::On);
             let off_then_on = built_off.settled();
 
             let name = format!("{} {style:?}", fixture.name);

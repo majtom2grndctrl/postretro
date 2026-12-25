@@ -5,9 +5,9 @@ use glam::Vec3;
 
 use crate::collision::moving::{
     CombinedCollisionWorld, cast_capsule_combined_parry, cast_capsule_combined_to,
-    cast_ray_combined_parry,
+    cast_ray_combined,
 };
-use crate::collision::{CollisionCapsule, OVERLAP_TOLERANCE, SKIN_DISTANCE};
+use crate::collision::{CollisionCapsule, OVERLAP_TOLERANCE, SKIN_DISTANCE, StopRule};
 use crate::movement::mover_carry::ground_ref_from_hit;
 use postretro_foundation::GroundRef;
 
@@ -199,13 +199,14 @@ fn probe_floor(
     // ray from the capsule centre straight down ignores wall geometry on the
     // side and finds the floor below.
     let reach = capsule.half_height + capsule.radius;
-    let h = cast_ray_combined_parry(
+    let h = cast_ray_combined(
         collision.static_world,
         collision.movers,
         collision.poses,
         position,
         Vec3::NEG_Y,
         max_down + reach,
+        StopRule::EveryClass,
     )?;
     if h.normal.y < cos_walkable {
         return None;

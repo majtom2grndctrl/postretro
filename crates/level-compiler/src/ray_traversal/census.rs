@@ -241,10 +241,11 @@ pub(super) fn census(geometry: &GeometryResult, face_parent: Option<&[usize]>) -
     census
 }
 
+/// The triangles a bake ray can hit.
 fn triangles_of(geometry: &GeometryResult) -> Vec<Triangle> {
     let geom = &geometry.geometry;
     let mut triangles = Vec::with_capacity(geom.indices.len() / 3);
-    for (face, range) in geometry.face_index_ranges.iter().enumerate() {
+    for (face, range) in geometry.occluding_faces() {
         let start = range.index_offset as usize;
         let end = start + range.index_count as usize;
         for tri in (start..end).step_by(3).take_while(|&tri| tri + 3 <= end) {

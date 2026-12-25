@@ -52,7 +52,7 @@ pub(super) fn score_candidate_uncached(
     }
     // Slot visibility is a positioning heuristic only. The following tick's
     // actual-position fire gate remains authoritative for damage.
-    if !query.slot_sees_target(position + query.enemy_eye_offset) {
+    if !query.slot_can_fire(position + query.enemy_eye_offset) {
         return None;
     }
     let gate = query.mover_nav.gate;

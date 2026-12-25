@@ -44,7 +44,8 @@ impl std::ops::AddAssign for TextureUnits {
 /// sidecars under `cache_root` — in one call, into a fresh report. This is the
 /// single-call oracle tests compare against: the compiler itself splits the
 /// same bake into its material stage and fluid tail through
-/// [`bake_materials_into`], which share one report.
+/// [`bake_materials_into`], which share one report. It has no class pass, so
+/// every name bakes opaque.
 ///
 /// Returns a map from texture name → 32-byte cache key (the `.prm` filename
 /// stem in hex). Names whose slots are all missing get a `[0u8; 32]` key and
@@ -60,7 +61,8 @@ pub fn bake_world_texture_mips(
     let mut byte_summary = StageTextureBytes::new();
     let bake = bake_materials_into(
         texture_names,
-        texture_root,
+        &TextureIndex::of_root(texture_root),
+        &|_| SurfaceClass::Opaque,
         cache_root,
         &mut byte_summary,
         false,
@@ -68,19 +70,20 @@ pub fn bake_world_texture_mips(
     Ok((bake.keys, byte_summary))
 }
 
-/// Bake into one shared report; collect per-name stats only for the early material stage.
+/// Bake into one shared report, each name's bundle as the class `class_of`
+/// gives it; collect per-name stats only for the early material stage.
 /// The late fluid-only tail passes `false`, keeping it out of the SH material table.
 /// The byte accounting is handed back rather than logged: the report also
 /// covers the fluid tail, model sidecars and sprite collections, and is
 /// flushed once with [`log_texture_byte_summary`].
 pub(crate) fn bake_materials_into(
     texture_names: &[String],
-    texture_root: &Path,
+    textures: &TextureIndex,
+    class_of: &dyn Fn(&str) -> SurfaceClass,
     cache_root: &Path,
     byte_summary: &mut StageTextureBytes,
     collect_stats: bool,
 ) -> anyhow::Result<MaterialBake> {
-    let name_to_path = build_name_to_path_map(texture_root);
     let lut = build_srgb_to_linear_lut();
 
     let mut out: HashMap<String, [u8; 32]> = HashMap::with_capacity(texture_names.len());
@@ -102,7 +105,7 @@ pub(crate) fn bake_materials_into(
 
         // Each slot resolves under exactly this `collection/stem`; a bare
         // stem or a missing collection resolves nothing.
-        let resolved = resolve_texture_bundle_paths(&name_to_path, &normalized);
+        let resolved = textures.bundle(&normalized);
         let diff_path = resolved.diffuse;
         let spec_path = resolved.specular;
         let norm_path = resolved.normal;
@@ -145,6 +148,7 @@ pub(crate) fn bake_materials_into(
             height: SourcePng::of(&height_bytes, &height_path),
             smoothness: SourcePng::of(&smoothness_bytes, &smoothness_path),
             tint: SourcePng::of(&tint_bytes, &tint_path),
+            class: class_of(name),
         };
         let bundle_sources = inputs.sources();
         let filename_key = filename_key_for(&bundle_sources);

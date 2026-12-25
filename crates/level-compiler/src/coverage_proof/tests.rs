@@ -5,8 +5,8 @@ use glam::{DVec3, Vec3};
 
 use super::test_fixtures::{
     Frame, Polygon, clip_polygon, closed_box, delta, extracted_room, face_polygons, hinge,
-    lies_along, one_permit, permutations, prove, reorder, room_interior, spans_by_origin, tau,
-    to_segment,
+    lies_along, one_permit, permutations, polygon_geometry, prove, reorder, room_interior,
+    spans_by_origin, tau, to_segment,
 };
 use super::{UnprovenSpan, prove_coverage};
 use crate::map_data::{Face, TextureProjection};
@@ -34,6 +34,37 @@ fn coverage_proof_proves_an_extracted_room_with_cut_t_junctions_and_overlaps() {
     );
     assert!(report.edges > 0);
     assert_eq!(report.edges_proven, report.edges);
+}
+
+// A pane whose far end a wall buries is an open sheet. Light passes it, so it
+// leaves no hole; the same sheet of an opaque brush does.
+#[test]
+fn a_clipped_pane_leaves_no_unproven_span_and_an_opaque_sheet_does() {
+    let mut polygons = closed_box(Frame::IDENTITY, DVec3::ZERO, DVec3::splat(4.0), 0.0, 0);
+    let shell = polygons.len();
+    polygons.extend(
+        closed_box(
+            Frame::IDENTITY,
+            DVec3::new(1.0, 1.0, 1.0),
+            DVec3::new(1.1, 3.0, 5.0),
+            0.0,
+            1,
+        )
+        .into_iter()
+        // The end past the shell is buried.
+        .filter(|face| !face.corners.iter().all(|corner| corner.z > 4.5)),
+    );
+    assert_eq!(polygons.len(), shell + 5, "the pane lost one face");
+    let (mut geometry, brushes) = polygon_geometry(&polygons);
+    let opaque = prove_coverage(&geometry, &brushes, &one_permit());
+    assert!(!opaque.unproven.is_empty());
+    assert!(opaque.unproven.iter().all(|span| span.brush == Some(1)));
+
+    geometry.flag_see_through_faces(&brushes, &[false, true]);
+    let pane = prove_coverage(&geometry, &brushes, &one_permit());
+    assert!(pane.unproven.is_empty(), "{:#?}", pane.unproven);
+    let alone = prove(&polygons[..shell]);
+    assert_eq!(pane.edges, alone.edges, "the pane adds no edge to prove");
 }
 
 // The stage's info line prints the unproven length: none reads "0.000", not

@@ -40,7 +40,7 @@ import { playerEntity } from "./scripts/player";
 import { setupPlayerDeath } from "./scripts/player-death";
 import { coopPresentationEntities, coopDummyLifecycle, coopWeaponLifecycle } from "./scripts/coop-presentation-entities";
 import { referencePistolEntity } from "./scripts/reference-pistol";
-import { referenceRifleEntity } from "./scripts/reference-rifle";
+import { magSeated, referenceRifleEntity } from "./scripts/reference-rifle";
 import { referenceShotgunEntity } from "./scripts/reference-shotgun";
 import {
   referencePlasmaBoltEntity,
@@ -255,6 +255,8 @@ export default defineMod({
     ...positionalSoundReactions,
     markSwimming,
     splashSound,
+    // The mark the reference rifle's reload clip emits (scripts/reference-rifle.ts).
+    magSeated,
     booster,
     overload,
     cure,

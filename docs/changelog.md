@@ -5,6 +5,38 @@ someone holding the previous version's bundle takes.
 
 ## Unreleased
 
+### Upgrading
+
+A mod that loads in 0.4.0 still loads. Three things play or draw differently.
+
+1. **Check the switch speed of an NPC that swaps on a clip's event.** A `wield`
+   activity whose clip times the swap now plays at the NPC's
+   `weaponSpeed.switch`, where before the speed left it alone. At `switch: 2` the
+   weapon changes hands in half the time. An NPC with no `weaponSpeed` is
+   unchanged. See "components.weaponSpeed" in `docs/scripting-reference.md`.
+2. **Look at any skinned viewmodel in first person.** It now draws in the pose
+   its joints rest in, where before it drew in the pose its mesh was bound in.
+   The two are the same in most exports. If the weapon moved, correct its
+   `placement`, or its rest pose in the source file. A rigid viewmodel is
+   unchanged.
+3. **Package your game again for every co-op player.** This version does not
+   connect to a 0.4.0 host or client.
+
+### Added
+
+- Weapon clips. A weapon's `clips` block names an animation for what it is doing:
+  idle, fire, reload, draw and put away. `view` entries play clips of its own
+  viewmodel, and `body` entries play states of the player's
+  `mesh.animations` over the running legs. An event in a clip can play a sound,
+  and in first person can run a reaction. A weapon without `clips` moves and
+  sounds as before. See "Weapon clips" in `docs/scripting-reference.md`.
+- First-person arms. `components.arms` on a player names one arms model, whose
+  hands hold the grips of whatever weapon is up. See "First-person arms" in
+  `docs/scripting-reference.md`, and "Weapon viewmodels and arms" in
+  `docs/character-animation.md` for what the models must carry.
+- Spans in clips. An event in a glTF clip may carry an `end`, in seconds.
+  A span named `release_l` or `release_r` takes that hand off the weapon.
+
 ### Changed
 
 - Players see a loading bar only if your loading screen draws one. The engine's

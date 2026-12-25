@@ -16,6 +16,7 @@ export const wieldableFixtureAutoEntity = defineEntity({
       viewmodel: SMG_MODEL,
       // Authored from the SMG viewmodel's rigid `muzzle` socket.
       muzzleOffset: [0.0, 0.274, -0.567],
+      clips: { body: { reload: { state: "rifle_reload" } } },
       resource: {
         kind: "ammo",
         type: "bullets.fixture_auto",
@@ -42,6 +43,7 @@ export const wieldableFixturePressEntity = defineEntity({
       viewmodel: SHOTGUN_MODEL,
       // Authored from the shotgun viewmodel's rigid `muzzle` socket.
       muzzleOffset: [0.0, 0.34, -1.137],
+      clips: { body: { reload: { state: "rifle_reload" } } },
       resource: {
         kind: "ammo",
         type: "shells.fixture_press",

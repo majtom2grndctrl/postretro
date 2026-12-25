@@ -14,7 +14,9 @@ use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_entities::provenance::DescriptorSpawnPath;
 use postretro_entities::{AmmoReserve, EntityId, EntityRegistry, PoseInputs, ScriptCtx, Transform};
-use postretro_foundation::{MovementState, PlayerMovementComponent, WeaponDescriptor};
+use postretro_foundation::{
+    MovementState, PlayerMovementComponent, WeaponClipSet, WeaponDescriptor,
+};
 use postretro_model::fade_store::FadePoseStore;
 use postretro_model::gltf_loader::{LoadedModel, SocketBinding, load_model};
 use postretro_model::{ClipMetadata, ModelHandle};
@@ -150,6 +152,19 @@ impl DevBody {
             pawn,
             rifle,
         }
+    }
+
+    /// Its weapon's clips but for the reload's: at rest the body plays no action.
+    pub(super) fn reloading_only() -> Self {
+        let body = Self::new();
+        body.edit_rifle(|rifle| {
+            let clips = rifle.clips.as_mut().unwrap();
+            clips.body = WeaponClipSet {
+                reload: clips.body.reload.take(),
+                ..Default::default()
+            };
+        });
+        body
     }
 
     /// Change the reference rifle's archetype, as a reload of the mod would.

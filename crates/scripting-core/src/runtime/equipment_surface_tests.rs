@@ -4,6 +4,7 @@
 use super::{run_mod_init_luau, run_mod_init_quickjs};
 use crate::primitives_registry::PrimitiveRegistry;
 use crate::quickjs::{QuickJsConfig, QuickJsSubsystem};
+use postretro_foundation::NumberOrIr;
 use std::path::Path;
 
 #[test]
@@ -67,12 +68,14 @@ return sdk.defineMod({ name = "EquipmentSurface", id = "equipment-surface", vers
     assert_eq!(js.entities, luau.entities);
     assert_eq!(js.reactions, luau.reactions);
     assert_eq!(js.entity_faction_names, luau.entity_faction_names);
-    assert_eq!(js.entities.len(), 3);
-    let grunt = js
-        .entities
-        .iter()
-        .find(|entity| entity.canonical_name.as_deref() == Some("equipment_surface_grunt"))
-        .unwrap();
+    assert_eq!(js.entities.len(), 4);
+    let named = |name: &str| {
+        let mut entities = js.entities.iter();
+        entities
+            .find(|entity| entity.canonical_name.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("the fixture defines `{name}`"))
+    };
+    let grunt = named("equipment_surface_grunt");
     let sets = grunt.equipment.as_ref().unwrap();
     assert_eq!(
         sets.iter()
@@ -87,4 +90,11 @@ return sdk.defineMod({ name = "EquipmentSurface", id = "equipment-surface", vers
     assert_eq!(sets[1].set.layers[0].layer, "armor");
     assert!((sets[1].set.layers[0].capacity - 40.0).abs() < 1e-9);
     assert_eq!(js.reactions.len(), 3);
+
+    // The grunt again, quicker on the draw and in nothing else.
+    let quickdraw = named("equipment_surface_quickdraw");
+    let speed = quickdraw.weapon_speed.as_ref().unwrap();
+    assert_eq!(speed.switch, Some(NumberOrIr::Literal(2.0)));
+    assert_eq!(quickdraw.behavior, grunt.behavior);
+    assert_eq!(quickdraw.mesh, grunt.mesh);
 }

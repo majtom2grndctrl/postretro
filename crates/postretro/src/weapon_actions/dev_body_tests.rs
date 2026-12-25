@@ -52,8 +52,8 @@ fn a_body_action_leaves_legs_and_locomotion_alone() {
         (Move::StrafeBack, "run_backward"),
         (Move::Fall, "jump_loop"),
     ] {
-        let mut plain = DevBody::new();
-        let mut reloading = DevBody::new();
+        let mut plain = DevBody::reloading_only();
+        let mut reloading = DevBody::reloading_only();
         let now = move_for(&mut plain, how, false);
         move_for(&mut reloading, how, true);
 
@@ -106,7 +106,7 @@ fn drawn_hand(body: &DevBody, drawn: &MeshInstanceInput) -> Mat4 {
 #[test]
 fn the_mount_stays_in_the_drawn_hand() {
     for how in [Move::Stand, Move::Run, Move::CrouchWalk, Move::Fall] {
-        let mut body = DevBody::new();
+        let mut body = DevBody::reloading_only();
         let now = move_for(&mut body, how, true);
         body.pose(Some(aiming_on_a_step()));
 
@@ -131,7 +131,7 @@ const CUT_TICKS: usize = 2;
 /// one captured pose after another.
 #[test]
 fn the_mount_stays_in_the_drawn_hand_through_interrupted_locomotion() {
-    let mut body = DevBody::new();
+    let mut body = DevBody::reloading_only();
     let mut now = move_for(&mut body, Move::Stand, false);
     body.pose(Some(aiming_on_a_step()));
     let mut snapshots = HashSet::new();
@@ -164,7 +164,7 @@ fn the_mount_stays_in_the_drawn_hand_through_interrupted_locomotion() {
 fn the_mount_stays_in_the_drawn_hand_through_every_action_fade() {
     const FADE_STEPS: usize = 36;
     const STEP: f64 = 1.0 / 240.0;
-    let mut body = DevBody::new();
+    let mut body = DevBody::reloading_only();
     let mut now = move_for(&mut body, Move::Run, false);
     body.pose(Some(aiming_on_a_step()));
     let named = |name: &str, time: f32| {
@@ -243,7 +243,7 @@ fn bits(palette: &[BonePaletteEntry]) -> Vec<u32> {
 /// the locomotion is doing.
 #[test]
 fn a_body_with_no_action_draws_exactly_as_before() {
-    let mut body = DevBody::new();
+    let mut body = DevBody::reloading_only();
     let inputs = aiming_on_a_step();
     let mut now = move_for(&mut body, Move::Stand, false);
     let mut seen = Vec::new();
@@ -330,7 +330,7 @@ fn unlayered(
 /// Bodies go on fading for many frames after the one that captures.
 #[test]
 fn a_frame_of_held_fades_allocates_nothing() {
-    let mut body = DevBody::new();
+    let mut body = DevBody::reloading_only();
     let now = move_for(&mut body, Move::Run, false);
     let clip = |clip_index| ActionClip {
         clip_index,

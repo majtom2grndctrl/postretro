@@ -203,7 +203,7 @@ pub(super) fn weapon_source(weapon: &str, gltf: &str) -> EmissiveFlashSource {
 #[test]
 fn the_dev_rifle_warms_and_fades_within_the_flash_limit() {
     const WARM_UP: f64 = 7.0 * 0.11;
-    let source = weapon_source("rifle", "model.gltf");
+    let source = weapon_source("rifle", "view.gltf");
     for hz in [30u32, 60, 144, 240] {
         let dt = 1.0 / f64::from(hz);
         // Seconds since the first shot, and the strength shown.

@@ -43,7 +43,7 @@ pub(super) fn register_weaponspeeddescriptor(registry: &mut PrimitiveRegistry) {
     registry
         .register_type("WeaponSpeedDescriptor")
         .doc("Multipliers on a wielder's weapon timings, authored on the player or NPC and applied to every weapon it holds. A duration is the weapon's authored one divided by the multiplier, so 1.25 is 25% faster. Each entry is a literal in [0.1, 10] or a Number expression over global store values, the entity's own per-entity state and, on the player entity only, its seat's per-owner store values; results clamp into that range. An omitted entry is 1.")
-        .field("switch?", "NumberValue", "Weapon switch speed: scales the weapon's `lowerMs` and `raiseMs` alike. Defaults to 1.")
+        .field("switch?", "NumberValue", "Weapon switch speed: scales the weapon's `lowerMs` and `raiseMs` alike, and the clip of an NPC's `wield` activity when that clip times the swap. Defaults to 1.")
         .field("reload?", "NumberValue", "Reload speed: scales the weapon's `reloadMs`. Defaults to 1. An NPC never reloads, so authoring it beside `behavior` without `movement` warns once per load.")
         .finish();
 }

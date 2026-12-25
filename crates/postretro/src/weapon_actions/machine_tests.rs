@@ -59,7 +59,10 @@ fn half_way_into(tick: usize, total_ms: u32) -> f32 {
 fn example_rifle_reload_plays_its_body_state() {
     let body = DevBody::new();
     let clips = &body.model.clips;
-    let reloading = clips.iter().position(|clip| clip.name == "reloading");
+    let [idle, reloading] = ["idle_aiming", "reloading"].map(|name| {
+        let index = clips.iter().position(|clip| clip.name == name);
+        index.unwrap_or_else(|| panic!("the dev clips have `{name}`"))
+    });
     let (pawn, rifle) = (body.pawn, body.rifle);
     let mut rig = body.into_machine();
     let magazine = |rig: &MachineRig| {
@@ -74,16 +77,19 @@ fn example_rifle_reload_plays_its_body_state() {
     rig.edit_weapon(0, |weapon| weapon.magazine -= 5);
     rig.tick_for(2);
     rig.present_at(0.5);
-    assert_eq!(rig.layer_on(pawn).blend(), None, "at rest");
+    let playing = |rig: &MachineRig| {
+        let shown = rig.layer_on(pawn).blend().and_then(|blend| blend.to());
+        shown.expect("a clip shows")
+    };
+    assert_eq!(playing(&rig).clip_index, idle, "at rest");
 
     rig.tick(Press::Reload);
     let mut last = -1.0;
     let mut ticks = 0;
     while state(&rig, 0) == WieldableState::Reloading {
         rig.present_at(0.5);
-        let shown = rig.layer_on(pawn).blend().expect("the reload shows");
-        let clip = shown.to().unwrap();
-        assert_eq!(Some(clip.clip_index), reloading);
+        let clip = playing(&rig);
+        assert_eq!(clip.clip_index, reloading);
         assert!(clip.time > last, "{last} s, then {}", clip.time);
         last = clip.time;
         rig.tick(Press::Nothing);
@@ -93,7 +99,7 @@ fn example_rifle_reload_plays_its_body_state() {
     assert_eq!(magazine(&rig), full);
     rig.tick_for(20);
     rig.present_at(0.5);
-    assert_eq!(rig.layer_on(pawn).blend(), None, "at rest again");
+    assert_eq!(playing(&rig).clip_index, idle, "at rest again");
 }
 
 #[test]

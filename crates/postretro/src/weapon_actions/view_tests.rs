@@ -11,13 +11,12 @@ use postretro_entities::{
     Emitter, EntityId, EntityTypeDescriptor, Recipients, SystemReactionCommand, WeaponEmission,
 };
 use postretro_foundation::{
-    ReloadStyle, ViewClipEntry, ViewClipEvent, WeaponClipAction, WeaponClips, WeaponSounds,
+    ReloadStyle, ViewClipEntry, ViewClipEvent, WeaponClipAction, WeaponSounds,
 };
 use postretro_model::fade_store::FadePoseStore;
 use postretro_sim::scripting_systems::reaction_scheduler::SchedulerRole;
-use serde_json::json;
 
-use super::clip_marks_test_fixtures::{Reactions, primitive};
+use super::clip_marks_test_fixtures::Reactions;
 use super::dev_body_test_fixtures::DevBody;
 use super::machine_test_fixtures::{
     MachineRig, Press, Shown, TICK, VIEW, fired, mirror_in_view, reloading, weapon,
@@ -69,44 +68,28 @@ fn view_until(rig: &mut MachineRig, action: Action) -> Shown {
 #[test]
 fn example_rifle_reload_plays_its_view_clip_and_runs_mag_seated() {
     const VIEWMODEL: &str = "models/cyberpunk_weapons/rifle/view.gltf";
-    let mark = |sound: &str, emits: Option<&str>| ViewClipEvent {
-        sound: Some(sound.to_owned()),
-        emits: emits.map(str::to_owned),
-    };
     let body = DevBody::new();
-    body.edit_rifle(|rifle| {
-        rifle.viewmodel = Some(VIEWMODEL.to_owned());
-        let clips = rifle.clips.get_or_insert_with(WeaponClips::default);
-        clips.view.reload = Some(ViewClipEntry {
-            clip: "reload".to_owned(),
-            crossfade_ms: None,
-            events: [
-                ("mag_out".to_owned(), mark("weapons/rifle_mag_out", None)),
-                (
-                    "mag_in".to_owned(),
-                    mark("weapons/rifle_mag_in", Some("magSeated")),
-                ),
-            ]
-            .into(),
-        });
-    });
     let rifle = body.rifle;
     let mut rig = body.into_machine();
     let content = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../content/dev");
     rig.store
         .insert_from_load(VIEWMODEL, &content, ModelLoadWarningOwner::GameSide);
     let clips = rig.store.get_by_name(VIEWMODEL).unwrap().clips.clone();
-    let reload = clips.iter().position(|clip| clip.name == "reload");
+    let [idle, reload] = ["idle", "reload"].map(|name| {
+        let index = clips.iter().position(|clip| clip.name == name);
+        index.unwrap_or_else(|| panic!("the rifle has `{name}`"))
+    });
+    let playing = |shown: &Shown| shown.blend().and_then(|blend| blend.to()).unwrap();
     rig.weapons = vec![rifle];
     rig.edit_weapon(0, |weapon| weapon.magazine -= 5);
     rig.tick_for(2);
-    assert_eq!(rig.view_frame(0.5).layer.blend(), None, "at rest");
+    assert_eq!(playing(&rig.view_frame(0.5)).clip_index, idle, "at rest");
 
     let mut last = -1.0;
     let mut sounds = Vec::new();
     let reactions = Reactions::new(&rig.ctx, SchedulerRole::Host);
-    let rumble = json!({ "strong": 0.3, "durationMs": 60 });
-    reactions.define(vec![primitive("magSeated", "rumble", None, None, rumble)]);
+    // None beside the mod's own.
+    reactions.define(Vec::new());
     let mut felt = Vec::new();
     let mut frames = 0;
     rig.tick(Press::Reload);
@@ -114,10 +97,11 @@ fn example_rifle_reload_plays_its_view_clip_and_runs_mag_seated() {
         let shown = rig.view_frame(0.5);
         sounds.extend(shown.fired.clone());
         felt.extend(reactions.mark(rig.actions.view_emits()));
-        let Some(clip) = shown.blend().and_then(|blend| blend.to()) else {
+        let clip = playing(&shown);
+        if clip.clip_index == idle {
             break;
-        };
-        assert_eq!(Some(clip.clip_index), reload);
+        }
+        assert_eq!(clip.clip_index, reload);
         assert!(clip.time > last, "{last} s, then {}", clip.time);
         last = clip.time;
         frames += 1;

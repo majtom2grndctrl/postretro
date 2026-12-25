@@ -6,6 +6,7 @@ import {
   activation, brain, candidate, carries, defineAttack, defineAttackMode, defineEntity,
   defineEquipment, defineGear, defineReaction, npcs, wields,
 } from "postretro";
+import type { EntityTypeDescriptor } from "postretro";
 import { ballistic } from "./damage-types";
 import { armor } from "./defenses";
 
@@ -72,7 +73,7 @@ const equipmentJab = defineAttack({
   damage: 5, maxRange: 2, cooldownMs: 700,
 });
 
-export const equipmentSurfaceGrunt = defineEntity({
+export const equipmentSurfaceGrunt = defineEntity<EntityTypeDescriptor>({
   canonicalName: "equipment_surface_grunt",
   components: {
     faction: "rifle.troopers",
@@ -143,15 +144,26 @@ export const equipmentSurfaceGrunt = defineEntity({
   },
 });
 
+// The same grunt with quicker hands: `switch` speeds the draw clip and its `swap`
+// mark together, so the rifle is in hand in half the time.
+export const equipmentSurfaceQuickdraw = defineEntity({
+  ...equipmentSurfaceGrunt,
+  canonicalName: "equipment_surface_quickdraw",
+  components: { ...equipmentSurfaceGrunt.components, weaponSpeed: { switch: 2 } },
+});
+
+// Every NPC that spawns with the plasma kit.
 export const equipmentSurfaceReactions = [
-  defineReaction("equipment.disarm", npcs({ tag: "squad_b" }).equip(disarmedKit)),
-  defineReaction("equipment.rearm", npcs({ tag: "squad_b" }).equip(plasmaKit)),
+  defineReaction("equipment.disarm", npcs({ tag: "plasma_squad" }).equip(disarmedKit)),
+  defineReaction("equipment.rearm", npcs({ tag: "plasma_squad" }).equip(plasmaKit)),
   // `wield` skips an NPC that does not carry the weapon, so equip the kit first:
   // the switch then draws the rifle for a disarmed squad too. An armed one keeps
   // the gun in hand through the equip.
   defineReaction("equipment.sling", [
-    npcs({ tag: "squad_b" }).equip(plasmaKit),
-    npcs({ tag: "squad_b" }).wield(equipmentSurfaceRifle),
+    npcs({ tag: "plasma_squad" }).equip(plasmaKit),
+    npcs({ tag: "plasma_squad" }).wield(equipmentSurfaceRifle),
   ]),
 ];
-export const equipmentSurfaceEntities = [equipmentSurfaceRifle, equipmentSurfacePlasma, equipmentSurfaceGrunt];
+export const equipmentSurfaceEntities = [
+  equipmentSurfaceRifle, equipmentSurfacePlasma, equipmentSurfaceGrunt, equipmentSurfaceQuickdraw,
+];

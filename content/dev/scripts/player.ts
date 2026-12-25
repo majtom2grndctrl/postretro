@@ -1,4 +1,4 @@
-import { defineEntity, read, runtime } from "postretro";
+import { defineEntity, defineWeaponPlacement, read, runtime } from "postretro";
 import { progression } from "./combat-lifecycle";
 import { shield } from "./defenses";
 import { referencePistolEntity } from "./reference-pistol";
@@ -89,6 +89,12 @@ export const playerEntity = defineEntity({
         selectorRifleEntity,
       ],
     },
+    // First-person arms, for every weapon with a grip to hold. Lowered so the
+    // left arm always reaches the rifle's: at the eye it falls short of the draw.
+    arms: {
+      model: "models/exo_red/arms.gltf",
+      placement: defineWeaponPlacement({ positionFromCenter: { up: -0.25 } }),
+    },
     mesh: {
       model: "models/exo_red/model.gltf",
       shadowOnly: true,
@@ -152,7 +158,13 @@ export const playerEntity = defineEntity({
         jump_up: { clip: "jump_up", loop: false, crossfadeMs: 60 },
         jump_loop: { clip: "jump_loop", loop: true, crossfadeMs: 60 },
         jump_down: { clip: "jump_down", loop: false, crossfadeMs: 60 },
+        // What a weapon's `clips.body` entries name.
+        rifle_hold: { clip: "idle_aiming" },
+        rifle_fire: { clip: "firing_rifle", crossfadeMs: 40 },
         rifle_reload: { clip: "reloading" },
+        // Stand-ins until the library has a draw and a holster clip.
+        rifle_draw: { clip: "reloading" },
+        rifle_put_away: { clip: "reloading" },
       },
       defaultState: "idle",
       locomotion: { speedScale: true },

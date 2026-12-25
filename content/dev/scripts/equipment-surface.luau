@@ -147,16 +147,28 @@ M.equipmentSurfaceGrunt = P.defineEntity({
   },
 })
 
+-- The same grunt with quicker hands: `switch` speeds the draw clip and its `swap`
+-- mark together, so the rifle is in hand in half the time.
+local quickdrawComponents = table.clone(M.equipmentSurfaceGrunt.components)
+quickdrawComponents.weaponSpeed = { switch = 2 }
+local quickdraw = table.clone(M.equipmentSurfaceGrunt)
+quickdraw.canonicalName = "equipment_surface_quickdraw"
+quickdraw.components = quickdrawComponents
+M.equipmentSurfaceQuickdraw = P.defineEntity(quickdraw)
+
+-- Every NPC that spawns with the plasma kit.
 M.equipmentSurfaceReactions = {
-  P.defineReaction("equipment.disarm", P.npcs({ tag = "squad_b" }):equip(M.disarmedKit)),
-  P.defineReaction("equipment.rearm", P.npcs({ tag = "squad_b" }):equip(M.plasmaKit)),
+  P.defineReaction("equipment.disarm", P.npcs({ tag = "plasma_squad" }):equip(M.disarmedKit)),
+  P.defineReaction("equipment.rearm", P.npcs({ tag = "plasma_squad" }):equip(M.plasmaKit)),
   -- `wield` skips an NPC that does not carry the weapon, so equip the kit first:
   -- the switch then draws the rifle for a disarmed squad too. An armed one keeps
   -- the gun in hand through the equip.
   P.defineReaction("equipment.sling", {
-    P.npcs({ tag = "squad_b" }):equip(M.plasmaKit),
-    P.npcs({ tag = "squad_b" }):wield(M.equipmentSurfaceRifle),
+    P.npcs({ tag = "plasma_squad" }):equip(M.plasmaKit),
+    P.npcs({ tag = "plasma_squad" }):wield(M.equipmentSurfaceRifle),
   }),
 }
-M.equipmentSurfaceEntities = { M.equipmentSurfaceRifle, M.equipmentSurfacePlasma, M.equipmentSurfaceGrunt }
+M.equipmentSurfaceEntities = {
+  M.equipmentSurfaceRifle, M.equipmentSurfacePlasma, M.equipmentSurfaceGrunt, M.equipmentSurfaceQuickdraw,
+}
 return M

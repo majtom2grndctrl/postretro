@@ -343,6 +343,10 @@ pub(crate) struct ShResidencyController {
     /// the stream thread sizes a growth: the next hand-off carries no ready
     /// cluster.
     renderer_sizing: bool,
+    /// The latest outcome's report that a shrink found no room below the
+    /// pool's new size: the next hand-off names the capacity victims, mandatory
+    /// work ready or not.
+    renderer_wants_victims: bool,
     permits_in_use: usize,
     cpu: CpuPhaseLedger,
     /// The host row for `cpu.ready`: decoded chunks the controller holds
@@ -455,6 +459,7 @@ impl ShResidencyController {
             pool_holds_whole_map: false,
             renderer_clearing: false,
             renderer_sizing: false,
+            renderer_wants_victims: false,
             permits_in_use: 0,
             cpu: CpuPhaseLedger::default(),
             ready_row: postretro_memory::HostRow::new("sh streaming", "ready payloads"),

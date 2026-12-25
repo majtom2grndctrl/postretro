@@ -9,6 +9,7 @@ use super::super::gpu::GrowthPlan;
 use super::super::pool_demand::PoolDemand;
 use super::super::*;
 use super::phase::{OpenGrowth, Phase};
+use super::resize::{ShPoolResizeEnd, ShPoolStepKind, ShPoolStepStage, warn_of_growth};
 use super::retirement::PendingRetirement;
 use super::{GrowthRefusal, GrowthSize, LaneEvent, SpreadCursor};
 use crate::render::GpuDevice;
@@ -29,7 +30,11 @@ impl ShResidencyState {
     /// No ask is made in a swap's drain, nor while any of the swap's
     /// waiters, still a mandatory target, has yet to try: the new growth's
     /// sizing hold would keep it out of the hand-off. The asker waits,
-    /// blocked and holding nothing, and asks again next drain.
+    /// blocked and holding nothing, and asks again next drain, ahead of any
+    /// planned resize.
+    ///
+    /// A planned resize under way finishes first: the asker waits for its
+    /// swap, and asks then if it still finds no room.
     pub(in crate::render::sh_streaming) fn ask_growth(
         &mut self,
         cluster_id: u32,
@@ -38,6 +43,7 @@ impl ShResidencyState {
     ) -> ShResidencyDrainError {
         if self.growth.swapped || !self.growth.charged.is_empty() {
             self.growth.ask_deferred = true;
+            self.growth.resize.need_deferred = true;
             return ShResidencyDrainError::GrowthWait;
         }
         match self.growth.open.as_mut() {
@@ -55,6 +61,8 @@ impl ShResidencyState {
                         mandatory: std::mem::take(mandatory),
                     },
                     drains: 0,
+                    planned: None,
+                    bytes: None,
                 });
             }
         }
@@ -111,6 +119,7 @@ impl ShResidencyState {
         mandatory: &[u32],
     ) -> Result<(), ShResidencyDrainError> {
         self.arm_landed_retirement(queue);
+        self.note_retired_step();
         self.growth.prune_waiters(&self.targets, mandatory);
         if std::mem::take(&mut self.growth.swap_due) {
             self.swap_growth(device, queue, sh, selection_weights)?;
@@ -122,7 +131,7 @@ impl ShResidencyState {
             let _ = self.growth.lane.poll();
             self.meter
                 .count_growth_zeroed(self.growth.lane.take_zeroed_bytes());
-            return Ok(());
+            return self.begin_asked_resize();
         };
         open.drains += 1;
         let due = match policy {
@@ -149,6 +158,9 @@ impl ShResidencyState {
                 }
                 self.size_returned(size, mandatory)?;
             }
+            return Ok(());
+        }
+        if self.give_way_to_need() {
             return Ok(());
         }
         self.advance_generation(device, queue, sh, selection_weights, due)
@@ -192,12 +204,14 @@ impl ShResidencyState {
             }
             Err(error) => return Err(error),
         };
-        let open = self.growth.open.as_mut().expect("checked open");
         if plan.is_empty() {
             // The pool already holds the size: its waiters place as they ride.
             self.growth.open = None;
             return Ok(());
         }
+        let bytes = self.step_bytes(ShPoolStepKind::Need, &plan)?;
+        let open = self.growth.open.as_mut().expect("checked open");
+        open.bytes = Some(bytes);
         open.phase = Phase::Creating {
             plan,
             requested: false,
@@ -234,15 +248,21 @@ impl ShResidencyState {
         due: Option<bool>,
     ) -> Result<(), ShResidencyDrainError> {
         let probe_occlusion_enabled = self.probe_occlusion_enabled();
+        let permitted = self.may_create_generation();
         let Some(pools) = self.gpu.as_mut() else {
             return Ok(());
         };
         let open = self.growth.open.as_mut().expect("checked open");
+        let needed = open.planned.is_none();
         if let Phase::Creating { plan, requested } = &mut open.phase {
             if !*requested {
-                // A family's next generation waits for its last one's drop.
-                if pools.plan_family_retiring(plan) {
+                // A family's next generation waits for its last one's drop,
+                // and any for the caller's word: nothing exists of it yet.
+                if !permitted || pools.plan_family_retiring(plan) {
                     return Ok(());
+                }
+                if needed {
+                    warn_of_growth(pools, plan, self.growth.resize.expected.as_ref());
                 }
                 let spec = pools.generation_spec(
                     plan,
@@ -263,7 +283,8 @@ impl ShResidencyState {
                 .count_growth_zeroed(self.growth.lane.take_zeroed_bytes());
             match event {
                 LaneEvent::Pending | LaneEvent::Idle => {}
-                LaneEvent::Abandoned => self.refuse_growth(GrowthRefusal::DeviceLimit),
+                LaneEvent::Abandoned if needed => self.refuse_growth(GrowthRefusal::DeviceLimit),
+                LaneEvent::Abandoned => self.stop_planned_resize(Some(ShPoolResizeEnd::Abandoned)),
                 LaneEvent::Arrived(generation) => {
                     let cursor = SpreadCursor::new(&generation);
                     pools.arrive(*generation, device, sh, selection_weights)?;
@@ -309,8 +330,14 @@ impl ShResidencyState {
             self.arm_landed_retirement(queue);
         }
         let open = self.growth.open.as_mut().expect("checked open");
-        self.growth.counters.swapped += 1;
-        self.meter.count_growth_swap();
+        if open.planned.is_none() {
+            self.growth.counters.swapped += 1;
+            self.meter.count_growth_swap();
+        }
+        let kind = open.kind();
+        self.growth.resize.retiring = open
+            .bytes
+            .map(|bytes| bytes.at(kind, ShPoolStepStage::Retiring));
         self.growth.swapped = true;
         // Keep the waiters this drain, so none places in it; the outcome
         // names those still targeted.
@@ -347,6 +374,7 @@ impl ShResidencyState {
             }
         }
         outcome.pool_held = self.growth.holds_pool();
+        outcome.victims_wanted = self.growth.wants_victims();
     }
 }
 

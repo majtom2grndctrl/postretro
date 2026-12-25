@@ -186,6 +186,7 @@ impl ShResidencyState {
             placed_log: Vec::new(),
             pool_bound,
             whole_dense_slots,
+            pool_map: None,
             whole_map_refusal_warned: false,
             sparse_compose: std::sync::Arc::new(sparse_compose),
             gpu: None,
@@ -286,6 +287,7 @@ impl ShResidencyState {
             asked
         });
         let bound_bytes = initial_pool.pool_bytes;
+        let map = initial_pool.map.clone();
         // A streamed id-57 payload's tables hold the whole payload from their
         // creation: the pool's share the snapshot reports.
         self.observe_mover_pool(&sh.mover_channel);
@@ -321,6 +323,7 @@ impl ShResidencyState {
                 created.active_capacity_bytes
             ),
         }
+        self.pool_map = Some(map);
         self.mover_channel_rows = sh.mover_channel.rows().clone();
         Ok(())
     }

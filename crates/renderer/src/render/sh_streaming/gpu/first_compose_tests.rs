@@ -73,7 +73,7 @@ impl Set {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let composed = self
             .f
-            .record_compose(&self.device, &self.queue, &mut encoder, mask, false)
+            .record_compose(&self.device, &self.queue, &mut encoder, mask, false, false)
             .iter()
             .all(Result::is_ok);
         let references = self.f.sh.depth_tiles.references();
@@ -331,7 +331,7 @@ fn an_evicted_uncomposed_cluster_is_hidden_before_its_zeros_land() {
     let mask = LightTermMask::ALL;
     let results = rig
         .f
-        .record_compose(&device, &rig.queue, &mut encoder, mask, false);
+        .record_compose(&device, &rig.queue, &mut encoder, mask, false, false);
     assert!(results.iter().all(Result::is_ok));
     let references = rig.f.sh.depth_tiles.references();
     rig.f

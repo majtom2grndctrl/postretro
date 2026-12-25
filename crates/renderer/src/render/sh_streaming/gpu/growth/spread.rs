@@ -191,23 +191,4 @@ impl StreamingGpuPools {
         }
         pairs
     }
-
-    /// Every live dense texture.
-    pub(in crate::render::sh_streaming) fn dense_textures(
-        &self,
-    ) -> impl Iterator<Item = &GpuTexture> {
-        [&self.base, &self.total]
-            .into_iter()
-            .chain(self.direct_base.as_ref())
-            .chain(
-                [
-                    &self.direct_atlas,
-                    &self.direct_handoff,
-                    &self.direct_intermediate,
-                ]
-                .into_iter()
-                .flatten()
-                .map(|pool| &pool.texture),
-            )
-    }
 }

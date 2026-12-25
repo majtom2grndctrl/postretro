@@ -78,8 +78,8 @@ pub(in crate::render::sh_streaming) use capacity::{
 };
 pub(in crate::render::sh_streaming) use growth::{
     DenseGeneration, GenerationSpec, GrowthPlan, GrowthSliceRequest, GrowthSliceTargets,
-    ShGeneration, SliceRow, SparseFamilyBuffers, ZeroItem, arm_retirement, row_copies,
-    slot_region_count,
+    MoveRequest, MoveScratch, MoveTargets, ShGeneration, SliceRow, SparseFamilyBuffers, ZeroItem,
+    arm_retirement, move_copies, row_copies, row_move_copies, slot_region_count,
 };
 
 pub(crate) use crate::render::uploads::StagedUploads;
@@ -213,6 +213,9 @@ pub(super) struct StreamingGpuPools {
     /// A growth's generation from its arrival to its swap: every write to a
     /// family it grows lands in both (`growth/spread.rs`).
     spread: Option<ShGeneration>,
+    /// What a shrink's moves bounce copies through, while it clears
+    /// (`growth/move_job.rs`).
+    move_scratch: Option<MoveScratch>,
 }
 
 pub(super) fn checked_cell_count(dimensions: [u32; 3]) -> Result<u32, ShResidencyDrainError> {

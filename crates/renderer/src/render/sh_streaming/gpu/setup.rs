@@ -299,6 +299,7 @@ impl StreamingGpuPools {
             span_fill: Some(span_fill),
             span_fill_min_spans: super::stream_job::DEFAULT_SPAN_FILL_MIN_SPANS,
             spread: None,
+            move_scratch: None,
         })
     }
 }
@@ -309,7 +310,8 @@ impl StreamingGpuPools {
     /// drain or compose binds.
     fn unwritten_at_creation(&self) -> (Vec<wgpu::Texture>, Vec<wgpu::Buffer>) {
         let textures = self
-            .dense_textures()
+            .live_atlases()
+            .iter()
             .chain([&self.depth_moments])
             .map(|texture| (**texture).clone())
             .collect();

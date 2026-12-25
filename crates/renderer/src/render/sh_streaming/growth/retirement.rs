@@ -37,8 +37,19 @@ impl ShResidencyState {
     /// one, are dropped there too. The reset dropped every request out, so
     /// a retirement waiting on them is armed in this drain's growth step,
     /// after the reset, and its fence follows this drain's submit.
+    ///
+    /// A planned resize the reset stopped is asked for again: the pool keeps
+    /// its size, so the caller's ask still stands.
     pub(in crate::render::sh_streaming) fn reset_growth(&mut self) {
-        self.growth.open = None;
+        let open = self.growth.open.take();
+        let resize = &mut self.growth.resize;
+        if resize.asked.is_none() {
+            resize.asked = open
+                .and_then(|open| open.planned)
+                .map(|planned| planned.asked);
+        }
+        resize.need_deferred = false;
+        self.drop_move_scratch();
         self.growth.charged.clear();
         self.growth.ask_deferred = false;
         self.growth.retirement_deferred.clear();
@@ -65,6 +76,9 @@ impl ShResidencyState {
             self.growth.lane.retire(leftovers);
         }
         if pools.retiring_capacity_bytes() == 0 {
+            // What waited behind it tries again before a planned resize may
+            // begin.
+            self.growth.resize.need_deferred |= !self.growth.retirement_deferred.is_empty();
             self.growth.retirement_deferred.clear();
         }
     }

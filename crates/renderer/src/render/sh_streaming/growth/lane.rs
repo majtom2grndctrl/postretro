@@ -7,6 +7,7 @@
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool)
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use postretro_memory::Claim;
 
@@ -105,6 +106,22 @@ pub(in crate::render::sh_streaming) enum LaneEvent {
     Idle,
 }
 
+/// One retired backing on its way to drop, counted until it has.
+struct Dropping(Arc<AtomicU32>);
+
+impl Dropping {
+    fn new(count: &Arc<AtomicU32>) -> Self {
+        count.fetch_add(1, Ordering::AcqRel);
+        Self(Arc::clone(count))
+    }
+}
+
+impl Drop for Dropping {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 /// One level's SH generation on its way: the shared lane, one key.
 pub(in crate::render::sh_streaming) struct GenerationLane {
     lane: growth_lane::GrowthLane<(), ShGrowthSpec>,
@@ -113,6 +130,8 @@ pub(in crate::render::sh_streaming) struct GenerationLane {
     /// Bytes of the generation the upload thread reported zeroed and no
     /// drain has counted yet.
     zeroed_bytes: u64,
+    /// Retired backings sent to drop and not dropped yet.
+    dropping: Arc<AtomicU32>,
     #[cfg(test)]
     pub(in crate::render::sh_streaming) ledger: Arc<std::sync::Mutex<GenerationLedger>>,
 }
@@ -136,6 +155,7 @@ impl GenerationLane {
             lane: growth_lane::GrowthLane::new("Streamed SH"),
             zero_bound,
             zeroed_bytes: 0,
+            dropping: Arc::default(),
             #[cfg(test)]
             ledger: Default::default(),
         }
@@ -250,7 +270,17 @@ impl GenerationLane {
     /// in-play lane, ahead of any creation queued after.
     pub(in crate::render::sh_streaming) fn retire(&mut self, leftovers: Box<dyn Send>) {
         let hook = self.retired_hook();
-        self.lane.retire(leftovers, hook);
+        let dropped = Dropping::new(&self.dropping);
+        // The lane drops the leftovers before it runs, or drops, the hook.
+        self.lane.retire(leftovers, move || {
+            hook();
+            drop(dropped);
+        });
+    }
+
+    /// Retired backings are still on their way to drop.
+    pub(in crate::render::sh_streaming) fn is_dropping(&self) -> bool {
+        self.dropping.load(Ordering::Acquire) > 0
     }
 
     fn retired_hook(&self) -> impl FnOnce() + Send + 'static {

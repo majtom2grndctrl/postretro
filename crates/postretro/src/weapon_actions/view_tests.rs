@@ -399,6 +399,7 @@ fn the_viewmodel_sample_depends_on_tick_and_alpha_alone() {
                             seed: 1,
                             action: rig.view().layer,
                             glow: None,
+                            arms: None,
                         },
                         &rig.store,
                         &mut fades,

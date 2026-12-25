@@ -18,6 +18,7 @@ use postretro_render_cpu::model_glow::PresentedGlow;
 use super::action_layer;
 use super::attachments::SocketPoseResolver;
 use super::hit_zones::HitZoneStore;
+use super::viewmodel_arms::{ArmsDraw, GripWeights, arms_instance, hand_targets, hold_sample};
 
 /// The first-person weapon one frame draws.
 #[derive(Debug, Clone, Copy)]
@@ -31,11 +32,12 @@ pub(crate) struct ViewmodelDraw<'a> {
     /// The weapon's clip and fade, over its rest pose.
     pub(crate) action: ActionLayer,
     pub(crate) glow: Option<PresentedGlow>,
+    /// The arms that hold it, where its player has any.
+    pub(crate) arms: Option<ArmsDraw<'a>>,
 }
 
 /// The first-person weapon as this frame draws it.
 #[derive(Debug, Clone, Copy)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct PosedViewmodel<'a> {
     pub(crate) model: &'a ModelHandle,
     pub(crate) transform: Mat4,
@@ -44,7 +46,6 @@ pub(crate) struct PosedViewmodel<'a> {
     pub(crate) joints: &'a [Mat4],
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 impl PosedViewmodel<'_> {
     /// Where the weapon's `socket` is in its model space, moved by its clip.
     pub(crate) fn socket(&self, models: &HitZoneStore, socket: &str) -> Option<Mat4> {
@@ -69,12 +70,14 @@ pub(super) struct ViewmodelCollector {
     numbered: u32,
     drawn: Option<Drawn>,
     joints: Vec<Mat4>,
+    grip_weights: GripWeights,
 }
 
 impl ViewmodelCollector {
     /// Forget the level's models.
     pub(super) fn clear(&mut self) {
         self.models.clear();
+        self.grip_weights = GripWeights::default();
         self.begin_frame();
     }
 
@@ -82,9 +85,9 @@ impl ViewmodelCollector {
     pub(super) fn begin_frame(&mut self) {
         self.drawn = None;
         self.joints.clear();
+        self.grip_weights.begin_frame();
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn posed(&self) -> Option<PosedViewmodel<'_>> {
         let drawn = self.drawn.as_ref()?;
         Some(PosedViewmodel {
@@ -153,6 +156,29 @@ impl ViewmodelCollector {
             glow: draw.glow,
             presentation: MeshPresentation::Viewmodel,
         }
+    }
+
+    /// The arms on the weapon just [`collect`](Self::collect)ed from the same `draw`.
+    ///
+    /// None for a weapon with no grip, nor for arms whose model is not loaded or has no
+    /// `hold` clip.
+    pub(super) fn collect_arms(
+        &mut self,
+        draw: ViewmodelDraw<'_>,
+        models: &HitZoneStore,
+    ) -> Option<MeshInstanceInput> {
+        let arms = draw.arms?;
+        let sample = hold_sample(models.get_by_name(arms.model)?, arms.hold_seconds)?;
+        let clips = models
+            .get_by_name(draw.model)
+            .filter(|weapon| weapon.skinned)
+            .map(|weapon| weapon.clips.as_slice())
+            .unwrap_or_default();
+        let on_grip = self.grip_weights.sample(draw.seed, clips, draw.action);
+        let (model, number) = self.numbered(arms.model);
+        let weapon = self.posed()?;
+        let hands = hand_targets(&weapon, models, arms.from_weapon, on_grip)?;
+        Some(arms_instance(&weapon, arms, model, number, sample, hands))
     }
 
     fn numbered(&mut self, model: &str) -> (ModelHandle, u32) {

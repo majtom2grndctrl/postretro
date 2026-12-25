@@ -15,6 +15,7 @@ pub mod fade_store;
 pub(crate) mod gltf_clips;
 pub(crate) mod gltf_extras;
 pub mod gltf_loader;
+pub mod hand_ik;
 pub mod mesh;
 pub(crate) mod model_material;
 pub mod mount;

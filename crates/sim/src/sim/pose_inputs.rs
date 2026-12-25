@@ -530,8 +530,7 @@ pub(super) fn update_pose_inputs(
             aim_pitch,
             aim_yaw,
             heading_yaw,
-            feet: previous.feet,
-            foot_count: previous.foot_count,
+            ..previous
         };
         if current.pose_inputs == Some(new_pose_inputs) {
             continue;

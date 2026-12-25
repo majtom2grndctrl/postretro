@@ -99,6 +99,7 @@ impl WeaponActions {
         clock: FrameClock,
     ) {
         self.links.sync(content, models);
+        self.hold_clock.advance(clock);
         if plays_view_clips(connected_client) {
             self.view.evaluate(&self.links, &self.local, clock);
         } else {

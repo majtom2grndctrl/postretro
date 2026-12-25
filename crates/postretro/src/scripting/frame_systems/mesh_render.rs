@@ -496,8 +496,8 @@ impl MeshRenderCollector {
         &self.instances
     }
 
-    /// Append the first-person weapon after world collection. The caller owns
-    /// camera and view-feel composition and descriptor lookup.
+    /// Append the first-person weapon, and the arms on it, after world collection. The
+    /// caller owns camera and view-feel composition and descriptor lookup.
     /// A viewmodel deliberately has no attachments, no world cull, and no shadow
     /// relevance: planner partitioning keeps it out of every depth plan.
     pub(crate) fn collect_viewmodel(
@@ -508,6 +508,9 @@ impl MeshRenderCollector {
     ) {
         let instance = self.viewmodel.collect(draw, models, fades);
         self.instances.push(instance);
+        // After its weapon, which decides for the pair whether they fit the palette.
+        self.instances
+            .extend(self.viewmodel.collect_arms(draw, models));
     }
 
     /// The first-person weapon's pose since [`Self::collect_viewmodel`] this frame,
@@ -940,6 +943,7 @@ mod tests {
                 seed: 42,
                 action: Default::default(),
                 glow: None,
+                arms: None,
             },
             &HitZoneStore::new(),
             &mut FadePoseStore::default(),

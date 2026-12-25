@@ -58,6 +58,7 @@ impl Rifle {
             seed: SEED,
             action,
             glow: None,
+            arms: None,
         };
         self.collector.collect(draw, &self.store, &mut self.fades)
     }

@@ -9,6 +9,7 @@ use postretro_entities::DataRegistry;
 use postretro_entities::components::animation::DEFAULT_CROSSFADE_MS;
 use postretro_foundation::{WeaponClipAction, WeaponClipSet};
 
+use super::arms::check_release_spans;
 use super::clip_links::{LinkedClip, link_clip, named, warn_once};
 use super::track::{ActionEntry, FiredEvent, WeaponKey};
 use crate::scripting_systems::hit_zones::HitZoneStore;
@@ -173,17 +174,21 @@ fn link_view(
         let Some(entry) = clips.view.get(action) else {
             return Ok::<_, Infallible>(None);
         };
+        let mut warn = |problem: String| {
+            let path = format!("clips.view.{}", action.key());
+            let on = format!("on viewmodel `{viewmodel}`");
+            warn_once(warned, format!("`{weapon}` {path} {on}: {problem}"));
+        };
         let clip = link_clip(
             model,
             &entry.clip,
             entry.crossfade_ms.unwrap_or(DEFAULT_CROSSFADE_MS),
             entry.events.keys().map(String::as_str),
-            |problem| {
-                let path = format!("clips.view.{}", action.key());
-                let on = format!("on viewmodel `{viewmodel}`");
-                warn_once(warned, format!("`{weapon}` {path} {on}: {problem}"));
-            },
+            &mut warn,
         );
+        if let (Some(model), Some(clip)) = (model, &clip) {
+            check_release_spans(model, clip.clip_index, warn);
+        }
         Ok(clip.map(|mut clip| {
             let mut emits = BTreeMap::new();
             for (event, does) in &entry.events {

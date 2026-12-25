@@ -2558,6 +2558,12 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                         seed: viewmodel.seed.to_raw(),
                         action: session.weapon_actions.view_layer(viewmodel.seed),
                         glow: session.model_glow.first_person(),
+                        arms: session.weapon_actions.arms(
+                            &registry,
+                            &descriptors,
+                            local_pawn,
+                            &viewmodel.placement,
+                        ),
                     },
                     &session.hit_zone_store,
                     &mut session.fade_poses,

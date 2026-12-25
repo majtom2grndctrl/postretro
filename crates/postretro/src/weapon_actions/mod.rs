@@ -10,12 +10,14 @@ use postretro_entities::{
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::viewmodel::motion::FrameClock;
 
+use arms::HoldClock;
 use clip_links::{ClipLinks, WielderKey};
 use local::{LocalTracks, LocalWeapon};
 use peers::PeerBodies;
 use track::{ActionTrack, FadePolicy, FiredEvent};
 use view::WeaponView;
 
+mod arms;
 mod clip_links;
 mod local;
 mod peers;
@@ -40,6 +42,7 @@ pub(crate) struct WeaponActions {
     /// The bodies of the pawns other machines play.
     peers: PeerBodies,
     view: WeaponView,
+    hold_clock: HoldClock,
 }
 
 impl Default for WeaponActions {
@@ -51,14 +54,16 @@ impl Default for WeaponActions {
             local_wielder: None,
             peers: PeerBodies::default(),
             view: WeaponView::default(),
+            hold_clock: HoldClock::default(),
         }
     }
 }
 
 impl WeaponActions {
     /// Warn about what this machine's models lack of the clips that every weapon's
-    /// view, and every player class's starting weapons on its body, name. Runs once
-    /// the level's models are in, and again when a reload replaces the descriptors.
+    /// view, and every player class's starting weapons on its body, name, and of what
+    /// every player class's arms need. Runs once the level's models are in, and again
+    /// when a reload replaces the descriptors.
     pub(crate) fn check_loadouts(&mut self, content: &DataRegistry, models: &HitZoneStore) {
         self.links.check_loadouts(content, models);
     }
@@ -165,6 +170,7 @@ impl WeaponActions {
         self.local_wielder = None;
         self.peers.clear();
         self.view.reset();
+        self.hold_clock = HoldClock::default();
         self.links.clear_level();
     }
 }

@@ -46,5 +46,7 @@ pub(crate) mod presentation_bindings;
 #[path = "scripting/frame_systems/presentation_capture_tests.rs"]
 mod presentation_capture_tests;
 
+#[path = "scripting/frame_systems/viewmodel_arms.rs"]
+pub(crate) mod viewmodel_arms;
 #[path = "scripting/frame_systems/viewmodel_render.rs"]
 pub(crate) mod viewmodel_render;

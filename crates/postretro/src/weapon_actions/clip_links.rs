@@ -10,6 +10,7 @@ use postretro_entities::{DataRegistry, EntityTypeDescriptor};
 use postretro_foundation::{BodyClipEntry, WeaponClipAction, WeaponClipSet};
 use postretro_model::clip_events::ClipEvent;
 
+use super::arms::check_arms;
 use super::track::{ActionEntry, WeaponKey};
 use super::view_links::ViewLinks;
 use crate::scripting_systems::hit_zones::{HitZoneStore, ModelHitZones};
@@ -21,7 +22,7 @@ pub(crate) struct WielderKey(u32);
 /// One action's entry, resolved against the model that plays it.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct LinkedClip {
-    clip_index: usize,
+    pub(super) clip_index: usize,
     length: f32,
     crossfade_ms: f32,
     /// The clip's events the entry names; no other does anything.
@@ -88,9 +89,10 @@ impl ClipLinks {
     }
 
     /// Resolve every weapon's view, and the bodies of what every player class starts
-    /// with, so their errors warn at load.
+    /// with, so their errors warn at load, beside those of its arms.
     pub(crate) fn check_loadouts(&mut self, content: &DataRegistry, models: &HitZoneStore) {
         self.sync(content, models);
+        check_arms(content, models, &mut self.warned);
         for entity in content.entities.iter().filter(|it| it.weapon.is_some()) {
             if let Some(name) = &entity.canonical_name {
                 self.view(content, models, name);

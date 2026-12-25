@@ -479,6 +479,7 @@ fn each_draw_carries_the_glow_resolved_for_it() {
             seed: pawn.to_raw(),
             action: Default::default(),
             glow: stage.glow.first_person(),
+            arms: None,
         },
         &HitZoneStore::new(),
         &mut Default::default(),

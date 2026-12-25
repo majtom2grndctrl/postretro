@@ -67,7 +67,7 @@ pub use movement::{
     carry_life_state_stamps, clear_life_state, enter_life_state, player_capability,
     restamp_life_state, wrap_teleport_yaw,
 };
-pub use pose::{PoseInputs, WALKABLE_SURFACE_MIN_UP_DOT};
+pub use pose::{HandTarget, PoseInputs, WALKABLE_SURFACE_MIN_UP_DOT};
 pub use presentation::{
     BUILTIN_PRESENTATION_TEMPLATE_ID_PREFIX, MAX_PENDING_PRESENTATION_SPAWNS,
     PresentationDrawInput, PresentationEasing, PresentationFact, PresentationFacts,

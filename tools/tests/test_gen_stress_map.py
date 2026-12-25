@@ -357,7 +357,7 @@ class EnvironmentVolumeTests(unittest.TestCase):
         for entity in entities:
             if entity[1] != VOLUME_CLASSES[1]:
                 continue
-            # One signed vertical m/s^2: prl-build rejects a vector.
+            # One signed vertical number; the compiler refuses a vector.
             self.assertLessEqual(float(kvp(entity, "gravity")), 0.0)
 
     def test_every_volume_brush_is_a_convex_hull_with_outward_planes(self):

@@ -35,10 +35,10 @@ The per-frame step count means today's random stream depends on frame rate. Per-
 
 ## Draw order
 
-Opaque world, movers, meshes → **solid sprites** → glossy floors' colour chain → glossy overlay → Ghost Pass (copies scene depth) → planar group → SSR → fluid → airborne sprites → fog.
+Opaque world, movers, meshes → **cutout sprites** → glossy floors' colour chain → glossy overlay → Ghost Pass (copies scene depth) → planar group → SSR → fluid → additive sprites → fog.
 
-- Today the planar mirror already draws billboards and particles, and SSR never does (`rendering_pipeline.md` §7.3a). Solid sprites join water's SSR and the glossy floor's because they enter the opaque scene. The floor's colour chain records after every opaque pass and before the overlay, from a highlight-free colour each opaque pass also writes. Airborne ones stay out.
-- `rendering_pipeline.md` §7.3a says the fluid mask and SSR read scene depth, so a solid sprite above water masks it correctly only if drawn before both.
+- Today the planar mirror already draws billboards and particles, and SSR never does (`rendering_pipeline.md` §7.3a). Cutout sprites join water's SSR and the glossy floor's because they enter the opaque scene. The floor's colour chain records after every opaque pass and before the overlay, from a highlight-free colour each opaque pass also writes. Additive ones stay out.
+- `rendering_pipeline.md` §7.3a says the fluid mask and SSR read scene depth, so a cutout sprite above water masks it correctly only if drawn before both.
 
 ## Light direction from the list, brightness from the bake
 
@@ -63,20 +63,35 @@ Zero baked light gives zero glow. One direction per sprite also replaces shimmer
 
 ## Surface rivals
 
-**A. Ships:** `defineParticles(name, layers)`, plain objects with `kind`. It says *particles* because `Effect` already names an impact policy's step in the SDK. One shape for every consumer, readable as data.
+**A. Ships:** `defineParticles(name, layers)`, plain objects with `blend`. It says *particles* because `Effect` already names an impact policy's step in the SDK. One shape for every consumer, readable as data.
 
 **B. Layer builders:**
 ```ts
 export const robotHit = defineParticles("robotHit", [
-  solid("bolt_scrap", { burst: [4, 7], collide: bounce(0.4) }),
-  airborne("spark", { burst: 12 }),
+  cutout("bolt_scrap", { burst: [4, 7], collide: bounce(0.4) }),
+  additive("spark", { burst: 12 }),
 ]);
 ```
-Shorter, and each builder types only its own fields. Adds four exports and two generic words, `solid` and `bounce`, to the SDK root.
+Shorter, and each builder types only its own fields. Adds four exports and two generic words, `cutout` and `bounce`, to the SDK root.
 
 **C. Name from the binding,** as `defineStatus`: `const robotHit = defineParticles([ … ])`. Shorter, but a map then depends on a TypeScript variable name, and Luau still passes one.
 
 **D. Keep `emitter()` and add fields.** Least churn. Leaves one layer per effect, so an impact needs several emitters, and leaves the trail and the emitter as two spellings of one thing.
+
+## Layer fields against other engines
+
+Read from source: Godot `ParticleProcessMaterial` and `GPUParticles3D`, Unity's particle modules, DarkPlaces `cl_particles.c`.
+
+| Control | Elsewhere | Here |
+|---|---|---|
+| Spawn volume | Godot `emission_shape`; Unity Shape; DarkPlaces `originjitter` | `spawnArea`, sphere or box |
+| Start angle and turn | Godot `angle`, `angular_velocity`; DarkPlaces `rotate` | `rotationDegrees`, `spinDegreesPerSecond` |
+| Random start colour | Godot `color_initial_ramp`; DarkPlaces `color` | a pair in `color` |
+| Curves over life | Godot and Unity, most fields | size, opacity, colour, emissive |
+| Drag, bounce, streak, inherited velocity | all three, in part | `drag`, `collide`, `stretchMs`, `inheritVelocity` |
+| Turbulence, sub-emitters, following a source | Godot and Unity | not in this brief; each can join as a field |
+
+**Names.** The SDK already says `lifetimeMs`, `…OverLifetime`, `spreadDegrees` for a half-angle, and `emissive` for a sprite's own light; `glow` there is an animated object on models. *Aim* there is a weapon's, and *gravity* is metres per second squared, so a multiplier is `gravityScale`. `blend` says what the draw does. A name for the matter misleads: flying blood is airborne and covers.
 
 ## Hit mapping
 
@@ -97,13 +112,13 @@ The brief ships a surface declaration. `resource_management.md` §3 already hang
 
 | Commitment | Change |
 |---|---|
-| `entity_model.md` §8: spin is live; live particles are never evicted; particles take gravity and push only | spin fixed at spawn; settled solid pieces yield; optional collision |
+| `entity_model.md` §8: spin is live; live particles are never evicted; particles take gravity and push only | spin fixed at spawn; settled cutout pieces yield; optional collision |
 | `player_options.md` §4: tiers are cost levers, never correctness switches | particle quality decides how much debris collides in a crowded frame |
-| `rendering_pipeline.md` §7.4: every sprite adds; highlight with `N = V`; shimmer walks every light per pixel | two kinds; forward scatter; one direction per sprite |
+| `rendering_pipeline.md` §7.4: every sprite adds; highlight with `N = V`; shimmer walks every light per pixel | two blends; forward scatter; one direction per sprite |
 | `scripting.md` §10.1: `emitter()`, presets, `setSpinRate` | one effect definition; rate scale only |
 | `networking.md`: one built-in burst | one burst per contact stands; the burst is chosen locally |
 | `resource_management.md` §3: hooks hang off the material prefix | impact hangs off a declared surface; the material prefix keeps shading |
-| `ready/E23--accessibility` I2: every luminance source passes a clamp | layer glow and scripted throws exempt until the source floor |
+| `ready/E23--accessibility` I2: every luminance source passes a clamp | layer `emissive` and scripted throws exempt until the source floor |
 
 ## Pinned orderings
 
@@ -117,3 +132,4 @@ The brief ships a surface declaration. `resource_management.md` §3 already hang
 | P6 | The limit is spent in a frame where a piece in flight is due its next stage and a new burst spawns. | One ranking covers both, by how noticeable each is, not by age. | A piece that loses collision passes through from there on and never regains it, so none wakes inside a wall. |
 | P7 | The host removes a body while a client's projectile is flying at it. The client still draws the body and declares the hit. | Removal comes before the declaration. | The host reads the declared id against the bodies it remembers, and its cue keeps the id. Damage is still refused. Every peer throws the body's effect. |
 | P8 | A scripted run passes the cast limit on a tick no capture draws, or on one that several draw. | Presentation advances before any view of the tick is drawn. | The ranking never reads a capture's camera. The same pieces keep collision whatever the run captures. |
+| P9 | A delayed or timed layer is waiting when its source despawns, a reload edits its effect, or the level unloads. | The throw comes before each. | It keeps its point, direction and layers through a despawn and a reload. An unload drops it, and none throws in the next level. |

@@ -21,9 +21,9 @@ In order. Each names the result that would refute it and what the brief does the
 - Cheapest test: a prototype that swaps the per-pixel walk for a per-sprite one, on the H1 pose. Report whether live brightness fits the vertex stage's bindings.
 - Refuted if it costs a visible share of the frame. Then try fewer lights per sprite, then cost the baked direction (`research.md`, Baked glow direction).
 
-**H4. Solid sprites cost no more than airborne ones of the same coverage.** Alpha testing can defeat early depth rejection; writing depth can win it back.
+**H4. Cutout sprites cost no more than additive ones of the same coverage.** Alpha testing can defeat early depth rejection; writing depth can win it back.
 - Cheapest test: the same overlapping sprites through both draws, close to the camera. Snap to the pixel grid in both.
-- Refuted if solid is clearly dearer. Then the brief needs a coverage limit or a depth pre-draw.
+- Refuted if cutout is clearly dearer. Then the brief needs a coverage limit or a depth pre-draw.
 
 **H5. Tracing paths at spawn fits a fight's worst tick.** Many pellets, several colliding pieces each, a few casts each.
 - Cheapest test: a headless timing of casts against a real level's static collision and movers, at 100, 1,000 and 5,000 casts.
@@ -45,7 +45,7 @@ Run 2026-12-25. The 60 ms no longer appears. H3 and H4 hold. H5 holds for one sh
 | H1 | Refuted as written: today's build has no 60 ms to explain | Lighting is no longer justified by that record |
 | H2 | Refuted: a nine-sprite burst does not move the frame | None |
 | H3 | Holds: no measurable cost at 10,000 sprites; bindings fit with none spare | None; a limit on what else the vertex stage may read |
-| H4 | Holds: solid is cheaper | None; no coverage limit or depth pre-draw |
+| H4 | Holds: cutout is cheaper | None; no coverage limit or depth pre-draw |
 | H5 | Holds for one shot; fails near 800 casts a tick on the stress map | **Collision Decision changes** (owner, 2026-12-25; see H5) |
 
 **Machine and method.** Intel Mac, Radeon Pro 5300M, 2560×1440 window. Base `c10f491f3`; prototype `5b917baa4` on a local throwaway branch, not pushed. One build switches modes every few frames in one run. GPU figures are the median time of the sprite pass in a Metal System Trace, so they include everything that pass draws. "Third" is an 854×480 scene, "half" 1280×720. The stress map is `stress-env-volumes`, baked coarse (`--sh-probe-spacing 10.0 --lightmap-density 0.25`), at the recorded pose.
@@ -53,7 +53,7 @@ Run 2026-12-25. The 60 ms no longer appears. H3 and H4 hold. H5 holds for one sh
 **Not covered**
 - Native resolution. The memory clock swung between 194 and 1,370 MHz in both native runs, so both are discarded.
 - The GTX 1660 Super. Not run; whether it was free was not checked.
-- Solid's place in the frame. The prototype drew solid sprites in today's sprite pass, not with the opaque scene.
+- Cutout's place in the frame. The prototype drew cutout sprites in today's sprite pass, not with the opaque scene.
 - How any of it looks.
 
 ### H1. The recorded 60 ms
@@ -87,18 +87,18 @@ Nine 0.18 m sprites at 1.4–1.6 m, with map smoke hidden, half: 0.14 ms with to
 
 The baked direction is not needed.
 
-### H4. Solid against airborne
+### H4. Cutout against additive
 
 Same sprites, same pixel grid, one direction per sprite:
 
-| Sprites | Resolution | Airborne | Solid |
+| Sprites | Resolution | Additive | Cutout |
 |---|---|---|---|
 | 64 one-metre, stacked at 1.0–1.6 m | third | 0.33 ms | 0.16 ms |
 | the same | half | 0.56 ms | 0.18 ms |
 | 10,000 of 0.18 m at 2–6 m | third | 0.84 ms | 0.84 ms |
 | the same | half | 0.91 ms | 0.85 ms |
 
-`smoke_puff` alpha is fully on or off, so both kinds cover the same pixels. Snapping to the grid added nothing: 0.36 ms without it, 0.33 ms with it, for the stacked sprites at third.
+`smoke_puff` alpha is fully on or off, so both blends cover the same pixels. Snapping to the grid added nothing: 0.36 ms without it, 0.33 ms with it, for the stacked sprites at third.
 
 ### H5. Casts at spawn
 

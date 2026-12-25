@@ -40,7 +40,7 @@ struct World {
     player: String,
 }
 
-fn placement(x: f32) -> MapEntity {
+pub(super) fn placement(x: f32) -> MapEntity {
     MapEntity {
         map_ordinal: None,
         classname: "player_spawn".into(),
@@ -485,7 +485,11 @@ fn write_shield_manifest(root: &std::path::Path, capacity: f32) {
 }
 
 /// Queue a staged build of `root` and poll the App's commit until it lands.
-fn commit_staged(app: &mut crate::App, root: &std::path::Path) {
+/// Returns what that logged.
+pub(super) fn commit_staged(
+    app: &mut crate::App,
+    root: &std::path::Path,
+) -> Vec<postretro_test_log_capture::CapturedRecord> {
     let capture = postretro_test_log_capture::LogCapture::start();
     let generation = app
         .session
@@ -508,7 +512,7 @@ fn commit_staged(app: &mut crate::App, root: &std::path::Path) {
             .committed_staged_manifest_generation()
             == Some(generation)
         {
-            return;
+            return capture.records();
         }
         assert!(
             std::time::Instant::now() < deadline,

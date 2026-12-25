@@ -20,6 +20,7 @@ pub(crate) fn install_states(world: &World, pawns: &[EntityId]) {
         light: None,
         emitter: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,
@@ -342,6 +343,7 @@ fn life_state_o39_wait_tail_enters_at_drain_and_reload_drops_pending_tail() {
     world.install(
         vec![NamedReaction {
             name: "late".into(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Sequence(vec![
                 SequenceStep {
                     id: SequenceTarget::Wait,

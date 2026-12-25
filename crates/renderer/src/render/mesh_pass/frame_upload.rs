@@ -7,6 +7,7 @@ use postretro_model::BonePaletteEntry;
 use postretro_model::sample_params::{FadeSource, SnapshotTag};
 use postretro_render_cpu::ghost_instance::GhostInstanceLook;
 use postretro_render_cpu::mesh_instances::{MAX_PALETTE_ENTRIES, MeshFramePlan};
+use postretro_render_cpu::model_glow::PresentedGlow;
 
 use super::pose::{InstancePoseSample, sample_instance};
 use super::{BONE_PALETTE_ENTRY_SIZE, INSTANCE_ENTRY_SIZE, LevelModels, MeshPass};
@@ -16,14 +17,17 @@ use crate::render::UNIFORM_SIZE;
 /// receiver-bias scale). The scale occupies `Instance.base_and_pad.y` as f32
 /// bits, preserving the WGSL record's 80-byte stride. The `zw` lanes belong to
 /// the pass that draws the instance: a ghost's packed look
-/// (`skinned_ghost.wgsl`), else `z` nonzero where the near-camera dissolve
-/// skips it (`skinned_mesh.wgsl`).
+/// (`skinned_ghost.wgsl`), else `z` bit 0 set where the near-camera dissolve
+/// skips it (`skinned_mesh.wgsl`), with the presented glow in the rest of both
+/// lanes ([`PresentedGlow::pack`]). An instance that declares no glow leaves
+/// those bits 0.
 pub(super) fn build_instance_entry(
     model: glam::Mat4,
     base_index: u32,
     shadow_bias_scale: f32,
     ghost_look: Option<GhostInstanceLook>,
     skips_near_dissolve: bool,
+    glow: Option<PresentedGlow>,
 ) -> [u8; INSTANCE_ENTRY_SIZE] {
     let mut bytes = [0u8; INSTANCE_ENTRY_SIZE];
     let cols = model.to_cols_array();
@@ -39,7 +43,10 @@ pub(super) fn build_instance_entry(
         bytes[72..76].copy_from_slice(&z.to_ne_bytes());
         bytes[76..80].copy_from_slice(&w.to_ne_bytes());
     } else {
-        bytes[72..76].copy_from_slice(&u32::from(skips_near_dissolve).to_ne_bytes());
+        let [glow_color, glow_strength] = glow.map_or([0; 2], PresentedGlow::pack);
+        let z = u32::from(skips_near_dissolve) | glow_color;
+        bytes[72..76].copy_from_slice(&z.to_ne_bytes());
+        bytes[76..80].copy_from_slice(&glow_strength.to_ne_bytes());
     }
     bytes
 }
@@ -132,6 +139,7 @@ impl MeshPass {
                         inst.shadow_bias_scale,
                         inst.ghost_look,
                         inst.skips_near_dissolve,
+                        inst.glow,
                     );
                     queue.write_buffer(
                         instance_buffer,

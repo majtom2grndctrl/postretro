@@ -1,6 +1,6 @@
-//! The presented pose: the one position and orientation a level entry's
-//! install places, its Settling frames stream toward, and its first Running
-//! frame presents.
+//! The presented pose: the one position and orientation a level entry's held
+//! frames stream toward, its install places, and its first Running frame
+//! presents.
 //! See: context/lib/boot_sequence.md §3
 
 use glam::Vec3;
@@ -29,7 +29,7 @@ impl PresentedPose {
 
     /// The view a held level streams toward from this pose: the first
     /// Running frame's eye and matrix with no view-feel offset, which a
-    /// player at rest on the reveal frame does not have.
+    /// player at rest on that frame does not have.
     pub(crate) fn held_view(self, aspect: f32) -> HeldLevelView {
         let camera = RenderCamera::new(
             self.position,
@@ -41,6 +41,25 @@ impl PresentedPose {
             0.0,
         );
         HeldLevelView { camera }
+    }
+
+    /// Whether this pose, a commit's, presents anything but `settled`, the last
+    /// one resolved before that commit: exact on position, yaw and pitch, since
+    /// a settled view covers that pose alone.
+    pub(crate) fn differs_from(self, settled: Self) -> bool {
+        self != settled
+    }
+}
+
+impl std::fmt::Display for PresentedPose {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{:?} yaw {:.1}° pitch {:.1}°",
+            self.position,
+            self.yaw.to_degrees(),
+            self.pitch.to_degrees(),
+        )
     }
 }
 
@@ -59,20 +78,11 @@ impl App {
     /// The chokepoint every reader of the presented pose goes through.
     /// Before install's camera step the spawn half is the previous camera.
     /// On a connected client the spawn half is its host's spawn-pose hint
-    /// when one names the install: install's camera step and a hint arriving
-    /// during Settling put it on the camera (`spawn_pose_stand_in`).
+    /// when one names the install: install's camera step, and a hint arriving
+    /// before the pawn arms, put it on the camera (`spawn_pose_stand_in`).
     pub(crate) fn presented_pose(&self) -> PresentedPose {
-        let menu = self
-            .frontend_menu_is_present()
-            .then(|| {
-                self.session
-                    .as_ref()
-                    .and_then(|session| session.frontend.as_ref())
-                    .map(|frontend| &frontend.camera)
-            })
-            .flatten();
         resolve_presented_pose(
-            menu,
+            self.frontend_menu_camera().as_ref(),
             PresentedPose {
                 position: self.camera.position,
                 yaw: self.camera.yaw,
@@ -81,11 +91,18 @@ impl App {
         )
     }
 
-    /// Install's last camera step: moves the camera to the presented pose and
-    /// holds both interpolation endpoints there, so a frame before the first
-    /// tick renders from it.
-    pub(crate) fn place_camera_at_presented_pose(&mut self) {
-        let pose = self.presented_pose();
+    /// The frontend menu's camera while the menu is present.
+    pub(super) fn frontend_menu_camera(&self) -> Option<MenuCamera> {
+        if !self.frontend_menu_is_present() {
+            return None;
+        }
+        let frontend = self.session.as_ref()?.frontend.as_ref()?;
+        Some(frontend.camera.clone())
+    }
+
+    /// Moves the camera to `pose` and holds both interpolation endpoints there,
+    /// so a frame before the first tick renders from it.
+    pub(crate) fn hold_camera_at(&mut self, pose: PresentedPose) {
         self.camera.position = pose.position;
         self.camera.yaw = pose.yaw;
         self.camera.pitch = pose.pitch;

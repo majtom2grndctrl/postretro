@@ -123,6 +123,7 @@ fn host_player_locomotion_selects_walk_and_calibrates_rate_before_replication() 
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(0),
+            glow: None,
         },
     );
     states.insert(
@@ -137,6 +138,7 @@ fn host_player_locomotion_selects_walk_and_calibrates_rate_before_replication() 
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(1),
+            glow: None,
         },
     );
     registry

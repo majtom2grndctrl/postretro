@@ -21,6 +21,7 @@ mod assist_scratch;
 pub mod assist_snapshot;
 #[cfg(test)]
 mod attack_mode_lifetime_tests;
+pub mod composed_durations;
 pub mod cpu_stages;
 #[cfg(test)]
 mod damage_in_activity_tests;
@@ -34,6 +35,7 @@ pub(crate) mod defense_parameter_tests;
 pub mod defense_parameters;
 #[cfg(test)]
 mod dev_npc_lifecycle_tests;
+mod entity_expressions;
 #[cfg(test)]
 mod grant_layer_tests;
 #[cfg(test)]
@@ -57,6 +59,9 @@ mod status_tick_tests;
 // Callers hand the CPU timing gate to the tick as a value.
 pub use postretro_stage_timing::TimingGate;
 mod descriptor_health;
+mod drop_placement;
+#[cfg(test)]
+mod drop_placement_tests;
 pub mod frame_timing;
 mod mesh_bindings;
 mod npc_equipment;
@@ -67,6 +72,10 @@ pub use tick_start::{
     PendingTickStart, RespawnTurn, StartedTick, begin_tick, finish_tick_start,
     simulate_tick_scheduled, simulate_tick_with_presentation_aim,
 };
+#[cfg(test)]
+mod blocking_volume_cost_tests;
+#[cfg(test)]
+mod blocking_volume_shot_tests;
 mod mover_blast;
 #[cfg(test)]
 mod mover_shot_tick_tests;
@@ -80,8 +89,13 @@ mod projectile_stage;
 mod remote_presence_tests;
 #[cfg(test)]
 mod scheduled_tick_tests;
+#[cfg(test)]
+mod see_through_shot_tick_tests;
 pub mod splash;
 pub mod touch;
+#[cfg(test)]
+mod weapon_speed_tests;
+pub mod weapon_speeds;
 #[cfg(any(test, feature = "test-support"))]
 pub use crate::scripting::builtins::{acquire_wieldable_at_for_test, release_wieldable_for_test};
 
@@ -96,7 +110,7 @@ use crate::ai_host::{AiTickInputs, AiTickResult, SimAiHost};
 use crate::collision::moving::{
     CombinedCollisionWorld, MoverCollider, MoverPoseSource, cast_ray_combined,
 };
-use crate::collision::{COS_WALKABLE, CollisionWorld, cast_ray};
+use crate::collision::{COS_WALKABLE, CollisionWorld, StopRule, cast_ray};
 use crate::kinematic_mover::{self, MoverTickStateTable};
 use crate::movement::MovementInput;
 use crate::nav::NavGraph;
@@ -154,9 +168,10 @@ pub use projectile_stage::{
 };
 pub use reload::{wieldable_equip_ticks, wieldable_reload_due};
 pub use weapon_stage::{
-    ProjectileSource, WieldableSwitchRequest, advance_wieldable_switch, begin_wieldable_lower,
-    begin_wieldable_raise, cancel_wieldable_switch, finish_wieldable_lower,
-    projectile_model_body_rotation, spawn_projectile, wieldable_switch_request,
+    AcceptedSwitch, EquipDurations, ProjectileSource, WieldableSwitchRequest,
+    advance_wieldable_switch, begin_wieldable_lower, begin_wieldable_raise,
+    cancel_wieldable_switch, finish_wieldable_lower, projectile_model_body_rotation,
+    spawn_projectile, wieldable_switch_request,
 };
 
 #[derive(Debug, Clone)]
@@ -257,6 +272,10 @@ pub fn run_local_weapon_fire_for_test(
 /// Advance only the connected client's local wieldable machine. Movement stays on
 /// the prediction path and authoritative combat stays on the host; this pass owns
 /// the immediate local lower/raise/repoint and suppresses fire while doing so.
+/// `switch_speed` times a switch begun here: a client evaluates no speed, so it
+/// never reads its own registry's. Returns the switch a press began or
+/// re-targeted this tick, which the caller declares to the host, and the pawn a
+/// completed lower repointed.
 #[allow(clippy::too_many_arguments)]
 pub fn simulate_client_wieldable_tick(
     registry: Rc<RefCell<EntityRegistry>>,
@@ -269,26 +288,8 @@ pub fn simulate_client_wieldable_tick(
     reload_held: bool,
     anim_time: f64,
     tick_dt: f32,
-) -> (bool, Option<EntityId>) {
-    let requested_new_slot = pawn.is_some_and(|pawn| {
-        player_life::permits(
-            &registry.borrow(),
-            pawn,
-            postretro_foundation::Capability::SwitchWeapon,
-        ) && registry
-            .borrow()
-            .get_component::<postretro_entities::components::inventory::Inventory>(pawn)
-            .is_ok_and(|inventory| {
-                wieldable_switch_request(
-                    inventory.active_slot,
-                    inventory.switch_target,
-                    select_slot.filter(|&slot| {
-                        inventory.wieldables.get(slot).copied().flatten().is_some()
-                    }),
-                )
-                .is_some()
-            })
-    });
+    switch_speed: f32,
+) -> (Option<AcceptedSwitch>, Option<EntityId>) {
     let command = crate::weapon::WeaponFireCommand {
         button: fire_button,
         aim_origin: Vec3::ZERO,
@@ -306,18 +307,9 @@ pub fn simulate_client_wieldable_tick(
         hit_zone_store,
         anim_time,
         tick_dt,
+        switch_speed,
     );
-    let accepted = requested_new_slot
-        && match (pawn, select_slot) {
-            (Some(pawn), Some(slot)) => registry
-                .borrow()
-                .get_component::<postretro_entities::components::inventory::Inventory>(pawn)
-                .is_ok_and(|inventory| {
-                    inventory.switch_target == Some(slot) || inventory.active_slot == slot
-                }),
-            _ => false,
-        };
-    (accepted, result.repointed_pawn)
+    (result.accepted_switch, result.repointed_pawn)
 }
 
 #[cfg(test)]
@@ -337,7 +329,8 @@ fn player_is_alive_for_trigger_occupancy(
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RemoteEquipGate {
     pub reload_refused: bool,
-    pub begin_lower_after_machine: bool,
+    /// The declared lower to begin once the machine has run this tick.
+    pub begin_lower_after_machine: Option<u32>,
 }
 
 #[derive(Debug, Clone)]
@@ -692,6 +685,8 @@ mod shot_damaged_pawns_tests;
 pub(crate) mod teleport_tick_tests;
 #[cfg(test)]
 mod trap_tick_tests;
+#[cfg(test)]
+mod unnamed_reaction_tick_tests;
 
 struct LocalMovementTickEvents {
     stepped_pawn: Option<EntityId>,
@@ -1064,6 +1059,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -1108,6 +1104,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {
                 ammo_type: "bullets.light".to_string(),
@@ -1256,6 +1253,7 @@ mod tests {
                     scale_with_speed: true,
                     playback_rate: None,
                     clip_index: Some(clip_index),
+                    glow: None,
                 },
             );
         }
@@ -1461,6 +1459,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(clip_index),
+            glow: None,
         };
         let states = HashMap::from([
             ("stand".to_string(), state("stand", 0)),
@@ -1513,6 +1512,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index,
+            glow: None,
         };
         let set_states = |registry: &mut EntityRegistry, states: Vec<(&str, AnimationState)>| {
             let states = states
@@ -1622,6 +1622,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(clip_index),
+            glow: None,
         };
         let states = HashMap::from([
             ("idle".to_string(), state("idle", 0, None)),
@@ -1729,6 +1730,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(clip_index),
+            glow: None,
         };
         let states = HashMap::from([
             ("idle".to_string(), state("idle", 0, true, None)),
@@ -2459,6 +2461,7 @@ mod tests {
             .into_iter()
             .map(|(primitive, args)| NamedReaction {
                 name: "occupants".into(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: primitive.into(),
                     target: None,
@@ -2712,6 +2715,7 @@ mod tests {
         let primitive =
             |primitive: &str, tag: Option<&str>, args: serde_json::Value| NamedReaction {
                 name: "triggered".into(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: primitive.into(),
                     target: None,
@@ -3014,6 +3018,7 @@ mod tests {
                 vec![
                     NamedReaction {
                         name: "first".into(),
+                        unnamed: false,
                         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                             primitive: command.into(),
                             target: None,
@@ -3025,6 +3030,7 @@ mod tests {
                     },
                     NamedReaction {
                         name: "second".into(),
+                        unnamed: false,
                         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                             primitive: "applyDamage".into(),
                             target: None,

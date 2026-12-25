@@ -22,7 +22,6 @@ use crate::render::mover_channel::depth_test_support::{
 };
 use crate::render::sh_depth_tiles::tests::{fixture_moments, second, whole_texels};
 use crate::render::{MoverTravel, Renderer};
-use postretro_level_loader::ShDrainBatch;
 
 /// Id 59 tiles probes 3 and 17. Mover 4 changes probes 3, 5 and 9; mover 6
 /// changes 9 and 20. Live tiles follow id 59's two: probe 3 → 2, 5 → 3,
@@ -95,13 +94,14 @@ fn state(mover_id: u32, t: f32) -> MoverTravel {
     MoverTravel { mover_id, t }
 }
 
-/// One frame boundary: the game hands over `states`, the frame drains, and
-/// the frame's upload batch is submitted, as its end submits it.
+/// One frame boundary: the game hands over `states`, the frame entry writes
+/// the live tiles, and the frame's upload batch is submitted, as its end
+/// submits it.
 fn frame(renderer: &mut Renderer, states: &[MoverTravel]) {
     renderer.set_mover_travel(states);
     renderer
-        .drain_sh_residency(ShDrainBatch::default())
-        .expect("the frame's drain");
+        .write_mover_depth_tiles()
+        .expect("the frame's write");
     renderer.queue.flush_skipped_frame();
 }
 
@@ -404,11 +404,9 @@ fn a_change_no_frame_wrote_lands_on_the_next_recording_frame() {
     frame(&mut renderer, &[state(4, 1.0)]);
     assert_eq!(tiles_written(&renderer), 3);
     assert_eq!(tile_of(&tile_texture(&renderer), 3), d(4, 5, 1));
-    // A skipped frame: the drain stages, the frame flushes without drawing.
+    // A skipped frame: the write stages, the frame flushes without drawing.
     renderer.set_mover_travel(&[state(4, 0.0)]);
-    renderer
-        .drain_sh_residency(ShDrainBatch::default())
-        .unwrap();
+    renderer.write_mover_depth_tiles().unwrap();
     renderer.queue.flush_skipped_frame();
     frame(&mut renderer, &[state(4, 0.0)]);
     assert_eq!(tiles_written(&renderer), 0, "already written");

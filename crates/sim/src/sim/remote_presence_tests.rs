@@ -125,6 +125,7 @@ impl Fixture {
     /// no remote command at all.
     fn tick(&mut self, present: &[(u64, EntityId)]) -> TickEvents {
         let pending = begin_tick(&self.registry, None);
+        weapon_speeds::evaluate_weapon_speeds(&mut self.registry.borrow_mut());
         let started = finish_tick_start(
             pending,
             &mut self.registry.borrow_mut(),

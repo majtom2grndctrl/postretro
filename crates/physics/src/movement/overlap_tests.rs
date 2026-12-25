@@ -842,6 +842,7 @@ fn a_crouch_entry_larger_than_the_standing_capsule_under_a_low_ceiling_stays_sta
 
 // --- Movers ----------------------------------------------------------------------
 
+use crate::collision::MovingBody;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider, MoverPose, MoverPoseSource};
 use postretro_foundation::GroundRef;
 
@@ -952,7 +953,7 @@ fn a_rider_walking_into_a_chamfered_lip_while_its_platform_moves_ends_clear() {
     for _ in 0..40 {
         platform_x += platform_velocity.x * DT;
         poses.place(PLATFORM, Vec3::new(platform_x, 0.0, 0.0), platform_velocity);
-        let collision = CombinedCollisionWorld::new(&world, &movers, &poses);
+        let collision = CombinedCollisionWorld::new(&world, &movers, &poses, MovingBody::Player);
         position = tick_combined(&mut component, &collision, &running, position);
         assert!(
             overlap_depth(&world, position, &component.capsule) <= OVERLAP_TOLERANCE,
@@ -1004,7 +1005,7 @@ fn a_pawn_pushed_out_of_a_mover_toward_a_static_wall_does_not_trip_the_assertion
     for _ in 0..40 {
         face_x = (face_x + speed.x * DT).max(0.5);
         poses.place(PLATFORM, Vec3::new(face_x, 0.0, 0.0), speed);
-        let collision = CombinedCollisionWorld::new(&world, &movers, &poses);
+        let collision = CombinedCollisionWorld::new(&world, &movers, &poses, MovingBody::Player);
         // Armed: a breach the check attributed to own movement would panic.
         position = tick_combined(&mut component, &collision, &idle_input(), position);
     }
@@ -1022,7 +1023,7 @@ fn a_pawn_steps_up_onto_and_snaps_to_a_movers_top() {
     let movers = [block(rise)];
     let mut poses = OnePose::default();
     poses.place(PLATFORM, Vec3::new(5.0, 0.0, 0.0), Vec3::ZERO);
-    let collision = CombinedCollisionWorld::new(&world, &movers, &poses);
+    let collision = CombinedCollisionWorld::new(&world, &movers, &poses, MovingBody::Player);
     let mut component = PlayerMovementComponent::from_descriptor(&desc);
     let mut position = Vec3::new(4.0, rest_y(&desc, 0.0), 0.0);
     for _ in 0..20 {
@@ -1061,7 +1062,7 @@ fn a_pawn_perched_on_a_ledge_edge_over_a_mover_is_not_its_rider() {
         Vec3::new(7.0, top - desc.ground.step_height, 0.0),
         Vec3::ZERO,
     );
-    let collision = CombinedCollisionWorld::new(&world, &movers, &poses);
+    let collision = CombinedCollisionWorld::new(&world, &movers, &poses, MovingBody::Player);
     for offset in [0.3, 0.33] {
         let (mut component, position) = placed(
             &desc,

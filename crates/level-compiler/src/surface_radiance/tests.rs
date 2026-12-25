@@ -55,6 +55,7 @@ pub(super) fn polygon_geometry(polygons: &[Vec<Vec3>]) -> GeometryResult {
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges: ranges,
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     }
 }
 
@@ -192,6 +193,26 @@ fn patch_seed_ids_follow_the_face_and_cell_not_the_patch_rank() {
     }
     let seeds: HashSet<u64> = after.patches().iter().map(Patch::seed_id).collect();
     assert_eq!(seeds.len(), after.len(), "every patch seeds apart");
+}
+
+// No gather ray hits a see-through brush's face, so it holds no patch; the
+// tables stay aligned with the faces, so the others' patches do not move.
+#[test]
+fn a_see_through_face_holds_no_patch_and_moves_no_other() {
+    let mut geometry = polygon_geometry(&varied_faces());
+    let opaque = PatchSet::build(&geometry);
+    geometry.see_through = vec![false, true, false];
+    let patches = PatchSet::build(&geometry);
+    assert!(!opaque.face_patches(1).is_empty());
+    assert!(patches.face_patches(1).is_empty());
+    for face in [0, 2] {
+        assert_eq!(patches.face_patches(face), opaque.face_patches(face));
+    }
+    assert_eq!(
+        patches.len(),
+        opaque.len() - opaque.face_patches(1).len(),
+        "no other face lost a patch"
+    );
 }
 
 #[test]

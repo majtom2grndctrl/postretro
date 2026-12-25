@@ -5,7 +5,7 @@
 //! It also hosts the client combat-feel parity reproductions and the cadence-bound tests.
 
 use super::*;
-use crate::client_weapon::ClientWeaponFrame;
+use crate::client_weapon::{ClientWeaponFrame, SwitchDeclaration};
 use crate::weapon;
 use glam::{Vec2, Vec3};
 use postretro_ai::AiRuntime;
@@ -305,8 +305,21 @@ fn actors(registry: &mut EntityRegistry, descriptor: &WeaponDescriptor, host: bo
 }
 
 struct Fixture {
-    /// Only respawn scenarios move the tick prelude ahead of command admission.
-    respawn_ctx: Option<postretro_entities::ScriptCtx>,
+    /// The host's own script context, for scenarios whose host reads its store
+    /// or respawn queue. With one, the tick prelude runs ahead of command
+    /// admission, as production's does.
+    host_ctx: Option<postretro_entities::ScriptCtx>,
+    /// The seat the shooter's pawn binds to at each participation entry.
+    shooter_seat: Option<postretro_foundation::Seat>,
+    /// The join seed the next participation entry consumes.
+    join_seed: Option<receive_alternate::HostJoinSeed>,
+    /// The listen host's own player presses drop on the next host tick.
+    host_player_drops: bool,
+    /// The command the listen host's own player gives on the next host tick;
+    /// it stands idle without one.
+    host_player_command: Option<sim::SimCommand>,
+    /// Every datagram put on a downlink, by client, once a scenario taps it.
+    downlink_tap: Option<Vec<(u64, Vec<u8>)>>,
     life_owner_adoptions: Vec<(u32, netcode::LocalTeleportAdoption)>,
     life_observed: Vec<(u32, netcode::ObservedTeleport)>,
     life_forward_teleports: Vec<postretro_physics::movement::TeleportEvent>,
@@ -448,7 +461,12 @@ impl Fixture {
         let mut down_link = link;
         down_link.seed ^= 0x5a5a;
         let mut fixture = Self {
-            respawn_ctx: None,
+            host_ctx: None,
+            shooter_seat: None,
+            join_seed: None,
+            host_player_drops: false,
+            host_player_command: None,
+            downlink_tap: None,
             life_owner_adoptions: Vec::new(),
             life_observed: Vec::new(),
             life_forward_teleports: Vec::new(),
@@ -604,6 +622,13 @@ impl Fixture {
             }
         }
         let downlink = self.server.packets_to_send(self.shooter_client_id);
+        if let Some(tap) = self.downlink_tap.as_mut() {
+            tap.extend(
+                downlink
+                    .iter()
+                    .map(|packet| (self.shooter_client_id, packet.to_vec())),
+            );
+        }
         if self.cut_down {
             self.cut_down_packets += downlink.len();
         } else {
@@ -788,17 +813,20 @@ impl Fixture {
         self.sent_at.push(self.tick);
     }
 
-    /// Declare a switch to `slot` made on `tick`'s command; `send_input` sends
-    /// it just before that command.
-    fn declare_switch(&mut self, slot: usize, tick: u32) {
-        self.register_switch_pending(slot);
+    /// Declare a switch made on `tick`'s command; `send_input` sends it just
+    /// before that command. The content is what production declares.
+    fn declare_switch(&mut self, declaration: Option<SwitchDeclaration>, tick: u32) {
+        let declaration = declaration.expect("inventory slots fit a u8");
+        self.register_switch_pending(declaration.slot, declaration.rollback_slot);
         self.unsent_switches.insert(
             tick,
             wire::ClientSwitchDeclaration {
                 declaration_id: self.next_switch_id,
-                slot: u8::try_from(slot).expect("inventory slots fit a u8"),
+                slot: declaration.slot,
                 client_tick: tick,
-                kind: postretro_net::wire::SwitchDeclarationKind::Switch,
+                kind: declaration.kind,
+                lower_ms: declaration.durations.lower_ms,
+                raise_ms: declaration.durations.raise_ms,
             },
         );
         self.next_switch_id += 1;
@@ -843,29 +871,21 @@ impl Fixture {
         command.input_tick = tick;
         // Match the real main loop: equip/switch first, fixed activation second,
         // spatial resolution last. This catches accidental double advancement.
-        let origin = self
-            .local
-            .borrow()
-            .get_component::<Inventory>(self.local_actors.pawn)
-            .ok()
-            .map(|inventory| inventory.active_slot);
-        let (switch_accepted, _) = sim::simulate_client_wieldable_tick(
-            self.local.clone(),
+        let (accepted_switch, _) = crate::client_weapon::client_equip_tick(
+            &self.local,
             &self.world,
             &self.zones,
+            self.receive.as_ref().map(|receive| &receive.endpoint),
             Some(self.local_actors.pawn),
             false,
-            command.select_slot,
-            command.fire_button,
-            command.reload,
+            command,
             0.0,
             DT,
         );
         // Production declares an accepted switch on Input just before the
         // command it was made on, stamped with that command's tick.
-        if switch_accepted && let Some(slot) = command.select_slot {
-            self.declare_switch(slot, tick);
-            self.correct_switch_origin(origin.expect("accepted switch has an inventory"));
+        if let Some(switch) = accepted_switch {
+            self.declare_switch(SwitchDeclaration::accepted(switch), tick);
         }
         let pawn_network = self.pawn_network();
         self.frame.predict(
@@ -887,7 +907,10 @@ impl Fixture {
                 Vec3::new(0.0, 0.5, 0.0),
                 Vec3::NEG_Z,
                 &queued.placement,
-                &crate::collision::moving::CombinedCollisionWorld::static_only(&self.world),
+                &crate::collision::moving::CombinedCollisionWorld::static_only(
+                    &self.world,
+                    crate::collision::MovingBody::Nobody,
+                ),
                 postretro_collision::EnvironmentView::level_only(0.0),
                 &self.local.borrow(),
                 &self.zones,
@@ -973,7 +996,10 @@ impl Fixture {
         sim::advance_predicted(
             &self.local,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&self.world),
+            &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
+                &self.world,
+                postretro_physics::collision::MovingBody::Nobody,
+            ),
             &self.zones,
             0.0,
             DT,
@@ -1008,6 +1034,17 @@ impl Fixture {
         }
     }
 
+    /// The production tick start: the prelude, then the speeds every switch and
+    /// reload of the tick is timed by.
+    fn begin_host_tick(
+        &self,
+        ctx: Option<&postretro_entities::ScriptCtx>,
+    ) -> sim::PendingTickStart {
+        let pending = sim::begin_tick(&self.host, ctx);
+        sim::weapon_speeds::evaluate_weapon_speeds(&mut self.host.borrow_mut());
+        pending
+    }
+
     fn host_tick(&mut self) {
         self.transport();
         netcode::host_handle_client_messages(
@@ -1026,9 +1063,9 @@ impl Fixture {
             before(self);
         }
         let pending_start = self
-            .respawn_ctx
+            .host_ctx
             .as_ref()
-            .map(|ctx| sim::begin_tick(&self.host, Some(ctx)));
+            .map(|ctx| self.begin_host_tick(Some(ctx)));
         let retained_before = self
             .queues
             .queue_state_for_test(self.shooter_client_id)
@@ -1076,16 +1113,23 @@ impl Fixture {
         self.host_active.push((self.tick, active));
         let mut commands = Vec::new();
         for resolved in resolved {
-            self.playout
-                .push((self.tick, resolved.client_tick, resolved.source));
-            if let Some(start) = resolved.rejected_activation {
+            // A second seated client's commands run, but the records below follow
+            // the shooter alone.
+            let shooters = resolved.client_id == self.shooter_client_id;
+            if shooters {
+                self.playout
+                    .push((self.tick, resolved.client_tick, resolved.source));
+            }
+            if let Some(start) = resolved.rejected_activation.filter(|_| shooters) {
                 let why = self
                     .queues
                     .lane_refusal(self.shooter_client_id, start)
                     .expect("the lane names why it refused a start");
                 self.lane_refusals.push((self.tick, start, why));
             }
-            self.resolved_commands.push((self.tick, resolved.clone()));
+            if shooters {
+                self.resolved_commands.push((self.tick, resolved.clone()));
+            }
             let mut registry = self.host.borrow_mut();
             if let Some(vault) = self.vault_ticks.clone() {
                 set_vault(
@@ -1125,7 +1169,7 @@ impl Fixture {
             commands.push(command);
         }
         // The production drop route: each remote drop press becomes a touch-stage edge.
-        let drops: std::collections::HashMap<_, _> = commands
+        let mut drops: std::collections::HashMap<_, _> = commands
             .iter()
             .filter(|remote| remote.command.drop_pressed)
             .map(|remote| {
@@ -1135,10 +1179,15 @@ impl Fixture {
                 )
             })
             .collect();
+        if std::mem::take(&mut self.host_player_drops) {
+            let pawn = self.host.borrow().local_player_movement_pawn().unwrap();
+            drops.insert(crate::trigger_system::PlayerId::Local(pawn), true);
+        }
+        let host_player_command = self.host_player_command.take().unwrap_or_else(neutral);
         let factions = postretro_entities::FactionRegistry::default();
         let sentiment = RefCell::new(postretro_entities::FactionSentimentState::default());
         let started = started.unwrap_or_else(|| {
-            let pending = sim::begin_tick(&self.host, None);
+            let pending = self.begin_host_tick(None);
             sim::finish_tick_start(pending, &mut self.host.borrow_mut(), &self.world, |_| None).0
         });
         let events = sim::simulate_started_tick_with_presentation_aim(
@@ -1158,7 +1207,7 @@ impl Fixture {
             &mut self.movers,
             &commands,
             &self.owners.present_remote_pawns(),
-            &neutral(),
+            &host_player_command,
             |_| sim::PostMovementCommand {
                 aim_origin: Vec3::ZERO,
                 aim_direction: Vec3::NEG_Z,
@@ -1236,7 +1285,6 @@ impl Fixture {
             |_, _, _| None,
             |_| {},
         );
-        self.resend_switch_tuning();
         netcode::host_settle_switches(
             &mut self.host.borrow_mut(),
             &mut self.server,
@@ -1244,6 +1292,7 @@ impl Fixture {
             &mut self.queues,
             &mut self.weapon_owners,
         );
+        self.resend_switch_tuning();
         self.publish_receive_snapshots();
         self.tick = self.tick.wrapping_add(1);
     }
@@ -2068,7 +2117,10 @@ fn conditioned_activation_stale_full_projection_refuses_damage_and_old_verdict_p
         Vec3::new(0.0, 0.5, 0.0),
         Vec3::NEG_Z,
         &WeaponPlacementDescriptor::default(),
-        &crate::collision::moving::CombinedCollisionWorld::static_only(&fixture.world),
+        &crate::collision::moving::CombinedCollisionWorld::static_only(
+            &fixture.world,
+            crate::collision::MovingBody::Nobody,
+        ),
         postretro_collision::EnvironmentView::level_only(0.0),
         &fixture.local.borrow(),
         &fixture.zones,

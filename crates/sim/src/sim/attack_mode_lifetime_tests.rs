@@ -71,6 +71,7 @@ fn rifle_type(switch_ms: u32) -> EntityTypeDescriptor {
         npc_movement: None,
         movement: None,
         weapon: Some(rifle(switch_ms)),
+        weapon_speed: None,
         touchable: Some(TouchableDescriptor {
             mode: TouchMode::Press,
             radius: 1.0,

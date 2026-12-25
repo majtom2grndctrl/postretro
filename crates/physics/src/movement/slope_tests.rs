@@ -9,12 +9,15 @@ use postretro_foundation::{
     BoolOrIr, CrouchParams, DashParams, GroundRef, MovementStateKind, NumberOrIr,
     PlayerMovementComponent, PlayerMovementDescriptor, SlideParams, SlopeParams, SwimParams,
 };
+use postretro_level_format::blocking_volumes::BlockedBodies;
+use postretro_level_format::environment_volumes::EnvironmentPlane;
 
 use super::environment_tests::{box_leaf, descriptor, idle_input, push_box};
 use super::overlap_tests::{Geometry, step_clear, walk};
 use super::{MovementInput, tick_with_immersion};
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider, MoverPose, MoverPoseSource};
-use crate::collision::{CollisionWorld, SKIN_DISTANCE};
+use crate::collision::test_volumes::{box_brush, volume};
+use crate::collision::{CollisionWorld, MovingBody, SKIN_DISTANCE};
 
 pub(super) const DT: f32 = 1.0 / 60.0;
 pub(super) const ENV: EnvironmentView<'static> = EnvironmentView::level_only(-20.0);
@@ -303,7 +306,7 @@ fn a_ramp_carried_by_a_mover_climbs_as_a_static_one() {
         let mut position = Vec3::Y * rest_over(&desc, deg, 0.0);
         for tick in 1..70 {
             let poses = CarriedRamp::at(tick);
-            let world = CombinedCollisionWorld::new(&nothing, &movers, &poses);
+            let world = CombinedCollisionWorld::new(&nothing, &movers, &poses, MovingBody::Player);
             let from = position + CarriedRamp::DRIFT * DT;
             position = tick_with_immersion(&mut component, &input, &world, ENV, DT, position).0;
             assert!(component.is_grounded(), "airborne at tick {tick}");
@@ -549,5 +552,55 @@ fn a_swimmer_on_a_sloped_pool_floor_keeps_its_recorded_track() {
             "{label}: moving at {}",
             component.velocity
         );
+    }
+}
+
+// The face a body follows is read by the same casts that stop it: a sloped
+// volume carries a player it stops, and is not there for one it does not.
+#[test]
+fn a_sloped_volume_carries_only_the_players_it_stops() {
+    const DEG: f32 = 40.0;
+    let desc = runner();
+    let run = desc.ground.speed.run;
+    let level = rest_over(&desc, 0.0, 0.0);
+    for (blocks, stops_players) in [
+        (BlockedBodies::EVERYONE, true),
+        (BlockedBodies::PLAYERS, true),
+        (BlockedBodies::NPCS, false),
+    ] {
+        let face = Quat::from_rotation_z(DEG.to_radians()) * Vec3::Y;
+        let mut wedge = box_brush(Vec3::new(0.0, 0.0, -20.0), Vec3::new(40.0, 40.0, 20.0));
+        wedge.planes.push(EnvironmentPlane {
+            normal: face.to_array(),
+            distance: 0.0,
+        });
+        let world = Geometry::default()
+            .floor((-60.0, 60.0), 0.0)
+            .build()
+            .with_blocking_volumes_for_test(&[volume(blocks, vec![wedge])]);
+
+        let start = Vec3::new(-6.0, level, 0.0);
+        let (mut component, mut position) = standing(&desc, &world, start);
+        for tick in 0..90 {
+            let from = position;
+            let input = push(Vec3::X, true);
+            position = tick_with_immersion(&mut component, &input, &world, ENV, DT, from).0;
+            if position.x < 1.0 {
+                continue;
+            }
+            assert!(component.is_grounded(), "{blocks:?}: airborne at {tick}");
+            let held = speed(from, position);
+            assert!((held - run).abs() < 0.1, "{blocks:?}: {held} m/s");
+            let rest = if stops_players {
+                rest_over(&desc, DEG, position.x * DEG.to_radians().tan())
+            } else {
+                level
+            };
+            assert!(
+                (position.y - rest).abs() < 0.03,
+                "{blocks:?}: at {position:?}, not {rest} high"
+            );
+        }
+        assert!(position.x > 4.0, "{blocks:?}: got to {position:?}");
     }
 }

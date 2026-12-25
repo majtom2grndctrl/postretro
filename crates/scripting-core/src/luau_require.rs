@@ -430,8 +430,10 @@ mod tests {
             &root,
             &[
                 "activation",
+                "glow",
                 "runtime",
                 "getMapEntities",
+                "getMapGroups",
                 "getGravity",
                 "setGravity",
                 "getGameState",

@@ -1,7 +1,9 @@
 // What a drain's bounded steps took, the time budget they share, and which of them a count stopped with work left.
 // See: context/lib/rendering_pipeline.md §4 (Streaming frame bounds), §12 (Camera-Route Playback)
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+use postretro_level_loader::{DrainBounds, LightmapLeft};
 
 use crate::frame_budget::{BudgetLimits, FrameBudget};
 
@@ -195,18 +197,28 @@ impl LightmapPoolModel {
 
     /// Start the drain's budget: at its first budgeted step, so the work
     /// before it stays the drain's fixed work.
-    pub(super) fn open_budget(&mut self, settling: bool) {
-        self.budget = match (&self.budget_limits, settling) {
-            (Some(limits), false) => FrameBudget::open(limits),
-            _ => FrameBudget::lifted(),
+    pub(super) fn open_budget(&mut self, bounds: DrainBounds<LightmapLeft>) {
+        self.budget = match (&self.budget_limits, bounds) {
+            (Some(limits), DrainBounds::Play) => FrameBudget::open(limits),
+            (Some(limits), DrainBounds::Left(left)) => FrameBudget::open_leftover(&BudgetLimits {
+                time: left.time.min(limits.time),
+                ..limits.clone()
+            }),
+            (None, _) | (_, DrainBounds::Lifted) => FrameBudget::lifted(),
         };
         self.budget_open = true;
+    }
+
+    /// The last drain's time in the steps its time budget covers. The rest
+    /// of the drain is its fixed work.
+    pub fn budgeted_time(&self) -> Duration {
+        Duration::from_nanos(self.steps.ns.iter().sum())
     }
 
     /// The drain's budget, opened on first use: a held drain's clearing.
     pub(super) fn budget(&mut self) -> &mut FrameBudget<LIGHTMAP_BUDGET_STEPS> {
         if !self.budget_open {
-            self.open_budget(false);
+            self.open_budget(self.left.map_or(DrainBounds::Play, DrainBounds::Left));
         }
         &mut self.budget
     }

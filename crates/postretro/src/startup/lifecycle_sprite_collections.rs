@@ -224,54 +224,106 @@ pub(super) fn discover_sprite_collection_candidates(
     candidates
 }
 
-/// Register every level-owned sprite collection in discovery order.
+/// Where a level's sprite sheets come from, and which of them a baked sidecar
+/// may serve.
+pub(super) struct SpriteSources<'a> {
+    pub(super) texture_root: &'a Path,
+    pub(super) prm_cache_root: &'a Path,
+    pub(super) map_billboard_collections: &'a HashSet<String>,
+}
+
+/// Register every level-owned sprite collection in discovery order, then the
+/// weapon impact collection.
 pub(super) fn install_sprite_collections(
     renderer: &mut render::Renderer,
     particle_render: &mut ParticleRenderCollector,
-    texture_root: &Path,
-    prm_cache_root: &Path,
+    sources: &SpriteSources<'_>,
     candidates: Vec<SpriteCollectionCandidate>,
-    map_billboard_collections: &HashSet<String>,
 ) {
     for (collection_id, candidates) in group_candidates_by_collection_id(candidates) {
         // Candidates with one id are bit-identical by construction, so the
         // first is also the exact draw contract for this registration.
-        let candidate = &candidates[0];
-        let asset = &candidate.asset;
-        // Keep the draw-contract frame count sourced from the runtime sprite
-        // loader. A direct `.png` remains one frame here; baked collection
-        // sidecars never become a second shader-facing count.
-        let frame_count = postretro_render_cpu::smoke::load_sprite_frames(texture_root, asset)
-            .map_or(1, |frames| frames.len());
-        let registration = match registration_for_candidate(
+        register_collection(
+            renderer,
+            particle_render,
+            sources,
             &collection_id,
-            candidate,
-            frame_count,
-            map_billboard_collections.contains(asset),
-        ) {
-            Ok(registration) => registration,
-            Err(reason) => {
-                log::warn!("[Loader] {reason}; rejecting only this invalid collection id");
-                continue;
-            }
-        };
-        renderer.register_smoke_collection(
-            &collection_id,
-            asset,
-            texture_root,
-            prm_cache_root,
-            registration,
+            &candidates[0],
         );
-        particle_render.register_sprite(&collection_id);
     }
 
     let collection_id = weapon::impact_collection_id();
     renderer.register_smoke_collection(
         collection_id,
         weapon::impact_sprite_collection(),
-        texture_root,
-        prm_cache_root,
+        sources.texture_root,
+        sources.prm_cache_root,
         weapon_impact_sprite_registration(),
+    );
+    particle_render.register_sprite(collection_id);
+}
+
+/// Register the collections of `candidates` that [`install_sprite_collections`]
+/// had no candidate for: what `levelLoad` spawned. `candidates` is the level's
+/// whole discovery, so its first registered collection is the level's fallback,
+/// as it is when one pass registers them all.
+pub(super) fn install_new_sprite_collections(
+    renderer: &mut render::Renderer,
+    particle_render: &mut ParticleRenderCollector,
+    sources: &SpriteSources<'_>,
+    candidates: Vec<SpriteCollectionCandidate>,
+) {
+    let collections = group_candidates_by_collection_id(candidates);
+    for (collection_id, candidates) in &collections {
+        if !particle_render.is_registered(collection_id) {
+            register_collection(
+                renderer,
+                particle_render,
+                sources,
+                collection_id,
+                &candidates[0],
+            );
+        }
+    }
+    let fallback = collections
+        .iter()
+        .map(|(collection_id, _)| collection_id.as_str())
+        .find(|collection_id| particle_render.is_registered(collection_id))
+        .unwrap_or_else(|| weapon::impact_collection_id());
+    particle_render.set_default_collection(fallback);
+}
+
+fn register_collection(
+    renderer: &mut render::Renderer,
+    particle_render: &mut ParticleRenderCollector,
+    sources: &SpriteSources<'_>,
+    collection_id: &str,
+    candidate: &SpriteCollectionCandidate,
+) {
+    let asset = &candidate.asset;
+    // Keep the draw-contract frame count sourced from the runtime sprite
+    // loader. A direct `.png` remains one frame here; baked collection
+    // sidecars never become a second shader-facing count.
+    let frame_count = postretro_render_cpu::smoke::load_sprite_frames(sources.texture_root, asset)
+        .map_or(1, |frames| frames.len());
+    let registration = match registration_for_candidate(
+        collection_id,
+        candidate,
+        frame_count,
+        sources.map_billboard_collections.contains(asset),
+    ) {
+        Ok(registration) => registration,
+        Err(reason) => {
+            log::warn!("[Loader] {reason}; rejecting only this invalid collection id");
+            return;
+        }
+    };
+    renderer.register_smoke_collection(
+        collection_id,
+        asset,
+        sources.texture_root,
+        sources.prm_cache_root,
+        registration,
     );
     particle_render.register_sprite(collection_id);
 }

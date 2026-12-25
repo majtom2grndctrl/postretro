@@ -6,12 +6,13 @@
 use std::ops::Range;
 
 use super::super::flash_clamp_test_fixtures::{
-    transition_frames_over, transitions_over, worst_transitions,
+    transition_frames_over, transitions_over, worst_saturated_red_transitions, worst_transitions,
     worst_transitions_over_any_background, worst_transitions_over_any_background_at,
 };
 use super::super::ghost_look_clamp::GhostLookClamp;
 use super::super::ghost_tint::{drawn_luminance, tint_at_luminance};
 use super::super::ghost_trackers::EDGE_POINTS;
+use super::super::refused_red_test_fixtures::assert_a_refused_red_stays_refused;
 use super::super::value::{INTENSITY_RATE_PER_SECOND, RED_SATURATED, luminance, redness};
 use super::*;
 use crate::flash_limiter::{HITCH_CEILING_SECONDS, LimiterFrameInput, pack_limiter_frame};
@@ -730,6 +731,105 @@ fn a_red_tint_strobe_desaturates_over_budget_keeping_luminance() {
     }
 }
 
+// Regression: a red tint whose return spread over frames went uncounted, as on
+// the other clamps that share the rule (`red.rs`). Beside it, a tint that never
+// reaches saturated red and a red one inside the budget present as asked.
+#[test]
+fn a_red_tint_swing_counts_however_many_frames_it_takes() {
+    let red = [1.0, 0.0, 0.0];
+    // Saturated by less than a swing, so its return completes on a paler red.
+    let crimson = [0.85, 0.075, 0.075];
+    let brick = [0.7, 0.15, 0.15];
+    for fps in [30.0f32, 60.0, 240.0] {
+        let frames = (3.0 * fps) as usize;
+        // Toward the grey of its own luminance and back: only redness swings.
+        let slide = |rgb: [f32; 3], hz: f32, n: usize| {
+            let mix = 0.5 + 0.5 * (n as f32 / fps * hz * std::f32::consts::TAU).cos();
+            let gray = luminance(rgb);
+            look(1.0, rgb.map(|channel| channel + (gray - channel) * mix))
+        };
+        let worst = |looks: &[GhostInstanceLook]| {
+            let red: Vec<f32> = looks
+                .iter()
+                .map(|look| look.opacity * redness(drawn_tint(look.tint)))
+                .collect();
+            let saturated: Vec<bool> = looks
+                .iter()
+                .map(|look| redness(drawn_tint(look.tint)) >= RED_SATURATED)
+                .collect();
+            worst_saturated_red_transitions(&red, &saturated, 1.0 / fps)
+        };
+        for (rgb, hz) in [red, crimson]
+            .into_iter()
+            .flat_map(|rgb| [4.0, 5.0, 7.0].map(|hz| (rgb, hz)))
+        {
+            let asked: Vec<_> = (0..frames).map(|n| slide(rgb, hz, n)).collect();
+            assert!(worst(&asked) > 6, "{fps} fps, {hz} Hz flashes");
+            let shown = worst(&present_looks(frames, fps, |n| slide(rgb, hz, n)));
+            assert!(shown <= 6, "{fps} fps, {hz} Hz: {shown} transitions");
+        }
+        for (rgb, hz) in [(brick, 5.0), (brick, 7.0), (red, 1.5)] {
+            for (n, shown) in present_looks(frames, fps, |n| slide(rgb, hz, n))
+                .into_iter()
+                .enumerate()
+            {
+                assert_eq!(shown, slide(rgb, hz, n), "{fps} fps, {hz} Hz, frame {n}");
+            }
+        }
+    }
+}
+
+// Regression, on the rule ghosts share: a red refused over budget stays refused as
+// the opacity falls.
+#[test]
+fn a_red_tint_refused_over_budget_stays_refused_as_the_ghost_fades() {
+    assert_a_refused_red_stays_refused("a ghost", || {
+        let mut clamp: Option<LookValueClamp> = None;
+        move |frame, opacity, tint| {
+            let asked = AskedLook {
+                look: look(opacity, tint),
+                transparency: GhostTransparency::Blend,
+            };
+            let shown = clamp
+                .get_or_insert_with(|| LookValueClamp::fresh(asked))
+                .limit(asked, frame)
+                .look;
+            (shown.opacity, drawn_tint(shown.tint))
+        }
+    });
+}
+
+// The exempt ray presents its held tint whatever the budget, so a fall that ends
+// on a dim saturated red counts there though the window has no room for it.
+#[test]
+fn a_ghosts_fade_into_saturated_red_counts_over_budget() {
+    let slots_after_fading_as = |tint: [f32; 3]| {
+        let brick = AskedLook {
+            look: look(1.0, [0.7, 0.15, 0.15]),
+            transparency: GhostTransparency::Blend,
+        };
+        let mut clamp = LookValueClamp::fresh(brick);
+        for _ in 0..3 {
+            clamp.window.count_red(true);
+        }
+        assert!(!clamp.window.red_onset_fits());
+        clamp.tint = tint;
+        let fallen = (0.3, clamp.luminance);
+        let ask = FrameAsk {
+            tint,
+            drawn_opacity: blended,
+            segment: Segment {
+                exempt: fallen,
+                capped: fallen,
+            },
+            budget: Budget::ExemptOnly,
+        };
+        clamp.furthest(&ask).window.len()
+    };
+    let paler = slots_after_fading_as([0.7, 0.15, 0.15]);
+    assert_eq!(slots_after_fading_as([1.0, 0.0, 0.0]), paler + 1);
+}
+
 /// Each component's share of the spread from the darkest component to the
 /// brightest: what scaling and mixing toward white both keep.
 fn hue_shares(rgb: [f32; 3]) -> [f32; 3] {
@@ -1284,7 +1384,7 @@ fn between_attack(
         |opacity: f32, tint: f32, background: f32| background + opacity * (tint - background);
     let opacity_for = |target: f32, tint: f32, background: f32| {
         let reach = tint - background;
-        (reach.abs() >= 1e-6).then(|| (target - background) / reach)
+        (reach.abs() >= 1e-6).then_some((target - background) / reach)
     };
     let crossing_level = level(grey);
     let (lighter, darker) = (level(grey + dim_by), level(grey - dim_by));

@@ -7,6 +7,7 @@ use glam::{Vec2, Vec3};
 
 use super::Triangle;
 use super::faces::{Surface, classify};
+use super::hull_solid::{Hull, HullSolid};
 use super::join::SlopedGround;
 use super::slope::FaceSlope;
 use crate::map_data::NavParams;
@@ -54,10 +55,20 @@ struct Span {
 
 /// One triangle's surface at one column's centre, before per-column merging.
 #[derive(Debug, Clone, Copy)]
-struct Fragment {
-    y: f32,
+pub(super) struct Fragment {
+    pub(super) y: f32,
     /// `None` for a surface no agent stands on.
     slope: Option<FaceSlope>,
+}
+
+impl Fragment {
+    /// The floor this surface is, or `None` where no agent stands on it.
+    pub(super) fn floor(&self) -> Option<FloorSpan> {
+        self.slope.map(|slope| FloorSpan {
+            floor_y: self.y,
+            slope,
+        })
+    }
 }
 
 /// The walkable grid: per `(x, z)` column, the ascending-sorted floors of every
@@ -168,10 +179,16 @@ impl WalkGrid {
     }
 }
 
-/// Rasterize triangles into column spans and merge per column. Returns the grid
-/// of walkable spans before erosion, or `None` if the geometry has no finite XZ
+/// Rasterize triangles into column spans, bury the floors the drawn `hulls`
+/// cover, merge per column, then take out what `hulls` block or cut off. Returns
+/// the grid of walkable spans before erosion, which then keeps the agent radius
+/// off a hull as it does off a wall, or `None` if the geometry has no finite XZ
 /// extent.
-pub(super) fn rasterize(triangles: &[Triangle], params: &NavParams) -> Option<WalkGrid> {
+pub(super) fn rasterize(
+    triangles: &[Triangle],
+    hulls: &[Hull],
+    params: &NavParams,
+) -> Option<WalkGrid> {
     let mut grid = WalkGrid::over(triangles, params.cell_size)?;
     let surfaces = classify(triangles, params);
 
@@ -197,6 +214,9 @@ pub(super) fn rasterize(triangles: &[Triangle], params: &NavParams) -> Option<Wa
         }
     }
 
+    let hulls = HullSolid::over(&grid, hulls, triangles, params);
+    let buried = hulls.bury_floors(&mut fragments, merge_distance(params.agent_height));
+
     // Merge fragments per column bottom-up into spans, then keep every walkable
     // span whose clearance admits the agent (ascending by floor height). A
     // column with two stacked floors keeps both, so the decomposition can build
@@ -209,6 +229,7 @@ pub(super) fn rasterize(triangles: &[Triangle], params: &NavParams) -> Option<Wa
             .collect();
     }
     grid.ground = SlopedGround::around_slopes(&grid, triangles, &surfaces);
+    hulls.drop_blocked_spans(&mut grid, buried);
     Some(grid)
 }
 
@@ -255,8 +276,14 @@ fn sample_triangle_y(t: &Triangle, at: Vec2) -> Option<f32> {
     Some(l1 * t.a.y + l2 * t.b.y + l3 * t.c.y)
 }
 
+/// The gap up to which [`merge_column`] reads two fragments as one physical
+/// surface sampled by adjacent triangles: a small fraction of agent height.
+fn merge_distance(agent_height: f32) -> f32 {
+    (agent_height * 0.25).max(1.0e-3)
+}
+
 /// Merge a column's raw fragments into bottom-up spans and compute clearance.
-/// Fragments whose floors are within `merge_eps` collapse into one span; a span
+/// Fragments whose floors are within [`merge_distance`] collapse into one span; a span
 /// is walkable iff any contributing fragment is walkable (a walkable surface is
 /// not masked by a coincident non-walkable one). A merged span's floor tracks
 /// the highest WALKABLE surface — the height an agent stands on, since nothing
@@ -271,16 +298,11 @@ fn merge_column(fragments: &mut [Fragment], agent_height: f32) -> Vec<Span> {
     // Stable sort by height so identical inputs merge identically.
     fragments.sort_by(|a, b| a.y.total_cmp(&b.y));
 
-    // Merge threshold: fragments closer than a small fraction of agent height
-    // are the same physical surface sampled by adjacent triangles.
-    let merge_eps = (agent_height * 0.25).max(1.0e-3);
+    let merge_eps = merge_distance(agent_height);
 
     let mut spans: Vec<Span> = Vec::new();
     for frag in fragments.iter() {
-        let floor = frag.slope.map(|slope| FloorSpan {
-            floor_y: frag.y,
-            slope,
-        });
+        let floor = frag.floor();
         if let Some(last) = spans.last_mut()
             && frag.y - last.top_y <= merge_eps
         {

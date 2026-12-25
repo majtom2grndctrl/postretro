@@ -5,6 +5,7 @@
 //! See: context/lib/rendering_pipeline.md §4 (Promoted static lights,
 //! Cluster SH residency)
 
+use super::pool_readback_test_support::read_pool;
 use super::*;
 use crate::render::GpuDevice;
 use crate::render::animated_direct_sh_compose::AnimatedDirectShDebugOverride;
@@ -109,55 +110,6 @@ fn streamed_base_only_level_binds_the_direct_base_to_both_groups() {
         let base = dense.direct_base_view.as_ref().unwrap();
         (base, base)
     });
-}
-
-/// Every layer of an Rgba16Float pool, de-padded.
-pub(super) fn read_pool(
-    device: &GpuDevice,
-    queue: &UploadQueue,
-    texture: &wgpu::Texture,
-) -> Vec<u8> {
-    let size = texture.size();
-    let row = size.width * 8;
-    let padded =
-        row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("streamed direct split readback"),
-        size: u64::from(padded * size.height * size.depth_or_array_layers),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut encoder = device.create_command_encoder(&Default::default());
-    encoder.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded),
-                rows_per_image: Some(size.height),
-            },
-        },
-        size,
-    );
-    queue.submit([encoder.finish()]);
-    let (send, receive) = std::sync::mpsc::channel();
-    buffer
-        .slice(..)
-        .map_async(wgpu::MapMode::Read, move |result| {
-            send.send(result).unwrap();
-        });
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    receive.recv().unwrap().unwrap();
-    let bytes = buffer
-        .slice(..)
-        .get_mapped_range()
-        .unwrap()
-        .chunks(padded as usize)
-        .flat_map(|line| line[..row as usize].to_vec())
-        .collect();
-    buffer.unmap();
-    bytes
 }
 
 /// One full-resident streamed compose at promotion weight `weight` for the

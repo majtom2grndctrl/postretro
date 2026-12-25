@@ -48,12 +48,18 @@ pub struct BvhNode {
     /// For leaves, the index into `BvhTree::leaves`. For internal nodes,
     /// ignored (left child is always `current_index + 1`).
     pub left_child_or_leaf_index: u32,
-    /// Bit 0 (`BVH_NODE_FLAG_LEAF`) is set iff this node is a leaf.
+    /// Bit 0 (`BVH_NODE_FLAG_LEAF`) is set iff this node is a leaf; bit 1
+    /// (`BVH_NODE_FLAG_NO_SHADOW`) only on a leaf whose face casts no dynamic
+    /// shadow.
     pub flags: u32,
 }
 
 /// Flag bit 0 on `BvhNode.flags`: set iff the node is a leaf.
 pub const BVH_NODE_FLAG_LEAF: u32 = 1;
+
+/// Flag bit 1 on `BvhNode.flags`: the leaf's face casts no dynamic shadow, so
+/// no shadow pass draws it. The camera cull ignores the bit.
+pub const BVH_NODE_FLAG_NO_SHADOW: u32 = 1 << 1;
 
 /// Runtime field schema for one flat BVH leaf consumed by GPU serializers.
 /// Field order and scalar widths are the contract; byte packing lives in

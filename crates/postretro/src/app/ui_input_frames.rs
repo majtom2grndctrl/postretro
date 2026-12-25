@@ -1,11 +1,11 @@
-// Frames that draw no UI drop UI input, so nothing pressed on a splash,
-// Loading or Settling frame reaches the first frame that does.
+// Frames that draw no UI drop UI input, so nothing pressed on a splash
+// or Loading frame reaches the first frame that does.
 // See: context/lib/input.md §5
 
 use crate::*;
 
 impl App {
-    /// Only frames that draw UI take UI input. Splash, Loading and Settling
+    /// Only frames that draw UI take UI input. Splash and Loading
     /// frames draw none, so input pressed on them is dropped, never delivered
     /// later. The exact inverse of `BootState::drops_ui_input`.
     pub(crate) fn boot_state_accepts_ui_input(&self) -> bool {
@@ -20,6 +20,8 @@ impl App {
         self.pending_menu_toggle = false;
         if let Some(session) = self.session.as_mut() {
             session.ui_dispatch.discard_all();
+            // A drag's release may be among the dropped input.
+            session.ui_focus.end_slider_drag();
             if let Some(gp) = session.gamepad_system.as_mut() {
                 gp.discard_pending_events(&mut session.input_system);
             }

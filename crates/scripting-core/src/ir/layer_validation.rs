@@ -1,8 +1,9 @@
-// Value-free scope for defense-layer parameter expressions, and the load gate
-// that binds every one against it before a mod commits.
-// See: context/lib/scripting.md §11 (Defense layers)
+// Value-free scope for the expressions that set one entity's own values, its
+// defense-layer parameters and weapon speeds, and the load gate that binds
+// every one against it before a mod commits.
+// See: context/lib/scripting.md §11 (Defense layers, Adopters)
 
-// A layer parameter reads global store values, the entity's own `@state.*`,
+// Such an expression reads global store values, the entity's own `@state.*`,
 // and, on the player entity only, its seat's per-owner store values, all as
 // plain reads. Engine per-player slots, layer reads (`@defense.*`, the
 // player's `player.defense.*` pair) and every other `@` fact are refused, so a
@@ -12,6 +13,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use postretro_entities::EntityTypeDescriptor;
+use postretro_entities::data_descriptors::descriptor_label;
 use postretro_foundation::NumberOrIr;
 
 use crate::ir::scope::{BindingScope, ResolvedInput, ResolvedOutput};
@@ -23,14 +25,19 @@ use crate::slot_table::{SlotTable, StoreDeclarationSet};
 /// Prefix of a per-entity state read.
 const STATE_PREFIX: &str = "@state.";
 
-/// Which entity a layer parameter belongs to: per-owner reads need a seat.
+/// What messages call a defense-layer or `resist` expression.
+pub const LAYER_PARAMETER: &str = "layer parameter";
+/// What messages call a `components.weaponSpeed` expression.
+pub const WEAPON_SPEED_ENTRY: &str = "`weaponSpeed` entry";
+
+/// Which entity an expression belongs to: per-owner reads need a seat.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LayerScopeEntity {
     Player,
     Other,
 }
 
-/// What one name in a layer parameter reads.
+/// What one name in an entity-scoped expression reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LayerRead {
     /// The entity's own `@state.<name>`.
@@ -41,8 +48,10 @@ pub enum LayerRead {
     PerOwner,
 }
 
-/// Classify one plain read in a layer parameter, or say why it is refused.
+/// Classify one plain read in an entity-scoped expression, or say why it is
+/// refused. `noun` is what the message calls the expression.
 pub fn classify_layer_read(
+    noun: &str,
     entity: LayerScopeEntity,
     name: &str,
     store_record: impl FnOnce(&str) -> Option<(Option<IrType>, bool)>,
@@ -51,14 +60,14 @@ pub fn classify_layer_read(
         return Ok((LayerRead::State(state.to_string()), IrType::Number));
     }
     if name.starts_with('@') {
-        return Err(format!("`{name}` is not readable in a layer parameter"));
+        return Err(format!("`{name}` is not readable in a {noun}"));
     }
     if crate::player_slots::PlayerSlot::from_name(name).is_some()
         || crate::player_slots::defense_slot(name).is_some()
         || name.starts_with(crate::life_state_inputs::LIFE_STATE_INPUT_PREFIX)
     {
         return Err(format!(
-            "`{name}` is an engine per-player slot, which a layer parameter cannot read"
+            "`{name}` is an engine per-player slot, which a {noun} cannot read"
         ));
     }
     let Some((ir_type, per_owner)) = store_record(name) else {
@@ -70,7 +79,7 @@ pub fn classify_layer_read(
     if per_owner {
         if entity != LayerScopeEntity::Player {
             return Err(format!(
-                "per-owner slot `{name}` is readable only in a player entity's layer parameter"
+                "per-owner slot `{name}` is readable only in a player entity's {noun}"
             ));
         }
         return Ok((LayerRead::PerOwner, ir_type));
@@ -78,9 +87,10 @@ pub fn classify_layer_read(
     Ok((LayerRead::Global, ir_type))
 }
 
-/// The value-free, read-only layer-parameter scope. A refused read records
+/// The value-free, read-only entity scope. A refused read records
 /// why, so the gate can name it at the authored key path.
 pub struct LayerValidationScope<'a> {
+    noun: &'static str,
     entity: LayerScopeEntity,
     schema: IncomingSchema<'a>,
     error: RefCell<Option<String>>,
@@ -88,12 +98,14 @@ pub struct LayerValidationScope<'a> {
 
 impl<'a> LayerValidationScope<'a> {
     pub fn new(
+        noun: &'static str,
         entity: LayerScopeEntity,
         declarations: &'a StoreDeclarationSet,
         live: &'a SlotTable,
         life_state_names: &'a BTreeSet<&'a str>,
     ) -> Self {
         Self {
+            noun,
             entity,
             schema: IncomingSchema {
                 declarations,
@@ -104,7 +116,7 @@ impl<'a> LayerValidationScope<'a> {
         }
     }
 
-    /// Bind one layer expression: every read through the layer read table and
+    /// Bind one expression: every read through the layer read table and
     /// a Number root. The depth and node caps were applied at parse.
     pub fn validate_expression(&self, node: &IrNode) -> Result<(), String> {
         self.error.borrow_mut().take();
@@ -131,7 +143,9 @@ impl BindingScope for LayerValidationScope<'_> {
     type OutputHandle = IrType;
 
     fn resolve_input(&self, name: &str) -> Option<ResolvedInput<IrType>> {
-        match classify_layer_read(self.entity, name, |slot| self.schema.store_record(slot)) {
+        match classify_layer_read(self.noun, self.entity, name, |slot| {
+            self.schema.store_record(slot)
+        }) {
             Ok((_, ir_type)) => Some(ResolvedInput {
                 handle: ir_type,
                 ir_type,
@@ -145,7 +159,8 @@ impl BindingScope for LayerValidationScope<'_> {
 
     fn resolve_owned_input(&self, name: &str, _owner: &str) -> Option<ResolvedInput<IrType>> {
         self.error.borrow_mut().get_or_insert(format!(
-            "`{name}` is addressed with byPlayer; a layer parameter reads its own entity's values"
+            "`{name}` is addressed with byPlayer; a {} reads its own entity's values",
+            self.noun
         ));
         None
     }
@@ -193,34 +208,41 @@ pub fn layer_expressions(
     out.into_iter()
 }
 
-/// Bind every layer-parameter expression of an incoming descriptor list. A
-/// descriptor with `movement` is the player entity, whose expressions may read
-/// its seat's per-owner values. The first refusal names the descriptor and the
-/// authored key path.
-pub fn validate_layer_expressions(
+/// Bind every layer-parameter and weapon-speed expression of an incoming
+/// descriptor list. A descriptor with `movement` is the player entity, whose
+/// expressions may read its seat's per-owner values. The first refusal names
+/// the descriptor and the authored key path.
+pub fn validate_entity_scoped_expressions(
     descriptors: &[EntityTypeDescriptor],
     declarations: &StoreDeclarationSet,
     live: &SlotTable,
 ) -> Result<(), String> {
     let names = crate::ir_pair_validation::mod_life_state_names(descriptors);
     for descriptor in descriptors {
-        let Some(health) = descriptor.health.as_ref() else {
-            continue;
-        };
         let entity = if descriptor.movement.is_some() {
             LayerScopeEntity::Player
         } else {
             LayerScopeEntity::Other
         };
-        let scope = LayerValidationScope::new(entity, declarations, live, &names);
-        for (path, node) in layer_expressions(health) {
-            scope.validate_expression(node).map_err(|reason| {
-                let label = match descriptor.canonical_name.as_deref() {
-                    Some(name) => format!("descriptor `{name}`"),
-                    None => "an unnamed descriptor".to_string(),
-                };
-                format!("{label} `{path}`: {reason}")
-            })?;
+        let validate = |noun: &'static str, path: &str, node: &IrNode| {
+            LayerValidationScope::new(noun, entity, declarations, live, &names)
+                .validate_expression(node)
+                .map_err(|reason| {
+                    let label = descriptor_label(descriptor.canonical_name.as_deref());
+                    format!("{label} `{path}`: {reason}")
+                })
+        };
+        if let Some(health) = descriptor.health.as_ref() {
+            for (path, node) in layer_expressions(health) {
+                validate(LAYER_PARAMETER, &path, node)?;
+            }
+        }
+        if let Some(speed) = descriptor.weapon_speed.as_ref() {
+            for (path, entry) in speed.entries() {
+                if let Some(NumberOrIr::Ir(node)) = entry {
+                    validate(WEAPON_SPEED_ENTRY, path, node)?;
+                }
+            }
         }
     }
     Ok(())
@@ -309,6 +331,7 @@ mod tests {
             npc_movement: None,
             movement,
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: Some(health),
@@ -318,7 +341,7 @@ mod tests {
     }
 
     fn validate(descriptor: EntityTypeDescriptor) -> Result<(), String> {
-        validate_layer_expressions(&[descriptor], &StoreDeclarationSet::default(), &table())
+        validate_entity_scoped_expressions(&[descriptor], &StoreDeclarationSet::default(), &table())
     }
 
     #[test]
@@ -329,11 +352,21 @@ mod tests {
         let names = BTreeSet::new();
         let declarations = StoreDeclarationSet::default();
         let live = table();
-        let player =
-            LayerValidationScope::new(LayerScopeEntity::Player, &declarations, &live, &names);
+        let player = LayerValidationScope::new(
+            LAYER_PARAMETER,
+            LayerScopeEntity::Player,
+            &declarations,
+            &live,
+            &names,
+        );
         assert!(player.validate_expression(&input("seat.cap")).is_ok());
-        let enemy =
-            LayerValidationScope::new(LayerScopeEntity::Other, &declarations, &live, &names);
+        let enemy = LayerValidationScope::new(
+            LAYER_PARAMETER,
+            LayerScopeEntity::Other,
+            &declarations,
+            &live,
+            &names,
+        );
         let error = enemy.validate_expression(&input("seat.cap")).unwrap_err();
         assert!(error.contains("per-owner"), "{error}");
         // Through the gate, an enemy's health.resist per-owner read names its path.
@@ -370,7 +403,8 @@ mod tests {
             } else {
                 LayerScopeEntity::Other
             };
-            let scope = LayerValidationScope::new(entity, &declarations, &live, &names);
+            let scope =
+                LayerValidationScope::new(LAYER_PARAMETER, entity, &declarations, &live, &names);
             assert!(
                 scope.validate_expression(&input(name)).is_err(),
                 "{name} must be refused"

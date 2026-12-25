@@ -60,9 +60,8 @@ fn commit_attack_fire(
     registry.set_component(actor, brain).is_ok()
 }
 
-/// A launched projectile shot of `attack` ends that attack's near-path hold,
-/// so its next hold counts again. A contact strike, or another attack's shot,
-/// leaves it: neither ends this attack's hold.
+/// A launched shot or a landed contact strike of `attack` ends that attack's
+/// hold, so its next hold counts again. Another attack's leaves it.
 fn end_held_hold(
     registry: &mut postretro_entities::EntityRegistry,
     actor: postretro_entities::EntityId,
@@ -111,7 +110,7 @@ fn commit_skipped_shot(
     let _ = registry.set_component(actor, brain);
 }
 
-/// An attack whose first shot the near-path test held did not start. A clip
+/// An attack the shot line or the near-path test held did not start. A clip
 /// moment that whiffed counts once; an attack with no clip moment counts once
 /// per hold (`BrainComponent::record_held_hold`).
 fn commit_withheld_start(
@@ -445,9 +444,28 @@ where
         {
             let attack_name = pending.attack_name.clone();
             let attack_fired = match pending.effect {
+                // A surface that passes sight and stops shots stops the blow
+                // too: nothing commits but the hold.
+                AttackOutcome::Contact {
+                    clip_moment,
+                    shot_line_clear: false,
+                    ..
+                } => {
+                    commit_withheld_start(
+                        registry,
+                        outcome.id,
+                        &WithheldStart {
+                            attack_name: pending.attack_name,
+                            clip_moment,
+                            held: true,
+                        },
+                    );
+                    false
+                }
                 AttackOutcome::Contact {
                     damage,
                     damage_type,
+                    ..
                 } => {
                     let damage_type = registry.damage_type_index(damage_type.as_deref());
                     // A contact strike is the path's own attack.
@@ -458,6 +476,9 @@ where
                         pending.cooldown_ms,
                         None,
                     ) {
+                        // The swing landed, whatever its friendly-fire row
+                        // leaves of the damage.
+                        end_held_hold(registry, outcome.id, &attack_name);
                         let mut context =
                             DamageContext::new(ENEMY_ATTACK_SOURCE_ID, DamageProducer::InTick);
                         context.attacker = Some(outcome.id);

@@ -28,6 +28,7 @@ use super::allegiance_tests::{
 use super::status_stage::run_status_stage;
 use super::status_tick_tests::{BURNING, burning, declarations};
 use crate::collision::CollisionWorld;
+use crate::collision::MovingBody;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::impact_policy::ImpactPolicyRuntime;
 use crate::scripting_systems::hit_zones::HitZoneStore;
@@ -162,7 +163,7 @@ pub(super) fn advance(
     crate::sim::advance(
         registry,
         LiveFriendlyFire::with_empty_overlay(factions),
-        &CombinedCollisionWorld::static_only(world),
+        &CombinedCollisionWorld::static_only(world, MovingBody::Nobody),
         &HitZoneStore::new(),
         0.0,
         1.0 / 60.0,

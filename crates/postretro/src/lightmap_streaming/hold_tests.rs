@@ -14,6 +14,7 @@ use postretro_visibility::VisibleCells;
 use super::*;
 use crate::lightmap_streaming::test_fixtures::*;
 use crate::streaming::drain_budget::{DrainClass, DrainItem, DrainRank};
+use crate::streaming::load::LoadRank;
 use crate::streaming::request::StreamResource;
 
 pub(super) fn blocks_of(batch: &LightmapDrainBatch) -> Vec<u32> {
@@ -54,7 +55,7 @@ fn outcome(
 
 /// Camera 0's mandatory pairs 0, 1 and 2 drain; the renderer installs 0 and
 /// begins a hold, handing 1 and 2 back to wait it out.
-fn held_rig() -> Rig {
+pub(super) fn held_rig() -> Rig {
     let mut rig = Rig::corridor(None);
     let batch = rig.portal(0, &[]).unwrap();
     rig.install_all(&batch, headroom(8));
@@ -70,7 +71,7 @@ fn held_rig() -> Rig {
 
 /// One held frame at `camera_cell`: its batch is empty, and the renderer
 /// records a slice; `last` ends the hold.
-fn slice(rig: &mut Rig, camera_cell: u32, drawn: &[u32], last: bool) {
+pub(super) fn slice(rig: &mut Rig, camera_cell: u32, drawn: &[u32], last: bool) {
     let batch = rig
         .portal(camera_cell, drawn)
         .expect("no outcome outstanding");
@@ -145,7 +146,10 @@ fn a_waiter_rides_the_first_batch_after_the_hold_uncharged() {
     let batch = rig.portal(0, &[]).unwrap();
     assert_eq!(batch.waiters, vec![1, 2]);
     assert_eq!(blocks_of(&batch), vec![1, 2]);
-    let admission = rig.drain.admission(StreamResource::LightmapBlock);
+    let admission = rig
+        .drain
+        .share(LoadRank::Running)
+        .admission(StreamResource::LightmapBlock);
     assert_eq!(
         (admission.admitted, admission.bytes),
         (0, 0),
@@ -181,14 +185,25 @@ fn a_hold_withholds_its_pairs_and_admits_every_other_item_as_without_them() {
     let admit = |rig: &mut Rig, offer_lightmap: bool| {
         rig.drain.begin();
         for &item in &sh {
-            rig.drain.offer(item);
+            rig.drain.offers(LoadRank::Running).offer(item);
         }
         if offer_lightmap {
-            rig.controller.offer_ready(&mut rig.drain, false).unwrap();
+            rig.controller
+                .offer_ready(&mut rig.drain.offers(LoadRank::Running), false)
+                .unwrap();
         }
         rig.drain.admit().unwrap();
-        let keys: Vec<u32> = rig.drain.admitted_keys(StreamResource::Sh).collect();
-        (keys, rig.drain.admission(StreamResource::LightmapBlock))
+        let keys: Vec<u32> = rig
+            .drain
+            .share(LoadRank::Running)
+            .admitted_keys(StreamResource::Sh)
+            .collect();
+        (
+            keys,
+            rig.drain
+                .share(LoadRank::Running)
+                .admission(StreamResource::LightmapBlock),
+        )
     };
 
     // Held, with block 3's fresh pair ready behind the hold.
@@ -224,6 +239,7 @@ fn a_band_pair_is_offered_only_after_the_hold() {
     let batch = rig.portal(0, &[]).unwrap();
     let admitted: Vec<u32> = rig
         .drain
+        .share(LoadRank::Running)
         .admitted_keys(StreamResource::LightmapBlock)
         .collect();
     for &block in &band_ready {

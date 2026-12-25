@@ -3,10 +3,7 @@
 
 use glam::Vec3;
 
-use crate::collision::moving::{
-    CombinedCollisionWorld, cast_capsule_combined_parry, cast_capsule_combined_to,
-    cast_ray_combined_parry,
-};
+use crate::collision::moving::{CollisionSource, CombinedCollisionWorld};
 use crate::collision::{CollisionCapsule, OVERLAP_TOLERANCE, SKIN_DISTANCE};
 use crate::movement::mover_carry::ground_ref_from_hit;
 use postretro_foundation::GroundRef;
@@ -56,10 +53,7 @@ pub fn swept_move(
         return position;
     }
     let direction = delta / distance;
-    let hit = cast_capsule_combined_to(
-        collision.static_world,
-        collision.movers,
-        collision.poses,
+    let hit = collision.cast_capsule_to(
         position,
         &capsule.parry(),
         direction,
@@ -106,17 +100,8 @@ pub fn step_up(
     let radius = capsule.radius;
     let dir = horizontal_velocity / horiz_speed;
     let probe_dist = (horiz_speed * remaining_dt).max(step_height + radius);
-    let cast = |from: Vec3, dir: Vec3, max_toi: f32| {
-        cast_capsule_combined_parry(
-            collision.static_world,
-            collision.movers,
-            collision.poses,
-            from,
-            &shape,
-            dir,
-            max_toi,
-        )
-    };
+    let cast =
+        |from: Vec3, dir: Vec3, max_toi: f32| collision.cast_capsule(from, &shape, dir, max_toi);
 
     // 1. Is a wall-like obstacle in front?
     let probe = cast(position, dir, probe_dist)?;
@@ -179,15 +164,13 @@ fn edge_has_top(
     cos_walkable: f32,
 ) -> bool {
     let inward = Vec3::new(-normal.x, 0.0, -normal.z).normalize_or_zero();
-    cast_ray_combined_parry(
-        collision.static_world,
-        collision.movers,
-        collision.poses,
-        contact + inward * EDGE_TOP_INSET + Vec3::Y * EDGE_TOP_INSET,
-        Vec3::NEG_Y,
-        2.0 * EDGE_TOP_INSET,
-    )
-    .is_some_and(|hit| hit.normal.y >= cos_walkable)
+    collision
+        .cast_ray(
+            contact + inward * EDGE_TOP_INSET + Vec3::Y * EDGE_TOP_INSET,
+            Vec3::NEG_Y,
+            2.0 * EDGE_TOP_INSET,
+        )
+        .is_some_and(|hit| hit.normal.y >= cos_walkable)
 }
 
 /// How far below a pose [`snap_to_floor`] looks: the step-up lift plus a skin
@@ -205,6 +188,8 @@ pub struct FloorBelow {
     pub drop: f32,
     pub normal: Vec3,
     pub ground: GroundRef,
+    /// Whether the floor is a blocking volume's own top, which carries no route.
+    pub on_volume: bool,
 }
 
 /// The floor probe: a swept capsule down-cast within `max_down`, then a
@@ -235,20 +220,14 @@ fn probe_floor(
     max_down: f32,
     cos_walkable: f32,
 ) -> Option<(FloorBelow, FloorSource)> {
-    if let Some(h) = cast_capsule_combined_parry(
-        collision.static_world,
-        collision.movers,
-        collision.poses,
-        position,
-        &capsule.parry(),
-        Vec3::NEG_Y,
-        max_down,
-    ) && h.normal.y >= cos_walkable
+    if let Some(h) = collision.cast_capsule(position, &capsule.parry(), Vec3::NEG_Y, max_down)
+        && h.normal.y >= cos_walkable
     {
         let floor = FloorBelow {
             drop: h.time_of_impact,
             normal: h.normal,
             ground: ground_ref_from_hit(h),
+            on_volume: h.source() == CollisionSource::Volume,
         };
         return Some((floor, FloorSource::Sweep));
     }
@@ -258,14 +237,7 @@ fn probe_floor(
     // ray from the capsule centre straight down ignores wall geometry on the
     // side and finds the floor below.
     let reach = capsule.half_height + capsule.radius;
-    let h = cast_ray_combined_parry(
-        collision.static_world,
-        collision.movers,
-        collision.poses,
-        position,
-        Vec3::NEG_Y,
-        max_down + reach,
-    )?;
+    let h = collision.cast_ray(position, Vec3::NEG_Y, max_down + reach)?;
     if h.normal.y < cos_walkable {
         return None;
     }
@@ -279,6 +251,7 @@ fn probe_floor(
             drop,
             normal: h.normal,
             ground: ground_ref_from_hit(h),
+            on_volume: h.source() == CollisionSource::Volume,
         };
         (floor, FloorSource::CentreRay)
     })
@@ -331,22 +304,16 @@ pub fn resting_floor(
         // mover the ray found below it. The drop stops a skin short, like a
         // slide sweep, so the next tick's casts start at the band's edge.
         FloorSource::CentreRay => {
-            let stop = cast_capsule_combined_parry(
-                collision.static_world,
-                collision.movers,
-                collision.poses,
-                position,
-                &capsule.parry(),
-                Vec3::NEG_Y,
-                floor.drop,
-            )
-            .filter(|hit| hit.time_of_impact < floor.drop);
+            let stop = collision
+                .cast_capsule(position, &capsule.parry(), Vec3::NEG_Y, floor.drop)
+                .filter(|hit| hit.time_of_impact < floor.drop);
             let Some(stop) = stop else {
                 return Some(floor);
             };
             Some(FloorBelow {
                 drop: stop.time_of_impact.clamp(0.0, floor.drop),
                 ground: ground_ref_from_hit(stop),
+                on_volume: stop.source() == CollisionSource::Volume,
                 ..floor
             })
         }

@@ -3,13 +3,14 @@
 
 use super::super::*;
 use super::equipment::equipment_from_js;
+use super::glow::glow_from_js;
 use super::mesh_mounts::{mounts_from_js, reject_unknown_mesh_keys, string_map_from_js};
 use super::strict_block::raw_value_from_js;
 use postretro_entities::data_descriptors::mesh_owner_label;
 use rquickjs::object::Filter;
 
 /// Deserialize an entity-type descriptor from a JS object. Shape:
-/// `{ canonicalName?: string, ghost?: boolean, components?: { inventory?: { loadout?: string[] }, mesh?: MeshDescriptor, movement?: PlayerMovementDescriptor | NpcMovementDescriptor, lifeStates?: LifeStatesDescriptor, weapon?: WeaponDescriptor, touchable?: TouchableDescriptor, health?: HealthDescriptor, faction?: string, tolerance?: number, behavior?: BehaviorGraphDescriptor, equipment?: EquipmentEntry[], light?: LightDescriptor, emitter?: BillboardEmitterComponent } }`.
+/// `{ canonicalName?: string, ghost?: boolean, components?: { inventory?: { loadout?: string[] }, mesh?: MeshDescriptor, movement?: PlayerMovementDescriptor | NpcMovementDescriptor, lifeStates?: LifeStatesDescriptor, weapon?: WeaponDescriptor, weaponSpeed?: WeaponSpeedDescriptor, touchable?: TouchableDescriptor, health?: HealthDescriptor, faction?: string, tolerance?: number, behavior?: BehaviorGraphDescriptor, equipment?: EquipmentEntry[], light?: LightDescriptor, emitter?: BillboardEmitterComponent } }`.
 /// Most component data uses the JSON bridge and serde. Life states and
 /// equipment use schema-aware raw adapters so unknown keys and empty objects
 /// reach validation.
@@ -46,6 +47,7 @@ pub fn entity_descriptor_from_js<'js>(
     let mut npc_movement = None;
     let mut life_states = None;
     let mut weapon = None;
+    let mut weapon_speed = None;
     let mut touchable = None;
     let mut mesh = None;
     let mut health = None;
@@ -100,7 +102,19 @@ pub fn entity_descriptor_from_js<'js>(
             if components_obj.contains_key("weapon").map_err(js_err)? {
                 let raw: JsValue = components_obj.get("weapon").map_err(js_err)?;
                 if !raw.is_null() && !raw.is_undefined() {
-                    weapon = Some(super::weapon::weapon_descriptor_from_js(ctx, raw)?);
+                    weapon = Some(
+                        super::weapon::weapon_descriptor_from_js(ctx, raw)
+                            .map_err(|error| in_descriptor(canonical_name.as_deref(), error))?,
+                    );
+                }
+            }
+            if components_obj.contains_key("weaponSpeed").map_err(js_err)? {
+                let raw: JsValue = components_obj.get("weaponSpeed").map_err(js_err)?;
+                if !raw.is_null() && !raw.is_undefined() {
+                    weapon_speed = Some(
+                        super::weapon_speed::weapon_speed_from_js(ctx, raw)
+                            .map_err(|error| in_descriptor(canonical_name.as_deref(), error))?,
+                    );
                 }
             }
             if components_obj.contains_key("touchable").map_err(js_err)? {
@@ -219,6 +233,7 @@ pub fn entity_descriptor_from_js<'js>(
         movement,
         life_states,
         weapon,
+        weapon_speed,
         touchable,
         mesh,
         health,
@@ -444,6 +459,7 @@ pub fn mesh_descriptor_from_js<'js>(
             shadow_bias_scale,
             shadow_only,
             mounts,
+            glow: glow_from_js(obj, "components.mesh")?,
         },
         owner,
     )
@@ -488,5 +504,6 @@ pub fn raw_animation_state_from_js<'js>(
         max_playback_rate,
         scale_with_speed,
         playback_rate,
+        glow: glow_from_js(obj, &format!("components.mesh.animations.{name}"))?,
     })
 }

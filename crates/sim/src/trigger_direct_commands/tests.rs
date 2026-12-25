@@ -2,9 +2,11 @@
 // See: context/lib/build_pipeline.md §Custom FGD (trigger_volume)
 
 use glam::Vec3;
+use postretro_entities::components::attack_pool::{AttackPoolComponent, AttackPoolRequest};
 use postretro_entities::components::brain::BrainComponent;
 use postretro_entities::components::projectile_trap::ProjectileTrapComponent;
 use postretro_entities::components::spawner::SpawnerComponent;
+use postretro_entities::registry::{MapGroup, MapGroups};
 use postretro_entities::{
     ComponentKind, EntityId, EntityRegistry, KinematicMoverComponent, KinematicMoverMode,
     Transform, TriggerActivation, TriggerCommand, TriggerFireMode, TriggerVolumeComponent,
@@ -92,6 +94,34 @@ impl Level {
         self.bridge
             .insert_for_test(id, Vec3::new(-1.0, -1.0, -1.0), Vec3::new(1.0, 2.0, 1.0));
         id
+    }
+
+    /// Keep a trigger's command inside its own map group.
+    fn scope_to_group(&mut self, trigger: EntityId) {
+        let mut component = self
+            .registry
+            .get_component::<TriggerVolumeComponent>(trigger)
+            .unwrap()
+            .clone();
+        component.target_scope = TriggerTargetScope::Group;
+        self.registry.set_component(trigger, component).unwrap();
+    }
+
+    /// Install unnamed map groups with these parents, and who stands in which.
+    fn group(&mut self, parents: &[Option<u32>], members: &[(EntityId, u32)]) {
+        let mut groups = MapGroups::new(
+            parents
+                .iter()
+                .map(|&parent| MapGroup {
+                    name: String::new(),
+                    parent,
+                })
+                .collect(),
+        );
+        for &(entity, group) in members {
+            groups.assign(entity, group);
+        }
+        self.registry.set_map_groups(groups);
     }
 
     fn tagged(&mut self, tag: &str) -> EntityId {
@@ -423,4 +453,120 @@ fn rearmed_trigger_refires_traps_only_after_rearm() {
         refired >= rearm_ticks - 1,
         "refired at tick {refired}, before the {rearm_ticks}-tick re-arm"
     );
+}
+
+// One lift placed twice: a scoped button moves its own copy, at any depth.
+#[test]
+fn a_scoped_trigger_commands_only_what_its_own_group_holds() {
+    let mut level = Level::new();
+    let [mine, nested, copy, loose] = std::array::from_fn(|_| level.mover("lift"));
+    let button = level.trigger("lift", TriggerCommand::Start);
+    level.scope_to_group(button);
+    level.group(
+        &[None, Some(0), None],
+        &[(button, 0), (mine, 0), (nested, 1), (copy, 2)],
+    );
+    level.enter();
+    assert!(level.mover_started(mine));
+    assert!(level.mover_started(nested));
+    assert!(!level.mover_started(copy));
+    assert!(!level.mover_started(loose));
+}
+
+#[test]
+fn an_unscoped_trigger_in_a_group_commands_the_whole_map() {
+    let mut level = Level::new();
+    let [mine, copy, loose] = std::array::from_fn(|_| level.mover("lift"));
+    let button = level.trigger("lift", TriggerCommand::Start);
+    level.group(&[None, None], &[(button, 0), (mine, 0), (copy, 1)]);
+    level.enter();
+    for mover in [mine, copy, loose] {
+        assert!(level.mover_started(mover));
+    }
+}
+
+// The install warning asks about the members a scoped command can reach.
+#[test]
+fn the_unaccepted_warning_looks_only_inside_a_scoped_triggers_group() {
+    for (own_copy_accepts, other_copy_accepts, warnings) in [(false, true, 1), (true, false, 0)] {
+        let mut level = Level::new();
+        let mut member = |accepts: bool| {
+            if accepts {
+                level.trap("rack")
+            } else {
+                level.mover("rack")
+            }
+        };
+        let mine = member(own_copy_accepts);
+        let other = member(other_copy_accepts);
+        let button = level.trigger("rack", TriggerCommand::Fire);
+        level.scope_to_group(button);
+        level.group(&[None, None], &[(button, 0), (mine, 0), (other, 1)]);
+
+        let capture = LogCapture::start();
+        warn_unaccepted_trigger_commands(&level.registry);
+        assert_eq!(
+            capture.records().len(),
+            warnings,
+            "own {own_copy_accepts}, other {other_copy_accepts}"
+        );
+        for record in capture.records() {
+            assert!(record.message.contains("in its own map group"));
+        }
+    }
+
+    // A carrier only the other copy holds is out of reach, so nothing is said.
+    let mut level = Level::new();
+    let other = level.mover("rack");
+    let button = level.trigger("rack", TriggerCommand::Fire);
+    level.scope_to_group(button);
+    level.group(&[None, None], &[(button, 0), (other, 1)]);
+    let capture = LogCapture::start();
+    warn_unaccepted_trigger_commands(&level.registry);
+    assert!(capture.records().is_empty());
+}
+
+// Traps, spawners and attack pools stay with their copy as movers do, each on
+// a command its kind takes.
+#[test]
+fn a_scoped_command_keeps_to_its_group_for_every_kind_it_drives() {
+    let mut level = Level::new();
+    let [trap, other_trap] = std::array::from_fn(|_| level.trap("bay"));
+    let [pool, other_pool] = std::array::from_fn(|_| {
+        let id = level.tagged("bay");
+        level
+            .registry
+            .set_component(id, AttackPoolComponent::new("guard".into(), String::new()))
+            .unwrap();
+        id
+    });
+    let [spawner, other_spawner] = std::array::from_fn(|_| level.spawner("nest"));
+    let start = level.trigger("bay", TriggerCommand::Start);
+    let fire = level.trigger("nest", TriggerCommand::Fire);
+    level.scope_to_group(start);
+    level.scope_to_group(fire);
+    level.group(
+        &[None, None],
+        &[
+            (start, 0),
+            (fire, 0),
+            (trap, 0),
+            (pool, 0),
+            (spawner, 0),
+            (other_trap, 1),
+            (other_pool, 1),
+            (other_spawner, 1),
+        ],
+    );
+    level.enter();
+    assert!(level.trap_running(trap));
+    assert!(!level.trap_running(other_trap));
+    assert_eq!(level.spawned(), SPAWN_COUNT as usize, "one spawner fired");
+    let pools: Vec<AttackPoolRequest> = level
+        .registry
+        .take_attack_pool_requests()
+        .into_iter()
+        .filter(|request| !matches!(request, AttackPoolRequest::Join(_)))
+        .collect();
+    assert_eq!(pools, [AttackPoolRequest::Start(pool)]);
 }

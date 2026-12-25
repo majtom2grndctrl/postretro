@@ -72,6 +72,8 @@ pub(super) struct FinalizedSectionPlanInputs<'a> {
     pub(super) emissive: &'a EmissiveSection,
     /// Id 62, written only when the map has an area light.
     pub(super) area_glow: Option<&'a postretro_level_format::area_glow::AreaGlowSection>,
+    /// Id 64, written for every map.
+    pub(super) surface_classes: &'a SurfaceClassSection,
     pub(super) sdf_atlas: Option<&'a SdfAtlasSection>,
     pub(super) navmesh: Option<&'a NavMeshSection>,
     pub(super) kinematic_geometry: Option<&'a KinematicGeometrySection>,
@@ -80,6 +82,8 @@ pub(super) struct FinalizedSectionPlanInputs<'a> {
     pub(super) teleporters: &'a TeleportersSection,
     pub(super) ghost_links: &'a GhostLinksSection,
     pub(super) seams: &'a SeamsSection,
+    pub(super) blocking_volumes: &'a [BlockingVolumeRecord],
+    pub(super) assemblies: Option<&'a AssembliesSection>,
     pub(super) mover_probe_channel: Option<&'a MoverProbeChannelSection>,
     pub(super) push_forces: Option<&'a PushForcesSection>,
     pub(super) reflection_probes: Option<&'a ReflectionProbesSection>,
@@ -210,6 +214,7 @@ pub(super) fn build_finalized_section_plan<'a>(
         fog_cell_masks,
         emissive,
         area_glow,
+        surface_classes,
         sdf_atlas,
         navmesh,
         kinematic_geometry,
@@ -218,6 +223,8 @@ pub(super) fn build_finalized_section_plan<'a>(
         teleporters,
         ghost_links,
         seams,
+        blocking_volumes,
+        assemblies,
         mover_probe_channel,
         push_forces,
         reflection_probes,
@@ -544,6 +551,18 @@ pub(super) fn build_finalized_section_plan<'a>(
             || Ok(section.to_bytes()),
         ));
     }
+    anyhow::ensure!(
+        surface_classes.textures.len() == geo_result.texture_names.names.len(),
+        "SurfaceClass carries {} texture records for {} texture names",
+        surface_classes.textures.len(),
+        geo_result.texture_names.names.len()
+    );
+    sections.push(PlannedSection::new(
+        SectionId::SurfaceClass as u32,
+        postretro_level_format::surface_class::SURFACE_CLASS_VERSION,
+        surface_classes.byte_len(),
+        || Ok(surface_classes.to_bytes()),
+    ));
     if let Some(section) = sdf_atlas {
         sections.push(PlannedSection::new(
             SectionId::SdfAtlas as u32,
@@ -592,6 +611,27 @@ pub(super) fn build_finalized_section_plan<'a>(
             1,
             seams.byte_len(),
             || Ok(seams.to_bytes()),
+        ));
+    }
+    // Absent means no volumes; an empty section would not decode.
+    if !blocking_volumes.is_empty() {
+        let section = BlockingVolumesSection {
+            volumes: blocking_volumes.to_vec(),
+        };
+        sections.push(PlannedSection::new(
+            SectionId::BlockingVolumes as u32,
+            1,
+            section.byte_len(),
+            move || Ok(section.to_bytes()),
+        ));
+    }
+    // Absent means no entity a script can reach is in a map group.
+    if let Some(section) = assemblies {
+        sections.push(PlannedSection::new(
+            SectionId::Assemblies as u32,
+            1,
+            section.byte_len(),
+            || Ok(section.to_bytes()),
         ));
     }
     // Absent means no mover changes the probe data; never written empty.

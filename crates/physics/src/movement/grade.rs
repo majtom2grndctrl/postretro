@@ -6,7 +6,7 @@ use glam::Vec3;
 use postretro_foundation::{SlopeParams, slope_deg};
 
 use super::surface_follow::Face;
-use crate::collision::moving::{CombinedCollisionWorld, cast_ray_combined_parry};
+use crate::collision::moving::CombinedCollisionWorld;
 
 /// A face must stand this much taller than a step before it slows anyone, so
 /// one built at exactly the step height never does.
@@ -198,18 +198,12 @@ fn climb_along(face: Face) -> Vec3 {
 /// The ground `rise` up the line of `face`, if any is there.
 fn ground_along(collision: &CombinedCollisionWorld<'_>, face: Face, rise: f32) -> Option<Face> {
     let above = face.point + climb_along(face) * rise + Vec3::Y * PROBE_BAND;
-    cast_ray_combined_parry(
-        collision.static_world,
-        collision.movers,
-        collision.poses,
-        above,
-        Vec3::NEG_Y,
-        2.0 * PROBE_BAND,
-    )
-    .map(|hit| Face {
-        normal: hit.normal,
-        point: above - Vec3::Y * hit.time_of_impact,
-    })
+    collision
+        .cast_ray(above, Vec3::NEG_Y, 2.0 * PROBE_BAND)
+        .map(|hit| Face {
+            normal: hit.normal,
+            point: above - Vec3::Y * hit.time_of_impact,
+        })
 }
 
 fn is_on_face(collision: &CombinedCollisionWorld<'_>, face: Face, rise: f32) -> bool {

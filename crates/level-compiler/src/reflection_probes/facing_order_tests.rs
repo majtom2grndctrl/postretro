@@ -93,6 +93,7 @@ fn placed(room: &LitFloorRoom) -> Vec<ProbeView> {
         let brush_ids = crate::brush_identity::StableBrushId::of_all(inputs.brush_volumes);
         let brushes = CaptureBrushes {
             volumes: inputs.brush_volumes,
+            see_through: inputs.see_through_brushes,
             face_brushes: inputs.face_brushes,
             faces: &brush_faces,
             ids: &brush_ids,

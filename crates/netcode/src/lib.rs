@@ -137,6 +137,7 @@ pub mod session_players;
 mod snapshot_apply;
 mod splash_march;
 pub use splash_march::{MarchRelease, host_step_splash_marches};
+pub use tuning_resend::{SentTuning, host_resend_changed_tuning, host_send_tuning_if_changed};
 #[cfg(test)]
 mod teleport_tests;
 pub mod weapon_cues;
@@ -154,6 +155,7 @@ pub mod life_state_elapsed;
 pub mod life_state_tables;
 mod state_slots;
 mod tuning_payload;
+mod tuning_resend;
 pub mod wire_convert;
 
 // Switch declarations and outcomes on Input across demotion, re-promotion and unload.
@@ -238,6 +240,12 @@ mod predict_reconcile_harness_vault;
 // Co-op parity on ramps: feet, crests and changes of face inside a replay.
 #[cfg(test)]
 mod predict_reconcile_harness_slopes;
+// A client's press on one copy of a map group moves that copy on both peers.
+#[cfg(test)]
+mod predict_reconcile_harness_map_groups;
+// Co-op blocking volumes: running into, along and onto them replayed from acked baselines.
+#[cfg(test)]
+mod predict_reconcile_harness_blocking_volumes;
 // E24 swim slots: the output-only immersion component is never read by prediction,
 // replay or the wire merge.
 #[cfg(test)]
@@ -423,6 +431,7 @@ use postretro_net::wire::{
 };
 
 use crate::collision::CollisionWorld;
+use crate::collision::MovingBody;
 use crate::movement::{MovementCollisionSource, MovementEvents};
 use crate::sim::SimCommand;
 use crate::weapon::{ActivationOutcome, WeaponImpact};
@@ -692,8 +701,9 @@ fn replace_client_tuning(
         }
     };
     // An environment-only change (the host's level gravity) applies on arrival:
-    // prediction and replay read it from the installed payload. The generation
-    // holds so the pawn's live movement component is not rebuilt for it.
+    // prediction and replay read it from the installed payload, as the next
+    // switch press reads a changed switch speed. The generation holds so the
+    // pawn's live movement component is not rebuilt for either.
     if previous
         .as_deref()
         .is_none_or(|previous| !previous.same_pawn_tuning(&payload))
@@ -877,6 +887,7 @@ pub(crate) fn component_kind_discriminant(kind: ComponentKind) -> u16 {
         ComponentKind::Seam => postretro_net::wire::COMPONENT_KIND_SEAM,
         ComponentKind::StatusPresence => postretro_net::wire::COMPONENT_KIND_STATUS_PRESENCE,
         ComponentKind::EmissiveVolume => postretro_net::wire::COMPONENT_KIND_EMISSIVE_VOLUME,
+        ComponentKind::WeaponSpeed => postretro_net::wire::COMPONENT_KIND_WEAPON_SPEED,
     }
 }
 
@@ -1509,7 +1520,7 @@ pub(crate) fn client_predict_tick_with_sender<C: MovementCollisionSource>(
     // 4. Advance the local pawn one predicted tick through the movement-only helper
     //    and record it, with the bodies it read, in the history ring.
     let bodies = replication.near_bodies(
-        collision.combined_collision().poses,
+        collision.combined_collision(MovingBody::Player).poses,
         &prev.1,
         prev.0.position,
     );
@@ -1523,7 +1534,7 @@ pub(crate) fn client_predict_tick_with_sender<C: MovementCollisionSource>(
             bodies,
             |index| {
                 collision
-                    .combined_collision()
+                    .combined_collision(MovingBody::Player)
                     .static_world
                     .teleporters
                     .armed(registry, index)
@@ -1538,7 +1549,9 @@ pub(crate) fn client_predict_tick_with_sender<C: MovementCollisionSource>(
 
     if let Some(overlap) = &movement_events.static_overlap {
         crate::sim::report_static_overlap(
-            collision.combined_collision().static_world,
+            collision
+                .combined_collision(MovingBody::Player)
+                .static_world,
             registry,
             armed.entity_id,
             overlap,
@@ -1587,12 +1600,12 @@ pub fn client_local_presentation_offset(endpoint: Option<&NetEndpoint>) -> Vec3 
 
 /// The fixed-tick time scale for the frame about to begin: lead control's
 /// held scale on a connected client, 1 everywhere else (single player, the
-/// host seat, the frontend, after leaving a session). `reveal` marks a
-/// relevel's reveal frame, which returns the scale to 1. Call before
+/// host seat, the frontend, after leaving a session). `commit` marks a level's
+/// commit frame, which returns the scale to 1. Call before
 /// `FrameTiming::begin_frame`.
-pub fn client_time_scale(endpoint: Option<&mut NetEndpoint>, reveal: bool) -> f64 {
+pub fn client_time_scale(endpoint: Option<&mut NetEndpoint>, commit: bool) -> f64 {
     match endpoint {
-        Some(NetEndpoint::Client { prediction, .. }) => prediction.lead_time_scale(reveal),
+        Some(NetEndpoint::Client { prediction, .. }) => prediction.lead_time_scale(commit),
         _ => 1.0,
     }
 }
@@ -2017,8 +2030,10 @@ pub fn client_sample_interpolation_at(
 /// descriptor refresh retunes existing instances, while loadout changes wait for
 /// the next pawn install. `environment` is the host's current level state
 /// ([`host_environment_tuning`]), shared by every pawn's payload. The payload's
-/// `spawn_active_slot` is the inventory's composition-time selection. The net
-/// crate carries the resulting JSON bytes without learning this vocabulary.
+/// `spawn_active_slot` is the inventory's composition-time selection, and its
+/// `weapon_switch_speed` the speed last evaluated for the pawn: never the reload
+/// speed, because a client predicts no reload. The net crate carries the
+/// resulting JSON bytes without learning this vocabulary.
 pub fn tuning_payload_for_pawn(
     registry: &EntityRegistry,
     pawn: EntityId,
@@ -2107,7 +2122,10 @@ pub fn tuning_payload_for_pawn(
         .get_component::<Inventory>(pawn)
         .map_or(0, |inventory| inventory.spawn_active_slot);
     let mut payload = TuningPayload::new(movement, wieldables, environment.clone())
-        .with_spawn_active_slot(spawn_active_slot);
+        .with_spawn_active_slot(spawn_active_slot)
+        .with_weapon_switch_speed(postretro_entities::components::weapon_speed::switch_speed(
+            registry, pawn,
+        ));
     payload.life_state_names =
         tuning_payload::project_player_life_state_names(descriptors, life_state_names);
     payload.life_state_table_revision = life_state_table_revision;
@@ -2142,72 +2160,6 @@ pub fn host_environment_tuning(script_ctx: &postretro_entities::ScriptCtx) -> En
             .map(|status| status.name.clone())
             .collect(),
     }
-}
-
-pub fn host_send_tuning_if_changed(
-    server: &mut NetServer,
-    last_sent_tuning: &mut HashMap<u64, TuningPayload>,
-    client_id: u64,
-    payload: TuningPayload,
-) {
-    if let Some(message) = tuning_control_if_changed(last_sent_tuning, client_id, payload) {
-        server.send_control(client_id, message);
-    }
-}
-
-/// Rebuild every participating pawn's tuning payload and resend each one that
-/// changed. Inventory and level-gravity changes have no dirty protocol; the
-/// whole-struct dedupe is the change detector. The frame send path calls this
-/// immediately before the snapshot send, so a change made on any tick reaches
-/// the client in the same transport flush as (and queued ahead of) the first
-/// snapshot simulated after it; the client drains Control before snapshots.
-/// A slot with no pawn yet is skipped: its participation-entry send carries the
-/// current values.
-#[allow(clippy::too_many_arguments)]
-pub fn host_resend_changed_tuning(
-    server: &mut NetServer,
-    slot_pawns: &SlotPawns,
-    last_sent_tuning: &mut HashMap<u64, TuningPayload>,
-    registry: &EntityRegistry,
-    descriptors: &[EntityTypeDescriptor],
-    default_weapon_placement: Option<&WeaponPlacementDescriptor>,
-    environment: &EnvironmentTuning,
-    life_state_names: &[String],
-    life_state_table_revision: u8,
-) {
-    for client_id in server.participating_clients() {
-        let Some(pawn) = slot_pawns.pawn_for(client_id) else {
-            continue;
-        };
-        let payload = tuning_payload_for_pawn(
-            registry,
-            pawn,
-            descriptors,
-            default_weapon_placement,
-            environment,
-            life_state_names,
-            life_state_table_revision,
-        );
-        host_send_tuning_if_changed(server, last_sent_tuning, client_id, payload);
-    }
-}
-
-/// The encoded Control message for `payload`, or `None` when this slot was
-/// already sent an equal one. Whole-struct equality, so a change to any field,
-/// the host's level gravity included, resends.
-pub(crate) fn tuning_control_if_changed(
-    last_sent_tuning: &mut HashMap<u64, TuningPayload>,
-    client_id: u64,
-    payload: TuningPayload,
-) -> Option<Vec<u8>> {
-    if last_sent_tuning.get(&client_id) == Some(&payload) {
-        return None;
-    }
-    let message = wire::encode(&ServerControlMessage::Tuning(
-        tuning_payload::encode_tuning_payload(&payload),
-    ));
-    last_sent_tuning.insert(client_id, payload);
-    Some(message)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2345,7 +2297,13 @@ fn valid_hitscan_world_contact(
         return None;
     }
     let short_of_surface = point + (eye - point).normalize_or_zero() * WORLD_CONTACT_LOS_PULLBACK;
-    collision::line_of_sight(eye, short_of_surface, collision_world).then_some(point)
+    collision::line_of_sight(
+        eye,
+        short_of_surface,
+        collision_world,
+        collision::StopRule::Shots,
+    )
+    .then_some(point)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2759,7 +2717,8 @@ pub(crate) fn ingest_hit_declaration_for_test(
         return (result.fire_accepted, result.hit_accepted);
     }
     // A splash declaration releases when its march reaches its deciding point.
-    let world = collision::moving::CombinedCollisionWorld::static_only(collision_world);
+    let world =
+        collision::moving::CombinedCollisionWorld::static_only(collision_world, MovingBody::Nobody);
     let (fire_tick, timeout_budget_ticks) = budget.unwrap_or_default();
     for tick in fire_tick.wrapping_add(1)..=fire_tick.wrapping_add(timeout_budget_ticks) {
         if let Some(released) = crate::splash_march::step_and_release(
@@ -2819,7 +2778,7 @@ fn apply_valid_hit_record(
         let Some(eye) = attacker_eye(registry, shot.pawn) else {
             return false;
         };
-        if !collision::line_of_sight(eye, point, collision_world) {
+        if !collision::line_of_sight(eye, point, collision_world, collision::StopRule::Shots) {
             return false;
         }
         eye
@@ -3144,10 +3103,13 @@ pub fn remote_entity_positions(endpoint: &NetEndpoint, registry: &EntityRegistry
 #[cfg(test)]
 mod tests {
     mod allegiance_shot_tests;
+    mod blocking_volume_tests;
     mod life_state_projectile_tests;
     mod mover_shot_tests;
+    mod see_through_shot_tests;
     mod splash_march_scale_tests;
     mod splash_march_tests;
+    use super::tuning_resend::tuning_control_if_changed;
     use super::*;
     use glam::Vec3;
     use postretro_entities::components::health::Hitbox;
@@ -3524,21 +3486,21 @@ mod tests {
             tuning_payload_for_pawn(registry, pawn, &[], None, &test_environment(), &[], 0)
         };
 
-        let mut last_sent = HashMap::new();
+        let mut last_sent = SentTuning::default();
         assert_eq!(payload(&registry).spawn_active_slot, 2);
-        assert!(tuning_control_if_changed(&mut last_sent, 1, payload(&registry)).is_some());
+        assert!(tuning_control_if_changed(&mut last_sent, 1, payload(&registry), 0).is_some());
 
         // Mid-switch, then switched to the shotgun: nothing to resend.
         inventory.switch_target = Some(0);
         inventory.switch_origin = Some(2);
         registry.set_component(pawn, inventory.clone()).unwrap();
-        assert!(tuning_control_if_changed(&mut last_sent, 1, payload(&registry)).is_none());
+        assert!(tuning_control_if_changed(&mut last_sent, 1, payload(&registry), 0).is_none());
         inventory.active_slot = 0;
         inventory.switch_target = None;
         inventory.switch_origin = None;
         registry.set_component(pawn, inventory).unwrap();
         assert_eq!(payload(&registry).spawn_active_slot, 2);
-        assert!(tuning_control_if_changed(&mut last_sent, 1, payload(&registry)).is_none());
+        assert!(tuning_control_if_changed(&mut last_sent, 1, payload(&registry), 0).is_none());
     }
 
     // Regression: connected clients resolved first-person placement from their
@@ -3655,6 +3617,7 @@ mod tests {
                 viewmodel: None,
                 placement: Some(authored.clone()),
                 viewmodel_motion: None,
+                glow: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,
@@ -3665,6 +3628,7 @@ mod tests {
                 default_mode: None,
                 mode_switch_ms: 0,
             }),
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -3748,6 +3712,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 45,
@@ -4001,7 +3966,7 @@ mod tests {
         let mut registry = EntityRegistry::new();
         let joined_pawn = registry.spawn(Transform::default());
         let late_pawn = registry.spawn(Transform::default());
-        let mut last_sent = HashMap::new();
+        let mut last_sent = SentTuning::default();
         let sent_gravity = |message: Option<Vec<u8>>| -> Option<f32> {
             let ServerControlMessage::Tuning(bytes) = wire::decode(&message?).unwrap() else {
                 panic!("tuning sends a Tuning control message");
@@ -4034,7 +3999,8 @@ mod tests {
             sent_gravity(tuning_control_if_changed(
                 &mut last_sent,
                 1,
-                payload_at(joined_pawn, -9.81)
+                payload_at(joined_pawn, -9.81),
+                0,
             )),
             Some(-9.81)
         );
@@ -4042,7 +4008,8 @@ mod tests {
             sent_gravity(tuning_control_if_changed(
                 &mut last_sent,
                 1,
-                payload_at(joined_pawn, -9.81)
+                payload_at(joined_pawn, -9.81),
+                0,
             )),
             None
         );
@@ -4052,7 +4019,8 @@ mod tests {
             sent_gravity(tuning_control_if_changed(
                 &mut last_sent,
                 1,
-                payload_at(joined_pawn, -2.5)
+                payload_at(joined_pawn, -2.5),
+                0,
             )),
             Some(-2.5)
         );
@@ -4063,7 +4031,8 @@ mod tests {
             sent_gravity(tuning_control_if_changed(
                 &mut last_sent,
                 2,
-                payload_at(late_pawn, -2.5)
+                payload_at(late_pawn, -2.5),
+                0,
             )),
             Some(-2.5)
         );
@@ -4190,6 +4159,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -4786,6 +4756,7 @@ mod tests {
             &fixture.collision_world,
             &fixture.movers,
             &fixture.poses,
+            crate::collision::MovingBody::Nobody,
         );
         hit_accepted |= host_step_splash_marches(
             &mut server,
@@ -5478,6 +5449,7 @@ mod tests {
                 &self.collision_world,
                 &self.movers,
                 &self.poses,
+                crate::collision::MovingBody::Nobody,
             );
             crate::splash_march::step_and_release(
                 &mut self.registry,
@@ -7238,6 +7210,7 @@ mod tests {
         let local_impact = crate::sim::resolve_projectile_impact(
             &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
                 &fixture.collision_world,
+                postretro_physics::collision::MovingBody::Nobody,
             ),
             &fixture.registry,
             &fixture.hit_zone_store,
@@ -7860,7 +7833,8 @@ mod tests {
                 ComponentKind::AttackPool => Some(ComponentKind::Seam),
                 ComponentKind::Seam => Some(ComponentKind::StatusPresence),
                 ComponentKind::StatusPresence => Some(ComponentKind::EmissiveVolume),
-                ComponentKind::EmissiveVolume => None,
+                ComponentKind::EmissiveVolume => Some(ComponentKind::WeaponSpeed),
+                ComponentKind::WeaponSpeed => None,
             }
         }
 
@@ -8098,6 +8072,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: None,
+                glow: None,
             },
         );
         registry
@@ -8328,6 +8303,7 @@ mod tests {
                 view_feel: None,
             }),
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: Some(MeshDescriptor {
                 model: "models/exo_red/model.gltf".to_string(),
@@ -8338,6 +8314,7 @@ mod tests {
                 default_state: None,
                 locomotion: None,
                 mounts: None,
+                glow: None,
             }),
             health: None,
             behavior: None,

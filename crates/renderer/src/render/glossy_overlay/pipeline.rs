@@ -158,7 +158,7 @@ pub(crate) fn glossy_overlay_blend_state() -> wgpu::BlendState {
     }
 }
 
-pub(super) fn overlay_pipeline(
+pub(crate) fn overlay_pipeline(
     device: &GpuDevice,
     layout: &wgpu::PipelineLayout,
     source: &str,

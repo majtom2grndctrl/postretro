@@ -164,9 +164,11 @@ fn specular_is_gated_to_selected_static_records_and_glow_to_nothing() {
     assert_eq!(loop_body.matches("world_pos,n,").count(), 4);
     // Glow: strength × texel, gated only on its strength, added after the mask.
     let material = squashed(wgsl_fn(MATERIAL_WGSL, "skinned_material"));
-    assert!(material.contains(
-        "ifmaterial.emissive_strength>0.0{emissive=sample_post_retro(emissive_texture,\
-         aniso_sampler,in.uv,ddx,ddy).rgb*material.emissive_strength;}"
+    let emissive = squashed(wgsl_fn(MATERIAL_WGSL, "skinned_emissive"));
+    assert!(emissive.contains("varstrength=material.emissive_strength;"));
+    assert!(emissive.contains(
+        "if!(strength>0.0){returnvec3<f32>(0.0);}letglow=sample_post_retro(emissive_texture,\
+         aniso_sampler,in.uv,ddx,ddy).rgb*strength;"
     ));
     let compose = squashed(wgsl_fn(MATERIAL_WGSL, "skinned_compose"));
     assert!(compose.contains("letunhighlighted=base_color.rgb*lighting+m.emissive;"));
@@ -182,47 +184,45 @@ fn specular_is_gated_to_selected_static_records_and_glow_to_nothing() {
     }
 }
 
-// Windowed bloom runs after the viewmodel pass, so a weapon's glow and
-// highlight bloom; capture keeps bloom ahead of its early return and never
-// reaches the viewmodel.
+// Bloom runs after the first-person pass in both recorders, so a weapon's glow
+// and highlight bloom; capture records both ahead of its early return, and
+// the pass only when its caller asked for it.
 #[test]
-fn windowed_bloom_follows_the_viewmodel_and_capture_keeps_its_order() {
+fn bloom_follows_the_first_person_pass_in_windowed_and_capture_frames() {
     let source = include_str!("../renderer_render_frame.rs");
     let production = &source[..source.find("#[cfg(test)]").expect("a test module")];
+    let bloom = "self.record_bloom(encoder, &scene_color);";
+    let viewmodel = "self.record_viewmodel_pass(encoder, &scene_color, plan);";
+    assert_eq!(production.matches(bloom).count(), 2);
+    assert_eq!(production.matches(viewmodel).count(), 2);
     assert_eq!(
         production
-            .matches("self.record_bloom(encoder, &scene_color);")
+            .matches("if let Some(plan) = first_person_plan {")
             .count(),
-        2
+        2,
+        "both recorders draw the plan the caller's choice filters"
     );
-    let capture = production
-        .find("let Some(view) = swapchain_view else {")
-        .expect("the capture branch");
-    let capture_return = capture
-        + production[capture..]
-            .find("return Ok(compose_succeeded);")
-            .expect("capture returns");
-    let capture_bloom = capture
-        + production[capture..]
-            .find("self.record_bloom(")
-            .expect("capture blooms");
     assert!(
-        capture_bloom < capture_return,
-        "capture blooms before it returns"
+        production
+            .contains(".filter(|_| render_world && first_person == FirstPersonPass::Record);")
     );
-    let viewmodel = production
-        .find("label: Some(\"Skinned Viewmodel Pass\")")
-        .expect("the viewmodel pass");
+    let find = |from: usize, needle: &str| {
+        from + production[from..]
+            .find(needle)
+            .unwrap_or_else(|| panic!("`{needle}` is recorded"))
+    };
+    let capture = find(0, "let Some(view) = swapchain_view else {");
+    let capture_viewmodel = find(capture, viewmodel);
+    let capture_bloom = find(capture, bloom);
+    let capture_return = find(capture, "return Ok(compose_succeeded);");
     assert!(
-        capture_return < viewmodel,
-        "capture never reaches the viewmodel"
+        capture_viewmodel < capture_bloom && capture_bloom < capture_return,
+        "capture draws the weapon, blooms, then returns"
     );
-    let windowed_bloom = capture_return
-        + production[capture_return..]
-            .find("self.record_bloom(")
-            .unwrap();
-    let ui = production.find("RenderStage::Ui").expect("the UI pass");
-    assert!(viewmodel < windowed_bloom && windowed_bloom < ui);
+    let windowed_viewmodel = find(capture_return, viewmodel);
+    let windowed_bloom = find(capture_return, bloom);
+    let ui = find(0, "RenderStage::Ui");
+    assert!(windowed_viewmodel < windowed_bloom && windowed_bloom < ui);
     assert!(
         !production.contains("full.bloom.record("),
         "bloom records only in record_bloom"
@@ -317,7 +317,7 @@ fn the_viewmodel_uniform_is_the_main_frame_with_its_own_view_projection() {
 
 // The near-camera dissolve is one snippet with one CPU twin: same band, same
 // keep share, same comparison. The viewmodel's skip lane feeds a depth past
-// the band, and nothing else in the pass reads the lane.
+// the band, and only the glow shares the lane.
 #[test]
 fn near_dissolve_matches_its_cpu_twin_and_the_viewmodel_skips_it() {
     use postretro_render_cpu::near_dissolve::{
@@ -349,7 +349,42 @@ fn near_dissolve_matches_its_cpu_twin_and_the_viewmodel_skips_it() {
     assert_eq!(near_dissolve_keep_share(skipped), 1.0);
     assert!(squashed(wgsl_fn(MESH_WGSL, "vs_main")).contains(
         "out.dissolve_depth=select(out.clip_position.w,DISSOLVE_DEPTH_SKIPPED,\
-         instance.base_and_pad.z!=0u,);"
+         (instance.base_and_pad.z&DISSOLVE_SKIPPED_BIT)!=0u,);"
     ));
-    assert_eq!(MESH_WGSL.matches("base_and_pad.z").count(), 1);
+    // The lane is read here and handed whole to the glow decode, no more.
+    assert_eq!(MESH_WGSL.matches("instance.base_and_pad.z").count(), 2);
+    assert!(squashed(wgsl_fn(MESH_WGSL, "vs_main")).contains("out.glow=instance.base_and_pad.zw;"));
+}
+
+// The glow decode's constants are twins of the CPU packing's: read them back
+// from packed lanes, one full channel at a time, and match the shader's text.
+#[test]
+fn the_glow_decode_declares_the_cpu_packings_constants() {
+    let lanes = |color| {
+        let level = postretro_entities::GlowLevel {
+            strength: 0.0,
+            color,
+        };
+        crate::render::skinned_material_frame_test::presented(level).pack()
+    };
+    let declares = |line: String| {
+        assert!(MATERIAL_WGSL.contains(&line), "declares `{line}`");
+    };
+    let [black, declared] = lanes([0.0; 3]);
+    assert_eq!(black, 0);
+    declares(format!("const GLOW_DECLARED: u32 = {declared:#x}u;"));
+
+    let full = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|color| lanes(color)[0]);
+    let [r, g, b] = full.map(u32::trailing_zeros);
+    declares(format!(
+        "const GLOW_CHANNEL_SHIFTS: vec3<u32> = vec3<u32>({r}u, {g}u, {b}u);"
+    ));
+    for lane in full {
+        let most = lane >> lane.trailing_zeros();
+        declares(format!("const GLOW_CHANNEL_MAX: u32 = {most:#x}u;"));
+    }
+    declares(format!(
+        "const GLOW_STRENGTH_CEILING: f32 = {:.1};",
+        postretro_level_format::emissive::EMISSIVE_VALUE_CEILING
+    ));
 }

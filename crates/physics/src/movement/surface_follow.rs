@@ -4,9 +4,8 @@
 
 use glam::Vec3;
 
-use crate::collision::moving::{CombinedCollisionWorld, cast_ray_combined_parry};
+use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::{COS_WALKABLE, CollisionCapsule, SKIN_DISTANCE};
-use crate::movement::substrate::cast_capsule_query;
 
 /// How far off a face, along its normal, a capsule may stand and still be
 /// carried by it: the skin it rests at, plus the floor push and rounding. A
@@ -56,19 +55,13 @@ pub(super) fn carrying_slope(
     // On a slope the round cap touches uphill of the centre, so the ray reaches
     // the face `radius / n.y` below the cap's centre.
     let reach = capsule.half_height + (capsule.radius + CARRY_GAP) / cos_walkable.max(0.1);
-    let under = cast_ray_combined_parry(
-        collision.static_world,
-        collision.movers,
-        collision.poses,
-        position,
-        Vec3::NEG_Y,
-        reach,
-    )
-    .filter(|hit| hit.normal.y >= cos_walkable)
-    .filter(|hit| {
-        let gap = (hit.time_of_impact - capsule.half_height) * hit.normal.y - capsule.radius;
-        gap <= CARRY_GAP
-    });
+    let under = collision
+        .cast_ray(position, Vec3::NEG_Y, reach)
+        .filter(|hit| hit.normal.y >= cos_walkable)
+        .filter(|hit| {
+            let gap = (hit.time_of_impact - capsule.half_height) * hit.normal.y - capsule.radius;
+            gap <= CARRY_GAP
+        });
     let face = match under {
         Some(hit) => Face {
             normal: hit.normal,
@@ -87,8 +80,7 @@ fn leaned_on(
     position: Vec3,
     cos_walkable: f32,
 ) -> Option<Face> {
-    let touch = cast_capsule_query(
-        collision,
+    let touch = collision.cast_capsule(
         position,
         &capsule.parry(),
         Vec3::NEG_Y,
@@ -116,14 +108,7 @@ pub(super) fn touched_face(
     touch: Vec3,
 ) -> Option<Face> {
     let cap = position - Vec3::Y * capsule.half_height;
-    let hit = cast_ray_combined_parry(
-        collision.static_world,
-        collision.movers,
-        collision.poses,
-        cap,
-        -touch,
-        capsule.radius + CARRY_GAP,
-    )?;
+    let hit = collision.cast_ray(cap, -touch, capsule.radius + CARRY_GAP)?;
     is_same_face(hit.normal, touch).then_some(Face {
         normal: hit.normal,
         point: cap - touch * hit.time_of_impact,
@@ -143,14 +128,7 @@ fn face_ending_at(collision: &CombinedCollisionWorld<'_>, edge: Vec3, touch: Vec
         .into_iter()
         .find_map(|inset| {
             let above = edge + inset * EDGE_INSET + Vec3::Y * EDGE_BAND;
-            let hit = cast_ray_combined_parry(
-                collision.static_world,
-                collision.movers,
-                collision.poses,
-                above,
-                Vec3::NEG_Y,
-                2.0 * EDGE_BAND,
-            )?;
+            let hit = collision.cast_ray(above, Vec3::NEG_Y, 2.0 * EDGE_BAND)?;
             let below_the_crest = hit.normal.x * touch.x + hit.normal.z * touch.z > 0.0;
             below_the_crest.then_some(Face {
                 normal: hit.normal,

@@ -338,6 +338,7 @@ fn enemy_descriptor(class: &str) -> EntityTypeDescriptor {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: None,
+            glow: None,
         },
     );
     states.insert(
@@ -352,6 +353,7 @@ fn enemy_descriptor(class: &str) -> EntityTypeDescriptor {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: None,
+            glow: None,
         },
     );
     EntityTypeDescriptor {
@@ -366,6 +368,7 @@ fn enemy_descriptor(class: &str) -> EntityTypeDescriptor {
         npc_movement: None,
         movement: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: Some(MeshDescriptor {
             model: "decraniated".to_string(),
@@ -376,6 +379,7 @@ fn enemy_descriptor(class: &str) -> EntityTypeDescriptor {
             default_state: Some("idle".to_string()),
             locomotion: None,
             mounts: None,
+            glow: None,
         }),
         health: None,
         behavior: Some(enemy_behavior_graph()),
@@ -506,6 +510,7 @@ fn prop_descriptor(class: &str) -> EntityTypeDescriptor {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: None,
+            glow: None,
         },
     );
     EntityTypeDescriptor {
@@ -520,6 +525,7 @@ fn prop_descriptor(class: &str) -> EntityTypeDescriptor {
         npc_movement: None,
         movement: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: Some(MeshDescriptor {
             model: "crate_mesh".to_string(),
@@ -530,6 +536,7 @@ fn prop_descriptor(class: &str) -> EntityTypeDescriptor {
             default_state: Some("idle".to_string()),
             locomotion: None,
             mounts: None,
+            glow: None,
         }),
         health: None,
         behavior: None,
@@ -1280,6 +1287,7 @@ fn host_armed_trap_pool_spawn_reaches_client() {
         .populate_level_with_trigger_events(
             vec![NamedReaction {
                 name: "trapPools.spawn".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "spawnFromSpawner".to_string(),
                     target: None,

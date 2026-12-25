@@ -124,8 +124,9 @@ fn life_state_switch_capability_gates_host_local_and_client_equip_at_zero_hp() {
                     false,
                     0.0,
                     1.0 / 60.0,
+                    postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED,
                 );
-                assert_eq!(accepted, allowed);
+                assert_eq!(accepted.is_some(), allowed);
             } else {
                 run_local_only_tick(registry.clone(), weapon, &command, 1.0 / 60.0);
             }
@@ -409,6 +410,7 @@ fn life_state_o16_o35_trigger_transition_blocks_weapons_but_keeps_stage_pickup_p
             npc_movement: None,
             movement: None,
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -446,6 +448,7 @@ fn life_state_o16_o35_trigger_transition_blocks_weapons_but_keeps_stage_pickup_p
             data.populate_level(
                 vec![NamedReaction {
                     name: "close".into(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                         primitive: "setLifeState".into(),
                         target: Some("@activators".into()),

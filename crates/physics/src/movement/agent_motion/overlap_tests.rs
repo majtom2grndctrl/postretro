@@ -9,6 +9,7 @@ use super::{
     AgentCapsule, AgentMotion, SlideResult, collide_and_slide, collide_and_slide_in_parts,
     settle_corpse,
 };
+use crate::collision::MovingBody;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider, MoverPose, MoverPoseSource};
 use crate::collision::{CollisionCapsule, CollisionWorld, OVERLAP_TOLERANCE, SKIN_DISTANCE};
 use crate::movement::mover_carry::displace_out_of_hull;
@@ -112,7 +113,7 @@ fn step(
     vertical: f32,
 ) -> SlideResult {
     step_on(
-        &CombinedCollisionWorld::static_only(world),
+        &CombinedCollisionWorld::static_only(world, MovingBody::Npc),
         capsule,
         position,
         GroundRef::World,
@@ -350,8 +351,8 @@ fn the_agent_controller_holds_no_step_up_or_snap_to_floor_of_its_own() {
         "angular_velocity",
         "linear_velocity",
         "deepest_mover",
-        "mover_push_is_blocked_by_static",
-        "cast_capsule_parry",
+        "mover_push_is_blocked_by_walls",
+        "cast_capsule_mesh",
     ] {
         assert!(
             !src.contains(copy),
@@ -377,7 +378,7 @@ fn the_agent_controller_holds_no_step_up_or_snap_to_floor_of_its_own() {
     }
     let primitives = include_str!("../mover_carry.rs");
     assert!(
-        primitives.contains("mover_push_is_blocked_by_static("),
+        primitives.contains("mover_push_is_blocked_by_walls("),
         "displacement holds the one push-blocked test"
     );
 }
@@ -502,7 +503,7 @@ fn an_agent_steps_onto_a_mover_top_as_its_pawn_neighbour_does() {
     )
     .unwrap()];
     let world = Geometry::default().floor((-50.0, 60.0), 0.0).build();
-    let collision = CombinedCollisionWorld::new(&world, &movers, &Still);
+    let collision = CombinedCollisionWorld::new(&world, &movers, &Still, MovingBody::Npc);
     let capsule = capsule(STEP);
     let mut position = Vec3::new(3.0, rest_y(&capsule, 0.0), 0.0);
     let mut ground = GroundRef::World;
@@ -662,7 +663,7 @@ fn a_body_inside_a_rising_crusher_leaves_through_its_bottom_or_stays_on_the_floo
     };
 
     let floor = Geometry::default().floor((-50.0, 60.0), 0.0).build();
-    let collision = CombinedCollisionWorld::new(&floor, &movers, &posed);
+    let collision = CombinedCollisionWorld::new(&floor, &movers, &posed, MovingBody::Npc);
     assert_eq!(
         displace_out_of_hull(GroundRef::World, &collision, &shape, body),
         Some(body),
@@ -670,7 +671,7 @@ fn a_body_inside_a_rising_crusher_leaves_through_its_bottom_or_stays_on_the_floo
     );
 
     let pit = Geometry::default().floor((-50.0, 60.0), -50.0).build();
-    let collision = CombinedCollisionWorld::new(&pit, &movers, &posed);
+    let collision = CombinedCollisionWorld::new(&pit, &movers, &posed, MovingBody::Npc);
     let out = displace_out_of_hull(GroundRef::World, &collision, &shape, body)
         .expect("the body is inside the hull");
     let top = out.y + capsule.half_height + capsule.radius;
@@ -693,7 +694,7 @@ fn a_body_inside_a_thin_descending_deck_leaves_through_its_nearer_top() {
         delta: Vec3::NEG_Y * 0.03,
     };
     let floor = Geometry::default().floor((-50.0, 60.0), 0.0).build();
-    let collision = CombinedCollisionWorld::new(&floor, &movers, &posed);
+    let collision = CombinedCollisionWorld::new(&floor, &movers, &posed, MovingBody::Npc);
     let out = displace_out_of_hull(GroundRef::World, &collision, &parry_shape(&capsule), body)
         .expect("the body is inside the hull");
     let bottom = out.y - capsule.half_height - capsule.radius;
@@ -725,7 +726,7 @@ fn a_crusher_rising_off_a_corpse_or_a_crush_immune_agent_leaves_it_in_place() {
                 at: Vec3::new(0.0, bottom, 0.0),
                 delta,
             };
-            let collision = CombinedCollisionWorld::new(&floor, &movers, &posed);
+            let collision = CombinedCollisionWorld::new(&floor, &movers, &posed, MovingBody::Npc);
             let result = if corpse {
                 settle_corpse(
                     &collision,
@@ -763,7 +764,7 @@ fn a_thin_lift_descending_through_a_corpse_never_pushes_it_into_the_floor() {
             delta: Vec3::Y * (next - top),
         };
         top = next;
-        let collision = CombinedCollisionWorld::new(&floor, &movers, &posed);
+        let collision = CombinedCollisionWorld::new(&floor, &movers, &posed, MovingBody::Npc);
         let result = settle_corpse(
             &collision,
             &capsule,
@@ -795,7 +796,7 @@ fn an_agent_shoved_up_off_a_moving_platform_keeps_the_platform_velocity() {
     let movers = [thin_deck()];
     let delta = Vec3::X * (3.0 * DT);
     let posed = Posed { at: delta, delta };
-    let collision = CombinedCollisionWorld::new(&world, &movers, &posed);
+    let collision = CombinedCollisionWorld::new(&world, &movers, &posed, MovingBody::Npc);
     let start = Vec3::new(0.0, rest_y(&capsule, 0.0), 0.0);
     let mut knockback = Vec3::Y * 4.0;
     let result = collide_and_slide(
@@ -837,7 +838,7 @@ fn an_agent_shoved_across_a_moving_deck_stays_on_it() {
             let posed = Posed { at, delta };
             let mut knockback = Vec3::ZERO;
             let result = collide_and_slide_in_parts(
-                &CombinedCollisionWorld::new(&world, &movers, &posed),
+                &CombinedCollisionWorld::new(&world, &movers, &posed, MovingBody::Npc),
                 &capsule,
                 position,
                 GroundRef::Mover(HULL),
@@ -896,7 +897,7 @@ fn walking_into_a_mover_reports_it_as_the_wall_only_while_it_moves_or_turns() {
     );
     let walk = Vec3::new(4.0, 0.0, 0.0);
     let walled = |poses: &dyn MoverPoseSource| {
-        let collision = CombinedCollisionWorld::new(&floor, &movers, poses);
+        let collision = CombinedCollisionWorld::new(&floor, &movers, poses, MovingBody::Npc);
         step_on(&collision, &capsule, start, GroundRef::World, walk, 0.0).walled_by_moving_mover
     };
 
@@ -919,7 +920,7 @@ fn walking_into_a_mover_reports_it_as_the_wall_only_while_it_moves_or_turns() {
         at: Vec3::ZERO,
         delta: Vec3::new(0.0, 0.05, 0.0),
     };
-    let collision = CombinedCollisionWorld::new(&floor, &movers, &rising);
+    let collision = CombinedCollisionWorld::new(&floor, &movers, &rising, MovingBody::Npc);
     let on_deck = Vec3::new(0.0, rest_y(&capsule, 0.0), 0.0);
     let result = step_on(
         &collision,

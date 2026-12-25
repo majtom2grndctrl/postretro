@@ -66,6 +66,12 @@ Found by the review of the whole branch, and fixed:
 - Rounding a route's corners could carry it round the outside of a wall opposite. A rounded path must now cross every portal, in order, or keep less room.
 - Headroom under a slab was measured to its top. It is now measured to its underside.
 
+Merged `main` at 1ccedf29 (2026-12-25):
+
+- Blocking volumes and see-through brushes now cut the navmesh through the same join test as erosion and portals (`WalkGrid::joined`), so a hull on a ramp cuts the ramp's links however far it climbs in a cell. A hull is measured from the span's recorded floor, which on this branch is already where a body stands, so `main`'s separate `feet_y` is gone.
+- Every slope probe goes through the body-aware casts, so a player or NPC reads a blocking volume that stops it and no other.
+- 37: an older navmesh section still decodes and warns, but `main` now refuses any level without a SurfaceClass section, so in practice every older map must be rebuilt. That is `main`'s rule, not this brief's; the changelog's upgrade steps say it once.
+
 Acceptance, clarified with the same meaning:
 
 - 27: the bake works in cells, so "level ground" means every cell centred on the floor or the landing; a centre on the ramp's edge counts as level.

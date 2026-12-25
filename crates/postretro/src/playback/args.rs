@@ -22,7 +22,7 @@ use super::record::SCHEMA;
 pub(crate) const DEFAULT_HOLD_FRAMES: u32 = 600;
 
 /// The stall timeout when `--camera-route-stall-timeout` is absent. It must
-/// outlast a load plus Settling's own 10 s timeout: campaign-test takes about
+/// outlast a load plus its settle's own 10 s timeout: campaign-test takes about
 /// 72 s to load in a `dev` build, and levels grow, so the margin is wide.
 pub(crate) const DEFAULT_STALL_TIMEOUT: Duration = Duration::from_secs(300);
 

@@ -155,6 +155,12 @@ const DATA_SCRIPT_PART_SOURCES: &[(&str, &str, &str)] = &[
 ];
 const DATA_SCRIPT_PARTS_GLOBAL: &str = "__postretroDataScriptParts";
 
+/// Sampled strength shapes shared by emissive volumes and material glow.
+const GLOW_SHAPES_LUAU_SRC: &str = include_str!("../../../sdk/lib/util/glow_shapes.luau");
+const GLOW_SHAPES_GLOBAL: &str = "__postretroGlowShapes";
+/// The `glow` builders, one bare global and one root export.
+const GLOW_LUAU_SRC: &str = include_str!("../../../sdk/lib/glow.luau");
+
 /// Private identity-map implementation shared by the pure descriptor builders.
 const EXPRESSION_REFS_LUAU_SRC: &str = include_str!("../../../sdk/lib/util/expression_refs.luau");
 const EXPRESSION_REFS_GLOBAL: &str = "__postretroExpressionRefs";
@@ -225,7 +231,7 @@ const COMBAT_LUAU_SRC: &str = include_str!("../../../sdk/lib/combat.luau");
 const GAME_STATE_LUAU_SRC: &str = include_str!("../../../sdk/lib/game_state.luau");
 
 /// Map-member SDK fields lifted to globals after evaluating `map_entities.luau`.
-const MAP_ENTITIES_FIELDS: &[&str] = &["getMapEntities"];
+const MAP_ENTITIES_FIELDS: &[&str] = &["getMapEntities", "getMapGroups"];
 
 /// Gravity SDK fields lifted to globals after evaluating `gravity.luau`.
 const GRAVITY_FIELDS: &[&str] = &["getGravity", "setGravity"];
@@ -490,7 +496,9 @@ pub const POSTRETRO_UI_MODULE_EXPORTS: &[&str] = &[
 pub const POSTRETRO_ROOT_MODULE_EXPORTS: &[&str] = &[
     "runtime",
     "activation",
+    "glow",
     "getMapEntities",
+    "getMapGroups",
     "getGravity",
     "setGravity",
     "getGameState",
@@ -594,6 +602,17 @@ pub fn evaluate_prelude(
             })?;
     }
 
+    // The emissive member wrapper and the glow builders capture one copy of
+    // the sampled shapes before the bridge is hidden.
+    let glow_shapes = eval_sdk_table(lua, GLOW_SHAPES_LUAU_SRC, "util/glow_shapes.luau")?;
+    set_global(
+        &globals,
+        GLOW_SHAPES_GLOBAL,
+        mlua::Value::Table(glow_shapes),
+    )?;
+    let glow = mlua::Value::Table(eval_sdk_table(lua, GLOW_LUAU_SRC, "glow.luau")?);
+    set_global(&globals, "glow", glow.clone())?;
+
     // Step 1: evaluate the member-handle wrappers and install each wrapper as
     // a temporary global for `map_entities.luau` to capture as an upvalue.
     for (wrapper, source, path) in MEMBER_WRAPPER_SOURCES {
@@ -605,8 +624,9 @@ pub fn evaluate_prelude(
             })?;
         set_global(&globals, wrapper, wrap)?;
     }
+    set_global(&globals, GLOW_SHAPES_GLOBAL, mlua::Value::Nil)?;
 
-    // Step 2: evaluate `map_entities.luau`, lift `getMapEntities`, then nil out
+    // Step 2: evaluate `map_entities.luau`, lift its fields, then nil out
     // the wrapper bridges so author scripts never see them once
     // `sandbox(true)` freezes `_G`. The captured upvalues keep working.
     let map_entities_sdk = eval_sdk_table(lua, MAP_ENTITIES_LUAU_SRC, "map_entities.luau")?;
@@ -767,6 +787,17 @@ pub fn evaluate_prelude(
         .map_err(|e| ScriptError::InvalidArgument {
             reason: format!("failed to install temporary theme-token validator: {e}"),
         })?;
+    let read_text_shadow_prop: mlua::Value =
+        ui_theme_sdk
+            .get("__readTextShadowProp")
+            .map_err(|e| ScriptError::InvalidArgument {
+                reason: format!("ui/theme.luau missing internal text-shadow validator: {e}"),
+            })?;
+    globals
+        .set("__postretroReadTextShadowProp", read_text_shadow_prop)
+        .map_err(|e| ScriptError::InvalidArgument {
+            reason: format!("failed to install temporary text-shadow validator: {e}"),
+        })?;
 
     // Evaluate the UI factory modules for the `postretro/ui` virtual module.
     // Widget/layout modules capture the temporary theme-token validator as an
@@ -792,6 +823,11 @@ pub fn evaluate_prelude(
         .set("__postretroUnwrapThemeToken", mlua::Value::Nil)
         .map_err(|e| ScriptError::InvalidArgument {
             reason: format!("failed to clear temporary theme-token validator: {e}"),
+        })?;
+    globals
+        .set("__postretroReadTextShadowProp", mlua::Value::Nil)
+        .map_err(|e| ScriptError::InvalidArgument {
+            reason: format!("failed to clear temporary text-shadow validator: {e}"),
         })?;
 
     let ui_tree_sdk: Table = lua
@@ -876,6 +912,7 @@ pub fn evaluate_prelude(
                 gravity_sdk,
                 runtime,
                 activation,
+                glow,
                 game_state_sdk,
                 brain_sdk,
                 keyframes_sdk,
@@ -902,6 +939,7 @@ struct LuauSdkExportInventory {
     gravity_sdk: Table,
     runtime: mlua::Value,
     activation: mlua::Value,
+    glow: mlua::Value,
     game_state_sdk: Table,
     brain_sdk: Table,
     keyframes_sdk: Table,
@@ -1062,6 +1100,7 @@ fn populate_virtual_modules(
         EMITTERS_LUAU_FIELDS,
         "entities/emitters.luau",
     )?;
+    set_global(&root_module, "glow", inventory.glow)?;
     virtual_modules.register_from_table(lua, "postretro", root_module)?;
     // Fluent refs use table identity. Keep this already-frozen namespace as
     // the same singleton as the bare global, rather than the registry's deep
@@ -1258,7 +1297,7 @@ mod tests {
     fn lifted_globals_never_shadow_a_luau_builtin() {
         let lua = Lua::new();
         let builtins = lua.globals();
-        let lifted = ["runtime", "activation"]
+        let lifted = ["runtime", "activation", "glow"]
             .into_iter()
             .chain(MAP_ENTITIES_FIELDS.iter().copied())
             .chain(GRAVITY_FIELDS.iter().copied())
@@ -1336,7 +1375,7 @@ mod tests {
 
     #[test]
     fn root_module_export_inventory_matches_composed_runtime_fields() {
-        let expected = ["runtime", "activation"]
+        let expected = ["runtime", "activation", "glow"]
             .into_iter()
             .chain(MAP_ENTITIES_FIELDS.iter().copied())
             .chain(GRAVITY_FIELDS.iter().copied())

@@ -62,6 +62,24 @@ pub(crate) struct LandedSlices {
     pub(crate) copies: u64,
 }
 
+/// What a drain's bounded landing may submit: `bound`, of which the running
+/// level's own landing took `landed` this frame when this drain is of a level
+/// beside it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LandingBound {
+    pub(crate) bound: SliceBound,
+    pub(crate) landed: LandedSlices,
+}
+
+impl From<SliceBound> for LandingBound {
+    fn from(bound: SliceBound) -> Self {
+        Self {
+            bound,
+            landed: LandedSlices::default(),
+        }
+    }
+}
+
 /// One submitted slice, for tests reading landing order and bounds.
 #[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -274,7 +292,7 @@ impl<N> StreamLanding<N> {
         policy: LandingPolicy,
         unbounded: bool,
     ) -> Result<Vec<N>, StreamFailed> {
-        let bound = (!unbounded).then_some(self.bound);
+        let bound = (!unbounded).then_some(self.bound.into());
         self.land_within(queue, policy, bound)
     }
 
@@ -285,7 +303,7 @@ impl<N> StreamLanding<N> {
         &mut self,
         queue: Option<&UploadQueue>,
         policy: LandingPolicy,
-        bound: Option<SliceBound>,
+        bound: Option<LandingBound>,
     ) -> Result<Vec<N>, StreamFailed> {
         self.land_up_to(queue, policy, bound, usize::MAX)
     }
@@ -344,7 +362,7 @@ impl<N> StreamLanding<N> {
         &mut self,
         queue: Option<&UploadQueue>,
         policy: LandingPolicy,
-        bound: Option<SliceBound>,
+        bound: Option<LandingBound>,
         limit: usize,
     ) -> Result<Vec<N>, StreamFailed> {
         self.drains += 1;
@@ -529,18 +547,21 @@ impl<N> StreamLanding<N> {
     }
 
     /// Take slices in order from the first `limit` requests, under `bound`
-    /// when given (at least one built slice), submit them as one, and return
+    /// when given (at least one built slice, the running level's counted in a
+    /// frame it landed first), submit them as one, and return
     /// the notes of the requests whose last slice went.
     fn take_and_submit(
         &mut self,
         queue: Option<&UploadQueue>,
         limit: usize,
-        bound: Option<SliceBound>,
+        bound: Option<LandingBound>,
     ) -> Result<Vec<N>, StreamFailed> {
         self.check()?;
         let mut taken: Vec<BuiltSlice> = Vec::new();
         let mut landed = Vec::new();
-        let (mut bytes, mut copies, mut real) = (0u64, 0u64, 0usize);
+        let before = bound.map(|bound| bound.landed).unwrap_or_default();
+        let (mut bytes, mut copies, mut real) = (before.bytes, before.copies, before.slices);
+        let bound = bound.map(|bound| bound.bound);
         'requests: while landed.len() < limit {
             let Some(front) = self.pending.front_mut() else {
                 break;

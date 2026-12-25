@@ -18,6 +18,7 @@ use super::environment_tests::{descriptor, idle_input};
 use super::overlap_tests::{Geometry, rest_y, toward_x, walk};
 use super::vault_tests::{ground_auto, ledge_world, vault_descriptor};
 use super::{MovementInput, tick_with_immersion_and_armed};
+use crate::collision::MovingBody;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::{CollisionWorld, SKIN_DISTANCE};
 
@@ -472,7 +473,7 @@ fn a_wall_never_turns_an_npcs_shove_over_a_ledge() {
     let start = Vec3::new(EDGE - 0.05, 0.9 + SKIN_DISTANCE, 2.0);
     for (world, heading) in turned_shoves() {
         for ticks in [1, 4] {
-            let collision = CombinedCollisionWorld::static_only(&world);
+            let collision = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
             let at = shoved_npc(&collision, start, heading, ticks, 180);
             let held = at.position;
             assert!(
@@ -496,7 +497,7 @@ fn an_npc_is_never_shoved_off_a_ledge_a_little_over_a_step_high() {
             .floor((EDGE, 50.0), -drop)
             .build();
         for ticks in [1, 4] {
-            let collision = CombinedCollisionWorld::static_only(&world);
+            let collision = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
             let held = shoved_npc(&collision, start, Vec3::X, ticks, 180).position;
             assert!(
                 held.x <= EDGE && held.y > 0.85,
@@ -515,7 +516,7 @@ fn a_shove_carries_an_npc_down_a_steep_slope_it_can_stand_on() {
             .build();
         let rest = 0.55 + (0.35 + SKIN_DISTANCE) / deg.to_radians().cos();
         for ticks in [1, 4] {
-            let collision = CombinedCollisionWorld::static_only(&world);
+            let collision = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
             let down = shoved_npc(&collision, Vec3::Y * rest, Vec3::X, ticks, 60).position;
             assert!(
                 down.x > 0.5,
@@ -538,7 +539,7 @@ fn a_shove_carries_an_npc_off_the_foot_of_a_steep_ramp() {
         let rest = 0.55 + (0.35 + SKIN_DISTANCE) / deg.to_radians().cos();
         for ticks in [1, 4] {
             let start = Vec3::new(-0.3, 0.3 * slope + rest, 0.0);
-            let collision = CombinedCollisionWorld::static_only(&world);
+            let collision = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
             let down = shoved_npc(&collision, start, Vec3::X, ticks, 90).position;
             assert!(
                 down.x > 0.5,
@@ -584,7 +585,7 @@ fn a_body_at_the_foot_of_a_steep_ramp_is_not_shoved_off_the_landings_side() {
                 let start = Vec3::new(past, rest, EDGE - 0.02);
                 for ticks in [1, 4] {
                     let label = format!("{deg} degrees, {drop} m, {past} past, {ticks}-tick steps");
-                    let collision = CombinedCollisionWorld::static_only(&world);
+                    let collision = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
                     let held = shoved_npc(&collision, start, Vec3::Z, ticks, 180).position;
                     assert!(
                         held.z <= EDGE && held.y > 0.85,

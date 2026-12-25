@@ -15,6 +15,7 @@ use super::mover_contact_tests::{
 };
 use super::*;
 use crate::collision::CollisionWorld;
+use crate::collision::MovingBody;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider};
 
 /// Ticks between a dormant agent's steps: 2 Hz.
@@ -125,7 +126,7 @@ fn step_scheduled(
     schedule: &mut Schedule,
 ) {
     schedule.choose(registry);
-    let collision = CombinedCollisionWorld::new(world, movers, track);
+    let collision = CombinedCollisionWorld::new(world, movers, track, MovingBody::Npc);
     let lookup = |id| schedule.step(id);
     tick_with_steps(
         registry,
@@ -161,7 +162,7 @@ fn dormant_ride(goal: Option<Vec3>, phase: u32) {
 
     // Settle onto the lift with one ordinary tick.
     let lookup = |_| AgentStep::Ticks(1);
-    let collision = CombinedCollisionWorld::new(&world, &movers, &lift);
+    let collision = CombinedCollisionWorld::new(&world, &movers, &lift, MovingBody::Npc);
     tick_with_steps(
         &mut registry,
         &collision,
@@ -218,7 +219,7 @@ fn dormant_rider_on_a_tilting_deck_is_carried_only_while_the_deck_is_walkable() 
     let id = spawn(&mut registry, Vec3::new(0.0, rest_y(3.0), 0.0), None);
     let settle = |_: EntityId| AgentStep::Ticks(1);
     {
-        let collision = CombinedCollisionWorld::new(&world, &movers, &deck);
+        let collision = CombinedCollisionWorld::new(&world, &movers, &deck, MovingBody::Npc);
         tick_with_steps(
             &mut registry,
             &collision,
@@ -251,7 +252,7 @@ fn dormant_rider_on_a_tilting_deck_is_carried_only_while_the_deck_is_walkable() 
         deck.pose.tick_rotation_delta = turn;
         deck.pose.angular_velocity = Vec3::NEG_Z;
         let before = position(&registry, id);
-        let collision = CombinedCollisionWorld::new(&world, &movers, &deck);
+        let collision = CombinedCollisionWorld::new(&world, &movers, &deck, MovingBody::Npc);
         tick_with_steps(
             &mut registry,
             &collision,
@@ -304,7 +305,7 @@ fn dormant_rider_perched_on_a_rising_plats_rim_is_carried_on_carry_only_ticks() 
     let id = spawn(&mut registry, Vec3::new(2.3, rest_y(0.3), 0.0), None);
     let settle = |_: EntityId| AgentStep::Ticks(1);
     {
-        let collision = CombinedCollisionWorld::new(&world, &movers, &plat);
+        let collision = CombinedCollisionWorld::new(&world, &movers, &plat, MovingBody::Npc);
         tick_with_steps(
             &mut registry,
             &collision,
@@ -330,7 +331,7 @@ fn dormant_rider_perched_on_a_rising_plats_rim_is_carried_on_carry_only_ticks() 
     for tick_index in 0..STRIDE {
         plat.advance(rise);
         let before = position(&registry, id);
-        let collision = CombinedCollisionWorld::new(&world, &movers, &plat);
+        let collision = CombinedCollisionWorld::new(&world, &movers, &plat, MovingBody::Npc);
         tick_with_steps(
             &mut registry,
             &collision,
@@ -363,7 +364,7 @@ fn a_step_past_the_bound_steps_as_the_bound() {
             Some(Vec3::new(40.0, rest_y(0.0), 0.0)),
         );
         let lookup = move |_: EntityId| AgentStep::Ticks(ticks);
-        let collision = CombinedCollisionWorld::new(&world, &movers, &track);
+        let collision = CombinedCollisionWorld::new(&world, &movers, &track, MovingBody::Npc);
         tick_with_steps(
             &mut registry,
             &collision,
@@ -437,7 +438,7 @@ fn dormant_rider_released_by_a_leaving_mover_no_later_than_its_next_step() {
             Some(Vec3::new(0.0, rest_y(0.0), 40.0)),
         );
         let lookup = |_| AgentStep::Ticks(1);
-        let collision = CombinedCollisionWorld::new(&world, &movers, &lift);
+        let collision = CombinedCollisionWorld::new(&world, &movers, &lift, MovingBody::Npc);
         tick_with_steps(
             &mut registry,
             &collision,

@@ -549,8 +549,10 @@ fn pillar_interior_stays_a_solid_cell_that_buries_lights_and_blocks_the_player()
 
     let collision = postretro_physics::collision::CollisionWorld::from_level(world)
         .expect("collision world builds");
-    let combined =
-        postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&collision);
+    let combined = postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
+        &collision,
+        postretro_physics::collision::MovingBody::Player,
+    );
     let capsule = postretro_foundation::CapsuleParams {
         radius: 0.2,
         half_height: 0.3,
@@ -782,8 +784,10 @@ fn alcove_sealed_only_by_an_exempt_brush_stays_sealed_drawn_and_visible() {
     assert!(behind_cell.is_exterior || behind_cell.is_solid);
     let collision = postretro_physics::collision::CollisionWorld::from_level(world)
         .expect("collision world builds");
-    let combined =
-        postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&collision);
+    let combined = postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
+        &collision,
+        postretro_physics::collision::MovingBody::Player,
+    );
     let capsule = postretro_foundation::CapsuleParams {
         radius: 0.2,
         half_height: 0.3,

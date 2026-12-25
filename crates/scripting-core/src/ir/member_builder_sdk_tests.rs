@@ -126,7 +126,7 @@ fn light_fog_and_emissive_member_builders_emit_byte_identical_steps_in_both_runt
           fogFadeSaturation: fog.fadeSaturation({ from: 1, to: 0.5, periodMs: 400 }),
           emissivePulse: sign.pulse({ min: 0.2, max: 0.9, periodMs: 1500 }),
           emissiveFade: sign.fade({ from: 1, to: 0, periodMs: 600 }),
-          emissiveFlicker: sign.flicker({ min: 1, max: 0.3, rate: 6 }),
+          emissiveSignFlicker: sign.flicker({ min: 1, max: 0.3, rate: 6 }),
         };
         "#,
     );
@@ -154,7 +154,7 @@ fn light_fog_and_emissive_member_builders_emit_byte_identical_steps_in_both_runt
           fogFadeSaturation = fog:fadeSaturation({ from = 1, to = 0.5, periodMs = 400 }),
           emissivePulse = sign:pulse({ min = 0.2, max = 0.9, periodMs = 1500 }),
           emissiveFade = sign:fade({ from = 1, to = 0, periodMs = 600 }),
-          emissiveFlicker = sign:flicker({ min = 1, max = 0.3, rate = 6 }),
+          emissiveSignFlicker = sign:flicker({ min = 1, max = 0.3, rate = 6 }),
         }
         "#,
     );
@@ -183,7 +183,7 @@ fn light_fog_and_emissive_member_builders_emit_byte_identical_steps_in_both_runt
         ),
         ("emissivePulse", &["brightness", "periodMs"][..]),
         ("emissiveFade", &["brightness", "periodMs", "playCount"][..]),
-        ("emissiveFlicker", &["brightness", "periodMs"][..]),
+        ("emissiveSignFlicker", &["brightness", "periodMs"][..]),
     ] {
         let (id, primitive) = if verb.starts_with("light") {
             (LIGHT_ID, "setLightAnimation")

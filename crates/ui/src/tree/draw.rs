@@ -123,13 +123,18 @@ pub enum NodeInteraction {
     /// value by `step` within `[min, max]` and emits a `setState` write on the N+1
     /// frame. `"nav.left"`/`"nav.down"` decrease the value, `"nav.right"`/`"nav.up"`
     /// increase it; any other captured name is swallowed (focus does not move) but
-    /// leaves the value unchanged.
+    /// leaves the value unchanged. A pointer press on `track` sets the value under
+    /// the cursor.
     Slider {
         slot: String,
         min: f32,
         max: f32,
         step: f32,
         captures_nav: Vec<String>,
+        /// Device-pixel `[x, y, w, h]` of the drawn track, whose left edge is `min`
+        /// and right edge `max`. Narrower than the stop's `rect`, which also holds
+        /// the readout.
+        track: [f32; 4],
     },
 }
 
@@ -452,6 +457,7 @@ impl UiDrawData {
                 family,
                 weight,
                 style,
+                shadow,
             } = source;
             text.content.clone_from(content);
             text.family.clone_from(family);
@@ -459,6 +465,7 @@ impl UiDrawData {
             text.style = *style;
             text.font_size = *font_size;
             text.color = *color;
+            text.shadow = *shadow;
             text
         } else {
             source.clone()

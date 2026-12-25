@@ -472,6 +472,7 @@ mod tests {
             npc_movement: None,
             movement: None,
             weapon: Some(weapon),
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -1298,6 +1299,7 @@ mod tests {
         ctx.data_registry.borrow_mut().populate_level(
             vec![NamedReaction {
                 name: "door.open".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "playSound".to_string(),
                     target: None,

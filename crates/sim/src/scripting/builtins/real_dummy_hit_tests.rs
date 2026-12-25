@@ -202,6 +202,7 @@ fn pistol() -> (WeaponComponent, WeaponPlacementDescriptor) {
         viewmodel: None,
         placement: Some(placement.clone()),
         viewmodel_motion: None,
+        glow: None,
         muzzle_offset: Some([0.0, 0.225, -0.574]),
         resource: None,
         lower_ms: 0,
@@ -242,6 +243,7 @@ fn assert_pistol_hit(
         &[],
         &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
             &CollisionWorld::new(),
+            postretro_physics::collision::MovingBody::Nobody,
         ),
         registry,
         store,

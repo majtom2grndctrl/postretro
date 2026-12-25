@@ -12,7 +12,7 @@ use super::mover_contact_tests::{DT, ENV, HEIGHT, MOVER, RADIUS, SPEED, agent, p
 use super::slope_tests::{HEADINGS_DEG, STRIDES, drive, horizontal, strip};
 use super::*;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider, MoverPose, MoverPoseSource};
-use crate::collision::{CollisionWorld, SKIN_DISTANCE};
+use crate::collision::{CollisionWorld, MovingBody, SKIN_DISTANCE};
 use crate::nav::slope_course::{lame, slopes};
 
 /// One long face of `deg` through the origin, rising along `uphill`.
@@ -285,7 +285,7 @@ fn ride_a_face(deg: f32, climbs: bool, stride: u32, ticks: u32) -> Vec3 {
     registry.set_component(id, rider).unwrap();
     for tick in 1..=ticks {
         let poses = CarriedFace::at(tick);
-        let collision = CombinedCollisionWorld::new(&nothing, &movers, &poses);
+        let collision = CombinedCollisionWorld::new(&nothing, &movers, &poses, MovingBody::Npc);
         let schedule = |_| {
             if tick.is_multiple_of(stride) {
                 AgentStep::Ticks(stride)

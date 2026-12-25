@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use glam::Vec3;
 use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
-use postretro_entities::{GhostLinkComponent, Transform};
+use postretro_entities::{GhostLinkComponent, ScriptCtx, Transform};
 use postretro_level_format::environment_volumes::{EnvironmentBrush, EnvironmentPlane};
 use postretro_level_format::ghost_links::{GhostLinkRecord, GhostMembers};
 use postretro_level_loader::CellLocatorChild;
@@ -322,18 +322,18 @@ fn link_armed_on_spawn_presents_full_membership_on_the_first_frame_after_install
     assert!(level.ghost(0, partner).is_none());
 }
 
-// Regression: an `arm` applied on a fixed tick of the reveal frame skipped the
+// Regression: an `arm` applied on a tick before the first drawn frame skipped the
 // arm ramp, the install settle presenting it at full on the first frame.
 #[test]
-fn arm_on_a_reveal_frame_tick_ramps_in_while_spawn_armed_members_present_at_full() {
+fn arm_on_a_tick_before_the_first_draw_ramps_in_while_spawn_armed_members_present_at_full() {
     let mut level = Level::new(false);
-    let armed_on_reveal = level.pawn(inside_link_0_only(), DescriptorSpawnPath::PlayerSpawn);
+    let armed_before_draw = level.pawn(inside_link_0_only(), DescriptorSpawnPath::PlayerSpawn);
     let armed_since_spawn = level.pawn(Vec3::new(12.0, 1.0, 0.0), DescriptorSpawnPath::PlayerSpawn);
     level.set_armed(0, true);
     level.complete_tick();
     level.single_player_frame(0.5);
     assert_eq!(
-        level.ghost(0, armed_on_reveal).unwrap().membership,
+        level.ghost(0, armed_before_draw).unwrap().membership,
         0.0,
         "an arm spawn state did not hold ramps in from 0"
     );
@@ -343,15 +343,15 @@ fn arm_on_a_reveal_frame_tick_ramps_in_while_spawn_armed_members_present_at_full
         "a link armed on spawn still settles at full"
     );
     level.single_player_frame(0.5);
-    let risen = level.ghost(0, armed_on_reveal).unwrap().membership;
+    let risen = level.ghost(0, armed_before_draw).unwrap().membership;
     assert!((risen - membership::ramp_step(FRAME)).abs() < 1e-6);
 }
 
-// Regression: a ghost-opted runtime spawn released on the reveal frame, inside
-// a link whose category for it a tick of that frame turned on, presented at
+// Regression: a ghost-opted runtime spawn released before the first drawn frame, inside
+// a link whose category for it that tick turned on, presented at
 // full on its first frame.
 #[test]
-fn runtime_spawn_shown_by_a_reveal_frame_category_change_ramps_in_from_zero() {
+fn runtime_spawn_shown_by_a_category_change_before_the_first_draw_ramps_in_from_zero() {
     let mut link_0 = link_record(4, LINK_0, true, Vec3::new(100.0, 0.0, 0.0), 1.0);
     link_0.members = GhostMembers::all().difference(GhostMembers::ENTITIES);
     let mut level = Level::with_links(
@@ -366,7 +366,7 @@ fn runtime_spawn_shown_by_a_reveal_frame_category_change_ramps_in_from_zero() {
     ]);
     level.ghosts.refresh_opt_ins(&data);
     let partner = level.pawn(inside_link_0_only(), DescriptorSpawnPath::PlayerSpawn);
-    // The reveal frame's tick: `setMembers` shows entities and a spawner
+    // A tick before the first draw: `setMembers` shows entities and a spawner
     // releases a ghost-opted descriptor inside the volume.
     level.set_members(0, GhostMembers::all());
     let spawn = level.registry.spawn(Transform::default());
@@ -387,7 +387,7 @@ fn runtime_spawn_shown_by_a_reveal_frame_category_change_ramps_in_from_zero() {
     level.single_player_frame(0.5);
     let first = level
         .ghost(0, spawn)
-        .expect("the spawn ghosts on the reveal frame");
+        .expect("the spawn ghosts on the first drawn frame");
     assert_eq!(first.category, GhostCategory::Entities);
     assert_eq!(first.membership, 0.0, "a category spawn state hid ramps in");
     assert_eq!(
@@ -552,6 +552,44 @@ fn ramp_continues_through_a_pause_and_a_hitch_steps_at_most_the_ceiling() {
         (after - before - 4.0 / 30.0).abs() < 1e-6,
         "P30: a 2 s hitch steps the 1/30 s ceiling"
     );
+}
+
+// A host with frames of a fixed length: the ramp advances by exactly the
+// seconds each frame names, however fast the frames run, and no wall clock is
+// read. The membership update is the one play runs.
+#[test]
+fn a_stepped_frame_ramps_by_the_seconds_it_names() {
+    const TICK: f32 = 1.0 / 60.0;
+    let mut level = Level::new(false);
+    let partner = level.pawn(inside_link_0_only(), DescriptorSpawnPath::PlayerSpawn);
+    // Past the install frame, so the arm ramps from 0.
+    level.single_player_frame(0.5);
+    level.set_armed(0, true);
+    let ctx = ScriptCtx::new();
+    *ctx.data_registry.borrow_mut() = super::opt_ins_test_fixtures::player_opted_in();
+    *ctx.registry.borrow_mut() = std::mem::take(&mut level.registry);
+
+    let mut step = |seconds: f32| {
+        level
+            .ghosts
+            .record_after_fixed_tick(&ctx.registry.borrow(), None);
+        level.ghosts.step_elapsed(seconds);
+        let sources = level.ghosts.single_player_sources();
+        level.ghosts.present_frame(&ctx, sources, 1.0);
+        assert_eq!(level.ghosts.presented_elapsed(), seconds);
+        assert!(level.ghosts.last_update.is_none(), "no wall clock is read");
+        level.ghost(0, partner).map(|member| member.membership)
+    };
+    step(TICK);
+    let mut before = step(TICK).expect("the armed link ghosts the partner");
+    for seconds in [TICK, TICK, 0.0, TICK * 0.5, TICK] {
+        let after = step(seconds).unwrap();
+        assert!(
+            (after - before - membership::ramp_step(seconds)).abs() < 1e-6,
+            "{seconds} s: {before} then {after}"
+        );
+        before = after;
+    }
 }
 
 #[test]

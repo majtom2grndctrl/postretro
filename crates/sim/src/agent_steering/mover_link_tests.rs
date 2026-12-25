@@ -228,7 +228,12 @@ impl Rig {
     /// One mover tick and one steering tick under `steps`.
     fn tick_with(&mut self, steps: AgentSteps<'_>) -> AgentTickResult {
         run_kinematic_mover_tick(&mut self.registry, &mut self.movers, DT);
-        let collision = CombinedCollisionWorld::new(&self.world, &self.colliders, &self.movers);
+        let collision = CombinedCollisionWorld::new(
+            &self.world,
+            &self.colliders,
+            &self.movers,
+            MovingBody::Npc,
+        );
         tick_with_mover_pins(
             &mut self.registry,
             &collision,

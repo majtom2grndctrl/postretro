@@ -11,16 +11,23 @@ use parry3d::query::{RayCast, ShapeCastOptions, cast_shapes};
 use parry3d::shape::Ball;
 
 use super::moving::{
-    CombinedCastHit, CombinedCollisionWorld, choose_nearest, mover_bound_may_reach_segment,
-    mover_shape_hit, point_inside_posed_mover, static_shape_hit, transform_pose,
+    CollisionSource, CombinedCastHit, CombinedCollisionWorld, choose_nearest,
+    mover_bound_may_reach_segment, mover_shape_hit, point_inside_posed_mover, static_shape_hit,
+    transform_pose,
 };
-use super::{cast_sphere_exact_parry, inclusive_query_limit, within_limit};
+use super::{StopRule, cast_sphere_exact_parry, inclusive_query_limit, within_limit};
 
-/// Whether the exact segment from `eye` to `aim` is clear of static geometry
-/// and of every mover at its pose. The static part is [`super::line_of_sight`]
-/// exactly: a hit at the aim point counts as clear, and a degenerate segment
-/// as blocked.
-pub fn line_of_sight_combined(eye: Vec3, aim: Vec3, world: &CombinedCollisionWorld<'_>) -> bool {
+/// Whether the exact segment from `eye` to `aim` is clear of the static
+/// surfaces `rule` names and of every mover at its pose. Damage paths ask for
+/// [`StopRule::Shots`], perception for [`StopRule::Sight`]. The static part is
+/// [`super::line_of_sight`] exactly: a hit at the aim point counts as clear,
+/// and a degenerate segment as blocked.
+pub fn line_of_sight_combined(
+    eye: Vec3,
+    aim: Vec3,
+    world: &CombinedCollisionWorld<'_>,
+    rule: StopRule,
+) -> bool {
     let to_aim = aim - eye;
     let distance = to_aim.length();
     if !distance.is_finite() || distance <= 1.0e-5 {
@@ -35,15 +42,17 @@ pub fn line_of_sight_combined(eye: Vec3, aim: Vec3, world: &CombinedCollisionWor
         eye,
         direction,
         distance,
+        rule,
     );
     !matches!(hit, Some(hit) if hit.time_of_impact < distance - 1.0e-4)
 }
 
-/// Sweep a sphere of its exact authored radius against static geometry and
-/// every mover at its pose; the nearest contact wins. The static part is
-/// [`super::cast_sphere_exact`] exactly. A zero radius sweeps a point, so it
-/// returns the combined ray's hit from any origin off a surface; from an origin
-/// on a surface it passes that surface, as the static sweep does.
+/// Sweep a sphere of its exact authored radius against the static surfaces
+/// `rule` names and every mover at its pose; the nearest contact wins. The
+/// static part is [`super::cast_sphere_exact`] exactly. A zero radius sweeps a
+/// point, so it returns the combined ray's hit from any origin off a surface;
+/// from an origin on a surface it passes that surface, as the static sweep
+/// does.
 ///
 /// A sphere that starts overlapping a mover's surface and moving into it hits
 /// at 0; one moving along or away from it flies on, as against a static wall.
@@ -56,9 +65,10 @@ pub fn cast_sphere_exact_combined(
     radius: f32,
     dir: Vec3,
     max_toi: f32,
+    rule: StopRule,
 ) -> Option<CombinedCastHit> {
-    let mut nearest = cast_sphere_exact_parry(world.static_world, pos, radius, dir, max_toi)
-        .map(static_shape_hit);
+    let mut nearest = cast_sphere_exact_parry(world.static_world, pos, radius, dir, max_toi, rule)
+        .map(|hit| static_shape_hit(hit, CollisionSource::Static));
     let ball = Ball::new(radius);
     let options = ShapeCastOptions {
         max_time_of_impact: inclusive_query_limit(max_toi),

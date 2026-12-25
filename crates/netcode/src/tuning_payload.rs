@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use postretro_combat_model::{TUNING_PAYLOAD_EPOCH, TuningPayload};
 use postretro_entities::EntityTypeDescriptor;
-use postretro_foundation::UNDECLARED_LIFE_STATE;
+use postretro_foundation::{UNDECLARED_LIFE_STATE, WEAPON_SPEED_RANGE};
 use serde::Deserialize;
 use thiserror::Error;
 
@@ -26,6 +26,12 @@ pub(crate) enum TuningPayloadError {
     InvalidLifeStates(String),
     #[error("tuning payload has invalid status names: {0}")]
     InvalidStatusNames(String),
+    #[error(
+        "tuning payload has an invalid weapon switch speed: {0} must be finite and within [{min}, {max}]",
+        min = WEAPON_SPEED_RANGE.0,
+        max = WEAPON_SPEED_RANGE.1
+    )]
+    InvalidWeaponSwitchSpeed(f32),
     #[error("tuning payload epoch mismatch: expected {expected}, received {received}")]
     EpochMismatch { expected: u32, received: u32 },
 }
@@ -69,7 +75,8 @@ pub(crate) fn encode_tuning_payload(payload: &TuningPayload) -> Vec<u8> {
         payload.wieldables.clone(),
         payload.environment.clone(),
     )
-    .with_spawn_active_slot(payload.spawn_active_slot);
+    .with_spawn_active_slot(payload.spawn_active_slot)
+    .with_weapon_switch_speed(payload.weapon_switch_speed);
     canonical.life_state_names = payload.life_state_names.clone();
     canonical.life_state_profiles = payload.life_state_profiles.clone();
     canonical.life_state_table_revision = payload.life_state_table_revision;
@@ -94,6 +101,7 @@ pub(crate) fn decode_tuning_payload(data: &[u8]) -> Result<TuningPayload, Tuning
     let mut payload: TuningPayload = serde_json::from_slice(data).map_err(payload_json_error)?;
     validate_life_states(&payload)?;
     validate_status_names(&payload)?;
+    validate_weapon_switch_speed(payload.weapon_switch_speed)?;
     if let Some(descriptor) = payload.movement.as_mut() {
         descriptor.view_feel = None;
         descriptor.sounds = None;
@@ -174,12 +182,25 @@ fn validate_status_names(payload: &TuningPayload) -> Result<(), TuningPayloadErr
     Ok(())
 }
 
+/// The host clamps every speed it evaluates, so one outside the range is a
+/// malformed payload, refused as a life state's `speedScale` is.
+fn validate_weapon_switch_speed(speed: f32) -> Result<(), TuningPayloadError> {
+    let (min, max) = WEAPON_SPEED_RANGE;
+    if speed.is_finite() && (min..=max).contains(&speed) {
+        Ok(())
+    } else {
+        Err(TuningPayloadError::InvalidWeaponSwitchSpeed(speed))
+    }
+}
+
 mod assistable;
 #[cfg(test)]
 mod assistable_tests;
 
 #[cfg(test)]
 mod tests {
+    mod glow;
+
     use std::fs;
     use std::path::PathBuf;
 
@@ -459,6 +480,7 @@ mod tests {
             host_environment(),
         )
         .with_spawn_active_slot(2)
+        .with_weapon_switch_speed(1.25)
     }
 
     #[test]
@@ -565,6 +587,55 @@ mod tests {
 
         let mut missing = json;
         missing.as_object_mut().unwrap().remove("spawn_active_slot");
+        assert!(matches!(
+            decode_tuning_payload(&serde_json::to_vec(&missing).unwrap()),
+            Err(TuningPayloadError::Malformed { .. })
+        ));
+    }
+
+    // The owning client divides by this at every press, so a missing or unusable
+    // speed is refused rather than read as some default the host never sent.
+    #[test]
+    fn payload_round_trips_the_switch_speed_and_refuses_one_the_host_never_sends() {
+        let encoded = encode_tuning_payload(&full_payload());
+        let json: serde_json::Value = serde_json::from_slice(&encoded).unwrap();
+        assert_eq!(json["weapon_switch_speed"], 1.25);
+        assert_eq!(
+            decode_tuning_payload(&encoded).unwrap().weapon_switch_speed,
+            1.25
+        );
+        for bound in [WEAPON_SPEED_RANGE.0, WEAPON_SPEED_RANGE.1] {
+            let payload = full_payload().with_weapon_switch_speed(bound);
+            assert_eq!(
+                decode_tuning_payload(&encode_tuning_payload(&payload)).unwrap(),
+                payload
+            );
+        }
+
+        let with = |speed: serde_json::Value| {
+            let mut json = json.clone();
+            json["weapon_switch_speed"] = speed;
+            decode_tuning_payload(&serde_json::to_vec(&json).unwrap())
+        };
+        for outside in [0.0, 0.09, 10.5, -1.0, 1.0e300] {
+            assert!(
+                matches!(
+                    with(serde_json::json!(outside)),
+                    Err(TuningPayloadError::InvalidWeaponSwitchSpeed(_))
+                ),
+                "{outside}"
+            );
+        }
+        // A NaN or infinity reaches JSON as null.
+        assert!(matches!(
+            with(serde_json::Value::Null),
+            Err(TuningPayloadError::Malformed { .. })
+        ));
+        let mut missing = json.clone();
+        missing
+            .as_object_mut()
+            .unwrap()
+            .remove("weapon_switch_speed");
         assert!(matches!(
             decode_tuning_payload(&serde_json::to_vec(&missing).unwrap()),
             Err(TuningPayloadError::Malformed { .. })
@@ -968,6 +1039,23 @@ mod tests {
             Err(TuningPayloadError::EpochMismatch {
                 expected: TUNING_PAYLOAD_EPOCH,
                 received: 19,
+            })
+        ));
+    }
+
+    // Epoch 21 predates `weapon_switch_speed`. A payload stamped 21 reports the
+    // stale epoch rather than fail as a shape error on the field.
+    #[test]
+    fn payload_rejects_epoch_21_before_the_switch_speed() {
+        let mut json: serde_json::Value =
+            serde_json::from_slice(&encode_tuning_payload(&full_payload())).unwrap();
+        json["epoch"] = serde_json::json!(21);
+        json.as_object_mut().unwrap().remove("weapon_switch_speed");
+        assert!(matches!(
+            decode_tuning_payload(&serde_json::to_vec(&json).unwrap()),
+            Err(TuningPayloadError::EpochMismatch {
+                expected: TUNING_PAYLOAD_EPOCH,
+                received: 21,
             })
         ));
     }

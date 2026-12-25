@@ -23,6 +23,7 @@ fn install_states(world: &World, pawns: &[EntityId]) {
         light: None,
         emitter: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,
@@ -331,6 +332,7 @@ fn respawn_wait_tail_uses_captured_context_and_both_runtime_registries() {
     world.install(
         vec![NamedReaction {
             name: "late".into(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Sequence(vec![
                 SequenceStep {
                     id: SequenceTarget::Wait,

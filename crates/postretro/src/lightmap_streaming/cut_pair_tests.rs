@@ -9,6 +9,7 @@ use postretro_test_log_capture::LogCapture;
 
 use super::*;
 use crate::lightmap_streaming::test_fixtures::*;
+use crate::streaming::load::LoadRank;
 use crate::streaming::request::StreamResource;
 
 fn blocks_of(batch: &LightmapDrainBatch) -> Vec<u32> {
@@ -70,7 +71,7 @@ fn three_ready() -> (Rig, LightmapDrainBatch) {
 }
 
 /// [`three_ready`], the renderer placing 0 and its budget cutting 2, then 1.
-fn two_cut() -> Rig {
+pub(super) fn two_cut() -> Rig {
     let (mut rig, batch) = three_ready();
     let verdict = Verdict {
         installed: &[0],
@@ -101,7 +102,10 @@ fn a_cut_pair_is_not_offered_or_charged_again_and_rides_uncharged() {
         "oldest cut first, in the cut's order"
     );
     assert_eq!(blocks_of(&batch), vec![1, 2]);
-    let admission = rig.drain.admission(StreamResource::LightmapBlock);
+    let admission = rig
+        .drain
+        .share(LoadRank::Running)
+        .admission(StreamResource::LightmapBlock);
     assert_eq!(
         (admission.admitted, admission.bytes),
         (0, 0),
@@ -223,7 +227,10 @@ fn a_cut_pair_deferred_for_another_cause_is_offered_and_charged_again() {
     assert_eq!(rig.controller.counters().deferrals, 1);
     let batch = rig.portal(0, &[]).unwrap();
     assert!(batch.cut.is_empty());
-    let admission = rig.drain.admission(StreamResource::LightmapBlock);
+    let admission = rig
+        .drain
+        .share(LoadRank::Running)
+        .admission(StreamResource::LightmapBlock);
     assert_eq!(admission.admitted, 1, "offered and admitted: {admission:?}");
     assert_eq!(blocks_of(&batch), vec![1]);
 }
@@ -389,15 +396,7 @@ fn a_frame_budget_wait_past_the_ceiling_is_logged_and_counted() {
     let capture = LogCapture::start();
     let mut rig = two_cut();
     for _ in 0..=HOLD_CEILING_FRAMES + 2 {
-        let batch = rig.portal(0, &[]).unwrap();
-        assert_eq!(batch.cut, vec![2, 1]);
-        let verdict = Verdict {
-            cut: &[2, 1],
-            ..Verdict::NONE
-        };
-        rig.controller
-            .apply_outcome(verdict.outcome(batch))
-            .unwrap();
+        cut_again(&mut rig);
     }
     let counters = rig.controller.counters();
     assert_eq!(counters.cut_waits_past_ceiling, 2, "each wait once");
@@ -411,20 +410,25 @@ fn a_frame_budget_wait_past_the_ceiling_is_logged_and_counted() {
     );
 }
 
+/// One more batch that carries [`two_cut`]'s pairs and cuts both again.
+pub(super) fn cut_again(rig: &mut Rig) {
+    let batch = rig.portal(0, &[]).unwrap();
+    assert_eq!(batch.cut, vec![2, 1]);
+    let verdict = Verdict {
+        cut: &[2, 1],
+        ..Verdict::NONE
+    };
+    rig.controller
+        .apply_outcome(verdict.outcome(batch))
+        .unwrap();
+}
+
 /// [`two_cut`], then `drains` more batches that cut both pairs again: each
 /// pair's wait is then `drains`.
 fn cut_for(drains: u32) -> Rig {
     let mut rig = two_cut();
     for _ in 0..drains {
-        let batch = rig.portal(0, &[]).unwrap();
-        assert_eq!(batch.cut, vec![2, 1]);
-        let verdict = Verdict {
-            cut: &[2, 1],
-            ..Verdict::NONE
-        };
-        rig.controller
-            .apply_outcome(verdict.outcome(batch))
-            .unwrap();
+        cut_again(&mut rig);
     }
     assert_eq!(rig.controller.counters().cut_waits_past_ceiling, 0);
     rig
@@ -523,7 +527,10 @@ fn a_pair_cut_after_its_block_dropped_to_the_band_is_offered_and_charged_again()
 
     let batch = rig.portal(0, &[]).unwrap();
     assert!(batch.cut.is_empty(), "{batch:?}");
-    let admission = rig.drain.admission(StreamResource::LightmapBlock);
+    let admission = rig
+        .drain
+        .share(LoadRank::Running)
+        .admission(StreamResource::LightmapBlock);
     assert_eq!(admission.admitted, 1, "offered and admitted: {admission:?}");
     assert_eq!(blocks_of(&batch), vec![3]);
 }
@@ -632,18 +639,18 @@ fn on_a_spent_clock_a_cut_pair_places_within_a_drain_for_each_cut_pair_ahead() {
     }
 }
 
-// AC 28 (P13): a settling drain's batch, and each of capture's synchronous
-// preload batches, carry `settling`, which lifts the renderer's time budget
-// and its ceilings; a play drain's does not.
+// AC 28 (P13): a drain's batch behind a loading screen, and each of capture's
+// synchronous preload batches, lift the renderer's time budget and its
+// ceilings; a play drain's does not.
 #[test]
 fn settling_and_preload_batches_lift_the_renderers_budget() {
     let mut rig = Rig::corridor(None);
     let (batch, _) = rig.controller.preload_batch(&[]).unwrap();
-    assert!(batch.settling, "the preload's batch");
+    assert!(batch.bounds.lifted(), "the preload's batch");
     let mut rig = Rig::corridor(None);
     let batch = rig.settling_portal(0, &[]).unwrap();
-    assert!(batch.settling, "a settling drain's batch");
+    assert!(batch.bounds.lifted(), "a lifted drain's batch");
     rig.install_all(&batch, headroom(8));
     let batch = rig.portal(0, &[]).unwrap();
-    assert!(!batch.settling, "a play drain's batch");
+    assert!(!batch.bounds.lifted(), "a play drain's batch");
 }

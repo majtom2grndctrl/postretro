@@ -204,9 +204,9 @@ fn a_probe_a_mid_pose_encloses_stores_its_traced_q_and_the_termini_are_unchanged
             false,
         );
         sinker.light_poses = Some(light_poses);
+        sinker.nodes = path(0, DVec3::new(0.0, -2.0, 0.0));
         let movers = [sinker];
-        let mut mover_poses =
-            MoverPoses::resolve(&movers, &waypoints(0, DVec3::new(0.0, -2.0, 0.0)));
+        let mut mover_poses = MoverPoses::resolve(&movers);
         mover_poses
             .place_poses(&movers, 1.0, &ProbeGridLayout::no_probes())
             .expect("authored poses place");

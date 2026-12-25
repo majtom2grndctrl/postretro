@@ -76,6 +76,7 @@ fn text(content: &str, font_size: f32) -> Widget {
         visible_when: None,
         role: None,
         mask: false,
+        text_shadow: None,
     })
 }
 

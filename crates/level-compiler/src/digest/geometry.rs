@@ -7,7 +7,7 @@ use postretro_level_format::geometry::{FaceMeta, GeometrySection, Vertex};
 use serde::{Serialize, Serializer};
 
 use super::{Digest, DigestSubject, DigestWriter, count, fold};
-use crate::geometry::{GeometryResult, StableFaceId};
+use crate::geometry::{FaceIndexRange, GeometryResult, StableFaceId};
 
 /// Where in the pipeline a geometry digest was taken. Keys fold the state
 /// they read, so none serves a state it never hashed.
@@ -51,6 +51,9 @@ pub(crate) struct GeometryDigests {
     pub(crate) face_geometry_ids: Digest,
     /// Each face's stable id, variant part.
     pub(crate) face_variants: Digest,
+    /// Which faces are a see-through brush's, and their index ranges
+    /// ([`see_through_faces`]).
+    pub(crate) see_through: Option<Digest>,
     /// The pre-atlas state only: every face by stable id, with its
     /// triangles' corners and its texture's name, in stable-id order
     /// (`stable_faces`). A view of the components above, not one of them,
@@ -72,6 +75,7 @@ impl GeometryDigests {
             texture_names,
             face_index_ranges,
             face_ids,
+            see_through: _,
         } = geometry;
         Ok(Self {
             state,
@@ -87,6 +91,7 @@ impl GeometryDigests {
             face_ranges: postcard_digest(face_index_ranges)?,
             face_geometry_ids: per_item(face_ids, |id| face_id_parts(id).0)?,
             face_variants: per_item(face_ids, |id| face_id_parts(id).1)?,
+            see_through: see_through_faces(geometry)?,
             stable_faces: (state == GeometryState::PreAtlas).then(|| stable_faces(geometry)),
         })
     }
@@ -111,15 +116,17 @@ impl GeometryDigests {
         ] {
             fold(&mut hasher, label, digest);
         }
+        fold_see_through(&mut hasher, self.see_through);
         Digest(*hasher.finalize().as_bytes())
     }
 
-    /// The positions and index buffer, as [`SurfaceDigests::of`] digests
-    /// them.
+    /// The positions, the index buffer and the see-through faces, as
+    /// [`SurfaceDigests::of`] digests them.
     pub(crate) fn surface(&self) -> SurfaceDigests {
         SurfaceDigests {
             positions: self.positions,
             indices: self.indices,
+            see_through: self.see_through,
         }
     }
 }
@@ -154,13 +161,14 @@ impl<'g> LazyGeometryDigests<'g> {
     }
 }
 
-/// One geometry state's vertex positions and index buffer: the triangles,
-/// without any attribute. Each is the matching [`GeometryDigests`]
-/// component.
+/// One geometry state's vertex positions, index buffer and see-through
+/// faces: the triangles and which of them block light, without any
+/// attribute. Each is the matching [`GeometryDigests`] component.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SurfaceDigests {
     pub(crate) positions: Digest,
     pub(crate) indices: Digest,
+    pub(crate) see_through: Option<Digest>,
 }
 
 impl SurfaceDigests {
@@ -172,12 +180,39 @@ impl SurfaceDigests {
         Ok(Self {
             positions: per_vertex(&section.vertices, |parts| parts.0)?,
             indices: postcard_digest(&section.indices)?,
+            see_through: see_through_faces(geometry)?,
         })
     }
 }
 
+/// Every see-through brush's face, by index, with its index range: a brush
+/// whose class flips moves no other component. `None` with no such face,
+/// and [`fold_see_through`] then folds nothing.
+fn see_through_faces(geometry: &GeometryResult) -> anyhow::Result<Option<Digest>> {
+    let faces: Vec<(u32, FaceIndexRange)> = geometry
+        .face_index_ranges
+        .iter()
+        .enumerate()
+        .filter(|&(face, _)| geometry.is_see_through(face))
+        .map(|(face, &range)| (face as u32, range))
+        .collect();
+    (!faces.is_empty())
+        .then(|| postcard_digest(&faces))
+        .transpose()
+}
+
+/// Fold which faces are see-through into a key over what blocks light. A map
+/// with none folds nothing: its key is the one it had before brushes could
+/// be see-through.
+pub(crate) fn fold_see_through(hasher: &mut blake3::Hasher, see_through: Option<Digest>) {
+    if let Some(digest) = see_through {
+        fold(hasher, "see-through faces", digest);
+    }
+}
+
 /// Every face in stable-id order: its id, its index count, its triangles'
-/// corners in emission order (a canonical fan) and its texture's name. A
+/// corners in emission order (a canonical fan) and its texture's name; then,
+/// when any is, which are a see-through brush's. A
 /// renumbering of faces, vertices or textures that keeps content keeps it:
 /// the mover memos' whole-world key reads it
 /// (`surface_radiance::world_key::mover_world_key`).
@@ -189,7 +224,11 @@ fn stable_faces(geometry: &GeometryResult) -> Digest {
     faces.sort_unstable();
     let mut hasher = blake3::Hasher::new();
     hasher.update(&(faces.len() as u64).to_le_bytes());
-    for (id, face) in faces {
+    let mut see_through = Vec::new();
+    for (rank, (id, face)) in faces.into_iter().enumerate() {
+        if geometry.is_see_through(face) {
+            see_through.push(rank as u64);
+        }
         hasher.update(&id.geometry.to_le_bytes());
         hasher.update(&id.variant.to_le_bytes());
         let range = geometry.face_index_ranges[face];
@@ -208,6 +247,12 @@ fn stable_faces(geometry: &GeometryResult) -> Digest {
             .map_or("", String::as_str);
         hasher.update(&(name.len() as u64).to_le_bytes());
         hasher.update(name.as_bytes());
+    }
+    if !see_through.is_empty() {
+        hasher.update(b"see-through faces\0");
+        for rank in see_through {
+            hasher.update(&rank.to_le_bytes());
+        }
     }
     Digest(*hasher.finalize().as_bytes())
 }

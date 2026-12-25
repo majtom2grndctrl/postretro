@@ -1,14 +1,12 @@
 // Movers posed at each waypoint for the nav bake: solid brushes and walkable tops.
 // See: context/lib/build_pipeline.md §Navigation bake
 
-use std::collections::HashMap;
-
 use glam::DVec3;
 
 use crate::bake_math;
 use crate::geometry_utils::{clip_winding_to_half_spaces, polygon_area};
-use crate::map_data::{BrushVolume, MapKinematicMover, MapKinematicWaypoint, NavParams};
-use crate::mover_pose::{PosedBrush, path_waypoints};
+use crate::map_data::{BrushVolume, MapKinematicMover, NavParams};
+use crate::mover_pose::PosedBrush;
 use crate::partition::Aabb;
 
 use super::slope::{slope_deg, within_ceiling};
@@ -18,7 +16,7 @@ const MIN_LANE_OVERLAP_M2: f64 = 1.0e-9;
 
 /// One mover docked at one waypoint, posed alone: other movers are absent, as
 /// each record's dock is switched on its own at runtime.
-pub(super) struct NavPose {
+pub(crate) struct NavPose {
     pub(super) mover_id: u32,
     /// Index along the mover's resolved path, the runtime's `segment_index`.
     pub(super) waypoint: u32,
@@ -27,7 +25,7 @@ pub(super) struct NavPose {
     pub(super) brushes: Vec<NavPoseBrush>,
     pub(super) surfaces: Vec<WalkableSurface>,
     /// Union of the brushes' bounds.
-    pub(super) bounds: Aabb,
+    pub(crate) bounds: Aabb,
 }
 
 pub(super) struct NavPoseBrush {
@@ -94,17 +92,8 @@ pub(super) fn lane_quad(
 ///
 /// A spinner-capable mover has no single pose to bake, so it gets none: the test
 /// is the mover light gate's, a non-zero axis admitting scripted spin even at
-/// zero authored speed. Parse rejects a broken path; one that reaches here is
-/// skipped like a spinner, leaving the mover to collision.
-pub(super) fn nav_poses(
-    movers: &[MapKinematicMover],
-    waypoints: &[MapKinematicWaypoint],
-    params: &NavParams,
-) -> Vec<NavPose> {
-    let by_name: HashMap<&str, &MapKinematicWaypoint> = waypoints
-        .iter()
-        .map(|waypoint| (waypoint.name.as_str(), waypoint))
-        .collect();
+/// zero authored speed. It is left to collision.
+pub(crate) fn nav_poses(movers: &[MapKinematicMover], params: &NavParams) -> Vec<NavPose> {
     let mut ordered: Vec<&MapKinematicMover> = movers.iter().collect();
     ordered.sort_by_key(|mover| mover.mover_id);
 
@@ -114,11 +103,8 @@ pub(super) fn nav_poses(
         if mover.spin_axis != [0.0; 3] {
             continue;
         }
-        let Ok(path) = path_waypoints(&mover.path, &by_name) else {
-            continue;
-        };
-        for (waypoint, stop) in path.iter().enumerate() {
-            let offset = stop.origin - path[0].origin;
+        for (waypoint, stop) in mover.nodes.iter().enumerate() {
+            let offset = stop.origin - mover.nodes[0].origin;
             let brushes = posed_brushes(&mover.brush_volumes, offset, radius);
             if brushes.is_empty() {
                 continue;

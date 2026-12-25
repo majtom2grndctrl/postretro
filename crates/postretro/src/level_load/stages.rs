@@ -10,13 +10,15 @@ use std::time::{Duration, Instant};
 
 use postretro_level_loader::{LevelLoadProgress, LevelWorld, LoadPhase};
 
+use super::collision::LevelCollision;
+use super::entry::LevelEntry;
 use super::upload::{UploadBuilder, level_build_snapshot};
 use super::{
     LevelLoadFailure, LevelPrep, LevelPrepInputs, LevelTiers, PrepTimings, PreparedGpuLevel,
     PreparedLevel, PreparedPresentation,
 };
 use crate::App;
-use crate::collision::CollisionWorld;
+use crate::app::held_bundle_view::BundleView;
 use crate::load_pool::{GroupRetirement, TaskGroup};
 use crate::render::{
     LevelBuildError, LevelSetBuilder, LevelSetBuilderProbe, LevelSetId, PendingLevelSet, Renderer,
@@ -31,8 +33,8 @@ pub(crate) struct LevelBundle {
     /// The assembled level, UVs normalized, its GPU-only lighting payloads
     /// taken: today's `App::level`.
     pub(crate) world: LevelWorld,
-    /// The static collision world.
-    pub(crate) collision: CollisionWorld,
+    /// The level's collision, its movers' colliders included.
+    pub(crate) collision: LevelCollision,
     /// What the commit creates the level's streaming sessions from.
     pub(crate) streaming: StreamingLevelData,
     /// The decoded sounds and every predicted model's clip-table entry and
@@ -49,6 +51,10 @@ pub(crate) struct LevelBundle {
     /// commit's sprite registration and model-miss fallback read it.
     pub(crate) prm_cache_root: PathBuf,
     pub(crate) set: BundleSet,
+    /// What the level's entry resolves its presented pose from.
+    pub(crate) entry: LevelEntry,
+    /// What the bundle's held view keeps between the frames that walk it.
+    pub(crate) view: BundleView,
 }
 
 impl LevelBundle {
@@ -442,6 +448,8 @@ impl LevelLoadStages {
         };
         self.ended = true;
         Ok(LevelBundle {
+            entry: LevelEntry::of_level(&world),
+            view: BundleView::default(),
             world,
             collision,
             streaming,

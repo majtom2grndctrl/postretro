@@ -390,6 +390,7 @@ fn add_alarm_light(registry: &mut postretro_entities::EntityRegistry, position: 
                 follow_transform: false,
                 carrier: None,
                 animation: None,
+                follow_glow: false,
             },
         )
         .unwrap();

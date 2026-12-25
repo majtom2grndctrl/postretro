@@ -5,12 +5,18 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use postretro_level_format::prm::{
-    PrmFile, PrmHeader, PrmReadError, PrmSlot, cache_filename_for_key,
+    PrmFile, PrmFormat, PrmHeader, PrmReadError, PrmSlot, cache_filename_for_key,
 };
 use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
+use postretro_render_data::material::TextureMaterial;
 
-use crate::loaded_texture::{TextureSlotPlan, TextureSlotPolicy, texture_slot_plan};
+use crate::emissive_flash::EmissiveFlashSource;
+use crate::loaded_texture::{TextureSlotPlan, TextureSlotPolicy, slot_levels, texture_slot_plan};
 use crate::material_plan::{SubmeshMaterialPlan, parse_blake3_key, plan_submesh_materials};
+use crate::model_glow_source::model_glow_source;
+use crate::surface_depth::{
+    CutoutHoles, SURFACE_MAP_RG_BYTES_PER_TEXEL, SURFACE_MAP_RGBA_BYTES_PER_TEXEL,
+};
 
 /// Edge of the checkerboard diffuse placeholder every unusable world or model
 /// material binds; UV normalize reads it for those materials.
@@ -49,6 +55,10 @@ pub struct TexturePrepTiming {
 #[derive(Debug)]
 pub struct PreparedWorldTextures {
     pub entries: Vec<PreparedTexture>,
+    /// Parallel to `entries`: each cutout's holes, from the slots it uploads;
+    /// [`CutoutHoles::NONE`] for any other texture. Measured here, off the
+    /// upload thread, because a large texture's takes milliseconds.
+    pub cutout_holes: Vec<CutoutHoles>,
     pub timing: TexturePrepTiming,
 }
 
@@ -61,6 +71,8 @@ pub struct PreparedWorldTextures {
 pub struct PreparedModelMaterials {
     pub plan: SubmeshMaterialPlan,
     pub textures: Vec<PreparedTexture>,
+    /// What the photosensitivity limiter judges the model's glow by.
+    pub glow_source: EmissiveFlashSource,
 }
 
 // Compile-time guard: prepared products cross from load prep to the
@@ -86,10 +98,13 @@ pub fn d2_texture_slot_plan(
 /// `texture_names[i]` pairs with `keys.keys[i]`; an all-zero key is a silent
 /// placeholder. A missing key, an unreadable file, a header error or a layered
 /// sidecar warns once and degrades that entry to a placeholder.
+/// `texture_materials` is parallel to the names and says which are cutouts,
+/// whose holes are measured; a name past its end is not one.
 pub fn prepare_world_textures(
     texture_names: &[String],
     keys: &TextureCacheKeysSection,
     prm_cache_root: &Path,
+    texture_materials: &[TextureMaterial],
 ) -> PreparedWorldTextures {
     let mut entries = Vec::with_capacity(texture_names.len());
     let mut timing = TexturePrepTiming::default();
@@ -165,7 +180,52 @@ pub fn prepare_world_textures(
         });
     }
 
-    PreparedWorldTextures { entries, timing }
+    let cutout_holes = entries
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| match texture_materials.get(index) {
+            Some(material) if material.cutout => prepared_cutout_holes(entry),
+            _ => CutoutHoles::NONE,
+        })
+        .collect();
+    PreparedWorldTextures {
+        entries,
+        cutout_holes,
+        timing,
+    }
+}
+
+/// The holes of one cutout, from the finest levels of the two slots uploaded for
+/// it. [`CutoutHoles::NONE`] unless both are, and the specular slot is a surface
+/// map: without a height there is no wall to close a hole.
+fn prepared_cutout_holes(prepared: &PreparedTexture) -> CutoutHoles {
+    let PreparedTexture::Bundle { slots, plan, .. } = prepared else {
+        return CutoutHoles::NONE;
+    };
+    let (Ok(diffuse), Ok(specular)) = (&slots[0], &slots[1]) else {
+        return CutoutHoles::NONE;
+    };
+    if !plan.consume[0] || !plan.consume[1] || !plan.reads_surface_map {
+        return CutoutHoles::NONE;
+    }
+    slot_cutout_holes(diffuse, specular)
+}
+
+/// [`prepared_cutout_holes`] over the two decoded slots.
+fn slot_cutout_holes(diffuse: &PrmSlot, specular: &PrmSlot) -> CutoutHoles {
+    // The two formats the renderer binds as a surface map.
+    let bytes_per_texel = match specular.format {
+        PrmFormat::Rg8Unorm => SURFACE_MAP_RG_BYTES_PER_TEXEL,
+        PrmFormat::Rgba8Unorm => SURFACE_MAP_RGBA_BYTES_PER_TEXEL,
+        _ => return CutoutHoles::NONE,
+    };
+    if diffuse.format != PrmFormat::Rgba8UnormSrgb {
+        return CutoutHoles::NONE;
+    }
+    match (slot_levels(diffuse).first(), slot_levels(specular).first()) {
+        (Some(&colour), Some(&height)) => CutoutHoles::measure(colour, height, bytes_per_texel),
+        _ => CutoutHoles::NONE,
+    }
 }
 
 /// Read, parse and plan one model material bundle from the shared `.prm`
@@ -342,7 +402,7 @@ pub fn prepare_model_materials_with(
     read_sidecar: &mut dyn FnMut(&Path) -> std::io::Result<Vec<u8>>,
 ) -> PreparedModelMaterials {
     let plan = plan_submesh_materials(submeshes);
-    let textures = plan
+    let textures: Vec<PreparedTexture> = plan
         .distinct_keys
         .iter()
         .map(|key_hex| {
@@ -354,13 +414,22 @@ pub fn prepare_model_materials_with(
             )
         })
         .collect();
-    PreparedModelMaterials { plan, textures }
+    let glow_source = model_glow_source(&plan, &textures);
+    PreparedModelMaterials {
+        plan,
+        textures,
+        glow_source,
+    }
 }
+
+#[cfg(test)]
+#[path = "texture_prep_cutout_tests.rs"]
+mod cutout_tests;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use postretro_level_format::prm::{PrmFormat, PrmSlots, STAGE_VERSION};
+    use postretro_level_format::prm::{PrmSlots, STAGE_VERSION};
 
     fn diffuse_prm(layer_count: u16) -> Vec<u8> {
         let slot = PrmSlot {
@@ -419,7 +488,6 @@ mod tests {
             .map(|(index, key)| postretro_model::gltf_loader::Submesh {
                 material_key: key.clone(),
                 emissive_strength: 0.0,
-                emissive_flicker: false,
                 indices: (index as u32 * 3)..(index as u32 * 3 + 3),
             })
             .collect();
@@ -470,7 +538,7 @@ mod tests {
             keys: vec![good, [0u8; 32], unreadable, bad_header, layered],
         };
 
-        let prepared = prepare_world_textures(&names, &keys, dir.path());
+        let prepared = prepare_world_textures(&names, &keys, dir.path(), &[]);
 
         assert_eq!(prepared.entries.len(), names.len());
         match &prepared.entries[0] {
@@ -529,7 +597,6 @@ mod tests {
         let submesh = |material_key: &str, start: u32| Submesh {
             material_key: material_key.to_string(),
             emissive_strength: 0.0,
-            emissive_flicker: false,
             indices: start..start + 3,
         };
         let submeshes = [submesh(&hex, 0), submesh("not-a-key", 3), submesh(&hex, 6)];

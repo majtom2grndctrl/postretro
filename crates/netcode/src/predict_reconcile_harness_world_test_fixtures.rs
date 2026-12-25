@@ -12,9 +12,10 @@
 use glam::Vec3;
 use postretro_collision::{EnvironmentView, EnvironmentVolume};
 use postretro_combat_model::FluidMovementTable;
+use postretro_entities::registry::{MapGroup, MapGroups};
 use postretro_entities::{
     EntityId, EntityRegistry, KinematicMoverComponent, KinematicMoverMode, Transform,
-    TriggerActivation, TriggerCommand, TriggerFireMode, TriggerVolumeComponent,
+    TriggerActivation, TriggerCommand, TriggerFireMode, TriggerTargetScope, TriggerVolumeComponent,
 };
 use postretro_foundation::{FluidRegistry, PlayerMovementComponent, SwimParams, VaultParams};
 use postretro_net::harness::LinkConfig;
@@ -109,6 +110,31 @@ impl LoopbackHarness {
             if let Some(movement) = descriptor.movement.as_mut() {
                 movement.ground.friction = friction;
                 movement.ground.stop_speed = stop_speed;
+            }
+        }
+        let movement = self.descriptors[0]
+            .movement
+            .as_ref()
+            .expect("the shared player descriptor has movement");
+        self.host_registry
+            .set_component(
+                self.host_pawn,
+                PlayerMovementComponent::from_descriptor(movement),
+            )
+            .unwrap();
+        self
+    }
+
+    /// Drop the player's slide block, on the descriptor and the host pawn,
+    /// before the client joins. The full tuning payload exceeds one 1200-byte
+    /// slice, so a join carries it in several Control datagrams. These tests
+    /// time deliveries, or script losses, of single datagrams; without the
+    /// block, which a pawn that never slides does not read, the payload shares
+    /// one with the join's other messages.
+    pub(crate) fn without_player_slide(mut self) -> Self {
+        for descriptor in &mut self.descriptors {
+            if let Some(movement) = descriptor.movement.as_mut() {
+                movement.slide = None;
             }
         }
         let movement = self.descriptors[0]
@@ -241,6 +267,75 @@ impl LoopbackHarness {
         h.host_mover = Some(host_mover);
         h.client_mover = Some(client_mover);
         h
+    }
+
+    /// A lift placed twice, 20 m apart, each copy in its own map group and both
+    /// carrying one tag. The pawn stands in the first copy's `use` trigger,
+    /// which commands its own group alone. Returns the lifts as (host, client),
+    /// the pressed copy first.
+    pub(crate) fn with_copied_lift(link: LinkConfig) -> (Self, [(EntityId, EntityId); 2]) {
+        let mut h = Self::new(link);
+        h.world = CollisionWorld::new();
+        let lifts = [0u32, 1].map(|copy| {
+            let mover_id = MOVING_PLATFORM_ID + copy;
+            let closed = Vec3::new(20.0 * copy as f32, 0.0, 0.0);
+            let waypoints = vec![closed, closed + Vec3::new(0.0, 0.0, 6.0)];
+            let spawn = |registry: &mut EntityRegistry| {
+                spawn_mover(
+                    registry,
+                    mover_id,
+                    waypoints.clone(),
+                    MOVING_PLATFORM_SPEED_MPS,
+                    KinematicMoverMode::Once,
+                    false,
+                )
+            };
+            let host = spawn(&mut h.host_registry);
+            let client = spawn(&mut h.client_registry);
+            h.host_registry
+                .set_tags(host, vec!["harness-platform".into()])
+                .expect("tag host lift");
+            h.mover_colliders.push(platform_collider(mover_id));
+            (host, client)
+        });
+        let button = spawn_harness_trigger(
+            &mut h.host_registry,
+            &mut h.host_trigger_bridge,
+            TriggerActivation::Use,
+            TriggerCommand::Start,
+        );
+        let mut component = h
+            .host_registry
+            .get_component::<TriggerVolumeComponent>(button)
+            .expect("the harness trigger was just attached")
+            .clone();
+        component.target_scope = TriggerTargetScope::Group;
+        h.host_registry
+            .set_component(button, component)
+            .expect("scope the harness trigger");
+        let mut groups = MapGroups::new(
+            (0..2)
+                .map(|_| MapGroup {
+                    name: "lift".into(),
+                    parent: None,
+                })
+                .collect(),
+        );
+        groups.assign(button, 0);
+        groups.assign(lifts[0].0, 0);
+        groups.assign(lifts[1].0, 1);
+        h.host_registry.set_map_groups(groups);
+
+        host_register_loaded_movers(
+            &h.host_registry,
+            &mut h.allocator,
+            &mut h.replicable,
+            &mut h.host_loaded_movers,
+        );
+        h.host_use_trigger = Some(button);
+        h.host_mover = Some(lifts[0].0);
+        h.client_mover = Some(lifts[0].1);
+        (h, lifts)
     }
 
     /// A started mover carrying a ledge: a riser facing +Z at `riser_z`, its top

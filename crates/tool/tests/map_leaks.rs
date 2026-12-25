@@ -6,8 +6,8 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::OnceLock;
+use std::process::{Command, Output, Stdio};
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Value, json};
 
@@ -15,37 +15,21 @@ fn postretro() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_postretro"))
 }
 
-/// `prl-build` beside the built `postretro`, built there once per test run
-/// so the compiler under test is never a stale one.
+/// The built `prl-build`. The verb takes the one in its own folder.
 fn prl_build() -> PathBuf {
-    static BUILT: OnceLock<PathBuf> = OnceLock::new();
-    BUILT
-        .get_or_init(|| {
-            let folder = postretro().parent().expect("the binary's folder");
-            let profile = folder.file_name().and_then(|name| name.to_str());
-            let target = folder.parent().expect("the target folder");
-            let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-            let mut build = Command::new(cargo);
-            build
-                .args([
-                    "build",
-                    "-p",
-                    "postretro-level-compiler",
-                    "--bin",
-                    "prl-build",
-                ])
-                .arg("--target-dir")
-                .arg(target);
-            if profile == Some("release") {
-                build.arg("--release");
-            }
-            assert!(
-                build.status().expect("cargo runs").success(),
-                "prl-build builds"
-            );
-            folder.join(format!("prl-build{}", std::env::consts::EXE_SUFFIX))
-        })
-        .clone()
+    let binary = postretro_test_built_binary::built_binary("prl-build");
+    assert_eq!(binary.parent(), postretro().parent());
+    binary
+}
+
+/// Every write of an executable and every start of a child goes through here,
+/// one at a time. A child started mid-write inherits the write handle until it
+/// execs, and running the new file meanwhile fails with "text file busy".
+/// `prl_build`'s cargo needs no turn: every test waits for it before writing.
+fn write_or_spawn<T>(work: impl FnOnce() -> T) -> T {
+    static TURN: Mutex<()> = Mutex::new(());
+    let _guard = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    work()
 }
 
 /// A project folder holding the named fixtures under `maps/`.
@@ -77,13 +61,19 @@ impl Project {
     }
 
     fn run_with(&self, binary: &Path, verb: &str, name: &str, rest: &[&str]) -> Output {
-        Command::new(binary)
+        let mut command = Command::new(binary);
+        command
             .args(["map", verb])
             .arg(self.map(name))
             .args(rest)
             .current_dir(self.root.path())
             .env("POSTRETRO_MAP_CACHE_DIR", self.root.path().join(".cache"))
-            .output()
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        // Only the start takes a turn, so the runs themselves still overlap.
+        write_or_spawn(|| command.spawn())
+            .and_then(|child| child.wait_with_output())
             .expect("postretro runs")
     }
 
@@ -304,6 +294,64 @@ fn leaks_writes_only_its_point_file_and_leaves_an_earlier_one_when_none_has_a_pa
     assert!(!project.map("note-outside").with_extension("pts").exists());
 }
 
+// The hall's window closed by a grate: the texture alone decides whether the
+// brush seals it, and naming the brush writes nothing.
+#[test]
+fn a_leak_through_a_see_through_brush_names_the_brush_and_its_texture() {
+    let project = Project::with(&["opened"]);
+    let opened = std::fs::read_to_string(project.map("opened"))
+        .expect("the map reads")
+        .replace("\r\n", "\n");
+    let grate = "{
+( 256 0 0 ) ( 256 1 0 ) ( 256 0 1 ) fences/grate 0 0 0 1 1
+( 272 0 0 ) ( 272 0 1 ) ( 272 1 0 ) fences/grate 0 0 0 1 1
+( 0 96 0 ) ( 0 96 1 ) ( 1 96 0 ) fences/grate 0 0 0 1 1
+( 0 160 0 ) ( 1 160 0 ) ( 0 160 1 ) fences/grate 0 0 0 1 1
+( 0 0 32 ) ( 1 0 32 ) ( 0 1 32 ) fences/grate 0 0 0 1 1
+( 0 0 96 ) ( 0 1 96 ) ( 1 0 96 ) fences/grate 0 0 0 1 1
+}
+";
+    let world = "\"classname\" \"worldspawn\"\n";
+    assert_eq!(opened.matches(world).count(), 1);
+    let plugged = opened.replacen(world, &format!("{world}{grate}"), 1);
+    std::fs::write(project.map("plugged"), &plugged).expect("the map writes");
+    let holed = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../content/dev/textures/test/metal_fence_cutout.png");
+    let textures = project.root.path().join("textures/fences");
+    std::fs::create_dir_all(&textures).expect("a textures folder");
+    std::fs::copy(holed, textures.join("grate.png")).expect("the texture copies");
+
+    let before = files(project.root.path());
+    let (code, report) = project.leaks("plugged", &[]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(report["leaks"][0]["seed"], "light@128,128,64");
+    assert_eq!(
+        report["leaks"][0]["see_through"],
+        json!([{"brush": "brush[256,96,32..272,160,96]", "texture": "fences/grate"}])
+    );
+    let text = project.run("leaks", "plugged", &[]);
+    let stdout = String::from_utf8_lossy(&text.stdout);
+    assert!(
+        stdout.contains("brush[256,96,32..272,160,96]") && stdout.contains("fences/grate"),
+        "{stdout}"
+    );
+    assert!(
+        files(project.root.path()) == before,
+        "naming the brush wrote or changed a file"
+    );
+
+    // The same brush opaque seals the window, and an open window names none.
+    let solid = plugged.replace("fences/grate", "fences/plate");
+    std::fs::write(project.map("solid"), solid).expect("the map writes");
+    let (code, report) = project.leaks("solid", &[]);
+    assert_eq!(code, 0, "{report}");
+    let (_, report) = project.leaks("opened", &[]);
+    assert!(
+        report["leaks"][0].get("see_through").is_none(),
+        "no brush to name: {report}"
+    );
+}
+
 #[test]
 fn a_run_with_no_seed_to_test_refuses_naming_from() {
     let project = Project::with(&["empty"]);
@@ -334,7 +382,7 @@ fn bad_points_a_missing_compiler_and_a_rejected_map_exit_2() {
     let copy = alone
         .path()
         .join(format!("postretro{}", std::env::consts::EXE_SUFFIX));
-    std::fs::copy(postretro(), &copy).expect("the tool copies");
+    write_or_spawn(|| std::fs::copy(postretro(), &copy)).expect("the tool copies");
     let output = project.run_with(&copy, "leaks", "sealed", &["--json"]);
     assert_eq!(output.status.code(), Some(2));
     let report = json_of(&output);
@@ -382,8 +430,8 @@ fn a_probe_in_solid_refuses() {
     );
 }
 
-/// A stand-in compiler running `script` with the map as `$1`. Each gets its
-/// own file: rewriting one that just ran can meet "text file busy".
+/// A stand-in compiler running `script` with the map as `$1`, in a file of its
+/// own.
 #[cfg(unix)]
 fn stand_in(project: &Project, script: &str) -> String {
     use std::os::unix::fs::PermissionsExt;
@@ -393,7 +441,7 @@ fn stand_in(project: &Project, script: &str) -> String {
         "fake-prl-build-{}",
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
-    std::fs::write(&fake, format!("#!/bin/sh\n{script}\n")).expect("writes");
+    write_or_spawn(|| std::fs::write(&fake, format!("#!/bin/sh\n{script}\n"))).expect("writes");
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     fake.display().to_string()
 }

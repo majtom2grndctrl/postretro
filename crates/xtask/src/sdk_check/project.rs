@@ -195,7 +195,7 @@ fn add_fixture_declarations(script: &str) -> Result<String, String> {
     ))
 }
 
-fn write(path: &Path, contents: &[u8]) -> Result<(), String> {
+pub(super) fn write(path: &Path, contents: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|error| format!("create {}: {error}", parent.display()))?;

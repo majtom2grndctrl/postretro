@@ -462,6 +462,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: idx,
+            glow: None,
         }
     }
 

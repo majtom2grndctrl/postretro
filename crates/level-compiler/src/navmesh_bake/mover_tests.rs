@@ -10,16 +10,16 @@ use super::{bake_navmesh, bake_navmesh_with_movers, bake_or_load_navmesh};
 use crate::cache::StageCache;
 use crate::geometry::GeometryResult;
 use crate::map_data::{
-    BrushPlane, BrushSide, BrushVolume, KinematicMoveMode, MapKinematicMover, MapKinematicWaypoint,
+    BrushPlane, BrushSide, BrushVolume, KinematicMoveMode, MapKinematicMover, MapPathNode,
     NavParams, TextureProjection,
 };
 use crate::partition::Aabb;
 
 /// A stand-in for the pre-atlas geometry's digest: these fixtures edit only
-/// movers and waypoints, so the geometry part of the key never moves.
-const GEOMETRY: [u8; 32] = [7; 32];
+/// movers, so the geometry part of the key never moves.
+pub(super) const GEOMETRY: [u8; 32] = [7; 32];
 
-fn keyed(cache: &StageCache) -> NavMeshCache<'_> {
+pub(super) fn keyed(cache: &StageCache) -> NavMeshCache<'_> {
     NavMeshCache {
         cache,
         geometry: GEOMETRY,
@@ -27,7 +27,7 @@ fn keyed(cache: &StageCache) -> NavMeshCache<'_> {
 }
 
 /// An axis-aligned brush with all six textured sides, as parse emits one.
-fn box_brush(min: DVec3, max: DVec3) -> BrushVolume {
+pub(super) fn box_brush(min: DVec3, max: DVec3) -> BrushVolume {
     let side = |normal: DVec3, distance: f64, vertices: [DVec3; 4]| BrushSide {
         vertices: vertices.to_vec(),
         normal,
@@ -116,14 +116,14 @@ fn box_brush(min: DVec3, max: DVec3) -> BrushVolume {
     }
 }
 
-fn mover(mover_id: u32, path: &str, brushes: Vec<BrushVolume>) -> MapKinematicMover {
+fn mover(mover_id: u32, nodes: Vec<MapPathNode>, brushes: Vec<BrushVolume>) -> MapKinematicMover {
     MapKinematicMover {
         mover_id,
         name: format!("mover_{mover_id}"),
         tags: Vec::new(),
-        origin: DVec3::ZERO,
+        origin: nodes[0].origin,
         authored_origin: None,
-        path: path.to_string(),
+        nodes,
         speed: 1.0,
         wait_ms: 0.0,
         spin_axis: [0.0; 3],
@@ -153,29 +153,24 @@ fn mover(mover_id: u32, path: &str, brushes: Vec<BrushVolume>) -> MapKinematicMo
     }
 }
 
-fn waypoint(name: &str, next: &str, origin: DVec3) -> MapKinematicWaypoint {
-    MapKinematicWaypoint {
+fn node(name: &str, origin: DVec3) -> MapPathNode {
+    MapPathNode {
         name: name.to_string(),
-        next: next.to_string(),
         origin,
     }
 }
 
 /// Engine default agent: radius 0.4, height 1.8, step 0.5, cell 0.25.
-fn params() -> NavParams {
+pub(super) fn params() -> NavParams {
     NavParams::default()
 }
 
-fn bake(
-    geo: &GeometryResult,
-    movers: &[MapKinematicMover],
-    waypoints: &[MapKinematicWaypoint],
-) -> NavMeshSection {
-    bake_navmesh_with_movers(geo, &params(), movers, waypoints).expect("fixture must bake")
+fn bake(geo: &GeometryResult, movers: &[MapKinematicMover]) -> NavMeshSection {
+    bake_navmesh_with_movers(geo, &params(), movers, &[], &[]).expect("fixture must bake")
 }
 
 /// The region on floor level `floor` covering world `(x, z)`.
-fn region_at(section: &NavMeshSection, x: f32, z: f32, floor: f32) -> u32 {
+pub(super) fn region_at(section: &NavMeshSection, x: f32, z: f32, floor: f32) -> u32 {
     let cell_x = (x - section.origin[0]) / section.cell_size;
     let cell_z = (z - section.origin[2]) / section.cell_size;
     section
@@ -216,7 +211,7 @@ fn gated_at(section: &NavMeshSection, waypoint: u32) -> Vec<u32> {
 }
 
 /// Whether `to` is reachable from `from` with the `closed` portals shut.
-fn reaches(section: &NavMeshSection, from: u32, to: u32, closed: &[u32]) -> bool {
+pub(super) fn reaches(section: &NavMeshSection, from: u32, to: u32, closed: &[u32]) -> bool {
     let mut seen = vec![false; section.regions.len()];
     seen[from as usize] = true;
     let mut pending = vec![from];
@@ -247,54 +242,39 @@ fn assert_point(actual: [f32; 3], expected: [f32; 3]) {
     }
 }
 
-/// A 10 x 3 m corridor crossed by a door at x = 5 that opens straight up. The
-/// spare waypoint is on no path until a test relinks to it.
-fn door_map() -> (
-    GeometryResult,
-    Vec<MapKinematicMover>,
-    Vec<MapKinematicWaypoint>,
-) {
+/// A 10 x 3 m corridor crossed by a door at x = 5 that opens straight up.
+fn door_map() -> (GeometryResult, Vec<MapKinematicMover>) {
     let geo = geo_from_triangles(&floor_quad(0.0, 0.0, 10.0, 3.0, 0.0));
     let door = box_brush(DVec3::new(5.0, 0.0, -1.0), DVec3::new(5.2, 2.5, 4.0));
-    let movers = vec![mover(0, "door_closed", vec![door])];
-    let waypoints = vec![
-        waypoint("door_closed", "door_open", DVec3::new(5.1, 1.25, 1.5)),
-        waypoint("door_open", "", DVec3::new(5.1, 4.25, 1.5)),
-        waypoint("door_spare", "", DVec3::new(5.1, 8.0, 1.5)),
+    let path = vec![
+        node("door_closed", DVec3::new(5.1, 1.25, 1.5)),
+        node("door_open", DVec3::new(5.1, 4.25, 1.5)),
     ];
-    (geo, movers, waypoints)
+    (geo, vec![mover(0, path, vec![door])])
 }
 
 /// Two floors 3 m apart across a 2 m shaft, with a lift docking flush with each.
-fn lift_map(
+pub(super) fn lift_map(
     extra_triangles: &[[[f32; 3]; 3]],
-) -> (
-    GeometryResult,
-    Vec<MapKinematicMover>,
-    Vec<MapKinematicWaypoint>,
-) {
+) -> (GeometryResult, Vec<MapKinematicMover>) {
     let mut triangles = Vec::new();
     triangles.extend_from_slice(&floor_quad(0.0, 0.0, 4.0, 4.0, 0.0));
     triangles.extend_from_slice(&floor_quad(6.0, 0.0, 10.0, 4.0, 3.0));
     triangles.extend_from_slice(extra_triangles);
     let deck = box_brush(DVec3::new(4.0, -0.2, 0.0), DVec3::new(6.0, 0.0, 4.0));
-    let movers = vec![mover(0, "lift_low", vec![deck])];
-    let waypoints = vec![
-        waypoint("lift_low", "lift_high", DVec3::new(5.0, 0.0, 2.0)),
-        waypoint("lift_high", "", DVec3::new(5.0, 3.0, 2.0)),
+    let path = vec![
+        node("lift_low", DVec3::new(5.0, 0.0, 2.0)),
+        node("lift_high", DVec3::new(5.0, 3.0, 2.0)),
     ];
-    (geo_from_triangles(&triangles), movers, waypoints)
+    let movers = vec![mover(0, path, vec![deck])];
+    (geo_from_triangles(&triangles), movers)
 }
 
 /// A closed 4 x 4 m room with a 2 m doorway in its west wall, in a shaft through
 /// an arena at y = 0. Docked lowered its roof is flush with the arena and its
 /// floor with a corridor at y = -3 west of it; docked raised its floor is flush
 /// with the arena.
-fn rising_room_map() -> (
-    GeometryResult,
-    Vec<MapKinematicMover>,
-    Vec<MapKinematicWaypoint>,
-) {
+fn rising_room_map() -> (GeometryResult, Vec<MapKinematicMover>) {
     let mut triangles = Vec::new();
     triangles.extend_from_slice(&floor_quad(0.0, 0.0, 12.0, 4.0, 0.0));
     triangles.extend_from_slice(&floor_quad(0.0, 8.0, 12.0, 12.0, 0.0));
@@ -313,43 +293,43 @@ fn rising_room_map() -> (
         box_brush(DVec3::new(4.0, -3.0, 4.0), DVec3::new(4.25, -0.25, 5.0)),
         box_brush(DVec3::new(4.0, -3.0, 7.0), DVec3::new(4.25, -0.25, 8.0)),
     ];
-    let movers = vec![mover(0, "room_low", brushes)];
-    let waypoints = vec![
-        waypoint("room_low", "room_high", DVec3::new(6.0, -1.5, 6.0)),
-        waypoint("room_high", "", DVec3::new(6.0, 1.5, 6.0)),
+    let path = vec![
+        node("room_low", DVec3::new(6.0, -1.5, 6.0)),
+        node("room_high", DVec3::new(6.0, 1.5, 6.0)),
     ];
-    (geo_from_triangles(&triangles), movers, waypoints)
+    let movers = vec![mover(0, path, brushes)];
+    (geo_from_triangles(&triangles), movers)
 }
 
 #[test]
 fn a_map_with_no_movers_bakes_empty_tables() {
-    let (geo, _, waypoints) = door_map();
+    let (geo, _) = door_map();
 
     let plain = bake_navmesh(&geo, &params()).expect("floor must bake");
-    let unlinked = bake(&geo, &[], &waypoints);
+    let without_movers = bake(&geo, &[]);
 
     assert_eq!(plain.regions.len(), 1);
     assert!(plain.gates.is_empty() && plain.links.is_empty());
-    assert_eq!(unlinked, plain, "waypoints alone bake nothing");
+    assert_eq!(without_movers, plain);
 }
 
 #[test]
 fn a_spinner_produces_no_gate_or_link_and_no_split_at_any_authored_speed() {
-    let (geo, mut movers, waypoints) = door_map();
+    let (geo, mut movers) = door_map();
     let plain = bake_navmesh(&geo, &params()).expect("floor must bake");
     movers[0].spin_axis = [0.0, 1.0, 0.0];
 
     for spin_speed_deg_s in [0.0, 90.0] {
         movers[0].spin_speed_deg_s = spin_speed_deg_s;
-        assert_eq!(bake(&geo, &movers, &waypoints), plain);
+        assert_eq!(bake(&geo, &movers), plain);
     }
 }
 
 #[test]
-fn a_door_gates_its_doorway_at_the_closed_waypoint_and_not_at_the_open_one() {
-    let (geo, movers, waypoints) = door_map();
+fn a_door_gates_its_doorway_at_the_closed_node_and_not_at_the_open_one() {
+    let (geo, movers) = door_map();
 
-    let section = bake(&geo, &movers, &waypoints);
+    let section = bake(&geo, &movers);
 
     assert_eq!(
         section.regions.len(),
@@ -388,13 +368,13 @@ fn a_gate_tests_each_brush_so_a_hollow_room_gates_only_what_its_walls_block() {
         wall([4.0, 6.75], [4.25, 8.0]),
         box_brush(DVec3::new(4.0, 2.5, 4.0), DVec3::new(8.0, 2.75, 8.0)),
     ];
-    let movers = vec![mover(0, "room_down", brushes)];
-    let waypoints = vec![
-        waypoint("room_down", "room_up", DVec3::new(6.0, 1.25, 6.0)),
-        waypoint("room_up", "", DVec3::new(6.0, 6.25, 6.0)),
+    let path = vec![
+        node("room_down", DVec3::new(6.0, 1.25, 6.0)),
+        node("room_up", DVec3::new(6.0, 6.25, 6.0)),
     ];
+    let movers = vec![mover(0, path, brushes)];
 
-    let section = bake(&geo, &movers, &waypoints);
+    let section = bake(&geo, &movers);
 
     let closed = gated_at(&section, 0);
     assert!(
@@ -422,13 +402,13 @@ fn a_lift_top_at_floor_level_splits_nothing_and_gates_nothing() {
     let plain = bake_navmesh(&geo, &params()).expect("floor must bake");
     // Top within step height of the floor: an agent steps over it.
     let deck = box_brush(DVec3::new(4.0, 0.0, 1.0), DVec3::new(6.0, 0.3, 2.0));
-    let movers = vec![mover(0, "deck_low", vec![deck])];
-    let waypoints = vec![
-        waypoint("deck_low", "deck_high", DVec3::new(5.0, 0.15, 1.5)),
-        waypoint("deck_high", "", DVec3::new(5.0, 3.15, 1.5)),
+    let path = vec![
+        node("deck_low", DVec3::new(5.0, 0.15, 1.5)),
+        node("deck_high", DVec3::new(5.0, 3.15, 1.5)),
     ];
+    let movers = vec![mover(0, path, vec![deck])];
 
-    let section = bake(&geo, &movers, &waypoints);
+    let section = bake(&geo, &movers);
 
     assert_eq!(section.regions, plain.regions);
     assert_eq!(section.portals, plain.portals);
@@ -437,9 +417,9 @@ fn a_lift_top_at_floor_level_splits_nothing_and_gates_nothing() {
 
 #[test]
 fn a_lift_links_to_the_floor_it_docks_flush_with_at_each_dock() {
-    let (geo, movers, waypoints) = lift_map(&[]);
+    let (geo, movers) = lift_map(&[]);
 
-    let section = bake(&geo, &movers, &waypoints);
+    let section = bake(&geo, &movers);
 
     assert!(section.gates.is_empty());
     let [low, high] = section.links.as_slice() else {
@@ -469,8 +449,8 @@ fn regions_linked_to_a_ramp(drop: f32) -> (NavMeshSection, Vec<u32>) {
     ];
     let mut triangles = floor_quad(0.0, 0.0, 4.0, 4.0, 0.0).to_vec();
     triangles.extend(ramp);
-    let (_, movers, waypoints) = lift_map(&[]);
-    let section = bake(&geo_from_triangles(&triangles), &movers, &waypoints);
+    let (_, movers) = lift_map(&[]);
+    let section = bake(&geo_from_triangles(&triangles), &movers);
     let linked = section
         .links
         .iter()
@@ -502,9 +482,9 @@ fn a_static_wall_between_a_lift_and_a_landing_breaks_the_link() {
         [[3.6, 0.0, 0.0], [3.6, 3.0, 0.0], [3.6, 3.0, 4.0]],
         [[3.6, 0.0, 0.0], [3.6, 3.0, 4.0], [3.6, 0.0, 4.0]],
     ];
-    let (geo, movers, waypoints) = lift_map(&wall);
+    let (geo, movers) = lift_map(&wall);
 
-    let section = bake(&geo, &movers, &waypoints);
+    let section = bake(&geo, &movers);
 
     assert_eq!(section.links.len(), 1, "got {:?}", section.links);
     assert_eq!(
@@ -515,9 +495,9 @@ fn a_static_wall_between_a_lift_and_a_landing_breaks_the_link() {
 
 #[test]
 fn a_rising_rooms_floor_and_roof_link_apart_and_its_walls_leave_only_the_doorway() {
-    let (geo, movers, waypoints) = rising_room_map();
+    let (geo, movers) = rising_room_map();
 
-    let section = bake(&geo, &movers, &waypoints);
+    let section = bake(&geo, &movers);
 
     let arena = region_at(&section, 2.0, 6.0, 0.0);
     let corridor = region_at(&section, 2.0, 6.0, -3.0);
@@ -553,10 +533,10 @@ fn a_rising_rooms_floor_and_roof_link_apart_and_its_walls_leave_only_the_doorway
 
 #[test]
 fn two_bakes_are_byte_identical_and_already_in_wire_order() {
-    let (geo, movers, waypoints) = rising_room_map();
+    let (geo, movers) = rising_room_map();
 
-    let first = bake(&geo, &movers, &waypoints);
-    let second = bake(&geo, &movers, &waypoints);
+    let first = bake(&geo, &movers);
+    let second = bake(&geo, &movers);
 
     assert_eq!(first.to_bytes(), second.to_bytes());
     // `to_bytes` sorts the tables, so a decode equals the bake only if the bake
@@ -567,53 +547,44 @@ fn two_bakes_are_byte_identical_and_already_in_wire_order() {
 
 #[test]
 fn each_mover_edit_misses_the_stage_and_equals_a_cold_bake() {
-    let (geo, movers, waypoints) = door_map();
+    let (geo, movers) = door_map();
     let params = params();
     let cache_dir = tempfile::tempdir().expect("cache dir");
     let cache = StageCache::new(cache_dir.path()).expect("cache");
-    let key = |movers: &[MapKinematicMover], waypoints: &[MapKinematicWaypoint]| {
-        stage_key(&GEOMETRY, &params, movers, waypoints).as_filename()
+    let key = |movers: &[MapKinematicMover]| {
+        stage_key(&GEOMETRY, &params, movers, &[], &[]).as_filename()
     };
 
-    let base = bake_or_load_navmesh(&geo, &params, &movers, &waypoints, Some(keyed(&cache))).0;
-    assert_eq!(
-        bake_or_load_navmesh(&geo, &params, &movers, &waypoints, Some(keyed(&cache))).0,
-        base,
-        "a repeat build hits and matches"
-    );
+    let unedited = || bake_or_load_navmesh(&geo, &params, &movers, &[], &[], Some(keyed(&cache))).0;
+    let base = unedited();
+    assert_eq!(unedited(), base, "a repeat build hits and matches");
 
-    let mut moved_waypoint = waypoints.clone();
-    moved_waypoint[0].origin.x += 0.5;
+    let mut moved_node = movers.clone();
+    moved_node[0].nodes[0].origin.x += 0.5;
     let mut edited_brush = movers.clone();
     edited_brush[0].brush_volumes[0] =
         box_brush(DVec3::new(5.0, 0.0, -1.0), DVec3::new(5.5, 2.5, 4.0));
-    let mut relinked_path = waypoints.clone();
-    relinked_path[0].next = "door_spare".to_string();
+    let mut relinked_path = movers.clone();
+    relinked_path[0].nodes[1] = node("door_spare", DVec3::new(5.1, 8.0, 1.5));
     let mut spin_axis = movers.clone();
     spin_axis[0].spin_axis = [0.0, 1.0, 0.0];
 
     let edits = [
-        ("moved waypoint", movers.clone(), moved_waypoint),
-        ("edited brush", edited_brush, waypoints.clone()),
-        ("relinked path", movers.clone(), relinked_path),
-        ("spin axis", spin_axis, waypoints.clone()),
+        ("moved node", moved_node),
+        ("edited brush", edited_brush),
+        ("relinked path", relinked_path),
+        ("spin axis", spin_axis),
     ];
-    for (edit, edited_movers, edited_waypoints) in &edits {
+    for (edit, edited_movers) in &edits {
         assert_ne!(
-            key(edited_movers, edited_waypoints),
-            key(&movers, &waypoints),
+            key(edited_movers),
+            key(&movers),
             "{edit} must miss the stage"
         );
-        let cold = bake_navmesh_with_movers(&geo, &params, edited_movers, edited_waypoints);
+        let cold = bake_navmesh_with_movers(&geo, &params, edited_movers, &[], &[]);
         for pass in ["miss", "hit"] {
-            let warm = bake_or_load_navmesh(
-                &geo,
-                &params,
-                edited_movers,
-                edited_waypoints,
-                Some(keyed(&cache)),
-            )
-            .0;
+            let warm =
+                bake_or_load_navmesh(&geo, &params, edited_movers, &[], &[], Some(keyed(&cache))).0;
             assert_eq!(warm, cold, "{edit}, warm {pass}");
         }
     }
@@ -621,13 +592,18 @@ fn each_mover_edit_misses_the_stage_and_equals_a_cold_bake() {
 
 #[test]
 fn a_mover_edit_the_bake_never_reads_keeps_the_stage_key() {
-    let (_, movers, waypoints) = door_map();
+    let (_, movers) = door_map();
     let params = params();
     let mut faster = movers.clone();
     faster[0].speed = 9.0;
+    let mut renamed_node = movers.clone();
+    renamed_node[0].nodes[1].name = "door_ajar".to_string();
 
-    assert_eq!(
-        stage_key(&GEOMETRY, &params, &faster, &waypoints).as_filename(),
-        stage_key(&GEOMETRY, &params, &movers, &waypoints).as_filename(),
-    );
+    for (edit, edited) in [("speed", faster), ("node name", renamed_node)] {
+        assert_eq!(
+            stage_key(&GEOMETRY, &params, &edited, &[], &[]).as_filename(),
+            stage_key(&GEOMETRY, &params, &movers, &[], &[]).as_filename(),
+            "{edit} must keep the key"
+        );
+    }
 }

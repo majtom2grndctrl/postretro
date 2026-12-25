@@ -214,8 +214,9 @@ impl ReloadSession {
         assert!(self.ctx.data_registry.borrow().entity_types_generation() > before);
         self.sim.net.descriptors = self.ctx.data_registry.borrow().entities.clone();
         self.sim.descriptor_generation = self.ctx.data_registry.borrow().entity_types_generation();
-        // Production order: install defense parameters, then drain mount changes.
+        // Production order: install the bound expressions, then drain mount changes.
         postretro_sim::sim::defense_parameters::DefenseParameters::install(&self.ctx);
+        postretro_sim::sim::weapon_speeds::WeaponSpeeds::install(&self.ctx);
         self.sim.net.host = std::mem::take(&mut *self.ctx.registry.borrow_mut());
         self.drain_mount_changes();
     }

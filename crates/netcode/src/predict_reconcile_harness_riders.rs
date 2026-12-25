@@ -209,7 +209,8 @@ const DECK_CORNER: Vec3 = Vec3::new(1.75, 0.0, 1.75);
 /// advances as production advances it. Spin changes force mispredictions.
 fn worst_apply_step(legacy: bool) -> (f32, f32) {
     let mut h =
-        LoopbackHarness::with_spinning_travelling_platform(mandated_link(), SPIN_RATE_RAD_S);
+        LoopbackHarness::with_spinning_travelling_platform(mandated_link(), SPIN_RATE_RAD_S)
+            .without_player_slide();
     h.client_replication.set_legacy_mover_corrections(legacy);
     let host_mover = h.host_mover.unwrap();
     let client_mover = h.client_mover.unwrap();

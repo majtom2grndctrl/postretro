@@ -36,7 +36,7 @@ const MIN_PACKED_DIRECTION_LENGTH_SQUARED: f32 = 1.0e-12;
 /// (`postretro_level_format::bundle_key`, over the base-color PNG and every
 /// sibling beside it — the address the baker writes) rather than an owned
 /// `Material`, so the renderer resolves and de-duplicates textures through the
-/// shared cache at upload time. Material identity includes the glow strength and flicker flag.
+/// shared cache at upload time. Material identity is (key, glow strength).
 /// `indices` is a `start..end` range into the **merged** index buffer (what
 /// `draw_indexed` consumes directly), so the renderer draws this submesh by
 /// slicing that range.
@@ -50,8 +50,6 @@ pub struct Submesh {
     /// (0..=64). 1.0 by default when the bundle has `_e`; 0 without, which
     /// samples no emissive.
     pub emissive_strength: f32,
-    /// Animate the glow using render time and mesh UVs.
-    pub emissive_flicker: bool,
     /// `start..end` into the merged index buffer — the half-open range of indices
     /// this primitive contributed, as `draw_indexed` expects.
     pub indices: std::ops::Range<u32>,
@@ -1903,19 +1901,16 @@ fn load_mesh(
             .extend(local_indices.iter().map(|&i| base_vertex + i));
         let end = out.indices.len() as u32;
 
-        let emissive_strength = material_emissive_strengths
-            .get(primitive_index)
-            .copied()
-            .unwrap_or(0.0);
         submeshes.push(Submesh {
             // Resolved from the material's bundle when the sources were read.
             material_key: material_keys
                 .get(primitive_index)
                 .cloned()
                 .unwrap_or_else(zero_material_key),
-            emissive_strength,
-            emissive_flicker: emissive_strength > 0.0
-                && super::model_material::emissive_flicker(primitive.material().extras()),
+            emissive_strength: material_emissive_strengths
+                .get(primitive_index)
+                .copied()
+                .unwrap_or(0.0),
             indices: start..end,
         });
     }
@@ -3288,14 +3283,18 @@ mod tests {
             vec![
                 "death",
                 "falling",
+                "get_up",
                 "hit_reaction",
                 "idle",
                 "jab_quick",
+                "knocked_back",
                 "punch",
                 "punch_strike",
                 "punch_windup",
+                "reveal_hold",
                 "roar",
                 "run",
+                "sit_dazed",
                 "smash",
                 "smash_strike",
                 "smash_windup",
@@ -3372,7 +3371,7 @@ mod tests {
     }
 
     #[test]
-    fn reference_enemy_strikes_start_on_their_windup_pose() {
+    fn reference_enemy_clip_transitions_match_at_the_seam() {
         // A stance holds its windup's last pose, then its release plays the
         // strike from 0: the two poses must agree, or the body pops. The leap
         // plays `smash_strike` from the crouch as the slam does, and the
@@ -3393,21 +3392,26 @@ mod tests {
                 .unwrap_or_else(|| panic!("clip `{name}` binds"))
         };
         let (mut held, mut released) = (Vec::new(), Vec::new());
-        for (windup_name, strike_name) in [
+        for (from, to) in [
             ("smash_windup", "smash_strike"),
             ("swipe_windup", "swipe_strike"),
             ("punch_windup", "punch_strike"),
             ("punch_windup", "jab_quick"),
+            ("knocked_back", "sit_dazed"),
+            ("sit_dazed", "sit_dazed"),
+            ("sit_dazed", "get_up"),
+            ("get_up", "idle"),
+            ("reveal_hold", "reveal_hold"),
         ] {
-            let (windup, strike) = (clip(windup_name), clip(strike_name));
+            let outgoing = clip(from);
             sample_clip_looped_world(
-                windup,
+                outgoing,
                 &model.skeleton,
-                windup.duration + 1.0,
+                outgoing.duration + 1.0,
                 Loop::Clamp,
                 &mut held,
             );
-            sample_clip_looped_world(strike, &model.skeleton, 0.0, Loop::Clamp, &mut released);
+            sample_clip_looped_world(clip(to), &model.skeleton, 0.0, Loop::Clamp, &mut released);
             let gap = held
                 .iter()
                 .zip(&released)
@@ -3418,10 +3422,7 @@ mod tests {
                         .map(|(x, y)| (x - y).abs())
                 })
                 .fold(0.0_f32, f32::max);
-            assert!(
-                gap < 1e-3,
-                "`{strike_name}` starts {gap} off `{windup_name}`'s held pose"
-            );
+            assert!(gap < 1e-3, "`{to}` starts {gap} off `{from}`'s held pose");
         }
     }
 

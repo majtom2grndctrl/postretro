@@ -35,13 +35,32 @@ use parry3d::shape::{Ball, Capsule as ParryCapsule, TriMesh, TriMeshBuilderError
 
 use postretro_level_loader::LevelWorld;
 
+mod blocking;
+#[cfg(test)]
+mod blocking_level_tests;
+#[cfg(test)]
+mod blocking_tests;
 mod capsule_triangle;
+mod carry;
+#[cfg(test)]
+mod carry_tests;
 pub mod moving;
 mod overlap;
 pub mod shot_queries;
+mod surfaces;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_drawn;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_movers;
-pub use overlap::{MAP_UNIT_METRES, OverlapCheckTimer, StaticOverlap};
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_surfaces;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_volumes;
+pub use blocking::{BodyWalls, MovingBody, NpcVolumes};
+pub use overlap::{
+    MAP_UNIT_METRES, OverlapCheckTimer, OverlapSurface, StaticOverlap, map_position,
+};
+pub use surfaces::{StopRule, shots_pass_by_triangle};
 mod skin_cast;
 mod solid_cells;
 
@@ -57,6 +76,9 @@ pub enum CollisionMeshError {
     Empty,
     /// parry rejected the mesh topology.
     Topology(String),
+    /// A blocking volume's brush encloses no space, by its place in the level's
+    /// section.
+    HollowVolume { volume: usize, brush: usize },
 }
 
 impl fmt::Display for CollisionMeshError {
@@ -64,6 +86,10 @@ impl fmt::Display for CollisionMeshError {
         match self {
             Self::Empty => f.write_str("collision mesh has no triangles"),
             Self::Topology(reason) => write!(f, "collision mesh topology rejected: {reason}"),
+            Self::HollowVolume { volume, brush } => write!(
+                f,
+                "blocking volume {volume} brush {brush} encloses no space"
+            ),
         }
     }
 }
@@ -89,9 +115,11 @@ pub struct CollisionWorld {
     pub(crate) mesh: TriMesh,
     /// Solid and exterior cells, for shapes no triangle touches.
     solid_cells: solid_cells::SolidCells,
+    /// Invisible shapes that stop bodies and nothing else.
+    volumes: blocking::BlockingVolumes,
     pub teleporters: crate::teleporters::Teleporters,
-    /// Texture per triangle, for the tick overlap check's warning.
-    surfaces: overlap::SurfaceTable,
+    /// Texture and shot and sight rules per triangle.
+    surfaces: surfaces::SurfaceTable,
     /// The tick overlap check's one warning per level load.
     overlap_warned: AtomicBool,
     overlap_timer: OverlapCheckTimer,
@@ -118,9 +146,42 @@ impl CollisionWorld {
         texture_names: Vec<String>,
     ) -> Self {
         Self {
-            surfaces: overlap::SurfaceTable::for_test(triangle_textures, texture_names),
+            surfaces: surfaces::SurfaceTable::for_test(triangle_textures, texture_names),
             ..Self::from_triangles_for_test(vertices, triangles)
         }
+    }
+
+    /// [`Self::from_triangles_for_test`] with the surface each triangle wears,
+    /// index-aligned with `triangles`. `test_surfaces` builds the usual fences
+    /// and panes.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn from_surfaced_triangles_for_test(
+        vertices: Vec<Vec3>,
+        triangles: Vec<[u32; 3]>,
+        triangle_surfaces: &[postretro_level_format::surface_class::TextureSurface],
+    ) -> Self {
+        assert_eq!(triangles.len(), triangle_surfaces.len());
+        Self {
+            surfaces: surfaces::SurfaceTable::from_surfaces_for_test(triangle_surfaces),
+            ..Self::from_triangles_for_test(vertices, triangles)
+        }
+    }
+
+    /// The same world with `volumes` installed.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_blocking_volumes_for_test(
+        mut self,
+        volumes: &[postretro_level_format::blocking_volumes::BlockingVolumeRecord],
+    ) -> Self {
+        self.volumes = blocking::BlockingVolumes::from_records(volumes)
+            .expect("test blocking volumes must enclose space");
+        self
+    }
+
+    /// Whether any volume stops `body`, so the level holds a shape for it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn has_volumes_for_test(&self, body: MovingBody) -> bool {
+        self.volumes.any_stop(body)
     }
 
     /// Project a point onto the test world's static mesh without exposing
@@ -139,12 +200,7 @@ impl CollisionWorld {
     /// overlap tolerance.
     #[cfg(any(test, feature = "test-support"))]
     pub fn overlap_depth_for_test(&self, position: Vec3, capsule: CollisionCapsule) -> f32 {
-        let shape = ParryCapsule::new_y(capsule.half_height, capsule.radius);
-        let pose = Pose::from_translation(position);
-        self.mesh
-            .triangles()
-            .map(|triangle| overlap::triangle_depth(&pose, &shape, &triangle))
-            .fold(0.0, f32::max)
+        overlap::mesh_depth_for_test(&self.mesh, position, capsule)
     }
 
     /// Initialize with a structurally valid 1-triangle mesh. `parry3d::TriMesh`
@@ -162,6 +218,7 @@ impl CollisionWorld {
             mesh: TriMesh::new(placeholder_points, placeholder_indices)
                 .expect("the one-triangle placeholder mesh is always valid"),
             solid_cells: Default::default(),
+            volumes: Default::default(),
             teleporters: Default::default(),
             surfaces: Default::default(),
             overlap_warned: AtomicBool::new(false),
@@ -169,14 +226,15 @@ impl CollisionWorld {
         }
     }
 
-    /// Build the trimesh from PRL static geometry. All triangles are included —
-    /// no material filter. A level with no triangles yields the empty
-    /// placeholder world. Pure: level install builds this before mutating any
-    /// state, so a rejected mesh fails the load cleanly.
+    /// Build the trimesh from PRL static geometry, and the level's blocking
+    /// volumes beside it. All triangles are included, see-through ones with the
+    /// rules a query reads through its [`StopRule`]. A level with no triangles
+    /// yields the empty placeholder mesh. Pure: level install builds this before
+    /// mutating any state, so a rejected level fails the load cleanly.
     ///
-    /// Cannot fail today: parry's only error for a mesh built without topology
-    /// flags is an empty index list, which is filtered above. The `Result`
-    /// keeps a future flagged build (or parry release) from panicking a load.
+    /// Fails on a blocking volume whose brush encloses no space. The meshes
+    /// themselves cannot fail today: parry's only error for one built without
+    /// topology flags is an empty index list, which never reaches it.
     pub fn from_level(world: &LevelWorld) -> Result<Self, CollisionMeshError> {
         // The PRL Geometry decoder rejects index counts that are not a
         // multiple of 3, so `as_chunks` drops nothing here.
@@ -187,10 +245,12 @@ impl CollisionWorld {
             world.indices.len()
         );
 
+        let volumes = blocking::BlockingVolumes::from_records(&world.blocking_volumes)?;
         let triangles: Vec<[u32; 3]> = world.indices.as_chunks::<3>().0.to_vec();
         if triangles.is_empty() {
             let mut collision = Self::new();
             collision.solid_cells = solid_cells::SolidCells::from_level(world);
+            collision.volumes = volumes;
             collision.teleporters =
                 crate::teleporters::Teleporters::from_section(&world.teleporters);
             return Ok(collision);
@@ -204,10 +264,19 @@ impl CollisionWorld {
         Ok(Self {
             mesh: TriMesh::new(points, triangles).map_err(CollisionMeshError::from_parry)?,
             solid_cells: solid_cells::SolidCells::from_level(world),
+            volumes,
             teleporters: crate::teleporters::Teleporters::from_section(&world.teleporters),
-            surfaces: overlap::SurfaceTable::from_level(world),
+            surfaces: surfaces::SurfaceTable::from_level(world),
             ..Self::new()
         })
+    }
+
+    /// Whether some static surface stops only one of shots and sight. Movers
+    /// stop both, so where none does, a line's [`StopRule::Sight`] verdict is
+    /// its [`StopRule::Shots`] verdict too, and a caller holding one need not
+    /// cast for the other. Settled when the world is built.
+    pub fn shots_and_sight_differ(&self) -> bool {
+        self.surfaces.shots_and_sight_differ()
     }
 
     /// Reset to the empty placeholder state.
@@ -298,8 +367,7 @@ pub struct CastHit {
 /// selection and motion.
 pub const STEP_UP_LIFT_MARGIN: f32 = 0.05;
 
-/// Capsule geometry for static placement checks. The capsule axis is world +Y,
-/// matching [`cast_capsule`].
+/// Capsule geometry for static placement checks. The capsule axis is world +Y.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CapsulePlacement {
     pub radius: f32,
@@ -336,13 +404,14 @@ impl CapsulePlacement {
     }
 }
 
-/// Static-world-only capsule placement query. Returns the grounded capsule
-/// center when a capsule near `center` can rest on walkable floor without
-/// penetrating static geometry. A steep floor holds a capsule higher than a
-/// level one at the same height: `rise` is how much higher it may rest here, 0
-/// on the level.
+/// Capsule placement against what is fixed in place and stops the body, movers
+/// aside. Returns the grounded capsule center when a capsule near `center` can
+/// rest on walkable floor without penetrating anything. A steep floor holds a
+/// capsule higher than a level one at the same height: `rise` is how much higher
+/// it may rest here, 0 on the level. A blocking volume's own top is no floor:
+/// nothing walks onto one.
 pub fn capsule_static_placement_center(
-    world: &CollisionWorld,
+    walls: BodyWalls<'_>,
     center: Vec3,
     rise: f32,
     placement: CapsulePlacement,
@@ -352,15 +421,13 @@ pub fn capsule_static_placement_center(
     }
 
     let capsule = placement.parry();
-    let center = capsule_walkable_floor_center(world, center, rise, &capsule, placement)?;
-    let capsule_pose = Pose::from_translation(center);
-    intersection_test(&capsule_pose, &capsule, &Pose::IDENTITY, &world.mesh)
-        .is_ok_and(|intersection| !intersection.intersecting)
-        .then_some(center)
+    let center = capsule_walkable_floor_center(walls, center, rise, &capsule, placement)?;
+    // A tall volume can hold the whole capsule clear of its faces.
+    (!walls.touches(center, &capsule) && !walls.contains(center)).then_some(center)
 }
 
 fn capsule_walkable_floor_center(
-    world: &CollisionWorld,
+    walls: BodyWalls<'_>,
     center: Vec3,
     rise: f32,
     capsule: &ParryCapsule,
@@ -369,16 +436,17 @@ fn capsule_walkable_floor_center(
     let max_down = rise + placement.step_height + STEP_UP_LIFT_MARGIN + SKIN_DISTANCE + 0.03;
     let center = center + Vec3::new(0.0, rise, 0.0);
 
-    if let Some(h) = cast_capsule_parry(world, center, capsule, Vec3::NEG_Y, max_down)
-        && h.normal2.y >= placement.cos_footing
+    if let Some(h) = walls.cast_capsule(center, capsule, Vec3::NEG_Y, max_down)
+        && h.normal.y >= placement.cos_footing
     {
-        return Some(center - Vec3::new(0.0, h.time_of_impact, 0.0));
+        return (h.source() != moving::CollisionSource::Volume)
+            .then(|| center - Vec3::new(0.0, h.time_of_impact, 0.0));
     }
 
     let ray_max = max_down + placement.half_height + placement.radius;
-    let ray = cast_ray_parry(world, center, Vec3::NEG_Y, ray_max)?;
+    let ray = walls.cast_ray(center, Vec3::NEG_Y, ray_max)?;
 
-    if ray.normal.y < placement.cos_footing {
+    if ray.normal.y < placement.cos_footing || ray.source() == moving::CollisionSource::Volume {
         return None;
     }
 
@@ -391,46 +459,21 @@ fn capsule_walkable_floor_center(
     }
 }
 
-/// Sweep a capsule through the world trimesh along `dir` up to `max_toi`
-/// distance. The capsule pose sits at `pos` with identity rotation —
-/// the capsule's `+Y` axis maps directly to world `+Y`, matching the
-/// player-capsule convention documented at the top of this module.
+/// Sweep an upright capsule through one collision mesh along `dir` up to
+/// `max_toi` distance.
 ///
-/// `target_distance: SKIN_DISTANCE` keeps the capsule that far from surfaces.
-/// Paired with `stop_at_penetration: false` so parry sweeps cleanly when the
-/// capsule starts in contact — otherwise resting contact produces TOI=0 and
-/// stalls the sweep-and-slide loop in `movement::tick`.
+/// `target_distance` keeps the capsule that far from surfaces; movement passes
+/// [`SKIN_DISTANCE`]. Paired with `stop_at_penetration: false` so parry sweeps
+/// cleanly when the capsule starts in contact — otherwise resting contact
+/// produces TOI=0 and stalls the sweep-and-slide loop in `movement::tick`.
 ///
 /// Returns `None` when no impact occurs within `max_toi`. `cast_shapes` also
 /// returns `Err` for unsupported shape pairs, but that is impossible for
 /// Capsule × TriMesh (always supported by parry3d). Returning `None` on `Err`
 /// rather than panicking avoids a `Result` return type that would add noise at
 /// every call site for a condition that cannot occur.
-pub fn cast_capsule(
-    world: &CollisionWorld,
-    pos: Vec3,
-    capsule: CollisionCapsule,
-    dir: Vec3,
-    max_toi: f32,
-) -> Option<CastHit> {
-    let capsule = capsule.parry();
-    cast_capsule_parry(world, pos, &capsule, dir, max_toi).map(shape_cast_hit)
-}
-
-pub(crate) fn cast_capsule_parry(
-    world: &CollisionWorld,
-    pos: Vec3,
-    capsule: &ParryCapsule,
-    dir: Vec3,
-    max_toi: f32,
-) -> Option<ShapeCastHit> {
-    cast_capsule_parry_to(world, pos, capsule, dir, max_toi, SKIN_DISTANCE)
-}
-
-/// [`cast_capsule_parry`] stopping `target_distance` from surfaces instead of
-/// one skin width.
-pub(crate) fn cast_capsule_parry_to(
-    world: &CollisionWorld,
+fn cast_capsule_mesh_to(
+    mesh: &TriMesh,
     pos: Vec3,
     capsule: &ParryCapsule,
     dir: Vec3,
@@ -450,22 +493,24 @@ pub(crate) fn cast_capsule_parry_to(
         capsule,
         &Pose::IDENTITY,
         Vec3::ZERO,
-        &world.mesh,
+        mesh,
         options,
     )
     .filter(|hit| within_limit(hit.time_of_impact, max_toi))
 }
 
-/// Sweep a sphere using its exact authored radius. Unlike movement capsule
-/// casts, projectile casts add no skin distance: proximity is not impact.
+/// Sweep a sphere using its exact authored radius, stopping at the surfaces
+/// `rule` names. Unlike movement capsule casts, projectile casts add no skin
+/// distance: proximity is not impact.
 pub fn cast_sphere_exact(
     world: &CollisionWorld,
     pos: Vec3,
     radius: f32,
     dir: Vec3,
     max_toi: f32,
+    rule: StopRule,
 ) -> Option<CastHit> {
-    cast_sphere_exact_parry(world, pos, radius, dir, max_toi).map(shape_cast_hit)
+    cast_sphere_exact_parry(world, pos, radius, dir, max_toi, rule).map(shape_cast_hit)
 }
 
 pub(crate) fn cast_sphere_exact_parry(
@@ -474,33 +519,37 @@ pub(crate) fn cast_sphere_exact_parry(
     radius: f32,
     dir: Vec3,
     max_toi: f32,
+    rule: StopRule,
 ) -> Option<ShapeCastHit> {
-    let pos1 = Pose::from_translation(pos);
+    let ball = Ball::new(radius);
     let options = ShapeCastOptions {
         max_time_of_impact: inclusive_query_limit(max_toi),
         target_distance: 0.0,
         stop_at_penetration: false,
         ..Default::default()
     };
-    cast_shapes(
-        &pos1,
-        dir,
-        &Ball::new(radius),
-        &Pose::IDENTITY,
-        Vec3::ZERO,
-        &world.mesh,
-        options,
-    )
-    .ok()
-    .flatten()
-    .filter(|hit| within_limit(hit.time_of_impact, max_toi))
+    let hit = match world.surfaces.stopping_mesh(&world.mesh, rule) {
+        Some(stopping) => stopping.cast_ball(pos, &ball, dir, options),
+        None => cast_shapes(
+            &Pose::from_translation(pos),
+            dir,
+            &ball,
+            &Pose::IDENTITY,
+            Vec3::ZERO,
+            &world.mesh,
+            options,
+        )
+        .ok()
+        .flatten(),
+    };
+    hit.filter(|hit| within_limit(hit.time_of_impact, max_toi))
 }
 
 /// Return whether the exact segment from `eye` to `aim` is unobstructed by
-/// static world geometry. Dynamic movers intentionally do not participate:
-/// callers that need mover-aware collision use the combined query surface
-/// explicitly instead.
-pub fn line_of_sight(eye: Vec3, aim: Vec3, world: &CollisionWorld) -> bool {
+/// the static surfaces `rule` names. Dynamic movers intentionally do not
+/// participate: callers that need mover-aware collision use the combined query
+/// surface explicitly instead.
+pub fn line_of_sight(eye: Vec3, aim: Vec3, world: &CollisionWorld, rule: StopRule) -> bool {
     let to_aim = aim - eye;
     let distance = to_aim.length();
     if !distance.is_finite() || distance <= 1.0e-5 {
@@ -508,16 +557,17 @@ pub fn line_of_sight(eye: Vec3, aim: Vec3, world: &CollisionWorld) -> bool {
     }
 
     let direction = to_aim / distance;
-    let hit = cast_ray(world, eye, direction, distance);
+    let hit = cast_ray_parry(world, eye, direction, distance, rule);
     !matches!(hit, Some(hit) if hit.time_of_impact < distance - 1.0e-4)
 }
 
 /// Cast a ray through the world trimesh, returning the first intersection
 /// (with normal). `solid = true` so the ray exits a triangle hit on the back
 /// face — matches the conventions used by the movement code's ground-stick
-/// fallback.
+/// fallback. Stops at every surface, see-through ones included: a probe for
+/// ground or placement, never a shot or a sightline.
 pub fn cast_ray(world: &CollisionWorld, origin: Vec3, dir: Vec3, max_toi: f32) -> Option<CastHit> {
-    cast_ray_parry(world, origin, dir, max_toi).map(ray_hit)
+    cast_ray_parry(world, origin, dir, max_toi, StopRule::EveryClass).map(ray_hit)
 }
 
 pub(crate) fn cast_ray_parry(
@@ -525,11 +575,20 @@ pub(crate) fn cast_ray_parry(
     origin: Vec3,
     dir: Vec3,
     max_toi: f32,
+    rule: StopRule,
 ) -> Option<RayIntersection> {
+    match world.surfaces.stopping_mesh(&world.mesh, rule) {
+        Some(stopping) => stopping
+            .cast_ray(&Ray::new(origin, dir), inclusive_query_limit(max_toi))
+            .filter(|hit| within_limit(hit.time_of_impact, max_toi)),
+        None => cast_ray_mesh(&world.mesh, origin, dir, max_toi),
+    }
+}
+
+fn cast_ray_mesh(mesh: &TriMesh, origin: Vec3, dir: Vec3, max_toi: f32) -> Option<RayIntersection> {
     let ray = Ray::new(origin, dir);
-    world
-        .mesh
-        .cast_ray_and_get_normal(&Pose::IDENTITY, &ray, inclusive_query_limit(max_toi), true)
+    let limit = inclusive_query_limit(max_toi);
+    mesh.cast_ray_and_get_normal(&Pose::IDENTITY, &ray, limit, true)
         .filter(|hit| within_limit(hit.time_of_impact, max_toi))
 }
 
@@ -604,35 +663,24 @@ pub fn sphere_fits_world(world: &CollisionWorld, position: Vec3, radius: f32) ->
 /// grounding or moving it. Triangle contact misses a capsule wholly enclosed
 /// by solid, which touches no surface. A clear capsule lies in one connected
 /// region of each mesh's complement, so its core points then decide
-/// containment: world solid or exterior cells, and closed mover hulls at their
-/// current poses. Allocation-free.
+/// containment: world solid or exterior cells, volumes that stop this body, and
+/// closed mover hulls at their current poses. Allocation-free.
 pub fn capsule_fits_combined(
     world: &moving::CombinedCollisionWorld<'_>,
     position: Vec3,
     capsule: &postretro_foundation::CapsuleParams,
 ) -> bool {
-    let shape = ParryCapsule::new_y(capsule.half_height, capsule.radius);
-    let clear_of_static = intersection_test(
-        &Pose::from_translation(position),
-        &shape,
-        &Pose::IDENTITY,
-        &world.static_world.mesh,
-    )
-    .is_ok_and(|hit| !hit.intersecting);
-    if !clear_of_static
-        || moving::deepest_mover_penetration(world.movers, world.poses, position, &shape).is_some()
-    {
-        return false;
-    }
-    let core = [
-        position,
-        position + Vec3::Y * capsule.half_height,
-        position - Vec3::Y * capsule.half_height,
-    ];
-    !core.iter().any(|&point| {
-        world.static_world.solid_cells.contains(point)
-            || moving::point_inside_mover(world.movers, world.poses, point)
-    })
+    let capsule = CollisionCapsule::new(capsule.radius, capsule.half_height);
+    let shape = capsule.parry();
+    let walls = world.walls();
+    !walls.touches(position, &shape)
+        && moving::deepest_mover_penetration(world.movers, world.poses, position, &shape).is_none()
+        && !blocking::capsule_core(position, capsule)
+            .iter()
+            .any(|&point| {
+                walls.contains(point)
+                    || moving::point_inside_mover(world.movers, world.poses, point)
+            })
 }
 
 #[cfg(test)]
@@ -695,9 +743,15 @@ mod tests {
     fn glam_shape_adapters_preserve_toi_and_normal() {
         let floor = floor_world();
         let capsule = CollisionCapsule::new(0.25, 0.5);
-        let capsule_hit =
-            cast_capsule(&floor, Vec3::new(0.0, 2.0, 0.0), capsule, Vec3::NEG_Y, 10.0)
-                .expect("engine-native capsule should hit the floor");
+        let capsule_hit = floor
+            .walls(MovingBody::Player)
+            .cast_capsule(
+                Vec3::new(0.0, 2.0, 0.0),
+                &capsule.parry(),
+                Vec3::NEG_Y,
+                10.0,
+            )
+            .expect("engine-native capsule should hit the floor");
         // The capsule begins 2 m above the floor, with its lowest point
         // `half_height + radius` below its origin. The sweep must stop one
         // skin distance before contact. Parry's support-map cast terminates at
@@ -722,8 +776,15 @@ mod tests {
             capsule_normal_length
         );
 
-        let sphere_hit = cast_sphere_exact(&wall_world(1.0), Vec3::ZERO, 0.1, Vec3::X, 10.0)
-            .expect("engine-native sphere should hit the wall");
+        let sphere_hit = cast_sphere_exact(
+            &wall_world(1.0),
+            Vec3::ZERO,
+            0.1,
+            Vec3::X,
+            10.0,
+            StopRule::Shots,
+        )
+        .expect("engine-native sphere should hit the wall");
         assert!((sphere_hit.time_of_impact - 0.9).abs() < 1.0e-5);
         assert!((sphere_hit.normal.abs() - Vec3::X).length() < 1.0e-5);
     }
@@ -738,7 +799,7 @@ mod tests {
 
         let ray = cast_ray(&wall, origin, Vec3::X, 1.0).expect("ray reaches the wall at its limit");
         assert_eq!(ray.time_of_impact, 1.0);
-        let sphere = cast_sphere_exact(&wall, origin, 0.0, Vec3::X, 1.0)
+        let sphere = cast_sphere_exact(&wall, origin, 0.0, Vec3::X, 1.0, StopRule::Shots)
             .expect("zero-radius sphere reaches the wall at its limit");
         assert_eq!(sphere.time_of_impact, 1.0);
         assert!(cast_ray(&wall, origin, Vec3::X, 1.0f32.next_down()).is_none());
@@ -751,15 +812,15 @@ mod tests {
         let aim = Vec3::new(2.0, 0.0, 0.0);
 
         assert!(
-            !line_of_sight(eye, aim, &wall),
+            !line_of_sight(eye, aim, &wall, StopRule::Sight),
             "a static wall before the aim point blocks sight"
         );
         assert!(
-            line_of_sight(eye, aim, &CollisionWorld::new()),
+            line_of_sight(eye, aim, &CollisionWorld::new(), StopRule::Sight),
             "the empty static world leaves sight clear"
         );
         assert!(
-            !line_of_sight(eye, eye, &wall),
+            !line_of_sight(eye, eye, &wall, StopRule::Sight),
             "a zero-length sightline is never considered clear"
         );
     }

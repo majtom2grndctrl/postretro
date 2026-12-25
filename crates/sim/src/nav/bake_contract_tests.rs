@@ -16,7 +16,7 @@ use crate::nav::{NavGraph, find_path};
 /// `#[cfg(test)]`-private helper (those are private to the compiler crate, so
 /// this replicates rather than imports). The bake reads only vertex positions
 /// and index triples.
-pub(super) fn geo_from_triangles(triangles: &[[[f32; 3]; 3]]) -> GeometryResult {
+pub(crate) fn geo_from_triangles(triangles: &[[[f32; 3]; 3]]) -> GeometryResult {
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
     for tri in triangles {
@@ -49,12 +49,13 @@ pub(super) fn geo_from_triangles(triangles: &[[[f32; 3]; 3]]) -> GeometryResult 
             index_count: 3,
         }],
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     }
 }
 
 /// Two upward-facing triangles for a floor quad at height `y` over
 /// `[x0,x1] x [z0,z1]`, wound so the bake treats it as walkable.
-fn floor_quad(x0: f32, z0: f32, x1: f32, z1: f32, y: f32) -> [[[f32; 3]; 3]; 2] {
+pub(crate) fn floor_quad(x0: f32, z0: f32, x1: f32, z1: f32, y: f32) -> [[[f32; 3]; 3]; 2] {
     [
         [[x0, y, z0], [x1, y, z1], [x1, y, z0]],
         [[x0, y, z0], [x0, y, z1], [x1, y, z1]],

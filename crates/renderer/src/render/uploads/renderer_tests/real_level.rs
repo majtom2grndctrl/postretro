@@ -183,8 +183,21 @@ impl RealLevel {
         gate: Gate,
     ) -> Vec<PreparedShCluster> {
         self.renderer.set_mover_travel(states);
-        let outcome = self.renderer.drain_sh_residency(batch).expect("SH drain");
-        assert!(outcome.dropped.is_empty(), "no targeted chunk drops");
+        // A whole load streams no SH, so its frame drains none.
+        let deferred = if self.manifest.is_some() {
+            let set = self.renderer.active_level_set().expect("a published set");
+            let outcome = self
+                .renderer
+                .drain_sh_residency(set, batch)
+                .expect("SH drain");
+            assert!(outcome.dropped.is_empty(), "no targeted chunk drops");
+            outcome.deferred
+        } else {
+            Vec::new()
+        };
+        self.renderer
+            .write_mover_depth_tiles()
+            .expect("the frame's write");
         self.frames += 1;
         self.renderer
             .update_per_frame_uniforms(Mat4::IDENTITY, Vec3::ZERO, self.frames as f32);
@@ -241,6 +254,7 @@ impl RealLevel {
                 1.0,
                 CLEAR,
                 FrameScene::World,
+                FirstPersonPass::Record,
             )
             .unwrap();
         self.renderer.submit_windowed_frame(encoder);
@@ -248,7 +262,7 @@ impl RealLevel {
             .device
             .poll(wgpu::PollType::wait_indefinitely())
             .unwrap();
-        outcome.deferred
+        deferred
     }
 
     /// One recorded frame with `states` handed over and no residency change.
@@ -284,8 +298,9 @@ impl RealLevel {
                     .expect("real positional SH chunk"),
             })
             .collect();
+        let set = self.renderer.active_level_set().expect("a published set");
         for prepared in &mut ready {
-            prepared.verdict = self.renderer.check_sh_chunk(&prepared.chunk);
+            prepared.verdict = self.renderer.check_sh_chunk(set, &prepared.chunk);
         }
         // The first drain starts generation 1 with every cluster targeted;
         // a later one adds them back.

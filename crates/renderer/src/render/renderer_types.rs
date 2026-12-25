@@ -190,7 +190,7 @@ pub const RUNTIME_DYNAMIC_LIGHT_RESERVE: usize = 256;
 /// One installed world/mover material: its group-1 bind group plus the uniform
 /// buffer behind binding 3 and the GPU-free plan that fills it.
 ///
-/// The buffer handle is retained so the player's Surface Depth switch can be
+/// The buffer handle is retained so the player's Surface Depth tier can be
 /// applied live by rewriting buffer contents rather than rebuilding bind
 /// groups. Ownership follows the level: this vector is replaced wholesale by
 /// `install_textures` and dropped with the level, so there is still no
@@ -205,10 +205,12 @@ pub(crate) struct GpuMaterial {
     pub(super) bind_group: wgpu::BindGroup,
     pub(super) uniform_buffer: GpuBuffer,
     pub(super) uniform_plan: postretro_render_cpu::material_plan::MaterialUniformPlan,
+    /// Whether any Surface Depth state marches it, kept from the bind.
+    pub(super) can_march: bool,
     /// The Surface Depth tier the material was built at (tests); a live
     /// rewrite does not update it.
     #[cfg(test)]
-    pub(super) built_at: postretro_render_cpu::surface_depth::SurfaceDepthQuality,
+    pub(super) built_at: postretro_render_cpu::surface_depth::SurfaceDepthTier,
 }
 
 impl From<super::material_plan::MaterialBinding> for GpuMaterial {
@@ -217,6 +219,7 @@ impl From<super::material_plan::MaterialBinding> for GpuMaterial {
             bind_group: binding.bind_group,
             uniform_buffer: binding.uniform_buffer,
             uniform_plan: binding.uniform_plan,
+            can_march: binding.can_march,
             #[cfg(test)]
             built_at: binding.built_at,
         }
@@ -266,6 +269,8 @@ pub struct Renderer {
     /// Duration of the last surface texture request, when timing is on. Taken
     /// into the frame result so the binary can count the vsync block as wait.
     pub(super) last_acquire_nanos: Option<u64>,
+    /// `FrameResult::sh_withdrawn` of the frame being recorded.
+    pub(super) sh_withdrawn: Vec<u32>,
     /// The frame-thread time this frame's other streaming drains took, timed
     /// always: the SH drain, which runs after them, takes it to bound a
     /// raised SH budget by what they left of the one ceiling
@@ -274,6 +279,10 @@ pub struct Renderer {
     /// This frame's CPU stage values. Shared so a scope can span `&mut self`
     /// helper calls; cleared at each frame's first recording step.
     pub(super) cpu_frame:
+        std::rc::Rc<postretro_stage_timing::StageFrame<super::cpu_stages::RenderStage>>,
+    /// The CPU of the SH drains since the last frame entry, which folds it
+    /// into `cpu_frame`: a drain runs before its frame's entry.
+    pub(super) drain_cpu:
         std::rc::Rc<postretro_stage_timing::StageFrame<super::cpu_stages::RenderStage>>,
 
     /// `has_multi_draw_indirect` flag cached for `finish_full_init` and
@@ -330,7 +339,7 @@ pub struct Renderer {
     /// rebuild live GPU resources from the setter.
     pub(super) spot_shadow_map_resolution: u32,
 
-    /// Player-facing Surface Depth switch. Boot state, like the
+    /// The player's Surface Depth tier. Boot state, like the
     /// bloom profile, so a full-renderer rebuild after surface recovery keeps
     /// the player's choice instead of silently returning to the default.
     ///
@@ -338,7 +347,7 @@ pub struct Renderer {
     /// installed material's uniform buffer. Holding it here is also what makes
     /// a change with no level loaded correct — `install_textures` reads it when
     /// the next level's materials are built.
-    pub(super) surface_depth_quality: postretro_render_cpu::surface_depth::SurfaceDepthQuality,
+    pub(super) surface_depth: postretro_render_cpu::surface_depth::SurfaceDepthTier,
 
     /// Renderer-owned boot splash pass: clears the swapchain and draws the
     /// decoded logo as a single textured quad. Independent of the UI pass — the

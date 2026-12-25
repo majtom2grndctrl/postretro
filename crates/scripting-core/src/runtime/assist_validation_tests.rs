@@ -3,13 +3,11 @@
 //! (`commit_staged_manifest_result`).
 //! See: context/lib/scripting.md §11 (interaction-pair scope)
 
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use postretro_entities::ScriptCtx;
 use serde_json::{Value, json};
 
-use crate::primitives_registry::PrimitiveRegistry;
-use crate::runtime::{ScriptRuntime, ScriptRuntimeConfig, StagedManifestCommitOutcome};
+use super::mod_root_test_fixtures::{ModRoot, player_movement, runtime};
+use crate::runtime::{ScriptRuntime, StagedManifestCommitOutcome};
 use crate::sequence::SequencedPrimitiveRegistry;
 use crate::staged_manifest::{
     StagedManifestBuildConfig, StagedManifestBuildLane, StagedManifestBuildStatus,
@@ -101,12 +99,7 @@ fn manifest(field: &str, expression: Value) -> Value {
         "entities": [{
             "canonicalName": "player",
             "components": {
-                "movement": {
-                    "capsule": { "radius": 0.4, "halfHeight": 0.8, "eyeHeight": 0.5 },
-                    "ground": { "speed": { "walk": 7, "run": 11, "crouch": 3 }, "accel": 10, "stepHeight": 0.3 },
-                    "air": { "forwardSteer": 0, "accel": 0.7, "maxControlSpeed": 0.5, "bunnyHop": false, "jumps": 0, "jumpVelocity": 5.5, "jumpCeiling": 0 },
-                    "fall": { "terminalVelocity": 40 },
-                },
+                "movement": player_movement(),
                 "lifeStates": {
                     "initial": "alive",
                     "states": { "alive": {}, "down": { "assistable": assistable } },
@@ -114,70 +107,6 @@ fn manifest(field: &str, expression: Value) -> Value {
             },
         }],
     })
-}
-
-/// Render JSON as a Luau table constructor.
-fn luau(value: &Value) -> String {
-    match value {
-        Value::Object(map) => {
-            let fields: Vec<String> = map
-                .iter()
-                .map(|(key, value)| format!("[{key:?}] = {}", luau(value)))
-                .collect();
-            format!("{{ {} }}", fields.join(", "))
-        }
-        Value::Array(items) => {
-            let items: Vec<String> = items.iter().map(luau).collect();
-            format!("{{ {} }}", items.join(", "))
-        }
-        other => other.to_string(),
-    }
-}
-
-fn start_script(manifest: &Value, lua: bool) -> (&'static str, String) {
-    if lua {
-        ("start-script.luau", format!("return {}", luau(manifest)))
-    } else {
-        (
-            "start-script.js",
-            format!("globalThis.__postretroModManifest = {manifest};"),
-        )
-    }
-}
-
-struct ModRoot(std::path::PathBuf);
-
-impl ModRoot {
-    fn new(manifest: &Value, lua: bool) -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let root = std::env::temp_dir().join(format!(
-            "postretro-assist-validation-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&root).unwrap();
-        let (file, source) = start_script(manifest, lua);
-        std::fs::write(root.join(file), source).unwrap();
-        Self(root)
-    }
-}
-
-impl Drop for ModRoot {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn runtime(ctx: &ScriptCtx) -> ScriptRuntime {
-    ScriptRuntime::new(
-        &PrimitiveRegistry::new(),
-        &ScriptRuntimeConfig {
-            skip_identity_enforcement: true,
-            ..Default::default()
-        },
-        ctx,
-    )
-    .unwrap()
 }
 
 fn assert_rejection(context: &str, error: &str, field: &str, reason: &str) {

@@ -551,7 +551,7 @@ fn settling_drains_lift_the_limits() {
             &queue,
             ShDrainBatch {
                 evictions: vec![0, 1],
-                settling: true,
+                bounds: postretro_level_loader::DrainBounds::Lifted,
                 ..ShDrainBatch::default()
             },
             &[4, 5],

@@ -76,6 +76,7 @@ fn light() -> LightComponent {
             direction: Some(vec![Vec3Lit([0.0, -1.0, 0.0])]),
             radius: None,
         }),
+        follow_glow: false,
     }
 }
 fn fog() -> FogVolumeComponent {
@@ -208,6 +209,7 @@ fn presentation_pawn_host_only_capture_keeps_player_start_and_network_slot_recor
             data.populate_level(
                 vec![NamedReaction {
                     name: "pawn_smoke".into(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                         primitive: "setEmitterRate".into(),
                         target: None,

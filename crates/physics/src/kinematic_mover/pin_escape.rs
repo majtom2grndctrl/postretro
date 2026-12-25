@@ -12,11 +12,10 @@ use postretro_foundation::GroundRef;
 
 use super::pin::{OneMoverPose, PinWorld};
 use crate::collision::moving::{
-    CombinedCollisionWorld, EMPTY_MOVER_POSES, MoverCollider, MoverPose,
-    cast_capsule_combined_parry, deepest_mover_penetration, point_inside_mover,
+    CombinedCollisionWorld, MoverCollider, MoverPose, deepest_mover_penetration, point_inside_mover,
 };
-use crate::collision::{CollisionCapsule, SKIN_DISTANCE};
-use crate::movement::swept::floor_below;
+use crate::collision::{CollisionCapsule, MovingBody, SKIN_DISTANCE};
+use crate::movement::swept::{FloorBelow, floor_below};
 use postretro_entities::KinematicMoverComponent;
 
 /// Candidates per ring. Sixteen leaves no gap wider than a capsule at the
@@ -53,8 +52,9 @@ const MAX_DECK_COURSE_SWEEPS: u32 = 8;
 /// way without meeting a blocker. Returns the point and the floor it stands on;
 /// a floor of `GroundRef::Mover(mover_id)` marks a spot on the mover's own top,
 /// which moves with the mover once it is let go. `None` when no such point
-/// exists, as in a pit the mover fills. Ring order is fixed, so two runs pick
-/// the same point.
+/// exists, as in a pit the mover fills. A blocking volume's top, with no route
+/// onward, serves only a body already on one that can reach no other floor. Ring
+/// order is fixed, so two runs pick the same point.
 #[allow(clippy::too_many_arguments)]
 pub fn find_mover_clear_point(
     registry: &EntityRegistry,
@@ -86,9 +86,12 @@ pub fn find_mover_clear_point(
         next_travel: &parked,
         corpse_yields: &[],
     };
+    let on_volume = floor_below(collision, capsule, position, step_height, cos_footing)
+        .is_some_and(|floor| floor.on_volume);
     let spacing = capsule.radius.max(COURSE_SAMPLE_SPACING);
     let rings = (reach / spacing).floor() as u32;
     let mut deck_course_sweeps = 0;
+    let mut on_top = None;
     for ring in 1..=rings {
         let distance = spacing * ring as f32;
         for step in 0..RING_ANGLES {
@@ -103,17 +106,21 @@ pub fn find_mover_clear_point(
             ) else {
                 continue;
             };
+            if floor.on_volume && (!on_volume || on_top.is_some()) {
+                continue;
+            }
+            let ground = floor.ground;
             if !walk_is_clear(collision, collider, capsule, position, point, step_height) {
                 continue;
             }
             // The course test ignores carry: a spot on the mover's own top
             // reads clear of it while the mover carries the body back into its
             // pin. There the carry along the course decides instead.
-            let out_of_the_way = if floor == GroundRef::Mover(mover_id) {
+            let out_of_the_way = if ground == GroundRef::Mover(mover_id) {
                 if deck_course_sweeps == MAX_DECK_COURSE_SWEEPS {
                     continue;
                 }
-                match course.carry_from(&carry_world, point, capsule) {
+                match course.carry_from(&carry_world, collision.body, point, capsule) {
                     DeckCarry::Clear => true,
                     DeckCarry::PinsOnCourse => {
                         deck_course_sweeps += 1;
@@ -124,12 +131,14 @@ pub fn find_mover_clear_point(
             } else {
                 !course.reaches(point, capsule)
             };
-            if out_of_the_way {
-                return Some((point, floor));
+            if out_of_the_way && floor.on_volume {
+                on_top = Some((point, ground));
+            } else if out_of_the_way {
+                return Some((point, ground));
             }
         }
     }
-    None
+    on_top
 }
 
 fn mover_by_id(
@@ -147,15 +156,16 @@ fn mover_by_id(
         })
 }
 
-/// The capsule pose resting on a walkable floor near `candidate`, clear of
-/// static geometry and of every mover as they stand now, and that floor.
+/// The capsule pose resting on a walkable floor near `candidate`, clear of the
+/// walls that stop the body and of every mover as they stand now, and that
+/// floor.
 fn standing_point(
     collision: &CombinedCollisionWorld<'_>,
     capsule: CollisionCapsule,
     candidate: Vec3,
     step_height: f32,
     cos_footing: f32,
-) -> Option<(Vec3, GroundRef)> {
+) -> Option<(Vec3, FloorBelow)> {
     let lifted = candidate + Vec3::Y * step_height;
     let floor = floor_below(
         collision,
@@ -166,10 +176,10 @@ fn standing_point(
     )?;
     let point = lifted - Vec3::Y * floor.drop;
     let parry = capsule.parry();
-    let clear = !collision.static_world.overlaps_static(point, capsule)
+    let clear = !collision.walls().overlaps(point, capsule)
         && deepest_mover_penetration(collision.movers, collision.poses, point, &parry).is_none()
         && !point_inside_mover(collision.movers, collision.poses, point);
-    (clear && !matches!(floor.ground, GroundRef::Airborne)).then_some((point, floor.ground))
+    (clear && !matches!(floor.ground, GroundRef::Airborne)).then_some((point, floor))
 }
 
 /// Whether the body can walk straight to `point`: no wall in the way, at floor
@@ -192,16 +202,10 @@ fn walk_is_clear(
     // A wall the body slides along is no obstacle, and a pinned body is often
     // pressed against one: only a face turned against the walk blocks it.
     let blocked_from = |start: Vec3| {
-        cast_capsule_combined_parry(
-            collision.static_world,
-            &[],
-            &EMPTY_MOVER_POSES,
-            start,
-            &parry,
-            direction,
-            distance,
-        )
-        .is_some_and(|hit| hit.normal.dot(direction) < -WALK_BLOCKING_FACE)
+        collision
+            .walls()
+            .cast_capsule(start, &parry, direction, distance)
+            .is_some_and(|hit| hit.normal.dot(direction) < -WALK_BLOCKING_FACE)
     };
     if blocked_from(position) && blocked_from(position + Vec3::Y * step_height) {
         return false;
@@ -303,6 +307,7 @@ impl MoverCourse<'_> {
     fn carry_from(
         &self,
         world: &PinWorld<'_>,
+        kind: MovingBody,
         point: Vec3,
         capsule: CollisionCapsule,
     ) -> DeckCarry {
@@ -325,7 +330,13 @@ impl MoverCourse<'_> {
                 tick_dt: 0.0,
             };
             world
-                .blocked_carry(self.mover.mover_id, step, point + (from - now), &parry)
+                .blocked_carry(
+                    self.mover.mover_id,
+                    step,
+                    kind,
+                    point + (from - now),
+                    &parry,
+                )
                 .is_none()
         };
         let both_ways = |(from, to): (Vec3, Vec3)| rides_clear(from, to) && rides_clear(to, from);

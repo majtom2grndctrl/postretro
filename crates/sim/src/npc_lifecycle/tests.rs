@@ -148,6 +148,7 @@ fn init_progress(registry: &EntityRegistry, gates: &[(&str, &str)]) -> ProgressT
         .iter()
         .map(|&(tag, name)| NamedReaction {
             name: name.to_owned(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Progress(ProgressDescriptor {
                 tag: tag.to_owned(),
                 at: 1.0,

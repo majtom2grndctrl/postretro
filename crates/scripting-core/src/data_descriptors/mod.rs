@@ -72,6 +72,7 @@ mod fluids;
 mod fonts;
 mod ghost_flag;
 mod ghost_styles;
+mod glow_block;
 mod input_block;
 mod life_states;
 mod loading_manifest;
@@ -85,17 +86,20 @@ mod saves_manifest;
 mod shared_movement_block;
 mod strict_block;
 mod swim_block;
+mod text_shadows;
 mod trigger_events;
 mod validate;
 mod vault_block;
 mod view_pose_block;
 mod viewmodel_motion_block;
 mod vm_adapters;
+mod weapon_speed;
 
 mod js {
     pub mod audio_profile;
     pub mod entity;
     mod equipment;
+    mod glow;
     pub mod input_block;
     pub mod loading_manifest;
     pub mod manifest;
@@ -110,6 +114,7 @@ mod js {
     pub mod ui_binds;
     pub mod ui_widgets;
     mod weapon;
+    mod weapon_speed;
 }
 
 mod lua {
@@ -117,6 +122,7 @@ mod lua {
     mod behavior;
     pub mod entity;
     mod equipment;
+    mod glow;
     pub mod input_block;
     pub mod loading_manifest;
     pub mod manifest;
@@ -131,6 +137,7 @@ mod lua {
     pub mod ui_binds;
     pub mod ui_widgets;
     mod weapon;
+    mod weapon_speed;
 }
 
 // Re-export every submodule item so external references to
@@ -154,19 +161,22 @@ pub(crate) use fonts::*;
 pub use fonts::{drain_fonts_js, drain_fonts_lua};
 pub(crate) use ghost_flag::*;
 pub use ghost_styles::{drain_ghost_styles_js, drain_ghost_styles_lua};
+pub(crate) use glow_block::*;
 pub(crate) use life_states::*;
 pub(crate) use movement_sounds::*;
 pub use player_events::{PlayerEventSite, drain_player_events_js, drain_player_events_lua};
 pub use presentation_overlays::{drain_presentation_overlays_js, drain_presentation_overlays_lua};
 pub use runtime_manifest::*;
 pub(crate) use shared_movement_block::*;
-pub(crate) use strict_block::{MAX_INHERITANCE_WALK, MAX_LIST_ENTRIES, RawBlock, RawValue};
+pub(crate) use strict_block::{MAX_INHERITANCE_WALK, RawBlock, RawValue};
 pub(crate) use swim_block::*;
+pub(crate) use text_shadows::*;
 pub use validate::*;
 pub(crate) use vault_block::*;
 pub(crate) use view_pose_block::*;
 pub(crate) use viewmodel_motion_block::*;
 pub use vm_adapters::*;
+pub(crate) use weapon_speed::*;
 
 pub use postretro_entities::data_descriptors::{
     ComposedPlayerEvent, CrossingCondition, CrossingDescriptor, EntityTypeDescriptor, GroupKind,
@@ -179,8 +189,8 @@ pub use postretro_entities::data_descriptors::{
 };
 pub use postretro_foundation::data_descriptors::LightDescriptor;
 pub use postretro_foundation::data_descriptors::types::{
-    behavior::*, combat::*, fluid::*, font::*, ghost_style::*, knockback::*, manifest::*,
-    movement::*, shared_movement::*, slopes::*, viewmodel_motion::*,
+    behavior::*, combat::*, fluid::*, font::*, ghost_style::*, glow::*, knockback::*, manifest::*,
+    movement::*, shared_movement::*, slopes::*, text_shadow::*, viewmodel_motion::*,
 };
 
 pub use js::audio_profile::*;

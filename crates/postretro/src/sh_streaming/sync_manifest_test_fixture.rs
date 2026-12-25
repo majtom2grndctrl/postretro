@@ -5,8 +5,8 @@ use postretro_level_format::cell_locator::{CellLocatorChild, CellLocatorSection}
 use postretro_level_format::cells::{CellRecord, CellsSection};
 use postretro_level_format::cluster_directory::{
     CLUSTER_DIRECTORY_CONTAINER_VERSION, ClusterDirectorySection, ClusterDirectoryShInventory,
-    ClusterDirectoryValidationInputs, ShMandatoryBoundEntry, WHOLE_MAP_WORST_CELL,
-    canonical_cell_partition, populate_canonical_resource_ranges,
+    ClusterDirectoryValidationInputs, ShMandatoryBoundEntry, ShMandatoryBoundFamily,
+    WHOLE_MAP_WORST_CELL, canonical_cell_partition, populate_canonical_resource_ranges,
 };
 use postretro_level_format::cluster_sh_payloads::{
     CLUSTER_SH_PAYLOADS_CONTAINER_VERSION, CLUSTER_SH_PAYLOADS_VERSION, ClusterShPayloadsHeader,
@@ -15,13 +15,16 @@ use postretro_level_format::cluster_sh_payloads::{
     source_metadata_from_sections, store_chunk,
 };
 use postretro_level_format::coded_plane::BlockCodec;
+use postretro_level_format::delta_sh_volumes::{
+    AFFINITY_FACTOR, DEFAULT_DELTA_PROBE_F16_STRIDE, DeltaShVolumesSection,
+};
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
 use postretro_level_format::fog_volumes::FogVolumesSection;
 use postretro_level_format::geometry::{GEOMETRY_CONTAINER_VERSION, GeometrySection};
 use postretro_level_format::lightmap::IRRADIANCE_FORMAT_RGBA16F;
 use postretro_level_format::octahedral::{MAX_SH_ATLAS_DIMENSION, irradiance_atlas_array_layout};
 use postretro_level_format::sh_volume::{
-    OCTAHEDRAL_PROBE_STRIDE, OctahedralShProbe, OctahedralShVolumeSection,
+    AnimationDescriptor, OCTAHEDRAL_PROBE_STRIDE, OctahedralShProbe, OctahedralShVolumeSection,
 };
 use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
 use postretro_level_format::{SectionBlob, SectionId, write_prl};
@@ -42,6 +45,52 @@ pub(crate) fn write_one_cluster_prl() -> (tempfile::TempDir, std::path::PathBuf)
 
 pub(crate) fn write_one_cluster_prl_stored(
     stored: StoredChunk,
+) -> (tempfile::TempDir, std::path::PathBuf) {
+    write_prl_with(stored, None)
+}
+
+/// The one cluster under one animated light, map light 0, whose baked delta
+/// is 1.0 in every texel at its steady full brightness.
+pub(crate) fn write_animated_one_cluster_prl() -> (tempfile::TempDir, std::path::PathBuf) {
+    write_prl_with(StoredChunk::Raw, Some(&one_light_delta()))
+}
+
+/// Halves in the one probe's delta tile.
+const DELTA_TILE_F16: usize = DEFAULT_DELTA_PROBE_F16_STRIDE;
+
+fn one_light_delta() -> DeltaShVolumesSection {
+    DeltaShVolumesSection {
+        affinity_factor: AFFINITY_FACTOR,
+        affinity_dims: [1, 1, 1],
+        tile_dimension: 6,
+        tile_border: 1,
+        animation_descriptor_indices: vec![0],
+        valid_probe_masks: vec![1],
+        cell_levels: vec![0],
+        affinity_offsets: vec![0, 1],
+        affinity_lights: vec![0],
+        delta_subblocks: vec![0x3c00; DELTA_TILE_F16],
+    }
+}
+
+/// Row 0's sparse block, its one entry [`one_light_delta`]'s tile.
+fn delta_block(delta: &DeltaShVolumesSection) -> Vec<u8> {
+    let mut block = Vec::new();
+    let tile = DELTA_TILE_F16 as u32;
+    // Counts, then the row (index, first entry, entries), then the entry
+    // (light, first half, halves).
+    for word in [1, 1, tile, 0, 0, 0, 1, 0, 0, tile, 0] {
+        push_u32(&mut block, word);
+    }
+    for half in &delta.delta_subblocks {
+        block.extend_from_slice(&half.to_le_bytes());
+    }
+    block
+}
+
+fn write_prl_with(
+    stored: StoredChunk,
+    delta: Option<&DeltaShVolumesSection>,
 ) -> (tempfile::TempDir, std::path::PathBuf) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("sync-proof.prl");
@@ -98,8 +147,16 @@ pub(crate) fn write_one_cluster_prl_stored(
                 * legacy_layout.atlas_height as usize
                 * 8
         ],
-        animation_descriptors: Vec::new(),
-        slot_for_map_light: Vec::new(),
+        animation_descriptors: delta
+            .iter()
+            .map(|_| AnimationDescriptor {
+                period: 1.0,
+                base_color: [1.0; 3],
+                brightness: vec![1.0],
+                ..AnimationDescriptor::default()
+            })
+            .collect(),
+        slot_for_map_light: delta.iter().map(|_| 0).collect(),
     };
     let mut directory = ClusterDirectorySection {
         runtime_cell_count: 1,
@@ -127,10 +184,23 @@ pub(crate) fn write_one_cluster_prl_stored(
         cell_locator: &locator,
         sh: ClusterDirectoryShInventory {
             octahedral: Some(&base),
+            delta,
             ..Default::default()
         },
     };
     populate_canonical_resource_ranges(&mut directory, directory_inputs).unwrap();
+    let sparse = directory
+        .resources
+        .iter()
+        .position(|resource| resource.section_id == SectionId::DeltaShVolumes as u32);
+    directory.mandatory_bound[0].families = sparse
+        .map(|index| ShMandatoryBoundFamily {
+            resource_index: index as u32,
+            worst_entries: 1,
+            worst_tile_f16: DELTA_TILE_F16 as u32,
+        })
+        .into_iter()
+        .collect();
     directory.validate_semantics(directory_inputs).unwrap();
 
     let isolated = cluster_sh_isolated_atlas_array_layout(1).unwrap();
@@ -138,21 +208,31 @@ pub(crate) fn write_one_cluster_prl_stored(
         * isolated.atlas_width as usize
         * isolated.atlas_height as usize
         * 8;
+    let sparse = delta.map(delta_block).unwrap_or_default();
+    let atlas_block = 20 + atlas_bytes;
+    // The light's rows, the probe patches, then one independently
+    // addressable 8x8 atlas cell, each at the end of the one before it.
+    let mut blocks = vec![
+        (SectionId::OctahedralShVolume, 0, 16),
+        (SectionId::OctahedralShVolume, 1, atlas_block),
+    ];
+    if delta.is_some() {
+        blocks.insert(0, (SectionId::DeltaShVolumes, 3, sparse.len()));
+    }
     let mut chunk = Vec::new();
-    for word in [CLUSTER_SH_PAYLOADS_VERSION, 0, 2, 0] {
+    for word in [CLUSTER_SH_PAYLOADS_VERSION, 0, blocks.len() as u32, 0] {
         push_u32(&mut chunk, word);
     }
-    // Probe-patch block, then one independently addressable 8x8 atlas cell.
-    for word in [SectionId::OctahedralShVolume as u32, 0, 1, 0] {
-        push_u32(&mut chunk, word);
+    let mut offset = 16 + blocks.len() * 32;
+    for (section, kind, len) in blocks {
+        for word in [section as u32, kind, 1, 0] {
+            push_u32(&mut chunk, word);
+        }
+        push_u64(&mut chunk, offset as u64);
+        push_u64(&mut chunk, len as u64);
+        offset += len;
     }
-    push_u64(&mut chunk, 80);
-    push_u64(&mut chunk, 16);
-    for word in [SectionId::OctahedralShVolume as u32, 1, 1, 0] {
-        push_u32(&mut chunk, word);
-    }
-    push_u64(&mut chunk, 96);
-    push_u64(&mut chunk, (20 + atlas_bytes) as u64);
+    chunk.extend_from_slice(&sparse);
     push_u32(&mut chunk, 0);
     push_u32(&mut chunk, 4);
     chunk.extend_from_slice(&0x3c00u16.to_le_bytes());
@@ -177,11 +257,11 @@ pub(crate) fn write_one_cluster_prl_stored(
         *chunk.last_mut().unwrap() ^= 0x5a;
     }
 
-    let sources = source_metadata_from_sections(&base, None, None, None, None, None);
+    let sources = source_metadata_from_sections(&base, None, delta, None, None, None);
     let payloads = ClusterShPayloadsSection {
         header: ClusterShPayloadsHeader {
             cluster_count: 1,
-            source_count: 1,
+            source_count: sources.len() as u32,
             grid_dimensions: [1, 1, 1],
             affinity_dimensions: [1, 1, 1],
             payload_bytes: chunk.len() as u64,
@@ -197,11 +277,12 @@ pub(crate) fn write_one_cluster_prl_stored(
         index: vec![ClusterShPayloadsIndexRecord {
             payload_offset: 0,
             payload_len: chunk.len() as u64,
-            decoded_bytes: (16 + 20 + atlas_bytes) as u64,
-            requested_resident_bytes: atlas_bytes as u64,
+            decoded_bytes: (16 + atlas_block + sparse.len()) as u64,
+            requested_resident_bytes: (atlas_bytes + delta.map_or(0, |_| 16 + 2 * DELTA_TILE_F16))
+                as u64,
             stored_tile_count: 1,
             dense_patch_count: 1,
-            affinity_patch_count: 0,
+            affinity_patch_count: u32::from(delta.is_some()),
             hash: *blake3::hash(&chunk).as_bytes(),
         }],
     };
@@ -217,7 +298,7 @@ pub(crate) fn write_one_cluster_prl_stored(
         version,
         data,
     };
-    let sections = vec![
+    let mut sections = vec![
         blob(
             SectionId::Geometry,
             GEOMETRY_CONTAINER_VERSION,
@@ -257,13 +338,21 @@ pub(crate) fn write_one_cluster_prl_stored(
             1,
             TextureCacheKeysSection::default().to_bytes(),
         ),
-        // No TextureNames: an Emissive section with no texture record.
+        // No TextureNames: per-texture tables with no texture record.
         blob(
             SectionId::Emissive,
             postretro_level_format::emissive::EMISSIVE_VERSION,
             postretro_level_format::emissive::EmissiveSection::default().to_bytes(),
         ),
+        blob(
+            SectionId::SurfaceClass,
+            postretro_level_format::surface_class::SURFACE_CLASS_VERSION,
+            postretro_level_format::surface_class::SurfaceClassSection::default().to_bytes(),
+        ),
     ];
+    if let Some(delta) = delta {
+        sections.push(blob(SectionId::DeltaShVolumes, 1, delta.to_bytes()));
+    }
     write_prl(&mut std::fs::File::create(&path).unwrap(), &sections).unwrap();
     (temp, path)
 }

@@ -9,6 +9,7 @@
 //! See: context/lib/testing_guide.md §Resource bounds
 
 use super::*;
+use crate::collision::MovingBody;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::test_movers::{DoorPoses, door_slab};
 use std::cell::RefCell;
@@ -189,7 +190,7 @@ fn splash_march_scale_row() {
             }
         }
         let poses = door_poses(tick);
-        let combined = CombinedCollisionWorld::new(&world, &movers, &poses);
+        let combined = CombinedCollisionWorld::new(&world, &movers, &poses, MovingBody::Nobody);
         let started = Instant::now();
         let released = crate::splash_march::step_and_release(
             &mut registry,
@@ -220,7 +221,7 @@ fn splash_march_scale_row() {
             host_rocket(&mut registry.borrow_mut(), owner, shooter_origin(0));
         }
         let poses = door_poses(tick);
-        let combined = CombinedCollisionWorld::new(&world, &movers, &poses);
+        let combined = CombinedCollisionWorld::new(&world, &movers, &poses, MovingBody::Nobody);
         let started = Instant::now();
         let contacts = crate::sim::advance(
             &registry,

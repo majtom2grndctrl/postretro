@@ -23,7 +23,11 @@ use document::StoredDocument;
 pub use graphics::{
     FogQuality, ReflectionQuality, RenderResolution, ShadowQuality, SurfaceDepthQuality,
 };
-pub(crate) use panel_actions::{PanelActionOutcome, apply_panel_action, is_numeric_field};
+#[cfg(test)]
+pub(crate) use panel_actions::numeric_field_range_and_step;
+pub(crate) use panel_actions::{
+    PanelActionOutcome, apply_panel_action, is_numeric_field, set_panel_value,
+};
 pub(crate) use persist::PlayerOptionsLoadStatus;
 #[cfg(test)]
 pub(crate) use resolved::ResolvedAccessibility;
@@ -195,7 +199,7 @@ pub struct PlayerOptions {
     /// Volumetric-fog march density tier, applied live and on renderer full-init.
     pub fog_quality: FogQuality,
 
-    /// Surface Depth (texel-space parallax) switch, applied live by rewriting
+    /// Surface Depth (texel-space parallax) level, applied live by rewriting
     /// the per-material uniform buffers, and re-applied on renderer full-init.
     pub surface_depth_quality: SurfaceDepthQuality,
 

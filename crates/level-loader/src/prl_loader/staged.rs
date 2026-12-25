@@ -12,7 +12,9 @@ use postretro_level_format::animated_direct_sh_delta_volumes::AnimatedDirectShDe
 use postretro_level_format::animated_light_chunks::AnimatedLightChunksSection;
 use postretro_level_format::animated_light_weight_maps::AnimatedLightWeightMapsSection;
 use postretro_level_format::area_glow::AreaGlowSection;
+use postretro_level_format::assemblies::AssembliesSection;
 use postretro_level_format::billboard_direct_scatter_volume::BillboardDirectScatterVolumeSection;
+use postretro_level_format::blocking_volumes::BlockingVolumeRecord;
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
 use postretro_level_format::chunk_light_list::ChunkLightListSection;
 use postretro_level_format::cluster_directory::ClusterDirectorySection;
@@ -35,6 +37,7 @@ use postretro_level_format::sdf_atlas::SdfAtlasSection;
 use postretro_level_format::seams::SeamsSection;
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 use postretro_level_format::shadowmask_atlas::{ShadowmaskBlockIndex, SpecOwnerVertex};
+use postretro_level_format::surface_class::SurfaceClassSection;
 use postretro_level_format::teleporters::TeleportersSection;
 use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
 use postretro_level_format::trigger_volumes::TriggerVolumeRecord;
@@ -245,6 +248,9 @@ pub struct GeometryHandOut {
     pub emissive: EmissiveSection,
     /// Id 62: each area light's glow and emitting faces; empty when absent.
     pub area_glow: AreaGlowSection,
+    /// Id 64: per-texture see-through class and rules, parallel to
+    /// `texture_names`.
+    pub surface_classes: SurfaceClassSection,
 }
 
 /// Hand-out 3: BVH, cells, visibility, residency set and locator. The portal
@@ -271,6 +277,8 @@ pub struct EntitiesHandOut {
     pub teleporters: TeleportersSection,
     pub ghost_links: GhostLinksSection,
     pub seams: SeamsSection,
+    pub blocking_volumes: Vec<BlockingVolumeRecord>,
+    pub assemblies: AssembliesSection,
     pub environment_volumes: EnvironmentVolumesSection,
     pub environment_push_forces: Vec<f32>,
     pub reflection_probes: Option<ReflectionProbesSection>,
@@ -426,6 +434,7 @@ pub(crate) fn load_prl_staged_from_container(
             .cell_residency_set
             .as_ref()
             .is_some_and(|set| set.is_usable(spatial.cells.len())),
+        geometry.emissive.volumes.len(),
     )?;
     // Id 57 settles each mover's light ramp, so it decodes before hand-out 4;
     // the section itself rides hand-out 5 with the rest of the lighting.
@@ -609,6 +618,7 @@ pub fn assemble(hand_outs: CompleteHandOuts) -> LevelWorld {
         texture_cache_keys,
         emissive,
         area_glow,
+        surface_classes,
     } = unshare(geometry);
     let SpatialHandOut {
         bvh,
@@ -626,6 +636,8 @@ pub fn assemble(hand_outs: CompleteHandOuts) -> LevelWorld {
         teleporters,
         ghost_links,
         seams,
+        blocking_volumes,
+        assemblies,
         environment_volumes,
         environment_push_forces,
         reflection_probes,
@@ -701,6 +713,7 @@ pub fn assemble(hand_outs: CompleteHandOuts) -> LevelWorld {
         texture_cache_keys,
         emissive,
         area_glow,
+        surface_classes,
         bvh,
         lights,
         light_influences,
@@ -733,6 +746,8 @@ pub fn assemble(hand_outs: CompleteHandOuts) -> LevelWorld {
         teleporters,
         ghost_links,
         seams,
+        blocking_volumes,
+        assemblies,
         fog_volumes,
         fog_pixel_scale,
         environment_volumes,

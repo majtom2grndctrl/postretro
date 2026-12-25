@@ -388,6 +388,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: None,
+                glow: None,
             },
         );
         EntityTypeDescriptor {
@@ -402,6 +403,7 @@ mod tests {
             npc_movement: None,
             movement: None,
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: Some(MeshDescriptor {
                 model: "decraniated".to_string(),
@@ -412,6 +414,7 @@ mod tests {
                 default_state: Some("idle".to_string()),
                 locomotion: None,
                 mounts: None,
+                glow: None,
             }),
             health: None,
             behavior: None,
@@ -532,6 +535,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,

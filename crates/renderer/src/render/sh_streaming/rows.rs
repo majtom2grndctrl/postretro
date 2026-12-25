@@ -51,7 +51,8 @@ impl ShResidencyState {
         Ok(row)
     }
 
-    /// Publish every install whose compose has run, a probe at a time under
+    /// Publish every install whose compose has run, and an unpublished set's
+    /// settle clusters without one (`first_compose.rs`), a probe at a time under
     /// the drain's promotion limit: the cluster a limit stopped part-way
     /// resumes first. A cluster's promoted note goes with the request that
     /// holds its last word, so it is sampleable once that lands.
@@ -82,6 +83,7 @@ impl ShResidencyState {
                 .promotion_cursor
                 .is_some_and(|cursor| cursor.cluster_id == cluster_id);
             if !resuming
+                && !self.promotes_before_compose(cluster_id)
                 && !installed_cluster_is_sampleable(
                     installed,
                     self.indirect_compose_epoch,
@@ -126,6 +128,15 @@ impl ShResidencyState {
         // A shared word another cluster promoted is already published.
         let mut priors = Vec::new();
         let mut updates = Vec::new();
+        let required = (
+            installed.required_indirect_epoch,
+            installed.required_direct_epoch,
+        );
+        let early = !installed_cluster_is_sampleable(
+            installed,
+            self.indirect_compose_epoch,
+            self.direct_compose_epoch,
+        );
         let mut finished = true;
         'runs: while cursor.run < installed.probes.run_count() {
             let (start, moments) = installed.probes.run_at(cursor.run, cursor.moment_at);
@@ -152,6 +163,9 @@ impl ShResidencyState {
             cursor.run += 1;
             cursor.offset = 0;
         }
+        if early {
+            self.owe_first_compose(required, &updates)?;
+        }
         #[cfg(feature = "dev-tools")]
         if !updates.is_empty() {
             self.probe_readback.sample_words_changed();
@@ -160,13 +174,17 @@ impl ShResidencyState {
         Ok(finished)
     }
 
-    /// The highest compose epochs any install still awaiting promotion needs.
+    /// The highest compose epochs any install still needs, those promoted
+    /// ahead of their compose included.
     pub(super) fn highest_pending_epochs(&self) -> (u64, u64) {
         self.pending_promotion
             .iter()
             .filter_map(|cluster_id| self.installed.get(cluster_id))
             .fold(
-                (self.indirect_compose_epoch, self.direct_compose_epoch),
+                (
+                    self.indirect_compose_epoch.max(self.early_epochs().0),
+                    self.direct_compose_epoch.max(self.early_epochs().1),
+                ),
                 |(indirect, direct), installed| {
                     (
                         indirect.max(installed.required_indirect_epoch),

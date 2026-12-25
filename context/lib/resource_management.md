@@ -207,7 +207,7 @@ and `_color`, never the emissive map or its strength (`build_pipeline.md`
     own brightness ([0, 1], 1 with no script) and color, never the range
     (`scripting.md` §10.2a). Its keys take the same ceiling as strength.
   - Faces outside every volume, movers and fluids take texture strength only.
-    Models glow at their material's strength (§7); no volume scales them.
+    Models glow at their material's strength times their `glow` (§7); no volume scales them.
   - The photosensitivity limiter judges each volume by what it shows
     (`rendering_pipeline.md` §7.8).
 - **Composite and fallback:** forward rendering writes `lit + emissive` into the
@@ -293,7 +293,7 @@ rides in the **G channel of the specular slot**, which becomes a two-channel
 - **Player on/off switch:** the renderer RETAINS each world/mover material's
   uniform buffer handle alongside its bind group (`GpuMaterial`), plus the
   GPU-free `MaterialUniformPlan` that produced its contents, so
-  `Renderer::set_surface_depth_quality` can rewrite those 32 bytes in place. The
+  `Renderer::set_surface_depth` can rewrite those 32 bytes in place. The
   setting is **off/on** — no middle tier; see `player_options.md` §4. The plan
   stores the material's own per-prefix tuning, unmodified by the switch, and the
   facts taken from the slot that actually loaded (does it carry a height
@@ -388,7 +388,7 @@ slot rather than slots of their own.
 
 ### 4.8 See-Through Textures
 
-Decided, not yet built. A texture's class decides whether the brush wearing it is see-through. A static or mover brush with any see-through side is see-through as a whole. No entity class or editor flag says so: one fact for an author to get right.
+A texture's class decides whether the brush wearing it is see-through. A static brush with any see-through side is see-through as a whole. No entity class or editor flag says so: one fact for an author to get right.
 
 | Class | Declared by | Shots | Sight |
 |---|---|---|---|
@@ -400,8 +400,8 @@ Decided, not yet built. A texture's class decides whether the brush wearing it i
 - **One baked table.** The compiler derives class and rules, and every peer reads them from the level (`build_pipeline.md` §PRL section IDs, id 64). Each triangle's shot rule joins the level content digest, because clients predict from it. Class and `sight` stay out.
 - **Structure.** A see-through brush leaves the BSP tree. It buries no face, seals no portal and holds back no leak, so opaque brushes must seal the space behind it. Its faces are still world faces: charted, lit and streamed.
 - **Light passes.** A see-through brush casts no shadow, baked or dynamic, its opaque-textured sides included, and appears in no baked reflection.
-- **Drawing.** Cutouts cut their holes in the depth pre-pass, so forward shades them under `Equal` and every depth reader sees them. Translucent faces and fluid surfaces share one sorted pass, where the unit in front draws over. Glass takes no probe reflection. Translucent `glass` takes a shallow Surface Depth; opaque `glass` stays flat (§3).
-- **Movers.** Same classes, in a second stride; until then a mover wearing one stays opaque. A see-through mover brush seals no portal. A shot that starts inside a mover brush is struck there only when every side of that brush stops shots.
+- **Drawing.** Cutouts cut their holes in the depth pre-pass, so forward shades them under `Equal` and every depth reader sees them. A far cutout whose relief walls would hide what is behind its holes draws them filled with one shade, so it never shimmers. Translucent faces and fluid surfaces share one sorted pass, where the unit in front draws over. Glass takes no probe reflection. Translucent `glass` takes a shallow Surface Depth; opaque `glass` stays flat (§3).
+- **Movers.** Today a mover wearing one of these textures draws opaque, stops shots and sight, and the build warns. Decided, not yet built: movers take the same classes and the same whole-brush rule. A see-through mover brush seals no portal. A shot that starts inside a mover brush is struck there only when every side of that brush stops shots.
 
 ### 4.9 Skies
 
@@ -540,7 +540,7 @@ Weapon `viewmodel` assets and `mesh.mounts` models resolve through the same cont
 
 **A model material is the sibling bundle beside its base-color PNG.** The siblings are the world's (§4): `_s`, `_n`, `_e`, `_h`, `_p`, `_t`, named `<base-color stem><suffix>.png` in the base-color PNG's own directory. The match is ASCII case-insensitive; two files matching one slot warn and the sorted-first wins. Validation, slot encodings and the bundle address are the world bake's, so the key the loader derives is the key the bake wrote. One key recipe and one sibling lookup serve the compiler, the CLI and the loader; both live in `postretro-level-format`. The glTF's own `normalTexture`, `metallicRoughnessTexture`, `emissiveTexture` and specular extension stay unread: a model enters the closed material vocabulary through sibling files or not at all. A material with no resolvable base-color PNG keys to the all-zero sentinel; an unreadable sibling warns and does the same.
 
-**Glow strength is the glTF material's `extras.emissive`.** It is a number with `materials.toml`'s name, range and warnings (§4.5): `1.0` by default when the bundle has an `_e` map, `0` without one, whatever the value says. Strength stays outside the bundle, so two materials sharing files and differing in strength share a sidecar. A model material's identity includes the bundle key, glow strength and optional `extras.emissiveFlicker` flag. Only boolean `true` animates a positive glow. It varies the emissive contribution with a shared pulse and a smaller UV-dependent ripple before bloom. A projectile light with flicker enabled samples the same pulse on the level clock.
+**Glow strength is the glTF material's `extras.emissive`.** It is a number with `materials.toml`'s name, range and warnings (§4.5): `1.0` by default when the bundle has an `_e` map, `0` without one, whatever the value says. Strength stays outside the bundle, so two materials sharing files and differing in strength share a sidecar. A model material's identity is the bundle key and glow strength. The glTF authors a steady strength alone. Animating it is a script's `glow`, which multiplies this strength per drawn instance (`rendering_pipeline.md` §7.8, Model glow).
 
 **Materials must be metallic-roughness glTF.** The loader reads one thing from a glTF material's textures: which PNG is its base color. The loader rejects any glTF that lists an unsupported extension in `extensionsRequired` — notably `KHR_materials_pbrSpecularGlossiness` (common in Sketchfab exports). Convert spec-gloss materials to metallic-roughness (base color = diffuse) before import.
 
@@ -591,7 +591,7 @@ The renderer owns all GPU-side resources: wgpu buffers, textures, samplers. CPU-
 | Type | Location | Description |
 |------|----------|-------------|
 | `postretro_ui::UiTexture` | `crates/ui/src/ui_texture.rs` (`postretro-ui`) | CPU-side `{ data, width, height }`. RGBA8 decoded from PNG. Used for splash and HUD blits. No wgpu handles. |
-| `LoadedTexture` | `crates/renderer/src/render/loaded_texture.rs` | World- and model-material GPU resources: wgpu handles for diffuse, specular, normal, and emissive slots plus `mip_count`. World and model loading consume every slot the sidecar declares and bind neutral or black placeholders for the rest. A model never reads the surface map's relief or reflection channels. Model textures dedupe by bundle key and model materials by (bundle key, glow strength, flicker). Lives inside the renderer module to preserve the "Renderer owns GPU" invariant. |
+| `LoadedTexture` | `crates/renderer/src/render/loaded_texture.rs` | World- and model-material GPU resources: wgpu handles for diffuse, specular, normal, and emissive slots plus `mip_count`. World and model loading consume every slot the sidecar declares and bind neutral or black placeholders for the rest. A model never reads the surface map's relief or reflection channels. Model textures dedupe by bundle key and model materials by (bundle key, glow strength). Lives inside the renderer module to preserve the "Renderer owns GPU" invariant. |
 
 ### 8.2 Lifecycle
 

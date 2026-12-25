@@ -344,6 +344,7 @@ fn dev_statuses_fixture_behaves_as_declared() {
         demo.world.rig.bind(
             vec![NamedReaction {
                 name: "edge".into(),
+                unnamed: false,
                 descriptor: cure.reaction.descriptor.clone(),
             }],
             &[],

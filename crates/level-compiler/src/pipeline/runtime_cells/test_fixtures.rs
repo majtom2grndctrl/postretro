@@ -39,6 +39,7 @@ pub(super) fn engine(q: [f64; 3]) -> DVec3 {
 /// A fixture map: worldspawn brushes, then entities, in Quake units.
 #[derive(Clone, Default)]
 pub(super) struct MapText {
+    world_keys: Vec<(String, String)>,
     world_brushes: Vec<String>,
     entities: Vec<String>,
 }
@@ -46,6 +47,12 @@ pub(super) struct MapText {
 impl MapText {
     pub(super) fn new() -> Self {
         Self::default()
+    }
+
+    /// A worldspawn key.
+    pub(super) fn world_key(&mut self, key: &str, value: &str) -> &mut Self {
+        self.world_keys.push((key.to_owned(), value.to_owned()));
+        self
     }
 
     /// A worldspawn axis-aligned box brush.
@@ -137,7 +144,12 @@ impl MapText {
     }
 
     pub(super) fn text(&self) -> String {
-        let mut entities = vec![entity("worldspawn", &[], &self.world_brushes)];
+        let world_keys: Vec<(&str, &str)> = self
+            .world_keys
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
+        let mut entities = vec![entity("worldspawn", &world_keys, &self.world_brushes)];
         entities.extend(self.entities.iter().cloned());
         entities.join("\n") + "\n"
     }
@@ -267,7 +279,6 @@ impl Cells {
         let mut texture_names = TextureNamesSection { names: Vec::new() };
         crate::kinematic_geometry::encode_kinematic_geometry_section(
             &self.map_data.kinematic_movers,
-            &self.map_data.kinematic_waypoints,
             &[],
             &self.runtime.portals,
             &mut texture_names,

@@ -22,6 +22,7 @@
 use glam::Vec3;
 
 use crate::body_spacing::{BodySnapshot, agent_body, takes_up_space};
+use crate::collision::MovingBody;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::kinematic_mover::AgentMoverPair;
 #[cfg(any(test, feature = "test-support"))]
@@ -569,7 +570,7 @@ pub fn tick(
     environment: EnvironmentView<'_>,
     dt: f32,
 ) -> AgentTickResult {
-    let collision = collision.combined_collision();
+    let collision = collision.combined_collision(MovingBody::Npc);
     tick_impl(
         registry,
         &collision,
@@ -592,7 +593,7 @@ pub fn tick_with_steps(
     environment: EnvironmentView<'_>,
     dt: f32,
 ) -> AgentTickResult {
-    let collision = collision.combined_collision();
+    let collision = collision.combined_collision(MovingBody::Npc);
     tick_impl(
         registry,
         &collision,
@@ -669,6 +670,7 @@ fn tick_impl(
     environment: EnvironmentView<'_>,
     dt: f32,
 ) -> AgentTickResult {
+    let collision = &collision.for_body(MovingBody::Npc);
     pin_escape::plan_escapes(registry, collision, pins.yields, corpse_yields);
     let gate = pins.gate;
 
@@ -1973,6 +1975,10 @@ fn separation_preserving_goal_progress(steer_velocity: Vec3, separation: Vec3) -
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod blocking_volume_route_tests;
+#[cfg(test)]
+mod blocking_volume_tests;
 #[cfg(test)]
 mod climb_tests;
 #[cfg(test)]

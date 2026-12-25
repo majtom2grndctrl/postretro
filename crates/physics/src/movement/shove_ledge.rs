@@ -7,7 +7,6 @@ use glam::{Quat, Vec2, Vec3};
 
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::{CollisionCapsule, SKIN_DISTANCE};
-use crate::movement::substrate::cast_ray_query;
 use crate::movement::surface_follow::{self, Face};
 use crate::movement::swept::StepParams;
 
@@ -154,7 +153,8 @@ fn floor_carries_on(
             },
         );
 
-    let under = cast_ray_query(collision, from, Vec3::NEG_Y, from.y - leaned_on)
+    let under = collision
+        .cast_ray(from, Vec3::NEG_Y, from.y - leaned_on)
         .filter(|hit| hit.normal.y >= step.cos_walkable);
     let stood_on = under.map_or(leaned_on, |hit| from.y - hit.time_of_impact);
 
@@ -162,11 +162,13 @@ fn floor_carries_on(
     let falls = |up_dot: f32| travel * (1.0 - up_dot * up_dot).max(0.0).sqrt() / up_dot;
     let deepest = step.step_height.max(falls(step.cos_walkable)) + SKIN_DISTANCE;
     let reach = to.y - stood_on + deepest;
-    cast_ray_query(collision, to, Vec3::NEG_Y, reach).is_some_and(|hit| {
-        // Allowed by the floors that are there, not by the steepest a body could
-        // stand on: a level ledge below is a drop.
-        let drop = stood_on - (to.y - hit.time_of_impact);
-        let slope = falls(hit.normal.y.min(stood_up_dot));
-        hit.normal.y >= step.cos_walkable && drop <= step.step_height.max(slope) + SKIN_DISTANCE
-    })
+    collision
+        .cast_ray(to, Vec3::NEG_Y, reach)
+        .is_some_and(|hit| {
+            // Allowed by the floors that are there, not by the steepest a body could
+            // stand on: a level ledge below is a drop.
+            let drop = stood_on - (to.y - hit.time_of_impact);
+            let slope = falls(hit.normal.y.min(stood_up_dot));
+            hit.normal.y >= step.cos_walkable && drop <= step.step_height.max(slope) + SKIN_DISTANCE
+        })
 }

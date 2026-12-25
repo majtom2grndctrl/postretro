@@ -23,8 +23,8 @@ postretro-telemetry.workspace = true
 env_filter = "2"
 thiserror.workspace = true
 rayon.workspace = true
-bvh = { version = "0.12", default-features = false, features = ["std"] }
-nalgebra = { version = "0.34", default-features = false, features = ["std"] }
+bvh = { version = "0.13", default-features = false, features = ["std"] }
+nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 png.workspace = true
 image.workspace = true
 blake3 = "1"
@@ -57,6 +57,7 @@ postretro-foundation.workspace = true
 
 [dev-dependencies]
 postretro-telemetry = { workspace = true, features = ["test-support"] }
+postretro-test-built-binary.workspace = true
 postretro-test-log-capture.workspace = true
 postretro-render-cpu = { workspace = true, features = ["test-support"] }
 # The bake-runtime agreement test packs the runtime material uniform for a

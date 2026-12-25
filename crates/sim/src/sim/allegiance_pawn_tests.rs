@@ -37,6 +37,7 @@ use super::weapon_stage::{
     apply_authorized_weapon_impact_damage, run_local_weapon_command_with_content,
 };
 use crate::collision::CollisionWorld;
+use crate::collision::MovingBody;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::impact_policy::ImpactPolicyRuntime;
 use crate::scripting::builtins::data_archetype::{
@@ -196,7 +197,7 @@ fn teammate_hitscan(
             can_fire: true,
         },
         false,
-        &CombinedCollisionWorld::static_only(&world),
+        &CombinedCollisionWorld::static_only(&world, MovingBody::Nobody),
         EnvironmentView::level_only(0.0),
         &HitZoneStore::new(),
         LiveFriendlyFire::with_empty_overlay(factions),

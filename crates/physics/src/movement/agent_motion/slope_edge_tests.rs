@@ -5,7 +5,7 @@ use glam::{Quat, Vec2, Vec3};
 
 use super::{AgentCapsule, AgentClimb, AgentMotion, SlideResult, collide_and_slide_in_parts};
 use crate::collision::moving::CombinedCollisionWorld;
-use crate::collision::{CollisionWorld, SKIN_DISTANCE};
+use crate::collision::{CollisionWorld, MovingBody, SKIN_DISTANCE};
 use crate::movement::overlap_tests::Geometry;
 use postretro_collision::EnvironmentView;
 use postretro_foundation::{GroundRef, SlopeParams};
@@ -63,7 +63,7 @@ impl Enemy {
             ..AgentMotion::default()
         };
         self.at = collide_and_slide_in_parts(
-            &CombinedCollisionWorld::static_only(world),
+            &CombinedCollisionWorld::static_only(world, MovingBody::Npc),
             &self.capsule(),
             self.at.position,
             self.at.ground,

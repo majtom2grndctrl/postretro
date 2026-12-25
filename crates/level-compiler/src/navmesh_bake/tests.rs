@@ -46,6 +46,7 @@ pub(super) fn geo_from_triangles(triangles: &[[[f32; 3]; 3]]) -> GeometryResult 
             index_count: 3,
         }],
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     }
 }
 
@@ -61,7 +62,7 @@ pub(super) fn floor_quad(x0: f32, z0: f32, x1: f32, z1: f32, y: f32) -> [[[f32; 
 
 /// A downward-facing (-Y normal) quad at height `y` — a ceiling. Reverses
 /// `floor_quad`'s winding so the bake never treats it as walkable.
-fn ceiling_quad(x0: f32, z0: f32, x1: f32, z1: f32, y: f32) -> [[[f32; 3]; 3]; 2] {
+pub(super) fn ceiling_quad(x0: f32, z0: f32, x1: f32, z1: f32, y: f32) -> [[[f32; 3]; 3]; 2] {
     [
         [[x0, y, z0], [x1, y, z0], [x1, y, z1]],
         [[x0, y, z0], [x1, y, z1], [x0, y, z1]],
@@ -72,7 +73,7 @@ fn ceiling_quad(x0: f32, z0: f32, x1: f32, z1: f32, y: f32) -> [[[f32; 3]; 3]; 2
 /// rasterization/region logic is exercised in isolation. `step_height` is
 /// fixed at 0.3 (not the engine default of 0.5) — chosen to suit the
 /// thin-deck and step fixtures in this suite.
-fn no_erode_params() -> NavParams {
+pub(super) fn no_erode_params() -> NavParams {
     NavParams {
         agent_radius: 0.0,
         agent_height: 1.8,
@@ -678,7 +679,7 @@ fn cache_key_changes_with_each_nav_param() {
     let base = no_erode_params();
 
     let key_for = |params: &NavParams| -> String {
-        super::stage::stage_key(&[7; 32], params, &[], &[]).as_filename()
+        super::stage::stage_key(&[7; 32], params, &[], &[], &[]).as_filename()
     };
 
     let base_key = key_for(&base);
@@ -689,7 +690,7 @@ fn cache_key_changes_with_each_nav_param() {
     );
     assert_ne!(
         base_key,
-        super::stage::stage_key(&[8; 32], &base, &[], &[]).as_filename(),
+        super::stage::stage_key(&[8; 32], &base, &[], &[], &[]).as_filename(),
         "another geometry digest misses"
     );
 

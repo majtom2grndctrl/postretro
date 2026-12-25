@@ -8,8 +8,8 @@ pub(crate) mod resource;
 mod state;
 mod switching;
 pub use switching::{
-    WieldableSwitchRequest, advance_wieldable_switch, begin_wieldable_raise,
-    cancel_wieldable_switch, wieldable_switch_request,
+    AcceptedSwitch, EquipDurations, WieldableSwitchRequest, advance_wieldable_switch,
+    begin_wieldable_raise, cancel_wieldable_switch, wieldable_switch_request,
 };
 
 #[cfg(any(test, feature = "test-support"))]
@@ -33,8 +33,8 @@ pub(crate) use state::{finish_lowering, transition_to_idle};
 /// activation cancellation. Re-targeting an existing lower retains its timer.
 pub fn begin_wieldable_lower(
     component: &mut postretro_entities::components::weapon::WeaponComponent,
+    duration_ms: u32,
 ) {
-    let duration_ms = component.lower_ms;
     state::transition_wieldable_state(
         component,
         state::WieldableStateEvent::BeginLower { duration_ms },
@@ -77,6 +77,8 @@ pub(crate) fn cancel_predicted_shell_reload(
 
 #[cfg(test)]
 mod mode_selection_tests;
+#[cfg(test)]
+mod switch_latch_tests;
 #[cfg(test)]
 mod switching_tests;
 #[cfg(test)]
@@ -176,7 +178,7 @@ mod tests {
             registry.set_component(weapon, component).unwrap();
         }
         let mut begin = remote_command(pawn, Some(weapon), 42, 1, true, true);
-        begin.equip.begin_lower_after_machine = true;
+        begin.equip.begin_lower_after_machine = Some(250);
         let events = run_remote_only_tick(registry.clone(), &[begin]);
         assert!(events.authorized_shots.is_empty());
         assert_eq!(events.reload_deliveries.len(), 1);
@@ -187,7 +189,7 @@ mod tests {
         let registry = registry.borrow();
         let component = registry.get_component::<WeaponComponent>(weapon).unwrap();
         assert_eq!(component.state, WieldableState::Lowering);
-        assert_eq!(component.state_remaining_ms, 100);
+        assert_eq!(component.state_remaining_ms, 250);
         assert_eq!(component.magazine, 10);
         assert!(component.reload_press_consumed);
     }
@@ -201,7 +203,7 @@ mod tests {
             .unwrap()
             .clone();
         component.lower_ms = 1;
-        super::begin_wieldable_lower(&mut component);
+        super::begin_wieldable_lower(&mut component, 1);
         for _ in 0..120 {
             let result = tick_weapon_machine(
                 &mut registry,
@@ -376,6 +378,7 @@ mod tests {
                 viewmodel: None,
                 placement: Some(placement),
                 viewmodel_motion: None,
+                glow: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,
@@ -386,6 +389,7 @@ mod tests {
                 default_mode: None,
                 mode_switch_ms: 0,
             }),
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -447,6 +451,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {
                 ammo_type: "bullets.light".to_string(),
@@ -518,6 +523,7 @@ mod tests {
                         &HitZoneStore::new(),
                         0.0,
                         DT,
+                        postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED,
                     );
                     let registry = registry.borrow();
                     if registry
@@ -1957,7 +1963,10 @@ mod tests {
             0,
             &command,
             &postretro_foundation::WeaponPlacementDescriptor::default(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&CollisionWorld::new()),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &CollisionWorld::new(),
+                crate::collision::MovingBody::Nobody,
+            ),
             postretro_collision::EnvironmentView::level_only(0.0),
             &HitZoneStore::new(),
             postretro_entities::LiveFriendlyFire::engine_defaults(),
@@ -2181,7 +2190,10 @@ mod tests {
             0,
             &command,
             &postretro_foundation::WeaponPlacementDescriptor::default(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&wall_world()),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &wall_world(),
+                crate::collision::MovingBody::Nobody,
+            ),
             postretro_collision::EnvironmentView::level_only(0.0),
             &HitZoneStore::new(),
             postretro_entities::LiveFriendlyFire::engine_defaults(),
@@ -2213,7 +2225,10 @@ mod tests {
             0,
             &command,
             &postretro_foundation::WeaponPlacementDescriptor::default(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&CollisionWorld::new()),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &CollisionWorld::new(),
+                crate::collision::MovingBody::Nobody,
+            ),
             postretro_collision::EnvironmentView::level_only(0.0),
             &HitZoneStore::new(),
             postretro_entities::LiveFriendlyFire::engine_defaults(),
@@ -2245,7 +2260,10 @@ mod tests {
             0,
             &command,
             &postretro_foundation::WeaponPlacementDescriptor::default(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&CollisionWorld::new()),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &CollisionWorld::new(),
+                crate::collision::MovingBody::Nobody,
+            ),
             postretro_collision::EnvironmentView::level_only(0.0),
             &HitZoneStore::new(),
             postretro_entities::LiveFriendlyFire::engine_defaults(),
@@ -2638,6 +2656,7 @@ mod tests {
                 Some(&mod_default),
                 &crate::collision::moving::CombinedCollisionWorld::static_only(
                     &CollisionWorld::new(),
+                    crate::collision::MovingBody::Nobody,
                 ),
                 &HitZoneStore::new(),
                 postretro_entities::LiveFriendlyFire::engine_defaults(),
@@ -2747,6 +2766,7 @@ mod tests {
                 placement,
                 &crate::collision::moving::CombinedCollisionWorld::static_only(
                     &CollisionWorld::new(),
+                    crate::collision::MovingBody::Nobody,
                 ),
                 &HitZoneStore::new(),
                 postretro_entities::LiveFriendlyFire::engine_defaults(),

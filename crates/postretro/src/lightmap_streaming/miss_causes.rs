@@ -136,12 +136,12 @@ impl LightmapResidencyController {
     /// resident for the frame that draws it. Outside the baked set counts
     /// every drawn block not mandatory at lead L, resident or not; not
     /// resident counts every drawn block not installed, whatever its class,
-    /// and splits by cause. A frame that draws no cell, or one already
-    /// counted, reports zero.
+    /// and splits by cause. A frame that draws no cell, one already counted,
+    /// or one of a level beside the running one reports zero.
     pub(crate) fn count_visible_misses(&mut self) {
         let (mut outside, mut not_resident) = (0u32, 0u32);
         let mut frame = LightmapMissBuckets::default();
-        if std::mem::take(&mut self.misses_due) {
+        if std::mem::take(&mut self.misses_due) && !self.beside {
             for &block in self.demand.drawn_blocks() {
                 let slot = &self.slots[block as usize];
                 if slot

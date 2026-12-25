@@ -188,9 +188,10 @@ by a debug staged reload, so it cannot vary per level, per material, or from a
 reaction. It selects only the bloom *style*: whether bloom runs at all remains
 controlled by the `POSTRETRO_BLOOM` diagnostic override and the dev-tools
 toggle. None of it is a player option: the reflection and highlight styles are
-the mod's look, and players cannot change them. A capture run loads no
+the mod's look, and players cannot change them. A `--capture` frame loads no
 manifest, so it draws the defaults, pixel-style reflections and highlights,
-unless its scene sets `reflection_style` or `specular_style`.
+unless its scene sets `reflection_style` or `specular_style`. A `--headless`
+run that captures loads the manifest and draws this profile.
 
 ---
 
@@ -208,10 +209,11 @@ levels.
 | `canonicalName` | `string` (optional) | The `.map` classname this archetype matches. Omit it for descriptors that are not directly map-placeable. Built-in classnames (e.g. `billboard_emitter`) take precedence. |
 | `components.emitter` | `ComponentValue` (optional) | Emitter component attached at spawn. Use `smokeEmitter`, `sparkEmitter`, or `emitter()`. |
 | `components.light` | `{ color: [r, g, b], range: number, intensity: number, is_dynamic: boolean }` (optional) | Light component attached at spawn. Descriptor-spawned lights are always treated as dynamic regardless of `is_dynamic`. |
-| `components.mesh` | `MeshDescriptor` (optional) | The entity's model, plus optional socket `attachments`, per-weapon `mounts` and animation states. Unknown keys fail the load. See [Character weapon mounts](#character-weapon-mounts) and [Player locomotion animation states](#player-locomotion-animation-states). |
+| `components.mesh` | `MeshDescriptor` (optional) | The entity's model, plus optional socket `attachments`, per-weapon `mounts`, animation states and a [`glow`](#model-glow). Unknown keys fail the load. See [Character weapon mounts](#character-weapon-mounts) and [Player locomotion animation states](#player-locomotion-animation-states). |
 | `components.equipment` | `EquipmentEntry[]` (optional) | An NPC's weighted equipment sets. See [NPC equipment sets](#npc-equipment-sets). |
 | `components.behavior` | `BehaviorGraphDescriptor` (optional) | Authored enemy behavior statechart — hierarchical activities, motion/action verbs, candidate eligibility, and ordered transition guards. It owns acquisition and stand-down policy. See [`components.behavior`](#componentsbehavior). |
 | `components.movement` | `PlayerMovementDescriptor` or `NpcMovementDescriptor` (optional) | Makes the descriptor a player: see [Player ground movement](#player-ground-movement). Beside `behavior` it takes an enemy's fields instead: see [An enemy's `movement` block](#an-enemys-movement-block). |
+| `components.weaponSpeed` | `{ switch?, reload? }` (optional) | How fast a player or NPC switches and reloads the weapons it carries. See [`components.weaponSpeed`](#componentsweaponspeed). |
 | `components.lifeStates` | life-state descriptor (optional) | Named profiles and an `initial` state. A player descriptor uses [capability profiles](#player-life-states) and can declare `rejoin`. A brain-bearing NPC descriptor uses [body profiles](#npc-life-states). |
 
 **Manifest commit:** returned descriptors validate as a group after
@@ -816,7 +818,9 @@ the activity cannot strand the weapon lowered. A missing explicit event warns;
 a missing default `swap` silently uses the timer. Group switches use timers only.
 Timers advance every game tick, even in dormant AI tiers; clip events wait for
 the next clip advance. With both durations zero and no clip event, the hand swaps
-on the start tick and becomes ready on the next tick.
+on the start tick and becomes ready on the next tick. The NPC's
+[`weaponSpeed.switch`](#componentsweaponspeed) divides both durations, and never
+moves a clip's event.
 
 Switch start cancels the outgoing burst. No wieldable weapon attack is available
 until raising ends; built-in and contact attacks can still fire. Switching takes
@@ -1226,7 +1230,7 @@ Luau passes each name explicitly:
 `Postretro.defineStatus("burning", { damage = 4, type = fire, tickMs = 500 })`.
 
 In TypeScript, don't bind a declaration to a name the SDK already uses, such as
-`fire`, `wait` or `players`. The script fails to load with
+`fire`, `wait`, `players` or `glow`. The script fails to load with
 `redeclaration of 'fire'`. Name the binding something else and pass the name
 explicitly: `export const fireDamage = defineDamageType("fire", { health: 1.25 })`
 declares a type named `fire`.
@@ -1552,10 +1556,11 @@ defineEntity({
 | `splash` | `{ radius, minFraction?, selfDamage?, knockback? }` (optional) | Radial damage at a projectile's impact point. It is currently valid only with `resolution: "projectile"`; hitscan weapons must omit it. |
 | `creditSource` | `string` (optional) | Combat attribution source id for damage caused by this weapon. Must be non-empty ASCII, at most 64 bytes, and use only `A-Z`, `a-z`, `0-9`, `_`, `.`, `:`, or `-`. If omitted, the engine uses the resolved canonical weapon name; if no canonical name is available, it uses a stable engine fallback. |
 | `resource` | `{ kind: "ammo", … }`, `{ kind: "heat", … }`, or `{ kind: "cell", … }` (optional) | What each shot spends. Omit the block for unlimited fire. The three kinds are described below the table. |
+| `lowerMs` | `number` (optional) | Whole milliseconds this weapon takes to leave the hand in a switch, `0..=60000`. Default `150`; `0` swaps at once. A larger value fails load. A baseline: the wielder's [`weaponSpeed.switch`](#componentsweaponspeed) divides it. See [Switching time](#switching-time). |
+| `raiseMs` | `number` (optional) | Whole milliseconds this weapon takes to come up before it can fire. Default `200`; `0` is ready on the next tick. Same range and divisor as `lowerMs`. |
 | `modes`, `defaultMode`, `modeSwitchMs` | attack modes (optional) | The configurations the player switches this weapon between. See [Attack modes](#attack-modes). |
-| `lowerMs` | `number` (optional) | Whole milliseconds this weapon takes to leave the hand in a switch. Default `150`; `0` swaps at once. See [Switching time](#switching-time). |
-| `raiseMs` | `number` (optional) | Whole milliseconds this weapon takes to come up before it can fire. Default `200`; `0` is ready on the next tick. |
 | `viewmodelMotion` | `ViewmodelMotionDescriptor` (optional) | How the first-person weapon moves. See [First-person weapon motion](#first-person-weapon-motion). |
+| `glow` | `WeaponGlow` (optional) | What the weapon's glowing materials do, in the hand and on a character. It can follow heat, a held charge or the cell. See [Model glow](#model-glow). |
 
 ### Weapon activations
 
@@ -2179,8 +2184,14 @@ defaults apply to every wielder, NPCs included; an NPC activity whose clip has a
 `swap` event [swaps on that event](#availability-and-explicit-switching)
 instead. For an instant switch, set both to `0` on both weapons.
 
+Those numbers are baselines. A wielder's
+[`weaponSpeed.switch`](#componentsweaponspeed) divides them, so a stat can speed
+up or slow down every switch that player or NPC makes.
+
 Picking a third weapon while one is lowering changes where the switch ends, not
-how long the lower takes. In co-op the host's durations apply to everyone.
+how long the lower takes. In co-op every client uses the host's `lowerMs` and
+`raiseMs`, divided by the [switch speed](#componentsweaponspeed) the host last
+sent it.
 
 ### First-person weapon motion
 
@@ -2276,7 +2287,7 @@ rotation turns the weapon about its own origin.
   the way down. If a `lowered` pose leaves the weapon in view, the player sees
   the swap.
 - **`lowered: false` removes only the motion.** Fire is still blocked for
-  `lowerMs` and `raiseMs`. For an instant switch, set the durations to 0.
+  the switch's lower and raise times. For an instant switch, set the durations to 0.
 - **Automatic fire does not stack without limit.** Kicks from repeated shots
   add up to at most one and a half times a single one on each axis.
 - **Climbs.** The weapon lowers only when `movement.vault.allowFire` is false. A
@@ -2309,7 +2320,7 @@ Heat and cell weapons have no reserve and never reload. The reload button does n
 - `type` is the reserve pool this weapon draws from. It follows the same identifier rules as `creditSource`.
 - `magazine`, `costPerShot` and `reloadMs` accept `1..=4,294,967,295`. `reserve` accepts `0..=4,294,967,295`.
 - `costPerShot` defaults to `1`, `reloadMs` to `1000`, and `reloadStyle` to `"magazine"`.
-- With `"magazine"`, `reloadMs` times the whole reload. With `"perShell"`, it times one shell.
+- With `"magazine"`, `reloadMs` times the whole reload. With `"perShell"`, it times one shell. It is a baseline: the wielder's [`weaponSpeed.reload`](#componentsweaponspeed) divides it.
 - A pull the magazine cannot pay for dry-fires.
 
 **Heat** — `{ kind: "heat", heatPerShot, overheatAt, coolPerSecond, coolDelayMs?, overheatBehavior? }`
@@ -2344,6 +2355,11 @@ current state reaches peers again. A `health`-bearing weapon therefore keeps its
 previous damage; dropping it is not a heal. Ordinary scripted damage or despawn
 still applies to explicitly addressed held items. Use tags deliberately if a
 script should reach inventory items rather than world targets.
+
+A dropped item lands on the floor about a metre in front of the player, never
+past a wall, a closed door or a
+[`blocking_volume`](level_design.md#invisible-walls-blocking-volumes) that stops
+players. With no clear spot there it stays in hand.
 
 
 ### Projectile weapons
@@ -2411,7 +2427,7 @@ weapon: {
 
 `splash` is a peer of `projectile`, not projectile travel tuning. The current
 engine applies it only when a projectile contacts world geometry (level
-geometry, or a mover such as a door where it stands) or a damageable entity. A hitscan descriptor containing `splash` is rejected at
+geometry that stops shots, or a mover such as a door where it stands) or a damageable entity. A hitscan descriptor containing `splash` is rejected at
 load; omit the block to keep ordinary no-splash hitscan behavior.
 
 The projectile contact point is the blast center. Every live damageable volume
@@ -2420,7 +2436,9 @@ intersecting `radius` is considered once. Damage uses the weapon's effective
 `damage * minFraction` at the radius edge, measured to the nearest point on each
 target's damageable volume. World geometry blocks the blast, movers included
 where they stand; other entities do not. A rocket a door closes on detonates
-at once, and its blast reaches only the side it came from.
+at once, and its blast reaches only the side it came from. A projectile and its
+blast pass a fence and stop at glass, unless the texture's `shots` rule says
+otherwise (see [Fences, Grates and Glass](level_design.md#fences-grates-and-glass)).
 
 | Splash field | Type | Default | Validation and behavior |
 |--------------|------|---------|-------------------------|
@@ -2441,7 +2459,8 @@ glTF body, `{ kind: "model", model: "models/rocket.gltf" }`. Sprite paths
 are relative to the mod's `textures/` directory; model paths are relative to
 the mod content root. Both must be non-empty portable forward-slash paths with
 no parent traversal. Sprite bodies additionally accept `size`, `opacity`,
-`rotation`, and `tint`; all have sensible defaults.
+`rotation`, and `tint`; all have sensible defaults. A model body accepts a
+[`glow`](#model-glow).
 
 Sprite bodies also accept these presentation-only controls:
 
@@ -2465,6 +2484,7 @@ It is cosmetic, casts no entity shadows, and never changes collision or damage.
 | `intensity` | `number` | Finite brightness multiplier `>= 0`. |
 | `falloffRange` | `number` | Finite attenuation distance in metres, `> 0`. |
 | `falloffModel` | `FalloffKind` (optional) | Distance attenuation model (`"Linear"`, `"InverseDistance"`, `"InverseSquared"`); omit for the `"Linear"` default. |
+| `followGlow` | `boolean` (optional) | Scales `intensity` by the strength the body's `glow` shows. Defaults to `false`. Needs a `model` body that declares a `glow`. See [A projectile's light](#a-projectiles-light). |
 
 `visual.impactLight` is an optional stationary point light spawned on a real
 projectile contact. It fades locally and is cosmetic; a flight that simply
@@ -2499,9 +2519,8 @@ the flight visible but never decide whether a projectile contacts a target or
 applies damage.
 
 The authored `reloadMs` is the duration of one reload step: the whole reload
-under `"magazine"`, or one shell under `"perShell"`. Runtime systems read it
-through the weapon's effective-stat seam, so future stat modifiers can adjust
-reload timing without reading raw descriptor data.
+under `"magazine"`, or one shell under `"perShell"`. It is a baseline, which the
+wielder's [`weaponSpeed.reload`](#componentsweaponspeed) divides.
 
 Weapon reload outcomes can fire the reaction event names `reload_started`,
 `reload_shell_loaded`, `reload_completed`, `reload_cancelled`,
@@ -2536,7 +2555,7 @@ splash: {
 
 The same keys work in Luau tables. Push points outward from the impact center,
 with the same upward blend. It uses the blast's radius, target-volume distance,
-and the same occlusion as splash damage: level geometry and movers block it. Its own `minFraction` sets the linear speed falloff
+and the same occlusion as splash damage: movers and level geometry that stops shots block it. Its own `minFraction` sets the linear speed falloff
 at the blast edge, independently of damage falloff; it defaults to `0` and must
 be finite in `0..=1`. `selfScale` multiplies only the owner's received impulse,
 defaults to `1`, and must be finite in `0..=10`. Set it to `0` to disable self push
@@ -2588,6 +2607,391 @@ Movement addresses fire only for the local player pawn. A state change emits
 the old state's exit address before the new state's entry address, so a
 `slide_ended` reaction always precedes the next state's entry reaction. The
 `landed` and `jumped` addresses retain their normal movement-tick ordering.
+
+---
+
+## Model glow
+
+A model glows where its `_e` map is painted, at the strength its glTF material
+sets (see "Glow strength" in [`docs/level_design.md`](level_design.md)). That
+glow is steady. Declare a `glow` to pulse it, flicker it, recolor it, or make a
+weapon's glow show its heat, charge or cell.
+
+```typescript
+import { defineEntity, glow } from "postretro";
+
+defineEntity({
+  canonicalName: "sentry",
+  components: {
+    mesh: {
+      model: "models/sentry/sentry.gltf",
+      glow: glow.pulse({ min: 0.4, max: 1, periodMs: 2000 }),
+      defaultState: "idle",
+      animations: {
+        idle: { clip: "Idle" },
+        // While this state plays, its glow replaces the mesh's.
+        alert: { clip: "Alert", glow: glow.steady({ strength: 1.5, color: [1, 0.2, 0.1] }) },
+      },
+    },
+  },
+});
+```
+
+```luau
+local sentryGlow = glow.pulse({ min = 0.4, max = 1, periodMs = 2000 })
+```
+
+| Builder | Options | What the glow does |
+|---|---|---|
+| `glow.steady` | `strength`, `color?` | Holds one strength. |
+| `glow.pulse` | `min`, `max`, `periodMs`, `color?` | Swells smoothly between the two, looping. |
+| `glow.flicker` | `min`, `max`, `rate`, `color?` | Stutters irregularly between the two. `rate` is runs of the pattern per second. |
+| `glow.curve` | `strength` (a list), `periodMs`, `playCount?`, `color?` | Runs through your own values, blending between neighbours. It loops, or plays `playCount` times and holds the last value. |
+| `glow.byHeat` | `cold`, `hot`, and `overheated?` or `visualHeat` | Weapon only. Blends from `cold` to `hot` as heat rises. |
+| `glow.byCharge` | `idle` (a level, or any other weapon glow), `full` | Weapon only. Blends as the player holds a charged shot. |
+| `glow.byCell` | `empty`, `full` | Weapon only. Blends as the cell drains and refills. |
+
+| Field | Range | Notes |
+|---|---|---|
+| `strength` of `steady`, or of a `cold`, `hot`, `idle`, `full` or `empty` level | finite, at least `0` | |
+| `min`, `max` | finite, at least `0` | A `min` above `max` is swapped with it. |
+| `periodMs`, `rate` | finite, above `0` | |
+| `strength` list of `curve` | at least one value, each finite and at least `0` | The values span the period from first to last. Repeat the first value last for a seamless loop. |
+| `playCount` | whole number, at least `1` | Leave it out to loop. |
+| `heatPerShot`, `hotAt`, `coolPerSecond` of `visualHeat` | finite, above `0` | |
+| `coolDelayMs` of `visualHeat` | finite, at least `0` | Defaults to `0`. |
+| `easing` of `visualHeat` | `"linear"`, `"easeIn"`, `"easeOut"` or `"easeInOut"` | Defaults to `"linear"`. |
+| `color` | three channels, each in `[0, 1]` | Defaults to white. |
+
+A key that a builder, a level or `visualHeat` does not list fails the load.
+
+- **Strength multiplies the material's own.** `1` is the glow as the model
+  authored it, `0` is dark, and `2` is twice as bright. The result is capped at 64.
+- **`color` tints.** It is linear `[r, g, b]` with each channel in `[0, 1]`, and
+  it multiplies the `_e` map's color. It defaults to white, which changes
+  nothing. To tint freely, paint the map white or gray.
+- **One glow covers the whole model.** Every glowing material on it scales
+  together.
+- **Copies drift apart.** Two entities with the same looping glow run out of
+  step. A glow on an animation state starts from the beginning each time the
+  state starts. It carries on when a looping state only changes direction, as
+  from `run` to `run_left`, if both share the glow.
+- **A finite weapon glow replays.** A `playCount` glow on a weapon runs from
+  when that copy of the weapon appears, so drawing the weapon again replays it.
+- **The model needs an `_e` map.** Without one there is nothing to light, and
+  the log names the model.
+
+### Where a glow goes
+
+| Field | Applies to |
+|---|---|
+| `components.mesh.glow` | Any entity's model |
+| `glow` on a state in `components.mesh.animations` | The same model, while that state plays |
+| `components.weapon.glow` | The weapon in first person, and on whoever carries it |
+| `glow` on a projectile's `model` body | The projectile in flight |
+
+A weapon lying in the world shows its `mesh.glow`, or its `weapon.glow` at rest
+if the mesh has none. Attachments that are not weapons, and worn gear, take no
+glow. A `_left`, `_right` or `_backward` state without its own `glow` takes
+its base state's.
+
+**Hot reload.** `weapon.glow` applies at once. `mesh.glow` and a state's `glow`
+apply at the next level load. A projectile body's `glow` and `followGlow` apply
+from the next shot, or at the next level load when the same save changes the
+projectile's model or trail.
+
+### Glow that follows a weapon
+
+```typescript
+import { activation, defineEntity, glow } from "postretro";
+
+defineEntity({
+  canonicalName: "coil_rifle",
+  components: {
+    weapon: {
+      damage: 9,
+      range: 60,
+      primary: { trigger: "hold", recoveryMs: 90, steps: [activation.shot()] },
+      resolution: "hitscan",
+      resource: { kind: "heat", heatPerShot: 6, overheatAt: 100, coolPerSecond: 40 },
+      glow: glow.byHeat({
+        cold: { strength: 0.2, color: [1, 0.3, 0.1] },
+        hot: { strength: 1.5, color: [1, 0.9, 0.7] },
+        overheated: glow.pulse({ min: 0.5, max: 1.5, periodMs: 1000 }),
+      }),
+    },
+  },
+});
+```
+
+`overheated` takes any of the first four builders and plays while the weapon is
+locked out. It starts at its beginning when the weapon overheats, without the
+offset that sets other looping copies out of step. Leave it out and the glow
+blends back down as the weapon cools.
+
+A weapon without a `heat` resource, such as one that spends ammo, can still glow
+hotter as it fires. Give the glow a `visualHeat`:
+
+```typescript
+glow: glow.byHeat({
+  cold: { strength: 0.1 },
+  hot: { strength: 1.2 },
+  visualHeat: { heatPerShot: 10, hotAt: 100, coolPerSecond: 50, coolDelayMs: 300 },
+}),
+```
+
+```luau
+glow = glow.byHeat({
+  cold = { strength = 0.1 },
+  hot = { strength = 1.2 },
+  visualHeat = { heatPerShot = 10, hotAt = 100, coolPerSecond = 50, coolDelayMs = 300 },
+}),
+```
+
+- **Each shot adds `heatPerShot`.** The glow reaches `hot` at `hotAt`, and heat
+  stops there. A burst counts every shot. A shot of many pellets counts once. A
+  dry fire counts nothing.
+- **Heat falls by `coolPerSecond`** once `coolDelayMs` has passed since the last
+  shot, in hand or put away. If the delay is shorter than the time between shots,
+  the glow dips between them.
+- **`easing` shapes the blend.** With `"easeOut"` the first shots add the most
+  brightness; with `"easeIn"` the last do. Cooling follows the same curve back, so
+  an `"easeOut"` glow stays bright at first, then drops quickly.
+- **It is only for show.** It never overheats the weapon or stops a shot, and
+  scripts and the HUD cannot read it. The load fails if it sits beside
+  `overheated`, or on a weapon that has a `heat` resource.
+
+A charge can build on another glow. Give `byCharge` a built glow as its `idle`,
+and the weapon shows that glow until the player holds a shot:
+
+```typescript
+glow: glow.byCharge({
+  idle: glow.byHeat({
+    cold: { strength: 0 },
+    hot: { strength: 0.7 },
+    visualHeat: { heatPerShot: 12.5, hotAt: 100, coolPerSecond: 67, coolDelayMs: 250 },
+  }),
+  full: { strength: 1 },
+}),
+```
+
+```luau
+glow = glow.byCharge({
+  idle = glow.byHeat({
+    cold = { strength = 0 },
+    hot = { strength = 0.7 },
+    visualHeat = { heatPerShot = 12.5, hotAt = 100, coolPerSecond = 67, coolDelayMs = 250 },
+  }),
+  full = { strength = 1 },
+}),
+```
+
+- **`idle` takes any weapon glow but `byCharge`.** Every rule of that glow still
+  applies, and its load errors name `idle`.
+- **It keeps running under the charge.** A hot weapon starts its charge hot, but
+  goes on cooling as the shot is held, so a slow charge can dim before it climbs
+  to `full`. When the shot leaves, the weapon shows `idle` again, warmed by that
+  shot.
+
+`byHeat` needs a `heat` resource or a `visualHeat`, `byCell` needs a `cell`
+resource, and `byCharge` needs a charge on the weapon or one of its modes.
+Without it, the load fails and names the field.
+
+**Co-op.** Glow is presentation: each machine uses its own content's, and
+players whose glow differs can still play together. A client sees its own
+weapon's heat, charge and cell. Weapons other characters carry show their
+resting level there: `cold`, `idle` or `full`. The host sees them all live. For
+a moment after a client draws a weapon, before the host's values arrive, its heat
+or cell glow stays where that client last saw it.
+
+Visual heat is the exception: every machine warms it from the shots it sees, so
+it shows on other characters' weapons too. A player who joins late sees each one
+cold until its next shot. A client cannot tell which weapon an NPC fired, so it
+always sees `cold` on one with a weapon built into its body, or with several
+weapons and no `equipment`.
+
+### A projectile's light
+
+Set `followGlow: true` on a projectile's `light` to make nearby surfaces
+brighten and dim with its body:
+
+```typescript
+visual: {
+  body: {
+    kind: "model",
+    model: "models/projectiles/rocket/model.gltf",
+    glow: glow.pulse({ min: 0.4, max: 1, periodMs: 1000 }),
+  },
+  light: { color: [1, 0.5, 0.2], intensity: 3, falloffRange: 6, followGlow: true },
+},
+```
+
+The light's `intensity` is scaled by the glow's strength; its color stays its
+own. It needs a `model` body that declares a `glow`.
+
+### Flashing and the photosensitivity limiter
+
+The engine limits every declared glow, unless the player turns that off. A glow
+flashes at most three times in any second, and its shown brightness takes at
+least a quarter of a second to go from dark to full. A faster glow loses most of
+its swing.
+
+- A slow pulse passes exactly as written. Start at a period of one second or
+  more, and longer on a material with a high `emissive`.
+- Appearing counts as a flash. A red or orange pulse on a bright material can
+  look duller for about its first second, then plays as written.
+- `glow.flicker` dips several times in each run. On a bright material, a swing
+  from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and
+  the instant jump where the pattern restarts can be softened at any `rate`.
+- For a warning, change `color` or use a slow, deep pulse, not a strobe.
+
+---
+
+## `components.weaponSpeed`
+
+Attach a `weaponSpeed` block to a player or NPC descriptor to change how fast
+that character handles weapons. Its entries are multipliers on the durations
+every weapon authors, so one perk or level-up reaches the whole loadout. The
+speed belongs to the wielder: a weapon that is dropped and picked up takes its
+new wielder's speed.
+
+```typescript
+import { defineEntity, defineMod, defineStore, read } from "postretro";
+
+export const skills = defineStore({
+  quickHands: { type: "number", default: 0, range: [0, 1], perOwner: true, persist: true, network: "ownerPrivate" },
+  quickReload: { type: "number", default: 0, range: [0, 1], perOwner: true, persist: true, network: "ownerPrivate" },
+});
+
+export const player = defineEntity({
+  canonicalName: "player",
+  components: {
+    /* movement, health, … */
+    weaponSpeed: {
+      switch: read(skills.quickHands).plus(1), // 1 to 2: up to twice as fast
+      reload: read(skills.quickReload).plus(1),
+    },
+  },
+});
+
+// A plain number. With `reload` omitted, reloads keep their authored time.
+export const veteran = defineEntity({
+  canonicalName: "veteran",
+  components: { /* behavior, equipment, … */ weaponSpeed: { switch: 1.25 } },
+});
+
+export default defineMod({ /* … */ stores: [skills], entities: [player, veteran] });
+```
+
+```lua
+local Postretro = require("postretro")
+local read = Postretro.read
+
+local skills = Postretro.defineStore("skills", {
+  quickHands = { type = "number", default = 0, range = { 0, 1 }, perOwner = true, persist = true, network = "ownerPrivate" },
+  quickReload = { type = "number", default = 0, range = { 0, 1 }, perOwner = true, persist = true, network = "ownerPrivate" },
+})
+
+local player = Postretro.defineEntity({
+  canonicalName = "player",
+  components = {
+    --[[ movement, health, … ]]
+    weaponSpeed = {
+      switch = read(skills.quickHands):plus(1),
+      reload = read(skills.quickReload):plus(1),
+    },
+  },
+})
+
+local veteran = Postretro.defineEntity({
+  canonicalName = "veteran",
+  components = {
+    --[[ behavior, equipment, … ]]
+    weaponSpeed = { switch = 1.25 },
+  },
+})
+
+return Postretro.defineMod({
+  --[[ … ]]
+  stores = { skills },
+  entities = { player, veteran },
+})
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `switch` | number or Number expression (optional) | [0.1, 10], default 1. Scales `lowerMs` and `raiseMs`. |
+| `reload` | number or Number expression (optional) | [0.1, 10], default 1. Scales `reloadMs`. |
+
+Raise a per-owner slot with [`addSlot`](#addslot):
+`on.player.addSlot(skills.quickHands, 0.25)` takes a player who had none from 1
+to 1.25. The slots above are persisted, so each needs a durable identity: run
+`bin/postretro mint-identity <mod>` and ship the updated `identity.json`.
+
+**Composition.** A duration is the weapon's number divided by the speed, to the
+nearest whole millisecond. At 1.25, a 1500 ms reload takes 1200 ms; at 0.5, a
+250 ms raise takes 500 ms. A `lowerMs` or `raiseMs` of 0 stays 0 at any speed.
+Any other duration is at least 1 ms, and a lower or raise is at most 60000 ms.
+To combine several bonuses, write one expression over all of them.
+
+**Expressions** follow the rules of
+[layer parameters](#attaching-layers-to-health). An entry may read:
+
+- any global number or boolean slot;
+- the entity's own state: `state("haste")`;
+- on the player's descriptor (one with `movement`), that player's per-owner
+  slots.
+
+`state(name)` has no `.plus`, so do arithmetic on it with the builders:
+`switch: runtime.add(state("haste"), 1)`. A field nothing has written reads 0,
+so a bare `state("haste")` runs at 0.1, the slowest speed, until something
+writes it.
+
+A slot needs no `network` to drive a speed. Only the host evaluates, so a slot
+that stays on the host works for every player.
+
+**What fails load.** Each message names the descriptor and the entry:
+
+- a number outside [0.1, 10], or a value that is neither a number nor an
+  expression;
+- an expression that produces a boolean;
+- a per-owner read on an NPC, a read of an engine `player.*` slot or of a
+  defense layer, a `byPlayer` read, or a name no store declares;
+- a key other than `switch` or `reload`;
+- a block on a descriptor with neither `movement` nor `behavior`, such as a
+  weapon's.
+
+An expression's result outside [0.1, 10] clamps instead.
+
+**Faults.** When an expression faults (a missing value, non-finite arithmetic),
+the wielder keeps its last good speed, or 1 if it never had one. The log warns
+once per descriptor and entry.
+
+**When a speed applies.**
+
+- The host evaluates each expression at the start of every tick, and at once on
+  spawn, respawn and hot reload. A slot written later in a tick counts from the
+  next one.
+- The next switch or reload takes the new speed. One already under way keeps
+  its timing, and a switch keeps the raise it had when it was pressed.
+- Each shell of a `"perShell"` reload is its own action, so the next shell takes
+  the new speed.
+- **Co-op.** A client learns its new switch speed from the host, about one
+  network trip after it changes, and switches at the old one until then. A
+  `switch` that keeps changing, such as a buff that fades, reaches the client
+  at most four times a second, ending on its last value. The host times that
+  player's switch by the durations the client used, so the two agree on when it
+  ends. The host runs every reload.
+
+**NPCs.** An NPC never reloads, so its `reload` entry does nothing and warns
+once at load. `switch` divides an NPC's timers only: a lower that a clip's
+`swap` event ends waits for that event whatever the speed (see
+[Availability and explicit switching](#availability-and-explicit-switching)).
+The raise after it is still divided.
+
+**What it does not cover.** Fire rate, melee attacks, and `modeSwitchMs` keep
+their authored times. Changing [attack mode](#attack-modes) holds the weapon's
+next shot, so it belongs with fire rate rather than with `switch`.
 
 ---
 
@@ -3231,7 +3635,7 @@ an action or no action. A nested offense graph has its own active activity path.
 | `"patrol"` | Steer through the graph-wide anchor-relative route, advancing its persistent cursor in `"loop"` or `"pingPong"` order. |
 | `"hold"` | Stand still by **clearing** the navigation destination. |
 | `"freeze"` | Touch neither destination nor steering — the agent keeps whatever it had. Terminal presentation. |
-| `"strafe"` | Circle the target at combat-slot distance in one direction as a continuous orbit, aiming one 45° ring step ahead of the enemy's current bearing and re-aiming every tick. It turns back when the next slot is blocked, taken or out of sight. Takes no parameters. |
+| `"strafe"` | Circle the target at combat-slot distance in one direction as a continuous orbit, aiming one 45° ring step ahead of the enemy's current bearing and re-aiming every tick. It turns back when the next slot is blocked, taken, out of sight or behind glass. Takes no parameters. |
 | `"reposition"` | Move to a combat slot at least one slot spacing (the gap between neighboring slots) from the one held on entry, then hold. It never backs straight off, and holds when no slot qualifies. |
 | `"leap"` | On entry, pick a landing spot the attack's `standoffDistance` short of where the target stands, then travel there to land at the activity's clip moment, and stand. Only on an activity whose own `action` names an attack with `at`; see [Combos and leaps](#combos-and-leaps). |
 
@@ -3374,8 +3778,8 @@ is `action = { attack = jab, at = "hit" }`, and the exit
 reads `brain.animationDone`.
 
 - **One chance per entry.** The attack fires on the tick the activity's clip
-  reaches the event. Every usual gate applies on that tick: range, sight,
-  facing, cooldown and the attack turn. A gate that fails is a miss, and nothing
+  reaches the event. Every usual gate applies on that tick: range, sight, a
+  shot not held (see `attacksHeldInActivity`), facing, cooldown and the attack turn. A gate that fails is a miss, and nothing
   fires later in that entry. Leaving before the moment fires nothing. A stance release's `repeat` gives one chance per pass.
 - **The clip is the animation the activity plays.** Activities that share an
   animation state share its clip, so a second activity entered partway through
@@ -3445,7 +3849,7 @@ exception is `brain.targetDistance`, which keeps its `1e9` sentinel.
 | `brain` property | `read` name | Type | Meaning |
 |------------------|-------------|------|---------|
 | `brain.hasTarget` | `@brain.hasTarget` | `boolean` | Whether the enemy has a selected target this tick. |
-| `brain.targetVisible` | `@brain.targetVisible` | `boolean` | Engine's shared, debounced line-of-sight verdict for the selected target. Level geometry and movers block it where they stand, so a closed door hides the target. `false` with no target; independent of range, cooldown, and facing. It is the eye's verdict, which perception and the engine fire gate share; the fire gate also tests the gun's near path, so it can read `true` while every shot is held (see `attacksHeldInActivity`). |
+| `brain.targetVisible` | `@brain.targetVisible` | `boolean` | Engine's shared, debounced line-of-sight verdict for the selected target. Movers block it where they stand, so a closed door hides the target. Level geometry blocks it unless its texture passes sight, as [fences and glass](level_design.md#fences-grates-and-glass) do by default. `false` with no target; independent of range, cooldown, and facing. It is the eye's verdict, which perception and the engine fire gate share; the fire gate also tests the gun's near path and whether the sightline passes shots, so it can read `true` through glass while every attack is held (see `attacksHeldInActivity`). |
 | `brain.targetDistance` | `@brain.targetDistance` | `number` | Distance to the selected target in metres — or the `1e9` no-target sentinel. **Read the trap below before using it.** |
 | `brain.timeInActivityMs` | `@brain.timeInActivityMs` | `number` | Milliseconds since the activity whose transition rows are being evaluated was entered. Scope-relative in nested graphs; resets on entry. A stance's pose counts as one activity, so it keeps running from rest to hold and back. |
 | `brain.attackCooldownMs` | `@brain.attackCooldownMs` | `number` | Milliseconds left on the active named attack cooldown; `0` when no action is active or the entry has elapsed. |
@@ -3460,7 +3864,7 @@ exception is `brain.targetDistance`, which keeps its `1e9` sentinel.
 | `brain.targetHostile` | `@brain.targetHostile` | `boolean` | Whether the selected target is hostile; `false` with no target. Use this durable authored fact to stand down a retained target that turns friendly. |
 | `brain.targetReachable` | `@brain.targetReachable` | `boolean` | Cached verdict from the gated, ground-aware route query (`nav::find_path_from`) for the selected target; `false` with no target or on maps without a navmesh. The route is by this enemy's own [`slopes`](#an-enemys-movement-block), so two enemies can read different answers for one target. It answers for walking the navmesh, so it says nothing of a shot, a jump or a fall that would reach the target. It reads door state: `false` while a door docked at a waypoint cuts the only route, `true` again once the door leaves. See [Doors and `targetReachable`](#doors-and-targetreachable). |
 | `brain.attacksFiredInActivity` | `@brain.attacksFiredInActivity` | `number` | Successful action fires since the activity whose rows are being evaluated was entered. Scope-relative. A fire becomes visible to guards on the next tick. |
-| `brain.attacksHeldInActivity` | `@brain.attacksHeldInActivity` | `number` | Shots the gun's near-path test held since the activity whose rows are being evaluated was entered: a clip moment that whiffed on a blocked near path, a burst shot skipped on one, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). Scope-relative; visible to guards on the next tick. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance count nothing. Host-only. |
+| `brain.attacksHeldInActivity` | `@brain.attacksHeldInActivity` | `number` | Attacks held since the activity whose rows are being evaluated was entered, for either of two reasons: something blocks the gun's near path, or, at any distance and for a contact strike too, the sightline crosses a surface that passes sight and stops shots, such as glass. It counts a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a landed contact strike ends that attack's hold. Scope-relative; visible to guards on the next tick. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only. |
 | `brain.timeSinceDamageMs` | `@brain.timeSinceDamageMs` | `number` | Milliseconds since this enemy last took damage. A never-hit brain reads the `1e9` no-memory sentinel; a landed hit resets it to `0`, then later AI ticks age it back to that sentinel. |
 | `brain.timeSinceTargetVisible` | `@brain.timeSinceTargetVisible` | `number` | Milliseconds since the selected target was last visible. A never-seen brain reads the `1e9` no-memory sentinel; a visible target resets it to `0`, then later AI ticks age it back to that sentinel. |
 | `brain.distanceToLastKnown` | `@brain.distanceToLastKnown` | `number` | XZ distance in metres to the remembered last-known target position, or the `1e9` no-memory sentinel. A bare `gt`/`ge` is true with no memory, so pair an investigate-distance guard with recent sight, or with both recent damage and `damageSourceKnown`. |
@@ -3908,6 +4312,8 @@ release whiffs, firing nothing that entry, when at its moment:
   closed the gap by its moment. A tell that follows a new target checks no
   range, so it can carry on against a far one and whiff;
 - **the target is out of sight,** or the enemy is not facing it;
+- **the attack is held:** cover stands at the gun, or glass stands between the
+  enemy and a target it sees (see `brain.attacksHeldInActivity`);
 - **a moving release changed direction before its moment.** A moving enemy
   plays its directional state (`run_left`, `run_backward`) and restarts its
   clip on each change. A moment the clip has not reached within one pass of
@@ -4658,6 +5064,16 @@ A body of no shape above, such as a misspelled key (`{ sequnce: [...] }`) or an
 empty TypeScript object `{}`, does not raise. The level load skips that one
 reaction with a warning, and the script's other reactions install.
 
+### Named and unnamed reactions
+
+`defineReaction(name, body)` names a reaction. `defineReaction(body)` leaves it unnamed: use that when only the handle it returns refers to it.
+
+- **Named reactions that share a name all run** when that name fires, and the level load warns.
+- **Unnamed reactions with the same body are one reaction.** Each time it fires it runs once, however many times you define or return it: in a loop or not, in the level script or the mod manifest. Nothing warns. Two with different bodies are two reactions.
+- To have two reactions with the same body both run, name them.
+- A state crossing or an NPC event runs every entry of its `fire` list, so a list that repeats a handle runs it once per entry. List it once.
+- The same body in TypeScript and in Luau makes two unnamed reactions. Name a reaction that scripts in both languages must agree on.
+
 ### System steps
 
 A system reaction (`playSound`, `flashScreen`, `updateState`, `setGhostAudio`,
@@ -4744,7 +5160,7 @@ A `wait` changes when a step happens, never who sees or hears it.
 
 A script reaches an entity in one of three ways, chosen by whether the set can change while the level runs:
 
-- **Map members** — entities placed in the map: movers, triggers, teleporters, level seams, ghost links, lights, fog volumes, emissive volumes, emitters, spawners, projectile traps, attack pools. The set is fixed when the level loads, so `getMapEntities` hands you an array to inspect, sort and address one by one.
+- **Map members** — entities placed in the map: movers, triggers, teleporters, level seams, ghost links, lights, fog volumes, emissive volumes, emitters, spawners, projectile traps, attack pools. The set is fixed when the level loads, so `getMapEntities` hands you an array to inspect, sort and address one by one. To take only those inside one map group, such as one copy of a trap, ask [getMapGroups](#getmapgroups) for that map group first.
 - **Groups** — NPCs and players, which come and go. `npcs()` and `players()` are opaque handles the engine resolves each time a command takes effect, so an NPC a spawner releases mid-level is included.
 - **Subject tokens** — the entity an event is about: `on.activators` and `on.trigger` inside a trigger-event reaction, `on.activators` and `on.teleporter` inside a teleport-event reaction, `on.activators` and `on.seam` inside a seam `arrive` reaction.
 
@@ -4812,6 +5228,86 @@ Postretro.getMapEntities("light", { tag = "hallway_wave" })
 - Call it in a level's data script, during module evaluation or in `setupLevel`. In a mod start script it raises an error naming the call, because no level exists yet.
 - An unknown kind is an error. NPCs and players are not members; use `npcs()` and `players()`.
 - Member methods return step arrays. List them in an array body or a `sequence` as they are; nested arrays flatten, so no spread is needed (see [Reaction bodies](#reaction-bodies)).
+
+### getMapGroups
+
+`getMapGroups(name)` returns every **map group** with that name: each group you made in TrenchBroom and named so, in map order, groups inside other groups included. A map group is always called that here, because "group" on its own means `npcs()` and `players()`.
+
+Each one is a `MapGroupHandle` with an `id` and its own `getMapEntities(kind, filter?)`. That takes what the global [getMapEntities](#getmapentities) takes, and returns only the members inside that map group, at any depth. It never reaches outside it.
+
+Use it to wire copies. Here any number of map groups named `dart_trap` each hold a pressure plate, its launchers and a warning lamp. One loop wires them all, and a copy you add later needs no change to the script:
+
+```typescript
+import { defineReaction, getMapGroups } from "postretro";
+
+export function setupLevel() {
+  const traps = getMapGroups("dart_trap").map((trap) => {
+    const plates = trap.getMapEntities("trigger", { tag: "plate" });
+    const launchers = trap.getMapEntities("trap", { tag: "launcher" });
+    const lamps = trap.getMapEntities("light", { tag: "warning" });
+    const spring = defineReaction([
+      lamps.map((lamp) => lamp.fade({ from: 0, to: 1, periodMs: 800 })),
+      launchers.map((launcher) => launcher.fire()),
+    ]);
+    return { spring, steps: plates.map((plate) => plate.on("enter", [spring])) };
+  });
+  return {
+    reactions: traps.map((t) => t.spring),
+    triggerEvents: traps.flatMap((t) => t.steps),
+  };
+}
+```
+
+```lua
+local Postretro = require("postretro")
+
+function setupLevel(_ctx)
+  local reactions, triggerEvents = {}, {}
+  for _, trap in ipairs(Postretro.getMapGroups("dart_trap")) do
+    local steps = {}
+    for _, lamp in ipairs(trap:getMapEntities("light", { tag = "warning" })) do
+      table.insert(steps, lamp:fade({ from = 0, to = 1, periodMs = 800 }))
+    end
+    for _, launcher in ipairs(trap:getMapEntities("trap", { tag = "launcher" })) do
+      table.insert(steps, launcher:fire())
+    end
+    local spring = Postretro.defineReaction(steps) -- nested tables flatten
+    table.insert(reactions, spring)
+    for _, plate in ipairs(trap:getMapEntities("trigger", { tag = "plate" })) do
+      table.insert(triggerEvents, plate:on("enter", { spring }))
+    end
+  end
+  return { reactions = reactions, triggerEvents = triggerEvents }
+end
+```
+
+- **The name** is the one the group has in TrenchBroom. `Unnamed`, TrenchBroom's name for a new group, counts as no name, so `getMapGroups("Unnamed")` finds nothing. A placed prefab is found by the prefab's own name: `getMapGroups("dart_trap")` finds a group named `prefab:dart_trap@a1b2c3d4e`, whatever its version.
+- **A map group that holds nothing scripts reach is not returned,** such as one with only brushes, waypoints, props, enemies, player starts, bake-only lights or lights buried in solid.
+- **Fog, emissive volumes and emitters read as empty while the map builds.** The build runs the script to learn which lights it animates, and does not know these three kinds yet. Choose lights by something else: a group picked because it holds fog is skipped at build, and its baked light does not animate in the level.
+- **No match returns an empty array,** and `prl-build` warns with the name. The warning says whether no map group has the name, or one has it but holds nothing scripts reach. Renaming a group in TrenchBroom breaks a script that uses its old name, so look for this warning.
+- **Call it where you call `getMapEntities`:** in a level's data script, during module evaluation or in `setupLevel`. In a mod start script it raises an error.
+- **Lights a prop carries are not in the result.** Put a map light beside a lit prop, in the same map group.
+
+For what else keeps a copy to its own parts, see [Copying a Group](level_design.md#copying-a-group).
+
+**A reaction all the copies share.** `spring` above differs from copy to copy, because its steps name that copy's lamp and launchers. A reaction in the loop that names no member is the same in every copy. Left [unnamed](#named-and-unnamed-reactions), it counts as one reaction, so a sound defined alone in the loop plays once for each press, not once for each copy. Give it a name and every copy's runs on each press.
+
+If a shared reaction waits, bind it straight to each copy's trigger, and return it in `reactions` with the others:
+
+```typescript
+// wait is from "postretro", playSound from "postretro/ui".
+const alarm = defineReaction([wait(800), playSound("sfx/test_tone")]);
+// One wait for each plate: two plates pressed close together both sound.
+plates.map((plate) => plate.on("enter", [spring, alarm]));
+```
+
+```lua
+-- UI is require("postretro/ui").
+local alarm = Postretro.defineReaction({ Postretro.wait(800), UI.playSound("sfx/test_tone") })
+table.insert(triggerEvents, plate:on("enter", { spring, alarm }))
+```
+
+Do not reach it with `fire(alarm)` from each copy's `spring`. A wait reached through `fire` runs for one press at a time, so what follows it is dropped for a second plate pressed during the first one's wait.
 
 ### npcs and players
 
@@ -5648,6 +6144,11 @@ player and NPC tables. Brain-bearing NPCs use the following profiles.
 | `{}` | Living. Shots stop and damage applies. AI and steering pause at zero HP. |
 | `{ body: "down" }` | Quiescent at any HP. Shots, splash and crush can damage it. |
 | `{ body: "corpse" }` | Quiescent at any HP. Shots pass, and splash and crush can damage it. |
+
+A [`blocking_volume`](level_design.md#invisible-walls-blocking-volumes) that
+stops NPCs holds a down body and lets a corpse fall through. Give an NPC that
+gets up again a `down` state: one that rises from a corpse state inside a volume
+is stuck there.
 
 Down bodies and corpses ride movers without blocking them. A corpse profile
 can use `shots: "stop"` to stop hitscan, pellets and projectiles, and
@@ -7613,11 +8114,17 @@ text some `padding`, or its last letter can be cut off.
   engine before named-reaction dispatch. `id` is required (activation resolves
   the focused node id back to `onPress`).
 - **`slider`** — `{ kind: "slider", id, label, bind, min, max, step, capturesNav?, focusNeighbors? }`.
-  Focusable. `capturesNav` is an **array** of nav wire names (e.g.
-  `["nav.left", "nav.right"]`, not a bool) the slider claims first refusal on:
-  a captured directional nav steps the bound value by `step` within `[min, max]`
-  and emits a `setState` write to the bound slot (applied on the next frame).
-  `bind` is `{ slot, tween? }`.
+  Focusable. Pressing the track with the left mouse button sets the value there,
+  and dragging keeps adjusting it until release. For keyboard and gamepad, list
+  the nav names the slider takes in `capturesNav`, an **array** (e.g.
+  `["nav.left", "nav.right"]`, not a bool): right and up step the value up, left
+  and down step it down, and focus stays on the slider. Without it, only a mouse
+  can change the value. Every device lands on the same values: `min` plus whole
+  steps, and always `max` at the end of the track. With `step: 0`, the mouse sets
+  any value in the range and nav changes nothing. Each change is written to the
+  bound slot as `setState` would write it (applied on the next frame). `bind` is
+  `{ slot, tween? }`. A slider bound to a local cell displays it, but input
+  cannot change it.
 - **`bar`** — `{ kind: "bar", bind, max, fill, background, id?, styleRanges? }`.
   Passive (not focusable). Renders a `background` quad with a `fill` quad whose
   width is `value/max` clamped to `[0, 1]`. On a bar, `styleRanges` recolors the
@@ -7660,8 +8167,8 @@ engine-owned but writable slot, or any mod-declared writable slot, is a valid
 target when it has global cardinality. Per-owner slots require an owner-addressed
 write and reject `updateState`. The value is coerced to the slot's declared type (number / boolean /
 string / number array) with the same range/enum validation a script store write
-applies. This is the path a `slider`'s nav-capture step takes to publish its new
-value.
+applies. This is the path a `slider` takes to publish its new value, whether nav
+stepped it or the mouse dragged it.
 
 ```typescript
 import { defineMod, defineReaction, defineStore, updateState } from "postretro";
@@ -7915,7 +8422,7 @@ resolved value, live during play whether or not a menu is open:
 | `accessibility.reduceMotionFollowsSystem` | boolean | True while reduce motion follows the OS. |
 | `accessibility.screenShakeScale` | number, 0–1 | Screen-shake scale. |
 | `accessibility.viewFeelScale` | number, 0–1 | View-feel (bob, tilt, sway, impulses, camera pose, ledge focus, and the first-person weapon's look lag, kicks and idle drift) scale. |
-| `accessibility.flashLimiter` | boolean | Photosensitivity flash limiter. Limits `screen.flash` and `screen.vignette`. |
+| `accessibility.flashLimiter` | boolean | Photosensitivity flash limiter. Limits `screen.flash`, `screen.vignette` and declared [model glow](#model-glow). |
 | `accessibility.masterVolume`, `sfxVolume`, `musicVolume`, `uiVolume` | number, 0–1 | Volumes. |
 | `accessibility.monoAudio` | boolean | Mono audio. |
 | `accessibility.holdTimingScale` | number, 1–3 | Multiplier on tap and hold thresholds. Lengthens them, never shortens. |
@@ -8094,6 +8601,9 @@ Text({ content: "NEW", fontWeight: 650 });
   cannot restyle a number written into a widget.
 - **`fontStyle`** — `"normal"` or `"italic"`. Absent means normal.
 
+Text that is not inside a filled container also draws a shadow. See
+*Text shadows* below.
+
 If the family has no file for the weight and style asked for, the engine draws
 the nearest one it has and logs a warning. *Registering trees, theme, and fonts*
 below says which.
@@ -8213,8 +8723,8 @@ export default defineMod({
 - **`theme`** — per-token overrides merged over the engine default: only the
   tokens you name change; everything else keeps its default. Unknown tokens
   referenced by a widget degrade visibly (unknown color → magenta, unknown font →
-  `primary`, unknown font weight → `regular`, unknown spacing → 0) with a
-  warning each time the tree is built, never a crash.
+  `primary`, unknown font weight → `regular`, unknown text shadow → `default`,
+  unknown spacing → 0) with a warning each time the tree is built, never a crash.
 - **`fonts`** — family name → its TTF/OTF files, with paths relative to the mod
   root. A theme `font` token then names the family. See *Font files* below.
 
@@ -8328,6 +8838,69 @@ Image({ asset: "hud/portrait", width: 64, height: 64, label: "Portrait" }); // e
 Give `width` alone or `height` alone and the other follows the image's aspect
 ratio; give both for an exact box. Sizes must be positive numbers.
 
+### Text shadows (`textShadow`)
+
+Text that is not inside a filled container draws with a dark outline and a soft
+shadow, so it stays readable over any scene. You write nothing to get this. It
+applies to `Text`, to `Button`, `Slider` and `Glyph` labels, and to text in
+presentation templates. A container counts as filled when it, or any container
+around it in the same tree, has a `fill`. Text inside one draws plain.
+
+`textShadow` changes the look for a whole theme or for one widget:
+
+```typescript
+const theme = defineTheme({
+  color: { panel: { default: [0.02, 0.03, 0.04, 0.92] } },
+  textShadow: {
+    default: { color: [0, 0, 0, 0.9], outline: 1, blur: 4, strength: 1.6 }, // the engine's values
+    hud: {
+      alert: { color: [0.2, 0, 0, 1], outline: 2, blur: 6, offset: [0, 2] }, // groups nest
+    },
+  },
+});
+const { color, textShadow } = getDesignTokens(theme);
+
+Text({ content: "OPEN SEATS 2" });                                  // not in a filled container: `default`
+VStack({ fill: color.panel.default }, [Text({ content: "AMMO" })]); // on a fill: none
+Text({ content: "LOW AMMO", textShadow: textShadow.hud.alert });    // a token, on a fill or not
+Text({ content: "NEW", textShadow: { color: [0, 0, 0, 1], outline: 1 } }); // outline only
+Text({ content: "watermark", textShadow: "none" });                 // no shadow
+```
+
+| Field | Range | When left out | What it does |
+|---|---|---|---|
+| `color` | `[r, g, b, a]` | required | Colors the outline and the blur. In a widget's own shadow it also takes a color token. |
+| `outline` | 0 to 8 | 0 | Width of the crisp edge around each letter. |
+| `blur` | 0 to 32 | 0 | How far the soft shadow spreads, as in CSS. At 0 its edge is hard. |
+| `offset` | −32 to 32 on each axis | `[0, 0]` | Moves the blur right and down. The outline stays put. |
+| `strength` | 0 to 4 | 1 | Darkens the blur. Thin letters blur to a faint shadow, so small text often wants more than 1. At 0 only the outline draws. |
+
+`outline`, `blur` and `offset` are in layout pixels and scale with the UI. The
+SDK refuses a value outside its range.
+
+- **Put long passages on a filled container.** A mission log or a page of story
+  reads better on a tinted `VStack` than as shadowed letters over the scene, and
+  the fill gives it a shape on screen.
+- **Keep wide blurs for short text.** The GPU draws every letter's shadow on
+  every frame, and a wide blur covers far more of the screen than its letter. At
+  4K on a GTX 1660 SUPER, 1,000 letters cost about 0.2 ms a frame in the default
+  style, and 3.3 ms at the widest outline and blur.
+- **Only a container's `fill` counts as a fill.** Text drawn over a `Panel`, an
+  `Image` or the tree's `background` keeps its shadow. So does text in a
+  container with a `border` and no `fill`, or a `fill` whose alpha is zero. Use
+  `"none"` where the art behind the text already makes it readable.
+- **Prefer tokens.** A theme cannot restyle a shadow written into a widget.
+- Two names are refused in a theme: a shadow called `none` at the top of
+  `textShadow`, and a shadow or group called `color` at any depth.
+- Each letter casts its own shadow. Where the outlines of two letters overlap, a
+  color with an alpha below 1 draws darker, which shows on wide outlines. Give
+  those an alpha of 1.
+- A shadow takes no room in the layout, and a scroll area cuts it at its edge.
+  When text fades, its shadow fades with it. A shadow cannot be bound to a value
+  or tweened.
+- On a `Glyph`, `textShadow` applies when the glyph draws as a text label, not
+  as art.
+
 ### Framed panels (`border`)
 
 `Panel`, `VStack` and `HStack` take a `border`: one image cut into nine regions,
@@ -8375,9 +8948,17 @@ VStack(
 
 ### Loading screens
 
-While a level loads, the engine shows a UI tree: the load's level name, a
-progress bar, whatever art you like. A loading screen is an ordinary tree you
-register in `uiTrees`; the manifest says which ones to show.
+While a level loads, the engine shows a UI tree: the load's level name, whatever
+art you like, a progress bar if you want your players to see one. A loading
+screen is an ordinary tree you register in `uiTrees`; the manifest says which
+ones to show.
+
+You do not need a bar to see how a load is going while you build your game. The
+SDK's authoring engine, which `bin/postretro run` starts, draws a thin progress
+bar of its own along the bottom of the window, over every loading screen, yours
+included. A player payload's engine never draws it, so your players see only
+what your loading screen draws. The example below includes a bar for players;
+leave the `Bar` out if you do not want one.
 
 ```typescript
 import { Bar, Image, Text, Tree, VStack, bindState, defineUiTree, getGameState } from "postretro/ui";
@@ -8418,7 +8999,7 @@ export default defineMod({
 1. the map's catalog entry `loadingTree`, if it names any registered tree;
 2. otherwise the mod-wide `loading.tree`;
 3. otherwise the tree registered as `loadingScreen` — the engine's fallback (the
-   PostRetro logo over a bar), or your own tree if you register one under that
+   PostRetro logo), or your own tree if you register one under that
    name.
 
 `tree` and `loadingTree` take one tree name or an array. With an array, each load
@@ -8722,7 +9303,7 @@ repository (`content/dev/scripts/tabs-demo.ts`, not in the SDK bundle).
 ```typescript
 Button({ id: "save", label: "Save", onPress: "save", disabled: true });
 Slider({ id: "vol", labelledBy: "volumeTitle", bind: options.master,
-         min: 0, max: 1, step: 0.05 });
+         min: 0, max: 1, step: 0.05, capturesNav: ["nav.left", "nav.right"] });
 ```
 
 ### Image alt vs. decorative

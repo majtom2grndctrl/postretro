@@ -859,8 +859,11 @@ pub(super) fn attach_projectile_visual_components(
                 },
             );
         }
-        ProjectileBodyVisual::Model { model } => {
-            let _ = registry.set_component(id, MeshComponent::stateless(model.clone()));
+        ProjectileBodyVisual::Model { model, glow } => {
+            let _ = registry.set_component(
+                id,
+                MeshComponent::stateless(model.clone()).with_glow(glow.clone()),
+            );
         }
     }
     if let Some(trail) = projectile.visual.trail.as_ref() {
@@ -970,6 +973,7 @@ mod tests {
         let mut descriptor = descriptor();
         descriptor.visual.body = ProjectileBodyVisual::Model {
             model: "models/projectiles/rocket.gltf".to_string(),
+            glow: None,
         };
         descriptor
     }
@@ -1025,6 +1029,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                glow: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,
@@ -1035,6 +1040,7 @@ mod tests {
                 default_mode: None,
                 mode_switch_ms: 0,
             }),
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -2323,7 +2329,7 @@ mod tests {
             intensity: 2.5,
             falloff_range: 6.0,
             falloff_model: postretro_foundation::FalloffKind::InverseSquared,
-            flicker: false,
+            follow_glow: false,
         });
         projectile.visual.impact_light = Some(ProjectileImpactLight {
             color: [0.55, 0.85, 1.0],

@@ -21,6 +21,7 @@ use super::route::{LightmapCompletion, LightmapReadResult};
 use super::source::{BlockSummary, LightmapBlockSource};
 use crate::streaming::cell_demand::LEAD_UNITS_PER_METRE;
 use crate::streaming::cluster_hints::ClusterHints;
+use crate::streaming::load::LoadRank;
 use crate::streaming::read_gate_test_fixture::ReadGate;
 use crate::streaming::request::{ReadRequest, StreamResource};
 use crate::streaming::shared_drain::SharedDrain;
@@ -163,7 +164,7 @@ impl TestBlockSource {
     }
 
     /// The completion the decode pool would deliver for `request`: the
-    /// pair read and decoded, charged at its decoded size.
+    /// pair read and decoded, its route charge aside.
     pub(crate) fn completion(&self, request: ReadRequest) -> LightmapCompletion {
         let lightmap = pattern(&request.ranges.get(0));
         let shadowmask = (request.ranges.len() > 1).then(|| pattern(&request.ranges.get(1)));
@@ -172,7 +173,7 @@ impl TestBlockSource {
             .expect("a test pair splits");
         LightmapCompletion {
             request,
-            charged_bytes: self.decoded_pair_bytes(request.key),
+            held: crate::streaming::held_bytes::HeldBytes::default(),
             result: LightmapReadResult::Decoded(payload),
         }
     }
@@ -451,9 +452,13 @@ impl Rig {
             controller.update(frame);
         }
         drain.begin();
-        controller.offer_ready(drain, settling).unwrap();
+        controller
+            .offer_ready(&mut drain.offers(LoadRank::Running), settling)
+            .unwrap();
         drain.admit().unwrap();
-        let batch = controller.finish_drain(drain, settling).unwrap();
+        let batch = controller
+            .finish_drain(drain.share(LoadRank::Running), settling)
+            .unwrap();
         controller
             .take_requests(&mut |request| {
                 requests.push(request);

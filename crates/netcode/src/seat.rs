@@ -947,6 +947,12 @@ impl SeatTable {
         for seat in self.pawn_bindings.keys().copied().collect::<Vec<_>>() {
             self.set_pawn_binding(registry, seat, None);
         }
+        self.clear_placements();
+    }
+
+    /// Forget every level-scoped placement: the level went, or the host
+    /// cancelled its load after reserving starts on it.
+    pub fn clear_placements(&mut self) {
         self.placement_assignments.clear();
         self.level_spawn_placements.clear();
         self.overflow_cursor = 0;
@@ -957,10 +963,7 @@ impl SeatTable {
     /// names a spawn of the old set, so the level-scoped placements reset as
     /// at a level unload. Live pawns stay where they stand.
     pub fn reset_placements_for_spawn_set(&mut self) {
-        self.placement_assignments.clear();
-        self.level_spawn_placements.clear();
-        self.overflow_cursor = 0;
-        self.overflow_warned.clear();
+        self.clear_placements();
         self.roster_dirty = true;
     }
 
@@ -1209,6 +1212,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,

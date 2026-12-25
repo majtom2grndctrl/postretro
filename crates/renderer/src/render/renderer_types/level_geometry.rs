@@ -166,6 +166,9 @@ pub struct LevelGeometry<'a> {
     /// at install so per-frame sample gating names cells by id.
     pub cells: &'a [postretro_level_loader::CellData],
     pub texture_materials: &'a [postretro_render_data::material::TextureMaterial],
+    /// Id 64: each texture's see-through class and rules, parallel to the
+    /// texture names. A texture past its end is opaque.
+    pub texture_surfaces: &'a [postretro_level_format::surface_class::TextureSurface],
 }
 
 impl LevelGeometry<'_> {

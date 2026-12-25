@@ -25,7 +25,8 @@ use postretro_foundation::{
 use postretro_test_log_capture::LogCapture;
 
 use super::defense_layers::{VISITED, recharge_defense_layers};
-use super::defense_parameters::{DefenseParameters, EVALUATIONS};
+use super::defense_parameters::DefenseParameters;
+use super::entity_expressions::EVALUATIONS;
 
 pub(crate) fn slot(value: f32, per_owner: bool) -> SlotRecord {
     SlotRecord::new(SlotSchema {
@@ -166,6 +167,7 @@ pub(crate) fn session(descriptors: Vec<(&str, bool, HealthDescriptor)>) -> Scrip
                 npc_movement: None,
                 movement: player.then(crate::sim::teleport_tick_tests::trigger_movement_descriptor),
                 weapon: None,
+                weapon_speed: None,
                 touchable: None,
                 mesh: None,
                 health: Some(health),

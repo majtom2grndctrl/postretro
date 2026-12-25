@@ -1,9 +1,22 @@
 // Always-on counters of streamed lightmap pool work, read by diagnostics.
 // See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency; Streaming frame bounds)
 
+use std::time::Duration;
+
 use postretro_render_cpu::lightmap_pool::{DrainStep, PerPool};
 
 use super::drain_phases::LightmapDrainPhase;
+
+/// What one drain landed and asked of the GPU, and its budgeted steps' time:
+/// what the frame's streaming ledger counts it by.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct LightmapDrainWork {
+    pub(crate) landed: bool,
+    pub(crate) budgeted: Duration,
+    pub(crate) repack_copies: usize,
+    /// Layers copied into, and zeroed in, each pool's next generation.
+    pub(crate) growth_layers: PerPool<u32>,
+}
 
 /// Cumulative and last-drain figures of the renderer's streamed lightmap and
 /// mask pools. Plain values: callers never see a pool slot or a GPU handle.

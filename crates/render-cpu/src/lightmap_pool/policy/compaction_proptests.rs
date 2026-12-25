@@ -228,7 +228,7 @@ fn run(history: &History, tally: &Tally, arrival: Arrival) {
                 ready: batch,
                 waiters: &[],
                 cut: &[],
-                settling: false,
+                bounds: DrainBounds::Play,
             });
             let plan = model.plan();
             add(&tally.drains, 1);

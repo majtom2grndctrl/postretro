@@ -2,26 +2,33 @@
 // See: context/lib/build_pipeline.md §Navigation bake
 
 use glam::Vec3;
+use postretro_level_format::blocking_volumes::BlockingVolumeRecord;
 use postretro_level_format::navmesh::{NAVMESH_VERSION, NavMeshSection, NavRegion};
 
 use crate::geometry::GeometryResult;
-use crate::map_data::{MapKinematicMover, MapKinematicWaypoint, NavParams};
+use crate::map_data::{BrushVolume, MapKinematicMover, NavParams};
 
+mod blocking_volumes;
 mod erosion;
 mod faces;
+mod floor_profile;
+mod hull_solid;
 mod join;
 mod mover_footprint;
 mod mover_gates;
 mod mover_links;
-mod mover_poses;
+pub(crate) mod mover_poses;
 mod portals;
+mod see_through;
 mod slope;
 mod stage;
 mod walk_grid;
 
+pub use see_through::see_through_hulls;
 pub use stage::{NavMeshCache, bake_or_load_navmesh};
 
 use erosion::erode;
+use hull_solid::Hull;
 use mover_footprint::MoverFootprints;
 use mover_poses::nav_poses;
 use portals::extract_portals;
@@ -35,10 +42,10 @@ use walk_grid::{FloorSpan, WalkGrid, rasterize};
 ///
 /// 6: the key folds the pre-atlas geometry's digest, not its postcard bytes.
 /// 7: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
-/// 8: regions record their slope (section version 4), and cells join along a
-///    ramp's own rise.
-/// 9: a merged span's floor is the surface an agent stands on, and headroom ends
-///    at the underside of what is overhead.
+/// 8: each mover folds its own path, not the map's waypoint table.
+/// 9: regions record their slope (section version 4), and cells join along a
+///    ramp's own rise. A merged span's floor is the surface an agent stands on,
+///    and headroom ends at the underside of what is overhead.
 pub const NAVMESH_STAGE_VERSION: u32 = 9;
 
 /// Tolerance on every `step_height` comparison. A floor delta exactly equal to
@@ -49,16 +56,20 @@ pub const NAVMESH_STAGE_VERSION: u32 = 9;
 /// edge at exactly `step_height` always yields a portal.
 const STEP_EPS: f32 = 1.0e-4;
 
-/// Bake a navmesh with no movers: [`bake_navmesh_with_movers`] with empty mover
-/// inputs. The `prl-build` pipeline always passes its movers, so this is library
-/// surface, for bake contract tests in other crates.
+/// Bake a navmesh with no movers, blocking volumes or see-through brushes:
+/// [`bake_navmesh_with_movers`] with those inputs empty. The `prl-build`
+/// pipeline always passes the map's, so this is library surface, for bake
+/// contract tests in other crates.
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn bake_navmesh(geo: &GeometryResult, params: &NavParams) -> Option<NavMeshSection> {
-    bake_navmesh_with_movers(geo, params, &[], &[])
+    bake_navmesh_with_movers(geo, params, &[], &[], &[])
 }
 
 /// Bake a navmesh from the extracted geometry's triangles plus the resolved
-/// nav parameters, with mover gates and links for `movers` along `waypoints`.
+/// nav parameters, with mover gates and links for `movers`.
+///
+/// Two kinds of brush are solid and bury no geometry: those of `volumes` that
+/// stop NPCs (the rest change nothing), and the static ones in `see_through`.
 /// Returns `None` when no walkable region survives (then the caller emits no
 /// section and the build still succeeds).
 ///
@@ -69,15 +80,19 @@ pub fn bake_navmesh_with_movers(
     geo: &GeometryResult,
     params: &NavParams,
     movers: &[MapKinematicMover],
-    waypoints: &[MapKinematicWaypoint],
+    volumes: &[BlockingVolumeRecord],
+    see_through: &[&BrushVolume],
 ) -> Option<NavMeshSection> {
     let triangles = collect_triangles(geo);
     if triangles.is_empty() {
         return None;
     }
 
-    let grid = erode(rasterize(&triangles, params)?, params);
-    let poses = nav_poses(movers, waypoints, params);
+    let mut hulls: Vec<Hull> = blocking_volumes::npc_hulls(volumes).collect();
+    let volume_hulls = hulls.len();
+    hulls.extend(see_through::solid_hulls(see_through));
+    let grid = erode(rasterize(&triangles, &hulls, params)?, params);
+    let poses = nav_poses(movers, params);
     let footprints = MoverFootprints::of_poses(&grid, &poses, params);
     let regions = decompose_regions(&grid, &footprints);
     if regions.is_empty() {
@@ -85,7 +100,9 @@ pub fn bake_navmesh_with_movers(
     }
     let portals = extract_portals(&grid, &regions, params);
     let gates = mover_gates::bake_gates(&grid, &regions, &portals, &poses, params);
-    let links = mover_links::bake_links(&grid, &regions, &poses, &triangles, params);
+    // A see-through brush is among the triangles, which a link tests as walls.
+    let volume_hulls = &hulls[..volume_hulls];
+    let links = mover_links::bake_links(&grid, &regions, &poses, &triangles, volume_hulls, params);
 
     log::info!(
         "[Compiler] NavMesh: {} regions, {} portals ({}x{} grid @ {} m)",
@@ -312,7 +329,11 @@ fn region_ref_height(region: &NavRegion) -> f32 {
 }
 
 #[cfg(test)]
+mod blocking_volume_tests;
+#[cfg(test)]
 mod mover_tests;
+#[cfg(test)]
+mod see_through_tests;
 #[cfg(test)]
 mod slope_tests;
 #[cfg(test)]

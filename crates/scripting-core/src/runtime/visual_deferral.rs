@@ -127,7 +127,7 @@ fn projectile_presentation_asset_paths(
         crate::data_descriptors::ProjectileBodyVisual::Sprite { sprite, .. } => {
             format!("sprite:{sprite}")
         }
-        crate::data_descriptors::ProjectileBodyVisual::Model { model } => {
+        crate::data_descriptors::ProjectileBodyVisual::Model { model, .. } => {
             format!("model:{model}")
         }
     };

@@ -1078,6 +1078,7 @@ fn closet_reveal_enter_edge_dispatches_door_and_enemy_release_reactions() {
         vec![
             NamedReaction {
                 name: "closet.openDoor".into(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "moverStart".into(),
                     target: None,
@@ -1089,6 +1090,7 @@ fn closet_reveal_enter_edge_dispatches_door_and_enemy_release_reactions() {
             },
             NamedReaction {
                 name: "closet.releaseCloset".into(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "updateNpcState".into(),
                     target: None,
@@ -1222,6 +1224,7 @@ fn spawn_from_spawner_trigger_event_materializes_runtime_enemies() {
     data.populate_level_with_trigger_events(
         vec![NamedReaction {
             name: "ambush.spawn".into(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "spawnFromSpawner".into(),
                 target: None,

@@ -17,7 +17,7 @@ use crate::streaming::request::{
     ReadIdentity, ReadRanges, ReadRequest, ReadTier, StreamResource, probe_of_read_key,
     probe_read_key,
 };
-use crate::streaming::shared_drain::SharedDrain;
+use crate::streaming::shared_drain::{LoadOffers, LoadShare};
 
 /// Failed reads of one record before it is never requested again this
 /// session: a record that fails three times is corrupt, not unlucky. Its
@@ -148,22 +148,20 @@ impl ProbeReads {
     /// Takes one completion: a read record whose probe is still a target and
     /// not planned becomes ready; anything else frees its permit. A
     /// completion from another session, or for a record not in flight, is
-    /// dropped. Returns its charged bytes for the caller to release.
+    /// dropped.
     pub(crate) fn admit(
         &mut self,
         completion: ProbeCompletion,
         controller: &ProbeResidencyController,
-    ) -> u64 {
+    ) {
         let ProbeCompletion {
-            request,
-            result,
-            charged_bytes,
+            request, result, ..
         } = completion;
         let key = request.key;
         if request.identity != self.identity
             || self.phase.get(key as usize) != Some(&Phase::InFlight)
         {
-            return charged_bytes;
+            return;
         }
         let (probe, _) = probe_of_read_key(key);
         let class = class_of_key(key);
@@ -195,14 +193,18 @@ impl ProbeReads {
                 self.release(key);
             }
         }
-        charged_bytes
     }
 
     /// Offers each ready record still targeted to the drain at its live rank;
     /// one no longer targeted, or already planned, is dropped now. A cut
     /// record is never offered: it was charged once, in the drain that took
-    /// it. One whose probe left the targets is dropped now too.
-    pub(crate) fn offer(&mut self, controller: &ProbeResidencyController, drain: &mut SharedDrain) {
+    /// it. One whose probe left the targets is dropped now too. Without a
+    /// `drain` nothing is offered: a ready record waits.
+    pub(crate) fn offer(
+        &mut self,
+        controller: &ProbeResidencyController,
+        mut drain: Option<&mut LoadOffers<'_>>,
+    ) {
         let mut index = 0;
         while index < self.cut.len() {
             let record = &self.cut[index];
@@ -223,15 +225,17 @@ impl ProbeReads {
                 .filter(|_| !controller.is_planned(class, probe))
             {
                 Some(target) => {
-                    drain.offer(DrainItem {
-                        rank: DrainRank::reflection_probe(
-                            target.drain_class,
-                            target.priority,
-                            target.lead,
-                            record.key,
-                        ),
-                        bytes: record.bytes(),
-                    });
+                    if let Some(drain) = &mut drain {
+                        drain.offer(DrainItem {
+                            rank: DrainRank::reflection_probe(
+                                target.drain_class,
+                                target.priority,
+                                target.lead,
+                                record.key,
+                            ),
+                            bytes: record.bytes(),
+                        });
+                    }
                     index += 1;
                 }
                 None => {
@@ -245,7 +249,7 @@ impl ProbeReads {
     /// The ready records `drain` admitted, per class, in admission order.
     /// Each keeps its permit until the caller says what became of it: exactly
     /// one [`Self::release_placed`] each.
-    pub(crate) fn take_admitted(&mut self, drain: &SharedDrain) -> Vec<ReadyRecord> {
+    pub(crate) fn take_admitted(&mut self, drain: LoadShare<'_>) -> Vec<ReadyRecord> {
         let mut taken = Vec::new();
         for key in drain.admitted_keys(StreamResource::ReflectionProbe) {
             if let Some(at) = (0..self.ready.len()).find(|&at| self.ready[at].key == key) {
@@ -289,12 +293,6 @@ impl ProbeReads {
         let count = count.min(self.placed);
         self.placed -= count;
         self.permits -= count;
-    }
-
-    /// Frees every taken record's permit: the level's streaming stops, and
-    /// nothing out lands.
-    pub(crate) fn release_all_placed(&mut self) {
-        self.release_placed(self.placed);
     }
 
     /// Submits every read the permits allow: the mandatory tier of both
@@ -344,25 +342,6 @@ impl ProbeReads {
             }
         }
         Ok(())
-    }
-
-    /// Every read in flight returns to absent, its permit freed: the issuer
-    /// it went to is retiring, and the read is made again on the next one.
-    pub(crate) fn cancel_in_flight(&mut self) {
-        for key in 0..self.phase.len() as u32 {
-            if self.phase[key as usize] == Phase::InFlight {
-                self.release(key);
-            }
-        }
-    }
-
-    /// Drops every ready and cut record, freeing its permit and bytes.
-    pub(crate) fn release_ready(&mut self) {
-        let ready = std::mem::take(&mut self.ready);
-        let cut = std::mem::take(&mut self.cut);
-        for record in ready.into_iter().chain(cut) {
-            self.release(record.key);
-        }
     }
 
     /// Whether `class`'s record of `probe` is in flight or ready (tests).

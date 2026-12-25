@@ -4,9 +4,7 @@
 use glam::{Vec2, Vec3};
 use parry3d::shape::Capsule;
 
-use crate::collision::moving::{
-    CombinedCastHit, CombinedCollisionWorld, cast_capsule_combined_parry, cast_ray_combined_parry,
-};
+use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::{CollisionCapsule, SKIN_DISTANCE, STEP_UP_LIFT_MARGIN};
 use crate::movement::SubstrateResult;
 use crate::movement::grade::WallClimb;
@@ -222,7 +220,7 @@ pub(super) fn integrate_collision(
         if max_toi * max_toi < SLIDE_REMAINING_EPSILON_SQ {
             break;
         }
-        let hit = cast_capsule_query(collision, current_pos, &capsule, dir, max_toi);
+        let hit = collision.cast_capsule(current_pos, &capsule, dir, max_toi);
         match hit {
             None => {
                 current_pos += velocity * remaining_dt;
@@ -531,40 +529,6 @@ pub(super) fn integrate_collision(
     )
 }
 
-pub(super) fn cast_capsule_query(
-    collision: &CombinedCollisionWorld<'_>,
-    pos: Vec3,
-    capsule: &Capsule,
-    dir: Vec3,
-    max_toi: f32,
-) -> Option<CombinedCastHit> {
-    cast_capsule_combined_parry(
-        collision.static_world,
-        collision.movers,
-        collision.poses,
-        pos,
-        capsule,
-        dir,
-        max_toi,
-    )
-}
-
-pub(super) fn cast_ray_query(
-    collision: &CombinedCollisionWorld<'_>,
-    origin: Vec3,
-    dir: Vec3,
-    max_toi: f32,
-) -> Option<CombinedCastHit> {
-    cast_ray_combined_parry(
-        collision.static_world,
-        collision.movers,
-        collision.poses,
-        origin,
-        dir,
-        max_toi,
-    )
-}
-
 /// Which extreme of the capsule stays geometrically fixed when the capsule is
 /// resized in place. A resize changes `half_height`, which moves both the top
 /// and the bottom of the capsule away from (or toward) the center; the anchor
@@ -695,7 +659,7 @@ pub(super) fn clearance_probe(
     // The parry shape stays inside this collision-boundary call; the result
     // crosses back as a plain bool.
     let capsule = Capsule::new_y(half_height, component.capsule.radius);
-    let hit = cast_capsule_query(collision, position, &capsule, direction, distance);
+    let hit = collision.cast_capsule(position, &capsule, direction, distance);
     // `None` (nothing within range) or a hit at/after the full distance is clear.
     match hit {
         Some(h) => h.time_of_impact >= distance,
@@ -717,7 +681,7 @@ pub(super) fn touches_ceiling(
 ) -> bool {
     let capsule = Capsule::new_y(component.capsule.half_height, component.capsule.radius);
     matches!(
-        cast_capsule_query(collision, position, &capsule, Vec3::Y, SKIN_DISTANCE),
+        collision.cast_capsule(position, &capsule, Vec3::Y, SKIN_DISTANCE),
         Some(h) if h.normal.y < 0.0
     )
 }

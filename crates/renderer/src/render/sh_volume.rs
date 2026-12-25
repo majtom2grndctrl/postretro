@@ -1446,7 +1446,7 @@ mod tests {
         );
         assert!(
             SH_INDIRECTION.contains("fn decode_sh_probe_indirection")
-                && SH_SAMPLE.contains("sample_l1_whole_cell_atlas"),
+                && SH_SAMPLE.contains("sample_l1_whole_cell_pair"),
             "the shared decoder and mandatory L1 whole-cell resolver must remain linked",
         );
     }
@@ -1508,7 +1508,7 @@ mod tests {
                 probe.map(|axis| axis / edge) == first_node
             });
             if whole_cell {
-                prop_assert_eq!(slots.len(), 8, "the whole-node fast path reads its eight stored corners once");
+                prop_assert_eq!(slots.len(), 8, "the whole-node fast path reads its eight stored corners");
             }
         }
     }
@@ -1551,9 +1551,14 @@ mod tests {
         assert!(SH_SAMPLE.contains("return SH_AFFINITY_FACTOR << scale;"));
         assert!(SH_SAMPLE.contains("fn sh_l1_local(idx: vec3<i32>, scale: u32)"));
         assert!(SH_SAMPLE.contains("f32(node_probe_edge - 1u)"));
-        assert!(SH_SAMPLE.contains("indirection.scale != scale"));
-        assert!(SH_SAMPLE.contains("probe / vec3<u32>(node_probe_edge) != node"));
-        assert!(SH_SAMPLE.contains("sh_l1_corner_weight(local, corner, resolution.scale)"));
+        assert!(
+            SH_SAMPLE
+                .contains("let merged = word.valid && (word.level == 1u || word.level == 2u);")
+        );
+        assert!(
+            SH_SAMPLE.contains("(vec3<u32>(near) >> node_shift) == (vec3<u32>(far) >> node_shift)")
+        );
+        assert!(SH_SAMPLE.contains("sh_l1_present_share(local, present, resolution.scale)"));
 
         for scale in 0..=MAX_NODE_SCALE {
             let edge = node_probe_edge(scale).unwrap();

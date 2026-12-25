@@ -143,6 +143,15 @@ impl WeaponDescriptor {
                 validate_sound_key(&format!("components.weapon.sounds.{field}"), key)?;
             }
         }
+        for (field, value) in [("lowerMs", self.lower_ms), ("raiseMs", self.raise_ms)] {
+            if value > MAX_EQUIP_MS {
+                return Err(DescriptorError::InvalidShape {
+                    reason: format!(
+                        "`components.weapon.{field}` must be at most {MAX_EQUIP_MS}, got {value}"
+                    ),
+                });
+            }
+        }
         if let Some(WeaponResource::Ammo(ammo)) = self.resource.as_ref() {
             validate_ascii_identifier("components.weapon.resource.type", &ammo.ammo_type)?;
             for (field, value) in [
@@ -174,6 +183,7 @@ impl WeaponDescriptor {
             self.secondary_route.as_ref(),
             self.secondary.is_some(),
         )?;
+        self.validate_glow()?;
         Ok(self)
     }
 }

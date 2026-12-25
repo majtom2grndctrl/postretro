@@ -5,8 +5,8 @@
 use std::hash::Hash;
 
 use super::ghost_look::{AskedLook, LookValueClamp};
-use super::keyed::KeyedClamp;
-use crate::flash_limiter::{LimiterFrameInput, LimiterFrameUniform, pack_limiter_frame};
+use super::settled::SettledClamp;
+use crate::flash_limiter::LimiterFrameUniform;
 use crate::ghost_instance::GhostInstanceLook;
 use crate::ghost_transparency::GhostTransparency;
 
@@ -34,19 +34,7 @@ use crate::ghost_transparency::GhostTransparency;
 #[derive(Clone, Debug)]
 pub struct GhostLookClamp<K> {
     /// Every ghost's look clamp.
-    looks: KeyedClamp<K, LookValueClamp>,
-    /// `looks` as the unsettled frame began, restored if it never presents.
-    /// Overwritten in place each frame. Both tables start allocated at the
-    /// same size and only swap, so the snapshot allocates only when `looks`
-    /// outgrows it.
-    frame_start: KeyedClamp<K, LookValueClamp>,
-    /// The limiter input of the frame begun and not yet settled.
-    unsettled: Option<LimiterFrameUniform>,
-    /// Presented time of frames that never presented, which the next limited
-    /// frame takes on.
-    unconsumed: Option<LimiterFrameInput>,
-    /// This frame runs the limiter: it was begun with a limiter input.
-    limiting: bool,
+    looks: SettledClamp<K, LookValueClamp>,
     /// How these ghosts draw translucent.
     transparency: GhostTransparency,
 }
@@ -54,11 +42,7 @@ pub struct GhostLookClamp<K> {
 impl<K> Default for GhostLookClamp<K> {
     fn default() -> Self {
         Self {
-            looks: KeyedClamp::default(),
-            frame_start: KeyedClamp::default(),
-            unsettled: None,
-            unconsumed: None,
-            limiting: false,
+            looks: SettledClamp::default(),
             transparency: GhostTransparency::default(),
         }
     }
@@ -77,24 +61,7 @@ impl<K: Copy + Eq + Hash> GhostLookClamp<K> {
     /// that never presented merges into it. A frame begun before the last one
     /// settled settles that one as presented.
     pub fn begin_frame(&mut self, frame: Option<&LimiterFrameUniform>) {
-        self.limiting = frame.is_some();
-        self.unsettled = None;
-        let Some(frame) = frame else {
-            return;
-        };
-        let frame = match self.unconsumed.take() {
-            Some(unconsumed) => pack_limiter_frame(
-                unconsumed.merge(LimiterFrameInput {
-                    elapsed_seconds: frame.dt_window,
-                }),
-                frame.enabled,
-                frame.init,
-            ),
-            None => *frame,
-        };
-        self.frame_start.clone_from(&self.looks);
-        self.looks.begin_frame(&frame);
-        self.unsettled = Some(frame);
+        self.looks.begin_frame(frame);
     }
 
     /// The look ghost `key` presents this frame, from its unclamped look
@@ -104,9 +71,6 @@ impl<K: Copy + Eq + Hash> GhostLookClamp<K> {
     /// keeping its hue, and over budget a red tint desaturated at unchanged
     /// luminance. Saturation passes through.
     pub fn present(&mut self, key: K, look: GhostInstanceLook) -> GhostInstanceLook {
-        if !self.limiting {
-            return look;
-        }
         let asked = AskedLook {
             look,
             transparency: self.transparency,
@@ -124,9 +88,6 @@ impl<K: Copy + Eq + Hash> GhostLookClamp<K> {
     /// falls to nothing, counted once, and its history is kept until its clamp
     /// is at rest.
     pub fn end_frame(&mut self) {
-        if !self.limiting {
-            return;
-        }
         self.looks.end_frame();
     }
 
@@ -136,17 +97,7 @@ impl<K: Copy + Eq + Hash> GhostLookClamp<K> {
     /// the frame began, and its time merges into the next limited frame's, as
     /// the resolve's limiter input does.
     pub fn finish_presentation(&mut self, presented: bool) {
-        let Some(frame) = self.unsettled.take() else {
-            return;
-        };
-        if presented {
-            return;
-        }
-        std::mem::swap(&mut self.looks, &mut self.frame_start);
-        // The frame's time already holds any earlier unconsumed time.
-        self.unconsumed = Some(LimiterFrameInput {
-            elapsed_seconds: frame.dt_window,
-        });
+        self.looks.finish_presentation(presented);
     }
 }
 

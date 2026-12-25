@@ -37,6 +37,7 @@ fn entity(canonical: &str) -> EntityTypeDescriptor {
         light: None,
         emitter: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,
@@ -118,6 +119,7 @@ impl LifeFixture {
                 carried: None,
                 weapon,
                 hold_tuning: false,
+                host: None,
             },
         );
         ctx.registry = fixture.host.clone();
@@ -178,6 +180,7 @@ impl LifeFixture {
             let mut data = ctx.data_registry.borrow_mut();
             data.set_level_reactions(vec![NamedReaction {
                 name: "enter-down".into(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "setLifeState".into(),
                     target: Some("@player".into()),

@@ -687,6 +687,39 @@ fn sdk_authored_token_and_group_entries_before_the_wait_apply_in_the_trigger_tic
     assert!(entered.residual_fired, "the wait tail drains at frame end");
 }
 
+// A script loop defines one unnamed body per copy of a plate. A press runs it
+// once, where a named body would run once per definition.
+#[test]
+fn sdk_authored_unnamed_reaction_defined_per_copy_runs_once_per_press() {
+    let mut level = Level::new();
+    let pawn = level.spawn_pawn(&[]);
+    level.registry.mark_local_player_pawn(pawn).unwrap();
+
+    let manifest = sdk_manifest(&format!(
+        r#"
+        import {{ defineReaction, players, wait }} from "postretro";
+        export function setupLevel() {{
+          const copies = [0, 1, 2].map(() =>
+            defineReaction([players().damage(5), ...wait(800), players().damage(1)]));
+          return {{
+            reactions: copies,
+            triggerEvents: [{{ trigger: {plate}, event: "enter", fire: [copies[0].name] }}],
+          }};
+        }}
+        "#,
+        plate = level.plate.to_raw(),
+    ));
+    assert_eq!(manifest.reactions.len(), 3, "the manifest holds every copy");
+    let logs = level.install_manifest(manifest, SpawnContext::default());
+    assert!(warnings(&logs).is_empty(), "{logs:?}");
+
+    level.move_to(pawn, INSIDE);
+    let entered = level.tick(&[local(pawn)]);
+    assert_eq!(entered.commands, vec![BoundTriggerCommandKind::Damage]);
+    assert_eq!(level.health(pawn), START_HEALTH - 5.0);
+    assert!(entered.residual_fired, "the wait tail drains at frame end");
+}
+
 #[test]
 fn respawn_sdk_trigger_entries_queue_in_order_without_relocating_or_residual_dispatch() {
     let mut level = Level::new();

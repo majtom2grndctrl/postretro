@@ -5,7 +5,7 @@
 //! supplied by AI perception, plus the nav/collision
 //! query surfaces required to prove each candidate is reachable by a route
 //! that respects mover gates and links, statically occupiable, clear of any
-//! docked mover, and visible from its own eye point.
+//! docked mover, and in sight of the target along a line that passes shots.
 //!
 //! See: context/lib/entity_model.md §7c.
 
@@ -14,7 +14,9 @@ use std::cmp::Ordering;
 use glam::Vec3;
 use postretro_foundation::{GroundRef, SlopeParams};
 
-use crate::collision::{CapsulePlacement, CollisionWorld};
+use crate::collision::moving::CombinedCollisionWorld;
+use crate::collision::shot_queries::line_of_sight_combined;
+use crate::collision::{CapsulePlacement, CollisionWorld, MovingBody, StopRule};
 use crate::nav::{NavGraph, NavScratch, distance_xz};
 
 mod placement_cache;
@@ -88,15 +90,32 @@ pub struct CombatQuery<'a> {
 }
 
 impl CombatQuery<'_> {
-    /// Slot sight from `eye` to the target, through static geometry and
-    /// movers at this tick's pose. Placement stays static.
+    /// Whether a slot whose eye is at `eye` can attack the target: it sees it,
+    /// and its line passes shots. The second cast runs only for a slot that
+    /// sees, on a level where the two verdicts can differ.
+    pub(crate) fn slot_can_fire(&self, eye: Vec3) -> bool {
+        self.slot_sees_target(eye)
+            && (!self.collision_world.shots_and_sight_differ() || self.slot_shot_line_is_clear(eye))
+    }
+
+    /// Slot sight from `eye` to the target, past the static surfaces that pass
+    /// sight and against movers at this tick's pose. Placement stays static.
     pub(crate) fn slot_sees_target(&self, eye: Vec3) -> bool {
-        let world = crate::collision::moving::CombinedCollisionWorld::new(
+        line_of_sight_combined(eye, self.target_aim, &self.sight_world(), StopRule::Sight)
+    }
+
+    /// The same line for shots, past the static surfaces that pass them.
+    pub(crate) fn slot_shot_line_is_clear(&self, eye: Vec3) -> bool {
+        line_of_sight_combined(eye, self.target_aim, &self.sight_world(), StopRule::Shots)
+    }
+
+    fn sight_world(&self) -> CombinedCollisionWorld<'_> {
+        CombinedCollisionWorld::new(
             self.collision_world,
             self.mover_nav.movers,
             self.mover_nav.poses,
-        );
-        crate::collision::shot_queries::line_of_sight_combined(eye, self.target_aim, &world)
+            MovingBody::Nobody,
+        )
     }
 }
 
@@ -427,6 +446,10 @@ fn compare_proposals(a: &CombatProposal, b: &CombatProposal) -> Ordering {
         .then_with(|| a.pending_index.cmp(&b.pending_index))
 }
 
+#[cfg(test)]
+mod blocking_volume_sight_tests;
+#[cfg(test)]
+mod blocking_volume_tests;
 #[cfg(test)]
 mod mover_sight_tests;
 #[cfg(test)]

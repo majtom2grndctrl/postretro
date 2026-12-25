@@ -16,9 +16,19 @@
 
 import type { CommandId } from "postretro";
 import type { LocalizedText } from "./text";
-import type { ColorToken, FontToken, FontWeightToken, SpacingToken, TokenCategory } from "./theme";
-import { __isFontWeight, __unwrapThemeToken } from "./theme";
+import type { TextShadow } from "./text_shadow";
+import type { ColorToken, FontToken, FontWeightToken, SpacingToken, TextShadowToken } from "./theme";
 import { buildPredicateCompare } from "./predicate_compare";
+import {
+  requireColor,
+  requireColorLiteral,
+  requireF32Color,
+  requireFiniteF32Number,
+  requireFiniteNumber,
+  requireFontToken,
+  requireFontWeight,
+  requireTextShadow,
+} from "./widget_values";
 
 // --- Shared wire-shape aliases ----------------------------------------------
 
@@ -35,6 +45,14 @@ export type WidgetColor = [number, number, number, number] | ColorToken;
  * after SDK unwrapping (untagged: bare number or bare string).
  */
 export type WidgetSpacing = number | SpacingToken;
+
+/**
+ * What separates a widget's text from the scene: a token from
+ * `getDesignTokens(theme)`, a shadow object, or `"none"`. Prefer a token: a theme
+ * cannot restyle an object. Omitted, text with no filled container above it draws
+ * the theme's `default` shadow, and text on a fill draws none.
+ */
+export type TextShadowProp = TextShadowToken | TextShadow | "none";
 
 /** Cross-axis alignment of a container's children. Mirrors `Align`. */
 export type WidgetAlign = "start" | "center" | "end" | "stretch";
@@ -279,125 +297,6 @@ function requireNonemptyString(value: unknown, field: string, factory: string): 
   if (typeof value !== "string" || value.length === 0) {
     throw new Error(`${factory}: \`${field}\` must be a nonempty string`);
   }
-}
-
-function requireFiniteNumber(value: unknown, field: string, factory: string): void {
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    throw new Error(`${factory}: \`${field}\` must be a finite number`);
-  }
-}
-
-const F32_MAX = 3.4028234663852886e38;
-
-function requireFiniteF32Number(value: unknown, field: string, factory: string): void {
-  requireFiniteNumber(value, field, factory);
-  if (Math.abs(value as number) > F32_MAX) {
-    throw new Error(`${factory}: \`${field}\` must be representable as a finite f32`);
-  }
-}
-
-function unwrapToken(
-  value: unknown,
-  category: TokenCategory,
-  field: string,
-  factory: string,
-): string | undefined {
-  if (value === null || typeof value !== "object") {
-    return undefined;
-  }
-  const token = __unwrapThemeToken(value, category);
-  if (token !== undefined) {
-    return token;
-  }
-  if ("__postretroToken" in value) {
-    throw new Error(`${factory}: \`${field}\` must be a ${category} token returned by getDesignTokens(theme)`);
-  }
-  return undefined;
-}
-
-function requireColor(value: unknown, field: string, factory: string): [number, number, number, number] | string {
-  const token = unwrapToken(value, "color", field, factory);
-  if (token !== undefined) {
-    return token;
-  }
-  if (typeof value === "string") {
-    throw new Error(`${factory}: \`${field}\` must be a color token object, not a raw string`);
-  }
-  if (!Array.isArray(value) || value.length !== 4) {
-    throw new Error(
-      `${factory}: \`${field}\` must be a [r, g, b, a] tuple or a color token`,
-    );
-  }
-  for (let i = 0; i < 4; i++) {
-    const c = value[i];
-    if (typeof c !== "number" || !Number.isFinite(c)) {
-      throw new Error(`${factory}: \`${field}\` color element ${i} is not a finite number`);
-    }
-  }
-  return value as [number, number, number, number];
-}
-
-function requireF32Color(
-  value: unknown,
-  field: string,
-  factory: string,
-): [number, number, number, number] | string {
-  const color = requireColor(value, field, factory);
-  if (Array.isArray(color)) {
-    for (let i = 0; i < 4; i++) {
-      requireFiniteF32Number(color[i], `${field}[${i}]`, factory);
-    }
-  }
-  return color;
-}
-
-function requireColorLiteral(value: unknown, field: string, factory: string): void {
-  if (!Array.isArray(value) || value.length !== 4) {
-    throw new Error(`${factory}: \`${field}\` must be a [r, g, b, a] tuple`);
-  }
-  for (let i = 0; i < 4; i++) {
-    const c = value[i];
-    if (typeof c !== "number" || !Number.isFinite(c)) {
-      throw new Error(`${factory}: \`${field}\` color element ${i} is not a finite number`);
-    }
-  }
-}
-
-function requireSpacing(value: unknown, field: string, factory: string): number | string {
-  const token = unwrapToken(value, "spacing", field, factory);
-  if (token !== undefined) {
-    return token;
-  }
-  if (typeof value === "string") {
-    throw new Error(`${factory}: \`${field}\` must be a spacing token object, not a raw string`);
-  }
-  requireFiniteNumber(value, field, factory);
-  return value as number;
-}
-
-function requireFontToken(value: unknown, field: string, factory: string): string {
-  const token = unwrapToken(value, "font", field, factory);
-  if (token !== undefined) {
-    return token;
-  }
-  if (typeof value === "string") {
-    throw new Error(`${factory}: \`${field}\` must be a font token object, not a raw string`);
-  }
-  throw new Error(`${factory}: \`${field}\` must be a font token`);
-}
-
-function requireFontWeight(value: unknown, field: string, factory: string): number | string {
-  const token = unwrapToken(value, "fontWeight", field, factory);
-  if (token !== undefined) {
-    return token;
-  }
-  if (typeof value === "string") {
-    throw new Error(`${factory}: \`${field}\` must be a fontWeight token object, not a raw string`);
-  }
-  if (!__isFontWeight(value)) {
-    throw new Error(`${factory}: \`${field}\` must be a whole number from 1 to 1000 or a fontWeight token`);
-  }
-  return value;
 }
 
 function validateEasing(value: unknown, field: string, factory: string): void {
@@ -673,6 +572,10 @@ function applyA11yFields(
   applyRole(out, props.role, factory);
 }
 
+function applyTextShadow(out: WidgetDescriptor, props: { textShadow?: unknown }, factory: string): void {
+  if (props.textShadow !== undefined) out.textShadow = requireTextShadow(props.textShadow, factory);
+}
+
 /** Append an optional `focusNeighbors`/`id` to a leaf widget descriptor in place. */
 function applyFocusFields(
   out: WidgetDescriptor,
@@ -703,6 +606,7 @@ export type TextProps = {
   fontWeight?: FontWeightToken | number;
   /** Upright or italic. Omitted means `"normal"`. */
   fontStyle?: "normal" | "italic";
+  textShadow?: TextShadowProp;
   bind?: TextBindProp;
   styleRanges?: StyleRangesProp;
   id?: string;
@@ -744,6 +648,7 @@ export function Text(props: TextProps): WidgetDescriptor {
     }
     out.fontStyle = props.fontStyle;
   }
+  applyTextShadow(out, props, "Text");
   const bind = buildBind(props.bind, "Text", "text");
   if (bind !== undefined) out.bind = bind;
   const styleRanges = buildStyleRanges(props.styleRanges, "Text");
@@ -931,6 +836,8 @@ export type GlyphProps = {
   command: CommandId;
   id?: string;
   visibleWhen?: Predicate;
+  /** Applies when the glyph draws as a text label, not as art. */
+  textShadow?: TextShadowProp;
 };
 
 /**
@@ -949,6 +856,7 @@ export function Glyph(props: GlyphProps): WidgetDescriptor {
   }
   const visibleWhen = buildPredicate(props.visibleWhen, "visibleWhen", "Glyph");
   if (visibleWhen !== undefined) out.visibleWhen = visibleWhen;
+  applyTextShadow(out, props, "Glyph");
   return out;
 }
 
@@ -984,6 +892,8 @@ export type ButtonProps = {
   visibleWhen?: Predicate;
   role?: WidgetRole;
   valueText?: ValueTextCase[];
+  /** The label's shadow. */
+  textShadow?: TextShadowProp;
 } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
 
 /** Validate + clone a Button's `valueText` cases; an empty array is omitted. */
@@ -1066,6 +976,7 @@ export function Button(props: ButtonProps): WidgetDescriptor {
   applyA11yFields(out, props, "Button");
   const valueText = buildValueText(props.valueText, "Button");
   if (valueText !== undefined) out.valueText = valueText;
+  applyTextShadow(out, props, "Button");
   return out;
 }
 
@@ -1117,12 +1028,17 @@ export type SliderProps = {
   disabled?: boolean;
   visibleWhen?: Predicate;
   role?: WidgetRole;
+  /** The shadow of the label and the value text. */
+  textShadow?: TextShadowProp;
 } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
 
 /**
- * An interactive `slider`. Nav wires in `capturesNav` step the bound value by
- * `step` within `[min, max]`. `id` is required. Exactly one of `label` /
- * `labelledBy` is required (the bridge enforces the same precondition).
+ * An interactive `slider`. Pressing or dragging the track with the left mouse
+ * button sets the value; list nav wires in `capturesNav` so keyboard and gamepad
+ * can step it too. Values land on `min` plus whole steps, or on `max`. A slider
+ * bound to a local cell displays it, but input cannot change it. `id` is required.
+ * Exactly one of `label` / `labelledBy` is required (the bridge enforces the same
+ * precondition).
  */
 export function Slider(props: SliderProps): WidgetDescriptor {
   requireObject(props, "Slider");
@@ -1196,6 +1112,7 @@ export function Slider(props: SliderProps): WidgetDescriptor {
     if (props.disabled) out.disabled = true;
   }
   applyA11yFields(out, props, "Slider");
+  applyTextShadow(out, props, "Slider");
   return out;
 }
 

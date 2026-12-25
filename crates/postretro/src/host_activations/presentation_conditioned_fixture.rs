@@ -146,11 +146,13 @@ fn trigger(name: &str, x: f32, fire: &str) -> TriggerVolumeRecord {
         enabled_on_spawn: true,
         on_fire: fire.into(),
         on_exit: String::new(),
+        target_scope: Default::default(),
     }
 }
 fn primitive(name: &str, verb: &str, tag: Option<&str>, args: Value) -> NamedReaction {
     NamedReaction {
         name: name.into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: verb.into(),
             tag: tag.map(str::to_owned),
@@ -164,6 +166,7 @@ fn primitive(name: &str, verb: &str, tag: Option<&str>, args: Value) -> NamedRea
 fn sequence(name: &str, id: EntityId, verb: &str, args: Value) -> NamedReaction {
     NamedReaction {
         name: name.into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(vec![SequenceStep {
             id: SequenceTarget::Entity(id),
             primitive: verb.into(),
@@ -257,10 +260,10 @@ impl Peer {
         ctx.presentation_script_time.set(self.clock);
         let session = self.app.session.as_mut().unwrap();
         let mut resolver = PresentationBindingsMut {
-            lights: &mut session.light_bridge,
-            fog: &mut session.fog_volume_bridge,
-            emissive: &mut session.emissive_volume_bridge,
-            emitters: &mut session.emitter_bridge,
+            lights: &mut self.app.presentation.light_bridge,
+            fog: &mut self.app.presentation.fog_volume_bridge,
+            emissive: &mut self.app.presentation.emissive_volume_bridge,
+            emitters: &mut self.app.presentation.emitter_bridge,
             map_entities: &world.map_entities,
         };
         let factions = postretro_entities::FactionRegistry::default();
@@ -405,12 +408,14 @@ fn installed_with_reactions(
     if let Some(hook) = INSTALL_HOOK.with(|slot| slot.borrow().clone()) {
         hook(index, &mut session.scripting, &ctx);
     }
-    session
+    app
+        .presentation
         .light_bridge
         .populate_from_level(&world.lights, &mut ctx.registry.borrow_mut(), 0);
     let content = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev");
     install_world_cpu(
         WorldInstallHandles {
+            npc_volumes: Default::default(),
             world,
             script_ctx: &ctx,
             command_diagnostics: Default::default(),
@@ -419,8 +424,9 @@ fn installed_with_reactions(
             content_root: &content,
             active_level_tags: &[],
             nav_graph: None,
-            fog_volume_bridge: &mut session.fog_volume_bridge,
-            emissive_volume_bridge: &mut session.emissive_volume_bridge,
+            light_bridge: &app.presentation.light_bridge,
+            fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
+            emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
             trigger_volume_bridge: &mut session.trigger_volume_bridge,
             classname_dispatch: &session.classname_dispatch,
             script_runtime: &session.scripting.script_runtime,
@@ -440,7 +446,7 @@ fn installed_with_reactions(
             suppress_host_replicated: client,
             suppress_boot_pawn: true,
             frontend_backdrop: false,
-            local_carried_loadout: None,
+            seat_table: None,
             spawn_checkpoint: None,
             spawn_checkpoint_seam: false,
         },
@@ -464,16 +470,15 @@ fn installed_with_reactions(
             }
             scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
         },
-        |_| {},
     );
     crate::startup::lifecycle::start_installed_presentation_animations(
         &ctx.registry.borrow(),
-        &mut session.light_bridge,
-        &mut session.fog_volume_bridge,
-        &mut session.emissive_volume_bridge,
-        &mut session.emitter_bridge,
+        &mut app.presentation.light_bridge,
+        &mut app.presentation.fog_volume_bridge,
+        &mut app.presentation.emissive_volume_bridge,
+        &mut app.presentation.emitter_bridge,
     );
-    app.script_time = 0.0;
+    app.presentation.script_time = 0.0;
     app
 }
 /// One host frame of the `wait` scheduler: its `ticks` fixed ticks, then the
@@ -522,24 +527,25 @@ fn sample_delta(app: &mut App, clock: f64, delta: f32) -> Vec<f32> {
 }
 fn sample_deltas(app: &mut App, clock: f64, delta: f32, spin_delta: f32) -> Vec<f32> {
     let ctx = script_ctx(app);
-    let session = app.session.as_mut().unwrap();
     let mut registry = ctx.registry.borrow_mut();
-    let brightness = session
+    let brightness = app
+        .presentation
         .light_bridge
         .update(&mut registry, clock as f32, 0.0)
         .map(|u| u.effective_brightness.to_vec())
         .unwrap_or_default();
-    session.fog_volume_bridge.tick(&mut registry, clock);
-    session
+    app.presentation.fog_volume_bridge.tick(&mut registry, clock);
+    app
+        .presentation
         .emissive_volume_bridge
         .update(&mut registry, clock, None);
-    session.emitter_bridge.update(
+    app.presentation.emitter_bridge.update(
         &mut registry,
         delta,
         spin_delta,
         clock as f32,
-        &mut session.particle_pool,
-        &mut session.particle_render,
+        &mut app.presentation.particle_pool,
+        &mut app.presentation.particle_render,
     );
     brightness
 }
@@ -735,9 +741,9 @@ impl Harness {
             &mut ctx.presentation_overrides.borrow_mut(),
         );
         let resolver = PresentationBindings {
-            lights: &session.light_bridge,
-            fog: &session.fog_volume_bridge,
-            emissive: &session.emissive_volume_bridge,
+            lights: &self.host.presentation.light_bridge,
+            fog: &self.host.presentation.fog_volume_bridge,
+            emissive: &self.host.presentation.emissive_volume_bridge,
             map_entities: &self.world.map_entities,
         };
         netcode::host_register_presentation_overrides(

@@ -18,6 +18,7 @@ use postretro_foundation::{
 
 #[cfg(test)]
 use crate::collision::CollisionWorld;
+use crate::collision::StopRule;
 use crate::collision::moving::{CombinedCollisionWorld, cast_ray_combined};
 use crate::collision::shot_queries::cast_sphere_exact_combined;
 #[cfg(test)]
@@ -31,15 +32,20 @@ use postretro_collision::EnvironmentView;
 pub mod activation_prediction;
 #[cfg(test)]
 mod attack_mode_tests;
+#[cfg(test)]
+mod blocking_volume_client_shot_tests;
 pub mod execution;
 #[cfg(test)]
 mod execution_tests;
+pub mod held_charge;
 pub mod mode_selection;
 #[cfg(test)]
 mod mode_shot_tests;
 #[cfg(test)]
 mod mover_shot_tests;
 pub mod pawn_gate;
+#[cfg(test)]
+mod see_through_shot_tests;
 mod shot;
 #[cfg(test)]
 mod stat_seam_gate_tests;
@@ -105,6 +111,7 @@ pub mod test_fixtures {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -631,7 +638,7 @@ pub fn tick_resolved(
         0,
         command,
         &WeaponPlacementDescriptor::default(),
-        &CombinedCollisionWorld::static_only(collision_world),
+        &CombinedCollisionWorld::static_only(collision_world, crate::collision::MovingBody::Nobody),
         EnvironmentView::level_only(0.0),
         hit_zone_store,
         LiveFriendlyFire::engine_defaults(),
@@ -1112,6 +1119,7 @@ fn resolve_muzzle_launch_origin(
                     muzzle_segment.z / muzzle_segment_length,
                 ),
                 muzzle_segment_length,
+                StopRule::Shots,
             )
             .is_some()
         } else {
@@ -1221,6 +1229,7 @@ fn resolve_world_hit(
         origin,
         direction,
         range,
+        StopRule::Shots,
     )
     .map(|hit| WorldHit {
         toi: hit.time_of_impact,
@@ -1285,6 +1294,7 @@ fn impact_from_entity(entity: EntityRayHit, damage: f32) -> WeaponImpact {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::collision::MovingBody;
     use glam::Vec3;
     use postretro_entities::components::health::{HealthComponent, Hitbox};
     use postretro_entities::components::projectile::ProjectileComponent;
@@ -1379,6 +1389,7 @@ pub(crate) mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -1433,6 +1444,7 @@ pub(crate) mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -1669,7 +1681,7 @@ pub(crate) mod tests {
             &placement,
             muzzle,
             0.0,
-            &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
+            &CombinedCollisionWorld::static_only(&CollisionWorld::new(), MovingBody::Nobody),
             &registry,
             &zones,
             ShotAllegiance::unattributed(),
@@ -1689,7 +1701,7 @@ pub(crate) mod tests {
             &placement,
             muzzle,
             0.0,
-            &CombinedCollisionWorld::static_only(&wall_world()),
+            &CombinedCollisionWorld::static_only(&wall_world(), MovingBody::Nobody),
             &registry,
             &zones,
             ShotAllegiance::unattributed(),
@@ -1723,7 +1735,7 @@ pub(crate) mod tests {
             &placement,
             Some(muzzle),
             0.0,
-            &CombinedCollisionWorld::static_only(&wall_world_at(-0.5)),
+            &CombinedCollisionWorld::static_only(&wall_world_at(-0.5), MovingBody::Nobody),
             &registry,
             &zones,
             ShotAllegiance::unattributed(),
@@ -1745,8 +1757,13 @@ pub(crate) mod tests {
         let projectile_radius = 0.2;
         let wall = lateral_wall_world_at(0.6);
         assert!(
-            resolve_world_hit(eye, aim, &CombinedCollisionWorld::static_only(&wall), 10.0)
-                .is_none(),
+            resolve_world_hit(
+                eye,
+                aim,
+                &CombinedCollisionWorld::static_only(&wall, MovingBody::Nobody),
+                10.0
+            )
+            .is_none(),
             "the crosshair ray must miss the lateral wall"
         );
         assert!(
@@ -1760,7 +1777,7 @@ pub(crate) mod tests {
             &WeaponPlacementDescriptor::default(),
             Some(muzzle),
             projectile_radius,
-            &CombinedCollisionWorld::static_only(&wall),
+            &CombinedCollisionWorld::static_only(&wall, MovingBody::Nobody),
             &EntityRegistry::new(),
             &HitZoneStore::new(),
             ShotAllegiance::unattributed(),
@@ -1803,7 +1820,7 @@ pub(crate) mod tests {
             &placement,
             Some(muzzle),
             0.0,
-            &CombinedCollisionWorld::static_only(&ground_world()),
+            &CombinedCollisionWorld::static_only(&ground_world(), MovingBody::Nobody),
             &EntityRegistry::new(),
             &HitZoneStore::new(),
             ShotAllegiance::unattributed(),
@@ -1854,7 +1871,7 @@ pub(crate) mod tests {
             1,
             &[0.0, 0.0],
             &[],
-            &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
+            &CombinedCollisionWorld::static_only(&CollisionWorld::new(), MovingBody::Nobody),
             &EntityRegistry::new(),
             &HitZoneStore::new(),
             LiveFriendlyFire::engine_defaults(),
@@ -1911,7 +1928,7 @@ pub(crate) mod tests {
             0,
             &command,
             &placement,
-            &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
+            &CombinedCollisionWorld::static_only(&CollisionWorld::new(), MovingBody::Nobody),
             EnvironmentView::level_only(0.0),
             &HitZoneStore::new(),
             LiveFriendlyFire::engine_defaults(),
@@ -1968,7 +1985,7 @@ pub(crate) mod tests {
             7,
             &[0.0],
             &[],
-            &CombinedCollisionWorld::static_only(&world),
+            &CombinedCollisionWorld::static_only(&world, MovingBody::Nobody),
             &registry,
             &store,
             LiveFriendlyFire::engine_defaults(),
@@ -2000,7 +2017,7 @@ pub(crate) mod tests {
             8,
             &[0.0],
             &[],
-            &CombinedCollisionWorld::static_only(&world),
+            &CombinedCollisionWorld::static_only(&world, MovingBody::Nobody),
             &registry,
             &store,
             LiveFriendlyFire::engine_defaults(),
@@ -2225,7 +2242,7 @@ pub(crate) mod tests {
             1,
             &[0.0],
             &[],
-            &CombinedCollisionWorld::static_only(&wall_world()),
+            &CombinedCollisionWorld::static_only(&wall_world(), MovingBody::Nobody),
             &EntityRegistry::new(),
             &HitZoneStore::new(),
             LiveFriendlyFire::engine_defaults(),
@@ -2503,7 +2520,7 @@ pub(crate) mod tests {
             7,
             &[0.0],
             &[],
-            &CombinedCollisionWorld::static_only(&wall_world()),
+            &CombinedCollisionWorld::static_only(&wall_world(), MovingBody::Nobody),
             &registry,
             &HitZoneStore::new(),
             LiveFriendlyFire::engine_defaults(),
@@ -2627,7 +2644,7 @@ pub(crate) mod tests {
             7,
             &[0.0],
             &[],
-            &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
+            &CombinedCollisionWorld::static_only(&CollisionWorld::new(), MovingBody::Nobody),
             &registry,
             &HitZoneStore::new(),
             LiveFriendlyFire::engine_defaults(),
@@ -2682,7 +2699,7 @@ pub(crate) mod tests {
             7,
             &[0.0],
             &[],
-            &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
+            &CombinedCollisionWorld::static_only(&CollisionWorld::new(), MovingBody::Nobody),
             &registry,
             &HitZoneStore::new(),
             LiveFriendlyFire::engine_defaults(),
@@ -2752,7 +2769,7 @@ pub(crate) mod tests {
             0,
             &command,
             &WeaponPlacementDescriptor::default(),
-            &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
+            &CombinedCollisionWorld::static_only(&CollisionWorld::new(), MovingBody::Nobody),
             EnvironmentView::level_only(0.0),
             &zones,
             LiveFriendlyFire::engine_defaults(),
@@ -2785,7 +2802,7 @@ pub(crate) mod tests {
             1,
             &[0.0],
             &[],
-            &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
+            &CombinedCollisionWorld::static_only(&CollisionWorld::new(), MovingBody::Nobody),
             &registry,
             &zones,
             LiveFriendlyFire::engine_defaults(),
@@ -2813,7 +2830,7 @@ pub(crate) mod tests {
             2,
             &[0.0],
             &[],
-            &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
+            &CombinedCollisionWorld::static_only(&CollisionWorld::new(), MovingBody::Nobody),
             &registry,
             &zones,
             LiveFriendlyFire::engine_defaults(),
@@ -2852,7 +2869,7 @@ pub(crate) mod tests {
             7,
             &[0.0],
             &[],
-            &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
+            &CombinedCollisionWorld::static_only(&CollisionWorld::new(), MovingBody::Nobody),
             &registry,
             &HitZoneStore::new(),
             LiveFriendlyFire::engine_defaults(),
@@ -3349,7 +3366,7 @@ pub(crate) mod tests {
             77,
             &[0.0],
             &[],
-            &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
+            &CombinedCollisionWorld::static_only(&CollisionWorld::new(), MovingBody::Nobody),
             &registry,
             &store,
             LiveFriendlyFire::engine_defaults(),

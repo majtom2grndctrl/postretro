@@ -15,6 +15,7 @@
 
 use postretro_net::wire::WirePlayerMovementState;
 
+use crate::collision::MovingBody;
 use crate::collision::moving::{CombinedCollisionWorld, MoverPose, MoverPoseSource};
 use crate::movement::MovementCollisionSource;
 use crate::netcode::client::MoverHistoryBuffer;
@@ -144,7 +145,7 @@ pub(crate) fn reconcile_local_pawn_with_mover_history(
 
     // 1. Merge the authoritative movement subset onto the existing component.
     if let Some(wire) = movement {
-        let base_collision = collision.combined_collision();
+        let base_collision = collision.combined_collision(MovingBody::Player);
         let teleporter_count = base_collision.static_world.teleporters.records().len();
         if !crate::netcode::movement_state::teleport_indices_fit(&wire.teleport, teleporter_count) {
             log::warn!("[Net] skipping local reconcile with unknown teleporter reference");
@@ -193,7 +194,7 @@ pub(crate) fn reconcile_local_pawn_with_mover_history(
     //    prediction; each replayed tick resolves the environment at its own replayed
     //    position inside `movement::tick`.
     if let Some(ack) = acked_tick {
-        let base_collision = collision.combined_collision();
+        let base_collision = collision.combined_collision(MovingBody::Player);
         for entry in prediction.history().iter() {
             let sim = crate::netcode::wire_convert::input_command_to_sim_at_yaw(
                 &entry.command,
@@ -375,8 +376,8 @@ impl MoverPoseSource for ReplayCollisionSource<'_> {
 }
 
 impl MovementCollisionSource for ReplayCollisionSource<'_> {
-    fn combined_collision(&self) -> CombinedCollisionWorld<'_> {
-        CombinedCollisionWorld::new(self.base.static_world, self.base.movers, self)
+    fn combined_collision(&self, body: MovingBody) -> CombinedCollisionWorld<'_> {
+        CombinedCollisionWorld::new(self.base.static_world, self.base.movers, self, body)
     }
 }
 
@@ -1569,7 +1570,8 @@ mod tests {
                 tick_dt: DT,
             },
         );
-        let live_collision = CombinedCollisionWorld::new(&world, &[], &wrong_live_pose);
+        let live_collision =
+            CombinedCollisionWorld::new(&world, &[], &wrong_live_pose, MovingBody::Player);
         let authoritative_transform = Transform {
             position: Vec3::new(1.0, START.y, 0.0),
             ..Transform::default()

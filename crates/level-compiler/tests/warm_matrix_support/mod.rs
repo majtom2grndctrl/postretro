@@ -17,6 +17,7 @@ pub use scene::*;
 use std::collections::{BTreeMap, HashMap};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use postretro_level_format::{read_container, read_section_data};
 use postretro_telemetry::{Envelope, Kind, TELEMETRY_ENV};
@@ -141,6 +142,32 @@ pub fn copied(state: &Path) -> tempfile::TempDir {
     copy
 }
 
+/// The PRL `scene` packs built cold (`--no-cache`), the reference a warm
+/// build must equal. Each distinct reference is baked once per test process,
+/// and concurrent callers wait for that one bake: a panic in it leaves the
+/// next caller to bake again.
+///
+/// The key is the whole map text. Every other input to the bake (the map's
+/// file name, the flags, the environment, the worker count, the linked dev
+/// textures) is one [`build`] fixes for every reference, so this takes none
+/// of them as a parameter. A test that two cold bakes agree calls [`build`].
+pub fn cold_reference(scene: &Scene) -> Arc<[u8]> {
+    type Reference = Arc<OnceLock<Arc<[u8]>>>;
+    static REFERENCES: Mutex<BTreeMap<String, Reference>> = Mutex::new(BTreeMap::new());
+    let reference = Arc::clone(
+        REFERENCES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(scene.text())
+            .or_default(),
+    );
+    let prl = reference.get_or_init(|| {
+        let cold = build(scene, Cache::Cold, &[]);
+        std::fs::read(&cold.prl).expect("cold PRL").into()
+    });
+    Arc::clone(prl)
+}
+
 /// Build `scene` warm over `state` (in place), then cold, and assert the
 /// PRLs are byte-identical. On a difference, `diagnose_from` (a state to
 /// rebuild the warm side from) lets the failure name the first differing
@@ -165,28 +192,24 @@ pub fn warm_equals_cold_at(
     worktree: Option<&Path>,
 ) -> Built {
     let warm = build_at(scene, Cache::Warm(state), &[], worktree);
-    let cold = build(scene, Cache::Cold, &[]);
-    assert_same_prl(case, scene, &warm, &cold, diagnose_from);
+    assert_same_prl(case, scene, &warm, &cold_reference(scene), diagnose_from);
     warm
 }
 
-/// Assert two builds' PRLs are byte-identical, naming the differing
+/// Assert `warm`'s PRL is byte-identical to `cold`, naming the differing
 /// sections and, when `diagnose_from` is given, the differing chart dumps.
 pub fn assert_same_prl(
     case: &str,
     scene: &Scene,
     warm: &Built,
-    cold: &Built,
+    cold: &[u8],
     diagnose_from: Option<&Path>,
 ) {
-    let (a, b) = (
-        std::fs::read(&warm.prl).expect("warm PRL"),
-        std::fs::read(&cold.prl).expect("cold PRL"),
-    );
-    if a == b {
+    let warm = std::fs::read(&warm.prl).expect("warm PRL");
+    if warm == cold {
         return;
     }
-    let sections = differing_sections(&a, &b);
+    let sections = differing_sections(&warm, cold);
     let dumps = diagnose_from.map_or_else(
         || "no dump: no state to rebuild from".to_owned(),
         |state| differing_dumps(scene, state),
@@ -194,8 +217,8 @@ pub fn assert_same_prl(
     panic!(
         "{case}: warm PRL ({} B) differs from cold ({} B); sections differing (id: warm B / cold B): \
          {sections:?}; pre-encode chart dumps: {dumps}",
-        a.len(),
-        b.len()
+        warm.len(),
+        cold.len()
     );
 }
 

@@ -40,6 +40,7 @@ pub(super) fn wieldable_descriptor() -> WeaponDescriptor {
         viewmodel: None,
         placement: None,
         viewmodel_motion: None,
+        glow: None,
         muzzle_offset: None,
         resource: None,
         lower_ms: 0,
@@ -229,6 +230,7 @@ fn descriptor_hit_credits_owner_and_despawns(meshless: bool) {
         &[],
         &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
             &crate::collision::CollisionWorld::new(),
+            postretro_physics::collision::MovingBody::Nobody,
         ),
         &h.client_registry,
         &HitZoneStore::new(),

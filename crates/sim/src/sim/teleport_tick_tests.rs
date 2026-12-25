@@ -90,6 +90,7 @@ pub(super) fn classic(center: Vec3, half: f32, destination: Vec3, armed: bool) -
 fn reaction(name: &str, descriptor: ReactionDescriptor) -> NamedReaction {
     NamedReaction {
         name: name.into(),
+        unnamed: false,
         descriptor,
     }
 }
@@ -1147,6 +1148,7 @@ fn teleport_record_survives_a_movement_descriptor_hot_reload() {
             npc_movement: None,
             movement: Some(movement),
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,

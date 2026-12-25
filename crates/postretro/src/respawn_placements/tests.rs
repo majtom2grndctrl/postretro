@@ -60,6 +60,7 @@ fn descriptor(name: &str, radius: f32, half_height: f32) -> EntityTypeDescriptor
         light: None,
         emitter: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,

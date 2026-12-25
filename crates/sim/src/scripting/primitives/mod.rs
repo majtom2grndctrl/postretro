@@ -8,6 +8,7 @@
 mod action_types;
 pub(crate) mod entity;
 mod entity_types;
+mod glow;
 mod life_states;
 pub mod light;
 pub(crate) mod manifest;
@@ -102,6 +103,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("maxPlaybackRate?", "f32", "Upper bound of the enemy stride rule's playback rate for this state. Optional; must be finite and >= 1.5, the engine default. Raises only this state's cap; the 0.5 floor is unchanged. Production content should keep the default: legs flail past 1.5x.")
         .field("scaleWithSpeed?", "bool", "Whether the enemy stride rule may scale this state's playback rate. Optional; defaults to true. `false` plays the state at `playbackRate` however its activity moves, so an airborne clip keeps its hit time while the enemy steers.")
         .field("playbackRate?", "f32", "Fixed playback speed for an enemy state the stride rule does not scale: one outside the rate-scaled set, or one with `scaleWithSpeed: false`. Optional; must be finite and > 0; defaults to 1. Not bounded by the stride clamp. Clip moments such as `hit` land at clip time divided by this rate. A stride-scaled state ignores it.")
+        .field("glow?", "Glow", "Optional glow shown while this state is current, in place of `mesh.glow`. Built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Omit it to keep the mesh's own; a `_left`, `_right` or `_backward` variant that omits it takes its base state's. A hot reload applies it at the next level load.")
         .finish();
     mesh_types::register_meshdescriptor(registry);
     mesh_types::register_mountdescriptor(registry);
@@ -279,7 +281,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .register_enum("ResolutionMode")
         .variant(
             "hitscan",
-            "Resolve instantly against the world collision ray: static geometry and movers at their current pose.",
+            "Resolve instantly against the world collision ray: static surfaces that stop shots, and movers at their current pose.",
         )
         .variant(
             "projectile",
@@ -340,7 +342,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("intensity", "f32", "Linear multiplier on `color` that sets how bright the cast light is. Use a finite number of 0 or greater. Under the default `Linear` falloff, the near-field radiance on a surface is roughly `colorChannel * intensity` (bounded), and a surface blooms once that result exceeds the bloom threshold of 1.0 — so keep `intensity` at about 1.0 or below for a bright glow that does not bloom.")
         .field("falloffRange", "f32", "The distance in metres over which the light attenuates to zero. Use a finite number greater than 0.")
         .field("falloffModel?", "FalloffKind", "How the light attenuates with distance. Optional; defaults to `Linear`. `Linear` — bounded attenuation in `[0, 1]`, the default and least likely to bloom. `InverseDistance` — `1/d` falloff. `InverseSquared` — physically-accurate `1/d²` falloff; unbounded near the source so it blooms easily, use with care on fast or close projectiles.")
-        .field("flicker?", "bool", "When true, pulse the light in step with a model material using emissiveFlicker. The light is steady by default.")
+        .field("followGlow?", "bool", "When true, `intensity` is multiplied each frame by the strength the body's `glow` shows, so the light dims and brightens with it. Defaults to false, a steady light. Requires a `model` body that declares `glow`. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model or trail.")
         .finish();
     registry
         .register_type("ProjectileImpactLight")
@@ -366,6 +368,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .register_type("ProjectileModelBodyVisual")
         .doc("The settings used when `body.kind` is `model`. The model is a rigid 3D object: it does not play an animation while flying.")
         .field("model", "String", "The glTF model to draw, as a non-empty path relative to the mod's content, such as `models/projectiles/rocket.gltf`. Use forward slashes and do not use `..` to go up folders. Author the front of the model along local `+Z`; the engine turns that front toward the firing aim.")
+        .field("glow?", "Glow", "Optional glow of the model's glowing materials, built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Omit it to leave them as authored. Set `light.followGlow` to make the projectile's light follow it. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model or trail.")
         .finish();
     registry
         .register_tagged_union("ProjectileBodyVisual")
@@ -417,7 +420,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("magazine", "u32", "Magazine capacity. Range: 1..=4,294,967,295.")
         .field("costPerShot?", "u32", "Units consumed per shot. Range: 1..=4,294,967,295; defaults to 1.")
         .field("reserve", "u32", "Starting reserve balance credited at spawn. Range: 0..=4,294,967,295.")
-        .field("reloadMs?", "u32", "Duration of one reload step in milliseconds: the whole reload for `magazine`, one shell for `perShell`. Range: 1..=4,294,967,295; defaults to 1000.")
+        .field("reloadMs?", "u32", "Duration of one reload step in milliseconds, at a reload speed of 1: the whole reload for `magazine`, one shell for `perShell`. Range: 1..=4,294,967,295; defaults to 1000.")
         .field("reloadStyle?", "ReloadStyle", "Reload behavior. `magazine` reloads the whole magazine in one step; `perShell` reloads one shell per step. Defaults to `magazine`.")
         .finish();
     registry
@@ -470,6 +473,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("rotation?", "PlacementRotation", "Optional camera-relative rotation in degrees. Omit fields for zero rotation.")
         .finish();
     viewmodel_motion::register_types(registry);
+    glow::register_types(registry);
     registry
         .register_type("ActivationCharge")
         .doc("Optional charge timing, valid only with trigger `press`. Release before minMs cancels without firing or spending; full charge does not auto-fire.")
@@ -557,10 +561,11 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("sounds?", "WeaponSounds", "Optional sound keys for this weapon's events, played whoever wields it. Each key names a sound under the mod's `sounds/` directory without its extension (`sfx/pistol_fire`). Presentation only; resolved fire/impact keys accompany observer cues, while weapon tuning excludes sound keys.")
         .field("placement?", "WeaponPlacementDescriptor", "Optional per-weapon first-person placement. Position uses metres from screen center (right/up/forward map to +X/+Y/-Z) and rotation uses degrees. Whole-value resolution is per-instance (future) > this field > character (future) > mod `defaultWeaponPlacement` > legacy BASE_OFFSET with zero rotation. v1 supplies no character or per-instance placement. It never changes a third-person weapon mount (`mesh.mounts`).")
         .field("viewmodelMotion?", "ViewmodelMotionDescriptor", "Optional first-person motion for this weapon, built with `defineViewmodelMotion`. Unlike `placement` each group resolves on its own: a group set here replaces the mod `defaultViewmodelMotion` group whole, an omitted one inherits it, and `false` turns it off. Presentation only; it never changes when the weapon may fire.")
+        .field("glow?", "WeaponGlow", "Optional glow of the weapon model's glowing materials, held, mounted or lying in the world: any `glow` form, including `glow.byHeat`, `glow.byCharge` and `glow.byCell`, which only a weapon takes. A weapon lying in the world shows its `mesh.glow` instead when it has one. Omit it to leave the materials as authored. Presentation only; a hot reload applies it at once.")
         .field("muzzleOffset?", "[f32; 3]", "Optional model-local [x, y, z] offset in metres in the viewmodel's own frame. Omit it to spawn projectiles at the camera eye; when set, it moves the projectile spawn to the barrel while still converging on the crosshair. Author values come from the viewmodel rigid `muzzle` socket read.")
         .field("resource?", "WeaponResource", "Optional weapon resource tuning. Omit to preserve unlimited-fire behavior.")
-        .field("lowerMs?", "u32", "Lowering duration in milliseconds, for every wielder. Optional; defaults to 150. 0 repoints within the same tick.")
-        .field("raiseMs?", "u32", "Raising duration in milliseconds, for every wielder. Optional; defaults to 200. 0 is ready on the next tick.")
+        .field("lowerMs?", "u32", "Lowering duration in milliseconds at a weapon speed of 1, at most 60000, for every wielder. Optional; defaults to 150. 0 repoints within the same tick.")
+        .field("raiseMs?", "u32", "Raising duration in milliseconds at a weapon speed of 1, at most 60000, for every wielder. Optional; defaults to 200. 0 is ready on the next tick.")
         .field("blockDuringReload?", "bool", "Optional override of the mod-global switching rule. When present, it determines whether this weapon must finish reload activity before a switch can begin.")
         .field("modes?", "Vec<AttackMode>", "Optional attack modes this weapon offers, handles from `defineAttackMode`, in index order: `select_attack_mode_1` reaches the first. At most 10, each listed once. A mode overrides the weapon's lanes, reach, damage type and projectile; every other field stays weapon-wide. Empty or omitted, the weapon has no modes.")
         .field("defaultMode?", "AttackMode", "Optional mode a fresh instance starts in, a handle `modes` lists. Defaults to the first listed mode.")
@@ -616,6 +621,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("rechargeRate?", "NumberValue", "Recharge rate in points per second. A literal must be in [0, 1e6]. Defaults to 0, which never recharges: armor.")
         .field("resist?", "DefenseResistMap", "This layer's resistance per damage type, keyed by the type's name: scales that type on this layer only. Each value is a literal in [0, 64] or a Number expression, clamped there. A missing type is ×1.")
         .finish();
+    entity_types::register_weaponspeeddescriptor(registry);
     registry
         .register_enum("MotionVerb")
         .doc("What a behavior activity does with the enemy's movement. Closed vocabulary: the engine owns steering; the activity picks the mode.")
@@ -642,7 +648,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         )
         .variant(
             "strafe",
-            "Engaged: circle the target at standoff in one direction as a continuous orbit, reversing when the way ahead is unreachable by this enemy's own `slopes`, occupied or out of sight. Faces the target by default. Takes no parameters.",
+            "Engaged: circle the target at standoff in one direction as a continuous orbit, reversing when the way ahead is unreachable by this enemy's own `slopes`, occupied, out of sight or behind glass. Faces the target by default. Takes no parameters.",
         )
         .variant(
             "reposition",
@@ -1160,7 +1166,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .finish();
     registry
         .register_type("ThemeTokens")
-        .doc("Theme token maps supplied via `ModManifest.theme`. Four category-scoped maps: colors (linear-RGBA), fonts (registered family name), font weights (whole numbers from 1 to 1000), spacing (logical px). Each is optional; overrides merge per-token into the engine default.")
+        .doc("Theme token maps supplied via `ModManifest.theme`. Five category-scoped maps: colors (linear-RGBA), fonts (registered family name), font weights (whole numbers from 1 to 1000), spacing (logical px), text shadows. Each is optional; overrides merge per-token into the engine default.")
         .field(
             "colors?",
             "ThemeColorMap",
@@ -1180,6 +1186,11 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
             "spacing?",
             "ThemeSpacingMap",
             "Spacing tokens: token name → logical px. Optional.",
+        )
+        .field(
+            "textShadows?",
+            "ThemeTextShadowMap",
+            "Text shadow tokens: token name → shadow. Optional. `default` is the shadow of text with no filled container above it. A bad token warns and is skipped.",
         )
         .finish();
     manifest::register_sdk_type(registry);
@@ -1216,6 +1227,7 @@ mod tests {
         for expected in [
             "entityExists",
             "worldQuery",
+            "worldGroupQuery",
             "worldGetGravity",
             "worldSetGravity",
             "setLightAnimation",

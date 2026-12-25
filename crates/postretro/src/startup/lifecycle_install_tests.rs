@@ -154,7 +154,9 @@ fn resolved_spawner_mesh_models_include_only_renderable_resolved_archetypes() {
 #[test]
 fn windowed_carrier_binding_reresolves_before_first_bridge_update_after_reload() {
     use postretro_entities::components::light::LightComponent;
-    use postretro_level_loader::{KinematicGeometry, LoadedKinematicMover, LoadedMemberLight};
+    use postretro_level_loader::{
+        KinematicGeometry, LoadedKinematicMover, LoadedMemberLight, LoadedPathNode,
+    };
 
     fn geometry() -> KinematicGeometry {
         KinematicGeometry {
@@ -163,7 +165,16 @@ fn windowed_carrier_binding_reresolves_before_first_bridge_update_after_reload()
                 name: "reload_lift".to_string(),
                 tags: Vec::new(),
                 origin: Vec3::ZERO,
-                path: "reload_lift_start".to_string(),
+                nodes: vec![
+                    LoadedPathNode {
+                        name: "reload_lift_start".to_string(),
+                        origin: Vec3::ZERO,
+                    },
+                    LoadedPathNode {
+                        name: "reload_lift_end".to_string(),
+                        origin: Vec3::Y,
+                    },
+                ],
                 speed_mps: 1.0,
                 wait_ms: 0.0,
                 move_mode: 0,
@@ -195,7 +206,6 @@ fn windowed_carrier_binding_reresolves_before_first_bridge_update_after_reload()
                 crush_damage_type: None,
                 light_ramp: Default::default(),
             }],
-            waypoints: Vec::new(),
         }
     }
 
@@ -315,6 +325,7 @@ fn trap_pool_trigger_record(
         enabled_on_spawn,
         on_fire: String::new(),
         on_exit: String::new(),
+        target_scope: Default::default(),
     }
 }
 
@@ -563,7 +574,7 @@ fn install_range_rejection_precedes_all_level_state_mutations() {
     let mut app = test_app();
     app.level = Some(level_world("old", 1));
     app.active_level_tags = vec!["old-level".to_string()];
-    app.script_time = 17.0;
+    app.presentation.script_time = 17.0;
     app.nav_graph = Some(crate::nav::NavGraph::from_section(
         &postretro_level_format::navmesh::NavMeshSection {
             version: postretro_level_format::navmesh::NAVMESH_VERSION,
@@ -608,7 +619,7 @@ fn install_range_rejection_precedes_all_level_state_mutations() {
     );
     assert_eq!(app.level.as_ref().unwrap().indices.len(), 3);
     assert_eq!(app.active_level_tags, ["old-level"]);
-    assert!((app.script_time - 17.0).abs() < f64::EPSILON);
+    assert!((app.presentation.script_time - 17.0).abs() < f64::EPSILON);
     assert_eq!(app.nav_graph.as_ref().unwrap().grid().dim_x, 8);
     let after_slots: BTreeMap<_, _> = slot_snapshot(&app)
         .into_iter()
@@ -629,7 +640,7 @@ fn install_range_rejection_precedes_all_level_state_mutations() {
     };
     app.level = Some(level_world("old", 1));
     app.active_level_tags = vec!["old-level".to_string()];
-    app.script_time = 17.0;
+    app.presentation.script_time = 17.0;
     app.nav_graph = Some(crate::nav::NavGraph::from_section(
         &postretro_level_format::navmesh::NavMeshSection {
             version: postretro_level_format::navmesh::NAVMESH_VERSION,
@@ -659,7 +670,7 @@ fn install_range_rejection_precedes_all_level_state_mutations() {
     };
     assert!(app.renderer.as_mut().unwrap().release_level_set(set));
     let failure = app
-        .commit_level_bundle(bundle)
+        .check_and_commit_level_bundle(bundle)
         .expect_err("a bundle whose set is gone is refused");
     assert_eq!(
         failure.stage,
@@ -668,7 +679,7 @@ fn install_range_rejection_precedes_all_level_state_mutations() {
     );
     assert_eq!(app.level.as_ref().unwrap().indices.len(), 3);
     assert_eq!(app.active_level_tags, ["old-level"]);
-    assert!((app.script_time - 17.0).abs() < f64::EPSILON);
+    assert!((app.presentation.script_time - 17.0).abs() < f64::EPSILON);
     assert_eq!(app.nav_graph.as_ref().unwrap().grid().dim_x, 8);
     assert_eq!(app.collision_world.triangle_count(), collision);
     assert!(app.environment_volumes.is_empty());
@@ -705,47 +716,22 @@ fn install_range_errors_use_the_existing_boot_and_runtime_failure_routes() {
     assert!(boot.contains("self.exit_result = Err("));
     assert!(boot.contains("event_loop.exit();"));
     assert!(failure.contains("self.boot_state = BootState::Frontend;"));
-    // The sequencer with every stage it calls spliced in at its call.
-    let install = install_level_payload_source();
-    let check = install
-        .find("render::validate_level_geometry_ranges(")
-        .unwrap();
-    let collision = install
-        .find("crate::collision::CollisionWorld::from_level(")
-        .unwrap();
-    for mutation in [
-        "self.view_feel_state =",
-        "self.viewmodel_motion =",
-        "endpoint.set_level_parity(",
-        "self.nav_graph =",
-        "renderer.install_textures(",
-        "renderer.install_level_geometry(",
-        "self.collision_world =",
+    // Both checks refuse the level before the oracle's run mutates anything; a
+    // load's ran in prep.
+    let install = method_source(
+        include_str!("lifecycle_install.rs"),
+        "install_level_payload",
+    )
+    .unwrap();
+    let run = install.find("StageRun::on_main_thread(").unwrap();
+    for check in [
+        "render::validate_level_geometry_ranges(",
+        "crate::level_load::LevelCollision::from_level(",
     ] {
-        let at = install.find(mutation).unwrap();
-        assert!(check < at, "range check must precede {mutation}");
         assert!(
-            collision < at,
-            "static collision build must precede {mutation}"
+            install.find(check).unwrap() < run,
+            "{check} precedes the run"
         );
-    }
-    // The commit, spliced the same way: its checks (the range and collision
-    // checks ran in prep) precede every mutation, and a failed check returns
-    // before any.
-    let commit = commit_level_bundle_source();
-    let check = commit.find("self.check_level_commit(").unwrap();
-    let failed = commit.find("return Err(failure);").unwrap();
-    assert!(check < failed);
-    for mutation in [
-        "self.view_feel_state =",
-        "self.viewmodel_motion =",
-        "endpoint.set_level_parity(",
-        "self.nav_graph =",
-        "renderer.publish_level_set(",
-        "self.collision_world =",
-    ] {
-        let at = commit.find(mutation).unwrap();
-        assert!(failed < at, "the commit's checks must precede {mutation}");
     }
     let capture = include_str!("../capture/prepared.rs");
     let check = capture
@@ -906,10 +892,7 @@ fn windowed_install_assigns_light_entity_ids_before_fog_entity_ids() {
     // Drift guard for segment B's fog-after-preexisting-lights behavior: given
     // light entities already registered (as the windowed caller does BETWEEN
     // segment A and segment B), segment B's fog-volume populate must land its
-    // ids after them — both bridges key dirty tracking on `EntityId`. This test
-    // reconstructs that sequence directly rather than driving
-    // `install_level_payload`, so it does NOT guard the real caller's call
-    // order — a future reorder there would not fail this test.
+    // ids after them — both bridges key dirty tracking on `EntityId`.
     let mut app = test_app();
     let ctx = script_ctx(&app);
 
@@ -923,10 +906,11 @@ fn windowed_install_assigns_light_entity_ids_before_fog_entity_ids() {
         map_light("light", [4.0, 2.0, 0.0]),
     ];
     {
-        let session = app.session.as_mut().expect("test app session installed");
-        session
-            .light_bridge
-            .populate_from_level(&lights, &mut ctx.registry.borrow_mut(), 0);
+        app.presentation.light_bridge.populate_from_level(
+            &lights,
+            &mut ctx.registry.borrow_mut(),
+            0,
+        );
     }
 
     // Segment B creates the fog-volume entities first thing, after the light
@@ -938,6 +922,7 @@ fn windowed_install_assigns_light_entity_ids_before_fog_entity_ids() {
     {
         let session = app.session.as_mut().expect("test app session installed");
         let handles = WorldInstallHandles {
+            npc_volumes: Default::default(),
             command_diagnostics: Default::default(),
             mover_auto_close_ms: crate::runtime_movers::ENGINE_AUTO_CLOSE_MS,
             spawn_context: Default::default(),
@@ -946,8 +931,9 @@ fn windowed_install_assigns_light_entity_ids_before_fog_entity_ids() {
             content_root: std::path::Path::new("content/dev"),
             active_level_tags: &[],
             nav_graph: None,
-            fog_volume_bridge: &mut session.fog_volume_bridge,
-            emissive_volume_bridge: &mut session.emissive_volume_bridge,
+            light_bridge: &app.presentation.light_bridge,
+            fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
+            emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
             trigger_volume_bridge: &mut session.trigger_volume_bridge,
             classname_dispatch: &session.classname_dispatch,
             script_runtime: &session.scripting.script_runtime,
@@ -967,19 +953,14 @@ fn windowed_install_assigns_light_entity_ids_before_fog_entity_ids() {
             suppress_host_replicated: false,
             suppress_boot_pawn: false,
             frontend_backdrop: false,
-            local_carried_loadout: None,
+            seat_table: None,
             spawn_checkpoint: None,
             spawn_checkpoint_seam: false,
         };
         // No-op mesh hook: headless-shaped, no renderer to upload models.
-        let _ = install_world_cpu(
-            handles,
-            &mut timings,
-            |_models, _clip_tables| {
-                crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
-            },
-            |_first_player| {},
-        );
+        let _ = install_world_cpu(handles, &mut timings, |_models, _clip_tables| {
+            crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
+        });
     }
 
     // Fresh registry (no despawns): `to_raw()` low bits are the allocation
@@ -1001,23 +982,7 @@ fn windowed_install_assigns_light_entity_ids_before_fog_entity_ids() {
     );
     drop(registry);
 
-    // The real callers' call order, in source: on both the main-thread
-    // install and the commit, the light bridge populates before segment B
-    // (whose installer creates the fog entities first thing).
-    for (path, source) in [
-        ("install_level_payload", install_level_payload_source()),
-        ("commit_level_bundle", commit_level_bundle_source()),
-    ] {
-        let lights = source
-            .find("self.install_level_light_bridge(")
-            .unwrap_or_else(|| panic!("{path} populates the light bridge"));
-        let fog = source
-            .find("install_world_cpu_with_models(")
-            .unwrap_or_else(|| panic!("{path} runs segment B"));
-        assert!(lights < fog, "{path}: light ids before fog ids");
-    }
-
-    // And driven for real, a level with map lights and fog volumes through
+    // Driven for real, a level with map lights and fog volumes through
     // the main-thread install and through the commit.
     let mut case = super::lifecycle_commit_tests::CommitCase::textured();
     case.edit_world = Some(super::lifecycle_commit_tests::add_entities);
@@ -1341,8 +1306,7 @@ fn level_install_returns_the_first_person_weapon_to_rest() {
     let descriptor =
         crate::viewmodel::test_support::weapon_viewmodel_descriptor("rifle", None, None);
     let mut component = WeaponComponent::from_descriptor(descriptor.weapon.as_ref().unwrap());
-    component.lower_ms = 150;
-    crate::sim::begin_wieldable_lower(&mut component);
+    crate::sim::begin_wieldable_lower(&mut component, 150);
     crate::sim::advance_wieldable_switch(&mut component, 0.1);
     let mut registry = postretro_entities::EntityRegistry::new();
     let pawn = registry.spawn(Transform::default());
@@ -1353,7 +1317,7 @@ fn level_install_returns_the_first_person_weapon_to_rest() {
     registry.set_component(pawn, inventory).unwrap();
 
     let mut app = test_app();
-    app.viewmodel_motion.advance(
+    app.presentation.viewmodel_motion.advance(
         &registry,
         &postretro_entities::DataRegistry::new(),
         FrameInputs::quiet(
@@ -1366,8 +1330,11 @@ fn level_install_returns_the_first_person_weapon_to_rest() {
             },
         ),
     );
-    assert!(app.viewmodel_motion.lowered_weight() > 0.3);
+    assert!(app.presentation.viewmodel_motion.lowered_weight() > 0.3);
 
     app.install_level_identity(&level_world("maps/next.prl", 1));
-    assert_eq!(app.viewmodel_motion, ViewmodelMotion::default());
+    assert_eq!(
+        app.presentation.viewmodel_motion,
+        ViewmodelMotion::default()
+    );
 }

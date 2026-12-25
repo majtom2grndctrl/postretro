@@ -8,6 +8,7 @@ mod movement;
 mod movement_capsule_tests;
 mod npc_movement;
 mod presentation;
+mod weapon_speed;
 
 use combat::*;
 use movement::*;
@@ -196,9 +197,11 @@ pub fn plan_descriptor_refresh(
                     &mut plan,
                 );
                 npc_movement::plan_npc_movement(entity, new_descriptor, registry, &mut plan);
+                weapon_speed::plan_weapon_speed(entity, Some(new_descriptor), registry, &mut plan);
                 plan_existing_descriptor(entity, &provenance, new_descriptor, registry, &mut plan);
             }
             None => {
+                weapon_speed::plan_weapon_speed(entity, None, registry, &mut plan);
                 plan_removed_descriptor(entity, &provenance, registry, &mut plan);
             }
         }
@@ -620,6 +623,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                glow: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,
@@ -630,6 +634,7 @@ mod tests {
                 default_mode: None,
                 mode_switch_ms: 0,
             }),
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -656,6 +661,7 @@ mod tests {
             npc_movement: None,
             movement: None,
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -695,6 +701,7 @@ mod tests {
             npc_movement: None,
             movement: None,
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -767,6 +774,7 @@ mod tests {
                 view_feel: None,
             }),
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -823,6 +831,7 @@ mod tests {
             npc_movement: None,
             movement: None,
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: Some(HealthDescriptor {
@@ -897,6 +906,7 @@ mod tests {
                 default_state: None,
                 locomotion: None,
                 mounts: None,
+                glow: None,
             });
             let old = [descriptor];
             let mut new = old.clone();
@@ -1188,6 +1198,7 @@ mod tests {
             follow_transform: false,
             carrier: None,
             animation: None,
+            follow_glow: false,
         };
         live.is_dynamic = false;
         registry.set_component(id, live).unwrap();
@@ -1863,6 +1874,7 @@ mod tests {
                     follow_transform: false,
                     carrier: None,
                     animation: None,
+                    follow_glow: false,
                 },
             )
             .unwrap();
@@ -1960,6 +1972,7 @@ mod tests {
                     scale_with_speed: true,
                     playback_rate: None,
                     clip_index: None,
+                    glow: None,
                 },
             ),
             (
@@ -1974,6 +1987,7 @@ mod tests {
                     scale_with_speed: true,
                     playback_rate: None,
                     clip_index: None,
+                    glow: None,
                 },
             ),
         ]
@@ -1989,6 +2003,7 @@ mod tests {
             default_state: Some("idle".into()),
             locomotion: None,
             mounts: None,
+            glow: None,
         };
 
         let make_descriptor = |name: &str| EntityTypeDescriptor {
@@ -2003,6 +2018,7 @@ mod tests {
             npc_movement: None,
             movement: None,
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: Some(mesh_descriptor.clone()),
             health: None,
@@ -2033,6 +2049,7 @@ mod tests {
                     scale_with_speed: true,
                     playback_rate: None,
                     clip_index: Some(0),
+                    glow: None,
                 },
             ),
             (
@@ -2047,6 +2064,7 @@ mod tests {
                     scale_with_speed: true,
                     playback_rate: None,
                     clip_index: Some(1),
+                    glow: None,
                 },
             ),
         ]
@@ -2072,6 +2090,7 @@ mod tests {
             locomotion_jump: Default::default(),
             switches: Default::default(),
             zero_phase_states: Default::default(),
+            declares_glow: false,
         };
         let live = MeshComponent {
             model: "decraniated".into(),
@@ -2082,6 +2101,7 @@ mod tests {
             attachments: Vec::new(),
             pose_inputs: None,
             body_frame: Default::default(),
+            glow: None,
         };
         registry.set_component(id, live).unwrap();
         registry
@@ -2397,7 +2417,7 @@ mod tests {
         let mut blast = attacks.remove("shot").unwrap();
         blast.weapon = Some("plasma".into());
         attacks.insert("blast".into(), blast);
-        let plan = plan_descriptor_refresh(&[old.clone()], &[renamed], &registry);
+        let plan = plan_descriptor_refresh(std::slice::from_ref(&old), &[renamed], &registry);
         apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
         assert_eq!(
             registry.npc_equipment(id).unwrap(),

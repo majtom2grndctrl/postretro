@@ -390,6 +390,11 @@ pub fn register_shared_types(registry: &mut PrimitiveRegistry) {
             "Option<String>",
             "Optional tag filter (exact string match).",
         )
+        .field(
+            "mapGroup",
+            "Option<u32>",
+            "Optional map group filter: an `id` from `worldGroupQuery`.",
+        )
         .finish();
     registry
         .register_type("Entity")
@@ -492,6 +497,7 @@ mod tests {
                     follow_transform: false,
                     carrier: None,
                     animation: None,
+                    follow_glow: false,
                 },
             )
             .unwrap();
@@ -553,6 +559,7 @@ mod tests {
                     follow_transform: false,
                     carrier: None,
                     animation: None,
+                    follow_glow: false,
                 },
             )
             .unwrap();
@@ -1017,6 +1024,7 @@ mod tests {
                     direction: None,
                     radius: None,
                 }),
+                follow_glow: false,
             },
         )
         .unwrap();

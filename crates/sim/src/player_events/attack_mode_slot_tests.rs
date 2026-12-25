@@ -38,6 +38,7 @@ fn weapon(name: &str, modes: &[&str]) -> EntityTypeDescriptor {
         npc_movement: None,
         movement: None,
         weapon: Some(weapon.validate().unwrap()),
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,

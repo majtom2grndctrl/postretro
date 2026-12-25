@@ -9,8 +9,8 @@ use postretro_foundation::{KnockbackResponse, SlopeParams};
 use super::mover_contact_tests::{DT, ENV, HEIGHT, RADIUS, SPEED, agent, position, rest_y, spawn};
 use super::*;
 use crate::collision::CollisionWorld;
-use crate::collision::SKIN_DISTANCE;
 use crate::collision::moving::CombinedCollisionWorld;
+use crate::collision::{MovingBody, SKIN_DISTANCE};
 use crate::nav::slope_course::lame;
 
 /// Quarter turns and headings between them, so no result leans on an axis.
@@ -78,7 +78,7 @@ pub(super) fn drive_on(
     ticks: u32,
     mut each: impl FnMut(u32, Vec3, Vec3, &AgentComponent),
 ) {
-    let collision = CombinedCollisionWorld::static_only(world);
+    let collision = CombinedCollisionWorld::static_only(world, MovingBody::Npc);
     for tick in 1..=ticks {
         let schedule = |_| {
             if tick.is_multiple_of(stride) {

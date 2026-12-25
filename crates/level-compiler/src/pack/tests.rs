@@ -53,6 +53,7 @@ fn sample_geo_result() -> GeometryResult {
             index_count: 3,
         }],
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     }
 }
 
@@ -66,6 +67,7 @@ fn empty_geo_result() -> GeometryResult {
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges: Vec::new(),
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     }
 }
 
@@ -173,19 +175,25 @@ fn sample_cell_draw_index_section() -> CellDrawIndexSection {
 }
 
 fn minimal_kinematic_geometry_section() -> KinematicGeometrySection {
-    use postretro_level_format::kinematic_geometry::{
-        KINEMATIC_GEOMETRY_VERSION, KinematicMoverRecord, KinematicWaypointRecord,
-    };
+    use postretro_level_format::kinematic_geometry::{KinematicMoverRecord, KinematicPathNode};
 
     let geometry = sample_geo_result().geometry;
     KinematicGeometrySection {
-        version: KINEMATIC_GEOMETRY_VERSION,
         movers: vec![KinematicMoverRecord {
             mover_id: 0,
             name: "lift_a".to_string(),
             tags: vec!["platform".to_string()],
             origin: [0.0, 0.0, 0.0],
-            path: "wp_a".to_string(),
+            nodes: vec![
+                KinematicPathNode {
+                    name: "wp_a".to_string(),
+                    origin: [0.0, 0.0, 0.0],
+                },
+                KinematicPathNode {
+                    name: "wp_b".to_string(),
+                    origin: [0.0, 1.0, 0.0],
+                },
+            ],
             speed: 1.0,
             wait_ms: 0.0,
             move_mode: 0,
@@ -213,18 +221,6 @@ fn minimal_kinematic_geometry_section() -> KinematicGeometrySection {
             crush_sound: None,
             crush_damage_type: None,
         }],
-        waypoints: vec![
-            KinematicWaypointRecord {
-                name: "wp_a".to_string(),
-                next: "wp_b".to_string(),
-                origin: [0.0, 0.0, 0.0],
-            },
-            KinematicWaypointRecord {
-                name: "wp_b".to_string(),
-                next: String::new(),
-                origin: [0.0, 1.0, 0.0],
-            },
-        ],
     }
 }
 
@@ -695,14 +691,16 @@ fn pack_write_portals_produces_valid_prl_file() {
     let mut cursor = Cursor::new(&data);
     let meta = read_container(&mut cursor).expect("should read container");
     // Baseline modern sections plus CellVisibility, section 45,
-    // always-emitted FogVolumes, EnvironmentVolumes and Emissive, the
-    // required CellDrawIndex, and ProbeDepthTiles beside id 34.
-    assert_eq!(meta.header.section_count, 20);
+    // always-emitted FogVolumes, EnvironmentVolumes, Emissive and
+    // SurfaceClass, the required CellDrawIndex, and ProbeDepthTiles beside
+    // id 34.
+    assert_eq!(meta.header.section_count, 21);
     assert!(
         meta.find_section(SectionId::EnvironmentVolumes as u32)
             .is_some()
     );
     assert!(meta.find_section(SectionId::Emissive as u32).is_some());
+    assert!(meta.find_section(SectionId::SurfaceClass as u32).is_some());
     assert!(
         meta.find_section(SectionId::ClusterDirectory as u32)
             .is_some()
@@ -1787,9 +1785,10 @@ fn full_pipeline_portal_mode_produces_valid_prl() {
     let meta = read_container(&mut cursor).expect("should read container");
 
     // Baseline modern sections plus always-emitted FogVolumes,
-    // EnvironmentVolumes and Emissive, required CellDrawIndex, and
-    // ProbeDepthTiles beside id 34.
-    assert_eq!(meta.header.section_count, 18);
+    // EnvironmentVolumes, Emissive and SurfaceClass, required
+    // CellDrawIndex, and ProbeDepthTiles beside id 34.
+    assert_eq!(meta.header.section_count, 19);
+    assert!(meta.find_section(SectionId::SurfaceClass as u32).is_some());
     assert!(
         meta.find_section(SectionId::EnvironmentVolumes as u32)
             .is_some()
@@ -1858,7 +1857,6 @@ fn closet_reveal_compiler_loader_portal_ids_block_and_restore_interior() {
     let mut geo_result = crate::geometry::extract_geometry(&result.faces, cell_tree, exterior);
     let kinematic_geometry = crate::kinematic_geometry::encode_kinematic_geometry_section(
         &map_data.kinematic_movers,
-        &map_data.kinematic_waypoints,
         &[],
         generated_portals,
         &mut geo_result.texture_names,

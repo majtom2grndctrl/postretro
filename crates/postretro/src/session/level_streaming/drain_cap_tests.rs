@@ -12,18 +12,22 @@ use std::sync::Arc;
 use postretro_level_loader::LightmapDrainOutcome;
 use postretro_visibility::VisibleCells;
 
+use super::test_fixture::{OneLoadFrame, RunningLoad};
 use super::tests::is_test_source;
 use super::*;
 use crate::lightmap_streaming::controller::{MAX_BAND_IN_HAND_PAIR_BYTES, MAX_IN_HAND_PAIR_BYTES};
 use crate::lightmap_streaming::source::LightmapBlockSource;
 use crate::lightmap_streaming::test_fixtures::*;
+use crate::session::lightmap_residency::LightmapStreamingSession;
 use crate::session::lightmap_residency::walk_measurement::levers::{
     parse_drain_cap, parse_in_hand_cap,
 };
+use crate::streaming::cell_demand::CellDemand;
 use crate::streaming::drain_budget::{
     DrainClass, DrainItem, DrainRank, MAX_INSTALL_DECODED_BYTES_PER_DRAIN,
     SETTLING_INSTALL_DECODED_BYTES_PER_DRAIN,
 };
+use crate::streaming::load::LoadRank;
 use crate::streaming::request::StreamResource;
 
 const PRODUCTION: u64 = MAX_INSTALL_DECODED_BYTES_PER_DRAIN;
@@ -32,7 +36,7 @@ const SETTLING: u64 = SETTLING_INSTALL_DECODED_BYTES_PER_DRAIN;
 /// One lever's own path to the shared seam, setting the play cap to `bytes`.
 struct Lever {
     name: &'static str,
-    set: fn(&mut LevelStreaming, u64),
+    set: fn(&mut SessionStreaming, u64),
 }
 
 /// The walk override through its env parser, the slider's launch seed
@@ -70,8 +74,8 @@ fn levers() -> Vec<Lever> {
 }
 
 /// A fresh level owner with `lever` at `bytes`, checked at the seam.
-fn level_at(lever: &Lever, bytes: u64) -> LevelStreaming {
-    let mut level = LevelStreaming::default();
+fn level_at(lever: &Lever, bytes: u64) -> SessionStreaming {
+    let mut level = SessionStreaming::default();
     (lever.set)(&mut level, bytes);
     assert_eq!(
         level.play_drain_cap_override(),
@@ -101,14 +105,15 @@ fn pair(block: u32, bytes: u64) -> DrainItem {
 /// Offers `items` to the level's one drain and admits them through the step
 /// `prepare_drains` runs; returns the items and bytes admitted, both
 /// resources together.
-fn admit(level: &mut LevelStreaming, settling: bool, items: &[DrainItem]) -> (usize, u64) {
+fn admit(level: &mut SessionStreaming, settling: bool, items: &[DrainItem]) -> (usize, u64) {
     level.drain.begin();
     for &item in items {
-        level.drain.offer(item);
+        level.drain.offers(LoadRank::Running).offer(item);
     }
     level.admit_offered(settling).unwrap();
-    let sh = level.drain.admission(StreamResource::Sh);
-    let lightmap = level.drain.admission(StreamResource::LightmapBlock);
+    let share = level.drain.share(LoadRank::Running);
+    let sh = share.admission(StreamResource::Sh);
+    let lightmap = share.admission(StreamResource::LightmapBlock);
     (sh.admitted + lightmap.admitted, sh.bytes + lightmap.bytes)
 }
 
@@ -129,7 +134,7 @@ fn two_mib_items(count: u32) -> Vec<DrainItem> {
 // budgets.
 #[test]
 fn unset_levers_admit_against_the_production_budgets() {
-    let mut level = LevelStreaming::default();
+    let mut level = SessionStreaming::default();
     assert_eq!(level.play_drain_cap_override(), None);
     let play = two_mib_items(5);
     assert_eq!(admit(&mut level, false, &play), (4, PRODUCTION));
@@ -144,7 +149,7 @@ fn unset_levers_admit_against_the_production_budgets() {
 fn a_play_drain_admits_against_the_lever_set_cap_from_either_lever() {
     let fits_production = [sh(0, 3 * MIB), pair(0, 3 * MIB), sh(1, 3 * MIB / 2)];
     let over_production = [sh(0, 5 * MIB), pair(0, 5 * MIB), sh(1, 5 * MIB)];
-    let mut unset = LevelStreaming::default();
+    let mut unset = SessionStreaming::default();
     assert_eq!(
         admit(&mut unset, false, &fits_production),
         (3, 15 * MIB / 2)
@@ -215,12 +220,13 @@ fn corridor_level(
     half: u64,
     lead_metres: f32,
     cap: Option<(&Lever, u64)>,
-) -> (LevelStreaming, Arc<TestBlockSource>) {
+) -> (RunningLoad, Arc<TestBlockSource>) {
     let source = TestBlockSource::new(corridor_blocks(half, true));
-    let mut level = match cap {
+    let streaming = match cap {
         Some((lever, bytes)) => level_at(lever, bytes),
-        None => LevelStreaming::default(),
+        None => SessionStreaming::default(),
     };
+    let mut level = RunningLoad::over(streaming, LevelSetId::for_test(1));
     let mut stage = CellDemand::new(corridor_set().max_lead);
     stage.set_lead_metres(lead_metres);
     level.install_cell_demand(stage);
@@ -236,11 +242,11 @@ fn corridor_level(
 }
 
 /// One play frame at camera cell 0, drawing nothing.
-fn play_frame_at_cell_0(level: &mut LevelStreaming) {
+fn play_frame_at_cell_0(level: &mut RunningLoad) {
     let set = corridor_set();
     let visible = VisibleCells::Culled(Vec::new());
     let cpu = StageFrame::default();
-    let frame = StreamingFrame {
+    let frame = OneLoadFrame {
         visible_cells: &visible,
         main_visible_cells: &visible,
         sh_visible_cells: &visible,
@@ -250,7 +256,7 @@ fn play_frame_at_cell_0(level: &mut LevelStreaming) {
         settling: false,
         cpu: &cpu,
     };
-    level.prepare_drains(&mut None, Some(&set), frame).unwrap();
+    level.prepare_drains(Some(&set), frame).unwrap();
 }
 
 /// The renderer returns the parked batch, installing every pair, with room
@@ -310,7 +316,6 @@ fn a_read_waits_at_the_production_in_hand_total_at_every_lever_value() {
         let (bytes, _, permits) = in_hand(&level);
         assert_eq!((bytes, permits), (30 * MIB, 3), "{}", cap_name(cap));
         assert!(bytes + 10 * MIB > MAX_IN_HAND_PAIR_BYTES);
-        level.retire(&mut None);
     }
 }
 
@@ -337,7 +342,6 @@ fn a_band_read_waits_at_the_production_band_total_at_every_lever_value() {
         );
         assert!(band + 6 * MIB > MAX_BAND_IN_HAND_PAIR_BYTES);
         assert!(bytes + 6 * MIB <= MAX_IN_HAND_PAIR_BYTES);
-        level.retire(&mut None);
     }
 }
 
@@ -361,7 +365,6 @@ fn a_read_waits_at_the_walk_in_hand_cap_and_at_production_unset() {
         let (bytes, _, permits) = in_hand(&level);
         assert_eq!(bytes, cap, "{lever:?}");
         assert_eq!(permits as u64, cap / (8 * MIB), "{lever:?}");
-        level.retire(&mut None);
     }
 }
 
@@ -396,7 +399,6 @@ fn a_band_read_waits_at_half_the_walk_in_hand_cap_and_at_production_unset() {
             assert!(band + 3 * MIB > band_cap);
             assert!(bytes + 3 * MIB <= 16 * MIB);
         }
-        level.retire(&mut None);
     }
 }
 
@@ -807,7 +809,7 @@ fn play_drain_cap_override_seam_is_test_or_dev_tools_only() {
     let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let seam = "play_drain_cap_override";
     let level_streaming =
-        std::fs::read_to_string(engine.join("session/level_streaming/mod.rs")).unwrap();
+        std::fs::read_to_string(engine.join("session/level_streaming/owner.rs")).unwrap();
     assert!(level_streaming.contains(seam));
     let gates = [DEV_TOOLS, TEST, TEST_OR_DEV_TOOLS, TEST_WITH_DEV_TOOLS];
     let ungated = ungated_mentions(&engine, &gates, &[seam]);

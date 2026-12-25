@@ -124,6 +124,7 @@ impl App {
         self.finish_join_facts(end_cause);
         if self.level_is_installed_state() {
             self.level_stopped_by_session_end = true;
+            self.log_undrawn_settle_summary();
         }
         // Before boot clears the splash or the first-launch hold, the boot
         // destination presents the frontend; presenting it now would tear

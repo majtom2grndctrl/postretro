@@ -173,42 +173,90 @@ pub(crate) fn install_parsed_models(
     timings.record("hit_zone_build");
 }
 
+/// Upload each parsed model into `renderer`'s active set and build its
+/// clip-table entry from the same parse (glTF index order), the values the
+/// renderer caches. A failed parse warns in the renderer, caches nothing, and
+/// gets the empty entry with zero bounds, so the table maps no clips.
+#[cfg(any(test, all(feature = "capture", feature = "observability")))]
+pub(crate) fn upload_parsed_models(
+    renderer: &mut crate::render::Renderer,
+    prm_cache_root: &Path,
+    parsed: &[ParsedSweepModel],
+    clip_tables: &mut MeshClipTables,
+) -> ModelLoadWarningOwner {
+    // Per-level transient mesh-pass state clears at the model-cache install
+    // seam.
+    renderer.clear_mesh_pass_for_level_load();
+    for model in parsed {
+        renderer.upload_parsed_skinned_model(
+            &model.handle,
+            &model.open_path,
+            &model.result,
+            prm_cache_root,
+        );
+        model_clip_entry(&model.result).insert_into(clip_tables, &model.handle);
+    }
+    if !parsed.is_empty() {
+        log::info!(
+            "[Model] uploaded {} distinct mesh model(s) for this level",
+            parsed.len(),
+        );
+    }
+    ModelLoadWarningOwner::Renderer
+}
+
 /// The windowed install's model sweep: each model's renderer entry, its
 /// clip-table entry and its hit zones, from one of two sources.
 pub(crate) struct WindowedModelSweep<'a> {
     pub(crate) renderer: &'a mut crate::render::Renderer,
     pub(crate) prm_cache_root: &'a Path,
-    pub(crate) source: LevelModels<'a>,
+    pub(crate) source: &'a mut LevelModels,
 }
 
 /// Where a windowed sweep's models come from.
-pub(crate) enum LevelModels<'a> {
+pub(crate) enum LevelModels {
     /// The main-thread oracle (test-only): parse each model here, upload it
     /// into the renderer and build its clip-table entry from the same parse.
     #[cfg(test)]
     Parse,
     /// A level load's commit: the bundle's prepared models, whose set
     /// already holds their renderer entries.
-    Prepared(PreparedModelSweep<'a>),
+    Prepared(PreparedModelSweep),
+}
+
+impl LevelModels {
+    /// What a commit's sweep loaded and released outside the prediction. The
+    /// oracle's has none.
+    pub(crate) fn count_into(&self, report: &mut crate::level_load::LevelCommitReport) {
+        match self {
+            #[cfg(test)]
+            Self::Parse => {}
+            Self::Prepared(sweep) => {
+                report.model_misses = sweep.fallback.misses();
+                report.model_miss_created = sweep.fallback_created;
+                report.model_over_predictions = sweep.over_predictions.count();
+            }
+        }
+    }
 }
 
 /// A commit's model source: the bundle's prepared models (each one's clip
 /// entry and hit zones built on the load pool, its renderer entry in the
 /// published set), and the synchronous fallback for a handle the prediction
 /// missed, with what that fallback created.
-pub(crate) struct PreparedModelSweep<'a> {
+pub(crate) struct PreparedModelSweep {
     pub(crate) models: crate::level_load::PreparedModels,
     /// The install parameters the load keyed its models by; the miss
     /// fallback keys and builds at them (their build tier is the dispatch
     /// tier, not the live one).
     pub(crate) params: crate::level_load::ModelInstallParams,
-    pub(crate) fallback: &'a mut crate::level_load::ModelMissFallback,
+    pub(crate) fallback: crate::level_load::ModelMissFallback,
     /// GPU objects the fallback created on this thread, added up: a counted
     /// fallback.
-    pub(crate) fallback_created: &'a mut postretro_renderer::GpuCreationCounts,
+    pub(crate) fallback_created: postretro_renderer::GpuCreationCounts,
     /// The prepared models the real sweep does not draw, released from the
     /// published set once the sweep is installed.
-    pub(crate) over_predictions: &'a mut crate::level_load::ModelOverPredictions,
+    pub(crate) over_predictions: crate::level_load::ModelOverPredictions,
 }
 
 impl ModelSweep for WindowedModelSweep<'_> {
@@ -234,30 +282,7 @@ impl ModelSweep for WindowedModelSweep<'_> {
                 hit_zone_store,
                 timings,
                 |parsed, clip_tables| {
-                    // Clear per-level transient mesh-pass state at the
-                    // model-cache install seam, then upload each distinct
-                    // model and build its game-side clip table from the same
-                    // parse (glTF index order), the values the renderer
-                    // caches. A failed parse warns here, caches nothing, and
-                    // gets the empty entry with zero bounds, so the table
-                    // maps no clips.
-                    renderer.clear_mesh_pass_for_level_load();
-                    for model in parsed {
-                        renderer.upload_parsed_skinned_model(
-                            &model.handle,
-                            &model.open_path,
-                            &model.result,
-                            prm_cache_root,
-                        );
-                        model_clip_entry(&model.result).insert_into(clip_tables, &model.handle);
-                    }
-                    if !parsed.is_empty() {
-                        log::info!(
-                            "[Model] uploaded {} distinct mesh model(s) for this level",
-                            parsed.len(),
-                        );
-                    }
-                    ModelLoadWarningOwner::Renderer
+                    upload_parsed_models(renderer, prm_cache_root, parsed, clip_tables)
                 },
             ),
             LevelModels::Prepared(sweep) => sweep.install(
@@ -273,7 +298,21 @@ impl ModelSweep for WindowedModelSweep<'_> {
     }
 }
 
-impl PreparedModelSweep<'_> {
+impl PreparedModelSweep {
+    /// `models` at the dispatch tiers' `params`, nothing installed yet.
+    pub(crate) fn new(
+        models: crate::level_load::PreparedModels,
+        params: crate::level_load::ModelInstallParams,
+    ) -> Self {
+        Self {
+            models,
+            params,
+            fallback: Default::default(),
+            fallback_created: Default::default(),
+            over_predictions: Default::default(),
+        }
+    }
+
     /// Install `models`, the real sweep, in its order: each handle's
     /// prepared clip entry and hit zones, or, for a handle the prediction
     /// missed, the synchronous fallback's (which loads it into the published
@@ -318,8 +357,8 @@ impl PreparedModelSweep<'_> {
                         self.params,
                     );
                     let created = postretro_renderer::gpu_creation_counts().since(before);
-                    *self.fallback_created =
-                        crate::level_load::add_creation_counts(*self.fallback_created, created);
+                    self.fallback_created =
+                        crate::level_load::add_creation_counts(self.fallback_created, created);
                     model
                 }
             };

@@ -146,8 +146,10 @@ impl Renderer {
         if let Some(candidate) = level.planar_app_candidate {
             full.fluid_surface.set_planar_app_candidate(candidate);
         }
+        level.lane_rank.set_running(true);
         let kept = match (full.level.replace(level), previous) {
             (Some(mut replaced), PreviousLevelSet::KeepResident) => {
+                replaced.lane_rank.set_running(false);
                 replaced.fluid_targets = replaced_fluid;
                 replaced.mirror_targets = replaced_mirror;
                 // Only the published set holds glossy targets; this one
@@ -191,12 +193,8 @@ impl Renderer {
     /// The geometry install the set `id` logged when it was built, active or
     /// resident; `None` for no such set.
     pub fn level_set_geometry_install(&self, id: LevelSetId) -> Option<GeometryInstallTiming> {
-        let full = self.full.as_ref()?;
-        full.level
-            .iter()
-            .chain(full.resident_levels.iter())
-            .find(|level| level.id == id)
-            .map(|level| level.geometry_install.clone())
+        let level = self.level_set(id).ok()?;
+        Some(level.geometry_install.clone())
     }
 
     /// Drop exactly the set `id`, active or resident, and create nothing.

@@ -93,6 +93,21 @@ fn index_of(ls: &[L]) -> ShadowReachIndex {
     ShadowReachIndex::new(&tree(&leaves), &leaves)
 }
 
+/// [`index_of`] with the nodes of the leaf slots in `unshadowed` flagged to
+/// cast no shadow.
+fn index_without_shadow(ls: &[L], unshadowed: &[u32]) -> ShadowReachIndex {
+    let leaves: Vec<BvhLeaf> = ls.iter().copied().map(leaf).collect();
+    let mut nodes = tree(&leaves);
+    for node in &mut nodes {
+        if node.flags & BVH_NODE_FLAG_LEAF != 0
+            && unshadowed.contains(&node.left_child_or_leaf_index)
+        {
+            node.flags |= BVH_NODE_FLAG_NO_SHADOW;
+        }
+    }
+    ShadowReachIndex::new(&nodes, &leaves)
+}
+
 /// Cell-major unit boxes along +x: cell `c` spans `[c, c + 1]`, one leaf of
 /// three indices each.
 fn row(cells: u32) -> Vec<L> {
@@ -468,6 +483,74 @@ fn noncontiguous_cell_draws_each_leaf_range_and_nothing_between() {
     assert_eq!(index.cell_ranges(0), &[0..3, 6..9]);
     let mut scratch = index.scratch();
     assert_eq!(index.reach(&slab(0.0, 2.0), &mut scratch), &[0..3, 6..9]);
+}
+
+// A see-through brush's face between two walls of one cell: the walls abut it
+// in the index buffer, and no range a shadow draws may run across it.
+#[test]
+fn a_leaf_without_shadow_is_in_no_range_and_no_merge_spans_it() {
+    let mut ls = row(3);
+    for l in &mut ls {
+        l.cell = 0;
+    }
+    ls.push(L {
+        cell: 1,
+        ..row(4)[3]
+    });
+    let wide = slab(-1.0, 5.0);
+    let shadowed = index_of(&ls);
+    assert_eq!(
+        shadowed.reach(&wide, &mut shadowed.scratch()),
+        std::slice::from_ref(&(0..12))
+    );
+
+    let index = index_without_shadow(&ls, &[1]);
+    assert_eq!(index.cell_ranges(0), &[0..3, 6..9]);
+    let mut scratch = index.scratch();
+    assert_eq!(index.reach(&wide, &mut scratch), &[0..3, 6..12]);
+}
+
+#[test]
+fn a_cell_of_leaves_without_shadow_is_not_reached() {
+    let index = index_without_shadow(&row(3), &[1]);
+    let mut scratch = index.scratch();
+    assert!(index.reach(&slab(1.1, 1.9), &mut scratch).is_empty());
+    assert!(scratch.cells().is_empty());
+    assert_eq!(
+        index.reach(&slab(0.1, 2.9), &mut scratch),
+        &[0..3, 6..9],
+        "its neighbours still cast"
+    );
+}
+
+#[test]
+fn walk_matches_brute_force_with_some_leaves_without_shadow() {
+    let mut rng = Rng(0x5ee_7480);
+    let world = random_world(&mut rng, [6, 3, 6]);
+    let unshadowed: Vec<u32> = (0..world.len() as u32)
+        .filter(|slot| slot.is_multiple_of(3))
+        .collect();
+    let index = index_without_shadow(&world, &unshadowed);
+    let hidden = |at: u32| {
+        unshadowed.iter().any(|&slot| {
+            let leaf = world[slot as usize];
+            (leaf.offset..leaf.offset + leaf.count).contains(&at)
+        })
+    };
+    let mut scratch = index.scratch();
+    let mut drawn = 0;
+    for _ in 0..200 {
+        let planes = random_frustum(&mut rng, 24.0);
+        let ranges = index.reach(&planes, &mut scratch).to_vec();
+        assert_eq!(
+            sorted(scratch.cells().to_vec()),
+            index.brute_force_reached_cells(&planes)
+        );
+        let indices = indices(&ranges);
+        assert!(!indices.iter().any(|&at| hidden(at)));
+        drawn += indices.len();
+    }
+    assert!(drawn > 0, "some frustum reaches a wall");
 }
 
 /// Root over `[inside subtree, outside subtree]`. The inside subtree is the

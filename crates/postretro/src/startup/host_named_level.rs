@@ -40,7 +40,7 @@ impl App {
     /// A host-named install is the host's level, never a backdrop: clear the
     /// frontend menu root and every layer over it before the presented pose
     /// resolves, so the stand-in (the matching hint, else the first spawn) is
-    /// what Settling streams from and the reveal presents.
+    /// what the held frames streamed toward and the commit presents.
     pub(super) fn clear_frontend_menu_for_host_level(&mut self) {
         if !self.frontend_menu_is_present() {
             return;

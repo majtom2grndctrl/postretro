@@ -66,7 +66,9 @@ fn the_floor_march_shader_validates_with_its_composed_modules() {
             "fs_pixel_flat",
             "fs_smooth_flat",
             "fs_pixel_plain",
-            "fs_smooth_plain"
+            "fs_smooth_plain",
+            "fs_pixel_cut",
+            "fs_smooth_cut"
         ]
     );
 }
@@ -181,6 +183,33 @@ fn the_floor_march_is_waters_and_binds_no_probe_quantity() {
         "bind_group_layouts:&[Some(uniform_layout),Some(material_layout),Some(&scene_layout),\
          Some(&level_layout),],"
     ));
+}
+
+// Every march pipeline, a cutout's two among them, is charged for the same
+// four groups, whatever its entry reads.
+#[test]
+fn the_floor_march_pipeline_bindings_stay_within_device_limits() {
+    use crate::render::cutout_depth::tests::stage_counts;
+    use crate::render::pipeline_layout::{
+        material_bind_group_layout_entries, uniform_bind_group_layout_entries,
+    };
+    let entries: Vec<_> = uniform_bind_group_layout_entries()
+        .into_iter()
+        .chain(material_bind_group_layout_entries())
+        .chain(glossy_floor_scene_layout_entries())
+        .chain(glossy_floor_level_layout_entries())
+        .collect();
+    // The material's four textures, scene depth and the chain; the material's
+    // and the chain's samplers; the camera, material and march uniforms.
+    assert_eq!(
+        stage_counts(&entries, wgpu::ShaderStages::FRAGMENT),
+        [6, 2, 3, 0]
+    );
+    assert_eq!(
+        stage_counts(&entries, wgpu::ShaderStages::VERTEX),
+        [0, 0, 1, 1],
+        "the camera uniform and the probe slot map"
+    );
 }
 
 // IP fence: the chain level a
@@ -453,6 +482,35 @@ fn the_floor_march_starts_from_the_probe_terms_point_and_writes_premultiplied() 
             )
         );
     }
+    // A cutout's entries run the same march and drop its holes, by the depth
+    // pre-pass's own test on the texel forward shades; no other entry cuts, so
+    // a partly transparent texture that is not a cutout keeps its whole layer.
+    assert_eq!(
+        squashed(wgsl_function(MARCH_WGSL, "glossy_floor_in_hole")),
+        "fnglossy_floor_in_hole(in:GlossyVertexOutput)->bool{\
+         letd=glossy_floor_derivatives(in);\
+         letuv=glossy_overlay_depth(in,d,true).uv;\
+         returnsample_post_retro(base_texture,aniso_sampler,uv,d.ddx,d.ddy).a<0.5;}"
+    );
+    // The pre-pass's test takes the fill with it; the march's cutout copy
+    // follows (`cutout_fill_tests.rs`).
+    assert!(
+        squashed(include_str!("../shaders/depth_prepass_cutout.wgsl")).contains(
+            "ifcutout.amount<=0.0&&\
+             sample_post_retro(base_texture,aniso_sampler,shade_uv,ddx,ddy).a<0.5{discard;}"
+        )
+    );
+    for (entry, pixel) in [("fs_pixel_cut", "true"), ("fs_smooth_cut", "false")] {
+        assert_eq!(
+            squashed(wgsl_function(MARCH_WGSL, entry)),
+            format!(
+                "fn{entry}(in:GlossyVertexOutput)->@location(0)vec4<f32>{{\
+                 lethole=glossy_floor_in_hole(in);\
+                 letlayer=glossy_floor_march(in,{pixel},true,true);\
+                 ifhole{{discard;}}returnlayer;}}"
+            )
+        );
+    }
     // The target and its own depth, as water's: premultiplied Rgba16Float,
     // no blend, the nearest floor owning a texel; cleared every recorded
     // frame, and timed as its own pair.
@@ -473,7 +531,7 @@ fn the_floor_march_starts_from_the_probe_terms_point_and_writes_premultiplied() 
     ));
     assert!(frame.contains("render_pass_writes(TIMING_PAIR_GLOSSY_FLOOR_MARCH)"));
     const { assert!(TIMING_PAIR_GLOSSY_FLOOR_MARCH < TIMING_PAIR_COUNT) }
-    assert_eq!(TIMING_PAIR_COUNT, 27);
+    assert_eq!(TIMING_PAIR_COUNT, 29);
     // The march uniform is the shader's struct, member for member: the
     // tier's march, then the section's term blur at offset 16, the struct's
     // own 16-byte span padding it to 32.

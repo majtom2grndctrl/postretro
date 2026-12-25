@@ -169,6 +169,7 @@ fn assert_worlds_match_as(staged: &LevelWorld, monolithic: &LevelWorld, identity
         texture_cache_keys,
         emissive,
         area_glow,
+        surface_classes,
         bvh,
         lights,
         light_influences,
@@ -201,6 +202,8 @@ fn assert_worlds_match_as(staged: &LevelWorld, monolithic: &LevelWorld, identity
         teleporters,
         ghost_links,
         seams,
+        blocking_volumes,
+        assemblies,
         fog_volumes,
         fog_pixel_scale,
         environment_volumes,
@@ -239,6 +242,7 @@ fn assert_worlds_match_as(staged: &LevelWorld, monolithic: &LevelWorld, identity
     );
     same_debug("emissive", emissive, &m.emissive);
     same_debug("area_glow", area_glow, &m.area_glow);
+    same_debug("surface_classes", surface_classes, &m.surface_classes);
     same_debug("bvh", bvh, &m.bvh);
     same_debug("lights", lights, &m.lights);
     same_debug("light_influences", light_influences, &m.light_influences);
@@ -319,6 +323,8 @@ fn assert_worlds_match_as(staged: &LevelWorld, monolithic: &LevelWorld, identity
     same_debug("teleporters", teleporters, &m.teleporters);
     same_debug("ghost_links", ghost_links, &m.ghost_links);
     same_debug("seams", seams, &m.seams);
+    same_debug("blocking_volumes", blocking_volumes, &m.blocking_volumes);
+    same_debug("assemblies", assemblies, &m.assemblies);
     same_debug("fog_volumes", fog_volumes, &m.fog_volumes);
     same_debug("fog_pixel_scale", fog_pixel_scale, &m.fog_pixel_scale);
     same_debug(
@@ -384,7 +390,8 @@ fn assert_hand_outs_match(hand_outs: &[HandOut], monolithic: &LevelWorld) {
                     texture_names,
                     texture_cache_keys,
                     emissive,
-                    area_glow
+                    area_glow,
+                    surface_classes
                 ]
             ),
             HandOut::Spatial(spatial) => same_fields!(
@@ -412,6 +419,8 @@ fn assert_hand_outs_match(hand_outs: &[HandOut], monolithic: &LevelWorld) {
                     teleporters,
                     ghost_links,
                     seams,
+                    blocking_volumes,
+                    assemblies,
                     environment_volumes,
                     environment_push_forces,
                     reflection_probes,

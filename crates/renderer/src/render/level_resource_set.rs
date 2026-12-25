@@ -2,6 +2,12 @@
 // one set the renderer publishes as active and drops whole at release.
 // See: context/plans/done/level-load-pipeline/index.md · context/lib/rendering_pipeline.md §4
 
+#[cfg(test)]
+mod drain_tests;
+#[cfg(test)]
+mod first_draw_tests;
+mod lookup;
+
 use super::dynamic_depth_cache::DynamicCacheTextures;
 use super::glossy_overlay::GlossyOverlayForm;
 use super::promoted_depth_cache::PromotedDepthTextures;
@@ -9,6 +15,9 @@ use super::renderer_types::{PromotedBakedLightRecord, PromotedBakedLightState};
 use super::shadow_tier::ShadowTier;
 use super::*;
 use crate::render::{GpuBuffer, GpuDevice};
+pub use lookup::LevelSetMiss;
+pub(in crate::render) use lookup::StreamingLevelSet;
+use postretro_level_format::surface_class::{SurfaceClass, TextureSurface};
 use postretro_render_cpu::render_extent::Extent;
 
 /// One build's key, minted by the renderer per [`Renderer::build_level_set`]
@@ -176,6 +185,9 @@ impl LevelLightGroups {
 pub(in crate::render) struct LevelResourceSet {
     /// This build's key.
     pub(in crate::render) id: LevelSetId,
+    /// Every lane its streamed resources open on the stream thread: the
+    /// running level's while the set is published.
+    pub(in crate::render) lane_rank: super::stream_thread::LaneRank,
     /// The build's geometry install, frozen at its log line.
     pub(in crate::render) geometry_install: super::GeometryInstallTiming,
     /// The set's shadow tier and the cache textures it uses.
@@ -204,6 +216,16 @@ pub(in crate::render) struct LevelResourceSet {
     pub(in crate::render) gpu_textures: Vec<GpuMaterial>,
     /// Per-texture material properties derived from texture names.
     pub(in crate::render) stored_texture_materials: Vec<TextureMaterial>,
+    /// Per-texture see-through class and rules (id 64), by material bucket.
+    pub(in crate::render) texture_surfaces: Vec<TextureSurface>,
+    /// Whether any of them is a cutout: false spares the pre-pass its look
+    /// for one.
+    pub(in crate::render) has_cutout_texture: bool,
+    /// Whether any of them is translucent: false spares the opaque sweeps
+    /// their look for glass.
+    pub(in crate::render) has_translucent_texture: bool,
+    /// The faces those textures are on. Only the sorted stage draws them.
+    pub(in crate::render) panes: sorted_stage::LevelPanes,
 
     // --- World geometry and cull ---
     pub(in crate::render) vertex_buffer: GpuBuffer,
@@ -284,7 +306,7 @@ pub(in crate::render) struct LevelResourceSet {
     pub(in crate::render) promoted_static_weight_buffer: GpuBuffer,
     pub(in crate::render) promoted_static_weight_scratch: Vec<u8>,
     pub(in crate::render) promoted_baked_last_update_time: Option<f64>,
-    /// The next light-slot update is this level's reveal frame.
+    /// The next light-slot update is this level's first drawn frame.
     pub(in crate::render) promotions_start_whole: bool,
 
     // --- SH, lightmap and SDF families ---
@@ -406,11 +428,45 @@ impl LevelResourceSet {
     }
 
     /// Whether material bucket `bucket` is glossy: its material passes the
-    /// glossy opt-in over its uploaded specular slot.
+    /// glossy opt-in over its uploaded specular slot. A translucent texture
+    /// never is: it writes no depth for the overlay to redraw at.
     pub(in crate::render) fn bucket_is_glossy(&self, bucket: u32) -> bool {
         self.loaded_textures
             .get(bucket as usize)
             .is_some_and(|texture| texture.reflects)
+            && !self.bucket_is_translucent(bucket)
+    }
+
+    /// Whether material bucket `bucket`'s texture is a cutout, whose faces the
+    /// pre-pass alpha-tests.
+    pub(in crate::render) fn bucket_is_cutout(&self, bucket: u32) -> bool {
+        self.bucket_class(bucket) == SurfaceClass::Cutout
+    }
+
+    /// Whether material bucket `bucket` is a cutout with relief, so its faces
+    /// take the cutout copies of forward, the glossy overlay and the floor march
+    /// ([`super::cutout_fill::CutoutFillPipelines`]). They fade its march as the
+    /// pre-pass does, whether or not its walls can close a hole; the shared
+    /// forms fade it as a solid's.
+    pub(in crate::render) fn bucket_is_carved_cutout(&self, bucket: u32) -> bool {
+        self.bucket_is_cutout(bucket)
+            && self
+                .gpu_textures
+                .get(bucket as usize)
+                .is_some_and(|material| material.can_march)
+    }
+
+    /// Whether material bucket `bucket`'s texture is translucent. Its faces
+    /// are the level's `panes`: no pass that draws or reads the opaque world
+    /// holds them.
+    pub(in crate::render) fn bucket_is_translucent(&self, bucket: u32) -> bool {
+        self.bucket_class(bucket) == SurfaceClass::Translucent
+    }
+
+    fn bucket_class(&self, bucket: u32) -> SurfaceClass {
+        self.texture_surfaces
+            .get(bucket as usize)
+            .map_or(SurfaceClass::Opaque, |surface| surface.class())
     }
 
     /// The glossy overlay form of material bucket `bucket`'s world
@@ -427,7 +483,7 @@ impl LevelResourceSet {
             .loaded_textures
             .get(index)
             .unwrap_or(&self.loaded_textures[0]);
-        GlossyOverlayForm::of(material.uniform_plan.can_march(), texture.normal_mapped)
+        GlossyOverlayForm::of(material.can_march, texture.normal_mapped)
     }
 
     /// The world materials this set holds, taken out for a geometry
@@ -562,44 +618,15 @@ impl Renderer {
             kinematic_geometry: None,
             cells: &[],
             texture_materials: &[],
+            texture_surfaces: &[],
         };
         self.install_level_geometry(&geometry, Default::default())
             .expect("level resources install");
-    }
-
-    /// Whether a level's renderer resources are installed (an active set).
-    pub fn has_level_resources(&self) -> bool {
-        self.full.as_ref().is_some_and(|full| full.level.is_some())
-    }
-
-    /// The active set's key, `None` with no level published.
-    pub fn active_level_set(&self) -> Option<LevelSetId> {
-        self.full
-            .as_ref()
-            .and_then(|full| full.level.as_ref())
-            .map(|level| level.id)
-    }
-
-    /// Every built, unpublished set's key, oldest first.
-    pub fn resident_level_sets(&self) -> Vec<LevelSetId> {
-        self.full.as_ref().map_or_else(Vec::new, |full| {
-            full.resident_levels.iter().map(|level| level.id).collect()
-        })
     }
 
     /// How many publishes found their set built at another scene extent and
     /// rebuilt its extent-bound groups and fog target (the counted fallback).
     pub fn extent_rebuilds(&self) -> u64 {
         self.full.as_ref().map_or(0, |full| full.extent_rebuilds)
-    }
-
-    /// The set `id`, active or resident.
-    #[cfg(test)]
-    pub(in crate::render) fn level_set(&self, id: LevelSetId) -> Option<&LevelResourceSet> {
-        let full = self.full();
-        full.level
-            .iter()
-            .chain(&full.resident_levels)
-            .find(|level| level.id == id)
     }
 }

@@ -54,11 +54,15 @@ pub(super) fn app_with_glyphs() -> App {
 
 /// The resolved children of the test tree's row.
 fn resolve(app: &App) -> Vec<Widget> {
+    resolve_row(app, glyph_tree())
+}
+
+fn resolve_row(app: &App, row: AnchoredTree) -> Vec<Widget> {
     let mut snapshot = postretro_ui::UiReadSnapshot::with_trees(
         vec![postretro_ui::UiTreeEntry {
             name: "row".into(),
             tier: ScopeTier::Mod,
-            descriptor: glyph_tree(),
+            descriptor: row,
             capture_mode: postretro_ui::descriptor::CaptureMode::Passthrough,
             on_commit: None,
         }],
@@ -245,4 +249,112 @@ fn an_unknown_glyph_command_draws_nothing_and_warns_once() {
     // An irrelevant command is a known id: it draws nothing silently.
     resolve(&app);
     capture.assert_not_logged(Level::Warn, "unknown command `dash`");
+}
+
+/// A row of `nav_confirm` glyphs, one per `textShadow` value; null leaves the
+/// prop out.
+fn shadowed_glyphs(fill: [f32; 4], shadows: &[serde_json::Value]) -> AnchoredTree {
+    let glyphs: Vec<_> = shadows
+        .iter()
+        .map(|shadow| {
+            serde_json::json!({ "kind": "glyph", "command": "nav_confirm", "textShadow": shadow })
+        })
+        .collect();
+    serde_json::from_value(serde_json::json!({
+        "anchor": "center",
+        "offset": [0.0, 0.0],
+        "root": {
+            "kind": "hstack", "gap": 8.0, "padding": 0.0, "align": "center",
+            "fill": fill, "children": glyphs,
+        },
+    }))
+    .unwrap()
+}
+
+/// What `tree` draws once its glyphs resolve: how many images, and the outline
+/// of each text's shadow. A gameplay tree and a presentation template, whose
+/// glyphs resolve through the same code, must agree.
+fn drawn_glyphs(app: &App, mut tree: AnchoredTree) -> (usize, Vec<Option<f32>>) {
+    use postretro_ui::tree::{CellValues, ImageSizes, PresentationTemplateLayout, UiTree};
+
+    let children = resolve_row(app, tree.clone());
+    let Widget::HStack(row) = &mut tree.root else {
+        panic!("row is an hstack");
+    };
+    row.children = children;
+    let theme = postretro_ui::theme::UiTheme::engine_default();
+    let mut fonts = postretro_ui::text::build_embedded_font_system();
+    let images: ImageSizes = [("ui/glyphs/xbox/south".to_string(), [32.0, 32.0])].into();
+    let size = [1280, 720];
+    let in_tree = UiTree::from_descriptor(&tree, &theme).build_draw_data(
+        size,
+        &mut fonts,
+        &images,
+        &Default::default(),
+    );
+    let in_template = PresentationTemplateLayout::from_widget(&tree.root, &theme).build_draw_data(
+        size,
+        &mut fonts,
+        &images,
+        0,
+        &CellValues::new(),
+        0.0,
+    );
+    let [in_tree, in_template] = [in_tree, in_template].map(|draw| {
+        let outlines: Vec<_> = draw
+            .texts
+            .iter()
+            .map(|text| text.shadow.map(|shadow| shadow.outline))
+            .collect();
+        let images = draw
+            .images
+            .iter()
+            .map(|(_, quads)| quads.instances.len())
+            .sum();
+        (images, outlines)
+    });
+    assert_eq!(in_tree, in_template);
+    in_tree
+}
+
+#[test]
+fn a_glyph_label_takes_a_shadow_as_other_text_does() {
+    let mut app = app_with_glyphs();
+    let tracker = &mut app.session.as_mut().unwrap().device_family;
+    tracker.note_keyboard_mouse();
+    tracker.end_frame();
+    let shadows = [
+        serde_json::Value::Null,
+        serde_json::json!("none"),
+        serde_json::json!("default"),
+        serde_json::json!({ "color": [0, 0, 0, 1], "outline": 3 }),
+    ];
+    // The keyboard has no art, so each glyph draws its input's name.
+    assert_eq!(
+        drawn_glyphs(&app, shadowed_glyphs([0.0; 4], &shadows)),
+        (0, vec![Some(1.0), None, Some(1.0), Some(3.0)])
+    );
+    assert_eq!(
+        drawn_glyphs(&app, shadowed_glyphs([1.0; 4], &shadows)),
+        (0, vec![None, None, Some(1.0), Some(3.0)])
+    );
+}
+
+#[test]
+fn a_glyph_drawing_art_ignores_its_text_shadow() {
+    let mut app = app_with_glyphs();
+    set_family(&mut app, Some(0x045E));
+    let capture = LogCapture::start();
+    let shadows = [
+        serde_json::Value::Null,
+        serde_json::json!({ "color": [0, 0, 0, 1], "outline": 3 }),
+        serde_json::json!("no.such.shadow"),
+    ];
+    let art = resolve_row(&app, shadowed_glyphs([0.0; 4], &shadows));
+    assert!(art.iter().all(|glyph| *glyph == art[0]), "{art:?}");
+    assert_eq!(
+        drawn_glyphs(&app, shadowed_glyphs([0.0; 4], &shadows)),
+        (3, vec![])
+    );
+    capture.assert_not_logged(Level::Warn, "textShadow");
 }

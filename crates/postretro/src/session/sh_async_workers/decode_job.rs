@@ -1,9 +1,8 @@
-//! SH's decode job on the level's decode pool: verify and decode one encoded
+//! SH's decode job on the shared decode pool: verify and decode one encoded
 //! chunk the issuer read, then publish its completion to the session.
 //! See: context/lib/rendering_pipeline.md §"Cluster SH residency".
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::time::{Duration, Instant};
 
@@ -12,13 +11,15 @@ use postretro_level_loader::PrlLoadError;
 use super::{ShWorkerCompletion, ShWorkerResult, ShWorkerSource, WorkerShared};
 use crate::sh_streaming::controller::{ShClusterRequest, ShResidencyControllerError};
 use crate::streaming::decode_pool::{DecodeJob, DecodeRank};
+use crate::streaming::held_bytes::HeldBytes;
+use crate::streaming::read_route::RouteKey;
 use crate::streaming::request::StreamResource;
 
-/// A read chunk's stored bytes, queued on the level's decode pool. It is
+/// A read chunk's stored bytes, queued on the shared decode pool. It is
 /// charged to the decoding phase at its decoded size from the moment it is
 /// queued; the job moves that charge to the ready phase when it delivers, and
 /// releases it when it fails or panics, finds its cluster untargeted, is
-/// discarded, finds the pool retiring, or drops holding it.
+/// discarded, finds its route stopped, or drops holding it.
 pub(super) struct ShDecodeJob {
     pub(super) request: ShClusterRequest,
     pub(super) bytes: Vec<u8>,
@@ -50,18 +51,14 @@ impl ShDecodeJob {
             .remove(decoded_bytes, "decoded worker bytes")
     }
 
-    fn stopped(&self, retiring: &AtomicBool) -> bool {
-        self.shared.cancelled() || retiring.load(Ordering::Acquire)
-    }
-
-    /// Sends the chunk's one completion. A gone session drops it; its ledger
-    /// goes with it.
-    fn complete(&mut self, result: ShWorkerResult, ready_bytes: u64) {
+    /// Sends the chunk's one completion. A gone session drops it, and its
+    /// charge returns with it.
+    fn complete(&mut self, result: ShWorkerResult, held: HeldBytes) {
         if let Some(completed) = self.completed.take() {
             let _ = completed.send(ShWorkerCompletion {
                 request: self.request,
                 result,
-                ready_bytes,
+                held,
             });
         }
     }
@@ -79,15 +76,15 @@ impl DecodeJob for ShDecodeJob {
         )
     }
 
-    fn run(&mut self, retiring: &AtomicBool, queue_wait: Duration) {
-        if self.stopped(retiring) {
+    fn run(&mut self, route: &RouteKey, queue_wait: Duration) {
+        if route.is_stopped() {
             return self.release_decoding();
         }
         if !self.shared.targets.contains(self.request.cluster_id) {
             // Left its targets while queued: no decode. The controller frees
             // its permit; a cluster targeted again before this check decodes.
             self.release_decoding();
-            return self.complete(ShWorkerResult::Cancelled, 0);
+            return self.complete(ShWorkerResult::Cancelled, HeldBytes::default());
         }
         let started = Instant::now();
         // The renderer's content checks run here, beside the decode, so none
@@ -106,7 +103,7 @@ impl DecodeJob for ShDecodeJob {
             stats.decode_latency.record(elapsed);
         }
         self.release_decoding();
-        if self.stopped(retiring) {
+        if route.is_stopped() {
             return;
         }
         let ready_bytes = result
@@ -124,7 +121,8 @@ impl DecodeJob for ShDecodeJob {
             Ok((chunk, verdict)) => ShWorkerResult::Prepared(chunk, verdict),
             Err(error) => ShWorkerResult::Failed(error),
         };
-        self.complete(result, ready_bytes);
+        let held = HeldBytes::charged(self.shared.clone(), ready_bytes);
+        self.complete(result, held);
     }
 
     fn discard(mut self: Box<Self>) {
@@ -135,7 +133,7 @@ impl DecodeJob for ShDecodeJob {
     /// chunk path. Never panics, so the chunk always completes and the
     /// controller frees its permit: an unbalanced decoding charge is logged
     /// instead.
-    fn panicked(mut self: Box<Self>, retiring: &AtomicBool) {
+    fn panicked(mut self: Box<Self>, route: &RouteKey) {
         let cluster_id = self.request.cluster_id;
         if let Err(error) = self.try_release_decoding() {
             log::error!(
@@ -143,7 +141,7 @@ impl DecodeJob for ShDecodeJob {
                  decode panicked: {error}"
             );
         }
-        if self.stopped(retiring) {
+        if route.is_stopped() {
             return;
         }
         self.complete(
@@ -151,7 +149,7 @@ impl DecodeJob for ShDecodeJob {
                 section: StreamResource::Sh.label(),
                 message: format!("cluster {cluster_id} decode panicked"),
             }),
-            0,
+            HeldBytes::default(),
         );
     }
 }

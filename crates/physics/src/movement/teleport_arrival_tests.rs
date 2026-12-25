@@ -1,7 +1,7 @@
 //! Shared teleporter/respawn tail: exact arrival classification and silent cut metadata.
 use super::*;
-use crate::collision::CollisionWorld;
 use crate::collision::moving::{MoverCollider, MoverPose, MoverPoseSource};
+use crate::collision::{CollisionWorld, MovingBody};
 use crate::movement::tests::{canonical_descriptor, idle_input};
 use crate::teleporters::Teleporters;
 use postretro_foundation::NO_TELEPORTER;
@@ -62,7 +62,7 @@ fn respawn_arrival_clears_previous_cue_identity_and_wraps_generation_yaw() {
     let before = pawn.clone();
     settle_arrival(
         &mut pawn,
-        &CombinedCollisionWorld::static_only(&world),
+        &CombinedCollisionWorld::static_only(&world, MovingBody::Player),
         Vec3::Y * 10.0,
         0.3,
         NO_TELEPORTER,
@@ -96,7 +96,7 @@ fn respawn_arrival_latches_newly_armed_regions_until_leave_and_reenter() {
     let armed = |index| index != 1;
     settle_arrival(
         &mut pawn,
-        &CombinedCollisionWorld::static_only(&world),
+        &CombinedCollisionWorld::static_only(&world, MovingBody::Player),
         Vec3::ZERO,
         0.0,
         NO_TELEPORTER,
@@ -107,7 +107,7 @@ fn respawn_arrival_latches_newly_armed_regions_until_leave_and_reenter() {
         [0, 2, 3],
         "current mutations, rather than enabled_on_spawn, supply the armed set"
     );
-    let collision = CombinedCollisionWorld::static_only(&world);
+    let collision = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
     let mut events = MovementEvents::default();
     let input = idle_input();
     assert_eq!(
@@ -178,7 +178,7 @@ fn respawn_arrival_reclassifies_static_ground_without_carrying_a_mover() {
     let triangles = [[0, 2, 1], [0, 3, 2]];
     let world = CollisionWorld::from_triangles_for_test(floor.to_vec(), triangles.to_vec());
     let movers = [MoverCollider::from_local_triangles(3, &floor, &triangles).unwrap()];
-    let collision = CombinedCollisionWorld::new(&world, &movers, &Platform);
+    let collision = CombinedCollisionWorld::new(&world, &movers, &Platform, MovingBody::Player);
     for (arrival, grounded) in [
         (Vec3::new(0.0, 1.22, 0.0), true),
         (Vec3::new(20.0, 6.22, 0.0), false),

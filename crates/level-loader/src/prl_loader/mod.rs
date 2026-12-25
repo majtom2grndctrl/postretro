@@ -167,6 +167,7 @@ pub(crate) fn load_prl_from_container(
             .cell_residency_set
             .as_ref()
             .is_some_and(|set| set.is_usable(spatial.cells.len())),
+        geometry.emissive.volumes.len(),
     )?;
     let mover_probe_channel = mover_probe_channel::read_mover_probe_channel(
         &container,
@@ -421,6 +422,7 @@ fn assemble_world(
         texture_cache_keys,
         emissive,
         area_glow,
+        surface_classes,
     } = geometry;
     let SpatialSections {
         bvh,
@@ -438,6 +440,8 @@ fn assemble_world(
         teleporters,
         ghost_links,
         seams,
+        blocking_volumes,
+        assemblies,
         environment_volumes,
         environment_push_forces,
         reflection_probes,
@@ -492,6 +496,7 @@ fn assemble_world(
         texture_cache_keys,
         emissive,
         area_glow,
+        surface_classes,
         bvh,
         lights,
         light_influences,
@@ -524,6 +529,8 @@ fn assemble_world(
         teleporters,
         ghost_links,
         seams,
+        blocking_volumes,
+        assemblies,
         fog_volumes,
         fog_pixel_scale,
         environment_volumes,

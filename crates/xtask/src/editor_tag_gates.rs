@@ -23,6 +23,7 @@ const SEE_THROUGH_BRUSH_CLASSES: &[&str] = &[
     "fluid_volume",
     "gravity_volume",
     "push_volume",
+    "blocking_volume",
     "reflection_volume",
     "fog_volume",
     "emissive_volume",

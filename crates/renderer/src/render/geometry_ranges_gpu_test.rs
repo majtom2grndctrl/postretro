@@ -41,6 +41,7 @@ fn geometry<'a>(
         kinematic_geometry: None,
         cells: &[],
         texture_materials: &[],
+        texture_surfaces: &[],
     }
 }
 

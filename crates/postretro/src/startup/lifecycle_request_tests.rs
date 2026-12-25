@@ -477,6 +477,7 @@ fn no_backdrop_frontend_button_activation_dispatches_load_command() {
         .reactions
         .push(NamedReaction {
             name: "startCampaign".to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "loadLevel".to_string(),
                 target: None,
@@ -901,6 +902,7 @@ fn e10_unload_and_restart_discard_npc_lifecycle_without_firing_events() {
             data.populate_level(
                 vec![NamedReaction {
                     name: "observeEntry".into(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                         primitive: "observeEntry".into(),
                         target: None,
@@ -1304,6 +1306,33 @@ fn failed_runtime_load_logs_level_reason_and_why_frontend() {
     assert_eq!(app.boot_state, BootState::Frontend);
     assert!(app.level_load.is_none());
     assert!(!exit.0.get(), "a runtime load never exits");
+}
+
+// A camera route armed on the held level ends with that level's failure as its
+// reason; one still waiting for its level waits on for the next.
+#[cfg(feature = "dev-tools")]
+#[test]
+fn failed_runtime_load_ends_an_armed_route_and_leaves_a_waiting_one() {
+    use crate::playback::lifecycle_tests::{playing, record, waiting};
+
+    let fail = |app: &mut App| {
+        app.level_load = Some(failing_catalog_load());
+        app.finish_level_failure("a GPU error".to_string(), &RecordedExit::default());
+    };
+    let mut armed = playing(0, 2, &[]);
+    fail(&mut armed.app);
+    assert!(armed.app.exit_result.is_err());
+    assert_eq!(
+        record(&armed)["header"]["abort_reason"],
+        "loading `e1m1` (maps/e1m1.prl) failed: a GPU error"
+    );
+
+    let mut waiting = waiting(0, 2, &[]);
+    fail(&mut waiting.app);
+    assert!(waiting.app.exit_result.is_ok());
+    let host = "127.0.0.1:27015".parse().unwrap();
+    let live = waiting.app.playback_join_abort_reason(host);
+    assert!(live.is_some(), "a join would still end it");
 }
 
 // A CLI boot load that fails exits non-zero, naming the level and the reason.

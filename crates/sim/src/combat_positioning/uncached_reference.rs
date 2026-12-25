@@ -11,7 +11,7 @@ use super::{
     CombatAssignment, CombatCandidate, CombatQuery, combat_candidates_with, dynamic_min_spacing,
     path_length, select_batch_with,
 };
-use crate::collision::{CapsulePlacement, capsule_static_placement_center};
+use crate::collision::{CapsulePlacement, MovingBody, capsule_static_placement_center};
 use crate::nav::{NavScratch, NavStart, distance_xz, find_path_from_in, find_path_gated_in};
 
 /// The uncached batch.
@@ -52,7 +52,7 @@ pub(super) fn score_candidate_uncached(
     }
     // Slot visibility is a positioning heuristic only. The following tick's
     // actual-position fire gate remains authoritative for damage.
-    if !query.slot_sees_target(position + query.enemy_eye_offset) {
+    if !query.slot_can_fire(position + query.enemy_eye_offset) {
         return None;
     }
     let gate = query.mover_nav.gate;
@@ -123,7 +123,11 @@ fn grounded_candidate_position(
         region.floor_y_max + placement.rest_offset(),
         position.z,
     );
-    let grounded = capsule_static_placement_center(query.collision_world, probe, placement)?;
+    let grounded = capsule_static_placement_center(
+        query.collision_world.walls(MovingBody::Npc),
+        probe,
+        placement,
+    )?;
     (query.nav_graph.region_at(grounded) == Some(region_index)).then_some(grounded)
 }
 

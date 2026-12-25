@@ -10,7 +10,7 @@ use shambler::brush::BrushId;
 
 use crate::map_data::{BrushSide, MapEnvironmentBrush, MapEnvironmentVolume};
 
-use super::authoring_regions::resolve_brush_region_bounds_with_empty_policy;
+use super::authoring_regions::{BrushRegionBounds, resolve_brush_region_bounds_with_empty_policy};
 use super::quake_to_engine;
 
 /// The authored field each purpose-named entity sets. The split ends here:
@@ -183,6 +183,10 @@ fn parse_numbers(raw: &str, key: &str, entity: &str, shape: &str) -> Result<Vec<
         .collect()
 }
 
+/// Thinnest leaf a build accepts, in metres: a twenty-fifth of a map unit, and
+/// ten times the narrowest face the engine keeps when it rebuilds a leaf.
+const MIN_LEAF_THICKNESS: f64 = 1.0e-3;
+
 /// One authored brush as one convex leaf. A brush with no usable hull fails
 /// the build, following `trigger_volume`'s posture: an invisible region the
 /// compiler cannot resolve must not silently vanish.
@@ -204,8 +208,8 @@ pub(super) fn resolve_leaf(
     )
     .map_err(|error| anyhow::anyhow!("{brush}: {error}"))?
     .ok_or_else(|| anyhow::anyhow!("{brush} has no usable vertices"))?;
-    if (bounds.max - bounds.min).min_element() <= 0.0 {
-        anyhow::bail!("{brush} has zero volume");
+    if (bounds.max - bounds.min).min_element() <= 0.0 || thickness(&bounds) < MIN_LEAF_THICKNESS {
+        anyhow::bail!("{brush} has zero volume, is thinner than 1 mm, or is too flat to resolve");
     }
     if bounds.planes.len() < 4 {
         anyhow::bail!(
@@ -232,11 +236,26 @@ pub(super) fn resolve_leaf(
     })
 }
 
+/// The least extent of a hull along any of its face normals, so a slanted
+/// sheet reads as thin though its bounds are not.
+fn thickness(bounds: &BrushRegionBounds) -> f64 {
+    bounds
+        .planes
+        .iter()
+        .map(|&[x, y, z, distance]| {
+            let normal = Vec3::new(x, y, z).as_dvec3();
+            bounds
+                .vertices
+                .iter()
+                .map(|vertex| f64::from(distance) - normal.dot(*vertex))
+                .fold(0.0, f64::max)
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
 /// Give every fluid volume's brushes their textured sides, the surface
 /// stage's input. `brush_ids[i]` holds volume `i`'s authored brushes, in the
-/// order its leaves were resolved. One hull build covers every fluid brush:
-/// the build walks the whole map's face planes, so a call per entity would
-/// repeat that walk once per pool.
+/// order its leaves were resolved. One hull build covers every fluid brush.
 pub(super) fn attach_fluid_surface_sides(
     geo_map: &GeoMap,
     volumes: &mut [MapEnvironmentVolume],

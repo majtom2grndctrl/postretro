@@ -6,17 +6,14 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
-use glam::{Quat, Vec3};
+use glam::Vec3;
 use postretro_entities::{
-    BlockPolicy, ComponentKind, ComponentValue, EntityId, EntityRegistry, KinematicMoverComponent,
-    KinematicMoverMode, Transform,
+    ComponentKind, ComponentValue, EntityId, EntityRegistry, KinematicMoverComponent, Transform,
 };
 use postretro_level_format::environment_volumes::{
     EnvironmentBrush, EnvironmentPlane, EnvironmentVolumeRecord, EnvironmentVolumesSection,
 };
-use postretro_level_loader::{
-    KinematicGeometry, LevelWorld, LoadedKinematicMover, LoadedKinematicWaypoint, PortalData,
-};
+use postretro_level_loader::{KinematicGeometry, LevelWorld, LoadedKinematicMover, PortalData};
 use postretro_renderer::ShSampleRegion;
 use postretro_visibility::VisibleCells;
 
@@ -24,11 +21,17 @@ use crate::collision::moving::MoverCollider;
 use crate::content_hash::{hash_f32, hash_len, hash_str, hash_u32, hash_vec3};
 use crate::render::{KinematicMoverInstance, MoverOccluderAabb, MoverTravel};
 
+mod blocking_volume_digest;
+mod spawn_state;
+#[cfg(test)]
+pub(crate) mod spawn_state_tests;
 mod travel;
 #[cfg(test)]
 mod travel_closet_tests;
 #[cfg(test)]
 mod travel_tests;
+pub(crate) use spawn_state::SpawnStateMovers;
+use spawn_state::spawn_transform;
 
 /// Find a mover's entity by its level-stable mover id.
 pub(crate) fn mover_entity(registry: &EntityRegistry, mover_id: u32) -> Option<EntityId> {
@@ -65,6 +68,7 @@ pub(crate) const ENGINE_AUTO_CLOSE_MS: f32 = 0.0;
 
 /// Spawn every loaded mover as one batch. Any failure removes entities already
 /// created by this call before returning the original error.
+#[cfg(any(test, feature = "capture"))]
 pub(crate) fn spawn_loaded_kinematic_movers(
     registry: &mut EntityRegistry,
     world: &LevelWorld,
@@ -88,9 +92,10 @@ pub(crate) fn build_loaded_mover_colliders(world: &LevelWorld) -> Vec<MoverColli
 
 /// Canonical connection-time identity for every static input that can affect
 /// deterministic prediction or collision. The net crate treats the digest as
-/// opaque; keeping the byte recipe engine-side preserves that boundary.
+/// opaque; keeping the byte recipe engine-side preserves that boundary. Map
+/// groups and a trigger's target scope stay out: only the host fires commands.
 pub(crate) fn level_content_digest(geometry: &KinematicGeometry, world: &LevelWorld) -> [u8; 32] {
-    const FINGERPRINT_EPOCH: u32 = 4;
+    const FINGERPRINT_EPOCH: u32 = 6;
 
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"postretro-kinematic-static");
@@ -104,7 +109,11 @@ pub(crate) fn level_content_digest(geometry: &KinematicGeometry, world: &LevelWo
             hash_str(&mut hasher, tag);
         }
         hash_vec3(&mut hasher, mover.origin);
-        hash_str(&mut hasher, &mover.path);
+        hash_len(&mut hasher, mover.nodes.len());
+        for node in &mover.nodes {
+            hash_str(&mut hasher, &node.name);
+            hash_vec3(&mut hasher, node.origin);
+        }
         hash_f32(&mut hasher, mover.speed_mps);
         hash_f32(&mut hasher, mover.wait_ms);
         hasher.update(&[mover.move_mode, u8::from(mover.start_on_spawn)]);
@@ -125,13 +134,6 @@ pub(crate) fn level_content_digest(geometry: &KinematicGeometry, world: &LevelWo
         }
     }
 
-    hash_len(&mut hasher, geometry.waypoints.len());
-    for waypoint in &geometry.waypoints {
-        hash_str(&mut hasher, &waypoint.name);
-        hash_str(&mut hasher, &waypoint.next);
-        hash_vec3(&mut hasher, waypoint.origin);
-    }
-
     // The client predicts movement and client-authoritative hit declarations
     // against this static trimesh. Hash only its collision inputs, not the
     // presentation and BSP-derived LevelWorld fields.
@@ -145,10 +147,17 @@ pub(crate) fn level_content_digest(geometry: &KinematicGeometry, world: &LevelWo
     for index in &world.indices {
         hash_u32(&mut hasher, *index);
     }
+    // A client predicts which triangles its shots pass, so that bit rides each
+    // triangle: moving a cutout to another brush changes the digest. Sight only
+    // the host reads and class only draws, so neither is hashed.
+    for passes in crate::collision::shots_pass_by_triangle(world) {
+        hasher.update(&[u8::from(passes)]);
+    }
 
     hash_environment_volumes(&mut hasher, &world.environment_volumes);
     hash_push_forces(&mut hasher, world);
     crate::runtime_teleporters::hash_content(&mut hasher, world);
+    blocking_volume_digest::hash_player_stopping_volumes(&mut hasher, &world.blocking_volumes);
 
     *hasher.finalize().as_bytes()
 }
@@ -186,21 +195,25 @@ fn hash_environment_volumes(hasher: &mut blake3::Hasher, section: &EnvironmentVo
         hasher.update(&[u8::from(push.is_some())]);
         hash_vec3(hasher, Vec3::from(push.unwrap_or([0.0; 3])));
         hash_str(hasher, fluid);
-        hash_len(hasher, brushes.len());
-        for brush in brushes {
-            let EnvironmentBrush {
-                aabb_min,
-                aabb_max,
-                planes,
-            } = brush;
-            hash_vec3(hasher, Vec3::from(*aabb_min));
-            hash_vec3(hasher, Vec3::from(*aabb_max));
-            hash_len(hasher, planes.len());
-            for plane in planes {
-                let EnvironmentPlane { normal, distance } = plane;
-                hash_vec3(hasher, Vec3::from(*normal));
-                hash_f32(hasher, *distance);
-            }
+        hash_brushes(hasher, brushes);
+    }
+}
+
+fn hash_brushes(hasher: &mut blake3::Hasher, brushes: &[EnvironmentBrush]) {
+    hash_len(hasher, brushes.len());
+    for brush in brushes {
+        let EnvironmentBrush {
+            aabb_min,
+            aabb_max,
+            planes,
+        } = brush;
+        hash_vec3(hasher, Vec3::from(*aabb_min));
+        hash_vec3(hasher, Vec3::from(*aabb_max));
+        hash_len(hasher, planes.len());
+        for plane in planes {
+            let EnvironmentPlane { normal, distance } = plane;
+            hash_vec3(hasher, Vec3::from(*normal));
+            hash_f32(hasher, *distance);
         }
     }
 }
@@ -533,80 +546,40 @@ fn spawn_from_geometry(
     spawn_from_geometry_with_auto_close_default(registry, geometry, ENGINE_AUTO_CLOSE_MS)
 }
 
+#[cfg(any(test, feature = "capture"))]
 fn spawn_from_geometry_with_auto_close_default(
     registry: &mut EntityRegistry,
     geometry: &KinematicGeometry,
     mod_auto_close_ms: f32,
 ) -> Result<Vec<EntityId>, RuntimeMoverLoadError> {
-    let waypoint_indices = waypoint_index_map(&geometry.waypoints)?;
+    let movers = SpawnStateMovers::resolve(geometry, mod_auto_close_ms)?;
+    spawn_resolved_movers(registry, geometry, &movers, mod_auto_close_ms)
+}
+
+/// One entity per mover of `movers`, which `geometry` resolved to. Any failure
+/// removes entities already created by this call before returning its error.
+pub(crate) fn spawn_resolved_movers(
+    registry: &mut EntityRegistry,
+    geometry: &KinematicGeometry,
+    movers: &SpawnStateMovers,
+    mod_auto_close_ms: f32,
+) -> Result<Vec<EntityId>, RuntimeMoverLoadError> {
     let mut spawned = Vec::with_capacity(geometry.movers.len());
 
     // An unknown crush type warns once per name per level load.
-    let mut warned_crush_types = std::collections::HashSet::new();
+    let mut warned_crush_types = HashSet::new();
     let spawn_result = (|| {
-        for mover in &geometry.movers {
-            let spin_axis = mover.spin_axis.normalize_or_zero();
-            let initial_spin_rate_rad_s = mover.spin_speed_deg_s.to_radians();
-            let spin_accel_rad_s2 = mover.spin_accel_deg_s2.to_radians();
-            if mover.spin_speed_deg_s != 0.0 && initial_spin_rate_rad_s == 0.0 {
-                return Err(RuntimeMoverLoadError::new(format!(
-                    "mover {} (`{}`) has nonzero spin_speed_deg_s that becomes zero after conversion to radians/sec",
-                    mover.mover_id, mover.name
-                )));
-            }
-            if mover.spin_accel_deg_s2 > 0.0 && spin_accel_rad_s2 == 0.0 {
-                return Err(RuntimeMoverLoadError::new(format!(
-                    "mover {} (`{}`) has positive spin_accel_deg_s2 that becomes zero after conversion to radians/sec²",
-                    mover.mover_id, mover.name
-                )));
-            }
-            let has_initial_spin = initial_spin_rate_rad_s != 0.0;
-            if has_initial_spin && spin_axis == Vec3::ZERO {
-                return Err(RuntimeMoverLoadError::new(format!(
-                    "mover {} (`{}`) has nonzero spin_speed_deg_s but a zero spin_axis",
-                    mover.mover_id, mover.name
-                )));
-            }
-            let allow_single_waypoint = has_initial_spin;
-            let (waypoints, waypoint_names) = resolve_waypoint_chain(
-                mover,
-                &geometry.waypoints,
-                &waypoint_indices,
-                allow_single_waypoint,
-            )?;
-            let mode = mover_mode(mover)?;
-            let transform = Transform {
-                position: mover.origin,
-                rotation: Quat::IDENTITY,
-                scale: Vec3::ONE,
-            };
-            let Some(entity) = registry.try_spawn(transform, &mover.tags) else {
+        for (mover, component) in geometry.movers.iter().zip(movers.components()) {
+            let Some(entity) = registry.try_spawn(spawn_transform(mover), &mover.tags) else {
                 return Err(RuntimeMoverLoadError::new(format!(
                     "entity registry exhausted while spawning mover {} (`{}`)",
                     mover.mover_id, mover.name
                 )));
             };
-            // Track immediately: later validation and component installation can
-            // still fail, and the batch must remain atomic for carried-light binding.
+            // Track immediately: component installation can still fail, and the
+            // batch must remain atomic for carried-light binding.
             spawned.push(entity);
 
-            let mut component = KinematicMoverComponent::new(
-                mover.mover_id,
-                postretro_entities::KinematicMoverConfig {
-                    waypoints,
-                    waypoint_names,
-                    speed_mps: mover.speed_mps,
-                    wait_ms: mover.wait_ms,
-                    mode,
-                    started: mover.start_on_spawn,
-                    spin_axis,
-                    initial_spin_rate_rad_s,
-                    spin_accel_rad_s2,
-                    carry_yaw: mover.carry_yaw,
-                },
-            );
-            component.block_policy = block_policy_from_loaded(mover)?;
-            component.crush_damage = mover.crush_damage;
             // The name is kept and resolved on each hit; this check only
             // warns. The level still loads, and the mover deals the default
             // type while the name stays unregistered.
@@ -620,29 +593,16 @@ fn spawn_from_geometry_with_auto_close_default(
                     mover.name
                 );
             }
-            component.crush_damage_type = mover.crush_damage_type.clone();
-            component.crush_interval_ms = mover.crush_interval_ms;
-            component.auto_close_ms = mover.auto_close_ms.unwrap_or(mod_auto_close_ms);
-            if component.auto_close_ms > 0.0 && component.waypoints.len() < 2 {
+            if spawn_state::ignores_auto_close(mover, component, mod_auto_close_ms) {
                 log::warn!(
                     "[Loader] kinematic mover {} (`{}`) ignores auto_close_ms because it has fewer than two waypoints",
                     mover.mover_id,
                     mover.name
                 );
-                component.auto_close_ms = ENGINE_AUTO_CLOSE_MS;
             }
-            component.open_event = mover.open_event.clone();
-            component.close_event = mover.close_event.clone();
-            component.blocked_event = mover.blocked_event.clone();
-            component.crush_event = mover.crush_event.clone();
-            component.open_sound = mover.open_sound.clone();
-            component.close_sound = mover.close_sound.clone();
-            component.blocked_sound = mover.blocked_sound.clone();
-            component.crush_sound = mover.crush_sound.clone();
-            component.sealed_portal_ids = mover.sealed_portal_ids.clone();
-            log::info!("{}", kinematic_mover_load_summary(mover, &component));
+            log::info!("{}", kinematic_mover_load_summary(mover, component));
             registry
-                .set_component(entity, component)
+                .set_component(entity, component.clone())
                 .map_err(|err| RuntimeMoverLoadError::new(err.to_string()))?;
         }
         Ok(())
@@ -658,21 +618,6 @@ fn spawn_from_geometry_with_auto_close_default(
     }
 
     Ok(spawned)
-}
-
-fn block_policy_from_loaded(
-    mover: &LoadedKinematicMover,
-) -> Result<BlockPolicy, RuntimeMoverLoadError> {
-    match mover.block_policy.as_str() {
-        "displace" => Ok(BlockPolicy::Displace),
-        "reverse" => Ok(BlockPolicy::Reverse),
-        "stop" => Ok(BlockPolicy::Stop),
-        "crush" => Ok(BlockPolicy::Crush),
-        policy => Err(RuntimeMoverLoadError::new(format!(
-            "mover {} (`{}`) has unsupported block_policy `{policy}`",
-            mover.mover_id, mover.name
-        ))),
-    }
 }
 
 /// Author-readable static and seeded-phase diagnostics emitted during level
@@ -819,92 +764,15 @@ fn aabb_intersects(a_min: Vec3, a_max: Vec3, b_min: Vec3, b_max: Vec3) -> bool {
         && a_max.z >= b_min.z
 }
 
-fn waypoint_index_map(
-    waypoints: &[LoadedKinematicWaypoint],
-) -> Result<HashMap<&str, usize>, RuntimeMoverLoadError> {
-    let mut indices = HashMap::with_capacity(waypoints.len());
-    for (index, waypoint) in waypoints.iter().enumerate() {
-        if indices.insert(waypoint.name.as_str(), index).is_some() {
-            return Err(RuntimeMoverLoadError::new(format!(
-                "duplicate waypoint name `{}`",
-                waypoint.name
-            )));
-        }
-    }
-    Ok(indices)
-}
-
-fn resolve_waypoint_chain(
-    mover: &LoadedKinematicMover,
-    waypoints: &[LoadedKinematicWaypoint],
-    waypoint_indices: &HashMap<&str, usize>,
-    allow_single_waypoint: bool,
-) -> Result<(Vec<Vec3>, Vec<String>), RuntimeMoverLoadError> {
-    if mover.path.is_empty() {
-        return Err(RuntimeMoverLoadError::new(format!(
-            "mover {} (`{}`) has an empty path",
-            mover.mover_id, mover.name
-        )));
-    }
-
-    let mut resolved = Vec::new();
-    let mut resolved_names = Vec::new();
-    let mut seen = HashSet::new();
-    let mut current = mover.path.as_str();
-    loop {
-        if !seen.insert(current.to_string()) {
-            return Err(RuntimeMoverLoadError::new(format!(
-                "mover {} (`{}`) waypoint chain cycles at `{current}`",
-                mover.mover_id, mover.name
-            )));
-        }
-        let Some(&index) = waypoint_indices.get(current) else {
-            return Err(RuntimeMoverLoadError::new(format!(
-                "mover {} (`{}`) references unknown waypoint `{current}`",
-                mover.mover_id, mover.name
-            )));
-        };
-        let waypoint = &waypoints[index];
-        resolved.push(waypoint.origin);
-        resolved_names.push(waypoint.name.clone());
-        if waypoint.next.is_empty() {
-            break;
-        }
-        current = waypoint.next.as_str();
-    }
-
-    if resolved.len() < 2 && !allow_single_waypoint {
-        return Err(RuntimeMoverLoadError::new(format!(
-            "mover {} (`{}`) path `{}` resolves to {} waypoint(s); at least 2 required",
-            mover.mover_id,
-            mover.name,
-            mover.path,
-            resolved.len()
-        )));
-    }
-
-    Ok((resolved, resolved_names))
-}
-
-fn mover_mode(mover: &LoadedKinematicMover) -> Result<KinematicMoverMode, RuntimeMoverLoadError> {
-    match mover.move_mode {
-        0 => Ok(KinematicMoverMode::Once),
-        1 => Ok(KinematicMoverMode::PingPong),
-        other => Err(RuntimeMoverLoadError::new(format!(
-            "mover {} (`{}`) has invalid move_mode {other}",
-            mover.mover_id, mover.name
-        ))),
-    }
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use postretro_entities::ComponentKind;
+    use glam::Quat;
+    use postretro_entities::{BlockPolicy, KinematicMoverMode};
     use postretro_level_format::geometry::Vertex;
     use postretro_level_loader::{
-        CellData, CellLocatorChild, LevelWorld, LoadedKinematicMover, LoadedKinematicWaypoint,
-        LoadedMemberLight,
+        CellData, CellLocatorChild, LevelWorld, LoadedKinematicMover, LoadedMemberLight,
+        LoadedPathNode,
     };
 
     fn vertex(position: [f32; 3]) -> Vertex {
@@ -919,15 +787,26 @@ pub(crate) mod tests {
         )
     }
 
+    fn node(name: &str, origin: Vec3) -> LoadedPathNode {
+        LoadedPathNode {
+            name: name.to_string(),
+            origin,
+        }
+    }
+
     /// A loaded mover fixture (id 7): one triangle with local bounds
-    /// `[0,0,0]..[1,1,0]`. Shared with the sound-anchor tests.
+    /// `[0,0,0]..[1,1,0]`, on a 2 m path from its origin. Shared with the
+    /// sound-anchor tests.
     pub(crate) fn mover(mode: u8) -> LoadedKinematicMover {
         LoadedKinematicMover {
             mover_id: 7,
             name: "lift".to_string(),
             tags: vec!["platform".to_string(), "arena".to_string()],
             origin: Vec3::new(1.0, 2.0, 3.0),
-            path: "a".to_string(),
+            nodes: vec![
+                node("a", Vec3::new(1.0, 2.0, 3.0)),
+                node("b", Vec3::new(3.0, 2.0, 3.0)),
+            ],
             speed_mps: 2.0,
             wait_ms: 125.0,
             move_mode: mode,
@@ -966,7 +845,6 @@ pub(crate) mod tests {
     fn world_bounds_center_follows_the_mover_pose() {
         let world = single_cell_world(KinematicGeometry {
             movers: vec![mover(1)],
-            waypoints: Vec::new(),
         });
         let mut collector = KinematicMoverRenderCollector::new();
         let pose = Transform {
@@ -988,18 +866,6 @@ pub(crate) mod tests {
     fn level_content_digest_changes_for_prediction_inputs() {
         let base = KinematicGeometry {
             movers: vec![mover(1)],
-            waypoints: vec![
-                LoadedKinematicWaypoint {
-                    name: "a".to_string(),
-                    next: "b".to_string(),
-                    origin: Vec3::ZERO,
-                },
-                LoadedKinematicWaypoint {
-                    name: "b".to_string(),
-                    next: String::new(),
-                    origin: Vec3::X,
-                },
-            ],
         };
         let world = single_cell_world(base.clone());
         let digest = level_content_digest(&base, &world);
@@ -1018,7 +884,11 @@ pub(crate) mod tests {
         assert_ne!(digest, level_content_digest(&changed, &world));
 
         let mut changed = base.clone();
-        changed.waypoints[1].origin = Vec3::Z;
+        changed.movers[0].nodes[1].origin = Vec3::Z;
+        assert_ne!(digest, level_content_digest(&changed, &world));
+
+        let mut changed = base.clone();
+        changed.movers[0].nodes[1].name = "c".to_string();
         assert_ne!(digest, level_content_digest(&changed, &world));
 
         let mut changed = base;
@@ -1030,7 +900,6 @@ pub(crate) mod tests {
     fn level_content_digest_excludes_carried_light_members() {
         let without_members = KinematicGeometry {
             movers: vec![mover(1)],
-            waypoints: Vec::new(),
         };
         let world = single_cell_world(without_members.clone());
         let mut with_members = without_members.clone();
@@ -1050,7 +919,6 @@ pub(crate) mod tests {
     fn level_content_digest_excludes_mover_sound_keys() {
         let without_sounds = KinematicGeometry {
             movers: vec![mover(1)],
-            waypoints: Vec::new(),
         };
         let world = single_cell_world(without_sounds.clone());
         let mut with_sounds = without_sounds.clone();
@@ -1115,6 +983,129 @@ pub(crate) mod tests {
             digest,
             level_content_digest(&geometry, &changed_entities),
             "non-prediction entity placements are outside the level digest"
+        );
+    }
+
+    /// Two one-triangle brushes, wearing textures 0 and 1 of a class table of
+    /// `surfaces` in the order `worn` gives.
+    fn see_through_world(
+        worn: [u32; 2],
+        surfaces: [postretro_level_format::surface_class::TextureSurface; 2],
+    ) -> LevelWorld {
+        let mut world = single_cell_world(KinematicGeometry::default());
+        world.vertices = [0.0, 5.0]
+            .into_iter()
+            .flat_map(|x| {
+                [
+                    world_vertex([x, 0.0, 0.0]),
+                    world_vertex([x + 1.0, 0.0, 0.0]),
+                    world_vertex([x, 1.0, 0.0]),
+                ]
+            })
+            .collect();
+        world.indices = (0..6).collect();
+        world.texture_names = vec!["first".to_string(), "second".to_string()];
+        world.surface_classes.textures = surfaces.to_vec();
+        world.bvh.leaves = worn
+            .into_iter()
+            .enumerate()
+            .map(
+                |(brush, texture)| postretro_render_data::geometry::BvhLeaf {
+                    aabb_min: [0.0; 3],
+                    material_bucket_id: texture,
+                    aabb_max: [0.0; 3],
+                    index_offset: brush as u32 * 3,
+                    index_count: 3,
+                    cell_id: 0,
+                    chunk_range_start: 0,
+                    chunk_range_count: 0,
+                },
+            )
+            .collect();
+        world
+    }
+
+    #[test]
+    fn level_content_digest_follows_each_triangles_shot_rule_and_nothing_else_it_wears() {
+        use postretro_level_format::surface_class::{SeeThroughRules, SurfaceRule, TextureSurface};
+
+        let geometry = KinematicGeometry::default();
+        let digest =
+            |worn, surfaces| level_content_digest(&geometry, &see_through_world(worn, surfaces));
+        let fence = TextureSurface::Cutout(SeeThroughRules::CUTOUT_DEFAULT);
+        let glass = TextureSurface::Translucent(SeeThroughRules::TRANSLUCENT_DEFAULT);
+        let base = digest([0, 1], [fence, TextureSurface::Opaque]);
+
+        let stopping_fence = TextureSurface::Cutout(SeeThroughRules {
+            shots: SurfaceRule::Stop,
+            ..SeeThroughRules::CUTOUT_DEFAULT
+        });
+        assert_ne!(
+            base,
+            digest([0, 1], [stopping_fence, TextureSurface::Opaque]),
+            "one texture's shot rule differs"
+        );
+        assert_ne!(
+            base,
+            digest([1, 0], [fence, TextureSurface::Opaque]),
+            "one class table, but the other brush wears the cutout"
+        );
+
+        let blind_fence = TextureSurface::Cutout(SeeThroughRules {
+            sight: SurfaceRule::Stop,
+            ..SeeThroughRules::CUTOUT_DEFAULT
+        });
+        assert_eq!(
+            base,
+            digest([0, 1], [blind_fence, TextureSurface::Opaque]),
+            "only sight differs"
+        );
+        let shot_through_glass = TextureSurface::Translucent(SeeThroughRules::CUTOUT_DEFAULT);
+        assert_eq!(
+            base,
+            digest([0, 1], [shot_through_glass, TextureSurface::Opaque]),
+            "only the class differs, both passing shots"
+        );
+        assert_eq!(
+            digest([0, 1], [glass, TextureSurface::Opaque]),
+            digest([0, 1], [TextureSurface::Opaque; 2]),
+            "only the class differs, both stopping shots"
+        );
+    }
+
+    #[test]
+    fn a_loaded_levels_collision_stops_each_line_by_the_surface_its_triangle_wears() {
+        use postretro_level_format::surface_class::{SeeThroughRules, TextureSurface};
+        use postretro_physics::collision::{CollisionWorld, StopRule, line_of_sight};
+
+        let fence = TextureSurface::Cutout(SeeThroughRules::CUTOUT_DEFAULT);
+        let glass = TextureSurface::Translucent(SeeThroughRules::TRANSLUCENT_DEFAULT);
+        // Whether a line through each brush gets past it.
+        let passes = |worn, surfaces, rule| {
+            let collision = CollisionWorld::from_level(&see_through_world(worn, surfaces)).unwrap();
+            [0.2, 5.2].map(|x| {
+                let through = |z| Vec3::new(x, 0.2, z);
+                line_of_sight(through(1.0), through(-1.0), &collision, rule)
+            })
+        };
+        for (rule, fence_passes, glass_passes) in [
+            (StopRule::Shots, true, false),
+            (StopRule::Sight, true, true),
+            (StopRule::EveryClass, false, false),
+        ] {
+            assert_eq!(
+                passes([0, 1], [fence, glass], rule),
+                [fence_passes, glass_passes]
+            );
+            assert_eq!(
+                passes([1, 0], [fence, glass], rule),
+                [glass_passes, fence_passes],
+                "the brushes swap textures"
+            );
+        }
+        assert_eq!(
+            passes([0, 1], [TextureSurface::Opaque; 2], StopRule::Sight),
+            [false; 2]
         );
     }
 
@@ -1363,18 +1354,6 @@ pub(crate) mod tests {
     fn geometry(mode: u8) -> KinematicGeometry {
         KinematicGeometry {
             movers: vec![mover(mode)],
-            waypoints: vec![
-                LoadedKinematicWaypoint {
-                    name: "a".to_string(),
-                    next: "b".to_string(),
-                    origin: Vec3::new(1.0, 2.0, 3.0),
-                },
-                LoadedKinematicWaypoint {
-                    name: "b".to_string(),
-                    next: String::new(),
-                    origin: Vec3::new(3.0, 2.0, 3.0),
-                },
-            ],
         }
     }
 
@@ -1440,7 +1419,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn spawn_loaded_movers_creates_transform_component_tags_and_resolved_waypoints() {
+    fn spawn_loaded_movers_creates_transform_component_tags_and_path_waypoints() {
         let mut registry = EntityRegistry::new();
         let spawned = spawn_from_geometry(&mut registry, &geometry(1)).unwrap();
 
@@ -1650,27 +1629,9 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn invalid_waypoint_chain_is_rejected_consistently() {
-        let mut bad = geometry(0);
-        bad.waypoints[0].next = "missing".to_string();
-        assert!(spawn_from_geometry(&mut EntityRegistry::new(), &bad).is_err());
-
-        let mut cycle = geometry(0);
-        cycle.waypoints[1].next = "a".to_string();
-        assert!(spawn_from_geometry(&mut EntityRegistry::new(), &cycle).is_err());
-
-        let mut short = geometry(0);
-        short.waypoints.truncate(1);
-        short.waypoints[0].next.clear();
-        let err = spawn_from_geometry(&mut EntityRegistry::new(), &short).unwrap_err();
-        assert!(err.to_string().contains("at least 2 required"));
-    }
-
-    #[test]
     fn pure_rotator_spawns_with_one_waypoint_and_ticks_without_completing() {
         let mut pure_rotator = geometry(0);
-        pure_rotator.waypoints.truncate(1);
-        pure_rotator.waypoints[0].next.clear();
+        pure_rotator.movers[0].nodes.truncate(1);
         pure_rotator.movers[0].spin_axis = Vec3::new(0.0, 3.0, 4.0);
         pure_rotator.movers[0].spin_speed_deg_s = 90.0;
         pure_rotator.movers[0].spin_accel_deg_s2 = 180.0;
@@ -2177,8 +2138,8 @@ pub(crate) mod tests {
             vertex([local_near, 0.0, 1.0]),
         ];
         mover.sealed_portal_ids = vec![0];
-        geometry.waypoints[0].origin = Vec3::new(origin, 0.0, 0.0);
-        geometry.waypoints[1].origin = Vec3::new(origin + 5.0, 0.0, 0.0);
+        mover.nodes[0].origin = Vec3::new(origin, 0.0, 0.0);
+        mover.nodes[1].origin = Vec3::new(origin + 5.0, 0.0, 0.0);
 
         let cell =
             |bounds_min: Vec3, bounds_max: Vec3, portal_ref_start, portal_ref_count| CellData {

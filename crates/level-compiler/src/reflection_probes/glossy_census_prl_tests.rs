@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use postretro_level_format::bvh::BvhSection;
 use postretro_level_format::geometry::GeometrySection;
 use postretro_level_format::reflection_probes::{LEVEL_PROBE_CAP, ReflectionProbesSection};
+use postretro_level_format::surface_class::SurfaceClassSection;
 use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
 use postretro_level_format::texture_names::TextureNamesSection;
 use postretro_level_format::{SectionId, read_container, read_section_data};
@@ -29,6 +30,8 @@ const PRM_ROOT_VAR: &str = "POSTRETRO_GLOSSY_CENSUS_PRM_ROOT";
 struct CompiledLevel {
     geometry: GeometryResult,
     texture_keys: HashMap<String, [u8; 32]>,
+    /// Every texture opaque in a PRL older than id 64.
+    surface_classes: SurfaceClassSection,
     /// Id 54's probe count, or why it could not be read.
     water_probes: Result<usize, String>,
 }
@@ -56,6 +59,11 @@ fn read_level(path: &Path) -> Result<CompiledLevel, String> {
         SectionId::TextureCacheKeys,
     )?)
     .map_err(|e| format!("TextureCacheKeys: {e}"))?;
+    let surface_classes = section(SectionId::SurfaceClass)?
+        .map(|bytes| SurfaceClassSection::from_bytes(&bytes))
+        .transpose()
+        .map_err(|e| format!("SurfaceClass: {e}"))?
+        .unwrap_or_default();
     let bvh = BvhSection::from_bytes(&required(section(SectionId::Bvh)?, SectionId::Bvh)?)
         .map_err(|e| format!("Bvh: {e}"))?;
     let water_probes = match section(SectionId::ReflectionProbes)? {
@@ -77,8 +85,10 @@ fn read_level(path: &Path) -> Result<CompiledLevel, String> {
             texture_names: names,
             face_index_ranges,
             face_ids: Vec::new(),
+            see_through: Vec::new(),
         },
         texture_keys,
+        surface_classes,
         water_probes,
     })
 }
@@ -241,6 +251,7 @@ fn glossy_probe_census_of_compiled_levels_reports_estimates_against_the_cap() {
         };
         let materials = GlossyMaterials::read(
             &level.geometry,
+            &level.surface_classes,
             &level.texture_keys,
             &prm_root,
             control.governor(),

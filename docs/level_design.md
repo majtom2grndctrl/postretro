@@ -94,7 +94,7 @@ bin/prl-build <content-root>/maps/input.map \
 
 **Unit scale:** 1 map unit = 0.0254 m (one inch). A standard player-height room is roughly 72–80 units tall.
 
-**Overlapping brushes** are ordinary. Where two coplanar faces overlap, which texture shows follows the faces' content, not their order in the file, so moving one brush can flip the winner. When the two textures differ, the compiler warns and names the mismatch; give both faces the same texture to settle it.
+**Overlapping brushes** are ordinary. Where two coplanar faces overlap, which texture shows follows the faces' content, not their order in the file, so moving one brush can flip the winner. When the two textures differ, the compiler warns and names the mismatch; give both faces the same texture to settle it. An opaque face always wins over a see-through one (see [Fences, Grates and Glass](#fences-grates-and-glass)).
 
 #### Reading a build
 
@@ -251,7 +251,7 @@ Radiates light in all directions from a single point.
 
 **Bounce fill.** `_bounce_fill` on `worldspawn` sets how much light keeps bouncing after its first bounce off a surface, from `0` to `1` (default `1.0`). At `0` the baked indirect light is a single bounce: light that has bounced once off a lit surface still spills through openings, but a room reachable only by light bouncing twice or more stays dark. At `1` it is the full physical fill, so light reflected out of a lit room carries on into the rooms around it; values between blend the two. It is a map key, not a compiler flag, so the look travels with the map. A value outside `0`–`1`, or one that is not a number, warns and uses the default.
 
-**Keep static lights out of solid.** A static `light` or `light_spot` whose origin sits inside a brush is dropped at compile time, and the compiler warns, naming the entity. It lights nothing, has no runtime presence, and won't match `getMapEntities("light", …)`. A light flush against a brush face is kept, not dropped, but a default-size emitter then sits half inside the wall and the compiler warns about it (see `_light_size` above): keep it clear of surfaces or shrink `_light_size`. If you see the dropped-light warning, move the light into open space. Dynamic lights and `light_sun` are never dropped this way.
+**Keep static lights out of solid.** A static `light` or `light_spot` whose origin sits inside a brush is dropped at compile time, and the compiler warns, naming the entity. It lights nothing, has no runtime presence, and won't match `getMapEntities("light", …)`. A light flush against a brush face is kept, not dropped, but a default-size emitter then sits half inside the wall and the compiler warns about it (see `_light_size` above): keep it clear of surfaces or shrink `_light_size`. If you see the dropped-light warning, move the light into open space. A light inside a see-through brush, such as a grate, is kept (see [Fences, Grates and Glass](#fences-grates-and-glass)). Dynamic lights and `light_sun` are never dropped this way.
 
 ---
 
@@ -294,7 +294,7 @@ A glowing surface that lights the room as one soft panel: a ceiling skylight, a 
 
 - **Only the glowing faces emit.** A side emits when its texture has an `_e` map and it is visible. A face half buried in a wall, or covered by another brush, emits from its visible part only. Overlapping glowing brushes emit their shared area once, and a panel built from four brushes lights the room exactly as one brush would.
 - **One-sided.** Each glowing face emits from its front only. A surface level with the face or behind it gets no light from it, including the fixture's own faces.
-- **The brushes are solid world.** They block movement and cast shadows like worldspawn brushes, so a frame shades the room as a real frame would, and one glowing face can shade another of the same light.
+- **The brushes are solid world.** They block movement and cast shadows like worldspawn brushes, so a frame shades the room as a real frame would, and one glowing face can shade another of the same light. A brush wearing a fence or glass texture casts none; its holes do not dim the light its `_e` faces give.
 - **At least one glowing face.** A `light_area` with no visible `_e` face stops the compile, naming the entity. Slivers too thin to matter do not count.
 - **Brightness is per area.** A bigger panel gives more light. Far from a 1 m² panel (about 40 × 40 units), on its axis, `light 300` matches a `light 300` point light with `delay 2`; close in, the panel is dimmer and softer, which is the point.
 - **Reach is worked out for you.** The light fades smoothly to nothing at a distance set by its brightness and size, with no visible edge: a 1 m² panel at `light 300` reaches about 16 m (630 units). Double `light` and it reaches about 1.4 times as far. Set `_falloff_range` to choose the reach yourself, measured from the panel.
@@ -547,7 +547,7 @@ Each also takes `priority` (see How overlapping volumes combine).
 
 Each brush is one convex piece of the volume. One entity may own several brushes, and together they make one volume. Volumes may be any convex shape, at any height: a fluid block can float in mid-air with nothing under it.
 
-**Volumes are never solid.** They draw nothing except a fluid's surface, never block movement or shots, never seal the map, and change nothing about lighting, visibility or navigation. A volume that crosses a wall works on both sides of it, so keep each volume inside the space you mean it for.
+**Volumes are never solid.** They draw nothing except a fluid's surface, never block movement or shots, never seal the map, and change nothing about lighting, visibility or navigation. A volume that crosses a wall works on both sides of it, so keep each volume inside the space you mean it for. For an invisible wall, use a [`blocking_volume`](#invisible-walls-blocking-volumes).
 
 **Volumes cannot move.** They are baked into the level when it compiles. A volume cannot be part of a `kinematic_mover`, and scripts cannot move, switch off or retune one.
 
@@ -596,7 +596,7 @@ Enemies take only a volume's gravity, and only when it pulls down: in a volume w
 
 The compiler draws a fluid's surface from its brush faces, using each face's texture. The surface is translucent and visible from both above and below. It moves in whole texels on its texture's own grid, so a fluid has the grain of a wall at the same texture scale: still water shimmers and rings, and a current drifts the way it pushes. Scale the texture down for finer water.
 
-- A face flush against solid world draws nothing, so a pool sunk into the floor shows only its top. A face partly against solid world draws only its open part.
+- A face flush against solid world draws nothing, so a pool sunk into the floor shows only its top. A face partly against solid world draws only its open part. A see-through brush hides no water: a face flush against a glass tank wall draws.
 - A face shared by two brushes of the same `fluid_volume` draws nothing.
 - **Build one pool as one entity.** A pool made from two `fluid_volume` entities draws a surface where they meet. Give one entity several brushes instead.
 
@@ -616,13 +616,13 @@ When the fitted box is wrong, draw a `reflection_volume` brush around the room. 
 - **Keep the camera inside the level.** Reflections load around the spot the camera stands in. A camera outside the level's sealed hull, such as a vista shot looking in from beyond the walls, can show water and glossy faces without their reflections. Wrap a hull around vista and exterior shots, so the camera always stands inside the level.
 - **Warnings.** A box with no water inside, or whose water smaller boxes all claim, draws nothing and warns. A capture point inside solid, inside a fluid or outside the level drops its probe with a warning naming the entity. A capture point within 1 cm of a wall moves 1 cm clear of it; it drops with a warning if that move would leave its box or its water, or if walls stand within 1 cm on both sides of it. Derived probes drop the same way, and their water then reflects nothing: draw a `reflection_volume` there. A pillar standing in the water where the capture point would land does not drop it: the point moves onto the water beside the pillar, which then blocks much of the view, so use an offset to step clear. A box holding water at more than one height warns, naming the heights, and captures above the lowest. A capture point that sees less than half of its probe's water warns, naming the probe; the water it cannot see reflects nothing. Move the point with `_capture_offset`, or give the hidden water its own box.
 
-**Small decor near water.** The probe photographs the room from one point, so small brushes near the water, such as pillars, posts, trim, crates and steps, would show there blurred or at the wrong angle. The compiler leaves them out of the probe, and they reflect through screen-space reflections instead, which show them with true parallax. What counts as small scales with the water's width, so a pillar that counts as small beside a lake may not beside a fountain. Walls, floors and ceilings stay in the probe, and so does anything hanging over the water, like a dock or a footbridge, whose underside the reflection shows. At reflection quality **Low** there are no screen-space reflections, so left-out decor does not reflect at all.
+**Small decor near water.** The probe photographs the room from one point, so small brushes near the water, such as pillars, posts, trim, crates and steps, would show there blurred or at the wrong angle. The compiler leaves them out of the probe, and they reflect through screen-space reflections instead, which show them with true parallax. What counts as small scales with the water's width, so a pillar that counts as small beside a lake may not beside a fountain. Walls, floors and ceilings stay in the probe, and so does anything hanging over the water, like a dock or a footbridge, whose underside the reflection shows. A see-through brush, such as a grate or glass, is never in the probe. At reflection quality **Low** there are no screen-space reflections, so left-out decor does not reflect at all.
 
 To force brushes in or out, select them and use **Create Brush Entity → `func_group`**, then set `_reflection_capture` on it. `switch` takes the same key.
 
 | Key | Values | Default | What it does |
 |-----|--------|---------|--------------|
-| `_reflection_capture` | `auto`, `always`, `never` | `auto` | `auto` follows the rule above. `always` keeps every brush of the entity in the probe; use it when a left-out or `never` brush, such as a short wall between two openings, lets the reflection show what lies behind it, or when the probe's box reaches past a left-out or `never` wall and the reflection shows what lies beyond. `never` leaves the brush out of the probe except where the probe would otherwise see through the level: an outer wall with only the exterior behind it, or a brush buried in solid, still shows its own surface. Any other value warns, naming the entity, and acts as `auto`. |
+| `_reflection_capture` | `auto`, `always`, `never` | `auto` | `auto` follows the rule above. `always` keeps every brush of the entity in the probe; use it when a left-out or `never` brush, such as a short wall between two openings, lets the reflection show what lies behind it, or when the probe's box reaches past a left-out or `never` wall and the reflection shows what lies beyond. `never` leaves the brush out of the probe except where the probe would otherwise see through the level: an outer wall with only the exterior behind it, or a brush buried in solid, still shows its own surface. No value puts a see-through brush in the probe. Any other value warns, naming the entity, and acts as `auto`. |
 
 Worldspawn brushes always follow the rule. A TrenchBroom group or layer cannot carry the key: TrenchBroom drops it when it saves, so the compiler ignores it there with a warning. Use a `func_group` brush entity instead.
 
@@ -637,9 +637,56 @@ Worldspawn brushes always follow the rule. A TrenchBroom group or layer cannot c
 
 ---
 
+## Invisible Walls: Blocking Volumes
+
+A `blocking_volume` is an invisible wall for players and enemies. Use it where the level needs an edge you do not want to draw: behind a railing, along a rooftop, across a gap enemies must not cross.
+
+### Placing a `blocking_volume`
+
+1. Draw a brush where the wall should stand. Any convex shape works, and a thin brush stops as well as a thick one.
+2. Select it and use **Entity > Tie to Entity** (or press `T`) to bind it to `blocking_volume`. One entity may own several brushes, which act as one wall.
+3. Set `blocks` in the Entity Inspector, or leave it blank to stop everyone.
+
+**Run it to the ceiling,** or well above the highest a player can get by jumping and dashing. A player who gets on top of one can stand there and walk over it. A [vault](scripting-reference.md#movementvault) never climbs onto one.
+
+The texture does not matter. TrenchBroom draws the brush see-through, and the game draws nothing.
+
+| Key | Type | Default | What it does |
+|-----|------|---------|--------------|
+| `blocks` | blank, `players` or `npcs` | blank | Whom it stops. Blank stops players and enemies. `players` lets enemies through. `npcs` stops enemies and any allies, and lets players through. |
+
+Any other value fails the build, and so does an entity with no brush. The error names the entity.
+
+### What it stops
+
+- **Every move.** Walking, jumping, dashing, sliding and knockback all end at it as at a wall. A teleporter never puts a player inside one that stops players; the player stays where they are.
+- **Enemy routes.** Enemies walk round one that stops them. If it closes the only way, they have no route. They get no route along its top either, but a floor or walkway you draw above it keeps its routes. A free-standing post narrower than the map's `nav_cell_size` (0.25 m by default, about 10 units) can be missed, as a drawn one can: enemies still bump into it, but do not plan a way round.
+- **Dropped items.** An item a player drops never lands past one that stops players. It lands on the near side, or stays in hand when there is no room.
+- **Downed enemies, not dead ones.** A downed enemy stays on top of one, and a dead one falls through. If your enemies get up again, lay them down in a `down` life state: a corpse that rises inside a volume is stuck there. See [NPC life states](scripting-reference.md#npc-life-states).
+
+Shots, blasts, melee hits, sight, light and sound all pass as if it were not there.
+
+### What to watch for
+
+- **It does not seal the map.** A gap closed only by a volume still leaks (see [Map Sealing](#map-sealing)).
+- **Keep movers out of it.** A mover holds or backs off rather than carry or push someone into one that stops them, as it does at a wall, so a lift or door can stay stuck there. A `crush` mover does not hold, and can carry its riders through. The build warns when a mover's path crosses a volume, whomever it stops.
+- **It cannot move or switch off.** It cannot be part of a `kinematic_mover`, and scripts cannot change it. For a barrier that opens, use a door.
+- **Keep spawns and arrivals clear.** The build warns when a `player_spawn`, or the point a classic teleporter delivers to, is inside one that stops players. It checks only the teleporter's point, so leave room around it for the player's body.
+- **Keep enemies clear.** An enemy placed or spawned inside one that stops it cannot move. The game's log warns, naming the enemy and the spot in TrenchBroom coordinates.
+- **Do not lay one over stairs as a ramp.** Players step up stairs without help, and a volume that stops enemies takes their route off the stairs.
+- **Co-op.** As with any change to a map, everyone needs the same build of it.
+
+**Draw a wall instead** when players should see what stops them, when it should stop shots or hide something, or when it must seal the map. In the open, give players a visible reason to stop, such as a railing, and stand the volume behind it.
+
+To see the volumes while you play, turn on their outlines (see [Runtime Diagnostics](diagnostics.md)).
+
+---
+
 ## Movers
 
 A `kinematic_mover` is a brush entity that slides along a path of `kinematic_waypoint` points, spins, or both: doors, lifts, platforms, carousels. This section covers what a mover does to a player in its way, then to enemies and their corpses, and then to baked lighting.
+
+A mover's `path` names its first waypoint, and each waypoint's `next` names the one after it. To place the same door or lift many times, group it with its waypoints and copy the group: see [Copying a Group](#copying-a-group).
 
 ### Pinned players
 
@@ -711,6 +758,8 @@ Enemies plan around doors and lifts. This needs data that `prl-build` writes int
 - **Spinners get no routes.** A mover with a spin axis set, even one only a script spins, gives enemies no door or lift route, because it has no single pose to plan around. Collision and block policy still apply to it.
 
 A closed door stops an enemy's movement, its line of sight and its shots. It also stops players' shots and blasts, for the host and every connected player alike. An open gap lets all of them through.
+
+**A mover cannot be see-through yet.** A mover wearing a fence or glass texture (see [Fences, Grates and Glass](#fences-grates-and-glass)) draws opaque, stops shots and sight, and blocks light, as any mover does. With a height map, a fence texture's holes show on it as pits. The build warns, naming the mover and the texture. Give it an opaque texture.
 
 ### Blocked event and sound
 
@@ -926,7 +975,9 @@ and `stop` switch the repeats. One trigger can drive movers, traps, spawners
 and attack pools sharing a tag; each takes only the commands it understands
 (movers `start`, `stop`, `reverse`, `go_to_path_node`; traps `fire`, `start`,
 `stop`; spawners `fire`, one batch each; attack pools `start`, `stop`). A tag
-that only reaches things that ignore the command warns at level load. Triggers
+that only reaches things that ignore the command warns at level load. Set
+`target_scope` to `group` to keep the tag inside the trigger's own map group (see
+[Copying a Group](#copying-a-group)). Triggers
 act when a player enters; to stop a trap when the player leaves, use a second
 trigger or a script. Scripting:
 [scripting-reference.md](scripting-reference.md#projectile-trap-members).
@@ -980,6 +1031,86 @@ attacks are decided. Scripting:
 An empty `member_tag`, or two pools sharing a `_tags` tag, fails the build
 naming the entities. A `budget_profile` your mod does not declare warns when the
 level loads and uses `default`.
+
+---
+
+## Copying a Group
+
+Build a door, a lift, a trap or a teleporter once, group it in TrenchBroom, and copy the group as often as you like. Each copy keeps to its own parts, with no key changed. A plain duplicate and a linked duplicate build alike. Pick a linked duplicate when an edit to one copy should reach them all, and a plain one when each copy will go its own way.
+
+A TrenchBroom group is called a **map group** here and in scripts. Layers are not map groups: moving a door to another layer rewires nothing.
+
+### A door to copy
+
+Everything the door needs, in one group named `blast_door`:
+
+| Entity | Keys |
+|---|---|
+| `kinematic_mover` | `name` `door`, `path` `closed`, `move_mode` `once`, `start_on_spawn` `0`, `_tags` `door` |
+| `kinematic_waypoint` | `name` `closed`, `next` `open` |
+| `kinematic_waypoint` | `name` `open` |
+| `light_dynamic` | Its light keys, with `carrier` left blank |
+| `switch` | `target_tag` `door`, `target_scope` `group`, `command` `start` |
+
+Copy the group three times and you have three doors. Each switch opens its own door, each door travels between its own waypoints, and each light rides its own door. A dynamic light with a blank `carrier` rides the mover in its group when the group directly holds exactly one, and that mover has a `name`. With two movers in the group, set `carrier` to the one you mean.
+
+### Which entity a name means
+
+These keys name another entity, and each takes the **closest match**:
+
+| Key | On | Names |
+|---|---|---|
+| `path` | `kinematic_mover` | The first waypoint |
+| `next` | `kinematic_waypoint` | The next waypoint |
+| `carrier` | `light_dynamic`, `light_dynamic_spot` | The mover the light rides |
+| `target`, `landmark` | `trigger_teleport`, `ghost_link` | A `teleport_destination` |
+| `landmark` | `level_seam` | A `teleport_destination` |
+
+The search starts in the group that holds the entity with the key, and goes outward one group at a time until it reaches the whole map. At each step it looks first at what sits directly there, then at what sits in groups inside it. The first of these with a match decides.
+
+- **Names can repeat from group to group.** Placing a door whose waypoint is `start` does not disturb a lift outside any group that uses its own `start`.
+- **A key can still name something outside its group,** as long as nothing closer has that name.
+- **`next` is looked up from its waypoint,** not from the mover, so a path that enters a group carries on inside it.
+- **Two equally close matches are ambiguous.** For a waypoint or a destination the build fails and names each match with its group. For `carrier` it warns, and the light stays where you placed it. Names that no key refers to can repeat freely.
+- **Within one mover's path, every waypoint needs its own name.** The `go_to_path_node` command and a script's `goToPathNode` find a waypoint by its name in that path.
+
+To join two copies, as a teleporter between two rooms does, give the far point a name the near copy does not use. See [Names and map groups](teleporters.md#names-and-map-groups).
+
+### Keeping a switch to its own copy
+
+Tags are shared on purpose: a `target_tag` reaches every entity in the map that carries the tag, so by default one copy's switch opens every copy's door. Set `target_scope` to `group` on the `switch` or `trigger_volume` to keep it inside its own group.
+
+- It reaches every mover, projectile trap, spawner and attack pool carrying the tag in the group that holds the switch, and in groups inside that one. Tag both leaves of a double door and it opens both.
+- It never reaches outside that group. Group the switch together with what it drives: one grouped only with its own trim, beside the door's group, has nothing to reach, and the build fails.
+
+### Naming a group
+
+Name the group before you copy it. The build looks out for a copy that is wired to another copy by mistake, and it knows two groups as copies when they share a name or are linked duplicates of each other. TrenchBroom calls a new group `Unnamed`, which counts as no name, as a blank does. So the build cannot help with plain duplicates of an `Unnamed` group, or with a plain duplicate you rename afterwards. A group is never a copy of one it sits inside.
+
+Scripts find a group by the same name: see [getMapGroups](scripting-reference.md#getmapgroups).
+
+### What the build checks
+
+| What it finds | Result | Fix |
+|---|---|---|
+| A `path`, `next` or `carrier` that lands in another copy, because its own copy lost the waypoint or mover | Warns and names both groups. With two or more other copies equally close, a lost waypoint is ambiguous and the build fails | Put the missing part back |
+| A `landmark` that lands in another copy | Fails and names both groups | Put the missing `teleport_destination` back. A `target` may land in another copy: joining two is its job |
+| Two equally close waypoints, or two equally close destinations | Fails and names both | Rename one, or group each with what refers to it |
+| Two equally close movers for a `carrier` | Warns; the light does not move | Rename one, or group the light with its mover |
+| A path that reaches two waypoints with one name | Fails | Rename one |
+| A waypoint no mover's path reaches | Warns | Fix the `path` or `next` meant to reach it, or delete it |
+| `target_scope` `group` with no target carrying the tag in the group | Fails and names the switch, the tag and the group | Tag the target, or move it into the group |
+| `target_scope` `group` on an entity in no group | Warns and reaches the whole map | Group it with what it drives |
+| `target_scope` with no `target_tag`, or with a value other than `group` | Fails | Set the tag, or leave `target_scope` unset |
+| A grouped switch or `trigger_volume` without `target_scope` whose tag reaches targets both in a group around it and in a copy of that group | Warns and names both groups | Set `target_scope` to `group`. If it should drive every copy, move it out of the group |
+
+### What copies still share
+
+- **Reactions and events.** `on_fire`, `on_exit`, a mover's `open_event` and the like run a reaction by name, the same one for every copy.
+- **Other tags.** `ghost_tags`, `member_tag` and `spawned_tags` reach every copy. So does a tag in a script, unless the script asks one map group for its members.
+- **Names that must stay unique.** A group that holds a `level_seam` fails the build once copied, since a seam's `name` is unique in its map. So does one that holds a tagged `ai_attack_pool`, since two pools cannot share a `_tags` tag. Give each copy its own.
+
+A `command` cannot reach a light, a fog volume or a glow. To light a lamp from each copy's own button, use a level script: one loop over `getMapGroups` wires every copy, those you add later included. A script finds lights placed in the map, not the light a prop carries, so put a map light beside a lit prop, in the same group.
 
 ---
 
@@ -1081,7 +1212,8 @@ groups, movers, switches and `light_area` brushes) draws solid as before.
 This comes from the tags in the SDK's game configuration, so it needs the
 Postretro game installed in TrenchBroom (see
 [Setting Up TrenchBroom](#setting-up-trenchbroom)). It applies to volumes
-already in your maps.
+already in your maps. It changes only the editor's view: for brushes the player
+sees through, see [Fences, Grates and Glass](#fences-grates-and-glass).
 
 **A see-through volume still takes your clicks.** Click an object inside one
 and you select the volume, not the object. To click through, open the **View**
@@ -1091,7 +1223,7 @@ inside. Tick it again to bring them back.
 | Tag | Brush entities |
 |-----|----------------|
 | Region | `map_region` |
-| Volume | every class ending in `_volume`: fog, fluid, gravity, push, trigger, emissive, reflection, SH protection, and the two streaming volumes |
+| Volume | every class ending in `_volume`: blocking, fog, fluid, gravity, push, trigger, emissive, reflection, SH protection, and the two streaming volumes |
 | Teleporter | `trigger_teleport` |
 | Seam | `level_seam` |
 | Ghost link | `ghost_link` |
@@ -1133,7 +1265,7 @@ The engine reads the first part of a texture name (up to the first `_`) to decid
 
 If the engine doesn't recognize a prefix, it falls back to a default material and logs a warning.
 
-The prefix never decides how strongly a texture glows: that is its `materials.toml` entry (see Emissive Maps below).
+The prefix never decides how strongly a texture glows: that is its `materials.toml` entry (see Emissive Maps below). Nor does it make a texture see-through: a `glass_` texture is opaque until you declare it (see [Fences, Grates and Glass](#fences-grates-and-glass)).
 
 ### Specular Maps
 
@@ -1261,13 +1393,13 @@ A mod can choose `"smooth"` highlights instead, through its `render.specular.sty
 
 #### Glossy reflections
 
-World brush faces with a glossy material reflect the room around them: floors, walls, ceilings and slopes alike. A material is glossy when some texel has `_s` above 0 and a `_p` byte of 85 or more (exponent above 8). A texture with no `_p.png` never reflects, whatever its prefix, so rough PBR conversions stay matte.
+World brush faces with a glossy material reflect the room around them: floors, walls, ceilings and slopes alike. A material is glossy when some texel has `_s` above 0 and a `_p` byte of 85 or more (exponent above 8). A texture with no `_p.png` never reflects, whatever its prefix, so rough PBR conversions stay matte. A `translucent` texture never reflects either.
 
 - **Per texel.** A texel reflects only where it passes both tests, so grout or worn patches can stay matte on a polished texture. Its `_p` sets the blur, and the reflection fades in from exponent 8 to full strength at 16 (bytes 85 to about 108). `_s` scales it.
 - **Strength comes from `_t`.** An untinted texel reflects 4% head-on, more only at grazing angles; `_t` 255 reflects fully. The reflection takes the colour the highlight takes (see Tint above).
 - **Placed for you.** After a rebuild the compiler places reflection probes over glossy faces with no authoring, as it does for water. To choose the box and capture point yourself, draw a `reflection_volume` around the room (see [Fluid reflections](#fluid-reflections)). It makes one probe for each way the glossy faces inside it face: the floor, each wall, the ceiling, each slope. A box keeping more than 6 probes warns.
 - **Fades with distance.** A glossy face's reflection starts to fade 18 m from the camera and is gone by 24 m.
-- **What shows.** The probe captures the static room and its lighting, and switched lights stay live in it. Movers, characters, projectiles and dynamic lights are not in the probe; on glossy floors at reflection quality Medium and above, screen-space reflections show what is on screen. Small decor on a glossy floor is left out of the probe as it is near water, and `_reflection_capture` works the same way. Probes on walls, ceilings and slopes keep every brush.
+- **What shows.** The probe captures the static room and its lighting, and switched lights stay live in it. Movers, characters, projectiles, dynamic lights and see-through brushes are not in the probe; on glossy floors at reflection quality Medium and above, screen-space reflections show what is on screen. Small decor on a glossy floor is left out of the probe as it is near water, and `_reflection_capture` works the same way. Probes on walls, ceilings and slopes keep every brush.
 - **Probes never blend.** Where two probes meet, the reflection jumps. Put probe boundaries behind walls or pillars, never across open floor.
 - **Budget.** Every glossy surface adds probes, compile time and video memory. Choose which surfaces reflect through their materials. Glossy probes have a per-place limit too: the glossy probes the player can see within 24 m of any one spot, plus those pinned there, must fit within 1024. Past it the compiler drops the ones over the least area first, with a warning. A level built without cell visibility shares its single limit of 256 with water, and water keeps its probes first.
 - **Keep the camera inside the level.** As with water, a camera outside the level's hull can show glossy faces without their reflections (see [Fluid reflections](#fluid-reflections)).
@@ -1313,10 +1445,10 @@ Depth character comes from the **material prefix** — the same first-token-befo
 | `grate` | Moderate |
 | `wood` | Shallow (same as `metal`) — plank gaps |
 | `metal` | Shallow — panel seams and rivets |
-| `glass` | **Flat.** Deliberately |
+| `glass` | **Flat.** Deliberately. Shallow when the texture is declared [`translucent`](#fences-grates-and-glass) |
 | anything else | Moderate, so a `_h.png` on an unrecognized prefix still shows up |
 
-The compiler does not know about prefixes — it bakes any `_h.png` it finds. So a `glass_*_h.png` compiles cleanly, makes that material's compiled surface texture twice the size it needed to be, and is then ignored at render time. Don't ship one.
+The compiler does not know about prefixes — it bakes any `_h.png` it finds. So the `_h.png` of a `glass_` texture you have not declared `translucent` compiles cleanly, makes that material's compiled surface texture twice the size it needed to be, and is then ignored at render time. Don't ship one.
 
 The map's shades decide *where* the surface sits high or low. The prefix decides *how far*: how deep black sinks, how high white rises, and how many flat terraces each direction snaps to. Depth applies in each direction, so a full-range `concrete` map spans twice its depth from deepest mortar to highest stone. Depth is counted in the texture's own texels — six each way at most, for `concrete` — so it follows the texture's pixel grid, not a fixed distance.
 
@@ -1351,9 +1483,15 @@ cargo run --release --manifest-path tools/texture-tool/Cargo.toml -- \
 
 `--height-strength` scales the relief (above `1.0` exaggerates it, below flattens it; each spec profile has its own default). `--height-quantize-levels` sets how many terraces, split evenly above and below mid-gray — **lower means fewer, flatter, chunkier plateaus**, which is the retro read the effect is tuned for. Left out, it follows the stem's prefix: `concrete` 12, `metal` and `wood` 4, `grate` and anything else 6. That is twice the engine's own terraces per direction, so every terrace lands exactly on one of the engine's plateaus. A lower count still lands on plateaus when half of it divides the prefix's count: `concrete` (6 each way) also suits 4 or 6. Other counts can put a terrace on a half step, where raised sides render one terrace taller than sunk sides. The tool writes untagged linear PNGs at the diffuse's exact dimensions, so its output satisfies the rules above by construction. See `tools/texture-tool/README.md` for the full flag list and the per-profile defaults.
 
-#### The player's on/off setting
+#### The player's setting
 
-Players get a **SURFACE DEPTH** setting in the graphics options: **Off** or **On**, defaulting to **On**. `On` is the full effect. `Off` renders exactly as the engine did before the feature existed and skips the per-pixel march — it is there for machines that can't afford it. There is no middle setting. Author for `On`, but don't build a room whose readability depends on it — someone will be playing with it off.
+Players get a **SURFACE DEPTH** setting in the graphics options, `On` by default. `On` draws the depth out to ten times each material's own fade distance: 100 m at the usual 10 m, and 140 m for `concrete`, whose own is 14 m. `Off` renders exactly as the engine did before the feature existed and skips the per-pixel march; it is there for machines that can't afford it. There is nothing between: a shorter reach saves almost nothing, and a height map is never drawn shallower to save time.
+
+The holes of a fence ignore the reach. They keep their depth until their texels are too small on screen to show it; then holes that the fence's own walls hide are drawn shut. The cracks in glass follow the reach, at the usual 10 m. See [Fences, Grates and Glass](#fences-grates-and-glass).
+
+Full depth holds for three quarters of the reach, then flattens over the last quarter. Small texels flatten sooner, because relief finer than a pixel crawls as the camera moves: depth starts to go at about 1.2 texels to a screen pixel and is gone by about 2.8. A wall seen at a slant crowds more texels into each pixel, so it flattens nearer. So far-off depth shows most on large texels and on walls faced head-on.
+
+Don't build a room whose readability depends on the depth: someone will be playing with it off.
 
 ### Emissive Maps
 
@@ -1375,7 +1513,7 @@ python3 tools/gen_emissive.py --input <content-root>/textures/signs --cutoff 0.3
 
 #### Glow strength: `materials.toml`
 
-A texture's glow strength is content, set in one file per mod: `content/<mod>/materials.toml`, beside the mod's `textures/` and `maps/`. Only the map compiler reads it; recompile the map after editing it.
+A texture's glow strength is content, set in one file per mod: `content/<mod>/materials.toml`, beside the mod's `textures/` and `maps/`. Only the map compiler reads it; recompile the map after editing it. The same file makes a texture glass and sets what it stops: see [Fences, Grates and Glass](#fences-grates-and-glass).
 
 ```toml
 # Keys are texture names as TrenchBroom shows them: "collection/name".
@@ -1389,7 +1527,7 @@ emissive = 4.0
 - **Defaults:** a texture with an `_e` map and no entry glows at `1.0`. A texture with no `_e` map glows at `0`, whatever its entry says.
 - **Keys:** name the texture as TrenchBroom shows it, `collection/name`. Case does not matter, `\` reads as `/`, and a leading `textures/` is ignored. A key reaches every face whose map names that texture, however its case or slashes are written. A bare name such as `bar_sign` matches nothing, since maps name textures with their collection as TrenchBroom does; it warns, naming the file and line, and is ignored. Two keys that name the same texture warn once, and the later one wins.
 - **Values:** `emissive` is a number. A negative value reads `0`; a value above `64` reads `64`; each warns.
-- **Mistakes never stop the compile.** Each warns, naming the file and line: a syntax error (every texture takes its default), an unknown key (ignored), a value that is not a number (that texture takes its default), and an entry for a texture with no `_e` map (ignored).
+- **Mistakes never stop the compile.** Each warns, naming the file and line: a syntax error (every texture takes its defaults, so nothing is glass), an unknown key (ignored), a value that is not a number (that texture takes its default), and `emissive` for a texture with no `_e` map (ignored; the entry's other keys still apply).
 
 **Migrating `neon_` textures.** Older builds gave every `neon_`-prefixed texture a glow strength of `4.0`; the prefix is gone, and a former `neon_` name now reads as an unknown prefix. `tools/migrate_neon_prefix.py` keeps those looks: it renames each `neon_x` texture and its sibling maps (`neon_x_e`, `_s`, `_n`, `_h`) to `x`, rewrites the references in your maps, and writes `emissive = 4.0` into `materials.toml` for each one with an `_e` map. It lists what it would do and writes nothing unless you pass `--apply`. It refuses, writing nothing, on a name collision or when the new name would start with another material's prefix (`neon_metal_x`), so rename those by hand. It needs Python 3.11 or later and nothing else.
 
@@ -1397,6 +1535,83 @@ emissive = 4.0
 python3 tools/migrate_neon_prefix.py content/<mod>
 python3 tools/migrate_neon_prefix.py content/<mod> --apply
 ```
+
+### Fences, Grates and Glass
+
+A brush the player sees through needs no entity and no map key: its texture decides. Every texture on a world brush is one of three classes:
+
+| Class | How a texture gets it | Draws | Shots | Sight |
+|-------|-----------------------|-------|-------|-------|
+| Opaque | The default | Solid | Stop | Stops |
+| Cutout: fences, grates | Its diffuse has holes: at least one texel with alpha 127 or less, of 255 | Solid, with every such texel cut away | Pass | Passes |
+| Translucent: glass | `surface = "translucent"` in `materials.toml` | Blended over what is behind it, by its alpha | Stop | Passes |
+
+So a fence is a PNG with transparent holes, and nothing else to set. Glass is a PNG with partial alpha **and** an entry in `content/<mod>/materials.toml`, which names textures as [Glow strength](#glow-strength-materialstoml) describes:
+
+```toml
+# Glass. Class must be declared: alpha alone never makes a texture translucent.
+["windows/glass_cracked"]
+surface = "translucent"     # "opaque" | "translucent"; absent: opaque, or cutout if the alpha has holes
+
+# A perforated plate: cut by its alpha, but too solid to shoot through.
+["grates/metal_perforated"]
+shots = "stop"              # "pass" | "stop"; default: cutout pass, translucent stop
+
+# Frosted glass enemies cannot see through.
+["windows/glass_frosted"]
+surface = "translucent"
+sight = "stop"              # "pass" | "stop"; default: pass for both see-through classes
+
+# A texture whose alpha holes should be ignored.
+["trim/metal_edge"]
+surface = "opaque"
+```
+
+- **`shots`** covers hitscan, projectiles, blasts and enemies' melee strikes. **`sight`** covers what enemies see. Either rule holds for the whole face: a shot through a fence never hits a bar.
+- **Bodies stop at every class.** Players and enemies walk on a grate and collide with a fence, and a dropped item rests on a grate.
+- **Enemies see the player through glass but hold their attacks,** and take no firing spot behind it (see `brain.targetVisible` in [scripting-reference.md](scripting-reference.md)).
+- **Glass keeps its highlights and its glow.** `_s` highlights and `_e` glow draw at full strength however clear the texel, so etching or a neon line can sit on glass you barely see.
+- **Mistakes warn.** Partial alpha with no hole and no `surface` key compiles opaque. A value a key does not list, `surface = "cutout"` included, reads as the key left out. `shots` or `sight` on an opaque texture is ignored.
+- **The Build Summary lists each see-through texture:** its class, what set it, its `shots` and `sight`, and how many brushes wear it.
+
+**One see-through side makes the whole brush see-through.** This holds for worldspawn, `func_group`, `switch` and `light_area` brushes; a switch keeps its use trigger and reach. An opaque-textured side of the brush still draws solid and stops shots and sight, but the brush as a whole:
+
+- **Seals nothing.** Opaque brushes must close the map behind it. See [Map Sealing](#map-sealing).
+- **Casts no shadow,** its opaque sides included. Baked and dynamic light pass it as if it were not there, though light still falls on its faces.
+- **Shows in no baked reflection.** It is missing from reflections on glossy walls, and from water and glossy floors at reflection quality Low.
+- **Hides no solid or water face it touches.** The floor under a grate still draws.
+
+**Where brushes meet:**
+
+- The part of a see-through brush inside a solid one draws nothing.
+- A see-through face level with an opaque face, facing the same way, yields to it: the opaque one draws, and the build warns, naming both textures. Move the see-through brush so the two do not share a plane.
+- Two touching brushes that each wear one same texture all over show no face between them. Brushes of different textures show both faces.
+
+**Trim a thin fence.** A thin brush's top and ends each show only a sliver of the texture, and where the brush stands decides whether that sliver is bar or hole. Left alone, a railing's top can break into floating patches and its ends can vanish.
+
+- Put an opaque texture on the top and on both ends. The brush stays see-through, as above.
+- Size the brush, or shift the texture, so that each end falls on a bar.
+- For bars that look thick, add a height map. Without one the holes show no inner walls, and the far side's inner face never draws.
+
+**Depth in holes and cracks.** Add a [height map](#surface-depth-height-maps) and the holes of a fence show inner walls. The compiler sinks every cut texel to full depth, so you need not paint the holes black. How deep follows the name's prefix, so name cracked glass `glass_…`: a translucent `glass_` texture with a height map takes a shallow depth, and any other `glass_` texture stays flat. A player who turns Surface Depth off sees the same holes, without the inner walls.
+
+Deep holes close when seen at a slant: from standing height, a grate floor shows what is under it only for the first few metres, then its inner walls fill every hole. For a grate to see through from farther off, use wider holes, a texture whose prefix carves less, or no height map.
+
+Far off, where several texels share a pixel, such a hole is drawn shut in one even shade between the bars and the shadowed walls, so a distant grate does not flicker. This happens only where the grate's own walls would hide what is behind the hole from that angle:
+
+- Seen square on, or at any angle that shows through, holes stay open however far off they are.
+- A grate with no height map has no walls, so it is never filled.
+- Holes that join up right across the tile, such as the gaps between vertical bars, are filled only at a slant across the bars, never along them. If they join up in both directions, they are never filled.
+- Paint every bar texel higher than the holes. One black texel on a bar counts as the lowest bar, and then no hole is ever filled.
+
+**What is not supported:**
+
+- Shadows through a fence's holes: a see-through brush casts none at all.
+- Reflections on glass, or of glass, whatever its `_s` and `_p` maps. A fence can be glossy. At reflection quality Medium and above, water and glossy floors reflect it with its holes.
+- Glass that breaks, bends the view or tints light.
+- See-through movers (see [Movers](#movers)), models and fluids: a class covers world brushes only.
+- Holes in TrenchBroom's view, or in the pictures `postretro map render` draws.
+- A spawn point or teleport destination wholly inside a see-through brush. Inside one thicker than the body, the engine treats the body as standing in the open.
 
 ### Model Materials
 
@@ -1491,9 +1706,11 @@ A **leak** is a gap in your brush hull. The flood pours through it and drops the
 [Compiler] Leak: entity 4 'light' at origin "128 640 64" is reachable from outside the map, so the faces around it are dropped. Run `postretro map leaks` on the map for its path out.
 ```
 
+**A see-through brush seals nothing.** Glass in a window or a grate over a shaft leaves the opening open to the flood, even when another side of the brush is opaque, so close the map behind it with opaque brushes. A new texture alone can open a leak this way. When a leak's way out crosses a see-through brush, the warning names the brush and its texture (see [Fences, Grates and Glass](#fences-grates-and-glass)).
+
 The build still succeeds. Pass `--fail-on-leak` to make a leak fail it, as a release check would.
 
-**Finding the hole.** `bin/postretro map leaks <map>` reports each leaking entity with its path out, from the entity to the outside. A room with no entity in it can leak without a warning; test it with `--from x,y,z`, a point inside the room in map units. `--pointfile` also writes the first path to `<map>.pts` beside the map. In TrenchBroom, choose File > Load Point File and open it: a line runs from the entity out through the hole. Seal the hole, save, and run `leaks` again; File > Unload Point File clears the line. See `docs/map-agent-guide.md` for its options and exit statuses.
+**Finding the hole.** `bin/postretro map leaks <map>` reports each leaking entity with its path out, from the entity to the outside. It also names any see-through brush on the way. A room with no entity in it can leak without a warning; test it with `--from x,y,z`, a point inside the room in map units. `--pointfile` also writes the first path to `<map>.pts` beside the map. In TrenchBroom, choose File > Load Point File and open it: a line runs from the entity out through the hole. Seal the hole, save, and run `leaks` again; File > Unload Point File clears the line. See `docs/map-agent-guide.md` for its options and exit statuses.
 
 `leaks` finds openings to the void, not faces the compiler dropped for another reason. A map it calls sealed can still lose a face.
 
@@ -1505,7 +1722,7 @@ The compiler cuts your map's open space into cells: convex pieces joined by port
 
 The compiler first cuts open space in three places:
 
-- **Large walls.** Along the planes of a wall's faces, which run on through its doorways and windows. Past each free end of a wall, so the space it hides falls in cells of its own. Small props and pillars never cut.
+- **Large walls.** Along the planes of a wall's faces, which run on through its doorways and windows. Past each free end of a wall, so the space it hides falls in cells of its own. Small props and pillars never cut. A see-through brush never cuts or closes a doorway either, so a window hides nothing of the room behind it.
 - **Doors.** Across every doorway a closed door seals.
 - **The grid.** On grid lines every 1024 units, counted from the world origin along X and Y, whatever grid size TrenchBroom shows. Open space wider than one grid square is cut on these lines, so a cell in open space is about a square wide. The compiler skips a line that would leave a piece narrower than a quarter square, run along inside a wall, or cross mostly solid brushwork, so a cell can be wider there. The grid never cuts by height.
 
@@ -1605,10 +1822,15 @@ Each lit face can hold precise shadows for the highlights of up to four lights. 
 | `period_ms` missing | A `*_curve` key is present but no cycle length | Add `period_ms` to the same entity |
 | Lightmap atlas layer overflow | Too many surfaces at the current texel density, or a `_lightmap_scale` region too fine | Raise `--lightmap-density` (coarser texels), lower the region's `_lightmap_scale`, or split the map |
 | Animated block count exceeds the block-table cap | More faces lie within animated lights' reach than the animated lightmap can hold | Shrink animated lights' `_falloff_range`, make some of them static, or split the map |
-| `Leak: entity N '<class>' at origin "x y z" is reachable from outside the map` (a warning; an error under `--fail-on-leak`) | Gap in the brush hull | Run `bin/postretro map leaks <map> --pointfile` and load the point file in TrenchBroom to find the hole. See [Map Sealing](#map-sealing). |
+| `Leak: entity N '<class>' at origin "x y z" is reachable from outside the map` (a warning; an error under `--fail-on-leak`) | Gap in the brush hull, or a see-through brush in it | Run `bin/postretro map leaks <map> --pointfile` and load the point file in TrenchBroom to find the hole. See [Map Sealing](#map-sealing). |
+| … `blocking_volume` … `blocks` must be `players` or `npcs`, or blank to stop both | `blocks` holds any other value, such as `player` or `all` | Use `players` or `npcs`, or clear the key to stop everyone |
+| … `blocking_volume` … has no brushes | The entity owns no brush, so it would stop nobody | Tie a brush to it, or delete it |
 | `ai_attack_pool` has an empty `member_tag` | An attack pool names no members | Set `member_tag` to the tag its enemies carry |
 | … `ai_attack_pool` … share `_tags` … | Two attack pools carry the same tag, so a trigger on it would reach both | Give each pool its own tag |
 | `ai_attack_pool` has a `member_tag` with whitespace | A member tag is one tag, so a space-separated list matches nothing | Set `member_tag` to a single tag with no spaces |
+| … is ambiguous; these are equally close … (or … path reaches an ambiguous waypoint name …) | Two waypoints or destinations with the name are equally close to the entity that names them | Rename one, or group each with what refers to it. See [Copying a Group](#copying-a-group) |
+| … `landmark` … is not in its own copy … | A copied group lost the `teleport_destination` its `landmark` names, and the closest one left is in another copy | Put the point back in the copy the error names first |
+| … states `target_scope` `group`, but … holds no … tagged … | Nothing in the switch's or trigger's own group carries its `target_tag` | Tag the target, move it into the group, or leave `target_scope` unset to reach the whole map |
 | `light_ramp_start` and `light_ramp_end` must satisfy … | A mover's ramp keys are out of order or outside `0`–`1` | Keep both between `0` and `1` with the start below the end, or remove them (see Movers: Lighting) |
 | `light_ramp_start` (or `light_ramp_end`) value … is not a valid float, or … is not finite | A mover's ramp key is not a number, or is `nan` or `inf` | Write a number between `0` and `1`, or remove the key |
 | `light_bounces` must be an integer of at least 0 | A mover's `light_bounces` is negative, fractional or not a number | Use a whole number, `0` or more, or remove the key or leave it empty |

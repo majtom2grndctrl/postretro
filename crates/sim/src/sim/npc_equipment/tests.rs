@@ -438,6 +438,7 @@ fn npc_equipment_named_group_equip_then_wield_reaches_actual_apply_in_order() {
         .into_iter()
         .map(|(primitive, args)| NamedReaction {
             name: "rearm".into(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: primitive.into(),
                 kind: Some(GroupKind::Npc),

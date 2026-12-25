@@ -103,6 +103,7 @@ fn march_fields(max_steps: u32, base_mip: u32, has_depth: bool, budget: u32) -> 
         base_mip,
         has_depth,
         shadow_light_budget: budget,
+        cutout: CutoutClosing::NONE,
     }
 }
 
@@ -323,7 +324,7 @@ fn a_requested_base_mip_survives_the_packed_word() {
     assert!(fields.has_depth);
 }
 
-// -- Player on/off switch --
+// -- Off and On --
 
 #[test]
 fn the_switch_defaults_to_on_because_the_feature_ships_enabled() {
@@ -332,9 +333,8 @@ fn the_switch_defaults_to_on_because_the_feature_ships_enabled() {
 
 #[test]
 fn the_switch_has_exactly_two_states() {
-    // The switch is a cost lever, not a quality ladder: a third state would have to
-    // earn its keep visually, and the one that existed never changed the
-    // carve depth at all.
+    // The player's levels differ in range alone. A third state here would have
+    // to change the carve, and the one that existed only cut its steps short.
     assert_eq!(
         SurfaceDepthQuality::ALL,
         [SurfaceDepthQuality::Off, SurfaceDepthQuality::On]
@@ -1990,7 +1990,8 @@ fn lod_fade_flattens_once_texels_go_sub_pixel() {
         surface_depth_lod_fade(SURFACE_DEPTH_FADE_LOD_START + SURFACE_DEPTH_FADE_LOD_RANGE),
         0.0
     );
-    assert!((surface_depth_lod_fade(2.0) - 0.5).abs() < 1e-6);
+    // Gone by 2.8 texels a pixel, half gone a little before two.
+    assert!((surface_depth_lod_fade(0.875) - 0.5).abs() < 1e-6);
 }
 
 #[test]

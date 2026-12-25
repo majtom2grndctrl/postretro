@@ -173,7 +173,7 @@ fn wait_completions(workers: &ShAsyncWorkers, count: usize) -> Vec<ShWorkerCompl
             "only {} completions",
             completions.len()
         );
-        match workers.try_completion().unwrap() {
+        match workers.try_completion() {
             Some(completion) => completions.push(completion),
             None => std::thread::yield_now(),
         }
@@ -204,7 +204,7 @@ fn shuffled_submissions_read_mandatory_first_then_optional_each_ascending() {
     let far = 4 * COALESCE_MAX_GAP_BYTES;
     let ranges: Vec<_> = (0..8).map(|i| i * far..i * far + 64).collect();
     let source = RecordingSource::new(ranges.clone(), true);
-    let mut workers = ShAsyncWorkers::with_source(source.clone(), 2).unwrap();
+    let workers = ShAsyncWorkers::with_source(source.clone(), 2).unwrap();
     publish(&workers, 0..8);
 
     workers.submit(request(7, true)).unwrap();
@@ -235,7 +235,6 @@ fn shuffled_submissions_read_mandatory_first_then_optional_each_ascending() {
         );
     }
     assert_phases_drained(&workers);
-    workers.stop();
 }
 
 #[test]
@@ -251,7 +250,7 @@ fn chunks_within_the_gap_cap_merge_into_one_read_and_split_into_exact_bytes() {
         blocker.clone(),
     ];
     let source = RecordingSource::new(ranges.clone(), true);
-    let mut workers = ShAsyncWorkers::with_source(source.clone(), 2).unwrap();
+    let workers = ShAsyncWorkers::with_source(source.clone(), 2).unwrap();
     publish(&workers, 0..4);
 
     workers.submit(request(3, true)).unwrap();
@@ -279,7 +278,6 @@ fn chunks_within_the_gap_cap_merge_into_one_read_and_split_into_exact_bytes() {
     assert_eq!(stats.read_bytes, 10 + (third.end - first.start));
     assert!(stats.read_latency.max_ms() > 0.0);
     assert_phases_drained(&workers);
-    workers.stop();
 }
 
 #[test]
@@ -298,7 +296,7 @@ fn span_cap_is_respected_and_an_oversized_chunk_is_read_alone() {
         blocker.clone(),
     ];
     let source = RecordingSource::new(ranges, true);
-    let mut workers = ShAsyncWorkers::with_source(source.clone(), 2).unwrap();
+    let workers = ShAsyncWorkers::with_source(source.clone(), 2).unwrap();
     publish(&workers, 0..5);
 
     workers.submit(request(4, true)).unwrap();
@@ -319,14 +317,13 @@ fn span_cap_is_respected_and_an_oversized_chunk_is_read_alone() {
             .all(|completion| matches!(completion.result, ShWorkerResult::Prepared(..)))
     );
     assert_eq!(workers.stats().coalesced_reads, 1);
-    workers.stop();
 }
 
 #[test]
 fn a_request_cleared_from_the_target_set_is_never_read_and_completes_cancelled() {
     let ranges = vec![0..64, 10 * MIB..10 * MIB + 64, 20 * MIB..20 * MIB + 64];
     let source = RecordingSource::new(ranges.clone(), true);
-    let mut workers = ShAsyncWorkers::with_source(source.clone(), 1).unwrap();
+    let workers = ShAsyncWorkers::with_source(source.clone(), 1).unwrap();
     publish(&workers, [0, 1]);
 
     workers.submit(request(0, true)).unwrap();
@@ -352,7 +349,6 @@ fn a_request_cleared_from_the_target_set_is_never_read_and_completes_cancelled()
         );
     }
     assert_eq!(prepared_bytes(&completions, 0), pattern(&ranges[0]));
-    workers.stop();
 }
 
 #[test]
@@ -362,7 +358,7 @@ fn a_failed_coalesced_read_fails_every_member_and_releases_its_encoded_bytes() {
     let blocker = 100 * MIB..100 * MIB + 10;
     let ranges = vec![first.clone(), second.clone(), blocker.clone()];
     let source = RecordingSource::with_reads_failing(ranges, true, true);
-    let mut workers = ShAsyncWorkers::with_source(source.clone(), 2).unwrap();
+    let workers = ShAsyncWorkers::with_source(source.clone(), 2).unwrap();
     publish(&workers, 0..3);
 
     workers.submit(request(2, true)).unwrap();
@@ -386,21 +382,19 @@ fn a_failed_coalesced_read_fails_every_member_and_releases_its_encoded_bytes() {
     assert_eq!(workers.stats().reads_issued, 0);
     assert!(source.decode_threads.lock().unwrap().is_empty());
     assert_phases_drained(&workers);
-    workers.stop();
 }
 
 #[test]
 fn a_canonical_empty_cluster_is_decoded_without_a_read() {
     let empty: Range<u64> = 64..64;
     let source = RecordingSource::new(std::iter::once(empty).collect(), false);
-    let mut workers = ShAsyncWorkers::with_source(source.clone(), 1).unwrap();
+    let workers = ShAsyncWorkers::with_source(source.clone(), 1).unwrap();
     publish(&workers, [0]);
     workers.submit(request(0, false)).unwrap();
     let completions = wait_completions(&workers, 1);
     assert!(prepared_bytes(&completions, 0).is_empty());
     assert!(source.reads().is_empty());
     assert_eq!(workers.stats().reads_issued, 0);
-    workers.stop();
 }
 
 /// The renderer's content checks run beside each decode, on its pool
@@ -410,7 +404,7 @@ fn a_canonical_empty_cluster_is_decoded_without_a_read() {
 fn decode_runs_on_a_pool_thread_never_the_issuer() {
     let ranges: Vec<_> = (0..4).map(|i| i * 10 * MIB..i * 10 * MIB + 64).collect();
     let source = RecordingSource::new(ranges, false);
-    let mut workers = ShAsyncWorkers::with_source(source.clone(), 2).unwrap();
+    let workers = ShAsyncWorkers::with_source(source.clone(), 2).unwrap();
     publish(&workers, 0..4);
     for cluster_id in 0..4 {
         workers
@@ -418,7 +412,6 @@ fn decode_runs_on_a_pool_thread_never_the_issuer() {
             .unwrap();
     }
     let completions = wait_completions(&workers, 4);
-    workers.stop();
     for completion in &completions {
         let cluster_id = completion.request.cluster_id;
         let ShWorkerResult::Prepared(_, verdict) = &completion.result else {
@@ -571,7 +564,7 @@ mod positional {
     fn blocked_positional_reader_never_blocks_completion_drain_or_submission() {
         let executions = Arc::new(AtomicUsize::new(0));
         let (_temp, source, gate) = gated_source(Arc::clone(&executions));
-        let mut workers = ShAsyncWorkers::with_source(source, 2).unwrap();
+        let workers = ShAsyncWorkers::with_source(source, 2).unwrap();
         all_targets(&workers);
         let request = ShClusterRequest {
             generation: 17,
@@ -582,7 +575,7 @@ mod positional {
         };
         workers.submit(request).unwrap();
         gate.wait_for_read();
-        assert!(workers.try_completion().unwrap().is_none());
+        assert!(workers.try_completion().is_none());
         gate.release();
         let completion = wait_completions(&workers, 1).pop().unwrap();
         assert_eq!(completion.request, request);
@@ -591,73 +584,55 @@ mod positional {
             other => panic!("unexpected {other:?}"),
         }
         assert_eq!(executions.load(Ordering::SeqCst), 1);
-        workers.stop();
     }
 
+    // P24: a level retired inside a blocked positional read delivers nothing
+    // and reads nothing more, and the next level reads and completes on the
+    // same threads while that read is still blocked.
     #[test]
-    fn blocked_reload_retires_without_blocking_and_cannot_deliver_stale_generation() {
+    fn a_reload_reads_while_the_old_levels_read_is_blocked_and_never_delivers_it() {
         let executions = Arc::new(AtomicUsize::new(0));
         let (_old_temp, old_source, gate) = gated_source(Arc::clone(&executions));
-        let mut workers = ShAsyncWorkers::with_source(old_source, 2).unwrap();
-        assert_eq!(workers.handles.len(), 1, "one issuer");
-        assert!(
-            workers.own_decode.is_some(),
-            "and its own two-thread decode pool"
-        );
+        let mut io = StreamIo::default();
+        let load = || StreamLoad::new(crate::streaming::load::LoadRank::Running, None);
+        let workers = ShAsyncWorkers::open_with_source(old_source, &mut io, &load()).unwrap();
         all_targets(&workers);
-        let old_request = |cluster_id| ShClusterRequest {
-            generation: 1,
+        let request = |generation, cluster_id| ShClusterRequest {
+            generation,
             content_tag: [1; 32],
             cluster_id,
             chunk_hash: [1; 32],
             class: DrainClass::Visible,
         };
         for cluster_id in 0..MAX_STREAM_PERMITS as u32 {
-            workers.submit(old_request(cluster_id)).unwrap();
+            workers.submit(request(1, cluster_id)).unwrap();
         }
         gate.wait_for_read();
+        let retired = Arc::clone(&workers.shared);
+        drop(workers);
 
-        let mut retirement = workers.begin_retirement();
-        assert!(workers.handles.is_empty());
-        assert!(
-            !retirement.try_finish(),
-            "blocked positional read is still live"
+        let (_new_temp, new_source, new_gate) = gated_source(Arc::new(AtomicUsize::new(0)));
+        new_gate.release();
+        let replacement = ShAsyncWorkers::open_with_source(new_source, &mut io, &load()).unwrap();
+        all_targets(&replacement);
+        replacement.submit(request(2, 0)).unwrap();
+        let completion = wait_completions(&replacement, 1).pop().unwrap();
+        assert_eq!(completion.request, request(2, 0));
+        assert_eq!(
+            retired.phases().encoded.current_bytes,
+            7,
+            "the old read is still blocked, its bytes charged to its own ledger"
         );
 
         gate.release();
-        let deadline = Instant::now() + WAIT;
-        while !retirement.try_finish() {
-            assert!(Instant::now() < deadline, "retired workers never exited");
-            std::thread::yield_now();
-        }
-        assert!(retirement.handles.is_empty());
+        drop(io);
         assert_eq!(
             executions.load(Ordering::SeqCst),
             1,
-            "cancellation stops the issuer before its next read"
+            "none of the retired level's queued reads started"
         );
-        assert!(
-            workers.try_completion().is_err(),
-            "cancelled generation must not publish a ready completion"
-        );
-
-        // Only after every old handle has joined may the next generation
-        // start, so lifecycle permits never overlap generations.
-        let (_new_temp, new_source, new_gate) = gated_source(Arc::new(AtomicUsize::new(0)));
-        new_gate.release();
-        let mut replacement = ShAsyncWorkers::with_source(new_source, 2).unwrap();
-        all_targets(&replacement);
-        let new_request = ShClusterRequest {
-            generation: 2,
-            content_tag: [2; 32],
-            cluster_id: 0,
-            chunk_hash: [2; 32],
-            class: DrainClass::Visible,
-        };
-        replacement.submit(new_request).unwrap();
-        let completion = wait_completions(&replacement, 1).pop().unwrap();
-        assert_eq!(completion.request, new_request);
-        assert_ne!(completion.request.generation, old_request(0).generation);
-        replacement.stop();
+        let held = *retired.phases();
+        assert_eq!(held.held_bytes(), 0, "every charge returned");
+        assert!(replacement.try_completion().is_none());
     }
 }

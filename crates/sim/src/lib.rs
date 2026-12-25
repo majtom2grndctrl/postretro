@@ -10,6 +10,9 @@ pub mod ai_host;
 #[cfg(any(test, feature = "test-support"))]
 pub mod alloc_probe;
 pub mod attack_pools;
+pub mod blocked_placement;
+#[cfg(test)]
+mod blocked_placement_tests;
 pub mod body_spacing;
 pub mod combat_positioning;
 pub mod emission;

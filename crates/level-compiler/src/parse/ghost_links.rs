@@ -1,10 +1,10 @@
 //! Quake `ghost_link` authoring: regions, landmark and target resolved against
 //! the teleport destinations, starting state and ghosted mover tags.
 //! See: context/lib/build_pipeline.md §Custom FGD, §PRL section IDs (GhostLinks, id 56)
-use super::teleporters::{
-    Destination, enabled_on_spawn, optional, region_brushes, region_companion, required,
-};
+use super::destinations::{Destinations, Referrer};
+use super::teleporters::{enabled_on_spawn, optional, region_brushes, region_companion, required};
 use crate::map_data::MapEntityRecord;
+use crate::name_scope::{GroupId, GroupTree};
 use anyhow::{Result, bail};
 use postretro_level_format::ghost_links::{
     GHOST_LINK_CLASSNAME, GHOST_LINK_SOURCE_ENTITY_KEY, GhostLinkRecord, GhostLinksSection,
@@ -15,6 +15,7 @@ use std::collections::HashMap;
 
 struct Pending {
     record: GhostLinkRecord,
+    group: Option<GroupId>,
     landmark: String,
     target: String,
 }
@@ -35,6 +36,7 @@ impl GhostLinkParser {
         props: &HashMap<String, String>,
         scale: f64,
         index: usize,
+        group: Option<GroupId>,
         companions: &mut Vec<MapEntityRecord>,
     ) -> Result<()> {
         let entity = entity_label(index);
@@ -78,6 +80,7 @@ impl GhostLinkParser {
                 target_yaw: 0.0,
                 ghost_tags: ghost_tags(props),
             },
+            group,
             landmark,
             target,
         });
@@ -88,18 +91,19 @@ impl GhostLinkParser {
     /// destinations, the same table teleporters resolve against.
     pub(super) fn finish(
         self,
-        destinations: &HashMap<String, Destination>,
+        destinations: &Destinations,
+        groups: &GroupTree,
     ) -> Result<GhostLinksSection> {
         let mut links = Vec::with_capacity(self.pending.len());
         for pending in self.pending {
             let mut record = pending.record;
             let entity = entity_label(record.source_entity as usize);
-            let target = destinations
-                .get(&pending.target)
-                .ok_or_else(|| anyhow::anyhow!("{entity} unknown target `{}`", pending.target))?;
-            let landmark = destinations.get(&pending.landmark).ok_or_else(|| {
-                anyhow::anyhow!("{entity} unknown landmark `{}`", pending.landmark)
-            })?;
+            let from = Referrer {
+                entity: &entity,
+                group: pending.group,
+            };
+            let target = destinations.target(groups, from, &pending.target)?;
+            let landmark = destinations.landmark(groups, from, &pending.landmark)?;
             record.target_origin = target.origin;
             record.target_yaw = target.yaw;
             record.landmark_origin = landmark.origin;

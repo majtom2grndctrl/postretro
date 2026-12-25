@@ -7,12 +7,16 @@ use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
 
 pub(crate) struct RendererPipelines {
+    /// Forward's layout, which every form of it is built over.
+    pub forward_layout: wgpu::PipelineLayout,
     pub pipeline: wgpu::RenderPipeline,
     pub forward_static_diffuse: ForwardStaticDiffusePipelines,
+    pub glass_pipeline: wgpu::RenderPipeline,
     pub wireframe_cull_status_layout: wgpu::BindGroupLayout,
     pub wireframe_cull_status_pipeline: wgpu::RenderPipeline,
     pub wireframe_visible_pipeline: wgpu::RenderPipeline,
     pub depth_prepass_pipeline: wgpu::RenderPipeline,
+    pub cutout_depth_pipeline: wgpu::RenderPipeline,
     pub shadow_vs_bgl: wgpu::BindGroupLayout,
     pub shadow_depth_pipeline: wgpu::RenderPipeline,
 }
@@ -62,11 +66,7 @@ pub(crate) fn build_renderer_pipelines(
         source: wgpu::ShaderSource::Wgsl(forward_source),
     });
 
-    let scene_colour_target = Some(wgpu::ColorTargetState {
-        format: SCENE_COLOR_FORMAT,
-        blend: None,
-        write_mask: wgpu::ColorWrites::ALL,
-    });
+    let scene_colour_target = scene_colour_target();
     // The one-output form: every level without glossy faces, reflection
     // quality off, and the planar mirror's world forward.
     let pipeline = forward_pipeline(
@@ -79,6 +79,11 @@ pub(crate) fn build_renderer_pipelines(
     );
     let forward_static_diffuse =
         ForwardStaticDiffusePipelines::new(device, &pipeline_layout, &shader, &scene_colour_target);
+    let glass_pipeline = sorted_stage::pipeline::build_glass_pipeline(
+        device,
+        &pipeline_layout,
+        cube_array_supported,
+    );
 
     // Wireframe: group 0 = uniforms, group 1 = per-leaf cull status from compute shader.
     let wireframe_cull_status_layout =
@@ -321,6 +326,12 @@ pub(crate) fn build_renderer_pipelines(
         cache: None,
     });
 
+    let cutout_depth_pipeline = cutout_depth::build_cutout_depth_pipeline(
+        device,
+        uniform_bind_group_layout,
+        texture_bind_group_layout,
+    );
+
     // Spot shadow pipeline: shared across all SHADOW_POOL_SIZE slots via dynamic-offset uniform.
     // Depth bias (constant=2, slope=1.5) suppresses acne without Peter-Panning.
     let shadow_vs_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -387,12 +398,15 @@ pub(crate) fn build_renderer_pipelines(
     });
 
     RendererPipelines {
+        forward_layout: pipeline_layout,
         pipeline,
         forward_static_diffuse,
+        glass_pipeline,
         wireframe_cull_status_layout,
         wireframe_cull_status_pipeline,
         wireframe_visible_pipeline,
         depth_prepass_pipeline,
+        cutout_depth_pipeline,
         shadow_vs_bgl,
         shadow_depth_pipeline,
     }

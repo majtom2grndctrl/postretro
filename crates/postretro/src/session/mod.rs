@@ -1,11 +1,12 @@
 // Live session-lifetime runtime container, built after the first visible frame.
-// Owns EVERY session-lifetime field: the input/UI/modal group, the scripting core
-// (script context + runtime, registries, and every system that captures a
-// `ScriptCtx` clone or a registry reference), the player options + settings path,
+// Owns the input/UI/modal group, the scripting core (script context + runtime,
+// registries, and every system that captures a `ScriptCtx` clone or a registry
+// reference), the player options + settings path,
 // the committed frontend declaration, the net endpoint, the audio subsystem, and
 // (dev-tools) the debug-UI state, and host-local seat/session-roster state.
-// `Session::build` is the sole session construction site; `App` holds only
-// boot-lifetime fields plus `session: Option<Session>`.
+// `Session::build` is the sole session construction site. `App` holds the
+// boot-lifetime fields, `session: Option<Session>` and, in `App::presentation`,
+// the bridges and collectors the scene is presented from.
 // Building the script tranche here moves the heaviest startup init
 // (`ScriptCtx::new` / `register_all` / `ScriptRuntime::new`) behind first pixels.
 // See: context/lib/boot_sequence.md §1 (Deferred-session boundary and single commit)
@@ -67,8 +68,7 @@ pub(crate) mod sh_residency;
 mod sh_streaming_diagnostics;
 pub(crate) mod store_saves;
 mod streaming_window_events;
-use level_streaming::LevelStreaming;
-use sh_residency::ShStreamingSession;
+use level_streaming::SessionStreaming;
 
 /// Live session-lifetime container, held on `App` as `Option<Session>` and built
 /// once after first pixels by [`Session::build`]. Owns EVERY session-lifetime
@@ -202,17 +202,6 @@ pub(crate) struct Session {
     /// See: context/lib/scripting.md.
     pub(crate) classname_dispatch: ClassnameDispatch,
 
-    /// Repacks `GpuLight` bytes when any `LightComponent` is dirty.
-    /// See: context/lib/scripting.md.
-    pub(crate) light_bridge: scripting_systems::light_bridge::LightBridge,
-
-    /// Per-level fog-volume registry side-table; packs `FogVolume` GPU bytes.
-    /// See: context/lib/rendering_pipeline.md §7.5.
-    pub(crate) fog_volume_bridge: scripting_systems::fog_volume_bridge::FogVolumeBridge,
-    /// Per-level emissive-volume entities and the forward shader's volume
-    /// table. See: context/lib/rendering_pipeline.md §7.3.
-    pub(crate) emissive_volume_bridge:
-        scripting_systems::emissive_volume_bridge::EmissiveVolumeBridge,
     pub(crate) trigger_volume_bridge: scripting_systems::trigger_volume_bridge::TriggerVolumeBridge,
     /// Per-level rising-overlap state for host-authoritative trigger evaluation.
     pub(crate) trigger_system: crate::trigger_system::TriggerSystem,
@@ -223,21 +212,6 @@ pub(crate) struct Session {
     /// teardown leaves it, so a suspended world stays live.
     pub(crate) assist_state: crate::sim::assist::AssistState,
 
-    /// Walks every `BillboardEmitterComponent` after game logic and before
-    /// particle sim. See: context/lib/scripting.md.
-    pub(crate) emitter_bridge: scripting_systems::emitter_bridge::EmitterBridge,
-    pub(crate) particle_pool: postretro_sim::particle_pool::ParticlePool,
-    pub(crate) impact_particle_requests: Vec<postretro_foundation::ImpactParticleRequest>,
-
-    /// Packs `SpriteInstance` bytes per collection in the Render stage; never
-    /// touches wgpu directly. See: context/lib/scripting.md.
-    pub(crate) particle_render: scripting_systems::particle_render::ParticleRenderCollector,
-
-    /// Packs per-instance skinned-mesh world matrices in the Render stage; never
-    /// touches wgpu. See: context/lib/scripting.md.
-    pub(crate) mesh_render: scripting_systems::mesh_render::MeshRenderCollector,
-    pub(crate) model_glow: crate::model_glow::ModelGlow,
-
     /// Game-side per-model animation clip tables (name → glTF index + per-index
     /// duration). Cleared on level unload. See: context/lib/scripting.md §10.3.
     pub(crate) mesh_clip_tables: scripting_systems::mesh_anim::MeshClipTables,
@@ -247,20 +221,11 @@ pub(crate) struct Session {
     /// CPU-only — no wgpu. See: context/lib/entity_model.md §7.
     pub(crate) hit_zone_store: scripting_systems::hit_zones::HitZoneStore,
 
-    /// Session-owned streamed-SH controller. `None` for a legacy level; a
-    /// streamed level creates it at install, after the renderer's pool
-    /// allocation snapshot exists.
-    ///
-    /// Declared before `level_streaming`: fields drop in order, and SH's
-    /// workers must drop their handle on the level's shared issuer before
-    /// the issuer's owner joins its thread.
-    pub(crate) sh_streaming: Option<ShStreamingSession>,
-
-    /// The level's lightmap residency session, the one read issuer SH and
-    /// lightmaps share, and a replaced level's retiring threads. The frame
-    /// path polls retirement and never joins a live positional read; session
-    /// teardown still joins.
-    pub(crate) level_streaming: LevelStreaming,
+    /// Each loaded level's streaming state, and the read issuer and decode
+    /// pool every level streams through. Its threads start on first need and
+    /// stop only as this session drops, which joins them; no frame waits on
+    /// them.
+    pub(crate) streaming: SessionStreaming,
 
     // --- Remaining session state: player options, settings path, frontend
     // declaration, net endpoint, audio subsystem, and (dev-tools) debug-UI. ---
@@ -756,7 +721,10 @@ impl Session {
             bindings,
             glyph_art: Default::default(),
             mod_ui_images: Default::default(),
-            loading_screen: Default::default(),
+            loading_screen: crate::startup::loading_screen::LoadingScreenState::new(
+                core_root,
+                crate::startup::loading_screen::draws_developer_bar(),
+            ),
             device_family: Default::default(),
             controls: Default::default(),
             pending_slider_writes: Vec::new(),
@@ -784,10 +752,6 @@ impl Session {
             pending_death_events: Vec::new(),
             crossing_detector: CrossingDetector::new(),
             classname_dispatch,
-            light_bridge: scripting_systems::light_bridge::LightBridge::new(),
-            fog_volume_bridge: scripting_systems::fog_volume_bridge::FogVolumeBridge::new(),
-            emissive_volume_bridge:
-                scripting_systems::emissive_volume_bridge::EmissiveVolumeBridge::new(),
             trigger_volume_bridge:
                 scripting_systems::trigger_volume_bridge::TriggerVolumeBridge::new(),
             trigger_system: crate::trigger_system::TriggerSystem::with_mover_auto_close_timers(
@@ -796,16 +760,9 @@ impl Session {
             .with_spawn_context(trigger_spawn_context),
             touch_system: crate::sim::touch::TouchSystem::default(),
             assist_state: crate::sim::assist::AssistState::default(),
-            emitter_bridge: scripting_systems::emitter_bridge::EmitterBridge::new(),
-            particle_pool: postretro_sim::particle_pool::ParticlePool::new(),
-            impact_particle_requests: Vec::new(),
-            particle_render: scripting_systems::particle_render::ParticleRenderCollector::new(),
-            mesh_render: scripting_systems::mesh_render::MeshRenderCollector::new(),
-            model_glow: crate::model_glow::ModelGlow::default(),
             mesh_clip_tables: scripting_systems::mesh_anim::MeshClipTables::new(),
             hit_zone_store: scripting_systems::hit_zones::HitZoneStore::new(),
-            sh_streaming: None,
-            level_streaming: LevelStreaming::at_launch(),
+            streaming: SessionStreaming::at_launch(),
             player_options,
             options_bridge,
             os_preferences,

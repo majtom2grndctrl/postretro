@@ -12,6 +12,13 @@ use crate::render::{GpuBuffer, GpuTexture};
 pub(in crate::render) struct FullRenderer {
     pub(in crate::render) pipeline: wgpu::RenderPipeline,
     pub(in crate::render) depth_prepass_pipeline: wgpu::RenderPipeline,
+    /// The pre-pass's second sweep, over the cutout buckets.
+    pub(in crate::render) cutout_depth_pipeline: wgpu::RenderPipeline,
+    /// What a cutout with relief draws through after the pre-pass, shared with
+    /// every level build, which adds what its level needs.
+    pub(in crate::render) cutout_fill: std::sync::Arc<cutout_fill::CutoutFillPipelines>,
+    /// What the sorted stage draws a level's panes through.
+    pub(in crate::render) glass_pipeline: wgpu::RenderPipeline,
     /// `Some` when `POSTRETRO_GPU_TIMING=1` AND the adapter supports both base
     /// and encoder-level timestamp queries; `None` → no timing writes.
     pub(in crate::render) frame_timing: Option<FrameTiming>,
@@ -243,6 +250,9 @@ pub(in crate::render) struct FullRenderer {
     /// This frame's skinned and mover ghosts, farthest first; retained
     /// scratch rebuilt on frames with such ghosts.
     pub(in crate::render) ghost_order: ghost_order::GhostDrawOrder,
+    /// This frame's panes and fluid planes in view, farthest first; retained
+    /// scratch rebuilt every world frame.
+    pub(in crate::render) sorted_stage: sorted_stage::SortedStage,
 
     /// Post-scene compositor seam: owns the `scene_color` offscreen target every
     /// gameplay scene/UI pass renders into, plus the resolve pass that blits it
@@ -274,6 +284,9 @@ pub(in crate::render) struct FullRenderer {
     /// site to decide whether to push region/portal debug lines this frame.
     #[cfg(feature = "dev-tools")]
     pub(in crate::render) show_navmesh: bool,
+    /// Blocking-volume overlay toggle, flipped by `Alt+Shift+B`.
+    #[cfg(feature = "dev-tools")]
+    pub(in crate::render) show_blocking_volumes: bool,
     /// Cyan capsule markers for replicated entities that have no mesh yet,
     /// toggled from the Network tab. Off by default.
     #[cfg(feature = "dev-tools")]

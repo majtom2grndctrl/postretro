@@ -303,10 +303,10 @@ impl ClientPrediction {
         );
     }
 
-    /// The fixed-tick time scale for the next frame. `reveal` returns it to 1
-    /// on a relevel's reveal frame.
-    pub(crate) fn lead_time_scale(&mut self, reveal: bool) -> f64 {
-        if reveal {
+    /// The fixed-tick time scale for the next frame. `commit` returns it to 1
+    /// on a level's commit frame.
+    pub(crate) fn lead_time_scale(&mut self, commit: bool) -> f64 {
+        if commit {
             self.lead.reset();
         }
         self.lead.tick(self.lead_clock)
@@ -456,7 +456,7 @@ impl ClientPrediction {
         environment: EnvironmentView<'_>,
         dt: f32,
     ) -> Option<(Transform, PlayerMovementComponent, MovementEvents)> {
-        let world = collision.combined_collision();
+        let world = collision.combined_collision(crate::collision::MovingBody::Player);
         self.predict_tick_with_events_and_armed(
             command,
             prev,
@@ -700,7 +700,7 @@ pub(crate) fn replay(
     environment: EnvironmentView<'_>,
     dt: f32,
 ) -> (Transform, PlayerMovementComponent, MovementEvents) {
-    let world = collision.combined_collision();
+    let world = collision.combined_collision(crate::collision::MovingBody::Player);
     replay_with_armed(
         transform,
         movement,

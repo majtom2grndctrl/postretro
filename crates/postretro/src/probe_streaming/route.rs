@@ -13,7 +13,8 @@ use postretro_level_loader::{PrlLoadError, ReflectionProbeStreamSource};
 
 use super::MAX_PROBE_STREAM_PERMITS;
 use crate::streaming::drain_budget::DrainClass;
-use crate::streaming::issuer::{ReadOutcome, ReadRecord, ReadRoute};
+use crate::streaming::held_bytes::{ByteLedger, HeldBytes};
+use crate::streaming::read_route::{ReadOutcome, ReadRecord, ReadRoute};
 use crate::streaming::request::{ReadRequest, StreamResource};
 use crate::streaming::target_set::TargetSet;
 
@@ -37,9 +38,9 @@ pub(crate) enum ProbeReadResult {
 pub(crate) struct ProbeCompletion {
     pub(crate) request: ReadRequest,
     pub(crate) result: ProbeReadResult,
-    /// Bytes charged to the route ledger for this completion until the
-    /// session consumes it: a read record's stored size, otherwise 0.
-    pub(crate) charged_bytes: u64,
+    /// The route ledger's charge for this completion until the session
+    /// consumes or drops it: a read record's stored size, otherwise nothing.
+    pub(crate) held: HeldBytes,
 }
 
 /// Route-side counters shared with the frame thread.
@@ -71,10 +72,14 @@ impl ProbeRouteLedger {
         self.in_memory_bytes.fetch_add(bytes, Ordering::AcqRel);
     }
 
-    /// The frame consumed `bytes` of delivered tiles, or a read returned its
-    /// charge undelivered.
-    pub(crate) fn release(&self, bytes: u64) {
+    fn release(&self, bytes: u64) {
         self.in_memory_bytes.fetch_sub(bytes, Ordering::AcqRel);
+    }
+}
+
+impl ByteLedger for ProbeRouteLedger {
+    fn take_back(&self, bytes: u64) {
+        self.release(bytes);
     }
 }
 
@@ -106,12 +111,12 @@ pub(crate) fn probe_route(
 }
 
 impl ProbeReadRoute {
-    fn complete(&self, request: ReadRequest, result: ProbeReadResult, charged_bytes: u64) -> bool {
+    fn complete(&self, request: ReadRequest, result: ProbeReadResult, held: HeldBytes) -> bool {
         self.completed
             .send(ProbeCompletion {
                 request,
                 result,
-                charged_bytes,
+                held,
             })
             .is_ok()
     }
@@ -150,17 +155,17 @@ impl ReadRoute for ProbeReadRoute {
 
     /// A read record stays charged at its stored size until the session
     /// takes it. A distance tile the decoder would refuse fails the record,
-    /// its charge returned. False when the session is gone; the issuer then
-    /// exits.
+    /// its charge returned. False when the session is gone.
     fn deliver(&self, request: ReadRequest, outcome: ReadOutcome) -> bool {
         match outcome {
             ReadOutcome::Read(parts) => {
                 let mut parts = parts.into_iter();
                 let colour = parts.next().unwrap_or_default();
                 let distance = parts.next().unwrap_or_default();
-                let stored = (colour.len() + distance.len()) as u64;
+                let ledger = Arc::clone(&self.ledger);
+                let held = HeldBytes::charged(ledger, (colour.len() + distance.len()) as u64);
                 if !ReflectionProbeStreamSource::distance_tile_valid(&distance) {
-                    self.ledger.release(stored);
+                    drop(held);
                     let (probe, world) = crate::streaming::request::probe_of_read_key(request.key);
                     let error = PrlLoadError::SectionValidation {
                         section: StreamResource::ReflectionProbe.label(),
@@ -170,16 +175,22 @@ impl ReadRoute for ProbeReadRoute {
                             if world { "world" } else { "water" }
                         ),
                     };
-                    return self.complete(request, ProbeReadResult::Failed(error), 0);
+                    return self.complete(
+                        request,
+                        ProbeReadResult::Failed(error),
+                        HeldBytes::default(),
+                    );
                 }
-                if !self.complete(request, ProbeReadResult::Read { colour, distance }, stored) {
-                    self.ledger.release(stored);
-                    return false;
-                }
-                true
+                self.complete(request, ProbeReadResult::Read { colour, distance }, held)
             }
-            ReadOutcome::Failed(error) => self.complete(request, ProbeReadResult::Failed(error), 0),
-            ReadOutcome::Cancelled => self.complete(request, ProbeReadResult::Cancelled, 0),
+            ReadOutcome::Failed(error) => self.complete(
+                request,
+                ProbeReadResult::Failed(error),
+                HeldBytes::default(),
+            ),
+            ReadOutcome::Cancelled => {
+                self.complete(request, ProbeReadResult::Cancelled, HeldBytes::default())
+            }
         }
     }
 }

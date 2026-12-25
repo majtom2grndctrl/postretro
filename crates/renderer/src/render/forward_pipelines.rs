@@ -10,6 +10,8 @@ use crate::render::gpu_create::GpuCreate;
 /// One forward pipeline over forward's layout, shader and vertex streams:
 /// every form shares the vertex stage, depth state and `@invariant` clip
 /// position, and differs only in its fragment entry and colour targets.
+///
+/// Pre-pass filled the buffer; the `Equal` test shades each pixel once.
 pub(super) fn forward_pipeline(
     device: &GpuDevice,
     layout: &wgpu::PipelineLayout,
@@ -17,6 +19,28 @@ pub(super) fn forward_pipeline(
     label: &str,
     entry_point: &str,
     targets: &[Option<wgpu::ColorTargetState>],
+) -> wgpu::RenderPipeline {
+    forward_pipeline_at(
+        device,
+        layout,
+        shader,
+        label,
+        entry_point,
+        targets,
+        wgpu::CompareFunction::Equal,
+    )
+}
+
+/// [`forward_pipeline`] at another depth test, for the world faces the
+/// pre-pass leaves out.
+pub(super) fn forward_pipeline_at(
+    device: &GpuDevice,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    label: &str,
+    entry_point: &str,
+    targets: &[Option<wgpu::ColorTargetState>],
+    depth_compare: wgpu::CompareFunction,
 ) -> wgpu::RenderPipeline {
     device.new_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
@@ -115,10 +139,9 @@ pub(super) fn forward_pipeline(
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
-            // Pre-pass filled the buffer; Equal test → one shade per pixel.
-            // Write disabled to skip redundant rewrite of pre-pass values.
+            // Read-only: the pre-pass owns the opaque world's depth.
             depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Equal),
+            depth_compare: Some(depth_compare),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),
@@ -132,6 +155,56 @@ pub(super) fn forward_pipeline(
         multiview_mask: None,
         cache: None,
     })
+}
+
+/// The scene colour as forward's first output: opaque, every channel.
+pub(super) fn scene_colour_target() -> Option<wgpu::ColorTargetState> {
+    Some(wgpu::ColorTargetState {
+        format: SCENE_COLOR_FORMAT,
+        blend: None,
+        write_mask: wgpu::ColorWrites::ALL,
+    })
+}
+
+/// One form of [`ForwardStaticDiffusePipelines`]: D_static `written` or masked
+/// off, with or without the `highlight_free` third output.
+pub(super) fn glossy_forward_pipeline(
+    device: &GpuDevice,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    scene_colour_target: &Option<wgpu::ColorTargetState>,
+    label: &str,
+    written: bool,
+    highlight_free: bool,
+) -> wgpu::RenderPipeline {
+    let target = |format, write_mask| {
+        Some(wgpu::ColorTargetState {
+            format,
+            blend: None,
+            write_mask,
+        })
+    };
+    let static_diffuse_mask = if written {
+        wgpu::ColorWrites::ALL
+    } else {
+        wgpu::ColorWrites::empty()
+    };
+    let targets = [
+        scene_colour_target.clone(),
+        target(static_diffuse_format(), static_diffuse_mask),
+        target(
+            super::glossy_floor::highlight_free_format(device.features()),
+            wgpu::ColorWrites::ALL,
+        ),
+    ];
+    let entry = match (written, highlight_free) {
+        (true, false) => "fs_main_static_diffuse",
+        (false, false) => "fs_main",
+        (true, true) => "fs_main_static_diffuse_highlight_free",
+        (false, true) => "fs_main_highlight_free",
+    };
+    let outputs = if highlight_free { 3 } else { 2 };
+    forward_pipeline(device, layout, shader, label, entry, &targets[..outputs])
 }
 
 /// One pair of forward sweeps over a level with glossy faces: glossy buckets
@@ -173,56 +246,36 @@ impl ForwardStaticDiffusePipelines {
         shader: &wgpu::ShaderModule,
         scene_colour_target: &Option<wgpu::ColorTargetState>,
     ) -> Self {
-        let format = static_diffuse_format();
-        let highlight_free_format = super::glossy_floor::highlight_free_format(device.features());
-        let target = |format, write_mask| {
-            Some(wgpu::ColorTargetState {
-                format,
-                blend: None,
-                write_mask,
-            })
-        };
-        let static_diffuse = target(format, wgpu::ColorWrites::ALL);
-        let static_diffuse_masked = target(format, wgpu::ColorWrites::empty());
-        let highlight_free = target(highlight_free_format, wgpu::ColorWrites::ALL);
-        let form = |label, entry, targets: &[Option<wgpu::ColorTargetState>]| {
-            forward_pipeline(device, layout, shader, label, entry, targets)
+        let form = |label, written, highlight_free| {
+            glossy_forward_pipeline(
+                device,
+                layout,
+                shader,
+                scene_colour_target,
+                label,
+                written,
+                highlight_free,
+            )
         };
         Self {
             static_diffuse: ForwardGlossySweeps {
-                written: form(
-                    "Textured Pipeline (static diffuse)",
-                    "fs_main_static_diffuse",
-                    &[scene_colour_target.clone(), static_diffuse.clone()],
-                ),
-                masked: form(
-                    "Textured Pipeline (static diffuse masked)",
-                    "fs_main",
-                    &[scene_colour_target.clone(), static_diffuse_masked.clone()],
-                ),
+                written: form("Textured Pipeline (static diffuse)", true, false),
+                masked: form("Textured Pipeline (static diffuse masked)", false, false),
             },
             highlight_free: ForwardGlossySweeps {
                 written: form(
                     "Textured Pipeline (static diffuse, highlight-free)",
-                    "fs_main_static_diffuse_highlight_free",
-                    &[
-                        scene_colour_target.clone(),
-                        static_diffuse,
-                        highlight_free.clone(),
-                    ],
+                    true,
+                    true,
                 ),
                 masked: form(
                     "Textured Pipeline (static diffuse masked, highlight-free)",
-                    "fs_main_highlight_free",
-                    &[
-                        scene_colour_target.clone(),
-                        static_diffuse_masked,
-                        highlight_free,
-                    ],
+                    false,
+                    true,
                 ),
             },
-            format,
-            highlight_free_format,
+            format: static_diffuse_format(),
+            highlight_free_format: super::glossy_floor::highlight_free_format(device.features()),
             #[cfg(test)]
             layout: layout.clone(),
             #[cfg(test)]

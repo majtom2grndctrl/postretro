@@ -53,7 +53,7 @@ pub(super) fn side_polygons(
     brush_faces: &BTreeMap<BrushId, Vec<FaceId>>,
     scale: f64,
 ) -> SidePolygons {
-    let planes = canonical_face_planes(geo_map);
+    let planes = canonical_face_planes(geo_map, brush_faces);
     let hulls = brush_hulls(brush_faces, &planes);
     let (raw, _) = face_vertices(brush_faces, &planes, &hulls);
     let radius = WELD_RADIUS_METERS / scale;
@@ -80,13 +80,18 @@ pub(super) fn side_polygons(
     }
 }
 
-/// Every side's plane, from its plane points rotated to start at their
-/// least. A cyclic rotation keeps the plane and its facing.
-fn canonical_face_planes(geo_map: &GeoMap) -> FacePlanes {
-    let canonical: BTreeMap<FaceId, TrianglePlane> = geo_map
-        .face_planes
-        .iter()
-        .map(|(face, plane)| (*face, canonical_points(plane)))
+/// The plane of each side of `brush_faces`, from its plane points rotated to
+/// start at their least. A cyclic rotation keeps the plane and its facing. Only
+/// those sides: some callers ask brush by brush, and the whole map's sides each
+/// time would cost the square of its brush count.
+fn canonical_face_planes(
+    geo_map: &GeoMap,
+    brush_faces: &BTreeMap<BrushId, Vec<FaceId>>,
+) -> FacePlanes {
+    let canonical: BTreeMap<FaceId, TrianglePlane> = brush_faces
+        .values()
+        .flatten()
+        .filter_map(|face| Some((*face, canonical_points(geo_map.face_planes.get(face)?))))
         .collect();
     face_planes(&canonical)
 }

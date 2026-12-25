@@ -18,6 +18,7 @@ use super::environment_tests::{descriptor, idle_input};
 use super::overlap_tests::{Geometry, rest_y, toward_x, walk};
 use super::vault_tests::{ground_auto, ledge_world, vault_descriptor};
 use super::{MovementInput, tick_with_immersion_and_armed};
+use crate::collision::MovingBody;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::{CollisionWorld, SKIN_DISTANCE};
 
@@ -466,7 +467,7 @@ fn a_wall_never_turns_an_npcs_shove_over_a_ledge() {
     let start = Vec3::new(EDGE - 0.05, 0.9 + SKIN_DISTANCE, 2.0);
     for (world, heading) in turned_shoves() {
         for ticks in [1, 4] {
-            let collision = CombinedCollisionWorld::static_only(&world);
+            let collision = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
             let at = shoved_npc(&collision, start, heading, ticks, 180);
             let held = at.position;
             assert!(

@@ -20,11 +20,17 @@ mod prl_build_support;
 
 use std::collections::BTreeSet;
 use std::io::Cursor;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use postretro_level_format::{read_container, read_section_data};
-use prl_build_support::{BuildDir, REACH_VERIFY_ENV, link_dev_textures, prl_build};
+use prl_build_support::{
+    BuildDir, REACH_VERIFY_ENV, assert_shared_baked_root_only_read, link_dev_textures, prl_build,
+    shared_baked_root,
+};
 
 const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 
@@ -125,18 +131,24 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// packed before this change and a Windows one did not. The new keys name
 /// another first `high` pose, and serving that one from `low` moves the
 /// corrupt-high row.
+/// Recaptured for SurfaceClass (id 64), a new section every map carries.
+/// Every fixture, cache and worker combination, the corrupt-high row
+/// included, repacked without id 64 reproduced the previous pins.
+/// Recaptured on `E22--group-scoped-names` for KinematicGeometry (id 43) v9,
+/// whose movers carry their own path nodes: a section A/B of all five rows
+/// against 780cb3bbc moved id 43 alone.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "4717501fec1e3337d7a1291c0bf2213827ed001f5f16f149ec9b6d6cc5846cbc",
-        ("closet", "high") => "fe1cadb46f129069e1358a86924254db4020694f9e78da5014e66ee5ba508ba8",
+        ("closet", "low") => "7e4d7a952ed073cdae668576e2631a78a70dec5afb4770638b41fc363fd10f2f",
+        ("closet", "high") => "84a737f432044e86ade95a0c8583a614018f471343104aaf05cc5bbde2fcf4da",
         ("closet-two-doors", "low") => {
-            "ccad063470013804f7cf7ea7192be8fe28efd2d8928a4cf26ef26716904b2cdd"
+            "8fcf98c2ea63d29a7cac81aeebf3f5f098cfc3370198418f2ec614eb8bd5c2f8"
         }
         ("closet-two-doors", "high") => {
-            "753af8c4edb50d7dc852ab323848251760eff4c1e084d1408f78f5121bb54e6a"
+            "ecb09dae14a3e49fc88ebea8ffc29d18c5973bbd1ad206e3d37d75b450e81e11"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "7045a06456db8fff7a91457f96d8122ac21a78b460ec5f78164d1fd97d73cd75"
+            "ef9e07d5dead3d98503bcab6a77f2510ec43daa697f9a0ceca4fe304fb9f5ea9"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }
@@ -199,7 +211,7 @@ fn build(map: &str, fidelity: &str, cache: Cache<'_>, jobs: u32) -> Built {
         .args(["--no-tui", "--jobs", &jobs.to_string()])
         .args(["--bake-fidelity", fidelity])
         .arg("--baked-root")
-        .arg(dir.path().join("baked"));
+        .arg(shared_baked_root(map));
     match cache {
         Cache::Cold => {
             command.arg("--no-cache");
@@ -212,6 +224,7 @@ fn build(map: &str, fidelity: &str, cache: Cache<'_>, jobs: u32) -> Built {
         }
     }
     let output = command.output().expect("spawn prl-build");
+    assert_shared_baked_root_only_read();
     let logs = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
@@ -258,11 +271,12 @@ fn check(
     fidelity: &str,
     what: &str,
     built: &Built,
-    captured: &mut BTreeSet<String>,
+    captured: &Mutex<BTreeSet<String>>,
 ) {
     let digest = digest(built);
     if std::env::var_os(CAPTURE_ENV).is_some() {
         let row = format!("(\"{fixture}\", \"{fidelity}\") => \"{digest}\",");
+        let mut captured = captured.lock().unwrap_or_else(PoisonError::into_inner);
         if captured.insert(row.clone()) {
             eprintln!("{row}");
         }
@@ -276,50 +290,117 @@ fn check(
     );
 }
 
+/// One fixture baked at one fidelity and worker count: cold, warm over an
+/// empty cache, then a full hit on what the warm build left.
+struct Chain<'a> {
+    fixture: &'a str,
+    map: &'a str,
+    fidelity: &'static str,
+    jobs: u32,
+}
+
+impl Chain<'_> {
+    fn label(&self) -> String {
+        format!("{} at {} x{}", self.fixture, self.fidelity, self.jobs)
+    }
+
+    fn run(&self, captured: &Mutex<BTreeSet<String>>) {
+        let &Self {
+            fixture,
+            map,
+            fidelity,
+            jobs,
+        } = self;
+        let cold = build(map, fidelity, Cache::Cold, jobs);
+        check(fixture, fidelity, &format!("cold x{jobs}"), &cold, captured);
+        let cache = tempfile::tempdir().expect("cache");
+        let empty = build(map, fidelity, Cache::Warm(cache.path()), jobs);
+        check(
+            fixture,
+            fidelity,
+            &format!("warm empty x{jobs}"),
+            &empty,
+            captured,
+        );
+        let hit = build(map, fidelity, Cache::Warm(cache.path()), jobs);
+        assert!(
+            hit.logs.contains("mover_probe_bounce hit ("),
+            "{fixture} {fidelity} x{jobs}: a full hit\n{}",
+            hit.logs
+        );
+        check(
+            fixture,
+            fidelity,
+            &format!("full hit x{jobs}"),
+            &hit,
+            captured,
+        );
+    }
+}
+
+/// Chains run at once: one bake of these fixtures peaks near 310 MB of
+/// resident memory, so four stay well inside a 16 GB machine.
+const MAX_PARALLEL_CHAINS: usize = 4;
+
 // Every cache mode and worker count packs one PRL per fixture and fidelity,
-// the parent's.
+// the parent's. The chains share no cache, so they run in parallel; each
+// runs to its own first failure, and the test names every chain that failed.
 #[test]
 fn mover_sections_match_parent_goldens() {
-    let mut captured = BTreeSet::new();
-    for (fixture, map) in [
-        ("closet", closet()),
+    let fixtures = [
         ("closet-two-doors", two_doors(closet())),
-    ] {
-        for fidelity in ["low", "high"] {
+        ("closet", closet()),
+    ];
+    // Slowest first, so no long chain is left to run alone at the end.
+    let mut chains = Vec::new();
+    for fidelity in ["high", "low"] {
+        for (fixture, map) in &fixtures {
             for jobs in [1, 4] {
-                let cold = build(&map, fidelity, Cache::Cold, jobs);
-                check(
+                chains.push(Chain {
                     fixture,
+                    map,
                     fidelity,
-                    &format!("cold x{jobs}"),
-                    &cold,
-                    &mut captured,
-                );
-                let cache = tempfile::tempdir().expect("cache");
-                let empty = build(&map, fidelity, Cache::Warm(cache.path()), jobs);
-                check(
-                    fixture,
-                    fidelity,
-                    &format!("warm empty x{jobs}"),
-                    &empty,
-                    &mut captured,
-                );
-                let hit = build(&map, fidelity, Cache::Warm(cache.path()), jobs);
-                assert!(
-                    hit.logs.contains("mover_probe_bounce hit ("),
-                    "{fixture} {fidelity} x{jobs}: a full hit\n{}",
-                    hit.logs
-                );
-                check(
-                    fixture,
-                    fidelity,
-                    &format!("full hit x{jobs}"),
-                    &hit,
-                    &mut captured,
-                );
+                    jobs,
+                });
             }
         }
     }
+    let captured = Mutex::new(BTreeSet::new());
+    let failures = Mutex::new(Vec::new());
+    let next = AtomicUsize::new(0);
+    let workers = std::thread::available_parallelism()
+        .map_or(1, |cores| cores.get())
+        .min(MAX_PARALLEL_CHAINS);
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                while let Some(chain) = chains.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let Err(panic) = catch_unwind(AssertUnwindSafe(|| chain.run(&captured))) else {
+                        continue;
+                    };
+                    let message = panic
+                        .downcast_ref::<String>()
+                        .map(String::as_str)
+                        .or_else(|| panic.downcast_ref::<&str>().copied())
+                        .unwrap_or("a panic without a message");
+                    failures
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(format!("{}: {message}", chain.label()));
+                }
+            });
+        }
+    });
+    let failures = failures
+        .into_inner()
+        .unwrap_or_else(PoisonError::into_inner);
+    assert!(
+        failures.is_empty(),
+        "{} of {} chains failed:\n{}",
+        failures.len(),
+        chains.len(),
+        failures.join("\n")
+    );
 }
 
 /// The stage cache's entry files under `dir`.
@@ -381,6 +462,6 @@ fn a_corrupt_high_entry_serves_low_as_the_parent_did() {
         "low",
         "warm, one high entry corrupt",
         &built,
-        &mut BTreeSet::new(),
+        &Mutex::default(),
     );
 }

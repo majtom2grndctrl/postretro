@@ -1,0 +1,304 @@
+//! One run of the commit's stages: the cursor, what stages hand one another,
+//! and each stage's time. It borrows nothing between two stages, so the next
+//! may run on a later frame.
+//! See: context/lib/boot_sequence.md §3
+
+use std::time::{Duration, Instant};
+
+use super::lifecycle_commit_stages::{COMMIT_STAGES, InstallReach, StageBody};
+use super::lifecycle_install_presentation::{LevelFogMasks, LevelSounds};
+use super::lifecycle_install_world::WorldInstallRole;
+use super::lifecycle_model_sweep::{LevelModels, PreparedModelSweep};
+use super::lifecycle_world_cpu::WorldInstallState;
+use super::*;
+use crate::app::held_bundle_view::BundleView;
+use crate::level_load::{
+    CheckedLevelBundle, LevelCollision, LevelCommitReport, ModelInstallParams, add_creation_counts,
+};
+use crate::render::LevelSetId;
+use crate::startup::level_loads::HeldBundle;
+use crate::startup::render_profile::renderer_surface_depth_tier;
+use crate::startup::settle_hold::SettleHold;
+use postretro_level_loader::LevelWorld;
+use postretro_renderer::gpu_creation_counts;
+
+/// What the stages take from the load and hand one another. All of it owned.
+pub(super) struct CommitState {
+    /// The level, until its stage makes it `App::level`.
+    world: Option<LevelWorld>,
+    pub(super) view: Option<BundleView>,
+    pub(super) collision: Option<LevelCollision>,
+    /// The set to publish.
+    pub(super) set: Option<LevelSetId>,
+    pub(super) prm_cache_root: PathBuf,
+    models: LevelModels,
+    pub(super) fog_masks: LevelFogMasks,
+    pub(super) sounds: Option<LevelSounds>,
+    pub(super) role: WorldInstallRole,
+    pub(super) installed: WorldInstallState,
+    pub(super) report: LevelCommitReport,
+    /// How the load settled, until the level enters Running. `None` for an
+    /// install no load held.
+    pub(super) hold: Option<SettleHold>,
+    /// A host named the level when its bundle got ready.
+    pub(super) named_when_ready: bool,
+}
+
+impl CommitState {
+    /// The level before it is `App::level`.
+    pub(super) fn pending_world(&self) -> &LevelWorld {
+        self.world
+            .as_ref()
+            .expect("the level installs after every stage that reads it from the load")
+    }
+
+    pub(super) fn take_world(&mut self) -> LevelWorld {
+        self.world.take().expect("the level installs once")
+    }
+
+    pub(super) fn count_sprites(&mut self, created: postretro_renderer::GpuCreationCounts) {
+        let total = &mut self.report.sprite_created;
+        *total = add_creation_counts(*total, created);
+    }
+}
+
+/// Dropped part-way, a run leaves a level that `unload_level` cleans like any
+/// other: `App::committing_set` names what it had not yet handed to the level.
+pub(super) struct StageRun {
+    reach: InstallReach,
+    /// The next entry of [`COMMIT_STAGES`].
+    next: usize,
+    state: CommitState,
+    times: Vec<(&'static str, Duration)>,
+}
+
+impl StageRun {
+    /// Over a checked bundle: every stage when it brings a set to publish, else
+    /// the renderer-less install.
+    pub(super) fn of_bundle(app: &mut App, held: HeldBundle) -> Self {
+        let HeldBundle {
+            bundle,
+            settle,
+            named_when_ready,
+        } = held;
+        let CheckedLevelBundle {
+            world,
+            collision,
+            presentation,
+            tiers,
+            prm_cache_root,
+            set,
+            entry: _,
+            view,
+        } = bundle;
+        app.committing_set = set;
+        let params =
+            ModelInstallParams::at_tier(renderer_surface_depth_tier(tiers.surface_depth_quality));
+        let reach = if set.is_some() {
+            InstallReach::Presented
+        } else {
+            InstallReach::Level
+        };
+        Self::new(
+            reach,
+            CommitState {
+                world: Some(world),
+                view: Some(view),
+                collision: Some(collision),
+                set,
+                prm_cache_root,
+                models: LevelModels::Prepared(PreparedModelSweep::new(presentation.models, params)),
+                fog_masks: LevelFogMasks::InSet,
+                sounds: Some(LevelSounds::Decoded(presentation.sounds)),
+                role: app.world_install_role(),
+                installed: WorldInstallState::default(),
+                report: LevelCommitReport::default(),
+                hold: Some(settle),
+                named_when_ready,
+            },
+        )
+    }
+
+    fn new(reach: InstallReach, state: CommitState) -> Self {
+        Self {
+            reach,
+            next: 0,
+            state,
+            times: Vec::with_capacity(COMMIT_STAGES.len()),
+        }
+    }
+
+    /// Run the next stage this install reaches. Its name, or `None` once every
+    /// stage ran.
+    pub(super) fn run_next(&mut self, app: &mut App) -> Option<&'static str> {
+        self.next = self.upcoming()?;
+        let stage = &COMMIT_STAGES[self.next];
+        self.next += 1;
+        let created_before = gpu_creation_counts();
+        let started = Instant::now();
+        let state = &mut self.state;
+        match stage.body {
+            StageBody::World(run) => {
+                run(
+                    &mut app.world_stage_host(state.role).handles,
+                    &mut state.installed,
+                );
+            }
+            StageBody::Models => {
+                app.install_level_models(
+                    state.role,
+                    &state.installed,
+                    &state.prm_cache_root,
+                    &mut state.models,
+                );
+                state.models.count_into(&mut state.report);
+            }
+            StageBody::App(run) => run(app, state),
+        }
+        self.times.push((stage.name, started.elapsed()));
+        if let Some(mark) = stage.mark {
+            app.level_timings.record(mark);
+        }
+        let created = gpu_creation_counts().since(created_before);
+        self.count_created(created);
+        if self.upcoming().is_none() {
+            app.committing_set = None;
+        }
+        Some(stage.name)
+    }
+
+    /// Run every stage left, in this frame.
+    pub(super) fn run_all(&mut self, app: &mut App) {
+        while self.run_next(app).is_some() {}
+        log::debug!("[Loader] commit stages: {}", self.time_summary());
+    }
+
+    /// Add GPU objects the stage that just ran created on this thread.
+    fn count_created(&mut self, created: postretro_renderer::GpuCreationCounts) {
+        let total = &mut self.state.report.created;
+        *total = add_creation_counts(*total, created);
+    }
+
+    pub(super) fn report(&self) -> LevelCommitReport {
+        self.state.report
+    }
+
+    /// Each stage run so far with its own time on this thread, in order.
+    pub(super) fn stage_times(&self) -> &[(&'static str, Duration)] {
+        &self.times
+    }
+
+    fn time_summary(&self) -> String {
+        self.stage_times()
+            .iter()
+            .map(|(name, time)| format!("{name}={:.2}ms", time.as_secs_f64() * 1000.0))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// The index of the next stage this install reaches.
+    fn upcoming(&self) -> Option<usize> {
+        (self.next..COMMIT_STAGES.len()).find(|&index| COMMIT_STAGES[index].reach <= self.reach)
+    }
+}
+
+impl App {
+    /// What every world stage of one install shares, resolved once: a trigger
+    /// pool seed is a new run's, not a stage's.
+    fn world_install_role(&self) -> WorldInstallRole {
+        WorldInstallRole {
+            suppress: self.is_connected_client(),
+            trigger_pool_policy: self.session_boot_config.windowed_trigger_pool_policy(),
+        }
+    }
+
+    /// A commit dropped part-way still holds its set unpublished, or its
+    /// streaming load beside: release both. Once they are the level's, the
+    /// level's own release already took them.
+    pub(super) fn release_committing_set(&mut self) {
+        if let Some(set) = self.committing_set.take() {
+            self.release_bundle_set(set);
+        }
+    }
+}
+
+/// How the main-thread oracle and the renderer-free fixtures run the list.
+#[cfg(test)]
+impl StageRun {
+    /// Over a level parsed whole, whose models, fog masks and sounds install on
+    /// this thread. The oracle publishes its set with its own renderer stage.
+    pub(super) fn on_main_thread(
+        app: &App,
+        world: LevelWorld,
+        collision: LevelCollision,
+        prm_cache_root: PathBuf,
+    ) -> Self {
+        Self::new(
+            InstallReach::Presented,
+            CommitState {
+                world: Some(world),
+                view: None,
+                collision: Some(collision),
+                set: None,
+                prm_cache_root,
+                models: LevelModels::Parse,
+                fog_masks: LevelFogMasks::Upload,
+                sounds: Some(LevelSounds::Load),
+                role: app.world_install_role(),
+                installed: WorldInstallState::default(),
+                report: LevelCommitReport::default(),
+                hold: None,
+                named_when_ready: false,
+            },
+        )
+    }
+
+    /// `world` through every stage that needs no renderer.
+    pub(super) fn without_renderer(app: &App, world: LevelWorld) -> Self {
+        let collision = LevelCollision::from_level(&world).expect("fixture collision is valid");
+        let mut run = Self::on_main_thread(app, world, collision, PathBuf::new());
+        run.reach = InstallReach::World;
+        run
+    }
+
+    /// The level settled under `hold`: its run ends in Running.
+    pub(super) fn settled_by(mut self, hold: SettleHold) -> Self {
+        self.state.hold = Some(hold);
+        self
+    }
+
+    pub(super) fn next_stage(&self) -> Option<&'static str> {
+        self.upcoming().map(|index| COMMIT_STAGES[index].name)
+    }
+
+    /// Run the stages before `name`.
+    pub(super) fn run_to(&mut self, app: &mut App, name: &str) {
+        while self.next_stage().is_some_and(|next| next != name) {
+            self.run_next(app);
+        }
+        assert_eq!(self.next_stage(), Some(name), "the run reaches `{name}`");
+    }
+
+    pub(super) fn skip_next(&mut self) {
+        self.next = self.upcoming().expect("a stage to skip") + 1;
+    }
+
+    pub(super) fn stop_short_of_the_world(&mut self) {
+        self.reach = InstallReach::Level;
+    }
+
+    /// A bundle with no set installs its world too.
+    pub(super) fn reach_the_world(&mut self) {
+        self.reach = InstallReach::World;
+    }
+
+    pub(super) fn renderer_stage_inputs(&mut self) -> (&mut LevelWorld, &Path) {
+        (
+            self.state
+                .world
+                .as_mut()
+                .expect("the level is not installed yet"),
+            &self.state.prm_cache_root,
+        )
+    }
+}

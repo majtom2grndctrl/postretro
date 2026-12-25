@@ -12,10 +12,8 @@ use super::{StageId, begin_stage, finish_stage, stage_units};
 use crate::buried_lights::BuriedLights;
 use crate::delta_drop_policy::ScriptMutableDescriptorSlots;
 use crate::reporter::{Reporter, Timings, UnitKind, WallSpan};
-use crate::{
-    Args, compile_worldspawn_data_script, light_namespaces, map_data, partition,
-    resolve_texture_root,
-};
+use crate::texture_mips::TextureIndex;
+use crate::{Args, compile_worldspawn_data_script, light_namespaces, map_data, partition};
 
 /// The Build Summary row for light setup: area lights and buried lights
 /// before the DataScript stage, the light namespaces after it.
@@ -24,9 +22,9 @@ pub(super) const LIGHT_SETUP_ROW: &str = "Light Setup";
 /// Resolve area-light polygons, then classify buried lights; the span they
 /// took opens the Light Setup row.
 pub(super) fn resolve_area_and_buried_lights(
-    args: &Args,
     map_data: &mut map_data::MapData,
     result: &partition::PartitionResult,
+    textures: &TextureIndex,
 ) -> anyhow::Result<(BuriedLights, WallSpan)> {
     let started = Instant::now();
     // Area lights take their polygons from the drawn faces, extracted after
@@ -34,13 +32,11 @@ pub(super) fn resolve_area_and_buried_lights(
     // table and every bake read their origin and reach (research.md O11,
     // O18, O22).
     if !map_data.area_lights.is_empty() {
-        let has_emissive_map =
-            crate::texture_mips::emissive_map_lookup(&resolve_texture_root(&args.input));
         crate::area_light::resolve_area_lights(
             map_data,
             &result.faces,
             &result.exterior_sides,
-            has_emissive_map,
+            |name| textures.has_emissive_map(name),
         )?;
     }
 
@@ -72,13 +68,7 @@ pub(super) fn run_data_script(
     let compiled_data_script = compile_worldspawn_data_script(
         &args.input,
         map_data.data_script.as_deref(),
-        &map_data.lights,
-        buried_lights,
-        crate::script_light_membership::map_members_from_map(
-            &map_data.kinematic_movers,
-            &map_data.trigger_volumes,
-            &map_data.map_entities,
-        ),
+        &crate::script_light_membership::level_light_table(map_data, buried_lights)?,
     )?;
     let (data_script_section, membership_manifest) = match compiled_data_script {
         Some(script) => (Some(script.section), Some(script.membership_manifest)),

@@ -3,6 +3,7 @@
 
 use super::MovementStateEdge;
 use super::teleport::{rotate_arrival_motion, settle_arrival};
+use crate::collision::MovingBody;
 use crate::collision::moving::CombinedCollisionWorld;
 use glam::{Quat, Vec3};
 use postretro_foundation::{
@@ -137,7 +138,8 @@ pub struct SeamArrivalPose {
 pub enum SeamArrivalRefusal {
     /// The mapped pose is not finite.
     NonFinite,
-    /// The capsule does not fit the static world and movers there.
+    /// The capsule does not fit there: a wall or volume that stops players, or a
+    /// mover, is in the way.
     Blocked,
 }
 
@@ -146,7 +148,7 @@ pub enum SeamArrivalRefusal {
 /// by the landmark yaw, a vault aborts to `Normal`, the ground settles, and the
 /// pawn latches against every armed teleporter containing its body point.
 /// A blocked or non-finite arrival changes nothing. Live pawns are the
-/// caller's test: this sees only the static world and movers.
+/// caller's test: this sees only walls, volumes and movers.
 pub fn apply_seam_arrival(
     component: &mut PlayerMovementComponent,
     collision: &CombinedCollisionWorld<'_>,
@@ -154,6 +156,7 @@ pub fn apply_seam_arrival(
     landmark: Landmark,
     armed_teleporter: impl FnMut(usize) -> bool,
 ) -> Result<(SeamArrivalPose, Option<MovementStateEdge>), SeamArrivalRefusal> {
+    let collision = &collision.for_body(MovingBody::Player);
     let body = arrival.body_point(landmark);
     let view_yaw = arrival.world_view_yaw(landmark);
     if !body.is_finite() || !view_yaw.is_finite() || !arrival.view_pitch.is_finite() {

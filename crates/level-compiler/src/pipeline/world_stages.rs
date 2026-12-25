@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use bvh::bvh::Bvh;
+use postretro_level_format::assemblies::AssembliesSection;
 use postretro_level_format::bsp::BspLeafRecord;
 use postretro_level_format::bvh::BvhSection;
 use postretro_level_format::cell_draw_index::CellDrawIndexSection;
@@ -28,7 +29,7 @@ use crate::partition::{BspTree, OccluderTier};
 use crate::reporter::{Reporter, Timings, UnitKind};
 use crate::{
     bvh_build, cache, cell_draw_index_bake, cell_residency_bake, cell_visibility_bake, geometry,
-    kinematic_geometry, map_data, navmesh_bake, pack, trigger_volumes, visibility,
+    kinematic_geometry, level_groups, map_data, navmesh_bake, pack, trigger_volumes, visibility,
 };
 
 /// What the Visibility stage reads: the full tree, the uncollapsed occluder
@@ -111,12 +112,17 @@ pub(super) struct GeometryStage {
     pub(super) face_brushes: Vec<Option<u32>>,
     pub(super) kinematic_geometry_section: Option<KinematicGeometrySection>,
     pub(super) trigger_volumes_section: Option<TriggerVolumesSection>,
+    pub(super) assemblies_section: Option<AssembliesSection>,
 }
 
 /// The Geometry stage: world faces over the runtime cells, the kinematic
-/// geometry and the trigger volumes.
+/// geometry, the trigger volumes and the map groups. `see_through_brushes`
+/// indexes the map's whole brush list, and its brushes' faces come back
+/// flagged.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn run_geometry(
     faces: &[map_data::Face],
+    see_through_brushes: &[bool],
     runtime: &RuntimeCells,
     map_data: &map_data::MapData,
     alpha_lights_ns: &AlphaLightsNs<'_>,
@@ -130,6 +136,7 @@ pub(super) fn run_geometry(
         &runtime.cells.tree,
         &runtime.cells.exterior_cells,
     );
+    geo_result.flag_see_through_faces(&face_brushes, see_through_brushes);
     #[cfg(test)]
     super::face_removal_seam::remove_faces(&mut geo_result);
     let carried_lights_by_mover = kinematic_geometry::member_lights_by_mover(
@@ -139,13 +146,23 @@ pub(super) fn run_geometry(
     );
     let kinematic_geometry_section = kinematic_geometry::encode_kinematic_geometry_section(
         &map_data.kinematic_movers,
-        &map_data.kinematic_waypoints,
         &carried_lights_by_mover,
         &runtime.portals,
         &mut geo_result.texture_names,
     );
     let trigger_volumes_section =
         trigger_volumes::encode_trigger_volumes_section(&map_data.trigger_volumes);
+    let runtime_lights: Vec<usize> = alpha_lights_ns
+        .entries()
+        .iter()
+        .map(|entry| entry.source_index)
+        .collect();
+    let assemblies_section = level_groups::recorded_groups(
+        &map_data.member_groups,
+        &map_data.map_entities,
+        &runtime_lights,
+    )
+    .section;
     stage_units::whole_stage(reporter.as_ref(), StageId::Geometry, UnitKind::Fresh);
     finish_stage(
         timings,
@@ -162,6 +179,7 @@ pub(super) fn run_geometry(
         face_brushes,
         kinematic_geometry_section,
         trigger_volumes_section,
+        assemblies_section,
     }
 }
 
@@ -238,11 +256,12 @@ pub(super) fn run_cell_visibility(
     Ok(cell_visibility_section)
 }
 
-/// The NavMesh stage.
+/// The NavMesh stage. `see_through_brushes` indexes the map's whole brush list.
 pub(super) fn run_navmesh(
     geo_result: &geometry::GeometryResult,
     pre_atlas_geometry: Option<&LazyGeometryDigests<'_>>,
     map_data: &map_data::MapData,
+    see_through_brushes: &[bool],
     stage_cache: &Option<cache::StageCache>,
     reporter: &Arc<dyn Reporter>,
     timings: &mut Timings,
@@ -254,15 +273,17 @@ pub(super) fn run_navmesh(
         .transpose()?;
     // Walkable navigation graph baked from the extracted geometry's triangles
     // (already filtered to empty, non-exterior leaf faces), plus mover gates and
-    // links from the kinematic movers and waypoints. `None` when no walkable
+    // links from the kinematic movers. `None` when no walkable
     // region survives — the section is then omitted and the build still
-    // succeeds (SDF-atlas precedent). This runs before atlas preparation, so the
-    // stage key sees no lightmap attributes.
+    // succeeds (SDF-atlas precedent). The see-through brushes go in beside the
+    // geometry, which still holds the floor under them. This runs before atlas
+    // preparation, so the stage key sees no lightmap attributes.
     let (navmesh_section, navmesh_hit) = navmesh_bake::bake_or_load_navmesh(
         geo_result,
         &map_data.nav_params,
         &map_data.kinematic_movers,
-        &map_data.kinematic_waypoints,
+        &map_data.blocking_volumes,
+        &navmesh_bake::see_through_hulls(&map_data.brush_volumes, see_through_brushes),
         stage_cache
             .as_ref()
             .zip(pre_atlas_geometry)

@@ -24,6 +24,8 @@ use postretro_scripting_core::data_descriptors::EntityTypeDescriptor;
 use postretro_scripting_core::reaction_registry::ReactionPrimitiveRegistry;
 use postretro_scripting_core::sequence::SequencedPrimitiveRegistry;
 
+use crate::blocked_placement::warn_if_inside_volume;
+use crate::collision::NpcVolumes;
 use crate::scripting::builtins::data_archetype::{
     DescriptorSpawnInputs, ai_capsule_center_from_feet_offset, attach_descriptor_components,
 };
@@ -62,6 +64,12 @@ pub struct SpawnContextState {
     /// rest of the per-level state, as a level's spawns restart.
     spawn_counts: HashMap<EntityId, u32>,
     warned_capacity_exhaustion: bool,
+    /// The loaded level's volumes that stop NPCs, for the warning about a spawn
+    /// inside one.
+    npc_volumes: NpcVolumes,
+    /// Spawners that have warned of a spawn inside a volume this level: each
+    /// batch lands on the same spots, so one warning says it all.
+    warned_inside_volume: HashSet<EntityId>,
     /// Connected clients keep their local spawner context for map preload, but
     /// must materialize runtime enemies only from host snapshots.
     can_materialize_runtime_spawns: bool,
@@ -77,6 +85,8 @@ impl Default for SpawnContextState {
             pending_mesh_clip_resolves: Vec::new(),
             spawn_counts: HashMap::new(),
             warned_capacity_exhaustion: false,
+            npc_volumes: NpcVolumes::default(),
+            warned_inside_volume: HashSet::new(),
             // Outside a connected-client session, spawning is authoritative.
             can_materialize_runtime_spawns: true,
         }
@@ -101,7 +111,13 @@ impl SpawnContext {
         agent_params: Option<NavAgentParams>,
         descriptors: &[EntityTypeDescriptor],
     ) {
-        let can_materialize_runtime_spawns = self.state.borrow().can_materialize_runtime_spawns;
+        let (can_materialize_runtime_spawns, npc_volumes) = {
+            let state = self.state.borrow();
+            (
+                state.can_materialize_runtime_spawns,
+                state.npc_volumes.clone(),
+            )
+        };
         *self.state.borrow_mut() = SpawnContextState {
             resolved_enemy_descriptors,
             agent_params,
@@ -112,6 +128,8 @@ impl SpawnContext {
             pending_mesh_clip_resolves: Vec::new(),
             spawn_counts: HashMap::new(),
             warned_capacity_exhaustion: false,
+            npc_volumes,
+            warned_inside_volume: HashSet::new(),
             can_materialize_runtime_spawns,
         };
     }
@@ -161,6 +179,16 @@ impl SpawnContext {
 
     pub fn set_runtime_spawn_authority(&self, enabled: bool) {
         self.state.borrow_mut().can_materialize_runtime_spawns = enabled;
+    }
+
+    /// Install the level's volumes that stop NPCs. The host sets them once the
+    /// level's collision world is built, before anything is placed.
+    pub fn set_npc_volumes(&self, volumes: NpcVolumes) {
+        self.state.borrow_mut().npc_volumes = volumes;
+    }
+
+    pub fn npc_volumes(&self) -> NpcVolumes {
+        self.state.borrow().npc_volumes.clone()
     }
 
     fn state(&self) -> std::cell::Ref<'_, SpawnContextState> {
@@ -223,6 +251,22 @@ impl SpawnContext {
         if !state.warned_capacity_exhaustion {
             state.warned_capacity_exhaustion = true;
             log::warn!("[Spawner] entity registry exhausted while spawning; stopping batch");
+        }
+    }
+
+    /// Warn once per spawner that its spawns land inside a volume.
+    fn warn_spawn_inside_volume_once(
+        &self,
+        registry: &EntityRegistry,
+        spawner: EntityId,
+        enemy: EntityId,
+    ) {
+        let mut state = self.state.borrow_mut();
+        if state.npc_volumes.is_empty() || state.warned_inside_volume.contains(&spawner) {
+            return;
+        }
+        if warn_if_inside_volume(&state.npc_volumes, registry, enemy) {
+            state.warned_inside_volume.insert(spawner);
         }
     }
 
@@ -447,6 +491,7 @@ fn spawn_resolved_spawners(
                     spawner: Some(spawner_id),
                 },
             );
+            context.warn_spawn_inside_volume_once(registry, spawner_id, enemy);
             if spawner.keep_corpse {
                 registry.set_keep_corpse(enemy);
             }
@@ -1181,6 +1226,7 @@ mod tests {
         let mut data = DataRegistry::new();
         data.reactions.push(NamedReaction {
             name: "waveProgress".to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Progress(ProgressDescriptor {
                 tag: WAVE.to_string(),
                 // Install-time members: the two placed NPCs only (the

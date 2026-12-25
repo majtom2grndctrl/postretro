@@ -14,7 +14,8 @@ use postretro_level_format::{SectionId, read_container, read_section_data};
 
 pub use crate::prl_build_support::copy_dir;
 use crate::prl_build_support::{
-    BuildDir, REACH_VERIFY_ENV, fixture_dir, link_dev_textures, prl_build,
+    BuildDir, REACH_VERIFY_ENV, assert_shared_baked_root_only_read, fixture_dir, link_dev_textures,
+    prl_build, shared_baked_root,
 };
 
 pub const TEXTURE: &str = "50-free-textures/concrete_stone_021";
@@ -243,7 +244,8 @@ pub fn build_in(
     // The dev textures, so a retexture changes the floor's bounce albedo.
     link_dev_textures(dir.path());
     let input = maps.join("mover-probe-channel-cache.map");
-    std::fs::write(&input, map(scene)).expect("write fixture map");
+    let map_text = map(scene);
+    std::fs::write(&input, &map_text).expect("write fixture map");
     let prl = dir.path().join("mover-probe-channel-cache.prl");
     let mut command = prl_build();
     command
@@ -253,6 +255,8 @@ pub fn build_in(
         .arg(&prl)
         .args(["--no-tui", "--jobs", &jobs.to_string()])
         .args(["--sh-probe-spacing", "1", "--lightmap-density", "0.25"])
+        .arg("--baked-root")
+        .arg(shared_baked_root(&map_text))
         .args(flags);
     match mode {
         CacheMode::Cold => {
@@ -269,6 +273,7 @@ pub fn build_in(
         }
     }
     let output: Output = command.output().expect("spawn prl-build");
+    assert_shared_baked_root_only_read();
     let logs = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),

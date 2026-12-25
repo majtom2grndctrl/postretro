@@ -21,8 +21,8 @@ const PRODUCTION: PlayDrainCap = PlayDrainCap {
     decoded_bytes_per_drain: MAX_INSTALL_DECODED_BYTES_PER_DRAIN,
 };
 
-fn seeded(value: Result<String, VarError>) -> LevelStreaming {
-    let mut level = LevelStreaming::default();
+fn seeded(value: Result<String, VarError>) -> SessionStreaming {
+    let mut level = SessionStreaming::default();
     level.apply_play_drain_cap_seed(value);
     level
 }
@@ -109,7 +109,7 @@ fn play_drain_cap_seeds_outside_the_slider_are_refused_and_keep_production() {
 fn the_seed_range_is_the_slider_range() {
     use super::drain_cap::{SEED_MAX_BYTES, SEED_MIN_BYTES, SEED_STEP_BYTES};
 
-    let lever = LevelStreaming::default().drain_cap_lever();
+    let lever = SessionStreaming::default().drain_cap_lever();
     let range = lever.slider_range_mib();
     assert_eq!(*range.start() * MIB as f64, SEED_MIN_BYTES as f64);
     assert_eq!(*range.end() * MIB as f64, SEED_MAX_BYTES as f64);
@@ -138,7 +138,11 @@ fn absent_or_empty_play_drain_cap_seed_keeps_production_and_logs_nothing() {
 #[test]
 fn play_drain_cap_seed_survives_a_level_change() {
     let mut level = seeded(Ok("4".to_string()));
-    level.clear(&mut None);
+    for set in 1..=2 {
+        let set = LevelSetId::for_test(set);
+        level.install_empty(crate::streaming::load::LoadRank::Running, set);
+        level.release(set);
+    }
     assert_eq!(
         level.play_drain_cap_in_force(),
         PlayDrainCap {
@@ -179,7 +183,7 @@ fn a_build_without_dev_tools_never_reads_the_play_drain_cap_seed() {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("src/session/level_streaming/drain_cap.rs");
     let source = std::fs::read_to_string(&path).unwrap();
-    assert!(source.contains("level.seed_play_drain_cap_from_environment();"));
+    assert!(source.contains("streaming.seed_play_drain_cap_from_environment();"));
     assert!(source.contains("std::env::var(PLAY_DRAIN_CAP_SEED_ENV)"));
     let production = strip_gated(
         "drain_cap.rs",
@@ -207,7 +211,7 @@ fn a_build_without_dev_tools_never_reads_the_play_drain_cap_seed() {
         std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/session/mod.rs"))
             .unwrap();
     assert!(
-        session.contains("level_streaming: LevelStreaming::at_launch(),"),
+        session.contains("streaming: SessionStreaming::at_launch(),"),
         "the session's one streaming owner is the launch owner"
     );
 }

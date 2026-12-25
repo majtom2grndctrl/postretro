@@ -24,7 +24,7 @@ const DEMOTE_SECONDS: f32 = 0.3;
 /// Dynamic-tier records occupy the world-forward prefix. Every raw
 /// `AnimatedBakedLights` entry then owns a mover-only forward tail record;
 /// selected-static promotion records append after that tail.
-fn forward_light_count(level: &LevelResourceSet) -> u32 {
+pub(super) fn forward_light_count(level: &LevelResourceSet) -> u32 {
     level.light_count + level.animated_baked_light_count as u32
 }
 
@@ -158,12 +158,19 @@ fn candidate_gate_brightness(
 }
 
 impl Renderer {
-    /// The next light-slot update is a level's reveal frame: lights promoted
+    /// The next light-slot update is a level's first drawn frame: lights promoted
     /// on it start at full weight instead of crossfading in.
     pub fn start_next_promotions_whole(&mut self) {
         if let Some(level) = self.full.as_mut().and_then(|full| full.level.as_mut()) {
             level.promotions_start_whole = true;
         }
+    }
+
+    /// Whether [`Self::start_next_promotions_whole`] still waits for a
+    /// light-slot update.
+    #[cfg(any(test, feature = "test-seams"))]
+    pub fn next_promotions_start_whole(&self) -> bool {
+        self.level().promotions_start_whole
     }
 
     // Animated lifecycle, cache validation, and tail packing stay with the
@@ -240,13 +247,7 @@ impl Renderer {
         if self.full().level.is_none() {
             // No level, no candidate: clear both pools' occupancy as an
             // empty candidate set would, and touch no level state.
-            let full = self.full_mut();
-            full.spot_shadow_pool.clear_occupancy();
-            if let Some(pool) = &mut full.cube_shadow_pool {
-                pool.clear_occupancy();
-            }
-            full.promoted_depth_cache_frame_plan = PromotedDepthCacheFramePlan::default();
-            full.dynamic_depth_cache_frame_plan = DynamicDepthCachePlan::default();
+            self.full_mut().clear_shadow_seats();
             return Ok(());
         }
         // Last frame's capture pins end here: release, ranking, the ramp and
@@ -263,30 +264,15 @@ impl Renderer {
             let full = full
                 .as_mut()
                 .expect("renderer full-init must complete before full-ready paths run");
+            full.clear_shadow_seats();
+            // A level with no surviving candidates must not retain a
+            // static-world cache layer from its prior animated receiver.
+            full.reset_shadow_depth_caches();
             let level = full
                 .level
                 .as_mut()
                 .expect("a level-gated renderer path requires an active level set");
-            full.spot_shadow_pool.clear_occupancy();
-            if let Some(pool) = &mut full.cube_shadow_pool {
-                pool.clear_occupancy();
-            }
-            level.promoted_baked_records.clear();
-            level.promoted_baked_cache_layers.clear();
-            level.promoted_static_weights.fill(0.0);
-            level
-                .promoted_static_states
-                .fill(PromotedBakedLightState::default());
-            level
-                .promoted_animated_states
-                .fill(PromotedBakedLightState::default());
-            // A level with no surviving candidates must not retain a
-            // static-world cache layer from its prior animated receiver.
-            if let Some(cache) = &mut full.promoted_depth_cache {
-                cache.reset_level();
-            }
-            full.promoted_depth_cache_frame_plan = PromotedDepthCacheFramePlan::default();
-            level.total_light_count = forward_light_count(level);
+            level.clear_promotions();
             // The raw section-45 tail survives even when none of its rows is a
             // promotion candidate. Rebuild it after zeroing state so authored
             // RGB from the bridge cannot remain live with `w == 0`.
@@ -303,8 +289,8 @@ impl Renderer {
                 TOTAL_LIGHT_COUNT_OFFSET,
                 &level.total_light_count.to_ne_bytes(),
             );
-            full.dynamic_depth_cache.state.reset_level();
-            full.dynamic_depth_cache_frame_plan = DynamicDepthCachePlan::default();
+            full.planar_reflection
+                .upload_total_light_count(queue, level.total_light_count);
             // No candidate, no mirror-only light: the mirror reads the main
             // view's records, and the frame's reach is spent.
             level.mirror_lighting.clear_reach();
@@ -801,6 +787,10 @@ impl Renderer {
             TOTAL_LIGHT_COUNT_OFFSET,
             &level.total_light_count.to_ne_bytes(),
         );
+        // The mirror's uniform was copied from the main view's before this
+        // frame's promotions were counted.
+        full.planar_reflection
+            .upload_total_light_count(queue, level.total_light_count);
 
         // Upload slot matrices to both fragment-side storage (group 5 binding 2)
         // and vertex-side dynamic-offset uniform buffer. Matrices come from
@@ -2134,9 +2124,9 @@ fn step_toward(value: f32, target: f32, step: f32) -> f32 {
     .clamp(0.0, 1.0)
 }
 
-/// The step the promote/demote lifecycle advances by this frame. A reveal
-/// frame steps a whole promotion, so a light promoted on it starts at full
-/// weight; later promotions crossfade over [`PROMOTE_SECONDS`].
+/// The step the promote/demote lifecycle advances by this frame. A level's
+/// first drawn frame steps a whole promotion, so a light promoted on it starts
+/// at full weight; later promotions crossfade over [`PROMOTE_SECONDS`].
 fn promotion_frame_dt(elapsed: Option<f32>, start_whole: bool) -> f32 {
     let frame_dt = elapsed.unwrap_or(1.0 / 60.0);
     if start_whole {
@@ -2874,15 +2864,15 @@ mod tests {
     }
 
     #[test]
-    fn reveal_frame_promotion_starts_whole_later_promotion_ramps() {
+    fn first_drawn_frame_promotion_starts_whole_later_promotion_ramps() {
         let promoted = Some((PromotedShadowPoolKind::Spot, 0, 1.0, true));
-        let mut reveal = PromotedBakedLightState::default();
+        let mut first = PromotedBakedLightState::default();
         advance_promoted_baked_state(
-            &mut reveal,
+            &mut first,
             promoted,
             promotion_frame_dt(Some(1.0 / 60.0), true),
         );
-        assert_eq!(reveal.weight, 1.0, "a reveal-frame promotion starts whole");
+        assert_eq!(first.weight, 1.0, "a first-frame promotion starts whole");
 
         let mut later = PromotedBakedLightState::default();
         let frame = promotion_frame_dt(Some(1.0 / 60.0), false);

@@ -216,11 +216,11 @@ pub(crate) fn ray_clear_brute_force(
     })
 }
 
-/// Every triangle of `geometry`'s faces, by first index-buffer offset, in
-/// index order: the set the BVH holds.
+/// Every triangle of `geometry`'s faces that block light, by first
+/// index-buffer offset, in index order: the set the BVH holds.
 #[cfg(test)]
 pub(crate) fn every_triangle(geometry: &GeometryResult) -> impl Iterator<Item = usize> + '_ {
-    geometry.face_index_ranges.iter().flat_map(|range| {
+    geometry.occluding_faces().flat_map(|(_, range)| {
         let start = range.index_offset as usize;
         let end = start + range.index_count as usize;
         (start..end)

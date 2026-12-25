@@ -212,7 +212,7 @@ Players walk from one map into the next as if into the next room. A **seam** is 
 
 **Brief form.** Resumable brief. The swap lifecycle crosses the loader, renderer, sim and streaming boundaries; checkpoint the prefetch, the swap commit and the blind check as stages.
 
-**Brief.** `ready/E25--seamless-seam/`. It amends D3's lifetime (seam windows), D7's wait endings (a wait that ends with A still the level fires **cancelled**), D7's Ready and D4's fallback (a blocked host arrival holds a seamless swap), and the prefetch region's occupancy test (a player's eye cell, not D11's capsule test), turns the Settling exit table into every entry's commit edge (every entry settles before commit), and decides this hub's U3 open questions.
+**Brief.** `in-progress/E25--seamless-seam/`. It amends D3's lifetime (seam windows), D7's wait endings (a wait that ends with A still the level fires **cancelled**), D7's Ready and D4's fallback (a blocked host arrival holds a seamless swap), and the prefetch region's occupancy test (a player's eye cell, not D11's capsule test), turns the Settling exit table into every entry's commit edge (every entry settles before commit), and decides this hub's U3 open questions.
 
 ### U4 — Co-op seamless seam
 
@@ -296,7 +296,7 @@ Players walk from one map into the next as if into the next room. A **seam** is 
 - **When to swap is the author's.** The seam arms by script (D5), for example as the ride starts with the room clear of hostiles; the blind check is unchanged. Hostile actors riding along follow U3's ruling on non-player entities in a seam.
 - **Without U5.** Under U3 alone, an elevator swaps while docked with its doors shut.
 - Co-op: client riders cross by U4, the mover drawn continuously across the swap.
-- Dev-mod content: an elevator pair and a chasm-platform pair.
+- Dev-mod content: an elevator pair and a chasm-platform pair. A third ride starts in a large space only A holds and ends in a small enclosed seam (owner, 2026-12-24); U3 builds it swapping at the dock. Swapping during the ride needs a mover whose path starts outside its seam (Open questions, Seam mover state).
 
 **Depends on.** U3. Its co-op half also needs U4 and Epic 17's client mover clock alignment.
 
@@ -467,5 +467,5 @@ Leanings, pinned by the U2 brief.
 ## Open questions
 
 - **Prediction across the swap.** The tuning payload is built per spawned pawn: it carries the live inventory, the spawn active slot and the installed level's gravity (`networking.md` §What gates), so it differs between levels and goes stale after the instruction. The staged payload covers the environment; re-promotion's re-resolved payload replaces it before the commit. How far the widened remote walk delays co-op swaps on a bent hallway, and how a carried teammate presentation hands over to its first B record — measured and pinned in the U4 brief.
-- **Decided by U2 and the U3 brief** (`done/E25--landmark-level-change/`, `ready/E25--seamless-seam/`): death at a seam; lighting parity; a live NPC in the seam holding the swap; blind-walk and swap-frame cost, measured; prefetch lifetime and two-level memory, by seam windows and a fit guard; pre-commit settle for every entry, adopted; UI and audio across the swap.
+- **Decided by U2 and the U3 brief** (`done/E25--landmark-level-change/`, `in-progress/E25--seamless-seam/`): death at a seam; lighting parity; a live NPC in the seam holding the swap; blind-walk and swap-frame cost, measured; prefetch lifetime and two-level memory, by seam windows and a fit guard; pre-commit settle for every entry, adopted; UI and audio across the swap.
 - **Seam mover state.** What a twin must match (path, brushes, speed, script bindings), which runtime state carries (path position, travel direction, wait timers, queued commands), and whether a mover whose path leaves the seam may still be a seam mover when it is inside the seam at the swap — U5 brief.

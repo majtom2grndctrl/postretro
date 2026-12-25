@@ -2489,6 +2489,7 @@ mod tests {
             &[],
             &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
                 &crate::collision::CollisionWorld::new(),
+                postretro_physics::collision::MovingBody::Player,
             ),
             &registry,
             &crate::scripting_systems::hit_zones::HitZoneStore::new(),

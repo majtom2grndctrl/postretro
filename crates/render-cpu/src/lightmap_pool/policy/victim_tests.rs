@@ -25,7 +25,7 @@ fn request<'a>(set: &'a [LightmapTarget], remove: &'a [u32], ready: &'a [u32]) -
         ready,
         waiters: &[],
         cut: &[],
-        settling: false,
+        bounds: DrainBounds::Play,
     }
 }
 

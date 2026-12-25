@@ -24,6 +24,7 @@ use super::projectile_stage::finish_spawn_tick;
 use super::tests::weapon_component;
 use super::weapon_stage::{ProjectileSource, spawn_projectile};
 use crate::collision::CollisionWorld;
+use crate::collision::MovingBody;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::weapon::{
@@ -55,7 +56,7 @@ fn fire_through_drone(factions: &FactionRegistry, damage_type: &str) -> Lane {
     };
     let friendly_fire = LiveFriendlyFire::with_empty_overlay(factions);
     let world = CollisionWorld::new();
-    let world = CombinedCollisionWorld::static_only(&world);
+    let world = CombinedCollisionWorld::static_only(&world, MovingBody::Nobody);
     let hit_zones = HitZoneStore::new();
 
     let hitscan = {

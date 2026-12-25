@@ -2,8 +2,16 @@
 // See: context/lib/movement.md §1, §7 · context/lib/entity_model.md §7
 
 use glam::Vec3;
+use postretro_level_format::blocking_volumes::BlockedBodies;
 
-use crate::collision::{CollisionCapsule, CollisionWorld};
+use crate::collision::moving::CombinedCollisionWorld;
+use crate::collision::test_volumes::volume_box;
+use crate::collision::{CollisionCapsule, CollisionWorld, MovingBody};
+
+/// What stops an NPC's body in `world`.
+fn walls(world: &CollisionWorld) -> CombinedCollisionWorld<'_> {
+    CombinedCollisionWorld::static_only(world, MovingBody::Npc)
+}
 
 #[test]
 fn an_overlap_warns_once_per_level_load_naming_descriptor_texture_and_position() {
@@ -55,7 +63,7 @@ fn an_overlap_warns_once_per_level_load_naming_descriptor_texture_and_position()
     let capture = LogCapture::start();
 
     let world = level();
-    let report = check_own_movement(&world, clear, sunk, shape)
+    let report = check_own_movement(&walls(&world), clear, sunk, shape)
         .expect("an overlapping end pose handed to the check is reported");
     assert_eq!(report.position, sunk, "the check moves nothing");
     crate::sim::report_static_overlap(&world, &registry, grunt, &report);
@@ -71,7 +79,7 @@ fn an_overlap_warns_once_per_level_load_naming_descriptor_texture_and_position()
 
     // A level reload builds a new world, which warns again.
     let reloaded = level();
-    let report = check_own_movement(&reloaded, clear, sunk, shape).unwrap();
+    let report = check_own_movement(&walls(&reloaded), clear, sunk, shape).unwrap();
     crate::sim::report_static_overlap(&reloaded, &registry, grunt, &report);
     let warnings = capture
         .records()
@@ -92,11 +100,21 @@ fn an_overlap_warns_once_per_level_load_naming_descriptor_texture_and_position()
         ],
         vec![[0, 2, 1], [0, 3, 2]],
     );
-    let report = check_own_movement(&untextured, clear, sunk, shape).unwrap();
+    let report = check_own_movement(&walls(&untextured), clear, sunk, shape).unwrap();
     crate::sim::report_static_overlap(&untextured, &registry, drone, &report);
     capture.assert_logged_once(
         Level::Warn,
         "[Movement] `enemy.drone` ended a tick inside static geometry at TrenchBroom \
          (-200 100 33); further overlaps this level stay silent",
     );
+
+    // A blocking volume has no texture, so the warning names what it is.
+    let volume = CollisionWorld::new().with_blocking_volumes_for_test(&[volume_box(
+        BlockedBodies::NPCS,
+        Vec3::new(-50.0, -1.0, -50.0),
+        Vec3::new(50.0, 0.0, 50.0),
+    )]);
+    let report = check_own_movement(&walls(&volume), clear, sunk, shape).unwrap();
+    crate::sim::report_static_overlap(&volume, &registry, grunt, &report);
+    capture.assert_logged_once(Level::Warn, "against a `blocking_volume`");
 }

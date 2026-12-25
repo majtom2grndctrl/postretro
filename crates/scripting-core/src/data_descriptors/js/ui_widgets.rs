@@ -109,6 +109,7 @@ pub fn text_widget_from_js<'js>(
         visible_when: predicate_opt_from_js(obj, "visibleWhen")?,
         role: role_opt_from_js(obj)?,
         mask: get_optional_bool_js(obj, "mask")?.unwrap_or(false),
+        text_shadow: text_shadow_from_js(ctx, obj)?,
     })
 }
 
@@ -263,6 +264,7 @@ pub fn glyph_widget_from_js<'js>(obj: &Object<'js>) -> Result<GlyphWidget, Descr
         command: get_required_string_js(obj, "command")?,
         id: get_optional_string_js(obj, "id")?,
         visible_when: predicate_opt_from_js(obj, "visibleWhen")?,
+        text_shadow: text_shadow_from_js(obj.ctx(), obj)?,
     })
 }
 
@@ -297,6 +299,7 @@ pub fn button_widget_from_js<'js>(
         visible_when: predicate_opt_from_js(obj, "visibleWhen")?,
         role: role_opt_from_js(obj)?,
         value_text: value_text_from_js(obj)?,
+        text_shadow: text_shadow_from_js(ctx, obj)?,
     })
 }
 
@@ -368,6 +371,7 @@ pub fn slider_widget_from_js<'js>(
         disabled: get_optional_bool_js(obj, "disabled")?.unwrap_or(false),
         visible_when: predicate_opt_from_js(obj, "visibleWhen")?,
         role: role_opt_from_js(obj)?,
+        text_shadow: text_shadow_from_js(ctx, obj)?,
     })
 }
 

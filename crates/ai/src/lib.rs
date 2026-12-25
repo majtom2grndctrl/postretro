@@ -87,7 +87,7 @@ use crate::{collision::CollisionWorld, nav::NavGraph};
 use brain_programs::BrainPrograms;
 use combat_slots::resolve_combat_slots;
 use engine_floor::SteeringIntent;
-use perception::LosGraceState;
+use perception::LosGrace;
 use postretro_entities::components::brain::BrainComponent;
 use postretro_entities::{
     ComponentKind, ComponentValue, EntityId, EntityRegistry, LiveFactionSentiment, Transform,
@@ -258,6 +258,9 @@ pub(crate) struct EnemyOutcome {
     /// An unmarked turn granted this tick, by attack index. Released in apply
     /// unless that attack starts this tick.
     fresh_unmarked_grant: Option<u16>,
+    /// This tick's attack reached its turn with its shot line blocked: apply
+    /// holds it there, and no turn was taken for it.
+    turnless_hold: bool,
     /// A flinch played over an activity routing flinches (`staggerTo`) as
     /// this tick began, even one a transition this tick then left: apply
     /// cancels the burst in flight.
@@ -285,10 +288,27 @@ pub(crate) enum AttackOutcome {
         damage: f32,
         /// The attack's damage type by name; `None` deals the mod default.
         damage_type: Option<String>,
+        /// Proposed on its clip moment: a held strike whiffs that moment.
+        clip_moment: bool,
+        /// Shots pass along the eye's line. Otherwise the strike is held.
+        shot_line_clear: bool,
     },
     Projectile {
         request: weapon_controller::WeaponAttackRequest,
     },
+}
+
+impl AttackOutcome {
+    /// Shots pass along the eye's line. An attack whose line is blocked never
+    /// starts: apply holds it.
+    fn shot_line_clear(&self) -> bool {
+        match self {
+            Self::Contact {
+                shot_line_clear, ..
+            } => *shot_line_clear,
+            Self::Projectile { request } => request.shot_line_clear,
+        }
+    }
 }
 
 /// The AI tick's run-long state, owned by `App` across ticks.
@@ -351,10 +371,10 @@ pub struct AiRuntime {
     /// Per-entity bound transition guards. Derived data, rebuilt from each
     /// brain's retained graph whenever the entity is (re)seen.
     programs: BrainPrograms,
-    /// Host-only LOS loss grace, keyed by enemy and pruned with live brains.
-    /// It stays out of components and replication because clients never run AI
-    /// perception or guard evaluation.
-    los_grace: HashMap<EntityId, LosGraceState>,
+    /// Host-only LOS and shot-line loss grace, keyed by enemy and pruned with
+    /// live brains. It stays out of components and replication because clients
+    /// never run AI perception or guard evaluation.
+    los_grace: LosGrace,
     /// Canonical weapon components retained across attacks and descriptor sync.
     weapons: weapon_controller::AiWeaponControllers,
     /// The attack-turn tick clock, budgets and arbitration scratch. Turns
@@ -406,7 +426,7 @@ impl AiRuntime {
             blocked_warned: HashSet::new(),
             reseat_warned: HashSet::new(),
             programs: BrainPrograms::new(),
-            los_grace: HashMap::new(),
+            los_grace: LosGrace::default(),
             weapons: weapon_controller::AiWeaponControllers::default(),
             turns: attack_turns::AttackTurnRuntime::default(),
             presence: attack_turns::Presence::default(),
@@ -702,7 +722,7 @@ where
     // different enemy.
     blocked_warned.retain(|id| programs.get(*id).is_some());
     reseat_warned.retain(|id| programs.get(*id).is_some());
-    los_grace.retain(|id, _| programs.get(*id).is_some());
+    los_grace.retain(|id| programs.get(id).is_some());
     selector_memo.retain(|id, _| programs.get(*id).is_some());
 
     // Pass 1: snapshot every brain-bearing enemy the schedule runs under the
@@ -828,6 +848,7 @@ where
             world,
             mover_nav.movers,
             mover_nav.poses,
+            crate::collision::MovingBody::Nobody,
         )
     });
     // The live view exists only for compute. `apply_outcomes` can invoke an

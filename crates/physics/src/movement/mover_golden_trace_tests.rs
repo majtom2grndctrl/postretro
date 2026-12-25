@@ -13,6 +13,7 @@ use super::environment_tests::{descriptor, idle_input};
 use super::overlap_tests::Geometry;
 use super::{MovementInput, tick};
 use crate::collision::CollisionWorld;
+use crate::collision::MovingBody;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider, MoverPose, MoverPoseSource};
 
 const DT: f32 = 1.0 / 60.0;
@@ -204,7 +205,7 @@ fn record() -> Vec<TraceRow> {
             );
         }
 
-        let collision = CombinedCollisionWorld::new(&world, &movers, &poses);
+        let collision = CombinedCollisionWorld::new(&world, &movers, &poses, MovingBody::Player);
         let (next, _) = tick(
             &mut component,
             &input(tick_index),

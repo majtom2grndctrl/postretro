@@ -18,6 +18,27 @@ impl ShResidencyController {
         self.index.mandatory().collect()
     }
 
+    /// The settle set's clusters the renderer holds and has yet to make
+    /// sampleable, sorted. Free while none is on its way.
+    pub(super) fn settling_installs(&self) -> Vec<u32> {
+        debug_assert!(self.index.is_clean(), "settle set read before a refresh");
+        const ON_ITS_WAY: [ClusterResidencyState; 2] = [
+            ClusterResidencyState::Placed,
+            ClusterResidencyState::InstalledUncomposed,
+        ];
+        if ON_ITS_WAY.map(|state| self.index.state_count(state)) == [0, 0] {
+            return Vec::new();
+        }
+        self.index
+            .mandatory()
+            .filter(|&cluster_id| {
+                let state = &self.states[cluster_id as usize];
+                state.class.is_some_and(TargetClass::is_settle_target)
+                    && ON_ITS_WAY.contains(&state.state)
+            })
+            .collect()
+    }
+
     /// Optional residents in eviction order: SeamWarm and Band by the pressure
     /// comparator, then Hysteresis, paused or not, then Held. A just-installed
     /// cluster is protected until it composes, and so is a resident only the

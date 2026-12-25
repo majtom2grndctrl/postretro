@@ -5,12 +5,14 @@
 
 use std::time::{Duration, Instant};
 
+use postretro_render_cpu::streaming_ledger::SH_DRAIN_SHARE;
+
 /// The frame-thread time a play drain's promotion, eviction and placement
 /// share, out of SH's 1 ms CPU share; targets, send, landing and release
 /// take the rest. The base: while a mandatory cluster waits, the waiting
 /// budget raises it, and scales [`DrainCeilings`] with it
 /// (`waiting_budget.rs`). Provisional, the owner's to change.
-pub(super) const SH_DRAIN_TIME_BUDGET: Duration = Duration::from_micros(600);
+pub(super) const SH_DRAIN_TIME_BUDGET: Duration = SH_DRAIN_SHARE.budget;
 
 /// How often a step that works in cheap records (probe patches, promoted
 /// probes) reads the clock: it stops at most this many records past the
@@ -279,8 +281,9 @@ impl DrainLimits {
 }
 
 /// One drain's budget. Every limited step processes at least one record a
-/// drain when it has work, then stops at the first record boundary where its
-/// ceiling is reached or the shared clock is past the budget.
+/// drain when it has work, unless the budget is another drain's leftover,
+/// then stops at the first record boundary where its ceiling is reached or
+/// the shared clock is past the budget.
 #[derive(Debug, Clone)]
 pub(super) struct DrainBudget {
     ceilings: DrainCeilings,
@@ -290,6 +293,8 @@ pub(super) struct DrainBudget {
     clock: LimitClock,
     /// The clock was read past the deadline: every later boundary stops.
     spent: bool,
+    /// Each step's first record goes whatever the clock reads.
+    owes_first: bool,
     /// Steps a counted ceiling stopped, work left, before any clock read
     /// passed the budget: where a fast machine meets a count first.
     pub(super) at_ceiling: [bool; LimitedStep::COUNT],
@@ -311,6 +316,7 @@ impl DrainBudget {
             origin: Instant::now(),
             clock: LimitClock::default(),
             spent: false,
+            owes_first: true,
             at_ceiling: [false; LimitedStep::COUNT],
             work: DrainWork::default(),
         }
@@ -331,16 +337,32 @@ impl DrainBudget {
             origin,
             clock,
             spent: false,
+            owes_first: true,
             at_ceiling: [false; LimitedStep::COUNT],
             work: DrainWork::default(),
         }
     }
 
+    /// [`Self::play`] on the time another drain left: with none, no step
+    /// takes a record.
+    pub(super) fn leftover(limits: &DrainLimits) -> Self {
+        Self {
+            spent: limits.time.is_some_and(|time| time.is_zero()),
+            owes_first: false,
+            ..Self::play(limits)
+        }
+    }
+
+    /// Whether `step`'s next record goes whatever the clock reads.
+    fn owes_record(&self, step: LimitedStep) -> bool {
+        self.owes_first && self.work.records[step as usize] == 0
+    }
+
     /// Whether `step` may begin another record: always for its first record
-    /// of the drain, else while its ceilings have room and the clock is
+    /// of the drain (short of a leftover), else while its ceilings have room and the clock is
     /// within the budget. Reads the clock.
     pub(super) fn may_continue(&mut self, step: LimitedStep) -> bool {
-        if self.work.records[step as usize] == 0 {
+        if self.owes_record(step) {
             return true;
         }
         !self.stopped_at_ceiling(step) && !self.time_spent()
@@ -350,10 +372,10 @@ impl DrainBudget {
     /// is read only every [`CHEAP_RECORDS_PER_CLOCK_READ`] records; the
     /// ceilings are checked every record.
     pub(super) fn may_continue_cheap(&mut self, step: LimitedStep) -> bool {
-        let records = self.work.records[step as usize];
-        if records == 0 {
+        if self.owes_record(step) {
             return true;
         }
+        let records = self.work.records[step as usize];
         if self.stopped_at_ceiling(step) {
             return false;
         }
@@ -383,7 +405,7 @@ impl DrainBudget {
     pub(super) fn cheap_group(&mut self, step: LimitedStep, room: u64) -> u64 {
         let records = self.work.records[step as usize];
         let into_group = records % CHEAP_RECORDS_PER_CLOCK_READ;
-        if records > 0 {
+        if !self.owes_record(step) {
             if self.stopped_at_ceiling(step) {
                 return 0;
             }
@@ -547,6 +569,32 @@ mod tests {
         let mut unlimited = DrainBudget::unlimited();
         unlimited.record(LimitedStep::Eviction);
         assert!(unlimited.may_continue(LimitedStep::Eviction));
+    }
+
+    // What another drain left owes no first record: with no time every step
+    // stops before it, however it asks, and with some it goes until the clock
+    // stops it as any budget does.
+    #[test]
+    fn a_leftover_with_no_time_takes_no_record() {
+        let limits =
+            |ns| DrainLimits::on_test_clock(DrainCeilings::UNLIMITED, Duration::from_nanos(ns), 0);
+        let mut none = DrainBudget::leftover(&limits(0).0);
+        for step in LimitedStep::ALL {
+            assert!(!none.may_continue(step), "{step:?}");
+            assert!(!none.may_continue_cheap(step), "{step:?}");
+            assert!(!none.may_continue_run(step, 0), "{step:?}");
+            assert_eq!(none.cheap_group(step, 100), 0, "{step:?}");
+        }
+        let (some, clock) = limits(50);
+        let mut some = DrainBudget::leftover(&some);
+        assert!(some.may_continue(LimitedStep::Placement));
+        some.record(LimitedStep::Placement);
+        clock.set(51);
+        assert!(!some.may_continue(LimitedStep::Placement));
+        assert!(
+            !some.may_continue(LimitedStep::Eviction),
+            "not even its first"
+        );
     }
 
     // A group takes what record-by-record checks would: up to the next clock

@@ -172,6 +172,7 @@ fn a_staged_weapon_mounts_edit_is_deferred_with_the_mesh_warning() {
             default_state: None,
             locomotion: None,
             mounts: rifle_mount("reference_rifle", bake),
+            glow: None,
         }),
         health: None,
         behavior: None,

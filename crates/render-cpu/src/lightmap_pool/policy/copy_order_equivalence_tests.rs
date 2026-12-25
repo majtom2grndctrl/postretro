@@ -92,7 +92,7 @@ fn indexed_copy_order_matches_the_reference_on_the_hallway_scale_histories() {
             ready: &arrivals,
             waiters: &[],
             cut: &[],
-            settling: false,
+            bounds: DrainBounds::Play,
         });
         matches!(plan.pools[POOL].repack, Some(RepackKind::Compaction(_)))
     });

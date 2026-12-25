@@ -8,10 +8,13 @@ use postretro_entities::{BlockPolicy, EntityId, KinematicMoverMode};
 
 use super::pin_test_fixtures::*;
 use super::{MoverAutoCloseTimers, find_mover_clear_point};
+use crate::collision::MovingBody;
 use crate::collision::moving::CombinedCollisionWorld;
+use crate::collision::test_volumes::volume_box;
 use crate::collision::{CollisionCapsule, OVERLAP_TOLERANCE, SKIN_DISTANCE};
 use postretro_entities::MoverCommand;
 use postretro_foundation::GroundRef;
+use postretro_level_format::blocking_volumes::BlockedBodies;
 
 const LIFT: u32 = 1;
 const DOOR: u32 = 2;
@@ -2624,12 +2627,16 @@ fn arch_platform_rig(ledge: bool) -> (Rig, EntityId, EntityId) {
 
 /// The clear point steering would walk the rider to, and the floor under it.
 fn rider_clear_point(rig: &Rig, rider: EntityId) -> Option<(Vec3, GroundRef)> {
+    clear_point_from(rig, rider, rig.position(rider))
+}
+
+fn clear_point_from(rig: &Rig, rider: EntityId, position: Vec3) -> Option<(Vec3, GroundRef)> {
     let agent = rig.agent(rider);
     find_mover_clear_point(
         &rig.registry,
-        &CombinedCollisionWorld::new(&rig.world, &rig.colliders, &rig.table),
+        &CombinedCollisionWorld::new(&rig.world, &rig.colliders, &rig.table, MovingBody::Npc),
         LIFT,
-        rig.position(rider),
+        position,
         CollisionCapsule::new(agent.radius, agent.half_height()),
         agent.step_height,
         5.0,
@@ -2650,6 +2657,58 @@ fn a_platform_riders_clear_point_is_off_the_platform() {
         "the clear point stands off the deck, at {point:?}"
     );
     assert_eq!(floor, GroundRef::World, "on the ledge, not the platform");
+}
+
+// Regression: a volume low enough to step onto answered as a floor, and an
+// enemy sent to stand on it had no route off.
+#[test]
+fn a_clear_point_is_never_a_volumes_own_top() {
+    let (mut rig, _, rider) = arch_platform_rig(true);
+    let bare = std::mem::take(&mut rig.world);
+    // Over the ledge's near side, leaving its far side open.
+    rig.world = bare.with_blocking_volumes_for_test(&[volume_box(
+        BlockedBodies::NPCS,
+        Vec3::new(-5.0, 0.0, 1.5),
+        Vec3::new(2.8, 0.2, 3.0),
+    )]);
+    let (point, _) = rider_clear_point(&rig, rider).expect("the ledge past the volume is clear");
+    assert!(point.z > 3.0, "past the volume, not on it, at {point:?}");
+    assert!(
+        (point.y - rest_y(0.0)).abs() < 0.02,
+        "on the ledge: {point:?}"
+    );
+}
+
+// An enemy already up on a volume, with nothing else in reach, steps aside on
+// it. One that stands elsewhere is still not sent there.
+#[test]
+fn a_volumes_own_top_is_a_clear_point_only_for_a_body_on_one() {
+    let (mut rig, _, rider) = arch_platform_rig(false);
+    let bare = std::mem::take(&mut rig.world);
+    rig.world = bare.with_blocking_volumes_for_test(&[volume_box(
+        BlockedBodies::NPCS,
+        Vec3::new(-5.0, -1.0, 1.5),
+        Vec3::new(2.8, 0.0, 5.0),
+    )]);
+    assert_eq!(rider_clear_point(&rig, rider), None, "not onto one");
+    let beside = rig.position(rider).with_z(1.8);
+    let point = clear_point_from(&rig, rider, beside).map(|(point, _)| point);
+    assert!(
+        point.is_some_and(|point| point.z > 1.5),
+        "aside on the volume it stands on: {point:?}"
+    );
+
+    // Drawn floor past the volume's edge, further off, wins over its top.
+    let (mut rig, _, rider) = arch_platform_rig(true);
+    let bare = std::mem::take(&mut rig.world);
+    rig.world = bare.with_blocking_volumes_for_test(&[volume_box(
+        BlockedBodies::NPCS,
+        Vec3::new(-5.0, 0.0, 1.2),
+        Vec3::new(2.8, 0.2, 3.6),
+    )]);
+    let up = rig.position(rider).with_z(1.8) + Vec3::Y * 0.2;
+    let (point, _) = clear_point_from(&rig, rider, up).expect("the ledge past the volume");
+    assert!(point.z > 3.6, "off the volume, at {point:?}");
 }
 
 // A spot on the pinning mover's own top is a way out when the carry from it

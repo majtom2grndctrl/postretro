@@ -15,13 +15,14 @@ use super::decode_job::LightmapDecodeJob;
 use super::source::LightmapBlockSource;
 use crate::streaming::decode_pool::DecodeQueue;
 use crate::streaming::drain_budget::DrainClass;
-use crate::streaming::issuer::{ReadOutcome, ReadRecord, ReadRoute};
+use crate::streaming::held_bytes::{ByteLedger, HeldBytes};
 use crate::streaming::latency_histogram::LatencyHistogram;
+use crate::streaming::read_route::{ReadOutcome, ReadRecord, ReadRoute};
 use crate::streaming::request::ReadRequest;
 use crate::streaming::target_set::TargetSet;
 
 /// A block pair as the controller receives it. The issuer only reads; the
-/// level's decode pool decodes each read pair and splits it per plane, so the
+/// decode pool decodes each read pair and splits it per plane, so the
 /// frame thread admits it without touching a payload byte.
 #[derive(Debug)]
 pub(crate) enum LightmapReadResult {
@@ -39,9 +40,9 @@ pub(crate) enum LightmapReadResult {
 pub(crate) struct LightmapCompletion {
     pub(crate) request: ReadRequest,
     pub(crate) result: LightmapReadResult,
-    /// Bytes charged to the route ledger for this completion until its
-    /// consumer releases them: a decoded pair's decoded size, otherwise 0.
-    pub(crate) charged_bytes: u64,
+    /// The route ledger's charge for this completion until it is consumed or
+    /// dropped: a decoded pair's decoded size, otherwise nothing.
+    pub(crate) held: HeldBytes,
 }
 
 /// Per-pair decode timings, for measurement.
@@ -92,9 +93,7 @@ impl LightmapRouteLedger {
         self.in_memory_bytes.fetch_add(bytes, Ordering::AcqRel);
     }
 
-    /// The frame thread consumed `bytes` of delivered payload, or a job
-    /// returned its charge undelivered.
-    pub(crate) fn release(&self, bytes: u64) {
+    fn release(&self, bytes: u64) {
         self.in_memory_bytes.fetch_sub(bytes, Ordering::AcqRel);
     }
 
@@ -117,8 +116,14 @@ impl LightmapRouteLedger {
     }
 }
 
-/// The session's half of a route before the level's issuer and decode pool
-/// exist: the completion sender the route and its decode jobs deliver into.
+impl ByteLedger for LightmapRouteLedger {
+    fn take_back(&self, bytes: u64) {
+        self.release(bytes);
+    }
+}
+
+/// The session's half of a route before it registers with the issuer and
+/// has a decode queue: the completion sender the route and its decode jobs deliver into.
 pub(crate) struct PendingLightmapRoute {
     source: Arc<dyn LightmapBlockSource>,
     targets: Arc<TargetSet>,
@@ -127,7 +132,7 @@ pub(crate) struct PendingLightmapRoute {
 }
 
 impl PendingLightmapRoute {
-    /// The route over the level's decode pool.
+    /// The route over its queue on the decode pool.
     pub(crate) fn attach(self, decode: DecodeQueue) -> LightmapReadRoute {
         LightmapReadRoute {
             source: self.source,
@@ -139,7 +144,7 @@ impl PendingLightmapRoute {
     }
 }
 
-/// Reads through the level's source, checks the controller's block targets,
+/// Reads through its level's source, checks the controller's block targets,
 /// and hands each read pair to the decode pool, ranked by its block's live
 /// class; cancellations and failed reads complete directly.
 pub(crate) struct LightmapReadRoute {
@@ -177,7 +182,7 @@ impl LightmapReadRoute {
             .send(LightmapCompletion {
                 request,
                 result,
-                charged_bytes: 0,
+                held: HeldBytes::default(),
             })
             .is_ok()
     }
@@ -216,8 +221,7 @@ impl ReadRoute for LightmapReadRoute {
 
     /// A read pair is charged at its decoded size from here on, its stored
     /// bytes released, and queued for decode, ranked by its block's live
-    /// class. False when the session or the decode pool is gone; the issuer
-    /// then exits.
+    /// class. False when the session or the decode pool is gone.
     fn deliver(&self, request: ReadRequest, outcome: ReadOutcome) -> bool {
         match outcome {
             ReadOutcome::Read(parts) => {
@@ -230,12 +234,14 @@ impl ReadRoute for LightmapReadRoute {
                     lightmap.len() as u64 + shadowmask.as_ref().map_or(0, |b| b.len() as u64);
                 let decoded = self.source.decoded_pair_bytes(request.key);
                 self.ledger.charge(decoded);
+                let ledger = Arc::clone(&self.ledger);
+                let held = HeldBytes::charged(ledger, decoded);
                 self.ledger.release(stored);
                 self.decode.submit(Box::new(LightmapDecodeJob {
                     request,
                     lightmap,
                     shadowmask,
-                    charged_bytes: decoded,
+                    held,
                     source: Arc::clone(&self.source),
                     targets: Arc::clone(&self.targets),
                     ledger: Arc::clone(&self.ledger),
@@ -245,6 +251,10 @@ impl ReadRoute for LightmapReadRoute {
             ReadOutcome::Failed(error) => self.complete(request, LightmapReadResult::Failed(error)),
             ReadOutcome::Cancelled => self.complete(request, LightmapReadResult::Cancelled),
         }
+    }
+
+    fn retired(&self) {
+        self.decode.discard_queued();
     }
 }
 

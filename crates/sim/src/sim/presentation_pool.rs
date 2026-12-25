@@ -2,8 +2,7 @@
 
 use glam::{Mat4, Vec2};
 use postretro_entities::{
-    EntityRegistry, PresentationEasing, PresentationFacts, PresentationSpawn,
-    PresentationTemplateHandle,
+    EntityRegistry, PresentationFacts, PresentationSpawn, PresentationTemplateHandle,
 };
 use postretro_foundation::PresentationDrawInput;
 
@@ -163,10 +162,11 @@ impl PresentationPool {
             // Reduced motion: the instance sits at its end-of-life rise from
             // spawn. Scatter (a fixed offset) and fade (opacity) are not motion.
             let progress = match motion {
-                MotionPreference::Full => eased_progress(
-                    (age / lifetime).clamp(0.0, 1.0) as f32,
-                    live.spawn.motion.easing,
-                ),
+                MotionPreference::Full => live
+                    .spawn
+                    .motion
+                    .easing
+                    .ease((age / lifetime).clamp(0.0, 1.0) as f32),
                 MotionPreference::Reduced => 1.0,
             };
             let rise = finite_or_zero(live.spawn.motion.rise_pixels) * progress;
@@ -330,26 +330,6 @@ fn finite_or_zero(value: f32) -> f32 {
     if value.is_finite() { value } else { 0.0 }
 }
 
-fn eased_progress(progress: f32, easing: PresentationEasing) -> f32 {
-    let progress = progress.clamp(0.0, 1.0);
-    match easing {
-        PresentationEasing::Linear => progress,
-        PresentationEasing::EaseIn => progress * progress * progress,
-        PresentationEasing::EaseOut => {
-            let inverse = 1.0 - progress;
-            1.0 - inverse * inverse * inverse
-        }
-        PresentationEasing::EaseInOut => {
-            if progress < 0.5 {
-                4.0 * progress * progress * progress
-            } else {
-                let inverse = -2.0 * progress + 2.0;
-                1.0 - inverse * inverse * inverse / 2.0
-            }
-        }
-    }
-}
-
 fn scatter_offset(radius: f32, sequence: u64) -> Vec2 {
     let radius = finite_or_zero(radius).max(0.0);
     if radius == 0.0 {
@@ -374,8 +354,8 @@ mod tests {
 
     use glam::{Mat4, Vec3};
     use postretro_entities::{
-        PresentationFade, PresentationMotion, PresentationSpawn, PresentationTemplateHandle,
-        Transform,
+        PresentationEasing, PresentationFade, PresentationMotion, PresentationSpawn,
+        PresentationTemplateHandle, Transform,
     };
 
     use super::*;
@@ -457,6 +437,40 @@ mod tests {
         );
         assert!(expired.is_empty());
         assert!(pool.live_ages_seconds().is_empty());
+    }
+
+    #[test]
+    fn a_rise_follows_its_authored_easing() {
+        for (easing, quarter, half) in [
+            (PresentationEasing::Linear, 0.25, 0.5),
+            (PresentationEasing::EaseIn, 0.015_625, 0.125),
+            (PresentationEasing::EaseOut, 0.578_125, 0.875),
+            (PresentationEasing::EaseInOut, 0.0625, 0.5),
+        ] {
+            let mut registry = EntityRegistry::new();
+            let mut pool = PresentationPool::new(1);
+            let mut hit = spawn("number", Vec3::new(0.0, 0.0, -2.0), 1.0);
+            hit.motion.easing = easing;
+            registry.push_presentation_spawn(hit);
+            let mut y = |frame_seconds| {
+                pool.advance_and_collect_inputs(
+                    &mut registry,
+                    frame_seconds,
+                    camera_view_projection(),
+                    [800, 600],
+                    MotionPreference::Full,
+                )[0]
+                .anchor[1]
+            };
+            let start = y(0.0);
+            assert!((start - 300.0).abs() < 1.0e-3, "{easing:?}");
+            for share in [quarter, half] {
+                assert!(
+                    (start - y(0.25) - 12.0 * share).abs() < 1.0e-3,
+                    "{easing:?}"
+                );
+            }
+        }
     }
 
     #[test]

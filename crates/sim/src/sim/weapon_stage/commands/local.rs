@@ -1,6 +1,7 @@
 // Weapon activation consumer and resolution seam.
 // See: context/lib/entity_model.md §4, §5 · context/lib/networking.md
 use super::*;
+use crate::collision::MovingBody;
 use postretro_entities::components::weapon_speed::{NEUTRAL_WEAPON_SPEED, switch_speed};
 
 #[cfg(any(test, feature = "test-support"))]
@@ -28,7 +29,7 @@ pub(in crate::sim) fn run_local_weapon_command(
         command,
         reload_pressed,
         // The headless wrapper has no movers; shots see the static world alone.
-        &CombinedCollisionWorld::static_only(collision_world),
+        &CombinedCollisionWorld::static_only(collision_world, MovingBody::Nobody),
         EnvironmentView::level_only(0.0),
         hit_zone_store,
         // The headless wrapper reads only the engine's default rows, no authored factions.
@@ -136,7 +137,7 @@ pub(in crate::sim) fn run_client_weapon_equip(
         command,
         false,
         // Equip never fires, so no shot reads the movers.
-        &CombinedCollisionWorld::static_only(collision_world),
+        &CombinedCollisionWorld::static_only(collision_world, MovingBody::Nobody),
         // Equip never fires, so no pellet crosses a volume.
         EnvironmentView::level_only(0.0),
         hit_zone_store,

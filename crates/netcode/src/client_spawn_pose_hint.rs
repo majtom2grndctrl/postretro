@@ -11,17 +11,17 @@ use crate::NetEndpoint;
 /// the level-scoped reset nor a demotion touches it, and it goes when the
 /// endpoint does. It keeps one hint, the latest; a finite hint always replaces
 /// the one before, whatever install it names. A hint is advisory: nothing here
-/// gates reveal, Settling or participation.
+/// gates a level's settle, its reveal or participation.
 #[derive(Debug, Default)]
 pub struct ClientSpawnPoseHint {
     latest: Option<SpawnPoseHint>,
     /// The latest hint has not yet reached a stand-in camera, and no armed
     /// pawn has made it moot.
     fresh: bool,
-    /// The reveal edge fired and its frame's Control drain has not ended: a
-    /// hint arriving now waits for a later frame, so the reveal frame
-    /// presents the settled pose.
-    reveal_frame: bool,
+    /// A level committed and its frame's Control drain has not ended: a hint
+    /// arriving now waits for a later frame, so the commit frame presents the
+    /// pose its install placed.
+    commit_frame: bool,
 }
 
 impl ClientSpawnPoseHint {
@@ -66,21 +66,21 @@ impl ClientSpawnPoseHint {
         self.fresh = false;
     }
 
-    /// The reveal edge: hold every hint, stored but unapplied, until this
+    /// A level committed: hold every hint, stored but unapplied, until this
     /// frame's Control drain ends.
-    pub fn hold_through_reveal_frame(&mut self) {
-        self.reveal_frame = true;
+    pub fn hold_through_commit_frame(&mut self) {
+        self.commit_frame = true;
     }
 
-    /// Whether the reveal frame is holding hints back.
+    /// Whether the commit frame is holding hints back.
     #[must_use]
-    pub fn holds_for_reveal_frame(&self) -> bool {
-        self.reveal_frame
+    pub fn holds_for_commit_frame(&self) -> bool {
+        self.commit_frame
     }
 
-    /// A Control drain ended: the reveal frame's hold, if any, is over.
-    pub fn end_reveal_frame(&mut self) {
-        self.reveal_frame = false;
+    /// A Control drain ended: the commit frame's hold, if any, is over.
+    pub fn end_commit_frame(&mut self) {
+        self.commit_frame = false;
     }
 }
 

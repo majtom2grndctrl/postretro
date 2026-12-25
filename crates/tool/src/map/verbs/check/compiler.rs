@@ -68,6 +68,11 @@ fn leaks(view: &View<'_>, report: &Report, findings: &mut Findings) -> bool {
         .collect();
     for (entity, seed) in &seeds {
         let message = match seed.outcome {
+            SeedOutcome::Leaks if !seed.see_through.is_empty() => {
+                "the outside of the map reaches this entity through a see-through brush, such as \
+                 glass or a grate, which closes nothing. `postretro map leaks` names it and prints \
+                 the way in; put an opaque brush behind it"
+            }
             SeedOutcome::Leaks if !seed.path.is_empty() => {
                 "the outside of the map reaches this entity: a wall around it is open, or it \
                  stands behind the walls. `postretro map leaks` prints the way in; close it with \

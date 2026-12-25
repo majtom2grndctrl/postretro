@@ -327,7 +327,7 @@ fn settling_refusal_holds_mandatory_and_reveal_counts_first_device_limit_miss() 
 }
 
 #[test]
-fn refusal_in_reveal_drain_preserves_the_reveal_frames_existing_miss() {
+fn refusal_in_the_commit_frames_drain_preserves_its_existing_miss() {
     let mut c = independent(1);
     c.set_full_demand(true);
     view(&mut c, &[0], 0.0);

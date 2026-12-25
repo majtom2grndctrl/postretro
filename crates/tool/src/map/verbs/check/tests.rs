@@ -43,6 +43,7 @@ pub(super) fn seeded(outcome: SeedOutcome) -> Outcome {
             source: Source::Entity(0),
             outcome,
             path: if leaks { vec![DVec3::ZERO] } else { Vec::new() },
+            see_through: Vec::new(),
         }],
     })
 }

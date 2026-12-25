@@ -281,7 +281,7 @@ Every edit verb takes `--dry-run`, which prints the report and writes nothing, a
 
 **Lights.** After the edit, every light the edit changed or added must still translate as the compiler reads it. A light that translated before and would not now refuses. One that failed before warns and is written.
 
-A dynamic light rides a moving door or lift: the one named `kinematic_mover` directly in its own group, or the one its `carrier` key names. So an edit can send a hall's lamps along with a door that joins the hall's group. A note then names the lights, what they rode before and ride now, and how to undo it: a group of its own for the mover and what should ride it.
+A dynamic light rides a moving door or lift: the one named `kinematic_mover` directly in its own group, or the closest one its `carrier` key names, looking outward from the light's group. So an edit can send a hall's lamps along with a door that joins the hall's group. A note then names the lights, what they rode before and ride now, and how to undo it: a group of its own for the mover and what should ride it.
 
 **Flags only the author asks for.** Pass `--force-lock` and `--undeclared` only when the author asks for them in this task, never on your own judgment. A refusal that names one of them is information to report, not an instruction to retry with it.
 
@@ -428,6 +428,15 @@ postretro map leaks maps/e1m1.map --from 256,1728,96                            
 
 Run `leaks` after building, with `--from` inside each room you made, as the last command does for the room.
 
+**Invisible walls.** A `blocking_volume` stops players and enemies, and lets shots and sight through. Build a brush where the wall stands, then tie it with `add`. These commands close the floor's open +y edge to players:
+
+```sh
+postretro map brush box maps/e1m1.map 0,384,16..256,400,512 --texture trim/cap                          # exit 0
+postretro map add maps/e1m1.map blocking_volume 'brush[0,384,16..256,400,512]' blocks=players           # exit 0
+```
+
+`blocks` takes `players` or `npcs`; leave it out to stop both. Any other value warns here and fails the build. The texture means nothing, though the verb needs one. Run the brush to the ceiling, or well above the highest a player can jump, and keep it clear of mover paths, spawns and enemies. It seals nothing: `leaks` finds a gap that only a volume closes. See "Invisible Walls: Blocking Volumes" in `docs/level_design.md`.
+
 ## New-face alignment
 
 A face a `brush` verb makes, a face `clip`, `carve` or `intersect` exposes, and a face `face align reset` realigns take this alignment, field by field:
@@ -480,7 +489,7 @@ postretro map face align maps/e1m1.map 'brush[400,0,16..512,16,224]:-y' reset   
 
 **Which faces.** A face descriptor selects a face, and `kind:face` or `normal:`, with other terms, selects faces. A brush, brush entity, group or layer stands for every face it holds, and each face changes once however many selected objects reach it. So `kind:face 'texture:concrete/wall_*'` selects only the faces named `concrete/wall_*`, while `'texture:concrete/wall_*'` alone selects every face of each brush holding one, the wall's `trim/cap` top included. Select a texture swap with `kind:face`. `region:<name>` refuses in the face verbs: use `in:<name>`, which takes what lies in the region and never the region's own brushes. A selection that reaches no face, such as a point entity alone, refuses.
 
-**Retexturing.** `retexture` changes only the name: the rest of the face line, its alignment included, keeps its text. Run it with `--dry-run` first. The report counts the faces it would change by their old name, so a selection that caught more than you meant shows before anything is written. A name the map's textures folder lacks warns, with close matches, and is written as typed. A name a face line cannot hold, an empty one, one with a double quote, a line break or a trailing backslash, or one holding whitespace other than spaces and tabs, is a bad argument (exit status 2).
+**Retexturing.** `retexture` changes only the name: the rest of the face line, its alignment included, keeps its text. Run it with `--dry-run` first. The report counts the faces it would change by their old name, so a selection that caught more than you meant shows before anything is written. A name the map's textures folder lacks warns, with close matches, and is written as typed. A retexture can open a leak. A texture `materials.toml` declares `translucent`, or one whose alpha has holes and which it does not declare `opaque`, makes the whole brush see-through, and a see-through brush seals nothing. Run [`leaks`](#leaks) after one. A name a face line cannot hold, an empty one, one with a double quote, a line break or a trailing backslash, or one holding whitespace other than spaces and tabs, is a bad argument (exit status 2).
 
 **Setting fields.** `face set` takes `offset=u,v`, `scale=u,v` and `rotation=<degrees>`; one number sets both axes of an offset or scale. `+=` and `*=` add to or scale what the face holds, in order, each seeing the last. A typed scale within 0.001 of 0, or a `*=` factor of 0, is a bad argument (exit status 2): TrenchBroom draws such a scale as 1. An edit that leaves a scale there refuses, exit status 1. On a Valve 220 face a rotation turns the texture axes with it, as TrenchBroom's rotate does; on a Standard face it sets the field. An edit that sets the rotation writes it as at least 0 and under 360; one that does not leaves it as held. `face align reset` is the exception: it writes the new-face rule's rotation as it stands.
 
@@ -513,7 +522,7 @@ A missing or unreadable texture gives no size, texels or repeats, and a brush th
 
 ### Renaming across maps
 
-`rename-texture <old> <new> <map or dir>…` renames in every map the paths name and every `.map` under each directory, recursively, skipping TrenchBroom's `autosave/` folders. A map two paths reach, through a link or a second spelling of a folder, is read and written once; two hard links to one map are two maps, each written on its own. It matches `<old>` case aside, as TrenchBroom and the compiler read names, and writes `<new>` as typed. Only the name changes. Inside a linked group it renames each instance in place, since it carries nothing.
+`rename-texture <old> <new> <map or dir>…` renames in every map the paths name and every `.map` under each directory, recursively, skipping TrenchBroom's `autosave/` folders. A map two paths reach, through a link or a second spelling of a folder, is read and written once; two hard links to one map are two maps, each written on its own. It matches `<old>` case aside, as TrenchBroom and the compiler read names, and writes `<new>` as typed. Only the name changes, though that can open a leak (see Retexturing). Inside a linked group it renames each instance in place, since it carries nothing.
 
 Every map is planned before any is written, and a refusal in any map writes nothing in any: a renamed face in a locked region, a map the run changes that is read-only or changed on disk, or a `postretro.toml` above a map that does not read. A map with no face to rename is never written. Then each changed map is replaced on its own. A write that fails partway stops the run, exit 1, and the report names the maps written. A run in which no face holds `<old>` refuses, with close matches. It takes `--dry-run`, `--force-lock` and `--json`; `<old>` equal to `<new>`, `--resolve`, or a `<new>` a face line cannot hold (see Retexturing), is a bad argument. A `<new>` not under a map's textures folder warns once per textures folder, with close matches, and is written as typed.
 
@@ -566,11 +575,13 @@ postretro map leaks <map> [--from x,y,z]… [--pointfile] [--prl-build <path>]
 
 A leak is an opening from the void around the map into its rooms. The compiler drops every face the void reaches, so a room that leaks loses its walls. `leaks` asks the compiler whether the void reaches each point entity it keeps, and each `--from` point. `map_note` and `map_region` are not tested: the build drops them.
 
-Run `leaks` after any edit to brushwork. Pass `--from x,y,z`, in map units, inside every room you made that holds no entity: a room no entity stands in can leak unseen.
+A see-through brush, such as glass or a grate, closes nothing: `leaks` reads each texture's alpha and the project's `materials.toml`, as a build does. It does not show the build's warnings about `materials.toml`, such as a misspelled value that reads as absent: run a build to see them.
+
+Run `leaks` after any edit to brushwork. A retexture counts as one, and so does a change to a texture's alpha or its `materials.toml` entry. Pass `--from x,y,z`, in map units, inside every room you made that holds no entity: a room no entity stands in can leak unseen.
 
 `leaks` finds openings to the void, not faces the compiler dropped. A face dropped for another reason leaves the map sealed, and `leaks` exits 0.
 
-**The report.** Each leak names its seed: the entity's descriptor, or the `--from` point. It gives the seed's `regions` and its `path`: the centres of the openings a shortest route from the seed to the void crosses, in map units, ending at the map's brush bounds. The hole is where the path crosses the map's outer brushes. A seed outside the map's brushes leaks with `outside` set and no path, and one in the void just inside their bounds, such as the notch of an L-shaped map, can leak with no path either. A seed inside a brush cannot be tested, and is listed under `skipped`.
+**The report.** Each leak names its seed: the entity's descriptor, or the `--from` point. It gives the seed's `regions` and its `path`: the centres of the openings a shortest route from the seed to the void crosses, in map units, ending at the map's brush bounds. The hole is where the path crosses the map's outer brushes. A seed outside the map's brushes leaks with `outside` set and no path, and one in the void just inside their bounds, such as the notch of an L-shaped map, can leak with no path either. In a map whose brushes are all see-through, every seed leaks with no path. A seed inside a brush cannot be tested, and is listed under `skipped`. A leak whose way out crosses see-through brushes lists them under `see_through`, nearest the seed first, each with its descriptor as `brush` and the `texture` that makes it see-through. If one of them is all that closes an opening, put an opaque brush behind it.
 
 **Point files.** `--pointfile` writes `<map>.pts` beside the map: the path of the first leak that has one, from its seed out. In TrenchBroom, File > Load Point File draws it as a line through the hole. With no path to write it writes nothing, and leaves a `.pts` file from an earlier run in place, saying so under `notes`. A point file that cannot be written is noted there too; the leaks still report.
 

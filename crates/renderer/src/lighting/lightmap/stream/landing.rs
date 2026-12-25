@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use postretro_level_loader::PreparedLightmapBlock;
+use postretro_level_loader::{DrainBounds, LightmapLeft, PreparedLightmapBlock};
 use postretro_memory::HostRow;
 use postretro_render_cpu::lightmap_pool::{GrowthSlice, PairLandings, PerPool, PoolKind};
 
@@ -12,7 +12,7 @@ use super::execute::Executed;
 use super::install_job::{GrowthJob, PlanJob, payload_bytes};
 use super::{LightmapDrainPhase, LightmapResidencyDrainError, LightmapStreamState};
 use crate::render::GpuDevice;
-use crate::render::stream_thread::{PayloadHold, StreamJob, StreamThread};
+use crate::render::stream_thread::{LaneRank, PayloadHold, StreamJob, StreamThread};
 use crate::render::uploads::stream_landing::{LandingPolicy, StreamFailed, StreamLanding};
 use crate::render::uploads::{MarkSite, SliceBound, UploadQueue};
 
@@ -126,7 +126,7 @@ fn stream_failed(error: StreamFailed) -> LightmapResidencyDrainError {
 impl LightmapStreamState {
     /// Open this level's lane on the renderer's stream thread, once: its
     /// warmed staging moves there.
-    pub(crate) fn attach_stream(&mut self, thread: &StreamThread) {
+    pub(crate) fn attach_stream(&mut self, thread: &StreamThread, rank: &LaneRank) {
         if self.stream.landing.has_lane() {
             return;
         }
@@ -138,6 +138,7 @@ impl LightmapStreamState {
             WHOLE_BATCH,
             SLICE_LABEL,
             HostRow::new("lightmap stream", "stream scratch"),
+            rank,
         );
         self.stream.landing = StreamLanding::new(Some(lane), WHOLE_BATCH, MarkSite::LightmapDrain);
     }
@@ -148,7 +149,7 @@ impl LightmapStreamState {
             && !self.stream.landing.has_lane()
             && let Ok(thread) = StreamThread::spawn(device.clone())
         {
-            self.attach_stream(&thread);
+            self.attach_stream(&thread, &LaneRank::default());
         }
     }
 
@@ -207,6 +208,10 @@ impl LightmapStreamState {
         self.stream.pairs = PairLandings::default();
     }
 
+    pub(super) fn landing_policy(&self) -> LandingPolicy {
+        self.stream.policy
+    }
+
     /// When this level's batches land: capture's synchronous path, and tests.
     pub(crate) fn set_landing_policy(&mut self, policy: LandingPolicy) {
         self.stream.policy = policy;
@@ -214,24 +219,28 @@ impl LightmapStreamState {
 
     /// Before a drain plans: land what the stream thread built, in request
     /// order. A play drain lands requests of one earlier drain at most, the
-    /// landing rule and not a tuned limit; a `settling` one, which draws no
-    /// world frame, every ready one.
+    /// landing rule and not a tuned limit; a lifted one, which draws no world
+    /// frame, every ready one; one beside a running level that landed its own
+    /// this frame, none.
     pub(super) fn land_stream(
         &mut self,
         queue: &UploadQueue,
-        settling: bool,
+        bounds: DrainBounds<LightmapLeft>,
     ) -> Result<(), LightmapResidencyDrainError> {
         let stream = &mut self.stream;
-        let limit = if settling {
-            usize::MAX
-        } else {
-            stream.landing.front_group(|a, b| a.drain == b.drain)
+        let limit = match bounds {
+            DrainBounds::Lifted => usize::MAX,
+            DrainBounds::Left(left) if !left.lands => 0,
+            DrainBounds::Play | DrainBounds::Left(_) => {
+                stream.landing.front_group(|a, b| a.drain == b.drain)
+            }
         };
         let landed = stream
             .landing
             .land_batches(Some(queue), stream.policy, limit)
             .map_err(stream_failed)?;
         self.end_phase(LightmapDrainPhase::Submit);
+        self.drain_work.landed = !landed.is_empty();
         self.apply_landed(queue, landed);
         self.end_phase(LightmapDrainPhase::StreamLand);
         Ok(())

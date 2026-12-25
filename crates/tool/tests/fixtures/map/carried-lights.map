@@ -444,3 +444,83 @@
 ( 902 64 64 ) ( 902 64 65 ) ( 902 65 64 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
 }
 }
+// entity 40
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "door"
+"_tb_id" "9"
+}
+// entity 41
+{
+"classname" "kinematic_mover"
+"path" "stop"
+"name" "door"
+"_tb_group" "9"
+// brush 0
+{
+( 240 192 32 ) ( 240 193 32 ) ( 240 192 33 ) concrete/wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 240 192 32 ) ( 240 192 33 ) ( 241 192 32 ) concrete/wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 240 192 32 ) ( 241 192 32 ) ( 240 193 32 ) concrete/wall [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 272 224 64 ) ( 272 225 64 ) ( 273 224 64 ) concrete/wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 272 224 64 ) ( 273 224 64 ) ( 272 224 65 ) concrete/wall [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 272 224 64 ) ( 272 224 65 ) ( 272 225 64 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}
+// entity 42
+{
+"classname" "light_dynamic"
+"origin" "262 128 134"
+"_color" "255 255 255"
+"_falloff_range" "96"
+"carrier" "door"
+"_tb_group" "9"
+}
+// entity 43
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "door"
+"_tb_id" "10"
+}
+// entity 44
+{
+"classname" "kinematic_mover"
+"path" "stop"
+"name" "door"
+"_tb_group" "10"
+// brush 0
+{
+( 310 192 32 ) ( 310 193 32 ) ( 310 192 33 ) concrete/wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 310 192 32 ) ( 310 192 33 ) ( 311 192 32 ) concrete/wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 310 192 32 ) ( 311 192 32 ) ( 310 193 32 ) concrete/wall [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 342 224 64 ) ( 342 225 64 ) ( 343 224 64 ) concrete/wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 342 224 64 ) ( 343 224 64 ) ( 342 224 65 ) concrete/wall [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 342 224 64 ) ( 342 224 65 ) ( 342 225 64 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}
+// entity 45
+{
+"classname" "light_dynamic"
+"origin" "264 128 136"
+"_color" "255 255 255"
+"_falloff_range" "96"
+"_tb_group" "10"
+}
+// entity 46
+{
+"classname" "light_dynamic"
+"origin" "266 128 138"
+"_color" "255 255 255"
+"_falloff_range" "96"
+"carrier" "door"
+}
+// entity 47
+{
+"classname" "light_dynamic"
+"origin" "268 128 140"
+"_color" "255 255 255"
+"_falloff_range" "96"
+"carrier" "left"
+"_tb_group" "10"
+}

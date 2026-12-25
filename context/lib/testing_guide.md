@@ -177,7 +177,7 @@ Manual stress and performance runs pin the fixture, inputs, machine class, worke
 
 ### GPU tests
 
-Tests run via `cargo test` with no window. The renderer's data-logic/GPU-interaction split ([Development Guide](./development_guide.md) §4.1) keeps most logic testable as pure functions. A test that needs a device builds a headless one through the renderer's shared harness and skips when no adapter exists, so adapter absence never fails CI. `POSTRETRO_REQUIRE_GPU` (any non-empty value but `0`) turns that skip into a failure; a run that must prove a GPU result sets it. App-crate tests that build an offscreen renderer follow the same policy through one shared helper, and a grep gate keeps every app offscreen constructor behind it.
+Tests run via `cargo test` with no window. The renderer's data-logic/GPU-interaction split ([Development Guide](./development_guide.md) §4.1) keeps most logic testable as pure functions. A test that needs a device builds a headless one through the renderer's shared harness and skips when no adapter exists, so adapter absence never fails CI. `POSTRETRO_REQUIRE_GPU` (any non-empty value but `0`) turns that skip into a failure; a run that must prove a GPU result sets it. App-crate tests that build an offscreen renderer follow the same policy through one shared helper, and a grep gate keeps every app offscreen constructor behind it. Integration tests that run the engine to capture follow it through `tests/capture_support`.
 
 ### Sandboxed test runs
 
@@ -191,8 +191,15 @@ local socket access before diagnosing gameplay or transport behavior.
 
 Some suites are expensive and must not be run reflexively:
 
-- `postretro-level-compiler`'s cold-bake coverage is `#[ignore]`-gated, so a bare `cargo test -p postretro-level-compiler` is cheap. Select the relevant target or filter for an on-demand run, for example `cargo test -p postretro-level-compiler --test animated_weight_maps_fixtures -- --ignored`. The cold-bake gates in the **bin** target are the slow part, and two loop `GATE_FIXTURES` (`fixture_pipeline.rs`): the lightmap determinism gate (`lightmap_layer`), which bakes every fixture twice, and `layer_budget_sections_match_pre_change_cold_and_warm` (`lightmap_stage/tests/budget_regression.rs`), which runs a fused bake cold and warm per fixture. The `tests/` integration suite, which shells out to `prl-build` for `--no-cache` bakes, is under a minute of the total.
+- `postretro-level-compiler` is about four fifths of a full run: 16 of 20 minutes on four cores (Linux, 2026-12). A bare `cargo test -p postretro-level-compiler` is not cheap. Name the target or filter the change touches.
+- Its **bin** target (`--bin prl-build`) is half of that. Mover-bounce, mover-window and runtime-cell tests bake small maps in-process and take most of its time.
+- Its `tests/` suites are the other half: they run `prl-build` for whole bakes. The mover set-piece suites, warm-against-cold suites and mover goldens lead.
+- Only its heaviest bakes are `#[ignore]`-gated. Select one on demand, for example `cargo test -p postretro-level-compiler --test animated_weight_maps_fixtures -- --ignored`.
 - Compiling the large maps (`stress-warren*`, `campaign-test`) is slow. Routine, non-`#[ignore]` tests use only small, focused fixtures — synthetic in-memory structures or tiny purpose-built fixture maps. Heavy-map harnesses are `#[ignore]`-gated, on-demand only.
+
+A repeated setup costs more than most assertions. Tests that need the same expensive, immutable input make it once per process and share it: a cold reference bake, baked textures, an evaluated mod manifest. Each test still gets its own mutable state. A test whose subject is that setup makes its own.
+
+A test that runs `prl-build` or `scripts-build` from another crate asks `postretro-test-built-binary` for it. A plain nested `cargo run` or `cargo build` selects other features and compiles about a hundred crates again.
 
 A blanket `--ignored` also selects manual measurements and historical comparisons.
 Read their ignore reasons and provide their inputs, or exclude them explicitly with

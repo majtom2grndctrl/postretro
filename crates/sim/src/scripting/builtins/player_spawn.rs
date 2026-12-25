@@ -15,18 +15,31 @@ use crate::placement_occupancy::PlacementSite;
 pub const COOP_ONLY_KEY: &str = "coop_only";
 
 /// Whether this spawn point is reserved for co-op joiners. A value other than
-/// `0`/`1` (or `false`/`true`) warns and counts as `0`.
+/// `0`/`1` (or `false`/`true`) counts as `0`;
+/// [`warn_malformed_coop_only`] reports it.
 pub fn is_coop_only(spawn: &MapEntity) -> bool {
-    let Some(raw) = spawn.key_values.get(COOP_ONLY_KEY) else {
-        return false;
-    };
-    parse_bool(raw).unwrap_or_else(|| {
-        log::warn!(
-            "[Loader] {origin}: `{COOP_ONLY_KEY}` value `{raw}` is not 0 or 1; treating as 0",
-            origin = spawn.diagnostic_origin(),
-        );
-        false
-    })
+    coop_only_key(spawn).is_ok_and(|coop_only| coop_only)
+}
+
+/// The key's value, or the raw text of a malformed one.
+fn coop_only_key(spawn: &MapEntity) -> Result<bool, &str> {
+    match spawn.key_values.get(COOP_ONLY_KEY) {
+        None => Ok(false),
+        Some(raw) => parse_bool(raw).ok_or(raw),
+    }
+}
+
+/// Warn once per spawn whose [`COOP_ONLY_KEY`] is malformed. The install calls
+/// this; every reader of the key is silent, so a pose may resolve on any frame.
+pub fn warn_malformed_coop_only(spawn_points: &[MapEntity]) {
+    for spawn in spawn_points {
+        if let Err(raw) = coop_only_key(spawn) {
+            log::warn!(
+                "[Loader] {origin}: `{COOP_ONLY_KEY}` value `{raw}` is not 0 or 1; treating as 0",
+                origin = spawn.diagnostic_origin(),
+            );
+        }
+    }
 }
 
 /// `player_spawn` key: the checkpoint whose arrival set this spawn joins.
@@ -41,68 +54,60 @@ fn checkpoint_name(spawn: &MapEntity) -> Option<&str> {
         .filter(|name| !name.is_empty())
 }
 
+fn keys_any(spawn_points: &[MapEntity], checkpoint: &str) -> bool {
+    spawn_points
+        .iter()
+        .any(|spawn| checkpoint_name(spawn) == Some(checkpoint))
+}
+
 /// The spawns arrival, respawn and late joiners use: a checkpoint's set when
-/// `checkpoint` names one, else the level-start set of unkeyed spawns. A
-/// checkpoint naming no spawn falls back to the level-start set, and a level
-/// whose spawns are all keyed starts from all of them, each with a warning.
+/// `checkpoint` names one, a level seam's included, else the level-start set of
+/// unkeyed spawns. A checkpoint naming no spawn falls back to the level-start
+/// set, and a level whose spawns are all keyed starts from all of them.
 /// Map order is kept, so the ordinary spawn rules choose within the set.
+/// Silent: whoever installs the set reports a fallback once, through
+/// [`warn_spawn_set_fallback`].
 pub fn active_spawn_set(spawn_points: &[MapEntity], checkpoint: Option<&str>) -> Vec<MapEntity> {
-    if let Some(name) = checkpoint {
-        let set: Vec<MapEntity> = spawn_points
-            .iter()
-            .filter(|spawn| checkpoint_name(spawn) == Some(name))
-            .cloned()
-            .collect();
-        if !set.is_empty() {
-            return set;
-        }
+    let named = checkpoint.filter(|name| keys_any(spawn_points, name));
+    let set: Vec<MapEntity> = spawn_points
+        .iter()
+        .filter(|spawn| checkpoint_name(spawn) == named)
+        .cloned()
+        .collect();
+    if set.is_empty() {
+        return spawn_points.to_vec();
+    }
+    set
+}
+
+/// Warn for each fallback [`active_spawn_set`] takes for `checkpoint`. A level
+/// seam's (`seam`) naming no spawn is no fallback: most seams key no set.
+pub fn warn_spawn_set_fallback(spawn_points: &[MapEntity], checkpoint: Option<&str>, seam: bool) {
+    let named = checkpoint.filter(|name| keys_any(spawn_points, name));
+    if named.is_some() {
+        return;
+    }
+    if let Some(name) = checkpoint
+        && !seam
+    {
         log::warn!(
             "[Loader] checkpoint `{name}` names no player_spawn; using the level-start spawns"
         );
     }
-    let level_start: Vec<MapEntity> = spawn_points
-        .iter()
-        .filter(|spawn| checkpoint_name(spawn).is_none())
-        .cloned()
-        .collect();
-    if level_start.is_empty() && !spawn_points.is_empty() {
+    if !spawn_points.is_empty()
+        && spawn_points
+            .iter()
+            .all(|spawn| checkpoint_name(spawn).is_some())
+    {
         log::warn!(
             "[Loader] every player_spawn carries a `{CHECKPOINT_KEY}` key; the level start uses all of them"
         );
-        return spawn_points.to_vec();
-    }
-    level_start
-}
-
-/// A level seam's spawn set, after a crossing or Continue from one: the
-/// spawns keyed with the seam's name, else the level-start set with no
-/// unknown-checkpoint warning, since most seams key no set.
-pub fn seam_spawn_set(spawn_points: &[MapEntity], seam: &str) -> Vec<MapEntity> {
-    if spawn_points
-        .iter()
-        .any(|spawn| checkpoint_name(spawn) == Some(seam))
-    {
-        return active_spawn_set(spawn_points, Some(seam));
-    }
-    active_spawn_set(spawn_points, None)
-}
-
-/// The active set for `checkpoint`, a seam's (`seam`) or a `checkpoint()`'s.
-pub fn spawn_set_for(
-    spawn_points: &[MapEntity],
-    checkpoint: Option<&str>,
-    seam: bool,
-) -> Vec<MapEntity> {
-    match checkpoint {
-        Some(name) if seam => seam_spawn_set(spawn_points, name),
-        checkpoint => active_spawn_set(spawn_points, checkpoint),
     }
 }
 
 /// The order the first player tries spawn points in, each paired with whether
 /// it is [`COOP_ONLY_KEY`]: every open spawn in map order, then the co-op-only
-/// ones as a fallback. Reads each spawn's key once, so a malformed value warns
-/// once.
+/// ones as a fallback.
 pub fn first_player_spawn_order(spawn_points: &[MapEntity]) -> Vec<(usize, bool)> {
     let mut order: Vec<(usize, bool)> = spawn_points
         .iter()
@@ -112,6 +117,38 @@ pub fn first_player_spawn_order(spawn_points: &[MapEntity]) -> Vec<(usize, bool)
     // Stable: map order holds within the open and the co-op-only spawns.
     order.sort_by_key(|&(_, coop_only)| coop_only);
     order
+}
+
+/// The spawn the first player takes, and whether it is co-op only: the first in
+/// [`first_player_spawn_order`] whose `entity_class` is registered.
+pub fn first_player_spawn(
+    spawn_points: &[MapEntity],
+    descriptors: &[EntityTypeDescriptor],
+) -> Option<(usize, bool)> {
+    first_player_spawn_order(spawn_points)
+        .into_iter()
+        .find(|&(index, _)| spawn_descriptor(&spawn_points[index], descriptors).is_some())
+}
+
+/// Where a pawn stands at the first player's spawn, and that spawn's angles:
+/// `taken`, the one its pawn took, else the first the order names, so a map
+/// whose pawn spawned nothing still has a pose. `None` with no spawn.
+pub fn first_spawn_pose(
+    spawn_points: &[MapEntity],
+    taken: Option<usize>,
+    descriptors: &[EntityTypeDescriptor],
+    agent_params: Option<NavAgentParams>,
+) -> Option<(Vec3, Vec3)> {
+    let index = taken.or_else(|| {
+        first_player_spawn_order(spawn_points)
+            .first()
+            .map(|&(index, _)| index)
+    })?;
+    let spawn = spawn_points.get(index)?;
+    Some((
+        standing_position(spawn, descriptors, agent_params),
+        spawn.angles,
+    ))
 }
 
 /// The descriptor a spawn's `entity_class` (default `"player"`) names, if it is
@@ -250,6 +287,8 @@ mod tests {
             names(&active_spawn_set(&points, Some("bridge"))),
             [Some("bridge".into()), Some("bridge".into())]
         );
+        warn_spawn_set_fallback(&points, None, false);
+        warn_spawn_set_fallback(&points, Some("bridge"), false);
         capture.assert_not_logged(log::Level::Warn, "player_spawn");
 
         let keyed = [
@@ -257,6 +296,8 @@ mod tests {
             spawn(&[(CHECKPOINT_KEY, "b")]),
         ];
         assert_eq!(active_spawn_set(&keyed, None).len(), 2);
+        capture.assert_not_logged(log::Level::Warn, "player_spawn");
+        warn_spawn_set_fallback(&keyed, None, false);
         capture.assert_logged(
             log::Level::Warn,
             "every player_spawn carries a `checkpoint` key",
@@ -286,6 +327,9 @@ mod tests {
         let capture = postretro_test_log_capture::LogCapture::start();
         let points = [spawn(&[(CHECKPOINT_KEY, "bridge")]), spawn(&[])];
         assert_eq!(names(&active_spawn_set(&points, Some("vault"))), [None]);
+        warn_spawn_set_fallback(&points, Some("vault"), true);
+        capture.assert_not_logged(log::Level::Warn, "player_spawn");
+        warn_spawn_set_fallback(&points, Some("vault"), false);
         capture.assert_logged(log::Level::Warn, "checkpoint `vault` names no player_spawn");
     }
 

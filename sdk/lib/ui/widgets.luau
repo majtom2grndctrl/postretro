@@ -65,6 +65,10 @@ if type(unwrapThemeToken) ~= "function" then
   error("widgets.luau: missing internal theme-token validator")
 end
 local unwrapThemeToken = unwrapThemeToken :: (any, string) -> string?
+local readTextShadowProp = rawget(_G, "__postretroReadTextShadowProp") :: (any, string) -> any
+if type(readTextShadowProp) ~= "function" then
+  error("widgets.luau: missing internal text-shadow validator")
+end
 
 -- --- Validation helpers -----------------------------------------------------
 
@@ -342,6 +346,12 @@ local function buildRepeatPolicy(value: any, field: string, factory: string): an
   return { initialDelayMs = value.initialDelayMs, intervalMs = value.intervalMs }
 end
 
+local function applyTextShadow(out: { [string]: any }, props: any, factory: string)
+  if props.textShadow ~= nil then
+    out.textShadow = readTextShadowProp(props.textShadow, factory)
+  end
+end
+
 -- Append optional `id`/`focusNeighbors` to a leaf descriptor in place.
 local function applyFocusFields(out: { [string]: any }, props: any, factory: string)
   if props.id ~= nil then
@@ -558,6 +568,7 @@ function UiWidgetsSdk.Text(props: any): WidgetDescriptor
       out.mask = true
     end
   end
+  applyTextShadow(out, props, "Text")
   return out
 end
 
@@ -672,6 +683,7 @@ function UiWidgetsSdk.Glyph(props: any): WidgetDescriptor
   if visibleWhen ~= nil then
     out.visibleWhen = visibleWhen
   end
+  applyTextShadow(out, props, "Glyph")
   return out
 end
 
@@ -779,15 +791,18 @@ function UiWidgetsSdk.Button(props: any): WidgetDescriptor
   if valueText ~= nil then
     out.valueText = valueText
   end
+  applyTextShadow(out, props, "Button")
   return out
 end
 
 -- --- Slider -----------------------------------------------------------------
 
---- An interactive `slider`. Nav wires in `capturesNav` step the bound value by
---- `step` within `[min, max]`. `id` and `bind` are required. Name-XOR (M13 G2):
---- exactly one of `label` / `labelledBy` is required. `disabled` makes it
---- non-interactive.
+--- An interactive `slider`. Pressing or dragging the track with the left mouse
+--- button sets the value; list nav wires in `capturesNav` so keyboard and gamepad
+--- can step it too. Values land on `min` plus whole steps, or on `max`. A slider
+--- bound to a local cell displays it, but input cannot change it. `id` and `bind`
+--- are required. Name-XOR (M13 G2): exactly one of `label` / `labelledBy` is
+--- required. `disabled` makes it non-interactive.
 function UiWidgetsSdk.Slider(props: any): WidgetDescriptor
   requireObject(props, "Slider")
   requireNonemptyString(props.id, "id", "Slider")
@@ -873,6 +888,7 @@ function UiWidgetsSdk.Slider(props: any): WidgetDescriptor
     end
   end
   applyA11yFields(out, props, "Slider")
+  applyTextShadow(out, props, "Slider")
   return out
 end
 

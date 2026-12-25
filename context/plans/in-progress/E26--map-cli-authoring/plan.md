@@ -8,7 +8,7 @@ Baseline at 539ef54d: `cargo test -p postretro-cli --no-fail-fast`, 1,124 passed
 
 ## Scope of this plan
 
-Phases 1, 2 and 3. Phase 4 is not planned here: it waits for `E22--group-scoped-names` (a draft, not on `main`), the fresh agent's trial after phase 3, the owner's check of protected values, and a fresh detail review. A later plan section adds it.
+Phases 1, 2 and 3. Phase 4 is not planned here: it waits for the owner's check of protected values and a fresh detail review. `done/E22--group-scoped-names` reached `main` on 2026-12-25, and the fresh agent's trial is in. A later plan section adds it.
 
 **Landing.** Tasks run in phase order on one branch, a commit a task. `/preflight` and `/review-panel` run at the end of each phase, so phase 2 builds on reviewed code. One pull request lands phases 1 to 3 after phase 3. The brief then stays in `in-progress/` for phase 4.
 
@@ -79,7 +79,7 @@ The integrating executor owns these; each is settled by the first task that need
 - One nesting rule, used by `Links`, `clone` and `scope`: an inner link held once in every copy of an outer link and nowhere else belongs to it. Task 3.
 - `Opening` carries the class definitions in force. Phase 1 fills it with the engine's; phase 3 merges the project's in. Task 12.
 - `verbs/edit/ending.rs`: what ends a run, split from `Session::conclude`: the checks on the finished map, the report, the save. A single verb is a chain of one line. Task 8 splits it with no change in behaviour, in a commit of its own before the slice.
-- `carried_lights`: which mover each light rides in one document, by the compiler's rule. The report compares two documents. `E22--group-scoped-names` replaces its lookup, whichever lands second. Task 6.
+- `carried_lights`: which mover each light rides in one document, by the compiler's rule. The report compares two documents. Task 6. It landed after `done/E22--group-scoped-names`, so it runs that brief's lookup, the compiler's `name_scope`; the parity table holds copies of a door too. Every other reference moves to it at phase 4.
 
 Done before task 1, in a commit of its own: `select`, `verbs`, `verbs/help` and the end of `session.rs` (now `ending.rs`) split, every help text the same byte for byte.
 

@@ -6,7 +6,7 @@
 use postretro_entities::{EntityTypeDescriptor, RespawnPlacement, RespawnPlacements, ScriptCtx};
 
 use crate::netcode::SeatTable;
-use crate::scripting::builtins::player_spawn::{first_player_spawn_order, joinable_spawns};
+use crate::scripting::builtins::player_spawn::{first_player_spawn, joinable_spawns};
 use crate::scripting::map_entity::MapEntity;
 
 pub(crate) fn build(
@@ -30,12 +30,7 @@ pub(crate) fn build(
     let first_player = first_player
         .or_else(|| seats.and_then(|seats| seats.placement_for_seat(postretro_foundation::Seat(0))))
         .filter(|index| eligible.contains(index))
-        .or_else(|| {
-            first_player_spawn_order(spawn_points)
-                .into_iter()
-                .map(|(index, _)| index)
-                .find(|index| eligible.contains(index))
-        });
+        .or_else(|| first_player_spawn(spawn_points, descriptors).map(|(index, _)| index));
     RespawnPlacements {
         seats: seats
             .into_iter()

@@ -113,15 +113,15 @@ fn install_frame_starts_ghosts_their_spawn_state_shows_at_full() {
 }
 
 // Regression: the install settle gave full membership to any armed state the
-// first evaluation read, so an arm landing on the reveal frame cut in.
+// first evaluation read, so an arm landing before the first drawn frame cut in.
 #[test]
 fn install_frame_starts_a_ghost_its_spawn_state_hides_at_zero() {
     let mut entities = EntityRegistry::new();
     let armed_since_spawn = key(&mut entities, 0);
-    let armed_on_reveal = key(&mut entities, 1);
+    let armed_before_draw = key(&mut entities, 1);
     let mut table = MembershipTable::default();
     table.begin_frame(None, |_| None, |_| false);
-    for (ghost, spawn_shows) in [(armed_since_spawn, true), (armed_on_reveal, false)] {
+    for (ghost, spawn_shows) in [(armed_since_spawn, true), (armed_before_draw, false)] {
         table.mark_target(
             ghost,
             GhostCategory::Players,
@@ -134,12 +134,12 @@ fn install_frame_starts_a_ghost_its_spawn_state_hides_at_zero() {
     table.finish_frame(step, |_, _| Some((mapping(), LOOK)));
     assert_eq!(membership(&table, armed_since_spawn), Some(1.0));
     assert_eq!(
-        membership(&table, armed_on_reveal),
+        membership(&table, armed_before_draw),
         Some(0.0),
         "a state spawn did not show ramps in from 0"
     );
-    frame(&mut table, &[(armed_on_reveal, pose(1.0))], step);
-    assert!((membership(&table, armed_on_reveal).unwrap() - step).abs() < 1e-6);
+    frame(&mut table, &[(armed_before_draw, pose(1.0))], step);
+    assert!((membership(&table, armed_before_draw).unwrap() - step).abs() < 1e-6);
 }
 
 // Regression: when the camera came to follow a pawn that was ghosting, its

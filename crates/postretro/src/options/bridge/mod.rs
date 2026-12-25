@@ -103,6 +103,12 @@ impl OptionsBridge {
         self.save.arm(settings_path);
     }
 
+    /// Hold settled saves while a slider drag is down. Set each frame before
+    /// `update`.
+    pub(crate) fn hold_saves(&mut self, held: bool) {
+        self.save.hold(held);
+    }
+
     /// Observe writes once per app frame, apply live input changes immediately,
     /// and settle disk persistence after 250 ms of no further accepted change.
     pub(crate) fn update(

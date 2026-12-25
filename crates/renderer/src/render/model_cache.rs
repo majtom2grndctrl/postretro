@@ -289,14 +289,11 @@ impl Renderer {
     /// a later lookup, and nothing needs rolling back (pins P11, P29).
     pub fn enter_model_cache_offers(&mut self, committed: LevelSetId) -> Option<usize> {
         let full = self.full.as_mut()?;
-        let level = match full.level.as_mut() {
-            Some(level) if level.id == committed => level,
-            _ => full
-                .resident_levels
-                .iter_mut()
-                .find(|level| level.id == committed)?,
-        };
-        let offers = level.models.take_offers();
+        let offers = full
+            .streaming_level_set(committed)?
+            .level
+            .models
+            .take_offers();
         Some(
             offers
                 .into_iter()
@@ -330,11 +327,8 @@ impl Renderer {
         id: LevelSetId,
         handle: &str,
     ) -> Option<ModelEntryIdentity> {
-        let full = self.full.as_ref()?;
-        full.level
-            .iter()
-            .chain(&full.resident_levels)
-            .find(|level| level.id == id)?
+        self.level_set(id)
+            .ok()?
             .models
             .entry(&ModelHandle::from(handle.to_string()))
             .map(ModelEntryIdentity::of)
@@ -379,7 +373,7 @@ impl Renderer {
     /// active set (its new samplers join the renderer's maps, as a publish
     /// merges them) and, with an `offer`, enter it in the cache at once:
     /// this runs on the main thread at the commit, where a set's entries
-    /// join. Its materials bind at `surface_depth_quality`, the tier the
+    /// join. Its materials bind at `surface_depth`, the tier the
     /// offer's key was derived at (the load's dispatch tier, which the set
     /// it joins was built at), never the live one, so the entry's content
     /// matches its key. Returns the cached model it entered, `None` with no
@@ -390,7 +384,7 @@ impl Renderer {
         handle: &str,
         model: &LoadedModel,
         materials: PreparedModelMaterials,
-        surface_depth_quality: postretro_render_cpu::surface_depth::SurfaceDepthQuality,
+        surface_depth: postretro_render_cpu::surface_depth::SurfaceDepthTier,
         offer: Option<ModelCacheOffer>,
     ) -> Option<CachedModel> {
         let Self {
@@ -405,7 +399,7 @@ impl Renderer {
         let entry = Arc::new(build_model_entry(
             device,
             queue.raw(),
-            &full.material_bind(surface_depth_quality),
+            &full.material_bind(surface_depth),
             &mut samplers,
             model,
             materials,

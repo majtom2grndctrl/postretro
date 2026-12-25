@@ -51,6 +51,8 @@ mod load_fixture;
 #[cfg(test)]
 pub(in crate::render) use load_fixture::write_nine_cluster_prl;
 mod pool_bytes;
+#[cfg(any(test, feature = "test-seams"))]
+pub(super) mod pool_readback_test_support;
 mod setup;
 mod upload;
 #[cfg(test)]
@@ -158,6 +160,9 @@ pub(super) struct StreamingGpuPools {
     /// against these and builds none.
     pipelines: super::StreamingShPipelines,
     pub(super) shape: AtlasShape,
+    /// What each family was created at, before any growth.
+    first_shape: AtlasShape,
+    first_sparse_capacities: SparseCapacities,
     limits: wgpu::Limits,
     pub(super) base_format: wgpu::TextureFormat,
     pub(super) direct_format: Option<wgpu::TextureFormat>,

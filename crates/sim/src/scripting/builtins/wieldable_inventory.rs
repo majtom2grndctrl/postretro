@@ -455,6 +455,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                glow: None,
                 muzzle_offset: None,
                 resource: Some(WeaponResource::Ammo(AmmoResource {
                     ammo_type: ammo_type.to_string(),
@@ -1020,6 +1021,7 @@ mod tests {
             default_state: None,
             locomotion: None,
             mounts: None,
+            glow: None,
         });
         weapon_descriptor.health = Some(
             postretro_scripting_core::data_descriptors::HealthDescriptor {

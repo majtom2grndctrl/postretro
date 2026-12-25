@@ -18,7 +18,9 @@ use super::tests::{Bench, changed_lines, json};
 use crate::map::document::{Document, Face, SurfaceField};
 use crate::map::geometry::{Hull, Plane};
 use crate::map::output::Output;
-use crate::map::test_maps::{cuboid, entity, map, parse, placed_cuboid, plain, worldspawn};
+use crate::map::test_maps::{
+    cuboid, entity, host_path, map, parse, placed_cuboid, plain, worldspawn,
+};
 
 /// The textures every case's content tree holds, each 64 texels square.
 const TEXTURES: [&str; 4] = ["stone/a", "stone/mark", "stone/b", "stone/c"];
@@ -766,13 +768,13 @@ fn unfound_texture_carry_and_move_warn() {
 #[test]
 fn unreadable_png_show_and_carry() {
     let (root, bench) = in_mod(&rooms(), &TEXTURES);
-    let torn = root.path().join("textures/stone/torn.png");
+    let torn = host_path(root.path(), "textures/stone/torn.png");
     std::fs::write(&torn, b"\x89PNG\r\n\x1a\n torn after the signature").expect("a file");
     let output = bench.run("retexture", &[SOURCE_FACE, "stone/torn", "--json"]);
     ok(&output);
     let warning = format!(
         "texture `stone/torn`: {} cannot be read as a PNG, so its offsets wrap by 1",
-        Path::new(&torn).display()
+        torn.display()
     );
     assert!(warnings(&output).contains(&warning), "{output:?}");
     // Found, so no "not under the textures folder" warning for the name.

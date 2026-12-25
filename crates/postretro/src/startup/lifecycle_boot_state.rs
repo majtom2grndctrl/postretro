@@ -34,8 +34,6 @@ impl App {
         self.splash_frame = 0;
         self.os_wait_from = None;
         self.pending_level_log = false;
-        // A suspended Settling stretch fires no reveal and leaves no timer.
-        self.settle = None;
         self.level_load = None;
         self.active_level_tags.clear();
         self.active_level_source = None;
@@ -84,10 +82,9 @@ impl App {
         if self.playback_take_exit(event_loop) {
             return false;
         }
-        // Settling counts as installed: a request drained here unloads the
-        // held level before its settle check can reveal it. A Loading drain
-        // runs before the Loading step, so a request already queued cancels
-        // a load whose bundle this frame would find ready (pin P1).
+        // A Loading drain runs before the Loading step, so a request already
+        // queued cancels the load, one whose settle the previous frame decided
+        // included: this frame would have committed it.
         if boot_state_drains_level_requests(&self.boot_state) {
             self.drain_level_requests();
             // A request that ended a camera route stops the frame here.
@@ -101,8 +98,8 @@ impl App {
             self.resume_pending_entry();
         }
 
-        // A Settling reveal frame still drops here: input pressed while the
-        // level was held activates nothing on the first Running frame.
+        // A commit frame still drops here: input pressed while the level was
+        // held activates nothing on its first Running frame.
         if self.boot_state.drops_ui_input() {
             self.drop_ui_input_on_non_ui_frame();
         }
@@ -122,7 +119,6 @@ impl App {
                 // frontend-safe frame that skips gameplay/world work.
                 true
             }
-            BootState::Settling => self.run_settling_frame(event_loop, frame_dt),
             BootState::Running => {
                 // Steady state — fall through to the normal frame loop.
                 true
@@ -130,11 +126,20 @@ impl App {
         }
     }
 
+    /// A CLI boot load whose bundle is not ready: it refuses runtime requests
+    /// and is not cancelled (pin P8). Once its level settles it takes them as
+    /// any load does.
+    fn boot_load_refuses_requests(&self) -> bool {
+        self.boot_state == BootState::Loading
+            && self.level_load_in_flight()
+            && self.boot_load
+            && self.level_loads.held_bundle().is_none()
+    }
+
     /// Queue a runtime level request for the next drain. A CLI boot load
-    /// refuses runtime requests in every stage, queued, parsing, preparing
-    /// or uploading, and is not cancelled (pin P8).
+    /// refuses them while it is queued, parsing, preparing or uploading.
     pub(crate) fn enqueue_level_request(&mut self, request: LevelRequest) {
-        if self.boot_state == BootState::Loading && self.level_load_in_flight() && self.boot_load {
+        if self.boot_load_refuses_requests() {
             log::warn!(
                 "[Loader] ignoring runtime lifecycle request while boot map load is in flight"
             );
@@ -231,7 +236,10 @@ impl App {
 
     #[cfg(feature = "dev-tools")]
     pub(super) fn enqueue_dev_level_cycle_target(&mut self, target: PathBuf) {
-        if self.boot_state == BootState::Loading && self.level_load_in_flight() {
+        if self.boot_state == BootState::Loading
+            && self.level_load_in_flight()
+            && self.level_loads.held_bundle().is_none()
+        {
             log::info!("[Loader] dev level lifecycle cycle ignored while level load is in flight");
             return;
         }
@@ -255,12 +263,12 @@ impl App {
     /// A runtime load in flight no longer holds requests back: a load
     /// request supersedes it (its stages are cancelled and retire; the
     /// loading screen keeps its tree and clock, pin P4), and an unload
-    /// request cancels it and enters Frontend (pin P3). A CLI boot load in
-    /// flight drains nothing: its refusal happened at enqueue (pin P8). In
-    /// the loading-screen order the installed level unloads before the new
-    /// load starts, and the load only queues; its stages dispatch once
-    /// nothing older still runs (pin P12). Any request that resolves
-    /// supersedes a load beside the running level: it is cancelled first,
+    /// request cancels it and enters Frontend (pin P3). A CLI boot load
+    /// drains nothing until its bundle is ready: its refusal happened at
+    /// enqueue (pin P8). In the loading-screen order the installed level
+    /// unloads before the new load starts, and the load only queues; its
+    /// stages dispatch once nothing older still runs (pin P12). Any request
+    /// that resolves supersedes a load beside the running level: it is cancelled first,
     /// then the request takes its ordinary path. A host-named request that
     /// no longer resolves leaves the host level the client was following.
     pub(crate) fn drain_level_requests(&mut self) {
@@ -268,13 +276,13 @@ impl App {
         // one from a frame that never reached the pick must not drop the
         // next level's activations.
         self.script_level_request_this_frame = false;
-        if self.boot_state == BootState::Loading && self.level_load_in_flight() && self.boot_load {
+        if self.boot_load_refuses_requests() {
             return;
         }
 
         while let Some(request) = self.level_requests.pop_front() {
             // A request that resolves ends a playing camera route instead,
-            // in Settling, the hold or the route: the record keeps every row
+            // in its settle, the hold or the route: the record keeps every row
             // so far, marked aborted, the level stays, and the session exits
             // non-zero.
             #[cfg(feature = "dev-tools")]
@@ -417,13 +425,13 @@ impl App {
         }
     }
 
-    /// Running, or Settling: a level is installed, revealed or not.
+    /// A level is installed: a held bundle's is not, whatever it streams.
     pub(crate) fn level_is_installed_state(&self) -> bool {
-        matches!(self.boot_state, BootState::Settling | BootState::Running)
+        self.boot_state == BootState::Running
     }
 
-    /// A level load is active: queued or staged, not yet committed, failed
-    /// or cancelled.
+    /// A level load is active: queued, staged or settling, not yet committed,
+    /// failed or cancelled.
     pub(in crate::startup) fn level_load_in_flight(&self) -> bool {
         self.level_loads.active().is_some()
     }
@@ -435,6 +443,6 @@ impl App {
 pub(crate) fn boot_state_drains_level_requests(state: &BootState) -> bool {
     matches!(
         state,
-        BootState::Loading | BootState::Frontend | BootState::Settling | BootState::Running
+        BootState::Loading | BootState::Frontend | BootState::Running
     )
 }

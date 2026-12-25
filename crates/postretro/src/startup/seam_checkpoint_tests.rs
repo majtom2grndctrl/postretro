@@ -135,7 +135,6 @@ fn run_in_source(dir: &Path) -> App {
     let mut app = frontend(dir);
     app.handle_save_verb(verb("newRun", 0, SOURCE));
     drain_and_install(&mut app, source_world());
-    reveal(&mut app);
     app
 }
 
@@ -225,7 +224,7 @@ fn active_keys(app: &App) -> Vec<Option<String>> {
 // Ckpt 1 / P22 and Ckpt 12: a single-player crossing in a run saves the run at
 // the destination with the seam's name and the pose in the landmark's frame.
 // Continue spawns the player there at rest, latched, presenting the saved eye,
-// yaw and pitch through Settling, and fires `arrive` once; a second Continue
+// yaw and pitch from the hold on, and fires `arrive` once; a second Continue
 // arrives there again.
 #[test]
 fn seam_crossing_saves_its_pose_and_continue_arrives_there_twice() {
@@ -240,7 +239,6 @@ fn seam_crossing_saves_its_pose_and_continue_arrives_there_twice() {
         continue_run(&mut app);
         drain_and_install(&mut app, destination_world(&spawn_points(2)));
         assert_host_at_saved_pose(&mut app, round);
-        reveal(&mut app);
         let (eye, ..) = camera_pose(&app);
         assert!(
             eye.distance(player_eye(saved_body())) < 1e-3,
@@ -404,7 +402,6 @@ fn seam_spawn_set_serves_until_a_later_checkpoint_or_level_start() {
     assert_eq!(active_keys(&app), [Some(DOOR.into()), Some(DOOR.into())]);
     let published = script_ctx(&app).respawn_placements.borrow().map_order.len();
     assert_eq!(published, 2, "respawn chooses within the seam's set");
-    reveal(&mut app);
 
     checkpoint(&mut app, "bridge");
     assert_eq!(active_keys(&app), [Some("bridge".into())]);
@@ -433,7 +430,6 @@ fn seam_crossing_without_a_run_still_selects_the_seam_set() {
         app.session.as_mut().unwrap().modal_stack.clear_pushed();
         app.enqueue_level_request(LevelRequest::Load(LevelSource::Catalog(SOURCE.into())));
         drain_and_install(&mut app, source_world());
-        reveal(&mut app);
         cross(&mut app, INSIDE);
         install(&mut app, DESTINATION, destination_world(&points));
         assert!(run_file(dir.path()).is_none(), "no run file is written");
@@ -447,7 +443,6 @@ fn seam_crossing_without_a_run_still_selects_the_seam_set() {
         // No store at all.
         let mut app = seam_app();
         install(&mut app, SOURCE, source_world());
-        reveal(&mut app);
         cross(&mut app, INSIDE);
         install(&mut app, DESTINATION, destination_world(&points));
         assert_eq!(active_keys(&app), expected, "no store, keyed: {keyed}");
@@ -472,7 +467,6 @@ fn seam_silent_fallback_ends_at_a_later_unknown_checkpoint() {
     let mut app = run_in_source(dir.path());
     cross(&mut app, INSIDE);
     install(&mut app, DESTINATION, destination_world(&spawn_points(2)));
-    reveal(&mut app);
     capture.assert_not_logged(log::Level::Warn, "names no player_spawn");
     checkpoint(&mut app, "typo");
     capture.assert_logged_once(log::Level::Warn, "checkpoint `typo` names no player_spawn");
@@ -489,7 +483,6 @@ fn seam_pose_is_outlived_by_a_later_checkpoint_or_restart() {
         let mut app = run_in_source(dir.path());
         cross(&mut app, INSIDE);
         install(&mut app, DESTINATION, destination_world(&points));
-        reveal(&mut app);
         if later == "restartLevel" {
             script_ctx(&app)
                 .system_commands

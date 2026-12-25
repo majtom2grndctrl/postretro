@@ -173,7 +173,7 @@ mod tests {
             name: "lift".to_string(),
             tags: Vec::new(),
             origin: Vec3::ZERO,
-            path: "a".to_string(),
+            nodes: Vec::new(),
             speed_mps: 1.0,
             wait_ms: 0.0,
             move_mode: 0,
@@ -311,6 +311,7 @@ mod tests {
                 bundle(Err(PrmReadError::NotPresent), true),
                 bundle(Ok(slot(16, 16)), false),
             ],
+            cutout_holes: Vec::new(),
             timing: Default::default(),
         };
         assert_eq!(
@@ -320,6 +321,7 @@ mod tests {
         // No materials still binds the one placeholder slot.
         let empty = PreparedWorldTextures {
             entries: Vec::new(),
+            cutout_holes: Vec::new(),
             timing: Default::default(),
         };
         assert_eq!(diffuse_dims(&empty), [(64, 64)]);

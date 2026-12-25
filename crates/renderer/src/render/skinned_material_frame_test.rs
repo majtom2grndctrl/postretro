@@ -9,6 +9,10 @@
 use super::gpu_test_harness::{GpuCtx, gpu_or_skip, wgsl_function, wgsl_item};
 use super::loaded_texture::{placeholder_loaded_texture, upload_texture_data};
 use super::material_plan::create_mip_character_model_sampler;
+use postretro_entities::GlowLevel;
+use postretro_render_cpu::emissive_flash::EmissiveFlashSource;
+use postretro_render_cpu::flash_clamp::ModelGlowClamp;
+use postretro_render_cpu::model_glow::{AUTHORED_GLOW, PresentedGlow};
 use wgpu::util::DeviceExt;
 
 const MESH_WGSL: &str = include_str!("../shaders/skinned_mesh.wgsl");
@@ -22,8 +26,9 @@ const SLOT: u32 = 8;
 
 /// The harness's bindings and quad, then the mesh's declarations and the
 /// composed snippets. `fs_main` is the mesh's shade with the loop reduced to
-/// the one record; `fs_legacy` is the pre-material composition.
-fn shader_source() -> String {
+/// the one record; `fs_legacy` is the pre-material composition. `material_wgsl`
+/// is the mesh's material snippet, or a variant a test compares it against.
+fn shader_source(material_wgsl: &str) -> String {
     let mut source = String::new();
     for header in [
         "struct CameraUniforms {",
@@ -51,7 +56,7 @@ fn shader_source() -> String {
 @group(0) @binding(5) var normal_texture: texture_2d<f32>;
 @group(0) @binding(6) var aniso_sampler: sampler;
 @group(0) @binding(7) var<uniform> harness_light: GpuLight;
-struct Harness { specular: u32, _pad0: u32, _pad1: u32, _pad2: u32 };
+struct Harness { specular: u32, _pad0: u32, glow: vec2<u32> };
 @group(0) @binding(8) var<uniform> harness: Harness;
 
 // A unit quad in the z = 0 plane facing +Z, filling the target.
@@ -66,6 +71,7 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
     out.shadow_bias_scale = 1.0;
     out.world_tangent = vec3<f32>(1.0, 0.0, 0.0);
     out.bitangent_sign = 1.0;
+    out.glow = harness.glow;
     return out;
 }
 
@@ -117,7 +123,7 @@ fn fs_legacy(in: VertexOutput) -> HarnessOut {
     source.push('\n');
     source.push_str(SHARED_WGSL);
     source.push('\n');
-    source.push_str(MATERIAL_WGSL);
+    source.push_str(material_wgsl);
     source
 }
 
@@ -128,10 +134,10 @@ struct Slots {
     emissive: Option<[u8; 4]>,
     normal: Option<[u8; 4]>,
     emissive_strength: f32,
-    flicker: bool,
-    time: f32,
     smooth_style: bool,
     record_specular: bool,
+    /// The instance's glow as its record packs it; `None` declares none.
+    glow: Option<GlowLevel>,
 }
 
 const BARE: Slots = Slots {
@@ -139,10 +145,9 @@ const BARE: Slots = Slots {
     emissive: None,
     normal: None,
     emissive_strength: 0.0,
-    flicker: false,
-    time: 0.0,
     smooth_style: false,
     record_specular: true,
+    glow: None,
 };
 
 const ALBEDO: [u8; 4] = [128, 128, 128, 255];
@@ -166,13 +171,12 @@ fn flat_texture(
     .1
 }
 
-/// Group-0 bytes: eye at (0, 0, 3), time and the style bit, everything else zero.
-fn camera_bytes(smooth_style: bool, time: f32) -> Vec<u8> {
+/// Group-0 bytes: eye at (0, 0, 3), the style bit, everything else zero.
+fn camera_bytes(smooth_style: bool) -> Vec<u8> {
     let mut bytes = vec![0u8; 128];
     for (i, value) in [0.0f32, 0.0, 3.0].iter().enumerate() {
         bytes[64 + i * 4..68 + i * 4].copy_from_slice(&value.to_ne_bytes());
     }
-    bytes[84..88].copy_from_slice(&time.to_ne_bytes());
     let flags: u32 = if smooth_style { 4 } else { 0 };
     bytes[124..128].copy_from_slice(&flags.to_ne_bytes());
     bytes
@@ -201,8 +205,25 @@ fn light_bytes() -> Vec<u8> {
     words.iter().flat_map(|w| w.to_ne_bytes()).collect()
 }
 
+/// `level` as a frame outside the limiter presents it: unchanged.
+pub(super) fn presented(level: GlowLevel) -> PresentedGlow {
+    let mut clamp = ModelGlowClamp::default();
+    clamp.begin_frame(None);
+    clamp.present((), EmissiveFlashSource::DARK, level)
+}
+
 /// Both targets' pixels as `(colour, highlight_free)`.
 fn render(ctx: &GpuCtx, slots: Slots, entry: &str) -> (Vec<[f32; 4]>, Vec<[f32; 4]>) {
+    render_with(ctx, slots, entry, MATERIAL_WGSL)
+}
+
+/// [`render`] with `material_wgsl` in place of the mesh's material snippet.
+fn render_with(
+    ctx: &GpuCtx,
+    slots: Slots,
+    entry: &str,
+    material_wgsl: &str,
+) -> (Vec<[f32; 4]>, Vec<[f32; 4]>) {
     let device = &ctx.device;
     let placeholder = placeholder_loaded_texture(device, &ctx.queue);
     let base = flat_texture(ctx, wgpu::TextureFormat::Rgba8UnormSrgb, ALBEDO, 4);
@@ -221,7 +242,7 @@ fn render(ctx: &GpuCtx, slots: Slots, entry: &str) -> (Vec<[f32; 4]>, Vec<[f32; 
     let sampler = create_mip_character_model_sampler(device, 1);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("skinned_material_frame_test shader"),
-        source: wgpu::ShaderSource::Wgsl(shader_source().into()),
+        source: wgpu::ShaderSource::Wgsl(shader_source(material_wgsl).into()),
     });
     let uniform = |label: &str, contents: &[u8]| {
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -230,20 +251,17 @@ fn render(ctx: &GpuCtx, slots: Slots, entry: &str) -> (Vec<[f32; 4]>, Vec<[f32; 
             usage: wgpu::BufferUsages::UNIFORM,
         })
     };
-    let camera = uniform("camera", &camera_bytes(slots.smooth_style, slots.time));
+    let camera = uniform("camera", &camera_bytes(slots.smooth_style));
     let material = uniform(
         "material",
-        &postretro_render_cpu::material_plan::SubmeshMaterial {
-            texture: 0,
-            emissive_strength: slots.emissive_strength,
-            emissive_flicker: slots.flicker,
-        }
-        .uniform_plan()
-        .uniform_bytes(postretro_render_cpu::surface_depth::SurfaceDepthQuality::On),
+        &postretro_render_cpu::material_plan::model_material_uniform_plan(slots.emissive_strength)
+            .uniform_bytes(postretro_render_cpu::surface_depth::SurfaceDepthQuality::On),
     );
     let light = uniform("light", &light_bytes());
     let mut harness_bytes = vec![0u8; 16];
     harness_bytes[..4].copy_from_slice(&u32::from(slots.record_specular).to_ne_bytes());
+    let glow = slots.glow.map_or([0; 2], |level| presented(level).pack());
+    harness_bytes[8..16].copy_from_slice(bytemuck::cast_slice(&glow));
     let harness = uniform("harness", &harness_bytes);
     let target_format = wgpu::TextureFormat::Rgba32Float;
     let target_state = Some(wgpu::ColorTargetState {
@@ -276,7 +294,8 @@ fn render(ctx: &GpuCtx, slots: Slots, entry: &str) -> (Vec<[f32; 4]>, Vec<[f32; 
         cache: None,
     });
     let layout = pipeline.get_bind_group_layout(0);
-    // `fs_legacy` reads only the albedo; an auto layout drops what it does not.
+    // `fs_legacy` reads only the albedo, and `vs_main` the harness; an auto
+    // layout drops what neither does.
     let resources: Vec<(u32, wgpu::BindingResource)> = vec![
         (0, camera.as_entire_binding()),
         (1, wgpu::BindingResource::TextureView(&base)),
@@ -289,7 +308,7 @@ fn render(ctx: &GpuCtx, slots: Slots, entry: &str) -> (Vec<[f32; 4]>, Vec<[f32; 
         (8, harness.as_entire_binding()),
     ];
     let used: &[u32] = if entry == "fs_legacy" {
-        &[1, 6, 7]
+        &[1, 6, 7, 8]
     } else {
         &[0, 1, 2, 3, 4, 5, 6, 7, 8]
     };
@@ -545,27 +564,103 @@ fn emissive_adds_strength_times_texel_on_both_targets() {
     assert_eq!(render(&ctx, unlit, "fs_main").0, legacy);
 }
 
+/// The material's glow as it read before an instance could declare one.
+const EMISSIVE_BEFORE_GLOW: &str = r#"fn skinned_emissive(in: VertexOutput, ddx: vec2<f32>, ddy: vec2<f32>) -> vec3<f32> {
+    var emissive = vec3<f32>(0.0);
+    if material.emissive_strength > 0.0 {
+        emissive = sample_post_retro(emissive_texture, aniso_sampler, in.uv, ddx, ddy).rgb
+            * material.emissive_strength;
+    }
+    return emissive;
+}"#;
+
+/// A lit, shiny surface whose material glows at `strength`.
+fn glowing(strength: f32) -> Slots {
+    Slots {
+        specular: Some([255, 0, 204, 255]),
+        emissive: Some([255, 128, 40, 255]),
+        emissive_strength: strength,
+        ..BARE
+    }
+}
+
+// An instance that declares no glow draws the same bits as before instances
+// could, on both targets.
 #[test]
-fn emissive_flicker_moves_only_the_glow_and_reaches_bloom() {
-    let Some(ctx) = gpu_or_skip("emissive_flicker_moves_only_the_glow_and_reaches_bloom") else {
+fn an_undeclared_glow_matches_the_shading_before_glow_exactly() {
+    let Some(ctx) = gpu_or_skip("an_undeclared_glow_matches_the_shading_before_glow_exactly")
+    else {
         return;
     };
-    let hot = Slots {
-        emissive: Some([255, 112, 0, 255]),
-        emissive_strength: 9.0,
-        flicker: true,
-        ..BARE
-    };
-    let (a, free) = render(&ctx, hot, "fs_main");
-    let (b, _) = render(&ctx, Slots { time: 0.05, ..hot }, "fs_main");
-    let (base, _) = render(&ctx, BARE, "fs_main");
-    assert_eq!(a, free);
-    assert!(a.iter().zip(&b).any(|(x, y)| (x[0] - y[0]).abs() > 1.0));
-    for (pixel, unlit) in a.iter().zip(&base) {
-        assert_eq!(pixel[2], unlit[2], "the blue channel has no glow");
-        let luminance = 0.2126 * (pixel[0] - unlit[0]) + 0.7152 * (pixel[1] - unlit[1]);
-        assert!(luminance > super::bloom::BLOOM_THRESHOLD);
+    let before = MATERIAL_WGSL.replace(
+        wgsl_function(MATERIAL_WGSL, "skinned_emissive"),
+        EMISSIVE_BEFORE_GLOW,
+    );
+    assert_ne!(before, MATERIAL_WGSL);
+    for strength in [0.0, 0.37, 2.0, 17.0, 64.0] {
+        for smooth_style in [false, true] {
+            let slots = Slots {
+                smooth_style,
+                ..glowing(strength)
+            };
+            assert_eq!(
+                render(&ctx, slots, "fs_main"),
+                render_with(&ctx, slots, "fs_main", &before),
+                "strength {strength}, smooth {smooth_style}"
+            );
+        }
     }
+}
+
+// A declared glow multiplies the material's strength and tints the texel, on
+// both targets alike, and leaves the lit surface and its highlight alone.
+#[test]
+fn a_declared_glow_scales_and_tints_the_glow_alone_on_both_targets() {
+    let Some(ctx) = gpu_or_skip("a_declared_glow_scales_and_tints_the_glow_alone_on_both_targets")
+    else {
+        return;
+    };
+    let texel = [255u8, 128, 40].map(srgb_to_linear);
+    let (lit, lit_free) = render(&ctx, glowing(0.0), "fs_main");
+    assert_ne!(lit, lit_free, "the surface has a highlight to leave alone");
+    let declared = |material: f32, strength: f32, color: [f32; 3]| {
+        let slots = Slots {
+            glow: Some(GlowLevel { strength, color }),
+            ..glowing(material)
+        };
+        render(&ctx, slots, "fs_main")
+    };
+    // The last asks for 180, past the 64 a strength may reach.
+    for (material, strength, color, product) in [
+        (2.0f32, 1.5f32, [1.0f32, 1.0, 1.0], 3.0f32),
+        (2.0, 0.25, [0.5, 1.0, 0.0], 0.5),
+        (9.0, 20.0, [0.25, 0.0, 1.0], 64.0),
+    ] {
+        let (colour, free) = declared(material, strength, color);
+        for (target, unlit) in [(&colour, &lit), (&free, &lit_free)] {
+            for (pixel, base) in target.iter().zip(unlit) {
+                for channel in 0..3 {
+                    let added = pixel[channel] - base[channel];
+                    let expected = texel[channel] * color[channel] * product;
+                    assert!(
+                        (added - expected).abs() <= 2e-3 + expected * 2e-3,
+                        "{material} × {strength}, channel {channel}: added {added}, \
+                         expected {expected}"
+                    );
+                }
+                assert_eq!(pixel[3], base[3]);
+            }
+        }
+    }
+    // `AUTHORED_GLOW` draws what declaring none does; 0 is dark, and undeclared
+    // is not.
+    let authored = render(&ctx, glowing(2.0), "fs_main");
+    assert_eq!(
+        declared(2.0, AUTHORED_GLOW.strength, AUTHORED_GLOW.color),
+        authored
+    );
+    assert_eq!(declared(2.0, 0.0, [1.0; 3]), (lit, lit_free));
+    assert_ne!(declared(2.0, 0.0, [1.0; 3]), authored);
 }
 
 // An authored normal slot tilts the shading normal: diffuse changes, and the

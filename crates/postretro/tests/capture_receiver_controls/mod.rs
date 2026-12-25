@@ -40,6 +40,12 @@ pub(super) fn without_receiver(map: &Path, receiver: Receiver) -> tempfile::Temp
             postretro_level_format::read_section_data(&mut source, &meta, entry.section_id)
                 .expect("read PRL section")
                 .expect("listed section exists");
+        // Id 57 names movers by id, and the loader refuses one id 43 lacks.
+        if matches!(receiver, Receiver::Mover)
+            && entry.section_id == SectionId::MoverProbeChannel as u32
+        {
+            continue;
+        }
         match receiver {
             Receiver::Mover if entry.section_id == SectionId::KinematicGeometry as u32 => {
                 let mut section = postretro_level_format::kinematic_geometry::KinematicGeometrySection::from_bytes(&data)
@@ -52,6 +58,10 @@ pub(super) fn without_receiver(map: &Path, receiver: Receiver) -> tempfile::Temp
                     section.movers.len() + 1,
                     before,
                     "control removes exactly the closet door"
+                );
+                assert!(
+                    section.movers.is_empty(),
+                    "dropping id 57 whole needs the closet door to be the only mover"
                 );
                 data = section.to_bytes();
             }

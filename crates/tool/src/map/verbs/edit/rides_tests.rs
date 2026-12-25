@@ -217,11 +217,29 @@ fn a_second_mover_of_a_name_frees_what_rode_the_first() {
     );
 }
 
+/// A copied group's lamps keep to their own door, linked or not, though the
+/// doors share a name.
+#[test]
+fn copies_of_a_group_leave_each_light_on_its_own_mover() {
+    for linked in [&["--linked"][..], &[]] {
+        let bench = bench(&[
+            group("1", &[]),
+            lamp(8, &[IN_HALL]),
+            lamp(24, &[IN_HALL, ("carrier", "left")]),
+            door(64.0, &[IN_HALL, LEFT]),
+        ]);
+        let args = [&["group#1", "--by", "512,0,0"][..], linked].concat();
+        let told = notes(&bench, "clone", &args);
+        assert!(!told.iter().any(|note| note.contains("ride")), "{told:?}");
+    }
+}
+
 /// The report's way out for movers in linked copies, walked: `set` alone
 /// reaches every copy.
 #[test]
 fn movers_of_one_name_in_linked_copies_are_told_apart_by_unlinking() {
     let bench = bench(&[
+        lamp(40, &[("carrier", "left")]),
         group("1", &[("_tb_linked_group_id", "booth")]),
         lamp(8, &[IN_HALL]),
         door(64.0, &[IN_HALL, LEFT]),
@@ -230,7 +248,7 @@ fn movers_of_one_name_in_linked_copies_are_told_apart_by_unlinking() {
     says(
         &cloned,
         &[
-            "no longer ride",
+            "light_dynamic@40,8,8 no longer rides",
             "all named `left`",
             "reaches every copy",
             "`unlink 'group#2'` first",
@@ -238,11 +256,7 @@ fn movers_of_one_name_in_linked_copies_are_told_apart_by_unlinking() {
     );
     ok(&bench.run("unlink", &["group#2"]));
     let told = notes(&bench, "set", &["group#2/name:left", "name=right"]);
-    let [first, second] = &told[..] else {
-        panic!("a note a lamp: {told:?}");
-    };
-    assert!(first.contains("now rides name:left"), "{first}");
-    assert!(second.contains("now rides name:right"), "{second}");
+    says(&told, &["light_dynamic@40,8,8 now rides name:left"]);
 }
 
 /// A copied door and lamp, once told apart, are as their sources were; the

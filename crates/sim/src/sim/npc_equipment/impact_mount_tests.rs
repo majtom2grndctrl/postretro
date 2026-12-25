@@ -145,6 +145,7 @@ fn npc_equipment_queue_mixed_rigs_bind_their_own_models_and_remove_old_gear() {
             rig_mount("rifle", "hand", "rifle_a.gltf"),
             rig_mount("visor", "head", "visor_a.gltf"),
         ]),
+        glow: None,
     });
     let shared_set = &mut descriptors[0]
         .equipment
@@ -258,6 +259,7 @@ fn npc_equipment_queue_wield_step_naming_a_builtin_weapon_marks_priority_and_sta
             holstered: None,
             muzzle_socket: Some("muzzle".into()),
         }]),
+        glow: None,
     });
     assert!(
         descriptors[0]
@@ -285,9 +287,8 @@ fn npc_equipment_queue_earliest_ready_hit_uses_new_stack_after_deferred_health()
     let (registry, descriptors, id) = fixture();
     let registry = Rc::new(RefCell::new(registry));
     let mut movers = MoverTickStateTable::default();
-    let mut tick = 0;
     let mut seen = Vec::new();
-    for _ in 0..2 {
+    for tick in 0..2 {
         full_tick(
             registry.clone(),
             &descriptors,
@@ -316,7 +317,6 @@ fn npc_equipment_queue_earliest_ready_hit_uses_new_stack_after_deferred_health()
             },
             |_| {},
         );
-        tick += 1;
     }
     assert_eq!(
         seen,

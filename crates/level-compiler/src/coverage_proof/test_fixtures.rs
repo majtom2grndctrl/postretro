@@ -116,6 +116,7 @@ pub(super) fn polygon_geometry(polygons: &[Polygon]) -> (GeometryResult, Vec<Opt
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges: ranges,
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     };
     (geometry, polygons.iter().map(|p| p.brush).collect())
 }

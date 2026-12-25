@@ -16,7 +16,7 @@ fn downward_chain_out(size: CappedSize) -> PlanRequest {
         ready: &capped.ready,
         waiters: &[],
         cut: &[],
-        settling: false,
+        bounds: DrainBounds::Play,
     });
     capped
         .model

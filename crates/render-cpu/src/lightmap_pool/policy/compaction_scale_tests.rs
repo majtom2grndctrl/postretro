@@ -281,7 +281,7 @@ fn run_history(seed: u64, layers: u32, steps: usize, mode: Mode, tally: &Tally) 
             ready: &ready,
             waiters: &waiting,
             cut: &[],
-            settling: false,
+            bounds: DrainBounds::Play,
         });
         let micros = start.elapsed().as_micros() as u64;
         waiting.clear();
@@ -414,7 +414,7 @@ fn the_hallway_tour_at_its_27_layer_bound_compacts_without_growth() {
         ready: &arrivals,
         waiters: &[],
         cut: &[],
-        settling: false,
+        bounds: DrainBounds::Play,
     });
     assert!(matches!(plan.pools[POOL].repack, Some(RepackKind::Compaction(_))));
     assert!(!plan.pools[POOL].compaction_rolled_back);
@@ -537,7 +537,7 @@ pub(super) fn hallway_tour_model() -> (LightmapPoolModel, Vec<u32>) {
         ready: &[],
         waiters: &[],
         cut: &[],
-        settling: false,
+        bounds: DrainBounds::Play,
     });
     // The tour's compaction applies in the drain that plans it; a test that
     // spreads it sets the bound back.

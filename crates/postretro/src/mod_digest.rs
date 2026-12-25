@@ -64,6 +64,11 @@ pub(crate) fn mod_compatibility_digest(
 /// `viewmodelMotion`. First-person motion is local presentation the tuning
 /// payload never carries: each peer resolves it from its own content, so peers
 /// whose profiles differ stay admitted.
+///
+/// Named skip: `glow` on a mesh, animation state, weapon and projectile body,
+/// and `light.followGlow`. A glow is local presentation the tuning payload
+/// never carries: each peer reads it from its own content, so peers whose glows
+/// differ stay admitted.
 pub(crate) fn mod_compatibility_digest_from_registry(registry: &DataRegistry) -> [u8; 32] {
     mod_compatibility_digest(
         &registry.factions,
@@ -631,6 +636,7 @@ pub(crate) mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -691,6 +697,7 @@ pub(crate) mod tests {
             default_state: None,
             locomotion: None,
             mounts: None,
+            glow: None,
         });
 
         vec![
@@ -1379,6 +1386,7 @@ pub(crate) mod tests {
                 visual: postretro_foundation::ProjectileVisual {
                     body: postretro_foundation::ProjectileBodyVisual::Model {
                         model: "models/rocket.glb".to_string(),
+                        glow: None,
                     },
                     trail: None,
                     light: None,
@@ -1417,6 +1425,43 @@ pub(crate) mod tests {
         let baseline = digest_with(None, None);
         assert_eq!(baseline, digest_with(motion, None), "weapon profile");
         assert_eq!(baseline, digest_with(None, motion), "mod default");
+    }
+
+    #[test]
+    fn digest_ignores_the_visual_heat_a_weapon_shows() {
+        use postretro_foundation::{
+            GLOW_WHITE, GlowLevel, PresentationEasing, UnchargedGlow, VisualHeat,
+        };
+        let level = |strength| GlowLevel {
+            strength,
+            color: GLOW_WHITE,
+        };
+        let digest_with = |heat_per_shot: Option<f32>| {
+            let (_, mut entity) = entity_descriptor_edits()
+                .into_iter()
+                .find(|(field, _)| *field == "weapon")
+                .expect("weapon fixture");
+            entity.weapon.as_mut().unwrap().glow = heat_per_shot.map(|heat_per_shot| {
+                UnchargedGlow::ByVisualHeat {
+                    cold: level(0.05),
+                    hot: level(1.0),
+                    visual_heat: VisualHeat {
+                        heat_per_shot,
+                        hot_at: 100.0,
+                        cool_per_second: 67.0,
+                        cool_delay_ms: 250.0,
+                        easing: PresentationEasing::EaseOut,
+                    },
+                }
+                .into()
+            });
+            let mut registry = DataRegistry::new();
+            registry.replace_entity_types(vec![entity]);
+            mod_compatibility_digest_from_registry(&registry)
+        };
+        let baseline = digest_with(None);
+        assert_eq!(baseline, digest_with(Some(12.5)));
+        assert_eq!(baseline, digest_with(Some(50.0)));
     }
 
     fn fluid(name: &str, viscosity: f32) -> postretro_foundation::FluidDescriptor {
@@ -1642,6 +1687,7 @@ pub(crate) mod tests {
         reaction_changed.reactions.push(ScopedReaction {
             reaction: postretro_entities::NamedReaction {
                 name: "fixture-reaction".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "playSound".to_string(),
                     target: None,

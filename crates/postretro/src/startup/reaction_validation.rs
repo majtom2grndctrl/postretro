@@ -696,6 +696,7 @@ mod tests {
     fn sequence(name: &str, steps: Vec<SequenceStep>) -> NamedReaction {
         NamedReaction {
             name: name.to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Sequence(steps),
         }
     }
@@ -703,6 +704,7 @@ mod tests {
     fn set_state(name: &str, slot: &str, value: serde_json::Value) -> NamedReaction {
         NamedReaction {
             name: name.to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "setState".to_string(),
                 target: None,
@@ -717,6 +719,7 @@ mod tests {
     fn activator_primitive(name: &str) -> NamedReaction {
         NamedReaction {
             name: name.to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "applyDamage".to_string(),
                 target: Some("@activators".to_string()),
@@ -739,6 +742,7 @@ mod tests {
         }
         NamedReaction {
             name: name.to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "playSound".to_string(),
                 target: None,
@@ -755,6 +759,7 @@ mod tests {
     fn play_sound_at(name: &str, at: &str) -> NamedReaction {
         NamedReaction {
             name: name.to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "playSound".to_string(),
                 target: None,
@@ -2184,6 +2189,7 @@ mod tests {
     fn hosted_trigger_ui_warning_uses_only_accepted_residual_bodies_after_recompose() {
         let menu = |name: &str, target| NamedReaction {
             name: name.into(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "openMenu".into(),
                 target,

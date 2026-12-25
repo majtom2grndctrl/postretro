@@ -10,14 +10,17 @@
 // When adding public root exports here, also update TS_SDK_LIB_BLOCK and
 // LUAU_SDK_LIB_BLOCK in crates/scripting-core/src/typedef/.
 
-export type { MapEntityFilter, MapEntityForKind, MapEntityKind } from "./map_entities";
-export { getMapEntities } from "./map_entities";
+export type { MapEntityFilter, MapEntityForKind, MapEntityKind, MapGroupHandle } from "./map_entities";
+export { getMapEntities, getMapGroups } from "./map_entities";
 export { getGravity, setGravity } from "./gravity";
 
 export { runtime } from "./runtime";
 
 export type { Activation, ActivationShotOptions, ActivationShotScale } from "./activation";
 export { activation } from "./activation";
+
+export type { FlickerGlowOptions, GlowBuilders, PulseGlowOptions } from "./glow";
+export { glow } from "./glow";
 
 export type { BrainInputs, CandidateInputs } from "./brain";
 export { carries, wields, attackTurnFree, attackTurnHeld, brain, candidate, defense, hasStatus, state } from "./brain";

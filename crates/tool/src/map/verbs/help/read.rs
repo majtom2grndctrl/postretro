@@ -26,8 +26,13 @@ and every --from point, that the flood reaches leaks. Each leak prints its
 seed (the entity's descriptor, or the point), the regions it lies in, and
 its path out: the centres of the openings a shortest route crosses, from
 the seed to the map's bounds. A seed outside the map's brushes leaks marked
-outside, with no path; one in the void just inside them can leak with none.
+outside, with no path; one in the void just inside them can leak with none,
+and so does every seed of a map whose brushes are all see-through.
 map_note and map_region are not seeds: the build drops them.
+
+A see-through brush, such as glass or a grate, closes nothing. A leak whose
+way out crosses any lists them under see_through, each with its texture.
+If one of them is all that closes an opening, put an opaque brush behind it.
 
 leaks finds openings to the void, not holes where the compiler dropped a
 face: a dropped face leaves the map sealed. A room no entity stands in can

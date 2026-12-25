@@ -44,6 +44,15 @@ pub(super) struct Seed {
     pub(super) outcome: SeedOutcome,
     /// The way out, empty unless it leaks.
     pub(super) path: Vec<DVec3>,
+    /// The see-through brushes the way out crosses, nearest the seed first.
+    pub(super) see_through: Vec<SeeThroughBrush>,
+}
+
+/// A brush that closes nothing, by view index, and the texture that makes it
+/// see-through.
+pub(super) struct SeeThroughBrush {
+    pub(super) brush: usize,
+    pub(super) texture: String,
 }
 
 pub(super) enum Source {
@@ -212,6 +221,7 @@ fn read(report: &Value, view: &View<'_>, points: usize) -> Result<Report, String
             source,
             outcome,
             path,
+            see_through: see_through_brushes(view, record)?,
         })
     });
     Ok(Report {
@@ -238,6 +248,27 @@ fn entity_numbered(
         })
         .map(Source::Entity)
         .ok_or_else(|| malformed(&format!("no entity {number} of its class")))
+}
+
+/// The see-through brushes a record lists, none when it has no such list.
+/// Both programs number brushes in file order within their entity, so one the
+/// map does not hold is a compiler from another SDK.
+fn see_through_brushes(view: &View<'_>, record: &Value) -> Result<Vec<SeeThroughBrush>, String> {
+    let listed = record["see_through"].as_array();
+    let brushes = listed.into_iter().flatten().map(|entry| {
+        let brush = view.brushes.iter().position(|brush| {
+            let (entity, within) = brush.source;
+            entry["entity"] == entity as u64 && entry["brush"] == within as u64
+        });
+        match (brush, entry["texture"].as_str()) {
+            (Some(brush), Some(texture)) => Ok(SeeThroughBrush {
+                brush,
+                texture: texture.to_string(),
+            }),
+            _ => Err(malformed(&format!("no see-through brush {entry}"))),
+        }
+    });
+    brushes.collect()
 }
 
 fn point_of(value: &Value) -> Option<DVec3> {

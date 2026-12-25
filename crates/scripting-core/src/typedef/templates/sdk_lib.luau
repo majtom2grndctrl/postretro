@@ -273,6 +273,34 @@ declare getMapEntities: ((kind: "mover", filter: MapEntityFilter?) -> {MoverEnti
   & ((kind: "attackPool", filter: MapEntityFilter?) -> {AttackPoolEntityHandle})
   & ((kind: "seam", filter: MapEntityFilter?) -> {SeamHandle})
 
+--- One map group: a group the author made in the map editor, returned by
+--- `getMapGroups`. `group:getMapEntities(kind, filter)` is `getMapEntities`,
+--- answering only for what stands inside the group, at any depth. Not the
+--- entity groups `npcs()` and `players()`.
+export type MapGroupHandle = {
+  id: number,
+  getMapEntities: ((self: MapGroupHandle, kind: "mover", filter: MapEntityFilter?) -> {MoverEntityHandle})
+    & ((self: MapGroupHandle, kind: "trigger", filter: MapEntityFilter?) -> {TriggerVolumeHandle})
+    & ((self: MapGroupHandle, kind: "teleporter", filter: MapEntityFilter?) -> {TeleporterHandle})
+    & ((self: MapGroupHandle, kind: "ghostLink", filter: MapEntityFilter?) -> {GhostLinkHandle})
+    & ((self: MapGroupHandle, kind: "light", filter: MapEntityFilter?) -> {LightEntityHandle})
+    & ((self: MapGroupHandle, kind: "fog", filter: MapEntityFilter?) -> {FogVolumeHandle})
+    & ((self: MapGroupHandle, kind: "emissive", filter: MapEntityFilter?) -> {EmissiveVolumeHandle})
+    & ((self: MapGroupHandle, kind: "emitter", filter: MapEntityFilter?) -> {EmitterEntity})
+    & ((self: MapGroupHandle, kind: "spawner", filter: MapEntityFilter?) -> {SpawnerEntityHandle})
+    & ((self: MapGroupHandle, kind: "trap", filter: MapEntityFilter?) -> {TrapEntityHandle})
+    & ((self: MapGroupHandle, kind: "attackPool", filter: MapEntityFilter?) -> {AttackPoolEntityHandle})
+    & ((self: MapGroupHandle, kind: "seam", filter: MapEntityFilter?) -> {SeamHandle}),
+}
+
+--- Return every map group named `name`, in map order, groups inside other
+--- groups included: one for each copy of a door or a trap, so one loop wires
+--- them all. A placed prefab goes by the prefab's name. A group that holds
+--- nothing `getMapEntities` can answer is left out. Returns an empty array when
+--- no group has the name. Callable where `getMapEntities` is; elsewhere it
+--- raises.
+declare getMapGroups: (name: string) -> {MapGroupHandle}
+
 --- Level default gravity in m/s² (negative = downward; positive = upward):
 --- the gravity outside every gravity volume. Seeded from the worldspawn
 --- `initialGravity` KVP at level load and persists until the next level load
@@ -861,6 +889,51 @@ export type Activation = {
 --- Pure weapon-action builders; no callbacks or gameplay execution.
 declare activation: Activation
 
+--- `glow.pulse` options. The engine rejects unknown keys.
+export type PulseGlowOptions = {
+  --- Lowest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+  min: number,
+  --- Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+  max: number,
+  --- Milliseconds one full rise and fall takes. Finite, above 0.
+  periodMs: number,
+  --- Linear `{ r, g, b }` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged.
+  color: {number}?,
+}
+
+--- `glow.flicker` options. The engine rejects unknown keys.
+export type FlickerGlowOptions = {
+  --- Lowest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+  min: number,
+  --- Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+  max: number,
+  --- Runs of the 8-step pattern per second. Finite, above 0. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts can be softened at any `rate`.
+  rate: number,
+  --- Linear `{ r, g, b }` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged.
+  color: {number}?,
+}
+
+--- Builders for what a model's glowing materials do.
+export type GlowBuilders = {
+  --- Hold one strength. Strength 0 keeps the material dark; declaring no glow leaves it as authored. Legal wherever a glow is.
+  steady: (options: GlowLevel) -> Glow,
+  --- Swell smoothly between `min` and `max`, looping. Legal wherever a glow is.
+  pulse: (options: PulseGlowOptions) -> Glow,
+  --- Stutter irregularly between `min` and `max`, looping. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts can be softened at any `rate`. Legal wherever a glow is.
+  flicker: (options: FlickerGlowOptions) -> Glow,
+  --- Run through authored strengths, blending between neighbours. Legal wherever a glow is.
+  curve: (options: CurveGlow) -> Glow,
+  --- Follow the weapon's heat from `cold` to `hot`. Legal only on `weapon.glow`, and only with a `heat` resource, or with `visualHeat` on a weapon without one.
+  byHeat: (options: HeatGlow) -> UnchargedGlow,
+  --- Follow the held charge from `idle`, a level or any other weapon glow, to `full`. Legal only on `weapon.glow`, and only when a lane of the weapon or of one of its modes has `charge`.
+  byCharge: (options: ChargeGlow) -> WeaponGlow,
+  --- Follow the weapon's cell from `empty` to `full`. Legal only on `weapon.glow`, and only with a `cell` resource.
+  byCell: (options: CellGlow) -> UnchargedGlow,
+}
+
+--- Builders for what a model's glowing materials do. Each returns plain data; none runs per frame.
+declare glow: GlowBuilders
+
 type ImpactEffectWire =
   { primitive: "despawn", target: "@impact.target", args: { afterMs: number? } }
   | { primitive: "playAnim", target: "@impact.target", args: { clip: string } }
@@ -966,8 +1039,9 @@ export type ImpactEvent = {
   override: (self: ImpactEvent, filter: ImpactEventOverrideFilter, build: (Impact) -> {EffectOrGroup}) -> ImpactEvent,
 }
 
---- Passive renderer-owned template data returned through ModManifest only.
+--- A cubic easing curve: how a passive presentation template rises, or how a glow follows visual heat.
 export type PresentationEasing = "linear" | "easeIn" | "easeOut" | "easeInOut"
+--- Passive renderer-owned template data returned through ModManifest only.
 --- `motion.rise` and `spawnScatter.radius` are device pixels, not world metres.
 export type PresentationTemplate = {
   id: string,
@@ -1112,9 +1186,10 @@ export type LevelManifest = {
 --- step raises. Any other body, a misspelled key included, passes through, and
 --- the level load skips that one reaction with a warning. `name` is optional;
 --- when omitted a deterministic, run-stable id is derived from the lowered
---- body. An explicit `name` wins over a body's own. Use explicit names when TS
---- and Luau scripts must agree. The returned handle can be passed to button
---- `onPress` or crossing `fire` entries.
+--- body. Unnamed reactions with the same body are one reaction, which runs once
+--- each time it fires; name them to have each run. An explicit `name` wins over
+--- a body's own. Use explicit names when TS and Luau scripts must agree. The
+--- returned handle can be passed to button `onPress` or crossing `fire` entries.
 declare defineReaction: (
   ((descriptor: ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList) -> NamedReactionDescriptor)
   & ((name: string, descriptor: ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList) -> NamedReactionDescriptor)
@@ -1922,6 +1997,13 @@ declare assist: Assist
 --- alpha is the fourth element.
 export type ThemeColorValue = {number}
 export type ThemeTokenTree<Leaf> = { [string]: Leaf | ThemeTokenTree<Leaf> }
+--- A theme's text shadow: a crisp outline, a blurred shadow, or both. Lengths are
+--- logical px. `color` is linear RGBA and tints both parts. `outline` is the
+--- outline's width, 0 to 8. `blur` is the blurred shadow's radius, 0 to 32, as in
+--- CSS. `offset` moves the blurred shadow by `{x, y}`, each -32 to 32, and leaves
+--- the outline. `strength` multiplies the blurred shadow's darkness, 0 to 4.
+--- Omitted, `strength` means 1 and the others 0.
+export type ThemeTextShadow = { color: ThemeColorValue, outline: number?, blur: number?, offset: {number}?, strength: number? }
 --- Nested singular token groups accepted by `defineTheme`.
 export type ThemeDefinition = {
   color: ThemeTokenTree<ThemeColorValue>?,
@@ -1931,6 +2013,12 @@ export type ThemeDefinition = {
   --- for emphasis.
   fontWeight: ThemeTokenTree<number>?,
   spacing: ThemeTokenTree<number>?,
+  --- Text shadow tokens. `default` is the shadow of text with no filled container
+  --- above it; a theme that omits it keeps the engine's (black at 0.9, `outline`
+  --- 1, `blur` 4, `strength` 1.6). A table with a `color` is a shadow and one
+  --- without is a group, so no token or group may be named `color`. No token may
+  --- be named `none`.
+  textShadow: ThemeTokenTree<ThemeTextShadow>?,
 }
 --- Runtime-authenticated SDK token records. These Luau aliases are structural
 --- for type checking only; widget/layout factories accept only records produced
@@ -1939,6 +2027,7 @@ export type ColorToken = { __postretroToken: "color", token: string }
 export type FontToken = { __postretroToken: "font", token: string }
 export type FontWeightToken = { __postretroToken: "fontWeight", token: string }
 export type SpacingToken = { __postretroToken: "spacing", token: string }
+export type TextShadowToken = { __postretroToken: "textShadow", token: string }
 --- Luau cannot express the exact nested token shape derived from a concrete
 --- `defineTheme` argument. This open tree preserves token category safety while
 --- runtime `getDesignTokens` remains authoritative for which paths exist.
@@ -1948,6 +2037,7 @@ export type DesignTokens = {
   font: DesignTokenTree<FontToken>,
   fontWeight: DesignTokenTree<FontWeightToken>,
   spacing: DesignTokenTree<SpacingToken>,
+  textShadow: DesignTokenTree<TextShadowToken>,
 }
 --- Manifest-compatible flat theme maps returned from `defineTheme`.
 export type DefinedTheme = {
@@ -1956,6 +2046,8 @@ export type DefinedTheme = {
   --- Present only when the theme declares a `fontWeight` group.
   fontWeights: { [string]: number }?,
   spacing: { [string]: number },
+  --- Present only when the theme declares a `textShadow` group.
+  textShadows: { [string]: ThemeTextShadow }?,
 }
 declare function defineTheme(theme: ThemeDefinition): DefinedTheme
 declare function getDesignTokens(theme: DefinedTheme): DesignTokens
@@ -1973,6 +2065,15 @@ export type LocalizedText = string
 --- A widget color slot: either an inline linear-RGBA tuple `{r, g, b, a}` or a
 --- color token from `getDesignTokens(theme)`.
 export type WidgetColor = {number} | ColorToken
+
+--- A widget's own text shadow. The fields are those of `ThemeTextShadow`, and
+--- `color` also takes a color token.
+export type TextShadow = { color: WidgetColor, outline: number?, blur: number?, offset: {number}?, strength: number? }
+--- The shadow of a widget's text: a `textShadow` token from
+--- `getDesignTokens(theme)`, a shadow table, or `"none"`. Prefer a token: a theme
+--- cannot restyle a table. Omitted, text with no filled container above it draws
+--- the theme's `default` shadow, and text on a fill draws none.
+export type TextShadowProp = TextShadowToken | TextShadow | "none"
 
 --- A numeric state bind descriptor shared by low-level `slider`/`bar` wire
 --- shapes: a dotted slot name plus an optional number tween. Most authors should
@@ -2048,8 +2149,8 @@ export type TextBindProp = (ComputedRef<ScalarStateValue> | LocalBindRef | FactB
 --- array; `tween` eases the displayed color and never writes back to state.
 export type PanelBindProp = (ComputedRef<NumericArrayStateValue> | LocalBindRef) & { tween: ColorTween? }
 --- State binding for a writable numeric `Slider`. Engine refs must be writable;
---- local cells are valid. The optional number tween controls displayed thumb
---- movement only.
+--- a local cell is display-only. The optional number tween controls displayed
+--- thumb movement only.
 export type SliderBindProp = (Ref<number> | LocalBindRef) & { tween: NumberTween? }
 --- One band in a `styleRanges` map. `upTo` is an inclusive normalized threshold;
 --- omit it on the final entry to make that entry the default band. `color`,
@@ -2084,7 +2185,7 @@ export type WidgetDescriptor = { [string]: any }
 --- `fontWeight` is a token from `getDesignTokens(theme)` or a whole number from 1 to 1000. Prefer a token: a
 --- theme cannot restyle a number. Omitted, the text draws at the theme's `regular` weight. `fontStyle` defaults
 --- to `"normal"`; a family with no italic file draws `"italic"` as its upright file slanted.
-export type TextProps = { content: LocalizedText, fontSize: number?, color: WidgetColor?, font: FontToken?, fontWeight: (FontWeightToken | number)?, fontStyle: ("normal" | "italic")?, bind: TextBindProp?, styleRanges: StyleRangesProp?, id: string?, focusNeighbors: FocusNeighborsProp?, visibleWhen: Predicate?, role: WidgetRole?, mask: boolean? }
+export type TextProps = { content: LocalizedText, fontSize: number?, color: WidgetColor?, font: FontToken?, fontWeight: (FontWeightToken | number)?, fontStyle: ("normal" | "italic")?, textShadow: TextShadowProp?, bind: TextBindProp?, styleRanges: StyleRangesProp?, id: string?, focusNeighbors: FocusNeighborsProp?, visibleWhen: Predicate?, role: WidgetRole?, mask: boolean? }
 --- A `text` leaf. An optional `bind` resolves the rendered string from a store slot; `styleRanges` recolors by value.
 declare function Text(props: TextProps): WidgetDescriptor
 
@@ -2103,8 +2204,8 @@ export type SpacerProps = { flexGrow: number?, id: string?, visibleWhen: Predica
 --- A `spacer` leaf claiming a proportional share of leftover space.
 declare function Spacer(props: SpacerProps?): WidgetDescriptor
 
---- Props for `Glyph`. `command` is a command ID.
-export type GlyphProps = { command: CommandId, id: string?, visibleWhen: Predicate? }
+--- Props for `Glyph`. `command` is a command ID. `textShadow` applies when the glyph draws as a text label, not as art.
+export type GlyphProps = { command: CommandId, id: string?, visibleWhen: Predicate?, textShadow: TextShadowProp? }
 
 --- The glyph for a command on the player's current device: the mod's art for the input bound to it, else that input's label, else nothing when it is unbound there or irrelevant. Follows rebinding and the confirm/cancel swap.
 declare function Glyph(props: GlyphProps): WidgetDescriptor
@@ -2112,14 +2213,14 @@ declare function Glyph(props: GlyphProps): WidgetDescriptor
 --- One `Button.valueText` case: `text` shows while every predicate in `when` holds. An absent or empty `when` always holds.
 export type ValueTextCase = { when: { Predicate }?, text: LocalizedText }
 --- Props for `Button`. `onPress` is a reaction handle or a bare name string. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `selected`/`checked` are reactive predicates; `bind`+`styleRanges` drive the highlight; `disabled` makes it non-interactive. `valueText` makes the visible text follow state: the first case whose predicates all hold, else `label`.
-export type ButtonProps = { id: string, onPress: ReactionHandleRef | string, repeatOnHold: RepeatPolicyProp?, focusNeighbors: FocusNeighborsProp?, selected: Predicate?, checked: Predicate?, bind: Predicate?, styleRanges: StyleRangesProp?, disabled: boolean?, visibleWhen: Predicate?, role: WidgetRole?, valueText: { ValueTextCase }? } & ({ label: LocalizedText } | { labelledBy: string })
+export type ButtonProps = { id: string, onPress: ReactionHandleRef | string, repeatOnHold: RepeatPolicyProp?, focusNeighbors: FocusNeighborsProp?, selected: Predicate?, checked: Predicate?, bind: Predicate?, styleRanges: StyleRangesProp?, disabled: boolean?, visibleWhen: Predicate?, role: WidgetRole?, valueText: { ValueTextCase }?, textShadow: TextShadowProp? } & ({ label: LocalizedText } | { labelledBy: string })
 --- An interactive `button`. `id` is required. `onPress` accepts a `defineReaction` handle (its `.name` is read) or a bare reaction-name string, emitting the unchanged `onPress: string` wire form. Exactly one of `label` / `labelledBy` is required.
 declare function Button(props: ButtonProps): WidgetDescriptor
 
---- Props for `Slider`. `bind` is a `SliderBindProp` (numeric slot); required. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `disabled` makes it non-interactive.
 export type SliderValueDisplay = { min: number, max: number, suffix: string?, decimalPlaces: number? }
-export type SliderProps = { id: string, bind: SliderBindProp, min: number, max: number, step: number, valueDisplay: SliderValueDisplay?, capturesNav: {string}?, focusNeighbors: FocusNeighborsProp?, disabled: boolean?, visibleWhen: Predicate?, role: WidgetRole? } & ({ label: LocalizedText } | { labelledBy: string })
---- An interactive `slider`. Nav wires in `capturesNav` step the bound value by `step` within `[min, max]`. Exactly one of `label` / `labelledBy` is required.
+--- Props for `Slider`. `bind` is a `SliderBindProp` (numeric slot); required. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `disabled` makes it non-interactive. `textShadow` covers the label and the value text.
+export type SliderProps = { id: string, bind: SliderBindProp, min: number, max: number, step: number, valueDisplay: SliderValueDisplay?, capturesNav: {string}?, focusNeighbors: FocusNeighborsProp?, disabled: boolean?, visibleWhen: Predicate?, role: WidgetRole?, textShadow: TextShadowProp? } & ({ label: LocalizedText } | { labelledBy: string })
+--- An interactive `slider`. Pressing or dragging the track with the left mouse button sets the value; list nav wires in `capturesNav` so keyboard and gamepad can step it too. Values land on `min` plus whole steps, or on `max`. A slider bound to a local cell displays it, but input cannot change it. Exactly one of `label` / `labelledBy` is required.
 declare function Slider(props: SliderProps): WidgetDescriptor
 
 --- State binding for a readonly numeric `Bar`. Stamped facts are accepted only
@@ -2416,7 +2517,7 @@ export type BrainInputs = {
   targetReachable: RuntimeGuardNode,
   --- Successful attack fires since the currently-evaluated activity was entered. It is scope-relative and a fire becomes visible on the next tick's guard refresh (number).
   attacksFiredInActivity: RuntimeGuardNode,
-  --- `true` when the selected target is clear on the enemy's shared, debounced sightline, which static geometry and movers at their current pose block (a closed door hides the target); false with no target. This is the eye's line-of-sight verdict, which perception and the engine fire gate share, before the gate's range, cooldown, and facing requirements. The fire gate also tests the gun's near path, so `targetVisible` can read true while every shot is held (see `attacksHeldInActivity`) (boolean).
+  --- `true` when the selected target is clear on the enemy's shared, debounced sightline, which movers at their current pose and static surfaces that stop sight block (a closed door hides the target, glass does not); false with no target. This is the eye's line-of-sight verdict, which perception and the engine fire gate share, before the gate's range, cooldown, and facing requirements. The fire gate also tests the gun's near path and whether the sightline passes shots, so `targetVisible` can read true through glass while every attack is held (see `attacksHeldInActivity`) (boolean).
   targetVisible: RuntimeGuardNode,
   --- Milliseconds since this enemy last took damage. A fresh never-hit brain reads `1e9`; a landed hit resets it to zero and later AI ticks monotonically age it back to that sentinel (number).
   timeSinceDamageMs: RuntimeGuardNode,
@@ -2440,7 +2541,7 @@ export type BrainInputs = {
   damageInActivity: RuntimeGuardNode,
   --- Highest awareness of any candidate, 0 to 1; 1 once it has a target. A guard on a decide reads the value that decide's acquisition check produced (number).
   awareness: RuntimeGuardNode,
-  --- Shots the gun's near-path test held since the currently-evaluated activity was entered: a clip moment that whiffed on a blocked near path, a burst shot skipped on one, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance count nothing. Host-only (number).
+  --- Attacks held since the currently-evaluated activity was entered, a gun's by a blocked near path, and a gun's or a contact strike's at any distance by a surface on the sightline that passes sight and stops shots, such as glass: a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a landed contact strike ends that attack's hold. Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only (number).
   attacksHeldInActivity: RuntimeGuardNode,
 }
 

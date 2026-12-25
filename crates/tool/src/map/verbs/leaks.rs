@@ -1,6 +1,7 @@
 //! `leaks`: run `prl-build`'s leak-only mode on one map and report each seed
-//! the outside reaches, by descriptor or point, with its regions and its
-//! path out; `--pointfile` writes the first path for TrenchBroom.
+//! the outside reaches, by descriptor or point, with its regions, its path
+//! out and the see-through brushes on it; `--pointfile` writes the first
+//! path for TrenchBroom.
 //!
 //! See: context/lib/build_pipeline.md §Read surface
 
@@ -13,7 +14,7 @@ use super::edit::Seams;
 use super::input::{loaded, path_and_terms};
 use super::json::{Fields, Json};
 use super::printed;
-use super::prl_build::{self, Outcome, SeedOutcome, Source};
+use super::prl_build::{self, Outcome, SeeThroughBrush, SeedOutcome, Source};
 use super::refusal::{Refusal, usage};
 use crate::map::index::Index;
 use crate::map::index::number;
@@ -36,6 +37,8 @@ struct Leak {
     /// The seed lies outside the map's brush bounds, so it has no path.
     outside: bool,
     path: Vec<DVec3>,
+    /// The see-through brushes the way out crosses, nearest the seed first.
+    see_through: Vec<SeeThroughBrush>,
 }
 
 pub(super) fn leaks(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
@@ -113,6 +116,7 @@ pub(super) fn leaks(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
             at,
             outside: record.outcome == SeedOutcome::Outside,
             path: record.path,
+            see_through: record.see_through,
         });
     }
     if tested == 0 {
@@ -197,6 +201,18 @@ fn leak_json(index: &Index<'_>, leak: &Leak) -> Json {
         "path",
         Json::Array(leak.path.iter().map(|&point| Json::point(point)).collect()),
     );
+    if !leak.see_through.is_empty() {
+        let brushes = leak.see_through.iter().map(|crossed| {
+            Fields::new()
+                .with(
+                    "brush",
+                    Json::descriptor(index.descriptor(ObjectId::Brush(crossed.brush))),
+                )
+                .with("texture", crossed.texture.as_str())
+                .build()
+        });
+        fields.push("see_through", Json::Array(brushes.collect()));
+    }
     fields.build()
 }
 
@@ -215,7 +231,7 @@ fn write_pointfile(map: &Path, leaks: &[Leak], notes: &mut Vec<String>) -> Optio
         };
         if !leaks.is_empty() {
             notes.push(format!(
-                "no leak has a path to write: each leaking seed lies in the void or at its edge{kept}"
+                "no leak has a path to write: each leaking seed lies in the void or at its edge, or no brush of the map is solid{kept}"
             ));
         } else if !kept.is_empty() {
             notes.push(format!("no leak has a path to write{kept}"));

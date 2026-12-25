@@ -5,9 +5,9 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::OnceLock;
 use std::time::SystemTime;
+
+use postretro_test_built_binary::built_binary;
 
 use super::edit::Seams;
 use crate::map::output::Output;
@@ -20,49 +20,12 @@ use crate::map::query::diff::tests::fixtures::{
 fn run(args: &[String]) -> Output {
     if let Some(verb @ ("leaks" | "check")) = args.first().map(String::as_str) {
         let seams = Seams {
-            prl_build: Some(prl_build()),
+            prl_build: Some(built_binary("prl-build")),
             ..Seams::system()
         };
         return super::execute_with(verb, args[1..].iter().map(OsString::from).collect(), &seams);
     }
     crate::map::execute(args.iter().map(OsString::from).collect())
-}
-
-/// The workspace's `prl-build`, built once per test run; Cargo names the
-/// executable it built.
-fn prl_build() -> PathBuf {
-    static BUILT: OnceLock<PathBuf> = OnceLock::new();
-    BUILT
-        .get_or_init(|| {
-            let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-            let output = Command::new(cargo)
-                .args([
-                    "build",
-                    "--quiet",
-                    "-p",
-                    "postretro-level-compiler",
-                    "--bin",
-                    "prl-build",
-                    "--message-format=json",
-                ])
-                .output()
-                .expect("cargo runs");
-            assert!(
-                output.status.success(),
-                "prl-build builds: {}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            String::from_utf8_lossy(&output.stdout)
-                .lines()
-                .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-                .find_map(|message| {
-                    (message["target"]["name"] == "prl-build")
-                        .then(|| message["executable"].as_str().map(PathBuf::from))
-                        .flatten()
-                })
-                .expect("cargo names the prl-build executable")
-        })
-        .clone()
 }
 
 fn guide_path() -> PathBuf {
@@ -1048,7 +1011,7 @@ fn snapshot(root: &Path) -> BTreeMap<PathBuf, (Vec<u8>, SystemTime)> {
 #[test]
 fn read_verbs_change_no_file() {
     // Built before the snapshots: the build writes under target/.
-    prl_build();
+    built_binary("prl-build");
     let project = Project::new();
     let out = tempfile::tempdir().expect("a temp dir");
     let map = project

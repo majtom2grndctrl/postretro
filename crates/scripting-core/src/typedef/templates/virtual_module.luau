@@ -29,7 +29,7 @@ export type PostretroUiModule = {
   Glyph: (props: GlyphProps) -> WidgetDescriptor,
   --- Build an interactive button descriptor. `onPress` accepts a reaction handle, bare reaction name, or reserved `ui.*` action.
   Button: (props: ButtonProps) -> WidgetDescriptor,
-  --- Build an interactive slider descriptor. `bind` is writable numeric state/local cell; writes clamp to `[min, max]`.
+  --- Build an interactive slider descriptor. Pressing or dragging the track with the left mouse button sets the value; list nav wires in `capturesNav` so keyboard and gamepad can step it too. Values land on `min` plus whole steps, or on `max`. A slider bound to a local cell displays it, but input cannot change it.
   Slider: (props: SliderProps) -> WidgetDescriptor,
   --- Build a passive bar descriptor. Displayed fill is `value / max` clamped to `[0, 1]`.
   Bar: (props: BarProps) -> WidgetDescriptor,
@@ -184,9 +184,13 @@ export type PostretroModule = {
   runtime: Runtime,
   --- Pure bounded weapon-action data builders with read-only normalized charge.
   activation: Activation,
+  --- Builders for what a model's glowing materials do.
+  glow: GlowBuilders,
   --- Map-placed members of one kind (`mover`, `trigger`, `light`, `fog`, `emissive`, `emitter`, `spawner`, `trap`, `attackPool`), as handles.
   --- Callable only inside a level's data script (module evaluation or `setupLevel`).
   getMapEntities: typeof(getMapEntities),
+  --- Map groups with a name, one for each copy; `group:getMapEntities(...)` answers for one group alone. Callable where `getMapEntities` is.
+  getMapGroups: typeof(getMapGroups),
   --- Level default gravity in m/s² (negative = downward): the gravity outside every gravity volume. Inside a `gravity_volume` the volume's own value holds; this still returns the level default.
   getGravity: typeof(getGravity),
   --- Set the level default gravity in m/s²: the gravity outside every gravity volume. A `gravity_volume`'s value holds inside it regardless. Non-finite values are ignored with a warning.

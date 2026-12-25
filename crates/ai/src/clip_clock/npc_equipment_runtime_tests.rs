@@ -91,6 +91,7 @@ fn switch_scene(
                 muzzle_socket: Some("tip".into()),
             }]
         }),
+        glow: None,
     });
     weapons.push(owner);
     scene.descriptors = weapons;

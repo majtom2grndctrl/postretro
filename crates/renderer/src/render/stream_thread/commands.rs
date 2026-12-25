@@ -6,6 +6,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::mpsc;
 use std::thread::Thread;
 
+use super::pending::LaneRank;
 use super::thread::LaneMessage;
 use super::{BuildClock, StreamJob};
 use crate::render::GpuBuffer;
@@ -23,6 +24,7 @@ pub(super) enum Command {
         cancel: Arc<AtomicU64>,
         scratch_row: postretro_memory::HostRow,
         clock: BuildClock,
+        rank: LaneRank,
     },
     Job {
         lane: u64,
@@ -32,7 +34,7 @@ pub(super) enum Command {
     /// A landed slice's staging, recycled once its submission completes.
     Recycle { lane: u64, staging: GpuBuffer },
     /// Anything the frame thread hands back to drop here.
-    Discard(Leftovers),
+    Discard { lane: u64, leftovers: Leftovers },
     /// The lane's owner is gone: drop its pool, scratch and everything out.
     Close { lane: u64, leftovers: Leftovers },
     /// CPU work the frame thread hands off, run in order with the jobs (a
@@ -45,6 +47,22 @@ pub(super) enum Command {
     /// Test only: end the thread as if it had died.
     #[cfg(test)]
     Exit,
+}
+
+impl Command {
+    /// The lane it keeps its order in.
+    pub(super) fn lane(&self) -> Option<u64> {
+        match self {
+            Self::Open { lane, .. }
+            | Self::Job { lane, .. }
+            | Self::Recycle { lane, .. }
+            | Self::Discard { lane, .. }
+            | Self::Close { lane, .. } => Some(*lane),
+            Self::Run { lane, .. } => *lane,
+            #[cfg(test)]
+            Self::Exit => None,
+        }
+    }
 }
 
 /// Work picked up ahead of every queued job, a growth's sizing, with the

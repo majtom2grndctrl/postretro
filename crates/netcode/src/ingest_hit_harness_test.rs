@@ -314,6 +314,7 @@ fn projectile_weapon(source: &str) -> WeaponComponent {
         viewmodel: None,
         placement: None,
         viewmodel_motion: None,
+        glow: None,
         muzzle_offset: None,
         resource: None,
         lower_ms: 0,
@@ -377,6 +378,7 @@ fn projectile_descriptor() -> WeaponDescriptor {
         viewmodel: None,
         placement: None,
         viewmodel_motion: None,
+        glow: None,
         muzzle_offset: None,
         resource: None,
         lower_ms: 0,
@@ -965,6 +967,7 @@ fn verify_npc_hitscan(
     queued_despawn: bool,
     rebound_shots_pass: Option<bool>,
 ) {
+    use crate::collision::MovingBody;
     use crate::collision::moving::CombinedCollisionWorld;
     use crate::weapon::resolve_test_client_shot;
 
@@ -1024,7 +1027,7 @@ fn verify_npc_hitscan(
         shot_id.client_tick(),
         &[],
         &[],
-        &CombinedCollisionWorld::static_only(&host.world),
+        &CombinedCollisionWorld::static_only(&host.world, MovingBody::Nobody),
         &client,
         &HitZoneStore::new(),
         postretro_entities::LiveFriendlyFire::engine_defaults(),
@@ -1353,6 +1356,7 @@ fn a_player_event_sees_a_remote_hit_flushed_after_the_sim_on_the_same_tick() {
         let mut data = script_ctx.data_registry.borrow_mut();
         data.set_level_reactions(vec![NamedReaction {
             name: "hurt".to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "playSound".to_string(),
                 target: None,

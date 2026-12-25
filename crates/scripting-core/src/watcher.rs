@@ -47,7 +47,9 @@ use std::time::Duration;
 
 use log::{error, info, warn};
 use notify::{Config as NotifyConfig, EventKind, PollWatcher, RecursiveMode};
-use notify_debouncer_full::{DebouncedEvent, RecommendedCache, new_debouncer_opt};
+use notify_debouncer_full::{
+    Config as DebouncerConfig, DebouncedEvent, RecommendedCache, new_debouncer_opt,
+};
 use serde::Deserialize;
 
 use super::error::ScriptError;
@@ -308,9 +310,14 @@ impl ScriptWatcher {
         let watcher_config = NotifyConfig::default()
             .with_poll_interval(Duration::from_millis(POLL_INTERVAL_MS))
             .with_compare_contents(true);
+        // `with_notify_config` also sets the event mask, to notify's default,
+        // which admits access events. `PollWatcher` emits none, and the
+        // forwarder drops them.
+        let debouncer_config = DebouncerConfig::default()
+            .with_timeout(Duration::from_millis(DEBOUNCE_MS))
+            .with_notify_config(watcher_config);
         let mut debouncer = new_debouncer_opt::<_, PollWatcher, RecommendedCache>(
-            Duration::from_millis(DEBOUNCE_MS),
-            None,
+            debouncer_config,
             move |res: notify_debouncer_full::DebounceEventResult| match res {
                 Ok(events) => {
                     for ev in events {
@@ -326,17 +333,21 @@ impl ScriptWatcher {
                 }
             },
             RecommendedCache::new(),
-            watcher_config,
         )
         .map_err(|e| ScriptError::InvalidArgument {
             reason: format!("failed to start script watcher: {e}"),
         })?;
 
-        debouncer
-            .watch(&script_root, RecursiveMode::Recursive)
-            .map_err(|e| ScriptError::InvalidArgument {
-                reason: format!("failed to watch `{}`: {e}", script_root.display(),),
-            })?;
+        // `<mod>/scripts/` is optional (the SDK starter ships none), and
+        // watching a missing path is an error that would lose the mod-root
+        // watch below with it.
+        if script_root.is_dir() {
+            debouncer
+                .watch(&script_root, RecursiveMode::Recursive)
+                .map_err(|e| ScriptError::InvalidArgument {
+                    reason: format!("failed to watch `{}`: {e}", script_root.display(),),
+                })?;
+        }
 
         // Watch the mod root non-recursively so `start-script.{ts,js,luau}`
         // edits are observed without double-watching `<mod>/scripts/`.
@@ -579,6 +590,26 @@ mod tests {
     }
 
     #[test]
+    fn start_script_edit_forwards_when_the_mod_has_no_scripts_dir() {
+        let mod_root = temp_dir("mod_without_scripts_dir");
+        let start = mod_root.join("start-script.luau");
+        fs::write(&start, "-- initial\n").unwrap();
+
+        let watcher = ScriptWatcher::spawn(&mod_root.join("scripts"), &mod_root, None).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+
+        fs::write(&start, "-- edited\n").unwrap();
+
+        let paths = wait_for_reload_paths(&watcher, Duration::from_secs(2));
+        assert!(
+            paths
+                .as_ref()
+                .is_some_and(|paths| paths.iter().any(|path| path == &start)),
+            "a mod with only a start script should hot reload it, got {paths:?}",
+        );
+    }
+
+    #[test]
     fn luau_edit_triggers_reload() {
         let dir = temp_dir("luau_edit");
         let file = dir.join("archetypes.luau");
@@ -616,53 +647,6 @@ mod tests {
             wait_for_reload(&watcher, Duration::from_secs(2)),
             "expected a reload request after atomic-rename save"
         );
-    }
-
-    /// Locate the freshly-built `scripts-build` binary. `env!` only works
-    /// for binaries declared as a dep of the current crate; falls back to
-    /// walking relative to `CARGO_MANIFEST_DIR`.
-    fn scripts_build_binary() -> Option<PathBuf> {
-        // `CARGO_MANIFEST_DIR` is always set under `cargo test`. Walk up until
-        // we find a `target/` directory — the workspace root sits two parents
-        // above this crate, but be tolerant of layout changes by searching
-        // upward.
-        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let name = if cfg!(windows) {
-            "scripts-build.exe"
-        } else {
-            "scripts-build"
-        };
-        let mut dir: Option<&std::path::Path> = Some(manifest.as_path());
-        while let Some(d) = dir {
-            for profile in ["debug", "release"] {
-                let candidate = d.join("target").join(profile).join(name);
-                if candidate.is_file() {
-                    return Some(candidate);
-                }
-            }
-            dir = d.parent();
-        }
-        None
-    }
-
-    /// Build `scripts-build` on demand if not already present. No-op when the
-    /// workspace has already been built.
-    fn ensure_scripts_build() -> PathBuf {
-        if let Some(p) = scripts_build_binary() {
-            return p;
-        }
-        let status = std::process::Command::new(env!("CARGO"))
-            .args([
-                "build",
-                "-p",
-                "postretro-script-compiler",
-                "--bin",
-                "scripts-build",
-            ])
-            .status()
-            .expect("cargo build scripts-build");
-        assert!(status.success(), "failed to build scripts-build");
-        scripts_build_binary().expect("scripts-build should exist after build")
     }
 
     #[test]
@@ -731,7 +715,7 @@ human diagnostic
         // engine executable, the cascade picks step 1. We simulate by pointing
         // `exe_dir` at the directory containing the freshly-built sidecar and
         // passing an empty PATH.
-        let binary = ensure_scripts_build();
+        let binary = postretro_test_built_binary::built_binary("scripts-build");
         let dir = binary.parent().unwrap().to_path_buf();
 
         let detected = TsCompilerPath::detect_with(Some(&dir), Some(std::ffi::OsStr::new("")));
@@ -832,7 +816,7 @@ human diagnostic
     fn detect_falls_through_to_scripts_build_on_path() {
         // Step 2 of the cascade: no `scripts-build` next to current_exe, but
         // one on PATH.
-        let binary = ensure_scripts_build();
+        let binary = postretro_test_built_binary::built_binary("scripts-build");
         let dir = binary.parent().unwrap().to_path_buf();
 
         // Empty exe_dir — point at a directory we know doesn't contain the

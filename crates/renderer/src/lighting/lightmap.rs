@@ -43,7 +43,7 @@ pub(crate) use postretro_render_cpu::lightmap_pool::StaticPoolPlan;
 pub(crate) use postretro_render_cpu::lightmap_pool::{StaticPool, StreamingPoolPlan};
 #[cfg(test)]
 pub(crate) use postretro_render_cpu::lightmap_pool::{plan_static_pool, plan_streaming_pool};
-use stream::{DrainEffects, LightmapStreamState};
+use stream::{DrainEffects, LightmapDrainWork, LightmapStreamState};
 pub use stream::{
     LIGHTMAP_DRAIN_TIME_BUDGET, LightmapDrainPhase, LightmapResidencyDrainError,
     LightmapStreamCounters,
@@ -77,6 +77,7 @@ pub struct LightmapResources {
     /// from the textures this set actually binds.
     pub residency: [ResidencyAllocation; 3],
     group4: Group4Bindings,
+    block_table_layout: wgpu::BindGroupLayout,
     /// The streamed pool, when the level streams its blocks.
     stream: Option<LightmapStreamState>,
     /// The placeholder a streamed level with no mask pool texture keeps bound
@@ -283,14 +284,8 @@ impl LightmapResources {
         ];
 
         let bind_group = group4.bind(device, &irradiance_tex, &direction_tex, &shadowmask_tex);
-        let block_table_bind_group = device.new_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Lightmap Block Table Bind Group"),
-            layout: block_table_bind_group_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: BIND_BLOCK_TABLE,
-                resource: table_buffer.as_entire_binding(),
-            }],
-        });
+        let block_table_bind_group =
+            bind_block_table(device, block_table_bind_group_layout, &table_buffer);
         let held = stream.is_none().then(|| HeldPool {
             _textures: [irradiance_tex, direction_tex, shadowmask_tex],
             _table: table_buffer,
@@ -302,6 +297,7 @@ impl LightmapResources {
             shadowmask_present,
             residency,
             group4,
+            block_table_layout: block_table_bind_group_layout.clone(),
             _held: held,
             generation_high_water: stream
                 .as_ref()
@@ -328,6 +324,10 @@ impl LightmapResources {
             .is_some_and(LightmapStreamState::settle_plan)
     }
 
+    pub(crate) fn streams(&self) -> bool {
+        self.stream.is_some()
+    }
+
     /// Whether the streamed pools have no upload thread to grow on yet.
     pub(crate) fn stream_needs_uploads(&self) -> bool {
         self.stream
@@ -343,10 +343,19 @@ impl LightmapResources {
     }
 
     /// Build the streamed pools' batches on the renderer's stream thread.
-    pub(crate) fn attach_stream(&mut self, thread: &crate::render::stream_thread::StreamThread) {
+    pub(crate) fn attach_stream(
+        &mut self,
+        thread: &crate::render::stream_thread::StreamThread,
+        rank: &crate::render::stream_thread::LaneRank,
+    ) {
         if let Some(stream) = self.stream.as_mut() {
-            stream.attach_stream(thread);
+            stream.attach_stream(thread, rank);
         }
+    }
+
+    /// What the streamed pools' last drain did that the frame bounds.
+    pub(crate) fn last_drain_work(&self) -> Option<LightmapDrainWork> {
+        self.stream.as_ref().map(LightmapStreamState::drain_work)
     }
 
     /// Drop the streamed pools' batches out: no later drain lands any.
@@ -421,22 +430,59 @@ impl LightmapResources {
             },
         ) = stream.drain(device, queue, batch)?;
         if pool_replaced {
-            let [irradiance_row, direction_row, shadowmask_row] = &mut self.residency;
-            refresh_row(irradiance_row, stream.irradiance());
-            refresh_row(direction_row, stream.direction());
-            if let Some(shadowmask) = stream.shadowmask() {
-                refresh_row(shadowmask_row, shadowmask);
-            }
-            // With no mask pool texture the install's placeholder stays bound.
-            let shadowmask = stream
-                .shadowmask()
-                .or(self.streamed_shadowmask_placeholder.as_ref())
-                .expect("a streamed pool without a mask texture keeps its placeholder");
-            self.bind_group =
-                self.group4
-                    .bind(device, stream.irradiance(), stream.direction(), shadowmask);
+            self.bind_live_pools(device);
         }
         Ok((outcome, meter_changed))
+    }
+
+    /// Put streamed pools a drain has reached back as the level's install left
+    /// them, in new textures and a new block table. Returns whether it had to:
+    /// the meter rows follow. The old textures live until the GPU is done with
+    /// them.
+    pub(crate) fn restore_first_generation(
+        &mut self,
+        device: &GpuDevice,
+        writes: &dyn crate::render::queue_writes::QueueWrites,
+    ) -> bool {
+        let Some(stream) = self
+            .stream
+            .as_mut()
+            .filter(|stream| !stream.is_as_installed())
+        else {
+            return false;
+        };
+        *stream = stream.rebuilt(device, writes);
+        self.block_table_bind_group =
+            bind_block_table(device, &self.block_table_layout, stream.table());
+        self.bind_live_pools(device);
+        true
+    }
+
+    /// Bind both streamed pools' live textures in group 4, the static meter
+    /// rows with them.
+    fn bind_live_pools(&mut self, device: &GpuDevice) {
+        let Some(stream) = self.stream.as_ref() else {
+            return;
+        };
+        let [irradiance_row, direction_row, shadowmask_row] = &mut self.residency;
+        refresh_row(irradiance_row, stream.irradiance());
+        refresh_row(direction_row, stream.direction());
+        if let Some(shadowmask) = stream.shadowmask() {
+            refresh_row(shadowmask_row, shadowmask);
+        }
+        // With no mask pool texture the install's placeholder stays bound.
+        let shadowmask = stream
+            .shadowmask()
+            .or(self.streamed_shadowmask_placeholder.as_ref())
+            .expect("a streamed pool without a mask texture keeps its placeholder");
+        self.bind_group =
+            self.group4
+                .bind(device, stream.irradiance(), stream.direction(), shadowmask);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn streamed_table(&self) -> Option<&wgpu::Buffer> {
+        self.stream.as_ref().map(|stream| &**stream.table())
     }
 
     #[cfg(test)]
@@ -448,6 +494,21 @@ impl LightmapResources {
     pub(crate) fn stream_state_mut(&mut self) -> Option<&mut LightmapStreamState> {
         self.stream.as_mut()
     }
+}
+
+fn bind_block_table(
+    device: &GpuDevice,
+    layout: &wgpu::BindGroupLayout,
+    table: &GpuBuffer,
+) -> wgpu::BindGroup {
+    device.new_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("Lightmap Block Table Bind Group"),
+        layout,
+        entries: &[wgpu::BindGroupEntry {
+            binding: BIND_BLOCK_TABLE,
+            resource: table.as_entire_binding(),
+        }],
+    })
 }
 
 fn table_buffer(device: &GpuDevice, table: &[u8]) -> GpuBuffer {

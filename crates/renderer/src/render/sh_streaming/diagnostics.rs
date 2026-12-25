@@ -5,7 +5,79 @@
 
 use std::time::Duration;
 
-use super::{ShComposePassDiagnostics, ShResidencySnapshot};
+/// One streamed SH compose pass's current-frame work and remaining lag.
+///
+/// These values are gauges, not lifetime counters: the renderer replaces them
+/// on every planned frame so diagnostics describe the work consumers can
+/// correlate with that frame's timing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ShComposePassDiagnostics {
+    pub rows_composed: u64,
+    /// Composed rows whose pass input carries a CSR entry: the pass's own
+    /// section, or for Pass B also any row Pass A rewrote that frame,
+    /// whatever made Pass A plan it. On a settled frame without control
+    /// changes this equals `rows_composed`.
+    pub entry_rows_composed: u64,
+    pub dispatches: u64,
+    pub lagged_rows_composed: u64,
+    pub resident_rows_still_lagging: u64,
+}
+
+/// A plain-data read of renderer residency.  This intentionally reports pool
+/// capacity and logical occupancy separately: one is physical GPU backing,
+/// while the other is only the live subset within it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ShResidencySnapshot {
+    pub generation: u64,
+    pub target_clusters: usize,
+    pub installed_clusters: usize,
+    pub sampleable_clusters: usize,
+    pub dense_slot_capacity: u32,
+    pub dense_live_slots: u32,
+    pub indirect_sparse_entry_capacity: u32,
+    pub direct_sparse_entry_capacity: u32,
+    pub animated_direct_sparse_entry_capacity: u32,
+    pub dirty_affinity_rows: usize,
+    /// Bytes of persistent streamed metadata (the compose indirection,
+    /// compose CSR metadata, and the fixed sample-side grid uniform).
+    pub fixed_metadata_bytes: u64,
+    /// Bytes physically allocated by the active streamed generation.
+    pub active_capacity_bytes: u64,
+    /// Bytes addressed by currently live pool allocations only.
+    pub logical_occupancy_bytes: u64,
+    /// Bytes kept alive by the single retiring generation, if any.
+    pub retiring_capacity_bytes: u64,
+    /// Temporary active-plus-retiring peak during a replacement transaction.
+    pub replacement_peak_bytes: u64,
+    /// Whole-resident billboard scatter ids 47/48; deliberately separate
+    /// from streamable SH-pool savings.
+    pub whole_resident_scatter_bytes: u64,
+    /// Cumulative CPU microseconds spent installing ready clusters, summed
+    /// over drains that carried ready work.
+    pub install_cpu_total_micros: u64,
+    /// Largest single-drain install time, in microseconds.
+    pub install_cpu_max_drain_micros: u64,
+    /// Install time of the most recent drain that carried ready work, in
+    /// microseconds.
+    pub install_cpu_last_drain_micros: u64,
+    /// Largest install time of a drain that grew no pool, in microseconds.
+    pub install_cpu_max_steady_drain_micros: u64,
+    /// Streamed pool families whose physical capacity grew, cumulative.
+    pub pool_growth_events: u64,
+    /// Active physical capacity those growths added, cumulative.
+    pub pool_growth_bytes: u64,
+    /// Cumulative CPU microseconds spent inside pool growth transactions;
+    /// part of `install_cpu_total_micros`.
+    pub pool_growth_cpu_micros: u64,
+    /// Current-frame streamed indirect compose work.
+    pub indirect_compose: ShComposePassDiagnostics,
+    /// Current-frame streamed static-direct (promotion) compose work.
+    pub static_direct_compose: ShComposePassDiagnostics,
+    /// Current-frame streamed animated-direct compose work.
+    pub animated_direct_compose: ShComposePassDiagnostics,
+    /// Current-frame CPU time spent planning all streamed compose passes.
+    pub compose_planning_cpu_micros: u64,
+}
 
 /// Cumulative CPU time the renderer spent installing ready clusters, measured
 /// once per drain that carried at least one ready cluster. A drain that grew

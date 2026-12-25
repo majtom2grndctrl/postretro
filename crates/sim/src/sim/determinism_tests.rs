@@ -626,6 +626,7 @@ impl SimHarness {
             dispatch_data.populate_level(
                 vec![NamedReaction {
                     name: "levelLoad".to_string(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Sequence(vec![
                         SequenceStep {
                             id: SequenceTarget::Entity(pre),
@@ -1187,6 +1188,7 @@ fn deterministic_trigger_primitive(
 ) -> NamedReaction {
     NamedReaction {
         name: "determinismTrigger".to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: primitive.to_string(),
             target: None,
@@ -1204,6 +1206,7 @@ fn deterministic_trigger_primitive(
 fn deterministic_trigger_activator_damage(amount: f32) -> NamedReaction {
     NamedReaction {
         name: "determinismTrigger".to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: "applyDamage".to_string(),
             target: Some("@activators".to_string()),
@@ -1559,6 +1562,7 @@ fn spawn_weapon(registry: &mut EntityRegistry) -> EntityId {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                glow: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,
@@ -2008,6 +2012,7 @@ fn driven_agent_mesh(current_state: &str) -> MeshComponent {
         scale_with_speed: true,
         playback_rate: None,
         clip_index: Some(clip_index),
+        glow: None,
     };
     let mut states = std::collections::HashMap::new();
     states.insert("idle".to_string(), state("idle", 0));
@@ -2777,6 +2782,7 @@ fn spawner_path_first_rate_pass_uses_derived_clip_calibration_before_index_resol
             scale_with_speed: true,
             playback_rate: None,
             clip_index: None,
+            glow: None,
         },
     );
     mesh_desc.default_state = Some("walk".to_string());
@@ -3084,6 +3090,7 @@ fn connected_client_own_pawn_shadow_folds_with_the_host_sent_backward_clip() {
         scale_with_speed: true,
         playback_rate: None,
         clip_index: Some(clip_index),
+        glow: None,
     };
     animation
         .states
@@ -3459,6 +3466,7 @@ pub(super) fn leg_probe_fixture(
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(0),
+            glow: None,
         },
     );
     let entity = registry.spawn(Transform {
@@ -3478,6 +3486,7 @@ pub(super) fn leg_probe_fixture(
                 attachments: Vec::new(),
                 pose_inputs: None,
                 body_frame: Default::default(),
+                glow: None,
             },
         )
         .expect("leg entity mesh should attach");
@@ -5091,6 +5100,7 @@ fn clip_timed_fire_ticks(ticks_per_frame: usize, time_scale: f64, ticks: usize) 
         scale_with_speed: true,
         playback_rate: None,
         clip_index: model.clips.iter().position(|loaded| loaded.name == clip),
+        glow: None,
     };
     let states = HashMap::from([
         ("idle".to_string(), state("idle", true)),

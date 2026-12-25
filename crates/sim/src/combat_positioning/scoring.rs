@@ -5,7 +5,9 @@
 use glam::Vec3;
 
 use super::{CombatCandidate, CombatQuery, path_length};
-use crate::collision::{CapsulePlacement, SKIN_DISTANCE, capsule_static_placement_center};
+use crate::collision::{
+    CapsulePlacement, MovingBody, SKIN_DISTANCE, capsule_static_placement_center,
+};
 use crate::nav::{
     NavGraph, NavScratch, NavStart, distance_xz, find_path_from_in, find_path_gated_in,
 };
@@ -156,7 +158,7 @@ pub(super) fn score_candidate_with(
     // Slot visibility is a positioning heuristic only. The following tick's
     // actual-position fire gate remains authoritative for damage. It casts
     // from this enemy's own eye, so it is never shared.
-    if !query.slot_sees_target(position + query.enemy_eye_offset) {
+    if !query.slot_can_fire(position + query.enemy_eye_offset) {
         return None;
     }
     let gate = query.mover_nav.gate;
@@ -297,7 +299,11 @@ fn grounded_candidate_position(
         region.floor_y_max + placement.rest_offset(),
         position.z,
     );
-    let grounded = capsule_static_placement_center(query.collision_world, probe, placement)?;
+    let grounded = capsule_static_placement_center(
+        query.collision_world.walls(MovingBody::Npc),
+        probe,
+        placement,
+    )?;
     (query.nav_graph.region_at(grounded) == Some(region_index)).then_some(grounded)
 }
 

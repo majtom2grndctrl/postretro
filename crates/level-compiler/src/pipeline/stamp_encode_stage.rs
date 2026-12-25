@@ -2,6 +2,7 @@
 //! forces and environment volumes, after the SDF and before the mip bake.
 //! See: context/lib/build_pipeline.md §Compiler pipeline
 
+use std::borrow::Cow;
 use std::time::Instant;
 
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
@@ -22,11 +23,13 @@ pub(super) struct VolumeSections {
 
 /// Stamp each face's animated block id onto its vertices, then encode the
 /// push forces and environment volumes. Geometry is final for every reader
-/// after this: the stamped state.
+/// after this: the stamped state. `see_through` flags the world brushes that
+/// hide no fluid face behind or inside them.
 pub(super) fn stamp_and_encode(
     geo_result: &mut geometry::GeometryResult,
     animated_face_blocks: Option<&Vec<Option<u32>>>,
     map_data: &map_data::MapData,
+    see_through: &[bool],
     timings: &mut Timings,
 ) -> VolumeSections {
     let started = Instant::now();
@@ -45,7 +48,7 @@ pub(super) fn stamp_and_encode(
         ..environment_volumes::encode_environment_volumes_section(
             &map_data.environment_volumes,
             map_data.initial_gravity,
-            &map_data.brush_volumes,
+            &solid_brushes(&map_data.brush_volumes, see_through),
             &mut geo_result.texture_names,
         )
     };
@@ -54,4 +57,22 @@ pub(super) fn stamp_and_encode(
         push_forces,
         environment_volumes,
     }
+}
+
+/// The brushes of `brushes` that `see_through` does not flag, borrowed whole
+/// when it flags none.
+fn solid_brushes<'a>(
+    brushes: &'a [map_data::BrushVolume],
+    see_through: &[bool],
+) -> Cow<'a, [map_data::BrushVolume]> {
+    if !see_through.contains(&true) {
+        return Cow::Borrowed(brushes);
+    }
+    let solid = brushes.iter().zip(see_through);
+    Cow::Owned(
+        solid
+            .filter(|&(_, &see_through)| !see_through)
+            .map(|(brush, _)| brush.clone())
+            .collect(),
+    )
 }

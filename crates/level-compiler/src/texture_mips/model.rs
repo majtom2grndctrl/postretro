@@ -42,6 +42,7 @@ pub fn bake_model_texture_served(
         height: input(4),
         smoothness: input(5),
         tint: input(6),
+        class: bundle.sources().class,
     };
     let name = base_color.display().to_string();
     require_bundle_dimensions(&name, &inputs)?;

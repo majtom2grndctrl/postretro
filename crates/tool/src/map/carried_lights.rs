@@ -1,6 +1,7 @@
 //! Which `kinematic_mover` each light rides, by the compiler's rule: the one
 //! its `carrier` names, else the one mover directly in its own group. Either
-//! is then found by name in the whole map, where a repeated name finds none.
+//! is then found by name through the compiler's own lookup, which takes the
+//! closest and finds none where several are as close.
 //! Its group is the compiler's, not the view's: TrenchBroom drops a group with
 //! no name, and the compiler drops one whose id a group or layer shares.
 //! `tests/map_carried_lights.rs` holds this against a compiled level.
@@ -10,13 +11,18 @@
 use std::collections::{HashMap, HashSet};
 
 use postretro_level_compiler::format::quake_map::light::{is_light_classname, translate_light};
+use postretro_level_compiler::name_scope::{
+    Group, GroupId, GroupTree, Lookup, NameTable, authored_group_name,
+};
 
 use super::document::{Document, Entity};
 use super::edit::ops::parse_vector;
 use super::view::View;
-use super::view::containers::{GROUP_CLASS, GROUP_KEY, ID_KEY};
+use super::view::containers::{GROUP_CLASS, GROUP_KEY, ID_KEY, LINK_KEY, TB_NAME_KEY, TYPE_KEY};
 
 const MOVER_CLASS: &str = "kinematic_mover";
+/// What `_tb_type` holds on a layer.
+const LAYER_TYPE: &str = "_tb_layer";
 
 /// The mover a light rides, by its entity's view index.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,7 +45,7 @@ pub(crate) enum Unbound {
     Several(Vec<usize>),
     /// No mover has the name its `carrier` gives.
     Missing(String),
-    /// Several movers have the name.
+    /// Several movers have the name, and none is closer than another.
     SameName(String, Vec<usize>),
 }
 
@@ -53,7 +59,8 @@ pub(crate) fn carried_lights(view: &View<'_>) -> Vec<(usize, Result<Ride, Unboun
                 && view.entities[entity].is_brush_entity()
         })
         .collect();
-    let mut by_name: HashMap<&str, Vec<usize>> = HashMap::new();
+    let scopes = Scopes::of(view.document);
+    let mut by_name = NameTable::default();
     let groups = marker_ids(view.document);
     let group = |entity: usize| {
         let id = view.entity(entity).property(GROUP_KEY)?.trim();
@@ -61,7 +68,8 @@ pub(crate) fn carried_lights(view: &View<'_>) -> Vec<(usize, Result<Ride, Unboun
     };
     let mut by_group: HashMap<&str, Vec<usize>> = HashMap::new();
     for &mover in &movers {
-        by_name.entry(name(mover)).or_default().push(mover);
+        let scope = scopes.around(view.entity(mover));
+        by_name.insert(&scopes.tree, name(mover), scope, mover);
         if let Some(group) = group(mover) {
             by_group.entry(group).or_default().push(mover);
         }
@@ -82,19 +90,65 @@ pub(crate) fn carried_lights(view: &View<'_>) -> Vec<(usize, Result<Ride, Unboun
                 movers => return Err(Unbound::Several(movers.to_vec())),
             }
         };
-        match by_name.get(wanted).map_or(&[][..], Vec::as_slice) {
-            [] => Err(Unbound::Missing(wanted.to_string())),
-            [mover] => Ok(Ride {
-                mover: *mover,
-                by_carrier,
-            }),
-            movers => Err(Unbound::SameName(wanted.to_string(), movers.to_vec())),
+        let scope = scopes.around(view.entity(light));
+        match by_name.closest(&scopes.tree, scope, wanted) {
+            Lookup::Missing => Err(Unbound::Missing(wanted.to_string())),
+            Lookup::Found(mover) => Ok(Ride { mover, by_carrier }),
+            Lookup::Ambiguous(movers) => Err(Unbound::SameName(wanted.to_string(), movers)),
         }
     };
     (0..view.entities.len())
         .filter(|&entity| is_light_classname(view.entity(entity).classname()))
         .map(|light| (light, ride(light)))
         .collect()
+}
+
+/// The map's groups as the compiler's name lookup walks them. A layer is none.
+struct Scopes<'d> {
+    tree: GroupTree,
+    by_id: HashMap<&'d str, GroupId>,
+}
+
+impl<'d> Scopes<'d> {
+    fn of(document: &'d Document) -> Self {
+        let ids = marker_ids(document);
+        let markers: Vec<(&str, &Entity)> = document
+            .entities
+            .iter()
+            .filter(|entity| entity.classname() == GROUP_CLASS)
+            .filter(|entity| {
+                entity
+                    .property(TYPE_KEY)
+                    .is_none_or(|kind| kind.trim() != LAYER_TYPE)
+            })
+            .filter_map(|entity| Some((entity.property(ID_KEY)?.trim(), entity)))
+            .filter(|(id, _)| ids.contains(id))
+            .collect();
+        let numbered = markers.iter().enumerate();
+        let by_id: HashMap<&str, GroupId> =
+            numbered.map(|(at, (id, _))| (*id, GroupId(at))).collect();
+        let groups = markers.iter().map(|(id, marker)| Group {
+            label: (*id).to_string(),
+            name: marker.property(TB_NAME_KEY).and_then(authored_group_name),
+            link_id: marker
+                .property(LINK_KEY)
+                .map(str::trim)
+                .filter(|link| !link.is_empty())
+                .map(str::to_string),
+            parent: stated(&by_id, marker),
+        });
+        let tree = GroupTree::new(groups.collect());
+        Self { tree, by_id }
+    }
+
+    /// The innermost group that holds `entity`.
+    fn around(&self, entity: &Entity) -> Option<GroupId> {
+        stated(&self.by_id, entity)
+    }
+}
+
+fn stated(by_id: &HashMap<&str, GroupId>, entity: &Entity) -> Option<GroupId> {
+    by_id.get(entity.property(GROUP_KEY)?.trim()).copied()
 }
 
 /// The ids that lead a member to a group in the compiler: those one marker

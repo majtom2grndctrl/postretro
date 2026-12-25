@@ -29,7 +29,7 @@ declare module "postretro/ui" {
   export type ThemeColorValue = readonly [number, number, number, number];
   const themeTokenBrand: unique symbol;
   /** Runtime-authenticated SDK token record. Widget factories unwrap only records produced by `getDesignTokens(theme)`, not hand-built lookalikes. */
-  export type ThemeToken<Category extends "color" | "font" | "fontWeight" | "spacing"> = Readonly<{
+  export type ThemeToken<Category extends "color" | "font" | "fontWeight" | "spacing" | "textShadow"> = Readonly<{
     __postretroToken: Category;
     token: string;
     readonly [themeTokenBrand]: Category;
@@ -38,7 +38,23 @@ declare module "postretro/ui" {
   export type FontToken = ThemeToken<"font">;
   export type FontWeightToken = ThemeToken<"fontWeight">;
   export type SpacingToken = ThemeToken<"spacing">;
+  export type TextShadowToken = ThemeToken<"textShadow">;
   export type ThemeTokenTree<Leaf> = { readonly [key: string]: Leaf | ThemeTokenTree<Leaf> };
+  /** A theme's text shadow: a crisp outline, a blurred shadow, or both. Lengths are logical px. */
+  export type ThemeTextShadow = {
+    /** Tints the outline and the blurred shadow. Linear RGBA. */
+    readonly color: ThemeColorValue;
+    /** Width of the crisp outline, 0 to 8. Omitted means 0. */
+    readonly outline?: number;
+    /** Radius of the blurred shadow, 0 to 32, as in CSS. Omitted means 0. */
+    readonly blur?: number;
+    /** Moves the blurred shadow by `[x, y]`, each -32 to 32. The outline stays put. */
+    readonly offset?: readonly [number, number];
+    /** Multiplies the blurred shadow's darkness, 0 to 4. Omitted means 1. */
+    readonly strength?: number;
+  };
+  /** Nested text shadows. An object with a `color` is a shadow and one without is a group, so no token or group may be named `color`. A shadow's field names are checked when `defineTheme` builds the theme, not by this type. */
+  export type ThemeTextShadowTree = { readonly [key: string]: ThemeTextShadow | ThemeTextShadowTree } & { readonly color?: never };
   /** Nested singular token groups accepted by `defineTheme`. */
   export type ThemeDefinition = {
     readonly color?: ThemeTokenTree<ThemeColorValue>;
@@ -46,9 +62,12 @@ declare module "postretro/ui" {
     /** Font weight tokens: whole numbers from 1 to 1000. `regular` (engine default 400) draws all text that names no weight; `strong` (700) is the shared name for emphasis. */
     readonly fontWeight?: ThemeTokenTree<number>;
     readonly spacing?: ThemeTokenTree<number>;
+    /** Text shadow tokens. `default` is the shadow of text with no filled container above it; a theme that omits it keeps the engine's (black at 0.9, `outline` 1, `blur` 4, `strength` 1.6). No token may be named `none`. */
+    readonly textShadow?: ThemeTextShadowTree & { readonly none?: ThemeTextShadowTree };
     readonly colors?: never;
     readonly fonts?: never;
     readonly fontWeights?: never;
+    readonly textShadows?: never;
     readonly tokens?: never;
   };
   export type JoinThemePath<Prefix extends string, Key extends string> = Prefix extends "" ? Key : `${Prefix}.${Key}`;
@@ -69,6 +88,7 @@ declare module "postretro/ui" {
     readonly font: DesignTokenGroup<T["font"], string, FontToken>;
     readonly fontWeight: DesignTokenGroup<T["fontWeight"], number, FontWeightToken>;
     readonly spacing: DesignTokenGroup<T["spacing"], number, SpacingToken>;
+    readonly textShadow: DesignTokenGroup<T["textShadow"], ThemeTextShadow, TextShadowToken>;
   };
   const definedThemeBrand: unique symbol;
   /** Manifest-compatible flat theme maps returned from `defineTheme`. */
@@ -78,6 +98,8 @@ declare module "postretro/ui" {
     /** Present only when the theme declares a `fontWeight` group. */
     readonly fontWeights?: FlatTokenMap<T["fontWeight"], number, number>;
     readonly spacing: FlatTokenMap<T["spacing"], number, number>;
+    /** Present only when the theme declares a `textShadow` group. */
+    readonly textShadows?: FlatTokenMap<T["textShadow"], ThemeTextShadow, ThemeTextShadow>;
     readonly [definedThemeBrand]: T;
   };
   export function defineTheme<const T extends ThemeDefinition>(theme: T): DefinedTheme<T>;
@@ -85,6 +107,10 @@ declare module "postretro/ui" {
 
   export type LocalizedText = string;
   export type WidgetColor = [number, number, number, number] | ColorToken;
+  /** A widget's own text shadow. The fields are those of `ThemeTextShadow`, and `color` also takes a color token, so a `ThemeTextShadow` fits here too. */
+  export type TextShadow = { readonly color: ThemeColorValue | ColorToken; readonly outline?: number; readonly blur?: number; readonly offset?: readonly [number, number]; readonly strength?: number };
+  /** The shadow of a widget's text: a `textShadow` token from `getDesignTokens(theme)`, a shadow object, or `"none"`. Prefer a token: a theme cannot restyle an object. Omitted, text with no filled container above it draws the theme's `default` shadow, and text on a fill draws none. */
+  export type TextShadowProp = TextShadowToken | TextShadow | "none";
   export type WidgetSpacing = number | SpacingToken;
   export type WidgetAlign = "start" | "center" | "end" | "stretch";
   export type WidgetEasing = "linear" | "easeIn" | "easeOut" | "easeInOut";
@@ -198,6 +224,7 @@ declare module "postretro/ui" {
     fontWeight?: FontWeightToken | number;
     /** Upright (`"normal"`, the default) or italic. A family with no italic file draws its upright file slanted. */
     fontStyle?: "normal" | "italic";
+    textShadow?: TextShadowProp;
     bind?: TextBindProp;
     styleRanges?: StyleRangesProp;
     id?: string;
@@ -220,20 +247,20 @@ declare module "postretro/ui" {
   export type SpacerProps = { flexGrow?: number; id?: string; visibleWhen?: Predicate; role?: WidgetRole };
   /** Build a spacer widget descriptor. */
   export function Spacer(props?: SpacerProps): WidgetDescriptor;
-  /** Props for `Glyph`. `command` is a command ID. */
-  export type GlyphProps = { command: CommandId; id?: string; visibleWhen?: Predicate };
+  /** Props for `Glyph`. `command` is a command ID. `textShadow` applies when the glyph draws as a text label, not as art. */
+  export type GlyphProps = { command: CommandId; id?: string; visibleWhen?: Predicate; textShadow?: TextShadowProp };
   /** The glyph for a command on the player's current device: the mod's art for the input bound to it, else that input's label, else nothing when it is unbound there or irrelevant. Follows rebinding and the confirm/cancel swap. */
   export function Glyph(props: GlyphProps): WidgetDescriptor;
   /** One `Button.valueText` case: `text` shows while every predicate in `when` holds. An absent or empty `when` always holds. */
   export type ValueTextCase = { when?: Predicate[]; text: LocalizedText };
   /** Props for `Button`. `id` is required for focus/activation. `onPress` accepts a `defineReaction` handle, bare reaction name, or reserved `ui.*` action. Exactly one of `label` or `labelledBy` is required. `valueText` makes the visible text follow state: the first case whose predicates all hold, else `label`. */
-  export type ButtonProps = { id: string; onPress: ReactionHandleRef | string; repeatOnHold?: RepeatPolicyProp; focusNeighbors?: FocusNeighborsProp; selected?: Predicate; checked?: Predicate; bind?: Predicate; styleRanges?: StyleRangesProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole; valueText?: ValueTextCase[] } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
+  export type ButtonProps = { id: string; onPress: ReactionHandleRef | string; repeatOnHold?: RepeatPolicyProp; focusNeighbors?: FocusNeighborsProp; selected?: Predicate; checked?: Predicate; bind?: Predicate; styleRanges?: StyleRangesProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole; valueText?: ValueTextCase[]; textShadow?: TextShadowProp } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
   /** Build an interactive button descriptor. Pure; activation is resolved by the app at runtime. */
   export function Button(props: ButtonProps): WidgetDescriptor;
-  /** Props for `Slider`. `bind` must be writable numeric state/local cell. `min`, `max`, and `step` are finite numbers; navigation clamps writes into `[min, max]`. Exactly one of `label` or `labelledBy` is required. */
   export type SliderValueDisplay = { min: number; max: number; suffix?: string; decimalPlaces?: number };
-  export type SliderProps = { id: string; bind: SliderBindProp; min: number; max: number; step: number; valueDisplay?: SliderValueDisplay; capturesNav?: string[]; focusNeighbors?: FocusNeighborsProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
-  /** Build an interactive slider descriptor. */
+  /** Props for `Slider`. `bind` is writable numeric state, or a local cell to display. `min`, `max`, and `step` are finite numbers. Exactly one of `label` or `labelledBy` is required. `textShadow` covers the label and the value text. */
+  export type SliderProps = { id: string; bind: SliderBindProp; min: number; max: number; step: number; valueDisplay?: SliderValueDisplay; capturesNav?: string[]; focusNeighbors?: FocusNeighborsProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole; textShadow?: TextShadowProp } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
+  /** Build an interactive slider descriptor. Pressing or dragging the track with the left mouse button sets the value; list nav wires in `capturesNav` so keyboard and gamepad can step it too. Values land on `min` plus whole steps, or on `max`. A slider bound to a local cell displays it, but input cannot change it. */
   export function Slider(props: SliderProps): WidgetDescriptor;
   /** Linear retained-UI exit fade for a `Bar` with `visibleWhen`. */
   export type BarExitFade = { durationMs: number };

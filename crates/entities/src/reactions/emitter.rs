@@ -81,6 +81,14 @@ pub struct WeaponEmission {
     pub weapon: Option<String>,
 }
 
+impl WeaponEmission {
+    /// Whether this is a shot leaving the weapon: one for each, however many
+    /// pellets it throws. A dry pull, a reload and an impact are not.
+    pub fn is_shot(&self) -> bool {
+        self.address == "activate"
+    }
+}
+
 /// An enemy event on the enemy. `address` is absent for an entered activity
 /// that authors no `on_enter`: it still has an emission, because its sound
 /// plays on entry regardless.

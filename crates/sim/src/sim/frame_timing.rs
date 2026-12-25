@@ -267,11 +267,10 @@ impl FrameTiming {
     }
 
     /// Drop accumulated time and restart the wall clock at `now`, so the next
-    /// frame ticks only for the time since `now`. A held level calls it at the
-    /// end of its last held frame. Each held frame already ran `begin_frame`
-    /// and drained whole ticks, so no catch-up builds over the hold; the rearm
-    /// drops that frame's leftover fraction and its own duration, so the
-    /// reveal frame ticks only for its own interval, usually not at all.
+    /// frame ticks only for the time since `now`. A level's commit calls it
+    /// once its stages ran: a frame begun again at that `now` ticks nothing and
+    /// presents both endpoints as they stand, and the frame after it owes
+    /// neither the load nor the commit.
     pub fn rearm(&mut self, now: Instant) {
         self.accumulator = Duration::ZERO;
         self.last_frame = now;

@@ -226,7 +226,8 @@ pub enum RestartResult {
 /// `entered_at` is set pending (`None`) so the resolve pass refills it from the
 /// frame's post-advance clock (clip-local time `anim_time - entered_at` then
 /// restarts at 0), and every fade bookkeeping field is cleared so no stale
-/// `previous_state` blends a ghost of the prior playthrough.
+/// `previous_state` blends a ghost of the prior playthrough. The state's `glow`
+/// runs on the same stamp, so it restarts too.
 ///
 /// No-ops (returns without writing) when the entity is not animated, `target` is
 /// unusable, or the entity is not currently in `target` — restarting a clip the
@@ -403,6 +404,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: Some(2),
+                glow: None,
             },
         );
         reg.set_component(
@@ -416,6 +418,7 @@ mod tests {
                 attachments: Vec::new(),
                 pose_inputs: None,
                 body_frame: Default::default(),
+                glow: None,
             },
         )
         .unwrap();
@@ -509,6 +512,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: None,
+                glow: None,
             },
         );
         states.insert("attack".into(), usable_state("attack_clip", false, 1));
@@ -523,6 +527,7 @@ mod tests {
                 attachments: Vec::new(),
                 pose_inputs: None,
                 body_frame: Default::default(),
+                glow: None,
             },
         )
         .unwrap();
@@ -580,6 +585,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: None,
+                glow: None,
             },
         );
         reg.set_component(
@@ -593,6 +599,7 @@ mod tests {
                 attachments: Vec::new(),
                 pose_inputs: None,
                 body_frame: Default::default(),
+                glow: None,
             },
         )
         .unwrap();
@@ -794,6 +801,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: None,
+                glow: None,
             },
         );
         reg.set_component(
@@ -807,6 +815,7 @@ mod tests {
                 attachments: Vec::new(),
                 pose_inputs: None,
                 body_frame: Default::default(),
+                glow: None,
             },
         )
         .unwrap();

@@ -145,7 +145,7 @@ fn unbound(after: &Index<'_>, why: &Unbound, its: &str) -> String {
         }
         Unbound::SameName(name, movers) => {
             let named = format!(
-                "{} are all named `{name}`, and a repeated name carries nothing",
+                "{} are all named `{name}` and equally close, and then none carries",
                 list(after, movers)
             );
             match linked_copy(&after.view, movers) {

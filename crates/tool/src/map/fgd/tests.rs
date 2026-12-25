@@ -135,6 +135,17 @@ fn engine_fgd_choices_strip_quotes_from_values() {
     assert_eq!(shadow.default.as_deref(), Some("static_light_map"));
 }
 
+// The values the compiler reads; any other fails the build, so the editor must
+// offer these and a blank for both.
+#[test]
+fn engine_fgd_blocking_volume_offers_each_kind_and_a_blank_default() {
+    let blocks = engine_key("blocking_volume", "blocks");
+    assert_eq!(blocks.choices, ["", "players", "npcs"]);
+    assert_eq!(blocks.default, None);
+    assert_eq!(check_value(blocks, ""), ValueCheck::Fine);
+    assert!(matches!(check_value(blocks, "player"), ValueCheck::Warn(_)));
+}
+
 #[test]
 fn engine_fgd_class_reaches_label_only_through_map_label_base() {
     assert_eq!(engine_key("map_note", "label").ty, KeyType::String);

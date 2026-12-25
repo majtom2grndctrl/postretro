@@ -325,6 +325,7 @@ impl ShResidencyController {
             self.release_permit()?;
             self.states[cluster_id as usize].clear_ready_flags();
             self.set_state(cluster_id, ClusterResidencyState::Absent);
+            self.parked.retain(|&parked| parked != cluster_id);
         }
         Ok(())
     }

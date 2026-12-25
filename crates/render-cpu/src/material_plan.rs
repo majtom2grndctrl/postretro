@@ -46,11 +46,11 @@ pub fn build_material_uniform(
     bytes
 }
 
-/// Everything needed to rebuild ONE material's uniform bytes in either Surface
-/// Depth state, with no GPU access.
+/// Everything needed to rebuild ONE material's uniform bytes at any Surface
+/// Depth setting, with no GPU access.
 ///
 /// The renderer retains this beside each material's uniform buffer so the
-/// player-facing Surface Depth switch can be applied live by rewriting the
+/// player's Surface Depth switch can be applied live by rewriting the
 /// buffer — `queue.write_buffer`, not a bind-group rebuild
 /// (`resource_management.md` §8.2: handles are stable, nothing allocates during
 /// gameplay) and not a new group-0 uniform field (that struct is exactly 128
@@ -63,12 +63,9 @@ pub fn build_material_uniform(
 pub struct MaterialUniformPlan {
     pub shininess: f32,
     pub emissive_strength: f32,
-    /// Model-only flag in the first unused Surface Depth word. Always false
-    /// on world materials, where the relief band owns this word.
-    pub model_emissive_flicker: bool,
-    /// The material prefix's own tuning, BEFORE the player's switch is applied.
-    /// Storing the unswitched value is what lets a rewrite turn the effect back
-    /// on as well as off: `Off` is not a one-way door.
+    /// The material prefix's own tuning, BEFORE the player's level is
+    /// applied. Storing the authored value is what lets a rewrite turn the
+    /// effect back on as well as off, and keeps range changes from compounding.
     pub surface_depth: postretro_render_data::material::SurfaceDepth,
     /// The bound specular slot is a surface map: two-channel `Rg8Unorm` or
     /// four-channel `Rgba8Unorm`, either carrying stored height in G.
@@ -83,6 +80,10 @@ pub struct MaterialUniformPlan {
     /// build picks the base mip's band and quantizes it, where the level count
     /// is.
     pub surface_relief: crate::surface_depth::SurfaceReliefLevels,
+    /// The slots' holes, measured at load by
+    /// [`crate::surface_depth::CutoutHoles::measure`]. Set only for a cutout:
+    /// other textures keep low alpha that cuts nothing.
+    pub cutout_holes: crate::surface_depth::CutoutHoles,
 }
 
 impl MaterialUniformPlan {
@@ -99,29 +100,30 @@ impl MaterialUniformPlan {
         Self {
             shininess: material.shininess(),
             emissive_strength,
-            model_emissive_flicker: false,
             surface_depth: material.surface_depth(),
             specular_is_surface_map,
             specular_mip_count,
             requested_base_mip: crate::surface_depth::SURFACE_DEPTH_RESIDENT_BASE_MIP,
             surface_relief,
+            cutout_holes: crate::surface_depth::CutoutHoles::NONE,
         }
     }
 
-    /// The Surface Depth fields this material uploads at `quality`: what
+    /// The Surface Depth fields this material uploads at `tier`: what
     /// [`Self::uniform_bytes`] packs, for a caller that reports them.
     pub fn surface_depth_uniform(
         self,
-        quality: crate::surface_depth::SurfaceDepthQuality,
+        tier: impl Into<crate::surface_depth::SurfaceDepthTier>,
     ) -> crate::surface_depth::SurfaceDepthUniform {
         crate::surface_depth::SurfaceDepthUniform::resolve(
             self.surface_depth,
-            quality,
+            tier,
             self.specular_is_surface_map,
             self.specular_mip_count,
             self.requested_base_mip,
             self.surface_relief,
         )
+        .with_cutout(self.cutout_holes)
     }
 
     /// Whether the shader can march this material at any switch state: its
@@ -135,24 +137,19 @@ impl MaterialUniformPlan {
         crate::surface_depth::surface_depth_has_map(on.march_word(), on.depth.depth_meters)
     }
 
-    /// The exact 32 bytes this material uploads at `quality`.
+    /// The exact 32 bytes this material uploads at `tier`.
     ///
-    /// Deterministic and total: the same plan and state always produce the same
+    /// Deterministic and total: the same plan and tier always produce the same
     /// bytes, so a live rewrite and a fresh level install agree byte for byte.
     pub fn uniform_bytes(
         self,
-        quality: crate::surface_depth::SurfaceDepthQuality,
+        tier: impl Into<crate::surface_depth::SurfaceDepthTier>,
     ) -> [u8; MATERIAL_UNIFORM_SIZE] {
-        let mut bytes = build_material_uniform(
+        build_material_uniform(
             self.shininess,
             self.emissive_strength,
-            self.surface_depth_uniform(quality),
-        );
-        if self.model_emissive_flicker {
-            debug_assert!(!self.specular_is_surface_map);
-            bytes[8..12].copy_from_slice(&1u32.to_le_bytes());
-        }
-        bytes
+            self.surface_depth_uniform(tier),
+        )
     }
 }
 
@@ -160,10 +157,10 @@ impl MaterialUniformPlan {
 mod material_uniform_tests {
     use super::*;
     use crate::surface_depth::{
-        SURFACE_DEPTH_HAS_DEPTH_BIT, SurfaceDepthQuality, SurfaceDepthUniform, SurfaceRelief,
-        SurfaceReliefLevels, surface_height_quantize,
+        SURFACE_DEPTH_HAS_DEPTH_BIT, SurfaceDepthQuality, SurfaceDepthTier, SurfaceDepthUniform,
+        SurfaceRelief, SurfaceReliefLevels, surface_depth_distance_fade, surface_height_quantize,
     };
-    use postretro_render_data::material::{Material, SurfaceDepth};
+    use postretro_render_data::material::{Material, SurfaceDepth, TextureMaterial};
 
     fn f32_at(bytes: &[u8; MATERIAL_UNIFORM_SIZE], offset: usize) -> f32 {
         f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
@@ -290,7 +287,7 @@ mod material_uniform_tests {
         assert_eq!(plan.uniform_bytes(SurfaceDepthQuality::On), on);
     }
 
-    // -- Player on/off switch: the bytes a live rewrite uploads --
+    // -- Off and On: the bytes a live rewrite uploads --
 
     /// A carving material with a real surface map: the plan the renderer keeps
     /// for a `.prm` whose specular slot baked to `Rg8Unorm`.
@@ -425,6 +422,114 @@ mod material_uniform_tests {
         assert_eq!(plan.uniform_bytes(SurfaceDepthQuality::On), on);
     }
 
+    // -- The player levels' range: the bytes a live rewrite uploads --
+
+    fn at_range(quality: SurfaceDepthQuality, range: f32) -> SurfaceDepthTier {
+        SurfaceDepthTier { quality, range }
+    }
+
+    #[test]
+    fn a_range_of_one_uploads_the_authored_bytes() {
+        let bytes = carving_plan().uniform_bytes(at_range(SurfaceDepthQuality::On, 1.0));
+        assert_eq!(bytes, carving_plan().uniform_bytes(SurfaceDepthQuality::On));
+        let authored = Material::Concrete.surface_depth();
+        assert_eq!(bytes[20..24], authored.fade_distance_meters.to_le_bytes());
+    }
+
+    #[test]
+    fn range_moves_only_the_fade_distance() {
+        let plan = carving_plan();
+        let authored = plan.uniform_bytes(SurfaceDepthQuality::On);
+        let fade = Material::Concrete.surface_depth().fade_distance_meters;
+        for range in [0.25, 2.0, 4.0] {
+            let bytes = plan.uniform_bytes(at_range(SurfaceDepthQuality::On, range));
+            assert_eq!(f32_at(&bytes, 20), fade * range, "range {range}");
+            assert_eq!(bytes[..20], authored[..20], "range {range}");
+            assert_eq!(bytes[24..], authored[24..], "range {range}");
+        }
+    }
+
+    // Every level leaves a cutout whole at any distance a view reaches, and the
+    // fade stays a number: the shader divides by a fraction of the uploaded
+    // distance.
+    #[test]
+    fn no_range_brings_a_cutout_texture_into_its_distance_fade() {
+        let plan = MaterialUniformPlan {
+            surface_depth: TextureMaterial {
+                material: Material::Grate,
+                cutout: true,
+                ..TextureMaterial::DEFAULT
+            }
+            .surface_depth(),
+            ..MaterialUniformPlan::new(Material::Grate, 0.0, true, 11, STONES)
+        };
+        for range in [0.25, 1.0, 10.0] {
+            let bytes = plan.uniform_bytes(at_range(SurfaceDepthQuality::On, range));
+            for distance in [0.0, 100.0, 10_000.0] {
+                assert_eq!(
+                    surface_depth_distance_fade(distance, f32_at(&bytes, 20)),
+                    1.0,
+                    "range {range}, {distance} m"
+                );
+            }
+        }
+    }
+
+    /// A plan's holes are in its word, and in nothing else: not at Off, and not
+    /// in whether it marches, which picks its pipeline.
+    #[test]
+    fn cutout_holes_reach_the_word_at_on_alone() {
+        use crate::surface_depth::{CutoutHoles, unpack_surface_depth_march};
+        let open = MaterialUniformPlan::new(Material::Grate, 0.0, true, 11, STONES);
+        let plan = MaterialUniformPlan {
+            cutout_holes: CutoutHoles {
+                extent: [5, 5],
+                bar_floor: 1.0 / 3.0,
+                hole_floor: -1.0,
+                coverage: 0.6,
+            },
+            ..open
+        };
+        assert!(plan.can_march() && open.can_march());
+        let on = plan.uniform_bytes(SurfaceDepthQuality::On);
+        let word = u32::from_le_bytes(on[28..32].try_into().unwrap());
+        assert_eq!(
+            unpack_surface_depth_march(word).cutout.reach_half_texels,
+            [8, 8]
+        );
+        // The word is all the holes reach.
+        assert_eq!(on[..28], open.uniform_bytes(SurfaceDepthQuality::On)[..28]);
+        assert_eq!(
+            plan.uniform_bytes(SurfaceDepthQuality::Off),
+            open.uniform_bytes(SurfaceDepthQuality::Off)
+        );
+        // No surface map: no wall to close a hole with.
+        let unmapped = MaterialUniformPlan {
+            specular_is_surface_map: false,
+            ..plan
+        };
+        assert!(!unmapped.can_march());
+        assert_eq!(
+            unmapped
+                .surface_depth_uniform(SurfaceDepthQuality::On)
+                .march_word(),
+            0
+        );
+    }
+
+    #[test]
+    fn off_ignores_the_range() {
+        let plan = carving_plan();
+        let off = plan.uniform_bytes(SurfaceDepthQuality::Off);
+        for range in [0.25, 4.0] {
+            assert_eq!(
+                plan.uniform_bytes(at_range(SurfaceDepthQuality::Off, range)),
+                off,
+                "range {range}"
+            );
+        }
+    }
+
     /// The renderer's load log reports `surface_depth_uniform`, so it must be
     /// exactly what the bytes pack — including FLAT for a flat prefix whose
     /// slot still carries a surface map.
@@ -479,7 +584,7 @@ mod material_uniform_tests {
 /// Every skinned model material's uniform plan: `Material::Default`'s
 /// shininess (the fallback exponent where a texel has no `_p` smoothness),
 /// the submesh's baked glow strength, and no surface map. Models never march,
-/// so the bytes pack flat at every Surface Depth tier.
+/// so the bytes pack flat in every Surface Depth state.
 pub fn model_material_uniform_plan(emissive_strength: f32) -> MaterialUniformPlan {
     MaterialUniformPlan::new(
         postretro_render_data::material::Material::Default,
@@ -493,6 +598,8 @@ pub fn model_material_uniform_plan(emissive_strength: f32) -> MaterialUniformPla
 /// Whether the Surface Depth tier changes any byte a model material uploads.
 /// Derived from the model uniform plan itself, so a plan that starts reading
 /// a surface map flips it, and the model cache key starts carrying the tier.
+/// Off against on answers for the range too: only a plan that marches at On
+/// uploads a fade distance.
 pub fn model_materials_shape_surface_depth() -> bool {
     let plan = model_material_uniform_plan(1.0);
     let off = plan.uniform_bytes(crate::surface_depth::SurfaceDepthQuality::Off);
@@ -509,26 +616,17 @@ pub struct SubmeshDraw {
 }
 
 /// One distinct model material: the texture bundle it binds (an index into
-/// [`SubmeshMaterialPlan::distinct_keys`]) and its glow settings.
+/// [`SubmeshMaterialPlan::distinct_keys`]) and its glow strength.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SubmeshMaterial {
     pub texture: usize,
     pub emissive_strength: f32,
-    pub emissive_flicker: bool,
 }
 
-impl SubmeshMaterial {
-    pub fn uniform_plan(self) -> MaterialUniformPlan {
-        MaterialUniformPlan {
-            model_emissive_flicker: self.emissive_flicker,
-            ..model_material_uniform_plan(self.emissive_strength)
-        }
-    }
-}
-
-/// One texture upload per bundle, one bind group per combination of
-/// bundle, strength and flicker. Submeshes can share an atlas without
-/// sharing glow settings.
+/// A skinned model's materials. A material's identity is its (bundle key,
+/// glow strength) pair: one texture upload per distinct key, one bind group
+/// per distinct pair, so two submeshes sharing a bundle at different
+/// strengths share the textures and keep their own glow.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SubmeshMaterialPlan {
     pub distinct_keys: Vec<String>,
@@ -550,19 +648,18 @@ pub fn plan_submesh_materials(
                 distinct_keys.len() - 1
             }
         };
-        // Two strengths that upload different bytes are different materials.
+        // Bitwise on the strength: the pair keys a bind group, and two
+        // strengths that upload different bytes are different materials.
         let strength_bits = sub.emissive_strength.to_bits();
-        let material = match materials.iter().position(|m| {
-            m.texture == texture
-                && m.emissive_strength.to_bits() == strength_bits
-                && m.emissive_flicker == sub.emissive_flicker
-        }) {
+        let material = match materials
+            .iter()
+            .position(|m| m.texture == texture && m.emissive_strength.to_bits() == strength_bits)
+        {
             Some(idx) => idx,
             None => {
                 materials.push(SubmeshMaterial {
                     texture,
                     emissive_strength: sub.emissive_strength,
-                    emissive_flicker: sub.emissive_flicker,
                 });
                 materials.len() - 1
             }
@@ -627,27 +724,12 @@ mod tests {
         Submesh {
             material_key: key.to_string(),
             emissive_strength,
-            emissive_flicker: false,
             indices: start..end,
         }
     }
 
-    #[test]
-    fn a_flickering_material_shares_the_texture_but_not_the_static_uniform() {
-        use crate::surface_depth::SurfaceDepthQuality;
-        let steady = glowing("atlas", 8.0, 0, 3);
-        let mut flame = glowing("atlas", 8.0, 3, 6);
-        flame.emissive_flicker = true;
-        let plan = plan_submesh_materials(&[steady, flame]);
-        assert_eq!(plan.distinct_keys.len(), 1);
-        assert_eq!(plan.materials.len(), 2);
-        for quality in SurfaceDepthQuality::ALL {
-            let bytes = |i: usize| plan.materials[i].uniform_plan().uniform_bytes(quality);
-            assert_eq!(&bytes(0)[8..12], &0u32.to_le_bytes());
-            assert_eq!(&bytes(1)[8..12], &1u32.to_le_bytes());
-        }
-    }
-
+    // A material is its (bundle key, glow strength) pair: one texture per
+    // key, one material per pair, each draw on its own pair.
     #[test]
     fn a_shared_bundle_at_two_strengths_is_two_materials_over_one_texture() {
         let gun = "a".repeat(64);
@@ -666,18 +748,15 @@ mod tests {
             vec![
                 SubmeshMaterial {
                     texture: 0,
-                    emissive_strength: 0.0,
-                    emissive_flicker: false,
+                    emissive_strength: 0.0
                 },
                 SubmeshMaterial {
                     texture: 0,
-                    emissive_strength: 4.0,
-                    emissive_flicker: false,
+                    emissive_strength: 4.0
                 },
                 SubmeshMaterial {
                     texture: 1,
-                    emissive_strength: 4.0,
-                    emissive_flicker: false,
+                    emissive_strength: 4.0
                 },
             ]
         );

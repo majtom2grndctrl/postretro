@@ -5,14 +5,17 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread::{JoinHandle, ThreadId};
+use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 use postretro_level_loader::PrlLoadError;
 
 use super::*;
+use crate::streaming::drain_budget::DrainClass;
+use crate::streaming::load::{LoadRank, StreamLoad};
 use crate::streaming::read_gate_test_fixture::ReadGate;
-use crate::streaming::request::{ReadIdentity, ReadRanges};
+use crate::streaming::read_route::{ReadOutcome, ReadRecord};
+use crate::streaming::request::{ReadIdentity, ReadRanges, StreamResource};
 use crate::streaming::schedule::COALESCE_MAX_GAP_BYTES;
 use crate::streaming::target_set::TargetSet;
 
@@ -150,11 +153,12 @@ impl ReadRoute for TestRoute {
     }
 }
 
-/// One issuer serving both resources. Dropping it releases every held read
-/// and joins the thread, so a failed assertion cannot hang the suite.
+/// One issuer serving both resources of one load. Dropping it releases every
+/// held read and joins the threads, so a failed assertion cannot hang the
+/// suite.
 struct Harness {
     issuer: Option<ReadIssuer>,
-    handle: Option<JoinHandle<()>>,
+    routes: BTreeMap<StreamResource, ReadRouteHandle>,
     log: Arc<Log>,
     targets: BTreeMap<StreamResource, Arc<TargetSet>>,
 }
@@ -163,33 +167,33 @@ impl Harness {
     fn new() -> Self {
         let log = Arc::new(Log::default());
         let mut targets = BTreeMap::new();
-        let mut routes = ReadRoutes::default();
+        let mut routes = BTreeMap::new();
+        let issuer = ReadIssuer::spawn().unwrap();
+        let load = StreamLoad::new(LoadRank::Running, None);
         for resource in [StreamResource::Sh, StreamResource::LightmapBlock] {
             // Every key targeted with no live class: requests keep the
             // class they were submitted at until a test sets one.
             let bitset = Arc::new(TargetSet::new(KEY_COUNT));
             bitset.publish_keys(&(0..KEY_COUNT).collect());
-            routes = routes.with(
+            let route = TestRoute {
                 resource,
-                Box::new(TestRoute {
-                    resource,
-                    targets: Arc::clone(&bitset),
-                    log: Arc::clone(&log),
-                }),
-            );
+                targets: Arc::clone(&bitset),
+                log: Arc::clone(&log),
+            };
+            let key = RouteKey::new(&load, resource);
+            routes.insert(resource, issuer.register(key, Box::new(route), 64));
             targets.insert(resource, bitset);
         }
-        let (issuer, handle) = ReadIssuer::spawn(routes, 64).unwrap();
         Self {
             issuer: Some(issuer),
-            handle: Some(handle),
+            routes,
             log,
             targets,
         }
     }
 
     fn submit(&self, request: ReadRequest) {
-        self.issuer.as_ref().unwrap().submit(request).unwrap();
+        self.routes[&request.resource].submit(request).unwrap();
     }
 
     fn untarget(&self, resource: StreamResource, key: u32) {
@@ -219,9 +223,6 @@ impl Drop for Harness {
     fn drop(&mut self) {
         self.log.release_all();
         drop(self.issuer.take());
-        if let Some(handle) = self.handle.take() {
-            handle.join().unwrap();
-        }
     }
 }
 
@@ -438,50 +439,87 @@ fn a_pending_request_follows_its_keys_live_class_without_a_submission() {
     assert_eq!(harness.log.deliveries().len(), 4, "each completes once");
 }
 
-// Regression: cancel only set a flag, so an idle issuer blocked in its queue
-// kept running while any clone of its handle was alive, and shutdown
-// depended on the order handles were dropped.
+// Session teardown joins the issuer while sessions may still hold routes.
 #[test]
-fn cancel_stops_an_idle_issuer_while_another_handle_is_alive() {
+fn dropping_an_idle_issuer_stops_it_while_route_handles_are_alive() {
     let mut harness = Harness::new();
-    let issuer = harness.issuer.take().unwrap();
-    let other = issuer.clone();
-    issuer.cancel();
-    drop(issuer);
-
-    let handle = harness.handle.take().unwrap();
-    harness
-        .log
-        .wait_until("the cancelled issuer thread", |_| handle.is_finished());
-    handle.join().unwrap();
+    drop(harness.issuer.take());
     assert!(
-        other.submit(sh(0, M, 1)).is_err(),
-        "the thread is gone; the live clone cannot queue work"
+        harness.routes[&Sh].submit(sh(0, M, 1)).is_err(),
+        "the threads are gone; a live route cannot queue work"
+    );
+    assert!(
+        harness.routes[&Lm].check().is_err(),
+        "nor wait on a read it is owed"
     );
 }
 
-// Regression: a cancel exit dropped pending requests without releasing the
-// bytes of their ranges already read, so a kept lightmap session's ledger
+// Regression: the issuer's exit dropped pending requests without releasing
+// the bytes of their ranges already read, so a kept session's ledger
 // over-reported in-flight read bytes forever.
 #[test]
-fn cancel_releases_the_held_bytes_of_a_half_read_pair() {
+fn an_issuer_closing_mid_read_releases_a_half_read_pairs_held_bytes() {
     let mut harness = Harness::new();
     let second = at(5);
     harness.log.hold(&second);
     harness.submit(block_pair(9, M, 1, 5));
     // The first range is in hand; the second is being read.
     harness.log.wait_for_reads(2);
-    harness.issuer.as_ref().unwrap().cancel();
+    let issuer = harness.issuer.take().unwrap();
+    let closing = std::thread::spawn(move || drop(issuer));
+    let routes = &harness.routes;
+    harness.log.wait_until("the issuer closing", |_| {
+        routes[&Lm].submit(block_pair(9, M, 1, 5)).is_err()
+    });
     harness.log.release(&second);
-
-    let handle = harness.handle.take().unwrap();
-    harness
-        .log
-        .wait_until("the cancelled issuer thread", |_| handle.is_finished());
-    handle.join().unwrap();
+    closing.join().unwrap();
     assert!(
         harness.log.deliveries().is_empty(),
-        "a cancelled issuer delivers nothing"
+        "a closed issuer delivers nothing"
     );
     assert_eq!(harness.log.charged.load(Ordering::SeqCst), 0);
+}
+
+// A submission never finds the queue full, and never grows it: a retiring
+// route takes its own submissions out, however many loads retire while one
+// read is blocked, and each live route's permits have room reserved.
+#[test]
+fn retired_routes_leave_no_submission_behind_to_crowd_a_live_one() {
+    const PERMITS: usize = 4;
+    let harness = Harness::new();
+    let issuer = harness.issuer.as_ref().unwrap();
+    let blocker = at(20);
+    harness.log.hold(&blocker);
+    harness.submit(sh(0, M, 20));
+    harness.log.wait_for_reads(1);
+
+    let route = || {
+        let load = StreamLoad::new(LoadRank::Running, None);
+        let route = TestRoute {
+            resource: Sh,
+            targets: Arc::clone(&harness.targets[&Sh]),
+            log: Arc::clone(&harness.log),
+        };
+        issuer.register(RouteKey::new(&load, Sh), Box::new(route), PERMITS)
+    };
+    let fill = |route: &ReadRouteHandle| {
+        for key in 1..=PERMITS as u32 {
+            route.submit(sh(key, M, u64::from(key))).unwrap();
+        }
+    };
+    for _ in 0..100 {
+        fill(&route());
+    }
+    let live = route();
+    let capacity = issuer.shared.lock().submitted.capacity();
+    fill(&live);
+    {
+        let state = issuer.shared.lock();
+        assert_eq!(state.submitted.len(), PERMITS, "only the live route's");
+        assert_eq!(state.submitted.capacity(), capacity, "no growth");
+        assert!(capacity < 100 * PERMITS, "retired permits are given back");
+    }
+    harness.log.release(&blocker);
+    harness.log.wait_for_deliveries(1 + PERMITS);
+    assert_eq!(harness.log.read_spans().len(), 1 + PERMITS);
 }

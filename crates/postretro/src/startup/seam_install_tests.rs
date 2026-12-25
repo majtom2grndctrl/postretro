@@ -22,7 +22,6 @@ const INSIDE: Vec3 = Vec3::new(21.0, 1.2, 1.0);
 fn crossing(seams: Vec<SeamRecord>) -> (App, LandmarkRelative) {
     let mut app = seam_app();
     install(&mut app, SOURCE, seam_world(seams, &spawn_points(2)));
-    reveal(&mut app);
     let host = local_pawn(&app);
     place(&app, host, INSIDE, 0.3, Vec3::new(2.0, 0.0, -1.0));
     app.camera.yaw = 0.4;
@@ -226,7 +225,6 @@ fn seam_arrival_consumed_then_next_level_starts_silently() {
             < 1e-4
     );
     assert!(app.seam_crossing().is_none(), "consumed by the first spawn");
-    reveal(&mut app);
 
     app.enqueue_level_request(LevelRequest::Load(LevelSource::Catalog(THIRD.into())));
     let points = spawn_points(2);

@@ -142,9 +142,9 @@ pub(crate) struct LifeWatch {
 }
 
 impl LifeWatch {
-    /// The baseline as the run arms: the pawn install left. A death,
-    /// respawn or teleport during Settling then reaches the first planned
-    /// frame as a change, rather than becoming the baseline unseen; the span
+    /// The baseline as the level installs: the pawn install left. A death,
+    /// respawn or teleport after it then reaches the first planned frame as a
+    /// change, rather than becoming the baseline unseen; the span
     /// before the first row names it, never a row.
     pub(crate) fn seed(&mut self, now: Option<LifeKey>) {
         self.last = Some(now);
@@ -258,7 +258,7 @@ mod tests {
             teleport_generation: 1,
             ..alive
         };
-        // Teleported during Settling: the first frame names it.
+        // Teleported since the install: the first frame names it.
         let mut watch = LifeWatch::default();
         watch.seed(Some(alive));
         assert_eq!(watch.observe(Some(teleported)), Some(Some(alive)));

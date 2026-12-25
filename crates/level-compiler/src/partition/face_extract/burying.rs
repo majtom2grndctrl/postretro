@@ -12,6 +12,7 @@ use crate::geometry_utils::split_polygon;
 use crate::map_data::BrushVolume;
 use crate::partition::brush_bsp::{REGION_CLASSIFICATION_EPSILON, canonical_plane, plane_order};
 use crate::partition::types::Aabb;
+use crate::texture_mips::normalize_map_texture_name;
 
 /// The tolerance a cross-section cuts and touches at: the BSP's region
 /// classification tolerance. A brush within it of a region is inside it to
@@ -28,11 +29,41 @@ const PARALLEL_COSINE: f64 = 1.0 - 1e-9;
 const GRID_CELL_M: f64 = 4.0;
 const MAX_GRID_CELLS: usize = 1 << 20;
 
+/// What a brush buries.
+enum Buries {
+    /// An opaque brush: every side it covers.
+    All,
+    /// A see-through brush wearing one texture on every side: the see-through
+    /// sides that wear it too, by normalised name. Such a side would show
+    /// only the same surface again behind it.
+    Wearing(String),
+    /// A see-through brush of several textures.
+    Nothing,
+}
+
+impl Buries {
+    fn of(brush: &BrushVolume, see_through: bool) -> Self {
+        if !see_through {
+            return Self::All;
+        }
+        let mut names = brush
+            .sides
+            .iter()
+            .map(|side| normalize_map_texture_name(&side.texture));
+        match names.next() {
+            Some(first) if names.all(|name| name == first) => Self::Wearing(first),
+            _ => Self::Nothing,
+        }
+    }
+}
+
 /// The world brushes as burying candidates: each brush's planes in canonical
-/// order, its corners, its rank in content order, and a horizontal grid over
-/// their bounds.
+/// order, its corners, its rank in content order, what it buries, and a
+/// horizontal grid over the bounds of those that bury anything.
 pub(super) struct BuryingBrushes<'a> {
     brushes: &'a [BrushVolume],
+    see_through: &'a [bool],
+    buries: Vec<Buries>,
     planes: Vec<Vec<(DVec3, f64)>>,
     corners: Vec<Vec<DVec3>>,
     content_rank: Vec<u32>,
@@ -40,7 +71,7 @@ pub(super) struct BuryingBrushes<'a> {
 }
 
 impl<'a> BuryingBrushes<'a> {
-    pub(super) fn new(brushes: &'a [BrushVolume]) -> Self {
+    pub(super) fn new(brushes: &'a [BrushVolume], see_through: &'a [bool]) -> Self {
         let planes = brushes
             .iter()
             .map(|brush| {
@@ -54,25 +85,40 @@ impl<'a> BuryingBrushes<'a> {
             })
             .collect();
         let corners = brushes.iter().map(brush_corners).collect();
+        let buries: Vec<Buries> = brushes
+            .iter()
+            .zip(see_through)
+            .map(|(brush, &see_through)| Buries::of(brush, see_through))
+            .collect();
+        let grid = BrushGrid::new(brushes, &buries);
         Self {
             brushes,
+            see_through,
+            buries,
             planes,
             corners,
             content_rank: content_ranks(brushes),
-            grid: BrushGrid::new(brushes),
+            grid,
         }
     }
 
-    /// `fragment` of a side of brush `own`, on the plane (`normal`,
-    /// `distance`), less every other brush that buries part of it, as convex
-    /// pieces. Brushes subtract in content order, so the pieces are a
+    /// `fragment` of a side of brush `own` wearing `texture`, on `plane`
+    /// (normal, distance), less every other brush that buries part of it, as
+    /// convex pieces. Brushes subtract in content order, so the pieces are a
     /// function of the brush set's geometry, never of brush or side order.
     pub(super) fn subtract(
         &self,
         own: usize,
+        texture: &str,
         fragment: Vec<DVec3>,
         plane: (DVec3, f64),
     ) -> Vec<Vec<DVec3>> {
+        let worn = self.see_through[own].then(|| normalize_map_texture_name(texture));
+        let buries_side = |brush: usize| match &self.buries[brush] {
+            Buries::All => true,
+            Buries::Wearing(name) => worn.as_ref() == Some(name),
+            Buries::Nothing => false,
+        };
         let mut bounds = Aabb::from_points(&fragment);
         bounds.min -= DVec3::splat(BURY_EPSILON);
         bounds.max += DVec3::splat(BURY_EPSILON);
@@ -82,6 +128,7 @@ impl<'a> BuryingBrushes<'a> {
             .into_iter()
             .filter(|&brush| {
                 brush != own
+                    && buries_side(brush)
                     && self.brushes[brush].aabb.intersects(&bounds)
                     && self.reaches_in_front(brush, plane)
             })
@@ -216,7 +263,7 @@ struct BrushGrid {
 }
 
 impl BrushGrid {
-    fn new(brushes: &[BrushVolume]) -> Self {
+    fn new(brushes: &[BrushVolume], buries: &[Buries]) -> Self {
         let mut world = Aabb::empty();
         for brush in brushes {
             world.expand_aabb(&brush.aabb);
@@ -246,6 +293,9 @@ impl BrushGrid {
             cells: vec![Vec::new(); dims[0] * dims[1]],
         };
         for (index, brush) in brushes.iter().enumerate() {
+            if matches!(buries[index], Buries::Nothing) {
+                continue;
+            }
             let ([x0, x1], [z0, z1]) = grid.span(&brush.aabb);
             for z in z0..=z1 {
                 for x in x0..=x1 {

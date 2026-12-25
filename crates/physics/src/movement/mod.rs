@@ -28,6 +28,7 @@ mod vault_path;
 pub use push::steady_drift_velocity;
 pub use vault_path::{vault_clock, vault_path_ms, vault_path_ticks};
 
+use crate::collision::MovingBody;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::movement::body_spacing::{NearBody, Spacing, sweep_spaced};
 use crate::movement::carry::CarryRule;
@@ -194,19 +195,22 @@ fn body_capsule(component: &PlayerMovementComponent) -> crate::collision::Collis
     crate::collision::CollisionCapsule::new(component.capsule.radius, component.capsule.half_height)
 }
 
+/// A world a body can move through. Whoever moves the body names its kind, so a
+/// caller cannot hand a player's tick a world that lets it pass a player's
+/// barrier.
 pub trait MovementCollisionSource {
-    fn combined_collision(&self) -> CombinedCollisionWorld<'_>;
+    fn combined_collision(&self, body: MovingBody) -> CombinedCollisionWorld<'_>;
 }
 
 impl MovementCollisionSource for crate::collision::CollisionWorld {
-    fn combined_collision(&self) -> CombinedCollisionWorld<'_> {
-        CombinedCollisionWorld::static_only(self)
+    fn combined_collision(&self, body: MovingBody) -> CombinedCollisionWorld<'_> {
+        CombinedCollisionWorld::static_only(self, body)
     }
 }
 
 impl MovementCollisionSource for CombinedCollisionWorld<'_> {
-    fn combined_collision(&self) -> CombinedCollisionWorld<'_> {
-        *self
+    fn combined_collision(&self, body: MovingBody) -> CombinedCollisionWorld<'_> {
+        self.for_body(body)
     }
 }
 
@@ -249,7 +253,7 @@ pub fn tick_with_immersion(
     dt: f32,
     position: Vec3,
 ) -> (Vec3, MovementEvents, f32) {
-    let world = collision.combined_collision();
+    let world = collision.combined_collision(MovingBody::Player);
     let (position, events, immersion) = tick_with_immersion_and_armed(
         component,
         input,
@@ -311,7 +315,7 @@ pub fn tick_with_immersion_and_armed(
     if launched {
         component.set_grounded(false);
     }
-    let collision = collision.combined_collision();
+    let collision = collision.combined_collision(MovingBody::Player);
     // Mutable working position: a crouch entry/stand-up resize anchors one
     // capsule extreme and shifts the center by the helper-returned delta. The
     // intent applies that delta in-place (via `position.y += delta`) INSIDE its
@@ -395,11 +399,8 @@ pub fn tick_with_immersion_and_armed(
         &mut events,
     );
 
-    let resize_overlap = overlap_check::check_resize(
-        collision.static_world,
-        tick_start,
-        (position, body_capsule(component)),
-    );
+    let resize_overlap =
+        overlap_check::check_resize(&collision, tick_start, (position, body_capsule(component)));
 
     // Push lands after the intent: horizontal push (all of it while swimming) in
     // the protected drift layer, vertical push otherwise in locomotion. Terminal
@@ -489,7 +490,7 @@ pub fn tick_with_immersion_and_armed(
 
     events.static_overlap = resize_overlap.or_else(|| {
         overlap_check::check_own_movement(
-            collision.static_world,
+            &collision,
             substrate.checked_start,
             current_pos,
             body_capsule(component),
@@ -561,6 +562,8 @@ pub fn tick_with_immersion_and_armed(
 }
 
 #[cfg(test)]
+mod blocking_volume_tests;
+#[cfg(test)]
 mod body_spacing_tests;
 #[cfg(test)]
 mod environment_tests;
@@ -576,6 +579,8 @@ mod overlap_baseline_tracks;
 mod overlap_tests;
 #[cfg(test)]
 mod push_tests;
+#[cfg(test)]
+mod see_through_tests;
 #[cfg(test)]
 mod swim_tests;
 #[cfg(test)]
@@ -893,7 +898,7 @@ mod tests {
         movers: &[MoverCollider],
         poses: &TestMoverPoses,
     ) -> MovementEvents {
-        let collision = CombinedCollisionWorld::new(world, movers, poses);
+        let collision = CombinedCollisionWorld::new(world, movers, poses, MovingBody::Player);
         let (next, events) = tick(comp, &idle_input(), &collision, ENV, DT, *pos);
         *pos = next;
         events
@@ -947,7 +952,7 @@ mod tests {
             running: true,
             ..idle_input()
         };
-        let collision = CombinedCollisionWorld::new(&world, &movers, &poses);
+        let collision = CombinedCollisionWorld::new(&world, &movers, &poses, MovingBody::Player);
 
         for _ in 0..20 {
             let (next, _) = tick(&mut comp, &input, &collision, ENV, DT, pos);
@@ -1163,7 +1168,7 @@ mod tests {
             start_pivot + tick_rotation_delta * (start_position - start_pivot) + translation;
         let expected_release =
             linear_velocity + angular_velocity.cross(carried_position - start_pivot);
-        let collision = CombinedCollisionWorld::new(&world, &[], &poses);
+        let collision = CombinedCollisionWorld::new(&world, &[], &poses, MovingBody::Player);
 
         let (position, _) = tick(
             &mut component,
@@ -1344,7 +1349,7 @@ mod tests {
             rotation,
             false,
         );
-        let collision = CombinedCollisionWorld::new(&world, &[], &poses);
+        let collision = CombinedCollisionWorld::new(&world, &[], &poses, MovingBody::Player);
 
         let carried =
             super::mover_carry::apply_mover_carry(rider_start, GroundRef::Mover(7), &collision);
@@ -1932,7 +1937,7 @@ mod tests {
         // floor so the forward probe finds the wall (not the floor contact).
         let current_pos = Vec3::new(5.0 - desc.capsule.radius - 0.05, floor_y + 0.05, 0.0);
         let horiz_vel = Vec3::new(desc.ground.speed.walk, 0.0, 0.0);
-        let collision = CombinedCollisionWorld::static_only(&world);
+        let collision = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
 
         let result = swept::step_up(
             &collision,
@@ -1968,7 +1973,7 @@ mod tests {
         // riser.
         let current_pos = Vec3::new(5.0 - desc.capsule.radius - 0.05, floor_y + 0.05, 0.0);
         let horiz_vel = Vec3::new(desc.ground.speed.walk, 0.0, 0.0);
-        let collision = CombinedCollisionWorld::static_only(&world);
+        let collision = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
 
         let result = swept::step_up(
             &collision,
@@ -5135,7 +5140,8 @@ mod tests {
         // Reflect the crouched size on the component (as the caller would have
         // after a resize) before probing.
         resize_capsule(&mut comp, crouched_half_height, 0.2, ResizeAnchor::Feet);
-        let blocked_collision = CombinedCollisionWorld::static_only(&blocked_world);
+        let blocked_collision =
+            CombinedCollisionWorld::static_only(&blocked_world, MovingBody::Player);
         let clear = anchored_standup_clearance_probe(
             &comp,
             &blocked_collision,
@@ -5151,7 +5157,7 @@ mod tests {
 
         // Ceiling well above the standing head — clear to stand.
         let clear_world = floor_and_ceiling_world(crouched_top + head_rise + 1.0);
-        let clear_collision = CombinedCollisionWorld::static_only(&clear_world);
+        let clear_collision = CombinedCollisionWorld::static_only(&clear_world, MovingBody::Player);
         let clear = anchored_standup_clearance_probe(
             &comp,
             &clear_collision,
@@ -5167,7 +5173,7 @@ mod tests {
 
         // No ceiling at all (empty world) — clear.
         let empty = CollisionWorld::new();
-        let empty_collision = CombinedCollisionWorld::static_only(&empty);
+        let empty_collision = CombinedCollisionWorld::static_only(&empty, MovingBody::Player);
         let clear = anchored_standup_clearance_probe(
             &comp,
             &empty_collision,

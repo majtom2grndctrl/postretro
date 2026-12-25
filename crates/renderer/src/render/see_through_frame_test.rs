@@ -114,9 +114,9 @@ fn a_new_level_queues_only_its_own_units_on_its_first_frame() {
 }
 
 /// Alpha rising over four upright strips, clear to solid.
-const STRIPS: u32 = 4;
-const STRIP_ALPHA: [u8; 4] = [0, 85, 170, 255];
-const FADE: RoomMaterial = RoomMaterial {
+pub(super) const STRIPS: u32 = 4;
+pub(super) const STRIP_ALPHA: [u8; 4] = [0, 85, 170, 255];
+pub(super) const FADE: RoomMaterial = RoomMaterial {
     size: STRIPS,
     albedo: |x, _| [230, 60, 20, STRIP_ALPHA[x as usize]],
     slot: |_, _| [0, 127, 0, 255],
@@ -214,7 +214,7 @@ fn lamp() -> MapLight {
 }
 
 /// One clear texel with neither highlight nor glow.
-const CLEAR: RoomMaterial = RoomMaterial {
+pub(super) const CLEAR: RoomMaterial = RoomMaterial {
     size: 1,
     albedo: |_, _| [200, 200, 200, 0],
     slot: |_, _| [0, 127, 60, 255],
@@ -272,7 +272,7 @@ const TEXELS: u32 = 16;
 fn on_crack(x: u32, y: u32) -> bool {
     x.is_multiple_of(4) || y.is_multiple_of(4)
 }
-const CRACKED: RoomMaterial = RoomMaterial {
+pub(super) const CRACKED: RoomMaterial = RoomMaterial {
     size: TEXELS,
     albedo: |x, y| [240, 120, 20, if on_crack(x, y) { 0 } else { 220 }],
     slot: |x, y| [0, if on_crack(x, y) { 255 } else { 127 }, 0, 255],
@@ -302,7 +302,7 @@ fn off_axis(
     })
 }
 
-fn off_axis_view() -> View {
+pub(super) fn off_axis_view() -> View {
     view_from(Vec3::new(-3.6, 0.8, 1.0), Vec3::new(0.0, 0.0, 4.0))
 }
 

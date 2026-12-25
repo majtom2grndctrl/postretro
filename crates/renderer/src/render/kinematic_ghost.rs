@@ -10,7 +10,9 @@ use postretro_render_cpu::ghost_instance::{
 };
 use postretro_render_cpu::ghost_transparency::GhostTransparency;
 
-use super::ghost_pipeline::{GhostDrawStep, GhostPipelines};
+use super::ghost_pipeline::{
+    GhostDrawStep, GhostPipelineState, GhostPipelines, ghost_cutout_depth_pipeline_state,
+};
 use super::kinematic_brush::KinematicLevelState;
 use super::kinematic_ghost_shape::{MoverGhostBounds, MoverGhostShape};
 use super::{GpuMaterial, SCENE_COLOR_FORMAT};
@@ -67,6 +69,10 @@ struct GhostDraw {
 /// part of shadow depth, occluder bounds or SH sample regions.
 pub(crate) struct KinematicGhostPass {
     pipelines: GhostPipelines,
+    /// The depth draw of a span whose texture has holes, per mode. They share
+    /// `pipelines`' layout, so a ghost's spans switch between them freely.
+    cutout_depth_blend: wgpu::RenderPipeline,
+    cutout_depth_dither: wgpu::RenderPipeline,
     instance_bind_group_layout: wgpu::BindGroupLayout,
     instance_buffer: GpuBuffer,
     /// Instances the buffer holds.
@@ -117,7 +123,7 @@ impl KinematicGhostPass {
             ],
             immediate_size: 0,
         });
-        let pipelines = GhostPipelines::build("Kinematic", depth_format, |state, label| {
+        let create = |state: GhostPipelineState, label: &str| {
             device.new_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&layout),
@@ -148,12 +154,23 @@ impl KinematicGhostPass {
                 multiview_mask: None,
                 cache: None,
             })
-        });
+        };
+        let pipelines = GhostPipelines::build("Kinematic", depth_format, create);
+        let cutout_depth_blend = create(
+            ghost_cutout_depth_pipeline_state(GhostTransparency::Blend, depth_format),
+            "Kinematic Ghost Blend Cutout Depth Pipeline",
+        );
+        let cutout_depth_dither = create(
+            ghost_cutout_depth_pipeline_state(GhostTransparency::Dither, depth_format),
+            "Kinematic Ghost Dither Cutout Depth Pipeline",
+        );
         let instance_buffer = create_instance_buffer(device, 1);
         let instance_bind_group =
             create_instance_bind_group(device, &instance_bind_group_layout, &instance_buffer);
         Self {
             pipelines,
+            cutout_depth_blend,
+            cutout_depth_dither,
             instance_bind_group_layout,
             instance_buffer,
             instance_capacity: 1,
@@ -228,9 +245,11 @@ impl KinematicGhostPass {
 
     /// Record the mover ghost in slot `draw` as `step` of its draw pair,
     /// through `mode`'s pipelines: one draw per material span, from the mover
-    /// pass's shared geometry. Group 0 (camera) must be set by the caller;
-    /// this sets the instances and each span's world material, which the
-    /// shared layout needs bound for both steps.
+    /// pass's shared geometry. A cutout's holes stay out of its depth, so what
+    /// is behind shows through them; glass is as solid as any span, whatever
+    /// its texture's alpha. Group 0 (camera) must be set by the caller; this
+    /// sets the instances and each span's world material, which the shared
+    /// layout needs bound for both steps.
     pub(super) fn record_ghost(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
@@ -254,13 +273,23 @@ impl KinematicGhostPass {
             wgpu::IndexFormat::Uint32,
         );
         let instances = draw.instance_index..draw.instance_index + 1;
-        for (material_index, indices) in spans {
+        let mut cutting = false;
+        for span in spans {
+            let cuts = span.cutout && step == GhostDrawStep::Depth;
+            if cuts != cutting {
+                pass.set_pipeline(match (cuts, mode) {
+                    (true, GhostTransparency::Blend) => &self.cutout_depth_blend,
+                    (true, GhostTransparency::Dither) => &self.cutout_depth_dither,
+                    (false, _) => self.pipelines.for_step(mode, step),
+                });
+                cutting = cuts;
+            }
             let material = materials
-                .get(material_index)
+                .get(span.material_index)
                 .or_else(|| materials.first())
                 .expect("renderer always keeps a placeholder material bind group");
             pass.set_bind_group(1, &material.bind_group, &[]);
-            pass.draw_indexed(indices, 0, instances.clone());
+            pass.draw_indexed(span.indices, 0, instances.clone());
         }
     }
 }

@@ -171,6 +171,7 @@ fn every_cutout_shader_marches_and_fills_by_one_text() {
 #[test]
 fn no_other_shader_carries_the_fill() {
     let glass = crate::render::sorted_stage::pipeline::glass_shader_source(true);
+    let glass_movers = crate::render::kinematic_brush::glass_mover_source(true);
     for (label, source) in [
         ("forward", SHADER_SOURCE),
         ("glass", glass.as_str()),
@@ -180,6 +181,7 @@ fn no_other_shader_carries_the_fill() {
             "movers",
             crate::render::kinematic_brush::composed_shader_source(),
         ),
+        ("glass movers", glass_movers.as_str()),
     ] {
         assert!(!normalized(source).contains("cutout_"), "{label}");
     }
@@ -270,11 +272,13 @@ fn every_level_build_prepares_the_copies_and_every_pass_draws_through_them() {
     let filed = "set.install_textures(textures);\
                  ifshared.state().ended(){returnOk(PartDone::Skipped);}\
                  shared.context.cutout_fill.prepare(&upload.device,&set);\
+                 shared.context.see_through_movers.prepare(&upload.device,&set);\
                  letmutstate=shared.state();";
     assert_eq!(build.matches(filed).count(), 1);
     let oracle = squashed(include_str!("renderer_resources.rs"));
     let filed = "level.install_textures(textures);\
-                 context.cutout_fill.prepare(&context.device,&level);";
+                 context.cutout_fill.prepare(&context.device,&level);\
+                 context.see_through_movers.prepare(&context.device,&level);";
     assert_eq!(oracle.matches(filed).count(), 1);
     for (file, source, copies) in [
         (

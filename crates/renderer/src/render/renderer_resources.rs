@@ -209,6 +209,7 @@ impl Renderer {
         };
         level.install_textures(textures);
         context.cutout_fill.prepare(&context.device, &level);
+        context.see_through_movers.prepare(&context.device, &level);
         level.samplers.absorb(&mut full.pending_samplers);
         level.models = std::mem::take(&mut full.pending_models);
         level.models.retag_set_rows(level.id.lifetime());

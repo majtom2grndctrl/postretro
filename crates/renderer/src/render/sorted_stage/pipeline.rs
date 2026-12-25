@@ -3,13 +3,14 @@
 // See: context/lib/rendering_pipeline.md §7.3a, §10
 
 use crate::render::forward_pipelines::forward_pipeline_at;
+use crate::render::shader_edits::{ShaderEdit, edited};
 use crate::render::{GpuDevice, SCENE_COLOR_FORMAT, SHADER_SOURCE, strip_point_shadow_cube};
 
 /// Forward's source as a pane shades: the same terms, SDF shadows off and the
 /// colour leaving premultiplied. Each edit replaces the one statement it names,
 /// so forward's own text, and the binaries drivers build from it, stay as they
 /// are.
-const GLASS_EDITS: [(&str, &str); 5] = [
+const GLASS_EDITS: [ShaderEdit; 5] = [
     // Its own name, so a register screen or a driver capture tells the two
     // apart.
     (
@@ -36,18 +37,8 @@ const GLASS_EDITS: [(&str, &str); 5] = [
 ];
 
 /// The glass shader, for an adapter with or without cube-array shadows.
-/// Panics at init if forward's text no longer holds an edited statement
-/// exactly once.
 pub(crate) fn glass_shader_source(cube_array_supported: bool) -> String {
-    let mut source = SHADER_SOURCE.to_owned();
-    for (statement, replacement) in GLASS_EDITS {
-        assert_eq!(
-            source.matches(statement).count(),
-            1,
-            "the glass shader edits one `{statement}` in forward's source"
-        );
-        source = source.replace(statement, replacement);
-    }
+    let source = edited(SHADER_SOURCE.to_owned(), &GLASS_EDITS, "the glass shader");
     if cube_array_supported {
         source
     } else {

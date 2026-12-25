@@ -4,6 +4,7 @@
 
 use super::*;
 use postretro_level_format::geometry::Vertex;
+use postretro_level_format::kinematic_geometry::KinematicFaceMeta;
 
 // `abs` replaced `fwidth` here: the seam width now comes from the
 // pre-march ddx/ddy the caller already passes, because under Surface Depth
@@ -473,7 +474,8 @@ fn material_ranges_preserve_face_texture_order_and_index_spans() {
             source_brush: 0,
         },
     ];
-    let ranges = derive_material_ranges(&indices, &face_meta, 4);
+    let ranges =
+        ClassedFaces::new(&indices, &face_meta, &[], 4, 0).material_ranges(SurfaceClass::Opaque);
     assert_eq!(
         ranges,
         vec![
@@ -507,7 +509,7 @@ fn material_ranges_merge_adjacent_faces_with_same_material() {
         },
     ];
     assert_eq!(
-        derive_material_ranges(&indices, &face_meta, 2),
+        ClassedFaces::new(&indices, &face_meta, &[], 2, 0).material_ranges(SurfaceClass::Opaque),
         vec![MaterialRange {
             material_index: 1,
             index_start: 0,

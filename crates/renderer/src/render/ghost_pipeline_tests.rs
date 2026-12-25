@@ -68,3 +68,25 @@ fn ghost_depth_draw_writes_nearest_depth_and_no_colour_and_the_colour_draw_tests
         "fs_dither_depth"
     );
 }
+
+// A cutout's depth draw is the ghost's depth draw with another fragment, so the
+// colour draw after it tests `Equal` against depth laid down alike.
+#[test]
+fn ghost_cutout_depth_draw_differs_from_the_depth_draw_in_its_fragment_alone() {
+    for (mode, entry) in [
+        (GhostTransparency::Blend, "fs_blend_cutout_depth"),
+        (GhostTransparency::Dither, "fs_dither_cutout_depth"),
+    ] {
+        let cutout = ghost_cutout_depth_pipeline_state(mode, DEPTH);
+        assert_eq!(cutout.fragment_entry, entry);
+        let plain = ghost_depth_pipeline_state(mode, DEPTH);
+        assert_eq!(
+            GhostPipelineState {
+                fragment_entry: plain.fragment_entry,
+                ..cutout
+            },
+            plain,
+            "{mode:?}"
+        );
+    }
+}

@@ -105,21 +105,52 @@ pub(super) fn beauty_pipeline(
             highlight_free_fragment_entry(style),
         ),
     };
-    let colour = Some(wgpu::ColorTargetState {
-        format: SCENE_COLOR_FORMAT,
-        blend: None,
-        write_mask: wgpu::ColorWrites::ALL,
-    });
-    let highlight_free = Some(wgpu::ColorTargetState {
-        format: highlight_free_format,
-        blend: None,
-        write_mask: wgpu::ColorWrites::ALL,
-    });
-    let targets = [colour, highlight_free];
-    let targets = match outputs {
-        ColourOutputs::Colour => &targets[..1],
-        ColourOutputs::HighlightFree => &targets[..],
+    mover_colour_pipeline(
+        device,
+        layout,
+        shader,
+        depth_format,
+        label,
+        entry_point,
+        &beauty_targets(outputs, highlight_free_format),
+        wgpu::CompareFunction::Equal,
+    )
+}
+
+/// The colour targets of `outputs`, none of them blended.
+pub(super) fn beauty_targets(
+    outputs: ColourOutputs,
+    highlight_free_format: wgpu::TextureFormat,
+) -> Vec<Option<wgpu::ColorTargetState>> {
+    let target = |format| {
+        Some(wgpu::ColorTargetState {
+            format,
+            blend: None,
+            write_mask: wgpu::ColorWrites::ALL,
+        })
     };
+    match outputs {
+        ColourOutputs::Colour => vec![target(SCENE_COLOR_FORMAT)],
+        ColourOutputs::HighlightFree => {
+            vec![target(SCENE_COLOR_FORMAT), target(highlight_free_format)]
+        }
+    }
+}
+
+/// A mover colour pipeline from `shader`, the mover shader or a copy of it:
+/// `vs_main` over the mover vertex stream, then `entry_point`, testing
+/// `compare` against depth it never writes.
+#[allow(clippy::too_many_arguments)] // One pipeline's inputs; each caller names them all.
+pub(super) fn mover_colour_pipeline(
+    device: &GpuDevice,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    depth_format: wgpu::TextureFormat,
+    label: &str,
+    entry_point: &str,
+    targets: &[Option<wgpu::ColorTargetState>],
+    compare: wgpu::CompareFunction,
+) -> wgpu::RenderPipeline {
     device.new_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(layout),
@@ -133,7 +164,7 @@ pub(super) fn beauty_pipeline(
         depth_stencil: Some(wgpu::DepthStencilState {
             format: depth_format,
             depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Equal),
+            depth_compare: Some(compare),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),

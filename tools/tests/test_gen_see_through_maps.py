@@ -30,11 +30,14 @@ SPEC.loader.exec_module(GENERATOR)
 
 PLAYTEST = "see-through-playtest"
 FLOORS = "see-through-floors"
+MOVERS = "see-through-movers"
+MOVERS_VIEW = "see-through-movers-perf"
 PAIRS = [
     ("see-through-perf", "see-through-perf-opaque"),
     ("see-through-units", "see-through-units-opaque"),
+    (MOVERS_VIEW, "see-through-movers-perf-opaque"),
 ]
-LEVELS = [PLAYTEST, FLOORS] + [name for pair in PAIRS for name in pair]
+LEVELS = [PLAYTEST, FLOORS, MOVERS] + [name for pair in PAIRS for name in pair]
 
 FENCES = {"test/metal_fence_cutout", "test/grate_deep_cutout"}
 PANES = {"test/glass_tank", "test/glass_amber", "test/glass_cracked", "test/glass_shots_pass"}
@@ -321,8 +324,10 @@ class SeeThroughMaps(unittest.TestCase):
                 for solid in solids:
                     self.assertFalse(solid.meets(place), (name, keys, solid.bounds))
 
-    def test_movers_wear_nothing_see_through(self):
+    def test_movers_wear_nothing_see_through_but_in_the_movers_maps(self):
         for name, level in self.levels.items():
+            if name in (MOVERS, MOVERS_VIEW):
+                continue
             for brush in level.brushes_of("kinematic_mover"):
                 self.assertFalse(brush.see_through(), name)
 
@@ -535,8 +540,9 @@ class SeeThroughMaps(unittest.TestCase):
                 self.assertNotEqual(scene["output"], other["output"])
                 self.assertNotEqual(scene["measurement"]["report"], other["measurement"]["report"])
                 place = around(self.eye(scene), (-4, 4) * 3)
-                for brush in self.levels[name].world:
-                    self.assertFalse(brush.meets(place), brush.bounds)
+                for _, brushes in self.levels[name].entities:
+                    for brush in brushes:
+                        self.assertFalse(brush.meets(place), brush.bounds)
 
     def view(self, name):
         """The eye and the half-extents of its frame one unit ahead, along +x."""
@@ -586,6 +592,222 @@ class SeeThroughMaps(unittest.TestCase):
         for brush in panes + blocks:
             grown = [v + (1 if side % 2 else -1) for side, v in enumerate(brush.bounds)]
             others = [b for b in level.world + blocks if b is not brush]
+            self.assertFalse(any(other.meets(grown) for other in others), brush.bounds)
+
+    def paths(self, name):
+        """Mover name to (keys, brushes, where its first waypoint is, how far
+        its last one is from there), every path followed by name."""
+        level = self.levels[name]
+        waypoints = level.of("kinematic_waypoint")
+        points = {keys["name"]: keys for keys in waypoints}
+        self.assertEqual(len(points), len(waypoints), name)
+        paths = {}
+        for keys, brushes in level.entities:
+            if keys["classname"] != "kinematic_mover":
+                continue
+            first = points.pop(keys["path"])
+            last = points.pop(first["next"])
+            self.assertNotIn("next", last)
+            travel = tuple(b - a for a, b in zip(origin(first), origin(last)))
+            self.assertNotIn(keys["name"], paths)
+            paths[keys["name"]] = (keys, brushes, origin(first), travel)
+        self.assertEqual(points, {}, "a waypoint no mover uses")
+        return paths
+
+    def test_every_mover_starts_at_its_first_waypoint_and_travels_in_the_open(self):
+        for name in (MOVERS, MOVERS_VIEW, f"{MOVERS_VIEW}-opaque"):
+            level = self.levels[name]
+            paths = self.paths(name)
+            fixed = level.world + level.brushes_of("switch")
+            swept = {}
+            for mover, (_, brushes, start, travel) in paths.items():
+                self.assertEqual(sum(step != 0 for step in travel), 1, mover)
+                spans = [[b.spans()[axis] for b in brushes] for axis in range(3)]
+                middle = tuple((min(lo for lo, _ in s) + max(hi for _, hi in s)) / 2 for s in spans)
+                self.assertEqual(start, middle, mover)
+                swept[mover] = [
+                    [v + (min if side % 2 == 0 else max)(0, travel[side // 2]) for side, v in enumerate(b.bounds)]
+                    for b in brushes
+                ]
+                for bounds in swept[mover]:
+                    for solid in fixed:
+                        self.assertFalse(solid.meets(bounds), (name, mover, solid.bounds))
+            for mover, group in swept.items():
+                others = [b for other, (_, brushes, _, _) in paths.items() if other != mover for b in brushes]
+                self.assertFalse(any(b.meets(bounds) for b in others for bounds in group), (name, mover))
+
+    def test_switches_and_triggers_name_movers_and_waypoints_that_exist(self):
+        paths = self.paths(MOVERS)
+        level = self.levels[MOVERS]
+        nodes = {keys["name"] for keys in level.of("kinematic_waypoint")}
+        driven = set()
+        for keys in level.of("switch") + level.of("trigger_volume"):
+            driven.add(keys["target_tag"])
+            self.assertEqual(paths[keys["target_tag"]][0]["_tags"], keys["target_tag"])
+            if keys["command"] == "go_to_path_node":
+                self.assertIn(keys["command_arg"], nodes)
+                self.assertTrue(keys["command_arg"].startswith(f"{keys['target_tag']}_"))
+        waiting = {mover for mover, (keys, *_) in paths.items() if keys["start_on_spawn"] == "0"}
+        self.assertEqual(driven, waiting)
+        # No spot is in reach of two switches: each reaches 24 units, and a
+        # player's own radius is 8.
+        spots = level.brushes_of("switch")
+        for i, one in enumerate(spots):
+            for other in spots[:i]:
+                grown = [v + (32 if side % 2 else -32) for side, v in enumerate(one.bounds)]
+                reach = [v + (24 if side % 2 else -24) for side, v in enumerate(other.bounds)]
+                near = Brush.__new__(Brush)
+                near.bounds = reach
+                self.assertFalse(near.meets(grown), (one.bounds, other.bounds))
+
+    def test_the_movers_walk_holds_each_kind_of_mover(self):
+        def worn(brush):
+            kinds = {"cutout" if t in FENCES else "glass" for t in brush.textures if t in SEE_THROUGH}
+            return kinds.pop() if kinds else "opaque"
+
+        paths = self.paths(MOVERS)
+        self.assertEqual(
+            {mover: sorted({worn(b) for b in brushes}) for mover, (_, brushes, _, _) in paths.items()},
+            {
+                "portcullis": ["cutout"],
+                "shadow_gate": ["cutout"],
+                "shadow_plate": ["opaque"],
+                "grate_lift": ["cutout"],
+                "framed_door": ["cutout", "glass", "opaque"],
+                "crossing_door": ["glass"],
+                "pool_gate": ["cutout"],
+                "pool_door": ["glass"],
+                "fight_door": ["glass"],
+            },
+        )
+        # The frame's own brushes are opaque on every side.
+        self.assertEqual(sum(worn(b) == "opaque" for b in paths["framed_door"][1]), 5)
+        # Slow enough to shoot through: over five seconds from end to end.
+        keys, _, _, travel = paths["portcullis"]
+        self.assertGreater(travel[2] * 0.0254 / float(keys["speed"]), 5)
+        # The two shadow panels are one size and share the light evenly.
+        (gate,), (plate,) = paths["shadow_gate"][1], paths["shadow_plate"][1]
+        self.assertEqual([hi - lo for lo, hi in gate.spans()], [hi - lo for lo, hi in plate.spans()])
+        (lamp,) = self.levels[MOVERS].of("light_dynamic_spot")
+        self.assertEqual(origin(lamp)[0] - gate.bounds[1], plate.bounds[0] - origin(lamp)[0])
+
+    def closed_doorways(self):
+        """The doorway each door of the walk shuts, its frame and slot aside."""
+        for mover in ("portcullis", "framed_door", "fight_door"):
+            _, brushes, _, _ = self.paths(MOVERS)[mover]
+            spans = [[b.spans()[axis] for b in brushes] for axis in (1, 2)]
+            yield mover, [(min(lo for lo, _ in s), max(hi for _, hi in s)) for s in spans]
+
+    def test_doors_fill_their_doorways_when_shut(self):
+        for mover, spans in self.closed_doorways():
+            self.assertEqual(spans, [(192, 320), (0, 112)], mover)
+
+    def test_movers_walk_reaches_every_station(self):
+        level = self.levels[MOVERS]
+        paths = self.paths(MOVERS)
+        x, y, z = origin(level.of("player_spawn")[0])
+        fixed = level.world + level.brushes_of("switch")
+
+        def posed(at_far_end):
+            """Every mover's brushes, those named in `at_far_end` moved there."""
+            solids = []
+            for mover, (_, brushes, _, travel) in paths.items():
+                step = travel if mover in at_far_end else (0, 0, 0)
+                for brush in brushes:
+                    moved = Brush.__new__(Brush)
+                    moved.bounds = [v + step[side // 2] for side, v in enumerate(brush.bounds)]
+                    solids.append(moved)
+            return solids
+
+        doors = {"portcullis", "framed_door", "fight_door"}
+        stations = {
+            "at the raise switch": (400, 336, 0),
+            "beyond the portcullis": (720, 256, 0),
+            "between the shadow panels and the wall": (1248, 160, 0),
+            "the light's side of the shadow panels": (1248, 480, 0),
+            "on the lift, down": (1888, 96, 0),
+            "under the lift": (1888, 96, -96),
+            "at the framed door's near switch": (2592, 128, 0),
+            "beyond the framed door": (2848, 256, 0),
+            "west of the crossing panes": (3200, 256, 0),
+            "east of the crossing panes": (3392, 256, 0),
+            "the pool's near bank": (3648, 256, 0),
+            "the pool's far bank": (4288, 256, 0),
+            "west of the fight door": (4640, 256, 0),
+            "east of the fight door": (5216, 256, 0),
+        }
+        reached = walkable(fixed + posed(doors), (x, y, z - 24))
+        for name, spot in stations.items():
+            self.assertIn(spot, reached, name)
+        # Shut, the portcullis ends the walk; the lift alone reaches the ledge.
+        shut = walkable(fixed + posed(set()), (x, y, z - 24))
+        self.assertNotIn(stations["beyond the portcullis"], shut)
+        self.assertNotIn((2144, 96, 160), reached)
+        lifted = walkable(fixed + posed(doors | {"grate_lift"}), (1888, 96, 160))
+        self.assertIn((2144, 96, 160), lifted)
+
+    def test_troopers_wait_behind_shut_doors(self):
+        level = self.levels[MOVERS]
+        troopers = [origin(keys) for keys in level.of("rifle_trooper")]
+        doors = [self.paths(MOVERS)[mover][2][0] for mover in ("portcullis", "fight_door")]
+        rooms = [(480, 960), (4864, 5344)]
+        self.assertEqual(len(troopers), 2)
+        for (x, _, _), door, (lo, hi) in zip(troopers, doors, rooms):
+            self.assertTrue(lo < door < x < hi)
+        # The fight's door starts only once the player is in its room.
+        (trigger,) = level.brushes_of("trigger_volume")
+        self.assertEqual(trigger.spans()[1], (0, 512))
+        self.assertTrue(4384 < trigger.bounds[0] < trigger.bounds[1] < doors[1])
+
+    def test_pool_movers_hang_just_clear_of_the_water(self):
+        level = self.levels[MOVERS]
+        (pool,) = level.brushes_of("fluid_volume")
+        for mover in ("pool_gate", "pool_door"):
+            _, (brush,), _, _ = self.paths(MOVERS)[mover]
+            (x0, x1), (y0, y1), (z0, _) = brush.spans()
+            self.assertTrue(pool.bounds[0] < x0 and x1 < pool.bounds[1])
+            self.assertTrue(pool.bounds[2] <= y0 and y1 <= pool.bounds[3])
+            self.assertEqual(z0 - pool.bounds[5], 4, mover)
+
+    def test_movers_view_holds_four_gates_and_two_glass_doors_overlapping(self):
+        level = self.levels[MOVERS_VIEW]
+        eye, across, up = self.view(MOVERS_VIEW)
+        paths = self.paths(MOVERS_VIEW)
+        for name in (MOVERS_VIEW, f"{MOVERS_VIEW}-opaque"):
+            held = self.scene(name)["force_movers"]
+            self.assertEqual(held, [{"name": mover, "t": 0.0} for mover in paths])
+        panels = sorted((brush for _, (brush,), _, _ in paths.values()), key=lambda b: b.bounds[0])
+        self.assertEqual(
+            [b.textures[0] for b in panels],
+            ["test/metal_fence_cutout"] * 2
+            + ["test/glass_tank"]
+            + ["test/metal_fence_cutout"] * 2
+            + ["test/glass_tank"],
+        )
+        # The near faces on screen, in fractions of the half frame.
+        faces = []
+        for brush in panels:
+            (x0, _), y_span, z_span = brush.spans()
+            ahead = x0 - eye[0]
+            wide = [(v - eye[1]) / (across * ahead) for v in y_span]
+            tall = [(v - eye[2]) / (up * ahead) for v in z_span]
+            self.assertTrue(all(abs(v) < 1 for v in wide + tall), brush.bounds)
+            faces.append((*wide, *tall))
+        grid = [((i + 0.5) / 100 - 1, (j + 0.5) / 100 - 1) for i in range(200) for j in range(200)]
+        cover = [{p for p in grid if a < p[0] < b and c < p[1] < d} for a, b, c, d in faces]
+        for near, far in zip(cover, cover[1:]):
+            self.assertGreater(len(near & far) / len(far), 0.35)
+        # Opaque, each still shows a good part of itself.
+        for index, face in enumerate(cover):
+            shown = face - set().union(*cover[:index])
+            self.assertGreater(len(shown) / len(face), 0.3, index)
+        self.assertGreater(len(set().union(*cover)) / len(grid), 0.4)
+        # Nothing but the room's own six slabs stands behind them, and no
+        # panel touches the room or another panel.
+        self.assertEqual((len(level.opaque), level.clear), (6, []))
+        for brush in panels:
+            grown = [v + (1 if side % 2 else -1) for side, v in enumerate(brush.bounds)]
+            others = [b for b in level.world + panels if b is not brush]
             self.assertFalse(any(other.meets(grown) for other in others), brush.bounds)
 
 

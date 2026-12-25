@@ -1,13 +1,13 @@
 // A mover's faces by the class of the texture each wears, and the index runs
-// that cast its dynamic shadow.
-// See: context/lib/rendering_pipeline.md §7.1, §7.3
+// each pass draws from them.
+// See: context/lib/rendering_pipeline.md §7.1, §7.2, §7.3
 
 use std::ops::Range;
 
 use postretro_level_format::kinematic_geometry::{KinematicFaceMeta, face_index_ranges};
 use postretro_level_format::surface_class::{SurfaceClass, TextureSurface};
 
-use super::{KinematicLevelState, MoverIndexRange};
+use super::{KinematicLevelState, MaterialRange, MoverIndexRange, material_index};
 
 /// One face of a mover, or the indices past its last face, which draw as an
 /// opaque face of no brush.
@@ -15,6 +15,7 @@ struct ClassedFace {
     /// Its span in the level's shared index buffer.
     indices: Range<u32>,
     class: SurfaceClass,
+    material_index: usize,
     source_brush: Option<u32>,
 }
 
@@ -25,11 +26,13 @@ pub(super) struct ClassedFaces(Vec<ClassedFace>);
 impl ClassedFaces {
     /// Class each of a mover's `faces` over its `indices`, which sit at
     /// `index_base` in the shared buffer. `surfaces` is the level's texture
-    /// table; a face naming no texture of it is opaque.
+    /// table; a face naming no texture of it is opaque, and one naming none of
+    /// the `material_count` materials draws with the first.
     pub(super) fn new(
         indices: &[u32],
         faces: &[KinematicFaceMeta],
         surfaces: &[TextureSurface],
+        material_count: usize,
         index_base: u32,
     ) -> Self {
         let shared =
@@ -42,6 +45,7 @@ impl ClassedFaces {
                 ClassedFace {
                     indices: shared(range),
                     class: surface.copied().unwrap_or_default().class(),
+                    material_index: material_index(face.texture_index, material_count),
                     source_brush: Some(face.source_brush),
                 }
             })
@@ -50,10 +54,58 @@ impl ClassedFaces {
             classed.push(ClassedFace {
                 indices: shared(faceless..indices.len()),
                 class: SurfaceClass::Opaque,
+                material_index: 0,
                 source_brush: None,
             });
         }
         Self(classed)
+    }
+
+    fn of_class(&self, class: SurfaceClass) -> impl Iterator<Item = &ClassedFace> {
+        self.0.iter().filter(move |face| face.class == class)
+    }
+
+    /// The draws of `class`'s faces that bind a material each, neighbours of
+    /// one material joined.
+    pub(super) fn material_ranges(&self, class: SurfaceClass) -> Vec<MaterialRange> {
+        let mut ranges: Vec<MaterialRange> = Vec::new();
+        for face in self.of_class(class) {
+            let Range { start, end } = face.indices;
+            match ranges.last_mut() {
+                Some(last)
+                    if last.material_index == face.material_index
+                        && last.index_start + last.index_count == start =>
+                {
+                    last.index_count += end - start;
+                }
+                _ => ranges.push(MaterialRange {
+                    material_index: face.material_index,
+                    index_start: start,
+                    index_count: end - start,
+                }),
+            }
+        }
+        ranges
+    }
+
+    /// The runs of opaque faces: what a pass with no fragment stage draws.
+    pub(super) fn opaque_runs(&self) -> Vec<MoverIndexRange> {
+        merged_runs(self.of_class(SurfaceClass::Opaque))
+    }
+
+    /// The runs of every face that writes depth: all but glass.
+    pub(super) fn solid_runs(&self) -> Vec<MoverIndexRange> {
+        merged_runs(
+            self.0
+                .iter()
+                .filter(|face| face.class != SurfaceClass::Translucent),
+        )
+    }
+
+    /// Each translucent face's span and material, in face order.
+    pub(super) fn glass(&self) -> impl Iterator<Item = (Range<u32>, usize)> {
+        self.of_class(SurfaceClass::Translucent)
+            .map(|face| (face.indices.clone(), face.material_index))
     }
 
     /// The runs that cast a dynamic shadow: every face of each brush with no
@@ -136,13 +188,28 @@ mod tests {
             })
             .collect();
         let surfaces = SURFACES.map(TextureSurface::with_default_rules);
-        ClassedFaces::new(&indices, &faces, &surfaces, BASE)
+        ClassedFaces::new(&indices, &faces, &surfaces, SURFACES.len(), BASE)
     }
 
     /// Runs as `(first, count)` from the mover's own first index.
     fn local(runs: &[MoverIndexRange]) -> Vec<(u32, u32)> {
         runs.iter()
             .map(|run| (run.index_start - BASE, run.index_count))
+            .collect()
+    }
+
+    /// `class`'s draws as `(material, first, count)`.
+    fn by_material(faces: &ClassedFaces, class: SurfaceClass) -> Vec<(usize, u32, u32)> {
+        faces
+            .material_ranges(class)
+            .iter()
+            .map(|range| {
+                (
+                    range.material_index,
+                    range.index_start - BASE,
+                    range.index_count,
+                )
+            })
             .collect()
     }
 
@@ -162,14 +229,29 @@ mod tests {
             0,
         );
         assert_eq!(local(&door.shadow_runs()), [(0, 12), (36, 6)]);
-        let of_class = |class| {
-            let faces = door.0.iter().filter(|face| face.class == class);
-            local(&merged_runs(faces))
-        };
         // The trim draws with the opaque faces though it casts nothing.
-        assert_eq!(of_class(SurfaceClass::Opaque), [(0, 18), (24, 6), (36, 6)]);
-        assert_eq!(of_class(SurfaceClass::Cutout), [(18, 6)]);
-        assert_eq!(of_class(SurfaceClass::Translucent), [(30, 6)]);
+        assert_eq!(local(&door.opaque_runs()), [(0, 18), (24, 6), (36, 6)]);
+        assert_eq!(local(&door.solid_runs()), [(0, 30), (36, 6)]);
+        assert_eq!(
+            by_material(&door, SurfaceClass::Opaque),
+            [(0, 0, 18), (0, 24, 6), (0, 36, 6)]
+        );
+        assert_eq!(by_material(&door, SurfaceClass::Cutout), [(1, 18, 6)]);
+        assert_eq!(
+            door.glass().collect::<Vec<_>>(),
+            [(BASE + 30..BASE + 36, GLASS as usize)]
+        );
+    }
+
+    // A door of two panels keeps them apart: the sorted stage orders faces.
+    #[test]
+    fn glass_faces_of_one_material_stay_one_by_one() {
+        let door = classed(&[(0, GLASS), (0, GLASS)], 0);
+        assert_eq!(
+            door.glass().map(|(indices, _)| indices).collect::<Vec<_>>(),
+            [BASE..BASE + 6, BASE + 6..BASE + 12]
+        );
+        assert!(door.opaque_runs().is_empty() && door.solid_runs().is_empty());
     }
 
     #[test]
@@ -183,6 +265,15 @@ mod tests {
         // Several brushes and textures, one past the table and one of none.
         let faces = [(0, OPAQUE), (1, 9), (1, NO_TEXTURE), (2, OPAQUE)];
         assert_eq!(local(&classed(&faces, 0).shadow_runs()), [(0, 24)]);
+        // Depth and coverage take the same one draw a mover.
+        assert_eq!(local(&classed(&faces, 3).opaque_runs()), [(0, 27)]);
+        assert_eq!(local(&classed(&faces, 3).solid_runs()), [(0, 27)]);
+        assert!(
+            classed(&faces, 3)
+                .material_ranges(SurfaceClass::Cutout)
+                .is_empty()
+        );
+        assert_eq!(classed(&faces, 3).glass().count(), 0);
         assert_eq!(
             local(&classed(&faces, 3).shadow_runs()),
             [(0, 27)],

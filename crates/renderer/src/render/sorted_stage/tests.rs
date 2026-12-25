@@ -148,7 +148,14 @@ fn a_stage_of_panes_draws_far_to_near_and_opens_no_pass_when_none_is_in_view() {
     assert!(!stage.has_draws());
 
     let mut sort = |eye: Vec3, view_proj| {
-        stage.sort(None, &panes, &VisibleCells::DrawAll, view_proj, eye);
+        stage.sort(
+            None,
+            &panes,
+            std::iter::empty(),
+            &VisibleCells::DrawAll,
+            view_proj,
+            eye,
+        );
         assert!(!stage.draws_fluid());
         assert_eq!(stage.has_draws(), stage.runs().next().is_some());
         stage
@@ -157,7 +164,7 @@ fn a_stage_of_panes_draws_far_to_near_and_opens_no_pass_when_none_is_in_view() {
                 StageRun::Panes { ids, first } => {
                     ids.iter().map(|id| id - first).collect::<Vec<_>>()
                 }
-                StageRun::Fluid(planes) => panic!("no fluid here: {planes:?}"),
+                other => panic!("only panes here: {other:?}"),
             })
             .collect::<Vec<u32>>()
     };
@@ -166,13 +173,15 @@ fn a_stage_of_panes_draws_far_to_near_and_opens_no_pass_when_none_is_in_view() {
     assert!(sort(aside, ahead(aside)).is_empty());
 }
 
-// A run holds neighbours of one kind, and a pane's id counts past the level's
-// planes.
+// A run holds neighbours of one kind, a pane's id counts past the level's
+// planes and a mover's pane's past the level's panes.
 #[test]
 fn stage_runs_split_where_fluid_and_glass_take_turns() {
     let mut order = SortedStageOrder::default();
     let level = level(
         &[
+            (GLASS, 0, 8.0),
+            (GLASS, 0, 7.0),
             (GLASS, 0, 6.0),
             (GLASS, 0, 5.0),
             (GLASS, 0, 4.0),
@@ -182,8 +191,9 @@ fn stage_runs_split_where_fluid_and_glass_take_turns() {
     );
     let panes = panes(&level);
     order.begin(StageView::new(ahead(EYE), EYE));
-    // Farthest to nearest: plane 1, panes 0 and 1, plane 0.
-    for (id, (_, outline)) in [1, 2, 3, 0]
+    // Farthest to nearest: plane 1, panes 0 and 1, movers' panes 0 and 1,
+    // plane 0. Two kinds of glass abut, and still split.
+    for (id, (_, outline)) in [1, 2, 3, 4, 5, 0]
         .into_iter()
         .zip(panes.facing(&VisibleCells::DrawAll, EYE))
     {
@@ -193,8 +203,9 @@ fn stage_runs_split_where_fluid_and_glass_take_turns() {
     let mut stage = SortedStage {
         order,
         plane_count: 2,
+        first_mover_pane: 4,
         draws_fluid: true,
-        passes: 0,
+        ..Default::default()
     };
     assert_eq!(
         stage.runs().collect::<Vec<_>>(),
@@ -204,6 +215,10 @@ fn stage_runs_split_where_fluid_and_glass_take_turns() {
                 ids: &[2, 3],
                 first: 2
             },
+            StageRun::MoverPanes {
+                ids: &[4, 5],
+                first: 4
+            },
             StageRun::Fluid(&[0]),
         ]
     );
@@ -211,6 +226,75 @@ fn stage_runs_split_where_fluid_and_glass_take_turns() {
     stage.clear();
     assert!(!stage.has_draws() && !stage.draws_fluid());
     assert_eq!(stage.runs().count(), 0);
+}
+
+/// A metre square at the origin facing −Z, its middle at the origin.
+fn door_outline() -> UnitOutline {
+    let corners =
+        [[-0.5, -0.5], [-0.5, 0.5], [0.5, 0.5], [0.5, -0.5]].map(|[x, y]| Vec3::new(x, y, 0.0));
+    let triangles = [[0, 1, 2], [0, 2, 3]].map(|triangle| triangle.map(|i: usize| corners[i]));
+    UnitOutline::from_triangles(&triangles).expect("a square has an area")
+}
+
+// Pins S28 and S31: a door sorts where its pose puts it, not where it was
+// compiled, so one level's panes sort either side of it as it moves.
+#[test]
+fn a_movers_pane_sorts_where_its_pose_puts_it() {
+    let level = level(&[(GLASS, 0, 4.0)], false);
+    let panes = panes(&level);
+    let door = door_outline();
+    let mut stage = SortedStage::default();
+    let mut sort = |pose: Mat4| {
+        stage.sort(
+            None,
+            &panes,
+            std::iter::once((0, &door, pose)),
+            &VisibleCells::DrawAll,
+            ahead(EYE),
+            EYE,
+        );
+        stage
+            .runs()
+            .map(|run| match run {
+                StageRun::Panes { ids, first } => (false, ids[0] - first, ids.len()),
+                StageRun::MoverPanes { ids, first } => (true, ids[0] - first, ids.len()),
+                StageRun::Fluid(planes) => panic!("no fluid here: {planes:?}"),
+            })
+            .collect::<Vec<_>>()
+    };
+    let at = |z: f32| Mat4::from_translation(Vec3::new(0.5, 0.5, z));
+    let (pane, mover) = ((false, 0, 1), (true, 0, 1));
+    assert_eq!(sort(at(6.0)), [mover, pane]);
+    assert_eq!(sort(at(3.0)), [pane, mover]);
+    // Turned round it shows its back; slid behind the eye it is out of view.
+    let turned = at(3.0) * Mat4::from_rotation_y(std::f32::consts::PI);
+    assert_eq!(sort(turned), [pane]);
+    assert_eq!(sort(at(-3.0)), [pane]);
+}
+
+// A door turned a quarter way keeps a tight box and its own plane: its box at
+// rest, turned as a box, would be wider.
+#[test]
+fn a_posed_unit_carries_every_corner_and_keeps_tight_bounds() {
+    let door = door_outline();
+    let pose = Mat4::from_translation(Vec3::new(3.0, 1.0, 7.0))
+        * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_4);
+    let (mut hull, mut corners) = (Vec::new(), Vec::new());
+    let unit = posed_unit(&door, pose, &mut hull, &mut corners);
+    let rest = door.as_unit();
+    assert_eq!(unit.hull.len(), rest.hull.len());
+    assert_eq!(unit.piece_ends, rest.piece_ends);
+    for (posed, corner) in unit.corners.iter().zip(rest.corners) {
+        assert!(posed.distance(pose.transform_point3(*corner)) < 1.0e-5);
+        assert!((*posed - unit.point).dot(unit.normal).abs() < 1.0e-5);
+    }
+    assert!((unit.normal.length() - 1.0).abs() < 1.0e-5);
+    assert!(unit.normal.dot(pose.transform_vector3(Vec3::NEG_Z)) > 0.999);
+    let half = 0.5 * std::f32::consts::FRAC_1_SQRT_2;
+    let (min, max) = (Vec3::new(-half, -0.5, -half), Vec3::new(half, 0.5, half));
+    let middle = Vec3::new(3.0, 1.0, 7.0);
+    assert!(unit.bounds_min.distance(middle + min) < 1.0e-5);
+    assert!(unit.bounds_max.distance(middle + max) < 1.0e-5);
 }
 
 /// `source` without its comments and whitespace.

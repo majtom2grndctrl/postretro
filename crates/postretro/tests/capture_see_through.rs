@@ -1,7 +1,8 @@
 // GPU capture proofs of see-through surfaces on dev maps: the
 // `see-through-fence` fence seen from its green room into its blue one, the
 // free-standing cutouts and glass tank of `see-through-cutouts` against its
-// blue north wall, and a level with no glass against its earlier frame.
+// blue north wall, a gate in the fence's place, shut and part open, and a level
+// with no glass against its earlier frame.
 // See: context/lib/rendering_pipeline.md §7.2, §7.8
 //
 // Positions are map units (TrenchBroom, Z up). Each camera looks straight
@@ -34,6 +35,21 @@ const FENCE: Look = Look {
 };
 const HOLES: [[f32; 2]; 4] = [[118.0, 69.0], [142.0, 69.0], [118.0, 42.0], [142.0, 42.0]];
 const BARS: [[f32; 2]; 4] = [[102.0, 74.0], [134.0, 74.0], [134.0, 42.0], [118.0, 58.0]];
+
+/// A gate in the fence's place rises 96 units over its travel, the brush's own
+/// height. After a sixth of it, half the lattice's period, a bar stands where the
+/// first point showed a hole, and a hole where the second showed a bar.
+const GATE: Look = Look {
+    name: "see-through-gate",
+    ..FENCE
+};
+const GATE_RISEN: Look = Look {
+    name: "see-through-gate-risen",
+    ..FENCE
+};
+const PART_OPEN: f32 = 1.0 / 6.0;
+const HOLE_THEN_BAR: [f32; 2] = [118.0, 42.0];
+const BAR_THEN_HOLE: [f32; 2] = [118.0, 58.0];
 
 /// The cutouts of `see-through-cutouts`, each eye level with a hole's middle.
 const SHADED_FENCE: Look = Look {
@@ -98,12 +114,17 @@ impl Look {
 
     /// One capture of the compiled `map` from here.
     fn capture(&self, workspace: &Path, map: &Path) -> RgbaImage {
+        self.capture_moved(workspace, map, None)
+    }
+
+    /// [`Self::capture`] with the map's [`GATE_NAME`] held at `travel`, 0 its dock.
+    fn capture_moved(&self, workspace: &Path, map: &Path, travel: Option<f32>) -> RgbaImage {
         let scratch = Path::new(env!("CARGO_TARGET_TMPDIR"));
         fs::create_dir_all(scratch).expect("test tmpdir");
         let scene_path = scratch.join(format!("{}.scene.json", self.name));
         let output_path = scratch.join(format!("{}.png", self.name));
         let _ = fs::remove_file(&output_path);
-        let scene = serde_json::json!({
+        let mut scene = serde_json::json!({
             "map": map.display().to_string(),
             "camera": {
                 "position": [-self.eye[1] * UNIT, self.eye[2] * UNIT, -self.eye[0] * UNIT],
@@ -115,6 +136,9 @@ impl Look {
             "output": output_path.display().to_string(),
             "force_full_resident_sh_compose": true
         });
+        if let Some(t) = travel {
+            scene["force_movers"] = serde_json::json!([{ "name": GATE_NAME, "t": t }]);
+        }
         fs::write(&scene_path, serde_json::to_vec_pretty(&scene).unwrap()).unwrap();
         let run = capture_command(workspace, &scene_path)
             .env("RUST_LOG", "warn")
@@ -135,6 +159,60 @@ impl Look {
         );
         frame
     }
+}
+
+/// `source` compiled as a dev map of its own, named after `prefix`.
+fn compile_twin(workspace: &Path, prefix: &str, source: &str) -> tempfile::TempPath {
+    let file = tempfile::Builder::new()
+        .prefix(prefix)
+        .suffix(".map")
+        .tempfile_in(workspace.join("content/dev/maps"))
+        .expect("reserve the twin's source");
+    fs::write(file.path(), source).expect("the twin writes");
+    let name = file.path().file_stem().expect("a map name");
+    compile_dev_map(workspace, name.to_str().expect("a UTF-8 name"))
+}
+
+const GATE_NAME: &str = "gate";
+
+/// `see-through-fence` with its fence made a gate in `texture` that rises out of
+/// the doorway.
+fn gated_fence(workspace: &Path, texture: &str) -> String {
+    let map = fs::read_to_string(workspace.join("content/dev/maps/see-through-fence.map"))
+        .expect("the map reads");
+    let start = map.find("// fence: ").expect("the fence is marked");
+    let end = start + map[start..].find("\n}\n").expect("the brush closes") + 3;
+    let leaf = map[start..end].replace(") test/metal_fence_cutout ", &format!(") {texture} "));
+    assert_eq!(leaf.matches(texture).count(), 6, "every side");
+    format!(
+        "{}{}{{
+\"classname\" \"kinematic_mover\"
+\"name\" \"{GATE_NAME}\"
+\"path\" \"gate_shut\"
+\"speed\" \"1\"
+\"move_mode\" \"once\"
+\"start_on_spawn\" \"0\"
+{leaf}}}
+{{
+\"classname\" \"kinematic_waypoint\"
+\"name\" \"gate_shut\"
+\"next\" \"gate_open\"
+\"origin\" \"128 264 48\"
+}}
+{{
+\"classname\" \"kinematic_waypoint\"
+\"name\" \"gate_open\"
+\"origin\" \"128 264 144\"
+}}
+",
+        &map[..start],
+        &map[end..]
+    )
+}
+
+/// The largest channel difference of two pixels.
+fn apart(a: [u8; 3], b: [u8; 3]) -> u8 {
+    (0..3).map(|i| a[i].abs_diff(b[i])).max().unwrap()
 }
 
 /// The far wall alone is bluest: near walls are greenest or grey, the bars
@@ -231,17 +309,7 @@ fn water_against_a_glass_tank_wall_shows_through_it() {
         eprintln!("{}: over the water {over:?}, in it {water:?}", look.name);
         [over, water]
     };
-    let twin = |prefix: &str, source: &str| {
-        let maps = workspace.join("content/dev/maps");
-        let file = tempfile::Builder::new()
-            .prefix(prefix)
-            .suffix(".map")
-            .tempfile_in(maps)
-            .expect("reserve the twin's source");
-        fs::write(file.path(), source).expect("the twin writes");
-        let name = file.path().file_stem().expect("a map name");
-        compile_dev_map(&workspace, name.to_str().expect("a UTF-8 name"))
-    };
+    let twin = |prefix: &str, source: &str| compile_twin(&workspace, prefix, source);
     let source = fs::read_to_string(workspace.join("content/dev/maps/see-through-cutouts.map"))
         .expect("the map reads");
 
@@ -251,7 +319,6 @@ fn water_against_a_glass_tank_wall_shows_through_it() {
     let dry = twin("dry-tank-", &format!("{before}{after}"));
     let [wet_over, wet_in] = look(&TANK, &map);
     let [dry_over, dry_in] = look(&DRY_TANK, &dry);
-    let apart = |a: [u8; 3], b: [u8; 3]| (0..3).map(|i| a[i].abs_diff(b[i])).max().unwrap();
     assert!(
         apart(wet_over, dry_over) <= 2,
         "glass alone over the water: {wet_over:?}, {dry_over:?} with none"
@@ -270,6 +337,58 @@ fn water_against_a_glass_tank_wall_shows_through_it() {
         "the opaque wall shows itself alone: {water:?}, {over:?}"
     );
 }
+
+// Shut, a see-through gate seals no doorway, so the far room's cells stay in view
+// and its wall draws through the gate's holes, or through its glass. Whether the
+// far wall shows is asked of glass by changing that wall's colour. The same gate
+// in an opaque texture hides the room and the change. Part open, a gate's bars
+// and holes stand where it has risen to.
+#[test]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture --test capture_see_through -- --ignored`"]
+fn the_room_behind_a_shut_see_through_gate_draws_and_an_opaque_gate_hides_it() {
+    let workspace = workspace_root();
+    let compile = |prefix: &str, source: &str| compile_twin(&workspace, prefix, source);
+    let gate = compile(
+        "cutout-gate-",
+        &gated_fence(&workspace, "test/metal_fence_cutout"),
+    );
+    let frame = GATE.capture_moved(&workspace, &gate, Some(0.0));
+    for point in HOLES {
+        assert_blue_wall(GATE.pixel(&frame, point), &format!("the hole at {point:?}"));
+    }
+    for point in BARS {
+        assert_orange_bar(GATE.pixel(&frame, point), &format!("the bar at {point:?}"));
+    }
+    let frame = GATE_RISEN.capture_moved(&workspace, &gate, Some(PART_OPEN));
+    assert_orange_bar(GATE.pixel(&frame, HOLE_THEN_BAR), "the bar risen here");
+    assert_blue_wall(GATE.pixel(&frame, BAR_THEN_HOLE), "the hole risen here");
+
+    let wall_shows = |name: &'static str, texture: &str| {
+        let blue = gated_fence(&workspace, texture);
+        let green = blue.replace("debug_wall_blue", "debug_wall_green");
+        assert_ne!(blue, green, "the far room is blue");
+        let [blue, green] = [blue, green].map(|source| {
+            let map = compile("gate-", &source);
+            let look = Look { name, ..FENCE };
+            let frame = look.capture_moved(&workspace, &map, Some(0.0));
+            HOLES.map(|point| look.pixel(&frame, point))
+        });
+        eprintln!("{name}: {blue:?} before a blue wall, {green:?} before a green one");
+        [0, 1, 2, 3].map(|point| apart(blue[point], green[point]))
+    };
+    let through_glass = wall_shows("see-through-glass-gate", "test/glass_tank");
+    assert!(
+        through_glass.iter().all(|&by| by >= 20),
+        "the glass gate shows the wall behind: {through_glass:?}"
+    );
+    // The far wall's light still bounces past where the gate docks.
+    let through_metal = wall_shows("see-through-opaque-gate", "test/metal_polished");
+    assert!(
+        through_metal.iter().all(|&by| by <= 6),
+        "the opaque gate hides the wall behind: {through_metal:?}"
+    );
+}
+
 // Fluid alone draws as it did before glass could draw beside it. `vault-test`
 // has one fluid volume, its top alone in view, and no translucent texture.
 #[test]

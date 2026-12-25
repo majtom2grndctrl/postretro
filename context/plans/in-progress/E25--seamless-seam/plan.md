@@ -89,7 +89,7 @@ Rows are numbered within their heading. "Offscreen GPU" tests skip without an ad
 
 | Rows | Closes at |
 |---|---|
-| *Seam window and fit guard* 1–15; clauses of 1, 4, 7–11 and 15 that need a prefetch target or a swap | 2; those clauses 3 or 4 |
+| *Seam window and fit guard* 1–16; clauses of 1, 4, 8–12 and 16 that need a prefetch target or a swap | 2; those clauses 3 or 4 |
 | *Blind check and holds* 1; the walk and compiler-warning clauses of 2 | 3 |
 | *Blind check and holds* 3–7; row 2's `levelLoad` warning | 4 |
 | *Swap commit* 1, 2 | 4 |

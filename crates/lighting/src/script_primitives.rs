@@ -227,7 +227,7 @@ fn register_set_light_animation(registry: &mut PrimitiveRegistry, ctx: ScriptCtx
         .scope(ContextScope::DefinitionOnly)
         .doc(SET_LIGHT_ANIM_DOC)
         .param("id", "EntityId")
-        .param("animation", "LightAnimation | null")
+        .param("animation", "Option<LightAnimation>")
         .finish();
 }
 

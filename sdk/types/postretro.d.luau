@@ -1127,8 +1127,8 @@ export type FacingPolicy =
 
 --- Bounds a `reposition` activity fixes at entry, so its goal never chases itself.
 export type RepositionParams = {
-  --- `[min, max]` degrees around the target, measured from the bearing from the target to the enemy at entry: 0 is straight back toward its start, 90 lateral, 180 the far side. Either side qualifies. Must lie within 0 to 180 with min <= max and contain a multiple of 45, since the ring steps in 45° slots. Defaults to `[0, 180]`.
-  arc: {number, number}?,
+  --- `[min, max]` degrees around the target, measured from the bearing from the target to the enemy at entry: 0 is straight back toward its start, 90 lateral, 180 the far side. Either side qualifies. Must lie within 0 to 180 with min <= max and contain a multiple of 45, since the ring steps in 45° slots. Defaults to `[0, 180]`. Exactly two numbers.
+  arc: {number}?,
   --- Metres the slot must lie from the enemy's position at entry. Must be finite and >= 0. Defaults to one slot spacing, the distance between neighboring ring slots at standoff.
   minTravel: number?,
 }
@@ -1148,8 +1148,8 @@ export type PatrolMode =
 
 --- Anchor-relative XZ positions followed by `patrol` motion states.
 export type PatrolDescriptor = {
-  --- Anchor-relative `[x, z]` positions in metres. A graph that selects `patrol` must declare at least one finite point.
-  points: {{number, number}},
+  --- Anchor-relative `[x, z]` positions in metres. A graph that selects `patrol` must declare at least one finite point. Each position is exactly two numbers.
+  points: {{number}},
   --- Endpoint behavior for the route.
   mode: PatrolMode,
 }
@@ -2085,7 +2085,7 @@ export type FluidDescriptor = {
   wavePeriod: number?,
   --- Peak sideways shift of the surface wave, in texture texels at the face's texture scale; 0 is no wave. Finite and in [0, 16]. Omitted: 8.
   waveAmplitude: number?,
-  --- Crest-to-crest length, in texture texels: one number L, meaning [L, L], or a `[min, max]` range from which each crest takes its own length. Finite, 0 < min <= max <= 128, and min >= 8 x `waveAmplitude` (the default 8 included). Omitted: [max(48, 8A), max(80, 8A)] for amplitude A.
+  --- Crest-to-crest length, in texture texels: one number L, meaning [L, L], or a `[min, max]` range from which each crest takes its own length. Finite, 0 < min <= max <= 128, and min >= 8 x `waveAmplitude` (the default 8 included). Omitted: [max(48, 8A), max(80, 8A)] for amplitude A. A range is exactly two numbers.
   waveLength: number | {number}?,
   --- Optional status, a handle `defineMod({ statuses })` registers, applied each tick to every player pawn whose body is in this fluid at any depth, as `fluid.<name>`. Host-only gameplay data: it never reaches a client or the replicated movement tuning. Enemies resolve no fluid; hurt them with a trigger and `applyStatus`. A status `defineMod` does not register fails load.
   status: Status?,
@@ -2287,7 +2287,7 @@ declare function entityExists(id: EntityId): boolean
 declare function getEntityProperty(id: EntityId, key: string): string?
 
 --- Overwrite the LightComponent.animation on the given entity. Pass null/nil to clear. Non-unit direction samples are silently normalized; zero-length direction samples and empty channel arrays error with InvalidArgument, as does a direction channel (sweep) on an Area light. Definition context.
-declare function setLightAnimation(id: EntityId, animation: LightAnimation | null): ()
+declare function setLightAnimation(id: EntityId, animation: LightAnimation?): ()
 
 --- Read the current value of an engine-global state slot by stable dotted name. Per-owner slots require an owner-addressed read and are rejected. Available in definition and data contexts.
 declare function storeRead(name: string): any

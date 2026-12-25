@@ -80,6 +80,13 @@ someone holding the previous version's bundle takes.
   stops players, or stays in hand when there is no room. Before, it could land
   behind a thin wall, a low wall or a closed door, out of the player's reach.
 
+### Fixed
+
+- `postretro.d.luau` is valid Luau. Three types in it were not: a reposition
+  `arc`, patrol `points`, and the `animation` of `setLightAnimation`. Luau
+  cannot fix a table's length, so the comments on `arc` and `points` now say
+  they take exactly two numbers.
+
 ## 0.4.0 — 2026-12-24
 
 ### Upgrading

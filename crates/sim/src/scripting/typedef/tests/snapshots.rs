@@ -216,10 +216,8 @@ fn rust_to_luau_known_types() {
     assert_eq!(rust_to_luau("bool"), "boolean");
     assert_eq!(rust_to_luau("core::option::Option<u32>"), "number?");
     assert_eq!(rust_to_luau("alloc::vec::Vec<u32>"), "{number}");
-    assert_eq!(
-        rust_to_luau("alloc::vec::Vec<PatrolPoint>"),
-        "{{number, number}}"
-    );
+    assert_eq!(rust_to_luau("alloc::vec::Vec<PatrolPoint>"), "{{number}}");
+    assert_eq!(rust_to_luau("RepositionArc"), "{number}");
     assert_eq!(
         rust_to_luau("[f32; 3]"),
         "{number}",

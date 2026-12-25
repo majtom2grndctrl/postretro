@@ -1292,10 +1292,10 @@ fn behavior_descriptor_typedefs_match_the_foundation_enums() {
         assert!(output.contains("patrol"));
     }
     assert!(ts.contains("points: ReadonlyArray<readonly [number, number]>;"));
-    assert!(luau.contains("points: {{number, number}},"));
+    // Luau has no tuple table type, so the doc comment carries the length.
     assert!(
-        !luau.contains("points: {{number}},"),
-        "patrol points must retain their fixed `[x, z]` arity"
+        luau.contains("Each position is exactly two numbers.\n  points: {{number}},"),
+        "patrol points must state their fixed `[x, z]` arity"
     );
     assert!(
         ts.contains("at?: string;") && luau.contains("at: string?,"),
@@ -1303,8 +1303,8 @@ fn behavior_descriptor_typedefs_match_the_foundation_enums() {
     );
     assert!(ts.contains("arc?: readonly [number, number];"));
     assert!(
-        luau.contains("arc: {number, number}?,"),
-        "a reposition arc must retain its fixed `[min, max]` arity"
+        luau.contains("Exactly two numbers.\n  arc: {number}?,"),
+        "a reposition arc must state its fixed `[min, max]` arity"
     );
     assert_eq!(
         ActionVerb::all(),

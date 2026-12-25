@@ -4,8 +4,8 @@
 use std::fmt::Write as _;
 
 use super::common::{
-    luau_field_parts, remove_decl_line, remove_doc_and_decl_line, remove_range, rust_to_luau,
-    string_enum_doc,
+    luau_field_parts, luau_pair_note, remove_decl_line, remove_doc_and_decl_line, remove_range,
+    rust_to_luau, string_enum_doc,
 };
 use crate::engine_state_catalog::{
     EngineStateCapability, EngineStateTreeNode, EngineStateValueType, engine_state_catalog,
@@ -69,7 +69,12 @@ pub(super) fn emit_luau_type(ty: &RegisteredType, out: &mut String) {
             } else {
                 writeln!(out, "export type {} = {{", ty.name).unwrap();
                 for f in fields {
-                    luau_doc_line(f.doc, LUAU_FIELD_INDENT, out);
+                    match luau_pair_note(f.ty_name) {
+                        Some(note) => {
+                            luau_doc_line(&format!("{} {note}", f.doc), LUAU_FIELD_INDENT, out);
+                        }
+                        None => luau_doc_line(f.doc, LUAU_FIELD_INDENT, out),
+                    }
                     let (name, ty_str) = luau_field_parts(f.name, f.ty_name);
                     writeln!(out, "{LUAU_FIELD_INDENT}{name}: {ty_str},").unwrap();
                 }

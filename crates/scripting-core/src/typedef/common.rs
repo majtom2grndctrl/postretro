@@ -132,8 +132,7 @@ pub fn rust_to_ts(ty_name: &str) -> String {
         "GuardedRow" => "GuardedRow".to_string(),
         "AttackParams" => "AttackParams".to_string(),
         // SDK-only structural spelling of the runtime `[f32; 2]` patrol point.
-        // Keep it nominal here so unrelated fixed arrays retain their existing
-        // Luau array-like declarations.
+        // Kept nominal so the Luau side can state the pair length (`luau_pair_note`).
         "PatrolPoint" => "readonly [number, number]".to_string(),
         // SDK-only structural spelling of the runtime `[f32; 2]` reposition arc.
         "RepositionArc" => "readonly [number, number]".to_string(),
@@ -318,6 +317,19 @@ pub(super) fn luau_field_parts<'a>(name: &'a str, ty_name: &str) -> (&'a str, St
     }
 }
 
+/// The pair length of a field whose Luau type cannot carry it. Luau has no
+/// fixed-length table type, so a pair renders as `{number}` and the emitter
+/// appends this sentence to the field's doc comment. TypeScript spells the
+/// length in the type and needs no note.
+pub(super) fn luau_pair_note(ty_name: &str) -> Option<&'static str> {
+    match short_name(ty_name).as_str() {
+        "RepositionArc" => Some("Exactly two numbers."),
+        "Vec<PatrolPoint>" => Some("Each position is exactly two numbers."),
+        "NumberOrRange" => Some("A range is exactly two numbers."),
+        _ => None,
+    }
+}
+
 /// Map a Rust type name to its Luau spelling. Mirrors `rust_to_ts`.
 pub fn rust_to_luau(ty_name: &str) -> String {
     let short = short_name(ty_name);
@@ -383,8 +395,8 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "BehaviorSelectorRow" => "BehaviorSelectorRow".to_string(),
         "GuardedRow" => "GuardedRow".to_string(),
         "AttackParams" => "AttackParams".to_string(),
-        "PatrolPoint" => "{number, number}".to_string(),
-        "RepositionArc" => "{number, number}".to_string(),
+        // Luau has no tuple table type; `luau_pair_note` states the length.
+        "PatrolPoint" | "RepositionArc" => "{number}".to_string(),
         "RepositionParams" => "RepositionParams".to_string(),
         "FacingPolicy" => "FacingPolicy".to_string(),
         "PatrolDescriptor" => "PatrolDescriptor".to_string(),

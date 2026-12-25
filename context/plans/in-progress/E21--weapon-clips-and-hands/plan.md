@@ -1,15 +1,15 @@
 # E21--weapon-clips-and-hands — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: d2d8949e
 
 Branch: `claude/lucid-dijkstra-2h3d11`, cut from the claim commit. Every symbol that Decisions and Path cite was re-read there. No Decision premise is false, and no Acceptance row needs restatement beyond row 17, by owner call 2. Nothing was built or run for this plan: it rests on source reading alone. `source-notes/` holds the verdicts, anchors and traps by area, for builders; it is deleted at landing.
 
 ## Owner calls at the skim
-Call 2 is settled. Call 1 is open.
+Plan approved (owner, 2026-12-25), with both calls settled.
 
-1. **A host tick on two accept messages.** The brief makes an accepted cut final, even against a shell the host began before it processed the input. The accept messages carry no host tick, so a client cannot always tell that shell from a new reload. This plan adds the tick to `InitiationAccepted` and `ServerSwitchAccepted`. It rides the wire version step this work already takes and adds no message, but the brief's Wire format section does not list it. The brief's history shows a loose end, not a choice: the first draft used the acked tick, review 2 found that unsound and switched to the outcomes, and left their order against a shell under *Not verified*. *Without it:* the client infers the answer from its next reload press and the acked tick. That can restart a clip the player cut, when the host still holds that press in a lane.
+1. **A host tick on two accept messages** — accepted (owner, 2026-12-25). `InitiationAccepted` and `ServerSwitchAccepted` gain the host tick, in the snapshot's unit. A reload record that starts before it is cut; one that starts at it or later plays. It rides the wire version step this work already takes and adds no message. The brief left the ordering under *Not verified*: the accepts said whether a cut stood, not when.
 2. **An old mount glitch, against row 17** — accepted (owner, 2026-12-25). When one movement clip interrupts another's fade, the drawn body and its mounted gun use different poses for up to 50 ms, so the gun leaves the hand. One fade source fixes it for every body, and row 17 excepts that mount.
 
 ## Corrections
@@ -104,7 +104,7 @@ Rows are numbered in the brief's order. "Harness" is the co-op harness in `host_
 | 32 Every other weapon change (P28, P33) | harness: `every_weapon_change_waits_for_its_tick_in_order` | achievable as stated |
 | 33 Unseen and distant bodies still sound | `body_events_do_not_depend_on_the_body_being_sampled` | achievable as stated |
 | 34 Owning client's view starts on the record (P9) | harness: `the_view_reload_starts_from_the_record` | achievable as stated |
-| 35 Prediction outranks the record until answered (P25) | harness: `a_pending_cut_outranks_the_record` | achievable as stated; exact with owner call 1 |
+| 35 Prediction outranks the record until answered (P25) | harness: `a_pending_cut_outranks_the_record` | achievable as stated |
 | 36 Reload of a weapon not in hand (P30) | harness: `a_reload_of_another_weapon_shows_nothing` | achievable as stated |
 | 37 Meter ends with the clip or the dip | harness: `the_meter_ends_with_the_clip_or_the_dip` | achievable as stated |
 | 38 Refused while lowering (P10) | harness: `a_refusal_mid_lower_returns_to_the_record` | achievable as stated |

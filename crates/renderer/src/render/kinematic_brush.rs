@@ -6,6 +6,7 @@ use crate::render::{GpuBuffer, GpuDevice};
 use std::collections::HashMap;
 
 use postretro_level_format::kinematic_geometry::{KinematicFaceMeta, face_index_ranges};
+use postretro_level_format::surface_class::TextureSurface;
 use postretro_render_cpu::frame_uniforms::SpecularStyle;
 use postretro_render_cpu::planar_reflection::aabb_in_planes;
 use postretro_render_data::cone_frustum::Aabb;
@@ -16,6 +17,7 @@ pub(crate) use beauty::MoverBeautyPipelines;
 use beauty::beauty_pipeline;
 #[cfg(test)]
 pub(crate) use beauty::{beauty_fragment_entry, highlight_free_fragment_entry};
+use surface_runs::ClassedFaces;
 
 const INSTANCE_ENTRY_SIZE: usize = 64;
 const KINEMATIC_LIGHT_PARAMS_SIZE: usize = 32;
@@ -52,11 +54,13 @@ struct MaterialRange {
 struct UploadedMoverDraw {
     mover_id: u32,
     material_ranges: Vec<MaterialRange>,
+    /// What it draws into a light's shadow: `mover_index_ranges`' one span
+    /// unless a brush is see-through.
+    shadow_runs: Vec<MoverIndexRange>,
 }
 
-/// Full shared-index-buffer span for one uploaded mover. Unlike the material
-/// ranges, this is a single draw range suitable for the depth-only path, which
-/// does not bind or batch by material.
+/// A span of the shared index buffer that a pass binding no material draws in
+/// one call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct MoverIndexRange {
     pub(crate) index_start: u32,
@@ -123,6 +127,8 @@ pub(crate) struct KinematicLevelState {
     index_count: u32,
     movers: Vec<UploadedMoverDraw>,
     mover_lookup: HashMap<u32, usize>,
+    /// Each uploaded mover's whole span, parallel to `movers`: a view's depth
+    /// and coverage.
     mover_index_ranges: Vec<MoverIndexRange>,
     /// Each uploaded mover's local geometry bounds, parallel to `movers`: a
     /// ghost of it sorts among the frame's ghosts by these bounds under its
@@ -607,11 +613,12 @@ impl KinematicBrushPass {
 
 impl KinematicLevelState {
     /// Upload one level's mover geometry beside the light groups built over
-    /// its light buffers.
+    /// its light buffers. `surfaces` is the level's texture table.
     pub(crate) fn install(
         device: &GpuDevice,
         geometry: Option<&postretro_level_loader::KinematicGeometry>,
         material_count: usize,
+        surfaces: &[TextureSurface],
         light_groups: LevelLightGroups,
     ) -> Self {
         let level_movers = geometry.map_or(&[][..], |geometry| geometry.movers.as_slice());
@@ -658,6 +665,13 @@ impl KinematicLevelState {
             movers.push(UploadedMoverDraw {
                 mover_id: mover.mover_id,
                 material_ranges: ranges,
+                shadow_runs: ClassedFaces::new(
+                    &mover.indices,
+                    &mover.face_meta,
+                    surfaces,
+                    index_base,
+                )
+                .shadow_runs(),
             });
             mover_index_ranges.push(MoverIndexRange {
                 index_start: index_base,
@@ -715,8 +729,9 @@ impl KinematicLevelState {
         }
     }
 
-    /// Replace this level's mover geometry, keeping its light groups: a test
-    /// seam for fixtures that add movers to an installed level.
+    /// Replace this level's mover geometry, every texture opaque, keeping its
+    /// light groups: a test seam for fixtures that add movers to an installed
+    /// level.
     #[cfg(test)]
     pub(crate) fn replace_geometry(
         &mut self,
@@ -728,7 +743,7 @@ impl KinematicLevelState {
             light: self.light_groups.light.clone(),
             mirror: self.light_groups.mirror.clone(),
         };
-        *self = Self::install(device, Some(geometry), material_count, light_groups);
+        *self = Self::install(device, Some(geometry), material_count, &[], light_groups);
     }
 
     /// Shared position-bearing vertex buffer. The rigid depth path consumes
@@ -761,13 +776,8 @@ impl KinematicLevelState {
         }
     }
 
-    /// One full index span per uploaded mover, keyed by `mover_draw_index`.
-    pub(crate) fn mover_index_ranges(&self) -> &[MoverIndexRange] {
-        &self.mover_index_ranges
-    }
-
     /// Resolve a game-side mover id through this level's uploaded mover list
-    /// to the draw index that keys active instances and full index spans.
+    /// to the draw index that keys active instances and shadow runs.
     pub(crate) fn mover_draw_index_for_mover_id(&self, mover_id: u32) -> Option<usize> {
         self.mover_lookup.get(&mover_id).copied()
     }
@@ -1183,6 +1193,7 @@ fn mover_reaches_mirror(
 
 mod beauty;
 mod coverage;
+mod surface_runs;
 
 #[cfg(test)]
 #[path = "kinematic_brush_backface_tests.rs"]

@@ -5,10 +5,16 @@ use super::shadow_world_draws::ShadowRegion;
 use super::{ClearColor, LevelGeometry, LevelGeometryShStorage, Renderer, ShSampleRegionSets};
 use glam::{Mat4, Vec3};
 use postretro_level_format::cell_draw_index::{CellDrawIndexSection, Span};
-use postretro_level_loader::{CellData, FalloffModel, LightType, MapLight, ShadowType};
+use postretro_level_format::surface_class::TextureSurface;
+use postretro_level_loader::{
+    CellData, FalloffModel, KinematicGeometry, LightType, MapLight, ShadowType,
+};
 use postretro_render_data::geometry::{BVH_NODE_FLAG_LEAF, BvhLeaf, BvhNode, BvhTree, WorldVertex};
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 use std::ops::Range;
+
+#[path = "shadow_world_frame_tests/movers.rs"]
+mod movers;
 
 const PORTAL: VisibilityPath = VisibilityPath::PrlPortal { walk_reach: 1 };
 
@@ -31,6 +37,8 @@ struct World {
     indices: Vec<u32>,
     cells: Vec<CellData>,
     lights: Vec<MapLight>,
+    movers: KinematicGeometry,
+    surfaces: Vec<TextureSurface>,
 }
 
 impl World {
@@ -137,6 +145,8 @@ impl World {
             indices,
             cells,
             lights: vec![],
+            movers: KinematicGeometry::default(),
+            surfaces: vec![],
         }
     }
 
@@ -200,10 +210,10 @@ impl World {
                     lightmap_mode: postretro_level_loader::LightmapMode::Shadowed,
                     cell_draw_index: (indexed && !self.bvh.leaves.is_empty())
                         .then_some(&self.index),
-                    kinematic_geometry: None,
+                    kinematic_geometry: Some(&self.movers),
                     cells: &self.cells,
                     texture_materials: &[],
-                    texture_surfaces: &[],
+                    texture_surfaces: &self.surfaces,
                 },
                 Default::default(),
             )

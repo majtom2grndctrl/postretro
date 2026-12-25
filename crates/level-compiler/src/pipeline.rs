@@ -355,6 +355,7 @@ fn run_after_parsing(
     } = sh_gates_stage::run_sh_gates(sh_gates_stage::ShGatesInputs {
         args,
         map_data: &map_data,
+        surface_classes: &surface_classes,
         bvh: &bvh,
         bvh_primitives: &bvh_primitives,
         geo_result: &geo_result,

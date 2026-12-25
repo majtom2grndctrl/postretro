@@ -3,6 +3,7 @@
 // that wear one.
 // See: context/lib/build_pipeline.md §Compiler pipeline · resource_management.md §4.8
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use postretro_level_format::surface_class::{
@@ -122,6 +123,31 @@ impl SurfaceClasses {
             .collect()
     }
 
+    /// `movers` as light meets them: every mover, in order, without its
+    /// see-through brushes. Whatever treats a mover as an occluder reads this
+    /// list, and one mover may hold no brush in it. Borrowed when no mover
+    /// brush is see-through.
+    pub(crate) fn light_blocking_movers<'a>(
+        &self,
+        movers: &'a [MapKinematicMover],
+    ) -> Cow<'a, [MapKinematicMover]> {
+        let see_through: Vec<Vec<bool>> = movers
+            .iter()
+            .map(|mover| self.see_through_brushes(&mover.brush_volumes))
+            .collect();
+        if !see_through.iter().flatten().any(|&flag| flag) {
+            return Cow::Borrowed(movers);
+        }
+        let mut blocking = movers.to_vec();
+        for (mover, see_through) in blocking.iter_mut().zip(see_through) {
+            let mut flags = see_through.into_iter();
+            mover
+                .brush_volumes
+                .retain(|_| !flags.next().unwrap_or(false));
+        }
+        Cow::Owned(blocking)
+    }
+
     /// The first see-through texture `brush` wears, by normalized name: what
     /// a report calls the reason the brush seals nothing. `None` for an opaque
     /// brush.
@@ -134,8 +160,8 @@ impl SurfaceClasses {
     }
 
     /// Warn once of each mover that wears a see-through texture: movers have
-    /// no see-through draw, shot or sight path yet, so every side is opaque.
-    /// Goes when they get one.
+    /// no see-through draw yet, so every side draws opaque. Goes when they get
+    /// one.
     pub(crate) fn warn_opaque_movers(&self, movers: &[MapKinematicMover]) {
         for (mover, label) in movers.iter().zip(mover_labels(movers)) {
             let worn: BTreeSet<String> = mover
@@ -150,9 +176,8 @@ impl SurfaceClasses {
             }
             let worn: Vec<String> = worn.iter().map(|name| format!("'{name}'")).collect();
             log::warn!(
-                "[prl-build] {label} wears see-through texture(s) {}, but a mover cannot be \
-                 see-through yet: it draws opaque, stops shots and sight, and blocks light. \
-                 Give it an opaque texture",
+                "[prl-build] {label} wears see-through texture(s) {}, but a mover cannot draw \
+                 see-through yet: it draws opaque. Give it an opaque texture",
                 worn.join(", ")
             );
         }

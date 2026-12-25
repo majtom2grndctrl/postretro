@@ -394,6 +394,7 @@ pub(in crate::render) fn build_level_set_core(
             device,
             geometry.kinematic_geometry,
             geometry.texture_materials.len(),
+            geometry.texture_surfaces,
             kinematic_lights,
         )
     });

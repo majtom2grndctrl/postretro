@@ -222,6 +222,53 @@ fn a_mover_wearing_a_see_through_texture_warns_once_naming_it() {
     assert_eq!(warnings(&logs), 2, "one per mover, none for a static fence");
 }
 
+#[test]
+fn light_meets_every_mover_without_its_see_through_brushes() {
+    // Each brush wears its texture on top and `test/wall` on its other sides,
+    // so a pane takes its opaque sides with it.
+    let of = |mover_id, textures: &[&str]| MapKinematicMover {
+        mover_id,
+        ..mover(map_of(textures).brush_volumes)
+    };
+    let movers = [
+        of(0, &["test/wall", "test/pane", "test/trim"]),
+        of(1, &["test/pane"]),
+        of(2, &["test/wall"]),
+    ];
+    let classes = SurfaceClasses::for_test(&[("test/pane", SurfaceClass::Translucent)]);
+
+    let blocking = classes.light_blocking_movers(&movers);
+    let ids: Vec<u32> = blocking.iter().map(|mover| mover.mover_id).collect();
+    assert_eq!(
+        ids,
+        [0, 1, 2],
+        "a mover that blocks nothing keeps its place"
+    );
+    let tops: Vec<Vec<&str>> = blocking
+        .iter()
+        .map(|mover| {
+            let tops = mover.brush_volumes.iter().map(|brush| {
+                let top = brush.sides.iter().find(|side| side.normal.y > 0.5);
+                top.expect("a brush has a top").texture.as_str()
+            });
+            tops.collect()
+        })
+        .collect();
+    assert_eq!(
+        tops,
+        [vec!["test/wall", "test/trim"], vec![], vec!["test/wall"]]
+    );
+
+    let fence_elsewhere = SurfaceClasses::for_test(&[("test/hole", SurfaceClass::Cutout)]);
+    assert!(
+        matches!(
+            fence_elsewhere.light_blocking_movers(&movers),
+            Cow::Borrowed(_)
+        ),
+        "opaque movers are not copied"
+    );
+}
+
 /// The authoring example modders are shown, comments and all.
 const EXAMPLE: &str = r#"
 # Glass. Class must be declared: alpha alone never makes a texture translucent.

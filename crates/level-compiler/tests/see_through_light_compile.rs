@@ -5,6 +5,8 @@
 //! See: context/lib/build_pipeline.md §Compiler pipeline, §Ray traversal
 
 mod coloured_bounce_support;
+#[path = "see_through_light_compile/movers.rs"]
+mod movers;
 
 use coloured_bounce_support::fixtures::{
     box_brush, box_brush_sides, with_worldspawn_key, write_texture,

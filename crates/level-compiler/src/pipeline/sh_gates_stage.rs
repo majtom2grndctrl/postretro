@@ -23,6 +23,7 @@ use crate::mover_light_gate::MoverPoses;
 use crate::mover_probe_channel::PosedMovers;
 use crate::probe_grid::ProbeGrid;
 use crate::reporter::{Timings, WallSpan};
+use crate::surface_classes::SurfaceClasses;
 use crate::texel_footprint::EmbeddedEmitters;
 use crate::{Args, cache, direct_sh_bake, geometry, map_data, sh_bake, surface_radiance};
 
@@ -30,6 +31,7 @@ use crate::{Args, cache, direct_sh_bake, geometry, map_data, sh_bake, surface_ra
 pub(super) struct ShGatesInputs<'a, 'l> {
     pub(super) args: &'a Args,
     pub(super) map_data: &'a map_data::MapData,
+    pub(super) surface_classes: &'a SurfaceClasses,
     pub(super) bvh: &'a bvh::bvh::Bvh<f32, 3>,
     pub(super) bvh_primitives: &'a [BvhPrimitive],
     pub(super) geo_result: &'a geometry::GeometryResult,
@@ -74,6 +76,7 @@ pub(super) fn run_sh_gates(inputs: ShGatesInputs<'_, '_>) -> anyhow::Result<ShGa
     let ShGatesInputs {
         args,
         map_data,
+        surface_classes,
         bvh,
         bvh_primitives,
         geo_result,
@@ -138,6 +141,7 @@ pub(super) fn run_sh_gates(inputs: ShGatesInputs<'_, '_>) -> anyhow::Result<ShGa
     } = sh_base_stage::gate_sh_base(sh_base_stage::ShBaseGateInputs {
         args,
         map_data,
+        surface_classes,
         geo_result,
         probe_layout: &probe_grid.layout,
         sh_config,

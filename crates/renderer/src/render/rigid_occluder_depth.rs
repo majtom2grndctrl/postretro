@@ -23,6 +23,10 @@ pub struct MoverOccluderAabb {
 /// is generic; movers are its sole recorder caller in this wave.
 pub(crate) struct RigidOccluderDepthPass {
     pipeline: wgpu::RenderPipeline,
+    /// Each draw's mover id and index range since the last take, in record
+    /// order.
+    #[cfg(test)]
+    recorded: std::sync::Mutex<Vec<(u32, std::ops::Range<u32>)>>,
 }
 
 impl RigidOccluderDepthPass {
@@ -90,13 +94,18 @@ impl RigidOccluderDepthPass {
             cache: None,
         });
 
-        Self { pipeline }
+        Self {
+            pipeline,
+            #[cfg(test)]
+            recorded: Default::default(),
+        }
     }
 
     /// Record active kinematic movers into an already-open live shadow pass.
     /// The caller owns clearing/caching policy; this method only loads shared
-    /// mover buffers and appends surviving depth draws. Returns those draws so
-    /// shadow diagnostics count movers with skinned entity occluders.
+    /// mover buffers and appends each surviving mover's shadow runs. Returns how
+    /// many movers drew, however many runs each took, so shadow diagnostics
+    /// count movers with skinned entity occluders.
     #[allow(clippy::too_many_arguments)] // The mover pass's half and the level's half travel apart.
     pub(crate) fn record_kinematic_movers(
         &self,
@@ -133,22 +142,33 @@ impl RigidOccluderDepthPass {
             else {
                 continue;
             };
-            let Some(index_range) = kinematic_level.mover_index_ranges().get(mover_draw_index)
-            else {
-                continue;
-            };
-            if index_range.index_count == 0 {
+            let runs = kinematic_level.shadow_runs(mover_draw_index);
+            if runs.is_empty() {
                 continue;
             }
 
-            pass.draw_indexed(
-                index_range.index_start..index_range.index_start + index_range.index_count,
-                0,
-                active_draw.instance_index..active_draw.instance_index + 1,
-            );
+            for run in runs {
+                let indices = run.index_start..run.index_start + run.index_count;
+                #[cfg(test)]
+                self.recorded
+                    .lock()
+                    .expect("recorded")
+                    .push((mover.mover_id, indices.clone()));
+                pass.draw_indexed(
+                    indices,
+                    0,
+                    active_draw.instance_index..active_draw.instance_index + 1,
+                );
+            }
             submitted += 1;
         }
         submitted
+    }
+
+    /// Every draw recorded since the last take: mover id and index range.
+    #[cfg(test)]
+    pub(crate) fn take_recorded(&self) -> Vec<(u32, std::ops::Range<u32>)> {
+        std::mem::take(&mut *self.recorded.lock().expect("recorded"))
     }
 }
 

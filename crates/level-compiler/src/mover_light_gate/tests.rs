@@ -8,7 +8,8 @@ use postretro_level_format::texture_names::TextureNamesSection;
 
 use super::lights::GateLight;
 use super::pose::{
-    MoverPoses, NO_BOUNDS_REASON, ONE_WAYPOINT_REASON, PosedBrush, SPIN_REASON, Terminus,
+    MoverPoses, NO_BOUNDS_REASON, ONE_WAYPOINT_REASON, PosedBrush, SEE_THROUGH_REASON, SPIN_REASON,
+    Terminus,
 };
 use super::probes::{ProbeScene, gate_probes};
 use super::segment::{CONTACT_TOLERANCE_M, point_touches_brush, segment_touches_brush};
@@ -624,6 +625,68 @@ fn a_mover_whose_brushes_all_lack_bounds_is_not_analysed() {
         .map(|mover| (mover.mover_id, mover.reason))
         .collect();
     assert_eq!(reasons, vec![(1, NO_BOUNDS_REASON)]);
+}
+
+#[test]
+fn a_mover_that_loses_its_see_through_brushes_keeps_its_label_and_says_why() {
+    let slab = |x: f64| box_brush(DVec3::X * x, DVec3::X * x + DVec3::ONE);
+    let mut fan = mover(3, "", "a", vec![slab(9.0)]);
+    fan.spin_axis = [0.0, 1.0, 0.0];
+    let authored = [
+        // One name for three movers, so each label carries its id.
+        mover(0, "door", "a", vec![slab(0.0), slab(4.0)]),
+        mover(1, "door", "a", vec![slab(0.0)]),
+        mover(2, "door", "a", Vec::new()),
+        fan,
+        mover(4, "", "a", vec![slab(0.0), slab(4.0)]),
+        mover(5, "", "a", vec![slab(20.0)]),
+    ];
+    let waypoints = [
+        waypoint("a", "b", DVec3::ZERO),
+        waypoint("b", "", DVec3::Y * 3.0),
+    ];
+    // The door's first brush, both glass doors and the fan are see-through,
+    // and so is the last brush of mover 4.
+    let mut blocking = authored.clone();
+    blocking[0].brush_volumes.remove(0);
+    blocking[4].brush_volumes.pop();
+    for glass in [1, 3, 5] {
+        blocking[glass].brush_volumes.clear();
+    }
+
+    let poses = MoverPoses::resolve_blocking(&authored, &blocking, &waypoints);
+    let analysed: Vec<u32> = poses.analysed.iter().map(|mover| mover.mover_id).collect();
+    assert_eq!(analysed, [0, 4]);
+    for mover in &poses.analysed {
+        assert_eq!(mover.poses[0].brushes.len(), 1, "only what blocks is posed");
+    }
+    assert_eq!(poses.analysed[0].swept.min.x, 4.0);
+    assert_eq!(poses.analysed[1].swept.max.x, 1.0);
+    let reasons: Vec<(u32, &str)> = poses
+        .not_analysed
+        .iter()
+        .map(|mover| (mover.mover_id, mover.reason))
+        .collect();
+    assert_eq!(
+        reasons,
+        [
+            (1, SEE_THROUGH_REASON),
+            (2, NO_BOUNDS_REASON),
+            (3, SPIN_REASON),
+            (5, SEE_THROUGH_REASON)
+        ]
+    );
+    let swept: Vec<u32> = poses.swept().iter().map(|&(mover, _)| mover).collect();
+    assert_eq!(swept, [0, 4], "a mover that blocks no light covers nothing");
+
+    let opaque = MoverPoses::resolve(&authored, &waypoints);
+    for mover in &authored {
+        assert_eq!(poses.label(mover.mover_id), opaque.label(mover.mover_id));
+    }
+    assert_eq!(
+        poses.label(5),
+        Some("kinematic_mover at (20.500, 0.500, 0.500) m")
+    );
 }
 
 #[test]

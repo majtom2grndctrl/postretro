@@ -82,6 +82,8 @@ pub struct FixturePipeline {
     pub full_exterior_leaves: HashSet<usize>,
     pub faces: Vec<Face>,
     pub lights: Vec<MapLight>,
+    /// The map's movers without their see-through brushes, as the light gate
+    /// and the probe channel read them.
     pub kinematic_movers: Vec<MapKinematicMover>,
     pub kinematic_waypoints: Vec<MapKinematicWaypoint>,
 }
@@ -151,8 +153,8 @@ pub fn load_map(path: &Path) -> FixturePipeline {
         .unwrap_or_else(|e| panic!("cell pitch {name}: {e}"));
     let textures = TextureIndex::of_root(&crate::resolve_texture_root(path));
     let materials = MaterialsToml::load(&crate::content_root_for_map(path));
-    let see_through = SurfaceClasses::of_map(&map_data, &textures, &materials, None)
-        .see_through_brushes(&map_data.brush_volumes);
+    let classes = SurfaceClasses::of_map(&map_data, &textures, &materials, None);
+    let see_through = classes.see_through_brushes(&map_data.brush_volumes);
     let ShippedCells {
         partition: OccluderPartition { result, .. },
         full_exterior,
@@ -188,7 +190,9 @@ pub fn load_map(path: &Path) -> FixturePipeline {
         full_exterior_leaves: full_exterior,
         faces: result.faces,
         lights: map_data.lights,
-        kinematic_movers: map_data.kinematic_movers,
+        kinematic_movers: classes
+            .light_blocking_movers(&map_data.kinematic_movers)
+            .into_owned(),
         kinematic_waypoints: map_data.kinematic_waypoints,
     }
 }

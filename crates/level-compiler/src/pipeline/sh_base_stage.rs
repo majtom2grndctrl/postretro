@@ -20,6 +20,7 @@ use crate::light_namespaces::{AlphaLightsNs, AnimatedBakedLights, StaticBakedLig
 use crate::mover_light_gate::MoverPoses;
 use crate::mover_probe_channel::{BounceBlocks, DepthReservation, PosedMovers};
 use crate::reporter::{Reporter, Timings};
+use crate::surface_classes::SurfaceClasses;
 use crate::texel_footprint::EmbeddedEmitters;
 use crate::{Args, cache, geometry, map_data, sh_bake, surface_radiance};
 
@@ -36,6 +37,7 @@ fn planned_entity_shadow_bytes(
 pub(super) struct ShBaseGateInputs<'a, 'l> {
     pub(super) args: &'a Args,
     pub(super) map_data: &'a map_data::MapData,
+    pub(super) surface_classes: &'a SurfaceClasses,
     pub(super) geo_result: &'a geometry::GeometryResult,
     /// The build's probe grid.
     pub(super) probe_layout: &'a sh_bake::ProbeGridLayout,
@@ -66,6 +68,7 @@ pub(super) fn gate_sh_base(inputs: ShBaseGateInputs<'_, '_>) -> anyhow::Result<S
     let ShBaseGateInputs {
         args,
         map_data,
+        surface_classes,
         geo_result,
         probe_layout,
         sh_config,
@@ -75,12 +78,16 @@ pub(super) fn gate_sh_base(inputs: ShBaseGateInputs<'_, '_>) -> anyhow::Result<S
         stage_cache,
         mut delta_working_set_projection,
     } = inputs;
-    // Mover poses depend on map data and the probe grid's layout, never on a
-    // ray. They resolve ahead of the SH gates and every SH bake, so the probe
-    // channel's bakes, and the storage classifiers its cells cap, all read
-    // one set.
-    let mut mover_poses = crate::mover_light_gate::MoverPoses::resolve(
+    // The gate and the channel see the movers light sees: a posed solid zips
+    // its mover's brushes with the pose's, so all of these read one list.
+    let movers = surface_classes.light_blocking_movers(&map_data.kinematic_movers);
+    // Mover poses depend on map data, its textures' classes and the probe
+    // grid's layout, never on a ray. They resolve ahead of the SH gates and
+    // every SH bake, so the probe channel's bakes, and the storage classifiers
+    // its cells cap, all read one set.
+    let mut mover_poses = crate::mover_light_gate::MoverPoses::resolve_blocking(
         &map_data.kinematic_movers,
+        &movers,
         &map_data.kinematic_waypoints,
     );
     // An authored `light_poses` too large to place, or authored counts whose
@@ -88,7 +95,7 @@ pub(super) fn gate_sh_base(inputs: ShBaseGateInputs<'_, '_>) -> anyhow::Result<S
     // base gate, fail by the movers' names before placement allocates for
     // them.
     mover_poses.admit_pose_counts(
-        &map_data.kinematic_movers,
+        &movers,
         &geo_result.texture_names,
         args.working_set_max_bytes,
     )?;
@@ -96,16 +103,12 @@ pub(super) fn gate_sh_base(inputs: ShBaseGateInputs<'_, '_>) -> anyhow::Result<S
     // alone, with no ray, so placement reads it ahead of the SH gates:
     // geometry knots sit where a mover's brushes start or stop enclosing a
     // near-field probe. The bounce half reads the same layout.
-    mover_poses.place_poses(
-        &map_data.kinematic_movers,
-        sh_config.probe_spacing,
-        probe_layout,
-    )?;
+    mover_poses.place_poses(&movers, sh_config.probe_spacing, probe_layout)?;
     // Geometry poses first have a count here: every mover's placed poses,
     // automatic ones included, are admitted before each is posed as a solid
     // and a scene, by the movers' names.
     mover_poses.admit_placed_poses(
-        &map_data.kinematic_movers,
+        &movers,
         &geo_result.texture_names,
         args.working_set_max_bytes,
     )?;
@@ -113,7 +116,7 @@ pub(super) fn gate_sh_base(inputs: ShBaseGateInputs<'_, '_>) -> anyhow::Result<S
     // half's scenes and the direct half's occluders share these solids.
     let posed_movers = crate::mover_probe_channel::PosedMovers::resolve(
         &mover_poses,
-        &map_data.kinematic_movers,
+        &movers,
         &geo_result.texture_names,
     )?;
     // The probe channel's bounce half poses every analysed mover at each of
@@ -136,7 +139,7 @@ pub(super) fn gate_sh_base(inputs: ShBaseGateInputs<'_, '_>) -> anyhow::Result<S
         mover_bounce_stage::plan_bounce_half(mover_bounce_stage::BouncePlanInputs {
             poses: &mover_poses,
             posed: &posed_movers,
-            movers: &map_data.kinematic_movers,
+            movers: &movers,
             layout: probe_layout,
             probe_spacing: sh_config.probe_spacing,
             bounce_fill: map_data.bounce_fill,

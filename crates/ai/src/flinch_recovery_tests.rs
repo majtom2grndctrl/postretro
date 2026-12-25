@@ -134,32 +134,27 @@ fn after_going_down(
     (log, DOWN)
 }
 
-// The heal is the moment the enemy comes back: what played before it belonged
-// to the body, and what plays after it is a flinch.
+// The heal is the moment the enemy comes back: what a policy played before it
+// belonged to the body, and what it plays after is a flinch.
 #[test]
 fn heal_and_reaction_on_the_killing_hit_read_in_order() {
-    for flinching in [false, true] {
-        // A policy on the killing hit heals it, then plays a reaction.
+    let effect = |primitive: &str, args: serde_json::Value| serde_json::json!({ "primitive": primitive, "target": "@impact.target", "args": args });
+    let heal = effect(
+        "setHealth",
+        serde_json::json!({ "value": { "op": "const", "value": 25.0 } }),
+    );
+    let react = effect("playAnim", serde_json::json!({ "clip": REACTION }));
+    // The killing hit runs one policy of these effects.
+    let killed = |flinching: bool, effects: Vec<serde_json::Value>| {
         let mut policies = ImpactPolicyRuntime::new(ScriptCtx::new());
         policies.replace_global_events(vec![ImpactEventDescriptor {
             id: "phoenix".to_string(),
             is_override: false,
             levels: Vec::new(),
             filter_tag: Some("phoenix".to_string()),
-            policy: vec![
-                serde_json::json!({
-                    "primitive": "setHealth",
-                    "target": "@impact.target",
-                    "args": { "value": { "op": "const", "value": 25.0 } },
-                }),
-                serde_json::json!({
-                    "primitive": "playAnim",
-                    "target": "@impact.target",
-                    "args": { "clip": REACTION },
-                }),
-            ],
+            policy: effects,
         }]);
-        let (log, hit) = after_going_down(flinching, |scene, enemy| {
+        after_going_down(flinching, |scene, enemy| {
             scene
                 .reg
                 .set_tags(enemy, vec!["phoenix".to_string()])
@@ -175,18 +170,15 @@ fn heal_and_reaction_on_the_killing_hit_read_in_order() {
                 DamageContext::new("test.weapon", DamageProducer::InTick),
             );
             policies.evaluate_pending_in_registry(&mut scene.reg);
-        });
+        })
+    };
+    for flinching in [false, true] {
+        let (log, hit) = killed(flinching, vec![heal.clone(), react.clone()]);
         let ends = hit + REACTION_TICKS;
         assert_draws(&log, hit..ends, REACTION, "played after the heal");
         assert_draws(&log, ends..70, "idle", "to its own end");
 
-        // The reaction first, as a killing hit's own policy before a later
-        // effect heals it.
-        let (log, hit) = after_going_down(flinching, |scene, enemy| {
-            set_hp(&mut scene.reg, enemy, 0.0);
-            let _ = crate::impact_effects::play_animation(&mut scene.reg, enemy, REACTION);
-            crate::impact_effects::set_health(&mut scene.reg, enemy, 25.0, None);
-        });
+        let (log, hit) = killed(flinching, vec![react.clone(), heal.clone()]);
         assert_draws(&log, hit..70, "idle", "played before the heal");
     }
 }

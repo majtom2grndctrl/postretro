@@ -907,7 +907,10 @@ impl Fixture {
                 Vec3::new(0.0, 0.5, 0.0),
                 Vec3::NEG_Z,
                 &queued.placement,
-                &crate::collision::moving::CombinedCollisionWorld::static_only(&self.world),
+                &crate::collision::moving::CombinedCollisionWorld::static_only(
+                    &self.world,
+                    crate::collision::MovingBody::Nobody,
+                ),
                 postretro_collision::EnvironmentView::level_only(0.0),
                 &self.local.borrow(),
                 &self.zones,
@@ -993,7 +996,10 @@ impl Fixture {
         sim::advance_predicted(
             &self.local,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&self.world),
+            &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
+                &self.world,
+                postretro_physics::collision::MovingBody::Nobody,
+            ),
             &self.zones,
             0.0,
             DT,
@@ -2111,7 +2117,10 @@ fn conditioned_activation_stale_full_projection_refuses_damage_and_old_verdict_p
         Vec3::new(0.0, 0.5, 0.0),
         Vec3::NEG_Z,
         &WeaponPlacementDescriptor::default(),
-        &crate::collision::moving::CombinedCollisionWorld::static_only(&fixture.world),
+        &crate::collision::moving::CombinedCollisionWorld::static_only(
+            &fixture.world,
+            crate::collision::MovingBody::Nobody,
+        ),
         postretro_collision::EnvironmentView::level_only(0.0),
         &fixture.local.borrow(),
         &fixture.zones,

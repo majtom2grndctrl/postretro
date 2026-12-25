@@ -2,7 +2,7 @@
 // place of the platform's, so a map compiles to the same bytes on every OS.
 // See: context/lib/development_guide.md §3.7
 
-use glam::{DQuat, Mat4, Quat, Vec3, Vec4};
+use glam::{DQuat, DVec3, Mat4, Quat, Vec3, Vec4};
 
 /// The float types bake maths accepts: `f32` maps onto libm's `*f`
 /// functions, `f64` onto the unsuffixed ones.
@@ -184,6 +184,15 @@ pub(crate) fn dquat_from_rotation_y(angle: f64) -> DQuat {
     DQuat::from_xyzw(0.0, s, 0.0, c)
 }
 
+/// `DQuat::from_axis_angle(axis, angle)`, built as glam builds it: a unit
+/// `axis` gives a unit quaternion.
+#[inline]
+pub(crate) fn dquat_from_axis_angle(axis: DVec3, angle: f64) -> DQuat {
+    let (s, c) = sin_cos(angle * 0.5);
+    let v = axis * s;
+    DQuat::from_xyzw(v.x, v.y, v.z, c)
+}
+
 /// `glam::camera::rh::proj::directx::perspective`: right-handed view space,
 /// depth in [0, 1], Y up, built as glam builds it.
 pub(crate) fn perspective_rh_directx(
@@ -274,6 +283,12 @@ mod tests {
             assert!(
                 dquat_from_rotation_y(angle).abs_diff_eq(DQuat::from_rotation_y(angle), 1e-12),
                 "drotation_y {angle}"
+            );
+            let axis = axis.as_dvec3().normalize();
+            assert!(
+                dquat_from_axis_angle(axis, angle)
+                    .abs_diff_eq(DQuat::from_axis_angle(axis, angle), 1e-12),
+                "daxis_angle {angle}"
             );
         }
     }

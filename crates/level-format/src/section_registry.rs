@@ -287,9 +287,13 @@ pub enum SectionId {
     AreaGlow = 62,
     /// Required per-texture see-through class and its shot and sight rules,
     /// index-aligned with TextureNames. Every map emits it; a level without
-    /// it is stale. ID 63 stays reserved.
+    /// it is stale. IDs 63 and 65 stay reserved.
     /// See `surface_class::SurfaceClassSection`.
     SurfaceClass = 64,
+    /// Optional invisible convex brushes that stop players, NPCs or both.
+    /// Written only when the map has a `blocking_volume`; absent means none.
+    /// See `blocking_volumes::BlockingVolumesSection`.
+    BlockingVolumes = 66,
 }
 
 impl SectionId {
@@ -346,6 +350,7 @@ impl SectionId {
             61 => Some(Self::Seams),
             62 => Some(Self::AreaGlow),
             64 => Some(Self::SurfaceClass),
+            66 => Some(Self::BlockingVolumes),
             _ => None,
         }
     }
@@ -409,6 +414,7 @@ mod tests {
             SectionId::Seams,
             SectionId::AreaGlow,
             SectionId::SurfaceClass,
+            SectionId::BlockingVolumes,
         ];
 
         for section_id in registered {

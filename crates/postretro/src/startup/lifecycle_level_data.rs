@@ -37,6 +37,7 @@ pub(super) fn level_data_bytes(world: &LevelWorld) -> u64 {
         world.vertex_emissive_volumes,
         world.map_entities,
         world.trigger_volumes,
+        world.blocking_volumes,
         world.fog_volumes,
         world.environment_push_forces,
     )

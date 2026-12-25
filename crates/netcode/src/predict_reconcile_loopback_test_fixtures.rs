@@ -53,6 +53,7 @@ use super::{
     host_send_tuning_if_changed as send_tuning_if_changed,
 };
 use crate::collision::CollisionWorld;
+use crate::collision::MovingBody;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider};
 use crate::kinematic_mover::{
     MoverTickStateTable, run_kinematic_mover_tick, run_mover_blocking_pass, run_mover_pin_pretest,
@@ -456,6 +457,7 @@ impl LoopbackHarness {
             static_world,
             &self.mover_colliders,
             &self.client_mover_states,
+            MovingBody::Player,
         );
         let result = client_predict_tick(
             &mut self.client_registry,
@@ -643,6 +645,7 @@ impl LoopbackHarness {
             &self.world,
             &self.mover_colliders,
             &self.host_mover_states,
+            MovingBody::Player,
         );
         crate::sim::run_host_movement_tick(
             &mut self.host_registry,
@@ -925,6 +928,7 @@ impl LoopbackHarness {
                     self.client_world.as_ref().unwrap_or(&self.world),
                     &self.mover_colliders,
                     &self.client_mover_states,
+                    MovingBody::Player,
                 );
                 let pawn_before = super::mover_glide::pawn_before_reconcile(
                     &self.client_registry,

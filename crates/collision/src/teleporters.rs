@@ -5,24 +5,12 @@ use glam::Vec3;
 
 use crate::bvh::{AabbTree, TreeEntry};
 use crate::leaf::ConvexLeaf;
+use crate::leaf_set::ConvexLeafSet;
 
 #[derive(Debug, Clone, PartialEq)]
 struct Region {
-    brushes: Vec<ConvexLeaf>,
-    tree: AabbTree<usize>,
+    brushes: ConvexLeafSet,
     summed_volume: f32,
-}
-
-impl Region {
-    fn contains(&self, point: Vec3) -> bool {
-        let mut inside = false;
-        self.tree.visit_point(point, |&brush| {
-            if !inside {
-                inside = self.brushes[brush].contains_point(point);
-            }
-        });
-        inside
-    }
 }
 
 /// Teleporter geometry installed in map entity order. Each region is the union
@@ -66,20 +54,14 @@ impl TeleporterRegions {
         let mut entries = Vec::with_capacity(regions.len());
         for (index, brushes) in regions.into_iter().enumerate() {
             let summed_volume = brushes.iter().map(ConvexLeaf::volume).sum();
-            let mut brush_entries = Vec::with_capacity(brushes.len());
             let mut region_bounds: Option<(Vec3, Vec3)> = None;
-            for (brush_index, brush) in brushes.iter().enumerate() {
+            for brush in &brushes {
                 let (min, max) = brush.padded_bounds();
                 region_bounds = Some(match region_bounds {
                     Some((previous_min, previous_max)) => {
                         (previous_min.min(min), previous_max.max(max))
                     }
                     None => (min, max),
-                });
-                brush_entries.push(TreeEntry {
-                    min,
-                    max,
-                    payload: brush_index,
                 });
             }
             if let Some((min, max)) = region_bounds {
@@ -90,8 +72,7 @@ impl TeleporterRegions {
                 });
             }
             installed.push(Region {
-                brushes,
-                tree: AabbTree::build(brush_entries),
+                brushes: ConvexLeafSet::build(brushes),
                 summed_volume,
             });
         }
@@ -117,7 +98,7 @@ impl TeleporterRegions {
             && self
                 .regions
                 .get(index)
-                .is_some_and(|region| region.contains(point))
+                .is_some_and(|region| region.brushes.contains(point))
     }
 
     /// Visit each containing region exactly once, in deterministic tree order.
@@ -128,7 +109,7 @@ impl TeleporterRegions {
             return;
         }
         self.tree.visit_point(point, |&index| {
-            if self.regions[index].contains(point) {
+            if self.regions[index].brushes.contains(point) {
                 visit(index);
             }
         });

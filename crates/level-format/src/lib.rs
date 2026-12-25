@@ -13,6 +13,7 @@ pub mod animated_light_weight_maps;
 pub mod animated_lightmap_atlas;
 pub mod area_glow;
 pub mod billboard_direct_scatter_volume;
+pub mod blocking_volumes;
 pub mod bsp;
 pub mod bundle_key;
 pub mod bvh;

@@ -108,6 +108,7 @@ impl App {
         let scripting = &mut session.scripting;
         WorldStageHost {
             handles: WorldInstallHandles {
+                npc_volumes: self.collision_world.npc_volumes(),
                 world: self
                     .level
                     .as_ref()

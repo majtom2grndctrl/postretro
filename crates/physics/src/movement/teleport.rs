@@ -4,7 +4,7 @@
 use super::swept::floor_below;
 use super::{MovementEvents, MovementInput, MovementStateEdge};
 use crate::collision::moving::CombinedCollisionWorld;
-use crate::collision::{CollisionCapsule, MAP_UNIT_METRES, SKIN_DISTANCE};
+use crate::collision::{CollisionCapsule, MAP_UNIT_METRES, MovingBody, SKIN_DISTANCE};
 use glam::{Quat, Vec3};
 use postretro_foundation::{
     GroundRef, MovementState, MovementStateKind, PlayerMovementComponent, SeamlessMapping,
@@ -154,7 +154,7 @@ pub fn settle_arrival(
     last_teleporter: u16,
     mut armed: impl FnMut(usize) -> bool,
 ) {
-    settle_arrival_ground(component, collision, arrival);
+    settle_arrival_ground(component, &collision.for_body(MovingBody::Player), arrival);
     component.teleport.generation = component.teleport.generation.wrapping_add(1);
     component.teleport.accumulated_yaw =
         wrap_teleport_yaw(component.teleport.accumulated_yaw + yaw_delta);
@@ -205,7 +205,7 @@ fn settle_arrival_ground(
     let floor = (component.velocity.y <= 1.0e-3)
         .then(|| {
             floor_below(
-                &CombinedCollisionWorld::static_only(collision.static_world),
+                &CombinedCollisionWorld::static_only(collision.static_world, collision.body),
                 CollisionCapsule::new(component.capsule.radius, component.capsule.half_height),
                 arrival,
                 ARRIVAL_GROUND_TOLERANCE,

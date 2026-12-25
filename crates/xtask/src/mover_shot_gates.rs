@@ -72,8 +72,11 @@ const STATIC_QUERIES: &[&str] = &["line_of_sight(", "cast_sphere_exact(", "cast_
 const GROUND_PROBES: &[(&str, &str)] = &[
     // A foot plants on a grate or a glass floor.
     ("crates/sim/src/sim/pose_inputs.rs", "probe_foot"),
-    // A dropped item lands on one. Static only: it is placed, not flown.
-    ("crates/sim/src/sim/touch.rs", "resolve_drop_position"),
+    // A dropped item lands on one.
+    (
+        "crates/sim/src/sim/drop_placement.rs",
+        "resolve_drop_position",
+    ),
 ];
 
 /// The only shot and sight functions that may build a world with no movers,
@@ -164,7 +167,7 @@ const RETIRED_DOC_PHRASES: &[&str] = &[
 
 /// A file's production text: test-only files are skipped, and a trailing
 /// inline `#[cfg(test)]` test module is cut.
-fn production_text(path: &Path) -> Option<String> {
+pub(crate) fn production_text(path: &Path) -> Option<String> {
     let name = path.file_name()?.to_str()?;
     let in_tests_dir = path.components().any(|part| part.as_os_str() == "tests");
     if name.contains("test") || in_tests_dir || path.extension()? != "rs" {
@@ -188,7 +191,7 @@ fn before_inline_tests(text: &str) -> &str {
     &text[..cut]
 }
 
-fn sources(root: &Path, entries: &[&str]) -> Vec<std::path::PathBuf> {
+pub(crate) fn sources(root: &Path, entries: &[&str]) -> Vec<std::path::PathBuf> {
     let mut files = Vec::new();
     for entry in entries {
         let path = root.join(entry);

@@ -3,6 +3,7 @@
 // See: context/lib/entity_model.md §7e
 
 use super::*;
+use crate::collision::MovingBody;
 use postretro_entities::components::health::HealthComponent;
 use postretro_level_format::environment_volumes::{EnvironmentBrush, EnvironmentPlane};
 use postretro_level_format::seams::{SeamActivation, SeamMode, SeamRecord, SeamsSection};
@@ -162,7 +163,7 @@ fn seam_arrival_maps_through_the_destination_landmark_and_falls_back_with_one_wa
     let motion = crossing.arrivals[&Seat(0)].clone();
 
     let world = CollisionWorld::new();
-    let collision = CombinedCollisionWorld::static_only(&world);
+    let collision = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
     let mut next = EntityRegistry::new();
     let spawned = spawn_pawn(&mut next, Seat(0), Vec3::new(-30.0, 1.0, 0.0), 0.0);
     let (index, pose) = arrive_pawn(

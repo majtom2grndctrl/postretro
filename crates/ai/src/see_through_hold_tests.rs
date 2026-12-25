@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::alloc_probe::AllocSnapshot;
+use crate::collision::MovingBody;
 use crate::collision::test_surfaces::{
     SeeThroughRules, SurfaceRule, SurfacedLevel, TextureSurface, fence, glass, shot_through_glass,
 };
@@ -77,7 +78,7 @@ fn health_after_flight(mut scene: Scene, world: &CollisionWorld) -> f32 {
         crate::sim::advance(
             &registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &CombinedCollisionWorld::static_only(world),
+            &CombinedCollisionWorld::static_only(world, MovingBody::Nobody),
             &HitZoneStore::new(),
             0.0,
             DT,

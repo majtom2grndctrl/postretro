@@ -577,6 +577,7 @@ fn predict_and_sweep_dev_map(
     let mut real = Vec::new();
     let session = app.session.as_mut().unwrap();
     let handles = WorldInstallHandles {
+        npc_volumes: Default::default(),
         world,
         script_ctx: &ctx,
         command_diagnostics: Default::default(),

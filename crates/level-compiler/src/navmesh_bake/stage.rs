@@ -2,9 +2,10 @@
 // See: context/lib/build_pipeline.md §Build Cache
 
 use glam::DVec3;
+use postretro_level_format::blocking_volumes::BlockingVolumeRecord;
 use postretro_level_format::navmesh::NavMeshSection;
 
-use super::{NAVMESH_STAGE_VERSION, bake_navmesh_with_movers};
+use super::{NAVMESH_STAGE_VERSION, bake_navmesh_with_movers, blocking_volumes, see_through};
 use crate::cache::{CacheKey, StageCache};
 use crate::geometry::GeometryResult;
 use crate::map_data::{BrushVolume, MapKinematicMover, MapKinematicWaypoint, NavParams};
@@ -25,14 +26,13 @@ pub fn bake_or_load_navmesh(
     params: &NavParams,
     movers: &[MapKinematicMover],
     waypoints: &[MapKinematicWaypoint],
+    volumes: &[BlockingVolumeRecord],
     see_through: &[&BrushVolume],
     stage_cache: Option<NavMeshCache<'_>>,
 ) -> (Option<NavMeshSection>, bool) {
     let keyed = stage_cache.map(|NavMeshCache { cache, geometry }| {
-        (
-            cache,
-            stage_key(&geometry, params, movers, waypoints, see_through),
-        )
+        let key = stage_key(&geometry, params, movers, waypoints, volumes, see_through);
+        (cache, key)
     });
 
     // Cache stores the section's `to_bytes()`; an empty payload is the sentinel
@@ -52,7 +52,7 @@ pub fn bake_or_load_navmesh(
         None => log::info!("[cache] navmesh miss"),
     }
 
-    let section = bake_navmesh_with_movers(geo, params, movers, waypoints, see_through);
+    let section = bake_navmesh_with_movers(geo, params, movers, waypoints, volumes, see_through);
     if let Some((cache, key)) = &keyed {
         cache.put(
             key,
@@ -65,7 +65,8 @@ pub fn bake_or_load_navmesh(
 /// The stage key over every bake input: the geometry (`geometry`, its
 /// digest), nav parameters, each mover's id, origin, path name, spin axis and
 /// brushes (planes, bounds, side geometry), every waypoint's name, next link and
-/// origin, and each see-through brush's hull (planes, bounds). All waypoints are
+/// origin, the brushes of `volumes` that stop NPCs, and each see-through brush's
+/// hull (planes, bounds). All waypoints are
 /// folded, not just the ones a mover's path walks, so an unrelated waypoint edit
 /// misses the cache. Anything the bake does not read (textures, speed, sound)
 /// stays out, so those edits still hit.
@@ -74,14 +75,16 @@ pub(super) fn stage_key(
     params: &NavParams,
     movers: &[MapKinematicMover],
     waypoints: &[MapKinematicWaypoint],
-    see_through: &[&BrushVolume],
+    volumes: &[BlockingVolumeRecord],
+    see_through_brushes: &[&BrushVolume],
 ) -> CacheKey {
     let mut buf = Vec::new();
     buf.extend_from_slice(b"geometry");
     buf.extend_from_slice(geometry);
     buf.extend_from_slice(&postcard::to_allocvec(params).expect("postcard serialize nav params"));
     fold_mover_inputs(&mut buf, movers, waypoints);
-    fold_see_through(&mut buf, see_through);
+    blocking_volumes::fold_key(&mut buf, volumes);
+    see_through::fold_key(&mut buf, see_through_brushes);
     let input_hash = blake3::hash(&buf);
     CacheKey::new("navmesh", NAVMESH_STAGE_VERSION, input_hash.as_bytes())
 }
@@ -112,25 +115,6 @@ fn fold_mover_inputs(
     }
 }
 
-/// Bump when what see-through brushes do to the bake changes. Only maps that have
-/// one fold it, so every other map keeps its entry.
-const SEE_THROUGH_VERSION: u32 = 2;
-
-/// The see-through brushes' hulls, in map order. A map with none folds nothing,
-/// so its key is the one it had before the bake read them. Their textures and
-/// `materials.toml` rules stay out: only being in this list changes the bake.
-fn fold_see_through(buf: &mut Vec<u8>, see_through: &[&BrushVolume]) {
-    if see_through.is_empty() {
-        return;
-    }
-    buf.extend_from_slice(b"see-through");
-    buf.extend_from_slice(&SEE_THROUGH_VERSION.to_le_bytes());
-    fold_len(buf, see_through.len());
-    for brush in see_through {
-        fold_hull(buf, brush);
-    }
-}
-
 /// Planes and bounds feed the gate test, sides the link test. Textures stay out:
 /// a retexture moves no walkable surface.
 fn fold_brush(buf: &mut Vec<u8>, brush: &BrushVolume) {
@@ -145,7 +129,7 @@ fn fold_brush(buf: &mut Vec<u8>, brush: &BrushVolume) {
     }
 }
 
-fn fold_hull(buf: &mut Vec<u8>, brush: &BrushVolume) {
+pub(super) fn fold_hull(buf: &mut Vec<u8>, brush: &BrushVolume) {
     fold_len(buf, brush.planes.len());
     for plane in &brush.planes {
         fold_point(buf, plane.normal);
@@ -155,7 +139,7 @@ fn fold_hull(buf: &mut Vec<u8>, brush: &BrushVolume) {
     fold_point(buf, brush.aabb.max);
 }
 
-fn fold_len(buf: &mut Vec<u8>, len: usize) {
+pub(super) fn fold_len(buf: &mut Vec<u8>, len: usize) {
     buf.extend_from_slice(&(len as u64).to_le_bytes());
 }
 

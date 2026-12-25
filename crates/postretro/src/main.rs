@@ -1449,6 +1449,11 @@ pub(crate) struct App {
     #[cfg(feature = "dev-tools")]
     debug_chase_agent: Option<postretro_entities::EntityId>,
 
+    /// `level`'s blocking volumes as the `Alt+Shift+B` overlay draws them.
+    /// Cleared on level unload.
+    #[cfg(feature = "dev-tools")]
+    blocking_volume_outlines: render::blocking_volume_diagnostics::BlockingVolumeOutlines,
+
     /// `--camera-route` playback: inactive unless the launch named a pose file.
     #[cfg(feature = "dev-tools")]
     playback: playback::Playback,
@@ -3798,6 +3803,7 @@ impl App {
             &self.collision_world,
             &self.kinematic_mover_colliders,
             &self.kinematic_mover_tick_states,
+            collision::MovingBody::Player,
         );
         let published_level_identity = self.published_level_identity.as_deref();
         // `net_endpoint` and `mesh_clip_tables` are both session-owned but distinct
@@ -4474,6 +4480,7 @@ impl App {
                         collision_world,
                         &self.kinematic_mover_colliders,
                         &self.kinematic_mover_tick_states,
+                        collision::MovingBody::Player,
                     );
                     let mut presentation_bindings =
                         scripting_systems::presentation_bindings::PresentationBindingsMut {
@@ -4743,6 +4750,7 @@ impl App {
                     &self.collision_world,
                     &self.kinematic_mover_colliders,
                     &self.kinematic_mover_tick_states,
+                    collision::MovingBody::Nobody,
                 ),
                 &session.hit_zone_store,
                 frame_anim_time,
@@ -6049,6 +6057,7 @@ impl App {
             &self.collision_world,
             &self.kinematic_mover_colliders,
             &self.kinematic_mover_tick_states,
+            collision::MovingBody::Player,
         );
         Some(netcode::client_predict_tick(
             &mut registry,
@@ -6417,6 +6426,12 @@ impl App {
             DiagnosticAction::ToggleNavOverlay => {
                 if let Some(renderer) = self.renderer.as_mut() {
                     renderer.toggle_navmesh_overlay();
+                }
+            }
+            #[cfg(feature = "dev-tools")]
+            DiagnosticAction::ToggleBlockingVolumeOverlay => {
+                if let Some(renderer) = self.renderer.as_mut() {
+                    renderer.toggle_blocking_volume_overlay();
                 }
             }
             #[cfg(feature = "dev-tools")]
@@ -11576,6 +11591,7 @@ mod tests {
             KeyCode::KeyV,
             KeyCode::KeyP,
             KeyCode::KeyN,
+            KeyCode::KeyB,
             KeyCode::KeyA,
             KeyCode::KeyL,
             KeyCode::KeyG,

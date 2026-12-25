@@ -266,6 +266,7 @@ impl App {
         #[cfg(feature = "dev-tools")]
         {
             self.debug_chase_agent = None;
+            self.blocking_volume_outlines.clear();
         }
         if let Some(session) = self.session.as_mut() {
             session

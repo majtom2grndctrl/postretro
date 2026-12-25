@@ -41,8 +41,15 @@ fn bake_with(
     params: &NavParams,
 ) -> NavMeshSection {
     let hulls: Vec<&BrushVolume> = see_through.iter().collect();
-    bake_navmesh_with_movers(&geo_from_triangles(triangles), params, &[], &[], &hulls)
-        .expect("the fixture bakes")
+    bake_navmesh_with_movers(
+        &geo_from_triangles(triangles),
+        params,
+        &[],
+        &[],
+        &[],
+        &hulls,
+    )
+    .expect("the fixture bakes")
 }
 
 fn route(section: &NavMeshSection, from: [f32; 3], to: [f32; 3]) -> Option<Vec<Vec3>> {
@@ -394,6 +401,43 @@ fn a_turned_glass_doorway_bakes_what_an_opaque_one_does() {
     }
 }
 
+// Each side of the wall is two brushes, the pane and a thin trim, and only the
+// trim covers the floor at the jamb.
+#[test]
+fn a_turned_glass_doorway_with_trimmed_jambs_stays_open() {
+    let side = 6.0;
+    let (sin, cos) = 30.0_f64.to_radians().sin_cos();
+    let (middle, along) = (DVec3::new(3.0851, 0.0, 3.069), DVec3::new(cos, 0.0, sin));
+    let (door, trim) = (36.0 * UNIT, 38.0 * UNIT);
+    let walls = [[-20.0, -trim], [-trim, -door], [door, trim], [trim, 20.0]]
+        .map(|reach| turned_wall(side, middle, along, reach, 8.0 * UNIT));
+    let section = bake_with(&floor_beside(side, &[]), &walls, &NavParams::default());
+    let past = along.cross(DVec3::Y) * 1.6;
+    assert!(joined(&section, middle - past, middle + past));
+}
+
+// A body cannot step onto the kerb and over the mesh from there: the two
+// together are higher than a step.
+#[test]
+fn a_low_mesh_on_a_kerb_closes_the_way_though_each_is_a_step_high() {
+    let (x0, x1, high) = (2.9, 3.0016, 16.0 * UNIT);
+    let [near, far, kerb] = [x0, x1, high].map(|at| at as f32);
+    let floors = [
+        floor_quad(0.0, 0.0, near, 4.0, 0.0),
+        floor_quad(near, 0.0, far, 4.0, kerb),
+        floor_quad(far, 0.0, 6.0, 4.0, 0.0),
+    ]
+    .concat();
+    let joins = |mesh: &[BrushVolume]| {
+        let section = bake_with(&floors, mesh, &NavParams::default());
+        let [from, to] = [1.6, 4.4].map(|x| DVec3::new(x, 0.0, 2.0));
+        joined(&section, from, to)
+    };
+    assert!(joins(&[]), "over the kerb alone");
+    let mesh = hull([x0, high, 0.0], [x1, 2.0 * high, 4.0]);
+    assert!(!joins(&[mesh]), "over the mesh on it");
+}
+
 /// xorshift64: deterministic, no dependency.
 struct Random(u64);
 
@@ -495,7 +539,7 @@ fn the_stage_key_follows_the_hulls_and_ignores_an_empty_list() {
     let params = no_erode_params();
     let key = |brushes: &[BrushVolume], see_through: &[bool]| {
         let hulls = see_through_hulls(brushes, see_through);
-        stage_key(&GEOMETRY, &params, &[], &[], &hulls).as_filename()
+        stage_key(&GEOMETRY, &params, &[], &[], &[], &hulls).as_filename()
     };
     let pane = hull([1.75, 0.0, 0.0], [2.0, 3.0, 4.0]);
     let mut retextured = pane.clone();

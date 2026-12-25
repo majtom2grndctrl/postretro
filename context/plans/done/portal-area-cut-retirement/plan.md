@@ -47,7 +47,7 @@ Rows are numbered in the brief's order.
 | 25 full tree, flood and leak verdicts unchanged | existing leak and pocket suites; full-tree and leak lines against the base commit | pass: suites unedited but for the pinned names above; full-tree leaf and portal counts, exterior counts and leak lines the same on all 89 dev maps |
 | 26 `occlusion-test`, `movement-feel` sections byte-identical | partition digest, base commit against branch | pass: digests equal, as on 85 of 89 dev maps. The four that differ are the four in research §Measured |
 | 27 pinned tests listed | §Pinned tests updated | pass |
-| M1 niches draw, lit | capture on a software GPU, base bake against branch bake | niche fixture: pass. The 32-wide and grid-line niches show the background colour before, and lit after. **Outstanding: the owner's door study map** |
+| M1 niches draw, lit | capture on a software GPU, base bake against branch bake | niche fixture: pass. The 32-wide and grid-line niches show the background colour before, and lit after. Door study map: not run on the final build. The owner closed the row on 2026-12-25 from memory of earlier screenshots: "I think I've seen screen shots of the door study map. We're good to merge" |
 | M2 door gap shows the floor beyond | capture of `mover-pins`' `mp_c6_door`, held closed, from both sides | pass: background colour before, floor beyond after |
 | M3 warm build over an old cache equals cold | base compiler fills the cache, branch compiler builds over it | pass: byte-identical PRL |
 | M4 ray sweep on `mover-pins` | `world_poses_ray_sweep`, 2,396 poses at 160 × 90 rays | pass: `misses`, `culled_misses` and `faceless_misses` all zero. They were zero there before too; the niche fixture shows the sweep sees the defect, 582 poses before and none after |
@@ -79,7 +79,7 @@ On `stress-pool-compaction` the old build also missed three rays by the guard an
 | 4 | Door-gap warning: geometry module, author-facing text, its rows | integrating executor | — | `door_gaps`: 23 tests pass, most both square and turned 45° |
 | 5 | Unchanged rows: digests against the base commit | integrating executor | 3 | done, 89 maps |
 | 6 | Manual rows run here: ray sweep, warm over cold, dev-map warnings, costs, captures | integrating executor | 3, 4 | done |
-| 7 | Preflight, review loop, results | integrating executor | 1–6 | done; waiting for "land the plane" |
+| 7 | Preflight, review loop, results | integrating executor | 1–6 | done, landed |
 
 ## Review loop
 
@@ -96,8 +96,3 @@ Three rounds, one read-only reviewer each (the diff was under the 2,500-line Rus
 Format, clippy with warnings denied, the workspace tests, both release-profile checks, the crate graph and both reducer suites pass. The renderer's tests ran one at a time and with no GPU, so its GPU-gated tests skipped.
 
 The gate above ran before `main` was merged in at `1ccedf295` (Rust 1.101, see-through surfaces, map groups). After the merge only the tests of what it touched ran; the full preflight runs again at landing.
-
-## Left for landing
-
-- `context/lib/build_pipeline.md`: step 2's crack exception narrows to cracks under the clip tolerance. Step 5 drops the cut, and its two "decided, not yet built" bullets move to the present tense.
-- `context/plans/roadmap.md`: tick this brief. Move it to `done/`.

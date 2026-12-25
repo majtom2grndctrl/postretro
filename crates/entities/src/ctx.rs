@@ -9,6 +9,7 @@
 // panic. `RefCell` has no poisoning.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::rc::{Rc, Weak};
 
 use crate::data_registry::{DataRegistry, FactionSentimentState, FriendlyFireState};
@@ -92,6 +93,9 @@ pub struct ScriptCtx {
     pub presentation_override_validator: Rc<Cell<Option<PresentationOverrideValidator>>>,
     /// The `wait` landing currently draining, if any (`reactions::machine_local`).
     pub landing: Rc<crate::reactions::machine_local::LandingScope>,
+    /// Steps a weapon clip's event has been warned it cannot run, as (reaction,
+    /// primitive). Cleared with the level and by a hot reload.
+    pub clip_mark_skips: Rc<RefCell<HashSet<(String, String)>>>,
 }
 
 impl ScriptCtx {
@@ -123,6 +127,7 @@ impl ScriptCtx {
             presentation_networked_predicate: Rc::new(Cell::new(None)),
             presentation_override_validator: Rc::new(Cell::new(None)),
             landing: Rc::default(),
+            clip_mark_skips: Rc::default(),
         }
     }
 }
@@ -159,6 +164,7 @@ pub struct WeakScriptCtx {
     presentation_networked_predicate: Weak<Cell<Option<PresentationNetworkedPredicate>>>,
     presentation_override_validator: Weak<Cell<Option<PresentationOverrideValidator>>>,
     landing: Weak<crate::reactions::machine_local::LandingScope>,
+    clip_mark_skips: Weak<RefCell<HashSet<(String, String)>>>,
 }
 
 impl ScriptCtx {
@@ -183,6 +189,7 @@ impl ScriptCtx {
             presentation_networked_predicate: Rc::downgrade(&self.presentation_networked_predicate),
             presentation_override_validator: Rc::downgrade(&self.presentation_override_validator),
             landing: Rc::downgrade(&self.landing),
+            clip_mark_skips: Rc::downgrade(&self.clip_mark_skips),
         }
     }
 }
@@ -210,6 +217,7 @@ impl WeakScriptCtx {
             presentation_networked_predicate: self.presentation_networked_predicate.upgrade()?,
             presentation_override_validator: self.presentation_override_validator.upgrade()?,
             landing: self.landing.upgrade()?,
+            clip_mark_skips: self.clip_mark_skips.upgrade()?,
         })
     }
 }

@@ -19,12 +19,14 @@ use view::WeaponView;
 
 mod arms;
 mod clip_links;
+mod clip_marks;
 mod local;
 mod peers;
 mod track;
 mod view;
 mod view_links;
 
+pub(crate) use clip_marks::run_clip_marks;
 pub(crate) use local::TickOutcome;
 
 /// The class a pawn without provenance wields as, like its weapon mounts.
@@ -183,6 +185,10 @@ fn archetype(registry: &EntityRegistry, entity: EntityId) -> Option<&str> {
     Some(&provenance.canonical_name)
 }
 
+#[cfg(test)]
+mod clip_marks_test_fixtures;
+#[cfg(test)]
+mod clip_marks_tests;
 #[cfg(test)]
 mod dev_body_test_fixtures;
 #[cfg(test)]

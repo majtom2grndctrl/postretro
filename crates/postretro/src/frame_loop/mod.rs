@@ -1574,6 +1574,15 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 &script_ctx,
             );
         }
+        crate::weapon_actions::run_clip_marks(
+            session.weapon_actions.view_emits(),
+            postretro_sim::residual_drain::ResidualRegistries {
+                sequence: &session.scripting.sequence_registry,
+                reaction: &session.scripting.reaction_registry,
+                system: &session.scripting.system_registry,
+            },
+            &script_ctx,
+        );
         // Resume timed-reaction landings AFTER the trigger follow-up
         // dispatch and OUTSIDE any origin guard: a resumed tail runs
         // where a trigger residual runs, but each landing gets its own

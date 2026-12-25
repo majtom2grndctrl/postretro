@@ -115,6 +115,8 @@ impl App {
             // mid-wait drops parked instances with a `warn!` naming the count
             // (O38, O39).
             session.scripting.scheduler.clear();
+            let clip_mark_skips = &session.scripting.script_ctx.clip_mark_skips;
+            clip_mark_skips.borrow_mut().clear();
             session.scripting.impact_policy_runtime.clear_level_events();
             session.fog_volume_bridge.clear();
             session.emissive_volume_bridge.clear();

@@ -7,12 +7,17 @@ use WeaponClipAction as Action;
 use glam::Mat4;
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::mesh::ActionFrom;
-use postretro_entities::{Emitter, EntityId, EntityTypeDescriptor, WeaponEmission};
+use postretro_entities::{
+    Emitter, EntityId, EntityTypeDescriptor, Recipients, SystemReactionCommand, WeaponEmission,
+};
 use postretro_foundation::{
     ReloadStyle, ViewClipEntry, ViewClipEvent, WeaponClipAction, WeaponClips, WeaponSounds,
 };
 use postretro_model::fade_store::FadePoseStore;
+use postretro_sim::scripting_systems::reaction_scheduler::SchedulerRole;
+use serde_json::json;
 
+use super::clip_marks_test_fixtures::{Reactions, primitive};
 use super::dev_body_test_fixtures::DevBody;
 use super::machine_test_fixtures::{
     MachineRig, Press, Shown, TICK, VIEW, fired, mirror_in_view, reloading, weapon,
@@ -62,7 +67,7 @@ fn view_until(rig: &mut MachineRig, action: Action) -> Shown {
 
 /// The dev mod's rifle, on its own viewmodel and the real machine.
 #[test]
-fn example_rifle_reload_plays_its_view_clip_and_names_mag_seated() {
+fn example_rifle_reload_plays_its_view_clip_and_runs_mag_seated() {
     const VIEWMODEL: &str = "models/cyberpunk_weapons/rifle/view.gltf";
     let mark = |sound: &str, emits: Option<&str>| ViewClipEvent {
         sound: Some(sound.to_owned()),
@@ -99,14 +104,16 @@ fn example_rifle_reload_plays_its_view_clip_and_names_mag_seated() {
 
     let mut last = -1.0;
     let mut sounds = Vec::new();
-    let mut raised = Vec::new();
+    let reactions = Reactions::new(&rig.ctx, SchedulerRole::Host);
+    let rumble = json!({ "strong": 0.3, "durationMs": 60 });
+    reactions.define(vec![primitive("magSeated", "rumble", None, None, rumble)]);
+    let mut felt = Vec::new();
     let mut frames = 0;
     rig.tick(Press::Reload);
     loop {
         let shown = rig.view_frame(0.5);
         sounds.extend(shown.fired.clone());
-        let emits = rig.actions.view_emits();
-        raised.extend(emits.map(|(pawn, name)| (pawn, name.to_owned())));
+        felt.extend(reactions.mark(rig.actions.view_emits()));
         let Some(clip) = shown.blend().and_then(|blend| blend.to()) else {
             break;
         };
@@ -118,7 +125,13 @@ fn example_rifle_reload_plays_its_view_clip_and_names_mag_seated() {
     }
     assert!(frames > 80, "a second and a half: {frames} frames");
     assert_eq!(sounds, ["weapons/rifle_mag_out", "weapons/rifle_mag_in"]);
-    assert_eq!(raised, [(rig.pawn, "magSeated".to_owned())]);
+    let rumble = SystemReactionCommand::Rumble {
+        audience: None,
+        strong: 0.3,
+        weak: None,
+        duration_ms: 60.0,
+    };
+    assert_eq!(felt, [(Recipients::Local, rumble)], "`magSeated`, once");
 }
 
 /// Another weapon is another model, so it starts on its own pose. Within one weapon

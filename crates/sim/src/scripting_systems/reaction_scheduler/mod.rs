@@ -23,13 +23,15 @@ pub type InstanceKey = (String, usize, TailClass, Option<(EntityId, PlayerId)>);
 /// A tail's source class and clock (`scripting.md` §12, Steps after a `wait`):
 /// host-only sources park on the host; the rest park on every machine their
 /// source fires on, `levelLoad` on the host timeline and the others on each
-/// machine's own clock.
+/// machine's own clock. A weapon clip's event fires on one machine, and its
+/// tails park there apart from all others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TailClass {
     HostOnly,
     HostTimeline,
     HostMirrored,
     OwnState,
+    ClipMark,
 }
 
 impl TailClass {
@@ -39,6 +41,16 @@ impl TailClass {
             FireOrigin::EveryMachine(MachineSource::HostTimeline) => Self::HostTimeline,
             FireOrigin::EveryMachine(MachineSource::HostMirrored) => Self::HostMirrored,
             FireOrigin::EveryMachine(MachineSource::OwnState) => Self::OwnState,
+            FireOrigin::ClipMark => Self::ClipMark,
+        }
+    }
+
+    /// Whether the source fires for this machine's own player, so that no other
+    /// machine lands, or replicates here, what this one leaves out.
+    const fn is_this_machines_own(self) -> bool {
+        match self {
+            Self::OwnState | Self::ClipMark => true,
+            Self::HostOnly | Self::HostTimeline | Self::HostMirrored => false,
         }
     }
 }
@@ -351,10 +363,10 @@ impl SchedulerState {
 /// Shaped exactly like `MoverAutoCloseTimers`: `Rc<RefCell<_>>`, main-thread only,
 /// owned on the session beside `slot_accumulator_bindings` and cloned into the
 /// control handler at registration. It does not participate in snapshots or
-/// digests. On a connected client it parks every-machine tails only: an
-/// own-state tail always, a host-mirrored or host-timeline tail only when it
-/// holds something the client can land. It lands only their machine-local
-/// steps.
+/// digests. On a connected client it parks no host-only tail: an own-state or
+/// weapon-clip tail always parks, a host-mirrored or host-timeline tail only
+/// when it holds something the client can land. It lands only their
+/// machine-local steps.
 #[derive(Debug, Clone, Default)]
 pub struct ReactionScheduler {
     state: Rc<RefCell<SchedulerState>>,
@@ -631,6 +643,8 @@ pub(crate) use enroll::{MAX_PENDING_REACTION_INSTANCES, MAX_REACTION_CHAIN_DEPTH
 
 #[cfg(test)]
 mod client_tests;
+#[cfg(test)]
+mod clip_mark_tests;
 #[cfg(test)]
 mod landing_origin_tests;
 #[cfg(test)]

@@ -127,7 +127,6 @@ impl WeaponActions {
     }
 
     /// The reactions this frame's view events name, in order, each beside its pawn.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn view_emits(&self) -> impl Iterator<Item = (EntityId, &str)> {
         self.view.asked(move |mark| self.links.views.emits(mark))
     }

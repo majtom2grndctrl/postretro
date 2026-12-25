@@ -38,6 +38,7 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 - **An ordered list of layers, farthest first** (owner). Each layer covers what comes before it by its alpha. The layer is the unit later work adds to: kinds live in the engine, with no modder shaders and no placeholders.
 - **A closed set of kinds.** Overhead: a flat sheet at a height, for cloud decks and stars. Horizon: an image wrapped round the horizon, for skylines, signs and cloud banks. A horizon layer's bottom row fills everything below it.
 - **Images are authored** (`resource_management.md` §9). Beside `name.png`, `name_n.png` holds normals and `name_e.png` glow, as for world textures. No noise, blur or image is generated at runtime.
+- **`emissive` sets how bright a layer's glow image is, as it does for a world texture** (owner, 2026-12-25, after the reviews). Same name, same rules: a number that scales `_e`, 1 when absent, 0 with no `_e`. `glow` decides which texels are lit; `emissive` how brightly. A streak's brightness is its `color`'s.
 - **A property says what changes; a helper on it says what decides it** (owner): `glow: drivenBy(power)`. A control can drive a layer's glow, whether each texel is **visible** at all, its speed, and the strength of the sky's lights. A new property or helper adds one word.
 - **The order map is what makes the pixels act.** It is a grayscale image that stores when each texel goes: black first, white last. Each use names its own, always as `order`, so one skyline can lose power in one order and fall in another. With no map, every texel goes together.
 - **Transparent in an order map means outside the effect** (owner). `drivenBy` and `blink` leave the texel on; `streak` never lights it. An artist paints the tower that falls, and the rest of the city stays.
@@ -93,6 +94,8 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 | `height`, `texel`, `span`, `distance` | above 0 | layer dropped |
 | `arc` | above 0, to 360 | layer dropped |
 | `tilt` | 0 to 80 | layer dropped |
+| `emissive` | 0 to 64 | clamped; not finite reads 1, as in `materials.toml` |
+| `emissive` with no `_e` image | — | ignored, with a warning |
 | `streak` `width` | above 0, to 1 | layer dropped |
 | `streak` `order` | at least one map | layer dropped |
 | `blink` `share` | above 0, below 1 | layer dropped |
@@ -163,6 +166,7 @@ export const downtown = defineSkyLayer(({ power, tower }: { power: SkyControl; t
   horizonLayer({
     image: "skies/near_city",                     // near_city.png, near_city_e.png
     distance: 240,                                // metres; absent: no parallax
+    emissive: 2.4,                                // scales near_city_e.png, as in materials.toml
     glow: [
       drivenBy(power, { order: "skies/near_power", transition: "stutter" }),
       blink({ order: "skies/near_life", seconds: 280 }),
@@ -261,12 +265,13 @@ end)
 - An image or order map is named by its path under the mod's `textures/`, with no extension, as `materials.toml` names a texture.
 - On a horizon layer, `arc` is the degrees its image spans, default 360, and `facing` is the bearing of its centre, default 0. Every bearing reads as `wind` does.
 - On an overhead layer, `tilt` is the degrees the sheet leans, default 0, and `facing` is the bearing it comes down toward, default 0. With no `tilt`, `facing` changes nothing. An order map's own `facing` is separate.
+- `emissive` is a number on either kind of layer, default 1. It scales the layer's `_e` image, helpers included.
 - An order map is a grayscale PNG with alpha. A transparent texel is outside the effect.
 - `drivenBy(control, { order?, transition? })`, on `glow` and `visible`: a texel is on while the control has not fallen past its place in the order. `transition` is how it switches: `"stutter"` relights it twice on the way, `"fade"` eases it, `"cut"` switches it once; default `"cut"`.
 - `drivenBy(control, { from, to })`, on `speed` and light `strength`: a number, `from` at 0 and `to` at 1. Each form on the other's property is a type error; untyped, its layer is dropped with a warning.
 - `streak(control, { order, width, color? })`, on `glow`: only texels the control is passing are lit, in `color`, default white. A list of maps gives one per play; a `set` always uses the first.
 - `blink({ order, seconds, share? })`, on `glow` and `visible`: a texel is on for `share` of each loop, default 0.8, starting at its painted place in it.
-- On an overhead layer, an order map covers `span` metres of sky, centred in the direction `facing`; outside it, texels go last. Default: the whole layer, overhead.
+- On an overhead layer, an order map covers `span` metres of sky, centred straight overhead; `facing` turns it, so its top points that way. Outside it, texels go last. Default: the whole layer.
 - An array of helpers is on where all of them are.
 - A control's and a sky's name is up to 64 bytes of `[A-Za-z0-9_.:-]`, as an attack mode's is.
 - `control.set(value, { periodMs? })` ramps from the current value; absent `periodMs` lands at once. `control.play({ periodMs })` runs from 0 to 1 and rests at 0. Each returns steps, as a member's verbs do.
@@ -320,6 +325,7 @@ end)
 - [ ] A transparent texel stays on under `drivenBy` and `blink` at every value, and never lights under `streak`. With the example's tower at 0, every other building stands.
 - [ ] A texel that is not visible shows the layer behind it, and its glow is gone with it.
 - [ ] Two helpers on one glow light a texel only where both do.
+- [ ] `emissive` scales a layer's glow and nothing else: 1 draws as absent does, 0 leaves the layer's colour alone, and a streak keeps its own brightness.
 - [ ] An overhead layer's order map stays put while its clouds drift; a horizon layer's moves with its image.
 - [ ] A streak across cloud lights cloud texels beside its path in its own colour, less with distance; it lights no other layer, and nothing at 0 or 1. With no `color` it is white.
 - [ ] A speed that follows a control changes pace without the pattern jumping.
@@ -328,7 +334,7 @@ end)
 - [ ] All pixels of one cloud texel get one light value.
 - [ ] A blink texel is on for its share of each loop, 0.8 when none is given, starting at its painted place in the loop.
 - [ ] A light whose strength follows a control is at `from` with the control at 0 and at `to` with it at 1.
-- [ ] Outside an order map's span, cloud texels go last. The map is centred toward `facing`.
+- [ ] Outside an order map's span, cloud texels go last. The map is centred overhead, and `facing` turns it without moving it.
 - [ ] As a control on `visible` falls, a thin cloud texel fades out before a thick one with the same painted order.
 - [ ] As the camera moves, a horizon layer with a `distance` shifts by what that distance gives, and one without never shifts. Below the image, every pixel takes its column's bottom texel.
 - [ ] Moving a whole level away from the map's origin changes no pixel of its sky. Past half a layer's `distance` from the anchor its shift stops, and an overhead sheet, level or tilted, comes no nearer than half its distance from the anchor. A sky whose faces reach past either warns at the build.
@@ -441,7 +447,7 @@ end)
 - `u8` control count, then each control's name (`u8` byte length, ASCII) and `f32` start value.
 - `u16` sky count, at least 1. Then per sky: name, encoded the same way, its anchor as three `f32` in engine metres, backdrop, wind, moon and city glow; `u8` layer count and layers in draw order; an empty list is a zero count.
 - A driven number is a `u8` index into the level's controls, 255 for none, then `f32` at 0 and `f32` at 1; with no control the two are equal.
-- Per layer: `u8` kind, the kind's numbers (an overhead layer's: height, texel, tilt, facing), speed as a driven number, then two helper lists, glow and visible, each a `u8` count. A helper is `u8` type, `u8` control index with 255 for none, `u8` transition, its numbers, and a `u8` count of image indices. A streak's numbers are its width, its colour, and for each map the `f32` pair where its light sits, in the map's texels. A horizon layer's scroll is stored signed, as the build resolved it. An absent `distance` stores 0.
+- Per layer: `u8` kind, the kind's numbers (an overhead layer's: height, texel, tilt, facing), speed as a driven number, `f32` `emissive` (0 with no glow image), then two helper lists, glow and visible, each a `u8` count. A helper is `u8` type, `u8` control index with 255 for none, `u8` transition, its numbers, and a `u8` count of image indices. A streak's numbers are its width, its colour, and for each map the `f32` pair where its light sits, in the map's texels. A horizon layer's scroll is stored signed, as the build resolved it. An absent `distance` stores 0.
 - Then one image table for the level: `u16` count, then per image `u8` format, `u16` width, `u16` height, `u32` codec (0 raw, 1 zstd), `u32` stored length, then the stored bytes. Raw length follows from format and size. Texels are tightly packed, no mips. Colour and glow are RGBA8 sRGB, normals RG8, order maps R8, where 255 is transparent and painted white is stored as 254. Helpers and layers name images by `u16` index, with 65535 for absent; colour may not be absent.
 - Each layer ends with its skip map, sized by its colour image: one `u8` per tile of 8 by 8 texels, rounded up at the edges, row-major from the image's top left. 0 is mixed, 1 empty, 2 solid. The loader refuses another value.
 - `u32` texture map count, equal to the number of class 3 textures: `u32` texture index, `u16` sky index, ascending.

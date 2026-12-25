@@ -21,6 +21,8 @@ The look: games that looked pixelated in the 90s, with pixels that come alive in
 | Parallax stops at half a layer's `distance` from the anchor. An overhead sheet comes no nearer than half its distance from the anchor. | Without it a player walks through the skyline. The build warns when a sky's faces reach past that. |
 | Overhead layers take a `tilt` (owner, 2026-12-25). | It was added after the brief's reviews, so no reviewer has read it. The sheet is still one flat plane hit analytically (S1). |
 | The example's tower stands at bearing 343, not 17, and its wind is 90, not 0. | Bearings turn counter-clockwise and the tower is right of centre. Wind along bearing 0 would hold both cloud banks still, by the brief's own drift rule. |
+| A layer takes `emissive` (owner, 2026-12-25). | It means what it means in `materials.toml`: scales `_e`, 1 by default, 0 to 64, clamped with a warning. One name and one rule for every surface that glows. |
+| An overhead order map is centred over the anchor; its `facing` turns it and never moves it. | It is how `opening.png` is painted and how the mockup draws. `facing` places things only on a horizon layer. |
 | New cyberpunk surface textures are part of this work (owner). | They dress the rooftop level's walls, roof and machinery. A generator in `tools/` writes them; the PNGs are committed. It makes level surfaces only: no sky image, no order map, and no facade with lit or unlit windows (S3, S13, S14). |
 
 ## Invariants
@@ -124,8 +126,6 @@ Set `CARGO_INCREMENTAL=0`; build in this worktree's own `target/`.
 Each brief row a track owns has a test that fails without the work, named in its report. A row it cannot close is reported open, with the reason.
 
 ## Open
-- Where an overhead order map with a `facing` sits: the owner decides before Track 5. Track 1 centres it overhead and turns it, as `opening.png` is painted.
-- A layer `glowStrength`: the mockup draws lit windows and signs about 2.4 times brighter than their paint, and the brief has no such number. Asked of the owner. Track 2 builds without it and keeps one place to add a per-layer number.
 - Skip-map tile size: 8 is assumed; Track 5's on/off measurement settles it.
 - Whether sky faces drop their lightmap chart: Track 2 decides, by which is smaller and safer.
 - The horizon fade and a streak's reach: tuned in Track 7 against the manual rows.

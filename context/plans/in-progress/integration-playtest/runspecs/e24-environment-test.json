@@ -1,0 +1,38 @@
+{
+  "map": "content/dev/maps/e24-environment-test.prl",
+  "ticks": 240,
+  "commands": [
+    {
+      "tick": 0,
+      "aim": {
+        "origin": [
+          -6.5024,
+          1.8192,
+          -1.6256
+        ],
+        "direction": [
+          0,
+          0,
+          -1
+        ]
+      }
+    }
+  ],
+  "dump": {
+    "cap": 0,
+    "events": false,
+    "slots": false
+  },
+  "capture": {
+    "frames": [
+      {
+        "tick": 240,
+        "output": "target/playtest/captures/e24-environment-test-tick-240.png",
+        "resolution": [
+          1280,
+          720
+        ]
+      }
+    ]
+  }
+}

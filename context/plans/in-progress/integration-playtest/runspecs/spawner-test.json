@@ -1,0 +1,38 @@
+{
+  "map": "content/dev/maps/spawner-test.prl",
+  "ticks": 240,
+  "commands": [
+    {
+      "tick": 0,
+      "aim": {
+        "origin": [
+          -3.2512,
+          1.2096,
+          -1.016
+        ],
+        "direction": [
+          0,
+          0,
+          -1
+        ]
+      }
+    }
+  ],
+  "dump": {
+    "cap": 0,
+    "events": false,
+    "slots": false
+  },
+  "capture": {
+    "frames": [
+      {
+        "tick": 240,
+        "output": "target/playtest/captures/spawner-test-tick-240.png",
+        "resolution": [
+          1280,
+          720
+        ]
+      }
+    ]
+  }
+}

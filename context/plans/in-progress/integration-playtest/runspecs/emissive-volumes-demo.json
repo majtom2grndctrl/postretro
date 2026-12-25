@@ -1,0 +1,38 @@
+{
+  "map": "content/dev/maps/emissive-volumes-demo.prl",
+  "ticks": 60,
+  "commands": [
+    {
+      "tick": 0,
+      "aim": {
+        "origin": [
+          -1.016,
+          1.2096,
+          -5.6896
+        ],
+        "direction": [
+          -1,
+          0,
+          0
+        ]
+      }
+    }
+  ],
+  "dump": {
+    "cap": 0,
+    "events": false,
+    "slots": false
+  },
+  "capture": {
+    "frames": [
+      {
+        "tick": 60,
+        "output": "target/playtest/captures/emissive-volumes-demo-tick-60.png",
+        "resolution": [
+          1280,
+          720
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "map": "content/dev/maps/scripted-capture.prl",
+  "ticks": 60,
+  "capture": {
+    "frames": [
+      {
+        "tick": 0,
+        "output": "target/playtest/captures/scripted-capture-tick-0.png",
+        "resolution": [
+          1280,
+          720
+        ],
+        "camera": {
+          "position": [
+            -0.6096,
+            2.2352,
+            -3.2512
+          ],
+          "yaw_deg": 90.0,
+          "pitch_deg": -12.0,
+          "fov_deg": 90.0
+        }
+      },
+      {
+        "tick": 60,
+        "output": "target/playtest/captures/scripted-capture-tick-60.png",
+        "resolution": [
+          1280,
+          720
+        ],
+        "camera": {
+          "position": [
+            -0.6096,
+            2.2352,
+            -3.2512
+          ],
+          "yaw_deg": 90.0,
+          "pitch_deg": -12.0,
+          "fov_deg": 90.0
+        }
+      }
+    ]
+  }
+}

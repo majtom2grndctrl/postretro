@@ -289,6 +289,7 @@ fn enemy(registry: &mut EntityRegistry, at: Vec3) -> EntityId {
                 BehaviorActivityDescriptor {
                     pose: None,
                     flinch_to: None,
+                    staggered: false,
                     passes: None,
                     sound: None,
                     animation: None,

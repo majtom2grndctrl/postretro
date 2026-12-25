@@ -42,6 +42,7 @@ fn leaf(animation: &str, motion: MotionVerb, speed: Option<f32>) -> BehaviorActi
     BehaviorActivityDescriptor {
         pose: None,
         flinch_to: None,
+        staggered: false,
         passes: None,
         sound: None,
         animation: Some(animation.to_string()),
@@ -413,6 +414,7 @@ fn an_inner_activity_speed_overrides_the_outer_one_and_an_unset_one_inherits_it(
     let engage = BehaviorActivityDescriptor {
         pose: None,
         flinch_to: None,
+        staggered: false,
         passes: None,
         sound: None,
         animation: None,

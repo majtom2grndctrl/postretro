@@ -10,6 +10,7 @@ use std::{borrow::Cow, cell::RefCell};
 use glam::{Quat, Vec3};
 
 mod apply;
+mod attack_cut;
 mod attack_turns;
 mod brain_programs;
 mod brain_scope;
@@ -258,10 +259,9 @@ pub(crate) struct EnemyOutcome {
     /// An unmarked turn granted this tick, by attack index. Released in apply
     /// unless that attack starts this tick.
     fresh_unmarked_grant: Option<u16>,
-    /// A flinch played over an activity routing flinches (`flinchTo`) as
-    /// this tick began, even one a transition this tick then left: apply
-    /// cancels the burst in flight.
-    flinched: bool,
+    /// What cuts the attack in progress this tick: a flinch that played as
+    /// the tick began, even one a transition then left, or a staggered path.
+    attack_cut: attack_cut::AttackCut,
 }
 
 /// An activity the brain entered this tick: its authored `on_enter` address,

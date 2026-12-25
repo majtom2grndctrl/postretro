@@ -21,6 +21,7 @@ use super::graph_eval::{action_for_path, engages_active, engages_path};
 use super::targeting::{is_hostile, target_distance};
 use super::{EnemyOutcome, EnteredActivity};
 use super::{attack_turns, clip_clock, engaged_motion, leap};
+use crate::attack_cut::AttackCut;
 use crate::nav::NavScratch;
 use crate::weapon_controller::WeaponAim;
 use postretro_foundation::{ActionVerb, MotionVerb};
@@ -523,7 +524,7 @@ pub(super) fn evaluate(
             engaged_ring,
             queued_attack,
             fresh_unmarked_grant: None,
-            flinched,
+            attack_cut: AttackCut::read(&brain, flinched),
             brain,
         });
     }

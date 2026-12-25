@@ -7311,6 +7311,7 @@ fn authored_state(
     BehaviorActivityDescriptor {
         pose: None,
         flinch_to: None,
+        staggered: false,
         passes: None,
         sound: None,
         animation: Some(animation.to_string()),
@@ -8212,6 +8213,7 @@ fn an_immediate_child_transition_preserves_a_fresh_parent_selector_action_once()
                 BehaviorActivityDescriptor {
                     pose: None,
                     flinch_to: None,
+                    staggered: false,
                     passes: None,
                     sound: None,
                     animation: Some("idle".to_string()),
@@ -8230,6 +8232,7 @@ fn an_immediate_child_transition_preserves_a_fresh_parent_selector_action_once()
                 BehaviorActivityDescriptor {
                     pose: None,
                     flinch_to: None,
+                    staggered: false,
                     passes: None,
                     sound: None,
                     animation: Some("idle".to_string()),
@@ -8271,6 +8274,7 @@ fn an_immediate_child_transition_preserves_a_fresh_parent_selector_action_once()
             BehaviorActivityDescriptor {
                 pose: None,
                 flinch_to: None,
+                staggered: false,
                 passes: None,
                 sound: None,
                 animation: Some("idle".to_string()),
@@ -9131,6 +9135,7 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
     let activity = |animation: &str, motion: Option<MotionVerb>| BehaviorActivityDescriptor {
         pose: None,
         flinch_to: None,
+        staggered: false,
         passes: None,
         sound: None,
         animation: Some(animation.to_string()),
@@ -9162,12 +9167,14 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
         }),
         attack_turn: Some(attack.to_string()),
         flinch_to: Some(ending.to_string()),
+        staggered: false,
         passes: None,
         ..activity(animation, Some(MotionVerb::Hold))
     };
     let recover = |animation: &str, attack: &str, ending: &str| BehaviorActivityDescriptor {
         attack_turn: Some(attack.to_string()),
         flinch_to: Some(ending.to_string()),
+        staggered: false,
         passes: None,
         ..activity(animation, Some(MotionVerb::Hold))
     };
@@ -11481,6 +11488,7 @@ fn committed_aim_graph(aim_ms: f32, fire_ms: f32) -> BehaviorGraphDescriptor {
             BehaviorActivityDescriptor {
                 pose: None,
                 flinch_to: None,
+                staggered: false,
                 passes: None,
                 sound: None,
                 animation: Some("idle_aiming".to_string()),
@@ -13421,6 +13429,7 @@ fn composite_move_to_last_known_suppresses_target_slot_and_action_at_runtime() {
             BehaviorActivityDescriptor {
                 pose: None,
                 flinch_to: None,
+                staggered: false,
                 passes: None,
                 sound: None,
                 animation: Some("locomotion".to_string()),

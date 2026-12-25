@@ -154,6 +154,7 @@ fn brain() -> BrainComponent {
                 BehaviorActivityDescriptor {
                     pose: None,
                     flinch_to: None,
+                    staggered: false,
                     passes: None,
                     sound: None,
                     animation: Some("idle".to_string()),
@@ -400,6 +401,7 @@ fn enemy_behavior_graph() -> BehaviorGraphDescriptor {
                     BehaviorActivityDescriptor {
                         pose: None,
                         flinch_to: None,
+                        staggered: false,
                         passes: None,
                         sound: None,
                         animation: Some("idle".to_string()),
@@ -418,6 +420,7 @@ fn enemy_behavior_graph() -> BehaviorGraphDescriptor {
                     BehaviorActivityDescriptor {
                         pose: None,
                         flinch_to: None,
+                        staggered: false,
                         passes: None,
                         sound: None,
                         animation: Some("attack".to_string()),

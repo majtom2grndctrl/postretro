@@ -32,6 +32,7 @@ fn hold(name: &str) -> (String, BehaviorActivityDescriptor) {
         BehaviorActivityDescriptor {
             pose: None,
             flinch_to: None,
+            staggered: false,
             passes: None,
             sound: None,
             animation: None,

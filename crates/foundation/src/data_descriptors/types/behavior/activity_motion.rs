@@ -127,6 +127,7 @@ mod tests {
         BehaviorActivityDescriptor {
             pose: None,
             flinch_to: None,
+            staggered: false,
             passes: None,
             animation: Some("run".to_string()),
             motion: Some(motion),

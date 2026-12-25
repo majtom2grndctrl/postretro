@@ -31,6 +31,7 @@ Every source symbol Decisions and Path cite was re-read at `90ff0306`. No Decisi
 ## Design notes for a resuming session
 
 - One entry, one cut. A flinch and an entry into a staggered activity both end the attack in progress. They share one cut that cancels the burst, spends the clip moment and marks the release as not whiffed. Its brain half runs in compute and its world half in apply, joined by one outcome flag. Only a staggered entry also frees the turn that tick (ES-18). A flinch withdraws a waiting request but leaves a granted turn to its owner (ES-24, ES-26). Task 1 creates the cut and task 2 reuses it.
+- `AttackCut` (`crates/ai/src/attack_cut.rs`) is read from the settled path on every tick, never on the entry edge, so no way into a staggered activity can miss it. `BrainComponent::is_staggered` is the one path question.
 - Order within a tick: clock begin sees a foreign switch → row selection skips rows into attacks → arbitration grants no turn to a flinching or staggered enemy → apply re-checks for a late switch before any strike or shot → redraw.
 - A redraw tick is never an aiming tick. An entry tick is, unless the enemy is staggered.
 - 600 ms stays `DEFAULT_RECOVERY_MS`, counted in game time from the first switch. At that limit a new reaction does not extend or restart the flinch (ES-14).
@@ -97,7 +98,7 @@ Task 0 is the brief's "rename first" and "split first". It changes no behavior a
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
 | 0 | Rename the flinch from "stagger" to "flinch" in engine code (one commit), then split `clip_clock.rs`, `apply.rs`, `compute.rs` and move `graph_eval.rs`'s tests (one commit). Existing tests pass unedited except for names. | worker | — | rename done: the six touched crates pass with unchanged counts. Split done: `postretro-ai` 720 passed, `postretro-sim` 2549 passed, as before |
-| 1 | First slice: `staggered` on a root activity entered mid-burst by a marker, using the dev brute clips. | integrating executor | 0 | |
+| 1 | First slice: `staggered` on a root activity entered mid-burst by a marker, using the dev brute clips. | integrating executor | 0 | done: `stagger_entry_tests.rs`, four tests on the real brute body (burst cut between shots and on a due shot, turn freed that tick, control without `staggered`, attacks again after). `postretro-ai` 724 passed. The premise holds. |
 | 2 | Flinch ownership and the final aiming rule: every flinch ends and redraws, rows into attacks wait, contact strikes and turn grants hold, revival hands the pose back. Rows 1–19. | worker; executor owns the clock/apply seam | 1 | |
 | 3 | The rest of `staggered` at run time: all attack systems cut on entry, target kept, facing, outer attacks and marks inert, script switches ignored, save and dormancy. Rows 21–24, 26–33, 36–39. | worker; executor owns the shared cut | 2 | |
 | 4 | `staggered` as authored: load rejections, the no-way-out warning, TS and Luau types, SDK comments, typedef fixtures, the example running in both languages. Rows 20, 34, 35. | worker | 3 | |

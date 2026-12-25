@@ -1,0 +1,43 @@
+// What ends an enemy's attack in progress before the attack itself does.
+// Compute reads it from the brain; arbitration and apply carry it out.
+// See: context/lib/entity_model.md §7c
+
+use postretro_entities::components::brain::BrainComponent;
+
+/// Why this tick cuts the enemy's attack in progress, if it does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AttackCut {
+    None,
+    /// A flinch: the burst in flight cancels unspent, and a turn the enemy
+    /// holds stays under the ordinary rules.
+    Flinch,
+    /// The active path is staggered: the burst cancels unspent, and every
+    /// turn the enemy holds ends before this tick's grants.
+    Stagger,
+}
+
+impl AttackCut {
+    /// Read once transitions have settled the path. `flinched` is the flinch
+    /// as the tick began, which a transition may since have cleared. A
+    /// stagger is read from the path on every tick, not on the entry alone,
+    /// so no way into the activity can miss it.
+    pub(crate) fn read(brain: &BrainComponent, flinched: bool) -> Self {
+        if brain.is_staggered() {
+            Self::Stagger
+        } else if flinched {
+            Self::Flinch
+        } else {
+            Self::None
+        }
+    }
+
+    /// Whether the burst in flight cancels.
+    pub(crate) fn cancels_burst(self) -> bool {
+        self != Self::None
+    }
+
+    /// Whether every held turn ends.
+    pub(crate) fn ends_turns(self) -> bool {
+        self == Self::Stagger
+    }
+}

@@ -108,6 +108,7 @@ fn burst_graph() -> BehaviorGraphDescriptor {
     let activity = |animation: &str, action| BehaviorActivityDescriptor {
         pose: None,
         flinch_to: None,
+        staggered: false,
         passes: None,
         sound: None,
         animation: Some(animation.to_string()),

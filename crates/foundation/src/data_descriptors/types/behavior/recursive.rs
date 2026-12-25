@@ -128,6 +128,12 @@ pub struct BehaviorActivityDescriptor {
     /// the agent's own steered travel only, never knockback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speed: Option<f32>,
+    /// Leaves the enemy staggered while this activity is on the active path,
+    /// however it was entered: its attack in progress ends on entry, and it
+    /// starts none until it leaves (`entity_model.md` §7c, Staggered
+    /// activities).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub staggered: bool,
     /// A stance's pose, written only by lowering. Activities of one level
     /// sharing a pose act as one activity: moving between them keeps that
     /// level's scope-relative facts, raises no entry event, and restarts no

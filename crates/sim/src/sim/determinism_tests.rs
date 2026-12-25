@@ -1342,6 +1342,7 @@ fn hold_enemy_graph() -> BehaviorGraphDescriptor {
     let leaf = |pose: Option<&str>| BehaviorActivityDescriptor {
         pose: pose.map(str::to_string),
         flinch_to: None,
+        staggered: false,
         passes: None,
         sound: None,
         animation: Some("idle".to_string()),
@@ -1433,6 +1434,7 @@ fn roll_enemy_graph() -> BehaviorGraphDescriptor {
         BehaviorActivityDescriptor {
             pose: None,
             flinch_to: None,
+            staggered: false,
             passes: None,
             sound: None,
             animation: Some("idle".to_string()),
@@ -1896,6 +1898,7 @@ fn enemy_graph(move_speed: f32, locomotion_animation: &str) -> BehaviorGraphDesc
                     BehaviorActivityDescriptor {
                         pose: None,
                         flinch_to: None,
+                        staggered: false,
                         passes: None,
                         sound: None,
                         animation: Some("idle".to_string()),
@@ -1914,6 +1917,7 @@ fn enemy_graph(move_speed: f32, locomotion_animation: &str) -> BehaviorGraphDesc
                     BehaviorActivityDescriptor {
                         pose: None,
                         flinch_to: None,
+                        staggered: false,
                         passes: None,
                         sound: None,
                         animation: Some(locomotion_animation.to_string()),
@@ -1932,6 +1936,7 @@ fn enemy_graph(move_speed: f32, locomotion_animation: &str) -> BehaviorGraphDesc
                     BehaviorActivityDescriptor {
                         pose: None,
                         flinch_to: None,
+                        staggered: false,
                         passes: None,
                         sound: None,
                         animation: Some("attack".to_string()),
@@ -1954,6 +1959,7 @@ fn enemy_graph(move_speed: f32, locomotion_animation: &str) -> BehaviorGraphDesc
                     BehaviorActivityDescriptor {
                         pose: None,
                         flinch_to: None,
+                        staggered: false,
                         passes: None,
                         sound: None,
                         animation: Some("death".to_string()),
@@ -2794,6 +2800,7 @@ fn spawner_path_first_rate_pass_uses_derived_clip_calibration_before_index_resol
             BehaviorActivityDescriptor {
                 pose: None,
                 flinch_to: None,
+                staggered: false,
                 passes: None,
                 sound: None,
                 animation: Some("walk".to_string()),
@@ -4995,6 +5002,7 @@ fn clip_timed_jab_graph() -> BehaviorGraphDescriptor {
     let activity = |animation: &str, action| BehaviorActivityDescriptor {
         pose: None,
         flinch_to: None,
+        staggered: false,
         passes: None,
         sound: None,
         animation: Some(animation.to_string()),

@@ -140,7 +140,11 @@ pub(crate) fn arbitrate_attack_turns(
         } = &mut outcome.brain;
 
         let executing_attack = executing.flatten();
+        let ends_turns = outcome.attack_cut.ends_turns();
         turns.retain_held(|turn| {
+            if ends_turns {
+                return false;
+            }
             // Switching to another target ends a turn. No target this tick
             // (a path that neither engages nor is due to acquire) is no
             // switch: it ends only a turn its mark alone held, since a mark

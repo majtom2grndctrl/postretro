@@ -3354,3 +3354,6 @@ fn two_attacks_withheld_on_one_tick_both_count_and_neither_spends() {
         "the snipe never started"
     );
 }
+
+#[path = "stagger_entry_tests.rs"]
+mod stagger_entry;

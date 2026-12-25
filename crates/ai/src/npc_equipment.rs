@@ -5,6 +5,7 @@ use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::{
     EnemyOutcome,
     ai_host::AiHost,
+    attack_cut::AttackCut,
     clip_clock::{self, ClipSource, WieldEvent},
     launch,
     weapon_controller::AiWeaponControllers,
@@ -55,7 +56,7 @@ pub(crate) fn apply_switches<H: AiHost + ?Sized>(
                     || outcome
                         .entry_depth
                         .is_some_and(|entry| entry <= source.depth)
-                    || outcome.flinched
+                    || outcome.attack_cut == AttackCut::Flinch
                     || thrown
                     || outcome.brain.clip_clock.interruption != Interruption::None
             });

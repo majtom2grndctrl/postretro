@@ -265,13 +265,14 @@ where
 
         // Existing executions advance even after the activity's first-fire
         // latch closes. Apply rechecks the selected target before the shared
-        // executor may debit or produce this tick's immutable shot. A flinch
-        // over a release or recover cancels a burst in flight: it fires
-        // nothing further, though a `"*"` or ancestor row, or the flinch
-        // route on a reaction already played out, left the strike this tick.
+        // executor may debit or produce this tick's immutable shot. A
+        // flinch or a stagger cancels a burst in flight, with any shot due
+        // this tick. A flinch does so even when a `"*"` or ancestor row, or
+        // the flinch route on a reaction already played out, left the strike
+        // this tick.
         // Cancelled before this tick's request, an attack the row entered
         // still starts.
-        if outcome.flinched {
+        if outcome.attack_cut.cancels_burst() {
             weapons.cancel_actor(outcome.id);
         }
         let weapon_aim = outcome.weapon_aim.filter(|_| {

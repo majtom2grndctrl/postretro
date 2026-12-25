@@ -579,6 +579,14 @@ impl BrainComponent {
             .map(|(name, activity)| (name.as_str(), activity))
     }
 
+    /// Whether any activity on the active path declares `staggered`. It holds
+    /// for everything nested inside one.
+    pub fn is_staggered(&self) -> bool {
+        (0..self.active_depth())
+            .filter_map(|depth| self.activity_at_depth(depth))
+            .any(|(_, activity)| activity.staggered)
+    }
+
     /// Names in root-to-leaf order for diagnostics. This presentation helper is
     /// intentionally outside the AI tick's allocation-free evaluator path.
     pub fn active_path_names(&self) -> Vec<&str> {
@@ -1722,6 +1730,7 @@ mod tests {
                         BehaviorActivityDescriptor {
                             pose: None,
                             flinch_to: None,
+                            staggered: false,
                             passes: None,
                             sound: None,
                             animation: Some("idle".to_string()),
@@ -1740,6 +1749,7 @@ mod tests {
                         BehaviorActivityDescriptor {
                             pose: None,
                             flinch_to: None,
+                            staggered: false,
                             passes: None,
                             sound: None,
                             animation: Some("walk".to_string()),

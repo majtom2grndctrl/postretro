@@ -294,6 +294,19 @@ fn swap_on_the_drawn_mark(run: &mut Run, target: &str) {
     panic!("the loop never reaches its mark");
 }
 
+const GO: &str = "go";
+/// Activities on the one looping `draw` state, each entered by the row reading
+/// its index in `@state.go`.
+const LOOP_ACTIVITIES: [&str; 3] = ["loiter", "draw", "draw_c"];
+
+/// Take the row into `activity` on the next tick. A `wield` must be entered by
+/// a row: one seated ahead of the tick has no switch yet, so the brain leaves it.
+fn go(run: &mut Run, activity: &str) {
+    let index = LOOP_ACTIVITIES.iter().position(|name| *name == activity);
+    let state = run.scene.reg.entity_state_mut(run.enemy).unwrap();
+    state.set(GO, index.unwrap() as f32);
+}
+
 // Activities sharing one looping state: the scale changes while the state's
 // name, and so its running clip, does not.
 #[test]
@@ -306,6 +319,23 @@ fn a_wield_rescales_a_running_loop_and_a_retarget_keeps_the_lowers_speed() {
         let activity = act("draw", action);
         graph.envelope.activities.insert(name.into(), activity);
     }
+    for from in ["idle"].into_iter().chain(LOOP_ACTIVITIES) {
+        let rows = LOOP_ACTIVITIES
+            .into_iter()
+            .enumerate()
+            .filter(|(_, to)| *to != from);
+        let rows = rows.map(|(index, to)| {
+            let when = IrNode::Eq {
+                a: Box::new(brain_input(&format!("@state.{GO}"))),
+                b: Box::new(IrNode::Const {
+                    value: IrValue::Number(index as f32),
+                }),
+            };
+            edge(to, when)
+        });
+        let transitions = &mut graph.envelope.transitions;
+        transitions.insert(from.into(), rows.collect());
+    }
     let (mut scene, enemy) = switch_scene(&graph, &[], 200, 300, true);
     // This rig holds the third weapon in hand, rather than building it in.
     let owner = scene.descriptors.last_mut().unwrap();
@@ -317,17 +347,18 @@ fn a_wield_rescales_a_running_loop_and_a_retarget_keeps_the_lowers_speed() {
     scene.clip_tables = clip_tables;
     let mut run = Run::new(scene, enemy, 4.0);
 
-    run.enter("loiter");
+    go(&mut run, "loiter");
     run.tick();
     align_loop(&mut run);
     assert_eq!(run.animation().rate_scale, 1.0);
 
-    run.enter("draw");
+    go(&mut run, "draw");
     assert!(!tick_loop(&mut run));
+    assert_eq!(run.scene.state(enemy), "draw");
     assert_eq!(run.phase(), Some(NpcEquipmentSwitchPhase::Lowering));
     assert_eq!(run.animation().rate_scale, 4.0);
     run.set_haste(0.5);
-    run.enter("draw_c");
+    go(&mut run, "draw_c");
     assert!(!tick_loop(&mut run));
     let equipment = run.scene.reg.npc_equipment(enemy).unwrap();
     assert_eq!(equipment.switch_target(), Some(BUILTIN), "re-targeted");
@@ -339,12 +370,12 @@ fn a_wield_rescales_a_running_loop_and_a_retarget_keeps_the_lowers_speed() {
     }
 
     align_loop(&mut run);
-    run.enter("draw");
+    go(&mut run, "draw");
     assert!(!tick_loop(&mut run));
     assert_eq!(run.animation().rate_scale, 0.5, "the second lower's speed");
     swap_on_the_drawn_mark(&mut run, NEXT);
 
-    run.enter("loiter");
+    go(&mut run, "loiter");
     tick_loop(&mut run);
     assert_eq!(run.animation().rate_scale, 1.0);
 }

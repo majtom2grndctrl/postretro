@@ -336,13 +336,7 @@ mod boot_tests {
         // A deferred exclusive mode lands only once the renderer owns a surface.
         assert!(create < apply && apply < renderer && renderer < finish && finish < redraw);
         assert!(!main.contains(".with_fullscreen("));
-        for frame_loop in [
-            include_str!("../../frame_loop/mod.rs"),
-            include_str!("../../frame_loop/prologue.rs"),
-            include_str!("../../frame_loop/streaming_step.rs"),
-        ] {
-            assert!(!frame_loop.contains(".with_fullscreen("));
-        }
+        assert!(!crate::frame_loop::source::all().contains(".with_fullscreen("));
         let startup = include_str!("../../startup/session.rs");
         assert!(
             startup.find("BootOptions::load(").unwrap()

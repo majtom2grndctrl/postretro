@@ -23,8 +23,8 @@ pub mod ui_texture;
 pub use border::UiBorder;
 pub use core_root::CoreRoot;
 pub use output::{
-    UiDrawList, UiInstance, UiReadSnapshot, UiRingInstance, UiText, UiTreeEntry, UiUniform,
-    UiWheelScroll,
+    UiDrawList, UiInstance, UiReadSnapshot, UiRingInstance, UiText, UiTextShadow, UiTreeEntry,
+    UiUniform, UiWheelScroll,
 };
 pub use ui_texture::UiTexture;
 

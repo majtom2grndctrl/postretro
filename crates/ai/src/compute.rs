@@ -38,7 +38,7 @@ pub(super) fn evaluate(
     snapshots: Vec<super::EnemySnapshot>,
     programs: &mut super::brain_programs::BrainPrograms,
     reseat_warned: &mut std::collections::HashSet<EntityId>,
-    los_grace: &mut std::collections::HashMap<EntityId, super::perception::LosGraceState>,
+    los_grace: &mut super::perception::LosGrace,
     tick_dt: f32,
     dt_ms: f32,
     nav_graph: Option<&crate::nav::NavGraph>,
@@ -250,7 +250,7 @@ pub(super) fn evaluate(
         drop(perception_stage);
         let _graph_stage = ai_stage(cpu, SimStage::AiGraph);
         if target.is_none() {
-            los_grace.remove(&snap.id);
+            los_grace.remove(snap.id);
         }
         // The graph fact and the engine-floor fire gate consume this one
         // already-debounced perception result. Keep the fire gate independent
@@ -430,6 +430,8 @@ pub(super) fn evaluate(
         // A clip-timed attack proposes only on its moment's tick, its one
         // chance per entry: a gate failing there is a whiff. A moment a flinch
         // closed is spent for the entry.
+        // A shot line blocked where sight is clear fails no gate: the attack
+        // is proposed as due, and apply holds it where it would have started.
         let entry_depth = brain.take_entry_pending();
         let moment = clip_clock::settle(
             &mut brain,
@@ -535,6 +537,7 @@ pub(super) fn evaluate(
             engaged_ring,
             queued_attack,
             fresh_unmarked_grant: None,
+            turnless_hold: false,
             attack_cut: AttackCut::read(&brain, flinched || recovered),
             flinch_ends,
             entry_over_flinch: flinched && brain.clip_clock.flinch.is_none(),

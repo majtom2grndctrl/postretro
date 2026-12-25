@@ -14,7 +14,8 @@ use super::report_residency::{
     LightmapResidencyReportJson, LightmapStreamingReportJson, ReflectionProbeResidencyReportJson,
     ShResidencyReportJson,
 };
-use super::scene::{CameraPose, CaptureScene};
+use super::scene::CaptureScene;
+use super::view::CameraPose;
 use crate::render::{
     CaptureAdapterIdentity, CaptureGpuTimingState, CaptureGpuTimingWindow, LightmapResidencyReport,
     ReflectionProbeResidencyReport, ShResidencyReport,
@@ -371,7 +372,8 @@ struct GpuTimingPassReport {
 
 #[cfg(test)]
 mod tests {
-    use super::super::scene::{CameraPose, CaptureMeasurement, DEFAULT_FOV_DEG};
+    use super::super::scene::CaptureMeasurement;
+    use super::super::view::DEFAULT_FOV_DEG;
     use super::*;
     use postretro_level_format::lightmap_pool::PerPool;
     use serde_json::Value;
@@ -400,6 +402,7 @@ mod tests {
             lightmap_pool_layers: None,
             mask_pool_layers: None,
             reflection_quality: None,
+            surface_depth_range: None,
             reflection_style: None,
             specular_style: None,
             reflection_march: None,

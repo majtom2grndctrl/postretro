@@ -15,6 +15,7 @@ use postretro_foundation::GroundRef;
 
 use super::mover_link::{RideStep, RideWorld, advance};
 use crate::alloc_probe::AllocSnapshot;
+use crate::collision::MovingBody;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider, MoverPose, MoverPoseSource};
 use crate::collision::{CollisionWorld, SKIN_DISTANCE};
 use crate::kinematic_mover::MoverDockTable;
@@ -151,7 +152,8 @@ impl Scene {
     /// A body the sweeper overlaps, displaced clear. Returns its new x.
     fn displace(&self) -> f32 {
         let poses = Self::poses();
-        let collision = CombinedCollisionWorld::new(&self.world, &self.movers, &poses);
+        let collision =
+            CombinedCollisionWorld::new(&self.world, &self.movers, &poses, MovingBody::Npc);
         let mut knockback = Vec3::ZERO;
         collide_and_slide(
             &collision,
@@ -178,7 +180,8 @@ impl Scene {
     /// One pass over every allocation-free path. Returns proof each one ran.
     fn drive(&mut self) -> (GroundRef, Vec3, u64, bool) {
         let poses = Self::poses();
-        let collision = CombinedCollisionWorld::new(&self.world, &self.movers, &poses);
+        let collision =
+            CombinedCollisionWorld::new(&self.world, &self.movers, &poses, MovingBody::Npc);
 
         // Carry.
         let mut knockback = Vec3::ZERO;
@@ -283,7 +286,8 @@ fn a_plan_boarded_on_a_lift_already_moving_keeps_its_exit() {
     // Under way between its docks.
     scene.docks.update(&scene.moving);
     let poses = Scene::poses();
-    let collision = CombinedCollisionWorld::new(&scene.world, &scene.movers, &poses);
+    let collision =
+        CombinedCollisionWorld::new(&scene.world, &scene.movers, &poses, MovingBody::Npc);
     scene.rider.ground = GroundRef::Mover(LIFT);
     scene.rider.planned_ride = Some(PlannedRide {
         mover_id: LIFT,

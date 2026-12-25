@@ -28,8 +28,7 @@ use crate::load_pool::LoadPool;
 use crate::render::{ClearColor, ShSampleRegionSets};
 use crate::session::level_streaming::LevelStreaming;
 use crate::startup::render_profile::{
-    renderer_reflection_quality, renderer_spot_shadow_map_resolution,
-    renderer_surface_depth_quality,
+    renderer_reflection_quality, renderer_spot_shadow_map_resolution, renderer_surface_depth_tier,
 };
 
 /// A small skinned model with hit zones, all buffers in `data:` URIs.
@@ -434,6 +433,7 @@ fn frame_hash(app: &mut App) -> u64 {
                 a: 1.0,
             },
             true,
+            crate::render::FirstPersonPass::Omit,
         )
         .frame
         .expect("the capture records");
@@ -691,7 +691,7 @@ pub(super) fn untouched_state(app: &App) -> String {
         app.level.is_some(),
         app.active_level_tags,
         app.active_level_source,
-        app.script_time,
+        app.presentation.script_time,
         app.nav_graph.is_some(),
         app.published_level_identity,
         app.collision_world.triangle_count(),
@@ -743,7 +743,7 @@ fn streaming_session_checks_fail_before_commit() {
         return;
     };
     host_level_change(&mut app, &streamed.map);
-    app.script_time = 17.0;
+    app.presentation.script_time = 17.0;
 
     // No residency snapshot: the streamed level's data over a set built for
     // a level that streams no SH.
@@ -897,7 +897,7 @@ fn renderer_tiers(
 ) -> postretro_renderer::LevelBuildSnapshotInputs {
     postretro_renderer::LevelBuildSnapshotInputs {
         spot_shadow_map_resolution: renderer_spot_shadow_map_resolution(shadow),
-        surface_depth_quality: renderer_surface_depth_quality(surface_depth),
+        surface_depth: renderer_surface_depth_tier(surface_depth),
         reflection_quality: renderer_reflection_quality(reflection),
     }
 }
@@ -973,11 +973,18 @@ fn commit_frame_tier_change_applies_after_commit() {
 
     // The frame's options, after the commit.
     app.configure_player_shadow_quality(shadow);
+    let capture = LogCapture::start();
     app.apply_player_surface_depth_quality(surface_depth);
+    // One rewrite of the just-committed level's materials.
+    capture.assert_logged_once(
+        log::Level::Info,
+        "[Renderer] Surface Depth: Off at 1x range (",
+    );
+    capture.assert_not_logged(log::Level::Info, "(0 materials)");
     app.apply_player_reflection_quality(reflection);
     let live = renderer_tiers(shadow, surface_depth, reflection);
     let held = app.renderer.as_ref().unwrap().level_build_tiers();
-    assert_eq!(held.surface_depth_quality, live.surface_depth_quality);
+    assert_eq!(held.surface_depth, live.surface_depth);
     assert_eq!(held.reflection_quality, live.reflection_quality);
     assert_ne!(
         live.spot_shadow_map_resolution,

@@ -17,6 +17,7 @@ use postretro_foundation::BRAIN_ATTACKS_HELD_IN_ACTIVITY_INPUT;
 use postretro_model::skeleton::Skeleton;
 
 use super::*;
+use crate::collision::MovingBody;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider};
 use crate::collision::test_movers::{DoorPoses, door_slab};
 use crate::facing::{ATTACK_FACING_TOLERANCE_RADIANS, FACING_TURN_RATE};
@@ -1221,7 +1222,7 @@ fn a_column_past_the_near_distance_takes_the_bursts_later_shots() {
             crate::sim::advance(
                 &registry,
                 postretro_entities::LiveFriendlyFire::engine_defaults(),
-                &CombinedCollisionWorld::static_only(shots_world),
+                &CombinedCollisionWorld::static_only(shots_world, MovingBody::Nobody),
                 &HitZoneStore::new(),
                 0.0,
                 DT,
@@ -3047,7 +3048,7 @@ fn another_attacks_burst_shots_leave_a_hold_running_and_its_own_shot_ends_it() {
 fn a_target_inside_the_shots_radius_sweeps_nothing_behind_the_muzzle() {
     // Run as a scene-free check of the gate the launch calls.
     let wall_behind = wall_world(0.3, -1.0, 3.0);
-    let world = CombinedCollisionWorld::static_only(&wall_behind);
+    let world = CombinedCollisionWorld::static_only(&wall_behind, MovingBody::Nobody);
     let muzzle = Vec3::new(0.5, 1.2, 0.0);
     // The eye straight above the gun, its leg clear of the wall.
     let eye = Vec3::new(0.5, 1.8, 0.0);
@@ -3338,5 +3339,9 @@ fn two_attacks_withheld_on_one_tick_both_count_and_neither_spends() {
 #[path = "flinch_attack_tests.rs"]
 mod flinch_attack;
 
+#[path = "blocking_volume_muzzle_tests.rs"]
+mod blocking_volumes;
+#[path = "see_through_hold_tests.rs"]
+mod see_through_hold;
 #[path = "stagger_entry_tests.rs"]
 mod stagger_entry;

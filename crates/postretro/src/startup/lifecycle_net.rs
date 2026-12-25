@@ -116,9 +116,6 @@ impl App {
             // (O38, O39).
             session.scripting.scheduler.clear();
             session.scripting.impact_policy_runtime.clear_level_events();
-            session.fog_volume_bridge.clear();
-            session.emissive_volume_bridge.clear();
-            session.model_glow.clear();
             session.trigger_volume_bridge.clear();
             session.trigger_system.clear();
             session.touch_system.clear();
@@ -135,17 +132,20 @@ impl App {
         self.kinematic_mover_colliders.clear();
         self.kinematic_mover_tick_states.clear();
         self.mover_yaw_carry_ground = postretro_foundation::GroundRef::Airborne;
-        self.kinematic_mover_render.clear();
-        self.fluid_surface_render.clear();
-        self.planar_render.clear();
+        self.presentation.fog_volume_bridge.clear();
+        self.presentation.emissive_volume_bridge.clear();
+        self.presentation.model_glow.clear();
+        self.presentation.kinematic_mover_render.clear();
+        self.presentation.fluid_surface_render.clear();
+        self.presentation.planar_render.clear();
         self.trigger_bindings = TriggerBindingTable::default();
         self.teleporter_bindings = Default::default();
         self.seam_stage = Default::default();
         self.seam_bindings = Default::default();
-        self.ghost_links = Default::default();
-        self.ghost_render.clear();
-        self.mover_ghost_render.clear();
-        self.billboard_ghost_render.clear();
+        self.presentation.ghost_links = Default::default();
+        self.presentation.ghost_render.clear();
+        self.presentation.mover_ghost_render.clear();
+        self.presentation.billboard_ghost_render.clear();
         self.player_events = Default::default();
         self.trigger_pool_report = TriggerPoolInstallReport::default();
         self.client_fire_resolutions.clear();
@@ -266,7 +266,14 @@ impl App {
         #[cfg(feature = "dev-tools")]
         {
             self.debug_chase_agent = None;
+            self.blocking_volume_outlines.clear();
         }
+        self.presentation.light_bridge.clear();
+        self.presentation.particle_render.reset_for_level();
+        self.presentation.mesh_render.clear();
+        self.presentation.emitter_bridge.clear();
+        self.presentation.particle_pool.clear();
+        self.presentation.impact_particle_requests.clear();
         if let Some(session) = self.session.as_mut() {
             session
                 .scripting
@@ -279,14 +286,8 @@ impl App {
                 .script_ctx
                 .presentation_script_time
                 .set(0.0);
-            session.light_bridge.clear();
-            session.particle_render.reset_for_level();
             session.mesh_clip_tables.clear();
             session.hit_zone_store.clear();
-            session.mesh_render.clear();
-            session.emitter_bridge.clear();
-            session.particle_pool.clear();
-            session.impact_particle_requests.clear();
             session.progress_tracker.clear();
             session.pending_death_events.clear();
             session.crossing_detector.clear();
@@ -352,8 +353,8 @@ impl App {
         self.camera = Camera::new(Vec3::ZERO, 0.0, 0.0);
         self.frame_timing
             .push_state(InterpolableState::new(Vec3::ZERO));
-        self.script_time = 0.0;
-        self.anim_time = 0.0;
+        self.presentation.script_time = 0.0;
+        self.presentation.anim_time = 0.0;
         self.boot_state = BootState::Frontend;
         // Unload runs before `begin_level_load` resets `level_timings`, so
         // line C never carries it; this line and its `unload` event are its

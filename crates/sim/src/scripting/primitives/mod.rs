@@ -280,7 +280,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .register_enum("ResolutionMode")
         .variant(
             "hitscan",
-            "Resolve instantly against the world collision ray: static geometry and movers at their current pose.",
+            "Resolve instantly against the world collision ray: static surfaces that stop shots, and movers at their current pose.",
         )
         .variant(
             "projectile",
@@ -647,7 +647,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         )
         .variant(
             "strafe",
-            "Engaged: circle the target at standoff in one direction as a continuous orbit, reversing when the way ahead is unreachable, occupied or out of sight. Faces the target by default. Takes no parameters.",
+            "Engaged: circle the target at standoff in one direction as a continuous orbit, reversing when the way ahead is unreachable, occupied, out of sight or behind glass. Faces the target by default. Takes no parameters.",
         )
         .variant(
             "reposition",
@@ -1168,7 +1168,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .finish();
     registry
         .register_type("ThemeTokens")
-        .doc("Theme token maps supplied via `ModManifest.theme`. Four category-scoped maps: colors (linear-RGBA), fonts (registered family name), font weights (whole numbers from 1 to 1000), spacing (logical px). Each is optional; overrides merge per-token into the engine default.")
+        .doc("Theme token maps supplied via `ModManifest.theme`. Five category-scoped maps: colors (linear-RGBA), fonts (registered family name), font weights (whole numbers from 1 to 1000), spacing (logical px), text shadows. Each is optional; overrides merge per-token into the engine default.")
         .field(
             "colors?",
             "ThemeColorMap",
@@ -1188,6 +1188,11 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
             "spacing?",
             "ThemeSpacingMap",
             "Spacing tokens: token name → logical px. Optional.",
+        )
+        .field(
+            "textShadows?",
+            "ThemeTextShadowMap",
+            "Text shadow tokens: token name → shadow. Optional. `default` is the shadow of text with no filled container above it. A bad token warns and is skipped.",
         )
         .finish();
     manifest::register_sdk_type(registry);

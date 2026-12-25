@@ -6,9 +6,13 @@ use super::{SURFACE_DEPTH_EPS, above};
 
 /// Screen-space LOD (in base-mip texels per pixel, log2) at which the relief
 /// starts fading toward flat.
-pub const SURFACE_DEPTH_FADE_LOD_START: f32 = 1.0;
+///
+/// Whole at 1.2 texels a pixel and flat by 2.8. Relief that small is one struck
+/// texel chosen from several in the pixel, so it crawls as the camera moves. A
+/// cutout fades later, on `CUTOUT_FADE_LOD_*`.
+pub const SURFACE_DEPTH_FADE_LOD_START: f32 = 0.25;
 /// LOD span over which the relief fades from full to flat.
-pub const SURFACE_DEPTH_FADE_LOD_RANGE: f32 = 2.0;
+pub const SURFACE_DEPTH_FADE_LOD_RANGE: f32 = 1.25;
 /// Fraction of a material's fade distance spent ramping down. The ramp ends
 /// exactly at `fade_distance_meters`, so the march is skipped beyond it.
 pub const SURFACE_DEPTH_FADE_DISTANCE_FRACTION: f32 = 0.25;
@@ -30,8 +34,8 @@ pub fn surface_depth_distance_fade(distance_meters: f32, fade_distance_meters: f
     ((fade_distance_meters - distance_meters) / ramp).clamp(0.0, 1.0)
 }
 
-/// Residency/LOD fade: 1 while base-mip texels are still several pixels wide,
-/// 0 once they are far below pixel size.
+/// Residency/LOD fade: 1 while base-mip texels are about a pixel wide or more,
+/// 0 once several share a pixel.
 ///
 /// `lod` is `log2` of the fragment's footprint measured in texels **of the
 /// resident base mip**, so a streamed-out surface map (smaller dimensions at

@@ -25,12 +25,14 @@ mod dense;
 
 pub(crate) use dense::{ChangedShare, DenseSignal, bakes_whole};
 
-/// Every triangle of `geometry` with its stable identity and its exact
-/// `f32` box, in index-buffer order.
+/// Every triangle of `geometry` a bake ray can hit, with its stable identity
+/// and its exact `f32` box, in index-buffer order. A see-through brush's
+/// triangles are in no bake tree, so a brush whose class flips adds or
+/// removes its triangles here.
 pub(crate) fn triangle_boxes(geometry: &GeometryResult) -> Vec<TriangleBox> {
     let section = &geometry.geometry;
     let mut out = Vec::with_capacity(section.indices.len() / 3);
-    for (face, range) in geometry.face_index_ranges.iter().enumerate() {
+    for (face, range) in geometry.occluding_faces() {
         let id = geometry.face_id(face);
         for (ordinal, tri) in (range.index_offset..range.index_offset + range.index_count)
             .step_by(3)

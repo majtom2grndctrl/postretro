@@ -62,6 +62,8 @@ pub(super) fn propose(
         .checked_sub(1)
         .and_then(|depth| brain.activity_attack_count(depth));
     let later_pass = strike_limit > 1 && leaf_strikes.is_some_and(|strikes| strikes > 0);
+    let clip_moment = moment == clip_clock::Moment::Reached;
+    let shot_line_clear = target_perception.is_some_and(|perception| perception.shot_line_clear);
     if let Some(firing_leaf_depth) = brain.active_depth().checked_sub(1)
         && moment.allows_proposal()
         && !clip_clock::holds_attacks(brain, registry, id)
@@ -106,7 +108,8 @@ pub(super) fn propose(
                                 canonical_weapon: resolved.canonical_weapon_name().to_string(),
                                 attack_name: name.clone(),
                                 mode: resolved.mode(),
-                                clip_moment: moment == clip_clock::Moment::Reached,
+                                clip_moment,
+                                shot_line_clear,
                             },
                         },
                     ))
@@ -130,6 +133,8 @@ pub(super) fn propose(
                         AttackOutcome::Contact {
                             damage,
                             damage_type,
+                            clip_moment,
+                            shot_line_clear,
                         },
                     ))
                 }

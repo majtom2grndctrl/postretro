@@ -76,6 +76,7 @@ impl Installed {
         let products = {
             let session = app.session.as_mut().unwrap();
             let handles = WorldInstallHandles {
+                npc_volumes: Default::default(),
                 world: &world,
                 script_ctx: &ctx,
                 command_diagnostics: session.scripting.command_diagnostics.clone(),
@@ -84,8 +85,8 @@ impl Installed {
                 content_root: &content_root,
                 active_level_tags: &[],
                 nav_graph: None,
-                fog_volume_bridge: &mut session.fog_volume_bridge,
-                emissive_volume_bridge: &mut session.emissive_volume_bridge,
+                fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
+                emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
                 trigger_volume_bridge: &mut session.trigger_volume_bridge,
                 classname_dispatch: &session.classname_dispatch,
                 script_runtime: &session.scripting.script_runtime,
@@ -321,7 +322,10 @@ fn hitscan_strikes_the_standing_players_legs_and_passes_over_its_head() {
             1,
             &[0.0],
             &[],
-            &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&collision),
+            &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
+                &collision,
+                postretro_physics::collision::MovingBody::Nobody,
+            ),
             &registry,
             store,
             postretro_entities::LiveFriendlyFire::engine_defaults(),

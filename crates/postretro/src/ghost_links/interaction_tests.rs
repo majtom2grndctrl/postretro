@@ -128,6 +128,7 @@ fn shot_through(
         postretro_entities::LiveFriendlyFire::engine_defaults(),
         &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
             &CollisionWorld::default(),
+            postretro_physics::collision::MovingBody::Nobody,
         ),
         &HitZoneStore::default(),
         0.0,
@@ -193,6 +194,7 @@ fn a_splash_on_a_ghost_damages_nothing_while_one_on_the_real_member_does() {
             &HitZoneStore::default(),
             &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
                 &CollisionWorld::default(),
+                postretro_physics::collision::MovingBody::Nobody,
             ),
             center,
             center,

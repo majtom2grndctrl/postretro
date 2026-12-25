@@ -1,19 +1,30 @@
-// glyphon shaped-text half of the UI pass: the glyph atlas and one retained
-// renderer per text span, with change-gated prepare and atlas reclaim.
-// glyphon's pipeline records into the UI pass alongside `mod.rs`'s.
+// The text half of the UI pass: glyphon's letter atlas, one retained renderer
+// per text span with change-gated prepare and atlas reclaim, and the shadows
+// beneath. Letters and shadows record into the UI pass alongside `mod.rs`'s.
 // See: context/lib/ui.md §5
 
-use crate::render::GpuDevice;
+mod key;
+mod letter_atlas;
+mod shape;
+
+use self::key::SpanKey;
+use self::shape::SpanChanges;
+#[cfg(test)]
+pub(super) use self::shape::shape_span;
+pub(super) use self::shape::text_bounds;
+use super::text_shadow::{SpanShadows, Stage, TextShadows};
+use crate::render::uploads::UploadQueue;
+use crate::render::{GpuBuffer, GpuDevice};
 #[cfg(debug_assertions)]
 use std::collections::HashSet;
 
 use glyphon::{
-    Buffer as TextBuffer, Cache as GlyphCache, Color as GlyphColor, Metrics, PrepareError,
-    Resolution, Shaping, SwashCache, TextArea, TextAtlas, TextBounds, TextRenderer, Viewport,
+    Buffer as TextBuffer, Cache as GlyphCache, Color as GlyphColor, PrepareError, Resolution,
+    SwashCache, TextArea, TextAtlas, TextRenderer, Viewport,
 };
 
 use postretro_ui::UiText;
-use postretro_ui::text::{FontSystem, LINE_HEIGHT_FACTOR};
+use postretro_ui::text::FontSystem;
 
 /// Encodes with text before a reclaim falls due: one CPU-timing window. With
 /// prepare gated, trim is the only point where glyphs that no live span draws
@@ -22,11 +33,11 @@ use postretro_ui::text::{FontSystem, LINE_HEIGHT_FACTOR};
 /// that prepares a changed span, the only kind that can grow the in-use set.
 pub(crate) const TEXT_RECLAIM_CADENCE: u32 = 120;
 
-/// glyphon shaped-text state for the UI pass: glyph raster cache, glyphon's own
-/// GPU atlas, and the retained span slots. Owned by `UiPass`, which drives it
-/// from `encode`. The CPU `FontSystem` is session-owned and threaded in
-/// explicitly. All wgpu here is glyphon's own — the quad pipeline in `mod.rs`
-/// never touches it, but both record into one render pass.
+/// The UI pass's text state: the letter raster cache, glyphon's own GPU atlas,
+/// the retained span slots, and the letters' shadows. Owned by `UiPass`, which
+/// drives it from `encode`. The CPU `FontSystem` is session-owned and threaded
+/// in explicitly. glyphon owns the letters' pipeline and buffers and
+/// `TextShadows` the shadows'; both record into one render pass with the quads.
 pub(crate) struct UiTextRenderer {
     /// Per-glyph rasterization cache (CPU). First-glyph rasterization happens on
     /// the first shaped frame via `prepare`, not pre-warmed here.
@@ -38,8 +49,7 @@ pub(crate) struct UiTextRenderer {
     /// Device-resolution uniform glyphon maps glyph positions against. glyphon
     /// writes it only when the resolution changes.
     viewport: Viewport,
-    /// Built by `TextAtlas::new`, which uses glyphon's default Accurate colour
-    /// mode: glyph colours convert to
+    /// Uses glyphon's default Accurate colour mode: glyph colours convert to
     /// linear in the shader, and the sRGB UI layer blends in linear space.
     text_atlas: TextAtlas,
     /// Retained span slots, indexed `[layer][span within layer]`. Each owns a
@@ -49,6 +59,7 @@ pub(crate) struct UiTextRenderer {
     /// mark: a reopened menu or a new damage number reuses its renderer and
     /// vertex buffer instead of allocating them again.
     slots: Vec<Vec<TextSlot>>,
+    shadows: TextShadows,
     depth_stencil: wgpu::DepthStencilState,
     /// Encodes with text since the last trim, saturating.
     encodes_since_reclaim: u32,
@@ -66,6 +77,8 @@ struct TextSlot {
     renderer: TextRenderer,
     buffers: Vec<TextBuffer>,
     key: SpanKey,
+    /// How the current encode's inputs compare with `key`.
+    state: SpanState,
     /// The retained vertices match `key` and may be drawn. False after a failed
     /// prepare, before the first one, and once an encode does not draw the slot.
     key_valid: bool,
@@ -74,10 +87,26 @@ struct TextSlot {
     /// `prepare` runs on this slot in the current encode: 2 when an atlas-full
     /// recovery prepared it again.
     prepares: u8,
+    /// Times the current encode shaped this slot.
+    #[cfg(test)]
+    shapes: u8,
     /// `key` holds inputs whose prepare failed even after a trim. While they
     /// hold, the span retries alone each frame, logs nothing more, and forces
     /// no recovery: trimming again would not make room it lacked after a trim.
     failed_after_trim: bool,
+    /// Drawn beneath the letters, and like them only while `key_valid`.
+    shadows: SpanShadows,
+    /// `shadows` does not match the letters: the span shaped since it was
+    /// placed, or stopped drawing and gave up its masks. A forced prepare of
+    /// unchanged text leaves it unset.
+    shadows_stale: bool,
+}
+
+impl TextSlot {
+    /// The letters may be drawn and their shadows are not placed yet.
+    fn shadows_due(&self) -> bool {
+        self.key_valid && self.shadows_stale
+    }
 }
 
 /// How a span's inputs compare with its slot this encode.
@@ -89,82 +118,6 @@ enum SpanState {
     KnownFailing,
     /// Shape and prepare.
     Changed,
-}
-
-/// Everything a span's `prepare` reads. Floats compare by bit pattern, so a
-/// settled tween compares equal and any change, however small, does not.
-#[derive(Default)]
-struct SpanKey {
-    texts: Vec<UiText>,
-    depth_bits: Vec<u32>,
-    /// Each text's scroll-viewport clip, by bit pattern: it sets the area's
-    /// `TextBounds`, which `prepare` reads.
-    clip_bits: Vec<Option<[u32; 4]>>,
-    viewport: [u32; 2],
-    font_generation: u64,
-}
-
-impl SpanKey {
-    fn matches(&self, span: &TextSpan<'_>, viewport: [u32; 2], font_generation: u64) -> bool {
-        self.viewport == viewport
-            && self.font_generation == font_generation
-            && self.texts.len() == span.texts.len()
-            && self
-                .texts
-                .iter()
-                .zip(span.texts)
-                .all(|(a, b)| same_text(a, b))
-            && self.depth_bits.len() == span.depths.len()
-            && self
-                .depth_bits
-                .iter()
-                .zip(span.depths)
-                .all(|(&bits, depth)| bits == depth.to_bits())
-            && self.clip_bits.len() == span.clips.len()
-            && self
-                .clip_bits
-                .iter()
-                .zip(span.clips)
-                .all(|(&bits, clip)| bits == clip_bits(*clip))
-    }
-
-    fn store(&mut self, span: &TextSpan<'_>, viewport: [u32; 2], font_generation: u64) {
-        self.texts.clear();
-        self.texts.extend_from_slice(span.texts);
-        self.depth_bits.clear();
-        self.depth_bits
-            .extend(span.depths.iter().map(|depth| depth.to_bits()));
-        self.clip_bits.clear();
-        self.clip_bits
-            .extend(span.clips.iter().map(|clip| clip_bits(*clip)));
-        self.viewport = viewport;
-        self.font_generation = font_generation;
-    }
-}
-
-fn clip_bits(clip: Option<[f32; 4]>) -> Option<[u32; 4]> {
-    clip.map(|clip| clip.map(f32::to_bits))
-}
-
-/// Exhaustive by destructuring: a field added to `UiText` fails to compile
-/// here until the key covers it.
-fn same_text(a: &UiText, b: &UiText) -> bool {
-    let UiText {
-        content,
-        position,
-        font_size,
-        color,
-        family,
-        weight,
-        style,
-    } = a;
-    *content == b.content
-        && *family == b.family
-        && *weight == b.weight
-        && *style == b.style
-        && *color == b.color
-        && font_size.to_bits() == b.font_size.to_bits()
-        && position.map(f32::to_bits) == b.position.map(f32::to_bits)
 }
 
 /// One span of the composition, as the gate reads it. Depths and clips are the
@@ -192,6 +145,9 @@ pub(crate) struct TextPrepareStats {
     /// or every live span was preparing anyway.
     pub(crate) reclaimed: bool,
     pub(crate) atlas_full_recovered: bool,
+    pub(crate) shadow_masks_built: u32,
+    /// Buffer writes for shadows; zero while no text changes.
+    pub(crate) shadow_uploads: u32,
 }
 
 impl UiTextRenderer {
@@ -200,6 +156,7 @@ impl UiTextRenderer {
         queue: &wgpu::Queue,
         color_format: wgpu::TextureFormat,
         depth_stencil: wgpu::DepthStencilState,
+        viewport_uniform: &GpuBuffer,
     ) -> Self {
         // Build glyphon's own GPU/cache state here so `TextAtlas` construction
         // happens in `Renderer::new` (not on the first shaped frame). We do NOT
@@ -209,7 +166,20 @@ impl UiTextRenderer {
         let glyph_cache = GlyphCache::new(device);
         let viewport = Viewport::new(device, &glyph_cache);
         // Text draws into the UI target alongside its matching quad pipelines.
-        let text_atlas = TextAtlas::new(device, queue, &glyph_cache, color_format);
+        let text_atlas = letter_atlas::new(
+            device,
+            queue,
+            &glyph_cache,
+            &viewport,
+            color_format,
+            depth_stencil.clone(),
+        );
+        let shadows = TextShadows::new(
+            device,
+            color_format,
+            depth_stencil.clone(),
+            viewport_uniform,
+        );
 
         Self {
             swash_cache,
@@ -217,6 +187,7 @@ impl UiTextRenderer {
             viewport,
             text_atlas,
             slots: Vec::new(),
+            shadows,
             depth_stencil,
             encodes_since_reclaim: 0,
             #[cfg(debug_assertions)]
@@ -273,7 +244,12 @@ impl UiTextRenderer {
         for slot in self.slots.iter_mut().flatten() {
             slot.drawn = false;
             slot.prepares = 0;
+            #[cfg(test)]
+            {
+                slot.shapes = 0;
+            }
         }
+        self.shadows.probe.restart();
         let mut stats = TextPrepareStats::default();
         if spans.is_empty() {
             // No reclaim on a zero-text frame: the cadence counts encodes with
@@ -291,16 +267,10 @@ impl UiTextRenderer {
         );
 
         self.encodes_since_reclaim = self.encodes_since_reclaim.saturating_add(1);
-        let font_generation = font_system.generation();
-        let mut any_changed = false;
-        let mut none_unchanged = true;
-        for span in spans {
-            match self.span_state(span, viewport, font_generation) {
-                SpanState::Unchanged => none_unchanged = false,
-                SpanState::Changed => any_changed = true,
-                SpanState::KnownFailing => {}
-            }
-        }
+        let SpanChanges {
+            any_changed,
+            none_unchanged,
+        } = self.shape_changed_spans(font_system, device, viewport, spans);
         // The in-use set grows only on frames that prepare a change, so a due
         // cadence waits for one and trims ahead of it; a settled UI never
         // reclaims. A frame where no span can keep its vertices trims for free,
@@ -313,6 +283,8 @@ impl UiTextRenderer {
             stats.trimmed = true;
             stats.reclaimed = true;
         }
+        self.shadows.start_letters(font_system);
+        self.shadows.probe.mark(Stage::Gather);
 
         let pass = PreparePass {
             viewport,
@@ -336,6 +308,7 @@ impl UiTextRenderer {
             };
             let _ = self.prepare_pass(font_system, device, queue, spans, pass);
         }
+        self.shadows.probe.mark(Stage::Prepare);
 
         self.forget_undrawn_slots();
         stats.spans_prepared = self
@@ -347,25 +320,67 @@ impl UiTextRenderer {
         stats
     }
 
-    fn span_state(
-        &self,
-        span: &TextSpan<'_>,
+    /// Place the shadows of every span whose letters changed and prepared, or
+    /// whose masks moved, and record the masks they lack. Runs after
+    /// `prepare_spans`, before the UI pass opens.
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare_shadows(
+        &mut self,
+        font_system: &mut FontSystem,
+        device: &GpuDevice,
+        uploads: &UploadQueue,
+        encoder: &mut wgpu::CommandEncoder,
         viewport: [u32; 2],
-        font_generation: u64,
-    ) -> SpanState {
-        let Some(slot) = self
-            .slots
-            .get(span.layer)
-            .and_then(|layer| layer.get(span.span))
-        else {
-            return SpanState::Changed;
-        };
-        slot_state(slot, span, viewport, font_generation)
+        spans: &[TextSpan<'_>],
+        timestamps: Option<wgpu::RenderPassTimestampWrites<'_>>,
+        stats: &mut TextPrepareStats,
+    ) {
+        let font_generation = font_system.generation();
+        for (index, span) in spans.iter().enumerate() {
+            let slot = &self.slots[span.layer][span.span];
+            if slot.shadows_due() {
+                // Only a span that failed on an earlier encode and fits again
+                // was not gathered when it shaped.
+                self.shadows
+                    .gather_span(index, span, &slot.buffers, viewport, font_generation);
+            }
+        }
+        self.shadows
+            .finish_letters(font_system, &mut self.swash_cache);
+        self.shadows.probe.mark(Stage::Join);
+
+        for slot in self.slots.iter_mut().flatten() {
+            if !slot.key_valid {
+                self.shadows.release_span(&mut slot.shadows);
+                slot.shadows_stale = true;
+            }
+        }
+        for (index, span) in spans.iter().enumerate() {
+            let slot = &mut self.slots[span.layer][span.span];
+            if slot.shadows_due() {
+                self.shadows.hold_span(index, &mut slot.shadows);
+            }
+        }
+        let place_all = self.shadows.settle(font_system, &mut self.swash_cache);
+        for (index, span) in spans.iter().enumerate() {
+            let slot = &mut self.slots[span.layer][span.span];
+            if slot.shadows_due() || (place_all && slot.key_valid) {
+                slot.shadows_stale = false;
+                self.shadows
+                    .gather_span(index, span, &slot.buffers, viewport, font_generation);
+                self.shadows
+                    .place_span(index, device, uploads, &mut slot.shadows, stats);
+            }
+        }
+        self.shadows.probe.mark(Stage::Place);
+        self.shadows
+            .build_masks(device, uploads, encoder, timestamps, stats);
     }
 
-    /// Prepare each span whose key moved, or every span when `force`. Stops at
-    /// the first atlas-full report unless this is the recovery pass, which
-    /// leaves a failing span undrawable and continues.
+    /// Prepare each span whose key moved, or every span when `force`, from the
+    /// buffers it last shaped into. Stops at the first atlas-full report unless
+    /// this is the recovery pass, which leaves a failing span undrawable and
+    /// continues.
     fn prepare_pass(
         &mut self,
         font_system: &mut FontSystem,
@@ -376,26 +391,9 @@ impl UiTextRenderer {
     ) -> Result<(), PrepareError> {
         let font_generation = font_system.generation();
         for span in spans {
-            debug_assert_eq!(
-                span.texts.len(),
-                span.depths.len(),
-                "each shaped UI text run needs one painter depth",
-            );
-            debug_assert_eq!(
-                span.texts.len(),
-                span.clips.len(),
-                "each shaped UI text run needs one clip entry",
-            );
-            self.ensure_slot(device, span.layer, span.span);
             let slot = &mut self.slots[span.layer][span.span];
-            slot.drawn = true;
-
-            let state = slot_state(slot, span, pass.viewport, font_generation);
-            if state == SpanState::Unchanged && !pass.force {
+            if slot.state == SpanState::Unchanged && !pass.force {
                 continue;
-            }
-            if state == SpanState::Changed {
-                shape_span(font_system, &mut slot.buffers, span.texts, pass.viewport);
             }
 
             // Invalid until this prepare succeeds: a failed prepare clears and
@@ -420,7 +418,7 @@ impl UiTextRenderer {
                         custom_glyphs: &[],
                     });
             let depths = span.depths;
-            match slot.renderer.prepare_with_depth(
+            match slot.renderer.prepare_with_depth_and_custom(
                 device,
                 queue,
                 font_system.cosmic_mut(),
@@ -429,20 +427,23 @@ impl UiTextRenderer {
                 areas,
                 &mut self.swash_cache,
                 |metadata| depths.get(metadata).copied().unwrap_or(0.0),
+                letter_atlas::rasterize_placeholder,
             ) {
                 Ok(()) => {
                     slot.key.store(span, pass.viewport, font_generation);
                     slot.key_valid = true;
                     slot.failed_after_trim = false;
+                    slot.state = SpanState::Unchanged;
                 }
-                Err(e) if pass.last_chance || state == SpanState::KnownFailing => {
+                Err(e) if pass.last_chance || slot.state == SpanState::KnownFailing => {
                     // Warn once per failing inputs; the span retries alone
                     // every frame they hold.
-                    if state != SpanState::KnownFailing {
+                    if slot.state != SpanState::KnownFailing {
                         log::warn!("[Renderer] UI text prepare failed after atlas recovery: {e}");
                     }
                     slot.key.store(span, pass.viewport, font_generation);
                     slot.failed_after_trim = true;
+                    slot.state = SpanState::KnownFailing;
                 }
                 Err(e) => return Err(e),
             }
@@ -465,10 +466,15 @@ impl UiTextRenderer {
                 ),
                 buffers: Vec::new(),
                 key: SpanKey::default(),
+                state: SpanState::Changed,
                 key_valid: false,
                 drawn: false,
                 prepares: 0,
+                #[cfg(test)]
+                shapes: 0,
                 failed_after_trim: false,
+                shadows: SpanShadows::default(),
+                shadows_stale: true,
             });
         }
     }
@@ -490,11 +496,11 @@ impl UiTextRenderer {
         self.encodes_since_reclaim = 0;
     }
 
-    /// Record one span into an already-open render pass at its retained
-    /// paint-stream position. A span this encode does not draw, or whose prepare
-    /// failed, records nothing. A failed draw is logged, not propagated —
-    /// `render` only fails if the atlas grew after prepare, so a panic here would
-    /// needlessly crash the frame.
+    /// Record one span, its shadows first, into an already-open render pass at
+    /// its retained paint-stream position. A span this encode does not draw, or
+    /// whose prepare failed, records nothing. A failed draw is logged, not
+    /// propagated — `render` only fails if the atlas grew after prepare, so a
+    /// panic here would needlessly crash the frame.
     pub fn render_span<'pass>(
         &'pass self,
         layer: usize,
@@ -507,6 +513,7 @@ impl UiTextRenderer {
         if !(slot.drawn && slot.key_valid) {
             return;
         }
+        self.shadows.draw(&slot.shadows, pass);
         if let Err(e) = slot.renderer.render(&self.text_atlas, &self.viewport, pass) {
             log::warn!("UI text render failed: {e}");
         }
@@ -555,6 +562,55 @@ impl UiTextRenderer {
             .collect()
     }
 
+    /// Times the last encode shaped slot `(layer, span)`.
+    pub(crate) fn shapes_for_test(&self, layer: usize, span: usize) -> u8 {
+        self.slots[layer][span].shapes
+    }
+
+    /// Start over with the letter atlas as glyphon makes it. For a pass that
+    /// has drawn nothing.
+    pub(super) fn start_letter_atlas_small_for_test(
+        &mut self,
+        device: &GpuDevice,
+        queue: &wgpu::Queue,
+        color_format: wgpu::TextureFormat,
+    ) {
+        assert!(self.slots.is_empty(), "spans hold glyphs of the old atlas");
+        self.text_atlas = TextAtlas::new(device, queue, &self.glyph_cache, color_format);
+    }
+
+    /// Put a placeholder in use. The atlas must have room for it.
+    pub(super) fn hold_atlas_placeholder_for_test(
+        &mut self,
+        device: &GpuDevice,
+        queue: &wgpu::Queue,
+        size: u32,
+    ) {
+        let (atlas, depth) = (&mut self.text_atlas, Some(self.depth_stencil.clone()));
+        let mut renderer = TextRenderer::new(atlas, device, Default::default(), depth);
+        letter_atlas::fill(device, queue, atlas, &mut renderer, &self.viewport, size)
+            .expect("the placeholder fits");
+    }
+
+    /// Whether slot `(layer, span)` draws its letters and shadows.
+    pub(super) fn drawable_for_test(&self, layer: usize, span: usize) -> bool {
+        self.slots[layer][span].key_valid
+    }
+
+    /// Where each of the slot's letters has its shadow mask.
+    pub(super) fn shadow_origins_for_test(
+        &self,
+        layer: usize,
+        span: usize,
+    ) -> Vec<Option<[u32; 2]>> {
+        self.shadows
+            .origins_for_test(&self.slots[layer][span].shadows)
+    }
+
+    pub(super) fn shadows_for_test(&mut self) -> &mut TextShadows {
+        &mut self.shadows
+    }
+
     /// `((layer, span), prepares)` for every slot the last encode prepared.
     pub(crate) fn prepare_counts_for_test(&self) -> Vec<((usize, usize), u8)> {
         self.slots
@@ -578,120 +634,8 @@ struct PreparePass {
     last_chance: bool,
 }
 
-/// Shape each `UiText` of one span into a glyphon `Buffer`, selecting the line's
-/// own face at its device-pixel font size. Glyph metadata is the text's
-/// index within the span, which the depth lookup reads, so a span's prepare
-/// never depends on texts outside it.
-fn shape_span(
-    font_system: &mut FontSystem,
-    buffers: &mut Vec<TextBuffer>,
-    texts: &[UiText],
-    viewport: [u32; 2],
-) {
-    buffers.clear();
-    for (i, t) in texts.iter().enumerate() {
-        let metrics = Metrics::new(t.font_size, t.font_size * LINE_HEIGHT_FACTOR);
-        let mut buffer = TextBuffer::new(font_system.cosmic_mut(), metrics);
-        // Bound the layout box to the UI layer (surface extent): glyphon needs a finite
-        // layout size to resolve the run (an unbounded box has nothing to lay
-        // glyphs against).
-        buffer.set_size(Some(viewport[0] as f32), Some(viewport[1] as f32));
-        buffer.set_text(
-            &t.content,
-            &font_system.attrs(t.face()).metadata(i),
-            Shaping::Advanced,
-            None,
-        );
-        buffer.shape_until_scroll(font_system.cosmic_mut(), false);
-        buffers.push(buffer);
-    }
-}
-
-/// glyphon bounds for one text run: its scroll viewport cut to the layer, or
-/// the whole layer when nothing clips it. A clip outside the layer collapses
-/// to an empty box, which draws no glyph.
-fn text_bounds(clip: Option<[f32; 4]>, viewport: [u32; 2]) -> TextBounds {
-    let (right, bottom) = (viewport[0] as i32, viewport[1] as i32);
-    let Some(clip) = clip else {
-        return TextBounds {
-            left: 0,
-            top: 0,
-            right,
-            bottom,
-        };
-    };
-    let left = (clip[0].floor() as i32).clamp(0, right);
-    let top = (clip[1].floor() as i32).clamp(0, bottom);
-    TextBounds {
-        left,
-        top,
-        right: ((clip[0] + clip[2]).ceil() as i32).clamp(left, right),
-        bottom: ((clip[1] + clip[3]).ceil() as i32).clamp(top, bottom),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use postretro_ui::descriptor::{FontStyle, FontWeight};
-    use postretro_ui::text::FaceRequest;
-
-    /// Layout reserves what the renderer shapes, across the engine's variable
-    /// families and one file standing in for every weight and style.
-    #[test]
-    fn a_shaped_line_is_as_wide_as_the_layout_measured_it() {
-        let mut fonts = postretro_ui::text::build_embedded_font_system();
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../content/dev/fonts/chakra-petch");
-        let files = postretro_scripting_core::data_descriptors::FontFamilyFiles::single(
-            "ChakraPetch-Regular.ttf",
-        );
-        assert!(fonts.register_mod_family(&root, "Titles", &files));
-        let mut buffers = Vec::new();
-        for family in ["Inter", "JetBrains Mono", "Titles"] {
-            for value in [1.0, 100.0, 400.0, 650.0, 700.0, 900.0, 1000.0] {
-                for style in [FontStyle::Normal, FontStyle::Italic] {
-                    let weight = FontWeight::try_from(value).expect("a valid weight");
-                    let face = FaceRequest {
-                        family,
-                        weight,
-                        style,
-                    };
-                    let text = UiText::new("Reactor core", [0.0; 2], 24.0, [255; 4], face);
-                    let measured =
-                        postretro_ui::text::measure_run(&mut fonts, &text.content, 24.0, face).0;
-                    shape_span(&mut fonts, &mut buffers, &[text], [1280, 720]);
-                    let shaped = buffers[0].layout_runs().next().expect("one line").line_w;
-                    assert_eq!(shaped, measured, "{family} {value} {style:?}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_clipped_text_run_is_bounded_by_its_scroll_viewport_within_the_layer() {
-        let unclipped = text_bounds(None, [1280, 720]);
-        assert_eq!(
-            (
-                unclipped.left,
-                unclipped.top,
-                unclipped.right,
-                unclipped.bottom
-            ),
-            (0, 0, 1280, 720),
-        );
-        let clipped = text_bounds(Some([100.5, 50.0, 200.0, 80.25]), [1280, 720]);
-        assert_eq!(
-            (clipped.left, clipped.top, clipped.right, clipped.bottom),
-            (100, 50, 301, 131),
-        );
-        let outside = text_bounds(Some([1400.0, 800.0, 50.0, 50.0]), [1280, 720]);
-        assert_eq!(
-            outside.left, outside.right,
-            "an off-layer clip draws no glyph"
-        );
-    }
-
     /// The gate works around glyphon's direct writes without owning them: no
     /// fork, patch or vendored copy of glyphon or wgpu stands in for the
     /// registry crates. A path, git or patched dependency locks without the
@@ -741,11 +685,15 @@ mod tests {
             "a layer boundary also ends a span",
             "Glyphon's vertex writes are the exception: they go direct to the queue",
         ] {
-            assert!(section.contains(statement), "ui.md §5 lacks: {statement}");
+            // Each bullet is one line. Planned work may sit beside these.
+            let bullet = section
+                .lines()
+                .find(|line| line.contains(statement))
+                .unwrap_or_else(|| panic!("ui.md §5 lacks: {statement}"));
+            assert!(
+                !bullet.contains("decided, not yet built"),
+                "ui.md §5 still marks built behaviour as not yet built: {statement}"
+            );
         }
-        assert!(
-            !section.contains("decided, not yet built"),
-            "ui.md §5 still marks built behaviour as not yet built"
-        );
     }
 }

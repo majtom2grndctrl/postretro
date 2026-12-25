@@ -190,7 +190,11 @@ impl App {
         let reveal_misses = self
             .running_level_streaming()
             .and_then(LevelStreaming::last_frame_lightmap_misses);
-        let planar_reveal = self.planar_render.camera().map(|mirror| mirror.h);
+        let planar_reveal = self
+            .presentation
+            .planar_render
+            .camera()
+            .map(|mirror| mirror.h);
         summary.log(reveal_misses, planar_reveal);
     }
 

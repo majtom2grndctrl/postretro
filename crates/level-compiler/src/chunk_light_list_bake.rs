@@ -1368,6 +1368,7 @@ mod tests {
                 index_count: 6,
             }],
             face_ids: Vec::new(),
+            see_through: Vec::new(),
         }
     }
 
@@ -1462,6 +1463,7 @@ mod tests {
             texture_names: TextureNamesSection { names: Vec::new() },
             face_index_ranges: ranges,
             face_ids: Vec::new(),
+            see_through: Vec::new(),
         }
     }
 
@@ -1505,6 +1507,7 @@ mod tests {
             texture_names: TextureNamesSection { names: Vec::new() },
             face_index_ranges,
             face_ids: Vec::new(),
+            see_through: Vec::new(),
         }
     }
 
@@ -1533,6 +1536,7 @@ mod tests {
             texture_names: TextureNamesSection { names: Vec::new() },
             face_index_ranges: Vec::new(),
             face_ids: Vec::new(),
+            see_through: Vec::new(),
         };
         let bvh = bvh::bvh::Bvh { nodes: Vec::new() };
         let lights = vec![point_light(DVec3::ZERO, 10.0)];

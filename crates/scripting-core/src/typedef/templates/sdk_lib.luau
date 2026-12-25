@@ -1974,6 +1974,13 @@ declare assist: Assist
 --- alpha is the fourth element.
 export type ThemeColorValue = {number}
 export type ThemeTokenTree<Leaf> = { [string]: Leaf | ThemeTokenTree<Leaf> }
+--- A theme's text shadow: a crisp outline, a blurred shadow, or both. Lengths are
+--- logical px. `color` is linear RGBA and tints both parts. `outline` is the
+--- outline's width, 0 to 8. `blur` is the blurred shadow's radius, 0 to 32, as in
+--- CSS. `offset` moves the blurred shadow by `{x, y}`, each -32 to 32, and leaves
+--- the outline. `strength` multiplies the blurred shadow's darkness, 0 to 4.
+--- Omitted, `strength` means 1 and the others 0.
+export type ThemeTextShadow = { color: ThemeColorValue, outline: number?, blur: number?, offset: {number}?, strength: number? }
 --- Nested singular token groups accepted by `defineTheme`.
 export type ThemeDefinition = {
   color: ThemeTokenTree<ThemeColorValue>?,
@@ -1983,6 +1990,12 @@ export type ThemeDefinition = {
   --- for emphasis.
   fontWeight: ThemeTokenTree<number>?,
   spacing: ThemeTokenTree<number>?,
+  --- Text shadow tokens. `default` is the shadow of text with no filled container
+  --- above it; a theme that omits it keeps the engine's (black at 0.9, `outline`
+  --- 1, `blur` 4, `strength` 1.6). A table with a `color` is a shadow and one
+  --- without is a group, so no token or group may be named `color`. No token may
+  --- be named `none`.
+  textShadow: ThemeTokenTree<ThemeTextShadow>?,
 }
 --- Runtime-authenticated SDK token records. These Luau aliases are structural
 --- for type checking only; widget/layout factories accept only records produced
@@ -1991,6 +2004,7 @@ export type ColorToken = { __postretroToken: "color", token: string }
 export type FontToken = { __postretroToken: "font", token: string }
 export type FontWeightToken = { __postretroToken: "fontWeight", token: string }
 export type SpacingToken = { __postretroToken: "spacing", token: string }
+export type TextShadowToken = { __postretroToken: "textShadow", token: string }
 --- Luau cannot express the exact nested token shape derived from a concrete
 --- `defineTheme` argument. This open tree preserves token category safety while
 --- runtime `getDesignTokens` remains authoritative for which paths exist.
@@ -2000,6 +2014,7 @@ export type DesignTokens = {
   font: DesignTokenTree<FontToken>,
   fontWeight: DesignTokenTree<FontWeightToken>,
   spacing: DesignTokenTree<SpacingToken>,
+  textShadow: DesignTokenTree<TextShadowToken>,
 }
 --- Manifest-compatible flat theme maps returned from `defineTheme`.
 export type DefinedTheme = {
@@ -2008,6 +2023,8 @@ export type DefinedTheme = {
   --- Present only when the theme declares a `fontWeight` group.
   fontWeights: { [string]: number }?,
   spacing: { [string]: number },
+  --- Present only when the theme declares a `textShadow` group.
+  textShadows: { [string]: ThemeTextShadow }?,
 }
 declare function defineTheme(theme: ThemeDefinition): DefinedTheme
 declare function getDesignTokens(theme: DefinedTheme): DesignTokens
@@ -2025,6 +2042,15 @@ export type LocalizedText = string
 --- A widget color slot: either an inline linear-RGBA tuple `{r, g, b, a}` or a
 --- color token from `getDesignTokens(theme)`.
 export type WidgetColor = {number} | ColorToken
+
+--- A widget's own text shadow. The fields are those of `ThemeTextShadow`, and
+--- `color` also takes a color token.
+export type TextShadow = { color: WidgetColor, outline: number?, blur: number?, offset: {number}?, strength: number? }
+--- The shadow of a widget's text: a `textShadow` token from
+--- `getDesignTokens(theme)`, a shadow table, or `"none"`. Prefer a token: a theme
+--- cannot restyle a table. Omitted, text with no filled container above it draws
+--- the theme's `default` shadow, and text on a fill draws none.
+export type TextShadowProp = TextShadowToken | TextShadow | "none"
 
 --- A numeric state bind descriptor shared by low-level `slider`/`bar` wire
 --- shapes: a dotted slot name plus an optional number tween. Most authors should
@@ -2136,7 +2162,7 @@ export type WidgetDescriptor = { [string]: any }
 --- `fontWeight` is a token from `getDesignTokens(theme)` or a whole number from 1 to 1000. Prefer a token: a
 --- theme cannot restyle a number. Omitted, the text draws at the theme's `regular` weight. `fontStyle` defaults
 --- to `"normal"`; a family with no italic file draws `"italic"` as its upright file slanted.
-export type TextProps = { content: LocalizedText, fontSize: number?, color: WidgetColor?, font: FontToken?, fontWeight: (FontWeightToken | number)?, fontStyle: ("normal" | "italic")?, bind: TextBindProp?, styleRanges: StyleRangesProp?, id: string?, focusNeighbors: FocusNeighborsProp?, visibleWhen: Predicate?, role: WidgetRole?, mask: boolean? }
+export type TextProps = { content: LocalizedText, fontSize: number?, color: WidgetColor?, font: FontToken?, fontWeight: (FontWeightToken | number)?, fontStyle: ("normal" | "italic")?, textShadow: TextShadowProp?, bind: TextBindProp?, styleRanges: StyleRangesProp?, id: string?, focusNeighbors: FocusNeighborsProp?, visibleWhen: Predicate?, role: WidgetRole?, mask: boolean? }
 --- A `text` leaf. An optional `bind` resolves the rendered string from a store slot; `styleRanges` recolors by value.
 declare function Text(props: TextProps): WidgetDescriptor
 
@@ -2155,8 +2181,8 @@ export type SpacerProps = { flexGrow: number?, id: string?, visibleWhen: Predica
 --- A `spacer` leaf claiming a proportional share of leftover space.
 declare function Spacer(props: SpacerProps?): WidgetDescriptor
 
---- Props for `Glyph`. `command` is a command ID.
-export type GlyphProps = { command: CommandId, id: string?, visibleWhen: Predicate? }
+--- Props for `Glyph`. `command` is a command ID. `textShadow` applies when the glyph draws as a text label, not as art.
+export type GlyphProps = { command: CommandId, id: string?, visibleWhen: Predicate?, textShadow: TextShadowProp? }
 
 --- The glyph for a command on the player's current device: the mod's art for the input bound to it, else that input's label, else nothing when it is unbound there or irrelevant. Follows rebinding and the confirm/cancel swap.
 declare function Glyph(props: GlyphProps): WidgetDescriptor
@@ -2164,13 +2190,13 @@ declare function Glyph(props: GlyphProps): WidgetDescriptor
 --- One `Button.valueText` case: `text` shows while every predicate in `when` holds. An absent or empty `when` always holds.
 export type ValueTextCase = { when: { Predicate }?, text: LocalizedText }
 --- Props for `Button`. `onPress` is a reaction handle or a bare name string. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `selected`/`checked` are reactive predicates; `bind`+`styleRanges` drive the highlight; `disabled` makes it non-interactive. `valueText` makes the visible text follow state: the first case whose predicates all hold, else `label`.
-export type ButtonProps = { id: string, onPress: ReactionHandleRef | string, repeatOnHold: RepeatPolicyProp?, focusNeighbors: FocusNeighborsProp?, selected: Predicate?, checked: Predicate?, bind: Predicate?, styleRanges: StyleRangesProp?, disabled: boolean?, visibleWhen: Predicate?, role: WidgetRole?, valueText: { ValueTextCase }? } & ({ label: LocalizedText } | { labelledBy: string })
+export type ButtonProps = { id: string, onPress: ReactionHandleRef | string, repeatOnHold: RepeatPolicyProp?, focusNeighbors: FocusNeighborsProp?, selected: Predicate?, checked: Predicate?, bind: Predicate?, styleRanges: StyleRangesProp?, disabled: boolean?, visibleWhen: Predicate?, role: WidgetRole?, valueText: { ValueTextCase }?, textShadow: TextShadowProp? } & ({ label: LocalizedText } | { labelledBy: string })
 --- An interactive `button`. `id` is required. `onPress` accepts a `defineReaction` handle (its `.name` is read) or a bare reaction-name string, emitting the unchanged `onPress: string` wire form. Exactly one of `label` / `labelledBy` is required.
 declare function Button(props: ButtonProps): WidgetDescriptor
 
---- Props for `Slider`. `bind` is a `SliderBindProp` (numeric slot); required. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `disabled` makes it non-interactive.
 export type SliderValueDisplay = { min: number, max: number, suffix: string?, decimalPlaces: number? }
-export type SliderProps = { id: string, bind: SliderBindProp, min: number, max: number, step: number, valueDisplay: SliderValueDisplay?, capturesNav: {string}?, focusNeighbors: FocusNeighborsProp?, disabled: boolean?, visibleWhen: Predicate?, role: WidgetRole? } & ({ label: LocalizedText } | { labelledBy: string })
+--- Props for `Slider`. `bind` is a `SliderBindProp` (numeric slot); required. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `disabled` makes it non-interactive. `textShadow` covers the label and the value text.
+export type SliderProps = { id: string, bind: SliderBindProp, min: number, max: number, step: number, valueDisplay: SliderValueDisplay?, capturesNav: {string}?, focusNeighbors: FocusNeighborsProp?, disabled: boolean?, visibleWhen: Predicate?, role: WidgetRole?, textShadow: TextShadowProp? } & ({ label: LocalizedText } | { labelledBy: string })
 --- An interactive `slider`. Pressing or dragging the track with the left mouse button sets the value; list nav wires in `capturesNav` so keyboard and gamepad can step it too. Values land on `min` plus whole steps, or on `max`. A slider bound to a local cell displays it, but input cannot change it. Exactly one of `label` / `labelledBy` is required.
 declare function Slider(props: SliderProps): WidgetDescriptor
 
@@ -2468,7 +2494,7 @@ export type BrainInputs = {
   targetReachable: RuntimeGuardNode,
   --- Successful attack fires since the currently-evaluated activity was entered. It is scope-relative and a fire becomes visible on the next tick's guard refresh (number).
   attacksFiredInActivity: RuntimeGuardNode,
-  --- `true` when the selected target is clear on the enemy's shared, debounced sightline, which static geometry and movers at their current pose block (a closed door hides the target); false with no target. This is the eye's line-of-sight verdict, which perception and the engine fire gate share, before the gate's range, cooldown, and facing requirements. The fire gate also tests the gun's near path, so `targetVisible` can read true while every shot is held (see `attacksHeldInActivity`) (boolean).
+  --- `true` when the selected target is clear on the enemy's shared, debounced sightline, which movers at their current pose and static surfaces that stop sight block (a closed door hides the target, glass does not); false with no target. This is the eye's line-of-sight verdict, which perception and the engine fire gate share, before the gate's range, cooldown, and facing requirements. The fire gate also tests the gun's near path and whether the sightline passes shots, so `targetVisible` can read true through glass while every attack is held (see `attacksHeldInActivity`) (boolean).
   targetVisible: RuntimeGuardNode,
   --- Milliseconds since this enemy last took damage. A fresh never-hit brain reads `1e9`; a landed hit resets it to zero and later AI ticks monotonically age it back to that sentinel (number).
   timeSinceDamageMs: RuntimeGuardNode,
@@ -2492,7 +2518,7 @@ export type BrainInputs = {
   damageInActivity: RuntimeGuardNode,
   --- Highest awareness of any candidate, 0 to 1; 1 once it has a target. A guard on a decide reads the value that decide's acquisition check produced (number).
   awareness: RuntimeGuardNode,
-  --- Shots the gun's near-path test held since the currently-evaluated activity was entered: a clip moment that whiffed on a blocked near path, a burst shot skipped on one, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance count nothing. Host-only (number).
+  --- Attacks held since the currently-evaluated activity was entered, a gun's by a blocked near path, and a gun's or a contact strike's at any distance by a surface on the sightline that passes sight and stops shots, such as glass: a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a landed contact strike ends that attack's hold. Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only (number).
   attacksHeldInActivity: RuntimeGuardNode,
 }
 

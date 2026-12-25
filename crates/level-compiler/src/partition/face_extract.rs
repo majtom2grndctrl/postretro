@@ -24,10 +24,10 @@ use super::InteriorPockets;
 use super::types::*;
 use crate::map_data::{BrushVolume, Face};
 use burying::BuryingBrushes;
-use leaf_emit::emit_into_leaf;
+use leaf_emit::{DedupLosses, emit_into_leaf};
 use pocket_listing::{Listing, list_piece};
 use side_record::{SideRecord, collect_side_records};
-use tier_clip::{TierFragment, clip_side_by_tier};
+use tier_clip::{TierFragment, TierNodes, clip_side_by_tier};
 
 /// Emitted when coplanar dedup drops a brush side with a mismatched texture.
 /// Surfaces overlapping brushes that would otherwise produce non-deterministic z-fighting.
@@ -68,6 +68,10 @@ pub struct PocketScope<'a> {
     pub pockets: &'a InteriorPockets,
     /// Exterior full-tree leaves: a piece facing them emits no face.
     pub exterior: &'a HashSet<usize>,
+    /// Per brush, whether it is see-through: outside the tree, so it buries
+    /// no opaque side, while its own sides project and are cut as any
+    /// other's, and by a see-through brush wearing their texture all over.
+    pub see_through: &'a [bool],
 }
 
 /// Extract faces from a one-tier tree: every node is a tier node, every
@@ -85,6 +89,7 @@ pub fn extract_faces(tree: &mut BspTree, brushes: &[BrushVolume]) -> FaceExtract
             node_is_tier: &node_is_tier,
             pockets: &pockets,
             exterior: &exterior,
+            see_through: &vec![false; brushes.len()],
         },
     )
 }
@@ -92,14 +97,18 @@ pub fn extract_faces(tree: &mut BspTree, brushes: &[BrushVolume]) -> FaceExtract
 /// Extract the world face list per (brush side, interior pocket).
 ///
 /// Sides go in content order. Each clips through the tier's nodes only;
-/// inside a tier leaf with a sub-tree, every other brush covering part of the
-/// fragment from the front subtracts its cross-section, in brush content
+/// inside a tier leaf with a sub-tree, every other solid brush covering part
+/// of the fragment from the front subtracts its cross-section, in brush content
 /// order, at the BSP's classification tolerance; each convex piece left is
 /// listed in the leaf naming the pocket in front of it, where coplanar dedup
-/// runs. A tier leaf that is a single full-tree leaf needs no subtraction:
-/// its solidity is the tree's answer. Pieces facing exterior space emit no
+/// runs. A tier leaf that is a single full-tree leaf needs no subtraction
+/// for an opaque brush's side: its solidity is the tree's answer. The tree
+/// knows no see-through brush, so a see-through brush's side is subtracted
+/// from there too. Pieces facing exterior space emit no
 /// face. So a face changes only where a tier split, a brush burying it, or
 /// a coplanar neighbour does; pocket membership moves only its listing.
+/// See-through brushes' sides go after every opaque brush's, so the opaque
+/// brushes' faces are the ones they emit with no see-through brush present.
 ///
 /// `leaves[i].face_indices` are populated in place; the returned vec owns
 /// the faces, every one listed in exactly one leaf.
@@ -120,38 +129,44 @@ pub fn extract_pocket_faces(
     // follow the brush set's geometry and never its brush or side order.
     let mut side_records = collect_side_records(brushes);
     side_records.sort_by(SideRecord::content_order);
-    let burying = BuryingBrushes::new(brushes);
+    side_records.sort_by_key(|record| scope.see_through[record.brush_index]);
+    let burying = BuryingBrushes::new(brushes, scope.see_through);
 
     let mut faces: Vec<Face> = Vec::new();
-    let mut coplanar_conflicts: Vec<CoplanarConflict> = Vec::new();
+    let mut losses = DedupLosses::default();
     let mut exterior_sides: BTreeSet<ExteriorSide> = BTreeSet::new();
     let mut fragments: Vec<TierFragment> = Vec::new();
     for record in &side_records {
         let plane = (record.plane_normal, record.plane_distance);
+        let see_through = scope.see_through[record.brush_index];
         fragments.clear();
         clip_side_by_tier(
-            tree,
-            scope.node_is_tier,
+            TierNodes {
+                tree,
+                node_is_tier: scope.node_is_tier,
+            },
             &tree_root(tree),
             record.source_polygon(),
             plane,
+            see_through,
             &mut fragments,
         );
         for TierFragment { subtree, polygon } in fragments.drain(..) {
             let pieces = match subtree {
                 BspChild::Leaf(leaf) if tree.leaves[leaf].is_solid => continue,
-                BspChild::Leaf(_) => vec![polygon],
-                BspChild::Node(_) => burying.subtract(record.brush_index, polygon, plane),
+                BspChild::Leaf(_) if !see_through => vec![polygon],
+                _ => burying.subtract(record.brush_index, &record.texture, polygon, plane),
             };
             for piece in pieces {
-                match list_piece(tree, &subtree, &piece, plane, scope) {
+                match list_piece(tree, &subtree, &piece, plane, see_through, scope) {
                     Listing::Pocket(leaf) => emit_into_leaf(
                         tree,
                         leaf,
                         &piece,
                         record,
+                        scope.see_through,
                         &mut faces,
-                        &mut coplanar_conflicts,
+                        &mut losses,
                     ),
                     Listing::Exterior => {
                         exterior_sides.insert(ExteriorSide {
@@ -167,7 +182,7 @@ pub fn extract_pocket_faces(
 
     let faces = compact_unlinked_faces(tree, faces);
 
-    for conflict in &coplanar_conflicts {
+    for conflict in &losses.conflicts {
         log::warn!(
             "Coplanar brush sides with mismatched textures: \
              brush {} (tex '{}') wins over brush {} (tex '{}'). \
@@ -179,10 +194,18 @@ pub fn extract_pocket_faces(
             conflict.loser_texture,
         );
     }
+    for (face_texture, side_texture) in &losses.yielded {
+        log::warn!(
+            "A see-through brush's side wearing '{side_texture}' lies on the same plane as \
+             an opaque brush's '{face_texture}' surface and overlaps it. The opaque surface \
+             is drawn there and the see-through brush's is not. Move the see-through brush \
+             so the two do not share a plane.",
+        );
+    }
 
     FaceExtractionResult {
         faces,
-        coplanar_conflicts,
+        coplanar_conflicts: losses.conflicts,
         exterior_sides: exterior_sides.into_iter().collect(),
     }
 }
@@ -223,5 +246,7 @@ fn tree_root(tree: &BspTree) -> BspChild {
     }
 }
 
+#[cfg(test)]
+mod see_through_tests;
 #[cfg(test)]
 mod tests;

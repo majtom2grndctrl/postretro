@@ -60,6 +60,11 @@ pub(crate) fn admit(turns: &mut AttackTurnState, tick: u64, present_last_tick: b
 /// its once-per-entry fire stays open for the first granted tick. The gate
 /// never drops an undrawn attack; past its capacity it fires holding no turn.
 ///
+/// An unmarked attack whose shot line is blocked will be held, not started, so
+/// it only asks when its turn comes ([`super::arbitration::Arbiter::probe`]): it
+/// waits in line, reaches apply on that tick, and takes no turn, no room and no
+/// refresh. Its pool fares as if the enemy stood behind a wall.
+///
 /// Every turn that ended since the last tick starts its refresh before any
 /// grant, on its target, in its holder's current pool: a turn counts in that
 /// pool while it holds (P13). A holder that left the AI set records in the
@@ -259,22 +264,33 @@ pub(crate) fn arbitrate_attack_turns(
             // A gap in requesting keeps the clock.
             (None, _) => {}
         }
-        turns.request = request.map(|(request, _)| request);
+        // An unmarked request is the pending attack's own, and is made only
+        // while it can be granted.
+        let probes = request.is_some_and(|(request, _)| !request.marked)
+            && outcome
+                .attack
+                .as_ref()
+                .is_some_and(|pending| !pending.effect.shot_line_clear());
+        turns.request = request.filter(|_| !probes).map(|(request, _)| request);
 
         for turn in turns.held() {
             arbiter.hold((pool, turn.target), turn.draws);
         }
         if let (Some((request, grantable)), Some(wait)) = (request, turns.wait) {
-            arbiter.request(
-                (pool, request.target),
-                WaitKey {
-                    since_tick: wait.since_tick,
-                    slot: slot as u32,
-                },
-                request.draws,
-                grantable,
-                slot,
-            );
+            let group = (pool, request.target);
+            let key = WaitKey {
+                since_tick: wait.since_tick,
+                slot: slot as u32,
+            };
+            if probes {
+                arbiter.probe(group, key, request.draws, slot);
+                if request.draws.is_empty() {
+                    // It waits for nothing, so it earns no place in line.
+                    turns.wait = None;
+                }
+            } else {
+                arbiter.request(group, key, request.draws, grantable, slot);
+            }
         }
     }
 
@@ -319,6 +335,9 @@ pub(crate) fn arbitrate_attack_turns(
         let outcome = &mut outcomes[slot];
         let turns = &mut outcome.brain.attack_turns;
         let Some(request) = turns.request.take() else {
+            // Only a probe leaves no request behind it. It took no turn, so it
+            // keeps its place in line for when the shot line clears.
+            outcome.turnless_hold = true;
             continue;
         };
         let held = turns.hold(HeldTurn {
@@ -346,6 +365,7 @@ pub(crate) fn arbitrate_attack_turns(
 
     for outcome in outcomes.iter_mut() {
         if let Some(pending) = outcome.attack.as_ref()
+            && !outcome.turnless_hold
             && !holds_turn_for(&outcome.brain, pending, outcome.target.map(|t| t.entity))
             && !draws_nothing(programs.get(outcome.id), &outcome.brain.graph, pending)
         {

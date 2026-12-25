@@ -85,6 +85,7 @@ mod runtime_manifest;
 mod saves_manifest;
 mod strict_block;
 mod swim_block;
+mod text_shadows;
 mod trigger_events;
 mod validate;
 mod vault_block;
@@ -169,6 +170,7 @@ pub use presentation_overlays::{drain_presentation_overlays_js, drain_presentati
 pub use runtime_manifest::*;
 pub(crate) use strict_block::{MAX_INHERITANCE_WALK, RawBlock, RawValue};
 pub(crate) use swim_block::*;
+pub(crate) use text_shadows::*;
 pub use validate::*;
 pub(crate) use vault_block::*;
 pub(crate) use view_pose_block::*;
@@ -188,7 +190,7 @@ pub use postretro_entities::data_descriptors::{
 pub use postretro_foundation::data_descriptors::LightDescriptor;
 pub use postretro_foundation::data_descriptors::types::{
     behavior::*, combat::*, fluid::*, font::*, ghost_style::*, glow::*, knockback::*, manifest::*,
-    movement::*, viewmodel_motion::*,
+    movement::*, text_shadow::*, viewmodel_motion::*,
 };
 
 pub use js::audio_profile::*;

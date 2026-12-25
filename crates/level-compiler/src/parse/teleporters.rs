@@ -9,7 +9,7 @@ use postretro_level_format::teleporters::{
     TeleportersSection,
 };
 use shambler::{GeoMap, brush::BrushId};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// A resolved `teleport_destination`: teleporters and ghost links both name these.
 pub(super) struct Destination {
@@ -133,6 +133,19 @@ impl TeleporterParser {
     pub(super) fn destinations(&self) -> &HashMap<String, Destination> {
         &self.destinations
     }
+
+    /// The `teleport_destination`s classic teleporters put a player at, with
+    /// their names, each once.
+    pub(super) fn classic_arrivals(&self) -> Vec<(&str, &Destination)> {
+        let mut seen = HashSet::new();
+        self.pending
+            .iter()
+            .filter(|teleporter| teleporter.record.mode == TeleportMode::Classic)
+            .filter_map(|teleporter| self.destinations.get_key_value(&teleporter.target))
+            .filter(|(name, _)| seen.insert(name.as_str()))
+            .map(|(name, destination)| (name.as_str(), destination))
+            .collect()
+    }
     pub(super) fn finish(self) -> Result<TeleportersSection> {
         let mut teleporters = Vec::with_capacity(self.pending.len());
         for pending in self.pending {
@@ -206,6 +219,19 @@ pub(super) fn region_brushes(
         })
         .collect()
 }
+
+/// The centre of the brushes' union AABB.
+pub(super) fn region_centre(brushes: &[EnvironmentBrush]) -> DVec3 {
+    let min = brushes.iter().fold(DVec3::splat(f64::INFINITY), |a, b| {
+        a.min(DVec3::from(b.aabb_min.map(f64::from)))
+    });
+    let max = brushes
+        .iter()
+        .fold(DVec3::splat(f64::NEG_INFINITY), |a, b| {
+            a.max(DVec3::from(b.aabb_max.map(f64::from)))
+        });
+    (min + max) * 0.5
+}
 /// A region's id-29 companion: its runtime keys plus `source_key`, its `_tags`,
 /// at the centre of its brushes' union AABB. Runtime install finds it by
 /// classname and `source_key`.
@@ -216,14 +242,6 @@ pub(super) fn region_companion(
     source_key: &str,
     source_entity: u32,
 ) -> MapEntityRecord {
-    let min = brushes.iter().fold(DVec3::splat(f64::INFINITY), |a, b| {
-        a.min(DVec3::from(b.aabb_min.map(f64::from)))
-    });
-    let max = brushes
-        .iter()
-        .fold(DVec3::splat(f64::NEG_INFINITY), |a, b| {
-            a.max(DVec3::from(b.aabb_max.map(f64::from)))
-        });
     let mut key_values: Vec<_> = props
         .iter()
         .filter(|(key, _)| super::is_runtime_map_entity_key(key) && key.as_str() != source_key)
@@ -233,7 +251,7 @@ pub(super) fn region_companion(
     key_values.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     MapEntityRecord {
         classname: classname.to_owned(),
-        origin: (min + max) * 0.5,
+        origin: region_centre(brushes),
         angles: [0.0; 3],
         key_values,
         tags: optional(props, "_tags")

@@ -275,6 +275,7 @@ fn cut_into_triangles(
         texture_names: geometry.texture_names.clone(),
         face_index_ranges: Vec::new(),
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     };
     let mut remap = Vec::new();
     for face in 0..geometry.geometry.faces.len() {

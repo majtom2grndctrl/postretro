@@ -8,6 +8,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use glam::Vec3;
+use postretro_level_format::surface_class::SurfaceClassSection;
+use postretro_level_format::texture_names::TextureNamesSection;
+use postretro_level_format::{SectionId, read_container, read_section_data};
 use postretro_test_log_capture::CapturedRecord;
 
 use super::*;
@@ -16,7 +19,9 @@ use crate::lightmap_reach::test_fixtures::{Wall, two_rooms};
 use crate::partition::OPEN_EDGE_SAMPLE_CAP;
 use crate::pipeline::face_removal_seam::with_removed_faces;
 use crate::pipeline::lightmap_stage::{LAST_REACH_COUNTS, ReachCounts, with_reach_verify};
-use crate::reflection_probes::placement_test_fixtures::{UNIT, box_brush, entity};
+use crate::reflection_probes::placement_test_fixtures::{
+    UNIT, box_brush, entity, textured_box_brush,
+};
 
 /// Map-unit corners of the crates on room B's floor, 32 u tall.
 const CRATES: [[f64; 2]; 6] = [
@@ -134,6 +139,22 @@ fn compile(root: &std::path::Path, map_text: &str) -> (Vec<CapturedRecord>, Reac
     (capture.records(), counts)
 }
 
+/// How many of the compiled level's textures are see-through.
+fn see_through_texture_count(prl: &std::path::Path) -> usize {
+    let mut cursor = std::io::Cursor::new(std::fs::read(prl).expect("the compiled level"));
+    let meta = read_container(&mut cursor).expect("a PRL container");
+    let mut section = |id: SectionId| {
+        read_section_data(&mut cursor, &meta, id as u32)
+            .expect("a readable section")
+            .expect("the section")
+    };
+    let classes = SurfaceClassSection::from_bytes(&section(SectionId::SurfaceClass)).unwrap();
+    let names = TextureNamesSection::from_bytes(&section(SectionId::TextureNames)).unwrap();
+    (0..names.names.len())
+        .filter(|&index| classes.texture(index).is_see_through())
+        .count()
+}
+
 fn warnings(records: &[CapturedRecord]) -> Vec<&str> {
     records
         .iter()
@@ -188,6 +209,36 @@ fn coverage_proof_closes_parity_spans_and_the_map_culls() {
         .collect();
     assert!(warned.is_empty(), "{warned:?}");
     assert!(!counts.switched_off && counts.culled > 0, "{counts:?}");
+}
+
+// A cutout pane sunk into a wall loses the end the wall buries, so its faces
+// close no volume. Light passes them, so the proof asks nothing of them: no
+// hole is named and the map culls, as with the pane forced opaque.
+#[test]
+fn a_pane_clipped_by_a_wall_leaves_no_hole_and_the_reach_cull_on() {
+    const PANE: &str = "test/pane";
+    let pane = textured_box_brush([300.0, -8.0, 16.0], [304.0, 128.0, 96.0], PANE);
+    let map = map_text(&[pane], &point_light());
+    for materials in ["", "[\"test/pane\"]\nsurface = \"opaque\"\n"] {
+        let root = tempfile::tempdir().expect("temp root");
+        let textures = root.path().join("textures").join("test");
+        std::fs::create_dir_all(&textures).expect("textures directory");
+        let mut image = image::RgbaImage::from_pixel(8, 8, image::Rgba([90, 90, 90, 255]));
+        image.get_pixel_mut(3, 3).0[3] = 0;
+        image.save(textures.join("pane.png")).expect("the pane");
+        std::fs::write(root.path().join("materials.toml"), materials).expect("materials");
+
+        let (records, counts) = compile(root.path(), &map);
+        let logged = |part: &str| records.iter().any(|record| record.message.contains(part));
+        assert_eq!(
+            see_through_texture_count(&root.path().join("reach.prl")),
+            usize::from(materials.is_empty()),
+            "the holes make the pane see-through unless the mod says otherwise"
+        );
+        assert!(logged(" 0 unproven span(s)"), "the proof proves every edge");
+        assert!(hole_warnings(&records).is_empty());
+        assert!(!counts.switched_off && counts.culled > 0, "{counts:?}");
+    }
 }
 
 // Every crate top removed after extraction: the proof finds more holes than

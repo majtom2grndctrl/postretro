@@ -6,6 +6,7 @@ use postretro_entities::components::mesh::MeshComponent;
 
 use super::*;
 use crate::collision::CollisionWorld;
+use crate::collision::MovingBody;
 
 /// A vertical wall in the plane `x`, spanning `min_y..max_y` and z ±1.
 fn wall_world(x: f32, min_y: f32, max_y: f32) -> CollisionWorld {
@@ -22,7 +23,7 @@ const RADIUS: f32 = 0.15;
 
 fn blocked(world: &CollisionWorld, eye: Vec3, muzzle: Vec3, target: Vec3) -> bool {
     near_path_blocked(
-        &CombinedCollisionWorld::static_only(world),
+        &CombinedCollisionWorld::static_only(world, MovingBody::Nobody),
         eye,
         muzzle,
         target,
@@ -47,7 +48,8 @@ fn a_lip_within_the_shots_radius_of_its_line_holds_it() {
     assert!(line_of_sight_combined(
         muzzle,
         target,
-        &CombinedCollisionWorld::static_only(&lip)
+        &CombinedCollisionWorld::static_only(&lip, MovingBody::Nobody),
+        StopRule::Shots,
     ));
 
     let raised = Vec3::new(0.5, 1.1 + RADIUS + 0.05, 0.0);
@@ -69,7 +71,8 @@ fn a_barrel_tip_through_a_wall_holds_the_shot_until_it_clears() {
     assert!(line_of_sight_combined(
         eye,
         target,
-        &CombinedCollisionWorld::static_only(&wall)
+        &CombinedCollisionWorld::static_only(&wall, MovingBody::Nobody),
+        StopRule::Shots,
     ));
 
     let through = Vec3::new(0.6, 1.2, 0.0);
@@ -269,7 +272,7 @@ fn a_not_aiming_shooter_holds_nothing_and_launches_nothing() {
 fn a_missing_muzzle_or_no_pose_launches_from_the_eye_without_a_near_path_test() {
     // A wall right at the gun: a muzzle would be held, the eye shot is not.
     let wall = wall_world(0.4, -1.0, 1.5);
-    let world = CombinedCollisionWorld::static_only(&wall);
+    let world = CombinedCollisionWorld::static_only(&wall, MovingBody::Nobody);
     let eye_aim = WeaponAim {
         origin: Vec3::new(0.0, 1.8, 0.0),
         direction: Vec3::X,
@@ -353,4 +356,51 @@ fn a_surface_beside_a_point_blank_aim_point_does_not_hold_the_shot() {
     // An obstacle squarely between the muzzle and the near target still holds.
     let between = wall_world(1.0, -1.0, 3.0);
     assert!(blocked(&between, eye, muzzle, target));
+}
+
+// A see-through surface by the gun holds the shot only where it stops shots.
+#[test]
+fn near_path_is_blocked_by_the_surfaces_that_stop_shots() {
+    use crate::collision::test_surfaces::{
+        SeeThroughRules, SurfaceRule, SurfacedLevel, TextureSurface, fence, glass,
+    };
+
+    let shot_through_glass = TextureSurface::Translucent(SeeThroughRules {
+        shots: SurfaceRule::Pass,
+        ..SeeThroughRules::TRANSLUCENT_DEFAULT
+    });
+    let stopping_fence = TextureSurface::Cutout(SeeThroughRules {
+        shots: SurfaceRule::Stop,
+        ..SeeThroughRules::CUTOUT_DEFAULT
+    });
+    let eye = Vec3::new(0.0, 1.8, 0.0);
+    let muzzle = Vec3::new(0.6, 1.2, 0.0);
+    let target = Vec3::new(10.0, 1.2, 0.0);
+    for (surface, holds) in [
+        (fence(), false),
+        (shot_through_glass, false),
+        (glass(), true),
+        (stopping_fence, true),
+        (TextureSurface::Opaque, true),
+    ] {
+        // Between eye and muzzle, then between muzzle and target.
+        for distance in [0.3, 1.5] {
+            let world = SurfacedLevel::default()
+                .with_pane(Vec3::X, distance, 0.05, surface)
+                .build();
+            for radius in [0.0, RADIUS] {
+                assert_eq!(
+                    near_path_blocked(
+                        &CombinedCollisionWorld::static_only(&world, MovingBody::Nobody),
+                        eye,
+                        muzzle,
+                        target,
+                        radius,
+                    ),
+                    holds,
+                    "{surface:?} at {distance}, radius {radius}"
+                );
+            }
+        }
+    }
 }

@@ -35,9 +35,8 @@ pub(super) fn commit_attack_fire(
     registry.set_component(actor, brain).is_ok()
 }
 
-/// A launched projectile shot of `attack` ends that attack's near-path hold,
-/// so its next hold counts again. A contact strike, or another attack's shot,
-/// leaves it: neither ends this attack's hold.
+/// A launched shot or a landed contact strike of `attack` ends that attack's
+/// hold, so its next hold counts again. Another attack's leaves it.
 pub(super) fn end_held_hold(
     registry: &mut postretro_entities::EntityRegistry,
     actor: postretro_entities::EntityId,
@@ -86,7 +85,7 @@ pub(super) fn commit_skipped_shot(
     let _ = registry.set_component(actor, brain);
 }
 
-/// An attack whose first shot the near-path test held did not start. A clip
+/// An attack the shot line or the near-path test held did not start. A clip
 /// moment that whiffed counts once; an attack with no clip moment counts once
 /// per hold (`BrainComponent::record_held_hold`).
 pub(super) fn commit_withheld_start(

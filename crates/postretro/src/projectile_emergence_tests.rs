@@ -153,11 +153,7 @@ fn vertical_aim_keeps_the_held_gun_on_the_shooters_own_right() {
 // offset.
 #[test]
 fn seed_pass_runs_after_avatar_presentation_and_before_ghost_links() {
-    let source = include_str!("frame_loop/mod.rs");
-    let redraw = source
-        .split_once("pub(crate) fn redraw(")
-        .expect("frame_loop has a redraw fn")
-        .1;
+    let redraw = crate::frame_loop::source::redraw_in_execution_order();
     let position = |call: &str| {
         assert_eq!(redraw.matches(call).count(), 1, "{call} runs once a frame");
         redraw.find(call).unwrap()

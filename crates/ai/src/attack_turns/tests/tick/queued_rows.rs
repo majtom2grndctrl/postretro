@@ -757,6 +757,8 @@ fn a_marks_request_outranks_a_rests_which_outranks_a_pending_unmarked_attack() {
         effect: AttackOutcome::Contact {
             damage: 1.0,
             damage_type: None,
+            clip_moment: false,
+            shot_line_clear: true,
         },
     };
     let request = |mark, queued, pending| {

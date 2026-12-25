@@ -11,7 +11,7 @@ mod capture_support;
 
 use capture_support::{
     capture_command, compile_dev_map, compile_dev_map_whole_load_sh, load_capture_rgba,
-    workspace_root,
+    run_or_skip_without_adapter, workspace_root,
 };
 
 const CAPTURE_WIDTH: u32 = 64;
@@ -737,24 +737,7 @@ fn run_capture_or_skip_without_adapter(
     workspace: &std::path::Path,
     scene_path: &std::path::Path,
 ) -> bool {
-    let result = capture_command(workspace, scene_path)
-        .output()
-        .expect("launch postretro capture");
-    if result.status.success() {
-        return true;
-    }
-
-    let output = format!(
-        "stdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&result.stdout),
-        String::from_utf8_lossy(&result.stderr),
-    );
-    if output.contains("frame capture requires a GPU adapter") {
-        eprintln!("skipping capture golden: no GPU adapter available");
-        return false;
-    }
-
-    panic!("capture failed\n{output}");
+    run_or_skip_without_adapter(capture_command(workspace, scene_path)).is_some()
 }
 
 fn assert_region_has_baked_rest_radiance(

@@ -620,6 +620,32 @@ pub(crate) fn body_eye(centre: Vec3, capsule: &postretro_foundation::CapsulePara
     centre + Vec3::new(0.0, capsule.eye_height, 0.0)
 }
 
+/// The followed local pawn's view as its last tick left it, with nothing eased
+/// or felt on top: [`pawn_eye_position`], the pawn's own yaw, and `aim_pitch`
+/// held to the look limit. `None` with no local pawn.
+///
+/// The eye height is the capsule's live one, so a crouch or a downed body
+/// lowers it, and a dead pawn keeps its eye until it is removed. On a mover this
+/// is where [`frame_timing::present_eye`] ends the tick, when the deck draws
+/// where it was simulated.
+#[cfg(all(feature = "observability", feature = "capture"))]
+pub(crate) fn settled_local_view(
+    registry: &postretro_entities::EntityRegistry,
+    aim_pitch: f32,
+) -> Option<PresentedAimPose> {
+    let pawn = followed_player_pawn(registry)?;
+    let position = pawn_eye_position(registry, pawn, Vec3::ZERO)?;
+    let transform = registry
+        .get_component::<postretro_entities::Transform>(pawn)
+        .ok()?;
+    let (yaw, _, _) = transform.rotation.to_euler(glam::EulerRot::YXZ);
+    Some(PresentedAimPose {
+        position,
+        yaw,
+        pitch: aim_pitch.clamp(-camera::PITCH_LIMIT, camera::PITCH_LIMIT),
+    })
+}
+
 #[cfg(test)]
 #[path = "local_eye_tests.rs"]
 mod tests;

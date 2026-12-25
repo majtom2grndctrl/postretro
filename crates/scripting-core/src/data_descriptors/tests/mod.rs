@@ -44,6 +44,7 @@ mod saves_manifest;
 mod sounds;
 mod staggered;
 mod stance_handles;
+mod text_shadows;
 mod ui_border;
 mod ui_bridge;
 mod ui_bridge_drains;

@@ -23,6 +23,7 @@ pub(crate) fn glossy_world_faces(
     }
     let materials = GlossyMaterials::read(
         inputs.geometry,
+        inputs.surface_classes,
         inputs.texture_keys,
         inputs.prm_root,
         governor,

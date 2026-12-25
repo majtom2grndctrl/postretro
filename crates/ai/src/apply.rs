@@ -27,7 +27,7 @@ use crate::ai_host::AiHost;
 use crate::emission::entity_emitter;
 use crate::npc_launch::{self, LaunchInputs};
 use crate::sim::EnemyProjectilePresentationSpawn;
-use crate::weapon_controller::AiWeaponControllers;
+use crate::weapon_controller::{AiWeaponControllers, WithheldStart};
 use glam::Quat;
 use postretro_entities::components::brain::{BrainComponent, EngagedMotionMemory};
 use postretro_entities::components::health::{DamageContext, DamageProducer};
@@ -209,9 +209,28 @@ where
         {
             let attack_name = pending.attack_name.clone();
             let attack_fired = match pending.effect {
+                // A surface that passes sight and stops shots stops the blow
+                // too: nothing commits but the hold.
+                AttackOutcome::Contact {
+                    clip_moment,
+                    shot_line_clear: false,
+                    ..
+                } => {
+                    commit_withheld_start(
+                        registry,
+                        outcome.id,
+                        &WithheldStart {
+                            attack_name: pending.attack_name,
+                            clip_moment,
+                            held: true,
+                        },
+                    );
+                    false
+                }
                 AttackOutcome::Contact {
                     damage,
                     damage_type,
+                    ..
                 } => {
                     let damage_type = registry.damage_type_index(damage_type.as_deref());
                     // A contact strike is the path's own attack.
@@ -222,6 +241,9 @@ where
                         pending.cooldown_ms,
                         None,
                     ) {
+                        // The swing landed, whatever its friendly-fire row
+                        // leaves of the damage.
+                        end_held_hold(registry, outcome.id, &attack_name);
                         let mut context =
                             DamageContext::new(ENEMY_ATTACK_SOURCE_ID, DamageProducer::InTick);
                         context.attacker = Some(outcome.id);

@@ -15,10 +15,11 @@ use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQual
 use postretro_render_cpu::lightmap_family::LightmapFamilyPlan;
 use postretro_render_cpu::render_extent::Extent;
 use postretro_render_cpu::sh_residency::ShResidencyPlan;
-use postretro_render_cpu::surface_depth::SurfaceDepthQuality;
+use postretro_render_cpu::surface_depth::SurfaceDepthTier;
 use postretro_render_cpu::texture_prep::{PreparedModelMaterials, PreparedWorldTextures};
 use postretro_render_data::material::TextureMaterial;
 
+use super::cutout_fill::CutoutFillPipelines;
 use super::fluid_surface::FluidLevelLayout;
 use super::fog_pass::FogTargetLayout;
 use super::glossy_overlay::GlossyLevelLayout;
@@ -53,7 +54,7 @@ pub struct LevelBuildSnapshotInputs {
     /// The spot shadow pool's resolution (the shadow tier).
     pub spot_shadow_map_resolution: u32,
     /// The Surface Depth tier world materials pack their uniforms at.
-    pub surface_depth_quality: SurfaceDepthQuality,
+    pub surface_depth: SurfaceDepthTier,
     /// The reflection tier the set's fluid reflection targets are keyed by.
     pub reflection_quality: FluidReflectionQuality,
 }
@@ -64,7 +65,7 @@ impl Renderer {
     pub fn level_build_tiers(&self) -> LevelBuildSnapshotInputs {
         LevelBuildSnapshotInputs {
             spot_shadow_map_resolution: self.spot_shadow_map_resolution,
-            surface_depth_quality: self.surface_depth_quality,
+            surface_depth: self.surface_depth,
             reflection_quality: self.reflection_quality,
         }
     }
@@ -127,6 +128,8 @@ pub(in crate::render) struct LevelBuildContext {
     pub(in crate::render) fluid: FluidLevelLayout,
     pub(in crate::render) reflection_probes: ReflectionProbeLevelLayout,
     pub(in crate::render) glossy: GlossyLevelLayout,
+    /// The renderer's own: a build adds the pipelines its cutouts need.
+    pub(in crate::render) cutout_fill: Arc<CutoutFillPipelines>,
     pub(in crate::render) mirror: PlanarMirrorLayout,
     pub(in crate::render) scene: LevelBuildSceneTargets,
     /// The renderer's add-only sampler maps as they were: the build creates
@@ -152,7 +155,7 @@ impl LevelBuildContext {
         MaterialBindContext {
             texture_bgl: &self.texture_bgl,
             renderer_samplers: &self.samplers,
-            surface_depth_quality: self.tiers.surface_depth_quality,
+            surface_depth: self.tiers.surface_depth,
         }
     }
 
@@ -210,6 +213,7 @@ impl Renderer {
             fluid: full.fluid_surface.level_layout(),
             reflection_probes: full.reflection_probe_sums.level_layout(),
             glossy: full.glossy_overlay.level_layout(),
+            cutout_fill: Arc::clone(&full.cutout_fill),
             mirror: full.planar_reflection.mirror_layout(),
             scene: LevelBuildSceneTargets {
                 extent: scene_extent,
@@ -849,6 +853,11 @@ impl LevelSetBuilder {
                 }),
             };
             set.install_textures(textures);
+            // A cancelled load compiles nothing; the lock is not held over it.
+            if shared.state().ended() {
+                return Ok(PartDone::Skipped);
+            }
+            shared.context.cutout_fill.prepare(&upload.device, &set);
             let mut state = shared.state();
             if state.ended() {
                 // A cancel landed while the set was joined: it drops here.

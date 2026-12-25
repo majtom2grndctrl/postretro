@@ -5,7 +5,8 @@ use std::path::Path;
 
 use postretro_sky::SkyDocument;
 
-/// The mod's evaluated skies, under its root.
+/// The mod's evaluated skies, under its root. Written by tests and tools: a mod
+/// authors skies in script, never here.
 const SKIES_JSON: &str = "skies.json";
 
 /// This mod's skies, or `None` when it defines none or they cannot be read. A

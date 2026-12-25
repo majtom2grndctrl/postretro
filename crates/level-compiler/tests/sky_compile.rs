@@ -3,7 +3,9 @@
 //! loader hands back.
 //!
 //! The byte-identity test is opt-in: set `POSTRETRO_SKY_BASELINE_PRL_BUILD` to
-//! the `prl-build` from before skies (engine source `ae61b8162` or older).
+//! a `prl-build` built from before skies (engine source `144f68efc`) by the same
+//! Rust toolchain as this one. Without it that test is ignored, and fails if
+//! asked for by name.
 //!
 //! See: context/lib/build_pipeline.md §Compiler pipeline
 
@@ -295,6 +297,32 @@ fn a_warm_build_serves_the_sky_and_an_edit_rebuilds_it_alone() {
     let mut expected = tally(&warm);
     expected.insert("sky".into(), (0, 1));
     assert_eq!(tally(&turned), expected, "no other stage bakes again");
+}
+
+/// What a mod says of skies reaches no level that shows none: neither its bytes
+/// nor what it caches.
+#[test]
+fn a_level_with_no_sky_keeps_no_trace_of_its_mods_skies() {
+    let fixture = fixture(&without_fluid(room_map(Appearance::RedWall, true, false)));
+    let bake = |label: &str| {
+        let cache = fixture.root().join(format!("{label}-cache"));
+        run(&fixture, label, &["--cache-dir", cache.to_str().unwrap()]).into_bake()
+    };
+    let beside = bake("beside");
+    std::fs::remove_file(fixture.root().join("skies.json")).unwrap();
+    std::fs::remove_file(fixture.root().join("materials.toml")).unwrap();
+    let without = bake("without");
+
+    assert_eq!(unlike(&beside, &without), BTreeSet::new());
+    assert!(beside.sidecars == without.sidecars);
+    assert!(sky(&beside).is_none());
+    let tally = cache_tally(&beside.log);
+    assert!(!tally.contains_key("sky"), "{tally:?}");
+    assert_eq!(tally, cache_tally(&without.log));
+    for bake in [&beside, &without] {
+        assert_eq!(warned(&bake.log, "sky"), 0, "{}", bake.log);
+        assert!(!bake.log.contains("Skies"), "{}", bake.log);
+    }
 }
 
 /// The level with no sky, by the compiler before skies and by this one, cold

@@ -19,6 +19,7 @@ The look: games that looked pixelated in the 90s, with pixels that come alive in
 | Example art is exported from `mockup.html` once; only PNGs are committed. | The generator fills order maps by window. `tools/` ships in every SDK bundle, so a committed generator breaks rule S13. |
 | Each sky has an anchor: the centre of the bounds of the faces that wear it, stored in its record. | Layers with a `distance`, overhead heights and overhead order maps are placed from it, not from the map origin. |
 | Parallax stops at half a layer's `distance` from the anchor, and at half an overhead layer's `height` above it. | Without it a player walks through the skyline. The build warns when a sky's faces reach past that. |
+| New cyberpunk surface textures are part of this work (owner). | They dress the rooftop level's walls, roof and machinery. A generator in `tools/` writes them; the PNGs are committed. It makes level surfaces only: no sky image, no order map, and no facade with lit or unlit windows (S3, S13, S14). |
 
 ## Invariants
 Hard constraints. Breaking one breaks the build or the design; turn each you touch into a test.
@@ -73,10 +74,11 @@ On a test map, one view filled by a single face, at 1920×1080, on the GTX 1660 
 - The Mac repeats it when the owner starts an agent there. The same gate holds. Later tracks do not wait for it.
 
 ## Tracks
-Sequential, on this branch in this worktree. Builds never overlap: the machine is disk-bound. Commit with a pathspec, never `git add -A`. Files stay LF.
+Sequential, on this branch in this worktree, except Track 0, which compiles nothing and runs beside Track 1. Builds never overlap: the machine is disk-bound. Tracks leave their work uncommitted and list the files they changed; the orchestrator commits. No track stashes, resets or checks out. Files stay LF.
 
 | # | Track | Owns | Brief rows | Model |
 |---|---|---|---|---|
+| 0 | Cyberpunk surface textures for the rooftop | `tools/` generator and its test, `content/dev/textures/cyberpunk/` | none; owner's eye | sonnet |
 | 1 | Cost slice: nine hard-coded layers through the real sweep, layout and CPU reference | `render-cpu` sky, `renderer` sky | none closed; Cost gate | opus |
 | 2 | Format, class 3, `crates/sky`, compiler faces and bake, loader | `level-format`, `sky`, `level-compiler` except ray tracing, `level-loader`, `physics` impacts | Faces and build, less script and preview rows | opus |
 | 3 | Script surface: `postretro/sky` in both languages, name sugar, evaluator mode | `sdk`, `script-compiler`, `scripting-core`, `sim` typings | script rows of Faces and build; first row of Control | sonnet |

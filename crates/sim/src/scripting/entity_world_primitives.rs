@@ -1,16 +1,11 @@
 // Entity/world scripting primitive handlers and registration.
 // See: context/lib/scripting.md
 
-use postretro_entities::components::spawner::SpawnerComponent;
-use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
-use postretro_entities::{
-    ComponentKind, ComponentValue, EntityId, EntityRegistry, ScriptCtx, ScriptError, Transform,
-};
-use postretro_lighting::script_primitives as light;
-use postretro_scripting_core::primitive_adapters::{
-    JsonValue, NullableString, WorldQueryFilterInput,
-};
+use postretro_entities::{EntityId, ScriptCtx, ScriptError};
+use postretro_scripting_core::primitive_adapters::NullableString;
 use postretro_scripting_core::primitives_registry::{ContextScope, PrimitiveRegistry};
+
+use super::world_query;
 
 pub(crate) fn register_entity_primitives(registry: &mut PrimitiveRegistry, ctx: ScriptCtx) {
     registry
@@ -50,85 +45,6 @@ pub(crate) fn get_entity_property(
     Ok(reg.get_map_kvp(id, key)?)
 }
 
-/// Parsed and validated form of the filter passed to `worldQuery`.
-enum QueryFilter {
-    Light {
-        tag: Option<String>,
-    },
-    Transform {
-        tag: Option<String>,
-    },
-    Emitter {
-        tag: Option<String>,
-    },
-    FogVolume {
-        tag: Option<String>,
-    },
-    EmissiveVolume {
-        tag: Option<String>,
-    },
-    KinematicMover {
-        tag: Option<String>,
-    },
-    TriggerVolume {
-        tag: Option<String>,
-    },
-    Spawner {
-        tag: Option<String>,
-    },
-    Teleporter {
-        tag: Option<String>,
-    },
-    GhostLink {
-        tag: Option<String>,
-    },
-    ProjectileTrap {
-        tag: Option<String>,
-    },
-    AttackPool {
-        tag: Option<String>,
-    },
-    Seam {
-        tag: Option<String>,
-    },
-    /// Always returns an empty array. Sprite visuals are engine-managed.
-    AlwaysEmpty,
-}
-
-/// Parse the filter object passed to `worldQuery`. Unknown component names
-/// surface as `InvalidArgument`.
-fn parse_query_filter(component: &str, tag: Option<String>) -> Result<QueryFilter, ScriptError> {
-    match component {
-        "light" => Ok(QueryFilter::Light { tag }),
-        "transform" => Ok(QueryFilter::Transform { tag }),
-        "emitter" => Ok(QueryFilter::Emitter { tag }),
-        "fog_volume" => Ok(QueryFilter::FogVolume { tag }),
-        "emissive_volume" => Ok(QueryFilter::EmissiveVolume { tag }),
-        "kinematic_mover" => Ok(QueryFilter::KinematicMover { tag }),
-        "trigger_volume" => Ok(QueryFilter::TriggerVolume { tag }),
-        "teleporter" => Ok(QueryFilter::Teleporter { tag }),
-        "ghost_link" => Ok(QueryFilter::GhostLink { tag }),
-        "spawner" => Ok(QueryFilter::Spawner { tag }),
-        "projectile_trap" => Ok(QueryFilter::ProjectileTrap { tag }),
-        "attack_pool" => Ok(QueryFilter::AttackPool { tag }),
-        "seam" => Ok(QueryFilter::Seam { tag }),
-        "sprite_visual" => Ok(QueryFilter::AlwaysEmpty),
-        other => Err(ScriptError::InvalidArgument {
-            reason: format!(
-                "worldQuery: unknown component `{other}`; supported: \
-                 \"light\" | \"transform\" | \"emitter\" | \"fog_volume\" | \"emissive_volume\" | \"kinematic_mover\" | \"trigger_volume\" | \"teleporter\" | \"ghost_link\" | \"spawner\" | \"projectile_trap\" | \"attack_pool\" | \"seam\" | \"sprite_visual\""
-            ),
-        }),
-    }
-}
-
-const WORLD_QUERY_DOC: &str = "Return an array of raw entity snapshots matching the filter. Raises outside a level's data script (module evaluation or `setupLevel`). \
-     Returns map-placed instances only; an entity a runtime spawn carries never appears. \
-     Filter shape: { component: \"light\" | \"transform\" | \"emitter\" | \"fog_volume\" | \"emissive_volume\" | \"kinematic_mover\" | \"trigger_volume\" | \"teleporter\" | \"ghost_link\" | \"spawner\" | \"projectile_trap\" | \"attack_pool\" | \"seam\" | \"sprite_visual\", tag?: string }. \
-     `\"sprite_visual\"` always returns `[]` (engine-managed). \
-     Unknown component values raise InvalidArgument. \
-     The SDK's `getMapEntities` (`map_entities.ts`) lowers to it and wraps each snapshot in its kind's member handle; the raw primitive is absent from author-facing typedefs.";
-
 const WORLD_GET_GRAVITY_DOC: &str = "Return the level default gravity in m/s² (negative = downward; positive = upward): the gravity outside every gravity volume. \
      Seeded from the worldspawn `initialGravity` KVP at level load and persists until the next level load or a `worldSetGravity` call. \
      Inside a `gravity_volume` the volume's own value holds; this still returns the level default. \
@@ -140,374 +56,11 @@ const WORLD_SET_GRAVITY_DOC: &str = "Set the level default gravity in m/s² (neg
      Effect is immediate and persists until the next level load or another `worldSetGravity` call. \
      The SDK wraps this as `setGravity`.";
 
-/// Collect transform handles as JSON. Every live entity carries `Transform`,
-/// so this is effectively an entity query filtered only by tag.
-fn collect_transform_handles_json(ctx: &ScriptCtx, tag: Option<&str>) -> serde_json::Value {
-    use serde_json::{Map, Value};
-    let reg = ctx.registry.borrow();
-    let mut arr: Vec<Value> = Vec::new();
-    for (id, value) in reg.query_by_component_and_tag(ComponentKind::Transform, tag) {
-        if !is_map_placed(&reg, id) {
-            continue;
-        }
-        let ComponentValue::Transform(t) = value else {
-            continue;
-        };
-        let tags = reg.get_tags(id).unwrap_or(&[]).to_vec();
-        let mut obj = Map::with_capacity(3);
-        obj.insert("id".to_string(), Value::from(id.to_raw()));
-        let mut position = Map::with_capacity(3);
-        position.insert("x".to_string(), Value::from(t.position.x as f64));
-        position.insert("y".to_string(), Value::from(t.position.y as f64));
-        position.insert("z".to_string(), Value::from(t.position.z as f64));
-        obj.insert("position".to_string(), Value::Object(position));
-        obj.insert(
-            "tags".to_string(),
-            Value::Array(tags.into_iter().map(Value::String).collect()),
-        );
-        arr.push(Value::Object(obj));
-    }
-    Value::Array(arr)
-}
-
-/// Collect billboard-emitter handles as JSON. `BillboardEmitterComponent` has
-/// `#[serde(rename_all = "snake_case")]` so direct serialization gives the wire
-/// field names without a manual mapping.
-fn collect_emitter_handles_json(ctx: &ScriptCtx, tag: Option<&str>) -> serde_json::Value {
-    use serde_json::{Map, Value};
-    let reg = ctx.registry.borrow();
-    let mut arr: Vec<Value> = Vec::new();
-    for (id, value) in reg.query_by_component_and_tag(ComponentKind::BillboardEmitter, tag) {
-        if !is_map_placed(&reg, id) {
-            continue;
-        }
-        let ComponentValue::BillboardEmitter(e) = value else {
-            continue;
-        };
-        let tags = reg.get_tags(id).unwrap_or(&[]).to_vec();
-        let position = match reg.get_component::<Transform>(id) {
-            Ok(t) => {
-                let mut p = Map::with_capacity(3);
-                p.insert("x".to_string(), Value::from(t.position.x as f64));
-                p.insert("y".to_string(), Value::from(t.position.y as f64));
-                p.insert("z".to_string(), Value::from(t.position.z as f64));
-                Value::Object(p)
-            }
-            Err(_) => Value::Null,
-        };
-        let comp = serde_json::to_value(e).expect("BillboardEmitterComponent always serializes");
-        let mut obj = Map::with_capacity(4);
-        obj.insert("id".to_string(), Value::from(id.to_raw()));
-        obj.insert("position".to_string(), position);
-        obj.insert(
-            "tags".to_string(),
-            Value::Array(tags.into_iter().map(Value::String).collect()),
-        );
-        obj.insert("component".to_string(), comp);
-        arr.push(Value::Object(obj));
-    }
-    Value::Array(arr)
-}
-
-/// Collect fog-volume handles as JSON. The component object is hand-rolled via
-/// `camel_fields()` rather than serde so the script-facing camelCase keys don't
-/// require a wire-affecting `#[serde(rename)]` on the struct.
-fn collect_fog_volume_handles_json(ctx: &ScriptCtx, tag: Option<&str>) -> serde_json::Value {
-    use serde_json::{Map, Value};
-    let reg = ctx.registry.borrow();
-    let mut arr: Vec<Value> = Vec::new();
-    for (id, value) in reg.query_by_component_and_tag(ComponentKind::FogVolume, tag) {
-        if !is_map_placed(&reg, id) {
-            continue;
-        }
-        let ComponentValue::FogVolume(f) = value else {
-            continue;
-        };
-        let tags = reg.get_tags(id).unwrap_or(&[]).to_vec();
-        let position = match reg.get_component::<Transform>(id) {
-            Ok(t) => {
-                let mut p = Map::with_capacity(3);
-                p.insert("x".to_string(), Value::from(t.position.x as f64));
-                p.insert("y".to_string(), Value::from(t.position.y as f64));
-                p.insert("z".to_string(), Value::from(t.position.z as f64));
-                Value::Object(p)
-            }
-            Err(_) => Value::Null,
-        };
-        let comp = {
-            let mut c = Map::with_capacity(7);
-            for (key, value) in f.camel_fields() {
-                c.insert(key.to_string(), Value::from(value as f64));
-            }
-            c.insert(
-                "tint".to_string(),
-                Value::Array(
-                    f.tint
-                        .iter()
-                        .map(|x| Value::from(*x as f64))
-                        .collect::<Vec<_>>(),
-                ),
-            );
-            // `animation` crosses through serde so its camelCase wire shape
-            // (periodMs, playCount) lands without manual mapping; absent
-            // becomes JSON `null` (script-side `null` / Luau `nil`).
-            let anim_json = match f.animation.as_ref() {
-                Some(anim) => serde_json::to_value(anim).expect("FogAnimation always serializes"),
-                None => Value::Null,
-            };
-            c.insert("animation".to_string(), anim_json);
-            Value::Object(c)
-        };
-        let mut obj = Map::with_capacity(4);
-        obj.insert("id".to_string(), Value::from(id.to_raw()));
-        obj.insert("position".to_string(), position);
-        obj.insert(
-            "tags".to_string(),
-            Value::Array(tags.into_iter().map(Value::String).collect()),
-        );
-        obj.insert("component".to_string(), comp);
-        arr.push(Value::Object(obj));
-    }
-    Value::Array(arr)
-}
-
-/// Collect emissive-volume member snapshots. The component carries the
-/// authored range and the scripted brightness and colour (`{ min, max,
-/// brightness, color }`); the animation and its install serial stay engine
-/// state. Position is the record origin, the co-op binding point.
-fn collect_emissive_volume_handles_json(ctx: &ScriptCtx, tag: Option<&str>) -> serde_json::Value {
-    use serde_json::{Map, Value};
-    let reg = ctx.registry.borrow();
-    let mut arr: Vec<Value> = Vec::new();
-    for (id, value) in reg.query_by_component_and_tag(ComponentKind::EmissiveVolume, tag) {
-        if !is_map_placed(&reg, id) {
-            continue;
-        }
-        let ComponentValue::EmissiveVolume(volume) = value else {
-            continue;
-        };
-        let tags = reg.get_tags(id).unwrap_or(&[]).to_vec();
-        let position = match reg.get_component::<Transform>(id) {
-            Ok(t) => {
-                let mut p = Map::with_capacity(3);
-                p.insert("x".to_string(), Value::from(t.position.x as f64));
-                p.insert("y".to_string(), Value::from(t.position.y as f64));
-                p.insert("z".to_string(), Value::from(t.position.z as f64));
-                Value::Object(p)
-            }
-            Err(_) => Value::Null,
-        };
-        let mut component = Map::with_capacity(4);
-        component.insert("min".to_string(), Value::from(volume.min as f64));
-        component.insert("max".to_string(), Value::from(volume.max as f64));
-        component.insert(
-            "brightness".to_string(),
-            Value::from(volume.brightness as f64),
-        );
-        component.insert(
-            "color".to_string(),
-            Value::Array(
-                volume
-                    .color
-                    .iter()
-                    .map(|c| Value::from(*c as f64))
-                    .collect(),
-            ),
-        );
-        let mut obj = Map::with_capacity(4);
-        obj.insert("id".to_string(), Value::from(id.to_raw()));
-        obj.insert("position".to_string(), position);
-        obj.insert(
-            "tags".to_string(),
-            Value::Array(tags.into_iter().map(Value::String).collect()),
-        );
-        obj.insert("component".to_string(), Value::Object(component));
-        arr.push(Value::Object(obj));
-    }
-    Value::Array(arr)
-}
-
-/// Collect identity-only member snapshots (`id`, `position`, `tags`) for a map
-/// kind whose runtime phase stays engine-owned: kinematic movers (deterministic
-/// phase), trigger volumes (arming and activation phase), spawners (fire-time
-/// materialization) and projectile traps (host-only schedules). Position
-/// reads the entity's Transform. A spawner snapshot also carries
-/// `spawnedTags`, the tags each NPC it spawns carries.
-fn collect_identity_snapshots_json(
-    ctx: &ScriptCtx,
-    kind: ComponentKind,
-    tag: Option<&str>,
-) -> serde_json::Value {
-    use serde_json::{Map, Value};
-
-    let reg = ctx.registry.borrow();
-    let mut arr = Vec::new();
-    for (id, _) in reg.query_by_component_and_tag(kind, tag) {
-        if !is_map_placed(&reg, id) {
-            continue;
-        }
-        let tags = reg.get_tags(id).unwrap_or(&[]).to_vec();
-        let position = match reg.get_component::<Transform>(id) {
-            Ok(t) => {
-                let mut p = Map::with_capacity(3);
-                p.insert("x".to_string(), Value::from(t.position.x as f64));
-                p.insert("y".to_string(), Value::from(t.position.y as f64));
-                p.insert("z".to_string(), Value::from(t.position.z as f64));
-                Value::Object(p)
-            }
-            Err(_) => Value::Null,
-        };
-        let mut obj = Map::with_capacity(3);
-        obj.insert("id".to_string(), Value::from(id.to_raw()));
-        obj.insert("position".to_string(), position);
-        obj.insert(
-            "tags".to_string(),
-            Value::Array(tags.into_iter().map(Value::String).collect()),
-        );
-        if kind == ComponentKind::Spawner {
-            let spawned_tags = reg
-                .get_component::<SpawnerComponent>(id)
-                .map(|spawner| spawner.spawned_tags.clone())
-                .unwrap_or_default();
-            obj.insert(
-                "spawnedTags".to_string(),
-                Value::Array(spawned_tags.into_iter().map(Value::String).collect()),
-            );
-        }
-        arr.push(Value::Object(obj));
-    }
-    Value::Array(arr)
-}
-
-/// `worldQuery` returns map-placed instances only: map placement, or no
-/// descriptor provenance at all (built-in map kinds such as trigger volumes,
-/// spawners and FGD lights carry none). A light or emitter carried by a
-/// runtime-spawned NPC — or by a player pawn — never appears, so a member set
-/// is fixed at install.
-fn is_map_placed(reg: &EntityRegistry, id: EntityId) -> bool {
-    reg.get_component::<DescriptorProvenance>(id)
-        .map_or(true, |provenance| {
-            provenance.spawn_path == DescriptorSpawnPath::MapPlacement
-        })
-}
-
-/// Map members exist only once a level is installed, so the map-member query
-/// raises outside a level's data script (module evaluation or `setupLevel`) —
-/// in a mod start script, mod init, or the definition context — naming the
-/// author-facing call. The message names `getMapEntities` (the SDK spelling)
-/// and the raw `worldQuery` primitive.
-/// See: context/lib/scripting.md §12 (Entity addressing).
-fn require_level_data_context() -> Result<(), ScriptError> {
-    if postretro_scripting_core::level_data_context::in_level_data_context() {
-        return Ok(());
-    }
-    Err(ScriptError::InvalidArgument {
-        reason: "getMapEntities (worldQuery) is available only during a level data script's \
-                 module evaluation or `setupLevel`; no level's map entities exist in a mod \
-                 start script or mod init"
-            .to_string(),
-    })
-}
-
-/// Register the world-domain primitives: `worldQuery`, `worldGetGravity`, and
-/// `worldSetGravity`. All three install in both definition and data contexts;
-/// `worldQuery` itself raises outside a level data context
-/// (`require_level_data_context`).
+/// Register the world-domain primitives: the level queries and the level
+/// default gravity. All install in both definition and data contexts.
 pub(crate) fn register_world_primitives(registry: &mut PrimitiveRegistry, ctx: ScriptCtx) {
-    register_world_query(registry, ctx.clone());
+    world_query::register_world_queries(registry, ctx.clone());
     register_world_gravity(registry, ctx);
-}
-
-// Lives in world.rs because it dispatches across all component domains; per-domain helpers stay in their sibling primitive modules.
-fn register_world_query(registry: &mut PrimitiveRegistry, ctx: ScriptCtx) {
-    registry
-        .register("worldQuery", {
-            let ctx = ctx.clone();
-            move |filter: WorldQueryFilterInput| -> Result<JsonValue, ScriptError> {
-                require_level_data_context()?;
-                let filter = parse_query_filter(&filter.component, filter.tag)?;
-                match filter {
-                    QueryFilter::Light { tag } => {
-                        let mut handles = light::collect_light_handles(&ctx, tag.as_deref());
-                        {
-                            let reg = ctx.registry.borrow();
-                            handles.retain(|handle| is_map_placed(&reg, handle.id()));
-                        }
-                        Ok(JsonValue(light::handles_to_json(handles)))
-                    }
-                    QueryFilter::Transform { tag } => Ok(JsonValue(
-                        collect_transform_handles_json(&ctx, tag.as_deref()),
-                    )),
-                    QueryFilter::Emitter { tag } => Ok(JsonValue(collect_emitter_handles_json(
-                        &ctx,
-                        tag.as_deref(),
-                    ))),
-                    QueryFilter::FogVolume { tag } => Ok(JsonValue(
-                        collect_fog_volume_handles_json(&ctx, tag.as_deref()),
-                    )),
-                    QueryFilter::EmissiveVolume { tag } => Ok(JsonValue(
-                        collect_emissive_volume_handles_json(&ctx, tag.as_deref()),
-                    )),
-                    QueryFilter::KinematicMover { tag } => {
-                        Ok(JsonValue(collect_identity_snapshots_json(
-                            &ctx,
-                            ComponentKind::KinematicMover,
-                            tag.as_deref(),
-                        )))
-                    }
-                    QueryFilter::Teleporter { tag } => {
-                        Ok(JsonValue(collect_identity_snapshots_json(
-                            &ctx,
-                            ComponentKind::Teleporter,
-                            tag.as_deref(),
-                        )))
-                    }
-                    QueryFilter::GhostLink { tag } => {
-                        Ok(JsonValue(collect_identity_snapshots_json(
-                            &ctx,
-                            ComponentKind::GhostLink,
-                            tag.as_deref(),
-                        )))
-                    }
-                    QueryFilter::TriggerVolume { tag } => {
-                        Ok(JsonValue(collect_identity_snapshots_json(
-                            &ctx,
-                            ComponentKind::TriggerVolume,
-                            tag.as_deref(),
-                        )))
-                    }
-                    QueryFilter::Spawner { tag } => Ok(JsonValue(collect_identity_snapshots_json(
-                        &ctx,
-                        ComponentKind::Spawner,
-                        tag.as_deref(),
-                    ))),
-                    QueryFilter::ProjectileTrap { tag } => {
-                        Ok(JsonValue(collect_identity_snapshots_json(
-                            &ctx,
-                            ComponentKind::ProjectileTrap,
-                            tag.as_deref(),
-                        )))
-                    }
-                    QueryFilter::AttackPool { tag } => {
-                        Ok(JsonValue(collect_identity_snapshots_json(
-                            &ctx,
-                            ComponentKind::AttackPool,
-                            tag.as_deref(),
-                        )))
-                    }
-                    QueryFilter::Seam { tag } => Ok(JsonValue(collect_identity_snapshots_json(
-                        &ctx,
-                        ComponentKind::Seam,
-                        tag.as_deref(),
-                    ))),
-                    QueryFilter::AlwaysEmpty => Ok(JsonValue(serde_json::Value::Array(Vec::new()))),
-                }
-            }
-        })
-        .scope(ContextScope::Both)
-        .doc(WORLD_QUERY_DOC)
-        .param("filter", "WorldQueryFilter")
-        .finish();
 }
 
 fn register_world_gravity(registry: &mut PrimitiveRegistry, ctx: ScriptCtx) {
@@ -544,10 +97,11 @@ mod tests {
     use super::*;
     use glam::Vec3;
     use postretro_entities::components::light::{FalloffKind, LightComponent, LightKind};
+    use postretro_entities::registry::Transform;
     use postretro_entities::{
-        KinematicMoverComponent, KinematicMoverMode, NamedReaction, PrimitiveDescriptor,
-        ReactionDescriptor, SequenceStep, TriggerActivation, TriggerCommand, TriggerFireMode,
-        TriggerVolumeComponent, VolumeTriggerEventDescriptor,
+        ComponentKind, KinematicMoverComponent, KinematicMoverMode, NamedReaction,
+        PrimitiveDescriptor, ReactionDescriptor, SequenceStep, TriggerActivation, TriggerCommand,
+        TriggerFireMode, TriggerVolumeComponent, VolumeTriggerEventDescriptor,
     };
     use postretro_level_format::data_script::DataScriptSection;
     use postretro_scripting_core::level_data_context::LevelDataContext;
@@ -686,6 +240,7 @@ mod tests {
     fn expected_trigger_fanout_reactions(trigger: EntityId) -> Vec<NamedReaction> {
         let by_tag = |name: &str, primitive: &str| NamedReaction {
             name: name.to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: primitive.to_string(),
                 target: None,
@@ -697,6 +252,7 @@ mod tests {
         };
         let by_id = |name: &str, primitive: &str| NamedReaction {
             name: format!("{name}.{}", trigger.to_raw()),
+            unnamed: false,
             descriptor: ReactionDescriptor::Sequence(vec![SequenceStep {
                 id: trigger.into(),
                 primitive: primitive.to_string(),
@@ -1071,6 +627,7 @@ mod tests {
                 manifest.reactions,
                 vec![NamedReaction {
                     name: "seen".into(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Sequence(vec![SequenceStep {
                         id: plate.into(),
                         primitive: "armTrigger".into(),
@@ -1145,6 +702,7 @@ mod tests {
             vec![
                 NamedReaction {
                     name: "fixture.presser.damage".into(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                         primitive: "applyDamage".into(),
                         target: Some("@activators".into()),
@@ -1156,6 +714,7 @@ mod tests {
                 },
                 NamedReaction {
                     name: "fixture.presser.disarm".into(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                         primitive: "disarmTrigger".into(),
                         target: Some("@trigger".into()),

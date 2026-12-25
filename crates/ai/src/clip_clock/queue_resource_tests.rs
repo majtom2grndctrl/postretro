@@ -184,6 +184,7 @@ impl EquipTrigger {
         let mut data = DataRegistry::new();
         data.reactions = vec![NamedReaction {
             name: "rearm".into(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "equipNpc".into(),
                 target: None,

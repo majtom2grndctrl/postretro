@@ -73,6 +73,7 @@ fn host_restart_relevel_reinstalls_the_client_and_refires_level_load() {
         .replace_global_reactions(vec![ScopedReaction {
             reaction: NamedReaction {
                 name: "levelLoad".into(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Sequence(vec![
                     play("intro"),
                     SequenceStep {

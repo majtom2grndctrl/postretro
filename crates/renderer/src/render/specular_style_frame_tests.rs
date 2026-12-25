@@ -58,7 +58,7 @@ fn mover_geometry() -> postretro_level_loader::KinematicGeometry {
             name: "specular-style-mover".into(),
             tags: Vec::new(),
             origin: Vec3::ZERO,
-            path: String::new(),
+            nodes: Vec::new(),
             speed_mps: 1.0,
             wait_ms: 0.0,
             move_mode: 1,
@@ -87,7 +87,6 @@ fn mover_geometry() -> postretro_level_loader::KinematicGeometry {
             crush_damage_type: None,
             light_ramp: Default::default(),
         }],
-        waypoints: Vec::new(),
     }
 }
 

@@ -306,6 +306,7 @@ fn assist_ordering_o41_fire_list_store_write_is_read_by_the_next_ticks_pair_pass
                 on_player("revive", "setLifeState", json!({ "state": "alive" })),
                 NamedReaction {
                     name: "shrink".into(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                         primitive: "setState".into(),
                         target: None,

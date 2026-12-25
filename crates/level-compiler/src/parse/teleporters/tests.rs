@@ -133,17 +133,6 @@ fn teleport_parser_rejects_invalid_authoring_naming_entity() {
             .to_string();
         assert!(error.contains("entity 1 'trigger_teleport'"), "{error}");
     }
-    let duplicate = volume_map(&[
-        destination("out", "0 0 0", "0 0 0"),
-        destination("out", "1 2 3", "0 0 0"),
-    ]);
-    assert!(
-        parse_inline_map(&duplicate)
-            .err()
-            .unwrap()
-            .to_string()
-            .contains("entity 2 'teleport_destination' duplicate teleport_destination name `out`")
-    );
     for (origin, angles) in [
         ("NaN 0 0", "0 0 0"),
         ("0 0", "0 0 0"),

@@ -142,10 +142,10 @@ Organized as milestones along dependency seams. Shipped: the impact-policy subst
 
 ### Hit Effects
 
-Owner request 2026-12-21: blood flies off a body, and chips and dust fly out of a wall. Items build in order; the first two share a brief, since blood needs both. Cosmetic and local to each peer. Not yet drafted.
+Owner request 2026-12-21: blood flies off a body, and chips and dust fly out of a wall. Items build in order; the first two share a brief, since blood needs both. Cosmetic and local to each peer. Ready: `ready/E16--particle-effects/`, which builds after `in-progress/see-through-surfaces`. The rest are not yet drafted.
 
-- [ ] **Effects by what was hit** — the struck surface's material or the struck character picks the burst: blood from a body, sparks from metal, dust and chips from concrete. Today every contact throws the same built-in burst. The engine ships defaults; mods author their own. Open: how each peer learns what was hit.
-- [ ] **Cut-out sprites** — an alpha-tested sprite that writes depth, so dark blood and dust cover what is behind them. Today's sprites are additive and only brighten; sparks and glow stay additive. Cut-out sprites need no sort, so the particle pool can still reorder freely. Open: how they draw against water and see-through glass.
+- [ ] **Effects by what was hit** — the struck surface's material or the struck character picks the burst: blood from a body, sparks from metal, dust and chips from concrete. The damage type refines it, and a weapon may add or replace. Today every contact throws the same built-in burst. One named, layered effect also serves emitters, trails, statuses and scripts. The engine ships defaults; mods author their own.
+- [ ] **Cut-out sprites** — an alpha-tested sprite that writes depth, so dark blood and dust cover what is behind them. Today's sprites are additive and only brighten; sparks and glow stay additive. Cut-out sprites need no sort, so the particle pool can still reorder freely. They draw with the opaque scene, so water and glass cover them.
 - [ ] **3D chips** — small solid blocks tumble off a struck surface, with a cap sized for hordes. Chosen over height maps on sprites: a sprite always faces the camera, so parallax has almost nothing to show. Rigid-body debris belongs to Destruction (Future).
 - [ ] **Surface decals** — blood spatter and bullet marks that stay on world surfaces, picked the same way as the burst.
 
@@ -287,7 +287,7 @@ Other characters' weapon glow needs only animated model glow, so it fits any tim
 The canonical assembly with carried members and TrenchBroom group recognition have shipped. Epic hub: `context/plans/drafts/E22--kinematic-assemblies/`.
 
 - [ ] **`E22--kinematic-instancing`** — recognize instances of one template, by link id or by prefab name plus a content check (a placed prefab stands alone on its link, `E26--map-cli-authoring`), dedupe to one template + per-instance transforms, add the net-new instanced draw path (kinematic tier only). Forces the Chunk-Primitive converge-or-defer decision. Efficiency win is anticipated, not yet observed — most deferrable leg.
-- [ ] **`E22--group-scoped-names`** — a copied group works alone: names look up by group, `target_scope` keeps a switch to its own group, and `getMapGroups` lets one script loop wire every copy. Goes before the prefab phase of `E26--map-cli-authoring`. Brief: `ready/E22--group-scoped-names/`.
+- [x] **`E22--group-scoped-names`** — a copied group works alone: names look up by group, `target_scope` keeps a switch to its own group, and `getMapGroups` lets one script loop wire every copy. The map tool's use of the lookup is in the prefab phase of `E26--map-cli-authoring`. Done: `done/E22--group-scoped-names/`.
 - [ ] **`E22--runtime-addressable-assemblies`** — a command on a whole map group (toggle, target, batch), added to what `getMapGroups` returns. Gated on a concrete gameplay consumer; may land in Epic 18.
 
 **Testable outcome:** a linked-group prefab stamped N times compiles to one shared template drawn at N transforms; no `func_group`/`_tb_*` vocabulary reaches runtime.

@@ -1046,6 +1046,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn debug_panel_fonts_draw_the_text_and_symbols_it_uses() {
+        let ctx = egui::Context::default();
+        for font in [
+            egui::FontId::proportional(12.0),
+            egui::FontId::monospace(12.0),
+        ] {
+            assert!(
+                ctx.fonts_mut(|fonts| fonts.has_glyphs(&font, "Az09—·×µ¼½")),
+                "{font:?} draws the panel's text; is egui's `default_fonts` on?"
+            );
+        }
+    }
+
+    #[test]
     fn diagnostics_state_defaults_to_lighting_tab() {
         let state = DiagnosticsState::default();
 

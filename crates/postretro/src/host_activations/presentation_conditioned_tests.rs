@@ -144,6 +144,7 @@ fn conditioned_wait_spawned_light_starts_at_capture_without_another_fixed_tick()
     );
     h.install_reactions(vec![NamedReaction {
         name: "plate".into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(vec![
             SequenceStep {
                 id: SequenceTarget::Wait,
@@ -568,6 +569,7 @@ fn conditioned_install_animations_keep_zero_origin_through_first_frame_and_clien
             ),
             NamedReaction {
                 name: "already-met".into(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Progress(postretro_entities::ProgressDescriptor {
                     tag: "lit_prop".into(),
                     at: 0.0,
@@ -1082,6 +1084,7 @@ fn conditioned_trigger_audiences_player_residual_wait_and_positioned_mover_sound
     let finite = tagged(&script_ctx(&h.host), "prl");
     reactions.push(NamedReaction {
         name: "plate".into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(vec![
             SequenceStep {
                 id: SequenceTarget::Wait,

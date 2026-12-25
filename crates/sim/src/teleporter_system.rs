@@ -348,6 +348,7 @@ mod tests {
     fn presentation(name: &str, primitive: &str, args: serde_json::Value) -> NamedReaction {
         NamedReaction {
             name: name.into(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: primitive.into(),
                 target: None,
@@ -503,6 +504,7 @@ mod tests {
         };
         let used = NamedReaction {
             name: "used".into(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "disarmTeleporter".into(),
                 target: Some("@teleporter".into()),

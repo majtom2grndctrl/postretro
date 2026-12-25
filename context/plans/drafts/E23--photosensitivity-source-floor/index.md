@@ -46,6 +46,8 @@ A gap U1 leaves open by decision. U1 ships a photosensitivity floor only on the 
   - colour strobes of equal luminance;
   - a light that follows a glow is judged against the greatest strength that glow declares, so a swing small beside that peak counts for nothing on the light. The body's own clamp stops most of them. Deferred here on purpose (owner, 2026-12-24): ordinary animated lights are not limited at all, so one rule should cover both.
 
+- **Particle effects** (drafted; `drafts/E16--particle-effects`): layer glow, colour over life, and bursts thrown by scripts or policies ship unclamped (owner, 2026-12-25). They join the shared budget above, so no clamp is built there first.
+
 ## Questions for the session
 
 - **Combined sources.** Two sources can each be within limits and strobe together (a light and a UI panel in phase). Is a per-source floor enough, or does a shared CPU budget across primitives earn its cost?

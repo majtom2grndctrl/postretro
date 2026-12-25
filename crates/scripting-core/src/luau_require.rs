@@ -433,6 +433,7 @@ mod tests {
                 "glow",
                 "runtime",
                 "getMapEntities",
+                "getMapGroups",
                 "getGravity",
                 "setGravity",
                 "getGameState",

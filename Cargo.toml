@@ -37,11 +37,12 @@ resolver = "2"
 [workspace.package]
 version = "0.4.0"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.101"
 license = "PolyForm-Noncommercial-1.0.0"
 
 [workspace.dependencies]
-# Windowing and GPU
+# Windowing and GPU. winit stays on 0.30 while 0.31 is beta; wgpu stays on 30
+# while glyphon and egui-wgpu require it.
 winit = "0.30"
 wgpu = "30"
 pollster = "1"
@@ -58,7 +59,7 @@ etagere = "0.3"
 
 # Math. `bytemuck` lets glam's `Vec3`/`Mat4` derive `Pod`/`Zeroable`, so the
 # CPU-side per-model `Aabb` is the plain bound type carried by skinned meshes
-# without a parallel array-of-`f32` mirror.
+# without a parallel array-of-`f32` mirror. Held on 0.33 while parry3d needs it.
 glam = { version = "0.33", features = ["serde", "bytemuck"] }
 # Pure-Rust transcendentals (the musl port): the same bits on every OS, where
 # the platform libm rounds some sin/cos/pow results differently per OS. Bake
@@ -69,12 +70,17 @@ libm = "0.2"
 # Flexbox/grid layout solver for the UI descriptor tree. Pure CPU — no wgpu
 # dependency, so the wgpu version-pinning rationale (see `glyphon` above) does
 # not apply. Drives device-pixel layout of the retained UI widget tree.
-taffy = "0.14"
+taffy = "0.17"
 
 # CPU text shaping/measurement used by the extracted UI crate. Pinned to the
 # version glyphon depends on so the renderer text seam can share the same
-# FontSystem type identity.
-cosmic-text = "0.19"
+# FontSystem type identity. `shape-run-cache` lets layout and drawing reuse each
+# other's shaped words; the UI crate's `FontSystem` cleans the cache up, since
+# cosmic-text never does (context/lib/ui.md §5).
+cosmic-text = { version = "0.19", features = ["shape-run-cache"] }
+# Which characters can run right to left, read from the tables cosmic-text
+# reorders text by. Already in the tree through it.
+unicode-bidi = "0.3"
 
 # Collision (world-space trimesh queries). glam-native via glamx, so it needs
 # the workspace glam (^0.33.7); parry's shape, pose, and hit types stay inside
@@ -88,7 +94,8 @@ bytemuck = { version = "1", features = ["derive"] }
 shambler = "0.2"
 
 # Exact rational geometry (map tool's geometry verbs): plane coefficients and
-# vertex determinants pass 2^120, past any fixed-width integer.
+# vertex determinants pass 2^120, past any fixed-width integer. num-bigint
+# stays on 0.4 while num-rational requires it.
 num-bigint = "0.4"
 num-integer = "0.1"
 num-rational = { version = "0.4", default-features = false, features = ["std", "num-bigint"] }
@@ -103,7 +110,9 @@ num-traits = "0.2"
 # these makes a corresponding asset fail to decode. kira 0.12 has no `mock`
 # feature — its mock backend is always compiled — so test-only usage is kept out
 # of non-test code via `#[cfg(test)]` rather than a feature flag.
-kira = { version = "0.12", default-features = false, features = [
+# Held below 0.12.6, which moves to glam 0.34 and would put a second glam in
+# the tree. Lift when parry3d moves to glam 0.34.
+kira = { version = ">=0.12.5, <0.12.6", default-features = false, features = [
     "cpal",
     "ogg",
     "vorbis",
@@ -145,6 +154,7 @@ rayon = "1"
 # Inline small-collection storage that spills to the heap: per-pawn teleport
 # arrival latches clone with the movement component every tick, and almost
 # always hold zero to a few entries, but their count is uncapped by contract.
+# Stays on 1 while the rest of the tree does.
 smallvec = "1"
 
 # Image loading
@@ -190,20 +200,20 @@ getrandom = "0.4"
 mundy = { version = "0.2.3", default-features = false, features = ["reduced-motion", "contrast", "callback", "async-io", "log"] }
 # Windows text scale (`UISettings::TextScaleFactor`). Already in the lock through
 # wgpu-hal, cpal and gilrs-core; declared directly (Windows-only) for the
-# OS-preference seam.
+# OS-preference seam. Stays on 0.62 with them and mundy.
 windows = { version = "0.62", features = ["UI_ViewManagement"] }
 
 # Scripting runtimes (embedded). Default features; `parallel` OFF — scripting
 # is single-threaded, `Runtime: Send` is not required. See
 # context/plans/in-progress/scripting-foundation/plan-1-runtime-foundation.md §Sub-plan 2.
-rquickjs = { version = "0.14", default-features = true }
+rquickjs = { version = "0.15", default-features = true }
 # `luau` auto-enables vendored mode; do NOT list `vendored` redundantly.
 mlua = { version = "0.12", features = ["luau", "serde"] }
 
 # Filesystem watcher (dev-mode hot reload). See
 # context/plans/in-progress/scripting-foundation/plan-1-runtime-foundation.md §Sub-plan 7.
-notify = "8"
-notify-debouncer-full = "0.7"
+notify = "9"
+notify-debouncer-full = "0.8"
 
 # Logging
 log = "0.4"

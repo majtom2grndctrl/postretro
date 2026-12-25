@@ -1,7 +1,8 @@
 // What draws a requested weight and style, measured by the files the shaped
-// glyphs come from. The host fonts here are always fixtures: a machine's own
-// cannot change a result, and none of the substitution tests runs without a
-// host face the text stack would otherwise prefer.
+// glyphs come from, and which texts share shaped words. The host fonts here are
+// always fixtures: a machine's own cannot change a result, and none of the
+// substitution tests runs without a host face the text stack would otherwise
+// prefer.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -107,7 +108,12 @@ struct Shaped {
 fn shape(fonts: &mut FontSystem, face: FaceRequest<'_>, content: &str) -> Shaped {
     let mut buffer = TextBuffer::new(fonts.cosmic_mut(), Metrics::new(32.0, 40.0));
     buffer.set_size(None, None);
-    buffer.set_text(content, &fonts.attrs(face), Shaping::Advanced, None);
+    buffer.set_text(
+        content,
+        &fonts.attrs(face, content),
+        Shaping::Advanced,
+        None,
+    );
     buffer.shape_until_scroll(fonts.cosmic_mut(), false);
     let run = buffer.layout_runs().next().expect("one line");
     let db = fonts.cosmic.db();
@@ -585,4 +591,79 @@ fn embedded_font_system_holds_only_engine_faces_and_logs_nothing() {
     assert!(fonts.family_is_registered(UI_MONO_FONT_FAMILY));
     assert_eq!(fonts.cosmic.db().faces().count(), 2, "no host faces");
     assert_eq!(fonts.cosmic.locale(), "en-US");
+}
+
+/// Each glyph `content` draws, in visual order: its id, where its character
+/// starts in the text, and its left edge.
+fn glyphs(fonts: &mut FontSystem, content: &str) -> Vec<(u16, usize, f32)> {
+    let mut buffer = TextBuffer::new(fonts.cosmic_mut(), Metrics::new(32.0, 40.0));
+    buffer.set_size(None, None);
+    let face = FaceRequest::regular(UI_FONT_FAMILY);
+    let attrs = fonts.attrs(face, content);
+    buffer.set_text(content, &attrs, Shaping::Advanced, None);
+    buffer.shape_until_scroll(fonts.cosmic_mut(), false);
+    let run = buffer.layout_runs().next().expect("one line");
+    run.glyphs
+        .iter()
+        .map(|glyph| (glyph.glyph_id, glyph.start, glyph.x))
+        .collect()
+}
+
+/// cosmic-text caches a shaped word without its direction, so a symbol shaped in
+/// one direction could draw in the other.
+#[test]
+fn a_symbol_two_texts_run_in_opposite_directions_draws_as_it_does_alone_whichever_shapes_first() {
+    for (left_to_right, right_to_left) in [
+        ("a >> b", "אב >> גד"),
+        // Both hold Hebrew, and each runs `>>` the way it starts.
+        ("go >> אב", "אב >> go"),
+        ("a >> b", "\u{202e}a >> b"),
+        // Arabic digits alone turn what stands between them.
+        ("a >> b", "٣ >> ٤"),
+        ("a >> b", "ب >> ت"),
+        // An embedding and an isolate, with nothing else to turn the symbol.
+        ("a >> b", "\u{202b}>>\u{202c}"),
+        ("a >> b", "\u{2067}>>\u{2069}"),
+    ] {
+        let pair = [left_to_right, right_to_left];
+        let alone = pair.map(|content| glyphs(&mut build_embedded_font_system(), content));
+        let symbols = [0, 1].map(|text: usize| {
+            let symbol = pair[text].find(">>").expect("a symbol");
+            let mut ids = alone[text].clone();
+            ids.retain(|(_, start, _)| (symbol..symbol + 2).contains(start));
+            ids.into_iter().map(|(id, _, _)| id).collect::<Vec<_>>()
+        });
+        assert_ne!(symbols[0], symbols[1], "{pair:?} draw `>>` alike");
+
+        for order in [[0, 1], [1, 0]] {
+            let mut fonts = build_embedded_font_system();
+            for text in order {
+                let drawn = glyphs(&mut fonts, pair[text]);
+                let what = format!("{:?} in {order:?}", pair[text]);
+                let placed = |glyphs: &[(u16, usize, f32)]| -> Vec<(u16, usize)> {
+                    glyphs.iter().map(|&(id, start, _)| (id, start)).collect()
+                };
+                assert_eq!(placed(&drawn), placed(&alone[text]), "{what}");
+                for (drawn, alone) in drawn.iter().zip(&alone[text]) {
+                    assert!((drawn.2 - alone.2).abs() < 0.01, "{what}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_word_shaped_in_one_ordinary_text_is_reused_in_every_other() {
+    let mut fonts = build_embedded_font_system();
+    glyphs(&mut fonts, "HP >> 100");
+    let face = FaceRequest::regular(UI_FONT_FAMILY);
+    for (other, reuses) in [("a >> b", true), ("é >> ß", true), ("אב >> גד", false)] {
+        let key = cosmic_text::ShapeRunKey {
+            text: ">>".into(),
+            default_attrs: cosmic_text::AttrsOwned::new(&fonts.attrs(face, other)),
+            attrs_spans: Vec::new(),
+        };
+        let cached = fonts.cosmic.shape_run_cache.get(&key).is_some();
+        assert_eq!(cached, reuses, "{other}");
+    }
 }

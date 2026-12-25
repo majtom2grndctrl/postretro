@@ -2,7 +2,7 @@
 
 Brief · resumable · Epic 22 · reads: `context/lib/scripting.md` §2 (Reaction composition), §12 (Entity addressing) · `context/lib/build_pipeline.md` §Source-format neutrality, §Edit verbs, §Custom FGD, §Map groups, §PRL section IDs, §Navigation bake · `context/lib/entity_model.md` §Components · `context/lib/networking.md` §Level identity · `context/plans/done/E22--group-recognition/`, `context/plans/done/E22--assembly-carried-members/` · research: `research.md` · read at dc8f0319
 
-**Sequence:** before phase 4 (prefabs) of `E26--map-cli-authoring`, which waits for it (owner, 2026-12-24). The map tool step here goes best after its phases 1 to 3 land (Path, Order); the rest has no order against them.
+**Sequence:** before phase 4 (prefabs) of `E26--map-cli-authoring`, which waits for it (owner, 2026-12-24). The map tool's side of this moved to the start of that phase (owner, 2026-12-25).
 
 ## Problem
 The owner wants prefabs that hold working parts: a door with its switch, or a button that lights a lamp (2026-12-24). Today a copy of such a group is wired to the original, because the map and its scripts say what refers to what with names and tags that the whole map shares. A repeated waypoint or teleporter name fails the build. A light comes loose once two movers share a name. A `target_tag` opens every copy's door. A script can hold one exact pressure plate, but nothing tells it which launchers belong with that plate. When this is done, a mapper or an agent copies a group any number of times with no key changed, and each copy works on its own; one script loop wires every copy, those added later included.
@@ -42,9 +42,9 @@ The owner wants prefabs that hold working parts: a door with its switch, or a bu
 - **The level file records the group tree, each group's name, and the group of each entity a script can ask for, with no link id or editor id** (owner, 2026-12-24). Every target of a scoped tag is one of those. `build_pipeline.md` §Source-format neutrality has groups "flattened into the world or dropped"; here they become the engine's own assembly, which Epic 22 set out to add. An assembly is an index on entities, never an entity itself. This overturns "assemblies are compile-time only" (`done/E22--group-recognition`) and the hub's "compile-time unit": scripts and scoped tags both need the tree once the level is loaded.
 - **The compiler settles names; a scoped tag is matched at run time inside its group.** A tag stays late bound, scoped or not, as today.
 - **Each mover carries its own ordered nodes**, and the map-wide waypoint table goes. Older versions of the mover and trigger sections leave the decoder, and maps are recompiled.
-- **The map tool judges references by the same rule.** Renaming a waypoint in one of two door copies refuses, where today it passes and breaks that copy; `--with-refs` rewrites only references that reached the renamed entity. `clone` stops warning that a copied name reaches every copy where it no longer does.
 
 **Not doing**
+- The map tool judging references by this rule: phase 4 of `E26--map-cli-authoring` owns it, with its Acceptance rows (owner, 2026-12-25). Copies that work alone and a script API that can address them stand without the tool. Until it lands, a rename in `postretro map` can still break one of two copies, and the build then warns or fails.
 - Narrowing a reaction that names a tag itself, or a mod-wide `defineTriggerEvent`. Both are tag rules by design; a script that wants one copy uses members.
 - A door's `open_event` and its siblings reaching one copy. They fire a name, and a mover has no `on`. Follow-up in `research.md`.
 - A `command` that drives a light with no script. Until that follow-up (`research.md`), a prefab that lights a lamp works only in a level whose script holds the loop.
@@ -152,8 +152,6 @@ export function setupLevel() {
 - [ ] The mover, trigger and assembly sections round-trip. A map with no groups writes no assembly section and loads. Each malformed case in Wire format is refused, and so is an older version of the mover or trigger section.
 - [ ] No link id, editor id or prefab version reaches the compiled level, and a script's `tags` hold only what the map authored.
 - [ ] Moving or renaming one node of one copy changes the level content digest.
-- [ ] With two plain copies of the door, renaming `open` in one refuses and names that copy's reference; with `--with-refs` it rewrites that reference and leaves the other copy alone. Removing it refuses.
-- [ ] `clone` of the door group gives no warning about its names. `clone` of a loose waypoint a path uses warns that the build will find two.
 
 ### Manual
 - [ ] Owner, TrenchBroom: duplicate the door group, make a linked duplicate, edit the linked one, save, build and play. Each switch opens its own door, and each lamp rides it.
@@ -162,7 +160,7 @@ export function setupLevel() {
 ## Path
 - **Resolve during parse**, once every entity is read: `resolve_kinematic_movers`, `resolve_carried_light_links`, `TeleporterParser::destinations`, `GhostLinkParser::finish` and the seams' `finish`. `MarkerTreeLink` holds the parent id each marker states, and is dropped after `assign_assembly_addresses`. `AssemblyMembers` holds triggers, movers and map entities, but not waypoints, destinations, fog or glow volumes, nor the light index the packed file uses.
 - **Shape:** one pure function over a small group tree and a list of named members, which the map tool feeds from its own view. Rival: mint a unique name per copy in the parser and leave every later stage alone. It is smaller, but the minted name reaches `goToPathNode` and diagnostics.
-- **Order:** names, then the assembly section with `target_scope`, then `getMapGroups` with the build's side of it, then the map tool. Each lands working. `E26--map-cli-authoring` phase 4 uses only the first two. The map tool step is best left until that plan's phases 1 to 3 are on `main`: their branch rewrites `verbs/edit/refs.rs` and the clone verbs, and adds `carried_lights.rs`, which finds a light's mover by today's map-wide rule with a parity test against the compiler. Whichever of the two lands second moves that file and its test to this lookup.
+- **Order:** names, then the assembly section with `target_scope`, then `getMapGroups` with the build's side of it. Each lands working. `E26--map-cli-authoring` phase 4 uses only the first two. Its phases 1 to 3 add `carried_lights.rs`, which finds a light's mover by the map-wide rule with a parity test against the compiler; whichever of the two lands second moves that file and its test to this lookup.
 - **First slice:** two copies of a mover with two waypoints, from map text to two moving doors. It crosses the parser, both name walkers in the compiler, the section, the loader and mover spawn.
 - **At run time** an entity needs its assembly from install on, machine-local and never replicated, as `MapOrdinal` is set today. `apply_direct_trigger_command` and `warn_unaccepted_trigger_commands` add the assembly test to their tag query.
 - **At build time** `LightTable` carries lights and other members to `query_world_json`, which mirrors `worldQuery`. Both filter by tag today and take the assembly test together, and the table gains the groups. The lights-only table version goes with this change.

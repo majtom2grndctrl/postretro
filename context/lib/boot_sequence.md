@@ -199,7 +199,7 @@ A level installs in one main-thread commit frame: the redraw after its settle is
 | 6 | Light bridge: one light entity per map-authored light |
 | 7 | Collision world committed from static geometry (built in prep, separate from BSP; a rejected mesh — a defensive route, see `entity_model.md` §7 — fails the load before commit). It exists before the first tick, on the renderer-less path too |
 | 8 | Fog bridge: fog-volume entities; the fog target at the level's pixel scale and its cell masks were built into the set |
-| 9 | Built-in classname dispatch (player spawns partitioned out; remainder dispatched, handled set stashed) |
+| 9 | Built-in classname dispatch (player spawns partitioned out; remainder dispatched, handled set stashed). Then map groups: each entity a script can ask for learns its group (`build_pipeline.md` §Map groups). They come last because stage 10's script asks them for members |
 | 10 | Data script run → compose active reactions/crossings from matching mod-global definitions plus level-local definitions; rebuild reaction subscribers, then `TriggerBindingTable::build` from the final active reactions |
 | 11 | Data-archetype sweep (match map placements against registered entity types not already handled), then the player spawn |
 | 12 | Mesh model sweep: install each prepared model's clip entry and hit zones (a model the prediction missed loads synchronously, counted; one it over-predicted leaves the set, counted, creating nothing), then resolve every animated mesh entity's clip indices (see mesh-sweep note below) |

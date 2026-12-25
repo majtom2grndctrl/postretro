@@ -22,6 +22,10 @@ is written up under *Direction* and *Open questions* rather than settled. Run
 `/validate-plan sprite-png-retirement` before detail review — the discovery-model
 choice is a direction call, not a detail.
 
+`ready/E16--particle-effects` settles it for sprite collections: the build bakes
+every collection folder in the mod and engine texture roots. Sprites named as a
+single `.png` file stay open.
+
 ## Scope
 
 ### In scope

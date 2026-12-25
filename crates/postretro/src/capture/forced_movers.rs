@@ -123,7 +123,7 @@ impl ForcedCaptureMovers {
 #[cfg(test)]
 mod tests {
     use glam::Vec3;
-    use postretro_level_loader::{KinematicGeometry, LoadedKinematicWaypoint, MoverLightRamp};
+    use postretro_level_loader::{KinematicGeometry, LoadedPathNode, MoverLightRamp};
 
     use super::*;
     use crate::runtime_movers::tests::{mover, single_cell_world};
@@ -146,22 +146,19 @@ mod tests {
             let mut loaded = mover(0);
             loaded.mover_id = id;
             loaded.name = name.to_string();
-            loaded.path = format!("{name}0");
             loaded.origin = Vec3::ZERO;
             loaded.light_ramp = ramp;
-            geometry.movers.push(loaded);
-            geometry.waypoints.extend([
-                LoadedKinematicWaypoint {
+            loaded.nodes = vec![
+                LoadedPathNode {
                     name: format!("{name}0"),
-                    next: format!("{name}1"),
                     origin: Vec3::ZERO,
                 },
-                LoadedKinematicWaypoint {
+                LoadedPathNode {
                     name: format!("{name}1"),
-                    next: String::new(),
                     origin: Vec3::new(2.0, 0.0, 0.0),
                 },
-            ]);
+            ];
+            geometry.movers.push(loaded);
         }
         single_cell_world(geometry)
     }

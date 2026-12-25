@@ -1080,7 +1080,7 @@ pub struct MapFogVolume {
     /// producer), the shader uses the legacy radial sphere/capsule fade.
     ///
     /// Kept as a typed `bool` rather than `shape_mode: f32` so the conversion
-    /// to a float discriminant happens exactly once, in `pack.rs::encode_fog_volumes`,
+    /// to a float discriminant happens exactly once, in `pack::encode_fog_volumes`,
     /// rather than in every resolver that produces a `MapFogVolume`.
     pub is_ellipsoid: bool,
 }

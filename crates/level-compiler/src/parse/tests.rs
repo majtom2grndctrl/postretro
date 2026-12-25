@@ -4100,7 +4100,7 @@ fn resolve_fog_ellipsoid_rejects_zero_extent_brush() {
 #[test]
 fn resolve_fog_ellipsoid_inv_half_ext_matches_aabb_half_extents() {
     // The acceptance criterion is `inv_half_ext[i] = 1 / ((max[i] - min[i]) * 0.5)`.
-    // The resolver produces `min`/`max`; pack.rs derives `inv_half_ext` from
+    // The resolver produces `min`/`max`; `pack` derives `inv_half_ext` from
     // those. Compose both stages so this test locks the contract end-to-end.
     //
     // Quake brush spans (-64..64, -64..64, -32..32). After `quake_to_engine`
@@ -4150,7 +4150,7 @@ fn resolve_fog_ellipsoid_inv_half_ext_matches_aabb_half_extents() {
         );
     }
 
-    // Compose with pack.rs to confirm `inv_half_ext` lands at
+    // Compose with `pack` to confirm `inv_half_ext` lands at
     // `1 / ((max - min) * 0.5)`. This locks the end-to-end contract that
     // the ellipsoid shader path depends on.
     let section = crate::pack::encode_fog_volumes(std::slice::from_ref(&v), 1);

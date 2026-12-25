@@ -50,8 +50,8 @@ pub(super) struct ResizeState {
     pub(super) asked: PerPool<Option<PoolResize>>,
     /// The caller lets no planned resize begin.
     pub(super) refused: bool,
-    /// Layers of each pool's first generation: the level's full bound.
-    pub(super) full: PerPool<u32>,
+    /// Layers of each pool's first generation.
+    pub(super) first: PerPool<u32>,
     pub(super) misfit: PerPool<Option<Misfit>>,
     /// The shrink begun and not yet swapped. One a level.
     pub(super) shrink: Option<Box<Shrink>>,
@@ -68,9 +68,9 @@ pub(super) struct ResizeState {
 }
 
 impl ResizeState {
-    pub(super) fn new(full: PerPool<u32>) -> Self {
+    pub(super) fn new(first: PerPool<u32>) -> Self {
         Self {
-            full,
+            first,
             ..Self::default()
         }
     }
@@ -130,10 +130,10 @@ impl LightmapPoolModel {
         self.resize.refused = !permitted;
     }
 
-    /// Layers of `kind`'s first generation, the level's full bound: what a
-    /// regrow after a shrink asks for.
-    pub fn full_layers(&self, kind: PoolKind) -> u32 {
-        self.resize.full[kind]
+    /// Layers of `kind`'s first generation. Not what a regrow asks for: a
+    /// level loaded beside another first takes less than its whole map's.
+    pub fn first_layers(&self, kind: PoolKind) -> u32 {
+        self.resize.first[kind]
     }
 
     /// The end of an unheld drain's pairs: the first ask that may begin
@@ -184,6 +184,14 @@ impl LightmapPoolModel {
         if let Some(ask) = self.resize.asked[kind].take() {
             self.journal.push(JournalOp::CloseAsk { kind, ask });
         }
+    }
+
+    /// `kind`'s regrown generation landed: its ask is done, unless another took
+    /// its place. Not part of any drain: an abort keeps it.
+    pub(super) fn end_landed_regrow(&mut self, kind: PoolKind) {
+        let layers = self.pools[kind].layers;
+        self.resize.asked[kind]
+            .take_if(|ask| matches!(ask, PoolResize::Regrow(_)) && ask.met_by(layers));
     }
 
     /// Undo of [`JournalOp::CloseAsk`].

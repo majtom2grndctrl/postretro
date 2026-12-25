@@ -1,59 +1,120 @@
-// A lightmap pool's next generation, through the renderer's shared growth lane (`render/growth_lane.rs`): its textures created on the upload thread's in-play lane, the layers no slice copies zeroed a bounded count a job, held there until its swap, and dropped off the frame thread whenever it leaves.
+// A lightmap pool's next generation, larger or smaller, through the renderer's shared growth lane (`render/growth_lane.rs`): its textures, and a shrink's second block table, created on the upload thread's in-play lane, the layers no slice copies whole zeroed a bounded count a job, held there until its swap, and dropped off the frame thread whenever it leaves.
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool)
+
+use std::sync::Arc;
 
 use postretro_level_loader::{DrainBounds, LightmapLeft};
 use postretro_memory::Claim;
 use postretro_render_cpu::lightmap_pool::{
-    GrowthSlice, LightmapPoolModel, PerPool, PoolGrowth, PoolKind,
+    GrowthSlice, LightmapPoolModel, PerPool, PoolGrowth, PoolKind, PoolShrink,
 };
 use postretro_render_cpu::streaming_gpu_limits::streaming_gpu_limits;
 
 use super::super::pool::PoolFormat;
+use super::block_table;
 use super::counters::LightmapStreamCounters;
-use super::textures::PoolTextures;
+use super::textures::{Generation, PoolTextures};
 #[cfg(test)]
 pub(super) use crate::render::growth_lane::GROWTH_RETRIES;
 use crate::render::growth_lane::{self, Advance, GrowthSpec, Received};
 use crate::render::queue_writes::QueueWrites;
-use crate::render::{GpuDevice, UploadError, UploadSubmitter};
+use crate::render::{GpuBuffer, GpuDevice, UploadError, UploadSubmitter};
 
 #[cfg(test)]
 pub(super) use super::growth_ledger::{CreationHold, GenerationEvent, GrowthLedger};
 
-/// What a lightmap pool's growth creates: the pool's textures at the grown
-/// layer count, the grown layers and the spare zeroed.
+/// A pool's change of size, as the model asked for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SizeChange {
+    Grow(PoolGrowth),
+    Shrink(PoolShrink),
+}
+
+impl SizeChange {
+    pub(super) fn old_layers(self) -> u32 {
+        match self {
+            Self::Grow(growth) => growth.from_layers,
+            Self::Shrink(shrink) => shrink.from_layers,
+        }
+    }
+
+    pub(super) fn new_layers(self) -> u32 {
+        match self {
+            Self::Grow(growth) => growth.to_layers,
+            Self::Shrink(shrink) => shrink.to_layers,
+        }
+    }
+
+    /// The new generation's layers the upload thread zeroes run from here
+    /// through the spare. Slices copy a growth's live layers whole; a shrink's
+    /// blocks cover parts of layers.
+    fn first_zeroed(self) -> u32 {
+        match self {
+            Self::Grow(growth) => growth.from_layers,
+            Self::Shrink(_) => 0,
+        }
+    }
+
+    /// Whether this is what `model` has open in `kind`'s pool.
+    fn is_open_in(self, model: &LightmapPoolModel, kind: PoolKind) -> bool {
+        match self {
+            Self::Grow(growth) => model.growing(kind) == Some(growth),
+            Self::Shrink(shrink) => model.shrinking(kind) == Some(shrink),
+        }
+    }
+}
+
+/// What a request for a pool's next generation creates.
+pub(super) struct NextSize {
+    pub(super) change: SizeChange,
+    pub(super) format: PoolFormat,
+    /// A shrink's second table as it starts, no entry resident.
+    pub(super) blank_table: Option<Arc<[u8]>>,
+}
+
+/// What a lightmap pool's size change creates: the pool's textures at the new
+/// layer count, every layer no slice copies whole zeroed, and a shrink's second
+/// block table.
 pub(super) struct LightmapGrowth {
     kind: PoolKind,
-    growth: PoolGrowth,
-    format: PoolFormat,
+    next: NextSize,
     #[cfg(test)]
-    ledger: std::sync::Arc<std::sync::Mutex<GrowthLedger>>,
+    ledger: Arc<std::sync::Mutex<GrowthLedger>>,
 }
 
 impl GrowthSpec for LightmapGrowth {
-    type Generation = PoolTextures;
+    type Generation = Generation;
     type Zeroing = PoolTextures;
 
     fn describe(&self) -> String {
         format!("the {} pool's", self.kind.name())
     }
 
-    fn create(&self, device: &GpuDevice) -> Result<PoolTextures, UploadError> {
-        Ok(PoolTextures::new(
-            device,
-            self.kind,
-            self.format,
-            self.growth.to_layers + 1,
-        ))
+    fn create(&self, device: &GpuDevice) -> Result<Generation, UploadError> {
+        let next = &self.next;
+        Ok(Generation {
+            textures: PoolTextures::new(
+                device,
+                self.kind,
+                next.format,
+                next.change.new_layers() + 1,
+            ),
+            table: next
+                .blank_table
+                .as_ref()
+                .map(|bytes| block_table(device, bytes)),
+        })
     }
 
-    fn zeroing(&self, textures: &PoolTextures) -> PoolTextures {
-        textures.clone()
+    fn zeroing(&self, generation: &Generation) -> PoolTextures {
+        generation.textures.clone()
     }
 
-    /// Layers no slice copies: the grown ones and the spare.
+    /// Layers no slice copies whole: a growth's grown ones, all of a
+    /// shrink's, and the spare.
     fn units(&self, _: &PoolTextures) -> usize {
-        (self.growth.to_layers + 1 - self.growth.from_layers) as usize
+        let change = self.next.change;
+        (change.new_layers() + 1 - change.first_zeroed()) as usize
     }
 
     /// At most [`growth_layers_per_drain`](postretro_render_cpu::streaming_gpu_limits::StreamingGpuLimits::growth_layers_per_drain)
@@ -61,12 +122,13 @@ impl GrowthSpec for LightmapGrowth {
     fn zero(&self, textures: &PoolTextures, first: usize, writes: &dyn QueueWrites) -> usize {
         let left = self.units(textures) - first;
         let count = (streaming_gpu_limits().growth_layers_per_drain as usize).min(left);
-        textures.zero_layers(self.growth.from_layers + first as u32, count as u32, writes);
+        let first = self.next.change.first_zeroed() + first as u32;
+        textures.zero_layers(first, count as u32, writes);
         count
     }
 
     #[cfg(test)]
-    fn created(&self, _id: u64, _textures: &PoolTextures) {
+    fn created(&self, _id: u64, _generation: &Generation) {
         self.ledger.lock().unwrap().created(self.kind);
     }
 
@@ -75,8 +137,8 @@ impl GrowthSpec for LightmapGrowth {
         self.ledger.lock().unwrap().zeroed(
             id,
             self.kind,
-            self.growth,
-            self.growth.from_layers + first as u32,
+            self.next.change,
+            self.next.change.first_zeroed() + first as u32,
             count as u32,
         );
     }
@@ -90,14 +152,14 @@ impl GrowthSpec for LightmapGrowth {
 /// Both pools' generations on their way: the shared lane keyed by pool.
 pub(super) struct GrowthLane {
     lane: growth_lane::GrowthLane<PoolKind, LightmapGrowth>,
-    /// Each pool's growth in flight, as the model asked it.
-    growths: PerPool<Option<PoolGrowth>>,
+    /// Each pool's size change in flight, as the model asked it.
+    changes: PerPool<Option<SizeChange>>,
     /// Layers the drain's jobs zero, and those it may ask for still: a load
     /// beside the running level gets what that level's drain left.
     asked: PerPool<u32>,
     left: PerPool<u32>,
     #[cfg(test)]
-    pub(super) ledger: std::sync::Arc<std::sync::Mutex<GrowthLedger>>,
+    pub(super) ledger: Arc<std::sync::Mutex<GrowthLedger>>,
 }
 
 impl std::ops::Deref for GrowthLane {
@@ -117,7 +179,7 @@ impl GrowthLane {
     pub(super) fn new() -> Self {
         Self {
             lane: growth_lane::GrowthLane::new("Streamed lightmap"),
-            growths: PerPool::default(),
+            changes: PerPool::default(),
             asked: PerPool::default(),
             left: PerPool::default(),
             #[cfg(test)]
@@ -141,19 +203,17 @@ impl GrowthLane {
     pub(super) fn request(
         &mut self,
         kind: PoolKind,
-        growth: PoolGrowth,
-        format: PoolFormat,
+        next: NextSize,
         claim: Claim,
         device: &GpuDevice,
         queue: &wgpu::Queue,
     ) {
-        self.growths[kind] = Some(growth);
+        self.changes[kind] = Some(next.change);
         let spec = LightmapGrowth {
             kind,
-            growth,
-            format,
+            next,
             #[cfg(test)]
-            ledger: std::sync::Arc::clone(&self.ledger),
+            ledger: Arc::clone(&self.ledger),
         };
         self.lane.request(kind, spec, claim, device, queue);
         self.advance(kind);
@@ -163,13 +223,14 @@ impl GrowthLane {
     /// generation the model once it is whole, and queue its next job. A
     /// growth whose jobs failed past their retries is given up instead. A
     /// job zeroes a whole slice of layers, so one goes only where `bounds`
-    /// leave a slice. Never waits.
+    /// leave a slice. Never waits. Returns the pools whose planned resize was
+    /// given up.
     pub(super) fn poll(
         &mut self,
         model: &mut LightmapPoolModel,
         counters: &mut LightmapStreamCounters,
         bounds: DrainBounds<LightmapLeft>,
-    ) {
+    ) -> PerPool<bool> {
         self.asked = PerPool::default();
         self.left = match bounds {
             DrainBounds::Left(left) => left.growth_layers,
@@ -177,31 +238,39 @@ impl GrowthLane {
         };
         let received = self.lane.receive_all();
         self.count(received, counters);
+        let mut given_up = PerPool::both(false);
         for kind in PoolKind::ALL {
-            let Some(growth) = self.growths[kind] else {
+            let Some(change) = self.changes[kind] else {
                 continue;
             };
-            debug_assert_eq!(model.growing(kind), Some(growth));
+            debug_assert!(change.is_open_in(model, kind));
             match self.advance(kind) {
                 Advance::Abandoned {
                     failures,
                     first: true,
                 } => {
+                    // Read first: the give-up ends the growth's plan.
+                    let planned = matches!(change, SizeChange::Shrink(_)) || model.regrows(kind);
+                    given_up[kind] = planned;
                     model.abandon_generation(kind);
+                    let (what, waiting) = match planned {
+                        true => ("planned resize", ""),
+                        false => ("growth", ", and its waiting blocks stay missing,"),
+                    };
                     log::warn!(
-                        "[Renderer] Streamed lightmap: the {} pool's growth from {} to {} layers \
+                        "[Renderer] Streamed lightmap: the {} pool's {what} from {} to {} layers \
                          is abandoned after {failures} failed jobs; the pool stays at its live \
-                         layers, and its waiting blocks stay missing, until fewer blocks are \
-                         wanted",
+                         layers{waiting} until fewer blocks are wanted",
                         kind.name(),
-                        growth.from_layers,
-                        growth.to_layers,
+                        change.old_layers(),
+                        change.new_layers(),
                     );
                 }
                 Advance::Whole { first: true } => model.generation_arrived(kind),
                 _ => {}
             }
         }
+        given_up
     }
 
     /// [`growth_lane::GrowthLane::advance`] within the layers left, counting
@@ -236,8 +305,8 @@ impl GrowthLane {
         for received in received {
             let (kind, zeroed) = match received {
                 Received::Created(kind, zeroed) => {
-                    if let Some(textures) = self.lane.generation(kind) {
-                        counters.growing_pool_bytes[kind] = textures.bytes();
+                    if let Some(next) = self.lane.generation(kind) {
+                        counters.growing_pool_bytes[kind] = next.textures.bytes();
                         counters.growth_transient_peak_bytes = counters
                             .growth_transient_peak_bytes
                             .max(counters.held_bytes());
@@ -253,10 +322,7 @@ impl GrowthLane {
     /// The growing generation `slice` copies live layers into, for the
     /// slice's job: after the drain's repack copies, in its own batch.
     pub(super) fn slice_target(&self, kind: PoolKind, slice: GrowthSlice) -> PoolTextures {
-        let next = self
-            .lane
-            .generation(kind)
-            .expect("a slice copies into a generation that arrived");
+        let next = &self.arrived(kind).textures;
         debug_assert_eq!(next.array_layers(), slice.growth.to_layers + 1);
         #[cfg(test)]
         {
@@ -267,15 +333,29 @@ impl GrowthLane {
         next.clone()
     }
 
-    /// `kind`'s last live layer landed in its growing generation: take it, to
-    /// go live.
+    /// The smaller generation a shrink's slice copies blocks into, and the
+    /// second table their entries go to.
+    pub(super) fn shrink_target(&self, kind: PoolKind) -> (PoolTextures, GpuBuffer) {
+        let next = self.arrived(kind);
+        let table = next.table.as_ref().expect("a shrink creates its table");
+        (next.textures.clone(), table.clone())
+    }
+
+    fn arrived(&self, kind: PoolKind) -> &Generation {
+        self.lane
+            .generation(kind)
+            .expect("a slice copies into a generation that arrived")
+    }
+
+    /// The last copy into `kind`'s next generation landed: take it, to go
+    /// live.
     pub(super) fn take_landed(
         &mut self,
         kind: PoolKind,
         counters: &mut LightmapStreamCounters,
-    ) -> PoolTextures {
+    ) -> Generation {
         counters.growing_pool_bytes[kind] = 0;
-        self.growths[kind] = None;
+        self.changes[kind] = None;
         self.lane
             .take(kind)
             .expect("a generation that landed is on the lane")
@@ -287,27 +367,27 @@ impl GrowthLane {
     /// pool's next creation waits for that reply.
     pub(super) fn drop_growth(&mut self, kind: PoolKind, counters: &mut LightmapStreamCounters) {
         counters.growing_pool_bytes[kind] = 0;
-        self.growths[kind] = None;
+        self.changes[kind] = None;
         let hook = self.dropped_hook(kind);
         self.lane.drop_growth(kind, hook);
     }
 
-    /// Drop `textures` on the upload thread's in-play lane, ahead of any
+    /// Drop `generation` on the upload thread's in-play lane, ahead of any
     /// creation queued after: a pool's next generation is created only once
     /// its last one is gone. The exception is a growing generation a mid-level
     /// reset dropped: a slice's job on the stream thread may hold a clone
     /// until the next landing discards it, so a growth asked for before then
     /// would briefly give the pool a third generation. No play path makes such
     /// a reset.
-    pub(super) fn retire(&mut self, kind: PoolKind, textures: PoolTextures) {
+    pub(super) fn retire(&mut self, kind: PoolKind, generation: Generation) {
         let hook = self.dropped_hook(kind);
-        self.lane.retire(textures, hook);
+        self.lane.retire(generation, hook);
     }
 
     /// The test ledger's record of a generation dropped off the frame thread.
     fn dropped_hook(&self, kind: PoolKind) -> impl FnOnce() + Send + 'static {
         #[cfg(test)]
-        let ledger = std::sync::Arc::clone(&self.ledger);
+        let ledger = Arc::clone(&self.ledger);
         move || {
             #[cfg(test)]
             ledger.lock().unwrap().dropped(kind);

@@ -1,7 +1,9 @@
 // Test-only record of a growth's layer writes and of every generation the upload thread created or dropped, and a hold that parks a creation job.
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool)
 
-use postretro_render_cpu::lightmap_pool::{GrowthSlice, PoolGrowth, PoolKind};
+use postretro_render_cpu::lightmap_pool::{GrowthSlice, PoolKind};
+
+use super::growth::SizeChange;
 
 /// Every layer write a growth took and every generation the upload thread
 /// created or dropped, for the tests of AC 45 and 46.
@@ -14,7 +16,7 @@ pub(super) struct GrowthLedger {
 #[derive(Debug, Clone)]
 pub(super) struct GrowthWrites {
     pub(super) kind: PoolKind,
-    pub(super) growth: PoolGrowth,
+    pub(super) change: SizeChange,
     /// Layers zeroed on the upload thread, and copied by slices, in order.
     pub(super) zeroed: Vec<u32>,
     pub(super) copied: Vec<u32>,
@@ -50,10 +52,10 @@ impl GrowthLedger {
             .push((kind, GenerationEvent::Dropped { on_upload_thread }));
     }
 
-    fn entry(&mut self, id: u64, kind: PoolKind, growth: PoolGrowth) -> &mut GrowthWrites {
+    fn entry(&mut self, id: u64, kind: PoolKind, change: SizeChange) -> &mut GrowthWrites {
         self.growths.entry(id).or_insert_with(|| GrowthWrites {
             kind,
-            growth,
+            change,
             zeroed: Vec::new(),
             copied: Vec::new(),
             slices: Vec::new(),
@@ -66,12 +68,12 @@ impl GrowthLedger {
         &mut self,
         id: u64,
         kind: PoolKind,
-        growth: PoolGrowth,
+        change: SizeChange,
         first: u32,
         count: u32,
     ) {
         let on_upload_thread = on_upload_thread();
-        let writes = self.entry(id, kind, growth);
+        let writes = self.entry(id, kind, change);
         writes.zeroed.extend(first..first + count);
         writes.zeroed_off_frame_thread &= on_upload_thread;
     }
@@ -82,7 +84,7 @@ impl GrowthLedger {
             .get(&id)
             .map(|writes| writes.kind)
             .expect("a generation is zeroed before any slice copies into it");
-        let writes = self.entry(id, kind, slice.growth);
+        let writes = self.entry(id, kind, SizeChange::Grow(slice.growth));
         writes.copied.extend(slice.first..slice.first + slice.count);
         writes.slices.push(slice.count);
         writes.swapped |= slice.swap;

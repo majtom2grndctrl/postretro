@@ -20,6 +20,7 @@ mod landing;
 mod plan_worker;
 mod planning;
 mod pool_rows;
+mod resize;
 #[cfg(test)]
 mod tests;
 mod textures;
@@ -28,6 +29,7 @@ use crate::render::gpu_create::GpuCreate;
 use crate::render::queue_writes::QueueWrites;
 use crate::render::{GpuBuffer, GpuDevice, GpuTexture, LevelSetId};
 use std::fmt;
+use std::sync::Arc;
 
 use postretro_level_format::lightmap::{LIGHTMAP_POOL_LAYER_EDGE, LightmapHeader};
 use postretro_level_loader::{LightmapDrainBatch, LightmapDrainOutcome};
@@ -47,6 +49,10 @@ use plan_worker::PlanWorker;
 #[cfg(test)]
 pub(crate) use planning::PlanLanding;
 use pool_rows::PoolPeaks;
+use resize::PlannedResizes;
+pub use resize::{
+    LightmapPoolResize, LightmapPoolResizeEnd, LightmapPoolStep, LightmapPoolStepCause,
+};
 use textures::{PoolGeneration, PoolTextures};
 
 use super::StreamingPoolPlan;
@@ -172,6 +178,9 @@ pub(crate) struct DrainEffects {
     /// A new generation replaced one pool's live textures: group 4 must
     /// rebind.
     pub(crate) pool_replaced: bool,
+    /// A shrink replaced the block table with its pool's textures: group 6
+    /// must rebind with group 4.
+    pub(crate) table_replaced: bool,
     /// The byte meter changed: growth, or a retirement released.
     pub(crate) meter_changed: bool,
 }
@@ -203,7 +212,10 @@ pub(crate) struct LightmapStreamState {
     /// Each pool's peaks, raised as drains land and reset only by a window
     /// snapshot (`pool_rows.rs`).
     high_water: PerPool<PoolPeaks>,
+    /// The block table drawn from: the live pools' addresses.
     table: GpuBuffer,
+    /// The table with no block resident, as a shrink's second one starts.
+    blank_table: Arc<[u8]>,
     /// The batches out on the renderer's stream thread (`landing.rs`).
     stream: LightmapStream,
     /// Warmed at level install, until the stream lane takes it.
@@ -237,6 +249,8 @@ pub(crate) struct LightmapStreamState {
     /// Each pool's next generation on its way from the upload thread, and
     /// the drops of those that leave.
     growth: GrowthLane,
+    /// What the level's caller asked of each pool's size (`resize.rs`).
+    resizes: PlannedResizes,
     /// The next execution refuses its plan before asking for it, as a pool
     /// past the device limit would.
     #[cfg(test)]
@@ -290,15 +304,8 @@ impl LightmapStreamState {
                 PoolGeneration::new(textures)
             })
         });
-        let table_bytes = model.table_bytes();
-        // `COPY_SRC` lets a readback check the table the GPU holds.
-        let table = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Lightmap Block Table (streamed)"),
-            contents: &table_bytes,
-            usage: wgpu::BufferUsages::STORAGE
-                | wgpu::BufferUsages::COPY_DST
-                | wgpu::BufferUsages::COPY_SRC,
-        });
+        let blank_table: Arc<[u8]> = model.table_bytes().into();
+        let table = block_table(device, &blank_table);
         let counters = LightmapStreamCounters {
             pool_texture_sets: PerPool::from_fn(|kind| model.pool(kind).texture_allocations()),
             pool_layers: PerPool::from_fn(|kind| model.pool(kind).layers()),
@@ -307,7 +314,7 @@ impl LightmapStreamState {
                     .as_ref()
                     .map_or(0, |generation| generation.live.bytes())
             }),
-            table_entries_written: (table_bytes.len() / BLOCK_TABLE_ENTRY_BYTES) as u64,
+            table_entries_written: (blank_table.len() / BLOCK_TABLE_ENTRY_BYTES) as u64,
             ..LightmapStreamCounters::default()
         };
         log::info!(
@@ -335,6 +342,7 @@ impl LightmapStreamState {
             pools,
             high_water: PerPool::from_fn(|_| PoolPeaks::default()),
             table,
+            blank_table,
             stream: LightmapStream::default(),
             staging: Some(StagingPool::new(device)),
             landed_effects: DrainEffects::default(),
@@ -351,6 +359,7 @@ impl LightmapStreamState {
             plan_requested_at: 0,
             planner_lost: false,
             growth: GrowthLane::new(),
+            resizes: PlannedResizes::new(plan),
             #[cfg(test)]
             fail_next_execute: false,
         }
@@ -413,7 +422,7 @@ impl LightmapStreamState {
     /// Run one drain: validate, land what the stream thread built for an
     /// earlier one, release each pool's completed retirement, plan, then ask
     /// for the plan's batch (repack moves through each pool's spare layer,
-    /// pair uploads, table writes, and each growth slice). The frame thread
+    /// pair uploads, table writes, and a size change's slice). The frame thread
     /// stages no byte and records no copy. A pair is installed, and its entry
     /// repoints, in the later drain that lands its batch.
     ///
@@ -487,8 +496,10 @@ impl LightmapStreamState {
         // policy allows, and a generation the upload thread finished is
         // offered. Nothing here waits on either.
         self.offer_plan_results();
-        self.growth
+        let given_up = self
+            .growth
             .poll(&mut self.model, &mut self.counters, batch.bounds);
+        self.resizes.note_given_up(given_up);
         self.end_phase(LightmapDrainPhase::PoolGrowth);
         let plans_before = self.model.plan_counts();
         let started = std::time::Instant::now();
@@ -519,6 +530,7 @@ impl LightmapStreamState {
         self.hand_out_plan(plans_before);
         self.observe_pool_high_water();
         self.hand_out_growth(device, queue);
+        self.note_resize_ends(from_empty);
         self.note_drain_work();
         self.end_phase(LightmapDrainPhase::PoolGrowth);
         self.record_hold(&batch, waiters, was_held && !from_empty);
@@ -726,6 +738,18 @@ impl LightmapStreamState {
     fn retiring_pool_mut(&mut self, kind: PoolKind) -> Option<&mut textures::RetiringPool> {
         self.pools[kind].as_mut()?.retiring.as_mut()
     }
+}
+
+/// A streamed level's block table holding `contents`, every entry of it.
+fn block_table(device: &GpuDevice, contents: &[u8]) -> GpuBuffer {
+    // `COPY_SRC` lets a readback check the table the GPU holds.
+    device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("Lightmap Block Table (streamed)"),
+        contents,
+        usage: wgpu::BufferUsages::STORAGE
+            | wgpu::BufferUsages::COPY_DST
+            | wgpu::BufferUsages::COPY_SRC,
+    })
 }
 
 impl Drop for LightmapStreamState {

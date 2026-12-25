@@ -188,7 +188,7 @@ impl Driver {
                 rig.model.ask_resize(kind, PoolResize::Shrink(layers));
             }
             Some((kind, Ask::Regrow)) => {
-                let full = rig.model.full_layers(kind);
+                let full = rig.model.first_layers(kind);
                 rig.model.ask_resize(kind, PoolResize::Regrow(full));
             }
             Some((kind, Ask::Withdraw)) => {

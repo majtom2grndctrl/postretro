@@ -338,7 +338,7 @@ impl Rig {
                 self.reached.dropped_shrinks += 1;
             }
             self.reached.misfits += u32::from(pool.shrink_misfit);
-            let shrunk = self.model.live_layers(kind) < self.model.full_layers(kind);
+            let shrunk = self.model.live_layers(kind) < self.model.first_layers(kind);
             self.reached.repacks_while_shrunk += u32::from(shrunk && pool.repack.is_some());
             if let Some(slice) = &pool.shrink_slice {
                 assert_eq!(held, !self.model.grows_unheld());

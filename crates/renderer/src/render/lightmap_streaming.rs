@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
 mod diagnostics;
+mod resize;
 
 use postretro_level_loader::{DrainBounds, LightmapDrainBatch, LightmapDrainOutcome};
 use postretro_render_cpu::lightmap_pool::GrowthHold;

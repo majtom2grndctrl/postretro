@@ -181,6 +181,9 @@ fn a_planned_resize_holds_from_its_first_drain_and_waiting_holds_nothing() {
         let pool = &plan.pools.lightmap;
         assert!(pool.generation_live && pool.regrew);
         assert!(!plan.report.lightmap.grew && plan.report.lightmap.layers == 4);
+        // Its ask is done where the generation went live, as a shrink's is,
+        // with the old one still retiring.
+        assert_eq!(rig.model.asked_resize(Lightmap), None);
         waits(&mut rig);
         assert_eq!(rig.reached.shrink_second_writes, 0);
     }

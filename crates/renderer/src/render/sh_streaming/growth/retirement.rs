@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicBool;
 
 use super::super::ShResidencyState;
 use super::super::gpu::arm_retirement;
+use super::resize::ResizeState;
 
 /// A swapped growth's retired generation, its fence not yet armed: requests
 /// sent before the swap named it as their target, and the last of them,
@@ -63,6 +64,19 @@ impl ShResidencyState {
             && let Some(spread) = pools.take_spread()
         {
             self.growth.lane.retire(Box::new(spread));
+        }
+    }
+
+    /// [`Self::reset_growth`] for pools going back to what their load made:
+    /// nothing the caller asked, refused or has yet to hear outlives it, and
+    /// no retired generation is left. Those drop where this runs, not on the
+    /// lane, which would make the next step wait for them.
+    pub(in crate::render::sh_streaming) fn forget_growth(&mut self) {
+        self.reset_growth();
+        self.growth.resize = ResizeState::default();
+        self.growth.retirements.clear();
+        if let Some(pools) = self.gpu.as_mut() {
+            drop(pools.take_every_generation_but_live());
         }
     }
 

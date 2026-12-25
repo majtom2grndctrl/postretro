@@ -43,8 +43,13 @@ impl LightmapStreamState {
                 "the renderer's model spreads every growth"
             );
             debug_assert!(
-                pool.growth_slice.is_none() || plan.uploads.is_empty(),
+                (pool.growth_slice.is_none() && pool.shrink_slice.is_none())
+                    || plan.uploads.is_empty(),
                 "a held drain uploads nothing"
+            );
+            debug_assert!(
+                pool.second_writes.is_empty() && plan.next_table_writes.is_empty(),
+                "a pool that changes size holds the level, so no job writes both generations"
             );
             debug_assert!(self.pools[kind].as_ref().is_none_or(|generation| {
                 generation.live.array_layers() == self.model.live_layers(kind) + 1
@@ -109,7 +114,8 @@ impl LightmapStreamState {
                 u64::from(matches!(pool.repack, Some(RepackKind::Compaction(_))));
             c.compaction_rollbacks[kind] += u64::from(pool.compaction_rolled_back);
             // The model counts a generation in the drain that asks for it.
-            c.pool_texture_sets[kind] += u32::from(pool.growth_request.is_some());
+            c.pool_texture_sets[kind] +=
+                u32::from(pool.growth_request.is_some() || pool.shrink_request.is_some());
             debug_assert_eq!(
                 c.pool_texture_sets[kind],
                 self.model.pool(kind).texture_allocations()

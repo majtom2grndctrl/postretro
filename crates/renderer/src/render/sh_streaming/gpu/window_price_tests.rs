@@ -18,7 +18,7 @@ use crate::render::sh_streaming::pool_size::sh_pool_map;
 
 /// Every streamed SH buffer and texture that scales with the level: the pool,
 /// and the lattice tables beside it.
-const STREAMED_SH: [&str; 16] = [
+pub(super) const STREAMED_SH: [&str; 16] = [
     "Streamed SH Base Atlas Pool",
     "Streamed SH Total Atlas Pool",
     "Streamed Direct SH Base Atlas Pool",

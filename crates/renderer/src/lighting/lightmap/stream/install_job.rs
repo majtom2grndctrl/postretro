@@ -1,4 +1,4 @@
-// The lightmap stream's jobs: one drain's repack moves, pair uploads and table writes as a batch, and one growth slice's layer copies.
+// The lightmap stream's jobs: one drain's repack moves, pair uploads and table writes as a batch, and one slice of a pool's size change.
 // See: context/lib/rendering_pipeline.md §4 (Streaming frame bounds)
 
 use std::sync::Arc;
@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use postretro_level_format::lightmap::LightmapBlockPayload;
 use postretro_render_cpu::lightmap_pool::{
-    BLOCK_TABLE_ENTRY_BYTES, BlockUpload, GrowthSlice, PerPool, PoolCopy, PoolKind, TableWrite,
+    BLOCK_TABLE_ENTRY_BYTES, BlockUpload, GenerationCopy, GrowthSlice, PerPool, PoolCopy, PoolKind,
+    TableWrite,
 };
 
 use super::super::pool::{PoolFormat, block_region_writes};
@@ -77,18 +78,7 @@ impl StreamJob for PlanJob {
         // re-tenanted in one drain never shows a lightmap word beside a stale
         // mask word. Contiguous entries write as one run.
         let writes = merged_table_writes(self.clears, &self.table_writes);
-        for run in table_runs(&writes) {
-            self.runs.fetch_add(1, Ordering::Relaxed);
-            let first = run[0].index;
-            let mut bytes = Vec::with_capacity(run.len() * BLOCK_TABLE_ENTRY_BYTES);
-            for write in run {
-                bytes.extend_from_slice(&table_entry_bytes(write));
-            }
-            let offset = u64::from(first) * BLOCK_TABLE_ENTRY_BYTES as u64;
-            uploads
-                .write_buffer(&self.table, offset, &bytes)
-                .map_err(|error| format!("lightmap table entries from {first}: {error:?}"))?;
-        }
+        stage_table_writes(&mut uploads, &self.table, &writes, &self.runs)?;
         Ok(BuiltBatch {
             uploads,
             return_scratch: false,
@@ -114,6 +104,60 @@ impl StreamJob for GrowthJob {
             return_scratch: false,
         })
     }
+}
+
+/// A slice of blocks into a shrinking pool's next generation, with their
+/// entries in the second table: a batch of its own, as a growth's slice is.
+/// The live table and textures are only read.
+pub(super) struct ShrinkJob {
+    pub(super) format: PoolFormat,
+    pub(super) copies: Vec<GenerationCopy>,
+    /// In the order the blocks were laid out.
+    pub(super) entries: Vec<TableWrite>,
+    pub(super) runs: Arc<AtomicU64>,
+    pub(super) live: PoolTextures,
+    pub(super) next: PoolTextures,
+    pub(super) next_table: GpuBuffer,
+}
+
+impl StreamJob for ShrinkJob {
+    fn build(mut self: Box<Self>, scratch: Vec<u8>) -> Result<BuiltBatch, String> {
+        let reserve = self.entries.len() * BLOCK_TABLE_ENTRY_BYTES;
+        let mut uploads = StagedUploads::from_scratch(scratch, reserve);
+        for &copy in &self.copies {
+            self.live
+                .stage_block_into(&mut uploads, self.format, &self.next, copy);
+        }
+        self.entries.sort_unstable_by_key(|write| write.index);
+        stage_table_writes(&mut uploads, &self.next_table, &self.entries, &self.runs)?;
+        Ok(BuiltBatch {
+            uploads,
+            return_scratch: false,
+        })
+    }
+}
+
+/// Stage `writes`, sorted by index, into `table`: one buffer write a run of
+/// contiguous entries, counted in `runs`.
+fn stage_table_writes(
+    uploads: &mut StagedUploads,
+    table: &GpuBuffer,
+    writes: &[TableWrite],
+    runs: &AtomicU64,
+) -> Result<(), String> {
+    for run in table_runs(writes) {
+        runs.fetch_add(1, Ordering::Relaxed);
+        let first = run[0].index;
+        let mut bytes = Vec::with_capacity(run.len() * BLOCK_TABLE_ENTRY_BYTES);
+        for write in run {
+            bytes.extend_from_slice(&table_entry_bytes(write));
+        }
+        let offset = u64::from(first) * BLOCK_TABLE_ENTRY_BYTES as u64;
+        uploads
+            .write_buffer(table, offset, &bytes)
+            .map_err(|error| format!("lightmap table entries from {first}: {error:?}"))?;
+    }
+    Ok(())
 }
 
 /// A drain's clears and table writes as one list sorted by index, a table

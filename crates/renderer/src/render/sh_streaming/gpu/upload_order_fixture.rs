@@ -622,6 +622,8 @@ mod placement_progress_tests;
 mod pool_admission_tests;
 #[path = "pool_resize_history_tests.rs"]
 mod pool_resize_history_tests;
+#[path = "pool_resize_restore_tests.rs"]
+mod pool_resize_restore_tests;
 #[path = "pool_resize_support.rs"]
 mod pool_resize_support;
 #[path = "pool_resize_tests.rs"]

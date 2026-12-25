@@ -103,8 +103,8 @@ impl WeaponActions {
     }
 }
 
-/// The key `weapon` plays in the view under. A client's body goes by the host's records
-/// and asks for none here.
+/// The key `weapon` plays under, its view's clips resolved. A client's own body tells a
+/// predicted shot's weapon by the same key.
 pub(super) fn view_key(
     links: &mut ClipLinks,
     registry: &EntityRegistry,

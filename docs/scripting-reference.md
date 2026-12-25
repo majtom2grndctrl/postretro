@@ -2322,9 +2322,9 @@ A `view` event sounds for the wielder alone, and a `body` event for everyone
 else, at the wielder.
 
 Marks that sound replace the weapon's `reloadStart`, `reloadShell` and
-`reloadComplete` sounds. They stop for the wielder once `view.reload` gives a
-sound to an event its clip has. Otherwise they play as before, so adding a clip
-never silences a reload. All other weapon sounds keep playing, and events add to
+`reloadComplete` sounds. They stop for the wielder once `view.reload` gives an
+event its clip has a sound that is loaded. Otherwise they play as before, so adding
+a clip never silences a reload. All other weapon sounds keep playing, and events add to
 them.
 
 **`emits`** runs a named reaction on that player's machine alone, whatever
@@ -2403,6 +2403,7 @@ lists what each model must carry. What the assets lack warns once per level:
 | `arms model …: it has no skinned clip hold` | No arms draw. |
 | `arms model …: it lacks poseMask armL …` | That hand stays in `hold` and reaches for nothing. `armR` is the right arm's. |
 | `clip … frees a hand by release_l, but the model has no socket grip_l` | The span does nothing. |
+| `clip … frees a hand by release_l, but the event has no end` | The hand stays on its grip. |
 
 A weapon with no grip is not a mistake, and never warns.
 

@@ -96,7 +96,7 @@ Task 0 is the brief's "rename first" and "split first". It changes no behavior a
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 0 | Rename the flinch from "stagger" to "flinch" in engine code (one commit), then split `clip_clock.rs`, `apply.rs`, `compute.rs` and move `graph_eval.rs`'s tests (one commit). Existing tests pass unedited except for names. | worker | — | rename done: the six touched crates pass with unchanged counts; split pending |
+| 0 | Rename the flinch from "stagger" to "flinch" in engine code (one commit), then split `clip_clock.rs`, `apply.rs`, `compute.rs` and move `graph_eval.rs`'s tests (one commit). Existing tests pass unedited except for names. | worker | — | rename done: the six touched crates pass with unchanged counts. Split done: `postretro-ai` 720 passed, `postretro-sim` 2549 passed, as before |
 | 1 | First slice: `staggered` on a root activity entered mid-burst by a marker, using the dev brute clips. | integrating executor | 0 | |
 | 2 | Flinch ownership and the final aiming rule: every flinch ends and redraws, rows into attacks wait, contact strikes and turn grants hold, revival hands the pose back. Rows 1–19. | worker; executor owns the clock/apply seam | 1 | |
 | 3 | The rest of `staggered` at run time: all attack systems cut on entry, target kept, facing, outer attacks and marks inert, script switches ignored, save and dormancy. Rows 21–24, 26–33, 36–39. | worker; executor owns the shared cut | 2 | |

@@ -81,6 +81,7 @@ mod text_test_fixtures;
 /// Words layout and drawing share, and when they are forgotten.
 #[cfg(test)]
 mod text_run_cache_test;
+
 /// Shadow cost measurements at 4K: the checkpoint, the finished screens and
 /// the stages. Ignored by default.
 #[cfg(test)]
@@ -446,6 +447,8 @@ impl UiPass {
     /// live span, all BEFORE the pass opens (it needs `device`/`queue`, not the
     /// pass); the rest draw retained vertices.
     /// With no UI draws the pass still opens so the caller's `load` op lands.
+    /// Counts one UI frame on `font_system`, with text or without: its cache of
+    /// shaped words cleans up on that count.
     /// Returns what the text prepare phase did, for the timing count.
     // Wide by necessity: the GPU handles (device/queue/encoder/view), the
     // viewport, the target's `load` op, and the whole-frame `UiComposition` are

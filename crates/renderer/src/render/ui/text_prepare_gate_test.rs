@@ -698,8 +698,8 @@ struct TrimRun {
 }
 
 /// The lower layer gains a span, then the atlas is trimmed: unchanged spans
-/// re-prepare from retained buffers and must keep their own depths, because a
-/// glyph's depth index is slot-local. Lower text is pure green, so any green
+/// re-prepare from retained buffers and must each keep their span's own depth.
+/// Lower text is pure green, so any green
 /// pixel over the upper layer's red panel is lower text drawn through it; the
 /// upper layer's white text over its own panel keeps a high red channel.
 fn run_trims_after_lower_layer_change(rig: &mut Rig, counter_size: f32) -> TrimRun {

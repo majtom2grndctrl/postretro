@@ -243,26 +243,26 @@ fn registering_or_replacing_a_family_remeasures_and_redraws_its_text_on_the_next
 }
 
 #[test]
-fn a_character_no_font_had_draws_from_a_family_registered_later_that_its_text_does_not_name() {
-    let test =
-        "a_character_no_font_had_draws_from_a_family_registered_later_that_its_text_does_not_name";
+fn a_character_lent_by_a_family_the_text_does_not_name_changes_as_that_family_does() {
+    let test = "a_character_lent_by_a_family_the_text_does_not_name_changes_as_that_family_does";
     let Some(mut rig) = rig(test) else {
         return;
     };
     // Inter has no Thai; Chakra Petch does.
     let layers = [layer(vec![Item::Text(text("HPกHP", [8.0, 8.0], 48.0))])];
-    let before = rig.frame(&layers).pixels;
-    register_titles(&mut rig.font_system, "ChakraPetch-Regular.ttf");
-    let after = rig.frame(&layers).pixels;
+    let mut before = rig.frame(&layers).pixels;
+    for file in ["ChakraPetch-Regular.ttf", "ChakraPetch-Bold.ttf"] {
+        register_titles(&mut rig.font_system, file);
+        let after = rig.frame(&layers).pixels;
 
-    let mut fresh = self::rig(test).expect("the adapter opened above");
-    register_titles(&mut fresh.font_system, "ChakraPetch-Regular.ttf");
-    let expected = fresh.frame(&layers).pixels;
-    assert_eq!(differing_pixels(&after, &expected), 0);
-    assert!(
-        differing_pixels(&after, &before) > 0,
-        "the character changes"
-    );
+        let mut fresh = self::rig(test).expect("the adapter opened above");
+        register_titles(&mut fresh.font_system, file);
+        let expected = fresh.frame(&layers).pixels;
+        assert_eq!(differing_pixels(&after, &expected), 0, "{file}");
+        let changed = differing_pixels(&after, &before);
+        assert!(changed > 0, "{file} changes the character");
+        before = after;
+    }
 }
 
 /// UI frames between clean-ups. Written out here, not read from the UI crate, so

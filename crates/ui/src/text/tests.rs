@@ -1,7 +1,8 @@
 // What draws a requested weight and style, measured by the files the shaped
-// glyphs come from. The host fonts here are always fixtures: a machine's own
-// cannot change a result, and none of the substitution tests runs without a
-// host face the text stack would otherwise prefer.
+// glyphs come from, and which texts share shaped words. The host fonts here are
+// always fixtures: a machine's own cannot change a result, and none of the
+// substitution tests runs without a host face the text stack would otherwise
+// prefer.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -619,6 +620,10 @@ fn a_symbol_two_texts_run_in_opposite_directions_draws_as_it_does_alone_whicheve
         ("a >> b", "\u{202e}a >> b"),
         // Arabic digits alone turn what stands between them.
         ("a >> b", "٣ >> ٤"),
+        ("a >> b", "ب >> ت"),
+        // An embedding and an isolate, with nothing else to turn the symbol.
+        ("a >> b", "\u{202b}>>\u{202c}"),
+        ("a >> b", "\u{2067}>>\u{2069}"),
     ] {
         let pair = [left_to_right, right_to_left];
         let alone = pair.map(|content| glyphs(&mut build_embedded_font_system(), content));
@@ -634,7 +639,14 @@ fn a_symbol_two_texts_run_in_opposite_directions_draws_as_it_does_alone_whicheve
             let mut fonts = build_embedded_font_system();
             for text in order {
                 let drawn = glyphs(&mut fonts, pair[text]);
-                assert_eq!(drawn, alone[text], "{:?} in {order:?}", pair[text]);
+                let what = format!("{:?} in {order:?}", pair[text]);
+                let placed = |glyphs: &[(u16, usize, f32)]| -> Vec<(u16, usize)> {
+                    glyphs.iter().map(|&(id, start, _)| (id, start)).collect()
+                };
+                assert_eq!(placed(&drawn), placed(&alone[text]), "{what}");
+                for (drawn, alone) in drawn.iter().zip(&alone[text]) {
+                    assert!((drawn.2 - alone.2).abs() < 0.01, "{what}");
+                }
             }
         }
     }

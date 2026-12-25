@@ -12,6 +12,7 @@ use parry3d::shape::{
     Ball, CompositeShape, CompositeShapeRef, Shape, TriMesh, Triangle, TypedCompositeShape,
 };
 
+use super::overlap::OverlapSurface;
 use postretro_level_format::surface_class::{SurfaceRule, TextureSurface};
 use postretro_level_loader::LevelWorld;
 
@@ -162,11 +163,12 @@ impl SurfaceTable {
         Self::default().with_passes(triangle_surfaces.iter().copied().map(pass_bits).collect())
     }
 
-    pub(super) fn texture_of(&self, triangle: u32) -> Option<u16> {
-        self.triangle_textures
-            .get(triangle as usize)
-            .copied()
-            .filter(|&texture| texture != NO_TEXTURE)
+    /// What `triangle` wears, as an overlap report names it.
+    pub(super) fn surface_of(&self, triangle: u32) -> OverlapSurface {
+        match self.triangle_textures.get(triangle as usize) {
+            Some(&texture) if texture != NO_TEXTURE => OverlapSurface::Texture(texture),
+            _ => OverlapSurface::Untextured,
+        }
     }
 
     pub(super) fn shots_and_sight_differ(&self) -> bool {

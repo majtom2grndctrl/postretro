@@ -18,6 +18,7 @@ use super::WorldWireframeMode;
 use super::frame_timing::FrameTimingSnapshot;
 use super::sh_diagnostics::{MarkerMode, ShDiagnosticsState};
 
+mod blocking_volumes;
 mod cpu_timing_block;
 mod drain_cap_lever;
 mod memory_block;
@@ -28,6 +29,7 @@ mod planar_reflection;
 mod spatial_tab;
 mod streaming_tab;
 
+pub use blocking_volumes::{BLOCKS_EVERYONE_COLOR, BLOCKS_NPCS_COLOR, BLOCKS_PLAYERS_COLOR};
 pub use cpu_timing_block::CpuTimingPanel;
 pub use drain_cap_lever::StreamingDrainCapLever;
 pub use memory_block::{
@@ -872,6 +874,8 @@ fn draw_agents_tab(ui: &mut egui::Ui, renderer: &mut Renderer, agent_rows: &[Age
             {
                 renderer.toggle_navmesh_overlay();
             }
+
+            blocking_volumes::draw(ui, renderer);
         });
 
     egui::CollapsingHeader::new("Live agents")
@@ -1040,6 +1044,20 @@ fn trigger_pool_status_label(pool: &str, selected: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn debug_panel_fonts_draw_the_text_and_symbols_it_uses() {
+        let ctx = egui::Context::default();
+        for font in [
+            egui::FontId::proportional(12.0),
+            egui::FontId::monospace(12.0),
+        ] {
+            assert!(
+                ctx.fonts_mut(|fonts| fonts.has_glyphs(&font, "Az09—·×µ¼½")),
+                "{font:?} draws the panel's text; is egui's `default_fonts` on?"
+            );
+        }
+    }
 
     #[test]
     fn diagnostics_state_defaults_to_lighting_tab() {

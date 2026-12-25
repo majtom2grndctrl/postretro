@@ -54,6 +54,9 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
     // Each seamless seam's cells, for SeamWindows (id 63); written only when
     // non-empty.
     seam_windows: &[SeamWindowCells],
+    // BlockingVolumes (id 66); written only when non-empty.
+    blocking_volumes: &[BlockingVolumeRecord],
+    assemblies: Option<&AssembliesSection>,
     // MoverProbeChannel (id 57), or `None` when no mover changes the probe
     // data.
     mover_probe_channel: Option<&MoverProbeChannelSection>,
@@ -287,6 +290,8 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
         teleporters,
         ghost_links,
         seams,
+        blocking_volumes,
+        assemblies,
         mover_probe_channel,
         push_forces,
         reflection_probes,

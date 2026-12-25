@@ -93,6 +93,7 @@ mod smoke;
 pub(crate) mod sorted_stage;
 mod splash_pass;
 pub(crate) mod stream_thread;
+mod streamed_pool_restore;
 mod streaming_spend;
 pub(crate) mod texture_bytes;
 mod ui;
@@ -165,6 +166,8 @@ mod world_specular_test;
 // --- Extracted submodules (module root is slim; impls split by concern) ---
 #[cfg(test)]
 mod area_glow_gpu_test;
+#[cfg(test)]
+mod first_person_frame_test;
 #[cfg(test)]
 mod fluid_baked_frame_test;
 #[cfg(test)]
@@ -282,6 +285,8 @@ mod renderer_textures;
 mod renderer_timed_frame;
 mod renderer_types;
 mod renderer_ui_layer;
+mod renderer_view_history;
+mod renderer_viewmodel_frame;
 mod renderer_world_less_capture;
 #[cfg(test)]
 mod see_through_frame_test;
@@ -411,6 +416,7 @@ pub use renderer_render_frame::{FrameResult, FrameScene};
 pub use renderer_splash::PresentationDrawInput;
 #[cfg(feature = "test-seams")]
 pub use renderer_timed_frame::TimedFrame;
+pub use renderer_viewmodel_frame::FirstPersonPass;
 pub use residency::{
     ResidencyAllocation, ResidencyAllocationShape, ResidencyAllocationState, ResidencySource,
 };
@@ -485,7 +491,8 @@ pub use rigid_occluder_depth::MoverOccluderAabb;
 
 #[cfg(feature = "dev-tools")]
 pub use debug_ui::{
-    AgentDiagnosticsRow, CpuTimingPanel, DebugUi, DoorOccluderDiagnosticsRow, LightmapStreamingTab,
+    AgentDiagnosticsRow, BLOCKS_EVERYONE_COLOR, BLOCKS_NPCS_COLOR, BLOCKS_PLAYERS_COLOR,
+    CpuTimingPanel, DebugUi, DoorOccluderDiagnosticsRow, LightmapStreamingTab,
     MEMORY_REFRESH_INTERVAL, MemoryFeed, MemoryPanel, MemorySection, NetworkLagLever,
     NetworkSessionRole, StreamingDrainCapLever, TriggerDiagnosticsRow, draw_diagnostics_panel,
     memory_sections,

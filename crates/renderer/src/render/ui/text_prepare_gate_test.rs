@@ -9,198 +9,21 @@
 // See: context/lib/ui.md §5
 
 use postretro_ui::descriptor::{FontStyle, FontWeight};
-use postretro_ui::text::{FaceRequest, UI_FONT_FAMILY};
+use postretro_ui::text::FaceRequest;
 
 use super::text::TEXT_RECLAIM_CADENCE;
-use super::tree::UiDrawData;
-use super::{TextPrepareStats, UiComposition, UiInstance, UiPass, UiText};
-use crate::render::gpu_test_harness::{
-    GpuCtx, Readback, read_texture_rgba8_staged, try_init_gpu, try_init_gpu_with_limits,
+use super::text_test_fixtures::{
+    H, Item, Rig, SIZE, W, count_where, differing_pixels, encode_and_read, hud_entry, layer,
+    make_target, pinned_atlas_rig, register_titles, text, text_widget,
 };
-use crate::render::uploads::UploadQueue;
+use super::tree::UiDrawData;
+use super::{TextPrepareStats, UiComposition, UiInstance, UiText};
+use crate::render::gpu_test_harness::{Readback, try_init_gpu};
 
-const W: u32 = 256;
-const H: u32 = 192;
-const SIZE: f32 = 24.0;
 const WHITE: [u8; 4] = [255, 255, 255, 255];
-
-fn text(content: &str, position: [f32; 2], font_size: f32) -> UiText {
-    UiText::new(
-        content,
-        position,
-        font_size,
-        WHITE,
-        FaceRequest::regular(UI_FONT_FAMILY),
-    )
-}
-
-/// One layer's paint stream, in order.
-enum Item {
-    Text(UiText),
-    Panel([f32; 4], [f32; 4]),
-}
-
-fn layer(items: Vec<Item>) -> UiDrawData {
-    let mut draw = UiDrawData::default();
-    for item in items {
-        match item {
-            Item::Text(t) => draw.push_text(t),
-            Item::Panel(rect, color) => draw.push_quad(UiInstance::panel(rect, color, [0.0; 4])),
-        }
-    }
-    draw
-}
 
 fn t(content: &str, x: f32, y: f32) -> Item {
     Item::Text(text(content, [x, y], SIZE))
-}
-
-/// One pass driven frame after frame, as the windowed path drives it: encode
-/// into the same target, submit, `mark_submitted`.
-pub(super) struct Rig {
-    ctx: GpuCtx,
-    pass: UiPass,
-    pub(super) font_system: postretro_ui::text::FontSystem,
-    pub(super) size: [u32; 2],
-    /// Reused while `size` holds, as the UI layer is, so a frame that failed
-    /// to clear would show the last frame's pixels.
-    target: Option<([u32; 2], wgpu::Texture)>,
-}
-
-pub(super) struct Frame {
-    stats: TextPrepareStats,
-    prepared: Vec<(usize, usize)>,
-    prepare_counts: Vec<((usize, usize), u8)>,
-    pub(super) pixels: Readback,
-}
-
-impl Rig {
-    pub(super) fn new(ctx: GpuCtx) -> Self {
-        let pass = UiPass::new(&ctx.device, &ctx.queue, wgpu::TextureFormat::Rgba8UnormSrgb);
-        Self {
-            ctx,
-            pass,
-            font_system: postretro_ui::text::build_font_system(),
-            size: [W, H],
-            target: None,
-        }
-    }
-
-    pub(super) fn frame(&mut self, layers: &[UiDrawData]) -> Frame {
-        if self
-            .target
-            .as_ref()
-            .is_none_or(|(size, _)| *size != self.size)
-        {
-            self.target = Some((self.size, make_target(&self.ctx, self.size)));
-        }
-        let (_, target) = self.target.as_ref().expect("target created above");
-        let (stats, pixels) = encode_and_read(
-            &self.ctx,
-            &mut self.pass,
-            &mut self.font_system,
-            target,
-            self.size,
-            layers,
-        );
-        self.pass.mark_submitted();
-        Frame {
-            stats,
-            prepared: self.pass.text_prepared_spans_for_test(),
-            prepare_counts: self.pass.text_prepare_counts_for_test(),
-            pixels,
-        }
-    }
-
-    /// The same composition through a fresh pass: no retained span, no
-    /// retained atlas. Equal pixels mean nothing the gate skipped went stale.
-    fn reference(&self, layers: &[UiDrawData]) -> Readback {
-        let mut pass = UiPass::new(
-            &self.ctx.device,
-            &self.ctx.queue,
-            wgpu::TextureFormat::Rgba8UnormSrgb,
-        );
-        let mut font_system = postretro_ui::text::build_font_system();
-        let target = make_target(&self.ctx, self.size);
-        encode_and_read(
-            &self.ctx,
-            &mut pass,
-            &mut font_system,
-            &target,
-            self.size,
-            layers,
-        )
-        .1
-    }
-
-    fn assert_matches_reference(&self, frame: &Frame, layers: &[UiDrawData], what: &str) {
-        let reference = self.reference(layers);
-        let differing = differing_pixels(&frame.pixels, &reference);
-        assert_eq!(
-            differing, 0,
-            "{what}: {differing} pixels differ from a fresh pass's render of the same composition",
-        );
-    }
-}
-
-fn make_target(ctx: &GpuCtx, size: [u32; 2]) -> wgpu::Texture {
-    ctx.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("text_prepare_gate target"),
-        size: wgpu::Extent3d {
-            width: size[0],
-            height: size[1],
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    })
-}
-
-fn encode_and_read(
-    ctx: &GpuCtx,
-    pass: &mut UiPass,
-    font_system: &mut postretro_ui::text::FontSystem,
-    target: &wgpu::Texture,
-    size: [u32; 2],
-    layers: &[UiDrawData],
-) -> (TextPrepareStats, Readback) {
-    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-    let white = pass.white_bind_group().clone();
-    let images = super::UiImageRegistry::default();
-    let composition = UiComposition::from_layer_draws(layers, &white, &images);
-    let mut encoder = ctx
-        .device
-        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("text_prepare_gate encoder"),
-        });
-    let uploads = UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
-    let stats = pass.encode(
-        font_system,
-        &ctx.device,
-        &uploads,
-        &mut encoder,
-        &view,
-        size,
-        wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-        &composition,
-    );
-    let pixels = read_texture_rgba8_staged(ctx, &uploads, target, size[0], size[1], encoder);
-    (stats, pixels)
-}
-
-fn differing_pixels(a: &Readback, b: &Readback) -> usize {
-    assert_eq!((a.width, a.height), (b.width, b.height));
-    a.pixels
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(b.pixels.as_chunks::<4>().0)
-        .filter(|(x, y)| x != y)
-        .count()
 }
 
 /// The pixels of rows `y0..y1`, for comparing one span's band across frames.
@@ -418,18 +241,6 @@ fn layers_of(prepared: &[(usize, usize)]) -> Vec<usize> {
     layers
 }
 
-fn pinned_atlas_rig() -> Option<Rig> {
-    const LIMIT: u32 = 256;
-    let limits = wgpu::Limits {
-        max_texture_dimension_2d: LIMIT,
-        ..wgpu::Limits::default()
-    };
-    let mut rig = Rig::new(try_init_gpu_with_limits(limits)?);
-    // Target and depth target must fit the same limit as the atlas.
-    rig.size = [LIMIT, LIMIT];
-    Some(rig)
-}
-
 #[test]
 fn zero_text_frame_prepares_nothing_and_defers_reclaim() {
     let mut rig = Rig::new(gpu_or_skip!(try_init_gpu()));
@@ -444,8 +255,7 @@ fn zero_text_frame_prepares_nothing_and_defers_reclaim() {
     // The first frame reclaims (every span is new); then bring the cadence to
     // the brink with a change every frame. A zero-text frame neither counts
     // toward the cadence nor trims; it forgets every slot, so the next frame
-    // with text always reclaims — the deferral O9 asks for holds by
-    // construction.
+    // with text always reclaims, so a due reclaim is never lost.
     let first = rig.frame(&with_text(0));
     assert!(first.stats.reclaimed);
     for i in 1..TEXT_RECLAIM_CADENCE {
@@ -570,17 +380,9 @@ fn font_registration_prepares_every_span_once() {
 #[test]
 fn a_missing_weight_draws_the_family_and_warns_once_across_frames() {
     let mut rig = Rig::new(gpu_or_skip!(try_init_gpu()));
-    let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../content/dev/fonts/chakra-petch");
     rig.font_system = postretro_ui::text::build_embedded_font_system();
     install_host_fallback_bold(&mut rig.font_system);
-    assert!(rig.font_system.register_mod_family(
-        &fonts,
-        "Titles",
-        &postretro_scripting_core::data_descriptors::FontFamilyFiles::single(
-            "ChakraPetch-Regular.ttf",
-        ),
-    ));
+    register_titles(&mut rig.font_system, "ChakraPetch-Regular.ttf");
     let title = |weight: FontWeight, style: FontStyle| {
         let face = FaceRequest {
             family: "Titles",
@@ -630,9 +432,10 @@ fn install_host_fallback_bold(fonts: &mut postretro_ui::text::FontSystem) {
 }
 
 /// The presentation layer folds first (layer 0), so a damage number spawning
-/// or despawning there must not reslot or re-depth any HUD or modal span.
+/// or despawning there must not reslot or re-depth any HUD or modal span, nor a
+/// number painted before it.
 #[test]
-fn presentation_spawn_prepares_no_other_layer() {
+fn presentation_spawn_prepares_no_other_span() {
     let mut rig = Rig::new(gpu_or_skip!(try_init_gpu()));
     let build = |numbers: &[&str]| {
         // Each number is its own template instance with a status bar, so the
@@ -658,13 +461,13 @@ fn presentation_spawn_prepares_no_other_layer() {
     };
     rig.frame(&build(&["12"]));
 
-    for (what, numbers) in [("spawn", &["12", "34"][..]), ("despawn", &["34"][..])] {
+    // A number spawned after another leaves it as it was, depth included.
+    for (what, numbers, prepared) in [
+        ("spawn", &["12", "34"][..], (0, 1)),
+        ("despawn", &["34"][..], (0, 0)),
+    ] {
         let frame = rig.frame(&build(numbers));
-        assert!(
-            frame.prepared.iter().all(|&(layer, _)| layer == 0),
-            "{what} prepared outside the presentation layer: {:?}",
-            frame.prepared
-        );
+        assert_eq!(frame.prepared, vec![prepared], "{what}");
         rig.assert_matches_reference(&frame, &build(numbers), what);
         let next = rig.frame(&build(numbers));
         assert_eq!(
@@ -725,7 +528,7 @@ fn layer_boundary_ends_span() {
     let spans: Vec<(usize, usize, std::ops::Range<usize>)> = composition
         .text_batches
         .iter()
-        .map(|b| (b.layer, b.span, b.range.clone()))
+        .map(|b| (b.slot.layer, b.span, b.range.clone()))
         .collect();
     assert_eq!(spans, vec![(0, 0, 0..2), (1, 0, 2..3)]);
     drop(composition);
@@ -762,43 +565,53 @@ fn modal_push_prepares_only_pushed_layer_and_pop_prepares_nothing() {
     rig.assert_matches_reference(&closed, &hud, "menu closed");
 }
 
+/// Each hidden text shares its span with one that shows, and the reference
+/// leaves the hidden ones out.
 #[test]
-fn banded_depth_keeps_own_panel_under_own_text() {
+fn a_panel_hides_only_the_text_beneath_it_within_a_layer_and_across_two() {
     let mut rig = Rig::new(gpu_or_skip!(try_init_gpu()));
-    let layers = [
-        layer(vec![
-            Item::Panel([0.0, 0.0, W as f32, 60.0], [0.0, 0.0, 1.0, 1.0]),
-            t("OVER OWN PANEL", 8.0, 8.0),
-            t("UNDER UPPER PANEL", 8.0, 100.0),
-        ]),
-        layer(vec![
-            Item::Panel([0.0, 90.0, W as f32, 50.0], [1.0, 0.0, 0.0, 1.0]),
-            t("UPPER", 8.0, 150.0),
-        ]),
-    ];
-    let frame = rig.frame(&layers);
-    // White text over a blue panel is the only red in the top band.
-    let text_over_panel = band(&frame.pixels, 0, 60)
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .filter(|p| p[0] > 128)
-        .count();
-    assert!(
-        text_over_panel > 0,
-        "the layer's text drew over its own panel"
-    );
-    let leaked = band(&frame.pixels, 95, 135)
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .filter(|p| p[1] > 48 || p[2] > 48)
-        .count();
-    assert!(
-        leaked < 8,
-        "lower text leaked over the upper panel: {leaked} px"
-    );
-    assert!(ink(&frame.pixels, 150, H) > 0, "upper text drew");
+    let panel = |y: f32, color: [f32; 4]| Item::Panel([0.0, y, W as f32, 32.0], color);
+    let build = |text_ahead: bool, with_hidden: bool| {
+        let hidden = |y: f32| with_hidden.then(|| t("HIDDEN", 8.0, y));
+        let ahead = text_ahead.then(|| t("AHEAD", 140.0, 0.0));
+        let lower = ahead.into_iter().chain([t("CLEAR", 8.0, 0.0)]);
+        let lower = lower.chain(hidden(32.0));
+        let lower = lower.chain([panel(30.0, [0.0, 0.0, 1.0, 1.0]), t("OVER", 140.0, 32.0)]);
+        let lower = lower.chain(hidden(96.0));
+        let upper = vec![
+            t("SECOND", 8.0, 64.0),
+            panel(94.0, [1.0, 0.0, 0.0, 1.0]),
+            t("UPPER", 140.0, 96.0),
+            t("LAST", 8.0, 128.0),
+        ];
+        [layer(lower.collect()), layer(upper)]
+    };
+    for text_ahead in [false, true, false] {
+        let frame = rig.frame(&build(text_ahead, true)).pixels;
+        assert_eq!(
+            differing_pixels(&frame, &rig.reference(&build(text_ahead, false))),
+            0,
+            "a hidden text shows or takes another with it, with a text ahead: {text_ahead}"
+        );
+        for (what, left, top) in [
+            ("CLEAR", 8, 0),
+            ("OVER", 140, 32),
+            ("SECOND", 8, 64),
+            ("UPPER", 140, 96),
+            ("LAST", 8, 128),
+        ] {
+            // Neither panel is bright in both channels, as white text is.
+            let drawn = count_where(&frame, |x, y, p| {
+                (left..left + 110).contains(&x)
+                    && (top..top + 30).contains(&y)
+                    && p[0].min(p[2]) > 128
+            });
+            assert!(
+                drawn > 0,
+                "{what} is missing, with a text ahead: {text_ahead}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -807,7 +620,7 @@ fn returning_layer_reprepares_and_draws_correct_text() {
     let hud = [layer(vec![t("HP 100", 8.0, 8.0)])];
     let with_menu = [hud[0].clone(), layer(vec![t("PAUSED", 60.0, 90.0)])];
 
-    // Away across a viewport change, then back at the stored size (O6).
+    // Away across a viewport change, then back at the stored size.
     rig.frame(&with_menu);
     rig.frame(&hud);
     rig.size = [320, 200];
@@ -885,8 +698,8 @@ struct TrimRun {
 }
 
 /// The lower layer gains a span, then the atlas is trimmed: unchanged spans
-/// re-prepare from retained buffers and must keep their own depths, because a
-/// glyph's depth index is slot-local. Lower text is pure green, so any green
+/// re-prepare from retained buffers and must each keep their span's own depth.
+/// Lower text is pure green, so any green
 /// pixel over the upper layer's red panel is lower text drawn through it; the
 /// upper layer's white text over its own panel keeps a high red channel.
 fn run_trims_after_lower_layer_change(rig: &mut Rig, counter_size: f32) -> TrimRun {
@@ -1138,9 +951,9 @@ fn band_bound_counts_items_per_layer_and_depth_follows_paint_order() {
         .map(|b| (b.slot.order, composition.painter_depth(b.slot)))
         .chain(
             composition
-                .text_slots
+                .text_batches
                 .iter()
-                .map(|&s| (s.order, composition.painter_depth(s))),
+                .map(|b| (b.slot.order, composition.painter_depth(b.slot))),
         )
         .collect();
     depths.sort_by_key(|&(order, _)| order);
@@ -1154,54 +967,23 @@ fn band_bound_counts_items_per_layer_and_depth_follows_paint_order() {
 /// A centre-anchored bound number easing from 0 to 100: its content and, as
 /// its width changes, its position move every frame until the tween clamps.
 fn tweened_health_layer(rig: &mut Rig, now: f64, snap: bool) -> UiDrawData {
-    use super::descriptor::{
-        AnchoredTree, BindSource, CaptureMode, ColorValue, Easing, TextBind, TextTween, TextWidget,
-        Widget,
-    };
-    let tree = AnchoredTree {
-        anchor: super::layout::Anchor::Center,
-        offset: [0.0, 0.0],
-        root: Widget::Text(TextWidget {
-            content: "0".into(),
-            font_size: 24.0,
-            color: ColorValue::Literal([1.0, 1.0, 1.0, 1.0]),
-            font: None,
-            font_weight: None,
-            font_style: None,
-            bind: Some(TextBind {
-                source: BindSource::Slot {
-                    slot: "player.health".into(),
-                },
-                format: None,
-                decimal_places: Some(0),
-                tween: Some(TextTween {
-                    duration_ms: 200.0,
-                    easing: Easing::EaseOut,
-                    from: Some(0.0),
-                }),
+    use super::descriptor::{BindSource, Easing, TextBind, TextTween, TextWidget, Widget};
+    let root = Widget::Text(TextWidget {
+        bind: Some(TextBind {
+            source: BindSource::Slot {
+                slot: "player.health".into(),
+            },
+            format: None,
+            decimal_places: Some(0),
+            tween: Some(TextTween {
+                duration_ms: 200.0,
+                easing: Easing::EaseOut,
+                from: Some(0.0),
             }),
-            style_ranges: None,
-            id: None,
-            focus_neighbors: Default::default(),
-            visible_when: None,
-            role: None,
-            mask: false,
         }),
-        capture_mode: CaptureMode::Passthrough,
-        initial_focus: None,
-        text_entry_target: None,
-        accessible_name: None,
-        role: None,
-        restore_on_return: None,
-        background: None,
-    };
-    let entry = postretro_ui::UiTreeEntry {
-        name: "hud".into(),
-        tier: postretro_ui::modal_stack::ScopeTier::Engine,
-        capture_mode: tree.capture_mode,
-        descriptor: tree,
-        on_commit: None,
-    };
+        ..text_widget("0", 24.0)
+    });
+    let entry = hud_entry(super::layout::Anchor::Center, [0.0, 0.0], root);
     let slots = std::collections::HashMap::from([(
         "player.health".to_string(),
         postretro_entities::SlotValue::Number(100.0),

@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
+use postretro_level_loader::ShStreamingMode;
 use postretro_renderer::LevelSetId;
 use postretro_stage_timing::StageFrame;
 
@@ -38,6 +39,9 @@ pub(crate) struct SessionStreaming {
     /// Where each load installed from now on has its issuer busy time
     /// logged; `None` (play) times nothing. The walk measurement installs one.
     issuer_busy: Option<Arc<IssuerBusyLog>>,
+    /// How streamed SH reads, whatever the environment asks for; `None` (play)
+    /// reads the environment.
+    pub(super) sh_mode: Option<ShStreamingMode>,
     /// The dev-tools slider's or the walk measurement's play drain cap;
     /// `None` is the production cap. Outlives the level, as a developer
     /// lever, until set back.
@@ -59,6 +63,15 @@ impl Drop for SessionStreaming {
 }
 
 impl SessionStreaming {
+    /// An owner whose streamed SH reads as `mode` says, whatever the
+    /// environment asks for. It drains under the production cap.
+    #[cfg(all(feature = "capture", feature = "observability"))]
+    pub(crate) fn with_sh_mode(mode: ShStreamingMode) -> Self {
+        let mut streaming = Self::default();
+        streaming.sh_mode = Some(mode);
+        streaming
+    }
+
     /// Installs the load [`super::prepare_level_streaming`] built, at `rank`,
     /// over `residency_set`, its level's id 51. Fails on nothing: every
     /// fallible step ran when the sessions were built.

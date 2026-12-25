@@ -23,9 +23,7 @@ use crate::collision::moving::{
     MoverCollider, MoverPose, MoverPoseSource, cast_capsule_against_movers,
     deepest_mover_penetration, deepest_mover_push_penetration, point_inside_mover,
 };
-use crate::collision::{
-    CollisionCapsule, CollisionWorld, MAP_UNIT_METRES, SKIN_DISTANCE, cast_capsule_parry_to,
-};
+use crate::collision::{CollisionCapsule, CollisionWorld, MovingBody, SKIN_DISTANCE, map_position};
 use crate::movement::carry_ground_for;
 
 /// A body as the pin test reads it: a player pawn, a living agent or, for
@@ -35,6 +33,8 @@ pub(super) struct PawnBody {
     pub(super) entity: EntityId,
     pub(super) position: Vec3,
     pub(super) capsule: Capsule,
+    /// What stops it: the settled dead pass blocking volumes.
+    pub(super) kind: MovingBody,
     /// Live ground, which the reactive rider exemption reads.
     pub(super) ground: GroundRef,
     /// The ground the next movement tick carries this body with.
@@ -76,6 +76,7 @@ pub(super) fn collect_bodies(registry: &EntityRegistry, bodies: &mut Vec<PawnBod
                     entity,
                     position: transform.position,
                     capsule: Capsule::new_y(movement.capsule.half_height, movement.capsule.radius),
+                    kind: MovingBody::Player,
                     ground: movement.ground,
                     carry_ground: carry_ground_for(&movement.movement_state, movement.ground),
                     agent: false,
@@ -113,10 +114,21 @@ fn agent_body(
         entity,
         position: transform.position,
         capsule: Capsule::new_y(agent.half_height(), agent.radius),
+        kind: npc_body_kind(registry, entity),
         ground: agent.ground,
         carry_ground: agent.ground,
         agent: true,
     })
+}
+
+/// What stops an NPC's body: once its death has settled, no blocking volume
+/// does. A downed one can get up again, so volumes still hold it.
+pub fn npc_body_kind(registry: &EntityRegistry, npc: EntityId) -> MovingBody {
+    if registry.npc_death_has_settled(npc) {
+        MovingBody::Nobody
+    } else {
+        MovingBody::Npc
+    }
 }
 
 /// One mover at one pose: a previewed course tested alone.
@@ -151,30 +163,28 @@ impl PinWorld<'_> {
         self.corpse_yields.contains(&(body.entity, mover_id))
     }
 
-    /// Whether moving `capsule` from `position` by `motion` meets static
-    /// geometry or a mover other than `mover_id`, stopping `target_distance`
-    /// short of surfaces. Each other mover is swept against by the motion
-    /// relative to its own previewed next-tick translation, so parts of one
-    /// machine moving together never pin a rider between them. An other
-    /// mover's spin is not part of that relative motion.
+    /// Whether moving a `kind` body's `capsule` from `position` by `motion`
+    /// meets something fixed in place that stops it, or a mover other than
+    /// `mover_id`, stopping `target_distance` short of surfaces. Each other
+    /// mover is swept against by the motion relative to its own previewed
+    /// next-tick translation, so parts of one machine moving together never pin
+    /// a rider between them. An other mover's spin is not part of that relative
+    /// motion.
     fn sweep_is_blocked(
         &self,
         mover_id: u32,
+        kind: MovingBody,
         position: Vec3,
         capsule: &Capsule,
         motion: Vec3,
         target_distance: f32,
     ) -> bool {
         if let Some((dir, distance)) = direction_and_length(motion)
-            && cast_capsule_parry_to(
-                self.static_world,
-                position,
-                capsule,
-                dir,
-                distance,
-                target_distance,
-            )
-            .is_some()
+            && self
+                .static_world
+                .walls(kind)
+                .cast_capsule_to(position, capsule, dir, distance, target_distance)
+                .is_some()
         {
             return true;
         }
@@ -224,7 +234,7 @@ impl PinWorld<'_> {
         }
         if body.carry_ground == GroundRef::Mover(mover_id) {
             return self
-                .blocked_carry(mover_id, preview, body.position, &body.capsule)
+                .blocked_carry(mover_id, preview, body.kind, body.position, &body.capsule)
                 .map(|carry| PinnedBody {
                     entity: body.entity,
                     agent: body.agent,
@@ -257,6 +267,7 @@ impl PinWorld<'_> {
         &self,
         mover_id: u32,
         preview: MoverPose,
+        kind: MovingBody,
         position: Vec3,
         capsule: &Capsule,
     ) -> Option<Vec3> {
@@ -269,14 +280,15 @@ impl PinWorld<'_> {
         // leave the rider touching a ceiling mover, which then reads that
         // contact as a push when it slides. A rider left under one skin of
         // headroom holds one tick short of its stop, and warns.
-        self.sweep_is_blocked(mover_id, position, capsule, carry, SKIN_DISTANCE)
+        self.sweep_is_blocked(mover_id, kind, position, capsule, carry, SKIN_DISTANCE)
             .then_some(carry)
     }
 
-    /// Whether `body` already overlaps static geometry: a crusher's rider it
-    /// keeps carrying while embedded stays pinned once the sweep starts inside.
+    /// Whether `body` already overlaps something fixed in place that stops
+    /// it: a crusher's rider it keeps carrying while embedded stays pinned once
+    /// the sweep starts inside.
     pub(super) fn is_embedded(&self, body: &PawnBody) -> bool {
-        self.static_world.overlaps_static(
+        self.static_world.walls(body.kind).overlaps(
             body.position,
             CollisionCapsule::new(body.capsule.radius, body.capsule.half_height()),
         )
@@ -293,8 +305,8 @@ impl PinWorld<'_> {
     }
 
     /// Whether a mover's push on `body` along `normal` for `depth` is blocked
-    /// by static geometry or another mover. The static half mirrors the skin
-    /// cast of `mover_push_is_blocked_by_static` in `movement/mover_carry.rs`.
+    /// by a wall that stops it or another mover. The wall half mirrors the skin
+    /// cast of `mover_push_is_blocked_by_walls` in `movement/mover_carry.rs`.
     pub(super) fn push_is_blocked(
         &self,
         mover_id: u32,
@@ -304,6 +316,7 @@ impl PinWorld<'_> {
     ) -> bool {
         self.sweep_is_blocked(
             mover_id,
+            body.kind,
             body.position,
             &body.capsule,
             normal * depth,
@@ -606,7 +619,7 @@ pub(super) fn apply_yield(
         blocking_state.note_agent_yield(pin.entity, mover.mover_id);
     }
     if pins.iter().any(|pin| pin.rider) && blocking_state.claim_rider_yield_warning(entity) {
-        let map = Vec3::new(-position.z, -position.x, position.y) / MAP_UNIT_METRES;
+        let map = map_position(position);
         log::warn!(
             "[Mover] mover {} yielded to a rider pinned on its course at TrenchBroom ({:.0}, {:.0}, {:.0}); \
              give its riders standing headroom along the path, or author `crush`",
@@ -728,7 +741,7 @@ fn rides_into_a_blocker(
     rides
         && (embedded
             || world
-                .blocked_carry(mover_id, preview, body.position, &body.capsule)
+                .blocked_carry(mover_id, preview, body.kind, body.position, &body.capsule)
                 .is_some())
 }
 

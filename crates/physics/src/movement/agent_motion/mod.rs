@@ -27,7 +27,6 @@ use crate::movement::mover_carry::{
 };
 use crate::movement::overlap_check::check_own_movement;
 use crate::movement::shove_ledge::{Swept, sweep_held_at_ledge};
-use crate::movement::substrate::cast_capsule_query;
 use crate::movement::swept::{
     StepParams, floor_below, ground_stick_reach, resting_floor, snap_to_floor, step_up,
 };
@@ -205,7 +204,12 @@ pub fn collide_and_slide_in_parts(
     let at_rest = PosesAtRest {
         poses: collision.poses,
     };
-    let resting = CombinedCollisionWorld::new(collision.static_world, collision.movers, &at_rest);
+    let resting = CombinedCollisionWorld::new(
+        collision.static_world,
+        collision.movers,
+        &at_rest,
+        collision.body,
+    );
     for _ in 1..substeps {
         let part = slide_held_at_ledge(
             &resting,
@@ -294,7 +298,12 @@ pub fn escape_slide(
         mover_id,
     };
     collide_and_slide(
-        &CombinedCollisionWorld::new(collision.static_world, collision.movers, &poses),
+        &CombinedCollisionWorld::new(
+            collision.static_world,
+            collision.movers,
+            &poses,
+            collision.body,
+        ),
         capsule,
         position,
         previous_ground,
@@ -536,7 +545,7 @@ fn slide(
         if max_toi * max_toi < SLIDE_REMAINING_EPSILON_SQ {
             break;
         }
-        let hit = cast_capsule_query(collision, current_pos, &parry_shape, dir, max_toi);
+        let hit = collision.cast_capsule(current_pos, &parry_shape, dir, max_toi);
         match hit {
             None => {
                 current_pos += velocity * remaining_dt;
@@ -616,12 +625,7 @@ fn slide(
         position: current_pos,
         ground,
         velocity,
-        overlap: check_own_movement(
-            collision.static_world,
-            checked_start,
-            current_pos,
-            collision_shape,
-        ),
+        overlap: check_own_movement(collision, checked_start, current_pos, collision_shape),
         walled_by_moving_mover,
     };
     Swept {
@@ -659,7 +663,7 @@ fn ground_outside_mover_hull(
     if !point_inside_mover(std::slice::from_ref(mover), collision.poses, position) {
         return ground;
     }
-    let static_only = CombinedCollisionWorld::static_only(collision.static_world);
+    let static_only = CombinedCollisionWorld::static_only(collision.static_world, collision.body);
     floor_below(
         &static_only,
         shape,
@@ -698,12 +702,15 @@ fn agent_gravity(environment: EnvironmentView<'_>, position: Vec3) -> f32 {
 }
 
 #[cfg(test)]
+mod blocking_volume_tests;
+#[cfg(test)]
 mod overlap_tests;
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::collision::CollisionWorld;
+    use crate::collision::MovingBody;
     use glam::Vec3;
 
     /// Agent capsule fixture: 0.35 m radius, 1.8 m total height, 0.4 m step.
@@ -793,7 +800,7 @@ mod tests {
         for _ in 0..240 {
             let mut knockback = Vec3::ZERO;
             let result = collide_and_slide(
-                &CombinedCollisionWorld::static_only(&world),
+                &CombinedCollisionWorld::static_only(&world, MovingBody::Npc),
                 &capsule,
                 pos,
                 GroundRef::World,
@@ -850,7 +857,7 @@ mod tests {
         for _ in 0..120 {
             let mut knockback = Vec3::ZERO;
             let result = collide_and_slide(
-                &CombinedCollisionWorld::static_only(&world),
+                &CombinedCollisionWorld::static_only(&world, MovingBody::Npc),
                 &capsule,
                 pos,
                 GroundRef::World,

@@ -463,7 +463,10 @@ fn marched_splash_cue_names_its_march_resolution_tick_when_the_declaration_binds
         ],
         vec![[0, 1, 2], [0, 2, 3]],
     );
-    let world = crate::collision::moving::CombinedCollisionWorld::static_only(&wall);
+    let world = crate::collision::moving::CombinedCollisionWorld::static_only(
+        &wall,
+        crate::collision::MovingBody::Nobody,
+    );
     let hit_zones = crate::scripting_systems::hit_zones::HitZoneStore::new();
     let step = |host: &mut ClientShotHost, server: &mut NetServer, tick: u32| {
         let presentations = &mut host.presentations;

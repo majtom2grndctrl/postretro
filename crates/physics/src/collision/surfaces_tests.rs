@@ -1,12 +1,13 @@
 // Which triangles each query stops at, and that the pass is made inside the cast.
 // See: context/lib/entity_model.md §7, §7c · context/lib/testing_guide.md
 
+use super::OverlapSurface::{Texture, Untextured};
 use super::*;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::shot_queries::{cast_sphere_exact_combined, line_of_sight_combined};
 use crate::collision::test_surfaces::{SeeThroughRules, SurfacedLevel, fence, glass};
 use crate::collision::{
-    CollisionCapsule, CollisionWorld, cast_capsule, cast_ray, cast_ray_parry, cast_sphere_exact,
+    CollisionCapsule, CollisionWorld, MovingBody, cast_ray, cast_ray_parry, cast_sphere_exact,
     line_of_sight,
 };
 
@@ -29,8 +30,11 @@ fn each_leaf_textures_its_own_triangle_range() {
         String::from("concrete/wall"),
     ];
     let table = SurfaceTable::from_leaves(5, [leaf(1, 0, 2), leaf(0, 2, 2)], names);
-    let textures: Vec<_> = (0..5).map(|triangle| table.texture_of(triangle)).collect();
-    assert_eq!(textures, [Some(1), Some(1), Some(0), Some(0), None]);
+    let textures: Vec<_> = (0..5).map(|triangle| table.surface_of(triangle)).collect();
+    assert_eq!(
+        textures,
+        [Texture(1), Texture(1), Texture(0), Texture(0), Untextured]
+    );
 }
 
 #[test]
@@ -38,8 +42,8 @@ fn a_leaf_past_the_names_or_the_mesh_leaves_its_triangles_untextured() {
     let names = vec![String::from("metal/floor_grate")];
     // Texture 3 has no name; the second leaf runs past the mesh's end.
     let table = SurfaceTable::from_leaves(3, [leaf(3, 0, 1), leaf(0, 2, 4)], names);
-    let textures: Vec<_> = (0..4).map(|triangle| table.texture_of(triangle)).collect();
-    assert_eq!(textures, [None, None, Some(0), None]);
+    let textures: Vec<_> = (0..4).map(|triangle| table.surface_of(triangle)).collect();
+    assert_eq!(textures, [Untextured, Untextured, Texture(0), Untextured]);
 }
 
 #[test]
@@ -121,7 +125,7 @@ fn each_query_stops_only_at_the_surfaces_its_rule_names() {
         assert_casts_stop_at(&world, StopRule::EveryClass, PANE, &what);
 
         let between = Vec3::X * 4.5;
-        let combined = CombinedCollisionWorld::static_only(&world);
+        let combined = CombinedCollisionWorld::static_only(&world, MovingBody::Nobody);
         for (rule, passes) in [
             (StopRule::Shots, shots == Pass),
             (StopRule::Sight, sight == Pass),
@@ -141,14 +145,15 @@ fn each_query_stops_only_at_the_surfaces_its_rule_names() {
 
         let ground = cast_ray(&world, Vec3::ZERO, Vec3::X, RANGE).map(|hit| hit.time_of_impact);
         assert_stops_at(ground, PANE, &format!("{what}, placement ray"));
-        let body = cast_capsule(
-            &world,
-            Vec3::ZERO,
-            CollisionCapsule::new(0.4, 0.8),
-            Vec3::X,
-            RANGE,
-        )
-        .expect("movement meets the pane");
+        let body = world
+            .walls(MovingBody::Player)
+            .cast_capsule(
+                Vec3::ZERO,
+                &CollisionCapsule::new(0.4, 0.8).parry(),
+                Vec3::X,
+                RANGE,
+            )
+            .expect("movement meets the pane");
         assert!(body.time_of_impact < PANE - 0.4, "{what}: movement stops");
     }
 }
@@ -283,7 +288,7 @@ fn casts_past_see_through_surfaces_do_not_allocate() {
     use postretro_sim::alloc_probe::AllocSnapshot;
 
     let world = fence_layers(8);
-    let combined = CombinedCollisionWorld::static_only(&world);
+    let combined = CombinedCollisionWorld::static_only(&world, MovingBody::Nobody);
     let aim = Vec3::X * 7.0;
     let cast = || {
         let hit =

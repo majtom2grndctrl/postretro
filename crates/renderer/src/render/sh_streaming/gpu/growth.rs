@@ -9,6 +9,7 @@
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool)
 
 mod capacity_bytes;
+mod first_generation;
 mod generation;
 mod move_job;
 mod retirement;

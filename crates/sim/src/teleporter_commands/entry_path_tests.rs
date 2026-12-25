@@ -68,6 +68,7 @@ fn health(ctx: &ScriptCtx, id: EntityId) -> f32 {
 fn heal_activators() -> NamedReaction {
     NamedReaction {
         name: "heal".into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: "grantHealth".into(),
             target: Some("@activators".into()),

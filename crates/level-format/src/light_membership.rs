@@ -4,6 +4,8 @@
 //! shared JSON records live beside the PRL format. See
 //! `context/lib/build_pipeline.md`.
 
+use crate::assemblies::AssemblyRecord;
+
 /// The only supported light-membership manifest contract version
 /// (`scripts-build` → `prl-build`). The light table versions separately; see
 /// [`LightTable::VERSION`].
@@ -14,40 +16,48 @@ pub const LIGHT_MEMBERSHIP_MANIFEST_VERSION: u32 = 1;
 /// whose origin is inside solid) are omitted; each surviving
 /// `index` is its stable `MapData::lights` vector index, not a runtime entity id.
 /// `map_members` carries the runtime-placed movers, trigger volumes,
-/// teleporters, spawners, projectile traps and ghost links, so build-side member queries
-/// answer what runtime answers.
+/// teleporters, spawners, projectile traps, ghost links, attack pools and
+/// seams, and `map_groups` the level's map groups, so build-side member queries
+/// answer what runtime answers. A list the map leaves empty is omitted from the
+/// wire, and its absence means the map has none.
 #[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
 #[derive(Clone, Debug, PartialEq)]
 pub struct LightTable {
     pub version: u32,
     pub lights: Vec<LightTableLight>,
-    /// Omitted from the wire when empty. Only `version` tells an authoritative
-    /// empty (current version) from a lights-only table that never carried the
-    /// key; see [`LightTable::members_supplied`].
     #[cfg_attr(
         feature = "serde",
         serde(default, skip_serializing_if = "Vec::is_empty")
     )]
     pub map_members: Vec<MapMember>,
+    /// The groups the level records, as its assembly section has them.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    pub map_groups: Vec<AssemblyRecord>,
+    /// Names of map groups the level leaves out because nothing in them is
+    /// within a script's reach. They answer no query; they tell a misspelt name
+    /// from an empty group.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    pub unreached_groups: Vec<String>,
 }
 
 impl LightTable {
-    /// The version this producer writes. Version 2 declares the member table
-    /// supplied: an absent `mapMembers` key means the map has no movers,
-    /// trigger volumes or spawners, and build-side member queries answer `[]`
-    /// authoritatively.
-    pub const VERSION: u32 = 2;
-
-    /// A lights-only table from a producer that predates `mapMembers`. Its
-    /// member table is unknown, not empty.
-    pub const LIGHTS_ONLY_VERSION: u32 = 1;
+    /// The only version the producer writes and the evaluator reads.
+    pub const VERSION: u32 = 3;
 
     pub fn new(lights: Vec<LightTableLight>) -> Self {
         Self {
             version: Self::VERSION,
             lights,
             map_members: Vec::new(),
+            map_groups: Vec::new(),
+            unreached_groups: Vec::new(),
         }
     }
 
@@ -56,25 +66,8 @@ impl LightTable {
         self
     }
 
-    /// Accepts both [`Self::LIGHTS_ONLY_VERSION`] and [`Self::VERSION`]; callers
-    /// distinguish them with [`Self::members_supplied`].
     pub fn validate_version(&self) -> std::result::Result<(), LightMembershipVersionError> {
-        if (Self::LIGHTS_ONLY_VERSION..=Self::VERSION).contains(&self.version) {
-            Ok(())
-        } else {
-            Err(LightMembershipVersionError {
-                document: LightMembershipDocument::LightTable,
-                found: self.version,
-                oldest: Self::LIGHTS_ONLY_VERSION,
-                newest: Self::VERSION,
-            })
-        }
-    }
-
-    /// Whether `map_members` is authoritative: true from [`Self::VERSION`] on,
-    /// where an empty member list means the map has none.
-    pub fn members_supplied(&self) -> bool {
-        self.version >= Self::VERSION
+        LightMembershipDocument::LightTable.expect_version(self.version, Self::VERSION)
     }
 }
 
@@ -93,6 +86,13 @@ pub struct LightTableLight {
     /// reshaped to `{ x, y, z }` vectors before the SDK sees them. Internal
     /// routing fields are removed from the authored query surface.
     pub component: LightComponentSnapshot,
+    /// The innermost map group around it, by index into
+    /// [`LightTable::map_groups`].
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub map_group: Option<u32>,
 }
 
 /// Non-light map kinds whose identity snapshots the build answers. The wire
@@ -163,6 +163,13 @@ pub struct MapMember {
         serde(default, skip_serializing_if = "Vec::is_empty")
     )]
     pub spawned_tags: Vec<String>,
+    /// The innermost map group around it, by index into
+    /// [`LightTable::map_groups`].
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub map_group: Option<u32>,
 }
 
 /// Build-side light component as it crosses the compiler-side JSON seam.
@@ -225,16 +232,7 @@ impl LightMembershipManifest {
     }
 
     pub fn validate_version(&self) -> std::result::Result<(), LightMembershipVersionError> {
-        if self.version == Self::VERSION {
-            Ok(())
-        } else {
-            Err(LightMembershipVersionError {
-                document: LightMembershipDocument::Manifest,
-                found: self.version,
-                oldest: Self::VERSION,
-                newest: Self::VERSION,
-            })
-        }
+        LightMembershipDocument::Manifest.expect_version(self.version, Self::VERSION)
     }
 }
 
@@ -261,6 +259,24 @@ pub enum LightMembershipDocument {
     Manifest,
 }
 
+impl LightMembershipDocument {
+    fn expect_version(
+        self,
+        found: u32,
+        expected: u32,
+    ) -> std::result::Result<(), LightMembershipVersionError> {
+        if found == expected {
+            Ok(())
+        } else {
+            Err(LightMembershipVersionError {
+                document: self,
+                found,
+                expected,
+            })
+        }
+    }
+}
+
 impl std::fmt::Display for LightMembershipDocument {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
@@ -271,23 +287,21 @@ impl std::fmt::Display for LightMembershipDocument {
 }
 
 /// A stale or future light table or sidecar was supplied to a tool that does
-/// not understand its version. `oldest..=newest` is the accepted range.
+/// not understand its version.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LightMembershipVersionError {
     pub document: LightMembershipDocument,
     pub found: u32,
-    pub oldest: u32,
-    pub newest: u32,
+    pub expected: u32,
 }
 
 impl std::fmt::Display for LightMembershipVersionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "unsupported {} version {} ", self.document, self.found)?;
-        if self.oldest == self.newest {
-            write!(f, "(expected {})", self.newest)
-        } else {
-            write!(f, "(expected {} through {})", self.oldest, self.newest)
-        }
+        write!(
+            f,
+            "unsupported {} version {} (expected {})",
+            self.document, self.found, self.expected
+        )
     }
 }
 
@@ -325,6 +339,17 @@ mod tests {
                     direction: None,
                 }),
             },
+            map_group: None,
+        }
+    }
+
+    fn plate() -> MapMember {
+        MapMember {
+            kind: MapMemberKind::TriggerVolume,
+            tags: vec!["plate".to_string()],
+            position: [1.0, 2.0, 3.0],
+            spawned_tags: Vec::new(),
+            map_group: None,
         }
     }
 
@@ -367,31 +392,27 @@ mod tests {
         );
     }
 
-    // An empty member table leaves the light-table bytes exactly as a
-    // lights-only table; a populated one rides under `mapMembers`.
+    // An empty member table is left out of the wire; a populated one rides under
+    // `mapMembers`.
     #[test]
     fn map_members_are_omitted_when_empty_and_round_trip_when_present() {
-        let lights_only = serde_json::to_value(LightTable::new(vec![light()])).expect("serializes");
-        assert!(lights_only.get("mapMembers").is_none());
+        let no_members = serde_json::to_value(LightTable::new(vec![light()])).expect("serializes");
+        assert!(no_members.get("mapMembers").is_none());
         assert_eq!(
-            serde_json::from_value::<LightTable>(lights_only)
+            serde_json::from_value::<LightTable>(no_members)
                 .expect("absent key reads as empty")
                 .map_members,
             Vec::new()
         );
 
         let table = LightTable::new(Vec::new()).with_map_members(vec![
-            MapMember {
-                kind: MapMemberKind::TriggerVolume,
-                tags: vec!["plate".to_string()],
-                position: [1.0, 2.0, 3.0],
-                spawned_tags: Vec::new(),
-            },
+            plate(),
             MapMember {
                 kind: MapMemberKind::Spawner,
                 tags: Vec::new(),
                 position: [4.0, 5.0, 6.0],
                 spawned_tags: vec!["wave_1".to_string()],
+                map_group: None,
             },
         ]);
         let json = serde_json::to_value(&table).expect("serializes");
@@ -420,29 +441,18 @@ mod tests {
 
     #[test]
     fn version_validation_rejects_stale_and_future_sidecars() {
-        for version in [0, LightTable::VERSION + 1] {
+        for version in [LightTable::VERSION - 1, LightTable::VERSION + 1] {
             let mut table = LightTable::new(Vec::new());
             table.version = version;
             assert_eq!(
-                table.validate_version(),
-                Err(LightMembershipVersionError {
-                    document: LightMembershipDocument::LightTable,
-                    found: version,
-                    oldest: LightTable::LIGHTS_ONLY_VERSION,
-                    newest: LightTable::VERSION,
-                })
+                table.validate_version().unwrap_err().to_string(),
+                format!(
+                    "unsupported light table version {version} (expected {})",
+                    LightTable::VERSION
+                )
             );
         }
-        let mut table = LightTable::new(Vec::new());
-        table.version = 0;
-        assert_eq!(
-            table.validate_version().unwrap_err().to_string(),
-            format!(
-                "unsupported light table version 0 (expected {} through {})",
-                LightTable::LIGHTS_ONLY_VERSION,
-                LightTable::VERSION
-            )
-        );
+        assert_eq!(LightTable::new(Vec::new()).validate_version(), Ok(()));
         let mut manifest = LightMembershipManifest::new(Vec::new(), Vec::new());
         manifest.version = LightMembershipManifest::VERSION + 1;
         assert_eq!(
@@ -455,20 +465,43 @@ mod tests {
         );
     }
 
-    // A v2 table supplies its member table, so an absent `mapMembers` key is an
-    // authoritative empty; a v1 table predates the key, so its absence says
-    // nothing about the map's members.
     #[test]
-    fn version_distinguishes_supplied_members_from_lights_only_tables() {
-        let current: LightTable =
-            serde_json::from_str(r#"{"version":2,"lights":[]}"#).expect("v2 table parses");
-        assert_eq!(current.validate_version(), Ok(()));
-        assert!(current.members_supplied());
-        assert!(current.map_members.is_empty());
+    fn map_groups_are_omitted_when_empty_and_round_trip_when_present() {
+        let ungrouped =
+            serde_json::to_value(LightTable::new(vec![light()]).with_map_members(vec![plate()]))
+                .expect("serializes");
+        assert!(ungrouped.get("mapGroups").is_none());
+        assert!(ungrouped.get("unreachedGroups").is_none());
+        assert!(ungrouped["lights"][0].get("mapGroup").is_none());
+        assert!(ungrouped["mapMembers"][0].get("mapGroup").is_none());
 
-        let lights_only: LightTable =
-            serde_json::from_str(r#"{"version":1,"lights":[]}"#).expect("v1 table parses");
-        assert_eq!(lights_only.validate_version(), Ok(()));
-        assert!(!lights_only.members_supplied());
+        let mut table = LightTable::new(vec![LightTableLight {
+            map_group: Some(1),
+            ..light()
+        }])
+        .with_map_members(vec![MapMember {
+            map_group: Some(0),
+            ..plate()
+        }]);
+        table.map_groups = vec![
+            AssemblyRecord {
+                name: "room".to_string(),
+                parent: None,
+            },
+            AssemblyRecord {
+                name: String::new(),
+                parent: Some(0),
+            },
+        ];
+        table.unreached_groups = vec!["crates".to_string()];
+        let json = serde_json::to_value(&table).expect("serializes");
+        assert_eq!(json["mapGroups"][1]["parent"], 0);
+        assert_eq!(json["lights"][0]["mapGroup"], 1);
+        assert_eq!(json["mapMembers"][0]["mapGroup"], 0);
+        assert_eq!(json["unreachedGroups"][0], "crates");
+        assert_eq!(
+            serde_json::from_value::<LightTable>(json).expect("round trips"),
+            table
+        );
     }
 }

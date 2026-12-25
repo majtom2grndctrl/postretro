@@ -23,7 +23,7 @@ pub use path::{
 // self-consistent but disagreeing handedness conventions before). Kept in its
 // own sibling module (not `path.rs`) so it stays disjoint from the query code.
 #[cfg(test)]
-mod bake_contract_tests;
+pub(crate) mod bake_contract_tests;
 #[cfg(test)]
 mod region_index_tests;
 

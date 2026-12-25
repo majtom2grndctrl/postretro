@@ -10,7 +10,9 @@ use postretro_level_format::animated_billboard_direct_scatter_delta_volumes::{
 use postretro_level_format::animated_direct_sh_delta_volumes::AnimatedDirectShDeltaVolumesSection;
 use postretro_level_format::animated_light_chunks::AnimatedLightChunksSection;
 use postretro_level_format::animated_light_weight_maps::AnimatedLightWeightMapsSection;
+use postretro_level_format::assemblies::AssembliesSection;
 use postretro_level_format::billboard_direct_scatter_volume::BillboardDirectScatterVolumeSection;
+use postretro_level_format::blocking_volumes::{BlockingVolumeRecord, BlockingVolumesSection};
 use postretro_level_format::bsp::BspLeavesSection;
 use postretro_level_format::bvh::BvhSection;
 use postretro_level_format::cell_draw_index::CellDrawIndexSection;

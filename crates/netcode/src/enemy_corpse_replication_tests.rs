@@ -11,6 +11,7 @@ use postretro_sim::scripting_systems::hit_zones::HitZoneStore;
 use postretro_sim::weapon::{FireButtonState, resolve_test_client_shot};
 
 use super::*;
+use crate::collision::MovingBody;
 
 fn life_states(shots_pass: bool) -> LifeStatesDescriptor {
     LifeStatesDescriptor {
@@ -55,7 +56,7 @@ fn client_hit(registry: &EntityRegistry) -> EntityId {
         1,
         &[],
         &[],
-        &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
+        &CombinedCollisionWorld::static_only(&CollisionWorld::new(), MovingBody::Nobody),
         registry,
         &HitZoneStore::new(),
         postretro_entities::LiveFriendlyFire::engine_defaults(),

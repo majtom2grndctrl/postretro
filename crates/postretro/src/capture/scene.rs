@@ -1,7 +1,6 @@
 // Tool-facing static frame-capture scene vocabulary and validation.
 // See: context/lib/rendering_pipeline.md §7.8
 
-use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 use postretro_render_cpu::fluid_surface::reflection_style::FluidReflectionStyle;
 use postretro_render_cpu::frame_uniforms::SpecularStyle;
 use postretro_render_cpu::lightmap_pool::PerPool;
@@ -9,13 +8,11 @@ use serde::Deserialize;
 use thiserror::Error;
 
 use super::ghosts::{CaptureGhostStyle, CaptureGhostTransparency, validate_ghost_styles};
+use super::view::{
+    CameraPose, CaptureReflectionQuality, ViewError, validate_camera, validate_resolution,
+};
 use crate::render::LightTermMask;
 
-/// Default horizontal field of view in degrees, matching `camera::HFOV`.
-pub(crate) const DEFAULT_FOV_DEG: f32 = 100.0;
-use crate::camera::{MAX_FOV_DEG, MIN_FOV_DEG};
-const MAX_ABS_PITCH_DEG: f32 = 89.0;
-const MAX_CAPTURE_DIMENSION: u32 = 8192;
 pub(super) const MAX_MEASUREMENT_WARMUP_FRAMES: u32 = 10_000;
 pub(super) const MAX_MEASUREMENT_SAMPLE_FRAMES: u32 = 100_000;
 // Capture overrides are linear HDR radiance. Six stops above unit white
@@ -140,32 +137,6 @@ impl CaptureScene {
     }
 }
 
-/// A capture scene's reflection tier: the player option's vocabulary, mapped
-/// here to the renderer's without reading player options.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum CaptureReflectionQuality {
-    Off,
-    Low,
-    Medium,
-    High,
-    VeryHigh,
-    Ultra,
-}
-
-impl CaptureReflectionQuality {
-    pub(crate) const fn renderer(self) -> FluidReflectionQuality {
-        match self {
-            Self::Off => FluidReflectionQuality::Off,
-            Self::Low => FluidReflectionQuality::Low,
-            Self::Medium => FluidReflectionQuality::Medium,
-            Self::High => FluidReflectionQuality::High,
-            Self::VeryHigh => FluidReflectionQuality::VeryHigh,
-            Self::Ultra => FluidReflectionQuality::Ultra,
-        }
-    }
-}
-
 /// A capture scene's reflection style: the manifest's vocabulary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -251,21 +222,6 @@ pub(crate) struct ForcedPromotion {
     pub(crate) weight: f32,
 }
 
-/// Static camera pose expressed in degrees for author-facing JSON.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub(crate) struct CameraPose {
-    pub(crate) position: [f32; 3],
-    pub(crate) yaw_deg: f32,
-    pub(crate) pitch_deg: f32,
-    #[serde(default = "default_fov_deg")]
-    pub(crate) fov_deg: f32,
-}
-
-const fn default_fov_deg() -> f32 {
-    DEFAULT_FOV_DEG
-}
-
 #[derive(Debug, Error)]
 pub(crate) enum SceneError {
     #[error("invalid capture scene: {0}")]
@@ -300,22 +256,8 @@ pub(crate) enum SceneError {
     NonFiniteForcedPromotionWeight,
     #[error("invalid capture scene: force_promotion weight must be in 0.0..=1.0, got {value}")]
     ForcedPromotionWeightOutOfRange { value: f32 },
-    #[error(
-        "invalid capture scene: fov_deg must be between {MIN_FOV_DEG} and {MAX_FOV_DEG}, got {value}"
-    )]
-    FovOutOfRange { value: f32 },
-    #[error(
-        "invalid capture scene: resolution dimensions must be in 1..={MAX_CAPTURE_DIMENSION}, got {width}x{height}"
-    )]
-    ResolutionOutOfRange { width: u32, height: u32 },
-    #[error("invalid capture scene: camera position, yaw_deg, and pitch_deg must be finite")]
-    NonFiniteCamera,
-    #[error(
-        "invalid capture scene: pitch_deg must be between -{MAX_ABS_PITCH_DEG} and {MAX_ABS_PITCH_DEG}, got {value}"
-    )]
-    PitchOutOfRange { value: f32 },
-    #[error("invalid capture scene: camera position is too large to form a stable view matrix")]
-    DegenerateCamera,
+    #[error("invalid capture scene: {0}")]
+    View(ViewError),
     #[error(
         "invalid capture scene: light_term_mask {bits:#x} sets bits outside the wired terms {:#x}",
         LightTermMask::ALL.bits()
@@ -489,52 +431,16 @@ fn validate_scene(scene: &CaptureScene) -> Result<(), SceneError> {
     if let Some(styles) = &scene.ghost_styles {
         validate_ghost_styles(styles)?;
     }
-    if !(MIN_FOV_DEG..=MAX_FOV_DEG).contains(&scene.camera.fov_deg) {
-        return Err(SceneError::FovOutOfRange {
-            value: scene.camera.fov_deg,
-        });
-    }
-    let [width, height] = scene.resolution;
-    if width == 0 || height == 0 || width > MAX_CAPTURE_DIMENSION || height > MAX_CAPTURE_DIMENSION
-    {
-        return Err(SceneError::ResolutionOutOfRange { width, height });
-    }
-    if !scene.camera.position.into_iter().all(f32::is_finite)
-        || !scene.camera.yaw_deg.is_finite()
-        || !scene.camera.pitch_deg.is_finite()
-    {
-        return Err(SceneError::NonFiniteCamera);
-    }
-    if !(-MAX_ABS_PITCH_DEG..=MAX_ABS_PITCH_DEG).contains(&scene.camera.pitch_deg) {
-        return Err(SceneError::PitchOutOfRange {
-            value: scene.camera.pitch_deg,
-        });
-    }
-
-    // `look_at_mat4` subtracts eye from center in f32. At very large finite
-    // coordinates, adding a unit look vector can round back to the eye and
-    // produce a zero basis. Reject that pose before visibility or GPU work.
-    let yaw = scene.camera.yaw_deg.to_radians();
-    let pitch = scene.camera.pitch_deg.to_radians();
-    let look_dir = glam::Vec3::new(
-        -yaw.sin() * pitch.cos(),
-        pitch.sin(),
-        -yaw.cos() * pitch.cos(),
-    );
-    let eye = glam::Vec3::from_array(scene.camera.position);
-    let rounded_forward = (eye + look_dir) - eye;
-    if !rounded_forward.is_finite()
-        || rounded_forward.length_squared() <= f32::EPSILON
-        || rounded_forward.cross(glam::Vec3::Y).length_squared() <= f32::EPSILON
-    {
-        return Err(SceneError::DegenerateCamera);
-    }
+    validate_camera(&scene.camera).map_err(SceneError::View)?;
+    validate_resolution(scene.resolution).map_err(SceneError::View)?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::view::DEFAULT_FOV_DEG;
     use super::*;
+    use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 
     const SCENE_WITH_DEFAULT_FOV: &str = r#"
         {
@@ -1148,7 +1054,7 @@ mod tests {
         );
         assert!(matches!(
             parse_scene(&json),
-            Err(SceneError::FovOutOfRange { .. })
+            Err(SceneError::View(ViewError::FovOutOfRange { .. }))
         ));
     }
 
@@ -1157,19 +1063,19 @@ mod tests {
         let zero = SCENE_WITH_DEFAULT_FOV.replace("[1280, 720]", "[0, 720]");
         assert!(matches!(
             parse_scene(&zero),
-            Err(SceneError::ResolutionOutOfRange {
+            Err(SceneError::View(ViewError::ResolutionOutOfRange {
                 width: 0,
                 height: 720
-            })
+            }))
         ));
 
         let oversized = SCENE_WITH_DEFAULT_FOV.replace("[1280, 720]", "[8193, 720]");
         assert!(matches!(
             parse_scene(&oversized),
-            Err(SceneError::ResolutionOutOfRange {
+            Err(SceneError::View(ViewError::ResolutionOutOfRange {
                 width: 8193,
                 height: 720
-            })
+            }))
         ));
     }
 
@@ -1180,7 +1086,7 @@ mod tests {
                 .replace("\"pitch_deg\": -10.0", &format!("\"pitch_deg\": {pitch}"));
             assert!(matches!(
                 parse_scene(&json),
-                Err(SceneError::PitchOutOfRange { .. })
+                Err(SceneError::View(ViewError::PitchOutOfRange { .. }))
             ));
         }
     }
@@ -1191,7 +1097,7 @@ mod tests {
             .replace("[1.0, 2.0, 3.0]", "[3.402823e38, 3.402823e38, 3.402823e38]");
         assert!(matches!(
             parse_scene(&json),
-            Err(SceneError::DegenerateCamera)
+            Err(SceneError::View(ViewError::DegenerateCamera))
         ));
     }
 }

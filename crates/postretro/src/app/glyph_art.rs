@@ -249,6 +249,7 @@ fn resolved_widget(
             visible_when: glyph.visible_when.clone(),
             role: None,
             mask: false,
+            text_shadow: glyph.text_shadow.clone(),
         }),
         None => Widget::Spacer(SpacerWidget {
             flex_grow: 0.0,

@@ -13,9 +13,7 @@ use super::vault_tests::{
 use super::{MovementInput, tick_with_immersion};
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::test_surfaces::{SurfacedLevel, TextureSurface, fence};
-use crate::collision::{
-    COS_WALKABLE, CollisionCapsule, CollisionWorld, SKIN_DISTANCE, cast_capsule,
-};
+use crate::collision::{COS_WALKABLE, CollisionCapsule, CollisionWorld, MovingBody, SKIN_DISTANCE};
 
 const DT: f32 = 1.0 / 60.0;
 const ENV: EnvironmentView<'static> = EnvironmentView::level_only(-20.0);
@@ -86,7 +84,9 @@ fn floor_probe_past_a_ledge_edge_finds_the_grate_not_the_floor_beneath() {
     let capsule = CollisionCapsule::new(0.4, 0.8);
     let gap = 0.3;
     let position = Vec3::new(WALL_X - 0.35, REACH + gap, 0.0);
-    let sweep = cast_capsule(&world, position, capsule, Vec3::NEG_Y, 2.0)
+    let sweep = world
+        .walls(MovingBody::Player)
+        .cast_capsule(position, &capsule.parry(), Vec3::NEG_Y, 2.0)
         .expect("the sweep meets something");
     assert!(
         sweep.normal.y < COS_WALKABLE,
@@ -94,7 +94,7 @@ fn floor_probe_past_a_ledge_edge_finds_the_grate_not_the_floor_beneath() {
     );
 
     let floor = floor_below(
-        &CombinedCollisionWorld::static_only(&world),
+        &CombinedCollisionWorld::static_only(&world, MovingBody::Player),
         capsule,
         position,
         2.0,

@@ -36,7 +36,7 @@ pub use components::kinematic_mover::{
 pub use components::seam::SeamComponent;
 pub use components::teleporter::TeleporterComponent;
 pub use components::trigger_volume::{
-    TriggerActivation, TriggerCommand, TriggerFireMode, TriggerVolumeComponent,
+    TriggerActivation, TriggerCommand, TriggerFireMode, TriggerTargetScope, TriggerVolumeComponent,
 };
 pub use ctx::{ScriptCtx, WeakScriptCtx};
 pub use data_descriptors::*;

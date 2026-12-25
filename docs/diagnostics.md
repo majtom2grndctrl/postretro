@@ -13,6 +13,7 @@ To let a script or coding agent run a level without a window, capture a frame of
 | Chord | Action |
 |-------|--------|
 | Alt+Shift+\ | Toggle wireframe overlay |
+| Alt+Shift+B | Toggle blocking volume outlines (SDK engine, in a level) |
 | Alt+Shift+1 | Dump portal walk (one-shot, next frame) |
 | Alt+Shift+V | Toggle vsync |
 | Alt+Shift+[ | Lower ambient floor (−0.025, min 0.0) |
@@ -33,6 +34,12 @@ Toggles a culling-delta overlay on top of the scene. Chunks are color-coded:
 - **Cyan** — portal-culled
 
 Useful for spotting over-culling or portal leaks.
+
+---
+
+## Blocking volume outlines — Alt+Shift+B
+
+Outlines every [`blocking_volume`](level_design.md#invisible-walls-blocking-volumes) in the level. Red stops everyone, purple stops players only, green stops NPCs only.
 
 ---
 

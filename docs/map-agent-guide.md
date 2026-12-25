@@ -362,6 +362,15 @@ postretro map leaks maps/e1m1.map --from 256,1728,96                            
 
 Run `leaks` after building, with `--from` inside each room you made, as the last command does for the room.
 
+**Invisible walls.** A `blocking_volume` stops players and enemies, and lets shots and sight through. Build a brush where the wall stands, then tie it with `add`. These commands close the floor's open +y edge to players:
+
+```sh
+postretro map brush box maps/e1m1.map 0,384,16..256,400,512 --texture trim/cap                          # exit 0
+postretro map add maps/e1m1.map blocking_volume 'brush[0,384,16..256,400,512]' blocks=players           # exit 0
+```
+
+`blocks` takes `players` or `npcs`; leave it out to stop both. Any other value warns here and fails the build. The texture means nothing, though the verb needs one. Run the brush to the ceiling, or well above the highest a player can jump, and keep it clear of mover paths, spawns and enemies. It seals nothing: `leaks` finds a gap that only a volume closes. See "Invisible Walls: Blocking Volumes" in `docs/level_design.md`.
+
 ## New-face alignment
 
 A face a `brush` verb makes, a face `clip`, `carve` or `intersect` exposes, and a face `face align reset` realigns take this alignment, field by field:

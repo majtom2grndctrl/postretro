@@ -456,7 +456,7 @@ impl ClientPrediction {
         environment: EnvironmentView<'_>,
         dt: f32,
     ) -> Option<(Transform, PlayerMovementComponent, MovementEvents)> {
-        let world = collision.combined_collision();
+        let world = collision.combined_collision(crate::collision::MovingBody::Player);
         self.predict_tick_with_events_and_armed(
             command,
             prev,
@@ -700,7 +700,7 @@ pub(crate) fn replay(
     environment: EnvironmentView<'_>,
     dt: f32,
 ) -> (Transform, PlayerMovementComponent, MovementEvents) {
-    let world = collision.combined_collision();
+    let world = collision.combined_collision(crate::collision::MovingBody::Player);
     replay_with_armed(
         transform,
         movement,

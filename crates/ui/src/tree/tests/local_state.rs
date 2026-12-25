@@ -51,6 +51,7 @@ fn scoped_local_tree(scope_id: &str, cell: &str) -> AnchoredTree {
                 visible_when: None,
                 role: None,
                 mask: false,
+                text_shadow: None,
             })],
         }),
     )
@@ -201,6 +202,7 @@ fn local_bind_with_no_enclosing_scope_degrades_to_literal_and_warns_at_build() {
             visible_when: None,
             role: None,
             mask: false,
+            text_shadow: None,
         }),
     );
 

@@ -178,6 +178,16 @@
   /** Return the map-placed members of `kind`, optionally only those carrying `tag`, in authored map order. Membership is fixed at install: an instance a runtime spawn carries never appears. Returns `[]` on no match. Callable only inside a level's data script (module evaluation or `setupLevel`); elsewhere it raises. */
   export function getMapEntities<K extends MapEntityKind>(kind: K, filter?: MapEntityFilter): MapEntityForKind<K>[];
 
+  /** One map group: a group the author made in the map editor, returned by `getMapGroups`. Not the entity groups `npcs()` and `players()`. */
+  export type MapGroupHandle = {
+    readonly id: number;
+    /** `getMapEntities`, answering only for what stands inside this group, at any depth. Never reaches outside it. */
+    getMapEntities<K extends MapEntityKind>(kind: K, filter?: MapEntityFilter): MapEntityForKind<K>[];
+  };
+
+  /** Return every map group named `name`, in map order, groups inside other groups included: one for each copy of a door or a trap, so one loop wires them all. A placed prefab goes by the prefab's name. A group that holds nothing `getMapEntities` can answer is left out. Returns `[]` when no group has the name. Callable where `getMapEntities` is; elsewhere it raises. */
+  export function getMapGroups(name: string): MapGroupHandle[];
+
   /** Level default gravity in m/s² (negative = downward; positive = upward): the gravity outside every gravity volume. Seeded from the worldspawn `initialGravity` KVP at level load and persists until the next level load or `setGravity` call. Inside a `gravity_volume` the volume's own value holds; this still returns the level default. */
   export function getGravity(): number;
   /** Set the level default gravity in m/s² (negative = downward; positive = upward): the gravity outside every gravity volume. A `gravity_volume`'s value holds inside it regardless. NaN and non-finite values are ignored with a warning. Effect is immediate and persists until the next level load or another `setGravity` call. */
@@ -752,9 +762,11 @@
    * throws. Any other body, a misspelled key or an empty object `{}` included,
    * passes through, and the level load skips that one reaction with a warning.
    * `name` is optional; when omitted a deterministic, run-stable id is derived
-   * from the lowered body. An explicit `name` wins over a body's own. Use
-   * explicit names when TS and Luau scripts must agree. The returned handle can
-   * be passed to `Button.onPress` or crossing `fire` entries.
+   * from the lowered body. Unnamed reactions with the same body are one
+   * reaction, which runs once each time it fires; name them to have each run.
+   * An explicit `name` wins over a body's own. Use explicit names when TS and
+   * Luau scripts must agree. The returned handle can be passed to
+   * `Button.onPress` or crossing `fire` entries.
    * @param name Stable event/reaction name consumed by dispatch. Optional.
    * @param descriptor Reaction body data consumed later by Rust. */
   export function defineReaction<S = {}>(descriptor: ReactionBody<S>): Reaction<S>;
@@ -1181,7 +1193,8 @@
 
   // -------------------------------------------------------------------------
   // UI theme helpers. `defineTheme` accepts nested singular token groups and
-  // returns the runtime wire shape (flat colors/fonts/fontWeights/spacing maps).
+  // returns the runtime wire shape (flat colors/fonts/fontWeights/spacing/
+  // textShadows maps).
   // `getDesignTokens` exposes a nested token-name tree for authoring sites
   // without changing descriptor wire data.
 
@@ -1189,7 +1202,7 @@
   export type ThemeColorValue = readonly [number, number, number, number];
   const themeTokenBrand: unique symbol;
   /** Runtime-authenticated SDK token record. Widget factories unwrap only records produced by `getDesignTokens(theme)`, not hand-built lookalikes. */
-  export type ThemeToken<Category extends "color" | "font" | "fontWeight" | "spacing"> = Readonly<{
+  export type ThemeToken<Category extends "color" | "font" | "fontWeight" | "spacing" | "textShadow"> = Readonly<{
     __postretroToken: Category;
     token: string;
     readonly [themeTokenBrand]: Category;
@@ -1198,18 +1211,37 @@
   export type FontToken = ThemeToken<"font">;
   export type FontWeightToken = ThemeToken<"fontWeight">;
   export type SpacingToken = ThemeToken<"spacing">;
+  export type TextShadowToken = ThemeToken<"textShadow">;
   /** Nested authored token tree for one theme category. Leaf values are category-specific token definitions; object keys become dot-joined token names. */
   export type ThemeTokenTree<Leaf> = { readonly [key: string]: Leaf | ThemeTokenTree<Leaf> };
-  /** Nested theme authoring input. Use singular `color`, `font`, `fontWeight`, and `spacing`; plural `colors` / `fonts` / `fontWeights` input is unsupported. */
+  /** A theme's text shadow: a crisp outline, a blurred shadow, or both. Lengths are logical px. */
+  export type ThemeTextShadow = {
+    /** Tints the outline and the blurred shadow. Linear RGBA. */
+    readonly color: ThemeColorValue;
+    /** Width of the crisp outline, 0 to 8. Omitted means 0. */
+    readonly outline?: number;
+    /** Radius of the blurred shadow, 0 to 32, as in CSS. Omitted means 0. */
+    readonly blur?: number;
+    /** Moves the blurred shadow by `[x, y]`, each -32 to 32. The outline stays put. */
+    readonly offset?: readonly [number, number];
+    /** Multiplies the blurred shadow's darkness, 0 to 4. Omitted means 1. */
+    readonly strength?: number;
+  };
+  /** Nested text shadows. An object with a `color` is a shadow and one without is a group, so no token or group may be named `color`. A shadow's field names are checked when `defineTheme` builds the theme, not by this type. */
+  export type ThemeTextShadowTree = { readonly [key: string]: ThemeTextShadow | ThemeTextShadowTree } & { readonly color?: never };
+  /** Nested theme authoring input. Use singular `color`, `font`, `fontWeight`, `spacing`, and `textShadow`; plural `colors` / `fonts` / `fontWeights` / `textShadows` input is unsupported. */
   export type ThemeDefinition = {
     readonly color?: ThemeTokenTree<ThemeColorValue>;
     readonly font?: ThemeTokenTree<string>;
     /** Font weight tokens: whole numbers from 1 to 1000. `regular` (engine default 400) draws all text that names no weight; `strong` (700) is the shared name for emphasis. */
     readonly fontWeight?: ThemeTokenTree<number>;
     readonly spacing?: ThemeTokenTree<number>;
+    /** Text shadow tokens. `default` is the shadow of text with no filled container above it; a theme that omits it keeps the engine's (black at 0.9, `outline` 1, `blur` 4, `strength` 1.6). No token may be named `none`. */
+    readonly textShadow?: ThemeTextShadowTree & { readonly none?: ThemeTextShadowTree };
     readonly colors?: never;
     readonly fonts?: never;
     readonly fontWeights?: never;
+    readonly textShadows?: never;
     readonly tokens?: never;
   };
   type ThemeJoinPath<Prefix extends string, Key extends string> = Prefix extends "" ? Key : `${Prefix}.${Key}`;
@@ -1231,6 +1263,7 @@
     readonly font: ThemeDesignTokenGroup<T["font"], string, FontToken>;
     readonly fontWeight: ThemeDesignTokenGroup<T["fontWeight"], number, FontWeightToken>;
     readonly spacing: ThemeDesignTokenGroup<T["spacing"], number, SpacingToken>;
+    readonly textShadow: ThemeDesignTokenGroup<T["textShadow"], ThemeTextShadow, TextShadowToken>;
   };
   const definedThemeBrand: unique symbol;
   /** A theme returned by `defineTheme`: enumerable flat manifest maps plus SDK metadata for `getDesignTokens`. Pass this object directly as `ModManifest.theme`. */
@@ -1240,6 +1273,8 @@
     /** Present only when the theme declares a `fontWeight` group. */
     readonly fontWeights?: ThemeFlatTokenMap<T["fontWeight"], number, number>;
     readonly spacing: ThemeFlatTokenMap<T["spacing"], number, number>;
+    /** Present only when the theme declares a `textShadow` group. */
+    readonly textShadows?: ThemeFlatTokenMap<T["textShadow"], ThemeTextShadow, ThemeTextShadow>;
     readonly [definedThemeBrand]: T;
   };
   /** Define a custom theme from nested singular groups while preserving the runtime theme shape. */
@@ -1256,6 +1291,11 @@
 
   /** A widget color slot: either an inline linear-RGBA tuple `[r, g, b, a]` or a branded color token from `getDesignTokens(theme)`. */
   export type WidgetColor = [number, number, number, number] | ColorToken;
+
+  /** A widget's own text shadow. The fields are those of `ThemeTextShadow`, and `color` also takes a color token, so a `ThemeTextShadow` fits here too. */
+  export type TextShadow = { readonly color: ThemeColorValue | ColorToken; readonly outline?: number; readonly blur?: number; readonly offset?: readonly [number, number]; readonly strength?: number };
+  /** The shadow of a widget's text: a `textShadow` token from `getDesignTokens(theme)`, a shadow object, or `"none"`. Prefer a token: a theme cannot restyle an object. Omitted, text with no filled container above it draws the theme's `default` shadow, and text on a fill draws none. */
+  export type TextShadowProp = TextShadowToken | TextShadow | "none";
 
   /** A numeric state bind descriptor shared by low-level `slider`/`bar` wire shapes: a dotted slot name plus an optional number tween. Most authors should call `bindState(ref, options)` instead of constructing this manually. */
   export type SliderBind = { slot: string; tween?: { durationMs: number; easing: "linear" | "easeIn" | "easeOut" | "easeInOut"; from?: number } };
@@ -1336,6 +1376,7 @@
     fontWeight?: FontWeightToken | number;
     /** Upright (`"normal"`, the default) or italic. A family with no italic file draws its upright file slanted. */
     fontStyle?: "normal" | "italic";
+    textShadow?: TextShadowProp;
     bind?: TextBindProp;
     styleRanges?: StyleRangesProp;
     id?: string;
@@ -1361,21 +1402,21 @@
   export type SpacerProps = { flexGrow?: number; id?: string; visibleWhen?: Predicate; role?: WidgetRole };
   /** A `spacer` leaf claiming a proportional share of leftover space. */
   export function Spacer(props?: SpacerProps): WidgetDescriptor;
-  /** Props for `Glyph`. `command` is a command ID. */
-  export type GlyphProps = { command: CommandId; id?: string; visibleWhen?: Predicate };
+  /** Props for `Glyph`. `command` is a command ID. `textShadow` applies when the glyph draws as a text label, not as art. */
+  export type GlyphProps = { command: CommandId; id?: string; visibleWhen?: Predicate; textShadow?: TextShadowProp };
   /** The glyph for a command on the player's current device: the mod's art for the input bound to it, else that input's label, else nothing when it is unbound there or irrelevant. Follows rebinding and the confirm/cancel swap. */
   export function Glyph(props: GlyphProps): WidgetDescriptor;
 
   /** One `Button.valueText` case: `text` shows while every predicate in `when` holds. An absent or empty `when` always holds. */
   export type ValueTextCase = { when?: Predicate[]; text: LocalizedText };
   /** Props for `Button`. `onPress` is a reaction handle or a bare name string. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `selected`/`checked` are reactive predicates; `bind`+`styleRanges` drive the highlight; `disabled` makes it non-interactive. `valueText` makes the visible text follow state: the first case whose predicates all hold, else `label`. */
-  export type ButtonProps = { id: string; onPress: ReactionHandleRef | string; repeatOnHold?: RepeatPolicyProp; focusNeighbors?: FocusNeighborsProp; selected?: Predicate; checked?: Predicate; bind?: Predicate; styleRanges?: StyleRangesProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole; valueText?: ValueTextCase[] } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
+  export type ButtonProps = { id: string; onPress: ReactionHandleRef | string; repeatOnHold?: RepeatPolicyProp; focusNeighbors?: FocusNeighborsProp; selected?: Predicate; checked?: Predicate; bind?: Predicate; styleRanges?: StyleRangesProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole; valueText?: ValueTextCase[]; textShadow?: TextShadowProp } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
   /** An interactive `button`. `id` is required. `onPress` accepts a `defineReaction` handle (its `.name` is read) or a bare reaction-name string, emitting the unchanged `onPress: string` wire form. Exactly one of `label` / `labelledBy` is required. */
   export function Button(props: ButtonProps): WidgetDescriptor;
 
-  /** Props for `Slider`. `bind` is a `SliderBindProp` (numeric slot); required. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `disabled` makes it non-interactive. */
   export type SliderValueDisplay = { min: number; max: number; suffix?: string; decimalPlaces?: number };
-  export type SliderProps = { id: string; bind: SliderBindProp; min: number; max: number; step: number; valueDisplay?: SliderValueDisplay; capturesNav?: string[]; focusNeighbors?: FocusNeighborsProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
+  /** Props for `Slider`. `bind` is a `SliderBindProp` (numeric slot); required. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `disabled` makes it non-interactive. `textShadow` covers the label and the value text. */
+  export type SliderProps = { id: string; bind: SliderBindProp; min: number; max: number; step: number; valueDisplay?: SliderValueDisplay; capturesNav?: string[]; focusNeighbors?: FocusNeighborsProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole; textShadow?: TextShadowProp } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
   /** An interactive `slider`. Pressing or dragging the track with the left mouse button sets the value; list nav wires in `capturesNav` so keyboard and gamepad can step it too. Values land on `min` plus whole steps, or on `max`. A slider bound to a local cell displays it, but input cannot change it. Exactly one of `label` / `labelledBy` is required. */
   export function Slider(props: SliderProps): WidgetDescriptor;
 

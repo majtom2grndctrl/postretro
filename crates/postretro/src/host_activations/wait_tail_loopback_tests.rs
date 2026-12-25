@@ -22,6 +22,7 @@ fn system_step(primitive: &str, args: Value) -> SequenceStep {
 fn body(name: &str, steps: Vec<SequenceStep>) -> NamedReaction {
     NamedReaction {
         name: name.into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(steps),
     }
 }

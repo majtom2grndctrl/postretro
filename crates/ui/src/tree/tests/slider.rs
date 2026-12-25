@@ -29,6 +29,7 @@ fn sensitivity_slider() -> Widget {
         disabled: false,
         visible_when: None,
         role: None,
+        text_shadow: None,
     })
 }
 

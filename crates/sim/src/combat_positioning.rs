@@ -16,7 +16,7 @@ use postretro_foundation::GroundRef;
 
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::shot_queries::line_of_sight_combined;
-use crate::collision::{CapsulePlacement, CollisionWorld, StopRule};
+use crate::collision::{CapsulePlacement, CollisionWorld, MovingBody, StopRule};
 use crate::nav::{NavGraph, NavScratch, distance_xz};
 
 mod placement_cache;
@@ -110,6 +110,7 @@ impl CombatQuery<'_> {
             self.collision_world,
             self.mover_nav.movers,
             self.mover_nav.poses,
+            MovingBody::Nobody,
         )
     }
 }
@@ -441,6 +442,10 @@ fn compare_proposals(a: &CombatProposal, b: &CombatProposal) -> Ordering {
         .then_with(|| a.pending_index.cmp(&b.pending_index))
 }
 
+#[cfg(test)]
+mod blocking_volume_sight_tests;
+#[cfg(test)]
+mod blocking_volume_tests;
 #[cfg(test)]
 mod mover_sight_tests;
 

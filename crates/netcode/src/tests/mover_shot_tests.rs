@@ -2,6 +2,7 @@
 //! validation stays static (`networking.md` §World-LOS-only validation).
 
 use super::*;
+use crate::collision::MovingBody;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::test_movers::{DoorPoses, door_slab};
 use glam::Quat;
@@ -39,7 +40,7 @@ fn fixture() -> HitIngestFixture {
 fn client_declaration(fixture: &HitIngestFixture, predicted: &DoorPoses) -> wire::HitDeclaration {
     let movers = [door_slab(DOOR, 0.25, 3.0, 2.0)];
     let static_world = CollisionWorld::new();
-    let world = CombinedCollisionWorld::new(&static_world, &movers, predicted);
+    let world = CombinedCollisionWorld::new(&static_world, &movers, predicted, MovingBody::Nobody);
     let mut weapon = fixture
         .registry
         .get_component::<WeaponComponent>(fixture.weapon)

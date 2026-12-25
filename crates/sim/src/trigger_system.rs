@@ -399,8 +399,8 @@ impl TriggerSystem {
 
                         crate::trigger_direct_commands::apply_direct_trigger_command(
                             registry,
-                            &trigger.target_tag,
-                            &trigger.command,
+                            trigger_id,
+                            &trigger,
                             &self.direct_commands,
                         );
                         update_after_fire(&mut trigger);

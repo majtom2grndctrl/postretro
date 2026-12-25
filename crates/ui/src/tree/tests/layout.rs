@@ -259,6 +259,7 @@ fn grid_places_children_across_equal_columns() {
             visible_when: None,
             role: None,
             mask: false,
+            text_shadow: None,
         })
     };
     let tree = AnchoredTree {
@@ -339,6 +340,7 @@ fn anchored_tree_centers_on_the_backbuffer_on_non_16_9() {
             visible_when: None,
             role: None,
             mask: false,
+            text_shadow: None,
         }),
         capture_mode: CaptureMode::Passthrough,
         initial_focus: None,

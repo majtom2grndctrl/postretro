@@ -509,7 +509,10 @@ fn activation_fixed_tick_reservation_preserves_bloom_decay_before_later_spatial_
             0,
             &command,
             &Default::default(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             postretro_collision::EnvironmentView::level_only(0.0),
             &zones,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
@@ -582,7 +585,10 @@ fn activation_projectile_damage_parity_keeps_cost_and_size_independent_and_freez
             0,
             &command,
             &Default::default(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             postretro_collision::EnvironmentView::level_only(0.0),
             &zones,
             postretro_entities::LiveFriendlyFire::engine_defaults(),

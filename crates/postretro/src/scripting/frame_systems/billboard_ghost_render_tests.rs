@@ -193,18 +193,24 @@ impl Fixture {
         visible: &VisibleCells,
         limiter: Option<LimiterFrameUniform>,
     ) {
-        self.ghosts.collect(
+        self.ghosts.judge(
             registry,
             members,
             &mut self.particles,
-            &BillboardGhostFrame {
-                world: &self.world,
-                visible,
+            &BillboardGhostJudgeFrame {
                 presentation_tick: 0.0,
                 limiter,
             },
         );
+        self.view(visible);
         self.ghosts.finish_presentation(true);
+    }
+
+    fn view(&mut self, visible: &VisibleCells) {
+        self.ghosts.collect(&BillboardGhostView {
+            world: &self.world,
+            visible,
+        });
     }
 
     fn drawn(&self) -> Vec<Decoded> {
@@ -292,6 +298,56 @@ fn a_fading_billboard_ghost_redraws_its_cached_sprite_after_despawn() {
     assert!(fixture.drawn().is_empty());
     fixture.collect(&registry, &[fading], &VisibleCells::DrawAll);
     assert!(fixture.drawn().is_empty(), "a dropped sprite never returns");
+}
+
+// Judged once, a billboard ghost packs one look for every view, its clamp steps
+// by presented time alone, and a frame no view saw it on still caches its sprite.
+#[test]
+fn a_billboard_ghost_look_steps_once_a_judged_frame_whatever_draws_it() {
+    let mut registry = EntityRegistry::new();
+    let shot = spawn_projectile_copy(&mut registry, SOURCE);
+    let ghost = |membership: f32, frozen: bool| GhostMember {
+        look: GhostLook {
+            opacity: 1.0,
+            ..STYLE
+        },
+        ..member(shot, membership, frozen)
+    };
+    let limit = |elapsed_seconds: f32| {
+        Some(pack_limiter_frame(
+            LimiterFrameInput { elapsed_seconds },
+            true,
+            false,
+        ))
+    };
+    let unseen = VisibleCells::Culled(Vec::new());
+    let dt = 1.0 / 60.0;
+    let cap = INTENSITY_RATE_PER_SECOND * dt;
+    let start = 0.5 * sprite().opacity;
+
+    let mut fixture = Fixture::new();
+    fixture.collect_limited(&registry, &[ghost(0.5, false)], &unseen, limit(dt));
+    assert!(fixture.drawn().is_empty(), "culled");
+    registry.despawn(shot).unwrap();
+    // A small rise the rate cap alone holds, over one frame, on the sprite
+    // cached while no view saw it.
+    let asked = 0.5 + 1.4 * cap / sprite().opacity;
+    fixture.collect_limited(&registry, &[ghost(asked, true)], &unseen, limit(dt));
+    for _ in 0..3 {
+        fixture.view(&VisibleCells::DrawAll);
+        let drawn = fixture.drawn();
+        assert_eq!(drawn.len(), 1, "packed once a view");
+        assert_eq!((drawn[0].size, drawn[0].rotation), (0.75, 0.3));
+        assert!((drawn[0].look.opacity - (start + cap)).abs() < 1e-4);
+    }
+    fixture.collect_limited(
+        &registry,
+        &[ghost(asked, true)],
+        &VisibleCells::DrawAll,
+        limit(0.0),
+    );
+    let held = fixture.drawn()[0].look.opacity;
+    assert!((held - (start + cap)).abs() < 1e-4, "no time, no step");
 }
 
 // Only projectile billboard bodies ghost here: a bare sprite entity is never a

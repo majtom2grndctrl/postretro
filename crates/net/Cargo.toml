@@ -12,8 +12,8 @@ license.workspace = true
 # tokio/async-std/smol — the no-async-runtime `cargo tree` gate depends on it.
 # renetcode (the netcode transport core) is pulled in transitively by
 # renet_netcode. Pinned exact: renet/renet_netcode share a release line.
-renet = { version = "=2.0.0", default-features = false }
-renet_netcode = { version = "=2.0.0", default-features = false }
+renet = { version = "=2.0.1", default-features = false }
+renet_netcode = { version = "=2.0.1", default-features = false }
 
 # bitcode wire codec. The bitcode byte format is unstable across majors — never
 # persist its bytes, and gate every connection on the app-level handshake so a

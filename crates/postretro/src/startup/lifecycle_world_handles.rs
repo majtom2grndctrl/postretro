@@ -58,11 +58,16 @@ pub(crate) struct WorldInstallHandles<'a> {
     pub(crate) mover_auto_close_ms: f32,
     /// Session-owned VM-free resolved descriptor cache for entity spawners.
     pub(crate) spawn_context: crate::spawner::SpawnContext,
+    /// The volumes that stop NPCs in this level's collision world, which an
+    /// enemy placed or spawned inside one is reported against.
+    pub(crate) npc_volumes: crate::collision::NpcVolumes,
     pub(crate) content_root: &'a std::path::Path,
     pub(crate) active_level_tags: &'a [String],
     /// The nav graph produced by segment A; supplies the descriptor-spawn agent
     /// capsule params. `None` on maps without a navmesh bake.
     pub(crate) nav_graph: Option<&'a crate::nav::NavGraph>,
+    /// Already holds the level's map lights, which spawn before segment B.
+    pub(crate) light_bridge: &'a crate::scripting_systems::light_bridge::LightBridge,
     pub(crate) fog_volume_bridge:
         &'a mut crate::scripting_systems::fog_volume_bridge::FogVolumeBridge,
     pub(crate) emissive_volume_bridge:

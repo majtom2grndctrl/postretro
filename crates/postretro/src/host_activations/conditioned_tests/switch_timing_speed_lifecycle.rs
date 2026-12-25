@@ -340,6 +340,17 @@ fn picked_up_weapon_uses_the_new_wielders_speed() {
     let host_player = fixture.host.borrow().local_player_movement_pawn().unwrap();
     {
         let mut registry = fixture.host.borrow_mut();
+        // On the floor, which this player's own movement never settles it onto:
+        // a body sunk in it could carry nothing away to drop.
+        registry
+            .set_component(
+                host_player,
+                Transform {
+                    position: Vec3::new(20.0, 1.2, 0.0),
+                    ..Transform::default()
+                },
+            )
+            .unwrap();
         let speed = WeaponSpeedDescriptor {
             switch: Some(NumberOrIr::Literal(5.0)),
             reload: Some(NumberOrIr::Literal(5.0)),

@@ -381,7 +381,7 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
         .field(
             "theme?",
             "ThemeTokens",
-            "Theme token overrides (colors/fonts/fontWeights/spacing). Optional; merged per-token into the engine default.",
+            "Theme token overrides (colors/fonts/fontWeights/spacing/textShadows). Optional; merged per-token into the engine default.",
         )
         .field(
             "fonts?",

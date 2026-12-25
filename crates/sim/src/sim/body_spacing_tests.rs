@@ -283,7 +283,10 @@ impl Rig {
             let capsule =
                 crate::collision::CollisionCapsule::new(radius, body.half_extent - radius);
             assert!(
-                !self.world.overlaps_static(body.centre, capsule),
+                !self
+                    .world
+                    .walls(crate::collision::MovingBody::Player)
+                    .overlaps(body.centre, capsule),
                 "{id:?} is embedded at {:?}",
                 body.centre
             );

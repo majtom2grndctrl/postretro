@@ -381,7 +381,7 @@ fn the_streaming_step_reports_each_resources_admission_from_the_shared_drain() {
         .find("let prepared = self.prepare_streaming_drains(")
         .expect("the step prepares");
     let read = hooks
-        .find("let admission = self.streaming.admission();")
+        .find("let admission = self.admission();")
         .expect("the step reads the admission");
     let drain = hooks
         .find("self.drain_lightmap_streaming(renderer, set, cpu, now_seconds)?;")

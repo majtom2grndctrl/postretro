@@ -219,15 +219,22 @@ impl GhostLinks {
         self.opt_ins.refresh(data);
     }
 
-    /// Presented-frame seconds since the previous update, measured from the
-    /// frame's `now` the way the photosensitivity limiter measures its frames.
-    pub(crate) fn frame_elapsed(&mut self, now: Instant) -> f32 {
+    /// Set the presented seconds the next update ramps by, measured from the
+    /// previous frame's `now` to this one's, the way the photosensitivity
+    /// limiter measures its frames.
+    pub(crate) fn frame_elapsed(&mut self, now: Instant) {
         let elapsed = self.last_update.map_or(DEFAULT_FRAME_SECONDS, |previous| {
             now.saturating_duration_since(previous).as_secs_f32()
         });
         self.last_update = Some(now);
-        self.last_elapsed = elapsed;
-        elapsed
+        self.step_elapsed(elapsed);
+    }
+
+    /// Set the presented seconds the next update ramps by. A host whose frames
+    /// have a fixed length calls this instead of [`Self::frame_elapsed`]; it
+    /// reads no wall clock.
+    pub(crate) fn step_elapsed(&mut self, elapsed_seconds: f32) {
+        self.last_elapsed = elapsed_seconds;
     }
 
     /// Evaluate membership from presented state, once per frame after every

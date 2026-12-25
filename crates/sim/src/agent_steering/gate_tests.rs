@@ -212,7 +212,12 @@ impl Rig {
     /// The steering half of [`Self::tick_with`], after a mover tick the
     /// caller ran.
     fn steer_with(&mut self, steps: AgentSteps<'_>) -> AgentTickResult {
-        let collision = CombinedCollisionWorld::new(&self.world, &self.colliders, &self.movers);
+        let collision = CombinedCollisionWorld::new(
+            &self.world,
+            &self.colliders,
+            &self.movers,
+            MovingBody::Npc,
+        );
         tick_with_mover_pins(
             &mut self.registry,
             &collision,
@@ -238,7 +243,12 @@ impl Rig {
     /// One mover tick and one steering tick, in fixed-tick order.
     fn tick(&mut self) -> AgentTickResult {
         run_kinematic_mover_tick(&mut self.registry, &mut self.movers, DT);
-        let collision = CombinedCollisionWorld::new(&self.world, &self.colliders, &self.movers);
+        let collision = CombinedCollisionWorld::new(
+            &self.world,
+            &self.colliders,
+            &self.movers,
+            MovingBody::Npc,
+        );
         tick_with_mover_pins(
             &mut self.registry,
             &collision,

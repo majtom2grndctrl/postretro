@@ -459,8 +459,7 @@ fn the_sh_base_gate_prices_every_geometry_knot_and_refuses_by_name_below_it() {
             "the sweeper and crushers place geometry knots"
         );
         // The same placement with no probes to enclose: even poses alone.
-        let mut even_only =
-            MoverPoses::resolve(&fixture.kinematic_movers, &fixture.kinematic_waypoints);
+        let mut even_only = MoverPoses::resolve(&fixture.kinematic_movers);
         even_only
             .place_poses(
                 &fixture.kinematic_movers,

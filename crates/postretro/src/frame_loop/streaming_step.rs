@@ -5,24 +5,19 @@
 use anyhow::{Context, Result};
 use postretro_level_loader::LevelWorld;
 use postretro_stage_timing::{StageFrame, StageScope, StageSet};
-use postretro_visibility::{VisibilityStats, VisibleCells};
 
 use crate::cpu_timing::{self, FrameStage};
 use crate::render::Renderer;
-use crate::render_preparation::PlanarRenderPreparation;
-use crate::session::Session;
-use crate::session::level_streaming::{LevelFrame, StreamingFrame, StreamingView};
+use crate::scene_presentation::BeforeDraws;
+use crate::session::level_streaming::{
+    LevelFrame, SessionStreaming, StreamingFrame, StreamingView,
+};
 
 pub(super) struct StreamingStepInputs<'a, 'stages> {
-    pub(super) session: &'a mut Session,
+    pub(super) streaming: &'a mut SessionStreaming,
     pub(super) level: Option<&'a LevelWorld>,
     pub(super) renderer: &'a mut Renderer,
-    pub(super) planar: &'a PlanarRenderPreparation,
-    /// The main view's cells.
-    pub(super) visible_cells: &'a VisibleCells,
-    /// The main view's camera walk.
-    pub(super) stats: &'a VisibilityStats,
-    pub(super) scene_time: f64,
+    pub(super) scene: BeforeDraws<'a>,
     pub(super) cpu_timer: &'a mut cpu_timing::CpuFrameTimer,
     pub(super) cpu_stages: &'stages StageFrame<FrameStage>,
     /// The frame's open `render_prep` scope; open again on return.
@@ -36,13 +31,10 @@ pub(super) struct StreamingStepInputs<'a, 'stages> {
 /// rest its `render_prep`.
 pub(super) fn run_streaming_step(inputs: StreamingStepInputs<'_, '_>) -> Result<()> {
     let StreamingStepInputs {
-        session,
+        streaming,
         level,
         renderer,
-        planar,
-        visible_cells,
-        stats,
-        scene_time,
+        scene,
         cpu_timer,
         cpu_stages,
         stage_scope,
@@ -51,7 +43,7 @@ pub(super) fn run_streaming_step(inputs: StreamingStepInputs<'_, '_>) -> Result<
     } = inputs;
     let streaming_cpu = StageFrame::new(cpu_timer.gate());
     let frame = StreamingFrame {
-        scene_time,
+        scene_time: scene.script_time,
         cpu: &streaming_cpu,
     };
     let running = match level {
@@ -60,20 +52,12 @@ pub(super) fn run_streaming_step(inputs: StreamingStepInputs<'_, '_>) -> Result<
                 .active_level_set()
                 .context("[Streaming] no level set holds the running level")?,
             level,
-            view: StreamingView {
-                visible_cells: planar.drawn_cells(visible_cells),
-                // The main view's cells alone: the planar mirror's drawn
-                // cells never feed probe demand.
-                main_visible_cells: visible_cells,
-                sh_visible_cells: planar.sh_visible_cells(visible_cells),
-                camera_cell: Some(stats.camera_cell as usize),
-                path: stats.path,
-            },
+            view: StreamingView::of(scene.planar, scene.visible),
             settling: false,
         }),
         None => None,
     };
-    let step = session.run_level_streaming_step(renderer, frame, running.as_slice())?;
+    let step = streaming.run_level_streaming_step(renderer, frame, running.as_slice())?;
     // A route frame that streamed and drained writes a row even when it
     // then presents nothing (a no-draw row), carrying what it admitted.
     #[cfg(feature = "dev-tools")]
@@ -81,10 +65,10 @@ pub(super) fn run_streaming_step(inputs: StreamingStepInputs<'_, '_>) -> Result<
     drop(stage_scope.take());
     {
         let _render_scope = cpu_stages.scope(FrameStage::Render);
-        session.drain_sh_streaming(renderer, step.sh)?;
+        streaming.drain_sh_streaming(renderer, step.sh)?;
     }
     *stage_scope = Some(cpu_stages.scope(FrameStage::RenderPrep));
-    session.run_beside_streaming_step(renderer, frame, step.beside)?;
+    streaming.run_beside_streaming_step(renderer, frame, step.beside)?;
     cpu_timer.nested_mut().extend_from(
         &streaming_cpu,
         Some(StageSet::label(FrameStage::RenderPrep)),

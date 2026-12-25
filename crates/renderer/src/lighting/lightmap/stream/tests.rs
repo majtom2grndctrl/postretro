@@ -36,6 +36,7 @@ use super::{LightmapResidencyDrainError, LightmapStreamState};
 use crate::render::gpu_test_harness::{GpuCtx, bc_gpu_or_skip};
 
 mod creation_zeroing;
+mod first_generation;
 mod frame_budget;
 mod growth_give_up;
 mod growth_spread;

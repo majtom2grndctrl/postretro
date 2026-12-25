@@ -98,7 +98,7 @@ fn mover(mover_id: u32, vertex_count: usize, index_count: usize) -> KinematicMov
         name: String::new(),
         tags: Vec::new(),
         origin: [0.0; 3],
-        path: String::new(),
+        nodes: Vec::new(),
         speed: 1.0,
         wait_ms: 0.0,
         move_mode: 0,
@@ -197,7 +197,6 @@ fn a_level_with_no_geometry_still_binds_one_vertex_of_each_stream() {
 fn movers_add_their_meshes_in_place_of_the_placeholder_pair() {
     let movers = KinematicGeometrySection {
         movers: vec![mover(0, 3, 6), mover(1, 5, 0)],
-        ..KinematicGeometrySection::default()
     };
     let bare = price(&LevelLoad::default()).bytes(LoadTerm::WorldGeometry);
     let level = LevelLoad {

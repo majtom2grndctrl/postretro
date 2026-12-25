@@ -18,6 +18,7 @@ use postretro_foundation::{
     FACTION_STATE_FIELD, Seat, WeaponDescriptor, WeaponPlacementDescriptor,
 };
 use postretro_physics::collision::CollisionWorld;
+use postretro_physics::collision::MovingBody;
 use postretro_physics::collision::moving::CombinedCollisionWorld;
 use postretro_scripting_core::primitives_registry::PrimitiveRegistry;
 use postretro_scripting_core::runtime::{ModManifestResult, ScriptRuntime, ScriptRuntimeConfig};
@@ -261,7 +262,7 @@ impl Session {
             1,
             &[],
             &[],
-            &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
+            &CombinedCollisionWorld::static_only(&CollisionWorld::new(), MovingBody::Nobody),
             &registry,
             &HitZoneStore::new(),
             friendly_fire,

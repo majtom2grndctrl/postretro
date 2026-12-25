@@ -51,6 +51,8 @@ impl IntoLua for JsonValue {
 pub struct WorldQueryFilterInput {
     pub component: String,
     pub tag: Option<String>,
+    /// A map group by the `id` `worldGroupQuery` gave it.
+    pub map_group: Option<u32>,
 }
 
 impl<'js> FromJs<'js> for WorldQueryFilterInput {
@@ -59,7 +61,12 @@ impl<'js> FromJs<'js> for WorldQueryFilterInput {
             .map_err(|_| rquickjs::Error::new_from_js("value", "WorldQueryFilter object"))?;
         let component: String = obj.get("component")?;
         let tag: Option<String> = obj.get("tag")?;
-        Ok(Self { component, tag })
+        let map_group: Option<u32> = obj.get("mapGroup")?;
+        Ok(Self {
+            component,
+            tag,
+            map_group,
+        })
     }
 }
 
@@ -77,7 +84,12 @@ impl FromLua for WorldQueryFilterInput {
         };
         let component: String = t.get("component")?;
         let tag: Option<String> = t.get("tag")?;
-        Ok(Self { component, tag })
+        let map_group: Option<u32> = t.get("mapGroup")?;
+        Ok(Self {
+            component,
+            tag,
+            map_group,
+        })
     }
 }
 

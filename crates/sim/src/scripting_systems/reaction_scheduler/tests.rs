@@ -1184,6 +1184,7 @@ fn host_fire(event: &str) -> SequenceStep {
 fn host_body(name: &str, steps: Vec<SequenceStep>) -> NamedReaction {
     NamedReaction {
         name: name.into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(steps),
     }
 }

@@ -23,6 +23,7 @@ fn styled_text(base: [f32; 4], slot: &str, ranges: StyleRanges) -> Widget {
         visible_when: None,
         role: None,
         mask: false,
+        text_shadow: None,
     })
 }
 
@@ -163,6 +164,7 @@ fn style_ranges_without_a_bind_are_dropped_and_keep_the_base_color() {
             visible_when: None,
             role: None,
             mask: false,
+            text_shadow: None,
         }),
         capture_mode: CaptureMode::Passthrough,
         initial_focus: None,
@@ -225,6 +227,7 @@ fn style_ranges_evaluate_the_eased_display_value_mid_tween() {
             visible_when: None,
             role: None,
             mask: false,
+            text_shadow: None,
         }),
         capture_mode: CaptureMode::Passthrough,
         initial_focus: None,

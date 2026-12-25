@@ -76,6 +76,9 @@ pub(crate) struct ShStreamingSession {
     /// Read counters for the sync-proof path, which reads on the frame thread
     /// without workers. Capture runs in that mode, so its report needs them.
     sync_stats: ShWorkerStats,
+    /// Whether a sync-proof drain evicts as an async one does.
+    #[cfg(feature = "capture")]
+    sync_evicts: bool,
     /// Shared by replacements within the loaded level, including mode changes.
     device_limit_warned: Arc<AtomicBool>,
 }
@@ -162,6 +165,8 @@ impl ShStreamingSession {
             log_window: ShStreamingLogWindow::default(),
             beside: false,
             sync_stats: ShWorkerStats::default(),
+            #[cfg(feature = "capture")]
+            sync_evicts: false,
             device_limit_warned: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -274,13 +279,25 @@ impl ShStreamingSession {
         }
     }
 
+    /// From here on what has left the view leaves the pool, as in play. One
+    /// view never needs it: a sync-proof pool otherwise only grows, which over
+    /// a run of many views ends at the device's limit.
+    #[cfg(all(feature = "capture", any(test, feature = "observability")))]
+    pub(crate) fn evict_departed(&mut self) {
+        self.sync_evicts = true;
+    }
+
     /// Prepares the bounded loader-to-renderer hand-off after target and read
     /// work, through the controller's drain for the session's mode.
     #[cfg(feature = "capture")]
     pub(crate) fn prepare_batch(&mut self) -> Result<ShDrainBatch> {
         match self.mode {
-            ShStreamingMode::SyncProof => self.controller.take_drain_batch().map_err(Into::into),
-            ShStreamingMode::Async => self.controller.take_async_drain_batch().map_err(Into::into),
+            ShStreamingMode::SyncProof if !self.sync_evicts => {
+                self.controller.take_drain_batch().map_err(Into::into)
+            }
+            ShStreamingMode::SyncProof | ShStreamingMode::Async => {
+                self.controller.take_async_drain_batch().map_err(Into::into)
+            }
             ShStreamingMode::Off => unreachable!("a loaded streaming session cannot be off"),
         }
     }
@@ -313,7 +330,7 @@ impl ShStreamingSession {
     }
 
     /// The frame just recorded took these clusters back from sampling.
-    pub(in crate::session) fn withdraw_sampleable(&mut self, withdrawn: &[u32]) -> Result<()> {
+    pub(crate) fn withdraw_sampleable(&mut self, withdrawn: &[u32]) -> Result<()> {
         Ok(self.controller.withdraw_sampleable(withdrawn)?)
     }
 

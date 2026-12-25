@@ -23,6 +23,7 @@ use super::draw::{UiDrawData, anchor_fractions, bar_max_value, bar_slot_value};
 use super::node_context::ValueText;
 use super::predicate::{evaluate_predicate, resolve_value_text};
 use super::scroll::{Placement, ScrollInput, ScrollViews};
+use super::text_shadow::{ShadowScope, UnknownShadowTokens};
 use super::widget_meta::{harvest_image_nodes, harvest_visibility, layout_leaf};
 use super::{CellValues, ImageSizes};
 
@@ -103,7 +104,9 @@ impl UiTree {
         let mut taffy = TaffyTree::new();
         // No enclosing scope at the root: a container declaring its own
         // `localState` opens one for its subtree inside `build_node`.
-        let root = build_node(&mut taffy, &tree.root, theme, None);
+        let unknown_shadows = UnknownShadowTokens::default();
+        let shadows = ShadowScope::root(&unknown_shadows);
+        let root = build_node(&mut taffy, &tree.root, theme, None, shadows);
         // Harvest `visibleWhen` predicates in lockstep with the just-built taffy
         // tree (M13 G2, Task 2b). The first `resolve_bindings` applies each
         // predicate's resolved state (`prev` starts `None`, so the first frame is

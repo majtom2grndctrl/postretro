@@ -87,6 +87,7 @@ pub(super) fn sweep_archetypes(handles: &WorldInstallHandles<'_>, state: &mut Wo
             descriptor_handled.len(),
         );
     }
+    postretro_sim::blocked_placement::warn_map_placements(&handles.npc_volumes, &registry);
 }
 
 /// Spawn the boot pawn from the active spawn set, then seed the camera at the

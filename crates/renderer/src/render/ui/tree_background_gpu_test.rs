@@ -199,6 +199,7 @@ fn render(ctx: &GpuCtx) -> Frame {
         // Black clear: any pixel the background fails to cover reads as black.
         wgpu::LoadOp::Clear(wgpu::Color::BLACK),
         &composition,
+        Default::default(),
     );
     let readback = read_texture_rgba8_staged(ctx, &uploads, &target, TARGET_W, TARGET_H, encoder);
     Frame { readback, widget }

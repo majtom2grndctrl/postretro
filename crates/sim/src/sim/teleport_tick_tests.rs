@@ -90,6 +90,7 @@ pub(super) fn classic(center: Vec3, half: f32, destination: Vec3, armed: bool) -
 fn reaction(name: &str, descriptor: ReactionDescriptor) -> NamedReaction {
     NamedReaction {
         name: name.into(),
+        unnamed: false,
         descriptor,
     }
 }

@@ -20,6 +20,7 @@
 use glam::{Quat, Vec3};
 
 use crate::body_spacing::BodySnapshot;
+use crate::collision::MovingBody;
 use crate::movement::{
     MovementCollisionSource, MovementEvents, MovementInput, tick_with_immersion_and_armed,
 };
@@ -77,7 +78,7 @@ pub(super) fn step_pawns(
 
     let mut events_out = Vec::with_capacity(snapshots.len());
     for (id, mut component, position, input) in snapshots {
-        let world = collision.combined_collision();
+        let world = collision.combined_collision(MovingBody::Player);
         let near = bodies.near(id);
         let (new_pos, events, immersion) = tick_with_immersion_and_armed(
             &mut component,

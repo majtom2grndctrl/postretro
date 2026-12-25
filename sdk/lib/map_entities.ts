@@ -1,7 +1,8 @@
 // Map members: `getMapEntities(kind, { tag? })` returns the map-placed
 // instances of one kind, each snapshot wrapped in that kind's handle
-// (`./entities/*`). Membership is fixed at install, so these are plain arrays
-// the author inspects in JS.
+// (`./entities/*`). `getMapGroups(name)` returns the map groups with a name,
+// each answering the same call for what stands inside it. Both sets are fixed
+// at install, so these are plain arrays the author inspects in JS.
 // See: context/lib/scripting.md §12 (Entity addressing)
 
 import type {
@@ -38,10 +39,16 @@ import type { TrapEntityHandle } from "./entities/traps";
 import { wrapAttackPoolEntity } from "./entities/attack_pools";
 import type { AttackPoolEntityHandle } from "./entities/attack_pools";
 
-// The raw engine query stays out of the author-facing typedefs: its kindless
-// component spelling is what `getMapEntities` replaces. The runtime installs
-// it as a global; this declaration is type-only and strips at bundle time.
-declare function worldQuery(filter: { component: string; tag: string | null }): ReadonlyArray<unknown>;
+// The raw engine queries stay out of the author-facing typedefs:
+// `getMapEntities` and `getMapGroups` are the author's spelling. The runtime
+// installs both as globals; these declarations are type-only and strip at
+// bundle time.
+declare function worldQuery(filter: {
+  component: string;
+  tag: string | null;
+  mapGroup: number | null;
+}): ReadonlyArray<unknown>;
+declare function worldGroupQuery(name: string): ReadonlyArray<{ id: number }>;
 
 /** Map-placed kinds `getMapEntities` accepts. NPCs and players are groups (`npcs`, `players`), not members. */
 export type MapEntityKind =
@@ -102,6 +109,16 @@ function projectEmitter(snapshot: EmitterEntity): EmitterEntity {
   };
 }
 
+/** One map group: a group the author made in the map editor, returned by `getMapGroups`. */
+export interface MapGroupHandle {
+  readonly id: number;
+  /**
+   * `getMapEntities`, answering only for what stands inside this group, at any
+   * depth. Never reaches outside it.
+   */
+  getMapEntities<K extends MapEntityKind>(kind: K, filter?: MapEntityFilter): MapEntityForKind<K>[];
+}
+
 /**
  * Return the map-placed members of `kind`, optionally only those carrying
  * `tag`, in authored map order. An instance a runtime spawn carries never
@@ -113,13 +130,35 @@ export function getMapEntities<K extends MapEntityKind>(
   kind: K,
   filter?: MapEntityFilter,
 ): MapEntityForKind<K>[] {
+  return queryMembers(kind, filter, null);
+}
+
+/**
+ * Return every map group named `name`, in map order, groups inside other
+ * groups included. A placed prefab goes by the prefab's name. A group that
+ * holds nothing `getMapEntities` can answer is left out. Returns `[]` when no
+ * group has the name. Callable where `getMapEntities` is; elsewhere it raises.
+ */
+export function getMapGroups(name: string): MapGroupHandle[] {
+  return worldGroupQuery(name).map(({ id }) => ({
+    id,
+    getMapEntities: <K extends MapEntityKind>(kind: K, filter?: MapEntityFilter) =>
+      queryMembers(kind, filter, id),
+  }));
+}
+
+function queryMembers<K extends MapEntityKind>(
+  kind: K,
+  filter: MapEntityFilter | undefined,
+  mapGroup: number | null,
+): MapEntityForKind<K>[] {
   if (!Object.prototype.hasOwnProperty.call(MAP_KIND_COMPONENTS, kind)) {
     throw new TypeError(
       `getMapEntities: unknown kind ${JSON.stringify(kind)}; expected one of ` +
         Object.keys(MAP_KIND_COMPONENTS).map((k) => JSON.stringify(k)).join(", "),
     );
   }
-  const raw = worldQuery({ component: MAP_KIND_COMPONENTS[kind], tag: filter?.tag ?? null });
+  const raw = worldQuery({ component: MAP_KIND_COMPONENTS[kind], tag: filter?.tag ?? null, mapGroup });
   const members: unknown[] = (() => {
     switch (kind as MapEntityKind) {
       case "mover":

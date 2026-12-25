@@ -10,18 +10,17 @@
 //! working directory, so the map path is project-relative rather than
 //! mod-relative.
 //!
-//! A headless run opens no window and touches no GPU, so it runs on a CI
-//! runner with no adapter. Capture needs one, so this check does not drive it.
+//! This runspec asks for no capture, so the run opens no window and touches no
+//! GPU, and passes on a CI runner with no adapter.
 //!
 //! See: context/lib/build_pipeline.md §SDK bundle · docs/external-projects.md
 
-use std::fs;
 use std::path::Path;
 use std::process::Stdio;
 
 use serde_json::Value;
 
-use super::project::{LEVEL, MOD, PLAYER_STANDING_CENTRE};
+use super::project::{LEVEL, MOD, PLAYER_STANDING_CENTRE, write};
 use super::{bundle_command, bundle_tool};
 use crate::run_checked;
 
@@ -43,7 +42,7 @@ fn level_source() -> String {
     format!("content/{MOD}/maps/{LEVEL}.map")
 }
 
-fn level_output() -> String {
+pub(super) fn level_output() -> String {
     format!("content/{MOD}/maps/{LEVEL}.prl")
 }
 
@@ -74,9 +73,7 @@ pub(super) struct HeadlessReport {
 /// document it prints.
 pub(super) fn boot(tool: &Path, project_root: &Path) -> Result<HeadlessReport, String> {
     let runspec = serde_json::json!({ "map": level_output(), "ticks": TICKS });
-    let runspec_path = project_root.join(RUNSPEC);
-    fs::write(&runspec_path, format!("{runspec:#}\n"))
-        .map_err(|error| format!("write {}: {error}", runspec_path.display()))?;
+    write_runspec(project_root, RUNSPEC, &runspec)?;
 
     let label = "sdk-check: bundle postretro run --headless";
     let output = bundle_tool(tool, project_root, "run")
@@ -88,20 +85,42 @@ pub(super) fn boot(tool: &Path, project_root: &Path) -> Result<HeadlessReport, S
     if !output.status.success() {
         return Err(format!("{label}: exited with {}", output.status));
     }
-    let stdout = String::from_utf8(output.stdout)
-        .map_err(|error| format!("{label}: stdout is not UTF-8: {error}"))?;
-    let document: Value = serde_json::from_str(&stdout).map_err(|error| {
-        format!("{label}: stdout is not one JSON document ({error}):\n{stdout}")
-    })?;
-    check_document(&document, &level_output(), TICKS)
+    parse_document(&output.stdout)
+        .and_then(|document| check_document(&document, &level_output(), TICKS))
         .map_err(|problem| format!("{label}: {problem}"))
+}
+
+/// Write `runspec` at `relative` under the project root, folder included.
+pub(super) fn write_runspec(
+    project_root: &Path,
+    relative: &str,
+    runspec: &Value,
+) -> Result<(), String> {
+    write(
+        &project_root.join(relative),
+        format!("{runspec:#}\n").as_bytes(),
+    )
+}
+
+/// The one JSON document a headless run prints.
+pub(super) fn parse_document(stdout: &[u8]) -> Result<Value, String> {
+    serde_json::from_slice(stdout).map_err(|error| {
+        format!(
+            "stdout is not one JSON document ({error}):\n{}",
+            String::from_utf8_lossy(stdout)
+        )
+    })
 }
 
 /// The document names the map it was given, ran every tick, and holds the
 /// pawn the fixture's `player_spawn` places, standing on the baked floor —
 /// which takes the level's collision, the mod's compiled entry script and its
 /// `player` entity all working.
-fn check_document(document: &Value, map: &str, ticks: u32) -> Result<HeadlessReport, String> {
+pub(super) fn check_document(
+    document: &Value,
+    map: &str,
+    ticks: u32,
+) -> Result<HeadlessReport, String> {
     if document["map"].as_str() != Some(map) {
         return Err(format!(
             "document names map {}, expected `{map}`",

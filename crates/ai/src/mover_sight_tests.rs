@@ -99,7 +99,12 @@ fn npc_fire_gate_stays_shut_behind_a_closed_door_and_opens_with_it() {
 /// Advance every live projectile through the door world until none remain.
 fn fly_out(registry: EntityRegistry, poses: &DoorPoses) -> EntityRegistry {
     let (movers, world) = door_world();
-    let combined = crate::collision::moving::CombinedCollisionWorld::new(&world, &movers, poses);
+    let combined = crate::collision::moving::CombinedCollisionWorld::new(
+        &world,
+        &movers,
+        poses,
+        crate::collision::MovingBody::Nobody,
+    );
     let registry = Rc::new(RefCell::new(registry));
     for _ in 0..60 {
         crate::sim::advance(

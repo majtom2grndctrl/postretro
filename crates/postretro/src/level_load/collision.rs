@@ -5,7 +5,7 @@
 use postretro_level_loader::LevelWorld;
 
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider};
-use crate::collision::{CollisionMeshError, CollisionWorld};
+use crate::collision::{CollisionMeshError, CollisionWorld, MovingBody};
 use crate::runtime_movers::{SpawnStateMovers, build_loaded_mover_colliders};
 
 /// What the install puts in place of the released level's collision, plus the
@@ -26,8 +26,13 @@ impl LevelCollision {
         })
     }
 
-    /// The static world with every mover where it spawns.
+    /// The static world with every mover where it spawns, for a player arriving.
     pub(crate) fn at_spawn_state(&self) -> CombinedCollisionWorld<'_> {
-        CombinedCollisionWorld::new(&self.static_world, &self.movers, &self.spawn_state)
+        CombinedCollisionWorld::new(
+            &self.static_world,
+            &self.movers,
+            &self.spawn_state,
+            MovingBody::Player,
+        )
     }
 }

@@ -6,13 +6,13 @@ use postretro_foundation::WeaponPlacementDescriptor;
 
 use super::mover_shot_tick_tests::{Rig, STEP};
 use super::projectile_stage::{PredictedProjectileResolution, advance_predicted};
-use crate::collision::StopRule;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::shot_queries::line_of_sight_combined;
 use crate::collision::test_surfaces::{
     GLASS_BEHIND_FENCE, SurfacedLevel, TextureSurface, blind_glass, eight_fences, fence,
     fence_before_glass, glass, shot_through_glass, stopping_fence, three_fences,
 };
+use crate::collision::{MovingBody, StopRule};
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::sim::allegiance::ShotAllegiance;
 use crate::weapon::resolve_projectile_launch_pose;
@@ -175,7 +175,7 @@ fn a_shot_rule_leaves_sight_alone_and_a_sight_rule_leaves_shots_alone() {
             line_of_sight_combined(
                 Vec3::ZERO,
                 Vec3::NEG_Z * 5.0,
-                &CombinedCollisionWorld::static_only(&world),
+                &CombinedCollisionWorld::static_only(&world, MovingBody::Nobody),
                 rule,
             )
         };

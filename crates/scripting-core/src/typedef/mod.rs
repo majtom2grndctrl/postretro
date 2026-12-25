@@ -26,6 +26,14 @@ fn is_hidden_type(name: &str) -> bool {
     matches!(name, "WorldQueryComponent" | "WorldQueryFilter")
 }
 
+/// Raw level queries stay out of the author-facing typedefs: `getMapEntities`
+/// replaces `worldQuery`'s kindless component spelling, and `getMapGroups`
+/// wraps `worldGroupQuery`. The SDK lib (`sdk/lib/map_entities.{ts,luau}`)
+/// declares both privately.
+fn is_hidden_primitive(name: &str) -> bool {
+    matches!(name, "worldQuery" | "worldGroupQuery")
+}
+
 pub fn generate_typescript(registry: &PrimitiveRegistry) -> String {
     let mut out = String::new();
     out.push_str(TS_HEADER);
@@ -53,10 +61,7 @@ pub fn generate_typescript(registry: &PrimitiveRegistry) -> String {
         if p.name == "defineStore" {
             continue;
         }
-        // `worldQuery` stays out of the author-facing typedefs: its kindless
-        // component spelling is what `getMapEntities` replaces. The SDK lib
-        // (`sdk/lib/map_entities.{ts,luau}`) declares it privately.
-        if p.name == "worldQuery" {
+        if is_hidden_primitive(p.name) {
             continue;
         }
         out.push('\n');
@@ -122,10 +127,7 @@ pub fn generate_luau(registry: &PrimitiveRegistry) -> String {
         if p.name == "defineStore" {
             continue;
         }
-        // `worldQuery` stays out of the author-facing typedefs: its kindless
-        // component spelling is what `getMapEntities` replaces. The SDK lib
-        // (`sdk/lib/map_entities.{ts,luau}`) declares it privately.
-        if p.name == "worldQuery" {
+        if is_hidden_primitive(p.name) {
             continue;
         }
         out.push('\n');

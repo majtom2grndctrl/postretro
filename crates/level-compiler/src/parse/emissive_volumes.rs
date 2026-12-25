@@ -161,9 +161,8 @@ fn read_color(props: &HashMap<String, String>, label: &str) -> [f32; 3] {
     })
 }
 
-/// Give every volume its hulls, from one hull build over all their brushes
-/// (the build walks the whole map's face planes, so a call per brush would
-/// repeat that walk). A brush with no usable hull fails the build, as an
+/// Give every volume its hulls, from one hull build over all their brushes.
+/// A brush with no usable hull fails the build, as an
 /// environment volume's does: an invisible region the compiler cannot
 /// resolve must not silently vanish. More than [`MAX_EMISSIVE_VOLUMES`]
 /// fails too, naming the authored count.

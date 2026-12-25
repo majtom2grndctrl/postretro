@@ -63,6 +63,11 @@ pub enum DiagnosticAction {
     /// variant and its chord are absent.
     #[cfg(feature = "dev-tools")]
     ToggleNavOverlay,
+    /// Toggle the blocking-volume overlay: every volume's edges, coloured by
+    /// whom it stops. Bound to `Alt+Shift+B`. Feature-gated: without
+    /// `dev-tools`, this variant and its chord are absent.
+    #[cfg(feature = "dev-tools")]
+    ToggleBlockingVolumeOverlay,
     /// Toggle the all-agent movement overlay (paths, velocities, destinations,
     /// labels as layer flags allow). Bound to `Alt+Shift+A`. Feature-gated:
     /// without `dev-tools`, this variant and its chord are absent.
@@ -204,6 +209,12 @@ pub fn default_diagnostic_chords() -> Vec<DiagnosticChord> {
         #[cfg(feature = "dev-tools")]
         DiagnosticChord {
             modifiers: Modifiers::ALT_SHIFT,
+            key: KeyCode::KeyB,
+            action: DiagnosticAction::ToggleBlockingVolumeOverlay,
+        },
+        #[cfg(feature = "dev-tools")]
+        DiagnosticChord {
+            modifiers: Modifiers::ALT_SHIFT,
             key: KeyCode::KeyA,
             action: DiagnosticAction::ToggleAgentOverlay,
         },
@@ -310,6 +321,16 @@ mod tests {
         d.handle_key(KeyCode::AltLeft, true, false);
         let action = d.handle_key(KeyCode::KeyN, true, false);
         assert_eq!(action, Some(DiagnosticAction::ToggleNavOverlay));
+    }
+
+    #[cfg(feature = "dev-tools")]
+    #[test]
+    fn alt_shift_b_fires_toggle_blocking_volume_overlay() {
+        let mut d = fresh();
+        d.handle_key(KeyCode::ShiftLeft, true, false);
+        d.handle_key(KeyCode::AltLeft, true, false);
+        let action = d.handle_key(KeyCode::KeyB, true, false);
+        assert_eq!(action, Some(DiagnosticAction::ToggleBlockingVolumeOverlay));
     }
 
     #[cfg(feature = "dev-tools")]
@@ -478,6 +499,9 @@ mod tests {
                 DiagnosticAction::PlayTestSfx => assert_eq!(chord.key, KeyCode::KeyP),
                 DiagnosticAction::ToggleDebugPanel => assert_eq!(chord.key, KeyCode::Backquote),
                 DiagnosticAction::ToggleNavOverlay => assert_eq!(chord.key, KeyCode::KeyN),
+                DiagnosticAction::ToggleBlockingVolumeOverlay => {
+                    assert_eq!(chord.key, KeyCode::KeyB)
+                }
                 DiagnosticAction::ToggleAgentOverlay => assert_eq!(chord.key, KeyCode::KeyA),
                 DiagnosticAction::CycleDevLevel => assert_eq!(chord.key, KeyCode::KeyL),
                 DiagnosticAction::SpawnChaseAgent => assert_eq!(chord.key, KeyCode::KeyG),
@@ -486,7 +510,7 @@ mod tests {
         }
 
         assert_eq!(
-            count, 9,
+            count, 10,
             "dev-tools diagnostics chords must stay on their assigned Alt+Shift keys",
         );
     }

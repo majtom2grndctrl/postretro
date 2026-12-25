@@ -160,7 +160,7 @@ The lifecycle is supported by Claude Code skills, grouped by the stage they serv
 
 ## Tech Stack
 
-- **Language:** Rust (edition 2024, MSRV 1.99)
+- **Language:** Rust (edition 2024, MSRV 1.101)
 - **Renderer:** wgpu
 - **Windowing:** winit
 - **Math:** glam

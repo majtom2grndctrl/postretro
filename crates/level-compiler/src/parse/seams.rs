@@ -1,11 +1,11 @@
 //! Quake `level_seam` authoring: regions, keys, landmarks resolved to
 //! destinations; and `level_seam_prefetch`, resolved to the seam it names.
 //! See: context/lib/build_pipeline.md §Custom FGD, §PRL section IDs (Seams, id 61)
+use super::destinations::{Destinations, Referrer};
 use super::player_starts::has_player_spawn;
-use super::teleporters::{
-    Destination, enabled_on_spawn, optional, region_brushes, region_companion, required,
-};
+use super::teleporters::{enabled_on_spawn, optional, region_brushes, region_companion, required};
 use crate::map_data::{MapEntityRecord, MapSeamPrefetchRegion};
+use crate::name_scope::{GroupId, GroupTree};
 use anyhow::{Result, bail};
 use postretro_level_format::environment_volumes::EnvironmentBrush;
 use postretro_level_format::seams::{
@@ -22,6 +22,7 @@ pub(super) const SEAM_PREFETCH_CLASSNAME: &str = "level_seam_prefetch";
 /// A seam read from its entity, its landmark not yet resolved.
 struct Pending {
     record: SeamRecord,
+    group: Option<GroupId>,
     /// The authored `teleport_destination` name; `None` keeps the bounds
     /// centre at yaw 0 the record already holds.
     landmark: Option<String>,
@@ -53,6 +54,7 @@ impl SeamParser {
         props: &HashMap<String, String>,
         scale: f64,
         index: usize,
+        group: Option<GroupId>,
         companions: &mut Vec<MapEntityRecord>,
     ) -> Result<()> {
         let entity = entity_label(index, SEAM_CLASSNAME);
@@ -110,6 +112,7 @@ impl SeamParser {
                 landmark_yaw: 0.0,
                 on_arrive: optional(props, "on_arrive").unwrap_or_default().to_owned(),
             },
+            group,
             landmark,
         });
         Ok(())
@@ -156,16 +159,19 @@ impl SeamParser {
     /// and every prefetch region against the seams.
     pub(super) fn finish(
         self,
-        destinations: &HashMap<String, Destination>,
+        destinations: &Destinations,
+        groups: &GroupTree,
     ) -> Result<(SeamsSection, Vec<MapSeamPrefetchRegion>)> {
         let mut seams = Vec::with_capacity(self.pending.len());
         for pending in self.pending {
             let mut record = pending.record;
             if let Some(landmark) = pending.landmark {
                 let entity = entity_label(record.source_entity as usize, SEAM_CLASSNAME);
-                let destination = destinations
-                    .get(&landmark)
-                    .ok_or_else(|| anyhow::anyhow!("{entity} unknown landmark `{landmark}`"))?;
+                let from = Referrer {
+                    entity: &entity,
+                    group: pending.group,
+                };
+                let destination = destinations.landmark(groups, from, &landmark)?;
                 record.landmark_origin = destination.origin;
                 record.landmark_yaw = destination.yaw;
             }

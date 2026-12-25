@@ -100,6 +100,7 @@ impl Renderer {
                 } else {
                     FrameScene::Empty
                 },
+                FirstPersonPass::Omit,
             )?;
 
             if self.capture_gpu_timing_state == CaptureGpuTimingState::Active
@@ -164,7 +165,8 @@ impl Renderer {
     /// Render the world scene into the renderer-owned pre-resolve target and
     /// return tight RGBA8 pixels. The supplied camera updates both culling and
     /// forward-pass uniforms at the fixed capture time. This path has no UI,
-    /// debug overlay, resolve, swapchain acquisition, or present step. Drain
+    /// debug overlay, resolve, swapchain acquisition, or present step, and
+    /// draws viewmodel instances only when `first_person` asks for them. Drain
     /// the level's streamed SH first.
     #[allow(clippy::too_many_arguments)]
     pub fn capture_frame_indirect(
@@ -182,6 +184,7 @@ impl Renderer {
         animation_time_seconds: f32,
         clear_color: ClearColor,
         render_world: bool,
+        first_person: FirstPersonPass,
     ) -> FrameResult<Vec<u8>> {
         // The PNG frame is never folded into a CPU window; beginning one keeps
         // a prior sample's stages from reading as its.
@@ -216,6 +219,7 @@ impl Renderer {
                 } else {
                     FrameScene::Empty
                 },
+                first_person,
             )?;
 
             let capture_extent = self.render_extents().surface;

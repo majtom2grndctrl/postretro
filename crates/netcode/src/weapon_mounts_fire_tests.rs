@@ -61,7 +61,10 @@ fn fire(
         3,
         &[0.0],
         &[],
-        &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(world),
+        &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
+            world,
+            postretro_physics::collision::MovingBody::Nobody,
+        ),
         registry,
         store,
         postretro_entities::LiveFriendlyFire::engine_defaults(),

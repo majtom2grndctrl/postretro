@@ -153,6 +153,7 @@ mod tests {
     fn chime(name: &str, sound: &str, then: &str) -> NamedReaction {
         NamedReaction {
             name: name.to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "playSound".to_string(),
                 target: None,
@@ -199,6 +200,7 @@ mod tests {
                 // presentation, so an empty body.
                 NamedReaction {
                     name: "afterPlayer".to_string(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Sequence(Vec::new()),
                 },
                 chime("end", "noop", "end"),
@@ -305,6 +307,7 @@ mod tests {
                 chime("bleed", "hiss", "done"),
                 NamedReaction {
                     name: "done".to_string(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Sequence(vec![]),
                 },
             ],
@@ -383,6 +386,7 @@ mod tests {
             vec![
                 NamedReaction {
                     name: "dialog".to_string(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Sequence(vec![
                         damage(),
                         step(SequenceTarget::System, "showDialog", json!({ "tree": "d" })),
@@ -390,6 +394,7 @@ mod tests {
                 },
                 NamedReaction {
                     name: "sting".to_string(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Sequence(vec![
                         damage(),
                         step(SequenceTarget::System, "playSound", json!({ "sound": "x" })),

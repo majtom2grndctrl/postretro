@@ -696,6 +696,7 @@ fn an_sh_drain_on_a_gone_set_gives_its_clusters_back() {
     let batch = loop {
         assert!(Instant::now() < deadline, "no cluster came ready");
         let step = session
+            .streaming
             .run_level_streaming_step(
                 renderer,
                 StreamingFrame {
@@ -724,12 +725,14 @@ fn an_sh_drain_on_a_gone_set_gives_its_clusters_back() {
             break step.sh;
         }
         session
+            .streaming
             .drain_sh_streaming(renderer, step.sh)
             .expect("SH drains");
         std::thread::sleep(Duration::from_millis(1));
     };
     renderer.release_level_resources();
     session
+        .streaming
         .drain_sh_streaming(renderer, batch)
         .expect("a gone set is no error");
     let state = sh_controller_state(&app);
@@ -768,11 +771,11 @@ fn skipped_level_frame(app: &mut App) {
     use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
     app.poll_stage_retirements();
     assert_eq!(app.boot_state, BootState::Running, "a level frame");
-    app.script_time += f64::from(DT);
+    app.presentation.script_time += f64::from(DT);
     app.commit_render_extents();
     let cells = VisibleCells::Culled(vec![0]);
     let cpu = postretro_stage_timing::StageFrame::default();
-    let now = app.script_time;
+    let now = app.presentation.script_time;
     let (Some(world), Some(session), Some(renderer)) = (
         app.level.as_ref(),
         app.session.as_mut(),
@@ -782,6 +785,7 @@ fn skipped_level_frame(app: &mut App) {
     };
     let set = renderer.active_level_set().expect("a published set");
     let step = session
+        .streaming
         .run_level_streaming_step(
             renderer,
             StreamingFrame {
@@ -803,6 +807,7 @@ fn skipped_level_frame(app: &mut App) {
         )
         .expect("the in-play streaming step runs");
     session
+        .streaming
         .drain_sh_streaming(renderer, step.sh)
         .expect("SH drains");
     renderer.skip_next_surface_acquire();

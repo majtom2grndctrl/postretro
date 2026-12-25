@@ -9,6 +9,7 @@ use postretro_entities::Transform;
 use postretro_foundation::GroundRef;
 
 use super::*;
+use crate::collision::MovingBody;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider, MoverPose, MoverPoseSource};
 use crate::collision::{CollisionWorld, SKIN_DISTANCE};
 
@@ -191,7 +192,7 @@ fn step(
     movers: &[MoverCollider],
     track: &MoverTrack,
 ) {
-    let collision = CombinedCollisionWorld::new(world, movers, track);
+    let collision = CombinedCollisionWorld::new(world, movers, track, MovingBody::Npc);
     tick(registry, &collision, None, ENV, DT);
 }
 

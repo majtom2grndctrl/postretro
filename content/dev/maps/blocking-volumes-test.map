@@ -1,0 +1,875 @@
+// Game: Postretro
+// Format: Standard
+// Blocking-volume bays; see blocking-volumes-test.README.md.
+{
+"classname" "worldspawn"
+"wad" ""
+"_tb_mod" "dev"
+"_tb_def" "external:../../../sdk/TrenchBroom/postretro.fgd"
+"ambient_color" "40 40 48"
+"_lightmap_density" "0.08"
+// Floor, with a shallow pit cut in it
+{
+( -16 -16 -52 ) ( 336 -16 0 ) ( 336 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 336 -16 -52 ) ( 336 1040 0 ) ( 336 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 336 1040 -52 ) ( -16 1040 0 ) ( -16 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -16 1040 -52 ) ( -16 -16 0 ) ( -16 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -16 -16 -52 ) ( 336 -16 -52 ) ( 336 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -16 -16 0 ) ( 336 1040 0 ) ( 336 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 560 -16 -52 ) ( 656 -16 0 ) ( 656 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 656 -16 -52 ) ( 656 1040 0 ) ( 656 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 656 1040 -52 ) ( 560 1040 0 ) ( 560 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 560 1040 -52 ) ( 560 -16 0 ) ( 560 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 560 -16 -52 ) ( 656 -16 -52 ) ( 656 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 560 -16 0 ) ( 656 1040 0 ) ( 656 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 496 -16 -52 ) ( 560 -16 0 ) ( 560 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 560 -16 -52 ) ( 560 112 0 ) ( 560 112 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 560 112 -52 ) ( 496 112 0 ) ( 496 112 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 496 112 -52 ) ( 496 -16 0 ) ( 496 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 496 -16 -52 ) ( 560 -16 -52 ) ( 560 112 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 496 -16 0 ) ( 560 112 0 ) ( 560 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 496 240 -52 ) ( 560 240 0 ) ( 560 240 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 560 240 -52 ) ( 560 1040 0 ) ( 560 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 560 1040 -52 ) ( 496 1040 0 ) ( 496 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 496 1040 -52 ) ( 496 240 0 ) ( 496 240 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 496 240 -52 ) ( 560 240 -52 ) ( 560 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 496 240 0 ) ( 560 1040 0 ) ( 560 240 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 816 -16 -52 ) ( 896 -16 0 ) ( 896 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 896 -16 -52 ) ( 896 1040 0 ) ( 896 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 896 1040 -52 ) ( 816 1040 0 ) ( 816 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 816 1040 -52 ) ( 816 -16 0 ) ( 816 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 816 -16 -52 ) ( 896 -16 -52 ) ( 896 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 816 -16 0 ) ( 896 1040 0 ) ( 896 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 1104 -16 -52 ) ( 1504 -16 0 ) ( 1504 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1504 -16 -52 ) ( 1504 1040 0 ) ( 1504 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1504 1040 -52 ) ( 1104 1040 0 ) ( 1104 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1104 1040 -52 ) ( 1104 -16 0 ) ( 1104 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1104 -16 -52 ) ( 1504 -16 -52 ) ( 1504 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1104 -16 0 ) ( 1504 1040 0 ) ( 1504 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 1088 -16 -52 ) ( 1104 -16 0 ) ( 1104 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1104 -16 -52 ) ( 1104 96 0 ) ( 1104 96 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1104 96 -52 ) ( 1088 96 0 ) ( 1088 96 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1088 96 -52 ) ( 1088 -16 0 ) ( 1088 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1088 -16 -52 ) ( 1104 -16 -52 ) ( 1104 96 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1088 -16 0 ) ( 1104 96 0 ) ( 1104 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 1088 288 -52 ) ( 1104 288 0 ) ( 1104 288 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1104 288 -52 ) ( 1104 1040 0 ) ( 1104 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1104 1040 -52 ) ( 1088 1040 0 ) ( 1088 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1088 1040 -52 ) ( 1088 288 0 ) ( 1088 288 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1088 288 -52 ) ( 1104 288 -52 ) ( 1104 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1088 288 0 ) ( 1104 1040 0 ) ( 1104 288 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 896 -16 -52 ) ( 1088 -16 0 ) ( 1088 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1088 -16 -52 ) ( 1088 96 0 ) ( 1088 96 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1088 96 -52 ) ( 896 96 0 ) ( 896 96 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 896 96 -52 ) ( 896 -16 0 ) ( 896 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 896 -16 -52 ) ( 1088 -16 -52 ) ( 1088 96 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 896 -16 0 ) ( 1088 96 0 ) ( 1088 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 896 112 -52 ) ( 1088 112 0 ) ( 1088 112 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1088 112 -52 ) ( 1088 1040 0 ) ( 1088 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1088 1040 -52 ) ( 896 1040 0 ) ( 896 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 896 1040 -52 ) ( 896 112 0 ) ( 896 112 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 896 112 -52 ) ( 1088 112 -52 ) ( 1088 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 896 112 0 ) ( 1088 1040 0 ) ( 1088 112 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 1504 -16 -52 ) ( 1520 -16 0 ) ( 1520 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1520 -16 -52 ) ( 1520 624 0 ) ( 1520 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1520 624 -52 ) ( 1504 624 0 ) ( 1504 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1504 624 -52 ) ( 1504 -16 0 ) ( 1504 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1504 -16 -52 ) ( 1520 -16 -52 ) ( 1520 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1504 -16 0 ) ( 1520 624 0 ) ( 1520 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 1504 672 -52 ) ( 1520 672 0 ) ( 1520 672 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1520 672 -52 ) ( 1520 1040 0 ) ( 1520 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1520 1040 -52 ) ( 1504 1040 0 ) ( 1504 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1504 1040 -52 ) ( 1504 672 0 ) ( 1504 672 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1504 672 -52 ) ( 1520 672 -52 ) ( 1520 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1504 672 0 ) ( 1520 1040 0 ) ( 1520 672 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 656 -16 -52 ) ( 672 -16 0 ) ( 672 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 672 -16 -52 ) ( 672 624 0 ) ( 672 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 672 624 -52 ) ( 656 624 0 ) ( 656 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 656 624 -52 ) ( 656 -16 0 ) ( 656 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 656 -16 -52 ) ( 672 -16 -52 ) ( 672 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 656 -16 0 ) ( 672 624 0 ) ( 672 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 800 -16 -52 ) ( 816 -16 0 ) ( 816 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 816 -16 -52 ) ( 816 624 0 ) ( 816 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 816 624 -52 ) ( 800 624 0 ) ( 800 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 800 624 -52 ) ( 800 -16 0 ) ( 800 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 800 -16 -52 ) ( 816 -16 -52 ) ( 816 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 800 -16 0 ) ( 816 624 0 ) ( 816 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 672 -16 -52 ) ( 800 -16 0 ) ( 800 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 800 -16 -52 ) ( 800 112 0 ) ( 800 112 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 800 112 -52 ) ( 672 112 0 ) ( 672 112 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 672 112 -52 ) ( 672 -16 0 ) ( 672 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 672 -16 -52 ) ( 800 -16 -52 ) ( 800 112 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 672 -16 0 ) ( 800 112 0 ) ( 800 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 672 240 -52 ) ( 800 240 0 ) ( 800 240 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 800 240 -52 ) ( 800 624 0 ) ( 800 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 800 624 -52 ) ( 672 624 0 ) ( 672 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 672 624 -52 ) ( 672 240 0 ) ( 672 240 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 672 240 -52 ) ( 800 240 -52 ) ( 800 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 672 240 0 ) ( 800 624 0 ) ( 800 240 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 656 672 -52 ) ( 816 672 0 ) ( 816 672 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 816 672 -52 ) ( 816 1040 0 ) ( 816 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 816 1040 -52 ) ( 656 1040 0 ) ( 656 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 656 1040 -52 ) ( 656 672 0 ) ( 656 672 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 656 672 -52 ) ( 816 672 -52 ) ( 816 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 656 672 0 ) ( 816 1040 0 ) ( 816 672 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 336 -16 -52 ) ( 464 -16 0 ) ( 464 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 464 -16 -52 ) ( 464 624 0 ) ( 464 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 464 624 -52 ) ( 336 624 0 ) ( 336 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 336 624 -52 ) ( 336 -16 0 ) ( 336 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 336 -16 -52 ) ( 464 -16 -52 ) ( 464 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 336 -16 0 ) ( 464 624 0 ) ( 464 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 464 -16 -52 ) ( 496 -16 0 ) ( 496 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 496 -16 -52 ) ( 496 112 0 ) ( 496 112 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 496 112 -52 ) ( 464 112 0 ) ( 464 112 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 464 112 -52 ) ( 464 -16 0 ) ( 464 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 464 -16 -52 ) ( 496 -16 -52 ) ( 496 112 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 464 -16 0 ) ( 496 112 0 ) ( 496 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 464 240 -52 ) ( 496 240 0 ) ( 496 240 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 496 240 -52 ) ( 496 624 0 ) ( 496 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 496 624 -52 ) ( 464 624 0 ) ( 464 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 464 624 -52 ) ( 464 240 0 ) ( 464 240 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 464 240 -52 ) ( 496 240 -52 ) ( 496 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 464 240 0 ) ( 496 624 0 ) ( 496 240 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 336 672 -52 ) ( 496 672 0 ) ( 496 672 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 496 672 -52 ) ( 496 1040 0 ) ( 496 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 496 1040 -52 ) ( 336 1040 0 ) ( 336 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 336 1040 -52 ) ( 336 672 0 ) ( 336 672 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 336 672 -52 ) ( 496 672 -52 ) ( 496 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 336 672 0 ) ( 496 1040 0 ) ( 496 672 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 1520 -16 -52 ) ( 1776 -16 0 ) ( 1776 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1776 -16 -52 ) ( 1776 0 0 ) ( 1776 0 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1776 0 -52 ) ( 1520 0 0 ) ( 1520 0 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1520 0 -52 ) ( 1520 -16 0 ) ( 1520 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1520 -16 -52 ) ( 1776 -16 -52 ) ( 1776 0 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1520 -16 0 ) ( 1776 0 0 ) ( 1776 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 1664 240 -52 ) ( 1776 240 0 ) ( 1776 240 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1776 240 -52 ) ( 1776 1040 0 ) ( 1776 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1776 1040 -52 ) ( 1664 1040 0 ) ( 1664 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1664 1040 -52 ) ( 1664 240 0 ) ( 1664 240 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1664 240 -52 ) ( 1776 240 -52 ) ( 1776 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1664 240 0 ) ( 1776 1040 0 ) ( 1776 240 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 1640 240 -52 ) ( 1664 240 0 ) ( 1664 240 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1664 240 -52 ) ( 1664 624 0 ) ( 1664 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1664 624 -52 ) ( 1640 624 0 ) ( 1640 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1640 624 -52 ) ( 1640 240 0 ) ( 1640 240 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1640 240 -52 ) ( 1664 240 -52 ) ( 1664 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1640 240 0 ) ( 1664 624 0 ) ( 1664 240 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 1520 256 -52 ) ( 1640 256 0 ) ( 1640 256 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1640 256 -52 ) ( 1640 624 0 ) ( 1640 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1640 624 -52 ) ( 1520 624 0 ) ( 1520 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1520 624 -52 ) ( 1520 256 0 ) ( 1520 256 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1520 256 -52 ) ( 1640 256 -52 ) ( 1640 624 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1520 256 0 ) ( 1640 624 0 ) ( 1640 256 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 1520 672 -52 ) ( 1664 672 0 ) ( 1664 672 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1664 672 -52 ) ( 1664 1040 0 ) ( 1664 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1664 1040 -52 ) ( 1520 1040 0 ) ( 1520 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1520 1040 -52 ) ( 1520 672 0 ) ( 1520 672 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1520 672 -52 ) ( 1664 672 -52 ) ( 1664 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1520 672 0 ) ( 1664 1040 0 ) ( 1664 672 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 1776 -16 -52 ) ( 2112 -16 0 ) ( 2112 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2112 -16 -52 ) ( 2112 1040 0 ) ( 2112 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2112 1040 -52 ) ( 1776 1040 0 ) ( 1776 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1776 1040 -52 ) ( 1776 -16 0 ) ( 1776 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1776 -16 -52 ) ( 2112 -16 -52 ) ( 2112 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 1776 -16 0 ) ( 2112 1040 0 ) ( 2112 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 2624 -16 -52 ) ( 2640 -16 0 ) ( 2640 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2640 -16 -52 ) ( 2640 1040 0 ) ( 2640 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2640 1040 -52 ) ( 2624 1040 0 ) ( 2624 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2624 1040 -52 ) ( 2624 -16 0 ) ( 2624 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2624 -16 -52 ) ( 2640 -16 -52 ) ( 2640 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2624 -16 0 ) ( 2640 1040 0 ) ( 2640 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 2112 -16 -52 ) ( 2120 -16 0 ) ( 2120 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2120 -16 -52 ) ( 2120 540 0 ) ( 2120 540 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2120 540 -52 ) ( 2112 540 0 ) ( 2112 540 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2112 540 -52 ) ( 2112 -16 0 ) ( 2112 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2112 -16 -52 ) ( 2120 -16 -52 ) ( 2120 540 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2112 -16 0 ) ( 2120 540 0 ) ( 2120 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 2184 -16 -52 ) ( 2624 -16 0 ) ( 2624 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2624 -16 -52 ) ( 2624 540 0 ) ( 2624 540 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2624 540 -52 ) ( 2184 540 0 ) ( 2184 540 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2184 540 -52 ) ( 2184 -16 0 ) ( 2184 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2184 -16 -52 ) ( 2624 -16 -52 ) ( 2624 540 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2184 -16 0 ) ( 2624 540 0 ) ( 2624 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 2120 -16 -52 ) ( 2184 -16 0 ) ( 2184 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2184 -16 -52 ) ( 2184 144 0 ) ( 2184 144 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2184 144 -52 ) ( 2120 144 0 ) ( 2120 144 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2120 144 -52 ) ( 2120 -16 0 ) ( 2120 -16 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2120 -16 -52 ) ( 2184 -16 -52 ) ( 2184 144 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2120 -16 0 ) ( 2184 144 0 ) ( 2184 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 2120 208 -52 ) ( 2184 208 0 ) ( 2184 208 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2184 208 -52 ) ( 2184 540 0 ) ( 2184 540 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2184 540 -52 ) ( 2120 540 0 ) ( 2120 540 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2120 540 -52 ) ( 2120 208 0 ) ( 2120 208 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2120 208 -52 ) ( 2184 208 -52 ) ( 2184 540 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2120 208 0 ) ( 2184 540 0 ) ( 2184 208 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 2112 556 -52 ) ( 2624 556 0 ) ( 2624 556 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2624 556 -52 ) ( 2624 1040 0 ) ( 2624 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2624 1040 -52 ) ( 2112 1040 0 ) ( 2112 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2112 1040 -52 ) ( 2112 556 0 ) ( 2112 556 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2112 556 -52 ) ( 2624 556 -52 ) ( 2624 1040 -52 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 2112 556 0 ) ( 2624 1040 0 ) ( 2624 556 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+{
+( 1520 0 -52 ) ( 1776 0 -36 ) ( 1776 0 -52 ) DebugTextures/debug_floor_yellow 0 0 0 1 1
+( 1776 0 -52 ) ( 1776 240 -36 ) ( 1776 240 -52 ) DebugTextures/debug_floor_yellow 0 0 0 1 1
+( 1776 240 -52 ) ( 1520 240 -36 ) ( 1520 240 -52 ) DebugTextures/debug_floor_yellow 0 0 0 1 1
+( 1520 240 -52 ) ( 1520 0 -36 ) ( 1520 0 -52 ) DebugTextures/debug_floor_yellow 0 0 0 1 1
+( 1520 0 -52 ) ( 1776 0 -52 ) ( 1776 240 -52 ) DebugTextures/debug_floor_yellow 0 0 0 1 1
+( 1520 0 -36 ) ( 1776 240 -36 ) ( 1776 0 -36 ) DebugTextures/debug_floor_yellow 0 0 0 1 1
+}
+// Colour let into the floor: under each volume by whom it stops, and yellow where to stand
+{
+( 336 624 -52 ) ( 496 624 0 ) ( 496 624 -52 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 496 624 -52 ) ( 496 672 0 ) ( 496 672 -52 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 496 672 -52 ) ( 336 672 0 ) ( 336 672 -52 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 336 672 -52 ) ( 336 624 0 ) ( 336 624 -52 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 336 624 -52 ) ( 496 624 -52 ) ( 496 672 -52 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 336 624 0 ) ( 496 672 0 ) ( 496 624 0 ) DebugTextures/debug_floor_red 0 0 0 1 1
+}
+{
+( 656 624 -52 ) ( 816 624 0 ) ( 816 624 -52 ) DebugTextures/debug_floor_green 0 0 0 1 1
+( 816 624 -52 ) ( 816 672 0 ) ( 816 672 -52 ) DebugTextures/debug_floor_green 0 0 0 1 1
+( 816 672 -52 ) ( 656 672 0 ) ( 656 672 -52 ) DebugTextures/debug_floor_green 0 0 0 1 1
+( 656 672 -52 ) ( 656 624 0 ) ( 656 624 -52 ) DebugTextures/debug_floor_green 0 0 0 1 1
+( 656 624 -52 ) ( 816 624 -52 ) ( 816 672 -52 ) DebugTextures/debug_floor_green 0 0 0 1 1
+( 656 624 0 ) ( 816 672 0 ) ( 816 624 0 ) DebugTextures/debug_floor_green 0 0 0 1 1
+}
+{
+( 1504 624 -52 ) ( 1664 624 0 ) ( 1664 624 -52 ) DebugTextures/debug_floor_purple 0 0 0 1 1
+( 1664 624 -52 ) ( 1664 672 0 ) ( 1664 672 -52 ) DebugTextures/debug_floor_purple 0 0 0 1 1
+( 1664 672 -52 ) ( 1504 672 0 ) ( 1504 672 -52 ) DebugTextures/debug_floor_purple 0 0 0 1 1
+( 1504 672 -52 ) ( 1504 624 0 ) ( 1504 624 -52 ) DebugTextures/debug_floor_purple 0 0 0 1 1
+( 1504 624 -52 ) ( 1664 624 -52 ) ( 1664 672 -52 ) DebugTextures/debug_floor_purple 0 0 0 1 1
+( 1504 624 0 ) ( 1664 672 0 ) ( 1664 624 0 ) DebugTextures/debug_floor_purple 0 0 0 1 1
+}
+{
+( 464 112 -52 ) ( 560 112 0 ) ( 560 112 -52 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 560 112 -52 ) ( 560 240 0 ) ( 560 240 -52 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 560 240 -52 ) ( 464 240 0 ) ( 464 240 -52 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 464 240 -52 ) ( 464 112 0 ) ( 464 112 -52 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 464 112 -52 ) ( 560 112 -52 ) ( 560 240 -52 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 464 112 0 ) ( 560 240 0 ) ( 560 112 0 ) DebugTextures/debug_floor_red 0 0 0 1 1
+}
+{
+( 672 112 -52 ) ( 800 112 0 ) ( 800 112 -52 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 800 112 -52 ) ( 800 240 0 ) ( 800 240 -52 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 800 240 -52 ) ( 672 240 0 ) ( 672 240 -52 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 672 240 -52 ) ( 672 112 0 ) ( 672 112 -52 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 672 112 -52 ) ( 800 112 -52 ) ( 800 240 -52 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 672 112 0 ) ( 800 240 0 ) ( 800 112 0 ) DebugTextures/debug_floor_red 0 0 0 1 1
+}
+{
+( 896 96 -52 ) ( 1088 96 0 ) ( 1088 96 -52 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 1088 96 -52 ) ( 1088 112 0 ) ( 1088 112 -52 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 1088 112 -52 ) ( 896 112 0 ) ( 896 112 -52 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 896 112 -52 ) ( 896 96 0 ) ( 896 96 -52 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 896 96 -52 ) ( 1088 96 -52 ) ( 1088 112 -52 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 896 96 0 ) ( 1088 112 0 ) ( 1088 96 0 ) DebugTextures/debug_floor_red 0 0 0 1 1
+}
+{
+( 1088 96 -52 ) ( 1104 96 0 ) ( 1104 96 -52 ) DebugTextures/debug_floor_purple 0 0 0 1 1
+( 1104 96 -52 ) ( 1104 288 0 ) ( 1104 288 -52 ) DebugTextures/debug_floor_purple 0 0 0 1 1
+( 1104 288 -52 ) ( 1088 288 0 ) ( 1088 288 -52 ) DebugTextures/debug_floor_purple 0 0 0 1 1
+( 1088 288 -52 ) ( 1088 96 0 ) ( 1088 96 -52 ) DebugTextures/debug_floor_purple 0 0 0 1 1
+( 1088 96 -52 ) ( 1104 96 -52 ) ( 1104 288 -52 ) DebugTextures/debug_floor_purple 0 0 0 1 1
+( 1088 96 0 ) ( 1104 288 0 ) ( 1104 96 0 ) DebugTextures/debug_floor_purple 0 0 0 1 1
+}
+{
+( 1520 240 -52 ) ( 1640 240 0 ) ( 1640 240 -52 ) DebugTextures/debug_floor_purple 0 0 0 1 1
+( 1640 240 -52 ) ( 1640 256 0 ) ( 1640 256 -52 ) DebugTextures/debug_floor_purple 0 0 0 1 1
+( 1640 256 -52 ) ( 1520 256 0 ) ( 1520 256 -52 ) DebugTextures/debug_floor_purple 0 0 0 1 1
+( 1520 256 -52 ) ( 1520 240 0 ) ( 1520 240 -52 ) DebugTextures/debug_floor_purple 0 0 0 1 1
+( 1520 240 -52 ) ( 1640 240 -52 ) ( 1640 256 -52 ) DebugTextures/debug_floor_purple 0 0 0 1 1
+( 1520 240 0 ) ( 1640 256 0 ) ( 1640 240 0 ) DebugTextures/debug_floor_purple 0 0 0 1 1
+}
+{
+( 2112 540 -52 ) ( 2624 540 0 ) ( 2624 540 -52 ) DebugTextures/debug_floor_green 0 0 0 1 1
+( 2624 540 -52 ) ( 2624 556 0 ) ( 2624 556 -52 ) DebugTextures/debug_floor_green 0 0 0 1 1
+( 2624 556 -52 ) ( 2112 556 0 ) ( 2112 556 -52 ) DebugTextures/debug_floor_green 0 0 0 1 1
+( 2112 556 -52 ) ( 2112 540 0 ) ( 2112 540 -52 ) DebugTextures/debug_floor_green 0 0 0 1 1
+( 2112 540 -52 ) ( 2624 540 -52 ) ( 2624 556 -52 ) DebugTextures/debug_floor_green 0 0 0 1 1
+( 2112 540 0 ) ( 2624 556 0 ) ( 2624 540 0 ) DebugTextures/debug_floor_green 0 0 0 1 1
+}
+{
+( 2120 144 -52 ) ( 2184 144 0 ) ( 2184 144 -52 ) DebugTextures/debug_floor_yellow 0 0 0 1 1
+( 2184 144 -52 ) ( 2184 208 0 ) ( 2184 208 -52 ) DebugTextures/debug_floor_yellow 0 0 0 1 1
+( 2184 208 -52 ) ( 2120 208 0 ) ( 2120 208 -52 ) DebugTextures/debug_floor_yellow 0 0 0 1 1
+( 2120 208 -52 ) ( 2120 144 0 ) ( 2120 144 -52 ) DebugTextures/debug_floor_yellow 0 0 0 1 1
+( 2120 144 -52 ) ( 2184 144 -52 ) ( 2184 208 -52 ) DebugTextures/debug_floor_yellow 0 0 0 1 1
+( 2120 144 0 ) ( 2184 208 0 ) ( 2184 144 0 ) DebugTextures/debug_floor_yellow 0 0 0 1 1
+}
+// Ceiling
+{
+( -16 -16 256 ) ( 2640 -16 272 ) ( 2640 -16 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 2640 -16 256 ) ( 2640 1040 272 ) ( 2640 1040 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 2640 1040 256 ) ( -16 1040 272 ) ( -16 1040 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 1040 256 ) ( -16 -16 272 ) ( -16 -16 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 -16 256 ) ( 2640 -16 256 ) ( 2640 1040 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 -16 272 ) ( 2640 1040 272 ) ( 2640 -16 272 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+// Outer walls
+{
+( -16 -16 0 ) ( 0 -16 256 ) ( 0 -16 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 -16 0 ) ( 0 1040 256 ) ( 0 1040 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 1040 0 ) ( -16 1040 256 ) ( -16 1040 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 1040 0 ) ( -16 -16 256 ) ( -16 -16 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 -16 0 ) ( 0 -16 0 ) ( 0 1040 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( -16 -16 256 ) ( 0 1040 256 ) ( 0 -16 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+{
+( 2624 -16 0 ) ( 2640 -16 256 ) ( 2640 -16 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 2640 -16 0 ) ( 2640 1040 256 ) ( 2640 1040 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 2640 1040 0 ) ( 2624 1040 256 ) ( 2624 1040 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 2624 1040 0 ) ( 2624 -16 256 ) ( 2624 -16 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 2624 -16 0 ) ( 2640 -16 0 ) ( 2640 1040 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 2624 -16 256 ) ( 2640 1040 256 ) ( 2640 -16 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+{
+( 0 -16 0 ) ( 2624 -16 256 ) ( 2624 -16 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 2624 -16 0 ) ( 2624 0 256 ) ( 2624 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 2624 0 0 ) ( 0 0 256 ) ( 0 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 0 0 ) ( 0 -16 256 ) ( 0 -16 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 -16 0 ) ( 2624 -16 0 ) ( 2624 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 -16 256 ) ( 2624 0 256 ) ( 2624 -16 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+{
+( 0 1024 0 ) ( 2624 1024 256 ) ( 2624 1024 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 2624 1024 0 ) ( 2624 1040 256 ) ( 2624 1040 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 2624 1040 0 ) ( 0 1040 256 ) ( 0 1040 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 1040 0 ) ( 0 1024 256 ) ( 0 1024 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 1024 0 ) ( 2624 1024 0 ) ( 2624 1040 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 1024 256 ) ( 2624 1040 256 ) ( 2624 1024 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+// North wall, open at the three bays
+{
+( 0 640 0 ) ( 336 640 256 ) ( 336 640 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 336 640 0 ) ( 336 656 256 ) ( 336 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 336 656 0 ) ( 0 656 256 ) ( 0 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 656 0 ) ( 0 640 256 ) ( 0 640 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 640 0 ) ( 336 640 0 ) ( 336 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 640 256 ) ( 336 656 256 ) ( 336 640 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+{
+( 496 640 0 ) ( 656 640 256 ) ( 656 640 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 656 640 0 ) ( 656 656 256 ) ( 656 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 656 656 0 ) ( 496 656 256 ) ( 496 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 496 656 0 ) ( 496 640 256 ) ( 496 640 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 496 640 0 ) ( 656 640 0 ) ( 656 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 496 640 256 ) ( 656 656 256 ) ( 656 640 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+{
+( 816 640 0 ) ( 1504 640 256 ) ( 1504 640 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1504 640 0 ) ( 1504 656 256 ) ( 1504 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1504 656 0 ) ( 816 656 256 ) ( 816 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 816 656 0 ) ( 816 640 256 ) ( 816 640 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 816 640 0 ) ( 1504 640 0 ) ( 1504 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 816 640 256 ) ( 1504 656 256 ) ( 1504 640 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+{
+( 1664 640 0 ) ( 1936 640 256 ) ( 1936 640 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1936 640 0 ) ( 1936 656 256 ) ( 1936 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1936 656 0 ) ( 1664 656 256 ) ( 1664 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1664 656 0 ) ( 1664 640 256 ) ( 1664 640 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1664 640 0 ) ( 1936 640 0 ) ( 1936 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1664 640 256 ) ( 1936 656 256 ) ( 1936 640 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+// Solid ground between the bays
+{
+( 0 656 0 ) ( 256 656 256 ) ( 256 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 256 656 0 ) ( 256 1024 256 ) ( 256 1024 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 256 1024 0 ) ( 0 1024 256 ) ( 0 1024 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 1024 0 ) ( 0 656 256 ) ( 0 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 656 0 ) ( 256 656 0 ) ( 256 1024 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 0 656 256 ) ( 256 1024 256 ) ( 256 656 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+{
+( 544 656 0 ) ( 576 656 256 ) ( 576 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 576 656 0 ) ( 576 1024 256 ) ( 576 1024 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 576 1024 0 ) ( 544 1024 256 ) ( 544 1024 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 544 1024 0 ) ( 544 656 256 ) ( 544 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 544 656 0 ) ( 576 656 0 ) ( 576 1024 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 544 656 256 ) ( 576 1024 256 ) ( 576 656 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+{
+( 864 656 0 ) ( 1440 656 256 ) ( 1440 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1440 656 0 ) ( 1440 1024 256 ) ( 1440 1024 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1440 1024 0 ) ( 864 1024 256 ) ( 864 1024 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 864 1024 0 ) ( 864 656 256 ) ( 864 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 864 656 0 ) ( 1440 656 0 ) ( 1440 1024 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 864 656 256 ) ( 1440 1024 256 ) ( 1440 656 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+{
+( 1728 656 0 ) ( 1936 656 256 ) ( 1936 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1936 656 0 ) ( 1936 1024 256 ) ( 1936 1024 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1936 1024 0 ) ( 1728 1024 256 ) ( 1728 1024 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1728 1024 0 ) ( 1728 656 256 ) ( 1728 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1728 656 0 ) ( 1936 656 0 ) ( 1936 1024 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1728 656 256 ) ( 1936 1024 256 ) ( 1936 656 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+// Vault height: the drawn block, twin of the volume beside it
+{
+( 336 112 0 ) ( 432 112 48 ) ( 432 112 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 432 112 0 ) ( 432 240 48 ) ( 432 240 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 432 240 0 ) ( 336 240 48 ) ( 336 240 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 336 240 0 ) ( 336 112 48 ) ( 336 112 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 336 112 0 ) ( 432 112 0 ) ( 432 240 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 336 112 48 ) ( 432 240 48 ) ( 432 112 48 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+// Outline of the diagonal volume, wider than the volume itself
+{
+( 1172.8 121.6 0 ) ( 1300.8 217.6 1 ) ( 1300.8 217.6 0 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 1300.8 217.6 0 ) ( 1291.2 230.4 1 ) ( 1291.2 230.4 0 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 1291.2 230.4 0 ) ( 1163.2 134.4 1 ) ( 1163.2 134.4 0 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 1163.2 134.4 0 ) ( 1172.8 121.6 1 ) ( 1172.8 121.6 0 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 1172.8 121.6 0 ) ( 1300.8 217.6 0 ) ( 1291.2 230.4 0 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 1172.8 121.6 1 ) ( 1291.2 230.4 1 ) ( 1300.8 217.6 1 ) DebugTextures/debug_floor_red 0 0 0 1 1
+}
+// The pit's two cells: the west one behind a volume, the east one open
+{
+( 1504 0 0 ) ( 1520 0 256 ) ( 1520 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1520 0 0 ) ( 1520 256 256 ) ( 1520 256 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1520 256 0 ) ( 1504 256 256 ) ( 1504 256 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1504 256 0 ) ( 1504 0 256 ) ( 1504 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1504 0 0 ) ( 1520 0 0 ) ( 1520 256 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1504 0 256 ) ( 1520 256 256 ) ( 1520 0 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+{
+( 1776 0 0 ) ( 1792 0 256 ) ( 1792 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1792 0 0 ) ( 1792 256 256 ) ( 1792 256 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1792 256 0 ) ( 1776 256 256 ) ( 1776 256 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1776 256 0 ) ( 1776 0 256 ) ( 1776 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1776 0 0 ) ( 1792 0 0 ) ( 1792 256 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1776 0 256 ) ( 1792 256 256 ) ( 1792 0 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+{
+( 1640 0 -36 ) ( 1656 0 256 ) ( 1656 0 -36 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1656 0 -36 ) ( 1656 240 256 ) ( 1656 240 -36 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1656 240 -36 ) ( 1640 240 256 ) ( 1640 240 -36 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1640 240 -36 ) ( 1640 0 256 ) ( 1640 0 -36 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1640 0 -36 ) ( 1656 0 -36 ) ( 1656 240 -36 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1640 0 256 ) ( 1656 240 256 ) ( 1656 0 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+{
+( 1640 240 0 ) ( 1656 240 256 ) ( 1656 240 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1656 240 0 ) ( 1656 256 256 ) ( 1656 256 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1656 256 0 ) ( 1640 256 256 ) ( 1640 256 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1640 256 0 ) ( 1640 240 256 ) ( 1640 240 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1640 240 0 ) ( 1656 240 0 ) ( 1656 256 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1640 240 256 ) ( 1656 256 256 ) ( 1656 240 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+// Wall between the hall and the enemy room, with its doorway
+{
+( 1936 0 0 ) ( 1952 0 256 ) ( 1952 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1952 0 0 ) ( 1952 16 256 ) ( 1952 16 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1952 16 0 ) ( 1936 16 256 ) ( 1936 16 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1936 16 0 ) ( 1936 0 256 ) ( 1936 0 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1936 0 0 ) ( 1952 0 0 ) ( 1952 16 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1936 0 256 ) ( 1952 16 256 ) ( 1952 0 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+{
+( 1936 144 0 ) ( 1952 144 256 ) ( 1952 144 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1952 144 0 ) ( 1952 1024 256 ) ( 1952 1024 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1952 1024 0 ) ( 1936 1024 256 ) ( 1936 1024 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1936 1024 0 ) ( 1936 144 256 ) ( 1936 144 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1936 144 0 ) ( 1952 144 0 ) ( 1952 1024 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1936 144 256 ) ( 1952 1024 256 ) ( 1952 144 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+{
+( 1936 16 128 ) ( 1952 16 256 ) ( 1952 16 128 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1952 16 128 ) ( 1952 144 256 ) ( 1952 144 128 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1952 144 128 ) ( 1936 144 256 ) ( 1936 144 128 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1936 144 128 ) ( 1936 16 256 ) ( 1936 16 128 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1936 16 128 ) ( 1952 16 128 ) ( 1952 144 128 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1936 16 256 ) ( 1952 144 256 ) ( 1952 16 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+// A screen that keeps bay 3's enemy from seeing the rest of the hall
+{
+( 1408 400 0 ) ( 1760 400 256 ) ( 1760 400 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1760 400 0 ) ( 1760 416 256 ) ( 1760 416 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1760 416 0 ) ( 1408 416 256 ) ( 1408 416 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1408 416 0 ) ( 1408 400 256 ) ( 1408 400 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1408 400 0 ) ( 1760 400 0 ) ( 1760 416 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1408 400 256 ) ( 1760 416 256 ) ( 1760 400 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+}
+// Bay 1: stops players and enemies
+{
+"classname" "blocking_volume"
+"label" "bay_everyone"
+{
+( 336 640 0 ) ( 496 640 256 ) ( 496 640 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 496 640 0 ) ( 496 656 256 ) ( 496 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 496 656 0 ) ( 336 656 256 ) ( 336 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 336 656 0 ) ( 336 640 256 ) ( 336 640 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 336 640 0 ) ( 496 640 0 ) ( 496 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 336 640 256 ) ( 496 656 256 ) ( 496 640 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+}
+// Bay 2: stops enemies alone
+{
+"classname" "blocking_volume"
+"label" "bay_npcs"
+"blocks" "npcs"
+{
+( 656 640 0 ) ( 816 640 256 ) ( 816 640 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 816 640 0 ) ( 816 656 256 ) ( 816 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 816 656 0 ) ( 656 656 256 ) ( 656 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 656 656 0 ) ( 656 640 256 ) ( 656 640 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 656 640 0 ) ( 816 640 0 ) ( 816 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 656 640 256 ) ( 816 656 256 ) ( 816 640 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+}
+// Bay 3: stops players alone
+{
+"classname" "blocking_volume"
+"label" "bay_players"
+"blocks" "players"
+{
+( 1504 640 0 ) ( 1664 640 256 ) ( 1664 640 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1664 640 0 ) ( 1664 656 256 ) ( 1664 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1664 656 0 ) ( 1504 656 256 ) ( 1504 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1504 656 0 ) ( 1504 640 256 ) ( 1504 640 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1504 640 0 ) ( 1664 640 0 ) ( 1664 656 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1504 640 256 ) ( 1664 656 256 ) ( 1664 640 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+}
+// The drawn block's twin, 1.22 m high
+{
+"classname" "blocking_volume"
+"label" "vault_height"
+{
+( 464 112 0 ) ( 560 112 48 ) ( 560 112 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 560 112 0 ) ( 560 240 48 ) ( 560 240 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 560 240 0 ) ( 464 240 48 ) ( 464 240 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 464 240 0 ) ( 464 112 48 ) ( 464 112 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 464 112 0 ) ( 560 112 0 ) ( 560 240 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 464 112 48 ) ( 560 240 48 ) ( 560 112 48 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+}
+// 0.81 m high: a jump lands on it
+{
+"classname" "blocking_volume"
+"label" "flat_top"
+{
+( 672 112 0 ) ( 800 112 32 ) ( 800 112 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 800 112 0 ) ( 800 240 32 ) ( 800 240 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 800 240 0 ) ( 672 240 32 ) ( 672 240 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 672 240 0 ) ( 672 112 32 ) ( 672 112 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 672 112 0 ) ( 800 112 0 ) ( 800 240 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 672 112 32 ) ( 800 240 32 ) ( 800 112 32 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+}
+// Corner, south side
+{
+"classname" "blocking_volume"
+"label" "corner_south"
+{
+( 896 96 0 ) ( 1088 96 256 ) ( 1088 96 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1088 96 0 ) ( 1088 112 256 ) ( 1088 112 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1088 112 0 ) ( 896 112 256 ) ( 896 112 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 896 112 0 ) ( 896 96 256 ) ( 896 96 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 896 96 0 ) ( 1088 96 0 ) ( 1088 112 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 896 96 256 ) ( 1088 112 256 ) ( 1088 96 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+}
+// Corner, east side
+{
+"classname" "blocking_volume"
+"label" "corner_east"
+"blocks" "players"
+{
+( 1088 96 0 ) ( 1104 96 256 ) ( 1104 96 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1104 96 0 ) ( 1104 288 256 ) ( 1104 288 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1104 288 0 ) ( 1088 288 256 ) ( 1088 288 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1088 288 0 ) ( 1088 96 256 ) ( 1088 96 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1088 96 0 ) ( 1104 96 0 ) ( 1104 288 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1088 96 256 ) ( 1104 288 256 ) ( 1104 96 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+}
+// 1 unit thick, diagonal to the grid
+{
+"classname" "blocking_volume"
+"label" "diagonal"
+{
+( 1168.3 127.6 0 ) ( 1296.3 223.6 256 ) ( 1296.3 223.6 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1296.3 223.6 0 ) ( 1295.7 224.4 256 ) ( 1295.7 224.4 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1295.7 224.4 0 ) ( 1167.7 128.4 256 ) ( 1167.7 128.4 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1167.7 128.4 0 ) ( 1168.3 127.6 256 ) ( 1168.3 127.6 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1168.3 127.6 0 ) ( 1296.3 223.6 0 ) ( 1295.7 224.4 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1168.3 127.6 256 ) ( 1295.7 224.4 256 ) ( 1296.3 223.6 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+}
+// Closes the pit's west cell
+{
+"classname" "blocking_volume"
+"label" "pit_edge"
+"blocks" "players"
+{
+( 1520 240 0 ) ( 1640 240 256 ) ( 1640 240 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1640 240 0 ) ( 1640 256 256 ) ( 1640 256 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1640 256 0 ) ( 1520 256 256 ) ( 1520 256 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1520 256 0 ) ( 1520 240 256 ) ( 1520 240 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1520 240 0 ) ( 1640 240 0 ) ( 1640 256 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 1520 240 256 ) ( 1640 256 256 ) ( 1640 240 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+}
+// Across the enemy's straight way; the gap is west of it
+{
+"classname" "blocking_volume"
+"label" "enemy_room"
+"blocks" "npcs"
+{
+( 2112 540 0 ) ( 2624 540 256 ) ( 2624 540 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 2624 540 0 ) ( 2624 556 256 ) ( 2624 556 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 2624 556 0 ) ( 2112 556 256 ) ( 2112 556 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 2112 556 0 ) ( 2112 540 256 ) ( 2112 540 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 2112 540 0 ) ( 2624 540 0 ) ( 2624 556 0 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+( 2112 540 256 ) ( 2624 556 256 ) ( 2624 540 256 ) 50-free-textures/concrete_stone_033 0 0 0 1 1
+}
+}
+// Player starts: west end, facing east
+{
+"classname" "player_spawn"
+"origin" "96 512 24"
+"angles" "0 0 0"
+}
+{
+"classname" "player_spawn"
+"origin" "96 448 24"
+"angles" "0 0 0"
+}
+{
+"classname" "player_spawn"
+"origin" "96 576 24"
+"angles" "0 0 0"
+}
+// Targets behind bays 1 and 2
+{
+"classname" "target_dummy"
+"origin" "416 860 16"
+"angles" "0 270 0"
+}
+{
+"classname" "target_dummy"
+"origin" "736 860 16"
+"angles" "0 270 0"
+}
+// Bay 3's enemy, which sees a player only between the strip and the screen
+{
+"classname" "shadow_hunter"
+"origin" "1584 900 16"
+"angles" "0 270 0"
+}
+// The enemy room's enemy
+{
+"classname" "shadow_hunter"
+"origin" "2152 900 16"
+"angles" "0 270 0"
+}
+// Something to drop at the pit
+{
+"classname" "wieldable_fixture_press"
+"origin" "1580 352 16"
+"angles" "0 270 0"
+}
+// Lights
+{
+"classname" "light"
+"origin" "200 320 208"
+"light" "300"
+"_color" "255 236 210"
+"_falloff_range" "900"
+"_bake_only" "1"
+}
+{
+"classname" "light"
+"origin" "620 320 208"
+"light" "300"
+"_color" "255 236 210"
+"_falloff_range" "900"
+"_bake_only" "1"
+}
+{
+"classname" "light"
+"origin" "1040 320 208"
+"light" "300"
+"_color" "255 236 210"
+"_falloff_range" "900"
+"_bake_only" "1"
+}
+{
+"classname" "light"
+"origin" "1260 520 208"
+"light" "300"
+"_color" "255 236 210"
+"_falloff_range" "900"
+"_bake_only" "1"
+}
+{
+"classname" "light"
+"origin" "1584 520 208"
+"light" "300"
+"_color" "255 236 210"
+"_falloff_range" "900"
+"_bake_only" "1"
+}
+{
+"classname" "light"
+"origin" "1840 480 208"
+"light" "300"
+"_color" "255 236 210"
+"_falloff_range" "900"
+"_bake_only" "1"
+}
+{
+"classname" "light"
+"origin" "1640 330 208"
+"light" "300"
+"_color" "255 236 210"
+"_falloff_range" "900"
+"_bake_only" "1"
+}
+{
+"classname" "light"
+"origin" "400 840 208"
+"light" "300"
+"_color" "255 236 210"
+"_falloff_range" "900"
+"_bake_only" "1"
+}
+{
+"classname" "light"
+"origin" "720 840 208"
+"light" "300"
+"_color" "255 236 210"
+"_falloff_range" "900"
+"_bake_only" "1"
+}
+{
+"classname" "light"
+"origin" "1584 840 208"
+"light" "300"
+"_color" "255 236 210"
+"_falloff_range" "900"
+"_bake_only" "1"
+}
+{
+"classname" "light"
+"origin" "1580 120 208"
+"light" "300"
+"_color" "255 236 210"
+"_falloff_range" "900"
+"_bake_only" "1"
+}
+{
+"classname" "light"
+"origin" "1716 120 208"
+"light" "300"
+"_color" "255 236 210"
+"_falloff_range" "900"
+"_bake_only" "1"
+}
+{
+"classname" "light"
+"origin" "1864 120 208"
+"light" "300"
+"_color" "255 236 210"
+"_falloff_range" "900"
+"_bake_only" "1"
+}
+{
+"classname" "light"
+"origin" "2140 260 208"
+"light" "300"
+"_color" "255 236 210"
+"_falloff_range" "900"
+"_bake_only" "1"
+}
+{
+"classname" "light"
+"origin" "2460 260 208"
+"light" "300"
+"_color" "255 236 210"
+"_falloff_range" "900"
+"_bake_only" "1"
+}
+{
+"classname" "light"
+"origin" "2140 800 208"
+"light" "300"
+"_color" "255 236 210"
+"_falloff_range" "900"
+"_bake_only" "1"
+}
+{
+"classname" "light"
+"origin" "2460 800 208"
+"light" "300"
+"_color" "255 236 210"
+"_falloff_range" "900"
+"_bake_only" "1"
+}

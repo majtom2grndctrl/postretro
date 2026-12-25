@@ -3,6 +3,7 @@
 // See: context/lib/entity_model.md §7c
 
 use super::*;
+use crate::collision::MovingBody;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::test_surfaces::{
     SeeThroughRules, SurfaceRule, SurfacedLevel, TextureSurface, fence, glass,
@@ -33,7 +34,7 @@ fn npc_sees_a_player_past_the_surfaces_that_pass_sight() {
         let world = SurfacedLevel::default()
             .with_pane(Vec3::X, 2.5, 0.1, surface)
             .build();
-        let world = CombinedCollisionWorld::static_only(&world);
+        let world = CombinedCollisionWorld::static_only(&world, MovingBody::Nobody);
 
         let seen = perception::raw_target_perception(
             &registry,
@@ -81,7 +82,10 @@ fn shot_line_closes_on_the_tick_sight_would_at_an_opaque_wall() {
                     enemy_position: Vec3::ZERO,
                     target,
                     nav_graph: None,
-                    collision_world: Some(&CombinedCollisionWorld::static_only(world)),
+                    collision_world: Some(&CombinedCollisionWorld::static_only(
+                        world,
+                        MovingBody::Nobody,
+                    )),
                     fresh: None,
                     span: 1,
                 },

@@ -18,6 +18,7 @@ pub mod save_files;
 pub mod state_persistence;
 pub mod state_store;
 pub mod typedef;
+mod world_query;
 
 #[cfg(test)]
 mod player_event_sdk_tests;

@@ -205,6 +205,7 @@ fn host() -> FireOrigin {
 fn primitive(name: &str, tag: &str, verb: &str, args: Value) -> NamedReaction {
     NamedReaction {
         name: name.into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: verb.into(),
             target: None,
@@ -218,6 +219,7 @@ fn primitive(name: &str, tag: &str, verb: &str, args: Value) -> NamedReaction {
 fn sequence(name: &str, id: EntityId, verb: &str, args: Value) -> NamedReaction {
     NamedReaction {
         name: name.into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(vec![SequenceStep {
             id: id.into(),
             primitive: verb.into(),
@@ -559,6 +561,7 @@ fn prepartitioned_host_followup_and_real_wait_landing_capture_without_subject() 
     let follow = primitive("follow", "mist", "setEmitterRate", json!({"rate":3.0}));
     let delayed = NamedReaction {
         name: "delayed".into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(vec![
             SequenceStep {
                 id: postretro_entities::SequenceTarget::Wait,
@@ -927,6 +930,7 @@ fn actual_cpu_install_starts_level_load_and_already_met_progress_at_zero_clock()
             postretro_entities::ScopedReaction {
                 reaction: NamedReaction {
                     name: "already-met".into(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Progress(
                         postretro_entities::ProgressDescriptor {
                             tag: "install-progress".into(),
@@ -945,7 +949,7 @@ fn actual_cpu_install_starts_level_load_and_already_met_progress_at_zero_clock()
     register_emitter_reaction_primitives(
         &mut app.session.as_mut().unwrap().scripting.reaction_registry,
     );
-    app.script_time = 17.0;
+    app.presentation.script_time = 17.0;
     ctx.presentation_script_time.set(17.0);
     ctx.presentation_overrides
         .borrow_mut()
@@ -953,7 +957,7 @@ fn actual_cpu_install_starts_level_load_and_already_met_progress_at_zero_clock()
         .insert((ids[0], "old-level".into()));
     install_capture_world(&mut app, &level_world("capture-clock", 1));
     assert!(ctx.presentation_script_time.get().abs() < f64::EPSILON);
-    assert!(app.script_time.abs() < f64::EPSILON);
+    assert!(app.presentation.script_time.abs() < f64::EPSILON);
     assert!(ctx.presentation_overrides.borrow().warned_writes.is_empty());
     for &id in &ids {
         let table = ctx.presentation_overrides.borrow();
@@ -967,18 +971,17 @@ fn actual_cpu_install_starts_level_load_and_already_met_progress_at_zero_clock()
     // Regression: first observation treated an install-time tween as a running-frame
     // write and skipped this delta, although its immutable start was already zero.
     assert_eq!(
-        app.session.as_ref().unwrap().particle_pool.len(),
+        app.presentation.particle_pool.len(),
         0,
         "install primes clocks without emitting particles",
     );
-    let session = app.session.as_mut().unwrap();
-    session.emitter_bridge.update(
+    app.presentation.emitter_bridge.update(
         &mut ctx.registry.borrow_mut(),
         0.5,
         0.5,
         0.5,
-        &mut session.particle_pool,
-        &mut session.particle_render,
+        &mut app.presentation.particle_pool,
+        &mut app.presentation.particle_render,
     );
     for id in ids {
         assert!(

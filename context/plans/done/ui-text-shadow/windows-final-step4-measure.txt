@@ -1,0 +1,533 @@
+cargo test --release -p postretro-renderer --lib text_shadow_ -- --ignored --nocapture --test-threads=1
+started 2026-12-24T19:52:06; commit 8bd03029c; Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced); AC overlay ded574b5-45a0-4f42-8737-46345c09c238
+name, driver_version, clocks.current.graphics [MHz], pstate, utilization.gpu [%]
+NVIDIA GeForce GTX 1660 SUPER, 621.47, 300 MHz, P8, 4 %
+   Compiling postretro-renderer v0.4.0 (%USERPROFILE%\Projects\Personal\postretro\.claude\worktrees\vibrant-knuth\crates\renderer)
+warning: unused imports: `encode_and_read` and `make_target`
+  --> crates\renderer\src\render\ui\text_prepare_gate_test.rs:16:46
+   |
+16 |     H, Item, Rig, SIZE, W, differing_pixels, encode_and_read, layer, make_target, pinned_atlas_rig,
+   |                                              ^^^^^^^^^^^^^^^         ^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `super::*`
+ --> crates\renderer\src\render\uploads\renderer_tests\lifecycle.rs:2:5
+  |
+2 | use super::*;
+  |     ^^^^^^^^
+
+warning: function `empty_geometry` is never used
+ --> crates\renderer\src\render\uploads\renderer_tests\lifecycle.rs:4:4
+  |
+4 | fn empty_geometry<'a>(
+  |    ^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `postretro-renderer` (lib test) generated 3 warnings (run `cargo fix --lib -p postretro-renderer --tests` to apply 2 suggestions)
+    Finished `release` profile [optimized] target(s) in 4m 49s
+     Running unittests src\lib.rs (target\release\build\postretro-renderer/850e1f9077bece86\out\postretro_renderer-850e1f9077bece86.exe)
+
+running 4 tests
+[UploadAdapter] NVIDIA GeForce GTX 1660 SUPER Vulkan
+test render::ui::text_shadow_checkpoint::scenarios::text_shadow_scenarios ... 
+######## text_shadow_scenarios
+  adapter: NVIDIA GeForce GTX 1660 SUPER (Vulkan, DiscreteGpu), driver: NVIDIA 621.47
+  machine: windows x86_64, 6 cores
+  GPU time: pass timestamps
+== first frame, 40 letters, default: 30 samples per arm, masks built per frame 40..40
+  CPU encode+finish+submit               on   1.229 ms | off   0.964 ms | ADDED   0.258 ms (p10 0.179, p90 0.393)
+  GPU mask passes                        on   0.067 ms | off   0.000 ms | ADDED   0.067 ms (p10 0.065, p90 0.069)
+  GPU UI pass                            on   0.036 ms | off   0.027 ms | ADDED   0.009 ms (p10 0.009, p90 0.010)
+  GPU mask passes + UI pass              on   0.103 ms | off   0.027 ms | ADDED   0.076 ms (p10 0.074, p90 0.077)
+== first frame, 1000 letters, default: 30 samples per arm, masks built per frame 94..94
+  CPU encode+finish+submit               on   8.079 ms | off   7.467 ms | ADDED   0.531 ms (p10 0.204, p90 1.014)
+  GPU mask passes                        on   0.126 ms | off   0.000 ms | ADDED   0.126 ms (p10 0.124, p90 0.375)
+  GPU UI pass                            on   0.233 ms | off   0.048 ms | ADDED   0.186 ms (p10 0.185, p90 0.627)
+  GPU mask passes + UI pass              on   0.359 ms | off   0.048 ms | ADDED   0.312 ms (p10 0.309, p90 1.002)
+== first frame, 300 distinct, default: 30 samples per arm, masks built per frame 294..294
+  CPU encode+finish+submit               on   8.908 ms | off   6.327 ms | ADDED   2.591 ms (p10 2.153, p90 3.454)
+  GPU mask passes                        on   1.962 ms | off   0.000 ms | ADDED   1.962 ms (p10 1.606, p90 2.286)
+  GPU UI pass                            on   0.604 ms | off   0.215 ms | ADDED   0.383 ms (p10 0.232, p90 0.446)
+  GPU mask passes + UI pass              on   2.611 ms | off   0.215 ms | ADDED   2.393 ms (p10 1.839, p90 3.371)
+== first frame, 300 distinct, widest: 30 samples per arm, masks built per frame 294..294
+  CPU encode+finish+submit               on   8.771 ms | off   6.262 ms | ADDED   2.456 ms (p10 2.198, p90 2.732)
+  GPU mask passes                        on   3.180 ms | off   0.000 ms | ADDED   3.180 ms (p10 3.153, p90 3.223)
+  GPU UI pass                            on   5.744 ms | off   0.235 ms | ADDED   5.514 ms (p10 5.470, p90 5.604)
+  GPU mask passes + UI pass              on   8.927 ms | off   0.235 ms | ADDED   8.702 ms (p10 8.638, p90 8.803)
+== settled, 40 letters: 300 samples per arm, masks built per frame 0..0
+  CPU encode+finish+submit               on   0.107 ms | off   0.103 ms | ADDED   0.003 ms (p10 -0.006, p90 0.014)
+  GPU mask passes                        on   0.000 ms | off   0.000 ms | ADDED   0.000 ms (p10 0.000, p90 0.000)
+  GPU UI pass                            on   0.037 ms | off   0.028 ms | ADDED   0.009 ms (p10 0.007, p90 0.066)
+  GPU mask passes + UI pass              on   0.037 ms | off   0.028 ms | ADDED   0.009 ms (p10 0.007, p90 0.066)
+  text spans prepared per frame          0.00
+== settled, 1000 letters: 300 samples per arm, masks built per frame 0..0
+  CPU encode+finish+submit               on   0.104 ms | off   0.102 ms | ADDED   0.002 ms (p10 -0.016, p90 0.010)
+  GPU mask passes                        on   0.000 ms | off   0.000 ms | ADDED   0.000 ms (p10 0.000, p90 0.000)
+  GPU UI pass                            on   0.233 ms | off   0.047 ms | ADDED   0.186 ms (p10 0.185, p90 0.187)
+  GPU mask passes + UI pass              on   0.233 ms | off   0.047 ms | ADDED   0.186 ms (p10 0.185, p90 0.187)
+  text spans prepared per frame          0.00
+== damage numbers moving: 300 samples per arm, masks built per frame 0..0
+  CPU encode+finish+submit               on   0.429 ms | off   0.409 ms | ADDED   0.019 ms (p10 -0.017, p90 0.048)
+  GPU mask passes                        on   0.000 ms | off   0.000 ms | ADDED   0.000 ms (p10 0.000, p90 0.000)
+  GPU UI pass                            on   0.041 ms | off   0.027 ms | ADDED   0.014 ms (p10 0.013, p90 0.015)
+  GPU mask passes + UI pass              on   0.041 ms | off   0.027 ms | ADDED   0.014 ms (p10 0.013, p90 0.015)
+  text spans prepared per frame          1.00
+MEMORY, bytes held: shadow atlas 8388608, scratch 1572864, upload buffers 2113536, instance buffers 131072; letter atlas starts at 2048x2048, 4194304 bytes
+VERDICT, 40 letters: frame-thread CPU +0.258 ms, WITHIN 1 ms; GPU +0.076 ms, WITHIN 1 ms
+ok
+[UploadAdapter] NVIDIA GeForce GTX 1660 SUPER Vulkan
+test render::ui::text_shadow_checkpoint::stages::text_shadow_stages ... 
+######## text_shadow_stages
+  adapter: NVIDIA GeForce GTX 1660 SUPER (Vulkan, DiscreteGpu), driver: NVIDIA 621.47
+  machine: windows x86_64, 6 cores
+  GPU time: pass timestamps
+  ms added over the same screen without shadows, unless a table says otherwise
+  median (p10 to p90); a first frame of letters never drawn before; the worker parks
+  between frames; time is wall time, so beside busy threads it includes preemption
+== 40 letters, idle machine: 40 samples per arm
+                                              WITH THE WORKER             WITHOUT IT
+  FRAME THREAD, TIME ADDED (limit 1 ms)         0.257 (0.100 to 0.519)      0.988 (0.627 to 1.284)
+    shape                                       0.001 (-0.021 to 0.028)     0.009 (-0.014 to 0.038)
+    gather and hand over                        0.029 (0.025 to 0.033)      0.022 (0.019 to 0.026)
+    glyphon prepare                             0.008 (-0.092 to 0.120)     0.018 (-0.129 to 0.147)
+    join: letters drawn here                    0.033 (0.012 to 0.055)      0.714 (0.692 to 0.779)
+    place: atlas and instances                  0.024 (0.019 to 0.028)      0.028 (0.019 to 0.034)
+    pages: copy coverage                        0.029 (0.024 to 0.032)      0.028 (0.025 to 0.037)
+    record passes and uploads                   0.038 (0.023 to 0.044)      0.046 (0.028 to 0.055)
+    rest of encode                             -0.004 (-0.007 to 0.000)    -0.004 (-0.007 to 0.000)
+    finish                                      0.040 (0.012 to 0.068)      0.052 (0.017 to 0.086)
+    submit                                      0.061 (0.020 to 0.120)      0.076 (0.016 to 0.127)
+  GPU TIME ADDED (limit 1 ms)                   0.078 (0.075 to 0.267)      0.079 (0.075 to 0.274)
+  worker thread, busy: 0.817 ms (0.785 to 0.892)
+  letters drawn by the worker 39, by the frame thread 1; without it 40
+== 40 letters, 5 busy threads: 40 samples per arm
+                                              WITH THE WORKER             WITHOUT IT
+  FRAME THREAD, TIME ADDED (limit 1 ms)         0.398 (0.189 to 1.117)      1.106 (0.952 to 2.844)
+    shape                                       0.007 (-0.016 to 0.029)     0.010 (-0.012 to 0.094)
+    gather and hand over                        0.029 (0.026 to 0.876)      0.022 (0.020 to 0.027)
+    glyphon prepare                             0.017 (-0.076 to 0.167)     0.009 (-0.046 to 0.084)
+    join: letters drawn here                    0.035 (0.011 to 0.379)      0.734 (0.715 to 0.894)
+    place: atlas and instances                  0.024 (0.021 to 0.036)      0.023 (0.021 to 0.029)
+    pages: copy coverage                        0.030 (0.028 to 0.034)      0.028 (0.028 to 0.035)
+    record passes and uploads                   0.038 (0.030 to 0.045)      0.041 (0.033 to 0.047)
+    rest of encode                             -0.004 (-0.007 to -0.000)   -0.003 (-0.007 to -0.000)
+    finish                                      0.068 (0.036 to 0.084)      0.065 (0.035 to 0.085)
+    submit                                      0.113 (0.081 to 0.169)      0.121 (0.082 to 0.223)
+  GPU TIME ADDED (limit 1 ms)                   0.344 (0.298 to 0.374)      0.346 (0.300 to 0.365)
+  worker thread, busy: 0.860 ms (0.835 to 2.196)
+  letters drawn by the worker 39, by the frame thread 1; without it 40
+== 40 letters, no shadow, idle machine: 40 samples per arm
+                                              ATLAS STARTS SMALL          ATLAS STARTS LARGE
+  frame thread, whole text frame                1.809 (1.669 to 2.049)      1.154 (1.034 to 1.239)
+    glyphon prepare                             1.475 (1.435 to 1.590)      0.868 (0.821 to 0.910)
+== 300 distinct letters, idle machine: 30 samples per arm
+                                              WITH THE WORKER             WITHOUT IT
+  FRAME THREAD, TIME ADDED (limit 1 ms)         2.655 (2.390 to 3.353)      8.105 (7.862 to 8.554)
+    shape                                       0.014 (0.000 to 0.036)      0.022 (-0.009 to 0.062)
+    gather and hand over                        0.142 (0.137 to 0.171)      0.133 (0.127 to 0.177)
+    glyphon prepare                             0.050 (-0.037 to 0.427)     0.028 (-0.145 to 0.306)
+    join: letters drawn here                    0.280 (0.207 to 0.445)      5.765 (5.646 to 6.011)
+    place: atlas and instances                  0.125 (0.116 to 0.141)      0.130 (0.119 to 0.187)
+    pages: copy coverage                        0.882 (0.852 to 0.947)      0.887 (0.841 to 0.974)
+    record passes and uploads                   0.299 (0.174 to 0.380)      0.245 (0.198 to 0.358)
+    rest of encode                             -0.003 (-0.004 to -0.001)   -0.002 (-0.004 to -0.000)
+    finish                                      0.197 (0.192 to 0.246)      0.208 (0.200 to 0.228)
+    submit                                      0.625 (0.610 to 0.778)      0.625 (0.614 to 0.701)
+  GPU TIME ADDED (limit 1 ms)                   2.837 (2.779 to 3.140)      2.854 (2.782 to 4.390)
+  worker thread, busy: 6.109 ms (5.976 to 6.359)
+  letters drawn by the worker 282, by the frame thread 13; without it 294
+== 300 distinct letters, 5 busy threads: 30 samples per arm
+                                              WITH THE WORKER             WITHOUT IT
+  FRAME THREAD, TIME ADDED (limit 1 ms)         5.726 (2.741 to 9.390)      8.370 (7.671 to 9.863)
+    shape                                       0.005 (-0.043 to 0.064)     0.008 (-0.030 to 0.319)
+    gather and hand over                        0.143 (0.135 to 1.361)      0.133 (0.128 to 0.176)
+    glyphon prepare                             0.174 (-0.812 to 1.422)    -0.016 (-0.471 to 1.505)
+    join: letters drawn here                    3.302 (0.300 to 5.815)      5.921 (5.788 to 6.648)
+    place: atlas and instances                  0.120 (0.116 to 0.144)      0.129 (0.117 to 0.151)
+    pages: copy coverage                        0.883 (0.866 to 1.142)      0.887 (0.858 to 0.947)
+    record passes and uploads                   0.202 (0.185 to 0.300)      0.210 (0.202 to 0.253)
+    rest of encode                             -0.003 (-0.005 to 0.001)    -0.004 (-0.005 to -0.001)
+    finish                                      0.198 (0.178 to 0.221)      0.193 (0.178 to 0.212)
+    submit                                      0.635 (0.607 to 0.672)      0.636 (0.609 to 1.471)
+  GPU TIME ADDED (limit 1 ms)                   2.934 (2.824 to 4.248)      2.921 (2.832 to 3.043)
+  worker thread, busy: 10.314 ms (6.241 to 14.853)
+  letters drawn by the worker 132, by the frame thread 170; without it 294
+== 300 distinct letters, no shadow, idle machine: 30 samples per arm
+                                              ATLAS STARTS SMALL          ATLAS STARTS LARGE
+  frame thread, whole text frame                8.788 (8.615 to 9.224)      6.508 (6.318 to 6.656)
+    glyphon prepare                             8.103 (7.991 to 8.586)      5.896 (5.764 to 6.040)
+VERDICT, 40 letters: frame-thread CPU +0.257 ms, WITHIN 1 ms; GPU +0.078 ms, WITHIN 1 ms
+ok
+[UploadAdapter] NVIDIA GeForce GTX 1660 SUPER Vulkan
+test render::ui::text_shadow_checkpoint::text_shadow_checkpoint ... 
+######## text_shadow_checkpoint
+  adapter: NVIDIA GeForce GTX 1660 SUPER (Vulkan, DiscreteGpu), driver: NVIDIA 621.47
+  machine: windows x86_64, 6 cores
+  GPU time: pass timestamps
+  40 letters never drawn before, 3840x2160, 54 px
+  samples: 60 per arm, interleaved; masks built per frame: 40 on, 0 off
+  CPU encode                             on   1.009 ms | off   0.868 ms | ADDED   0.136 ms (p10 0.066, p90 0.184)
+    rasterizing the letters on one thread   0.605 ms (p10 0.596, p90 0.624), timed apart
+  CPU encode + finish + submit           on   1.209 ms | off   0.971 ms | ADDED   0.232 ms (p10 0.093, p90 0.339)
+  GPU mask passes                        on   0.067 ms | off   0.000 ms | ADDED   0.067 ms (p10 0.066, p90 0.070)
+  GPU UI pass                            on   0.036 ms | off   0.027 ms | ADDED   0.010 ms (p10 0.008, p90 0.010)
+  GPU mask passes + UI pass              on   0.103 ms | off   0.027 ms | ADDED   0.076 ms (p10 0.074, p90 0.081)
+VERDICT, 40 letters: frame-thread CPU +0.232 ms, WITHIN 1 ms; GPU +0.076 ms, WITHIN 1 ms
+ok
+[UploadAdapter] NVIDIA GeForce GTX 1660 SUPER Vulkan
+test render::ui::text_shadow_limit_checkpoint::text_shadow_near_limit ... 
+######## text_shadow_near_limit
+  adapter: NVIDIA GeForce GTX 1660 SUPER (Vulkan, DiscreteGpu), driver: NVIDIA 621.47
+  machine: windows x86_64, 6 cores
+  GPU time: pass timestamps
+== default: 2177 different letters fit at 54 px
+  80% (1741), Digits: 0 of 300 frames repack, 0 trials, 0 evictions
+  80% (1741), Growing: 0 of 300 frames repack, 3 trials, 3 evictions
+  85% (1850), Digits: 0 of 300 frames repack, 0 trials, 0 evictions
+  85% (1850), Growing: 0 of 300 frames repack, 4 trials, 4 evictions
+  90% (1959), Digits: 0 of 300 frames repack, 0 trials, 0 evictions
+  90% (1959), Growing: 0 of 300 frames repack, 9 trials, 9 evictions
+  95% (2068), Digits: 38 of 300 frames repack, 268 trials, 268 evictions; masks built 1202 (97 to 1781); CPU ADDED 55.791 ms (5.350 to 81.149) over 0.704
+  95% (2068), Growing: 10 of 300 frames repack, 299 trials, 299 evictions; masks built 390 (46 to 1902); CPU ADDED 16.442 ms (2.499 to 81.786) over 0.915
+== widest: 2135 different letters fit at 54 px
+  80% (1708), Digits: 0 of 300 frames repack, 0 trials, 0 evictions
+  80% (1708), Growing: 0 of 300 frames repack, 2 trials, 2 evictions
+  85% (1814), Digits: 0 of 300 frames repack, 0 trials, 0 evictions
+  85% (1814), Growing: 0 of 300 frames repack, 3 trials, 3 evictions
+  90% (1921), Digits: 0 of 300 frames repack, 0 trials, 0 evictions
+  90% (1921), Growing: 0 of 300 frames repack, 5 trials, 5 evictions
+  95% (2028), Digits: 0 of 300 frames repack, 0 trials, 0 evictions
+  95% (2028), Growing: 0 of 300 frames repack, 10 trials, 10 evictions
+ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 2049 filtered out; finished in 40.02s
+
+finished 2026-12-24T19:57:37, exit 0; heavy processes after: 
+---- GPU, sampled each second: time, graphics MHz, memory MHz, pstate, utilization ----
+timestamp, clocks.current.graphics [MHz], clocks.current.memory [MHz], pstate, utilization.gpu [%]
+2026/12/24 19:52:06.629, 300 MHz, 405 MHz, P8, 5 %
+2026/12/24 19:52:07.640, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:08.658, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:09.675, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:10.693, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:11.708, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:12.725, 300 MHz, 405 MHz, P8, 8 %
+2026/12/24 19:52:13.742, 300 MHz, 405 MHz, P8, 7 %
+2026/12/24 19:52:14.759, 300 MHz, 405 MHz, P8, 8 %
+2026/12/24 19:52:15.775, 300 MHz, 405 MHz, P8, 6 %
+2026/12/24 19:52:16.792, 300 MHz, 405 MHz, P8, 8 %
+2026/12/24 19:52:17.808, 300 MHz, 405 MHz, P8, 7 %
+2026/12/24 19:52:18.825, 300 MHz, 405 MHz, P8, 8 %
+2026/12/24 19:52:19.842, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:20.860, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:21.875, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:52:22.892, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:23.908, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:24.925, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:52:25.943, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:26.959, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:27.975, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:52:28.992, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:30.010, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:31.026, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:52:32.042, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:33.060, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:34.075, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:35.092, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:36.109, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:37.126, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:52:38.142, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:39.160, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:40.176, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:52:41.193, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:42.208, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:43.227, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:52:44.242, 300 MHz, 405 MHz, P8, 11 %
+2026/12/24 19:52:45.259, 300 MHz, 405 MHz, P8, 7 %
+2026/12/24 19:52:46.275, 300 MHz, 405 MHz, P8, 5 %
+2026/12/24 19:52:47.292, 300 MHz, 405 MHz, P8, 7 %
+2026/12/24 19:52:48.310, 300 MHz, 405 MHz, P8, 6 %
+2026/12/24 19:52:49.326, 300 MHz, 405 MHz, P8, 7 %
+2026/12/24 19:52:50.342, 300 MHz, 405 MHz, P8, 9 %
+2026/12/24 19:52:51.359, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:52.375, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:52:53.392, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:54.408, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:55.426, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:52:56.443, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:57.461, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:52:58.475, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:52:59.492, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:00.510, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:01.526, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:02.543, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:03.559, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:04.575, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:53:05.593, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:06.609, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:07.626, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:53:08.642, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:09.659, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:10.676, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:53:11.694, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:12.709, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:13.726, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:53:14.742, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:15.759, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:16.775, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:53:17.792, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:18.809, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:19.827, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:20.843, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:21.859, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:22.876, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:53:23.894, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:24.909, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:25.925, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:53:26.943, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:27.974, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:29.007, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:30.027, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:31.042, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:32.060, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:53:33.076, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:34.093, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:35.109, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:53:36.129, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:37.144, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:38.160, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:39.177, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:40.193, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:53:41.208, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:53:42.227, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:43.243, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:44.260, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:53:45.275, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:46.293, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:47.309, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:48.327, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:53:49.344, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:53:50.361, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:51.377, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:52.394, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:53:53.409, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:54.427, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:55.443, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:53:56.459, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:57.476, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:53:58.493, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:53:59.512, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:00.528, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:01.543, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:02.560, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:03.576, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:54:04.580, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:54:05.594, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:06.609, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:54:07.626, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:08.643, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:09.661, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:10.677, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:11.694, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:12.710, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:13.727, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:14.743, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:15.761, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:54:16.776, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:17.793, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:18.810, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:19.827, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:20.844, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:21.860, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:54:22.877, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:23.893, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:24.910, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:54:25.927, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:26.944, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:27.960, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:54:28.976, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:29.994, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:31.010, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:32.029, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:33.043, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:34.061, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:35.077, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:36.094, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:37.110, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:38.127, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:39.143, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:40.160, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:54:41.176, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:42.194, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:43.213, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:54:44.227, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:45.311, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:46.327, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:54:47.344, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:48.361, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:49.394, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:54:50.410, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:51.428, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:52.444, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:54:53.460, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:54.478, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:55.494, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:54:56.510, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:57.527, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:54:58.544, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:54:59.560, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:00.577, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:01.593, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:02.617, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:03.628, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:04.643, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:55:05.661, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:06.677, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:07.694, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:55:08.711, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:09.729, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:10.744, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:55:11.761, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:12.778, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:13.796, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:55:14.811, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:15.828, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:16.847, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:55:17.860, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:18.878, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:19.895, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:55:20.912, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:21.928, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:22.944, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:55:23.962, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:24.977, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:25.994, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:55:27.013, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:28.030, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:29.044, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:55:30.061, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:31.077, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:55:32.110, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:33.128, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:34.158, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:55:35.177, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:36.195, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:37.210, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:55:38.228, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:39.244, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:40.261, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:55:41.278, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:42.295, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:43.312, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:55:44.328, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:45.344, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:46.362, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:47.378, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:48.394, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:49.410, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:50.430, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:51.444, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:52.462, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:53.478, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:54.495, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:55.510, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:56.528, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:57.544, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:55:58.562, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:55:59.578, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:00.595, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:01.613, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:02.628, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:03.644, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:04.664, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:56:05.679, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:06.695, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:07.711, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:56:08.729, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:09.745, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:56:10.762, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:11.778, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:12.797, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:13.811, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:56:14.829, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:15.844, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:16.862, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:56:17.879, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:18.896, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:56:19.911, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:20.930, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:21.945, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:22.962, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:23.978, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:24.995, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:26.013, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:27.029, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:28.044, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:56:29.062, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:30.077, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:31.095, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:32.112, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:33.130, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:34.155, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:56:35.163, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:36.178, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:37.196, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:38.212, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:39.229, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:40.245, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:41.262, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:42.278, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:43.296, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:56:44.313, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:45.329, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:46.346, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:56:47.362, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:48.379, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:49.395, 300 MHz, 405 MHz, P8, 3 %
+2026/12/24 19:56:50.412, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:51.512, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:52.530, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:53.545, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:54.562, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:55.929, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:56.945, 300 MHz, 405 MHz, P8, 4 %
+2026/12/24 19:56:58.269, 1530 MHz, 7000 MHz, P0, 3 %
+2026/12/24 19:56:59.310, 1530 MHz, 7000 MHz, P0, 4 %
+2026/12/24 19:57:00.324, 1530 MHz, 7000 MHz, P0, 0 %
+2026/12/24 19:57:01.344, 435 MHz, 405 MHz, P8, 9 %
+2026/12/24 19:57:02.378, 360 MHz, 405 MHz, P8, 19 %
+2026/12/24 19:57:03.412, 360 MHz, 405 MHz, P8, 24 %
+2026/12/24 19:57:04.432, 360 MHz, 405 MHz, P8, 32 %
+2026/12/24 19:57:05.461, 1530 MHz, 7000 MHz, P0, 35 %
+2026/12/24 19:57:06.473, 1530 MHz, 7000 MHz, P0, 27 %
+2026/12/24 19:57:07.495, 1530 MHz, 7000 MHz, P0, 3 %
+2026/12/24 19:57:08.548, 525 MHz, 810 MHz, P5, 4 %
+2026/12/24 19:57:09.566, 390 MHz, 810 MHz, P5, 7 %
+2026/12/24 19:57:10.587, 360 MHz, 405 MHz, P8, 12 %
+2026/12/24 19:57:11.598, 360 MHz, 405 MHz, P8, 20 %
+2026/12/24 19:57:12.620, 360 MHz, 405 MHz, P8, 18 %
+2026/12/24 19:57:13.643, 360 MHz, 405 MHz, P8, 17 %
+2026/12/24 19:57:14.659, 360 MHz, 405 MHz, P8, 20 %
+2026/12/24 19:57:15.675, 360 MHz, 405 MHz, P8, 17 %
+2026/12/24 19:57:16.692, 360 MHz, 405 MHz, P8, 22 %
+2026/12/24 19:57:17.710, 360 MHz, 405 MHz, P8, 26 %
+2026/12/24 19:57:18.728, 360 MHz, 405 MHz, P8, 25 %
+2026/12/24 19:57:19.752, 360 MHz, 405 MHz, P8, 25 %
+2026/12/24 19:57:20.813, 360 MHz, 405 MHz, P8, 20 %
+2026/12/24 19:57:21.875, 360 MHz, 405 MHz, P8, 21 %
+2026/12/24 19:57:22.925, 360 MHz, 405 MHz, P8, 21 %
+2026/12/24 19:57:23.940, 360 MHz, 405 MHz, P8, 22 %
+2026/12/24 19:57:24.996, 360 MHz, 405 MHz, P8, 16 %
+2026/12/24 19:57:26.417, 1530 MHz, 7000 MHz, P0, 5 %
+2026/12/24 19:57:27.676, 1530 MHz, 7000 MHz, P0, 6 %
+2026/12/24 19:57:28.695, 870 MHz, 810 MHz, P5, 11 %
+2026/12/24 19:57:29.741, 705 MHz, 810 MHz, P5, 19 %
+2026/12/24 19:57:30.803, 510 MHz, 405 MHz, P8, 16 %
+2026/12/24 19:57:31.856, 420 MHz, 405 MHz, P8, 23 %
+2026/12/24 19:57:32.871, 465 MHz, 405 MHz, P8, 23 %
+2026/12/24 19:57:33.893, 390 MHz, 405 MHz, P8, 28 %
+2026/12/24 19:57:34.926, 975 MHz, 5000 MHz, P3, 32 %
+2026/12/24 19:57:35.954, 975 MHz, 5000 MHz, P3, 43 %
+2026/12/24 19:57:37.000, 885 MHz, 810 MHz, P5, 28 %

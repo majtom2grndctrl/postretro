@@ -20,6 +20,7 @@ use postretro_scripting_core::reaction_dispatch::ProgressTracker;
 fn progress_reaction(name: &str, tag: &str, at: f32, fire: &str) -> NamedReaction {
     NamedReaction {
         name: name.to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Progress(ProgressDescriptor {
             tag: tag.to_string(),
             at,
@@ -39,6 +40,7 @@ fn scoped_global_set_state(name: &str, value: f32) -> postretro_entities::Scoped
     postretro_entities::ScopedReaction {
         reaction: NamedReaction {
             name: name.to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "setState".to_string(),
                 target: None,
@@ -97,6 +99,7 @@ fn app_system_command_drain_accumulates_bound_runtime_set_state_writes_in_queue_
     ctx.data_registry.borrow_mut().populate_level(
         vec![NamedReaction {
             name: "increment".to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "setState".to_string(),
                 target: None,
@@ -515,6 +518,7 @@ fn crossing_filter_preserves_compatible_reactions_in_original_order() {
             postretro_entities::ScopedReaction {
                 reaction: NamedReaction {
                     name: "trigger_only".to_string(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                         primitive: "applyDamage".to_string(),
                         target: Some("@activators".to_string()),
@@ -576,6 +580,7 @@ fn on_player_reactions_are_rejected_for_crossings_and_level_load() {
     let ctx = ScriptCtx::new();
     let on_player = |name: &str| NamedReaction {
         name: name.to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: "applyDamage".to_string(),
             target: Some("@player".to_string()),
@@ -638,6 +643,7 @@ fn system_and_group_steps_are_not_trigger_sentinel_work() {
     let ctx = ScriptCtx::new();
     let body = |name: &str| NamedReaction {
         name: name.to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(vec![
             SequenceStep {
                 id: SequenceTarget::System,
@@ -690,6 +696,7 @@ fn audience_source_gates_reject_all_tokens_for_crossings_and_level_load() {
         let ctx = ScriptCtx::new();
         let named = |name: &str| NamedReaction {
             name: name.into(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "playSound".into(),
                 target: None,

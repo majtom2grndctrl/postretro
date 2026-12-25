@@ -4,6 +4,7 @@
 use glam::DVec3;
 use postretro_level_format::navmesh::{NavMoverLink, NavRegion, sorted_unique_links};
 
+use super::hull_solid::{Hull, hulls_cross_walk};
 use super::mover_poses::{NavPose, WalkableSurface, lane_quad};
 use super::{STEP_EPS, Triangle, WalkGrid, region_ref_height};
 use crate::bake_math;
@@ -84,6 +85,7 @@ pub(super) fn bake_links(
     regions: &[NavRegion],
     poses: &[NavPose],
     triangles: &[Triangle],
+    hulls: &[Hull],
     params: &NavParams,
 ) -> Vec<NavMoverLink> {
     let cell = f64::from(grid.cell_size);
@@ -94,7 +96,7 @@ pub(super) fn bake_links(
     let mut links = Vec::new();
     for pose in poses {
         // Most poses land nowhere, so the wall gather waits for the first that does.
-        let mut pose_walls: Option<Vec<&Triangle>> = None;
+        let mut pose_walls: Option<NearbyWalls> = None;
         for surface in &pose.surfaces {
             let candidates: Vec<&Landing> = landings
                 .iter()
@@ -103,8 +105,8 @@ pub(super) fn bake_links(
             if candidates.is_empty() {
                 continue;
             }
-            let walls =
-                pose_walls.get_or_insert_with(|| walls_near_pose(triangles, pose, reach, params));
+            let walls = pose_walls
+                .get_or_insert_with(|| NearbyWalls::of_pose(triangles, hulls, pose, reach, params));
             SurfaceBoarding {
                 pose,
                 surface,
@@ -138,23 +140,36 @@ fn landings(grid: &WalkGrid, regions: &[NavRegion]) -> Vec<Landing> {
         .collect()
 }
 
-/// The static triangles a lane leaving this pose can cross.
-fn walls_near_pose<'t>(
-    triangles: &'t [Triangle],
-    pose: &NavPose,
-    reach: f64,
-    params: &NavParams,
-) -> Vec<&'t Triangle> {
-    let margin = DVec3::new(reach, f64::from(params.agent_height), reach);
-    let (near_min, near_max) = (pose.bounds.min - margin, pose.bounds.max + margin);
-    triangles
-        .iter()
-        .filter(|triangle| {
-            let min = triangle.a.min(triangle.b).min(triangle.c).as_dvec3();
-            let max = triangle.a.max(triangle.b).max(triangle.c).as_dvec3();
-            min.cmple(near_max).all() && max.cmpge(near_min).all()
-        })
-        .collect()
+/// What a lane leaving one pose can cross.
+struct NearbyWalls<'a> {
+    drawn: Vec<&'a Triangle>,
+    hulls: Vec<&'a Hull>,
+}
+
+impl<'a> NearbyWalls<'a> {
+    fn of_pose(
+        triangles: &'a [Triangle],
+        hulls: &'a [Hull],
+        pose: &NavPose,
+        reach: f64,
+        params: &NavParams,
+    ) -> Self {
+        let margin = DVec3::new(reach, f64::from(params.agent_height), reach);
+        let (near_min, near_max) = (pose.bounds.min - margin, pose.bounds.max + margin);
+        let drawn = triangles
+            .iter()
+            .filter(|triangle| {
+                let min = triangle.a.min(triangle.b).min(triangle.c).as_dvec3();
+                let max = triangle.a.max(triangle.b).max(triangle.c).as_dvec3();
+                min.cmple(near_max).all() && max.cmpge(near_min).all()
+            })
+            .collect();
+        let hulls = hulls
+            .iter()
+            .filter(|hull| hull.is_near(near_min, near_max))
+            .collect();
+        Self { drawn, hulls }
+    }
 }
 
 /// One walkable surface of one pose, with what its lanes test against.
@@ -162,7 +177,7 @@ struct SurfaceBoarding<'a> {
     pose: &'a NavPose,
     surface: &'a WalkableSurface,
     candidates: &'a [&'a Landing],
-    walls: &'a [&'a Triangle],
+    walls: &'a NearbyWalls<'a>,
     params: &'a NavParams,
     cell: f64,
     reach: f64,
@@ -210,7 +225,7 @@ impl SurfaceBoarding<'_> {
 
     /// The region a lane at rim point `at` boards, or `None` when another brush
     /// lies on the surface there, the mover's own solid stands in the way, or a
-    /// static wall does. The mover's own test is what leaves only a hollow
+    /// static wall or a hull does. The mover's own test is what leaves only a hollow
     /// mover's doorway open.
     fn lane_landing(&self, at: DVec3, outward: DVec3) -> Option<u32> {
         let (landing, enter, exit) = self
@@ -230,7 +245,8 @@ impl SurfaceBoarding<'_> {
             || self
                 .pose
                 .blocks(&lane_quad(behind, at.y, onto, at.y, self.params));
-        if boxed_in || self.wall_between(at.y, onto) {
+        let landed = DVec3::new(onto.x, landing.floor, onto.z);
+        if boxed_in || self.wall_between(at.y, onto) || self.hull_between(at, landed) {
             return None;
         }
         Some(landing.region)
@@ -247,9 +263,21 @@ impl SurfaceBoarding<'_> {
             let from = DVec3::new(centroid.x, y, centroid.z);
             let to = DVec3::new(onto.x, y, onto.z);
             self.walls
+                .drawn
                 .iter()
                 .any(|wall| segment_crosses_triangle(from, to, wall))
         })
+    }
+
+    /// Whether a hull stands in the walk from the middle of the surface, over
+    /// its rim at `rim`, to `landed`. The whole height of the body counts: a low
+    /// hull shows between neither of the heights `wall_between` probes.
+    fn hull_between(&self, rim: DVec3, landed: DVec3) -> bool {
+        let crossed = |floors: &[&Triangle], walk| {
+            hulls_cross_walk(&self.walls.hulls, floors, walk, self.params)
+        };
+        // The deck is no drawn floor, so its own part of the walk runs straight.
+        crossed(&[], [self.surface.centroid, rim]) || crossed(&self.walls.drawn, [rim, landed])
     }
 
     /// A link over `from..to`, oriented for travel along `outward`.

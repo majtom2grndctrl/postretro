@@ -11,7 +11,9 @@ use postretro_level_format::animated_billboard_direct_scatter_delta_volumes::Ani
 use postretro_level_format::animated_direct_sh_delta_volumes::AnimatedDirectShDeltaVolumesSection;
 use postretro_level_format::animated_light_chunks::AnimatedLightChunksSection;
 use postretro_level_format::animated_light_weight_maps::AnimatedLightWeightMapsSection;
+use postretro_level_format::assemblies::AssembliesSection;
 use postretro_level_format::billboard_direct_scatter_volume::BillboardDirectScatterVolumeSection;
+use postretro_level_format::blocking_volumes::BlockingVolumeRecord;
 use postretro_level_format::bsp::BspLeavesSection;
 use postretro_level_format::bvh::BvhSection;
 use postretro_level_format::cell_draw_index::CellDrawIndexSection;
@@ -179,6 +181,9 @@ pub(super) struct FinalizedPrlPackInputs<'a> {
     pub(super) seams: &'a SeamsSection,
     /// SeamWindows (id 63); written only when a seamless seam has a window.
     pub(super) seam_windows: &'a [SeamWindowCells],
+    /// BlockingVolumes (id 66); written only when the map has a volume.
+    pub(super) blocking_volumes: &'a [BlockingVolumeRecord],
+    pub(super) assemblies: Option<&'a AssembliesSection>,
     /// MoverProbeChannel (id 57); written only when it has an entry.
     pub(super) mover_probe_channel: Option<&'a MoverProbeChannelSection>,
     pub(super) push_forces: Option<&'a PushForcesSection>,
@@ -247,6 +252,8 @@ pub(super) fn write_finalized_prl(
         ghost_links,
         seams,
         seam_windows,
+        blocking_volumes,
+        assemblies,
         mover_probe_channel,
         push_forces,
         reflection_probes,
@@ -308,6 +315,8 @@ pub(super) fn write_finalized_prl(
         ghost_links,
         seams,
         seam_windows,
+        blocking_volumes,
+        assemblies,
         mover_probe_channel,
         push_forces,
         reflection_probes,

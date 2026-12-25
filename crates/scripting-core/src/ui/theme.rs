@@ -1,11 +1,11 @@
-// UI theme-token table: named color/font/weight/spacing tokens widgets resolve against,
+// UI theme-token table: named color/font/weight/spacing/shadow tokens widgets resolve against,
 // the engine default theme, and the `ThemeDescriptor` wire form with per-token
 // override merge. Pure data — no rendering, no taffy, no GPU.
 // See: context/lib/ui.md
 
 use std::collections::HashMap;
 
-use postretro_foundation::{FontWeight, ModThemeTokens};
+use postretro_foundation::{FontWeight, ModThemeTokens, TextShadow};
 use serde::{Deserialize, Serialize};
 
 /// Resolved theme: flat token tables keyed by token name. Widgets (in
@@ -29,6 +29,8 @@ pub struct UiTheme {
     font_weights: HashMap<String, FontWeight>,
     /// Token name → logical px.
     spacing: HashMap<String, f32>,
+    /// Token name → text shadow.
+    text_shadows: HashMap<String, TextShadow>,
 }
 
 impl From<ModThemeTokens> for ThemeDescriptor {
@@ -39,12 +41,14 @@ impl From<ModThemeTokens> for ThemeDescriptor {
             fonts,
             font_weights,
             spacing,
+            text_shadows,
         } = tokens;
         Self {
             colors,
             fonts,
             font_weights,
             spacing,
+            text_shadows,
         }
     }
 }
@@ -90,11 +94,14 @@ impl UiTheme {
             ("l".to_string(), 16.0),
         ]);
 
+        let text_shadows = HashMap::from([("default".to_string(), TextShadow::ENGINE_DEFAULT)]);
+
         Self {
             colors,
             fonts,
             font_weights,
             spacing,
+            text_shadows,
         }
     }
 
@@ -117,6 +124,11 @@ impl UiTheme {
     /// Resolve a spacing token (logical px).
     pub fn spacing(&self, name: &str) -> Option<f32> {
         self.spacing.get(name).copied()
+    }
+
+    /// Resolve a text-shadow token.
+    pub fn text_shadow(&self, name: &str) -> Option<TextShadow> {
+        self.text_shadows.get(name).copied()
     }
 
     /// Merge a `ThemeDescriptor` override over this theme, per TOKEN (not per
@@ -143,6 +155,9 @@ impl UiTheme {
         for (name, value) in &over.spacing {
             merged.spacing.insert(name.clone(), *value);
         }
+        for (name, value) in &over.text_shadows {
+            merged.text_shadows.insert(name.clone(), *value);
+        }
         merged
     }
 }
@@ -162,6 +177,8 @@ pub struct ThemeDescriptor {
     pub font_weights: HashMap<String, FontWeight>,
     #[serde(default)]
     pub spacing: HashMap<String, f32>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub text_shadows: HashMap<String, TextShadow>,
 }
 
 #[cfg(test)]
@@ -195,6 +212,34 @@ mod tests {
                 "missing spacing token {name:?}"
             );
         }
+        assert_eq!(
+            theme.text_shadow("default"),
+            Some(TextShadow::ENGINE_DEFAULT)
+        );
+    }
+
+    #[test]
+    fn a_theme_overrides_or_inherits_the_default_text_shadow() {
+        let theme = |shadows: &str| {
+            let descriptor: ThemeDescriptor =
+                serde_json::from_str(&format!(r#"{{ "textShadows": {shadows} }}"#))
+                    .expect("must deserialize");
+            UiTheme::engine_default().with_override(&descriptor)
+        };
+        let inherited = theme(r#"{ "hud.alert": { "color": [1, 0, 0, 1] } }"#);
+        assert_eq!(
+            inherited.text_shadow("default"),
+            Some(TextShadow::ENGINE_DEFAULT)
+        );
+        let alert = inherited.text_shadow("hud.alert").expect("the added token");
+        assert!(colors_close(alert.color, [1.0, 0.0, 0.0, 1.0]));
+
+        let replaced = theme(r#"{ "default": { "color": [0, 0, 0, 1], "outline": 3 } }"#);
+        let default = replaced.text_shadow("default").expect("a required token");
+        assert_eq!(
+            (default.outline, default.blur, default.strength),
+            (3.0, 0.0, 1.0)
+        );
     }
 
     #[test]

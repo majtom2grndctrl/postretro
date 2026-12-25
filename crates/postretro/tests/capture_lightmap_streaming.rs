@@ -17,7 +17,10 @@ use postretro_render_cpu::lightmap_pool::{PerPool, PoolDemand};
 
 mod capture_support;
 
-use capture_support::{capture_command, compile_dev_map, load_capture_rgba, workspace_root};
+use capture_support::{
+    capture_command, compile_dev_map, load_capture_rgba, run_or_skip_without_adapter,
+    workspace_root,
+};
 
 const PARITY_RESOLUTION: [u32; 2] = [320, 240];
 const MISS_RESOLUTION: [u32; 2] = [160, 120];
@@ -94,19 +97,7 @@ fn capture(
     if !run.bloom {
         command.env("POSTRETRO_BLOOM", "0");
     }
-    let result = command.output().expect("launch postretro capture");
-    if !result.status.success() {
-        let output = format!(
-            "stdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&result.stdout),
-            String::from_utf8_lossy(&result.stderr),
-        );
-        if output.contains("frame capture requires a GPU adapter") {
-            eprintln!("skipping lightmap capture: no GPU adapter available");
-            return None;
-        }
-        panic!("capture `{name}` failed\n{output}");
-    }
+    run_or_skip_without_adapter(command)?;
     let report_bytes = fs::read(&report).expect("read capture report");
     let report: serde_json::Value =
         serde_json::from_slice(&report_bytes).expect("parse capture report");

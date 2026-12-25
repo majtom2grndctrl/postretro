@@ -16,6 +16,7 @@ use postretro_scripting_core::runtime::{ScriptRuntime, ScriptRuntimeConfig};
 use postretro_scripting_core::sequence::SequencedPrimitiveRegistry;
 
 use super::*;
+use crate::collision::MovingBody;
 use crate::collision::{CollisionWorld, moving::CombinedCollisionWorld};
 use crate::health::reactions::{self, ApplyDamageArgs};
 use crate::scripting_systems::system_reactions::{
@@ -243,7 +244,7 @@ fn stateless_npc_recovers_on_a_later_pellet_after_splash_in_the_same_tick() {
             &mut registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
             &zones,
-            &CombinedCollisionWorld::static_only(&world),
+            &CombinedCollisionWorld::static_only(&world, MovingBody::Player),
             Vec3::ZERO,
             Vec3::ZERO,
             &splash,

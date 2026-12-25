@@ -193,7 +193,7 @@ pub(in crate::sim) fn run_remote_weapon_commands(
         let damage_type = registry.damage_type_index(
             frozen
                 .as_ref()
-                .map_or_else(|| fallback.damage_type, |shot| shot.damage_type.as_deref()),
+                .map_or(fallback.damage_type, |shot| shot.damage_type.as_deref()),
         );
         let resolution = frozen
             .as_ref()

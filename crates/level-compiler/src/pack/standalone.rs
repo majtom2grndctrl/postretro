@@ -186,6 +186,8 @@ pub fn pack_and_write_portals_with_billboard_scatter(
         &GhostLinksSection::default(),
         &SeamsSection::default(),
         &[],
+        &[],
+        None,
         None,
         None,
         None,

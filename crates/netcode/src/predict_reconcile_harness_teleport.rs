@@ -1052,6 +1052,7 @@ fn teleport_host_pawn_before_join(rig: &mut Rig) {
         &h.world,
         &h.mover_colliders,
         &h.host_mover_states,
+        crate::collision::MovingBody::Player,
     );
     let environment = postretro_collision::EnvironmentView::new(
         h.host_level_gravity,

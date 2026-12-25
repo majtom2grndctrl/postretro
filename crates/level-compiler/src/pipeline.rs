@@ -275,6 +275,7 @@ fn run_after_parsing(
         mut face_brushes,
         kinematic_geometry_section,
         trigger_volumes_section,
+        assemblies_section,
     } = world_stages::run_geometry(
         &result.faces,
         &see_through_brushes,
@@ -991,6 +992,8 @@ fn run_after_parsing(
         ghost_links: &map_data.ghost_links,
         seams: &map_data.seams,
         seam_windows: &seam_windows,
+        blocking_volumes: &map_data.blocking_volumes,
+        assemblies: assemblies_section.as_ref(),
         mover_probe_channel: delta_sections.mover_channel.as_ref(),
         push_forces: push_forces_section.as_ref(),
         reflection_probes: reflection_probes.section.as_ref(),

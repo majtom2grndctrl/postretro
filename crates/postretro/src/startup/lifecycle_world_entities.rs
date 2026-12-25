@@ -8,10 +8,15 @@ use super::*;
 use crate::scripting::builtins::player_spawn::{active_spawn_set, warn_spawn_set_fallback};
 use crate::scripting::builtins::{PLAYER_START_CLASSNAME, apply_classname_dispatch};
 use crate::scripting::map_entity::MapEntity;
+use postretro_level_format::assemblies::AssemblyTable;
 use postretro_level_loader::LevelWorld;
 
 pub(super) fn reset_presentation_context(handles: &WorldInstallHandles<'_>) {
     let script_ctx = handles.script_ctx;
+    // Before anything is placed: the map's enemies are checked against these.
+    handles
+        .spawn_context
+        .set_npc_volumes(handles.npc_volumes.clone());
     // Install has not reset App's old clock yet. No previous-level baseline
     // or timing may reach levelLoad or already-met progress reactions.
     script_ctx.presentation_overrides.borrow_mut().clear();
@@ -189,4 +194,23 @@ pub(super) fn dispatch_classnames(
         }
         handled
     };
+}
+
+/// Hand the registry the level's map groups. Every member a script can ask for
+/// has spawned by here.
+pub(super) fn install_groups(handles: &WorldInstallHandles<'_>, state: &WorldInstallState) {
+    crate::startup::map_groups_install::install_map_groups(
+        &mut handles.script_ctx.registry.borrow_mut(),
+        &handles.world.assemblies,
+        |table, position| match table {
+            AssemblyTable::Lights => handles.light_bridge.entity_for_map_index(position),
+            AssemblyTable::MapEntities => None,
+            AssemblyTable::FogVolumes => handles.fog_volume_bridge.entity_for_map_index(position),
+            AssemblyTable::Movers => state.spawned_mover_entities.get(position).copied(),
+            AssemblyTable::Triggers => handles.trigger_volume_bridge.entity_for_map_index(position),
+            AssemblyTable::EmissiveVolumes => handles
+                .emissive_volume_bridge
+                .entity_for_map_index(position),
+        },
+    );
 }

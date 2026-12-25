@@ -236,6 +236,7 @@ mod tests {
                     visible_when: None,
                     role: None,
                     mask: false,
+                    text_shadow: None,
                 })],
             }),
         )

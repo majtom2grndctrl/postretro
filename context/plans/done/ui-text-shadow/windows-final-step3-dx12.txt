@@ -1,0 +1,13 @@
+cargo test -p postretro-renderer --lib dx12_fxc -- --ignored --nocapture
+started 2026-12-24T19:33:30; commit 8bd03029c; other processes: 
+    Finished `test` profile [optimized + debuginfo] target(s) in 5.53s
+     Running unittests src\lib.rs (target\debug\build\postretro-renderer/204b409da2c25283\out\postretro_renderer-204b409da2c25283.exe)
+
+running 1 test
+test render::dx12_fxc_test::dx12_fxc_compiles_every_full_init_pipeline has been running for over 60 seconds
+DX12 FXC test ran: every full-init pipeline compiled
+test render::dx12_fxc_test::dx12_fxc_compiles_every_full_init_pipeline ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2066 filtered out; finished in 79.44s
+
+finished 2026-12-24T19:34:56, exit 0

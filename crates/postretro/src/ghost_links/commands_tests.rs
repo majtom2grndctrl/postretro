@@ -586,6 +586,7 @@ fn a_dispatched_malformed_ghost_link_step_warns_and_drops_only_that_step() {
     let mut data = postretro_entities::DataRegistry::new();
     data.reactions.push(NamedReaction {
         name: "echo.reveal".to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(vec![
             step(ARM_GHOST_LINK, json!({})),
             step(SET_GHOST_LINK_COLOR_FILTER, json!({ "periodMs": 1500 })),

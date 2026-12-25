@@ -7,15 +7,13 @@
 #[cfg(any(test, feature = "dev-tools"))]
 use std::num::NonZeroU64;
 
+#[cfg(any(test, feature = "dev-tools"))]
+use super::PLAY_DRAIN_CAP_SEED_ENV;
 use super::SessionStreaming;
 use crate::streaming::drain_budget::{
     DrainBytesOverflow, MAX_INSTALL_DECODED_BYTES_PER_DRAIN,
     SETTLING_INSTALL_DECODED_BYTES_PER_DRAIN,
 };
-
-/// The dev-tools slider's launch seed, in decoded MiB: the slider's unit.
-#[cfg(any(test, feature = "dev-tools"))]
-pub(crate) const PLAY_DRAIN_CAP_SEED_ENV: &str = "POSTRETRO_PLAY_DRAIN_CAP_MIB";
 
 #[cfg(any(test, feature = "dev-tools"))]
 const MIB: f64 = 1024.0 * 1024.0;

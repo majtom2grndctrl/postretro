@@ -22,6 +22,7 @@ use postretro_foundation::{
     WeaponPlacementDescriptor,
 };
 use postretro_physics::collision::CollisionWorld;
+use postretro_physics::collision::MovingBody;
 use postretro_physics::collision::moving::CombinedCollisionWorld;
 
 use super::*;
@@ -395,7 +396,7 @@ fn hitscan_with(
         1,
         &[],
         &[],
-        &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
+        &CombinedCollisionWorld::static_only(&CollisionWorld::new(), MovingBody::Nobody),
         registry,
         &HitZoneStore::new(),
         LiveFriendlyFire::with_empty_overlay(table),
@@ -464,7 +465,7 @@ fn rocket_contact(
         .expect("the rocket spawns");
     }
     let world = CollisionWorld::new();
-    let world = CombinedCollisionWorld::static_only(&world);
+    let world = CombinedCollisionWorld::static_only(&world, MovingBody::Nobody);
     let friendly_fire = LiveFriendlyFire::with_empty_overlay(table);
     let mut contact = None;
     for _ in 0..8 {

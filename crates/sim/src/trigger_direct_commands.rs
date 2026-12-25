@@ -3,7 +3,8 @@
 
 use postretro_entities::components::projectile_trap::TrapRequest;
 use postretro_entities::{
-    ComponentKind, EntityId, EntityRegistry, TriggerCommand, TriggerVolumeComponent,
+    ComponentKind, EntityId, EntityRegistry, TriggerCommand, TriggerTargetScope,
+    TriggerVolumeComponent,
 };
 
 use crate::attack_pools::{AttackPoolVerb, issue_attack_pool_request};
@@ -64,11 +65,51 @@ fn has_brain(registry: &EntityRegistry, id: EntityId) -> bool {
     )
 }
 
-/// Brainless members of `kind`'s column carrying `tag`, in registry order.
-fn tagged_members(registry: &EntityRegistry, column: ComponentKind, tag: &str) -> Vec<EntityId> {
-    let mut members: Vec<EntityId> = registry
-        .query_by_component_and_tag(column, Some(tag))
-        .map(|(id, _)| id)
+/// The entities a trigger's command is addressed to: those carrying its
+/// `target_tag`, anywhere in the map or inside the trigger's own map group.
+struct Reach<'a> {
+    tag: &'a str,
+    /// `None` is the whole map. A scoped trigger always has a group: the level
+    /// load refuses one without.
+    group: Option<Option<u32>>,
+}
+
+impl<'a> Reach<'a> {
+    fn of(registry: &EntityRegistry, id: EntityId, trigger: &'a TriggerVolumeComponent) -> Self {
+        Self {
+            tag: &trigger.target_tag,
+            group: match trigger.target_scope {
+                TriggerTargetScope::Map => None,
+                TriggerTargetScope::Group => Some(registry.map_groups().group_of(id)),
+            },
+        }
+    }
+
+    /// Carriers of the tag with a component of `column`.
+    fn carriers(
+        &self,
+        registry: &'a EntityRegistry,
+        column: ComponentKind,
+    ) -> impl Iterator<Item = EntityId> + 'a {
+        let group = self.group;
+        registry
+            .query_by_component_and_tag(column, Some(self.tag))
+            .map(|(id, _)| id)
+            .filter(move |&id| match group {
+                None => true,
+                Some(own) => own.is_some_and(|own| registry.map_groups().holds(own, id)),
+            })
+    }
+}
+
+/// Brainless members of `kind`'s column in reach, in registry order.
+fn reached_members(
+    registry: &EntityRegistry,
+    column: ComponentKind,
+    reach: &Reach<'_>,
+) -> Vec<EntityId> {
+    let mut members: Vec<EntityId> = reach
+        .carriers(registry, column)
         .filter(|&id| !has_brain(registry, id))
         .collect();
     members.sort_unstable();
@@ -83,24 +124,26 @@ pub struct DirectCommandHandles {
     pub spawn_context: Option<SpawnContext>,
 }
 
-/// Apply a trigger's command on Enter to every brainless member carrying
-/// `tag` whose kind accepts it. Runs only on the authoritative trigger tick,
+/// Apply a trigger's command on Enter to every brainless member its
+/// `target_tag` reaches whose kind accepts it. Runs only on the authoritative trigger tick,
 /// so a trap request here acts on this tick's trap stage and an attack-pool
 /// request on this tick's arbitration.
 pub(crate) fn apply_direct_trigger_command(
     registry: &mut EntityRegistry,
-    tag: &str,
-    command: &TriggerCommand,
+    id: EntityId,
+    trigger: &TriggerVolumeComponent,
     handles: &DirectCommandHandles,
 ) {
-    if tag.is_empty() {
+    if trigger.target_tag.is_empty() {
         return;
     }
+    let command = &trigger.command;
+    let reach = Reach::of(registry, id, trigger);
     for (kind, column) in COMMAND_KINDS {
         if !accepts(kind, command) {
             continue;
         }
-        let members = tagged_members(registry, column, tag);
+        let members = reached_members(registry, column, &reach);
         if members.is_empty() {
             continue;
         }
@@ -144,7 +187,7 @@ pub(crate) fn apply_direct_trigger_command(
     }
 }
 
-/// Warn once per trigger whose non-empty `target_tag` some entity carries but
+/// Warn once per trigger whose non-empty `target_tag` reaches some entity but
 /// no member accepts the trigger's command. An empty or unmatched tag stays
 /// silent. Runs at level install, after every map placement materializes.
 pub fn warn_unaccepted_trigger_commands(registry: &EntityRegistry) {
@@ -163,16 +206,21 @@ pub fn warn_unaccepted_trigger_commands(registry: &EntityRegistry) {
         if tag.is_empty() {
             continue;
         }
-        let carried = registry
-            .query_by_component_and_tag(ComponentKind::Transform, Some(tag))
+        let reach = Reach::of(registry, id, &trigger);
+        let carried = reach
+            .carriers(registry, ComponentKind::Transform)
             .next()
             .is_some();
         let accepted = COMMAND_KINDS.iter().any(|&(kind, column)| {
-            accepts(kind, &trigger.command) && !tagged_members(registry, column, tag).is_empty()
+            accepts(kind, &trigger.command) && !reached_members(registry, column, &reach).is_empty()
         });
         if carried && !accepted {
+            let (among, there) = match trigger.target_scope {
+                TriggerTargetScope::Map => ("", ""),
+                TriggerTargetScope::Group => (" in its own map group", " there"),
+            };
             log::warn!(
-                "[Trigger] trigger {id}: command `{}` reaches no member tagged `{tag}`; no brainless member carrying the tag accepts it",
+                "[Trigger] trigger {id}: command `{}` reaches no member tagged `{tag}`{among}; no brainless member carrying the tag{there} accepts it",
                 command_name(&trigger.command)
             );
         }

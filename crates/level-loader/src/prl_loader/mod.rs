@@ -174,6 +174,7 @@ pub(crate) fn load_prl_from_container(
                 streaming,
             ),
         },
+        geometry.emissive.volumes.len(),
     )?;
     let mover_probe_channel = mover_probe_channel::read_mover_probe_channel(
         &container,
@@ -447,6 +448,8 @@ fn assemble_world(
         ghost_links,
         seams,
         seam_windows,
+        blocking_volumes,
+        assemblies,
         environment_volumes,
         environment_push_forces,
         reflection_probes,
@@ -535,6 +538,8 @@ fn assemble_world(
         ghost_links,
         seams,
         seam_windows,
+        blocking_volumes,
+        assemblies,
         fog_volumes,
         fog_pixel_scale,
         environment_volumes,

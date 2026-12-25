@@ -100,6 +100,14 @@ impl ConvexLeaf {
         polytope::clipped_box_volume(&self.planes, self.aabb_min, self.aabb_max)
     }
 
+    /// The solid's faces as convex polygons, wound outward: the AABB box clipped
+    /// by every plane, so the bounds must enclose the solid. A face thinner than
+    /// a tenth of a millimetre is rounding residue and is left out; a plane set
+    /// that encloses nothing has no faces.
+    pub fn faces(&self) -> Vec<Vec<Vec3>> {
+        polytope::clipped_box_faces(&self.planes, self.aabb_min, self.aabb_max)
+    }
+
     /// The smallest normalized inward plane distance at `point`: positive
     /// inside, zero on the boundary, negative outside. Conservative both ways:
     /// its magnitude never exceeds the true distance to the solid's boundary.
@@ -210,6 +218,143 @@ mod tests {
             distance: -1.0,
         });
         assert!(empty.volume().abs() < 1.0e-6);
+    }
+
+    fn face_normal(face: &[Vec3]) -> Vec3 {
+        (face[1] - face[0]).cross(face[2] - face[0]).normalize()
+    }
+
+    #[test]
+    fn convex_leaf_faces_are_wound_outward_and_lie_on_its_planes() {
+        // A box far from the origin, with one bottom edge cut away.
+        let min = Vec3::new(120.0, 4.0, -300.0);
+        let mut leaf = axis_box(min, min + Vec3::new(3.0, 2.0, 5.0));
+        let normal = Vec3::new(-1.0, -1.0, 0.0).normalize();
+        leaf.planes.push(LeafPlane {
+            normal,
+            distance: normal.dot(min + Vec3::X),
+        });
+
+        let faces = leaf.faces();
+        assert_eq!(faces.len(), 7, "six box faces and the cut");
+        for face in &faces {
+            let outward = face_normal(face);
+            let plane = leaf
+                .planes
+                .iter()
+                .find(|plane| plane.normal.dot(outward) > 0.999)
+                .expect("each face belongs to one plane and faces out of it");
+            for &vertex in face {
+                assert!(plane.side(vertex).abs() < 1.0e-3, "{vertex} off its plane");
+            }
+        }
+    }
+
+    #[test]
+    fn convex_leaf_keeps_no_face_of_rounding_residue() {
+        // A plane that shaves a hundredth of a millimetre off one edge.
+        let mut leaf = unit_box_leaf();
+        let normal = Vec3::new(1.0, 1.0, 0.0).normalize();
+        leaf.planes.push(LeafPlane {
+            normal,
+            distance: normal.dot(Vec3::new(1.0, 1.0, 0.0)) - 1.0e-5,
+        });
+        assert_eq!(leaf.faces().len(), 6);
+    }
+
+    // Regression: a plane through a corner left that corner twice, and a fan of
+    // the face then held triangles with no normal.
+    #[test]
+    fn no_face_repeats_a_corner_or_holds_one_on_a_straight_edge() {
+        let far = Vec3::new(120.0, 4.0, -300.0);
+        let mut shapes = Vec::new();
+        for at in [Vec3::ZERO, far] {
+            // Cut corner to corner in plan.
+            let mut wedge = axis_box(at, at + Vec3::new(3.0, 2.0, 5.0));
+            let normal = Vec3::new(5.0, 0.0, 3.0).normalize();
+            wedge.planes.push(LeafPlane {
+                normal,
+                distance: normal.dot(at + Vec3::X * 3.0),
+            });
+            shapes.push(("wedge", wedge, 5, 6));
+            // Upright walls turned off the grid, in bounds that touch them.
+            for angle in [0.3_f32, std::f32::consts::FRAC_PI_4, 1.0] {
+                let (sin, cos) = angle.sin_cos();
+                let (along, aside) = (Vec3::new(cos, 0.0, sin), Vec3::new(-sin, 0.0, cos));
+                let (long, thick) = (2.0, 0.1);
+                let reach = (along * long).abs() + (aside * thick).abs() + Vec3::Y;
+                let mut wall = axis_box(at - reach, at + reach);
+                for (normal, half) in [(along, long), (aside, thick)] {
+                    for normal in [normal, -normal] {
+                        wall.planes.push(LeafPlane {
+                            normal,
+                            distance: normal.dot(at) + half,
+                        });
+                    }
+                }
+                shapes.push(("turned wall", wall, 6, 8));
+            }
+        }
+        for (what, leaf, faces, corners) in shapes {
+            let found = leaf.faces();
+            assert_eq!(found.len(), faces, "{what}");
+            let mut distinct: Vec<Vec3> = Vec::new();
+            for face in &found {
+                for index in 1..face.len() - 1 {
+                    let (a, b, c) = (face[0], face[index], face[index + 1]);
+                    let area = (b - a).cross(c - a).length() * 0.5;
+                    assert!(area > 1.0e-3, "{what}: {a} {b} {c}");
+                }
+                for &corner in face {
+                    if distinct.iter().all(|kept| kept.distance(corner) > 1.0e-3) {
+                        distinct.push(corner);
+                    }
+                }
+            }
+            assert_eq!(distinct.len(), corners, "{what}");
+        }
+    }
+
+    // Regression: an edge whose two ends stood a hair outside a plane, one of
+    // them within the tolerance, was cut tens of metres past its end.
+    #[test]
+    fn no_corner_of_a_ramp_lies_outside_its_bounds() {
+        const UNIT: f32 = 0.0254;
+        let mut checked = 0;
+        for step in 0..4000_i32 {
+            // On an 8-unit grid, out to a few thousand units.
+            let grid = |salt: i32, span: i32| ((step * salt) % span) as f32 * 8.0 * UNIT;
+            let min = Vec3::new(grid(37, 512) - 52.0, grid(11, 40), grid(53, 512) - 52.0);
+            let size = Vec3::splat(8.0 * UNIT) + Vec3::new(grid(7, 40), grid(5, 30), grid(13, 40));
+            let max = min + size;
+            let mut leaf = axis_box(min, max);
+            // Its top slopes from one upper edge to the lower edge opposite.
+            let normal = Vec3::new(size.y, size.x, 0.0).normalize();
+            leaf.planes[2 + (step % 2) as usize] = LeafPlane {
+                normal,
+                distance: normal.dot(Vec3::new(min.x, max.y, max.z)),
+            };
+            leaf.planes.rotate_left((step % 6) as usize);
+            for corner in leaf.faces().iter().flatten() {
+                let outside = (*corner - corner.clamp(min, max)).length();
+                assert!(
+                    outside < 1.0e-3,
+                    "{corner} is {outside} m outside {min}..{max}"
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked > 4000 * 12);
+    }
+
+    #[test]
+    fn a_plane_set_enclosing_nothing_has_no_faces() {
+        let mut leaf = unit_box_leaf();
+        leaf.planes.push(LeafPlane {
+            normal: Vec3::X,
+            distance: -1.0,
+        });
+        assert!(leaf.faces().is_empty());
     }
 
     #[test]

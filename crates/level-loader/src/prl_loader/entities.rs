@@ -5,14 +5,14 @@ use std::collections::{HashMap, HashSet};
 
 use glam::Vec3;
 use postretro_level_format::SectionId;
+use postretro_level_format::assemblies::{AssembliesSection, AssemblyTable};
+use postretro_level_format::blocking_volumes::BlockingVolumeRecord;
 use postretro_level_format::data_script::DataScriptSection;
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
 use postretro_level_format::fog_cell_masks::FogCellMasksSection;
 use postretro_level_format::fog_volumes::{FogVolumeRecord, FogVolumesSection};
 use postretro_level_format::ghost_links::GhostLinksSection;
-use postretro_level_format::kinematic_geometry::{
-    KINEMATIC_WAYPOINT_MIN_SEGMENT_LENGTH, KinematicGeometrySection,
-};
+use postretro_level_format::kinematic_geometry::KinematicGeometrySection;
 use postretro_level_format::map_entity::{MapEntityRecord, MapEntitySection};
 use postretro_level_format::navmesh::NavMeshSection;
 use postretro_level_format::reflection_probes::ReflectionProbesSection;
@@ -22,7 +22,7 @@ use postretro_level_format::teleporters::TeleportersSection;
 use postretro_level_format::trigger_volumes::{TriggerVolumeRecord, TriggerVolumesSection};
 
 use super::{section_validation, section_validation_from_error, stale_section};
-use crate::prl::{KinematicGeometry, LoadedKinematicWaypoint};
+use crate::prl::KinematicGeometry;
 use crate::prl_container::PrlContainer;
 use crate::prl_seam_windows::SeamWindowLevel;
 use crate::{MapLight, PrlLoadError};
@@ -32,7 +32,6 @@ pub(crate) fn convert_kinematic_geometry_section(
 ) -> Result<KinematicGeometry, PrlLoadError> {
     let geometry = KinematicGeometry {
         movers: section.movers.into_iter().map(Into::into).collect(),
-        waypoints: section.waypoints.into_iter().map(Into::into).collect(),
     };
     validate_kinematic_geometry(&geometry)?;
     Ok(geometry)
@@ -135,31 +134,6 @@ pub(super) fn drop_invalid_carried_light_links(
 }
 
 fn validate_kinematic_geometry(geometry: &KinematicGeometry) -> Result<(), PrlLoadError> {
-    let mut waypoints: HashMap<&str, usize> = HashMap::new();
-    for (index, waypoint) in geometry.waypoints.iter().enumerate() {
-        if waypoint.name.is_empty() {
-            return Err(section_validation(
-                "KinematicGeometry",
-                format!("waypoint {index} has an empty name"),
-            ));
-        }
-        if !waypoint.origin.is_finite() {
-            return Err(section_validation(
-                "KinematicGeometry",
-                format!(
-                    "waypoint `{}` has non-finite origin {:?}",
-                    waypoint.name, waypoint.origin
-                ),
-            ));
-        }
-        if waypoints.insert(waypoint.name.as_str(), index).is_some() {
-            return Err(section_validation(
-                "KinematicGeometry",
-                format!("duplicate waypoint name `{}`", waypoint.name),
-            ));
-        }
-    }
-
     let mut mover_ids = HashSet::new();
     for mover in &geometry.movers {
         if !mover_ids.insert(mover.mover_id) {
@@ -186,13 +160,6 @@ fn validate_kinematic_geometry(geometry: &KinematicGeometry) -> Result<(), PrlLo
                 ),
             ));
         }
-        let resolved = resolve_kinematic_waypoint_chain(
-            mover.mover_id,
-            &mover.name,
-            &mover.path,
-            &geometry.waypoints,
-            &waypoints,
-        )?;
         if mover.spin_speed_deg_s != 0.0 && mover.spin_speed_deg_s.to_radians() == 0.0 {
             return Err(section_validation(
                 "KinematicGeometry",
@@ -220,84 +187,9 @@ fn validate_kinematic_geometry(geometry: &KinematicGeometry) -> Result<(), PrlLo
                 ),
             ));
         }
-        let allow_single_waypoint = mover.spin_speed_deg_s != 0.0;
-        if resolved.len() < 2 && !allow_single_waypoint {
-            return Err(section_validation(
-                "KinematicGeometry",
-                format!(
-                    "mover {} (`{}`) path `{}` resolves to {} waypoint(s); at least 2 required",
-                    mover.mover_id,
-                    mover.name,
-                    mover.path,
-                    resolved.len()
-                ),
-            ));
-        }
-        if (mover.origin - resolved[0]).length() > KINEMATIC_WAYPOINT_MIN_SEGMENT_LENGTH {
-            return Err(section_validation(
-                "KinematicGeometry",
-                format!(
-                    "mover {} (`{}`) origin {:?} must match first waypoint `{}` at {:?}",
-                    mover.mover_id, mover.name, mover.origin, mover.path, resolved[0]
-                ),
-            ));
-        }
     }
 
     Ok(())
-}
-
-fn resolve_kinematic_waypoint_chain(
-    mover_id: u32,
-    mover_name: &str,
-    path: &str,
-    waypoints: &[LoadedKinematicWaypoint],
-    waypoint_indices: &HashMap<&str, usize>,
-) -> Result<Vec<Vec3>, PrlLoadError> {
-    if path.is_empty() {
-        return Err(section_validation(
-            "KinematicGeometry",
-            format!("mover {mover_id} (`{mover_name}`) has an empty path"),
-        ));
-    }
-
-    let mut positions: Vec<Vec3> = Vec::new();
-    let mut seen = HashSet::new();
-    let mut current = path;
-    loop {
-        if !seen.insert(current.to_string()) {
-            return Err(section_validation(
-                "KinematicGeometry",
-                format!("mover {mover_id} (`{mover_name}`) waypoint chain cycles at `{current}`"),
-            ));
-        }
-        let Some(&index) = waypoint_indices.get(current) else {
-            return Err(section_validation(
-                "KinematicGeometry",
-                format!(
-                    "mover {mover_id} (`{mover_name}`) references unknown waypoint `{current}`"
-                ),
-            ));
-        };
-        let waypoint = &waypoints[index];
-        if let Some(previous) = positions.last()
-            && (*previous - waypoint.origin).length() <= KINEMATIC_WAYPOINT_MIN_SEGMENT_LENGTH
-        {
-            return Err(section_validation(
-                "KinematicGeometry",
-                format!(
-                    "mover {mover_id} (`{mover_name}`) path has zero-length segment ending at waypoint `{}`",
-                    waypoint.name
-                ),
-            ));
-        }
-        positions.push(waypoint.origin);
-        if waypoint.next.is_empty() {
-            break;
-        }
-        current = waypoint.next.as_str();
-    }
-    Ok(positions)
 }
 
 pub(super) struct EntityDecode {
@@ -309,6 +201,8 @@ pub(super) struct EntityDecode {
     pub(super) ghost_links: GhostLinksSection,
     pub(super) seams: SeamsSection,
     pub(super) seam_windows: Option<SeamWindowsSection>,
+    pub(super) blocking_volumes: Vec<BlockingVolumeRecord>,
+    pub(super) assemblies: AssembliesSection,
     pub(super) environment_volumes: EnvironmentVolumesSection,
     pub(super) environment_push_forces: Vec<f32>,
     pub(super) reflection_probes: Option<ReflectionProbesSection>,
@@ -337,6 +231,8 @@ impl EntityDecode {
             ghost_links,
             seams,
             seam_windows,
+            blocking_volumes,
+            assemblies,
             environment_volumes,
             environment_push_forces,
             reflection_probes,
@@ -360,6 +256,8 @@ impl EntityDecode {
             ghost_links,
             seams,
             seam_windows,
+            blocking_volumes,
+            assemblies,
             environment_volumes,
             environment_push_forces,
             reflection_probes,
@@ -381,6 +279,8 @@ impl EntityDecode {
 /// probes' world bindings index. `probe_residency_usable` is whether the
 /// level's id 51 is usable over its cells, which reflection probes need to
 /// stream. `seam_window_level` is what id 63 is checked against.
+/// stream. `emissive_volume_count` is how many volumes id 60 holds, for the map
+/// groups that list them.
 pub(super) fn decode_entities(
     container: &PrlContainer,
     lights: &[MapLight],
@@ -388,6 +288,7 @@ pub(super) fn decode_entities(
     geometry_face_count: usize,
     probe_residency_usable: bool,
     seam_window_level: SeamWindowLevel<'_>,
+    emissive_volume_count: usize,
 ) -> Result<EntityDecode, PrlLoadError> {
     let read_section = |section: SectionId| container.read_section(section as u32);
 
@@ -449,9 +350,13 @@ pub(super) fn decode_entities(
         .map(|mover| mover.indices.len())
         .sum();
     log::info!(
-        "[PRL] KinematicGeometry: {} movers, {} waypoints, {} vertices, {} indices",
+        "[PRL] KinematicGeometry: {} movers, {} path nodes, {} vertices, {} indices",
         kinematic_geometry.movers.len(),
-        kinematic_geometry.waypoints.len(),
+        kinematic_geometry
+            .movers
+            .iter()
+            .map(|mover| mover.nodes.len())
+            .sum::<usize>(),
         kinematic_vertex_count,
         kinematic_index_count,
     );
@@ -474,6 +379,9 @@ pub(super) fn decode_entities(
         &seams,
         seam_window_level,
     )?;
+    let blocking_volumes = crate::prl_blocking_volumes::decode_blocking_volumes(read_section(
+        SectionId::BlockingVolumes,
+    )?)?;
     let touch_trigger_count = trigger_volumes
         .iter()
         .filter(|trigger| trigger.activation == 0)
@@ -558,6 +466,19 @@ pub(super) fn decode_entities(
             None => return Err(stale_section("FogVolumes", SectionId::FogVolumes)),
         };
 
+    let assemblies = crate::prl_assemblies::decode_assemblies(
+        read_section(SectionId::Assemblies)?,
+        AssemblyTable::ALL.map(|table| match table {
+            AssemblyTable::Lights => lights.len(),
+            AssemblyTable::MapEntities => map_entities.len(),
+            AssemblyTable::FogVolumes => fog_volumes.len(),
+            AssemblyTable::Movers => kinematic_geometry.movers.len(),
+            AssemblyTable::Triggers => trigger_volumes.len(),
+            AssemblyTable::EmissiveVolumes => emissive_volume_count,
+        }),
+        &trigger_volumes,
+    )?;
+
     // Required when FogVolumes contains canonical fog entities; optional only
     // for no-fog maps, where `compute_fog_cell_mask` can keep all zero slots.
     let fog_cell_masks: Option<Vec<u32>> = match read_section(SectionId::FogCellMasks)? {
@@ -608,6 +529,8 @@ pub(super) fn decode_entities(
         ghost_links,
         seams,
         seam_windows,
+        blocking_volumes,
+        assemblies,
         environment_volumes,
         environment_push_forces,
         reflection_probes,

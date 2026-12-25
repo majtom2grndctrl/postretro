@@ -23,5 +23,6 @@ postretro-level-loader.workspace = true
 [dev-dependencies]
 postretro-test-log-capture.workspace = true
 postretro-entities = { workspace = true, features = ["test-support"] }
+postretro-render-data.workspace = true
 postretro-sim = { workspace = true, features = ["test-support"] }
 proptest.workspace = true

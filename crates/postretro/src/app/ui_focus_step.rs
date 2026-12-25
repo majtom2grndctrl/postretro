@@ -176,6 +176,7 @@ mod tests {
             );
             let reaction = NamedReaction {
                 name: "menu.first".into(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: primitive.into(),
                     target: None,

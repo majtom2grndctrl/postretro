@@ -100,7 +100,7 @@ Carried mounts. The table is `mesh.mounts`, entries `{ item, attachments }`: one
 - *Weapon in the world.* Its `mesh.glow`, else its `weapon.glow` at rest. A client's display copy has no provenance, so its replicated class names the weapon.
 - *Base attachments and worn gear.* None.
 - **One lookup reads weapon state.** It answers a holder's heat, charge and cell for a weapon, and alone knows whether this machine simulates. A machine that does answers for every holder, NPCs included. A connected client answers for its own pawn only. An unanswered heat or cell keeps the last answer this machine had while the holder exists, since rest would claim a cold weapon nobody measured. One never answered shows rest: `cold` or `full`. No answer on charge means no held shot. The host's samples name a slot, not a weapon: when another weapon takes a slot, the samples held for it answer nothing until ones that differ arrive. Showing other characters' state on a client is planned, not built; it fills in this lookup and changes nothing else.
-- **Visual heat is each machine's own.** A weapon with no heat resource may state a heat for its glow alone. Nothing in gameplay, scripts or the HUD reads it, and it never replicates. Each machine warms it once per shot it presents, and cools it on the animation clock, drawn or not. It belongs to the holder and the weapon's name for as long as the holder exists, so a weapon in the world shows `cold`. A remote shot's cue names no weapon. A client warms the one drawn in the holder's hand, or none where another could have fired.
+- **Visual heat is each machine's own.** A weapon with no heat resource may state a heat for its glow alone. Nothing in gameplay, scripts or the HUD reads it, and it never replicates. Each machine warms it once per shot it presents, and cools it on the animation clock, drawn or not. It belongs to the holder and the weapon's name for as long as the holder exists, so a weapon in the world shows `cold`. A remote shot's cue names no weapon. A client warms the one drawn in the holder's hand, or none where another could have fired. Decided, not yet built: the cue names the weapon, and a client warms that one, or none when it names none.
 - **A charge can build on another glow.** The glow under it resolves as it would alone: its state, latch, clock and kept answers. The held charge then blends from the level it shows to `full`. A charge never sits under a charge.
 - **Clocks.** Glow runs on the animation clock poses use. Looping `mesh` and `weapon` curves take a per-instance phase, so copies drift apart. A state's glow starts when the state is entered, and `overheated` when the latch sets; neither takes a phase. A looping state's glow carries on as the mesh steers between directional variants that share it. A one-shot's starts over with its clip.
 - **Order.** Each frame, animation entry stamps resolve, then every glow resolves and passes the limiter (`rendering_pipeline.md` §7.8), then the light bridge packs. A light that follows its body therefore shows the strength the body draws on the same frame.
@@ -298,13 +298,15 @@ Entities collide against static world geometry. At level load, PRL static geomet
 
 ### Blocking Volumes
 
-*(Decided, not yet built.)* A `blocking_volume` is an invisible static wall. It keeps bodies out of a place and is unknown to everything else.
+A `blocking_volume` is an invisible static wall. It keeps bodies out of a place and is unknown to everything else.
 
-- **Who.** It stops players and NPCs, or only the kind its `blocks` key names. Every query made for a body says whose body it is, so a new movement query cannot leave a silent hole. A query for no body never meets a volume: shots, splash, strikes, sight, light, sound and foot probes.
-- **As a wall.** Moving, resizing, arriving and being pushed all obey it, and its inside counts as solid. A body can stand on its top. It never offers a ledge to vault onto, since vaults start on their own in the air.
+- **Who.** It stops players and NPCs, or only the kind its `blocks` key names. Every query made for a body says whose body it is, so a new movement query cannot leave a silent hole. A query for no body never meets a volume: shots, splash, strikes, sight and foot probes. Light and sound never see one either.
+- **As a wall.** The loader rebuilds each volume's faces into a collision mesh, one per kind of body stopped, so a cast answers as it does for a drawn wall of that shape. Moving, resizing, arriving and being pushed all obey it, and its inside counts as solid. A body can stand on its top. It never offers a ledge to vault onto, since vaults start on their own in the air.
 - **Downed and dead** (owner, 2026-12-23). It holds a downed body, which can get up again and would be stuck inside. A dead one passes once its death settles (§7c, Settling), and gibs will too. A mod that raises a corpse inside a volume leaves it stuck.
-- **Item drops** land on the player's side of anything that stops players, drawn walls and closed doors included, or stay in hand.
-- **Mover riders.** Carry is not swept, so a mover takes its rider through, as through a drawn wall. The build warns when a mover's path crosses a volume (owner, 2026-12-23).
+- **Item drops** land on the player's side of anything that stops players, drawn walls and closed doors included, or stay in hand. A ledge the player can step over is no barrier. An item never rests on a volume's top.
+- **Held enemies** drop seated at their own rest height, clear of drawn walls and of volumes that stop NPCs, or stay in hand.
+- **Mover riders.** Every mover treats a volume as a drawn wall. One that yields holds, reverses or displaces when its rider meets it; a `crush` mover carries its rider through.
+- **Mistakes warn, never fail** (owner, 2026-12-23 and 2026-12-24). The build warns of a player spawn or teleport arrival inside a volume that stops players, and of a mover whose path crosses any volume. The engine warns when it places an enemy inside one that stops NPCs. No warning covers a `level_seam` arrival or a seamless teleporter.
 - **Not world geometry.** It seals nothing, shapes no cell or portal, and plays no part in lighting or drawing.
 
 Stairs are not a use for it: the engine smooths steps itself before it asks modders to lay invisible ramps (owner, 2026-12-23).
@@ -560,6 +562,15 @@ Particles are anonymous presentation in a pool outside the registry. A particle 
 **Capacity.** A per-emitter cap of 4,096 and a global live budget of 65,536, shared by emitter and impact particles. Past either, new spawns drop with a rate-limited warning; live particles are never evicted. Gameplay registry capacity is independent. Steady-state spawning, stepping and expiry perform no per-particle heap allocation; level clear retains reusable capacities.
 
 **Render collect.** Each rendered frame the collector culls each particle by its own position against the visible cells, buckets by its resolved sprite collection, and hands packed instances to the billboard pass. A conservative frustum pretest may skip a particle only when its whole rotated quad is outside; an offscreen centre alone never proves rejection. Gameplay projectiles remain individually addressed registry entities and share only the billboard collection path.
+
+**Named effects (decided, not yet built).** A mod names an effect once, as a list of layers, and every source throws it: map emitters, trails, statuses, hits, impact policies and reactions. It replaces the emitter's own parameters, the trail's, the status emitter and the built-in impact burst. The rules above hold except where these differ:
+
+- **Spin is drawn at spawn**, so no particle value is live. A running emitter changes only by a scale over its rates.
+- **Draws belong to the throw.** They repeat on every run and at every frame rate. A particle's age counts from the moment it was thrown, not from the frame that first draws it.
+- **A throw outlives its source.** It keeps its point, direction and layers until it ends or the level unloads. An emitter throws nothing once it is gone, and its time stops while it is hidden, a status's included.
+- **Collision is optional.** A layer's particles die, stick or bounce, or pass through. Paths are traced in stages against the world and the movers, under a cast limit per rendered frame that a player option sets (`player_options.md` §4). Past it the least noticeable particles pass through walls; none is removed. Nothing sticks to a mover.
+- **The budget splits by blend** (`rendering_pipeline.md` §7.4). At the cutout share, the longest-settled piece leaves for each new one. No other live particle is evicted.
+- **What was hit picks the throw.** A body uses its descriptor's effect, a world face or mover its declared surface's (`resource_management.md` §3), each with rows by damage type, over a mod default. A weapon may add its own effect or replace the target's.
 
 ---
 

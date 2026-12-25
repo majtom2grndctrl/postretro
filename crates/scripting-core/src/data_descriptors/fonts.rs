@@ -125,7 +125,17 @@ pub(crate) fn font_weight_tokens_from_lua(
     theme: &Table,
 ) -> Result<HashMap<String, FontWeight>, DescriptorError> {
     let raw: LuaValue = theme.get("fontWeights").map_err(lua_err)?;
-    Ok(font_weight_tokens(font_value_from_lua(raw, 1)?))
+    let LuaValue::Table(weights) = raw else {
+        return Ok(font_weight_tokens(font_value_from_lua(raw, 0)?));
+    };
+    let mut tokens = Vec::new();
+    for pair in weights.pairs::<LuaValue, LuaValue>() {
+        let (key, value) = pair.map_err(lua_err)?;
+        if let Some(token) = theme_token_name_from_lua(key, "fontWeights") {
+            tokens.push((token, font_value_from_lua(value, 0)?));
+        }
+    }
+    Ok(font_weight_tokens(FontValue::Map(tokens)))
 }
 
 fn font_weight_tokens(value: FontValue) -> HashMap<String, FontWeight> {

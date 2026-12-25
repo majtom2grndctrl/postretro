@@ -99,6 +99,7 @@ pub fn text_widget_from_lua(table: &Table) -> Result<TextWidget, DescriptorError
         visible_when: predicate_opt_from_lua(table, "visibleWhen")?,
         role: role_opt_from_lua(table)?,
         mask: get_optional_bool_lua(table, "mask")?.unwrap_or(false),
+        text_shadow: text_shadow_from_lua(table)?,
     })
 }
 
@@ -236,6 +237,7 @@ pub fn glyph_widget_from_lua(table: &Table) -> Result<GlyphWidget, DescriptorErr
         command: get_required_string_lua(table, "command")?,
         id: get_optional_string_lua(table, "id")?,
         visible_when: predicate_opt_from_lua(table, "visibleWhen")?,
+        text_shadow: text_shadow_from_lua(table)?,
     })
 }
 
@@ -267,6 +269,7 @@ pub fn button_widget_from_lua(table: &Table) -> Result<ButtonWidget, DescriptorE
         visible_when: predicate_opt_from_lua(table, "visibleWhen")?,
         role: role_opt_from_lua(table)?,
         value_text: value_text_from_lua(table)?,
+        text_shadow: text_shadow_from_lua(table)?,
     })
 }
 
@@ -319,6 +322,7 @@ pub fn slider_widget_from_lua(table: &Table) -> Result<SliderWidget, DescriptorE
         disabled: get_optional_bool_lua(table, "disabled")?.unwrap_or(false),
         visible_when: predicate_opt_from_lua(table, "visibleWhen")?,
         role: role_opt_from_lua(table)?,
+        text_shadow: text_shadow_from_lua(table)?,
     })
 }
 

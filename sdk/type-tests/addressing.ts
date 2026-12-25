@@ -3,6 +3,7 @@
 import * as Postretro from "postretro";
 import {
   type GroupCommand,
+  type MapGroupHandle,
   type SequenceStep,
   type SubjectTokenCommand,
   type TriggerEventParams,
@@ -10,6 +11,7 @@ import {
   defineTriggerEvent,
   getGravity,
   getMapEntities,
+  getMapGroups,
   npcs,
   players,
   setGravity,
@@ -62,6 +64,19 @@ closets[0].pulse({ min: 0, max: 1, periodMs: 1 });
 signs[0].pulseSaturation({ min: 0, max: 1, periodMs: 1 });
 // @ts-expect-error An emissive step's brightness is a number.
 const badBrightness: Postretro.SetEmissiveBrightnessStep = { id: signs[0].id, primitive: "setEmissiveBrightness", args: { brightness: "0" } };
+
+// Map groups: each answers `getMapEntities` for what stands inside it.
+const dartTraps: MapGroupHandle[] = getMapGroups("dart_trap");
+const trapSteps: SequenceStep[] = dartTraps.flatMap((trap) => [
+  ...trap.getMapEntities("trap", { tag: "launcher" }).flatMap((launcher) => launcher.fire()),
+  ...trap.getMapEntities("light").flatMap((lamp) => lamp.fade({ from: 0, to: 1, periodMs: 800 })),
+]);
+// @ts-expect-error A map group is found by name.
+getMapGroups();
+// @ts-expect-error A map group has no tags of its own.
+dartTraps[0].tags;
+// @ts-expect-error A map group's members are map kinds only.
+dartTraps[0].getMapEntities("npc");
 
 // Groups: one descriptor per verb, legal as a body and directly as a step.
 const closet = npcs({ tag: "closet" });

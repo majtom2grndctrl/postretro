@@ -80,6 +80,7 @@ fn every_weight_source() -> Vec<Widget> {
         disabled: false,
         visible_when: None,
         role: None,
+        text_shadow: None,
     });
     vec![
         styled("plain", None, None, None),

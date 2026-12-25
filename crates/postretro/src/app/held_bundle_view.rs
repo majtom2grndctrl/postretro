@@ -8,9 +8,9 @@ use postretro_visibility::{PortalWalkScratch, VisibleCells};
 
 use super::world_less_frame::HeldLevelView;
 use crate::App;
-use crate::frame_loop::planar::prepare_mirror;
 use crate::level_load::BundleLevel;
 use crate::render_preparation::{PlanarRenderPreparation, VisibleRenderPreparation};
+use crate::scene_presentation::{prepare_mirror, seal_blocked_portals};
 use crate::startup::environment_install::{FluidTableSource, resolve_environment_volumes};
 
 /// What a bundle's held view keeps across the frames that walk it, all its
@@ -72,7 +72,7 @@ impl App {
         self.refresh_bundle_water(bundle, held);
         let blocked_portals = held.blocked_portals.get_or_insert_with(|| {
             let mut blocked = Vec::new();
-            crate::seal_blocked_portals(
+            seal_blocked_portals(
                 &mut blocked,
                 Some(bundle.world),
                 bundle.collision.spawn_state.components(),
@@ -142,7 +142,7 @@ impl App {
             return;
         };
         if self.installed_reflecting_volumes(world) == water.reflecting {
-            self.planar_render.adopt(held.planar);
+            self.presentation.planar_render.adopt(held.planar);
         }
     }
 }

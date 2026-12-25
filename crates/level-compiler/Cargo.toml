@@ -23,8 +23,8 @@ postretro-telemetry.workspace = true
 env_filter = "2"
 thiserror.workspace = true
 rayon.workspace = true
-bvh = { version = "0.12", default-features = false, features = ["std"] }
-nalgebra = { version = "0.34", default-features = false, features = ["std"] }
+bvh = { version = "0.13", default-features = false, features = ["std"] }
+nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 png.workspace = true
 image.workspace = true
 blake3 = "1"

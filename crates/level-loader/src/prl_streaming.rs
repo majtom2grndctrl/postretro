@@ -41,6 +41,8 @@ pub(crate) enum ModeSource {
     /// the lightmap's from the environment. Lets one process load a level
     /// streamed and all-resident and compare them.
     ProbeMode(crate::ReflectionProbeStreamingMode),
+    /// Every mode named by the caller; the environment is not read.
+    Named(StreamingModes),
     /// Test-only injection that keeps the production ordering without
     /// process-global environment mutation, so tests stay parallel-safe.
     #[cfg(test)]
@@ -48,6 +50,15 @@ pub(crate) enum ModeSource {
         sh: ShStreamingMode,
         lightmap: LightmapStreamingMode,
     },
+}
+
+/// How each streamed resource of one load streams, named by a caller whose
+/// run must not depend on the environment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StreamingModes {
+    pub sh: ShStreamingMode,
+    pub lightmap: LightmapStreamingMode,
+    pub probes: crate::ReflectionProbeStreamingMode,
 }
 
 /// The container one load decodes, with the modes it runs under.
@@ -88,6 +99,21 @@ pub fn load_prl_with_reflection_probe_streaming(
     load_prl_with_modes(
         path,
         ModeSource::ProbeMode(probes),
+        MAX_DELTA_SECTION_BINDING_BYTES,
+        MAX_ANIMATED_BILLBOARD_DIRECT_SCATTER_SECTION_BYTES,
+        &Arc::new(LoadProgress::new()),
+    )
+}
+
+/// [`load_prl`] under `modes`, reading no streaming variable. The level's own
+/// residency rules still decide what can stream.
+pub fn load_prl_with_streaming_modes(
+    path: &str,
+    modes: StreamingModes,
+) -> Result<LevelWorld, PrlLoadError> {
+    load_prl_with_modes(
+        path,
+        ModeSource::Named(modes),
         MAX_DELTA_SECTION_BINDING_BYTES,
         MAX_ANIMATED_BILLBOARD_DIRECT_SCATTER_SECTION_BYTES,
         &Arc::new(LoadProgress::new()),
@@ -246,6 +272,7 @@ fn open_load(
             has_id50.then(requested_streaming_mode),
             lightmap_mode_for_table(&metadata, requested_lightmap_streaming_mode),
         ),
+        ModeSource::Named(modes) => (has_id50.then_some(Ok(modes.sh)), Ok(modes.lightmap)),
         #[cfg(test)]
         ModeSource::Injected { sh, lightmap } => (has_id50.then_some(Ok(sh)), Ok(lightmap)),
     };
@@ -322,6 +349,7 @@ fn open_load(
     };
     let probe_mode = match modes {
         ModeSource::ProbeMode(mode) => Some(mode),
+        ModeSource::Named(modes) => Some(modes.probes),
         _ => None,
     };
     Ok(OpenedLoad {

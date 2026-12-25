@@ -522,7 +522,9 @@ use postretro_foundation::{
     BoolOrIr, CrouchParams, DashParams, ForgivenessParams, NumberOrIr, SlideParams,
 };
 
-fn with_crouch_slide_dash(mut desc: PlayerMovementDescriptor) -> PlayerMovementDescriptor {
+pub(super) fn with_crouch_slide_dash(
+    mut desc: PlayerMovementDescriptor,
+) -> PlayerMovementDescriptor {
     desc.crouch = Some(CrouchParams {
         half_height: 0.4,
         eye_height: 0.2,
@@ -814,6 +816,7 @@ fn a_ground_only_from_forbids_air_entry() {
 
 // --- Committed motion, exit, blocked path and movers ------------------------
 
+use crate::collision::MovingBody;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider, MoverPose, MoverPoseSource};
 use glam::Quat;
 use postretro_entities::Transform;
@@ -1000,7 +1003,7 @@ fn a_blocked_path_aborts_to_airborne_normal() {
     let (mut component, mut position) = airborne_at_riser(&desc, 0.5, 0.05, 7.0);
     position = step_combined(
         &mut component,
-        &CombinedCollisionWorld::new(&world, &movers, &poses),
+        &CombinedCollisionWorld::new(&world, &movers, &poses, MovingBody::Player),
         &forward(),
         position,
     )
@@ -1012,7 +1015,7 @@ fn a_blocked_path_aborts_to_airborne_normal() {
     poses.place(MOVER + 1, Vec3::new(RISER_X, head + 0.05, 0.0), Vec3::ZERO);
     let mut aborted = false;
     for _ in 0..10 {
-        let collision = CombinedCollisionWorld::new(&world, &movers, &poses);
+        let collision = CombinedCollisionWorld::new(&world, &movers, &poses, MovingBody::Player);
         position = step_combined(&mut component, &collision, &forward(), position).0;
         if !is_vaulting(&component) {
             aborted = true;
@@ -1025,7 +1028,7 @@ fn a_blocked_path_aborts_to_airborne_normal() {
         !component.is_grounded(),
         "the abort leaves the pawn airborne"
     );
-    let collision = CombinedCollisionWorld::new(&world, &movers, &poses);
+    let collision = CombinedCollisionWorld::new(&world, &movers, &poses, MovingBody::Player);
     let next = step_combined(&mut component, &collision, &away(), position).0;
     assert!(next.x < position.x, "the pawn moves freely the next tick");
 }
@@ -1052,7 +1055,8 @@ fn a_vault_onto_a_mover_lands_on_it_still_or_rising_and_aborts_if_it_despawns() 
                 Vec3::new(RISER_X, mover_y, 0.0),
                 Vec3::Y * rise_speed,
             );
-            let collision = CombinedCollisionWorld::new(&world, &movers, &poses);
+            let collision =
+                CombinedCollisionWorld::new(&world, &movers, &poses, MovingBody::Player);
             let (next, events) = step_combined(&mut component, &collision, &forward(), position);
             edges.extend(events.state_edges);
             position = next;
@@ -1087,7 +1091,7 @@ fn a_vault_onto_a_mover_lands_on_it_still_or_rising_and_aborts_if_it_despawns() 
     let (mut component, position) = airborne_at_riser(&desc, 0.5, 0.05, 7.0);
     let position = step_combined(
         &mut component,
-        &CombinedCollisionWorld::new(&world, &movers, &poses),
+        &CombinedCollisionWorld::new(&world, &movers, &poses, MovingBody::Player),
         &forward(),
         position,
     )
@@ -1100,7 +1104,7 @@ fn a_vault_onto_a_mover_lands_on_it_still_or_rising_and_aborts_if_it_despawns() 
     let gone = Poses::default();
     step_combined(
         &mut component,
-        &CombinedCollisionWorld::new(&world, &[], &gone),
+        &CombinedCollisionWorld::new(&world, &[], &gone, MovingBody::Player),
         &forward(),
         position,
     );
@@ -1482,8 +1486,8 @@ fn an_early_end_to_a_swim_mantle_lets_the_pawn_swim_again() {
     let mut poses = Poses::default();
     poses.place(MOVER, Vec3::new(RISER_X, POOL_FLOOR_Y, 0.0), Vec3::ZERO);
     let gone = Poses::default();
-    let present = CombinedCollisionWorld::new(&floor, &deck, &poses);
-    let despawned = CombinedCollisionWorld::new(&floor, &[], &gone);
+    let present = CombinedCollisionWorld::new(&floor, &deck, &poses, MovingBody::Player);
+    let despawned = CombinedCollisionWorld::new(&floor, &[], &gone, MovingBody::Player);
 
     for case in ["knockback", "mover despawn", "death", "tuning drop"] {
         let (mut component, position) = swimmer_at_wall(&desc, 0.05);
@@ -1709,7 +1713,8 @@ fn a_vault_onto_a_fast_mover_lands_on_it() {
             origin += velocity * DT;
             let mut poses = Poses::default();
             poses.place(MOVER, origin, velocity);
-            let collision = CombinedCollisionWorld::new(&world, &movers, &poses);
+            let collision =
+                CombinedCollisionWorld::new(&world, &movers, &poses, MovingBody::Player);
             let (next, events) = step_combined(&mut component, &collision, &forward(), position);
             edges.extend(events.state_edges.iter().map(|edge| (edge.from, edge.to)));
             position = next;
@@ -1765,7 +1770,7 @@ fn a_ledge_on_a_tilted_mover_is_refused_and_a_yawed_one_vaults() {
     ] {
         let mut poses = Poses::default();
         poses.place_turned(MOVER, Vec3::new(RISER_X, 0.0, 0.0), rotation, Vec3::ZERO);
-        let collision = CombinedCollisionWorld::new(&world, &movers, &poses);
+        let collision = CombinedCollisionWorld::new(&world, &movers, &poses, MovingBody::Player);
         let (mut component, mut position) = airborne_at_riser(&desc, 0.5, 0.05, 7.0);
         position = step_combined(&mut component, &collision, &forward(), position).0;
         assert_eq!(is_vaulting(&component), vaults, "{label}");
@@ -1904,7 +1909,8 @@ fn a_vault_aborted_on_a_moving_mover_keeps_the_mover_velocity() {
             origin += velocity * DT;
             let mut poses = Poses::default();
             poses.place(MOVER, origin, velocity);
-            let collision = CombinedCollisionWorld::new(&world, &movers, &poses);
+            let collision =
+                CombinedCollisionWorld::new(&world, &movers, &poses, MovingBody::Player);
             if tick == 3 {
                 assert!(is_vaulting(&component), "mover at {velocity}");
                 assert!(component.add_knockback(shove));

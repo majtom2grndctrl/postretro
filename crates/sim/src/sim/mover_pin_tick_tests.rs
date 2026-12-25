@@ -19,7 +19,7 @@ use postretro_scripting_core::reaction_dispatch::ProgressTracker;
 use super::tests::{sim_command, trigger_movement};
 use super::{PostMovementCommand, simulate_tick};
 use crate::collision::moving::MoverCollider;
-use crate::collision::{CollisionCapsule, CollisionWorld, SKIN_DISTANCE};
+use crate::collision::{CollisionCapsule, CollisionWorld, MovingBody, SKIN_DISTANCE};
 use crate::kinematic_mover::{MoverTickStateTable, apply_mover_command};
 use crate::scripting_systems::hit_zones::HitZoneStore;
 
@@ -271,7 +271,8 @@ impl Rig {
             .unwrap()
             .position;
         self.world
-            .overlaps_static(position, CollisionCapsule::new(0.4, 0.8))
+            .walls(MovingBody::Player)
+            .overlaps(position, CollisionCapsule::new(0.4, 0.8))
     }
 
     /// Ride the lift until it holds for its rider under the ceiling.

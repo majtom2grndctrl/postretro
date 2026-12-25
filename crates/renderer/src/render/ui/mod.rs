@@ -78,6 +78,10 @@ mod text_prepare_gate_test;
 #[cfg(test)]
 mod text_test_fixtures;
 
+/// Large text on whole pixels: what it stores and where its letters land.
+#[cfg(test)]
+mod snapped_text_test;
+
 /// Words layout and drawing share, and when they are forgotten.
 #[cfg(test)]
 mod text_run_cache_test;

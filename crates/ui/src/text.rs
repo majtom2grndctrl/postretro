@@ -36,6 +36,18 @@ pub const UI_MONO_FONT_FAMILY: &str = "JetBrains Mono";
 /// cosmic-text shapes against a `Metrics { font_size, line_height }`.
 pub const LINE_HEIGHT_FACTOR: f32 = 1.25;
 
+/// Device-pixel font size from which text is snapped: its letters sit whole
+/// pixels apart. The letter atlas then stores each of them once instead of once
+/// per quarter pixel it lands on. Large letters cost the most to store and show
+/// uneven spacing the least.
+const SNAPPED_TEXT_MIN_SIZE: f32 = 32.0;
+
+/// Whether text `device_font_size` device pixels high is snapped. The only
+/// place that decides it.
+pub fn text_is_snapped(device_font_size: f32) -> bool {
+    device_font_size >= SNAPPED_TEXT_MIN_SIZE
+}
+
 /// What a run of text asks to be drawn in: a theme-resolved family, weight and
 /// style. Layout and drawing hand the same request to [`FontSystem::attrs`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

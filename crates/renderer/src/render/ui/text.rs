@@ -15,7 +15,7 @@ pub(super) use self::shape::text_bounds;
 use super::text_shadow::{SpanShadows, Stage, TextShadows};
 use crate::render::uploads::UploadQueue;
 use crate::render::{GpuBuffer, GpuDevice};
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, test))]
 use std::collections::HashSet;
 
 use glyphon::{
@@ -598,6 +598,20 @@ impl UiTextRenderer {
         let mut renderer = TextRenderer::new(atlas, device, Default::default(), depth);
         letter_atlas::fill(device, queue, atlas, &mut renderer, &self.viewport, size)
             .expect("the placeholder fits");
+    }
+
+    /// The letter images the last encode drew from, by the keys glyphon stores
+    /// them under: the same layout runs through the same `physical` call.
+    pub(super) fn stored_letters_for_test(&self) -> HashSet<glyphon::CacheKey> {
+        let drawn = self.slots.iter().flatten().filter(|slot| slot.drawn);
+        drawn
+            .flat_map(|slot| slot.key.texts().iter().zip(&slot.buffers))
+            .flat_map(|(text, buffer)| {
+                let origin = (text.position[0], text.position[1]);
+                let glyphs = buffer.layout_runs().flat_map(|run| run.glyphs);
+                glyphs.map(move |glyph| glyph.physical(origin, 1.0).cache_key)
+            })
+            .collect()
     }
 
     /// Whether slot `(layer, span)` draws its letters and shadows.

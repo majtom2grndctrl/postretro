@@ -2,10 +2,11 @@
 // each text draws in.
 // See: context/lib/ui.md §5
 
+use glyphon::cosmic_text::Hinting;
 use glyphon::{Buffer as TextBuffer, Metrics, Shaping, TextBounds};
 
 use postretro_ui::UiText;
-use postretro_ui::text::{FontSystem, LINE_HEIGHT_FACTOR};
+use postretro_ui::text::{FontSystem, LINE_HEIGHT_FACTOR, text_is_snapped};
 
 use super::{SpanState, TextSpan, UiTextRenderer, slot_state};
 use crate::render::GpuDevice;
@@ -90,6 +91,10 @@ pub(in crate::render::ui) fn shape_span(
 fn shape_text(font_system: &mut FontSystem, t: &UiText, viewport: [u32; 2]) -> TextBuffer {
     let metrics = Metrics::new(t.font_size, t.font_size * LINE_HEIGHT_FACTOR);
     let mut buffer = TextBuffer::new(font_system.cosmic_mut(), metrics);
+    if text_is_snapped(t.font_size) {
+        // Rounds each letter's advance to a whole pixel.
+        buffer.set_hinting(Hinting::Enabled);
+    }
     // Bound the layout box to the UI layer (surface extent): glyphon needs a finite
     // layout size to resolve the run (an unbounded box has nothing to lay
     // glyphs against).

@@ -1,0 +1,10 @@
+[package]
+name = "postretro-test-built-binary"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Finds the workspace binary a full test build makes, for Postretro tests"
+license.workspace = true
+
+[dependencies]
+serde_json.workspace = true

@@ -2523,7 +2523,7 @@ weapon: {
 
 `splash` is a peer of `projectile`, not projectile travel tuning. The current
 engine applies it only when a projectile contacts world geometry (level
-geometry, or a mover such as a door where it stands) or a damageable entity. A hitscan descriptor containing `splash` is rejected at
+geometry that stops shots, or a mover such as a door where it stands) or a damageable entity. A hitscan descriptor containing `splash` is rejected at
 load; omit the block to keep ordinary no-splash hitscan behavior.
 
 The projectile contact point is the blast center. Every live damageable volume
@@ -2532,7 +2532,9 @@ intersecting `radius` is considered once. Damage uses the weapon's effective
 `damage * minFraction` at the radius edge, measured to the nearest point on each
 target's damageable volume. World geometry blocks the blast, movers included
 where they stand; other entities do not. A rocket a door closes on detonates
-at once, and its blast reaches only the side it came from.
+at once, and its blast reaches only the side it came from. A projectile and its
+blast pass a fence and stop at glass, unless the texture's `shots` rule says
+otherwise (see [Fences, Grates and Glass](level_design.md#fences-grates-and-glass)).
 
 | Splash field | Type | Default | Validation and behavior |
 |--------------|------|---------|-------------------------|
@@ -2649,7 +2651,7 @@ splash: {
 
 The same keys work in Luau tables. Push points outward from the impact center,
 with the same upward blend. It uses the blast's radius, target-volume distance,
-and the same occlusion as splash damage: level geometry and movers block it. Its own `minFraction` sets the linear speed falloff
+and the same occlusion as splash damage: movers and level geometry that stops shots block it. Its own `minFraction` sets the linear speed falloff
 at the blast edge, independently of damage falloff; it defaults to `0` and must
 be finite in `0..=1`. `selfScale` multiplies only the owner's received impulse,
 defaults to `1`, and must be finite in `0..=10`. Set it to `0` to disable self push
@@ -3728,7 +3730,7 @@ an action or no action. A nested offense graph has its own active activity path.
 | `"patrol"` | Steer through the graph-wide anchor-relative route, advancing its persistent cursor in `"loop"` or `"pingPong"` order. |
 | `"hold"` | Stand still by **clearing** the navigation destination. |
 | `"freeze"` | Touch neither destination nor steering — the agent keeps whatever it had. Terminal presentation. |
-| `"strafe"` | Circle the target at combat-slot distance in one direction as a continuous orbit, aiming one 45° ring step ahead of the enemy's current bearing and re-aiming every tick. It turns back when the next slot is blocked, taken or out of sight. Takes no parameters. |
+| `"strafe"` | Circle the target at combat-slot distance in one direction as a continuous orbit, aiming one 45° ring step ahead of the enemy's current bearing and re-aiming every tick. It turns back when the next slot is blocked, taken, out of sight or behind glass. Takes no parameters. |
 | `"reposition"` | Move to a combat slot at least one slot spacing (the gap between neighboring slots) from the one held on entry, then hold. It never backs straight off, and holds when no slot qualifies. |
 | `"leap"` | On entry, pick a landing spot the attack's `standoffDistance` short of where the target stands, then travel there to land at the activity's clip moment, and stand. Only on an activity whose own `action` names an attack with `at`; see [Combos and leaps](#combos-and-leaps). |
 
@@ -3871,8 +3873,8 @@ is `action = { attack = jab, at = "hit" }`, and the exit
 reads `brain.animationDone`.
 
 - **One chance per entry.** The attack fires on the tick the activity's clip
-  reaches the event. Every usual gate applies on that tick: range, sight,
-  facing, cooldown and the attack turn. A gate that fails is a miss, and nothing
+  reaches the event. Every usual gate applies on that tick: range, sight, a
+  shot not held (see `attacksHeldInActivity`), facing, cooldown and the attack turn. A gate that fails is a miss, and nothing
   fires later in that entry. Leaving before the moment fires nothing. A stance release's `repeat` gives one chance per pass.
 - **The clip is the animation the activity plays.** Activities that share an
   animation state share its clip, so a second activity entered partway through
@@ -3942,7 +3944,7 @@ exception is `brain.targetDistance`, which keeps its `1e9` sentinel.
 | `brain` property | `read` name | Type | Meaning |
 |------------------|-------------|------|---------|
 | `brain.hasTarget` | `@brain.hasTarget` | `boolean` | Whether the enemy has a selected target this tick. |
-| `brain.targetVisible` | `@brain.targetVisible` | `boolean` | Engine's shared, debounced line-of-sight verdict for the selected target. Level geometry and movers block it where they stand, so a closed door hides the target. `false` with no target; independent of range, cooldown, and facing. It is the eye's verdict, which perception and the engine fire gate share; the fire gate also tests the gun's near path, so it can read `true` while every shot is held (see `attacksHeldInActivity`). |
+| `brain.targetVisible` | `@brain.targetVisible` | `boolean` | Engine's shared, debounced line-of-sight verdict for the selected target. Movers block it where they stand, so a closed door hides the target. Level geometry blocks it unless its texture passes sight, as [fences and glass](level_design.md#fences-grates-and-glass) do by default. `false` with no target; independent of range, cooldown, and facing. It is the eye's verdict, which perception and the engine fire gate share; the fire gate also tests the gun's near path and whether the sightline passes shots, so it can read `true` through glass while every attack is held (see `attacksHeldInActivity`). |
 | `brain.targetDistance` | `@brain.targetDistance` | `number` | Distance to the selected target in metres — or the `1e9` no-target sentinel. **Read the trap below before using it.** |
 | `brain.timeInActivityMs` | `@brain.timeInActivityMs` | `number` | Milliseconds since the activity whose transition rows are being evaluated was entered. Scope-relative in nested graphs; resets on entry. A stance's pose counts as one activity, so it keeps running from rest to hold and back. |
 | `brain.attackCooldownMs` | `@brain.attackCooldownMs` | `number` | Milliseconds left on the active named attack cooldown; `0` when no action is active or the entry has elapsed. |
@@ -3957,7 +3959,7 @@ exception is `brain.targetDistance`, which keeps its `1e9` sentinel.
 | `brain.targetHostile` | `@brain.targetHostile` | `boolean` | Whether the selected target is hostile; `false` with no target. Use this durable authored fact to stand down a retained target that turns friendly. |
 | `brain.targetReachable` | `@brain.targetReachable` | `boolean` | Cached verdict from the gated, ground-aware route query (`nav::find_path_from`) for the selected target; `false` with no target or on maps without a navmesh. It reports the pathfinder's current ability, not ground-truth reachability: freestanding-wall wraparounds have a known false-negative limitation. It reads door state: `false` while a door docked at a waypoint cuts the only route, `true` again once the door leaves. See [Doors and `targetReachable`](#doors-and-targetreachable). |
 | `brain.attacksFiredInActivity` | `@brain.attacksFiredInActivity` | `number` | Successful action fires since the activity whose rows are being evaluated was entered. Scope-relative. A fire becomes visible to guards on the next tick. |
-| `brain.attacksHeldInActivity` | `@brain.attacksHeldInActivity` | `number` | Shots the gun's near-path test held since the activity whose rows are being evaluated was entered: a clip moment that whiffed on a blocked near path, a burst shot skipped on one, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). Scope-relative; visible to guards on the next tick. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance count nothing. Host-only. |
+| `brain.attacksHeldInActivity` | `@brain.attacksHeldInActivity` | `number` | Attacks held since the activity whose rows are being evaluated was entered, for either of two reasons: something blocks the gun's near path, or, at any distance and for a contact strike too, the sightline crosses a surface that passes sight and stops shots, such as glass. It counts a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a landed contact strike ends that attack's hold. Scope-relative; visible to guards on the next tick. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only. |
 | `brain.timeSinceDamageMs` | `@brain.timeSinceDamageMs` | `number` | Milliseconds since this enemy last took damage. A never-hit brain reads the `1e9` no-memory sentinel; a landed hit resets it to `0`, then later AI ticks age it back to that sentinel. |
 | `brain.timeSinceTargetVisible` | `@brain.timeSinceTargetVisible` | `number` | Milliseconds since the selected target was last visible. A never-seen brain reads the `1e9` no-memory sentinel; a visible target resets it to `0`, then later AI ticks age it back to that sentinel. |
 | `brain.distanceToLastKnown` | `@brain.distanceToLastKnown` | `number` | XZ distance in metres to the remembered last-known target position, or the `1e9` no-memory sentinel. A bare `gt`/`ge` is true with no memory, so pair an investigate-distance guard with recent sight, or with both recent damage and `damageSourceKnown`. |
@@ -4403,6 +4405,8 @@ release whiffs, firing nothing that entry, when at its moment:
   closed the gap by its moment. A tell that follows a new target checks no
   range, so it can carry on against a far one and whiff;
 - **the target is out of sight,** or the enemy is not facing it;
+- **the attack is held:** cover stands at the gun, or glass stands between the
+  enemy and a target it sees (see `brain.attacksHeldInActivity`);
 - **a moving release changed direction before its moment.** A moving enemy
   plays its directional state (`run_left`, `run_backward`) and restarts its
   clip on each change. A moment the clip has not reached within one pass of
@@ -8596,6 +8600,9 @@ Text({ content: "NEW", fontWeight: 650 });
   cannot restyle a number written into a widget.
 - **`fontStyle`** — `"normal"` or `"italic"`. Absent means normal.
 
+Text that is not inside a filled container also draws a shadow. See
+*Text shadows* below.
+
 If the family has no file for the weight and style asked for, the engine draws
 the nearest one it has and logs a warning. *Registering trees, theme, and fonts*
 below says which.
@@ -8715,8 +8722,8 @@ export default defineMod({
 - **`theme`** — per-token overrides merged over the engine default: only the
   tokens you name change; everything else keeps its default. Unknown tokens
   referenced by a widget degrade visibly (unknown color → magenta, unknown font →
-  `primary`, unknown font weight → `regular`, unknown spacing → 0) with a
-  warning each time the tree is built, never a crash.
+  `primary`, unknown font weight → `regular`, unknown text shadow → `default`,
+  unknown spacing → 0) with a warning each time the tree is built, never a crash.
 - **`fonts`** — family name → its TTF/OTF files, with paths relative to the mod
   root. A theme `font` token then names the family. See *Font files* below.
 
@@ -8829,6 +8836,69 @@ Image({ asset: "hud/portrait", width: 64, height: 64, label: "Portrait" }); // e
 
 Give `width` alone or `height` alone and the other follows the image's aspect
 ratio; give both for an exact box. Sizes must be positive numbers.
+
+### Text shadows (`textShadow`)
+
+Text that is not inside a filled container draws with a dark outline and a soft
+shadow, so it stays readable over any scene. You write nothing to get this. It
+applies to `Text`, to `Button`, `Slider` and `Glyph` labels, and to text in
+presentation templates. A container counts as filled when it, or any container
+around it in the same tree, has a `fill`. Text inside one draws plain.
+
+`textShadow` changes the look for a whole theme or for one widget:
+
+```typescript
+const theme = defineTheme({
+  color: { panel: { default: [0.02, 0.03, 0.04, 0.92] } },
+  textShadow: {
+    default: { color: [0, 0, 0, 0.9], outline: 1, blur: 4, strength: 1.6 }, // the engine's values
+    hud: {
+      alert: { color: [0.2, 0, 0, 1], outline: 2, blur: 6, offset: [0, 2] }, // groups nest
+    },
+  },
+});
+const { color, textShadow } = getDesignTokens(theme);
+
+Text({ content: "OPEN SEATS 2" });                                  // not in a filled container: `default`
+VStack({ fill: color.panel.default }, [Text({ content: "AMMO" })]); // on a fill: none
+Text({ content: "LOW AMMO", textShadow: textShadow.hud.alert });    // a token, on a fill or not
+Text({ content: "NEW", textShadow: { color: [0, 0, 0, 1], outline: 1 } }); // outline only
+Text({ content: "watermark", textShadow: "none" });                 // no shadow
+```
+
+| Field | Range | When left out | What it does |
+|---|---|---|---|
+| `color` | `[r, g, b, a]` | required | Colors the outline and the blur. In a widget's own shadow it also takes a color token. |
+| `outline` | 0 to 8 | 0 | Width of the crisp edge around each letter. |
+| `blur` | 0 to 32 | 0 | How far the soft shadow spreads, as in CSS. At 0 its edge is hard. |
+| `offset` | −32 to 32 on each axis | `[0, 0]` | Moves the blur right and down. The outline stays put. |
+| `strength` | 0 to 4 | 1 | Darkens the blur. Thin letters blur to a faint shadow, so small text often wants more than 1. At 0 only the outline draws. |
+
+`outline`, `blur` and `offset` are in layout pixels and scale with the UI. The
+SDK refuses a value outside its range.
+
+- **Put long passages on a filled container.** A mission log or a page of story
+  reads better on a tinted `VStack` than as shadowed letters over the scene, and
+  the fill gives it a shape on screen.
+- **Keep wide blurs for short text.** The GPU draws every letter's shadow on
+  every frame, and a wide blur covers far more of the screen than its letter. At
+  4K on a GTX 1660 SUPER, 1,000 letters cost about 0.2 ms a frame in the default
+  style, and 3.3 ms at the widest outline and blur.
+- **Only a container's `fill` counts as a fill.** Text drawn over a `Panel`, an
+  `Image` or the tree's `background` keeps its shadow. So does text in a
+  container with a `border` and no `fill`, or a `fill` whose alpha is zero. Use
+  `"none"` where the art behind the text already makes it readable.
+- **Prefer tokens.** A theme cannot restyle a shadow written into a widget.
+- Two names are refused in a theme: a shadow called `none` at the top of
+  `textShadow`, and a shadow or group called `color` at any depth.
+- Each letter casts its own shadow. Where the outlines of two letters overlap, a
+  color with an alpha below 1 draws darker, which shows on wide outlines. Give
+  those an alpha of 1.
+- A shadow takes no room in the layout, and a scroll area cuts it at its edge.
+  When text fades, its shadow fades with it. A shadow cannot be bound to a value
+  or tweened.
+- On a `Glyph`, `textShadow` applies when the glyph draws as a text label, not
+  as art.
 
 ### Framed panels (`border`)
 

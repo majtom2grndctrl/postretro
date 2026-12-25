@@ -179,6 +179,7 @@ impl Fixture {
             TARGET,
             wgpu::LoadOp::Clear(wgpu::Color::WHITE),
             &composition,
+            Default::default(),
         );
         let frame =
             read_texture_rgba8_staged(ctx, &uploads, &target, TARGET[0], TARGET[1], encoder);

@@ -857,9 +857,14 @@ fn install_lua_prelude(lua: &Lua, mod_root: &Path) -> mlua::Result<()> {
         "__postretroUnwrapThemeToken",
         ui_theme.get::<LuaValue>("__unwrapThemeToken")?,
     )?;
+    globals.set(
+        "__postretroReadTextShadowProp",
+        ui_theme.get::<LuaValue>("__readTextShadowProp")?,
+    )?;
     let ui_widgets = eval_lua_table(lua, UI_WIDGETS_LUAU, "sdk/lib/ui/widgets.luau")?;
     let ui_layout = eval_lua_table(lua, UI_LAYOUT_LUAU, "sdk/lib/ui/layout.luau")?;
     globals.set("__postretroUnwrapThemeToken", LuaValue::Nil)?;
+    globals.set("__postretroReadTextShadowProp", LuaValue::Nil)?;
     let ui_tree = eval_lua_table(lua, UI_TREE_LUAU, "sdk/lib/ui/tree.luau")?;
     let ui_presentation =
         eval_lua_table(lua, UI_PRESENTATION_LUAU, "sdk/lib/ui/presentation.luau")?;

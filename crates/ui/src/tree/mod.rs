@@ -28,6 +28,8 @@ mod presentation_layout;
 mod scroll;
 /// Theme-token resolution, value-tween easing, and shared container styling.
 mod style;
+/// Which text draws a shadow, and in what style.
+mod text_shadow;
 /// The retained `UiTree` struct, the layout/draw gate, and the per-frame diff.
 mod ui_tree;
 /// The draw-list collection walk (`collect_node`/`collect_draw_data`), a second

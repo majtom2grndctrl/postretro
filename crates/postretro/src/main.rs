@@ -9831,7 +9831,7 @@ mod tests {
                 "scripts-build"
             };
             let dest = target_dir.join(name);
-            let source = ensure_scripts_build();
+            let source = postretro_test_built_binary::built_binary("scripts-build");
             if let (Ok(cs), Ok(cd)) = (source.canonicalize(), dest.canonicalize())
                 && cs == cd
             {
@@ -9855,44 +9855,6 @@ mod tests {
                 });
             true
         })
-    }
-
-    fn ensure_scripts_build() -> PathBuf {
-        fn scripts_build_binary() -> Option<PathBuf> {
-            let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-            let name = if cfg!(windows) {
-                "scripts-build.exe"
-            } else {
-                "scripts-build"
-            };
-            let mut dir: Option<&Path> = Some(manifest.as_path());
-            while let Some(d) = dir {
-                for profile in ["debug", "release"] {
-                    let candidate = d.join("target").join(profile).join(name);
-                    if candidate.is_file() {
-                        return Some(candidate);
-                    }
-                }
-                dir = d.parent();
-            }
-            None
-        }
-
-        if let Some(path) = scripts_build_binary() {
-            return path;
-        }
-        let status = std::process::Command::new(env!("CARGO"))
-            .args([
-                "build",
-                "-p",
-                "postretro-script-compiler",
-                "--bin",
-                "scripts-build",
-            ])
-            .status()
-            .expect("cargo build scripts-build");
-        assert!(status.success(), "failed to build scripts-build");
-        scripts_build_binary().expect("scripts-build should exist after build")
     }
 
     #[cfg(debug_assertions)]
@@ -10847,6 +10809,12 @@ mod tests {
             ("optionsWindowed", "options.windowMode", "windowed"),
             ("optionsBorderless", "options.windowMode", "borderless"),
             ("optionsExclusive", "options.windowMode", "exclusive"),
+            (
+                "optionsSurfaceDepthOff",
+                "options.surfaceDepthQuality",
+                "off",
+            ),
+            ("optionsSurfaceDepthOn", "options.surfaceDepthQuality", "on"),
             ("optionsReflectionOff", "options.reflectionQuality", "off"),
             ("optionsReflectionLow", "options.reflectionQuality", "low"),
             (

@@ -167,6 +167,7 @@ fn install_lit_quads(renderer: &mut Renderer, quads: &[WorldQuad], lights: &[Map
                 kinematic_geometry: None,
                 cells: &cells,
                 texture_materials: &[],
+                texture_surfaces: &[],
             },
             Default::default(),
         )

@@ -7,6 +7,7 @@ mod scanner;
 use scanner::{Function, Site, Source, compact, load_sources, scan};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 const INSTALL: &str = "render/renderer_resources.rs";
 const PUBLISH: &str = "render/renderer_resources/publish.rs";
@@ -19,6 +20,12 @@ const WORLD_INDEX_UPLOAD: &str = "let index_buffer = device.new_buffer_init(&wgp
 
 fn source_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
+}
+
+/// The renderer's production sources, scanned once per process.
+fn renderer_scan() -> &'static (Vec<Function>, Vec<Site>) {
+    static SCAN: OnceLock<(Vec<Function>, Vec<Site>)> = OnceLock::new();
+    SCAN.get_or_init(|| scan(&load_sources(&source_root())))
 }
 
 fn is_owner(site: &Site, path: &str, owner: &str, function: &str) -> bool {
@@ -34,9 +41,12 @@ fn is_renderer_instance_owner(site: &Site) -> bool {
 }
 
 fn rust_violations(sources: &[Source]) -> Vec<String> {
-    let (_, sites) = scan(sources);
+    site_violations(&scan(sources).1)
+}
+
+fn site_violations(sites: &[Site]) -> Vec<String> {
     let mut errors = Vec::new();
-    for site in &sites {
+    for site in sites {
         let name = site.name.as_str();
         let method_name = name.rsplit("::").next().unwrap();
         let allowed = match (site.kind, name) {
@@ -75,34 +85,65 @@ fn rust_violations(sources: &[Source]) -> Vec<String> {
                     "draw_indirect_subset",
                 )
             }
-            // Bucket subsets over the same indirect buffer: forward's two
-            // sweeps on a glossy level, the glossy overlay and the floor
-            // layer's march.
+            // Bucket subsets over the same indirect buffer: the depth
+            // pre-pass's sweeps with a cutout or a pane in view, forward's two
+            // on a glossy level and its one with a pane in view, the glossy
+            // overlay and the floor layer's march, cutouts apart. Each of the
+            // last three also draws the cutouts with relief through its own
+            // cutout copy, `filled…` (`render/cutout_fill.rs`).
             ("method", "draw_indirect_subset") => {
                 let whole = matches!(
                     site.index_binding.as_deref(),
-                    Some("self.level().index_buffer.slice(..)" | "index_buffer.slice(..)")
+                    Some(
+                        "self.level().index_buffer.slice(..)"
+                            | "level.index_buffer.slice(..)"
+                            | "index_buffer.slice(..)"
+                    )
+                );
+                let depth = is_owner(
+                    site,
+                    "render/renderer_shadow_passes.rs",
+                    "Renderer",
+                    "record_depth_and_sdf_passes",
+                ) && matches!(
+                    site.pipeline.as_deref(),
+                    Some("&full.depth_prepass_pipeline" | "&full.cutout_depth_pipeline")
                 );
                 let forward = site.path == "render/renderer_forward_frame.rs"
                     && matches!(
                         site.pipeline.as_deref(),
-                        Some("&forms.masked" | "&forms.written")
+                        Some(
+                            "&forms.masked"
+                                | "&forms.written"
+                                | "&self.full().pipeline"
+                                | "filled_masked"
+                                | "filled_written"
+                                | "filled"
+                        )
                     );
                 let overlay = is_owner(
                     site,
                     "render/glossy_overlay.rs",
                     "GlossyOverlayPass",
                     "record",
-                ) && site.pipeline.as_deref()
-                    == Some("self.pipelines.get(style,drawn,floor_layer)");
+                ) && matches!(
+                    site.pipeline.as_deref(),
+                    Some("self.pipelines.get(style,drawn,floor_layer)" | "filled")
+                );
                 let march = is_owner(
                     site,
                     "render/glossy_floor/march.rs",
                     "GlossyFloorPass",
                     "record_march",
-                ) && site.pipeline.as_deref()
-                    == Some("self.march.for_style(style,drawn)");
-                whole && (forward || overlay || march)
+                ) && matches!(
+                    site.pipeline.as_deref(),
+                    Some(
+                        "self.march.for_style(style,drawn)"
+                            | "self.march.cut_for_style(style)"
+                            | "filled"
+                    )
+                );
+                whole && (depth || forward || overlay || march)
             }
             ("method", "indirect_buffer") => {
                 is_owner(
@@ -402,20 +443,19 @@ fn require(body: &str, statements: &[&str]) {
 
 #[test]
 fn indirect_contract_production_consumers_keep_guarded_ownership() {
-    let sources = load_sources(&source_root());
-    let errors = rust_violations(&sources);
+    let (_, sites) = renderer_scan();
+    let errors = site_violations(sites);
     assert!(
         errors.is_empty(),
         "indirect contract drift:\n{}",
         errors.join("\n")
     );
-    let (_, sites) = scan(&sources);
     // Inventory is discovered; counts keep removing a checked seam from passing.
     for (kind, name, count) in [
         ("path", "INDIRECT", 1),
         ("call", "ComputeCullPipeline::new", 1),
         ("method", "draw_indirect", 2),
-        ("method", "draw_indirect_subset", 4),
+        ("method", "draw_indirect_subset", 13),
         ("call", "Instance::new", 2),
         ("call", "renderer_instance_flags_from_env", 2),
         ("literal", "WGPU_VALIDATION_INDIRECT_CALL", 1),
@@ -461,20 +501,29 @@ fn indirect_contract_compiled_pipeline_sources_ban_index_builtins() {
     // These are the runtime constants, including every concat! module. The
     // no-cube variant is compiled by the runtime transform and is checked too.
     let forward_no_cube = crate::render::strip_point_shadow_cube(crate::render::SHADER_SOURCE);
+    let [glass, glass_no_cube] =
+        [true, false].map(crate::render::sorted_stage::pipeline::glass_shader_source);
+    let cutout_depth = crate::render::cutout_depth::cutout_depth_shader_source();
+    let [cutout, cutout_no_cube] =
+        [true, false].map(crate::render::cutout_fill::cutout_forward_source);
     for source in [
         crate::render::SHADER_SOURCE,
         forward_no_cube.as_str(),
+        glass.as_str(),
+        glass_no_cube.as_str(),
         crate::render::DEPTH_PREPASS_SHADER_SOURCE,
+        cutout_depth.as_str(),
+        cutout.as_str(),
+        cutout_no_cube.as_str(),
         crate::render::SPOT_SHADOW_SHADER_SOURCE,
     ] {
         let source = compact(source);
         assert!(!source.contains("@builtin(vertex_index)"));
         assert!(!source.contains("@builtin(instance_index)"));
     }
-    let sources = load_sources(&source_root());
-    let (functions, _) = scan(&sources);
+    let (functions, _) = renderer_scan();
     require(
-        function(&functions, PIPELINES, "build_renderer_pipelines"),
+        function(functions, PIPELINES, "build_renderer_pipelines"),
         &[
             "source: wgpu::ShaderSource::Wgsl(forward_source)",
             "source: wgpu::ShaderSource::Wgsl(DEPTH_PREPASS_SHADER_SOURCE.into())",
@@ -487,13 +536,12 @@ fn indirect_contract_compiled_pipeline_sources_ban_index_builtins() {
 
 #[test]
 fn indirect_contract_install_recreates_culls_for_checked_full_index_array() {
-    let sources = load_sources(&source_root());
-    let (functions, _) = scan(&sources);
+    let (functions, _) = renderer_scan();
     // The build is a sequencer: the buffer phase uploads the index buffer,
     // and the cull phase, called after it, recreates every cull owner. The
     // oracle install builds one set and publishes it; publishing is the only
     // way a built set becomes the drawn one.
-    let oracle = function(&functions, INSTALL, "install_level_geometry");
+    let oracle = function(functions, INSTALL, "install_level_geometry");
     require(
         oracle,
         &[
@@ -509,7 +557,7 @@ fn indirect_contract_install_recreates_culls_for_checked_full_index_array() {
             .unwrap()
             < oracle.find("letfull=self.full_mut();").unwrap()
     );
-    let publish = function(&functions, PUBLISH, "publish_level_set");
+    let publish = function(functions, PUBLISH, "publish_level_set");
     assert_eq!(publish.matches("full.level.replace(level)").count(), 1);
     assert!(
         !publish.contains("LevelResourceSet{"),
@@ -518,10 +566,10 @@ fn indirect_contract_install_recreates_culls_for_checked_full_index_array() {
     // The phases run in the one shared build both the oracle and the upload
     // thread's geometry part call; the oracle's wrapper and the off-main
     // receipt only file the set it returns as resident.
-    let oracle_build = function(&functions, INSTALL, "build_level_set_at");
-    let install = function(&functions, INSTALL, "build_level_set_core");
-    let off_main_build = function(&functions, LEVEL_BUILD, "build_geometry_set");
-    let receipt = function(&functions, LEVEL_BUILD, "receive_level_set");
+    let oracle_build = function(functions, INSTALL, "build_level_set_at");
+    let install = function(functions, INSTALL, "build_level_set_core");
+    let off_main_build = function(functions, LEVEL_BUILD, "build_geometry_set");
+    let receipt = function(functions, LEVEL_BUILD, "receive_level_set");
     for caller in [oracle_build, off_main_build] {
         assert_eq!(caller.matches("build_level_set_core(").count(), 1);
     }
@@ -539,7 +587,7 @@ fn indirect_contract_install_recreates_culls_for_checked_full_index_array() {
             "only the shared build makes a set"
         );
     }
-    let buffers = function(&functions, WORLD_GEOMETRY, "install_world_buffers");
+    let buffers = function(functions, WORLD_GEOMETRY, "install_world_buffers");
     require(
         buffers,
         &[
@@ -548,7 +596,7 @@ fn indirect_contract_install_recreates_culls_for_checked_full_index_array() {
             "WorldBuffers { vertex_buffer, spec_owner_buffer, index_buffer, index_count,",
         ],
     );
-    let cull = function(&functions, WORLD_GEOMETRY, "install_bvh_and_cull");
+    let cull = function(functions, WORLD_GEOMETRY, "install_bvh_and_cull");
     require(
         cull,
         &[
@@ -575,7 +623,7 @@ fn indirect_contract_install_recreates_culls_for_checked_full_index_array() {
     );
     require(
         function(
-            &functions,
+            functions,
             "render/renderer_resources/lightmap_shadow.rs",
             "plan_lightmap_family",
         ),
@@ -598,7 +646,7 @@ fn indirect_contract_install_recreates_culls_for_checked_full_index_array() {
                 .find("world_geometry::install_bvh_and_cull(")
                 .unwrap()
     );
-    let boot = function(&functions, BOOT, "build_full_renderer");
+    let boot = function(functions, BOOT, "build_full_renderer");
     // The boot renderer starts with no level set, so it holds no index buffer
     // and no cull owner. Only installation creates them. Changing it must
     // revisit load validation.
@@ -608,7 +656,7 @@ fn indirect_contract_install_recreates_culls_for_checked_full_index_array() {
     }
     assert_eq!(
         function(
-            &functions,
+            functions,
             "render/renderer_geometry.rs",
             "bytemuck_cast_slice_u32"
         ),
@@ -620,9 +668,8 @@ fn indirect_contract_install_recreates_culls_for_checked_full_index_array() {
 
 #[test]
 fn indirect_contract_policy_reads_only_its_env_bit_and_build_gate() {
-    let sources = load_sources(&source_root());
-    let (functions, sites) = scan(&sources);
-    let wrapper = function(&functions, INIT, "renderer_instance_flags_from_env");
+    let (functions, sites) = renderer_scan();
+    let wrapper = function(functions, INIT, "renderer_instance_flags_from_env");
     require(
         wrapper,
         &[
@@ -630,7 +677,7 @@ fn indirect_contract_policy_reads_only_its_env_bit_and_build_gate() {
             "let flags = renderer_instance_flags(cfg!(debug_assertions), override_value.as_deref());",
         ],
     );
-    let policy = function(&functions, INIT, "renderer_instance_flags");
+    let policy = function(functions, INIT, "renderer_instance_flags");
     for body in [wrapper, policy] {
         assert!(!body.contains("feature="));
         assert!(!body.contains("with_env"));

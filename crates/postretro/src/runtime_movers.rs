@@ -93,7 +93,7 @@ pub(crate) fn build_loaded_mover_colliders(world: &LevelWorld) -> Vec<MoverColli
 /// deterministic prediction or collision. The net crate treats the digest as
 /// opaque; keeping the byte recipe engine-side preserves that boundary.
 pub(crate) fn level_content_digest(geometry: &KinematicGeometry, world: &LevelWorld) -> [u8; 32] {
-    const FINGERPRINT_EPOCH: u32 = 4;
+    const FINGERPRINT_EPOCH: u32 = 5;
 
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"postretro-kinematic-static");
@@ -147,6 +147,12 @@ pub(crate) fn level_content_digest(geometry: &KinematicGeometry, world: &LevelWo
     hash_len(&mut hasher, world.indices.len());
     for index in &world.indices {
         hash_u32(&mut hasher, *index);
+    }
+    // A client predicts which triangles its shots pass, so that bit rides each
+    // triangle: moving a cutout to another brush changes the digest. Sight only
+    // the host reads and class only draws, so neither is hashed.
+    for passes in crate::collision::shots_pass_by_triangle(world) {
+        hasher.update(&[u8::from(passes)]);
     }
 
     hash_environment_volumes(&mut hasher, &world.environment_volumes);
@@ -973,6 +979,129 @@ pub(crate) mod tests {
             digest,
             level_content_digest(&geometry, &changed_entities),
             "non-prediction entity placements are outside the level digest"
+        );
+    }
+
+    /// Two one-triangle brushes, wearing textures 0 and 1 of a class table of
+    /// `surfaces` in the order `worn` gives.
+    fn see_through_world(
+        worn: [u32; 2],
+        surfaces: [postretro_level_format::surface_class::TextureSurface; 2],
+    ) -> LevelWorld {
+        let mut world = single_cell_world(KinematicGeometry::default());
+        world.vertices = [0.0, 5.0]
+            .into_iter()
+            .flat_map(|x| {
+                [
+                    world_vertex([x, 0.0, 0.0]),
+                    world_vertex([x + 1.0, 0.0, 0.0]),
+                    world_vertex([x, 1.0, 0.0]),
+                ]
+            })
+            .collect();
+        world.indices = (0..6).collect();
+        world.texture_names = vec!["first".to_string(), "second".to_string()];
+        world.surface_classes.textures = surfaces.to_vec();
+        world.bvh.leaves = worn
+            .into_iter()
+            .enumerate()
+            .map(
+                |(brush, texture)| postretro_render_data::geometry::BvhLeaf {
+                    aabb_min: [0.0; 3],
+                    material_bucket_id: texture,
+                    aabb_max: [0.0; 3],
+                    index_offset: brush as u32 * 3,
+                    index_count: 3,
+                    cell_id: 0,
+                    chunk_range_start: 0,
+                    chunk_range_count: 0,
+                },
+            )
+            .collect();
+        world
+    }
+
+    #[test]
+    fn level_content_digest_follows_each_triangles_shot_rule_and_nothing_else_it_wears() {
+        use postretro_level_format::surface_class::{SeeThroughRules, SurfaceRule, TextureSurface};
+
+        let geometry = KinematicGeometry::default();
+        let digest =
+            |worn, surfaces| level_content_digest(&geometry, &see_through_world(worn, surfaces));
+        let fence = TextureSurface::Cutout(SeeThroughRules::CUTOUT_DEFAULT);
+        let glass = TextureSurface::Translucent(SeeThroughRules::TRANSLUCENT_DEFAULT);
+        let base = digest([0, 1], [fence, TextureSurface::Opaque]);
+
+        let stopping_fence = TextureSurface::Cutout(SeeThroughRules {
+            shots: SurfaceRule::Stop,
+            ..SeeThroughRules::CUTOUT_DEFAULT
+        });
+        assert_ne!(
+            base,
+            digest([0, 1], [stopping_fence, TextureSurface::Opaque]),
+            "one texture's shot rule differs"
+        );
+        assert_ne!(
+            base,
+            digest([1, 0], [fence, TextureSurface::Opaque]),
+            "one class table, but the other brush wears the cutout"
+        );
+
+        let blind_fence = TextureSurface::Cutout(SeeThroughRules {
+            sight: SurfaceRule::Stop,
+            ..SeeThroughRules::CUTOUT_DEFAULT
+        });
+        assert_eq!(
+            base,
+            digest([0, 1], [blind_fence, TextureSurface::Opaque]),
+            "only sight differs"
+        );
+        let shot_through_glass = TextureSurface::Translucent(SeeThroughRules::CUTOUT_DEFAULT);
+        assert_eq!(
+            base,
+            digest([0, 1], [shot_through_glass, TextureSurface::Opaque]),
+            "only the class differs, both passing shots"
+        );
+        assert_eq!(
+            digest([0, 1], [glass, TextureSurface::Opaque]),
+            digest([0, 1], [TextureSurface::Opaque; 2]),
+            "only the class differs, both stopping shots"
+        );
+    }
+
+    #[test]
+    fn a_loaded_levels_collision_stops_each_line_by_the_surface_its_triangle_wears() {
+        use postretro_level_format::surface_class::{SeeThroughRules, TextureSurface};
+        use postretro_physics::collision::{CollisionWorld, StopRule, line_of_sight};
+
+        let fence = TextureSurface::Cutout(SeeThroughRules::CUTOUT_DEFAULT);
+        let glass = TextureSurface::Translucent(SeeThroughRules::TRANSLUCENT_DEFAULT);
+        // Whether a line through each brush gets past it.
+        let passes = |worn, surfaces, rule| {
+            let collision = CollisionWorld::from_level(&see_through_world(worn, surfaces)).unwrap();
+            [0.2, 5.2].map(|x| {
+                let through = |z| Vec3::new(x, 0.2, z);
+                line_of_sight(through(1.0), through(-1.0), &collision, rule)
+            })
+        };
+        for (rule, fence_passes, glass_passes) in [
+            (StopRule::Shots, true, false),
+            (StopRule::Sight, true, true),
+            (StopRule::EveryClass, false, false),
+        ] {
+            assert_eq!(
+                passes([0, 1], [fence, glass], rule),
+                [fence_passes, glass_passes]
+            );
+            assert_eq!(
+                passes([1, 0], [fence, glass], rule),
+                [glass_passes, fence_passes],
+                "the brushes swap textures"
+            );
+        }
+        assert_eq!(
+            passes([0, 1], [TextureSurface::Opaque; 2], StopRule::Sight),
+            [false; 2]
         );
     }
 

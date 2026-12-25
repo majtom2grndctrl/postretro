@@ -65,6 +65,7 @@ fn text_tree(content: &str, color: ColorValue, font: Option<String>) -> Anchored
             visible_when: None,
             role: None,
             mask: false,
+            text_shadow: None,
         }),
         capture_mode: CaptureMode::Passthrough,
         initial_focus: None,
@@ -510,6 +511,7 @@ fn mixed_tree(scope: &str) -> AnchoredTree {
                     visible_when: None,
                     role: None,
                     mask: false,
+                    text_shadow: None,
                 }),
                 Widget::Text(TextWidget {
                     content: "C?".into(),
@@ -532,6 +534,7 @@ fn mixed_tree(scope: &str) -> AnchoredTree {
                     visible_when: None,
                     role: None,
                     mask: false,
+                    text_shadow: None,
                 }),
                 Widget::Panel(PanelWidget {
                     fill: ColorValue::Literal([0.0, 0.0, 0.0, 1.0]),

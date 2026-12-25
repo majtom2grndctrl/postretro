@@ -12,6 +12,7 @@ use postretro_level_format::fog_volumes::FogVolumesSection;
 use postretro_level_format::geometry::{GEOMETRY_CONTAINER_VERSION, GeometrySection};
 use postretro_level_format::portals::{PortalRecord, PortalsSection};
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
+use postretro_level_format::surface_class::SurfaceClassSection;
 use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
 use postretro_level_format::texture_names::TextureNamesSection;
 use postretro_level_format::{SectionBlob, SectionId, write_prl};
@@ -189,7 +190,7 @@ fn write_fixture(
             data: EnvironmentVolumesSection::default().to_bytes(),
         });
     }
-    complete_emissive_section(&mut sections);
+    complete_texture_table_sections(&mut sections);
 
     let path = std::env::temp_dir().join(name);
     let mut file = std::fs::File::create(&path).unwrap();
@@ -197,24 +198,33 @@ fn write_fixture(
     path
 }
 
-/// Every current PRL carries Emissive (id 60). A fixture that names none gets
-/// one dark record per TextureNames entry and no volume; a stale-section test
-/// writes its sections without this.
-pub(crate) fn complete_emissive_section(sections: &mut Vec<SectionBlob>) {
-    if sections
-        .iter()
-        .any(|section| section.section_id == SectionId::Emissive as u32)
-    {
-        return;
-    }
+/// Every current PRL carries one Emissive (id 60) and one SurfaceClass (id 64)
+/// record per TextureNames entry. A fixture that names neither gets a dark and
+/// an opaque one; a stale-section test writes its sections without this.
+pub(crate) fn complete_texture_table_sections(sections: &mut Vec<SectionBlob>) {
     let texture_count = sections
         .iter()
         .find(|section| section.section_id == SectionId::TextureNames as u32)
         .and_then(|section| TextureNamesSection::from_bytes(&section.data).ok())
         .map_or(0, |names| names.names.len());
-    sections.push(SectionBlob {
-        section_id: SectionId::Emissive as u32,
-        version: postretro_level_format::emissive::EMISSIVE_VERSION,
-        data: EmissiveSection::dark(texture_count).to_bytes(),
-    });
+    let tables = [
+        SectionBlob {
+            section_id: SectionId::Emissive as u32,
+            version: postretro_level_format::emissive::EMISSIVE_VERSION,
+            data: EmissiveSection::dark(texture_count).to_bytes(),
+        },
+        SectionBlob {
+            section_id: SectionId::SurfaceClass as u32,
+            version: postretro_level_format::surface_class::SURFACE_CLASS_VERSION,
+            data: SurfaceClassSection::opaque(texture_count).to_bytes(),
+        },
+    ];
+    for table in tables {
+        if !sections
+            .iter()
+            .any(|section| section.section_id == table.section_id)
+        {
+            sections.push(table);
+        }
+    }
 }

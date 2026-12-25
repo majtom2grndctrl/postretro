@@ -3,7 +3,7 @@
 
 use glam::Vec3;
 use postretro_level_format::SectionId;
-use postretro_level_format::bvh::{BVH_NODE_FLAG_LEAF, BvhSection};
+use postretro_level_format::bvh::{BVH_NODE_FLAG_LEAF, BVH_NODE_FLAG_NO_SHADOW, BvhSection};
 use postretro_level_format::cell_locator::CellLocatorSection;
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
 use postretro_level_format::cell_visibility::CellVisibilitySection;
@@ -18,6 +18,9 @@ use crate::{
     CellData, CellLocatorChild, CellLocatorNodeData, CellVisibility, CoupledCellPair, FaceMeta,
     PortalData, PrlLoadError,
 };
+
+/// The flags of a leaf node whose face casts no dynamic shadow.
+const LEAF_WITHOUT_SHADOW: u32 = BVH_NODE_FLAG_LEAF | BVH_NODE_FLAG_NO_SHADOW;
 
 pub(crate) fn convert_bvh_section(section: BvhSection) -> BvhTree {
     let nodes = section
@@ -263,13 +266,19 @@ fn validate_bvh_leaf_cells(bvh_leaves: &[BvhLeaf], cells: &[CellData]) -> Result
 /// validation is disabled, so draw safety depends on this and the install check.
 fn validate_bvh_structure(bvh: &BvhTree, geometry_index_count: usize) -> Result<(), PrlLoadError> {
     for (node_idx, node) in bvh.nodes.iter().enumerate() {
-        if node.flags & !BVH_NODE_FLAG_LEAF != 0 {
+        if node.flags & !(BVH_NODE_FLAG_LEAF | BVH_NODE_FLAG_NO_SHADOW) != 0 {
             return Err(section_validation(
                 "Bvh",
                 format!(
                     "BVH node {node_idx} has unsupported flags {:#010x}",
                     node.flags
                 ),
+            ));
+        }
+        if node.flags == BVH_NODE_FLAG_NO_SHADOW {
+            return Err(section_validation(
+                "Bvh",
+                format!("BVH internal node {node_idx} carries the leaf-only no-shadow flag"),
             ));
         }
         if node.flags & BVH_NODE_FLAG_LEAF != 0 {
@@ -460,12 +469,12 @@ pub(super) fn decode_spatial(
         bvh.root_node_index,
         bvh.nodes.len(),
     );
-    // Flag-bit sanity: every node's flags must be either clean (internal) or
-    // exactly the leaf bit — the compiler doesn't use the reserved bits yet.
+    // Flag-bit sanity: every node's flags must be clean (internal), or the
+    // leaf bit with or without the no-shadow bit.
     debug_assert!(
         bvh.nodes
             .iter()
-            .all(|n| n.flags == 0 || n.flags == BVH_NODE_FLAG_LEAF),
+            .all(|n| matches!(n.flags, 0 | BVH_NODE_FLAG_LEAF | LEAF_WITHOUT_SHADOW)),
         "BVH nodes carry unexpected flag bits",
     );
 

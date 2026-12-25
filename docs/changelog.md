@@ -7,23 +7,53 @@ someone holding the previous version's bundle takes.
 
 ### Upgrading
 
-A mod that loads in 0.4.0 still loads. Three things play or draw differently.
-
-1. **Check the switch speed of an NPC that swaps on a clip's event.** A `wield`
+1. **Rebuild every level.** The engine refuses a level built by an earlier
+   `prl-build`, naming the missing SurfaceClass section and asking for a
+   rebuild. `bin/postretro dist` rebuilds every level it ships.
+2. **Check which textures now have holes.** The alpha of a world texture's
+   diffuse was ignored before. Now one texel with alpha 127 or less makes every
+   world brush wearing that texture see-through: it closes no room, casts no
+   shadow, and shots and sight pass it. After the rebuild, read the see-through
+   textures the Build Summary lists. For one you meant to be solid, fill in the
+   PNG's alpha, or set `surface = "opaque"` on it in `materials.toml`. Then run
+   `bin/postretro map leaks` on the map, since a brush that closes nothing can
+   open a leak. See "Fences, Grates and Glass" in `docs/level_design.md`.
+3. **Check the switch speed of an NPC that swaps on a clip's event.** A `wield`
    activity whose clip times the swap now plays at the NPC's
    `weaponSpeed.switch`, where before the speed left it alone. At `switch: 2` the
    weapon changes hands in half the time. An NPC with no `weaponSpeed` is
    unchanged. See "components.weaponSpeed" in `docs/scripting-reference.md`.
-2. **Look at any skinned viewmodel in first person.** It now draws in the pose
+4. **Look at any skinned viewmodel in first person.** It now draws in the pose
    its joints rest in, where before it drew in the pose its mesh was bound in.
    The two are the same in most exports. If the weapon moved, correct its
    `placement`, or its rest pose in the source file. A rigid viewmodel is
    unchanged.
-3. **Package your game again for every co-op player.** This version does not
+5. **Package your game again for every co-op player.** This version does not
    connect to a 0.4.0 host or client.
 
 ### Added
 
+- Fences, grates and glass. A world texture whose diffuse has holes draws with
+  them cut away, and shots and sight pass it. One that `materials.toml` declares
+  `surface = "translucent"` draws as glass, which stops shots and lets enemies
+  see through; they hold their attacks behind it. `shots` and `sight` there
+  change either rule for a texture. Light passes both, and bodies stop at both. On a
+  moving brush either still draws solid and stops everything, and the build
+  warns. See "Fences, Grates and Glass" in `docs/level_design.md`.
+- Far grates hold still. A fence or grate with a height map, seen at a slant from
+  far off, is drawn with its holes shut in one even shade, but only where its own
+  walls would hide what is behind them. Seen square on, its holes stay open at any
+  distance. A grate with no height map is never filled. See "Depth in holes and
+  cracks" in `docs/level_design.md`.
+- A capture scene takes `surface_depth_range`, a number from 0.25 to 10: how
+  far off height maps keep their depth, as a multiple of each material's own
+  fade distance. Without it a capture renders at 1, as before. See
+  `docs/agent-runs.md`.
+- Text shadows. UI text that is not inside a filled container draws with a dark
+  outline and a soft shadow, so it reads over any scene. `textShadow` in a theme
+  sets that `default` and names others. The `textShadow` prop on `Text`,
+  `Button`, `Slider` and `Glyph` takes a token, a shadow of its own, or
+  `"none"`. See "Text shadows" in `docs/scripting-reference.md`.
 - Weapon clips. A weapon's `clips` block names an animation for what it is doing:
   idle, fire, reload, draw and put away. `view` entries play clips of its own
   viewmodel, and `body` entries play states of the player's
@@ -39,6 +69,19 @@ A mod that loads in 0.4.0 still loads. Three things play or draw differently.
 
 ### Changed
 
+- Height maps keep their depth ten times as far off as before, wherever the
+  player's Surface Depth option is on: ten times each material's own fade
+  distance. The holes of a fence keep theirs at any distance, until their texels
+  are too small on screen to show it; the entry on far grates says what happens
+  then. See "The player's setting" in `docs/level_design.md`.
+- Relief from height maps on solid walls, floors and glass flattens sooner where
+  its texels get small on screen, so distant fine textures no longer crawl as the
+  camera moves. It starts to go at about 1.2 texels to a screen pixel and is gone
+  by about 2.8, where it went from 2 to 8 before. The holes of a fence keep their
+  old range. See "The player's setting" in `docs/level_design.md`.
+- UI text on no filled container now draws with a shadow, in your mod's screens
+  and the engine's own. To keep the old look, set `textShadow: "none"` on the
+  widget, or give your theme a `default` shadow whose color has zero alpha.
 - Players see a loading bar only if your loading screen draws one. The engine's
   own `loadingScreen` is now the logo alone, at the size the boot splash draws
   it. The authoring engine draws its own thin progress bar over any loading

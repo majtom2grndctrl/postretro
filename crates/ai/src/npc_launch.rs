@@ -10,6 +10,7 @@ use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::{EntityId, EntityRegistry, EntityTypeDescriptor, Transform};
 
+use crate::collision::StopRule;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::shot_queries::{cast_sphere_exact_combined, line_of_sight_combined};
 use crate::scripting::builtins::npc_mounts::npc_muzzle_mount;
@@ -210,9 +211,11 @@ fn leg_blocked(world: &CombinedCollisionWorld<'_>, from: Vec3, to: Vec3, radius:
         return false;
     }
     if radius > 0.0 {
-        cast_sphere_exact_combined(world, from, radius, delta / length, length).is_some()
+        let direction = delta / length;
+        cast_sphere_exact_combined(world, from, radius, direction, length, StopRule::Shots)
+            .is_some()
     } else {
-        !line_of_sight_combined(from, to, world)
+        !line_of_sight_combined(from, to, world, StopRule::Shots)
     }
 }
 

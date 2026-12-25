@@ -91,6 +91,30 @@ siblings are untagged linear grey. Its test checks every byte. Run with
 `python3 tools/gen_specular_texel_fixtures.py`; its tests run with
 `python3 -m unittest discover -s tools/tests -p test_gen_specular_texel_fixtures.py`.
 
+### `gen_see_through_fixtures.py`
+
+Generates the see-through fixture textures in `content/dev/textures/test/`, RGBA bar lattices whose holes are
+alpha 0: `metal_fence_cutout`, `grate_deep_cutout` with a height map, and `light_lattice_cutout` with a glow; and
+glass at partial alpha: `glass_tank`, `glass_amber`, `glass_shots_pass`, and `glass_cracked` with a height map. The
+`see-through-*` dev maps wear them. Standard library only, no randomness.
+Its test checks every texel. Run with `python3 tools/gen_see_through_fixtures.py`; its tests run with
+`python3 -m unittest discover -s tools/tests -p test_gen_see_through_fixtures.py`.
+
+### `gen_see_through_maps.py`
+
+Generates the `see-through-playtest` dev map, `see-through-floors` with the same features one to a floor, the
+`see-through-perf` and `see-through-units` measurement maps with an opaque-textured twin of each, and the capture
+scenes of those four in `content/dev/maps/test-fixtures/`. Standard library
+only, no randomness. Its test reads the maps back and checks that opaque brushes seal them, nothing overlaps and the walk
+is walkable. Run with `python3 tools/gen_see_through_maps.py`; its tests run with
+`python3 -m unittest discover -s tools/tests -p test_gen_see_through_maps.py`.
+
+### `measure_see_through.py`
+
+Compiles and captures one measurement map and its opaque twin, and prints the GPU and CPU figures side by side:
+`python3 tools/measure_see_through.py perf` or `units`. `content/dev/maps/see-through-perf.README.md` says what each
+figure holds. Its tests run with `python3 -m unittest discover -s tools/tests -p test_measure_see_through.py`.
+
 ### `gen_dev_glyphs.py`
 
 Generates the dev mod's placeholder input glyph art: one PNG per input name for

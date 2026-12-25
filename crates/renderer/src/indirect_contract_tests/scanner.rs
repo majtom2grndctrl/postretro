@@ -126,6 +126,8 @@ pub(super) struct Source {
     pub path: String,
     pub syntax: syn::File,
     pub text: String,
+    /// Byte offset each line of `text` starts at.
+    line_starts: Vec<usize>,
 }
 
 // Follow Rust module declarations instead of treating test-only sibling files
@@ -182,15 +184,12 @@ pub(super) fn load_sources(root: &Path) -> Vec<Source> {
             }
         }
         children(&syntax.items, &directory, root, output);
-        output.push(Source {
-            path: path
-                .strip_prefix(root)
-                .unwrap()
-                .to_string_lossy()
-                .replace('\\', "/"),
-            syntax,
-            text,
-        });
+        let path = path
+            .strip_prefix(root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        output.push(Source::new(path, syntax, text));
     }
     let mut output = Vec::new();
     load(root.join("lib.rs"), root.to_path_buf(), root, &mut output);
@@ -209,38 +208,45 @@ pub(super) fn compact(text: &str) -> String {
 }
 
 impl Source {
-    pub(super) fn fixture(path: &str, text: &str) -> Self {
+    fn new(path: String, syntax: syn::File, text: String) -> Self {
+        let line_starts = std::iter::once(0)
+            .chain(text.match_indices('\n').map(|(at, _)| at + 1))
+            .collect();
         Self {
-            path: path.into(),
-            syntax: syn::parse_file(text).expect("fixture should parse"),
-            text: text.into(),
+            path,
+            syntax,
+            text,
+            line_starts,
         }
     }
 
+    pub(super) fn fixture(path: &str, text: &str) -> Self {
+        let syntax = syn::parse_file(text).expect("fixture should parse");
+        Self::new(path.into(), syntax, text.into())
+    }
+
+    /// The byte offset of `position` in `text`.
+    fn offset(&self, position: proc_macro2::LineColumn) -> usize {
+        let line_start = self.line_starts[position.line - 1];
+        let line = self.text[line_start..]
+            .split_inclusive('\n')
+            .next()
+            .unwrap_or("");
+        // proc_macro2 columns count characters; Rust string offsets count
+        // bytes. A non-ASCII comment or literal must not split a UTF-8 code point.
+        let column = line.char_indices().nth(position.column).map_or_else(
+            || {
+                assert_eq!(position.column, line.chars().count());
+                line.len()
+            },
+            |(byte, _)| byte,
+        );
+        line_start + column
+    }
+
     fn fragment(&self, node: &impl Spanned) -> String {
-        fn offset(text: &str, position: proc_macro2::LineColumn) -> usize {
-            let line_start = text
-                .split_inclusive('\n')
-                .take(position.line - 1)
-                .map(str::len)
-                .sum::<usize>();
-            let line = text
-                .split_inclusive('\n')
-                .nth(position.line - 1)
-                .unwrap_or("");
-            // proc_macro2 columns count characters; Rust string offsets count
-            // bytes. A non-ASCII comment or literal must not split a UTF-8 code point.
-            let column = line.char_indices().nth(position.column).map_or_else(
-                || {
-                    assert_eq!(position.column, line.chars().count());
-                    line.len()
-                },
-                |(byte, _)| byte,
-            );
-            line_start + column
-        }
         let span = node.span();
-        compact(&self.text[offset(&self.text, span.start())..offset(&self.text, span.end())])
+        compact(&self.text[self.offset(span.start())..self.offset(span.end())])
     }
 }
 

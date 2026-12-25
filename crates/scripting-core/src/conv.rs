@@ -281,7 +281,8 @@ fn lua_to_json_inner(
                             from: "table",
                             to: "JSON array".to_string(),
                             message: Some(format!(
-                                "array keys must be exactly the contiguous integer set 1..={len}; found key {key}"
+                                "array keys at `{}` must be exactly the contiguous integer set 1..={len}; found key {key}",
+                                render_path(path)
                             )),
                         });
                     }
@@ -291,7 +292,8 @@ fn lua_to_json_inner(
                         from: "table",
                         to: "JSON array".to_string(),
                         message: Some(format!(
-                            "array keys must be exactly the contiguous integer set 1..={len}; found {} integer keys",
+                            "array keys at `{}` must be exactly the contiguous integer set 1..={len}; found {} integer keys",
+                            render_path(path),
                             integer_keys.len()
                         )),
                     });
@@ -358,6 +360,31 @@ mod tests {
         let value = lua.load("return { 10, 20, 30 }").eval().unwrap();
 
         assert_eq!(lua_to_json(value).unwrap(), serde_json::json!([10, 20, 30]));
+    }
+
+    #[test]
+    fn lua_to_json_names_the_path_of_a_table_with_gaps_in_its_array_keys() {
+        let lua = Lua::new();
+        for (source, expected) in [
+            (
+                "return { curve = { { 1, 2 }, { [1] = 0, [5] = 1 } } }",
+                ["array keys at `curve[1]` must", "found key 5"],
+            ),
+            (
+                "return { shadow = { color = { 0, 0, nil, 1 } } }",
+                ["array keys at `shadow.color` must", "found 3 integer keys"],
+            ),
+            (
+                "return { [2] = 0 }",
+                ["array keys at `<root>` must", "found key 2"],
+            ),
+        ] {
+            let value: LuaValue = lua.load(source).eval().unwrap();
+            let err = lua_to_json(value).unwrap_err().to_string();
+            for part in expected {
+                assert!(err.contains(part), "{source}: {err}");
+            }
+        }
     }
 
     #[test]

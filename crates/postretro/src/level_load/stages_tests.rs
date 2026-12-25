@@ -99,8 +99,24 @@ pub(super) fn resident(bundle: &LevelBundle) -> crate::render::LevelSetId {
 fn apply_tiers(renderer: &mut Renderer, tiers: LevelTiers) {
     let snapshot = level_build_snapshot(tiers);
     renderer.set_spot_shadow_map_resolution(snapshot.spot_shadow_map_resolution);
-    renderer.set_surface_depth_quality(snapshot.surface_depth_quality);
+    renderer.set_surface_depth(snapshot.surface_depth);
     renderer.set_reflection_quality(snapshot.reflection_quality);
+}
+
+// A load prepared beside a running level packs its materials at the player's
+// own setting, never at the renderer's default.
+#[test]
+fn a_set_build_snapshots_the_players_surface_depth_state() {
+    use crate::options::{ReflectionQuality, ShadowQuality, SurfaceDepthQuality};
+    use crate::startup::render_profile::renderer_surface_depth_tier;
+    for state in [SurfaceDepthQuality::Off, SurfaceDepthQuality::On] {
+        let snapshot = level_build_snapshot(LevelTiers {
+            shadow_quality: ShadowQuality::default(),
+            surface_depth_quality: state,
+            reflection_quality: ReflectionQuality::default(),
+        });
+        assert_eq!(snapshot.surface_depth, renderer_surface_depth_tier(state));
+    }
 }
 
 /// The world's quad at clip-space depth 0.5, drawn through cell 0.
@@ -149,7 +165,11 @@ fn frame_hash(pixels: &[u8]) -> u64 {
 /// fluids, the fog pixel scale and cell masks, then each model.
 fn install_oracle(renderer: &mut Renderer, map: &Path, prm_cache_root: &Path, models: &[&str]) {
     let mut world = postretro_level_loader::load_prl(map.to_str().unwrap()).expect("oracle parse");
-    let materials = level_texture_materials(&world.texture_names, &world.emissive);
+    let materials = level_texture_materials(
+        &world.texture_names,
+        &world.emissive,
+        &world.surface_classes,
+    );
     renderer.install_textures(
         &world.texture_names,
         &world.texture_cache_keys,

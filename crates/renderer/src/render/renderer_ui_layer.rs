@@ -147,6 +147,11 @@ impl Renderer {
         // Always encode, even an empty composition: the pass opens and clears
         // the layer transparent, so a frame with no UI shows none of the last
         // frame's.
+        let timing = full.frame_timing.as_ref();
+        let timestamps = ui::UiPassTimestamps {
+            shadow_masks: timing.map(|t| t.render_pass_writes(TIMING_PAIR_UI_SHADOW_MASKS)),
+            ui: timing.map(|t| t.render_pass_writes(TIMING_PAIR_UI)),
+        };
         let text_stats = full.ui.encode(
             font_system,
             device,
@@ -156,6 +161,7 @@ impl Renderer {
             ui_viewport,
             wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
             &composition,
+            timestamps,
         );
         // Present at zero on a frame that prepared nothing (`rendering_pipeline.md`
         // §12: absent is not zero); a no-op with timing off.

@@ -44,6 +44,7 @@ use postretro_level_format::sdf_atlas::SdfAtlasSection;
 use postretro_level_format::seams::SeamsSection;
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 use postretro_level_format::shadowmask_atlas::ShadowmaskAtlasSection;
+use postretro_level_format::surface_class::SurfaceClassSection;
 use postretro_level_format::teleporters::TeleportersSection;
 use postretro_level_format::trigger_volumes::TriggerVolumesSection;
 
@@ -163,6 +164,8 @@ pub(super) struct FinalizedPrlPackInputs<'a> {
     pub(super) emissive: &'a EmissiveSection,
     /// AreaGlow (id 62): written only when the map has an area light.
     pub(super) area_glow: Option<&'a postretro_level_format::area_glow::AreaGlowSection>,
+    /// SurfaceClass (id 64): written for every map.
+    pub(super) surface_classes: &'a SurfaceClassSection,
     pub(super) sdf_atlas: Option<&'a SdfAtlasSection>,
     pub(super) navmesh: Option<&'a NavMeshSection>,
     pub(super) kinematic_geometry: Option<&'a KinematicGeometrySection>,
@@ -230,6 +233,7 @@ pub(super) fn write_finalized_prl(
         fog_cell_masks,
         emissive,
         area_glow,
+        surface_classes,
         sdf_atlas,
         navmesh,
         kinematic_geometry,
@@ -288,6 +292,7 @@ pub(super) fn write_finalized_prl(
         fog_cell_masks,
         emissive,
         area_glow,
+        surface_classes,
         sdf_atlas,
         navmesh,
         kinematic_geometry,

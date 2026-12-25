@@ -1,4 +1,5 @@
-// Combat-slot sight sees movers at the tick's pose; slot placement stays static.
+// Combat-slot sight and shot lines: movers at the tick's pose, and the static
+// surfaces that pass one or the other. Slot placement stays static.
 // See: context/lib/entity_model.md §7c (Sight sees movers)
 use glam::{Quat, Vec3};
 
@@ -43,6 +44,111 @@ fn slot_behind_a_closed_mover_scores_no_sight_and_one_through_the_gap_is_clear()
             !open,
             "door open: {open}"
         );
+    }
+}
+
+#[test]
+fn slot_sees_past_the_static_surfaces_that_pass_sight() {
+    use crate::collision::test_surfaces::{SurfacedLevel, TextureSurface, fence, glass};
+
+    let nav_graph = open_nav_graph();
+    let slot = Vec3::new(0.0, REST_Y, 0.0);
+    for (surface, sees) in [
+        (fence(), true),
+        (glass(), true),
+        (TextureSurface::Opaque, false),
+    ] {
+        let world = SurfacedLevel::default()
+            .with_pane(Vec3::X, 2.0, 0.1, surface)
+            .build();
+        let target = Vec3::new(4.0, REST_Y, 0.0);
+        let query = query_with(1, &nav_graph, &world, slot, target, None, &[]);
+        assert_eq!(query.slot_sees_target(slot), sees, "{surface:?}");
+    }
+}
+
+#[test]
+fn slot_needs_both_its_sight_line_and_its_shot_line() {
+    use crate::collision::test_surfaces::{
+        SeeThroughRules, SurfaceRule, SurfacedLevel, TextureSurface, fence, glass,
+    };
+
+    let open_glass = TextureSurface::Translucent(SeeThroughRules {
+        shots: SurfaceRule::Pass,
+        ..SeeThroughRules::TRANSLUCENT_DEFAULT
+    });
+    let solid_fence = TextureSurface::Cutout(SeeThroughRules {
+        shots: SurfaceRule::Stop,
+        ..SeeThroughRules::CUTOUT_DEFAULT
+    });
+    let blind_fence = TextureSurface::Cutout(SeeThroughRules {
+        sight: SurfaceRule::Stop,
+        ..SeeThroughRules::CUTOUT_DEFAULT
+    });
+    let nav_graph = open_nav_graph();
+    let slot = Vec3::new(0.0, REST_Y, 0.0);
+    for (surface, can_fire) in [
+        (fence(), true),
+        (open_glass, true),
+        (glass(), false),
+        (solid_fence, false),
+        (blind_fence, false),
+        (TextureSurface::Opaque, false),
+    ] {
+        let world = SurfacedLevel::default()
+            .with_pane(Vec3::X, 2.0, 0.1, surface)
+            .build();
+        let target = Vec3::new(4.0, REST_Y, 0.0);
+        let query = query_with(1, &nav_graph, &world, slot, target, None, &[]);
+        assert_eq!(query.slot_can_fire(slot), can_fire, "{surface:?}");
+    }
+}
+
+/// A pane across some candidate lines: glass takes exactly the spots an opaque
+/// pane there does, a fence takes none, and the cached and uncached batches
+/// agree at each.
+#[test]
+fn glass_across_a_line_rejects_the_slots_an_opaque_pane_does() {
+    use crate::collision::test_surfaces::{SurfacedLevel, TextureSurface, fence, glass};
+
+    let nav_graph = open_nav_graph();
+    let target = Vec3::new(5.0, REST_Y, 5.0);
+    let slots = |surface: TextureSurface| {
+        let world = SurfacedLevel::default()
+            .with_box(
+                Vec3::new(-20.0, -0.5, -20.0),
+                Vec3::new(20.0, 0.0, 20.0),
+                TextureSurface::Opaque,
+            )
+            .with_box(
+                Vec3::new(3.95, 0.0, 3.0),
+                Vec3::new(4.05, 4.0, 7.0),
+                surface,
+            )
+            .build();
+        let queries = batch(&nav_graph, &world, target, &[], MoverNav::none());
+        let live = select_combat_positions_batch_in(&queries, &mut NavScratch::new());
+        let reference = select_combat_positions_batch_uncached(&queries, &mut NavScratch::new());
+        assert_eq!(live, reference, "{surface:?}");
+        queries
+            .iter()
+            .map(|query| {
+                combat_candidates(query)
+                    .iter()
+                    .map(|candidate| candidate.position)
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
+    };
+    let (fenced, glazed) = (slots(fence()), slots(glass()));
+    assert_eq!(glazed, slots(TextureSurface::Opaque));
+    for (fenced, glazed) in fenced.iter().zip(&glazed) {
+        assert!(!glazed.is_empty(), "spots off the glass remain");
+        assert!(
+            glazed.len() < fenced.len(),
+            "the glass takes the spots behind it: {glazed:?} of {fenced:?}"
+        );
+        assert!(glazed.iter().all(|slot| fenced.contains(slot)));
     }
 }
 

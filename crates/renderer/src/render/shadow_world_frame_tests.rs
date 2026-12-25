@@ -205,6 +205,7 @@ impl World {
                     kinematic_geometry: None,
                     cells: &self.cells,
                     texture_materials: &[],
+                    texture_surfaces: &[],
                 },
                 Default::default(),
             )

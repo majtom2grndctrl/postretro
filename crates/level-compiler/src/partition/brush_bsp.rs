@@ -66,8 +66,21 @@ const MAX_RECURSION_DEPTH: usize = 256;
 /// Build a BSP tree from brush volumes. Leaf solidity is assigned during
 /// construction; `face_extract::extract_faces` populates `face_indices` afterward.
 pub fn build_bsp_from_brushes(brushes: &[BrushVolume]) -> Result<BspTree> {
+    build_bsp_from_solid_brushes(brushes, &vec![false; brushes.len()])
+}
+
+/// [`build_bsp_from_brushes`] over the brushes `see_through` does not flag: a
+/// see-through brush offers no plane and makes no leaf solid.
+pub fn build_bsp_from_solid_brushes(
+    brushes: &[BrushVolume],
+    see_through: &[bool],
+) -> Result<BspTree> {
+    assert_eq!(see_through.len(), brushes.len(), "one flag per brush");
+    let solid = (0..brushes.len())
+        .filter(|&idx| !see_through[idx])
+        .collect();
     let mut recorder = TierRecorder::default();
-    build_tree(brushes, SplitTier::Full, &mut recorder)
+    build_tree(brushes, solid, SplitTier::Full, &mut recorder)
 }
 
 /// How `build_recursive` picks a region's splitter.
@@ -86,8 +99,11 @@ enum SplitTier<'a> {
     Full,
 }
 
+/// Build a tree on `candidates`, the brushes of `brushes` that split space and
+/// make it solid.
 fn build_tree(
     brushes: &[BrushVolume],
+    candidates: Vec<usize>,
     tier: SplitTier<'_>,
     recorder: &mut TierRecorder,
 ) -> Result<BspTree> {
@@ -96,13 +112,12 @@ fn build_tree(
         leaves: Vec::new(),
     };
 
-    if brushes.is_empty() {
+    if candidates.is_empty() {
         return Ok(tree);
     }
 
-    let world_bounds = world_aabb_from_brushes(brushes);
+    let world_bounds = world_aabb_from_brushes(brushes, &candidates);
     let world_polytope = RegionPolytope::from_aabb(&world_bounds);
-    let candidates: Vec<usize> = (0..brushes.len()).collect();
     let inside = compute_inside_set(brushes, &candidates, &world_bounds, &world_polytope);
     let ancestor_planes: Vec<(DVec3, f64)> = Vec::new();
     let leaf_planes: Vec<(DVec3, f64)> = Vec::new();
@@ -125,10 +140,10 @@ fn build_tree(
     Ok(tree)
 }
 
-fn world_aabb_from_brushes(brushes: &[BrushVolume]) -> Aabb {
+fn world_aabb_from_brushes(brushes: &[BrushVolume], candidates: &[usize]) -> Aabb {
     let mut bounds = Aabb::empty();
-    for brush in brushes {
-        bounds.expand_aabb(&brush.aabb);
+    for &idx in candidates {
+        bounds.expand_aabb(&brushes[idx].aabb);
     }
     Aabb {
         min: bounds.min - DVec3::splat(WORLD_AABB_SLACK),

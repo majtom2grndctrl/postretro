@@ -2,9 +2,12 @@
 
 Brief · resumable · reads: `context/lib/rendering_pipeline.md` §7.2, §7.3, §7.3a, §7.3b, §7.8, §10, §13 · `context/lib/build_pipeline.md` §Compiler pipeline, §Ray traversal, §Build Cache, §PRL section IDs · `context/lib/resource_management.md` §3, §4.5, §4.8, §4.9, §5, §9 · `context/lib/networking.md` §Current contract, §Level identity · `context/lib/scripting.md` §1, §2, §10.4, §12 · `context/lib/player_options.md` §4 · `context/lib/testing_guide.md` §Resource bounds · `context/lib/boot_sequence.md` §2, §3, §4 · `context/lib/entity_model.md` §7e · the plans `see-through-surfaces` and `E25--seamless-seam` · `context/plans/done/reflection-probes/` · `research.md` · `ip-check.md` · `mockup.html` · read at b95ea158
 
-**Depends on** (owner). Both must be on `main` before this is built; then re-read the source this brief cites.
-- `E25--seamless-seam`, all of it: the swap and its commit stepper, the next level loading beside the running one, and each seam's compiled cells. The carry and every seam row here build on them.
-- `see-through-surfaces`, first stride only: the class table, the `materials.toml` keys and the draw sweeps by class.
+**Depends on** (owner): `see-through-surfaces`, first stride only: the class table, the `materials.toml` keys and the draw sweeps by class. It must be on `main` before this is built; then re-read the source this brief cites.
+
+**Built beside `E25--seamless-seam`.** Neither waits for the other (owner, 2026-12-24). The first stride can merge with rows under Acceptance, With the seam, still open; this brief stays in `in-progress/` until they close. Until the swap is built, a `seamless` seam crosses by loading screen and the next level's sky opens at its start values.
+- **The build warning** needs E25's checkpoint 2: the compiler's list of a seam's own cells. Section 63 will not do, since a seam whose window has no camera cell has no record there.
+- **The carry** needs checkpoint 4, the swap. E25's builder plans it with the sky on `main` and closes its rows. If checkpoint 4 lands first, the sky's builder does.
+- **Memory.** Sky textures hold claims on the memory ledger, which E25's fit guard reads. The whole-load bytes checkpoint 2 prices also count a level's sky images, as allocated on the GPU; whichever of the two lands second adds that term.
 
 **Before the second stride starts:** screen the reflection read by direction (`ip-check.md`, For counsel), and the owner decides whether a screen-space reflection that hits a sky face shows the baked reflection instead.
 
@@ -100,7 +103,7 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 | `periodMs` | 0 or more; a play of 0 draws no streak | step dropped |
 
 **Shipping**
-- **Strides merge separately** (owner). The first is every Decision not marked second stride.
+- **Strides merge separately** (owner). The first is every Decision not marked second stride, less what waits for the seam (Built beside `E25--seamless-seam`).
 - **One rooftop sky ships as dev content** (owner): the Scripting surface's `rooftop`, with three layers from the mockup added. A far cloud bank (5 m/s) goes between the skylines; signs and then a near bank (3 m/s) go in front of the near skyline, behind the dust. Each bank spans 180°. The blackout order runs out from the power plant.
 - **`ip-check.md`'s design rules bind the build.**
 - `docs/level_design.md`, `docs/map-agent-guide.md`, `docs/scripting-reference.md` and SDK doc comments change with the stride that makes them false. The Build Summary lists each sky: layers, dropped layers, controls, image bytes decoded and stored, share of tiles empty and solid, face count.
@@ -282,7 +285,6 @@ end)
 - [ ] `sky` beside `surface`, `shots` or `sight` makes the texture sky and warns once. A mover wearing a sky texture draws that texture's PNG and warns. Two controls with one name and two start values warn, and the first start stands.
 - [ ] A sky module that reads the clock and draws random numbers gives the same data in the build and in the engine, on every read, in TypeScript and in Luau.
 - [ ] The Build Summary gives each sky's layers, dropped layers, controls, image bytes decoded and stored, share of tiles empty and solid, and face count.
-- [ ] A sky face that touches a `seamless` seam's cells warns at the build; one elsewhere does not.
 - [ ] The loader refuses, naming the fault, a surface class above 3, a skip value above 2, and a level whose sky textures and texture map disagree.
 - [ ] One sky module gives identical data in the build and in the engine, in TypeScript and in Luau.
 - [ ] A level whose sky images pass the bound drops the sky that crosses it. The compiler's peak stays within the stored section plus one image's decode and encode buffers; the loader's stays within the stored section plus one decoded image, and nothing remains after upload.
@@ -344,14 +346,17 @@ end)
 - [ ] A client whose level lists its controls in another order moves the control the host moved, and ignores one its level lacks.
 - [ ] The carry, given two levels' controls: a half-finished blackout goes on where skies in both use that control, the same sky or not; where the next level's skies do not use it, nothing carries. A play under way, levels that list controls in different orders, and a call made on the crossing frame each end where their pin says (pins K6–K8).
 - [ ] A plain level load carries nothing.
+- [ ] Limiter on: a six-second blackout with `stutter` relights each window twice. A control toggled every tick, with `stutter` and without, flashes no texel more than three times in any second, and streaks played every tick start at most three. Limiter off: both pass unchanged. The replicated value is the script's in both.
+- [ ] Limiter on: a control set from 1 to 0 at once takes at least 250 ms to get there on screen, at 30 and at 240 frames a second. When a streak ends it goes dark at once, and never runs back along its path.
+- [ ] Limiter on or off: a blink authored under 500 ms runs at 500 ms, with a warning that names its layer.
+
+**With the seam** (may close after the first stride merges: the first row needs E25's checkpoint 2, the rest checkpoint 4)
+- [ ] A sky face that touches a `seamless` seam's cells warns at the build; one elsewhere does not.
 - [ ] A half-finished blackout goes on through a `seamless` seam, and through one that fell back to a loading screen. A `set` still waiting behind a `wait` never lands.
 - [ ] A co-op client that reloads for the host's crossing ends on the host's value (pin K9).
 - [ ] The swap frame draws the next level's sky whole, at the carried values. No sky image is decoded or uploaded on it or on the commit frames after it.
 - [ ] Across a swap, a control under the flash limiter presents no jump, and flashes from before the swap still count toward the three.
 - [ ] A mod-wide reaction that sets a control between the swap and the next level's `levelLoad` lands, and `levelLoad` still wins (pin K10).
-- [ ] Limiter on: a six-second blackout with `stutter` relights each window twice. A control toggled every tick, with `stutter` and without, flashes no texel more than three times in any second, and streaks played every tick start at most three. Limiter off: both pass unchanged. The replicated value is the script's in both.
-- [ ] Limiter on: a control set from 1 to 0 at once takes at least 250 ms to get there on screen, at 30 and at 240 frames a second. When a streak ends it goes dark at once, and never runs back along its path.
-- [ ] Limiter on or off: a blink authored under 500 ms runs at 500 ms, with a warning that names its layer.
 
 **Second stride**
 - [ ] A white room open to a red sky takes red bounce light; with a black sky the bake equals the first stride's.
@@ -388,7 +393,8 @@ end)
 - **Reading skies:** `scripts-build` evaluates `setupLevel` today for light membership (`light_membership.rs`); a second mode evaluates the sky module and writes versioned JSON. Its Luau prelude is a hand-kept mirror of the engine's, so the parity row matters. Cache keys take the evaluated data and image bytes, never script text.
 - **Live preview:** level scripts do not reload, so the engine evaluates the sky module itself, as the staged manifest path does.
 - **Control state:** `setGhostAudio` end to end: SDK constructor, host-tick apply, level-scoped envelope record, client rebase on change only. Its bus gives every call in a tick the value from before it; a control must not.
-- **The carry** is one function: old controls, calls already queued and the next level's controls in; new controls out. Run it in the swap frame's commit, before that frame draws. A swap drains level requests before the next tick, so a call from a seam's `ready` is still queued then. The limiter's window and presented value go with a control; a plain load starts them fresh.
+- **The carry** is one function: old controls, calls already queued and the next level's controls in; new controls out. Run it in the swap frame's commit, before that frame draws. A swap drains level requests before the next tick, so a call from a seam's `ready` is still queued then. The limiter's window and presented value go with a control; a plain load starts them fresh. The first stride builds and tests the function; checkpoint 4 runs it.
+- **The carry on a fallback:** a swap keeps the level clocks running, so a carried start time stays valid. A loading screen resets them, so move every carried time back by the same amount: ramp and play starts, and the limiter's flash times. A play's streak map is picked from its host start time, so a moved start must not pick another (pin K6).
 - **Images load off the main thread**, in the renderer resource set the upload thread builds, so a sky is ready before its level commits in either order.
 - **Opening dark:** a loading-screen commit frame runs no tick, dispatches `levelLoad`, then draws. A `set` from there must land without waiting for a tick.
 - **Flash limits:** `ValueClamp` fits `set`. It would run a streak backwards at its reset, so `play` needs a counter over `FlashWindow`. A flicker happens in the shader, where the clamp cannot count it: charge each stuttering move its texels' switches, and tell the shader when to cut instead.

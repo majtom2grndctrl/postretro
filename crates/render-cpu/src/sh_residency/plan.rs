@@ -9,13 +9,14 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use postretro_level_format::cluster_directory::{ClusterDirectorySection, ClusterResourceDomain};
+use postretro_level_format::sh_pool_size::ShPoolBound;
 use postretro_level_loader::{
     CellData, ShStreamBaseMetadata, ShStreamManifest, ShStreamSourceMetadata,
 };
 
 use super::dense_spans::{DenseSpan, DenseSpans};
 use super::node_map::NodeMap;
-use super::pool_bound::{ShPoolBound, stored_pool_bound};
+use super::pool_bound::stored_pool_bound;
 use super::sample_region_tables::SampleRegionTables;
 use super::sample_regions::{SampleRegionGrid, ShSampleRegion};
 use super::sparse_compose::{SparseComposeLayouts, compose_row_capacity, sparse_row_demand};

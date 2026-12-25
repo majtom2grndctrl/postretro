@@ -40,6 +40,7 @@ mod frame_budget;
 mod growth_give_up;
 mod growth_spread;
 mod leftover;
+mod level_price;
 mod mask_states;
 mod memory_rows;
 mod pairs_and_generations;

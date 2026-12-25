@@ -1,29 +1,21 @@
 //! Sizes the streamed SH pools once at load from the stored mandatory bound.
+//! The sizing rule is `level-format`'s, so the compiler prices the same pool.
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool)
 
-use std::collections::BTreeMap;
-
-use postretro_level_format::delta_sh_volumes::delta_probe_f16_stride;
-use postretro_level_format::sh_pool_cost::{
-    SH_SPARSE_F16_WORD_BYTES, ShDenseSlotTextures, sh_dense_slot_bytes, sh_sparse_capacity_bytes,
+use postretro_level_format::sh_pool_cost::{ShDenseSlotTextures, sh_dense_slot_bytes};
+use postretro_level_format::sh_pool_size::{
+    ShPoolBound, ShPoolLayers, ShPoolMap, ShSparseRows, plan_sh_pool,
 };
-use postretro_level_format::sh_reconstruct::{Level, stored_delta_tiles};
 use postretro_level_loader::{
     ShStreamBaseMetadata, ShStreamSourceMetadata, ShStreamSparseMetadata,
 };
-use postretro_render_cpu::sh_residency::ShPoolBound;
 
-use super::allocator::reserved_tile_f16;
-use super::gpu::sparse_device_limits;
-use super::{AtlasShape, ShResidencyDrainError, SparseCapacities};
+use super::gpu::sh_pool_limits;
+use super::{ShResidencyDrainError, SparseCapacities};
 
 mod validation;
 
-use validation::{validate_fixed_storage_bindings, validate_sparse_caps, validate_sparse_plan};
-
-/// Over the bound, dense and sparse alike: first-fit's address high-water runs
-/// above what is live.
-const POOL_HEADROOM_PERCENT: u64 = 25;
+use validation::validate_fixed_storage_bindings;
 
 /// The most a pool may ever hold: the level's unique union. Dense reads it in
 /// whole layers, as `AtlasShape` allocates them. Growth clamps to it as load
@@ -59,25 +51,9 @@ pub(crate) struct InitialPool {
     pub(crate) pool_bytes: u64,
 }
 
-#[derive(Debug, Clone, Copy)]
-struct SparsePlan {
-    capacity: (u32, u32),
-    whole: (u32, u32),
-    cell_count: u32,
-    has_descriptor_indices: bool,
-    descriptor_index_count: usize,
-}
-
 /// Plans the first and only intended pool generation, without creating GPU
-/// objects: `bound` plus headroom, capped at the whole map and clamped to the
-/// device. Headroom never fails a load: only a bound itself past the device
-/// does. Dense takes at least one slot, so an all-invalid map keeps the sampler
-/// contract's bound texture.
-///
-/// A dense pool that holds the map starts every family whole, because a level
-/// holding the map in every family stops evicting. A family past the device
-/// stays at its clamped size instead. The level then keeps evicting, and growth
-/// refuses by name if it must, rather than failing a load its bound would pass.
+/// objects: [`plan_sh_pool`] at `bound`, once the level's fixed storage
+/// bindings are known to fit the device.
 pub(crate) fn plan_initial_pool(
     base: &ShStreamBaseMetadata,
     sources: &ShStreamSourceMetadata,
@@ -92,59 +68,51 @@ pub(crate) fn plan_initial_pool(
         });
     }
 
-    validate_fixed_storage_bindings(base, sources, limits)?;
-    let dense_slot_bytes = dense_slot_bytes(base, sources, direct_compose)?;
-    let mut sparse = sparse_plans(sources, &bound.sparse, limits)?;
-
-    let dense_slots = with_headroom_capped(bound.dense_slots, whole_dense_slots)
-        .min(AtlasShape::device_slot_limit(limits))
-        .max(bound.dense_slots.min(whole_dense_slots))
-        .max(1);
-    let shape = AtlasShape::for_slots(dense_slots, whole_dense_slots, limits)?;
-    if shape.slots >= whole_dense_slots {
-        for plan in sparse.values_mut() {
-            let whole = SparsePlan {
-                capacity: plan.whole,
-                ..*plan
-            };
-            if validate_sparse_plan(&whole, limits).is_ok() {
-                *plan = whole;
-            }
-        }
-    }
-    validate_sparse_caps(&sparse, limits)?;
-    let pool_bytes = sparse.values().try_fold(
-        u64::from(shape.slots)
-            .checked_mul(dense_slot_bytes)
-            .ok_or(ShResidencyDrainError::SlotOverflow)?,
-        |total, plan| {
-            let (entries, tiles) = plan.capacity;
-            total
-                .checked_add(sh_sparse_capacity_bytes(entries, tiles))
-                .ok_or(ShResidencyDrainError::SlotOverflow)
-        },
-    )?;
+    let limits = sh_pool_limits(limits);
+    validate_fixed_storage_bindings(base, sources, &limits)?;
+    let map = sh_pool_map(base, sources, direct_compose, whole_dense_slots)?;
+    let plan = plan_sh_pool(&map, bound, ShPoolLayers::First, &limits)?;
 
     Ok(InitialPool {
-        dense_slots,
-        sparse_capacities: sparse
+        dense_slots: plan.dense_slots,
+        sparse_capacities: plan
+            .sparse
             .iter()
             .map(|(&section_id, plan)| (section_id, plan.capacity))
             .collect(),
         whole_map: WholeMapCap {
             dense_slots: whole_dense_slots,
-            sparse: sparse
+            sparse: plan
+                .sparse
                 .iter()
                 .map(|(&section_id, plan)| (section_id, plan.whole))
                 .collect(),
         },
-        pool_bytes,
+        pool_bytes: plan.bytes()?,
     })
 }
 
-fn with_headroom_capped(units: u32, whole: u32) -> u32 {
-    let padded = (u64::from(units) * (100 + POOL_HEADROOM_PERCENT)).div_ceil(100);
-    padded.min(u64::from(whole)) as u32
+/// What a level's streamed pools are sized against.
+pub(super) fn sh_pool_map(
+    base: &ShStreamBaseMetadata,
+    sources: &ShStreamSourceMetadata,
+    direct_compose: bool,
+    whole_dense_slots: u32,
+) -> Result<ShPoolMap, ShResidencyDrainError> {
+    Ok(ShPoolMap {
+        dense_slots: whole_dense_slots,
+        slot_bytes: dense_slot_bytes(base, sources, direct_compose)?,
+        families: [
+            (sources.indirect_delta.as_ref(), true),
+            (sources.direct_delta.as_ref(), false),
+            (sources.animated_direct_delta.as_ref(), true),
+        ]
+        .into_iter()
+        .filter_map(|(source, binds_descriptors)| {
+            Some(sparse_rows(source?, binds_descriptors).family())
+        })
+        .collect::<Result<_, _>>()?,
+    })
 }
 
 fn dense_slot_bytes(
@@ -166,150 +134,17 @@ fn dense_slot_bytes(
     })
 }
 
-fn sparse_plans(
-    sources: &ShStreamSourceMetadata,
-    bound: &BTreeMap<u32, (u32, u32)>,
-    limits: &wgpu::Limits,
-) -> Result<BTreeMap<u32, SparsePlan>, ShResidencyDrainError> {
-    let mut plans = BTreeMap::new();
-    for (source, has_descriptor_indices) in [
-        (sources.indirect_delta.as_ref(), true),
-        (sources.direct_delta.as_ref(), false),
-        (sources.animated_direct_delta.as_ref(), true),
-    ] {
-        let Some(source) = source else {
-            continue;
-        };
-        let section_id = source.section_id;
-        let (whole_entries, whole_tiles) = whole_sparse_payload(source)?;
-        let &(worst_entries, worst_tiles) = bound
-            .get(&section_id)
-            .ok_or(ShResidencyDrainError::MandatoryBoundMissingFamily { section_id })?;
-        let cell_count = checked_cell_count(source.affinity_dims)?;
-        let padded = with_sentinel((
-            with_headroom_capped(worst_entries, whole_entries),
-            with_headroom_capped(worst_tiles, whole_tiles),
-        ))?;
-        let unpadded = with_sentinel((
-            worst_entries.min(whole_entries),
-            worst_tiles.min(whole_tiles),
-        ))?;
-        let (entry_limit, tile_limit) = sparse_device_limits(cell_count, limits);
-        let prior = plans.insert(
-            section_id,
-            SparsePlan {
-                capacity: (
-                    padded.0.min(entry_limit).max(unpadded.0),
-                    padded.1.min(tile_limit).max(unpadded.1),
-                ),
-                whole: with_sentinel((whole_entries, whole_tiles))?,
-                cell_count,
-                has_descriptor_indices,
-                descriptor_index_count: source.animation_descriptor_indices.len(),
-            },
-        );
-        if prior.is_some() {
-            return Err(ShResidencyDrainError::MalformedChunk {
-                cluster_id: 0,
-                reason: "streamed sparse metadata duplicates a section id",
-            });
-        }
+fn sparse_rows(source: &ShStreamSparseMetadata, binds_descriptors: bool) -> ShSparseRows<'_> {
+    ShSparseRows {
+        section_id: source.section_id,
+        affinity_dims: source.affinity_dims,
+        tile_dimension: source.tile_dimension,
+        valid_probe_masks: &source.valid_probe_masks,
+        cell_levels: &source.cell_levels,
+        affinity_offsets: &source.affinity_offsets,
+        affinity_light_count: source.affinity_lights.len(),
+        descriptor_indices: binds_descriptors.then_some(source.animation_descriptor_indices.len()),
     }
-    if let Some(&section_id) = bound
-        .keys()
-        .find(|&section_id| !plans.contains_key(section_id))
-    {
-        return Err(ShResidencyDrainError::MandatoryBoundExtraFamily { section_id });
-    }
-    Ok(plans)
-}
-
-/// Every row's `(entries, tile_f16)` as the allocator places them, each row
-/// once: the family's unique union.
-fn whole_sparse_payload(
-    source: &ShStreamSparseMetadata,
-) -> Result<(u32, u32), ShResidencyDrainError> {
-    let row_count = checked_cell_count(source.affinity_dims)?;
-    let row_count = usize::try_from(row_count).map_err(|_| ShResidencyDrainError::SlotOverflow)?;
-    if source.valid_probe_masks.len() != row_count
-        || source.cell_levels.len() != row_count
-        || source.affinity_offsets.len()
-            != row_count
-                .checked_add(1)
-                .ok_or(ShResidencyDrainError::SlotOverflow)?
-    {
-        return Err(ShResidencyDrainError::MalformedChunk {
-            cluster_id: 0,
-            reason: "streamed sparse metadata has inconsistent row tables",
-        });
-    }
-    let entries = *source
-        .affinity_offsets
-        .last()
-        .ok_or(ShResidencyDrainError::MalformedChunk {
-            cluster_id: 0,
-            reason: "streamed sparse metadata has no CSR offsets",
-        })?;
-    if usize::try_from(entries).ok() != Some(source.affinity_lights.len())
-        || source
-            .affinity_offsets
-            .windows(2)
-            .any(|pair| pair[0] > pair[1])
-    {
-        return Err(ShResidencyDrainError::MalformedChunk {
-            cluster_id: 0,
-            reason: "streamed sparse metadata has invalid CSR offsets",
-        });
-    }
-
-    let stride = u32::try_from(delta_probe_f16_stride(source.tile_dimension))
-        .map_err(|_| ShResidencyDrainError::SlotOverflow)?;
-    let mut tiles = 0_u32;
-    for row in 0..row_count {
-        let level = Level::from_u8(source.cell_levels[row]).ok_or(
-            ShResidencyDrainError::MalformedChunk {
-                cluster_id: 0,
-                reason: "streamed sparse metadata has an invalid reconstruction level",
-            },
-        )?;
-        let per_entry = u32::try_from(stored_delta_tiles(level, source.valid_probe_masks[row]))
-            .map_err(|_| ShResidencyDrainError::SlotOverflow)?
-            .checked_mul(stride)
-            .ok_or(ShResidencyDrainError::SlotOverflow)?;
-        let entries_in_row = source.affinity_offsets[row + 1]
-            .checked_sub(source.affinity_offsets[row])
-            .ok_or(ShResidencyDrainError::MalformedChunk {
-                cluster_id: 0,
-                reason: "streamed sparse metadata has non-monotonic CSR offsets",
-            })?;
-        let row_tiles = entries_in_row
-            .checked_mul(per_entry)
-            .ok_or(ShResidencyDrainError::SlotOverflow)?;
-        tiles = tiles
-            .checked_add(reserved_tile_f16(row_tiles)?)
-            .ok_or(ShResidencyDrainError::SlotOverflow)?;
-    }
-    Ok((entries, tiles))
-}
-
-/// Add the allocator's missing-row sentinel, one entry and one word, and round
-/// tiles up to whole words.
-fn with_sentinel((entries, tiles): (u32, u32)) -> Result<(u32, u32), ShResidencyDrainError> {
-    let entries = entries
-        .checked_add(1)
-        .ok_or(ShResidencyDrainError::SlotOverflow)?;
-    let tiles = reserved_tile_f16(tiles)?
-        .checked_add(2)
-        .ok_or(ShResidencyDrainError::SlotOverflow)?;
-    Ok((entries, tiles))
-}
-
-fn checked_cell_count(dimensions: [u32; 3]) -> Result<u32, ShResidencyDrainError> {
-    dimensions.into_iter().try_fold(1_u32, |count, dimension| {
-        count
-            .checked_mul(dimension)
-            .ok_or(ShResidencyDrainError::SlotOverflow)
-    })
 }
 
 #[cfg(test)]

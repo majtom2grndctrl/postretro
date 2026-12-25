@@ -219,6 +219,8 @@ mod glossy_overlay_weights_frame_test;
 mod glossy_probe_mips_gpu_test;
 mod level_build;
 #[cfg(test)]
+pub(crate) mod level_load_price_tests;
+#[cfg(test)]
 pub(crate) mod level_pool_zeroing_tests;
 mod level_resource_set;
 #[cfg(test)]

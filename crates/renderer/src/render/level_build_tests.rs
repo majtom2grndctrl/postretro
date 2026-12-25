@@ -112,12 +112,12 @@ pub(in crate::render) fn rest() -> GeometryRest {
 /// The legacy-SH one-triangle level with one baked texture and a dynamic
 /// spot light.
 pub(in crate::render) struct LegacyFixture {
-    dir: tempfile::TempDir,
-    names: Vec<String>,
-    keys: TextureCacheKeysSection,
+    pub(in crate::render) dir: tempfile::TempDir,
+    pub(in crate::render) names: Vec<String>,
+    pub(in crate::render) keys: TextureCacheKeysSection,
     materials: Vec<TextureMaterial>,
-    sh: postretro_level_format::sh_volume::OctahedralShVolumeSection,
-    direct: postretro_level_format::direct_sh_volume::DirectShVolumeSection,
+    pub(in crate::render) sh: postretro_level_format::sh_volume::OctahedralShVolumeSection,
+    pub(in crate::render) direct: postretro_level_format::direct_sh_volume::DirectShVolumeSection,
     lights: Vec<postretro_level_loader::MapLight>,
 }
 

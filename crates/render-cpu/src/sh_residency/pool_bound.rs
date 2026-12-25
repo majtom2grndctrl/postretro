@@ -2,21 +2,11 @@
 // matches the runtime's default lead, in the pools' own units.
 // See: context/lib/rendering_pipeline.md §4 (Bounded SH pool)
 
-use std::collections::BTreeMap;
-
 use postretro_level_format::cell_residency_set::DEFAULT_LEAD;
 use postretro_level_format::cluster_directory::{ClusterDirectorySection, WHOLE_MAP_WORST_CELL};
+use postretro_level_format::sh_pool_size::ShPoolBound;
 
 use super::ShResidencyDrainError;
-
-/// Worst mandatory demand at the default lead. Sparse capacity is
-/// two-dimensional, so each family keeps both of its figures.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ShPoolBound {
-    pub dense_slots: u32,
-    /// `(worst_entries, worst_tile_f16)`, keyed by section id.
-    pub sparse: BTreeMap<u32, (u32, u32)>,
-}
 
 /// The entry at `min(DEFAULT_LEAD, baked maximum)`. With no id 51, or an id 51
 /// with no camera cell, the one whole-map entry instead: lead 0, `worst_cell`
@@ -41,31 +31,18 @@ pub fn stored_pool_bound(
         expected_lead: lead,
         stored_leads: entries.iter().map(|entry| entry.lead).collect(),
     })?;
-    let sparse = entry
-        .families
-        .iter()
-        .map(|family| {
-            let resource = directory
-                .resources
-                .get(family.resource_index as usize)
-                .ok_or(ShResidencyDrainError::MalformedChunk {
-                    cluster_id: 0,
-                    reason: "id-49 bound family exceeds the resource table",
-                })?;
-            Ok((
-                resource.section_id,
-                (family.worst_entries, family.worst_tile_f16),
-            ))
-        })
-        .collect::<Result<_, ShResidencyDrainError>>()?;
-    Ok(ShPoolBound {
-        dense_slots: entry.worst_dense_slots,
-        sparse,
-    })
+    ShPoolBound::from_entry(entry, &directory.resources).ok_or(
+        ShResidencyDrainError::MalformedChunk {
+            cluster_id: 0,
+            reason: "id-49 bound family exceeds the resource table",
+        },
+    )
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
     use postretro_level_format::cluster_directory::{
         ClusterResourceDomain, ClusterResourceRecord, ShMandatoryBoundEntry, ShMandatoryBoundFamily,

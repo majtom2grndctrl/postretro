@@ -13,6 +13,7 @@ mod clip_library_test_fixtures;
 pub(crate) mod gltf_clips;
 pub(crate) mod gltf_extras;
 pub mod gltf_loader;
+pub mod load_cost;
 pub mod mesh;
 pub(crate) mod model_material;
 pub mod mount;

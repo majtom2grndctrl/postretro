@@ -9,6 +9,11 @@ use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 #[cfg(test)]
 use postretro_level_format::delta_sh_volumes::delta_probe_f16_stride;
 use postretro_level_format::lightmap::{IRRADIANCE_FORMAT_BC6H, IRRADIANCE_FORMAT_RGBA16F};
+use postretro_level_format::sh_pool_size::{AtlasShape, PHYSICAL_TILE_DIMENSION};
+#[cfg(test)]
+use postretro_level_format::sh_pool_size::{
+    DENSE_FRAGMENTATION_HEADROOM_DENOMINATOR, DENSE_FRAGMENTATION_HEADROOM_NUMERATOR,
+};
 use postretro_level_loader::{ShStreamBaseMetadata, ShStreamSourceMetadata};
 use postretro_render_cpu::sh_compose::{ComposeGridParams, DYNAMIC_COMPOSE_GRID_DIMS_SIZE};
 use postretro_render_cpu::sh_volume::{
@@ -31,7 +36,7 @@ use super::{PoolGrowthCounters, ShResidencyDrainError, SlotRun, SparseCapacities
 use crate::render::sh_volume::ShVolumeResources;
 use postretro_render_cpu::sh_residency::{SparseComposeLayout, SparseComposeLayouts};
 
-pub(in crate::render::sh_streaming) mod atlas_shape;
+mod atlas_shape;
 mod bindings;
 mod capacity;
 #[cfg(test)]
@@ -63,18 +68,13 @@ mod views;
 #[cfg(test)]
 pub(crate) use upload_order_fixture::UploadOrderSh;
 
-pub(super) use atlas_shape::AtlasShape;
-use atlas_shape::PHYSICAL_TILE_DIMENSION;
-#[cfg(test)]
-use atlas_shape::{
-    DENSE_FRAGMENTATION_HEADROOM_DENOMINATOR, DENSE_FRAGMENTATION_HEADROOM_NUMERATOR,
-};
+pub(super) use atlas_shape::{AtlasShapeGpu, sh_pool_limits};
 #[cfg(test)]
 use bindings::sample_bind_group_entries;
 use bindings::{create_grid_info, create_sample_bind_groups};
 use capacity::preflight_initial_resource_limits;
 pub(in crate::render::sh_streaming) use capacity::{
-    SparseGrowth, planned_animated_direct_layout, planned_direct_layout, sparse_device_limits,
+    SparseGrowth, planned_animated_direct_layout, planned_direct_layout,
 };
 pub(in crate::render::sh_streaming) use growth::{
     DenseGeneration, GenerationSpec, GrowthPlan, GrowthSliceRequest, GrowthSliceTargets,

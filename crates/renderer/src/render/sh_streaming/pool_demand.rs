@@ -1,8 +1,9 @@
 //! What an install, or the whole mandatory tier, needs from the pools.
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool)
 
-use super::allocator::{AllocationUndo, reserved_tile_f16};
+use super::allocator::AllocationUndo;
 use super::*;
+use postretro_level_format::sh_pool_size::reserved_tile_f16;
 use postretro_render_cpu::sh_residency::sparse_row_demand;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

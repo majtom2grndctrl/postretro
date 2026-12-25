@@ -215,7 +215,7 @@ fn footprint(i: usize, source: usize, target: usize) -> Vec<(usize, f64)> {
     (start / target..end.div_ceil(target))
         .filter_map(|k| {
             let overlap = end.min((k + 1) * target) - start.max(k * target);
-            (overlap > 0).then(|| (k, overlap as f64 / source as f64))
+            (overlap > 0).then_some((k, overlap as f64 / source as f64))
         })
         .collect()
 }

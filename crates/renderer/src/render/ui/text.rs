@@ -685,11 +685,15 @@ mod tests {
             "a layer boundary also ends a span",
             "Glyphon's vertex writes are the exception: they go direct to the queue",
         ] {
-            assert!(section.contains(statement), "ui.md §5 lacks: {statement}");
+            // Each bullet is one line. Planned work may sit beside these.
+            let bullet = section
+                .lines()
+                .find(|line| line.contains(statement))
+                .unwrap_or_else(|| panic!("ui.md §5 lacks: {statement}"));
+            assert!(
+                !bullet.contains("decided, not yet built"),
+                "ui.md §5 still marks built behaviour as not yet built: {statement}"
+            );
         }
-        assert!(
-            !section.contains("decided, not yet built"),
-            "ui.md §5 still marks built behaviour as not yet built"
-        );
     }
 }

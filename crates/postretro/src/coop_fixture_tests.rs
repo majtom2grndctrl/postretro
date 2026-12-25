@@ -88,7 +88,7 @@ fn fixture_world() -> postretro_level_loader::LevelWorld {
     let entities = authored_entities();
     for entity in &entities {
         let classname = entity.get("classname").unwrap().as_str();
-        let entity_tags = tags(&entity);
+        let entity_tags = tags(entity);
         match classname {
             "worldspawn" => {}
             "light" => world.lights.push(MapLight {

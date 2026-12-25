@@ -8,7 +8,7 @@ use super::action_layer;
 use super::attachments::{self, HolderPose, SocketPoseResolver};
 use super::hit_zones::HitZoneStore;
 use super::mesh_anim::{self, MeshClipTables};
-use super::viewmodel_render::{PosedViewmodel, ViewmodelCollector, ViewmodelDraw};
+use super::viewmodel_render::{ViewmodelCollector, ViewmodelDraw};
 use crate::model_glow::ModelGlow;
 use postretro_entities::registry::{ComponentKind, ComponentValue, EntityRegistry};
 use postretro_level_loader::LevelWorld;
@@ -511,13 +511,6 @@ impl MeshRenderCollector {
         // After its weapon, which decides for the pair whether they fit the palette.
         self.instances
             .extend(self.viewmodel.collect_arms(draw, models));
-    }
-
-    /// The first-person weapon's pose since [`Self::collect_viewmodel`] this frame,
-    /// or `None` on a frame that draws none.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn posed_viewmodel(&self) -> Option<PosedViewmodel<'_>> {
-        self.viewmodel.posed()
     }
 
     /// Count of instances that resampled their pose this frame. The

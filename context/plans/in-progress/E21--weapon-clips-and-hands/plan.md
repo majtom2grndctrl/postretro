@@ -150,11 +150,11 @@ Task 1 is the slice the brief's Path names. The integrating executor owns shared
 | 5 | Body actions complete on the local pawn: selection, link, fades with one CPU fade store, all three body samplers, asset warnings | integrating executor and worker | 2, 3 | done — fade store and samplers (`model/src/fade_store.rs`, `anim/drawn.rs`; `the_mount_stays_in_the_drawn_hand*`, `a_body_with_no_action_draws_exactly_as_before`); the driver is `postretro/src/weapon_actions/` (`track/`, `clip_links.rs`, `local.rs`), 52 tests with the names above |
 | 6 | Wire: the action record, the NPC scale, the accept ticks, one version step; the host's record filler; the client's NPC rate | worker | 4, 5 | done — `net/wire/weapon_action.rs`, `netcode/{host_ticks,weapon_action_records,client_accepts}.rs`, `client/enemy_rate_scale.rs`; `switch_timing_weapon_actions` on the harness; wire 52, snapshot 33 |
 | 7 | Other pawns: mount changes on the presented tick, records and cues on an observer and the host seat, late join, body event sounds, reload keys on the host; the harness gains a render clock, cues and a mid-run joiner | integrating executor and worker | 6 | done — `netcode/pawn_weapons.rs`, `weapon_actions/peers.rs`; 24 harness tests in `conditioned_tests/watched/` with the names above |
-| 8 | Skinned viewmodel: view entries, fades, first in the palette, motion-layer handover, view event sounds and reload keys | worker | 5 | |
-| 9 | Clip-mark reactions: the presentation-only rule through `fire`, `onComplete` and `wait` | worker | 8 | |
+| 8 | Skinned viewmodel: view entries, fades, first in the palette, motion-layer handover, view event sounds and reload keys | worker | 5 | done — `weapon_actions/{view,view_links}.rs`, `frame_systems/viewmodel_render.rs`; `view_tests`, `clip_handover_tests`, `viewmodel_render_tests` |
+| 9 | Clip-mark reactions: the presentation-only rule through `fire`, `onComplete` and `wait` | worker | 8 | done — `FireOrigin::ClipMark`, `reaction_dispatch/clip_mark.rs`, `weapon_actions/clip_marks.rs`; `clip_mark*` tests |
 | 10 | Owning client's view and own body: prediction against the record, refusals, the shared reload clock | integrating executor and worker | 7, 8 | |
-| 11 | Arms and hand IK: masks, palm and grip frames, the arm solve, release spans, the arms instance | worker | 8 | |
+| 11 | Arms and hand IK: masks, palm and grip frames, the arm solve, release spans, the arms instance | worker | 8 | done — `model/hand_ik.rs`, `frame_systems/viewmodel_arms.rs`, `weapon_actions/arms.rs`; `hand_ik`, `viewmodel_arms` and `arms` tests |
 | 12 | Lifecycle and hot reload across peers and views | worker | 9, 10, 11 | |
-| 13 | Dev content (rifle, shotgun, player, NPC in both languages), docs, changelog, measurements, a manual test script | worker | 12 | |
+| 13 | Dev content (rifle, shotgun, player, NPC in both languages), docs, changelog, measurements, a manual test script | worker | 12 | content, docs, changelog and `manual-tests.md` written; measurements and a check of the docs' co-op text remain |
 
 Tasks 2, 3 and 4 may run at once in worktrees. So may 9, 10 and 11.

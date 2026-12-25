@@ -1084,7 +1084,7 @@ export type WeaponDescriptor = {
   clips: WeaponClips?,
   --- Optional glow of the weapon model's glowing materials, held, mounted or lying in the world: any `glow` form, including `glow.byHeat`, `glow.byCharge` and `glow.byCell`, which only a weapon takes. A weapon lying in the world shows its `mesh.glow` instead when it has one. Omit it to leave the materials as authored. Presentation only; a hot reload applies it at once.
   glow: WeaponGlow?,
-  --- Optional model-local [x, y, z] offset in metres in the viewmodel's own frame. Omit it to spawn projectiles at the camera eye; when set, it moves the projectile spawn to the barrel while still converging on the crosshair. Author values come from the viewmodel rigid `muzzle` socket read.
+  --- Optional model-local [x, y, z] offset in metres in the viewmodel's own frame. Omit it to spawn projectiles at the camera eye; when set, it moves the projectile spawn to the barrel while still converging on the crosshair. Author values come from the `muzzle` socket of a rigid model of the weapon: the viewmodel itself, or one with its origin and scale when the viewmodel is skinned. No clip moves it.
   muzzleOffset: {number}?,
   --- Optional weapon resource tuning. Omit to preserve unlimited-fire behavior.
   resource: WeaponResource?,
@@ -1171,7 +1171,7 @@ export type DefenseLayerEntry = {
 
 --- Multipliers on a wielder's weapon timings, authored on the player or NPC and applied to every weapon it holds. A duration is the weapon's authored one divided by the multiplier, so 1.25 is 25% faster. Each entry is a literal in [0.1, 10] or a Number expression over global store values, the entity's own per-entity state and, on the player entity only, its seat's per-owner store values; results clamp into that range. An omitted entry is 1.
 export type WeaponSpeedDescriptor = {
-  --- Weapon switch speed: scales the weapon's `lowerMs` and `raiseMs` alike. Defaults to 1.
+  --- Weapon switch speed: scales the weapon's `lowerMs` and `raiseMs` alike, and the clip of an NPC's `wield` activity when that clip times the swap. Defaults to 1.
   switch: NumberValue?,
   --- Reload speed: scales the weapon's `reloadMs`. Defaults to 1. An NPC never reloads, so authoring it beside `behavior` without `movement` warns once per load.
   reload: NumberValue?,

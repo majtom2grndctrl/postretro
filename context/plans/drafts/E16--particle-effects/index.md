@@ -1,8 +1,8 @@
 # E16--particle-effects
 
-Brief · resumable · Epic 16 · reads: `context/lib/entity_model.md` §1, §8 · `context/lib/rendering_pipeline.md` §4 (Billboard direct scatter), §7.3a, §7.4, §7.5, §7.9 · `context/lib/networking.md` §Presentation events vs. replicated state · `context/lib/scripting.md` §2, §10.1, §12 · `context/lib/resource_management.md` §3, §6 · `context/lib/testing_guide.md` §Resource bounds · read at 843a0953
+Brief · resumable · Epic 16 · reads: `context/lib/entity_model.md` §1, §8 · `context/lib/rendering_pipeline.md` §4 (Billboard direct scatter), §7.3a, §7.4, §7.5, §7.9 · `context/lib/networking.md` §Presentation events vs. replicated state · `context/lib/scripting.md` §2, §10.1, §12 · `context/lib/resource_management.md` §3, §6 · `context/lib/testing_guide.md` §Resource bounds · `context/lib/player_options.md` §4 · read at f39de6fdf
 
-**Sequence:** builds after `in-progress/see-through-surfaces` (passed surfaces draw no impact) and `in-progress/E20--scripted-run-capture` (one presentation step). `ready/E20--scripted-run-video` and `ready/E16--melee` meet this one: whichever lands later converts its particle poses or impact contacts. `research.md` holds derivation and surface rivals.
+**Sequence:** builds after `in-progress/see-through-surfaces` (passed surfaces draw no impact), on `done/E20--scripted-run-capture` (one presentation step). `ready/E20--scripted-run-video` and `ready/E16--melee` meet this one: whichever lands later converts its particle poses or impact contacts. `research.md` holds derivation and surface rivals; `spike.md`, measured costs.
 
 ## Problem
 Requested capability (owner, 2026-12-25): billboard emitters assume smoke, and mods need gore, impacts, debris and energy from the same system. Today every sprite adds light, so dark blood cannot be drawn. An authored `color` never reaches the GPU. Every contact throws one built-in burst whose sprite art does not exist. Particles pass through walls, and no script can fire a burst at a point. Highlights reflect light back at the camera, where airborne matter should glow with light passing through it. When this is done, a mod names an effect once, builds it from layers, and uses it for impacts, deaths, statuses, trails and map emitters. A bullet draws blood from a body and chips from concrete, on every peer. Solid pieces cover what is behind them and land on the world. Smoke glows when the light is behind it. All of it reads as pixel art that moves like nothing in the 90s could.
@@ -38,7 +38,10 @@ Placement: simulation, collision, lighting, the pixel look and budgets are engin
 
 **Motion and collision**
 - **Random ranges, per-burst seed.** Any numeric spawn field takes one value or a `[min, max]` pair. A burst's draws depend on its effect, point, tick and order within the tick, never on frame rate. So captures repeat, and two throws at one hit differ (owner).
-- **Collision is per layer: die, stick or bounce; omitted, a particle passes through.** The path is traced at spawn against the world and the movers' poses at that moment, a bounded number of casts per particle and none per frame. A mover that moves afterwards is missed (owner-accepted).
+- **Collision is per layer: die, stick or bounce; omitted, a particle passes through.** Its path is traced in stages, each shortly before the particle flies it, against the world and the movers' poses at that moment (owner). A mover that crosses a stretch already traced is missed.
+- **A player option, particle quality, limits the collision casts in a rendered frame** (owner): low, medium or high, high by default. The limit is per frame, not per tick, since a machine that falls behind runs several ticks in one frame. It joins the graphics tiers of `player_options.md` §4 and diverges from "never correctness switches" there: at a crowded moment a lower tier lets more debris pass through walls. Particles are cosmetic, and each peer may differ.
+- **Past the limit, the least noticeable particles lose collision first** (owner). Near, visible and solid pieces keep it longest. The burst itself always appears.
+- **No timing at level load sets the limit** (owner). It would weigh on seamless loading and measure a machine busy streaming.
 - **Nothing sticks to a mover.** A piece that meets one ends there, since the mover may leave it hanging.
 - **A landing knows its point, normal and surface.** The stains brief reads it; this one draws no mark.
 - **Budgets split by kind**, inside the existing global budget, so blood cannot starve sparks. At the solid budget, the longest-settled piece leaves for each new one. This diverges from `entity_model.md` §8, "live particles are never evicted", for settled solid pieces only. Otherwise new spawns drop, as today.
@@ -61,7 +64,8 @@ Placement: simulation, collision, lighting, the pixel look and budgets are engin
 
 **Not doing**
 - Stains, bullet marks and 3D chips: the next brief (owner).
-- Diagnosing the GPU cost recorded with any emitter live (`research.md`): `spike.md` runs it while this brief is a draft (owner); a fix beyond this brief's own lighting is its own plan.
+- The GPU cost once recorded with any emitter live: it no longer appears (`spike.md` H1).
+- A benchmark the player starts, recommending every setting: its own brief (owner).
 - Sub-emitters and dripping trails, turbulence, soft particles, attaching to a model socket.
 - Lights inside an effect: projectile impact lights and light components exist.
 - A player gore setting: its own brief. A mod turns gore off with `false`.
@@ -208,7 +212,10 @@ Motion
 - [ ] A colliding particle never draws beyond a static wall, at 20 and at 240 frames a second, dragged and falling. Die, stick and bounce each end or continue it at the wall; an uncolliding one passes through. A piece that outlives its last allowed cast stops or ends inside the room; it never leaves through the next wall (pin P3).
 - [ ] A piece that lands on a closed door ends there. One thrown past an open door does not.
 - [ ] With the solid budget full of settled pieces, a new burst lands whole and the longest-settled pieces leave. Sparks thrown in that frame all draw. With it full of pieces still in flight, the new ones drop and none in flight vanishes.
-- [ ] Spawning, stepping, landing and expiry allocate nothing per particle once warm, and no cast runs after a particle's spawn frame.
+- [ ] Spawning, stepping, landing and expiry allocate nothing per particle once warm.
+- [ ] Casts in one rendered frame never pass the chosen tier's limit, however many ticks or bursts it holds. A lower tier casts less, and changing the tier in play applies without a reload. The tier survives a restart.
+- [ ] A crowded frame past the limit still draws every particle of every burst. Those that lose collision are farther, hidden or airborne beside those that keep it, and none regains it (pin P6).
+- [ ] A door that closes across a stretch not yet traced stops the piece.
 
 Hits, on the host, on the firing client and on an observing client alike
 - [ ] A hitscan and a projectile each throw the body's effect from a body, the declared effect from a declared surface, and the surface default from an unclaimed texture, exactly once per contact.
@@ -230,14 +237,14 @@ Hits, on the host, on the firing client and on an observing client alike
 - [ ] Owner read: blood, chips, sparks and dust each read as pixel art beside the world's textures, in motion and still.
 - [ ] Two machines in co-op: each sees blood from bodies and the right burst from metal and concrete, for its own shots and the other's.
 - [ ] Owner read of water and glass with gore in front, behind and beneath.
-- [ ] Stress map, on the Intel Mac and the GTX 1660 Super, measured and reported: simulation, collection, spawn casts and GPU time at 10,000 and at full budget, half of it colliding, beside a baseline taken before the first commit at the same live counts, with nothing colliding.
+- [ ] Stress map, on the Intel Mac and the GTX 1660 Super, measured and reported: simulation, collection, collision casts at each tier, and GPU time at native resolution, at 10,000 and at full budget, half of it colliding, beside a baseline taken before the first commit at the same live counts, with nothing colliding.
 
 ## Path
 - **Shape:** two pipelines over one pool and one instance upload. Strongest rival: sorted alpha blending for everything, which gives soft dark smoke and costs the free pool order.
-- **First slice:** one solid layer thrown by one hitscan at a concrete wall, chosen by a declared surface and landing with `stick`. It tests the riskiest pair: draw order against water and fog, and a spawn trace that agrees with frame-stepped motion through drag and gravity volumes.
+- **First slice:** one solid layer thrown by one hitscan at a concrete wall, chosen by a declared surface and landing with `stick`. It tests the riskiest pair: draw order against water and fog, and a staged trace that agrees with frame-stepped motion through drag and gravity volumes.
 - **Seams:** `spawn_impact_effect_at` and `spawn_impact_effects_for_contacts` are the one chokepoint for bursts; `ImpactParticleRequest` is what must grow. `ParticlePool::spawn_impact` and its permanent blocks retire into ordinary parameter blocks. `ServerPresentationPayload::Command` carries a policy's throw.
 - **Surface lookup:** `research.md` §What each peer knows about a contact. A projectile contact's point is its sphere's centre, one radius off the surface.
-- **Renderer:** `SmokePass::record_draws` uploads from offset 0 and may reallocate, so a second call in a frame overwrites the first. The billboard fragment stage is at its storage-buffer limit; one resolved direction per sprite may free it. The planar pass attaches depth read-only for sprites. A cut value per mip would hold solid coverage without touching the baked chain airborne sprites share.
+- **Renderer:** `SmokePass::record_draws` uploads from offset 0 and may reallocate, so a second call in a frame overwrites the first. The spike's direction per sprite with live brightness takes the vertex stage to its limit of eight storage buffers. Anything more it reads must be a uniform, a texture or a vertex attribute. The planar pass attaches depth read-only for sprites. A cut value per mip would hold solid coverage without touching the baked chain airborne sprites share.
 - **Capture fixture:** Scripted-run capture's determinism fixture carries a spin tween; swap it for a rate change.
 - **Split first,** behaviour-preserving, own commit: `render/smoke.rs`, `particle_render.rs`, `emitter_bridge.rs`.
 
@@ -258,6 +265,7 @@ Hits, on the host, on the firing client and on an observing client alike
 | Character impact | health descriptor | camelCase | `health.impact.particles`: handle or `false` | same | n/a |
 | Weapon impact | weapon descriptor | camelCase | `weapon.impact.particles`: `{ add }` or `{ replace }` | same | n/a |
 | Pixel size | render profile | camelCase | `render.particles.pixelsPerMeter` | same | n/a |
+| Particle quality | `PlayerOptions` field | `particle_quality` in `settings.toml`: `low`, `medium`, `high` | `options.particleQuality` | same | n/a |
 | Effect and surface lists | manifest | camelCase | `defineMod({ particles, surfaces })` | same | n/a |
 | Impact defaults | manifest | camelCase | `defineMod({ impact: { surface, body } })`, each `{ particles }` | same | n/a |
 | Trail, status | projectile, status descriptors | camelCase | `visual.trail`, `presentation.particles`: handle | same | n/a |
@@ -273,6 +281,6 @@ Hits, on the host, on the firing client and on an observing client alike
 - No PRL section changes. Existing maps recompile for the new emitter keys.
 
 ## Open questions
-- Do the spike's findings change the lighting, solid draw or spawn trace? — owner: `spike.md` — **blocks build**
 - Default pixels per metre, scatter bias, rotation steps and frame rate — **delegated**: tuned against the dev level's textures, then shown to the owner in the manual reads.
-- The split of the global budget between kinds, and casts per colliding particle — **delegated**: set from the stress map and reported.
+- The split of the global budget between kinds, casts per colliding particle, and how far ahead a stage traces — **delegated**: set from the stress map and reported.
+- Each tier's cast limit — **delegated**: starts at 200, 400 and 750 (`spike.md` H5), re-measured once staged tracing exists, and reported.

@@ -1,6 +1,6 @@
 # E16--particle-effects — research
 
-Read at 843a0953. Source reading only: nothing was run. Items marked *unverified* need a check at build.
+Read at f39de6fdf. Source reading only; `spike.md` holds what was run. Items marked *unverified* need a check at build.
 
 ## Today, by symbol
 
@@ -48,11 +48,14 @@ Baked scatter (PRL 47/48) is RGB with no direction. The chunk light list has pos
 2. Resolve one mean direction and how strongly the lights agree on it.
 3. Scale the baked colour by the phase at that direction, blended toward flat as agreement falls.
 
-Zero baked light gives zero glow. One direction per sprite also replaces shimmer's fragment loop, the main suspect in the 60 ms GPU record (`done/perf-particle-sim-cost/research.md` §GPU priority). That record's other suspect, the scatter compose pass, is ruled out by source: it runs while the level has an active animated descriptor (`record_direct_sh_pre_scene_compute`'s `billboard_direct_scatter_active`), with or without live sprites.
+Zero baked light gives zero glow. One direction per sprite also replaces shimmer's fragment loop. That is worth having for close smoke, where shimmer costs several times more per covered pixel, and not for the old 60 ms record, which no longer reproduces (`spike.md` H1, H3).
 
 ## Collision cost
 
-- No static ray figure exists in the repo. The nearest is 0.67–0.85 µs for a combined sphere cast in a synthetic room (`done/E17--movers-block-shots-and-sight/plan.md`). At that rate a cast per particle per frame at the global budget is about 50 ms, so per-frame casting is out.
+- Measured on the Intel Mac: 0.25–0.65 µs a cast, movers included (`spike.md` H5). A cast per particle per frame at the global budget would be tens of milliseconds, so each particle casts a few times in its life.
+- Rival, the whole path at spawn: simplest, but it puts a crowded tick's cost in one frame and misses every later mover. Staging cuts that spike to about a quarter. It was not prototyped.
+- Rival, a time limit by the clock: it adapts to the machine, but one hiccup drops collisions and no run repeats.
+- Rival, a limit measured at level load: rejected by the owner, since seamless loading leaves no quiet moment.
 - Precedent: DarkPlaces traces rain once at spawn, and casts every step for any particle with `bounce`.
 - The trace must include drag, gravity and force volumes, or the drawn path and the traced hit disagree. The invariant is the Acceptance row, not the method.
 
@@ -84,7 +87,7 @@ The brief ships a surface declaration. `resource_management.md` §3 already hang
 - Rival: a separate `impactKind` on each weapon and attack. It parts look from damage at the price of one more thing to declare and keep in step.
 - Rival: a full table of surface by type. It grows with every surface and every weapon. Rows for the exceptions, over a default on each side, do not.
 
-**Baked glow direction** (fallback): bake a direction beside the scatter colour. It honours walls and bake-only lights and needs no light walk at runtime. Its memory, bake time and animated deltas are not costed. Taken up only if the spike or the first lighting read rejects the light list.
+**Baked glow direction** (fallback): bake a direction beside the scatter colour. It honours walls and bake-only lights and needs no light walk at runtime. Its memory, bake time and animated deltas are not costed. Taken up only if the first lighting read rejects the light list; the spike found no cost against it.
 
 **Particles-only map:** `impactParticles: { surfaces: { metal: … }, surface, body }`. Smaller, but stains, marks and impact sounds would each repeat the list of textures.
 
@@ -95,6 +98,7 @@ The brief ships a surface declaration. `resource_management.md` §3 already hang
 | Commitment | Change |
 |---|---|
 | `entity_model.md` §8: spin is live; live particles are never evicted; particles take gravity and push only | spin fixed at spawn; settled solid pieces yield; optional collision |
+| `player_options.md` §4: tiers are cost levers, never correctness switches | particle quality decides how much debris collides in a crowded frame |
 | `rendering_pipeline.md` §7.4: every sprite adds; highlight with `N = V`; shimmer walks every light per pixel | two kinds; forward scatter; one direction per sprite |
 | `scripting.md` §10.1: `emitter()`, presets, `setSpinRate` | one effect definition; rate scale only |
 | `networking.md`: one built-in burst | one burst per contact stands; the burst is chosen locally |
@@ -110,3 +114,4 @@ The brief ships a surface declaration. `resource_management.md` §3 already hang
 | P3 | A bouncing piece uses its last cast with life left. | The bound is reached before the lifetime ends. | It rests or ends at or before that last contact. |
 | P4 | An emitter with a burst layer goes to rate scale 0 and back, is hidden and shown, or lives through a reload. | The burst is spent before the change. | No second burst. An emitter hidden from the start holds its burst until shown. |
 | P5 | A reload lands between an effect's throw and its particles' end, or names a sprite the level did not load. | Reload commits before the next throw. | Old particles keep the old layers. New throws take the new ones. A missing sprite never borrows another's. |
+| P6 | The limit is spent in a frame where a piece in flight is due its next stage and a new burst spawns. | One ranking covers both, by how noticeable each is, not by age. | A piece that loses collision passes through from there on and never regains it, so none wakes inside a wall. |

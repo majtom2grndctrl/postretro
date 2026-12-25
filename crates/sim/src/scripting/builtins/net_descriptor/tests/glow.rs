@@ -154,7 +154,7 @@ fn a_clients_glow_returns_when_the_host_restores_what_holds_it() {
         edit(weapon.modes[0].projectile.as_mut().unwrap());
     };
     type Edit<'a> = &'a dyn Fn(&mut WeaponDescriptor);
-    let drops: [(&str, Edit<'_>); 4] = [
+    let drops: [(&str, Edit); 4] = [
         ("projectile", &|weapon| {
             weapon.resolution = ResolutionMode::Hitscan;
             weapon.projectile = None;

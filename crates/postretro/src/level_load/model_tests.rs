@@ -577,6 +577,7 @@ fn predict_and_sweep_dev_map(
     let mut real = Vec::new();
     let session = app.session.as_mut().unwrap();
     let handles = WorldInstallHandles {
+        npc_volumes: Default::default(),
         world,
         script_ctx: &ctx,
         command_diagnostics: Default::default(),
@@ -585,8 +586,9 @@ fn predict_and_sweep_dev_map(
         content_root: &content_root,
         active_level_tags: &[],
         nav_graph: None,
-        fog_volume_bridge: &mut session.fog_volume_bridge,
-        emissive_volume_bridge: &mut session.emissive_volume_bridge,
+        light_bridge: &app.presentation.light_bridge,
+        fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
+        emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
         trigger_volume_bridge: &mut session.trigger_volume_bridge,
         classname_dispatch: &session.classname_dispatch,
         script_runtime: &session.scripting.script_runtime,

@@ -836,7 +836,10 @@ mod tests {
             },
             |impact| remote_impacts.push(impact),
         );
-        let world = crate::collision::moving::CombinedCollisionWorld::static_only(&collision_world);
+        let world = crate::collision::moving::CombinedCollisionWorld::static_only(
+            &collision_world,
+            crate::collision::MovingBody::Nobody,
+        );
         let released = crate::netcode::host_step_splash_marches(
             &mut server,
             &mut registry,

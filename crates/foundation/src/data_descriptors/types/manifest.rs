@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::data_descriptors::{DescriptorError, FontWeight};
+use crate::data_descriptors::{DescriptorError, FontWeight, TextShadow};
 
 /// Mod-global switching policy. Omission preserves the original direct-select
 /// behavior: commits are immediate, wheel selection has no dwell, and reloads
@@ -65,7 +65,7 @@ pub struct ImpactEventDescriptor {
 
 /// Theme tokens supplied by `ModManifest.theme`: category-scoped maps mirroring
 /// the engine theme tables (colors linear-RGBA, fonts → registered family name,
-/// font weights, spacing → logical px). Drained into a
+/// font weights, spacing → logical px, text shadows). Drained into a
 /// `ThemeDescriptor`, merged over `engine_default`, and installed via
 /// `Renderer::set_ui_theme` by the boot/level-load callers in `main.rs`.
 /// See: context/lib/ui.md §2.
@@ -75,4 +75,5 @@ pub struct ModThemeTokens {
     pub fonts: HashMap<String, String>,
     pub font_weights: HashMap<String, FontWeight>,
     pub spacing: HashMap<String, f32>,
+    pub text_shadows: HashMap<String, TextShadow>,
 }

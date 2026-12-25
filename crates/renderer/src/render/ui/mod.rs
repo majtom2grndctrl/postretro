@@ -1,9 +1,9 @@
 // UI render pass: hand-rolled instanced quad / 9-slice pipeline for panels and
 // images. One instance per panel/image carries (rect, UV rect, color, 9-slice
 // margin, painter depth); the vertex stage expands each instance into 9 regions.
-// All wgpu lives here per renderer-owns-GPU. Shaped text is glyphon's own
-// pipeline, owned by the `text` submodule and recorded into this same pass at
-// its paint-stream position, with matching painter depths.
+// All wgpu lives here per renderer-owns-GPU. Text and its shadows have their
+// own pipelines, owned by the `text` submodule and recorded into this same pass
+// at their paint-stream position, with matching painter depths.
 // See: context/lib/ui.md §5
 
 use crate::render::gpu_create::GpuCreate;
@@ -19,18 +19,21 @@ use postretro_ui::text::FontSystem;
 pub(crate) use self::text::TextPrepareStats;
 use self::text::{TextSpan, UiTextRenderer};
 
-/// glyphon shaped-text half of the pass: embedded font, glyph atlas, and the
-/// retained per-span renderers with their change-gated prepare. Text spans
+/// The text half of the pass: glyphon's letter atlas, the retained per-span
+/// renderers with their change-gated prepare, and the shadows. Text spans
 /// record into this same render pass at their retained paint-stream positions.
 pub(crate) mod text;
 
 mod composition;
+mod focus_ring;
 mod image_registry;
 mod pipelines;
 mod retained_layers;
+mod text_shadow;
 
 pub(crate) use composition::UiComposition;
 use composition::*;
+pub(crate) use focus_ring::{focus_ring_clip, push_focus_ring};
 pub(crate) use image_registry::UiImageRegistry;
 use retained_layers::{PresentationLayout, RetainedGameplayTree};
 
@@ -70,6 +73,20 @@ mod tree_background_gpu_test;
 
 #[cfg(test)]
 mod text_prepare_gate_test;
+
+/// Builders and pixel comparisons the UI text tests and measurements share.
+#[cfg(test)]
+mod text_test_fixtures;
+
+/// Shadow cost measurements at 4K: the checkpoint, the finished screens and
+/// the stages. Ignored by default.
+#[cfg(test)]
+mod text_shadow_checkpoint;
+#[cfg(test)]
+mod text_shadow_limit_checkpoint;
+/// Headless pixels and counters for text shadows.
+#[cfg(test)]
+mod text_shadow_test;
 
 const UI_QUAD_WGSL: &str = include_str!("../../shaders/ui_quad.wgsl");
 const UI_RING_WGSL: &str = include_str!("../../shaders/ui_ring.wgsl");
@@ -143,6 +160,14 @@ impl GpuUiRingInstance {
     }
 }
 
+/// GPU timestamps an encode writes. `shadow_masks` goes unwritten on a frame
+/// that builds no mask, since no pass runs to write it.
+#[derive(Default)]
+pub(crate) struct UiPassTimestamps<'a> {
+    pub(crate) shadow_masks: Option<wgpu::RenderPassTimestampWrites<'a>>,
+    pub(crate) ui: Option<wgpu::RenderPassTimestampWrites<'a>>,
+}
+
 /// Instanced quad / 9-slice pass for panels and images. Owns its pipeline, BGL,
 /// sampler, uniform buffer, instance buffer, and a 1×1 white texture so solid
 /// panels and textured images share one instanced path. Uses a private UI depth
@@ -171,8 +196,8 @@ pub(crate) struct UiPass {
     image_bind_group_layout: wgpu::BindGroupLayout,
     image_sampler: wgpu::Sampler,
 
-    /// glyphon shaped-text half of the pass. Owns its pipeline, atlas, and
-    /// per-span draw recorders. See `text`.
+    /// The text half of the pass. Owns the letters' and shadows' pipelines and
+    /// atlases, and the per-span draw recorders. See `text`.
     text: UiTextRenderer,
 
     /// Private depth target for the UI pass. It is cleared every encode and only
@@ -332,7 +357,7 @@ impl UiPass {
             ],
         });
 
-        // glyphon shaped-text state — its own pipeline/atlas, constructed here
+        // Letters and shadows — their own pipelines and atlases, constructed here
         // so `TextAtlas` builds in `Renderer::new` rather than on the first
         // shaped frame. The CPU `FontSystem` is session-owned.
         let text = UiTextRenderer::new(
@@ -340,6 +365,7 @@ impl UiPass {
             queue,
             color_format,
             pipelines::ui_depth_stencil_state(false),
+            &uniform_buffer,
         );
 
         Self {
@@ -388,6 +414,11 @@ impl UiPass {
     }
 
     #[cfg(test)]
+    pub(crate) fn text_for_test(&mut self) -> &mut UiTextRenderer {
+        &mut self.text
+    }
+
+    #[cfg(test)]
     pub(crate) fn text_prepare_counts_for_test(&self) -> Vec<((usize, usize), u8)> {
         self.text.prepare_counts_for_test()
     }
@@ -428,6 +459,7 @@ impl UiPass {
         viewport: [u32; 2],
         load: wgpu::LoadOp<wgpu::Color>,
         composition: &UiComposition<'_>,
+        timestamps: UiPassTimestamps<'_>,
     ) -> TextPrepareStats {
         self.text.begin_encode();
         // Keep ordered batch/text slices internal to the pass. The public
@@ -484,9 +516,19 @@ impl UiPass {
             .collect();
         // glyphon writes through the raw queue: its vertex writes are the
         // documented exception to the frame upload batch (ui.md §5).
-        let text_stats =
+        let mut text_stats =
             self.text
                 .prepare_spans(font_system, device, queue.raw(), viewport, &text_spans);
+        self.text.prepare_shadows(
+            font_system,
+            device,
+            queue,
+            encoder,
+            viewport,
+            &text_spans,
+            timestamps.shadow_masks,
+            &mut text_stats,
+        );
 
         self.ensure_depth_target(device, viewport);
         let depth_view = self
@@ -513,7 +555,7 @@ impl UiPass {
                 }),
                 stencil_ops: None,
             }),
-            timestamp_writes: None,
+            timestamp_writes: timestamps.ui,
             ..Default::default()
         });
 
@@ -669,85 +711,6 @@ fn painter_depth(order: usize, order_count: usize) -> f32 {
     1.0 - ((order as f32 + 1.0) / (order_count as f32 + 1.0))
 }
 
-/// Ring thickness in device pixels (before viewport scale is folded into the
-/// rect math). A thin 2px outline reads as a focus ring without obscuring content.
-const FOCUS_RING_THICKNESS: f32 = 2.0;
-
-/// Append a focus-ring outline (four thin bars) around `rect` (device px
-/// `[x, y, w, h]`) to `draw`. The ring sits `inset` device px OUTSIDE the rect
-/// (the `xs` spacing token, scaled), framing the focused node without overlapping
-/// it. `color` is the resolved `focus.ring` token (linear RGBA). Drawn as four
-/// solid `UiInstance::panel` bars (top, bottom, left, right) so it needs no new
-/// pipeline. The focused id rides the snapshot, so the ring may trail a focus
-/// change by one frame.
-pub(crate) fn push_focus_ring(
-    draw: &mut tree::UiDrawData,
-    rect: [f32; 4],
-    inset: f32,
-    color: [f32; 4],
-) {
-    let t = FOCUS_RING_THICKNESS;
-    // Outer frame: the focused rect grown outward by the inset.
-    let ox = rect[0] - inset;
-    let oy = rect[1] - inset;
-    let ow = rect[2] + inset * 2.0;
-    let oh = rect[3] + inset * 2.0;
-    if ow <= 0.0 || oh <= 0.0 {
-        return;
-    }
-    let bar = |r: [f32; 4]| UiInstance::panel(r, color, [0.0; 4]);
-    // Top, bottom (full width), then left/right (between the horizontal bars).
-    draw.push_quad(bar([ox, oy, ow, t]));
-    draw.push_quad(bar([ox, oy + oh - t, ow, t]));
-    draw.push_quad(bar([ox, oy + t, t, (oh - 2.0 * t).max(0.0)]));
-    draw.push_quad(bar([ox + ow - t, oy + t, t, (oh - 2.0 * t).max(0.0)]));
-}
-
-/// Slack, in device px, for treating a focused stop as flush with a scroll
-/// viewport edge.
-const FOCUS_RING_EDGE_EPSILON: f32 = 0.5;
-
-/// The clip a focus ring draws under when its stop sits in a scroll viewport
-/// `clip` (device px `[x, y, w, h]`). The ring sits `inset` px outside the
-/// stop, and scroll-into-view leaves a stop flush with the viewport edge, so
-/// clipping to the viewport itself would always cut that side's bar. Each
-/// edge the stop reaches (sits inside of, or flush with) grows by the ring's
-/// reach; an edge that cuts the stop stays, so a partly scrolled-out stop's
-/// ring is cut where its content is. `None` when no part of the stop shows:
-/// a stop scrolled out of view draws no ring.
-pub(crate) fn focus_ring_clip(rect: [f32; 4], clip: [f32; 4], inset: f32) -> Option<[f32; 4]> {
-    let reach = inset.max(0.0) + FOCUS_RING_THICKNESS;
-    let eps = FOCUS_RING_EDGE_EPSILON;
-    let (clip_right, clip_bottom) = (clip[0] + clip[2], clip[1] + clip[3]);
-    let (rect_right, rect_bottom) = (rect[0] + rect[2], rect[1] + rect[3]);
-    let visible_w = rect_right.min(clip_right) - rect[0].max(clip[0]);
-    let visible_h = rect_bottom.min(clip_bottom) - rect[1].max(clip[1]);
-    if visible_w <= 0.0 || visible_h <= 0.0 {
-        return None;
-    }
-    let left = if rect[0] >= clip[0] - eps {
-        clip[0] - reach
-    } else {
-        clip[0]
-    };
-    let top = if rect[1] >= clip[1] - eps {
-        clip[1] - reach
-    } else {
-        clip[1]
-    };
-    let right = if rect_right <= clip_right + eps {
-        clip_right + reach
-    } else {
-        clip_right
-    };
-    let bottom = if rect_bottom <= clip_bottom + eps {
-        clip_bottom + reach
-    } else {
-        clip_bottom
-    };
-    Some([left, top, right - left, bottom - top])
-}
-
 impl UiPass {
     /// Upload an RGBA8 image for `image` widgets: its texture and the bind
     /// group its batches bind, laid out like the white texel's.
@@ -888,80 +851,6 @@ mod tests {
             registry.image_sizes_generation(),
             1,
             "re-registering the same size must not invalidate retained layout"
-        );
-    }
-
-    #[test]
-    fn focus_ring_appends_after_existing_content_in_paint_order() {
-        let mut draw = tree::UiDrawData::default();
-        draw.push_image("ui/icon", UiInstance::image([10.0, 10.0, 16.0, 16.0]));
-
-        push_focus_ring(
-            &mut draw,
-            [10.0, 10.0, 16.0, 16.0],
-            2.0,
-            [1.0, 1.0, 0.0, 1.0],
-        );
-
-        assert_eq!(draw.quads.len(), 4, "focus ring emits four quad bars");
-        assert_eq!(draw.paint_order.len(), 5);
-        assert!(
-            matches!(draw.paint_order[0], tree::UiPaintOp::Image { .. }),
-            "focused image remains first in painter order",
-        );
-        assert!(
-            draw.paint_order[1..]
-                .iter()
-                .all(|op| matches!(op, tree::UiPaintOp::Quad { .. })),
-            "focus ring quads append after focused content",
-        );
-    }
-
-    // A full-width row scrolled flush to the viewport's bottom keeps every
-    // bar of its ring: each edge it reaches grows by the ring's reach.
-    #[test]
-    fn a_flush_full_width_stop_keeps_its_whole_ring_inside_the_grown_clip() {
-        let clip = [100.0, 100.0, 200.0, 100.0];
-        let rect = [100.0, 160.0, 200.0, 40.0];
-        let inset = 4.0;
-        let ring = focus_ring_clip(rect, clip, inset).expect("the stop shows");
-        let reach = inset + FOCUS_RING_THICKNESS;
-        assert_eq!(
-            ring,
-            [
-                100.0 - reach,
-                100.0 - reach,
-                200.0 + 2.0 * reach,
-                100.0 + 2.0 * reach
-            ]
-        );
-        // Every ring bar lies inside the clip.
-        let outer = [
-            rect[0] - inset,
-            rect[1] - inset,
-            rect[2] + 2.0 * inset,
-            rect[3] + 2.0 * inset,
-        ];
-        assert!(outer[0] >= ring[0] && outer[1] >= ring[1]);
-        assert!(outer[0] + outer[2] <= ring[0] + ring[2]);
-        assert!(outer[1] + outer[3] <= ring[1] + ring[3]);
-    }
-
-    // A stop cut by the viewport's bottom keeps that edge, so its ring's side
-    // bars stop where its content does; a stop scrolled fully out draws none.
-    #[test]
-    fn a_cut_stop_rings_within_the_cutting_edge_and_a_hidden_stop_draws_no_ring() {
-        let clip = [100.0, 100.0, 200.0, 100.0];
-        let cut = focus_ring_clip([100.0, 180.0, 200.0, 40.0], clip, 4.0).expect("partly shown");
-        assert_eq!(cut[1] + cut[3], 200.0, "the cutting bottom edge stays");
-        assert!(cut[1] < 100.0, "the reached top edge grows");
-        assert_eq!(
-            focus_ring_clip([100.0, 210.0, 200.0, 40.0], clip, 4.0),
-            None
-        );
-        assert_eq!(
-            focus_ring_clip([100.0, 200.0, 200.0, 40.0], clip, 4.0),
-            None
         );
     }
 }

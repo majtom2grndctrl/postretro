@@ -4,7 +4,8 @@
 
 use glam::Vec3;
 
-use crate::collision::{CollisionCapsule, CollisionWorld, StaticOverlap};
+use crate::collision::moving::CombinedCollisionWorld;
+use crate::collision::{CollisionCapsule, StaticOverlap};
 
 /// Switches the check on (`1`) or off (`0`) in any build without the physics
 /// `test-support` feature. Unset, debug-assertion builds check and release
@@ -48,7 +49,8 @@ fn overlap_check_enabled() -> bool {
     })
 }
 
-/// Check one body's own movement for the tick: `start` is its pose after mover
+/// Check one body's own movement for the tick, against the drawn geometry and
+/// the volumes that stop it: `start` is its pose after mover
 /// carry and mover displacement, `end` its pose before any teleport relocation,
 /// both at the capsule it ended the tick with. A tick that starts intersecting
 /// is not checked, so a mover-caused embed stays silent until the body is
@@ -57,7 +59,7 @@ fn overlap_check_enabled() -> bool {
 /// In test builds a breach panics, unless a test disarmed the assertion with
 /// [`disarm_overlap_assert_for_test`].
 pub fn check_own_movement(
-    world: &CollisionWorld,
+    world: &CombinedCollisionWorld<'_>,
     start: Vec3,
     end: Vec3,
     capsule: CollisionCapsule,
@@ -71,7 +73,7 @@ pub fn check_own_movement(
 /// resized pose and cannot see one; this covers that segment. Each growth
 /// passes a clearance sweep first, so it should never fire.
 pub fn check_resize(
-    world: &CollisionWorld,
+    world: &CombinedCollisionWorld<'_>,
     start: (Vec3, CollisionCapsule),
     end: (Vec3, CollisionCapsule),
 ) -> Option<StaticOverlap> {
@@ -79,7 +81,7 @@ pub fn check_resize(
 }
 
 fn check(
-    world: &CollisionWorld,
+    world: &CombinedCollisionWorld<'_>,
     (start, start_capsule): (Vec3, CollisionCapsule),
     (end, end_capsule): (Vec3, CollisionCapsule),
     what: &str,
@@ -89,17 +91,18 @@ fn check(
     if !overlap_check_enabled() || (start == end && start_capsule == end_capsule) {
         return None;
     }
-    let overlap = world.overlap_timer().time(|| {
-        world
-            .static_overlap(end, end_capsule)
-            .filter(|_| !world.overlaps_static(start, start_capsule))
+    let walls = world.walls();
+    let overlap = world.static_world.overlap_timer().time(|| {
+        walls
+            .overlap(end, end_capsule)
+            .filter(|_| !walls.overlaps(start, start_capsule))
     })?;
     #[cfg(any(test, feature = "test-support"))]
     if test_assert::armed() {
         panic!(
             "{what} ended inside static geometry: started clear at {start:?}, \
-             ended at {end:?} (texture {:?})",
-            overlap.texture
+             ended at {end:?} (against {:?})",
+            overlap.surface
         );
     }
     #[cfg(not(any(test, feature = "test-support")))]
@@ -148,6 +151,7 @@ impl Drop for OverlapAssertDisarmed {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collision::{CollisionWorld, MovingBody};
 
     fn floor() -> CollisionWorld {
         CollisionWorld::from_triangles_for_test(
@@ -171,6 +175,7 @@ mod tests {
     #[test]
     fn after_a_mover_caused_embed_the_first_tick_that_starts_clear_is_checked_again() {
         let world = floor();
+        let world = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
         let _disarmed = disarm_overlap_assert_for_test();
         // A mover left the body embedded: ticks that start inside stay silent,
         // even one that sinks it deeper.
@@ -194,6 +199,7 @@ mod tests {
     #[test]
     fn an_overlap_within_the_tolerance_is_contact_and_one_past_it_a_breach() {
         let world = floor();
+        let world = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
         let _disarmed = disarm_overlap_assert_for_test();
         let clear = Vec3::new(0.0, REST, 0.0);
         // The capsule's lowest point touches the floor at centre height 1.2.
@@ -207,6 +213,7 @@ mod tests {
     #[test]
     fn a_resize_that_grows_into_the_floor_in_place_is_a_breach() {
         let world = floor();
+        let world = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
         let _disarmed = disarm_overlap_assert_for_test();
         let at = Vec3::new(0.0, REST, 0.0);
         let grown = CollisionCapsule {
@@ -225,6 +232,7 @@ mod tests {
     #[should_panic(expected = "own movement ended inside static geometry")]
     fn an_armed_check_panics_on_a_breach() {
         let world = floor();
+        let world = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
         check_own_movement(
             &world,
             Vec3::new(0.0, REST, 0.0),

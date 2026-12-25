@@ -472,6 +472,12 @@ impl Renderer {
         self.full().show_navmesh
     }
 
+    /// `true` when the blocking-volume overlay is toggled on (`Alt+Shift+B`).
+    #[cfg(feature = "dev-tools")]
+    pub fn blocking_volume_overlay_enabled(&self) -> bool {
+        self.full().show_blocking_volumes
+    }
+
     #[cfg(feature = "dev-tools")]
     pub fn agent_overlay_state(&self) -> AgentOverlayState {
         self.full().agent_overlay
@@ -523,6 +529,22 @@ impl Renderer {
             if full.show_navmesh { "on" } else { "off" },
         );
         full.show_navmesh
+    }
+
+    /// Flip the blocking-volume overlay on/off. Bound to `Alt+Shift+B`.
+    #[cfg(feature = "dev-tools")]
+    pub fn toggle_blocking_volume_overlay(&mut self) -> bool {
+        let full = self.full_mut();
+        full.show_blocking_volumes = !full.show_blocking_volumes;
+        log::info!(
+            "[Renderer] Blocking-volume overlay: {}",
+            if full.show_blocking_volumes {
+                "on"
+            } else {
+                "off"
+            },
+        );
+        full.show_blocking_volumes
     }
 
     pub fn toggle_wireframe(&mut self) -> bool {

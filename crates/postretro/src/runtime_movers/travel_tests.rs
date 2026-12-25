@@ -5,7 +5,7 @@
 use glam::Vec3;
 use postretro_entities::{EntityRegistry, KinematicMoverComponent, MoverCommand};
 use postretro_level_loader::{
-    KinematicGeometry, LevelWorld, LoadedKinematicMover, LoadedKinematicWaypoint, MoverLightRamp,
+    KinematicGeometry, LevelWorld, LoadedKinematicMover, LoadedPathNode, MoverLightRamp,
 };
 use postretro_visibility::VisibleCells;
 
@@ -18,15 +18,7 @@ use crate::render::MoverTravel;
 
 const EPSILON: f32 = 1.0e-5;
 
-fn waypoint(name: &str, next: &str, origin: Vec3) -> LoadedKinematicWaypoint {
-    LoadedKinematicWaypoint {
-        name: name.to_string(),
-        next: next.to_string(),
-        origin,
-    }
-}
-
-/// A loaded mover `mover_id` on the two-waypoint path `{path}0 → {path}1`,
+/// A loaded mover `mover_id` on the two-node path `{path}0 → {path}1`,
 /// `length` metres long, travelling at `speed` m/s with no endpoint wait.
 fn loaded_mover(
     mover_id: u32,
@@ -34,28 +26,28 @@ fn loaded_mover(
     length: f32,
     speed: f32,
     start_on_spawn: bool,
-) -> (LoadedKinematicMover, [LoadedKinematicWaypoint; 2]) {
+) -> LoadedKinematicMover {
     let mut loaded = mover(0);
     loaded.mover_id = mover_id;
     loaded.name = format!("mover_{mover_id}");
-    loaded.path = format!("{path}0");
     loaded.speed_mps = speed;
     loaded.wait_ms = 0.0;
     loaded.start_on_spawn = start_on_spawn;
-    let waypoints = [
-        waypoint(&format!("{path}0"), &format!("{path}1"), Vec3::ZERO),
-        waypoint(&format!("{path}1"), "", Vec3::new(0.0, 0.0, length)),
+    loaded.nodes = vec![
+        LoadedPathNode {
+            name: format!("{path}0"),
+            origin: loaded.origin,
+        },
+        LoadedPathNode {
+            name: format!("{path}1"),
+            origin: loaded.origin + Vec3::new(0.0, 0.0, length),
+        },
     ];
-    (loaded, waypoints)
+    loaded
 }
 
-fn world_of(movers: Vec<(LoadedKinematicMover, [LoadedKinematicWaypoint; 2])>) -> LevelWorld {
-    let mut geometry = KinematicGeometry::default();
-    for (loaded, waypoints) in movers {
-        geometry.movers.push(loaded);
-        geometry.waypoints.extend(waypoints);
-    }
-    single_cell_world(geometry)
+fn world_of(movers: Vec<LoadedKinematicMover>) -> LevelWorld {
+    single_cell_world(KinematicGeometry { movers })
 }
 
 fn spawned(world: &LevelWorld) -> EntityRegistry {
@@ -233,15 +225,12 @@ fn collector_hands_over_the_last_post_tick_phase_however_many_frames_or_ticks() 
 /// reversal; a default-ramp mover hands over t itself.
 #[test]
 fn collector_applies_the_author_ramp_rising_and_after_a_reversal() {
-    let (mut ramped, ramped_path) = loaded_mover(1, "ramped", 1.0, 1.0, true);
+    let mut ramped = loaded_mover(1, "ramped", 1.0, 1.0, true);
     ramped.light_ramp = MoverLightRamp {
         start: 0.6,
         end: 0.9,
     };
-    let world = world_of(vec![
-        (ramped, ramped_path),
-        loaded_mover(2, "plain", 1.0, 1.0, true),
-    ]);
+    let world = world_of(vec![ramped, loaded_mover(2, "plain", 1.0, 1.0, true)]);
     let mut registry = spawned(&world);
     let mut table = MoverTickStateTable::default();
     let mut collector = MoverTravelCollector::default();
@@ -281,13 +270,10 @@ fn collector_applies_the_author_ramp_rising_and_after_a_reversal() {
 /// geometry, still hand over their state.
 #[test]
 fn collector_includes_movers_culled_from_view_and_movers_without_geometry() {
-    let (mut bare, bare_path) = loaded_mover(2, "bare", 1.0, 1.0, true);
+    let mut bare = loaded_mover(2, "bare", 1.0, 1.0, true);
     bare.vertices.clear();
     bare.indices.clear();
-    let world = world_of(vec![
-        loaded_mover(1, "drawn", 1.0, 1.0, true),
-        (bare, bare_path),
-    ]);
+    let world = world_of(vec![loaded_mover(1, "drawn", 1.0, 1.0, true), bare]);
     let registry = spawned(&world);
     let mut collector = KinematicMoverRenderCollector::new();
     let nothing_visible = VisibleCells::Culled(Vec::new());
@@ -328,12 +314,12 @@ fn collector_hands_over_the_new_seeded_t_after_relevel_and_restart() {
 
     // Level B reuses mover id 7 on a 2 m path with a ramp of its own. No
     // teardown clear runs here: the new mover list alone re-keys the ramps.
-    let (mut reused, reused_path) = loaded_mover(7, "b", 2.0, 1.0, true);
+    let mut reused = loaded_mover(7, "b", 2.0, 1.0, true);
     reused.light_ramp = MoverLightRamp {
         start: 0.5,
         end: 1.0,
     };
-    let world_b = world_of(vec![(reused, reused_path)]);
+    let world_b = world_of(vec![reused]);
     let mut registry_b = spawned(&world_b);
     collector.collect_mover_travel(&registry_b, Some(&world_b));
     assert_t(collector.mover_travel(), 7, 0.0, "level B's seeded t");

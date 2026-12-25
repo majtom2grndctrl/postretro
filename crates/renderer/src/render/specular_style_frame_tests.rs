@@ -16,7 +16,7 @@ use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 
 use super::gpu_create::gpu_creation_counts;
 use super::gpu_test_harness::{offscreen_renderer_or_skip, read_uniform_bytes};
-use super::{ClearColor, KinematicMoverInstance, Renderer, ShSampleRegionSets};
+use super::{ClearColor, FirstPersonPass, KinematicMoverInstance, Renderer, ShSampleRegionSets};
 
 const MOVER: u32 = 3;
 const EXTENT: u32 = 32;
@@ -58,7 +58,7 @@ fn mover_geometry() -> postretro_level_loader::KinematicGeometry {
             name: "specular-style-mover".into(),
             tags: Vec::new(),
             origin: Vec3::ZERO,
-            path: String::new(),
+            nodes: Vec::new(),
             speed_mps: 1.0,
             wait_ms: 0.0,
             move_mode: 1,
@@ -87,7 +87,6 @@ fn mover_geometry() -> postretro_level_loader::KinematicGeometry {
             crush_damage_type: None,
             light_ramp: Default::default(),
         }],
-        waypoints: Vec::new(),
     }
 }
 
@@ -148,6 +147,7 @@ pub(super) fn frame(renderer: &mut Renderer) {
                 a: 1.0,
             },
             true,
+            FirstPersonPass::Omit,
         )
         .frame
         .expect("capture records");
@@ -310,6 +310,8 @@ fn surface_depth_toggles_and_specular_style_changes_leave_each_other_alone() {
     let materials = [TextureMaterial {
         material: Material::Concrete,
         emissive_strength: 0.0,
+        cutout: false,
+        translucent: false,
     }];
     renderer.install_textures(
         &["concrete_relief".to_owned()],
@@ -335,7 +337,7 @@ fn surface_depth_toggles_and_specular_style_changes_leave_each_other_alone() {
 
     renderer.set_specular_style(SpecularStyle::Smooth);
     for quality in [SurfaceDepthQuality::Off, SurfaceDepthQuality::On] {
-        renderer.set_surface_depth_quality(quality);
+        renderer.set_surface_depth(quality);
         frame(&mut renderer);
         assert_eq!(
             transported(&renderer),
@@ -344,7 +346,7 @@ fn surface_depth_toggles_and_specular_style_changes_leave_each_other_alone() {
         );
     }
 
-    renderer.set_surface_depth_quality(SurfaceDepthQuality::Off);
+    renderer.set_surface_depth(SurfaceDepthQuality::Off);
     frame(&mut renderer);
     let materials = |renderer: &Renderer| -> Vec<Vec<u8>> {
         let full = renderer.full();

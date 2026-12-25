@@ -215,6 +215,7 @@ mod tests {
             height: Some(b"_h"),
             smoothness: Some(b"_p"),
             tint: Some(b"_t"),
+            ..Default::default()
         });
         assert_eq!(material.key, cache_filename_for_key(&expected));
         assert_eq!(material.emissive_strength, 1.0, "`_e` defaults to 1");

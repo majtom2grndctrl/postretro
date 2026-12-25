@@ -17,7 +17,7 @@ use crate::level_load::{
 };
 use crate::render::LevelSetId;
 use crate::startup::level_loads::HeldBundle;
-use crate::startup::render_profile::renderer_surface_depth_quality;
+use crate::startup::render_profile::renderer_surface_depth_tier;
 use crate::startup::settle_hold::SettleHold;
 use postretro_level_loader::LevelWorld;
 use postretro_renderer::gpu_creation_counts;
@@ -92,9 +92,8 @@ impl StageRun {
             view,
         } = bundle;
         app.committing_set = set;
-        let params = ModelInstallParams::at_tier(renderer_surface_depth_quality(
-            tiers.surface_depth_quality,
-        ));
+        let params =
+            ModelInstallParams::at_tier(renderer_surface_depth_tier(tiers.surface_depth_quality));
         let reach = if set.is_some() {
             InstallReach::Presented
         } else {

@@ -5,8 +5,90 @@ someone holding the previous version's bundle takes.
 
 ## Unreleased
 
+### Upgrading
+
+1. **Rebuild every level.** The engine refuses a level built by an earlier
+   `prl-build`, naming the missing SurfaceClass section and asking for a
+   rebuild. `bin/postretro dist` rebuilds every level it ships.
+2. **Check which textures now have holes.** The alpha of a world texture's
+   diffuse was ignored before. Now one texel with alpha 127 or less makes every
+   world brush wearing that texture see-through: it closes no room, casts no
+   shadow, and shots and sight pass it. After the rebuild, read the see-through
+   textures the Build Summary lists. For one you meant to be solid, fill in the
+   PNG's alpha, or set `surface = "opaque"` on it in `materials.toml`. Then run
+   `bin/postretro map leaks` on the map, since a brush that closes nothing can
+   open a leak. See "Fences, Grates and Glass" in `docs/level_design.md`.
+3. **Name unnamed reactions that must each run.** Two unnamed reactions with
+   the same body now count as one and run once, where both ran before. Give
+   each a name to keep both. See "Named and unnamed reactions" in
+   `docs/scripting-reference.md`.
+
+### Added
+
+- Copy a group and each copy works on its own. A door, lift or teleporter
+  copied in TrenchBroom keeps to its own waypoints, mover and destinations,
+  with no key changed: `path`, `next`, `carrier`, `target` and `landmark` take
+  the closest match, looking outward from their own group. `target_scope` =
+  `group` on a `switch` or `trigger_volume` keeps its `target_tag` inside its
+  group. The build warns about a copy wired to another copy, or refuses it. Run
+  `bin/postretro trenchbroom install` again for the `target_scope` key in
+  TrenchBroom. See "Copying a Group" in `docs/level_design.md`.
+- `getMapGroups(name)` gives a level script every map group with that name, and
+  each one's `getMapEntities` answers only for what is inside it, so one loop
+  wires every copy of a trap. See "getMapGroups" in
+  `docs/scripting-reference.md`.
+- Fences, grates and glass. A world texture whose diffuse has holes draws with
+  them cut away, and shots and sight pass it. One that `materials.toml` declares
+  `surface = "translucent"` draws as glass, which stops shots and lets enemies
+  see through; they hold their attacks behind it. `shots` and `sight` there
+  change either rule for a texture. Light passes both, and bodies stop at both. On a
+  moving brush either still draws solid and stops everything, and the build
+  warns. See "Fences, Grates and Glass" in `docs/level_design.md`.
+- Far grates hold still. A fence or grate with a height map, seen at a slant from
+  far off, is drawn with its holes shut in one even shade, but only where its own
+  walls would hide what is behind them. Seen square on, its holes stay open at any
+  distance. A grate with no height map is never filled. See "Depth in holes and
+  cracks" in `docs/level_design.md`.
+- A capture scene takes `surface_depth_range`, a number from 0.25 to 10: how
+  far off height maps keep their depth, as a multiple of each material's own
+  fade distance. Without it a capture renders at 1, as before. See
+  `docs/agent-runs.md`.
+- Text shadows. UI text that is not inside a filled container draws with a dark
+  outline and a soft shadow, so it reads over any scene. `textShadow` in a theme
+  sets that `default` and names others. The `textShadow` prop on `Text`,
+  `Button`, `Slider` and `Glyph` takes a token, a shadow of its own, or
+  `"none"`. See "Text shadows" in `docs/scripting-reference.md`.
+- Invisible walls. A `blocking_volume` brush stops players and enemies, or only
+  the kind its `blocks` key names, and lets shots, sight, light and sound
+  through. Enemies plan their routes round one that stops them. Run
+  `bin/postretro trenchbroom install` again for the class in TrenchBroom. See
+  "Invisible Walls: Blocking Volumes" in `docs/level_design.md`.
+- A headless run draws pictures. A `capture` section in the runspec writes a PNG
+  at each tick you name, from the player's view, with the first-person weapon if
+  you ask for it, or from a camera you place. It shows play as it stands then:
+  particles, dynamic lights, fog, ghosts and animated characters. Such a run
+  needs a GPU; one without the section still needs none. See "Captures" in
+  `docs/agent-runs.md`.
+
 ### Changed
 
+- Two waypoints, or two `teleport_destination`s, may share a name, where a
+  repeated name always failed before. The build fails when a key names two
+  equally close ones, or one mover's path reaches two waypoints of one name. A
+  `level_seam`'s `name` stays unique in its map.
+- Height maps keep their depth ten times as far off as before, wherever the
+  player's Surface Depth option is on: ten times each material's own fade
+  distance. The holes of a fence keep theirs at any distance, until their texels
+  are too small on screen to show it; the entry on far grates says what happens
+  then. See "The player's setting" in `docs/level_design.md`.
+- Relief from height maps on solid walls, floors and glass flattens sooner where
+  its texels get small on screen, so distant fine textures no longer crawl as the
+  camera moves. It starts to go at about 1.2 texels to a screen pixel and is gone
+  by about 2.8, where it went from 2 to 8 before. The holes of a fence keep their
+  old range. See "The player's setting" in `docs/level_design.md`.
+- UI text on no filled container now draws with a shadow, in your mod's screens
+  and the engine's own. To keep the old look, set `textShadow: "none"` on the
+  widget, or give your theme a `default` shadow whose color has zero alpha.
 - Players see a loading bar only if your loading screen draws one. The engine's
   own `loadingScreen` is now the logo alone, at the size the boot splash draws
   it. The authoring engine draws its own thin progress bar over any loading
@@ -16,6 +98,13 @@ someone holding the previous version's bundle takes.
 - `levelLoad` reactions run on the frame that first shows the level. Before,
   they ran while the loading screen was still up. A loading tree no longer sees
   what they write, and a load cancelled before that frame never runs them.
+- The build now refuses a brush thinner than 1 mm (a twenty-fifth of a map unit)
+  in a fluid, gravity or push volume, a teleporter, a level seam or a ghost
+  link. The error names the entity and the brush.
+- An item a player drops never lands past something that stops the player. It
+  lands on the near side of a wall, a closed door or a `blocking_volume` that
+  stops players, or stays in hand when there is no room. Before, it could land
+  behind a thin wall, a low wall or a closed door, out of the player's reach.
 - The first bake after moving to this version redoes some cached work, lightmaps
   among it. It is slower once.
 
@@ -25,6 +114,10 @@ someone holding the previous version's bundle takes.
   bugs (RUSTSEC-2026-0709) that a hostile mod could use to corrupt the game's
   memory. 0.4.0 is affected. If you ship a game on it, rebuild your payload with
   this version.
+- A planar mirror, such as still water at the `"very_high"` reflection tier,
+  shows the shadow a character casts from a baked light on the same frame the
+  main view does. Before, the reflection took it up a frame late, and a frame
+  capture that drew a single frame left it out.
 
 ## 0.4.0 — 2026-12-24
 

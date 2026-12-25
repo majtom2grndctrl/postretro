@@ -213,6 +213,7 @@ pub(super) fn install_level(
                 kinematic_geometry: None,
                 cells: &[],
                 texture_materials: &[],
+                texture_surfaces: &[],
             },
             Default::default(),
         )

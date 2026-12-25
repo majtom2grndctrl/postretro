@@ -21,7 +21,8 @@ impl Renderer {
         self.spot_shadow_map_resolution
     }
 
-    /// Apply the player's Surface Depth switch.
+    /// Apply a Surface Depth tier. A bare on or off is that state at the
+    /// materials' authored range.
     ///
     /// Live and allocation-free: every installed world/mover material's uniform
     /// BUFFER is rewritten in place with `queue.write_buffer`. Bind groups,
@@ -36,14 +37,15 @@ impl Renderer {
     /// cannot: a change made with no level loaded (or before full init), which
     /// `install_textures` picks up when the next level's materials are built,
     /// and a full-renderer rebuild after surface recreation.
-    pub fn set_surface_depth_quality(
+    pub fn set_surface_depth(
         &mut self,
-        quality: postretro_render_cpu::surface_depth::SurfaceDepthQuality,
+        tier: impl Into<postretro_render_cpu::surface_depth::SurfaceDepthTier>,
     ) {
-        if self.surface_depth_quality == quality {
+        let tier = tier.into();
+        if self.surface_depth == tier {
             return;
         }
-        self.surface_depth_quality = quality;
+        self.surface_depth = tier;
         let Self { queue, full, .. } = self;
         // No full renderer yet (boot splash phase): there are no material
         // buffers to rewrite, and `build_full_renderer` reads the retained
@@ -68,18 +70,20 @@ impl Renderer {
                 queue,
                 &gpu_texture.uniform_buffer,
                 gpu_texture.uniform_plan,
-                quality,
+                tier,
             );
             rewritten += 1;
         }
-        log::info!("[Renderer] Surface Depth quality: {quality:?} ({rewritten} materials)");
+        log::info!(
+            "[Renderer] Surface Depth: {:?} at {}x range ({rewritten} materials)",
+            tier.quality,
+            tier.range,
+        );
     }
 
-    /// The Surface Depth setting currently applied to every installed material.
-    pub fn surface_depth_quality(
-        &self,
-    ) -> postretro_render_cpu::surface_depth::SurfaceDepthQuality {
-        self.surface_depth_quality
+    /// The Surface Depth tier currently applied to every installed material.
+    pub fn surface_depth(&self) -> postretro_render_cpu::surface_depth::SurfaceDepthTier {
+        self.surface_depth
     }
 
     /// Update the static bloom style used by the next scene frame. The value is

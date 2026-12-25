@@ -7,6 +7,7 @@ use std::path::Path;
 
 use postretro_level_format::emissive::EmissiveSection;
 use postretro_level_format::lightmap_pool::PerPool;
+use postretro_level_format::surface_class::{SurfaceClass, SurfaceClassSection};
 use postretro_level_loader::{
     CompleteHandOuts, GeometryHandOut, GpuLightingPayloads, LevelWorld, ShManifestMetadata,
     ShStreamingMode, SpatialHandOut, assemble,
@@ -46,27 +47,35 @@ pub(super) struct TexturePrep {
 /// the GPU pass will bind and each name's material. Never fails: an unusable
 /// sidecar degrades to a placeholder with a warning, as the oracle's does.
 pub(super) fn prep_textures(geometry: &GeometryHandOut, prm_cache_root: &Path) -> TexturePrep {
+    let materials = level_texture_materials(
+        &geometry.texture_names,
+        &geometry.emissive,
+        &geometry.surface_classes,
+    );
     let textures = prepare_world_textures(
         &geometry.texture_names,
         &geometry.texture_cache_keys,
         prm_cache_root,
+        &materials,
     );
     let dims = diffuse_dims(&textures);
     TexturePrep {
-        materials: level_texture_materials(&geometry.texture_names, &geometry.emissive),
+        materials,
         textures: Some(textures),
         dims,
     }
 }
 
-/// Each world texture's material, derived from its name, and its baked glow
-/// strength from the level's Emissive section (id 60), which the loader
-/// checked holds one record per name. An unknown prefix warns once and takes
+/// Each world texture's material, derived from its name, with its baked glow
+/// strength from the level's Emissive section (id 60) and whether its
+/// SurfaceClass record (id 64) blends it. The loader checked that both hold
+/// one record per name. An unknown prefix warns once and takes
 /// the default. The oracle install's renderer stage and prep both build the
 /// table here.
 pub(crate) fn level_texture_materials(
     texture_names: &[String],
     emissive: &EmissiveSection,
+    surface_classes: &SurfaceClassSection,
 ) -> Vec<TextureMaterial> {
     let mut warned = std::collections::HashSet::new();
     texture_names
@@ -81,9 +90,12 @@ pub(crate) fn level_texture_materials(
                     "[Material] Unknown prefix '{prefix}' in texture '{name}' — using default material",
                 );
             }
+            let class = surface_classes.texture(index).class();
             TextureMaterial {
                 material,
                 emissive_strength: emissive.texture_strength(index),
+                cutout: class == SurfaceClass::Cutout,
+                translucent: class == SurfaceClass::Translucent,
             }
         })
         .collect()
@@ -254,6 +266,9 @@ pub(super) fn predict_models(
 mod material_table_tests {
     use log::Level;
     use postretro_level_format::emissive::EmissiveSection;
+    use postretro_level_format::surface_class::{
+        SurfaceClass, SurfaceClassSection, TextureSurface,
+    };
     use postretro_render_cpu::material_plan::MaterialUniformPlan;
     use postretro_render_cpu::surface_depth::{
         SurfaceDepthQuality, SurfaceRelief, SurfaceReliefLevels,
@@ -262,6 +277,30 @@ mod material_table_tests {
     use postretro_test_log_capture::LogCapture;
 
     use super::level_texture_materials;
+
+    // The class is the level's, never the name's: `glass_` alone blends
+    // nothing, and a see-through texture may wear any prefix.
+    #[test]
+    fn a_texture_is_see_through_only_where_its_class_record_says_so() {
+        let names = ["glass_pane", "glass_shop", "metal_mesh", "metal_gel"].map(str::to_owned);
+        let textures = [
+            SurfaceClass::Opaque,
+            SurfaceClass::Translucent,
+            SurfaceClass::Cutout,
+            SurfaceClass::Translucent,
+        ]
+        .map(TextureSurface::with_default_rules)
+        .to_vec();
+        let materials = level_texture_materials(
+            &names,
+            &EmissiveSection::dark(names.len()),
+            &SurfaceClassSection { textures },
+        );
+        let translucent: Vec<bool> = materials.iter().map(|m| m.translucent).collect();
+        assert_eq!(translucent, [false, true, false, true]);
+        let cutout: Vec<bool> = materials.iter().map(|m| m.cutout).collect();
+        assert_eq!(cutout, [false, false, true, false]);
+    }
 
     // The `neon` prefix retired: a name still carrying it is an unknown prefix
     // like any other, warned once per prefix however many textures share it.
@@ -272,7 +311,11 @@ mod material_table_tests {
             "neon/neon_dim_panel".to_owned(),
         ];
         let capture = LogCapture::start();
-        let materials = level_texture_materials(&names, &EmissiveSection::dark(names.len()));
+        let materials = level_texture_materials(
+            &names,
+            &EmissiveSection::dark(names.len()),
+            &SurfaceClassSection::opaque(names.len()),
+        );
         assert!(
             materials.iter().all(|m| m.material == Material::Default),
             "{materials:?}",
@@ -286,7 +329,12 @@ mod material_table_tests {
     fn a_former_neon_texture_with_a_height_map_carves_as_default() {
         let names = vec!["neon/neon_panel".to_owned()];
         let _capture = LogCapture::start();
-        let material = level_texture_materials(&names, &EmissiveSection::dark(1))[0].material;
+        let materials = level_texture_materials(
+            &names,
+            &EmissiveSection::dark(1),
+            &SurfaceClassSection::opaque(1),
+        );
+        let material = materials[0].material;
         let relief = SurfaceReliefLevels::splat(SurfaceRelief::FULL_RANGE);
         let plan = |material| MaterialUniformPlan::new(material, 0.0, true, 11, relief);
         let carved = plan(material).surface_depth_uniform(SurfaceDepthQuality::On);

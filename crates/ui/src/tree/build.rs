@@ -24,6 +24,7 @@ use super::style::{
     build_node_style_ranges, container_base_style, resolve_border, resolve_color, resolve_font,
     resolve_font_weight, resolve_spacing,
 };
+use super::text_shadow::{ShadowScope, resolve_text_shadow};
 use super::widget_meta::local_state_scope;
 
 /// Default text size (logical-reference px) for an interactive `button`/`slider`
@@ -49,11 +50,15 @@ const DEFAULT_BAR_SIZE: [f32; 2] = [120.0, 12.0];
 /// threaded down so a `{ local }` bind on this node (or a descendant) resolves
 /// against the right scope at draw time. A container declaring its own
 /// `localState` overrides `scope` for its subtree (see `build_stack`/`build_grid`).
+///
+/// `shadows` says whether a container above this node paints a visible fill,
+/// which decides if text takes a shadow unasked (see `resolve_text_shadow`).
 pub fn build_node(
     taffy: &mut TaffyTree<NodeContext>,
     widget: &Widget,
     theme: &UiTheme,
     scope: Option<&str>,
+    shadows: ShadowScope,
 ) -> NodeId {
     /// The scope id stored on a node's bind context: the nearest enclosing scope
     /// when the bind reads a presentation cell, else `None`. Slot binds read the
@@ -83,6 +88,7 @@ pub fn build_node(
             bind,
             style_ranges,
             mask,
+            text_shadow,
             // `id`/`focus_neighbors` are read by the focus-rect export, not the
             // draw build — the draw walk ignores them.
             ..
@@ -129,6 +135,7 @@ pub fn build_node(
                         predicate_scope: None,
                         last_predicate_resolved: None,
                         value_text: None,
+                        shadow: resolve_text_shadow(text_shadow.as_ref(), shadows, theme),
                     },
                 )
                 .expect("taffy leaf creation must succeed")
@@ -179,13 +186,18 @@ pub fn build_node(
                 },
             )
             .expect("taffy leaf creation must succeed"),
-        Widget::VStack(container) => {
-            build_stack(taffy, container, FlexDirection::Column, theme, scope)
-        }
+        Widget::VStack(container) => build_stack(
+            taffy,
+            container,
+            FlexDirection::Column,
+            theme,
+            scope,
+            shadows,
+        ),
         Widget::HStack(container) => {
-            build_stack(taffy, container, FlexDirection::Row, theme, scope)
+            build_stack(taffy, container, FlexDirection::Row, theme, scope, shadows)
         }
-        Widget::Grid(grid) => build_grid(taffy, grid, theme, scope),
+        Widget::Grid(grid) => build_grid(taffy, grid, theme, scope, shadows),
         Widget::Spacer(spacer) => {
             // Flexible space: claims a proportional share of leftover space in its
             // parent container via flex_grow. No draw payload.
@@ -197,8 +209,8 @@ pub fn build_node(
                 .new_leaf(style)
                 .expect("taffy leaf creation must succeed")
         }
-        Widget::Button(button) => build_button(taffy, button, theme, scope),
-        Widget::Slider(slider) => build_slider(taffy, slider, theme, scope),
+        Widget::Button(button) => build_button(taffy, button, theme, scope, shadows),
+        Widget::Slider(slider) => build_slider(taffy, slider, theme, scope, shadows),
         Widget::Bar(bar) => build_bar(taffy, bar, theme, scope),
         Widget::Ring(ring) => build_ring(taffy, ring, theme, scope),
         // M13 G2: a non-visual announcement lays out as an empty zero-size leaf
@@ -231,6 +243,7 @@ fn build_button(
     button: &ButtonWidget,
     theme: &UiTheme,
     scope: Option<&str>,
+    shadows: ShadowScope,
 ) -> NodeId {
     let style_ranges = build_node_style_ranges(
         button.style_ranges.as_ref(),
@@ -270,6 +283,7 @@ fn build_button(
                 predicate_scope,
                 last_predicate_resolved: None,
                 value_text: build_value_text(button, scope),
+                shadow: resolve_text_shadow(button.text_shadow.as_ref(), shadows, theme),
             },
         )
         .expect("taffy leaf creation must succeed")
@@ -304,6 +318,7 @@ fn build_slider(
     slider: &SliderWidget,
     theme: &UiTheme,
     scope: Option<&str>,
+    shadows: ShadowScope,
 ) -> NodeId {
     // Synthesize a text bind so the value display rides the bound-text path:
     // `content` is the fallback (label with no value yet), `format` injects the
@@ -386,6 +401,7 @@ fn build_slider(
                 predicate_scope: None,
                 last_predicate_resolved: None,
                 value_text: None,
+                shadow: resolve_text_shadow(slider.text_shadow.as_ref(), shadows, theme),
             },
         )
         .expect("taffy slider value creation must succeed");
@@ -559,7 +575,12 @@ fn build_stack(
     direction: FlexDirection,
     theme: &UiTheme,
     scope: Option<&str>,
+    shadows: ShadowScope,
 ) -> NodeId {
+    // Resolve the optional backdrop fill (token or literal) once, ahead of the
+    // children: they need to know whether it shows.
+    let fill = container.fill.as_ref().map(|c| resolve_color(c, theme));
+    let child_shadows = shadows.inside(fill);
     // A container declaring its own `localState` opens a scope its subtree's
     // `{ local }` binds resolve against; otherwise children inherit the enclosing
     // scope. Nesting overrides by tree depth (nearest declaring ancestor wins).
@@ -567,7 +588,7 @@ fn build_stack(
     let children: Vec<NodeId> = container
         .children
         .iter()
-        .map(|child| build_node(taffy, child, theme, child_scope))
+        .map(|child| build_node(taffy, child, theme, child_scope, child_shadows))
         .collect();
     // Resolve the spacing tokens to scalar `f32` BEFORE `container_base_style` —
     // its resolved-scalar signature stays unchanged; resolution is the only seam
@@ -609,9 +630,6 @@ fn build_stack(
     let node = taffy
         .new_with_children(style, &children)
         .expect("taffy container creation must succeed");
-    // Resolve the optional backdrop fill (token or literal) and border tint
-    // against the theme into concrete values carried on the backdrop context.
-    let fill = container.fill.as_ref().map(|c| resolve_color(c, theme));
     let border = resolve_border(container.border.as_ref(), theme);
     if let Some(ctx) = container_backdrop(fill, border.as_ref()) {
         taffy
@@ -627,6 +645,7 @@ fn build_grid(
     grid: &GridWidget,
     theme: &UiTheme,
     scope: Option<&str>,
+    shadows: ShadowScope,
 ) -> NodeId {
     // A grid carries no `localState` of its own (only stack containers declare
     // scopes — the `local_state` field lives on `ContainerWidget`), so its
@@ -634,7 +653,7 @@ fn build_grid(
     let children: Vec<NodeId> = grid
         .children
         .iter()
-        .map(|child| build_node(taffy, child, theme, scope))
+        .map(|child| build_node(taffy, child, theme, scope, shadows))
         .collect();
     // `evenly_sized_tracks(N)` yields N equal `1fr` tracks — the descriptor's
     // "N equal columns" maps straight onto it.

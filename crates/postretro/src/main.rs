@@ -124,6 +124,7 @@ mod render_preparation;
 mod runtime_movers;
 mod runtime_seams;
 mod runtime_teleporters;
+mod scene_presentation;
 mod seam_crossing;
 use postretro_sim::scripting;
 // Live session-lifetime container: all session-lifetime state (scripting core,
@@ -150,6 +151,7 @@ mod trigger_diagnostics;
 use postretro_sim::{trigger_pools, trigger_system};
 mod view_feel;
 mod viewmodel;
+mod weapon_mount_sync;
 
 #[cfg(test)]
 use postretro_sim::alloc_probe;
@@ -225,7 +227,7 @@ use postretro_scripting_core::runtime::ScriptRuntime;
 pub(crate) use crate::startup::session::resolve_map_path;
 #[cfg(test)]
 use postretro_entities::Transform;
-use postretro_entities::{ComponentKind, ComponentValue, ScriptCtx, SystemReactionCommand};
+use postretro_entities::{ScriptCtx, SystemReactionCommand};
 #[cfg(test)]
 use postretro_foundation::resolve_weapon_placement;
 use postretro_foundation::{ModThemeTokens, SwitchingDescriptor, WeaponPlacementDescriptor};
@@ -356,7 +358,7 @@ fn client_drain_control(app: &mut App, controls: Vec<ServerControlMessage>) {
                 app.observer_weapon_cues.clear();
                 // Received link state is dropped with every other replicated
                 // state; links ramp back to local spawn state.
-                app.ghost_links.reset_received_state();
+                app.presentation.ghost_links.reset_received_state();
                 // So are the Ghost bus script fields: the bus returns to this
                 // peer's manifest profile, and the ghost voices that state
                 // admitted are released, as unload releases them.
@@ -482,48 +484,6 @@ fn client_drain_control(app: &mut App, controls: Vec<ServerControlMessage>) {
     // A connection that ended without a cause in this drain (a lost host,
     // or a connect whose attempts all failed) takes the leave path too.
     app.follow_client_connection_end();
-}
-
-/// Rebuild the render-only blocked-portal input from the final post-tick mover
-/// phase.
-fn rebuild_blocked_portals(
-    blocked_portals: &mut Vec<bool>,
-    world: Option<&postretro_level_loader::LevelWorld>,
-    registry: &postretro_entities::EntityRegistry,
-) {
-    let movers = registry
-        .iter_with_kind(ComponentKind::KinematicMover)
-        .filter_map(|(_, value)| match value {
-            ComponentValue::KinematicMover(mover) => Some(mover),
-            _ => None,
-        });
-    seal_blocked_portals(blocked_portals, world, movers);
-}
-
-/// The portals `movers` seal, those docked closed. The mask is intentionally
-/// cleared before every refill so a prior map or phase can never leave a portal
-/// latched closed.
-fn seal_blocked_portals<'a>(
-    blocked_portals: &mut Vec<bool>,
-    world: Option<&postretro_level_loader::LevelWorld>,
-    movers: impl Iterator<Item = &'a postretro_entities::KinematicMoverComponent>,
-) {
-    blocked_portals.clear();
-    let Some(world) = world else {
-        return;
-    };
-    blocked_portals.resize(world.portals.len(), false);
-
-    for mover in movers {
-        if !kinematic_mover::mover_is_docked_closed(mover) {
-            continue;
-        }
-        for &portal_id in &mover.sealed_portal_ids {
-            if let Some(blocked) = blocked_portals.get_mut(portal_id as usize) {
-                *blocked = true;
-            }
-        }
-    }
 }
 
 /// Execute a batch of post-tick named events through the sequence-aware path.
@@ -1032,10 +992,6 @@ pub(crate) struct App {
     /// invalidates movement-state effects while preserving independent bob,
     /// tilt, and sway continuity for the same followed pawn.
     view_feel_descriptor: Option<postretro_foundation::ViewFeelParams>,
-    /// First-person weapon motion, advanced once per render frame. It drops its
-    /// own state when the followed pawn changes, and a descriptor refresh or
-    /// tuning install clears nothing. See: context/lib/movement.md §1
-    viewmodel_motion: viewmodel::motion::layer::ViewmodelMotion,
 
     /// Parallel to `input_system`; same key events, debug actions only.
     /// See: context/lib/input.md §8
@@ -1045,12 +1001,6 @@ pub(crate) struct App {
     /// next redraw. Visibility emits per-portal traces under
     /// `postretro::portal_trace` for that one frame only.
     capture_portal_walk_next_frame: bool,
-
-    /// Walk state reused across frames; also lends each frame's draw-set
-    /// buffer, handed back after the frame.
-    portal_walk_scratch: postretro_visibility::PortalWalkScratch,
-    /// Render-only portal blockers rebuilt from live mover phase every frame.
-    blocked_portals: Vec<bool>,
 
     /// Ring buffer of per-frame CPU durations. Reports min/avg/max so
     /// hitches don't vanish into the average.
@@ -1146,12 +1096,6 @@ pub(crate) struct App {
     /// that consumed the pending mover pose delta. The next Input stage uses
     /// it to gate that delta's yaw carry.
     mover_yaw_carry_ground: postretro_foundation::GroundRef,
-    /// Render-stage CPU collector for loaded kinematic mover brush instances.
-    kinematic_mover_render: runtime_movers::KinematicMoverRenderCollector,
-    /// Render-stage CPU collector for the level's visible fluid surfaces.
-    fluid_surface_render: postretro_render_cpu::fluid_surface::FluidSurfaceRenderCollector,
-    /// The camera eye's fluid presentation: view tint and world muffle.
-    fluid_eye: fluid_presentation::FluidEye,
     /// Eased `player.lifeStateMs` HUD projection, applied at the frozen UI
     /// boundary. See: context/lib/scripting.md §5; context/lib/networking.md (life-state HUD time)
     life_state_display: life_state_display::LifeStateDisplay,
@@ -1159,10 +1103,6 @@ pub(crate) struct App {
     /// projected into the UI display map only. See: context/lib/networking.md
     /// §What gates, and what replicates instead
     client_assist: client_assist::ClientAssist,
-    /// The planar water mirror: candidate planes installed with the level's
-    /// fluids, this frame's selection, the mirror's own walk state, and the
-    /// cell sets its demand joins.
-    planar_render: render_preparation::PlanarRenderPreparation,
     /// Per-level trigger event bindings resolved from the final composed
     /// reaction set during install. The fixed-tick seam borrows this table.
     trigger_bindings: trigger_bindings::TriggerBindingTable,
@@ -1183,20 +1123,9 @@ pub(crate) struct App {
     /// A script level verb or a frontend return ran this frame; the frame-end
     /// seam pick drops every seam activation.
     script_level_request_this_frame: bool,
-    /// The level's ghost links: link-state history and this frame's ghosts,
-    /// built at level install and dropped at unload. Render collection reads it.
-    ghost_links: ghost_links::GhostLinks,
     /// The Ghost bus profile this peer presents: the manifest profile, the
     /// host's level-scoped `setGhostAudio` fields and their queued calls.
     ghost_bus: ghost_links::GhostBus,
-    /// This frame's ghost draws and each ghost's flash window. Cleared at
-    /// unload with the links.
-    ghost_render: scripting_systems::ghost_render::GhostRenderCollector,
-    /// This frame's mover ghost draws and their flash windows.
-    mover_ghost_render: scripting_systems::mover_ghost_render::MoverGhostRenderCollector,
-    /// This frame's projectile billboard ghost draws and their flash windows.
-    billboard_ghost_render:
-        scripting_systems::billboard_ghost_render::BillboardGhostRenderCollector,
     /// Host-only player events bound from the composed active set, with their
     /// per-player edge memory. Rebuilt with the trigger bindings.
     player_events: postretro_sim::player_events::PlayerEventTable,
@@ -1213,9 +1142,6 @@ pub(crate) struct App {
     /// (forward prediction, adoption, or the host seat's own crossing) and every
     /// observed remote arrival. Played and cleared by the frame's audio step.
     pending_teleport_sounds: Vec<postretro_audio::SoundRequest>,
-    /// Status presentation on this machine: attached emitters and tick sounds
-    /// from each entity's status presence.
-    status_presentation: status_presentation::StatusPresentation,
     client_fire_resolutions: Vec<weapon::ClientFireResolution>,
     client_predicted_shots: weapon::ClientPredictedShots,
     /// Connected-client reload edges derived from replicated slots.
@@ -1289,19 +1215,10 @@ pub(crate) struct App {
     /// Each remote seat's resolved spawn pose on the installed level.
     spawn_poses: crate::spawn_pose::SpawnPoseResolver,
 
-    /// Seconds since level load, not wall clock. Resets to zero on level unload
-    /// and during level install. Maintained for future engine consumers that need a
-    /// level-relative monotonic clock.
-    script_time: f64,
-
-    /// Game-layer animation clock: accumulates `frame_dt × anim_time_scale` each
-    /// render frame, advanced beside `script_time` at the same site and gated by
-    /// the same dev-tools `freeze_time()` flag. All skeletal-animation timing
-    /// (entry stamps, clip-local times, fade windows, the pending-stamp resolve)
-    /// reads this clock. Accumulation — not scaling of absolute time — so
-    /// changing `anim_time_scale` never jumps existing poses. Resets to zero on
-    /// level unload and during level install. See: context/lib/scripting.md §10.3.
-    anim_time: f64,
+    /// Scene presentation: the bridges, collectors, clocks and visibility inputs
+    /// that turn the world into what the renderer draws. Beside `session`, not in
+    /// it: suspend and unload clear parts of it with no session present.
+    presentation: scene_presentation::PresentationState,
 
     /// Per-frame multiplier on the animation clock's advancement. `1.0` is
     /// real-time; `0.5` half-rate; `0.0` holds every clip and fade (pause). The
@@ -1448,6 +1365,11 @@ pub(crate) struct App {
     /// (or the camera when no pawn exists) so it pathfinds toward the player.
     #[cfg(feature = "dev-tools")]
     debug_chase_agent: Option<postretro_entities::EntityId>,
+
+    /// `level`'s blocking volumes as the `Alt+Shift+B` overlay draws them.
+    /// Cleared on level unload.
+    #[cfg(feature = "dev-tools")]
+    blocking_volume_outlines: render::blocking_volume_diagnostics::BlockingVolumeOutlines,
 
     /// `--camera-route` playback: inactive unless the launch named a pose file.
     #[cfg(feature = "dev-tools")]
@@ -3232,7 +3154,7 @@ impl App {
             &mut session.presentation_cells,
             &session.scripting.script_ctx.slot_table.borrow(),
             session.net_endpoint.as_ref(),
-            self.script_time,
+            self.presentation.script_time,
             session.ui_input_mode,
             self.ui_focused_id.clone(),
             frontend_menu_is_present,
@@ -3420,7 +3342,7 @@ impl App {
                         let mut scene = sound_events::AnchorScene {
                             registry: &registry,
                             world: self.level.as_ref(),
-                            movers: &mut self.kinematic_mover_render,
+                            movers: &mut self.presentation.kinematic_mover_render,
                         };
                         (
                             scene.sound_anchor(&emitter),
@@ -3798,6 +3720,7 @@ impl App {
             &self.collision_world,
             &self.kinematic_mover_colliders,
             &self.kinematic_mover_tick_states,
+            collision::MovingBody::Player,
         );
         let published_level_identity = self.published_level_identity.as_deref();
         // `net_endpoint` and `mesh_clip_tables` are both session-owned but distinct
@@ -3820,7 +3743,7 @@ impl App {
             .scripting
             .impact_policy_runtime
             .client_overlay_config();
-        let presentation_anim_time = self.anim_time;
+        let presentation_anim_time = self.presentation.anim_time;
         let script_runtime = &session.scripting.script_runtime;
         let replication_identity = netcode::ReplicatedSlotIdentity::borrowed(
             script_runtime.committed_mod_identity().map(|(id, _)| id),
@@ -4474,13 +4397,14 @@ impl App {
                         collision_world,
                         &self.kinematic_mover_colliders,
                         &self.kinematic_mover_tick_states,
+                        collision::MovingBody::Player,
                     );
                     let mut presentation_bindings =
                         scripting_systems::presentation_bindings::PresentationBindingsMut {
-                            lights: &mut session.light_bridge,
-                            fog: &mut session.fog_volume_bridge,
-                            emissive: &mut session.emissive_volume_bridge,
-                            emitters: &mut session.emitter_bridge,
+                            lights: &mut self.presentation.light_bridge,
+                            fog: &mut self.presentation.fog_volume_bridge,
+                            emissive: &mut self.presentation.emissive_volume_bridge,
+                            emitters: &mut self.presentation.emitter_bridge,
                             map_entities: self
                                 .level
                                 .as_ref()
@@ -4705,7 +4629,7 @@ impl App {
         let mut scene = sound_events::AnchorScene {
             registry: &registry,
             world: self.level.as_ref(),
-            movers: &mut self.kinematic_mover_render,
+            movers: &mut self.presentation.kinematic_mover_render,
         };
         for (weapon, address) in cues {
             let weapon_name = postretro_sim::emission::descriptor_name(&registry, weapon);
@@ -4743,6 +4667,7 @@ impl App {
                     &self.collision_world,
                     &self.kinematic_mover_colliders,
                     &self.kinematic_mover_tick_states,
+                    collision::MovingBody::Nobody,
                 ),
                 &session.hit_zone_store,
                 frame_anim_time,
@@ -4930,9 +4855,9 @@ impl App {
             let friendly_fire = script_ctx.friendly_fire.borrow();
             let data_registry = script_ctx.data_registry.borrow();
             let bindings = crate::scripting_systems::presentation_bindings::PresentationBindings {
-                lights: &session.light_bridge,
-                fog: &session.fog_volume_bridge,
-                emissive: &session.emissive_volume_bridge,
+                lights: &self.presentation.light_bridge,
+                fog: &self.presentation.fog_volume_bridge,
+                emissive: &self.presentation.emissive_volume_bridge,
                 map_entities: self
                     .level
                     .as_ref()
@@ -5903,23 +5828,13 @@ impl App {
             None => {}
         }
 
-        let descriptors = script_ctx.data_registry.borrow().entities.clone();
-        let mut registry = script_ctx.registry.borrow_mut();
-        for &pawn in repointed_pawns {
-            if netcode::synchronize_weapon_attachment_for_pawn(
-                &mut registry,
-                pawn,
-                &descriptors,
-                &session.hit_zone_store,
-            ) {
-                crate::resolve_mesh_entity_bindings_for_entities(
-                    &mut registry,
-                    &session.mesh_clip_tables,
-                    &session.hit_zone_store,
-                    [pawn],
-                );
-            }
-        }
+        weapon_mount_sync::mount_held_weapons(
+            &mut script_ctx.registry.borrow_mut(),
+            repointed_pawns,
+            &script_ctx.data_registry.borrow().entities,
+            &session.mesh_clip_tables,
+            &session.hit_zone_store,
+        );
     }
 
     /// Register unheld descriptor-world entities after install and every host tick.
@@ -6049,6 +5964,7 @@ impl App {
             &self.collision_world,
             &self.kinematic_mover_colliders,
             &self.kinematic_mover_tick_states,
+            collision::MovingBody::Player,
         );
         Some(netcode::client_predict_tick(
             &mut registry,
@@ -6420,6 +6336,12 @@ impl App {
                 }
             }
             #[cfg(feature = "dev-tools")]
+            DiagnosticAction::ToggleBlockingVolumeOverlay => {
+                if let Some(renderer) = self.renderer.as_mut() {
+                    renderer.toggle_blocking_volume_overlay();
+                }
+            }
+            #[cfg(feature = "dev-tools")]
             DiagnosticAction::ToggleAgentOverlay => {
                 if let Some(renderer) = self.renderer.as_mut() {
                     renderer.toggle_agent_overlay();
@@ -6531,6 +6453,7 @@ mod tests {
     use crate::frame_timing::TICK_DURATION;
     use crate::input::{InputSystem, default_bindings};
     use crate::options::CrouchMode;
+    use crate::scene_presentation::rebuild_blocked_portals;
     use crate::scripting::primitives::register_all;
     use crate::viewmodel::test_support::{placement, weapon_viewmodel_descriptor};
     use glam::Quat;
@@ -6553,31 +6476,23 @@ mod tests {
             .split_once("#[cfg(test)]\nmod tests")
             .expect("main test module marker remains present")
             .0;
-        // The gameplay frame lives in `App::redraw` and a held level's in
+        // The gameplay frame lives in `frame_loop` and a held level's in
         // `startup/held_frame.rs`; frontend, first-launch-hold, and Loading
         // frames share the world-less presenter, which drains nothing.
-        let frame_loop = include_str!("frame_loop/mod.rs");
+        let frame_loop = crate::frame_loop::source::all();
+        let frame_loop = frame_loop.as_str();
         let world_less = include_str!("app/world_less_frame.rs");
         let held = include_str!("startup/held_frame.rs");
-        let prologue = include_str!("frame_loop/prologue.rs");
-        let streaming_step = include_str!("frame_loop/streaming_step.rs");
-        for source in [
-            production,
-            frame_loop,
-            prologue,
-            streaming_step,
-            held,
-            world_less,
-        ] {
+        for source in [production, frame_loop, held, world_less] {
             assert!(
                 !source.contains("compose_submitted"),
                 "SH residency follows the drain outcome, not a frame's compose signal"
             );
         }
         assert_eq!(
-            [frame_loop, prologue, streaming_step, held, world_less]
+            [frame_loop, held, world_less]
                 .map(|source| source.matches("drain_sh_streaming(").count()),
-            [0, 0, 1, 1, 0],
+            [1, 1, 0],
             "gameplay and held frames drain SH, which applies the renderer's outcome"
         );
     }
@@ -6972,7 +6887,7 @@ mod tests {
     /// the host-only presentation path: section-43 bytes -> loader-shaped
     /// geometry -> spawned mover -> per-frame blocked portal input -> public
     /// visible-cell result. The compact two-cell world is the fixture's main
-    /// room / closet doorway, using the authored closed-door waypoint and
+    /// room / closet doorway, using the authored closed-door path node and
     /// doorway dimensions; it keeps this regression CPU-only.
     #[test]
     fn closet_reveal_closed_loaded_door_hides_interior_until_it_moves() {
@@ -6981,8 +6896,7 @@ mod tests {
         use postretro_entities::{EntityRegistry, Transform, components::mesh::MeshComponent};
         use postretro_level_format::geometry::Vertex;
         use postretro_level_format::kinematic_geometry::{
-            KINEMATIC_GEOMETRY_VERSION, KinematicGeometrySection, KinematicMoverRecord,
-            KinematicWaypointRecord,
+            KinematicGeometrySection, KinematicMoverRecord, KinematicPathNode,
         };
         use postretro_level_loader::{
             CellData, CellLocatorChild, CellLocatorNodeData, KinematicGeometry, LevelWorld,
@@ -6996,13 +6910,21 @@ mod tests {
         assert!(fixture.contains("\"origin\" \"168 -16 48\""));
 
         let mover_section = KinematicGeometrySection {
-            version: KINEMATIC_GEOMETRY_VERSION,
             movers: vec![KinematicMoverRecord {
                 mover_id: 3,
                 name: "closet_door".to_string(),
                 tags: vec!["closet_door".to_string()],
                 origin: [168.0, -16.0, 48.0],
-                path: "closet_door_closed".to_string(),
+                nodes: vec![
+                    KinematicPathNode {
+                        name: "closet_door_closed".to_string(),
+                        origin: [168.0, -16.0, 48.0],
+                    },
+                    KinematicPathNode {
+                        name: "closet_door_open".to_string(),
+                        origin: [168.0, -16.0, -64.0],
+                    },
+                ],
                 speed: 4.0,
                 wait_ms: 0.0,
                 move_mode: 0,
@@ -7058,21 +6980,9 @@ mod tests {
                 carried_lights: Vec::new(),
                 crush_damage_type: None,
             }],
-            waypoints: vec![
-                KinematicWaypointRecord {
-                    name: "closet_door_closed".to_string(),
-                    next: "closet_door_open".to_string(),
-                    origin: [168.0, -16.0, 48.0],
-                },
-                KinematicWaypointRecord {
-                    name: "closet_door_open".to_string(),
-                    next: String::new(),
-                    origin: [168.0, -16.0, -64.0],
-                },
-            ],
         };
         let decoded = KinematicGeometrySection::from_bytes(&mover_section.to_bytes())
-            .expect("closet door v5 section must load");
+            .expect("closet door section must load");
 
         let mut world = LevelWorld::new_visibility_only(
             vec![
@@ -7122,7 +7032,6 @@ mod tests {
         .expect("closet doorway visibility world must be valid");
         world.kinematic_geometry = KinematicGeometry {
             movers: decoded.movers.into_iter().map(Into::into).collect(),
-            waypoints: decoded.waypoints.into_iter().map(Into::into).collect(),
         };
 
         let mut registry = EntityRegistry::new();
@@ -8566,6 +8475,7 @@ mod tests {
         data_registry.populate_level(
             vec![NamedReaction {
                 name: "door.open".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "playSound".to_string(),
                     target: None,
@@ -8629,6 +8539,7 @@ mod tests {
         data_registry.populate_level(
             vec![NamedReaction {
                 name: "activate".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "playSound".to_string(),
                     target: None,
@@ -8721,6 +8632,7 @@ mod tests {
         data_registry.populate_level(
             vec![NamedReaction {
                 name: "door.open".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "playSound".to_string(),
                     target: None,
@@ -8737,7 +8649,6 @@ mod tests {
         register_system_reaction_primitives(&mut system_registry);
         let world = single_cell_world(KinematicGeometry {
             movers: vec![mover(1)],
-            waypoints: Vec::new(),
         });
         let mut movers = runtime_movers::KinematicMoverRenderCollector::new();
 
@@ -8876,6 +8787,7 @@ mod tests {
         data_registry.populate_level(
             vec![NamedReaction {
                 name: "activate".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "playSound".to_string(),
                     target: None,
@@ -8944,6 +8856,7 @@ mod tests {
                 .into_iter()
                 .map(|name| NamedReaction {
                     name: name.to_string(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Sequence(vec![
                         SequenceStep {
                             id: SequenceTarget::Fire,
@@ -8963,6 +8876,7 @@ mod tests {
         let mut reactions: Vec<_> = source_reactions.collect();
         reactions.push(NamedReaction {
             name: "postTickTarget".to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "playSound".to_string(),
                 target: None,
@@ -10755,6 +10669,12 @@ mod tests {
             ("optionsWindowed", "options.windowMode", "windowed"),
             ("optionsBorderless", "options.windowMode", "borderless"),
             ("optionsExclusive", "options.windowMode", "exclusive"),
+            (
+                "optionsSurfaceDepthOff",
+                "options.surfaceDepthQuality",
+                "off",
+            ),
+            ("optionsSurfaceDepthOn", "options.surfaceDepthQuality", "on"),
             ("optionsReflectionOff", "options.reflectionQuality", "off"),
             ("optionsReflectionLow", "options.reflectionQuality", "low"),
             (
@@ -11570,6 +11490,7 @@ mod tests {
             KeyCode::KeyV,
             KeyCode::KeyP,
             KeyCode::KeyN,
+            KeyCode::KeyB,
             KeyCode::KeyA,
             KeyCode::KeyL,
             KeyCode::KeyG,

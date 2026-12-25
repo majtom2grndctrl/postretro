@@ -30,7 +30,7 @@ impl CombatSpec {
         let pistol_weapon = if self.visual {
             format!("{base},projectile:{projectile},resolution:'projectile'")
         } else {
-            base.to_string()
+            base.to_owned()
         };
         let equipment = if self.equipment {
             if self.extra_set {
@@ -192,7 +192,7 @@ impl ReloadSession {
                     .get_component::<BrainComponent>(id)
                     .unwrap();
                 // Identity zero decides every fourth tick (15 Hz at the 60 Hz tick).
-                if self.sim.tick % 4 == 0 {
+                if self.sim.tick.is_multiple_of(4) {
                     assert_ne!(
                         brain.state_name(),
                         Some("pistolShot"),

@@ -7,7 +7,6 @@ use glam::{Quat, Vec3};
 
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::{CollisionCapsule, SKIN_DISTANCE};
-use crate::movement::substrate::cast_ray_query;
 use crate::movement::swept::StepParams;
 
 /// Turns tried on each side of a refused shove, evenly up to a right angle.
@@ -137,11 +136,11 @@ fn floor_carries_on(
     // One skin for the gap a resting body keeps, one for the lift a floor push
     // may have left it at.
     let drop = step.step_height.max(slope_rise) + 2.0 * SKIN_DISTANCE;
-    cast_ray_query(
-        collision,
-        position,
-        Vec3::NEG_Y,
-        capsule.half_height + capsule.radius + drop,
-    )
-    .is_some_and(|hit| hit.normal.y >= step.cos_walkable)
+    collision
+        .cast_ray(
+            position,
+            Vec3::NEG_Y,
+            capsule.half_height + capsule.radius + drop,
+        )
+        .is_some_and(|hit| hit.normal.y >= step.cos_walkable)
 }

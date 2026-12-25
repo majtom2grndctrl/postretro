@@ -59,6 +59,9 @@ mod status_tick_tests;
 // Callers hand the CPU timing gate to the tick as a value.
 pub use postretro_stage_timing::TimingGate;
 mod descriptor_health;
+mod drop_placement;
+#[cfg(test)]
+mod drop_placement_tests;
 pub mod frame_timing;
 mod mesh_bindings;
 mod npc_equipment;
@@ -69,6 +72,10 @@ pub use tick_start::{
     PendingTickStart, RespawnTurn, StartedTick, begin_tick, finish_tick_start,
     simulate_tick_scheduled, simulate_tick_with_presentation_aim,
 };
+#[cfg(test)]
+mod blocking_volume_cost_tests;
+#[cfg(test)]
+mod blocking_volume_shot_tests;
 mod mover_blast;
 #[cfg(test)]
 mod mover_shot_tick_tests;
@@ -82,6 +89,8 @@ mod projectile_stage;
 mod remote_presence_tests;
 #[cfg(test)]
 mod scheduled_tick_tests;
+#[cfg(test)]
+mod see_through_shot_tick_tests;
 pub mod splash;
 pub mod touch;
 #[cfg(test)]
@@ -101,7 +110,7 @@ use crate::ai_host::{AiTickInputs, AiTickResult, SimAiHost};
 use crate::collision::moving::{
     CombinedCollisionWorld, MoverCollider, MoverPoseSource, cast_ray_combined,
 };
-use crate::collision::{COS_WALKABLE, CollisionWorld, cast_ray};
+use crate::collision::{COS_WALKABLE, CollisionWorld, StopRule, cast_ray};
 use crate::kinematic_mover::{self, MoverTickStateTable};
 use crate::movement::MovementInput;
 use crate::nav::NavGraph;
@@ -676,6 +685,8 @@ mod shot_damaged_pawns_tests;
 pub(crate) mod teleport_tick_tests;
 #[cfg(test)]
 mod trap_tick_tests;
+#[cfg(test)]
+mod unnamed_reaction_tick_tests;
 
 struct LocalMovementTickEvents {
     stepped_pawn: Option<EntityId>,
@@ -2453,6 +2464,7 @@ mod tests {
             .into_iter()
             .map(|(primitive, args)| NamedReaction {
                 name: "occupants".into(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: primitive.into(),
                     target: None,
@@ -2706,6 +2718,7 @@ mod tests {
         let primitive =
             |primitive: &str, tag: Option<&str>, args: serde_json::Value| NamedReaction {
                 name: "triggered".into(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: primitive.into(),
                     target: None,
@@ -3008,6 +3021,7 @@ mod tests {
                 vec![
                     NamedReaction {
                         name: "first".into(),
+                        unnamed: false,
                         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                             primitive: command.into(),
                             target: None,
@@ -3019,6 +3033,7 @@ mod tests {
                     },
                     NamedReaction {
                         name: "second".into(),
+                        unnamed: false,
                         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                             primitive: "applyDamage".into(),
                             target: None,

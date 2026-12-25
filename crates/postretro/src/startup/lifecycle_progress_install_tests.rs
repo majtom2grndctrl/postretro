@@ -68,6 +68,7 @@ fn install_captures_map_placed_descriptor_npcs_and_excludes_later_spawner_output
         data.replace_global_reactions(vec![ScopedReaction {
             reaction: NamedReaction {
                 name: "waveProgress".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Progress(ProgressDescriptor {
                     tag: WAVE.to_string(),
                     at: 1.0,
@@ -94,6 +95,7 @@ fn install_captures_map_placed_descriptor_npcs_and_excludes_later_spawner_output
         let session = app.session.as_mut().expect("test app session installed");
         crate::scripting::builtins::register_builtins(&mut session.classname_dispatch);
         let handles = WorldInstallHandles {
+            npc_volumes: Default::default(),
             command_diagnostics: Default::default(),
             mover_auto_close_ms: crate::runtime_movers::ENGINE_AUTO_CLOSE_MS,
             spawn_context: spawn_context.clone(),
@@ -102,8 +104,9 @@ fn install_captures_map_placed_descriptor_npcs_and_excludes_later_spawner_output
             content_root: std::path::Path::new("content/dev"),
             active_level_tags: &[],
             nav_graph: None,
-            fog_volume_bridge: &mut session.fog_volume_bridge,
-            emissive_volume_bridge: &mut session.emissive_volume_bridge,
+            light_bridge: &app.presentation.light_bridge,
+            fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
+            emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
             trigger_volume_bridge: &mut session.trigger_volume_bridge,
             classname_dispatch: &session.classname_dispatch,
             script_runtime: &session.scripting.script_runtime,

@@ -245,7 +245,7 @@ fn grid_first_leaves_a_room_scale_hall_and_one_with_closed_grid_slices_as_before
 /// The cap over `brushes` at `pitch`, as the partition builds it.
 fn cap_reading<R>(brushes: &[BrushVolume], pitch: f64, read: impl FnOnce(&CellSizeCap) -> R) -> R {
     let classification = classify(brushes).expect("classifies");
-    let first_pass = FirstPass::build(brushes)
+    let first_pass = FirstPass::build(brushes, &vec![false; brushes.len()])
         .expect("first pass builds")
         .expect("brushes");
     read(&CellSizeCap::new(

@@ -9,8 +9,8 @@ use crate::bvh_build::build_bvh;
 use crate::geometry::{FaceIndexRange, GeometryResult};
 use crate::lightmap_bake::{DEFAULT_AREA_SAMPLE_COUNT, RAY_EPSILON, area_sample_target};
 use crate::map_data::{
-    BrushVolume, FalloffModel, KinematicMoveMode, LightType, MapKinematicMover,
-    MapKinematicWaypoint, MapLight, ShadowType,
+    BrushVolume, FalloffModel, KinematicMoveMode, LightType, MapKinematicMover, MapLight,
+    MapPathNode, ShadowType,
 };
 use crate::mover_light_gate::{MoverPoses, Terminus};
 use crate::sh_bake::{RaytracingCtx, soft_visibility_seed};
@@ -19,13 +19,13 @@ use crate::texel_footprint::ProbeEarlyOut;
 use postretro_level_format::geometry::{FaceMeta, GeometrySection, Vertex};
 use postretro_level_format::texture_names::TextureNamesSection;
 
-/// A mover holding `brushes` at its first waypoint, which sits at the
-/// origin; its last waypoint is 100 m up, out of every test's way.
+/// A mover holding `brushes` at its first node, which sits at the
+/// origin; its last node is 100 m up, out of every test's way.
 fn occluder(brushes: Vec<BrushVolume>) -> PosedOccluder {
     PosedOccluder::new(Arc::new(solid(brushes)))
 }
 
-/// [`occluder`]'s mover posed at its first waypoint, as a solid.
+/// [`occluder`]'s mover posed at its first node, as a solid.
 pub(super) fn solid(brushes: Vec<BrushVolume>) -> PosedSolid {
     let mover = MapKinematicMover {
         mover_id: 0,
@@ -33,7 +33,12 @@ pub(super) fn solid(brushes: Vec<BrushVolume>) -> PosedSolid {
         tags: Vec::new(),
         origin: DVec3::ZERO,
         authored_origin: None,
-        path: "first".to_string(),
+        nodes: [("first", DVec3::ZERO), ("last", DVec3::Y * 100.0)]
+            .map(|(name, origin)| MapPathNode {
+                name: name.to_string(),
+                origin,
+            })
+            .to_vec(),
         speed: 1.0,
         wait_ms: 0.0,
         spin_axis: [0.0; 3],
@@ -61,16 +66,7 @@ pub(super) fn solid(brushes: Vec<BrushVolume>) -> PosedSolid {
         light_bounces: None,
         light_poses: None,
     };
-    let waypoints = [
-        ("first", "last", DVec3::ZERO),
-        ("last", "", DVec3::Y * 100.0),
-    ]
-    .map(|(name, next, origin)| MapKinematicWaypoint {
-        name: name.to_string(),
-        next: next.to_string(),
-        origin,
-    });
-    let poses = MoverPoses::resolve(std::slice::from_ref(&mover), &waypoints);
+    let poses = MoverPoses::resolve(std::slice::from_ref(&mover));
     let pose = poses.mover(0).expect("posed").pose(Terminus::First);
     PosedSolid::new(&mover, pose, &TextureNamesSection { names: Vec::new() })
 }
@@ -132,6 +128,7 @@ fn geometry_of(triangles: &[[[f32; 3]; 3]]) -> GeometryResult {
             })
             .collect(),
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     }
 }
 

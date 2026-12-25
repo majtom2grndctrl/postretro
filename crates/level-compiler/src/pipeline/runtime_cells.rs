@@ -20,7 +20,7 @@ use crate::partition::{
     CellSizeCap, CellTree, DoorSplitter, FREE_END_MIN_OPEN_PROBES, FREE_END_PROBE_DEPTHS_M,
     FREE_END_PROBE_FRACTIONS, FREE_END_PROBE_OFFSET_M, GRID_FIRST_MIN_OPEN_SLICE_FRACTION,
     GRID_FIRST_MIN_WIDTH_PITCHES, OccluderTier, PartitionResult, SHADOW_PRISM_LENGTH_FACTOR,
-    ShadowPrism, build_bsp_from_brushes, recognize_doors, shadow_prisms,
+    ShadowPrism, build_bsp_from_solid_brushes, recognize_doors, shadow_prisms,
 };
 use crate::portals::{self, Portal};
 use crate::visibility;
@@ -67,21 +67,34 @@ impl OccluderPartition {
 /// from outside, and extract world faces per (side, pre-collapse pocket)
 /// ([`world_faces`]). Classification, prisms and doors are logged at info.
 /// `pitch_m` is the resolved cell-grid pitch (`partition::resolve_cell_pitch`).
+///
+/// `see_through` flags, per brush, one that seals nothing. It stays in the
+/// list, so every per-brush table still indexes by it, but takes no part in
+/// classification, prisms, doors or the tree and buries nothing; its sides
+/// still project into the open space around them, cut by the solid brushes.
 pub(crate) fn partition_with_occluders(
     brushes: &[BrushVolume],
+    see_through: &[bool],
     movers: &[MapKinematicMover],
     pitch_m: f64,
 ) -> Result<OccluderPartition> {
-    let first_pass = FirstPass::build(brushes)?;
+    let first_pass = FirstPass::build(brushes, see_through)?;
     let (classification, doors) = match &first_pass {
         Some(first_pass) => {
             let space = first_pass.space();
             (
-                classify_occluders(brushes, &space),
-                recognize_doors(movers, brushes, &space),
+                classify_occluders(brushes, see_through, &space),
+                recognize_doors(movers, brushes, see_through, &space),
             )
         }
-        None => (OccluderClassification::default(), Vec::new()),
+        // Nothing solid: any brush there is see-through.
+        None => (
+            OccluderClassification {
+                verdicts: vec![OccluderVerdict::SeeThrough; brushes.len()],
+                clusters: Vec::new(),
+            },
+            Vec::new(),
+        ),
     };
     log_classification(&classification);
     log_doors(&doors, movers);
@@ -106,7 +119,7 @@ pub(crate) fn partition_with_occluders(
         full_exterior,
         full_tree_portal_count,
         void_reach,
-    } = world_faces::extract_world_faces(tree, &tier, brushes);
+    } = world_faces::extract_world_faces(tree, &tier, brushes, see_through);
     let doors = doors
         .iter()
         .map(|door| collapse::DoorPlanes {
@@ -141,8 +154,9 @@ pub(crate) fn partition_with_occluders(
 /// static brush and its exterior flood, which bound each face's open space.
 #[cfg(test)]
 pub(crate) fn classify(brushes: &[BrushVolume]) -> Result<OccluderClassification> {
-    Ok(match FirstPass::build(brushes)? {
-        Some(first_pass) => classify_occluders(brushes, &first_pass.space()),
+    let solid = vec![false; brushes.len()];
+    Ok(match FirstPass::build(brushes, &solid)? {
+        Some(first_pass) => classify_occluders(brushes, &solid, &first_pass.space()),
         None => OccluderClassification::default(),
     })
 }
@@ -173,15 +187,35 @@ impl ShippedCells {
         movers: &[MapKinematicMover],
         pitch_m: f64,
     ) -> Result<Self> {
-        Self::of_partition(partition_with_occluders(brushes, movers, pitch_m)?)
+        let solid = vec![false; brushes.len()];
+        Self::of_partition(partition_with_occluders(brushes, &solid, movers, pitch_m)?)
     }
 
-    /// The cells of `map_data` as the pipeline ships them: its brushes and
-    /// movers at `pitch_m`, with its split hints kept through the collapse.
+    /// The cells of `map_data` with every brush solid: its brushes and movers
+    /// at `pitch_m`, with its split hints kept through the collapse.
     pub(crate) fn of_map(map_data: &crate::map_data::MapData, pitch_m: f64) -> Result<Self> {
+        Self::of_classed_map(
+            map_data,
+            &vec![false; map_data.brush_volumes.len()],
+            pitch_m,
+        )
+    }
+
+    /// The cells of `map_data` as the pipeline ships them, `see_through`
+    /// flagging its see-through brushes.
+    pub(crate) fn of_classed_map(
+        map_data: &crate::map_data::MapData,
+        see_through: &[bool],
+        pitch_m: f64,
+    ) -> Result<Self> {
         Self::of_partition(
-            partition_with_occluders(&map_data.brush_volumes, &map_data.kinematic_movers, pitch_m)?
-                .with_split_hints(&map_data.streaming_split_regions),
+            partition_with_occluders(
+                &map_data.brush_volumes,
+                see_through,
+                &map_data.kinematic_movers,
+                pitch_m,
+            )?
+            .with_split_hints(&map_data.streaming_split_regions),
         )
     }
 
@@ -211,26 +245,27 @@ pub(crate) fn doors(
     brushes: &[BrushVolume],
     movers: &[MapKinematicMover],
 ) -> Result<Vec<DoorSplitter>> {
-    Ok(match FirstPass::build(brushes)? {
-        Some(first_pass) => recognize_doors(movers, brushes, &first_pass.space()),
+    let solid = vec![false; brushes.len()];
+    Ok(match FirstPass::build(brushes, &solid)? {
+        Some(first_pass) => recognize_doors(movers, brushes, &solid, &first_pass.space()),
         None => Vec::new(),
     })
 }
 
-/// The single-tier tree of every static brush and its exterior flood: the
-/// open space classification and door recognition measure against. `None`
-/// for a map with no brushes.
+/// The single-tier tree of every solid static brush and its exterior flood:
+/// the open space classification and door recognition measure against. `None`
+/// for a map with no solid brush.
 struct FirstPass {
     tree: BspTree,
     exterior: HashSet<usize>,
 }
 
 impl FirstPass {
-    fn build(brushes: &[BrushVolume]) -> Result<Option<Self>> {
-        if brushes.is_empty() {
+    fn build(brushes: &[BrushVolume], see_through: &[bool]) -> Result<Option<Self>> {
+        if see_through.iter().all(|&see_through| see_through) {
             return Ok(None);
         }
-        let tree = build_bsp_from_brushes(brushes)?;
+        let tree = build_bsp_from_solid_brushes(brushes, see_through)?;
         let first_pass_portals = portals::generate_portals(&tree);
         let exterior = visibility::find_exterior_leaves_quietly(&tree, &first_pass_portals);
         Ok(Some(Self { tree, exterior }))
@@ -461,6 +496,9 @@ mod grid_first_tests;
 
 #[cfg(test)]
 mod leak_tests;
+
+#[cfg(test)]
+mod see_through_tests;
 
 #[cfg(test)]
 mod prism_tests;

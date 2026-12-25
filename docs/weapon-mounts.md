@@ -323,14 +323,24 @@ sweeps the shot's radius along two legs: from the NPC's body (its eye) to the
 muzzle, then from the muzzle toward the target's aim point for the first 2 m
 (less if the target is nearer: the leg then stops about one shot radius short
 of the aim point, so a ledge just beside a point-blank target does not hold the
-shot). If something blocks either leg, the NPC **holds the shot** rather than
-launching it into the lip. A burst checks every shot; an attack with no clip
-moment counts once per hold, not once per tick. A held shot counts in
-`brain.attacksHeldInActivity`, which a behavior row can read to move on. An
-obstacle past 2 m does not hold anything: the shot flies and hits it, which is
-how a player ducks behind a column and makes the NPC waste shots. The target's
-line of sight (`brain.targetVisible`) is the eye's verdict and is separate:
+shot). If something that stops shots blocks either leg, the NPC **holds the
+shot** rather than launching it into the lip; a fence does not block one. A
+burst checks every shot; an attack with no clip moment counts once per hold, not
+once per tick. A held shot counts in `brain.attacksHeldInActivity`, which a
+behavior row can read to move on. An obstacle past 2 m does not hold anything,
+unless it is glass between the NPC's eye and its target (below): the shot flies
+and hits it, which is how a player ducks behind a column and makes the NPC waste
+shots. The target's line of sight (`brain.targetVisible`) is the eye's verdict and is separate:
 `targetVisible` can read true while every shot is held.
+
+**Glass holds an attack at any distance.** When the NPC sees its target through
+a surface that passes sight and stops shots, as glass does by default (see
+[Fences, Grates and Glass](level_design.md#fences-grates-and-glass)), it holds
+the attack, a contact strike included, however far off the glass is. These holds
+count in `brain.attacksHeldInActivity` as cover at the gun does. A burst already
+under way fires on into glass past the near path. An attack's hold ends when a
+shot of it launches or a contact strike of it lands, so its next hold counts
+again.
 
 ## When data is missing
 

@@ -11,7 +11,7 @@ use postretro_level_format::{
     map_entity::MapEntityRecord, trigger_volumes::TriggerVolumeRecord,
 };
 use postretro_level_loader::{
-    FalloffModel, LightType, LoadedKinematicMover, LoadedKinematicWaypoint, MapLight, ShadowType,
+    FalloffModel, LightType, LoadedKinematicMover, LoadedPathNode, MapLight, ShadowType,
 };
 use postretro_scripting_core::{
     primitive_adapters::StoreSchemaJson,
@@ -62,11 +62,33 @@ fn tags(entity: &BTreeMap<String, String>) -> Vec<String> {
         .map(|s| s.split_whitespace().map(str::to_owned).collect())
         .unwrap_or_default()
 }
+// Node positions are synthetic, starting at the mover's zero origin.
+fn authored_path_nodes(entities: &[BTreeMap<String, String>], first: &str) -> Vec<LoadedPathNode> {
+    let mut nodes: Vec<LoadedPathNode> = Vec::new();
+    let mut next = Some(first);
+    while let Some(name) = next {
+        assert!(
+            nodes.iter().all(|node| node.name != name),
+            "authored path cycles at `{name}`"
+        );
+        let waypoint = entities
+            .iter()
+            .find(|entity| entity["classname"] == "kinematic_waypoint" && entity["name"] == name)
+            .unwrap_or_else(|| panic!("authored path names unknown waypoint `{name}`"));
+        nodes.push(LoadedPathNode {
+            name: name.to_string(),
+            origin: glam::Vec3::new(0.0, nodes.len() as f32 * 4.0, 0.0),
+        });
+        next = waypoint.get("next").map(String::as_str);
+    }
+    nodes
+}
 fn fixture_world() -> postretro_level_loader::LevelWorld {
     let mut world = level_world("coop-presentation-test", 1);
-    for entity in authored_entities() {
+    let entities = authored_entities();
+    for entity in &entities {
         let classname = entity.get("classname").unwrap().as_str();
-        let entity_tags = tags(&entity);
+        let entity_tags = tags(entity);
         match classname {
             "worldspawn" => {}
             "light" => world.lights.push(MapLight {
@@ -131,13 +153,14 @@ fn fixture_world() -> postretro_level_loader::LevelWorld {
                 enabled_on_spawn: true,
                 on_fire: String::new(),
                 on_exit: String::new(),
+                target_scope: Default::default(),
             }),
             "kinematic_mover" => world.kinematic_geometry.movers.push(LoadedKinematicMover {
                 mover_id: 0,
                 name: entity["name"].clone(),
                 tags: entity_tags,
                 origin: glam::Vec3::ZERO,
-                path: entity["path"].clone(),
+                nodes: authored_path_nodes(&entities, &entity["path"]),
                 speed_mps: 3.0,
                 wait_ms: 0.0,
                 move_mode: 0,
@@ -166,20 +189,8 @@ fn fixture_world() -> postretro_level_loader::LevelWorld {
                 crush_damage_type: None,
                 light_ramp: Default::default(),
             }),
-            "kinematic_waypoint" => {
-                world
-                    .kinematic_geometry
-                    .waypoints
-                    .push(LoadedKinematicWaypoint {
-                        name: entity["name"].clone(),
-                        next: entity.get("next").cloned().unwrap_or_default(),
-                        origin: glam::Vec3::new(
-                            0.0,
-                            world.kinematic_geometry.waypoints.len() as f32 * 4.0,
-                            0.0,
-                        ),
-                    })
-            }
+            // Read through the owning mover's `path` chain.
+            "kinematic_waypoint" => {}
             _ => world.map_entities.push(MapEntityRecord {
                 classname: classname.into(),
                 tags: entity_tags,
@@ -200,7 +211,7 @@ fn fixture_world() -> postretro_level_loader::LevelWorld {
     assert_eq!(world.emissive.volumes.len(), 2);
     assert_eq!(world.trigger_volumes.len(), 5);
     assert_eq!(world.kinematic_geometry.movers.len(), 1);
-    assert_eq!(world.kinematic_geometry.waypoints.len(), 2);
+    assert_eq!(world.kinematic_geometry.movers[0].nodes.len(), 2);
     assert_eq!(
         world
             .map_entities
@@ -700,6 +711,7 @@ fn assert_fixture_targets_hittable(app: &crate::App) {
                 &[],
                 &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
                     &collision,
+                    postretro_physics::collision::MovingBody::Nobody,
                 ),
                 &registry,
                 store,

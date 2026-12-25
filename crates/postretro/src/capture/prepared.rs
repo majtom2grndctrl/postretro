@@ -1,28 +1,27 @@
 // Prepared static offscreen capture: level install, visibility, preloads and frame submission.
 // See: context/lib/rendering_pipeline.md §7.8
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow};
 use glam::{Mat4, Vec3};
-use postretro_level_loader::explicit_streaming_mode;
 
+use crate::probe_streaming::tables::PerClass;
 use crate::render::{
     CaptureAdapterIdentity, CaptureGpuTimingState, CaptureGpuTimingWindow, CapturePromotionPin,
-    CapturePromotionRow, ClearColor, LightmapResidencyReport, MemoryReads, Renderer,
+    CapturePromotionRow, FirstPersonPass, LightmapResidencyReport, MemoryReads, Renderer,
     ShResidencyReport, ShSampleRegion,
 };
 use crate::render_preparation::VisibleRenderPreparation;
 use crate::scripting_systems::ghost_render::GhostRenderCollector;
 use crate::scripting_systems::mover_ghost_render::MoverGhostRenderCollector;
-use crate::session::sh_residency::{ShStreamingSession, require_sync_proof_mode};
-use crate::sh_streaming::controller::SyncReadResult;
+use crate::session::sh_residency::ShStreamingSession;
 use crate::startup::session::content_root_from_map;
 use crate::startup::worker::derive_prm_root_dev_layout;
-use crate::streaming::cell_demand::CellDemand;
 use crate::streaming::cluster_hints::decode_level_hints;
-use postretro_level_format::cell_residency_set::CellResidencySetSection;
+use postretro_level_loader::LevelWorld;
 use postretro_memory::HighWaterRead;
 
 use super::forced_movers::ForcedCaptureMovers;
+use super::frame::{CaptureFrameInputs, CaptureView, render_readback, submit_without_readback};
 use super::lightmap::{
     CaptureLightmapResidency, preload_capture_lightmap, validate_lightmap_overrides,
 };
@@ -36,11 +35,13 @@ use super::receivers::{
 use super::report_memory::{CaptureMemoryReport, CaptureShStreaming};
 use super::scene::CaptureScene;
 use super::setup::{
-    apply_scene_reflection, apply_scene_specular, capture_camera, capture_level_geometry,
-    capture_mover_probe_channel, capture_static_lights_and_shadow_selection,
-    derive_texture_materials, install_capture_animated_promotion_bridge,
-    install_forced_active_animation_descriptors, resolve_forced_promotion_rows_from_metadata,
+    apply_scene_reflection, apply_scene_specular, apply_scene_surface_depth, capture_camera,
+    capture_level_geometry, capture_mover_probe_channel,
+    capture_static_lights_and_shadow_selection, derive_texture_materials,
+    install_capture_animated_promotion_bridge, install_forced_active_animation_descriptors,
+    resolve_forced_promotion_rows_from_metadata,
 };
+use super::sh::{open_capture_sh, preload_capture_sh, require_capture_sh_mode};
 
 /// Portal-walk capture controls diagnostics only; capture has no diagnostic
 /// consumer, so avoid allocating a one-frame trace.
@@ -151,13 +152,7 @@ impl PreparedCapture {
         // Capture's geometry adapter and UV normalization preserve these slices.
         crate::render::validate_level_geometry_ranges(&world.bvh.leaves, world.indices.len())
             .context("capture level failed the indirect index-range check")?;
-        if world.sh_stream_manifest().is_some() {
-            // Validate the PRL first, then enforce the sync-proof mode gate
-            // (`require_sync_proof_mode`) before GPU initialization can mask
-            // its named error. An unset variable is capture's default,
-            // sync-proof; only a named mode can be refused.
-            require_sync_proof_mode(explicit_streaming_mode()?)?;
-        }
+        require_capture_sh_mode(&world)?;
         validate_lightmap_overrides(scene, &world)?;
 
         let [width, height] = scene.resolution;
@@ -171,6 +166,7 @@ impl PreparedCapture {
         // Before the fluid install sizes a reflection target from the tier.
         apply_scene_reflection(&mut renderer, scene);
         apply_scene_specular(&mut renderer, scene);
+        apply_scene_surface_depth(&mut renderer, scene);
         if let Some(mode) = scene.ghost_transparency {
             renderer.set_ghost_transparency(mode.renderer());
         }
@@ -267,31 +263,17 @@ impl PreparedCapture {
             hints.as_deref(),
         )?;
         let probe_residency = if preload_probes {
-            preload_capture_probes(&world, &mut renderer, &visible_render, hints.as_deref())?
+            preload_capture_probes(
+                &world,
+                &mut renderer,
+                &visible_render,
+                hints.as_deref(),
+                &mut PerClass::default(),
+            )?
         } else {
             CaptureProbeResidency::default()
         };
-        let sh_streaming = world
-            .sh_stream_manifest()
-            .cloned()
-            .map(|manifest| {
-                let hints = hints
-                    .clone()
-                    .context("[Capture] a streamed SH level carries no id 49")?;
-                let set = renderer
-                    .active_level_set()
-                    .context("[Capture] no level set holds the SH pools")?;
-                // Capture waits for every batch: a drain lands what it asks.
-                renderer.land_sh_synchronously(set)?;
-                ShStreamingSession::for_capture(manifest, &renderer, set, hints)
-            })
-            .transpose()?;
-        let max_preload_frames = world
-            .sh_stream_manifest()
-            .map(|manifest| manifest.cluster_count() as usize)
-            .unwrap_or(0)
-            .saturating_mul(4)
-            .saturating_add(2);
+        let sh_streaming = open_capture_sh(&world, &mut renderer, hints.as_ref())?;
 
         // Selected-static promotion needs no bridge: its forward record is
         // appended by the renderer from the selection itself.
@@ -395,7 +377,7 @@ impl PreparedCapture {
             lightmap_residency,
             probe_residency,
         };
-        prepared.preload_visible_sh(max_preload_frames, world.cell_residency_set.as_ref())?;
+        prepared.preload_visible_sh(&world)?;
         Ok(prepared)
     }
 
@@ -403,70 +385,37 @@ impl PreparedCapture {
     /// before either PNG publication or timed measurement begins: the same SH
     /// answer the settle chokepoint asks a level entry. Optional targets
     /// (seam-warm, band) do not hold it.
-    fn preload_visible_sh(
-        &mut self,
-        max_frames: usize,
-        residency_set: Option<&CellResidencySetSection>,
-    ) -> Result<()> {
-        let Some(streaming) = self.sh_streaming.as_mut() else {
+    fn preload_visible_sh(&mut self, world: &LevelWorld) -> Result<()> {
+        // Pins and their slot checks start at the first captured or measured
+        // frame.
+        let (renderer, streaming, view, _) = self.parts();
+        let Some(streaming) = streaming else {
             return Ok(());
         };
-        // Capture never sets L: its reach is a fresh stage's default.
-        let reach = residency_set.map(|set| {
-            CellDemand::new(set.max_lead).frame(
-                set,
-                self.visible_render.stats.camera_cell,
-                self.visible_render.stats.path,
-                self.planar.drawn_cells(&self.visible_render.visible_cells),
-            )
-        });
-        // Like Settling, the preload waits on its whole view and presents nothing:
-        // full demand on any path, and no miss counted.
-        streaming.set_full_demand(true);
-        streaming.update_targets(
-            self.planar
-                .sh_visible_cells(&self.visible_render.visible_cells),
-            reach,
-            0.0,
-        )?;
-        for _ in 0..max_frames {
-            if self
-                .sh_streaming
-                .as_ref()
-                .is_some_and(|streaming| streaming.unsettled_targets() == Some(0))
-            {
-                self.renderer.reset_capture_measurement_timing();
-                if let Some(streaming) = self.sh_streaming.as_mut() {
-                    streaming.set_full_demand(false);
-                }
-                return Ok(());
-            }
-            while let SyncReadResult::Prepared(_) = self
-                .sh_streaming
-                .as_mut()
-                .expect("streaming capture was initialized")
-                .read_one_sync()?
-            {}
-            // Preload only warms SH residency, so it leaves every promotion on
-            // its natural lifecycle; pins and their slot checks start at the
-            // first captured or measured frame.
-            let _ = self.submit_frame_without_readback(false, 0.0)?;
-        }
-        bail!("SH capture preload did not make its settle set sampleable")
+        preload_capture_sh(world, renderer, streaming, view, 0.0)
     }
 
-    /// Drain the level's streamed SH ahead of a frame, and apply the outcome.
-    fn drain_sh(&mut self) -> Result<()> {
-        let Some(streaming) = self.sh_streaming.as_mut() else {
-            return Ok(());
-        };
-        let set = self
-            .renderer
-            .active_level_set()
-            .context("[Capture] no level set holds the SH pools")?;
-        let batch = streaming.prepare_batch()?;
-        let outcome = self.renderer.drain_sh_residency(set, batch)?;
-        streaming.apply_outcome(outcome, &self.renderer, set)
+    /// The renderer and SH session beside the view and pins their frames read.
+    fn parts(
+        &mut self,
+    ) -> (
+        &mut Renderer,
+        Option<&mut ShStreamingSession>,
+        CaptureView<'_>,
+        &[CapturePromotionPin],
+    ) {
+        (
+            &mut self.renderer,
+            self.sh_streaming.as_mut(),
+            CaptureView {
+                visible: &self.visible_render,
+                planar: self.planar.render(),
+                mover_sample_regions: &self.mover_sample_regions,
+                view_proj: self.view_proj,
+                eye: self.eye,
+            },
+            &self.forced_promotion_weights,
+        )
     }
 
     /// Render the prepared static workload through the unchanged PNG/readback
@@ -487,46 +436,14 @@ impl PreparedCapture {
         &mut self.renderer
     }
 
-    /// Hand the renderer the planar mirror's light reach for the next world
-    /// frame. Each frame's light-slot update consumes it, so every frame
-    /// capture renders (SH preload, warmup, samples, the PNG) sets it again,
-    /// as play does; set once, every frame after the first would rank no
-    /// mirror-only light.
-    fn set_mirror_light_reach(&mut self) {
-        self.renderer
-            .set_planar_mirror_light_reach(self.planar.mirror_light_cell_aabbs());
-    }
-
-    fn capture_frame_at(&mut self, animation_time_seconds: f32) -> Result<Vec<u8>> {
-        self.drain_sh()?;
-        self.set_mirror_light_reach();
-        let rendered = self.renderer.capture_frame_indirect(
-            self.visible_render.camera_cull(),
-            &self.visible_render.light_reachable_cell_mask,
-            &self.visible_render.reachable_cell_aabbs,
-            &self.visible_render.fog_reachable,
-            postretro_renderer::ShSampleRegionSets {
-                visible_cells: self.planar.drawn_cells(&self.visible_render.visible_cells),
-                fog_cells: self
-                    .planar
-                    .sample_fog_cells(&self.visible_render.fog_reachable),
-                movers: &self.mover_sample_regions,
-            },
-            Some(self.visible_render.stats.camera_cell),
-            self.view_proj,
-            self.eye,
-            &[],
-            &self.forced_promotion_weights,
-            animation_time_seconds,
-            ClearColor {
-                r: 0.05,
-                g: 0.05,
-                b: 0.08,
-                a: 1.0,
-            },
-            true,
-        );
-        rendered.frame
+    fn capture_frame_at(&mut self, time_seconds: f32) -> Result<Vec<u8>> {
+        let (renderer, streaming, view, promotion_pins) = self.parts();
+        let inputs = CaptureFrameInputs {
+            promotion_pins,
+            time_seconds,
+            ..CaptureFrameInputs::default()
+        };
+        render_readback(renderer, streaming, view, inputs, FirstPersonPass::Omit)
     }
 
     /// Renderer CPU stages for the frame just captured. Its gate is the one
@@ -539,49 +456,14 @@ impl PreparedCapture {
 
     /// Submit and complete one prepared static sample without PNG readback.
     pub(super) fn capture_measurement_frame(&mut self) -> Result<Option<CaptureGpuTimingWindow>> {
-        let animation_time_seconds = self.measurement_animation.advance_frame();
-        self.submit_frame_without_readback(true, animation_time_seconds)
-    }
-
-    fn submit_frame_without_readback(
-        &mut self,
-        pin_promotion: bool,
-        animation_time_seconds: f32,
-    ) -> Result<Option<CaptureGpuTimingWindow>> {
-        self.drain_sh()?;
-        self.set_mirror_light_reach();
-        let forced_promotion_weights: &[CapturePromotionPin] = if pin_promotion {
-            &self.forced_promotion_weights
-        } else {
-            &[]
+        let time_seconds = self.measurement_animation.advance_frame();
+        let (renderer, streaming, view, promotion_pins) = self.parts();
+        let inputs = CaptureFrameInputs {
+            promotion_pins,
+            time_seconds,
+            ..CaptureFrameInputs::default()
         };
-        let rendered = self.renderer.capture_measurement_frame_indirect(
-            self.visible_render.camera_cull(),
-            &self.visible_render.light_reachable_cell_mask,
-            &self.visible_render.reachable_cell_aabbs,
-            &self.visible_render.fog_reachable,
-            postretro_renderer::ShSampleRegionSets {
-                visible_cells: self.planar.drawn_cells(&self.visible_render.visible_cells),
-                fog_cells: self
-                    .planar
-                    .sample_fog_cells(&self.visible_render.fog_reachable),
-                movers: &self.mover_sample_regions,
-            },
-            Some(self.visible_render.stats.camera_cell),
-            self.view_proj,
-            self.eye,
-            &[],
-            forced_promotion_weights,
-            animation_time_seconds,
-            ClearColor {
-                r: 0.05,
-                g: 0.05,
-                b: 0.08,
-                a: 1.0,
-            },
-            true,
-        );
-        rendered.frame
+        submit_without_readback(renderer, streaming, view, inputs)
     }
 
     /// Start a fresh GPU timing window after warmup submissions complete.
@@ -695,44 +577,5 @@ mod measurement_animation_tests {
         assert_eq!(clock.ticks, total);
         assert_eq!(actual, expected);
         assert_eq!(clock.time_seconds(), expected);
-    }
-}
-
-#[cfg(test)]
-mod mirror_light_reach_tests {
-    // Regression: capture set the planar mirror's light reach once, and the
-    // first world frame's light-slot update consumed it, so every later
-    // frame (SH preload, warmup, samples, the PNG) ranked no mirror-only
-    // light. Every world-frame entry sets it again before rendering.
-    #[test]
-    fn capture_world_frames_each_set_the_mirror_light_reach_before_rendering() {
-        let source = include_str!("prepared.rs")
-            .split("#[cfg(test)]\nmod ")
-            .next()
-            .expect("production code precedes the test modules");
-        for (entry, render) in [
-            (
-                "fn capture_frame_at(",
-                "self.renderer.capture_frame_indirect(",
-            ),
-            (
-                "fn submit_frame_without_readback(",
-                "self.renderer.capture_measurement_frame_indirect(",
-            ),
-        ] {
-            assert_eq!(source.matches(render).count(), 1, "{render}");
-            let body = source
-                .split(entry)
-                .nth(1)
-                .and_then(|rest| rest.split("\n    }\n").next())
-                .unwrap_or_else(|| panic!("{entry} exists"));
-            let set = body
-                .find("self.set_mirror_light_reach();")
-                .unwrap_or_else(|| panic!("{entry} sets the mirror light reach"));
-            let rendered = body
-                .find(render)
-                .unwrap_or_else(|| panic!("{entry} renders through {render}"));
-            assert!(set < rendered, "{entry} sets the reach before it renders");
-        }
     }
 }

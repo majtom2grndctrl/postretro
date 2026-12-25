@@ -18,6 +18,7 @@ use super::WorldWireframeMode;
 use super::frame_timing::FrameTimingSnapshot;
 use super::sh_diagnostics::{MarkerMode, ShDiagnosticsState};
 
+mod blocking_volumes;
 mod cpu_timing_block;
 mod drain_cap_lever;
 mod memory_block;
@@ -28,6 +29,7 @@ mod planar_reflection;
 mod spatial_tab;
 mod streaming_tab;
 
+pub use blocking_volumes::{BLOCKS_EVERYONE_COLOR, BLOCKS_NPCS_COLOR, BLOCKS_PLAYERS_COLOR};
 pub use cpu_timing_block::CpuTimingPanel;
 pub use drain_cap_lever::StreamingDrainCapLever;
 pub use memory_block::{
@@ -872,6 +874,8 @@ fn draw_agents_tab(ui: &mut egui::Ui, renderer: &mut Renderer, agent_rows: &[Age
             {
                 renderer.toggle_navmesh_overlay();
             }
+
+            blocking_volumes::draw(ui, renderer);
         });
 
     egui::CollapsingHeader::new("Live agents")

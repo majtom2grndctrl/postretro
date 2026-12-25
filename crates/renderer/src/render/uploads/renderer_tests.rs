@@ -2,7 +2,7 @@
 //! See: context/plans/done/per-frame-upload-batching/index.md
 
 use super::UploadCounts;
-use crate::render::{ClearColor, FrameScene, Renderer, ShSampleRegionSets};
+use crate::render::{ClearColor, FirstPersonPass, FrameScene, Renderer, ShSampleRegionSets};
 use glam::{Mat4, Vec3};
 use postretro_level_loader::ShDrainBatch;
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
@@ -215,6 +215,7 @@ fn record_window(
             1.0,
             CLEAR,
             FrameScene::World,
+            FirstPersonPass::Record,
         )
         .unwrap();
     encoder
@@ -387,7 +388,7 @@ fn mover_and_billboard_ghosts_record_through_their_pipelines_in_both_modes() {
         name: "barrier".into(),
         tags: vec!["barrier".into()],
         origin: Vec3::ZERO,
-        path: String::new(),
+        nodes: Vec::new(),
         speed_mps: 1.0,
         wait_ms: 0.0,
         move_mode: 1,
@@ -422,7 +423,6 @@ fn mover_and_billboard_ghosts_record_through_their_pipelines_in_both_modes() {
     };
     let geometry = postretro_level_loader::KinematicGeometry {
         movers: vec![mover],
-        waypoints: Vec::new(),
     };
     let device = renderer.device.clone();
     renderer
@@ -645,6 +645,7 @@ fn capture_warmup_sample_and_png_submit_their_own_staged_writes() {
         3.75,
         CLEAR,
         false,
+        FirstPersonPass::Omit,
     );
     assert_eq!(result.frame.unwrap().len(), 64 * 64 * 4);
     assert_submit(&renderer, before, 2); // Scene carries one batch; PNG readback carries none.

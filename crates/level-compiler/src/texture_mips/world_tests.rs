@@ -58,15 +58,23 @@ impl Fixture {
         StageTextureBytes,
     ) {
         let mut bytes = StageTextureBytes::new();
-        let bake =
-            bake_materials_into(names, &self.textures, &self.cache, &mut bytes, true).unwrap();
+        let bake = bake_materials_into(
+            names,
+            &TextureIndex::of_root(&self.textures),
+            &|_| SurfaceClass::Opaque,
+            &self.cache,
+            &mut bytes,
+            true,
+        )
+        .unwrap();
         (bake.keys, bake.stats, bytes)
     }
 
     fn glow(&self, names: &[String]) -> Vec<EmissiveGlow> {
         bake_materials_into(
             names,
-            &self.textures,
+            &TextureIndex::of_root(&self.textures),
+            &|_| SurfaceClass::Opaque,
             &self.cache,
             &mut StageTextureBytes::new(),
             true,
@@ -199,7 +207,8 @@ fn material_stage_counts_each_texture_cached_when_its_sidecar_serves_it() {
     let units = |fixture: &Fixture| {
         bake_materials_into(
             &names,
-            &fixture.textures,
+            &TextureIndex::of_root(&fixture.textures),
+            &|_| SurfaceClass::Opaque,
             &fixture.cache,
             &mut StageTextureBytes::new(),
             true,
@@ -496,7 +505,8 @@ fn material_stage_propagates_source_decode_and_dimension_failures_without_sideca
             let (result, observed) = metrics::observe(|| {
                 bake_materials_into(
                     &names,
-                    &fixture.textures,
+                    &TextureIndex::of_root(&fixture.textures),
+                    &|_| SurfaceClass::Opaque,
                     &fixture.cache,
                     &mut StageTextureBytes::new(),
                     collect_stats,
@@ -557,7 +567,8 @@ fn material_stage_and_fluid_tail_match_full_name_byte_accounting_cold_and_warm()
             ..
         } = bake_materials_into(
             &names[..3],
-            &fixture.textures,
+            &TextureIndex::of_root(&fixture.textures),
+            &|_| SurfaceClass::Opaque,
             &fixture.cache,
             &mut split_bytes,
             true,
@@ -568,7 +579,8 @@ fn material_stage_and_fluid_tail_match_full_name_byte_accounting_cold_and_warm()
         assert_eq!(glow, [EmissiveGlow::default(); 3]);
         let tail = bake_materials_into(
             &names[3..],
-            &fixture.textures,
+            &TextureIndex::of_root(&fixture.textures),
+            &|_| SurfaceClass::Opaque,
             &fixture.cache,
             &mut split_bytes,
             false,
@@ -607,7 +619,8 @@ fn material_stage_and_fluid_tail_match_full_name_byte_accounting_cold_and_warm()
         let before = split_bytes.summary().clone();
         let empty = bake_materials_into(
             &[],
-            &fixture.textures,
+            &TextureIndex::of_root(&fixture.textures),
+            &|_| SurfaceClass::Opaque,
             &fixture.cache,
             &mut split_bytes,
             false,
@@ -958,7 +971,8 @@ impl SlotCase {
         let names = vec![COBBLE.to_owned()];
         let bake = bake_materials_into(
             &names,
-            &fixture.textures,
+            &TextureIndex::of_root(&fixture.textures),
+            &|_| SurfaceClass::Opaque,
             &fixture.cache,
             &mut StageTextureBytes::new(),
             true,
@@ -1161,7 +1175,8 @@ fn smoothness_and_tint_dimensions_must_match_the_diffuse_and_slot_siblings() {
         fixture.gray_png(&format!("stone/cobble{sibling}"), 2, 4, |_, _| 128);
         let error = bake_materials_into(
             &["stone/cobble".to_owned()],
-            &fixture.textures,
+            &TextureIndex::of_root(&fixture.textures),
+            &|_| SurfaceClass::Opaque,
             &fixture.cache,
             &mut StageTextureBytes::new(),
             true,

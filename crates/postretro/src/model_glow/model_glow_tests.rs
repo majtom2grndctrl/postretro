@@ -512,8 +512,7 @@ fn a_platform_suspend_forgets_the_levels_glows() {
 
     let mut app = crate::startup::lifecycle::tests::test_app();
     let mut swap = |app: &mut crate::App| {
-        let session = app.session.as_mut().unwrap();
-        std::mem::swap(&mut stage.glow, &mut session.model_glow);
+        std::mem::swap(&mut stage.glow, &mut app.presentation.model_glow);
     };
     swap(&mut app);
     app.suspend_platform();
@@ -535,22 +534,22 @@ fn the_frame_resolves_glows_before_the_lights_and_draws_that_read_them() {
             .filter(|character| !character.is_whitespace())
             .collect()
     };
-    let frame_loop = stripped(include_str!("../frame_loop/mod.rs"));
+    let frame_loop = stripped(&crate::frame_loop::source::redraw_in_execution_order());
     let order = [
-        "crate::model_glow::GlowStage {",
         // Every source of shots: an empty one heats nothing and says nothing.
-        "shots: crate::model_glow::FrameShots {
-            weapon: &pending_weapon_script_events,
-            ai: &pending_ai_events,
+        "shots: FrameShots {
+            weapon: &outcome.weapon_script_events,
+            ai: &outcome.ai_events,
             observed: &app.observer_weapon_cues,
         },",
-        "session.light_bridge.update(",
-        "session.mesh_render.collect_with_mirror(",
-        "&session.model_glow,",
-        "session.mesh_render.collect_viewmodel(",
-        "session.model_glow.first_person()",
+        "GlowStage {",
+        "state.light_bridge.update(",
+        "state.mesh_render.collect_with_mirror(",
+        "&state.model_glow,",
+        "state.mesh_render.collect_viewmodel(",
+        "state.model_glow.first_person()",
         "renderer.render_frame_indirect(",
-        "session.model_glow.finish_presentation(presented);",
+        "state.model_glow.finish_presentation(presented);",
     ]
     .map(|needle| {
         let needle = stripped(needle);

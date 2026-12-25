@@ -362,6 +362,7 @@ fn s3_post_wait_ir_write_reads_at_its_landing() {
         ctx.data_registry.borrow_mut().populate_level(
             vec![NamedReaction {
                 name: "owned".into(),
+                unnamed: false,
                 descriptor,
             }],
             Vec::new(),

@@ -21,6 +21,7 @@ use crate::collision::moving::MoverCollider;
 use crate::content_hash::{hash_f32, hash_len, hash_str, hash_u32, hash_vec3};
 use crate::render::{KinematicMoverInstance, MoverOccluderAabb, MoverTravel};
 
+mod blocking_volume_digest;
 mod spawn_state;
 #[cfg(test)]
 pub(crate) mod spawn_state_tests;
@@ -91,9 +92,10 @@ pub(crate) fn build_loaded_mover_colliders(world: &LevelWorld) -> Vec<MoverColli
 
 /// Canonical connection-time identity for every static input that can affect
 /// deterministic prediction or collision. The net crate treats the digest as
-/// opaque; keeping the byte recipe engine-side preserves that boundary.
+/// opaque; keeping the byte recipe engine-side preserves that boundary. Map
+/// groups and a trigger's target scope stay out: only the host fires commands.
 pub(crate) fn level_content_digest(geometry: &KinematicGeometry, world: &LevelWorld) -> [u8; 32] {
-    const FINGERPRINT_EPOCH: u32 = 4;
+    const FINGERPRINT_EPOCH: u32 = 6;
 
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"postretro-kinematic-static");
@@ -107,7 +109,11 @@ pub(crate) fn level_content_digest(geometry: &KinematicGeometry, world: &LevelWo
             hash_str(&mut hasher, tag);
         }
         hash_vec3(&mut hasher, mover.origin);
-        hash_str(&mut hasher, &mover.path);
+        hash_len(&mut hasher, mover.nodes.len());
+        for node in &mover.nodes {
+            hash_str(&mut hasher, &node.name);
+            hash_vec3(&mut hasher, node.origin);
+        }
         hash_f32(&mut hasher, mover.speed_mps);
         hash_f32(&mut hasher, mover.wait_ms);
         hasher.update(&[mover.move_mode, u8::from(mover.start_on_spawn)]);
@@ -128,13 +134,6 @@ pub(crate) fn level_content_digest(geometry: &KinematicGeometry, world: &LevelWo
         }
     }
 
-    hash_len(&mut hasher, geometry.waypoints.len());
-    for waypoint in &geometry.waypoints {
-        hash_str(&mut hasher, &waypoint.name);
-        hash_str(&mut hasher, &waypoint.next);
-        hash_vec3(&mut hasher, waypoint.origin);
-    }
-
     // The client predicts movement and client-authoritative hit declarations
     // against this static trimesh. Hash only its collision inputs, not the
     // presentation and BSP-derived LevelWorld fields.
@@ -148,10 +147,17 @@ pub(crate) fn level_content_digest(geometry: &KinematicGeometry, world: &LevelWo
     for index in &world.indices {
         hash_u32(&mut hasher, *index);
     }
+    // A client predicts which triangles its shots pass, so that bit rides each
+    // triangle: moving a cutout to another brush changes the digest. Sight only
+    // the host reads and class only draws, so neither is hashed.
+    for passes in crate::collision::shots_pass_by_triangle(world) {
+        hasher.update(&[u8::from(passes)]);
+    }
 
     hash_environment_volumes(&mut hasher, &world.environment_volumes);
     hash_push_forces(&mut hasher, world);
     crate::runtime_teleporters::hash_content(&mut hasher, world);
+    blocking_volume_digest::hash_player_stopping_volumes(&mut hasher, &world.blocking_volumes);
 
     *hasher.finalize().as_bytes()
 }
@@ -189,21 +195,25 @@ fn hash_environment_volumes(hasher: &mut blake3::Hasher, section: &EnvironmentVo
         hasher.update(&[u8::from(push.is_some())]);
         hash_vec3(hasher, Vec3::from(push.unwrap_or([0.0; 3])));
         hash_str(hasher, fluid);
-        hash_len(hasher, brushes.len());
-        for brush in brushes {
-            let EnvironmentBrush {
-                aabb_min,
-                aabb_max,
-                planes,
-            } = brush;
-            hash_vec3(hasher, Vec3::from(*aabb_min));
-            hash_vec3(hasher, Vec3::from(*aabb_max));
-            hash_len(hasher, planes.len());
-            for plane in planes {
-                let EnvironmentPlane { normal, distance } = plane;
-                hash_vec3(hasher, Vec3::from(*normal));
-                hash_f32(hasher, *distance);
-            }
+        hash_brushes(hasher, brushes);
+    }
+}
+
+fn hash_brushes(hasher: &mut blake3::Hasher, brushes: &[EnvironmentBrush]) {
+    hash_len(hasher, brushes.len());
+    for brush in brushes {
+        let EnvironmentBrush {
+            aabb_min,
+            aabb_max,
+            planes,
+        } = brush;
+        hash_vec3(hasher, Vec3::from(*aabb_min));
+        hash_vec3(hasher, Vec3::from(*aabb_max));
+        hash_len(hasher, planes.len());
+        for plane in planes {
+            let EnvironmentPlane { normal, distance } = plane;
+            hash_vec3(hasher, Vec3::from(*normal));
+            hash_f32(hasher, *distance);
         }
     }
 }
@@ -761,8 +771,8 @@ pub(crate) mod tests {
     use postretro_entities::{BlockPolicy, KinematicMoverMode};
     use postretro_level_format::geometry::Vertex;
     use postretro_level_loader::{
-        CellData, CellLocatorChild, LevelWorld, LoadedKinematicMover, LoadedKinematicWaypoint,
-        LoadedMemberLight,
+        CellData, CellLocatorChild, LevelWorld, LoadedKinematicMover, LoadedMemberLight,
+        LoadedPathNode,
     };
 
     fn vertex(position: [f32; 3]) -> Vertex {
@@ -777,15 +787,26 @@ pub(crate) mod tests {
         )
     }
 
+    fn node(name: &str, origin: Vec3) -> LoadedPathNode {
+        LoadedPathNode {
+            name: name.to_string(),
+            origin,
+        }
+    }
+
     /// A loaded mover fixture (id 7): one triangle with local bounds
-    /// `[0,0,0]..[1,1,0]`. Shared with the sound-anchor tests.
+    /// `[0,0,0]..[1,1,0]`, on a 2 m path from its origin. Shared with the
+    /// sound-anchor tests.
     pub(crate) fn mover(mode: u8) -> LoadedKinematicMover {
         LoadedKinematicMover {
             mover_id: 7,
             name: "lift".to_string(),
             tags: vec!["platform".to_string(), "arena".to_string()],
             origin: Vec3::new(1.0, 2.0, 3.0),
-            path: "a".to_string(),
+            nodes: vec![
+                node("a", Vec3::new(1.0, 2.0, 3.0)),
+                node("b", Vec3::new(3.0, 2.0, 3.0)),
+            ],
             speed_mps: 2.0,
             wait_ms: 125.0,
             move_mode: mode,
@@ -824,7 +845,6 @@ pub(crate) mod tests {
     fn world_bounds_center_follows_the_mover_pose() {
         let world = single_cell_world(KinematicGeometry {
             movers: vec![mover(1)],
-            waypoints: Vec::new(),
         });
         let mut collector = KinematicMoverRenderCollector::new();
         let pose = Transform {
@@ -846,18 +866,6 @@ pub(crate) mod tests {
     fn level_content_digest_changes_for_prediction_inputs() {
         let base = KinematicGeometry {
             movers: vec![mover(1)],
-            waypoints: vec![
-                LoadedKinematicWaypoint {
-                    name: "a".to_string(),
-                    next: "b".to_string(),
-                    origin: Vec3::ZERO,
-                },
-                LoadedKinematicWaypoint {
-                    name: "b".to_string(),
-                    next: String::new(),
-                    origin: Vec3::X,
-                },
-            ],
         };
         let world = single_cell_world(base.clone());
         let digest = level_content_digest(&base, &world);
@@ -876,7 +884,11 @@ pub(crate) mod tests {
         assert_ne!(digest, level_content_digest(&changed, &world));
 
         let mut changed = base.clone();
-        changed.waypoints[1].origin = Vec3::Z;
+        changed.movers[0].nodes[1].origin = Vec3::Z;
+        assert_ne!(digest, level_content_digest(&changed, &world));
+
+        let mut changed = base.clone();
+        changed.movers[0].nodes[1].name = "c".to_string();
         assert_ne!(digest, level_content_digest(&changed, &world));
 
         let mut changed = base;
@@ -888,7 +900,6 @@ pub(crate) mod tests {
     fn level_content_digest_excludes_carried_light_members() {
         let without_members = KinematicGeometry {
             movers: vec![mover(1)],
-            waypoints: Vec::new(),
         };
         let world = single_cell_world(without_members.clone());
         let mut with_members = without_members.clone();
@@ -908,7 +919,6 @@ pub(crate) mod tests {
     fn level_content_digest_excludes_mover_sound_keys() {
         let without_sounds = KinematicGeometry {
             movers: vec![mover(1)],
-            waypoints: Vec::new(),
         };
         let world = single_cell_world(without_sounds.clone());
         let mut with_sounds = without_sounds.clone();
@@ -973,6 +983,129 @@ pub(crate) mod tests {
             digest,
             level_content_digest(&geometry, &changed_entities),
             "non-prediction entity placements are outside the level digest"
+        );
+    }
+
+    /// Two one-triangle brushes, wearing textures 0 and 1 of a class table of
+    /// `surfaces` in the order `worn` gives.
+    fn see_through_world(
+        worn: [u32; 2],
+        surfaces: [postretro_level_format::surface_class::TextureSurface; 2],
+    ) -> LevelWorld {
+        let mut world = single_cell_world(KinematicGeometry::default());
+        world.vertices = [0.0, 5.0]
+            .into_iter()
+            .flat_map(|x| {
+                [
+                    world_vertex([x, 0.0, 0.0]),
+                    world_vertex([x + 1.0, 0.0, 0.0]),
+                    world_vertex([x, 1.0, 0.0]),
+                ]
+            })
+            .collect();
+        world.indices = (0..6).collect();
+        world.texture_names = vec!["first".to_string(), "second".to_string()];
+        world.surface_classes.textures = surfaces.to_vec();
+        world.bvh.leaves = worn
+            .into_iter()
+            .enumerate()
+            .map(
+                |(brush, texture)| postretro_render_data::geometry::BvhLeaf {
+                    aabb_min: [0.0; 3],
+                    material_bucket_id: texture,
+                    aabb_max: [0.0; 3],
+                    index_offset: brush as u32 * 3,
+                    index_count: 3,
+                    cell_id: 0,
+                    chunk_range_start: 0,
+                    chunk_range_count: 0,
+                },
+            )
+            .collect();
+        world
+    }
+
+    #[test]
+    fn level_content_digest_follows_each_triangles_shot_rule_and_nothing_else_it_wears() {
+        use postretro_level_format::surface_class::{SeeThroughRules, SurfaceRule, TextureSurface};
+
+        let geometry = KinematicGeometry::default();
+        let digest =
+            |worn, surfaces| level_content_digest(&geometry, &see_through_world(worn, surfaces));
+        let fence = TextureSurface::Cutout(SeeThroughRules::CUTOUT_DEFAULT);
+        let glass = TextureSurface::Translucent(SeeThroughRules::TRANSLUCENT_DEFAULT);
+        let base = digest([0, 1], [fence, TextureSurface::Opaque]);
+
+        let stopping_fence = TextureSurface::Cutout(SeeThroughRules {
+            shots: SurfaceRule::Stop,
+            ..SeeThroughRules::CUTOUT_DEFAULT
+        });
+        assert_ne!(
+            base,
+            digest([0, 1], [stopping_fence, TextureSurface::Opaque]),
+            "one texture's shot rule differs"
+        );
+        assert_ne!(
+            base,
+            digest([1, 0], [fence, TextureSurface::Opaque]),
+            "one class table, but the other brush wears the cutout"
+        );
+
+        let blind_fence = TextureSurface::Cutout(SeeThroughRules {
+            sight: SurfaceRule::Stop,
+            ..SeeThroughRules::CUTOUT_DEFAULT
+        });
+        assert_eq!(
+            base,
+            digest([0, 1], [blind_fence, TextureSurface::Opaque]),
+            "only sight differs"
+        );
+        let shot_through_glass = TextureSurface::Translucent(SeeThroughRules::CUTOUT_DEFAULT);
+        assert_eq!(
+            base,
+            digest([0, 1], [shot_through_glass, TextureSurface::Opaque]),
+            "only the class differs, both passing shots"
+        );
+        assert_eq!(
+            digest([0, 1], [glass, TextureSurface::Opaque]),
+            digest([0, 1], [TextureSurface::Opaque; 2]),
+            "only the class differs, both stopping shots"
+        );
+    }
+
+    #[test]
+    fn a_loaded_levels_collision_stops_each_line_by_the_surface_its_triangle_wears() {
+        use postretro_level_format::surface_class::{SeeThroughRules, TextureSurface};
+        use postretro_physics::collision::{CollisionWorld, StopRule, line_of_sight};
+
+        let fence = TextureSurface::Cutout(SeeThroughRules::CUTOUT_DEFAULT);
+        let glass = TextureSurface::Translucent(SeeThroughRules::TRANSLUCENT_DEFAULT);
+        // Whether a line through each brush gets past it.
+        let passes = |worn, surfaces, rule| {
+            let collision = CollisionWorld::from_level(&see_through_world(worn, surfaces)).unwrap();
+            [0.2, 5.2].map(|x| {
+                let through = |z| Vec3::new(x, 0.2, z);
+                line_of_sight(through(1.0), through(-1.0), &collision, rule)
+            })
+        };
+        for (rule, fence_passes, glass_passes) in [
+            (StopRule::Shots, true, false),
+            (StopRule::Sight, true, true),
+            (StopRule::EveryClass, false, false),
+        ] {
+            assert_eq!(
+                passes([0, 1], [fence, glass], rule),
+                [fence_passes, glass_passes]
+            );
+            assert_eq!(
+                passes([1, 0], [fence, glass], rule),
+                [glass_passes, fence_passes],
+                "the brushes swap textures"
+            );
+        }
+        assert_eq!(
+            passes([0, 1], [TextureSurface::Opaque; 2], StopRule::Sight),
+            [false; 2]
         );
     }
 
@@ -1221,18 +1354,6 @@ pub(crate) mod tests {
     fn geometry(mode: u8) -> KinematicGeometry {
         KinematicGeometry {
             movers: vec![mover(mode)],
-            waypoints: vec![
-                LoadedKinematicWaypoint {
-                    name: "a".to_string(),
-                    next: "b".to_string(),
-                    origin: Vec3::new(1.0, 2.0, 3.0),
-                },
-                LoadedKinematicWaypoint {
-                    name: "b".to_string(),
-                    next: String::new(),
-                    origin: Vec3::new(3.0, 2.0, 3.0),
-                },
-            ],
         }
     }
 
@@ -1298,7 +1419,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn spawn_loaded_movers_creates_transform_component_tags_and_resolved_waypoints() {
+    fn spawn_loaded_movers_creates_transform_component_tags_and_path_waypoints() {
         let mut registry = EntityRegistry::new();
         let spawned = spawn_from_geometry(&mut registry, &geometry(1)).unwrap();
 
@@ -1508,27 +1629,9 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn invalid_waypoint_chain_is_rejected_consistently() {
-        let mut bad = geometry(0);
-        bad.waypoints[0].next = "missing".to_string();
-        assert!(spawn_from_geometry(&mut EntityRegistry::new(), &bad).is_err());
-
-        let mut cycle = geometry(0);
-        cycle.waypoints[1].next = "a".to_string();
-        assert!(spawn_from_geometry(&mut EntityRegistry::new(), &cycle).is_err());
-
-        let mut short = geometry(0);
-        short.waypoints.truncate(1);
-        short.waypoints[0].next.clear();
-        let err = spawn_from_geometry(&mut EntityRegistry::new(), &short).unwrap_err();
-        assert!(err.to_string().contains("at least 2 required"));
-    }
-
-    #[test]
     fn pure_rotator_spawns_with_one_waypoint_and_ticks_without_completing() {
         let mut pure_rotator = geometry(0);
-        pure_rotator.waypoints.truncate(1);
-        pure_rotator.waypoints[0].next.clear();
+        pure_rotator.movers[0].nodes.truncate(1);
         pure_rotator.movers[0].spin_axis = Vec3::new(0.0, 3.0, 4.0);
         pure_rotator.movers[0].spin_speed_deg_s = 90.0;
         pure_rotator.movers[0].spin_accel_deg_s2 = 180.0;
@@ -2035,8 +2138,8 @@ pub(crate) mod tests {
             vertex([local_near, 0.0, 1.0]),
         ];
         mover.sealed_portal_ids = vec![0];
-        geometry.waypoints[0].origin = Vec3::new(origin, 0.0, 0.0);
-        geometry.waypoints[1].origin = Vec3::new(origin + 5.0, 0.0, 0.0);
+        mover.nodes[0].origin = Vec3::new(origin, 0.0, 0.0);
+        mover.nodes[1].origin = Vec3::new(origin + 5.0, 0.0, 0.0);
 
         let cell =
             |bounds_min: Vec3, bounds_max: Vec3, portal_ref_start, portal_ref_count| CellData {

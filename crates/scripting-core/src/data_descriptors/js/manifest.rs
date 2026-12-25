@@ -1021,6 +1021,7 @@ pub fn drain_theme_js<'js>(
         fonts,
         font_weights: font_weight_tokens_from_js(&theme_obj)?,
         spacing,
+        text_shadows: text_shadow_tokens_from_js(obj.ctx(), &theme_obj)?,
     })
 }
 

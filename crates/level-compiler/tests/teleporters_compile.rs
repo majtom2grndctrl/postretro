@@ -156,10 +156,11 @@ fn teleport_invalid_authoring_fails_prl_build_naming_entity() {
         (
             "duplicate destination",
             vec![
+                west_gate("\"target\" \"out\""),
                 destination("out", "128 0 32", "0 0 0"),
                 destination("out", "160 0 32", "0 0 0"),
             ],
-            "entity 3 'teleport_destination'",
+            "entity 4 'teleport_destination'",
         ),
         (
             "seamless without landmark",

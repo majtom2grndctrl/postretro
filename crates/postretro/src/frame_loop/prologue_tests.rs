@@ -62,12 +62,12 @@ fn a_loading_redraw_that_commits_nothing_ends_before_any_tick() {
         .and_then(|(_, rest)| rest.split_once('}'))
         .expect("boot dispatch may end the redraw");
     assert!(ends.0.contains("return BootDispatch::FrameDone;"));
-    let redraw = include_str!("mod.rs");
+    let redraw = crate::frame_loop::source::file("mod.rs");
     let dispatched = redraw
         .split_once("prologue::run_boot_dispatch(app, event_loop, clock)")
         .expect("redraw dispatches")
         .1;
     let returns = dispatched.find("return;").expect("a done frame returns");
-    let ticks = dispatched.find("0..ticks").expect("the tick loop");
+    let ticks = dispatched.find("fixed_ticks::run(").expect("the tick loop");
     assert!(returns < ticks);
 }

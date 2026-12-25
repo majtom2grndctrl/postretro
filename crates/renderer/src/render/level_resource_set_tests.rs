@@ -9,7 +9,7 @@ use super::renderer_textures::tests::{
 use super::*;
 use crate::render::fluid_baked_frame_test_fixtures::{direct_section, sh_section};
 use crate::render::gpu_test_harness::offscreen_renderer_or_skip;
-use crate::render::{ClearColor, ShSampleRegionSets};
+use crate::render::{ClearColor, FirstPersonPass, ShSampleRegionSets};
 use glam::{Mat4, Vec3};
 use postretro_level_format::prm::PrmFormat;
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
@@ -68,6 +68,7 @@ pub(in crate::render) fn capture(renderer: &mut Renderer, render_world: bool) ->
             1.0,
             CLEAR,
             render_world,
+            FirstPersonPass::Omit,
         )
         .frame
         .expect("capture records")
@@ -190,22 +191,28 @@ fn world_less_frames_match_a_fresh_renderer_before_install_and_after_release() {
 }
 
 /// A Surface Depth change with no set and no staged materials stages
-/// nothing: there is no material to rewrite.
+/// nothing: there is no material to rewrite. The renderer keeps it for the
+/// next level's materials.
 #[test]
 fn surface_depth_change_with_no_level_set_stages_no_material_write() {
-    use postretro_render_cpu::surface_depth::SurfaceDepthQuality;
+    use postretro_render_cpu::surface_depth::{SurfaceDepthQuality, SurfaceDepthTier};
     let test = "surface_depth_change_with_no_level_set_stages_no_material_write";
     let Some(mut renderer) = offscreen_renderer_or_skip(test, 16, 16) else {
         return;
     };
-    let quality = |renderer: &Renderer| match renderer.surface_depth_quality() {
+    let quality = |renderer: &Renderer| match renderer.surface_depth().quality {
         SurfaceDepthQuality::Off => SurfaceDepthQuality::On,
         _ => SurfaceDepthQuality::Off,
     };
     let before = renderer.queue.counts();
     let next = quality(&renderer);
-    renderer.set_surface_depth_quality(next);
+    let next = SurfaceDepthTier {
+        quality: next,
+        range: 3.0,
+    };
+    renderer.set_surface_depth(next);
     assert_eq!(renderer.queue.counts().writes, before.writes);
+    assert_eq!(renderer.level_build_tiers().surface_depth, next);
 }
 
 // --- Keyed resident sets (task 5b) ---

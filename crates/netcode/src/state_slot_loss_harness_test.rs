@@ -614,7 +614,10 @@ fn enemy_projectile_damages_connected_pawn_through_host_health_replication() {
         crate::sim::advance(
             &registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                postretro_physics::collision::MovingBody::Nobody
+            ),
             &hit_zones,
             0.0,
             1.0 / 60.0,
@@ -626,7 +629,10 @@ fn enemy_projectile_damages_connected_pawn_through_host_health_replication() {
     let contacts = crate::sim::advance(
         &registry,
         postretro_entities::LiveFriendlyFire::engine_defaults(),
-        &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&world),
+        &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
+            &world,
+            postretro_physics::collision::MovingBody::Nobody,
+        ),
         &hit_zones,
         0.0,
         1.0,
@@ -755,7 +761,10 @@ fn host_splash_damage_converges_to_connected_pawn_over_conditioned_health_replic
     let _ = crate::sim::advance(
         &registry,
         postretro_entities::LiveFriendlyFire::engine_defaults(),
-        &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&world),
+        &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
+            &world,
+            postretro_physics::collision::MovingBody::Nobody,
+        ),
         &hit_zones,
         0.0,
         1.0 / 60.0,
@@ -764,7 +773,10 @@ fn host_splash_damage_converges_to_connected_pawn_over_conditioned_health_replic
     let contacts = crate::sim::advance(
         &registry,
         postretro_entities::LiveFriendlyFire::engine_defaults(),
-        &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&world),
+        &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
+            &world,
+            postretro_physics::collision::MovingBody::Nobody,
+        ),
         &hit_zones,
         0.0,
         1.0,

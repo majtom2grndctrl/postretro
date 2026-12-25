@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use glam::Vec3;
+use postretro_entities::components::agent::AgentComponent;
 use postretro_entities::components::brain::note_replaced_mesh;
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::mesh::MeshComponent;
@@ -13,9 +14,11 @@ use postretro_entities::{
     AmmoReserve, ComponentKind, DeferredEffectComponent, DescriptorProvenance, EntityId,
     EntityRegistry, EntityTypeDescriptor, TouchMode, Transform,
 };
-use postretro_foundation::Capability;
+use postretro_foundation::{Capability, GroundRef, PlayerMovementComponent};
 
-use crate::collision::{COS_WALKABLE, CollisionWorld, SKIN_DISTANCE, cast_ray, sphere_fits_world};
+use super::drop_placement::{DropCarrier, Dropped, resolve_drop_position};
+use crate::collision::CollisionCapsule;
+use crate::collision::moving::CombinedCollisionWorld;
 use crate::scripting::builtins::data_archetype::{
     descriptor_mesh_component_with_equipment, find_descriptor,
 };
@@ -114,7 +117,7 @@ impl TouchSystem {
     pub(crate) fn run_authoritative_tick(
         &mut self,
         registry: &mut EntityRegistry,
-        collision_world: &CollisionWorld,
+        collision_world: &CombinedCollisionWorld<'_>,
         descriptors: &[EntityTypeDescriptor],
         players: &[AuthoritativePlayer],
         use_pressed: &HashMap<PlayerId, bool>,
@@ -136,7 +139,7 @@ impl TouchSystem {
     pub(crate) fn run_authoritative_tick_with_capabilities(
         &mut self,
         registry: &mut EntityRegistry,
-        collision_world: &CollisionWorld,
+        collision_world: &CombinedCollisionWorld<'_>,
         descriptors: &[EntityTypeDescriptor],
         players: &[AuthoritativePlayer],
         use_pressed: &HashMap<PlayerId, bool>,
@@ -292,7 +295,7 @@ impl TouchSystem {
     fn drop_wieldables(
         &mut self,
         registry: &mut EntityRegistry,
-        collision_world: &CollisionWorld,
+        collision_world: &CombinedCollisionWorld<'_>,
         descriptors: &[EntityTypeDescriptor],
         player_capsules: &BTreeMap<PlayerId, (EntityId, Vec3, f32, f32)>,
         drop_pressed: &HashMap<PlayerId, bool>,
@@ -333,20 +336,32 @@ impl TouchSystem {
                 }
                 continue;
             };
-            let Ok(pawn_transform) = registry.get_component::<Transform>(pawn) else {
+            let (Ok(pawn_transform), Ok(movement)) = (
+                registry.get_component::<Transform>(pawn),
+                registry.get_component::<PlayerMovementComponent>(pawn),
+            ) else {
                 continue;
             };
             if registry.get_component::<Transform>(item).is_err() {
                 continue;
             }
-            let Some(drop_position) = resolve_drop_position(
-                collision_world,
-                pawn_transform,
+            let carrier = DropCarrier {
                 center,
-                capsule_radius,
-                capsule_half_height,
-                touchable.radius,
-            ) else {
+                facing: pawn_transform.rotation,
+                capsule: CollisionCapsule::new(capsule_radius, capsule_half_height),
+                step_height: movement.ground_params.step_height,
+            };
+            let agent = registry.get_component::<AgentComponent>(item).ok().cloned();
+            let dropped = match &agent {
+                Some(agent) => {
+                    Dropped::Enemy(CollisionCapsule::new(agent.radius, agent.half_height()))
+                }
+                None => Dropped::Item {
+                    radius: touchable.radius,
+                },
+            };
+            let Some(drop_position) = resolve_drop_position(collision_world, &carrier, dropped)
+            else {
                 continue;
             };
 
@@ -360,6 +375,15 @@ impl TouchSystem {
             item_transform.position = drop_position;
             let _ = registry.set_presentation_transform(item, item_transform);
             let _ = registry.set_component(item, TouchableComponent::from_descriptor(touchable));
+            if let Some(mut agent) = agent {
+                // Its motion and its ground belong to where it was picked up: a
+                // mover it stood on there would carry it off the spot.
+                agent.velocity = Vec3::ZERO;
+                agent.knockback_velocity = Vec3::ZERO;
+                agent.steer_velocity = Vec3::ZERO;
+                agent.ground = GroundRef::Airborne;
+                let _ = registry.set_component(item, agent);
+            }
 
             let _ = registry.remove_component::<MeshComponent>(item);
             if let Some(mesh) = descriptor_mesh_component_with_equipment(
@@ -416,79 +440,6 @@ impl TouchSystem {
 
         events
     }
-}
-
-fn resolve_drop_position(
-    collision_world: &CollisionWorld,
-    pawn_transform: &Transform,
-    capsule_center: Vec3,
-    capsule_radius: f32,
-    capsule_half_height: f32,
-    item_radius: f32,
-) -> Option<Vec3> {
-    // These are deliberately a small, fixed forward-only search rather than a
-    // radial search around the pawn. A drop should read as a gentle toss in the
-    // facing direction. Placement candidates are forward-only; final
-    // sphere-clearance still considers all nearby static geometry.
-    const FORWARD_DISTANCES: [f32; 3] = [1.0, 0.75, 1.25];
-    const MAX_FLOOR_BELOW_FEET: f32 = 1.0;
-
-    if !capsule_center.is_finite()
-        || !capsule_radius.is_finite()
-        || !capsule_half_height.is_finite()
-        || capsule_radius < 0.0
-        || capsule_half_height < 0.0
-        || !item_radius.is_finite()
-        || item_radius <= 0.0
-    {
-        return None;
-    }
-
-    let forward = (pawn_transform.rotation * Vec3::NEG_Z)
-        .with_y(0.0)
-        .normalize_or_zero();
-    let forward = if forward == Vec3::ZERO {
-        Vec3::NEG_Z
-    } else {
-        forward
-    };
-
-    let max_ground_distance = capsule_half_height + capsule_radius + MAX_FLOOR_BELOW_FEET;
-    for forward_distance in FORWARD_DISTANCES {
-        let probe_origin = capsule_center + forward * forward_distance;
-        let Some(floor) = cast_ray(
-            collision_world,
-            probe_origin,
-            Vec3::NEG_Y,
-            max_ground_distance,
-        ) else {
-            continue;
-        };
-        let floor_normal = floor.normal;
-        let normal_length_squared = floor_normal.length_squared();
-        if !floor_normal.is_finite() || normal_length_squared <= f32::EPSILON {
-            continue;
-        }
-        let floor_normal = floor_normal / normal_length_squared.sqrt();
-        if floor_normal.y < COS_WALKABLE {
-            continue;
-        }
-
-        // The touchable radius is the item's world-collision radius as well
-        // as its pickup volume. Separate it along the surface normal, then retain
-        // the existing fail-closed clearance query for surrounding geometry.
-        let hit_point = Vec3::new(
-            probe_origin.x,
-            probe_origin.y - floor.time_of_impact,
-            probe_origin.z,
-        );
-        let position = hit_point + floor_normal * (item_radius + SKIN_DISTANCE);
-        if sphere_fits_world(collision_world, position, item_radius) {
-            return Some(position);
-        }
-    }
-
-    None
 }
 
 /// Squared distance from the sphere centre to the closest point of an upright
@@ -678,6 +629,9 @@ fn remove_world_item_components(registry: &mut EntityRegistry, item: EntityId) {
 }
 
 #[cfg(test)]
+mod held_enemy_drop_tests;
+
+#[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
     use std::sync::{Mutex, OnceLock};
@@ -702,6 +656,7 @@ mod tests {
     use postretro_test_log_capture::LogCapture;
 
     use super::*;
+    use crate::collision::{CollisionWorld, MovingBody, SKIN_DISTANCE, sphere_fits_world};
     use crate::scripting::builtins::wieldable_inventory::compose_wieldable_inventory_from_slots;
     use crate::scripting::map_entity::MapEntity;
     use postretro_netcode::SeatTable;
@@ -765,7 +720,7 @@ mod tests {
         CollisionWorld::from_triangles_for_test(points, vec![[0, 1, 2], [0, 2, 3]])
     }
 
-    fn spawn_player(registry: &mut EntityRegistry, position: Vec3) -> EntityId {
+    pub(super) fn spawn_player(registry: &mut EntityRegistry, position: Vec3) -> EntityId {
         let pawn = registry.spawn(Transform {
             position,
             rotation: Quat::IDENTITY,
@@ -779,7 +734,7 @@ mod tests {
         pawn
     }
 
-    fn weapon(canonical_name: &str, magazine: u32) -> WeaponComponent {
+    pub(super) fn weapon(canonical_name: &str, magazine: u32) -> WeaponComponent {
         WeaponComponent::from_descriptor(&WeaponDescriptor {
             secondary_route: None,
             sounds: None,
@@ -827,7 +782,7 @@ mod tests {
         })
     }
 
-    fn provenance(canonical_name: &str) -> DescriptorProvenance {
+    pub(super) fn provenance(canonical_name: &str) -> DescriptorProvenance {
         DescriptorProvenance {
             canonical_name: canonical_name.to_string(),
             owned_components: BTreeSet::from([
@@ -839,7 +794,7 @@ mod tests {
         }
     }
 
-    fn spawn_item(
+    pub(super) fn spawn_item(
         registry: &mut EntityRegistry,
         canonical_name: &str,
         position: Vec3,
@@ -866,7 +821,7 @@ mod tests {
         item
     }
 
-    fn players(pairs: &[(PlayerId, EntityId)]) -> Vec<AuthoritativePlayer> {
+    pub(super) fn players(pairs: &[(PlayerId, EntityId)]) -> Vec<AuthoritativePlayer> {
         pairs
             .iter()
             .map(|&(id, pawn)| AuthoritativePlayer { id, pawn })
@@ -883,7 +838,7 @@ mod tests {
         system
             .run_authoritative_tick(
                 registry,
-                &floor_world(),
+                &CombinedCollisionWorld::static_only(&floor_world(), MovingBody::Player),
                 &[],
                 players,
                 &pressed,
@@ -905,7 +860,7 @@ mod tests {
         let drop_pressed = drop_pressed.iter().copied().collect();
         system.run_authoritative_tick(
             registry,
-            collision_world,
+            &CombinedCollisionWorld::static_only(collision_world, MovingBody::Player),
             descriptors,
             players,
             &use_pressed,
@@ -913,7 +868,11 @@ mod tests {
         )
     }
 
-    fn drop_descriptor(canonical_name: &str, mode: TouchMode, radius: f32) -> EntityTypeDescriptor {
+    pub(super) fn drop_descriptor(
+        canonical_name: &str,
+        mode: TouchMode,
+        radius: f32,
+    ) -> EntityTypeDescriptor {
         EntityTypeDescriptor {
             life_states: None,
             ghost: false,
@@ -989,7 +948,7 @@ mod tests {
         }
     }
 
-    fn held_item(registry: &mut EntityRegistry, pawn: EntityId, item: EntityId) {
+    pub(super) fn held_item(registry: &mut EntityRegistry, pawn: EntityId, item: EntityId) {
         let _ = registry.remove_component::<TouchableComponent>(item);
         let _ = registry.remove_component::<MeshComponent>(item);
         let mut inventory = Inventory::default();
@@ -2828,133 +2787,6 @@ mod tests {
             registry.get_component::<Inventory>(pawn).unwrap(),
             &Inventory::default()
         );
-    }
-
-    #[test]
-    fn drop_lands_on_walkable_floor_one_metre_ahead() {
-        let pawn_transform = Transform {
-            position: Vec3::new(0.0, 1.2, 0.0),
-            rotation: Quat::IDENTITY,
-            scale: Vec3::ONE,
-        };
-
-        let position = resolve_drop_position(
-            &floor_world(),
-            &pawn_transform,
-            pawn_transform.position,
-            0.4,
-            0.8,
-            0.1,
-        )
-        .expect("a floor directly ahead receives the dropped item");
-
-        assert!(position.distance(Vec3::new(0.0, 0.1 + SKIN_DISTANCE, -1.0)) < 1.0e-5);
-    }
-
-    #[test]
-    fn drop_over_a_grate_rests_on_the_grate_not_the_floor_beneath() {
-        use crate::collision::test_surfaces::{SurfacedLevel, TextureSurface, fence};
-
-        let world = SurfacedLevel::default()
-            .with_box(
-                Vec3::new(-20.0, -0.1, -20.0),
-                Vec3::new(20.0, 0.0, 20.0),
-                fence(),
-            )
-            .with_box(
-                Vec3::new(-20.0, -1.1, -20.0),
-                Vec3::new(20.0, -1.0, 20.0),
-                TextureSurface::Opaque,
-            )
-            .build();
-        let pawn_transform = Transform {
-            position: Vec3::new(0.0, 1.2, 0.0),
-            rotation: Quat::IDENTITY,
-            scale: Vec3::ONE,
-        };
-
-        let position = resolve_drop_position(
-            &world,
-            &pawn_transform,
-            pawn_transform.position,
-            0.4,
-            0.8,
-            0.1,
-        )
-        .expect("the grate ahead receives the dropped item");
-
-        assert!(position.distance(Vec3::new(0.0, 0.1 + SKIN_DISTANCE, -1.0)) < 1.0e-5);
-    }
-
-    // Regression: vertical lift left dropped spheres intersecting inclined floors.
-    #[test]
-    fn drop_on_inclined_walkable_floor_offsets_along_normal_with_clearance() {
-        let slope = 0.3_f32;
-        let surface_y = |x: f32| slope * x;
-        let world = CollisionWorld::from_triangles_for_test(
-            vec![
-                Vec3::new(-100.0, surface_y(-100.0), -100.0),
-                Vec3::new(100.0, surface_y(100.0), -100.0),
-                Vec3::new(100.0, surface_y(100.0), 100.0),
-                Vec3::new(-100.0, surface_y(-100.0), 100.0),
-            ],
-            vec![[0, 2, 1], [0, 3, 2]],
-        );
-        let pawn_transform = Transform {
-            position: Vec3::new(0.0, 1.2, 0.0),
-            rotation: Quat::IDENTITY,
-            scale: Vec3::ONE,
-        };
-        let item_radius = 0.5;
-
-        let position = resolve_drop_position(
-            &world,
-            &pawn_transform,
-            pawn_transform.position,
-            0.4,
-            0.8,
-            item_radius,
-        )
-        .expect("a walkable inclined floor receives the dropped item");
-
-        let expected_normal = Vec3::new(-slope, 1.0, 0.0).normalize();
-        let expected = Vec3::new(0.0, 0.0, -1.0) + expected_normal * (item_radius + SKIN_DISTANCE);
-        assert!(position.distance(expected) < 1.0e-5);
-        assert!(sphere_fits_world(&world, position, item_radius));
-    }
-
-    #[test]
-    fn drop_uses_three_quarter_metre_fallback_when_one_metre_position_is_blocked() {
-        let pawn_transform = Transform {
-            position: Vec3::new(0.0, 1.2, 0.0),
-            rotation: Quat::IDENTITY,
-            scale: Vec3::ONE,
-        };
-        let world = CollisionWorld::from_triangles_for_test(
-            vec![
-                Vec3::new(-100.0, 0.0, -100.0),
-                Vec3::new(100.0, 0.0, -100.0),
-                Vec3::new(100.0, 0.0, 100.0),
-                Vec3::new(-100.0, 0.0, 100.0),
-                Vec3::new(-1.0, 0.0, -1.05),
-                Vec3::new(1.0, 0.0, -1.05),
-                Vec3::new(1.0, 2.0, -1.05),
-                Vec3::new(-1.0, 2.0, -1.05),
-            ],
-            vec![[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]],
-        );
-
-        let position = resolve_drop_position(
-            &world,
-            &pawn_transform,
-            pawn_transform.position,
-            0.4,
-            0.8,
-            0.1,
-        )
-        .expect("the second forward candidate remains clear");
-
-        assert!(position.distance(Vec3::new(0.0, 0.1 + SKIN_DISTANCE, -0.75)) < 1.0e-5);
     }
 
     #[test]

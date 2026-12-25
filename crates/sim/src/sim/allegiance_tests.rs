@@ -29,6 +29,7 @@ use postretro_foundation::{
 };
 
 use crate::collision::CollisionWorld;
+use crate::collision::MovingBody;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::sim::allegiance::AllegianceStamp;
@@ -212,7 +213,7 @@ fn blast(
         registry,
         friendly_fire,
         &HitZoneStore::new(),
-        &CombinedCollisionWorld::static_only(&world),
+        &CombinedCollisionWorld::static_only(&world, MovingBody::Nobody),
         Vec3::ZERO,
         Vec3::ZERO,
         &splash,
@@ -555,7 +556,7 @@ fn rocket_onto_drone(registry: &Rc<RefCell<EntityRegistry>>, factions: &FactionR
     crate::sim::advance(
         registry,
         LiveFriendlyFire::with_empty_overlay(factions),
-        &CombinedCollisionWorld::static_only(&world),
+        &CombinedCollisionWorld::static_only(&world, MovingBody::Nobody),
         &HitZoneStore::new(),
         0.0,
         1.0 / 60.0,

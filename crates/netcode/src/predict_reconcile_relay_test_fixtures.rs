@@ -59,6 +59,7 @@ use super::{
     tuning_payload_for_pawn,
 };
 use crate::collision::CollisionWorld;
+use crate::collision::MovingBody;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider};
 use crate::kinematic_mover::{MoverTickStateTable, run_kinematic_mover_tick};
 use crate::movement::MovementInput;
@@ -886,6 +887,7 @@ impl RelayHarness {
             &self.world,
             &self.mover_colliders,
             &self.host_mover_states,
+            MovingBody::Player,
         );
         crate::sim::run_host_movement_tick(
             &mut self.host_registry,
@@ -1205,6 +1207,7 @@ impl RelayHarness {
                 &self.world,
                 &self.mover_colliders,
                 &self.client_mover_states,
+                MovingBody::Player,
             );
             let result = client_predict_tick(
                 &mut self.client_registry,
@@ -1257,6 +1260,7 @@ impl RelayHarness {
             &self.world,
             &self.mover_colliders,
             &self.client_mover_states,
+            MovingBody::Player,
         );
         let outcome = client_receive_and_apply(
             &mut self.client_registry,

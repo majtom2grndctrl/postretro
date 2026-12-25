@@ -1965,7 +1965,10 @@ mod tests {
             0,
             &command,
             &postretro_foundation::WeaponPlacementDescriptor::default(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&CollisionWorld::new()),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &CollisionWorld::new(),
+                crate::collision::MovingBody::Nobody,
+            ),
             postretro_collision::EnvironmentView::level_only(0.0),
             &HitZoneStore::new(),
             postretro_entities::LiveFriendlyFire::engine_defaults(),
@@ -2189,7 +2192,10 @@ mod tests {
             0,
             &command,
             &postretro_foundation::WeaponPlacementDescriptor::default(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&wall_world()),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &wall_world(),
+                crate::collision::MovingBody::Nobody,
+            ),
             postretro_collision::EnvironmentView::level_only(0.0),
             &HitZoneStore::new(),
             postretro_entities::LiveFriendlyFire::engine_defaults(),
@@ -2221,7 +2227,10 @@ mod tests {
             0,
             &command,
             &postretro_foundation::WeaponPlacementDescriptor::default(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&CollisionWorld::new()),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &CollisionWorld::new(),
+                crate::collision::MovingBody::Nobody,
+            ),
             postretro_collision::EnvironmentView::level_only(0.0),
             &HitZoneStore::new(),
             postretro_entities::LiveFriendlyFire::engine_defaults(),
@@ -2253,7 +2262,10 @@ mod tests {
             0,
             &command,
             &postretro_foundation::WeaponPlacementDescriptor::default(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&CollisionWorld::new()),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &CollisionWorld::new(),
+                crate::collision::MovingBody::Nobody,
+            ),
             postretro_collision::EnvironmentView::level_only(0.0),
             &HitZoneStore::new(),
             postretro_entities::LiveFriendlyFire::engine_defaults(),
@@ -2646,6 +2658,7 @@ mod tests {
                 Some(&mod_default),
                 &crate::collision::moving::CombinedCollisionWorld::static_only(
                     &CollisionWorld::new(),
+                    crate::collision::MovingBody::Nobody,
                 ),
                 &HitZoneStore::new(),
                 postretro_entities::LiveFriendlyFire::engine_defaults(),
@@ -2755,6 +2768,7 @@ mod tests {
                 placement,
                 &crate::collision::moving::CombinedCollisionWorld::static_only(
                     &CollisionWorld::new(),
+                    crate::collision::MovingBody::Nobody,
                 ),
                 &HitZoneStore::new(),
                 postretro_entities::LiveFriendlyFire::engine_defaults(),

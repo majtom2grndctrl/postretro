@@ -125,6 +125,41 @@ pub(crate) fn floor_world() -> CollisionWorld {
     CollisionWorld::from_triangles_for_test(points, triangles)
 }
 
+/// Closed axis-aligned box triangles, wound outward.
+pub(crate) fn box_triangles(
+    points: &mut Vec<Vec3>,
+    tris: &mut Vec<[u32; 3]>,
+    min: Vec3,
+    max: Vec3,
+) {
+    let corner = |i: u32| {
+        Vec3::new(
+            if i & 1 == 0 { min.x } else { max.x },
+            if i & 2 == 0 { min.y } else { max.y },
+            if i & 4 == 0 { min.z } else { max.z },
+        )
+    };
+    let centre = (min + max) * 0.5;
+    let base = points.len() as u32;
+    points.extend((0..8).map(corner));
+    for quad in [
+        [0, 2, 6, 4],
+        [1, 3, 7, 5],
+        [0, 1, 5, 4],
+        [2, 3, 7, 6],
+        [0, 1, 3, 2],
+        [4, 5, 7, 6],
+    ] {
+        let [a, b, c, d] = quad.map(|i| base + i);
+        let (pa, pb, pc) = (points[a as usize], points[b as usize], points[c as usize]);
+        if (pb - pa).cross(pc - pa).dot(pa - centre) >= 0.0 {
+            tris.extend([[a, b, c], [a, c, d]]);
+        } else {
+            tris.extend([[a, c, b], [a, d, c]]);
+        }
+    }
+}
+
 /// Flat floor joined continuously to a downhill facet at `z = -1`. Forward
 /// movement crosses the crease, so prediction can hold a newer contact normal
 /// than an authoritative baseline restored on the flat facet.

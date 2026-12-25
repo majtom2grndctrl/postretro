@@ -295,6 +295,8 @@ pub(crate) fn test_app() -> App {
         #[cfg(feature = "dev-tools")]
         debug_chase_agent: None,
         #[cfg(feature = "dev-tools")]
+        blocking_volume_outlines: Default::default(),
+        #[cfg(feature = "dev-tools")]
         playback: Default::default(),
     }
 }
@@ -521,6 +523,7 @@ pub(crate) fn level_world(
         teleporters: Default::default(),
         ghost_links: Default::default(),
         seams: Default::default(),
+        blocking_volumes: Vec::new(),
         environment_push_forces: Vec::new(),
         reflection_probes: None,
         reflection_probe_streaming: Default::default(),
@@ -567,6 +570,7 @@ pub(crate) fn install_descriptor_world(
     let products = {
         let session = app.session.as_mut().expect("test app session installed");
         let handles = WorldInstallHandles {
+            npc_volumes: Default::default(),
             command_diagnostics: Default::default(),
             mover_auto_close_ms: crate::runtime_movers::ENGINE_AUTO_CLOSE_MS,
             spawn_context: Default::default(),
@@ -632,6 +636,7 @@ pub(crate) fn install_capture_world(
         .light_bridge
         .populate_from_level(&world.lights, &mut ctx.registry.borrow_mut(), 0);
     let handles = WorldInstallHandles {
+        npc_volumes: Default::default(),
         world,
         script_ctx: &ctx,
         command_diagnostics: Default::default(),

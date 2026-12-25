@@ -103,7 +103,10 @@ fn host_shot(
         0,
         &fire_command(origin, direction),
         &WeaponPlacementDescriptor::default(),
-        &crate::collision::moving::CombinedCollisionWorld::static_only(world),
+        &crate::collision::moving::CombinedCollisionWorld::static_only(
+            world,
+            crate::collision::MovingBody::Nobody,
+        ),
         EnvironmentView::new(-9.81, volumes, &[]),
         &HitZoneStore::new(),
         postretro_entities::LiveFriendlyFire::engine_defaults(),
@@ -390,7 +393,10 @@ fn client_predicted_shot_reports_the_same_fluid_splashes_as_the_host() {
         origin,
         direction,
         &WeaponPlacementDescriptor::default(),
-        &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+        &crate::collision::moving::CombinedCollisionWorld::static_only(
+            &world,
+            crate::collision::MovingBody::Nobody,
+        ),
         EnvironmentView::new(-9.81, &volumes, &[]),
         &EntityRegistry::new(),
         &HitZoneStore::new(),

@@ -59,6 +59,9 @@ mod status_tick_tests;
 // Callers hand the CPU timing gate to the tick as a value.
 pub use postretro_stage_timing::TimingGate;
 mod descriptor_health;
+mod drop_placement;
+#[cfg(test)]
+mod drop_placement_tests;
 pub mod frame_timing;
 mod mesh_bindings;
 mod npc_equipment;
@@ -69,6 +72,10 @@ pub use tick_start::{
     PendingTickStart, RespawnTurn, StartedTick, begin_tick, finish_tick_start,
     simulate_tick_scheduled, simulate_tick_with_presentation_aim,
 };
+#[cfg(test)]
+mod blocking_volume_cost_tests;
+#[cfg(test)]
+mod blocking_volume_shot_tests;
 mod mover_blast;
 #[cfg(test)]
 mod mover_shot_tick_tests;

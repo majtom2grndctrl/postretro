@@ -90,8 +90,9 @@ carries over unchanged.
   arrives, never what they carry or their health. A downed player inside the
   seam crosses too.
 - **Blocked arrivals.** If a player's arrival would put them inside a wall, a
-  moving platform or another player, they arrive at a player start instead,
-  with one warning.
+  [`blocking_volume`](level_design.md#invisible-walls-blocking-volumes) that
+  stops players, a moving platform or another player, they arrive at a player
+  start instead, with one warning.
 - **Only the first spawn.** The arrival is used once, by the player's first
   spawn in the next map. A respawn uses the player starts, and so does the map
   after that one unless it too is reached by a seam.

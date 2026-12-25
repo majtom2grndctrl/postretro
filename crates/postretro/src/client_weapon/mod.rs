@@ -262,6 +262,7 @@ impl App {
                         &self.collision_world,
                         &self.kinematic_mover_colliders,
                         &self.kinematic_mover_tick_states,
+                        crate::collision::MovingBody::Nobody,
                     ),
                     postretro_collision::EnvironmentView::new(
                         level_gravity,

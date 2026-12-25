@@ -27,6 +27,7 @@ use super::status_dev_fixture_tests::{dev_scripts, run_manifest};
 use super::tests::idle_brain;
 use super::weapon_stage::run_local_weapon_command_with_content;
 use crate::collision::CollisionWorld;
+use crate::collision::MovingBody;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::impact_policy::ImpactPolicyRuntime;
 use crate::scripting_systems::hit_zones::HitZoneStore;
@@ -196,7 +197,7 @@ impl Demo {
                 can_fire: true,
             },
             false,
-            &CombinedCollisionWorld::static_only(&world),
+            &CombinedCollisionWorld::static_only(&world, MovingBody::Nobody),
             EnvironmentView::level_only(0.0),
             &HitZoneStore::new(),
             LiveFriendlyFire::with_empty_overlay(&self.factions),

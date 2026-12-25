@@ -12,6 +12,10 @@ use postretro_level_loader::LevelWorld;
 
 pub(super) fn reset_presentation_context(handles: &WorldInstallHandles<'_>) {
     let script_ctx = handles.script_ctx;
+    // Before anything is placed: the map's enemies are checked against these.
+    handles
+        .spawn_context
+        .set_npc_volumes(handles.npc_volumes.clone());
     // Install has not reset App's old clock yet. No previous-level baseline
     // or timing may reach levelLoad or already-met progress reactions.
     script_ctx.presentation_overrides.borrow_mut().clear();

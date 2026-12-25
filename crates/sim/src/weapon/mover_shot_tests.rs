@@ -5,6 +5,7 @@ use super::tests::{
 };
 use super::*;
 use crate::collision::CollisionWorld;
+use crate::collision::MovingBody;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider};
 use crate::collision::test_movers::{DoorPoses, door_slab};
 use glam::Quat;
@@ -73,7 +74,7 @@ fn hitscan_stops_at_a_closed_mover_with_a_world_contact() {
 
     let events = fire_along_x(
         &mut registry,
-        &CombinedCollisionWorld::new(&static_world, &movers, &poses),
+        &CombinedCollisionWorld::new(&static_world, &movers, &poses, MovingBody::Nobody),
     );
 
     let impact = only_impact(&events);
@@ -97,7 +98,7 @@ fn hitscan_reaches_the_target_through_an_open_gap() {
 
     let events = fire_along_x(
         &mut registry,
-        &CombinedCollisionWorld::new(&static_world, &movers, &poses),
+        &CombinedCollisionWorld::new(&static_world, &movers, &poses, MovingBody::Nobody),
     );
 
     assert_eq!(only_impact(&events).target, Some(target));
@@ -119,7 +120,7 @@ fn hitscan_tie_between_a_mover_and_an_entity_gives_the_world_contact() {
 
     let events = fire_along_x(
         &mut registry,
-        &CombinedCollisionWorld::new(&static_world, &movers, &poses),
+        &CombinedCollisionWorld::new(&static_world, &movers, &poses, MovingBody::Nobody),
     );
 
     let impact = only_impact(&events);
@@ -164,8 +165,12 @@ fn composed_muzzle_beyond_a_closed_mover_launches_from_the_eye() {
     let static_world = CollisionWorld::new();
     let movers = thin_door();
     let poses = door_across_z(-0.5);
-    let (origin, direction) =
-        launch_pose(&CombinedCollisionWorld::new(&static_world, &movers, &poses));
+    let (origin, direction) = launch_pose(&CombinedCollisionWorld::new(
+        &static_world,
+        &movers,
+        &poses,
+        MovingBody::Nobody,
+    ));
     assert_vec3_approx(origin, Vec3::ZERO);
     assert_vec3_approx(direction, Vec3::NEG_Z);
 }
@@ -175,8 +180,12 @@ fn muzzle_clear_of_a_closed_door_converges_on_the_door_not_the_wall_behind() {
     let static_world = wall_world();
     let movers = thin_door();
     let poses = door_across_z(-3.0);
-    let (origin, direction) =
-        launch_pose(&CombinedCollisionWorld::new(&static_world, &movers, &poses));
+    let (origin, direction) = launch_pose(&CombinedCollisionWorld::new(
+        &static_world,
+        &movers,
+        &poses,
+        MovingBody::Nobody,
+    ));
     assert_vec3_approx(origin, MUZZLE);
     let door_point = Vec3::new(0.0, 0.0, -2.95);
     assert_vec3_approx(direction, (door_point - MUZZLE).normalize());
@@ -204,7 +213,7 @@ fn client_predicted_launch_reads_the_door_in_its_prediction() {
             1,
             &[],
             &[],
-            &CombinedCollisionWorld::new(&static_world, &movers, poses),
+            &CombinedCollisionWorld::new(&static_world, &movers, poses, MovingBody::Nobody),
             &EntityRegistry::new(),
             &HitZoneStore::new(),
             postretro_entities::LiveFriendlyFire::engine_defaults(),

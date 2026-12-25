@@ -970,6 +970,7 @@ fn verify_npc_hitscan(
     queued_despawn: bool,
     rebound_shots_pass: Option<bool>,
 ) {
+    use crate::collision::MovingBody;
     use crate::collision::moving::CombinedCollisionWorld;
     use crate::weapon::resolve_test_client_shot;
 
@@ -1029,7 +1030,7 @@ fn verify_npc_hitscan(
         shot_id.client_tick(),
         &[],
         &[],
-        &CombinedCollisionWorld::static_only(&host.world),
+        &CombinedCollisionWorld::static_only(&host.world, MovingBody::Nobody),
         &client,
         &HitZoneStore::new(),
         postretro_entities::LiveFriendlyFire::engine_defaults(),

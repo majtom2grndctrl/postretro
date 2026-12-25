@@ -172,6 +172,7 @@ fn march_never_steps_on_the_fire_tick_and_meets_a_door_on_the_host_rockets_tick(
             &rig.f.collision_world,
             &rig.f.movers,
             &rig.f.poses,
+            crate::collision::MovingBody::Nobody,
         );
         let contacts = crate::sim::advance(
             &registry,

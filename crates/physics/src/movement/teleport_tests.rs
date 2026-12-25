@@ -2,7 +2,7 @@
 // See: context/lib/movement.md §6 (Teleport)
 
 use super::*;
-use crate::collision::CollisionWorld;
+use crate::collision::{CollisionWorld, MovingBody};
 use crate::movement::tests::{canonical_descriptor, idle_input};
 use crate::teleporters::Teleporters;
 use postretro_level_format::environment_volumes::{EnvironmentBrush, EnvironmentPlane};
@@ -73,7 +73,7 @@ fn relocate(
     let next = resolve(
         pawn,
         &input,
-        &CombinedCollisionWorld::static_only(world),
+        &CombinedCollisionWorld::static_only(world, MovingBody::Player),
         position,
         &mut events,
         |_| true,
@@ -340,7 +340,7 @@ fn teleport_refuses_arrival_inside_closed_mover_at_its_current_pose() {
     );
     for (position, blocked) in [(Vec3::X * 20.0, true), (Vec3::X * 40.0, false)] {
         let poses = Poses(position);
-        let combined = CombinedCollisionWorld::new(&world, &movers, &poses);
+        let combined = CombinedCollisionWorld::new(&world, &movers, &poses, MovingBody::Player);
         let mut pawn = pawn();
         let mut events = MovementEvents::default();
         let arrival = resolve(
@@ -849,7 +849,8 @@ fn teleport_classic_arrival_onto_a_floor_grounds_in_place_and_can_jump() {
             Vec3::new(3.0, 12.0, 3.0),
         )];
         install(&mut world, vec![gate]);
-        let combined = CombinedCollisionWorld::new(&world, &platform, &Platform);
+        let combined =
+            CombinedCollisionWorld::new(&world, &platform, &Platform, MovingBody::Player);
         let mut pawn = PlayerMovementComponent::from_descriptor(&canonical_descriptor());
         // Falling, long airborne: no ground or coyote of its own to jump from.
         pawn.ground = GroundRef::Airborne;

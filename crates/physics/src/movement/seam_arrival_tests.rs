@@ -2,7 +2,7 @@
 // See: context/lib/entity_model.md §7e · context/lib/movement.md §6 (Teleport)
 
 use super::*;
-use crate::collision::CollisionWorld;
+use crate::collision::{CollisionWorld, MovingBody};
 use crate::movement::tests::{canonical_descriptor, idle_input};
 use crate::movement::{MovementEvents, teleport};
 use crate::teleporters::Teleporters;
@@ -125,7 +125,7 @@ fn seam_arrival_equals_a_seamless_teleport_between_the_same_landmarks() {
         for state in states {
             // The teleport: the pawn's own body point through the seamless mapping.
             let world = seamless_world(source, destination);
-            let collision = CombinedCollisionWorld::static_only(&world);
+            let collision = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
             let mut teleported = moving_pawn(state);
             let mut events = MovementEvents::default();
             let mut input = idle_input();
@@ -150,7 +150,7 @@ fn seam_arrival_equals_a_seamless_teleport_between_the_same_landmarks() {
             let mut spawned = pawn();
             let (pose, edge) = apply_seam_arrival(
                 &mut spawned,
-                &CombinedCollisionWorld::static_only(&empty),
+                &CombinedCollisionWorld::static_only(&empty, MovingBody::Player),
                 &arrival,
                 destination,
                 |_| true,
@@ -207,7 +207,7 @@ fn seam_arrival_aborts_a_vault_to_normal_and_keeps_its_velocity() {
     let mut spawned = pawn();
     let (_, edge) = apply_seam_arrival(
         &mut spawned,
-        &CombinedCollisionWorld::static_only(&world),
+        &CombinedCollisionWorld::static_only(&world, MovingBody::Player),
         &arrival,
         destination,
         |_| true,
@@ -239,7 +239,7 @@ fn seam_arrival_without_a_landmark_rotation_keeps_world_motion() {
     let mut spawned = pawn();
     let (pose, _) = apply_seam_arrival(
         &mut spawned,
-        &CombinedCollisionWorld::static_only(&world),
+        &CombinedCollisionWorld::static_only(&world, MovingBody::Player),
         &arrival,
         centre,
         |_| true,
@@ -271,7 +271,7 @@ fn seam_arrival_blocked_by_static_world_changes_nothing() {
     assert_eq!(
         apply_seam_arrival(
             &mut spawned,
-            &CombinedCollisionWorld::static_only(&world),
+            &CombinedCollisionWorld::static_only(&world, MovingBody::Player),
             &arrival,
             destination,
             |_| true,
@@ -299,7 +299,7 @@ fn seam_arrival_latches_armed_teleporters_and_settles_at_rest() {
     let mut spawned = pawn();
     apply_seam_arrival(
         &mut spawned,
-        &CombinedCollisionWorld::static_only(&world),
+        &CombinedCollisionWorld::static_only(&world, MovingBody::Player),
         &arrival,
         landmark,
         |_| true,
@@ -366,7 +366,7 @@ fn seam_crossing_with_a_shrunk_capsule_in_swim_arrives_crouched() {
     let mut spawned = pawn();
     apply_seam_arrival(
         &mut spawned,
-        &CombinedCollisionWorld::static_only(&world),
+        &CombinedCollisionWorld::static_only(&world, MovingBody::Player),
         &arrival,
         landmark,
         |_| true,

@@ -130,6 +130,7 @@ impl SeamSpawnArrival {
         collision: &CombinedCollisionWorld<'_>,
         spawned: &CapsuleParams,
     ) -> bool {
+        let collision = &collision.for_body(postretro_physics::collision::MovingBody::Player);
         let body = self.body_point();
         body.is_finite()
             && self.view_yaw().is_finite()

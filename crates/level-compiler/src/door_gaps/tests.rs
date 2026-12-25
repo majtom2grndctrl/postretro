@@ -22,8 +22,11 @@ struct Scene {
     /// Solids, or the one mover named, of any outline seen through the
     /// doorway, from the front of the depth range to its back.
     outlined: Vec<(Option<&'static str>, Vec<[f64; 2]>, [f64; 2])>,
-    /// Where the movers go from their first waypoint, along x: up when `None`.
-    slides: Option<f64>,
+    /// Upright movers over a counter-clockwise plan, and their height range.
+    prism_movers: Vec<(&'static str, Vec<[f64; 2]>, [f64; 2])>,
+    /// How the movers leave their first waypoint, along x and y: up when
+    /// `None`.
+    slides: Option<[f64; 2]>,
 }
 
 fn plan(&(min, max): &Box3) -> Vec<[f64; 2]> {
@@ -78,8 +81,8 @@ impl Scene {
         self
     }
 
-    fn sliding(mut self, along_x: f64) -> Self {
-        self.slides = Some(along_x);
+    fn sliding(mut self, along: [f64; 2]) -> Self {
+        self.slides = Some(along);
         self
     }
 
@@ -121,6 +124,9 @@ impl Scene {
             .iter()
             .map(|(name, boxes)| (*name, boxes.iter().map(brush).collect()))
             .collect();
+        for (name, plan, z) in &self.prism_movers {
+            movers.push((name, vec![prism_brush(plan, *z, place)]));
+        }
         for (mover, outline, y) in &self.outlined {
             let brush = outline_brush(outline, *y, place);
             match mover {
@@ -130,13 +136,13 @@ impl Scene {
                 }
             }
         }
-        let at = |x: f64, z: f64| {
-            let [x, y] = place([x, 8.0]);
+        let at = |x: f64, y: f64, z: f64| {
+            let [x, y] = place([x, y]);
             DVec3::new(x, y, z)
         };
         let path = match self.slides {
-            Some(along_x) => [at(32.0, 64.0), at(32.0 + along_x, 64.0)],
-            None => [at(32.0, 64.0), at(32.0, 192.0)],
+            Some([x, y]) => [at(32.0, 8.0, 64.0), at(32.0 + x, 8.0 + y, 64.0)],
+            None => [at(32.0, 8.0, 64.0), at(32.0, 8.0, 192.0)],
         };
         for (name, brushes) in &movers {
             map.mover_brushes(name, brushes, path);
@@ -439,12 +445,53 @@ fn only_the_near_part_of_a_wall_running_across_the_view_bounds_the_doorway() {
 #[test]
 fn a_door_deeper_than_tall_with_a_unit_clear_all_round_warns_once() {
     let depth = 256.0;
-    rooms()
+    // A wall across the room in front, nearer than the block is deep.
+    let scene = rooms()
+        .solid([-256.0, -216.0, 0.0], [320.0, -200.0, CEILING])
         .solid([-256.0, 0.0, 0.0], [0.0, depth, 160.0])
         .solid([200.0, 0.0, 0.0], [320.0, depth, 160.0])
         .solid([0.0, 0.0, 144.0], [200.0, depth, 160.0])
-        .mover("block", &[([1.0, 0.0, 1.0], [199.0, depth, 143.0])])
-        .warns(&["block"], 4);
+        .mover("block", &[([1.0, 0.0, 1.0], [199.0, depth, 143.0])]);
+    scene.warns(&["block"], 4);
+    // Pushed back into the room behind, it is still no door drawn aside.
+    scene.sliding([0.0, depth]).warns(&["block"], 4);
+}
+
+#[test]
+fn a_block_square_in_plan_warns_whichever_way_it_faces() {
+    // 64 square, its middle in a wall 16 thick, a unit off the floor.
+    let square = ([0.0, -24.0, 1.0], [W, 40.0, H]);
+    doorway().mover("block", &[square]).warns(&["block"], 1);
+    let scene = doorway();
+    let mut across = Scene::default();
+    let turned = |&(min, max): &Box3| ([min[1], min[0], min[2]], [max[1], max[0], max[2]]);
+    across.solids = scene.solids.iter().map(turned).collect();
+    across
+        .mover("block", &[turned(&square)])
+        .warns(&["block"], 1);
+}
+
+#[test]
+fn a_door_with_tapered_faces_warns() {
+    let mut scene = doorway();
+    let tapered = vec![[0.0, 4.0], [W, 6.0], [W, 10.0], [0.0, 12.0]];
+    scene.prism_movers.push(("tapered", tapered, [1.0, H]));
+    scene.warns(&["tapered"], 1);
+}
+
+#[test]
+fn a_wedge_is_as_wide_as_its_mouth() {
+    // A flush door with one upper corner cut at 45°, `cut` along each side.
+    let bevelled = |cut: f64| {
+        doorway().outlined_mover(
+            "bevelled",
+            &[[0.0, 0.0], [W, 0.0], [W, H], [cut, H], [0.0, H - cut]],
+        )
+    };
+    bevelled(5.0).warns(&["bevelled"], 1);
+    for cut in [6.0, 8.0, 10.0, 16.0] {
+        bevelled(cut).is_silent();
+    }
 }
 
 #[test]
@@ -515,7 +562,7 @@ fn a_flush_door_beside_a_small_vent_is_silent() {
 
 #[test]
 fn a_door_drawn_open_is_silent() {
-    // Up into a slot over the doorway, then aside into a pocket: either way
+    // Up into a slot over the doorway, then aside into a pocket, most of them
     // a unit short of the floor once closed.
     let [front, back] = WALL;
     let (near, far) = (2.0, 14.0);
@@ -550,7 +597,7 @@ fn a_door_drawn_open_is_silent() {
                     slab([0.0, W], WALL, [H, CEILING]),
                 ])
                 .mover("aside", &[slab([-W - 2.0, -2.0], [4.0, 12.0], [below, H])])
-                .sliding(side * (W + 2.0))
+                .sliding([side * (W + 2.0), 0.0])
                 .is_silent();
         }
     }

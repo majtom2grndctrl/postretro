@@ -50,8 +50,9 @@ pub(super) enum MissKind {
     /// A drawable cell the walk missed although every boundary the ray
     /// crossed carries a portal: the guard's failure.
     Drawn,
-    /// A drawable cell the ray entered across a boundary no portal spans:
-    /// an opening under the portal clipper's 1 cm tolerance. Reported.
+    /// A drawable cell the ray entered across a boundary no portal spans. The
+    /// compiler gives every opening a portal but one under its clipper's 1 cm
+    /// tolerance, so this fails too: find which it is.
     Culled,
     /// A cell with no faces, so nothing of it draws. Reported.
     Faceless,
@@ -387,8 +388,7 @@ struct RayCounts {
     faceless_misses: u64,
     faceless_cells: u64,
     /// Hits located in an unreached drawable cell that the ray entered
-    /// across a boundary with no portal: an opening under the portal
-    /// clipper's 1 cm tolerance. Reported, never failed.
+    /// across a boundary with no portal: the guard.
     culled_misses: u64,
 }
 
@@ -735,7 +735,7 @@ pub(super) struct SweepVerdict {
     pub(super) trips: Vec<String>,
     /// Per kind, in `KINDS` order, poses with misses of that kind: (label,
     /// rays that did not miss before, all rays). Unpaired, every ray is new.
-    /// Only new `Drawn` misses fail.
+    /// New `Drawn` and `Culled` misses fail.
     pub(super) by_kind: [Vec<(String, u64, u64)>; 3],
 }
 
@@ -743,7 +743,9 @@ impl SweepVerdict {
     pub(super) fn passed(&self) -> bool {
         self.invalid.is_none()
             && self.trips.is_empty()
-            && self.by_kind[0].iter().all(|(_, new, _)| *new == 0)
+            && KINDS.iter().zip(&self.by_kind).all(|(&kind, rows)| {
+                kind == MissKind::Faceless || rows.iter().all(|(_, new, _)| *new == 0)
+            })
     }
 
     pub(super) fn print(&self) {
@@ -759,7 +761,9 @@ impl SweepVerdict {
         for (kind, rows) in KINDS.iter().zip(&self.by_kind) {
             let what = match kind {
                 MissKind::Drawn => "unreached drawable cells (fail when new)",
-                MissKind::Culled => "cells entered across a culled opening (reported)",
+                MissKind::Culled => {
+                    "cells entered across an opening with no portal (fail when new)"
+                }
                 MissKind::Faceless => "unreached faceless cells (reported)",
             };
             let new = rows.iter().filter(|(_, new, _)| *new > 0).count();

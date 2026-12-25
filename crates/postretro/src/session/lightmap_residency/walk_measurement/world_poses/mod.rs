@@ -28,10 +28,11 @@
 //   grid from the eye (RAYS = `WxH`, default 160x90, over the walk's camera:
 //   100° HFOV at 16:9). Each ray's hit point is pulled 1 cm back toward the
 //   eye and located in this build's partition; that cell must be in the
-//   walk's reach. Fails on any step-cap trip and any other miss. Reported,
-//   not failed: a hit in an unreached cell with no faces, and one the ray
-//   entered across a boundary no portal spans (an opening under the portal
-//   clipper's 1 cm tolerance). With BEFORE (a before build's sweep record),
+//   walk's reach. Fails on any step-cap trip and any other miss, counting
+//   apart those the ray entered across a boundary no portal spans
+//   (`culled_misses`: a portal the compiler lost, or an opening under its
+//   clipper's 1 cm tolerance). Reported, not failed: a hit in an unreached
+//   cell with no faces. With BEFORE (a before build's sweep record),
 //   a miss on a ray that also missed before is reported, not failed. OUT
 //   writes this run's record. Every pose also walks with no step cap
 //   (`portal_traverse_uncapped`, the study harness's walk) for its portal

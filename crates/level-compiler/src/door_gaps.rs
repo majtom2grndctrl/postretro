@@ -13,7 +13,9 @@ use crate::format::quake_map::engine_to_map_units;
 use crate::map_data::{BrushVolume, MapKinematicMover, MapKinematicWaypoint};
 use crate::map_format::MapFormat;
 use crate::partition::Aabb;
-use crate::partition::occluder_classify::{BrushFrame, brush_polytope, canonical_direction};
+use crate::partition::occluder_classify::{
+    BrushFrame, axis_order, brush_polytope, canonical_direction,
+};
 use crate::partition::occluder_cluster::convex_hull;
 use silhouette::{Crossing, End, Outline, Owner, Rect, Uncovered, crossing, visit_uncovered};
 
@@ -29,9 +31,6 @@ const BOUND_REACH_M: f64 = 0.25;
 /// How far past a door's edges its doorway is looked for: past
 /// [`NARROW_GAP_M`], so a gap just over it measures as wide.
 const LOOK_PAST_M: f64 = 0.15;
-
-/// Two directions whose cosine is at least this are one.
-const SAME_DIRECTION_COS: f64 = 1.0 - 1.0e-6;
 
 /// A side whose unit normal rises or falls by no more than this stands
 /// upright.
@@ -123,33 +122,50 @@ fn gaps<'a>(
     let is_near = |brush: &&BrushVolume| {
         brush.aabb.min.cmple(reach_max).all() && brush.aabb.max.cmpge(reach_min).all()
     };
-    let mut near: Vec<&BrushVolume> = static_brushes.iter().filter(is_near).collect();
+    let fixed: Vec<&BrushVolume> = static_brushes.iter().filter(is_near).collect();
+    let mut all = fixed.clone();
+    all.extend(other_movers.filter(is_near));
 
     // Through the thinner axis, unless static solid covers the door's whole
     // face there, as jambs do for a door deeper than it is wide. Another
     // mover across the face is a second door in the same doorway.
     let bound_by = |axis: usize| [frame.extents[axis] * 0.5 + BOUND_REACH_M; 2];
-    let face_is_covered =
-        View::new(&frame, [thin, broad], bound_by(thin), mover, &near).face_is_covered();
-    near.extend(other_movers.filter(is_near));
-    if !face_is_covered {
-        return View::new(&frame, [thin, broad], bound_by(thin), mover, &near).gaps();
-    }
+    let judge = |[thin, broad]: [usize; 2]| {
+        let across_face = View::new(&frame, [thin, broad], bound_by(thin), mover, &fixed);
+        if !across_face.is_covered(across_face.face) {
+            return View::new(&frame, [thin, broad], bound_by(thin), mover, &all).gaps();
+        }
 
-    // A door that slides along this axis is drawn aside, and the end of the
-    // pocket behind it can stand further off than a doorway's bounds do.
-    let mut reach = bound_by(broad);
-    let slides = first_leg.dot(frame.axes[broad]);
-    if slides.abs() >= frame.extents[broad] * 0.5 {
-        reach[usize::from(slides < 0.0)] += frame.extents[broad];
-    }
-    View::new(&frame, [broad, thin], reach, mover, &near).gaps()
+        // A door drawn aside slides along this axis out of a pocket, whose
+        // end can stand further off than a doorway's bounds do. A pocket's
+        // sides run on past the door; a doorway's jambs give on to a room.
+        let mut reach = bound_by(broad);
+        let slides = first_leg.dot(frame.axes[broad]);
+        if slides.abs() >= frame.extents[broad] * 0.5 {
+            let mut behind = across_face.face;
+            if slides > 0.0 {
+                behind.max.x = behind.min.x;
+                behind.min.x -= LOOK_PAST_M;
+            } else {
+                behind.min.x = behind.max.x;
+                behind.max.x += LOOK_PAST_M;
+            }
+            if across_face.is_covered(behind) {
+                reach[usize::from(slides < 0.0)] += frame.extents[broad];
+            }
+        }
+        View::new(&frame, [broad, thin], reach, mover, &all).gaps()
+    };
+    let found = judge([thin, broad]);
+    // A square footprint has no thinner axis.
+    let is_square = frame.extents[broad] - frame.extents[thin] <= SAME_WIDTH_M;
+    found.or_else(|| is_square.then(|| judge([broad, thin])).flatten())
 }
 
 /// The smallest box around a mover that stands on a horizontal base and
 /// lines up with one of the mover's upright sides, whatever the outline of
-/// its face. A box fitted to every side would lean with a leaf cut on the
-/// slant.
+/// its face or its plan. A box fitted to every side would lean with a leaf
+/// cut on the slant.
 struct UprightBox {
     frame: BrushFrame,
     /// Its horizontal axes, the shorter first.
@@ -158,8 +174,9 @@ struct UprightBox {
 }
 
 impl UprightBox {
-    /// `None` for a mover with no upright side across its thinner axis, such
-    /// as a leaning one: it fills no upright doorway.
+    /// `None` for a mover none of whose upright sides faces more along its
+    /// thinner axis than across it, such as a leaning slab: it fills no
+    /// upright doorway.
     fn around(mover: &[BrushVolume]) -> Option<Self> {
         let corners: Vec<DVec3> = mover
             .iter()
@@ -182,7 +199,11 @@ impl UprightBox {
                 let across = canonical_direction(side.cross(DVec3::Y));
                 BrushFrame::fit([side, DVec3::Y, across], &corners)
             })
-            .min_by(|a, b| floor_area(a).total_cmp(&floor_area(b)))?;
+            .min_by(|a, b| {
+                floor_area(a)
+                    .total_cmp(&floor_area(b))
+                    .then_with(|| axis_order(a.axes[0], b.axes[0]))
+            })?;
         let (thin, broad) = if frame.extents[2] < frame.extents[0] {
             (2, 0)
         } else {
@@ -190,7 +211,7 @@ impl UprightBox {
         };
         upright_sides
             .iter()
-            .any(|side| side.dot(frame.axes[thin]).abs() >= SAME_DIRECTION_COS)
+            .any(|side| side.dot(frame.axes[thin]).abs() > std::f64::consts::FRAC_1_SQRT_2)
             .then_some(Self { frame, thin, broad })
     }
 }
@@ -255,15 +276,16 @@ impl View {
         }
     }
 
-    /// True when what bounds the door covers its whole face.
-    fn face_is_covered(&self) -> bool {
+    /// True when what bounds the door covers all of `rect`, which reaches no
+    /// further than [`LOOK_PAST_M`] past the face.
+    fn is_covered(&self, rect: Rect) -> bool {
         let bounds: Vec<Outline> = self
             .outlines
             .iter()
             .filter(|outline| outline.owner == Owner::Bound)
             .cloned()
             .collect();
-        visit_uncovered(&bounds, self.face, |_| ControlFlow::Break(())).is_continue()
+        visit_uncovered(&bounds, rect, |_| ControlFlow::Break(())).is_continue()
     }
 
     fn gaps(&self) -> Option<Vec<Gap>> {
@@ -331,12 +353,13 @@ impl View {
         let Some(axis) = at_edge else {
             return Patch::NotTheDoors;
         };
-        let width = crossings[axis].width();
+        let width_along = |axis: usize| crossings[axis].width(patch.size[1 - axis]);
+        let width = width_along(axis);
         if width > NARROW_GAP_M {
             // A slit under or beside a neighbour, such as the other leaf's
             // gap, runs into the door's edge from the side.
             return match elsewhere {
-                Some(slit) if crossings[slit].width() <= NARROW_GAP_M => Patch::NotTheDoors,
+                Some(slit) if width_along(slit) <= NARROW_GAP_M => Patch::NotTheDoors,
                 _ => Patch::NeverWarns,
             };
         }

@@ -163,12 +163,17 @@ impl Crossing {
         self.high - self.low
     }
 
-    /// The width of the gap it crosses, as authored, before the outlines
-    /// grew: from its end on one edge square to the other edge, whichever way
-    /// is shorter. A slanted gap is then as wide as an upright one.
-    pub(super) fn width(&self) -> f64 {
-        let [low, high] = self.normals.map(|normal| normal[self.axis].abs());
-        self.length() * low.min(high) + 2.0 * HALF_NOISE_M
+    /// The width of the gap it crosses the middle of, as authored, before
+    /// the outlines grew, at the wider end of the gap's `run` along the other
+    /// axis: from where it ends on one edge square to the other edge,
+    /// whichever way is shorter. A slanted gap is then as wide as an upright
+    /// one, and a wedge as wide as its mouth.
+    pub(super) fn width(&self, run: f64) -> f64 {
+        let [low, high] = self.normals;
+        let across = 1 - self.axis;
+        let taper = low[across] / low[self.axis] - high[across] / high[self.axis];
+        let longest = self.length() + taper.abs() * run * 0.5;
+        longest * low[self.axis].abs().min(high[self.axis].abs()) + 2.0 * HALF_NOISE_M
     }
 }
 

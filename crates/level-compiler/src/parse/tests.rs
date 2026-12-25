@@ -2787,6 +2787,7 @@ fn kinematic_mover_with_two_waypoints_emits_kinematic_section() {
         postretro_level_format::texture_names::TextureNamesSection { names: Vec::new() };
     let section = crate::kinematic_geometry::encode_kinematic_geometry_section(
         &map_data.kinematic_movers,
+        &Default::default(),
         &map_data.kinematic_waypoints,
         &[],
         &[],
@@ -2820,6 +2821,7 @@ fn kinematic_mover_spin_properties_encode_in_engine_space() {
         postretro_level_format::texture_names::TextureNamesSection { names: Vec::new() };
     let section = crate::kinematic_geometry::encode_kinematic_geometry_section(
         &map_data.kinematic_movers,
+        &Default::default(),
         &map_data.kinematic_waypoints,
         &[],
         &[],
@@ -2856,6 +2858,7 @@ fn kinematic_mover_blocking_properties_parse_and_reach_the_prl_record() {
         postretro_level_format::texture_names::TextureNamesSection { names: Vec::new() };
     let section = crate::kinematic_geometry::encode_kinematic_geometry_section(
         &map_data.kinematic_movers,
+        &Default::default(),
         &map_data.kinematic_waypoints,
         &[],
         &[],
@@ -2898,6 +2901,7 @@ fn kinematic_mover_sound_keys_parse_trimmed_and_blank_reads_as_absent() {
         postretro_level_format::texture_names::TextureNamesSection { names: Vec::new() };
     let section = crate::kinematic_geometry::encode_kinematic_geometry_section(
         &map_data.kinematic_movers,
+        &Default::default(),
         &map_data.kinematic_waypoints,
         &[],
         &[],

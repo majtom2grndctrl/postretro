@@ -546,7 +546,7 @@ pub struct LoadedKinematicMover {
     pub start_on_spawn: bool,
     pub vertices: Vec<PrlVertex>,
     pub indices: Vec<u32>,
-    pub face_meta: Vec<postretro_level_format::geometry::FaceMeta>,
+    pub face_meta: Vec<postretro_level_format::kinematic_geometry::KinematicFaceMeta>,
     pub spin_axis: Vec3,
     pub spin_speed_deg_s: f32,
     pub spin_accel_deg_s2: f32,
@@ -6599,14 +6599,12 @@ mod tests {
 
     fn sample_kinematic_section()
     -> postretro_level_format::kinematic_geometry::KinematicGeometrySection {
-        use postretro_level_format::geometry::FaceMeta as PrlFaceMeta;
         use postretro_level_format::kinematic_geometry::{
-            KINEMATIC_GEOMETRY_VERSION, KinematicGeometrySection, KinematicMoverRecord,
+            KinematicFaceMeta, KinematicGeometrySection, KinematicMoverRecord,
             KinematicWaypointRecord,
         };
 
         KinematicGeometrySection {
-            version: KINEMATIC_GEOMETRY_VERSION,
             movers: vec![KinematicMoverRecord {
                 mover_id: 7,
                 name: "lift".to_string(),
@@ -6619,9 +6617,10 @@ mod tests {
                 start_on_spawn: true,
                 vertices: vec![sample_vertex(0.0), sample_vertex(1.0), sample_vertex(2.0)],
                 indices: vec![0, 1, 2],
-                face_meta: vec![PrlFaceMeta {
+                face_meta: vec![KinematicFaceMeta {
                     leaf_index: 0,
                     texture_index: 0,
+                    source_brush: 0,
                 }],
                 spin_axis: [0.0; 3],
                 spin_speed_deg_s: 0.0,
@@ -6768,25 +6767,16 @@ mod tests {
     }
 
     #[test]
-    fn load_prl_v1_kinematic_mover_defaults_rotation_authoring_values() {
-        let mut legacy_section = sample_kinematic_section();
-        legacy_section.version = 1;
-        legacy_section.movers[0].spin_axis = [0.0, 3.0, 4.0];
-        legacy_section.movers[0].spin_speed_deg_s = 90.0;
-        legacy_section.movers[0].spin_accel_deg_s2 = 180.0;
-        legacy_section.movers[0].carry_yaw = true;
-        let tmp = write_prl_fixture(
-            minimal_sections_with_kinematic(Some(legacy_section)),
-            "postretro_test_kinematic_v1_rotation_defaults.prl",
-        );
-
-        let world = load_prl(tmp.to_str().unwrap()).expect("v1 kinematic mover should load");
-        let mover = &world.kinematic_geometry.movers[0];
-
-        assert!(mover.spin_axis.length() <= 1.0e-6);
-        assert!(mover.spin_speed_deg_s.abs() <= 1.0e-6);
-        assert!(mover.spin_accel_deg_s2.abs() <= 1.0e-6);
-        assert!(!mover.carry_yaw);
+    fn load_prl_refuses_an_older_kinematic_geometry_and_names_a_recompile() {
+        let mut blob = kinematic_section_blob(sample_kinematic_section());
+        blob.data[..2].copy_from_slice(&8u16.to_le_bytes());
+        let mut sections = minimal_sections_with_kinematic(None);
+        sections.push(blob);
+        let tmp = write_prl_fixture(sections, "postretro_test_kinematic_older.prl");
+        let err = load_prl(tmp.to_str().unwrap()).unwrap_err().to_string();
+        assert!(err.contains("KinematicGeometry"), "{err}");
+        assert!(err.contains("unsupported version 8"), "{err}");
+        assert!(err.contains("recompile"), "{err}");
         std::fs::remove_file(&tmp).ok();
     }
 

@@ -236,7 +236,7 @@ Then `/preflight`, `/review-panel`, fixes, report. The first stride merges on it
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 12 | The brief's second first slice: a cutout gate that seals no portal and passes a shot mid-travel. Carries id 43 version 9 with its source brush, and drops versions 1 to 8 with their tests | one worker | first stride merged | |
+| 12 | The brief's second first slice: a cutout gate that seals no portal and passes a shot mid-travel. Carries id 43 version 9 with its source brush, and drops versions 1 to 8 with their tests | one worker | first stride merged | done: premise holds. A compiled cutout gate seals no portal and passes shots and sight shut and mid-travel; retextured opaque it does neither. level-format 928, level-loader 457, physics 634, compiler lib 463 and bin 3,543, sim 2,616, ai 755, render-cpu 1,266, `see_through_compile` 9, engine movers 119 passed; ten mutations each turned their test red. `no_see_through_byte_identity` 9 on `main` as branched and 9 after, id 43 alone allowed to differ, by its version and one `u32` a face. `mover_bounded_bake_goldens` hashes whole levels, so its five pins were recaptured, after the old ones passed with id 43 written in version 8's layout. A projectile whose step begins inside a gate is still struck there, until task 15 |
 | 13 | Mover light: probe channel, light gate, dynamic shadow ranges (AC 79–81, 91) | one worker | 12 | |
 | 14 | Mover draw: cutout sweep, glass in the sorted stage, mirror, ghosts, pins (AC 78, 82–85, 96, 97) | one worker | 13 | |
 | 15 | Enclosure per brush, splash exit walk, host march, movement unchanged (AC 86–90, 94) | one worker | 12 | |

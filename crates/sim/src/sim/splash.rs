@@ -39,8 +39,8 @@ const ZERO_LENGTH_OCCLUSION_EPSILON: f32 = 1.0e-5;
 /// sightline; it never changes the overlap sphere, falloff center,
 /// or returned nearest-point distance.
 ///
-/// When `occlude` is present, static surfaces that stop shots and movers at
-/// their pose remove candidates hidden from the blast center. Entities never
+/// When `occlude` is present, surfaces that stop shots, static or on a mover
+/// at its pose, remove candidates hidden from the blast center. Entities never
 /// occlude.
 pub(crate) fn entities_in_sphere(
     registry: &EntityRegistry,

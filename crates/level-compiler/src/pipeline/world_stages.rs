@@ -26,6 +26,7 @@ use crate::light_namespaces::AlphaLightsNs;
 use crate::map_data::MapStreamingHintRegion;
 use crate::partition::{BspTree, OccluderTier};
 use crate::reporter::{Reporter, Timings, UnitKind};
+use crate::surface_classes::SurfaceClasses;
 use crate::{
     bvh_build, cache, cell_draw_index_bake, cell_residency_bake, cell_visibility_bake, geometry,
     kinematic_geometry, map_data, navmesh_bake, pack, trigger_volumes, visibility,
@@ -115,11 +116,13 @@ pub(super) struct GeometryStage {
 
 /// The Geometry stage: world faces over the runtime cells, the kinematic
 /// geometry and the trigger volumes. `see_through_brushes` indexes the map's
-/// whole brush list, and its brushes' faces come back flagged.
+/// whole brush list, and its brushes' faces come back flagged; a mover's own
+/// brushes are classed by `surface_classes`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run_geometry(
     faces: &[map_data::Face],
     see_through_brushes: &[bool],
+    surface_classes: &SurfaceClasses,
     runtime: &RuntimeCells,
     map_data: &map_data::MapData,
     alpha_lights_ns: &AlphaLightsNs<'_>,
@@ -143,6 +146,7 @@ pub(super) fn run_geometry(
     );
     let kinematic_geometry_section = kinematic_geometry::encode_kinematic_geometry_section(
         &map_data.kinematic_movers,
+        surface_classes,
         &map_data.kinematic_waypoints,
         &carried_lights_by_mover,
         &runtime.portals,

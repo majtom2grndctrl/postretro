@@ -94,13 +94,13 @@ impl CombatQuery<'_> {
             && (!self.collision_world.shots_and_sight_differ() || self.slot_shot_line_is_clear(eye))
     }
 
-    /// Slot sight from `eye` to the target, past the static surfaces that pass
-    /// sight and against movers at this tick's pose. Placement stays static.
+    /// Slot sight from `eye` to the target, past the surfaces that pass it,
+    /// static or on a mover at this tick's pose. Placement stays static.
     pub(crate) fn slot_sees_target(&self, eye: Vec3) -> bool {
         line_of_sight_combined(eye, self.target_aim, &self.sight_world(), StopRule::Sight)
     }
 
-    /// The same line for shots, past the static surfaces that pass them.
+    /// The same line for shots, past the surfaces that pass them.
     pub(crate) fn slot_shot_line_is_clear(&self, eye: Vec3) -> bool {
         line_of_sight_combined(eye, self.target_aim, &self.sight_world(), StopRule::Shots)
     }

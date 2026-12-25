@@ -25,10 +25,9 @@ use postretro_level_format::delta_sh_volumes::{AFFINITY_FACTOR, DeltaShVolumesSe
 use postretro_level_format::direct_sh_delta_volumes::DirectShDeltaVolumesSection;
 use postretro_level_format::direct_sh_volume::DirectShVolumeSection;
 use postretro_level_format::entity_shadow_lights::EntityShadowLightsSection;
-use postretro_level_format::geometry::{FaceMeta as PrlFaceMeta, Vertex as PrlVertex};
+use postretro_level_format::geometry::Vertex as PrlVertex;
 use postretro_level_format::kinematic_geometry::{
-    KINEMATIC_GEOMETRY_VERSION, KINEMATIC_GEOMETRY_VERSION_V4, KINEMATIC_GEOMETRY_VERSION_V5,
-    KINEMATIC_GEOMETRY_VERSION_V6, KINEMATIC_WAYPOINT_MIN_SEGMENT_LENGTH, KinematicGeometrySection,
+    KINEMATIC_WAYPOINT_MIN_SEGMENT_LENGTH, KinematicFaceMeta, KinematicGeometrySection,
     KinematicMoverRecord, KinematicWaypointRecord, MemberLight,
 };
 use postretro_level_format::lightmap::IRRADIANCE_FORMAT_RGBA16F;
@@ -907,7 +906,6 @@ fn sample_kinematic_vertex(position: [f32; 3]) -> PrlVertex {
 
 pub(super) fn sample_kinematic_section() -> KinematicGeometrySection {
     KinematicGeometrySection {
-        version: KINEMATIC_GEOMETRY_VERSION,
         movers: vec![KinematicMoverRecord {
             mover_id: 7,
             name: "lift".to_string(),
@@ -924,9 +922,10 @@ pub(super) fn sample_kinematic_section() -> KinematicGeometrySection {
                 sample_kinematic_vertex([0.0, 1.0, 0.0]),
             ],
             indices: vec![0, 1, 2],
-            face_meta: vec![PrlFaceMeta {
+            face_meta: vec![KinematicFaceMeta {
                 leaf_index: 0,
                 texture_index: 0,
+                source_brush: 0,
             }],
             spin_axis: [0.0; 3],
             spin_speed_deg_s: 0.0,
@@ -987,63 +986,31 @@ fn kinematic_geometry_rejects_duplicate_mover_ids() {
 }
 
 #[test]
-fn kinematic_geometry_v4_loads_with_no_sealed_portals() {
+fn kinematic_geometry_keeps_its_face_brushes_sealed_portals_and_sounds() {
     let mut section = sample_kinematic_section();
-    section.version = KINEMATIC_GEOMETRY_VERSION_V4;
+    let mover = &mut section.movers[0];
+    mover.vertices.extend(mover.vertices.clone());
+    mover.indices = (0..6).collect();
+    let face = |texture_index, source_brush| KinematicFaceMeta {
+        leaf_index: 0,
+        texture_index,
+        source_brush,
+    };
+    mover.face_meta = vec![face(2, 0), face(1, 1)];
+    mover.sealed_portal_ids = vec![1];
+    mover.open_sound = Some("sfx/door_open".to_string());
+    mover.blocked_sound = Some("sfx/door_blocked".to_string());
 
     let geometry = convert_kinematic_geometry_section(
-        KinematicGeometrySection::from_bytes(&section.to_bytes())
-            .expect("v4 section bytes must remain readable"),
+        KinematicGeometrySection::from_bytes(&section.to_bytes()).expect("the section decodes"),
     )
-    .expect("v4 section must remain runtime-loadable");
-
-    assert!(geometry.movers[0].sealed_portal_ids.is_empty());
-    assert!(geometry.movers[0].carried_lights.is_empty());
-}
-
-#[test]
-fn kinematic_geometry_v5_loads_sealed_portals_with_no_member_lights() {
-    let mut section = sample_kinematic_section();
-    section.version = KINEMATIC_GEOMETRY_VERSION_V5;
-    section.movers[0].sealed_portal_ids = vec![1];
-
-    let geometry = convert_kinematic_geometry_section(
-        KinematicGeometrySection::from_bytes(&section.to_bytes())
-            .expect("v5 section bytes must remain readable"),
-    )
-    .expect("v5 section must remain runtime-loadable");
-
-    assert_eq!(geometry.movers[0].sealed_portal_ids, vec![1]);
-    assert!(geometry.movers[0].carried_lights.is_empty());
-}
-
-#[test]
-fn kinematic_geometry_v7_loads_mover_sounds_and_v6_loads_none() {
-    let mut section = sample_kinematic_section();
-    section.movers[0].open_sound = Some("sfx/door_open".to_string());
-    section.movers[0].blocked_sound = Some("sfx/door_blocked".to_string());
-
-    let v7 = convert_kinematic_geometry_section(
-        KinematicGeometrySection::from_bytes(&section.to_bytes())
-            .expect("v7 section bytes must be readable"),
-    )
-    .expect("v7 section must be runtime-loadable");
-    let mover = &v7.movers[0];
+    .expect("the section loads");
+    let mover = &geometry.movers[0];
+    assert_eq!(mover.face_meta, [face(2, 0), face(1, 1)]);
+    assert_eq!(mover.sealed_portal_ids, [1]);
     assert_eq!(mover.open_sound.as_deref(), Some("sfx/door_open"));
     assert_eq!(mover.close_sound, None);
     assert_eq!(mover.blocked_sound.as_deref(), Some("sfx/door_blocked"));
-    assert_eq!(mover.crush_sound, None);
-
-    section.version = KINEMATIC_GEOMETRY_VERSION_V6;
-    let v6 = convert_kinematic_geometry_section(
-        KinematicGeometrySection::from_bytes(&section.to_bytes())
-            .expect("v6 section bytes must remain readable"),
-    )
-    .expect("v6 section must remain runtime-loadable");
-    let mover = &v6.movers[0];
-    assert_eq!(mover.open_sound, None);
-    assert_eq!(mover.close_sound, None);
-    assert_eq!(mover.blocked_sound, None);
     assert_eq!(mover.crush_sound, None);
 }
 

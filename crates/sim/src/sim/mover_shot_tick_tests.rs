@@ -15,7 +15,10 @@ use super::weapon_stage::run_remote_weapon_commands;
 use crate::collision::CollisionWorld;
 use crate::collision::MovingBody;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider};
-use crate::collision::test_movers::{DoorPoses, door_slab, door_slab_triangles};
+use crate::collision::test_movers::{
+    DoorPoses, door_slab, door_slab_triangles, surfaced_door_slab,
+};
+use crate::collision::test_surfaces::TextureSurface;
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::weapon::tests::{assert_vec3_approx, projectile_weapon_component, wall_world};
 
@@ -124,6 +127,22 @@ impl Rig {
     /// The door across the -Z flight, near face at `z + 0.05`.
     pub(super) fn close_door_at(&mut self, z: f32) {
         self.poses = door_across_z(z);
+    }
+
+    /// Dress the door in `surface`.
+    pub(super) fn dress_door(&mut self, surface: TextureSurface) {
+        self.movers = vec![surfaced_door_slab(DOOR, 0.05, 3.0, 2.0, surface)];
+    }
+
+    pub(super) fn raise_door(&mut self, by: f32) {
+        let door = self.poses.0.get_mut(&DOOR).expect("the door is placed");
+        door.position.y += by;
+    }
+
+    /// The door on its side at x = 1, along the -Z flight line and off it.
+    pub(super) fn stand_door_beside_the_flight(&mut self) {
+        let foot = Vec3::new(1.0, -1.0, -5.0);
+        self.poses = DoorPoses::default().place(DOOR, foot, Quat::IDENTITY);
     }
 
     fn open_door(&mut self) {
@@ -512,7 +531,7 @@ fn mover_between_blast_and_target_blocks_splash() {
     // A wall at z = -6; the door stands on its side at x = 1, between the blast
     // and one target. Both targets sit inside the blast radius.
     let mut rig = Rig::new(crate::weapon::tests::wall_world_at(-6.0));
-    rig.poses = DoorPoses::default().place(DOOR, Vec3::new(1.0, -1.0, -5.0), Quat::IDENTITY);
+    rig.stand_door_beside_the_flight();
     let shielded = rig.target(Vec3::new(2.0, 0.0, -5.5));
     let open = rig.target(Vec3::new(-1.5, 0.0, -5.5));
     rig.rocket(Vec3::ZERO, Vec3::NEG_Z, 0.1, Some(3.0));

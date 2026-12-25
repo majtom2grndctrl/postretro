@@ -1,5 +1,6 @@
 //! Maps with no see-through texture compile byte-identical to the compiler
-//! before see-through surfaces, but for the new, all-zero SurfaceClass table.
+//! before see-through surfaces, but for the new, all-zero SurfaceClass table
+//! and the brush each mover face names.
 //!
 //! Opt-in: set `POSTRETRO_SEE_THROUGH_BASELINE_DIR` to a directory holding
 //! `<map>.prl` for each map below, each compiled by the `prl-build` before
@@ -21,6 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
+use postretro_level_format::kinematic_geometry::KinematicGeometrySection;
 use postretro_level_format::surface_class::{
     SURFACE_CLASS_VERSION, SurfaceClass, SurfaceClassSection,
 };
@@ -37,6 +39,7 @@ const BASELINE_ENV: &str = "POSTRETRO_SEE_THROUGH_BASELINE_DIR";
 const FLAGS: [&str; 2] = ["--no-tui", "--no-cache"];
 
 const SURFACE_CLASS: u32 = SectionId::SurfaceClass as u32;
+const KINEMATIC_GEOMETRY: u32 = SectionId::KinematicGeometry as u32;
 
 /// Each section's table version and payload, by id, and the header version.
 type Sections = (u16, BTreeMap<u32, (u16, Vec<u8>)>);
@@ -94,8 +97,22 @@ fn compile(map: &str, out_dir: &Path) -> PathBuf {
     output
 }
 
-/// Every difference between the two bakes outside the SurfaceClass table, one
-/// line each.
+/// Whether `after` holds the mover bytes of `before` in order, adding only one
+/// `u32` per face. The version each payload opens with is left out.
+fn only_source_brushes_added(before: &[u8], after: &[u8]) -> bool {
+    let faces: usize = KinematicGeometrySection::from_bytes(after)
+        .expect("mover geometry decodes")
+        .movers
+        .iter()
+        .map(|mover| mover.face_meta.len())
+        .sum();
+    let mut left = after[2..].iter();
+    after.len() == before.len() + 4 * faces
+        && before[2..].iter().all(|byte| left.any(|b| b == byte))
+}
+
+/// Every difference between the two bakes outside the SurfaceClass table and
+/// the movers' source brushes, one line each.
 fn differences(
     (header_before, before): &Sections,
     (header_after, after): &Sections,
@@ -110,6 +127,8 @@ fn differences(
         match (before.get(&id), after.get(&id)) {
             (Some(_), None) => found.push(format!("{name}: dropped")),
             (None, Some(_)) => found.push(format!("{name}: added")),
+            (Some((_, p0)), Some((_, p1)))
+                if id == KINEMATIC_GEOMETRY && only_source_brushes_added(p0, p1) => {}
             (Some((v0, p0)), Some((v1, p1))) => {
                 if v0 != v1 {
                     found.push(format!("{name}: table version {v0} -> {v1}"));

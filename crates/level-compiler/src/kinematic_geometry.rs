@@ -4,8 +4,7 @@
 use std::collections::HashMap;
 
 use postretro_level_format::kinematic_geometry::{
-    KINEMATIC_GEOMETRY_VERSION, KinematicGeometrySection, KinematicMoverRecord,
-    KinematicWaypointRecord, MemberLight,
+    KinematicGeometrySection, KinematicMoverRecord, KinematicWaypointRecord, MemberLight,
 };
 use postretro_level_format::texture_names::TextureNamesSection;
 
@@ -15,6 +14,7 @@ use crate::light_namespaces::AlphaLightsNs;
 use crate::map_data::{BrushVolume, CarriedLightLink, MapKinematicMover, MapKinematicWaypoint};
 use crate::partition::Aabb;
 use crate::portals::{PORTAL_EPSILON, Portal};
+use crate::surface_classes::SurfaceClasses;
 
 /// Ignore only numerical clipping dust. Any real uncovered portal area must
 /// survive the carve so the camera flood stays conservative toward drawing.
@@ -32,8 +32,9 @@ const MIN_BRUSH_AABB_EXTENT: f64 = 1.0e-12;
 /// two of a door's brushes, reads as sealed.
 const ON_FACE_EPSILON_M: f64 = 1.0e-5;
 
-pub fn encode_kinematic_geometry_section(
+pub(crate) fn encode_kinematic_geometry_section(
     movers: &[MapKinematicMover],
+    surface_classes: &SurfaceClasses,
     waypoints: &[MapKinematicWaypoint],
     carried_lights_by_mover: &[Vec<MemberLight>],
     generated_portals: &[Portal],
@@ -47,13 +48,10 @@ pub fn encode_kinematic_geometry_section(
         .iter()
         .enumerate()
         .map(|(mover_index, mover)| {
-            let sides: Vec<_> = mover
-                .brush_volumes
-                .iter()
-                .flat_map(|brush| brush.sides.iter().cloned())
-                .collect();
-            let geometry = extract_kinematic_mover_geometry(&sides, texture_names, mover.origin);
-            let sealed_portal_ids = sealed_portal_ids_for_mover(mover, generated_portals);
+            let geometry =
+                extract_kinematic_mover_geometry(&mover.brush_volumes, texture_names, mover.origin);
+            let sealed_portal_ids =
+                sealed_portal_ids_for_mover(mover, surface_classes, generated_portals);
             for &portal_id in &sealed_portal_ids {
                 log::info!(
                     "[Compiler] kinematic mover {} seals generated portal {}",
@@ -119,7 +117,6 @@ pub fn encode_kinematic_geometry_section(
         .collect();
 
     Some(KinematicGeometrySection {
-        version: KINEMATIC_GEOMETRY_VERSION,
         movers: mover_records,
         waypoints: waypoint_records,
     })
@@ -162,10 +159,22 @@ pub fn member_lights_by_mover(
 }
 
 /// Return generated portal ids covered by the union of a mover's closed-pose
-/// convex brush volumes. Portal enumeration supplies the IDs directly, so the
-/// emitted list is deterministic, ascending, and duplicate-free.
-fn sealed_portal_ids_for_mover(mover: &MapKinematicMover, portals: &[Portal]) -> Vec<u32> {
-    let Some(mover_brush_bounds) = mover_brush_bounds(&mover.brush_volumes) else {
+/// convex brush volumes. A brush with a see-through side seals nothing, so a
+/// portal counts only where the mover's opaque brushes alone cover it. Portal
+/// enumeration supplies the IDs directly, so the emitted list is deterministic,
+/// ascending, and duplicate-free.
+fn sealed_portal_ids_for_mover(
+    mover: &MapKinematicMover,
+    surface_classes: &SurfaceClasses,
+    portals: &[Portal],
+) -> Vec<u32> {
+    let brushes: Vec<&BrushVolume> = mover
+        .brush_volumes
+        .iter()
+        .zip(surface_classes.see_through_brushes(&mover.brush_volumes))
+        .filter_map(|(brush, see_through)| (!see_through).then_some(brush))
+        .collect();
+    let Some(mover_brush_bounds) = mover_brush_bounds(&brushes) else {
         return Vec::new();
     };
 
@@ -177,14 +186,14 @@ fn sealed_portal_ids_for_mover(mover: &MapKinematicMover, portals: &[Portal]) ->
             mover_brush_bounds
                 .intersects(&portal_bounds)
                 .then_some(())?;
-            portal_fully_covered_by_brush_union(portal, &mover.brush_volumes)
+            portal_fully_covered_by_brush_union(portal, &brushes)
                 .then(|| u32::try_from(portal_id).ok())
                 .flatten()
         })
         .collect()
 }
 
-fn mover_brush_bounds(brushes: &[BrushVolume]) -> Option<Aabb> {
+fn mover_brush_bounds(brushes: &[&BrushVolume]) -> Option<Aabb> {
     if brushes.is_empty() || brushes.iter().any(|brush| !brush_is_valid(brush)) {
         return None;
     }
@@ -282,14 +291,14 @@ fn newell_normal(vertices: &[glam::DVec3]) -> glam::DVec3 {
 /// from swallowing a physically open, sub-epsilon seam. In both, a brush
 /// plane no corner of a fragment lies more than `ON_FACE_EPSILON_M` outside
 /// cuts nothing off it: what lies past it is parse noise, not a seam.
-fn portal_fully_covered_by_brush_union(portal: &Portal, brushes: &[BrushVolume]) -> bool {
+fn portal_fully_covered_by_brush_union(portal: &Portal, brushes: &[&BrushVolume]) -> bool {
     portal_is_covered_with_clip_epsilon(portal, brushes, PORTAL_EPSILON)
         && portal_is_covered_with_clip_epsilon(portal, brushes, 0.0)
 }
 
 fn portal_is_covered_with_clip_epsilon(
     portal: &Portal,
-    brushes: &[BrushVolume],
+    brushes: &[&BrushVolume],
     clip_epsilon: f64,
 ) -> bool {
     let mut uncovered = vec![portal.polygon.clone()];
@@ -377,11 +386,12 @@ fn polygon_area(vertices: &[glam::DVec3]) -> f64 {
 #[cfg(test)]
 mod tests {
     use glam::DVec3;
+    use postretro_level_format::surface_class::SurfaceClass;
 
     use super::*;
     use crate::map_data::{
-        BrushPlane, CarriedLightLink, FalloffModel, KinematicMoveMode, LightType, MapLight,
-        ShadowType,
+        BrushPlane, BrushSide, CarriedLightLink, FalloffModel, KinematicMoveMode, LightType,
+        MapLight, ShadowType, TextureProjection,
     };
     use crate::partition::Aabb;
 
@@ -497,6 +507,11 @@ mod tests {
         }
     }
 
+    /// The portals an all-opaque `mover` seals.
+    fn sealed_portal_ids(mover: &MapKinematicMover, portals: &[Portal]) -> Vec<u32> {
+        sealed_portal_ids_for_mover(mover, &SurfaceClasses::default(), portals)
+    }
+
     #[test]
     fn single_brush_closed_door_marks_only_fully_covered_portals() {
         let door = mover(vec![box_brush(
@@ -505,7 +520,7 @@ mod tests {
         )]);
         let portals = vec![portal_at_x(0.0), portal_at_x(2.0)];
 
-        assert_eq!(sealed_portal_ids_for_mover(&door, &portals), vec![0]);
+        assert_eq!(sealed_portal_ids(&door, &portals), vec![0]);
     }
 
     #[test]
@@ -515,10 +530,7 @@ mod tests {
             box_brush(DVec3::new(-0.1, 0.0, -2.0), DVec3::new(0.1, 2.0, 2.0)),
         ]);
 
-        assert_eq!(
-            sealed_portal_ids_for_mover(&door, &[portal_at_x(0.0)]),
-            vec![0]
-        );
+        assert_eq!(sealed_portal_ids(&door, &[portal_at_x(0.0)]), vec![0]);
     }
 
     #[test]
@@ -528,7 +540,7 @@ mod tests {
             box_brush(DVec3::new(-0.1, 0.1, -2.0), DVec3::new(0.1, 2.0, 2.0)),
         ]);
 
-        assert!(sealed_portal_ids_for_mover(&door, &[portal_at_x(0.0)]).is_empty());
+        assert!(sealed_portal_ids(&door, &[portal_at_x(0.0)]).is_empty());
     }
 
     /// The across and along axes of a door turned 45° about the vertical.
@@ -603,14 +615,14 @@ mod tests {
         let inside_edge = OBLIQUE_MIDDLE + 0.5;
         for dust in [3e-13, -3e-13, 7e-10, -7e-10, 2e-6, -2e-6, 0.0] {
             assert_eq!(
-                sealed_portal_ids_for_mover(&door, &[oblique_portal(dust, inside_edge)]),
+                sealed_portal_ids(&door, &[oblique_portal(dust, inside_edge)]),
                 vec![0],
                 "a portal {dust:e} m off the door's face is sealed"
             );
         }
         for dust in [1.2 * ON_FACE_EPSILON_M, 1e-3] {
             assert!(
-                sealed_portal_ids_for_mover(&door, &[oblique_portal(dust, inside_edge)]).is_empty(),
+                sealed_portal_ids(&door, &[oblique_portal(dust, inside_edge)]).is_empty(),
                 "a portal {dust:e} m in front of the door's face is not"
             );
         }
@@ -624,12 +636,12 @@ mod tests {
         let door = oblique_door();
         let edge = OBLIQUE_MIDDLE + 1.0;
         assert_eq!(
-            sealed_portal_ids_for_mover(&door, &[oblique_portal(0.0, edge + 2e-6)]),
+            sealed_portal_ids(&door, &[oblique_portal(0.0, edge + 2e-6)]),
             vec![0],
             "a portal 2 µm past the door's edge is sealed"
         );
         assert!(
-            sealed_portal_ids_for_mover(
+            sealed_portal_ids(
                 &door,
                 &[oblique_portal(0.0, edge + 1.2 * ON_FACE_EPSILON_M)]
             )
@@ -649,14 +661,14 @@ mod tests {
             ])
         };
         assert!(
-            sealed_portal_ids_for_mover(
+            sealed_portal_ids(
                 &door_with_seam(1.2 * ON_FACE_EPSILON_M),
                 &[portal_at_x(0.0)]
             )
             .is_empty()
         );
         assert_eq!(
-            sealed_portal_ids_for_mover(
+            sealed_portal_ids(
                 &door_with_seam(0.5 * ON_FACE_EPSILON_M),
                 &[portal_at_x(0.0)]
             ),
@@ -671,7 +683,7 @@ mod tests {
             DVec3::new(0.1, 0.0, 2.0),
         )]);
 
-        assert!(sealed_portal_ids_for_mover(&door, &[portal_at_x(0.0)]).is_empty());
+        assert!(sealed_portal_ids(&door, &[portal_at_x(0.0)]).is_empty());
     }
 
     #[test]
@@ -686,7 +698,7 @@ mod tests {
             portal_at_x_with_y_range(0.0, 1.0, 3.0),
         ];
 
-        assert_eq!(sealed_portal_ids_for_mover(&door, &portals), vec![0, 2]);
+        assert_eq!(sealed_portal_ids(&door, &portals), vec![0, 2]);
     }
 
     #[test]
@@ -695,7 +707,7 @@ mod tests {
         let mut flat_brush = box_brush(DVec3::new(-0.1, -2.0, -2.0), DVec3::new(0.1, 2.0, 2.0));
         flat_brush.aabb.max.z = flat_brush.aabb.min.z;
 
-        assert!(sealed_portal_ids_for_mover(&mover(vec![flat_brush]), &[valid_portal]).is_empty());
+        assert!(sealed_portal_ids(&mover(vec![flat_brush]), &[valid_portal]).is_empty());
 
         let invalid_portal = Portal {
             polygon: vec![
@@ -711,11 +723,114 @@ mod tests {
             DVec3::new(0.1, 2.0, 2.0),
         )]);
 
-        assert!(sealed_portal_ids_for_mover(&valid_door, &[invalid_portal]).is_empty());
+        assert!(sealed_portal_ids(&valid_door, &[invalid_portal]).is_empty());
+    }
+
+    /// `brush` with a quad on each of its planes: `texture` on the first, and
+    /// an opaque one on the rest.
+    fn wearing(mut brush: BrushVolume, texture: &str) -> BrushVolume {
+        let (min, max) = (brush.aabb.min, brush.aabb.max);
+        let (centre, half) = ((min + max) * 0.5, (max - min) * 0.5);
+        let side = |(index, plane): (usize, &BrushPlane)| {
+            let normal = plane.normal;
+            let [x, y, z] = normal.abs().to_array();
+            let (u, v) = (DVec3::new(y, z, x), DVec3::new(z, x, y));
+            let corner = |a: f64, b: f64| centre + (normal + u * a + v * b) * half;
+            BrushSide {
+                vertices: vec![
+                    corner(-1.0, -1.0),
+                    corner(1.0, -1.0),
+                    corner(1.0, 1.0),
+                    corner(-1.0, 1.0),
+                ],
+                normal,
+                distance: plane.distance,
+                texture: if index == 0 { texture } else { "steel" }.to_string(),
+                tex_projection: TextureProjection::default(),
+            }
+        };
+        brush.sides = brush.planes.iter().enumerate().map(side).collect();
+        brush
     }
 
     #[test]
-    fn v5_encoding_is_deterministic_and_portal_ids_are_ascending_unique() {
+    fn a_see_through_side_keeps_its_brush_from_sealing_a_portal() {
+        let classes = SurfaceClasses::for_test(&[
+            ("fence", SurfaceClass::Cutout),
+            ("glass", SurfaceClass::Translucent),
+        ]);
+        let door = |texture: &str| {
+            let leaf = box_brush(DVec3::new(-0.1, -2.0, -2.0), DVec3::new(0.1, 2.0, 2.0));
+            mover(vec![wearing(leaf, texture)])
+        };
+        for (texture, sealed) in [("steel", vec![0]), ("fence", vec![]), ("glass", vec![])] {
+            assert_eq!(
+                sealed_portal_ids_for_mover(&door(texture), &classes, &[portal_at_x(0.0)]),
+                sealed,
+                "{texture}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_door_with_a_glass_pane_seals_only_what_its_opaque_brushes_cover() {
+        let classes = SurfaceClasses::for_test(&[("glass", SurfaceClass::Translucent)]);
+        let door = |pane: &str| {
+            mover(vec![
+                box_brush(DVec3::new(-0.1, -2.0, -2.0), DVec3::new(0.1, 0.0, 2.0)),
+                wearing(
+                    box_brush(DVec3::new(-0.1, 0.0, -2.0), DVec3::new(0.1, 2.0, 2.0)),
+                    pane,
+                ),
+            ])
+        };
+        let below = portal_at_x_with_y_range(0.0, -2.0, 0.0);
+        let behind_the_pane = portal_at_x_with_y_range(0.0, 0.0, 2.0);
+        let across_both = portal_at_x_with_y_range(0.0, -1.0, 1.0);
+        let portals = [behind_the_pane, below, across_both];
+        let sealed = |pane| sealed_portal_ids_for_mover(&door(pane), &classes, &portals);
+        assert_eq!(sealed("glass"), [1]);
+        assert_eq!(sealed("steel"), [0, 1, 2]);
+    }
+
+    /// The section numbers the brushes that hold a face, and a brush that
+    /// holds none takes no number.
+    #[test]
+    fn each_face_names_the_brush_it_bounds() {
+        let slab = |y: f64, texture| {
+            let (min, max) = (DVec3::new(-0.1, y, -2.0), DVec3::new(0.1, y + 1.0, 2.0));
+            wearing(box_brush(min, max), texture)
+        };
+        let mut faceless = slab(1.0, "steel");
+        for side in &mut faceless.sides {
+            side.vertices.clear();
+        }
+        let mut textures = TextureNamesSection { names: Vec::new() };
+        let section = encode_kinematic_geometry_section(
+            &[mover(vec![
+                slab(0.0, "steel"),
+                faceless,
+                slab(2.0, "glass"),
+            ])],
+            &SurfaceClasses::default(),
+            &[],
+            &[],
+            &[],
+            &mut textures,
+        )
+        .expect("mover must produce a kinematic section");
+        let faces = &section.movers[0].face_meta;
+        let brushes: Vec<u32> = faces.iter().map(|face| face.source_brush).collect();
+        assert_eq!(brushes, [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1]);
+        let glass = textures.names.iter().position(|name| name == "glass");
+        assert_eq!(Some(faces[6].texture_index as usize), glass);
+
+        let decoded = KinematicGeometrySection::from_bytes(&section.to_bytes()).unwrap();
+        assert_eq!(decoded, section);
+    }
+
+    #[test]
+    fn encoding_is_deterministic_and_portal_ids_are_ascending_unique() {
         let door = mover(vec![box_brush(
             DVec3::new(-0.1, -4.0, -2.0),
             DVec3::new(0.1, 4.0, 2.0),
@@ -728,6 +843,7 @@ mod tests {
         let mut first_textures = TextureNamesSection { names: Vec::new() };
         let first = encode_kinematic_geometry_section(
             std::slice::from_ref(&door),
+            &SurfaceClasses::default(),
             &[],
             &[],
             &portals,
@@ -735,9 +851,15 @@ mod tests {
         )
         .expect("mover must produce a kinematic section");
         let mut second_textures = TextureNamesSection { names: Vec::new() };
-        let second =
-            encode_kinematic_geometry_section(&[door], &[], &[], &portals, &mut second_textures)
-                .expect("mover must produce a kinematic section");
+        let second = encode_kinematic_geometry_section(
+            &[door],
+            &SurfaceClasses::default(),
+            &[],
+            &[],
+            &portals,
+            &mut second_textures,
+        )
+        .expect("mover must produce a kinematic section");
 
         let sealed_ids = &first.movers[0].sealed_portal_ids;
         assert_eq!(sealed_ids, &[0, 2]);

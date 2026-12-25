@@ -277,6 +277,7 @@ fn run_after_parsing(
     } = world_stages::run_geometry(
         &result.faces,
         &see_through_brushes,
+        &surface_classes,
         &runtime,
         &map_data,
         &alpha_lights_ns,

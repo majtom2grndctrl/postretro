@@ -10,11 +10,14 @@ use parry3d::query::{Ray, RayCast, RayIntersection, ShapeCastHit, ShapeCastOptio
 use parry3d::shape::{Capsule as ParryCapsule, TriMesh};
 
 use super::skin_cast::cast_shapes_skin;
+use super::surfaces::TrianglePasses;
 use super::{
     BodyWalls, COS_WALKABLE, CollisionCapsule, CollisionMeshError, CollisionWorld, MovingBody,
     SKIN_DISTANCE, StopRule, cast_ray_parry, inclusive_query_limit, within_limit,
 };
 use postretro_entities::Transform;
+use postretro_level_format::kinematic_geometry::KinematicFaceMeta;
+use postretro_level_format::surface_class::TextureSurface;
 
 const HIT_TOI_TIE_EPSILON: f32 = 1.0e-5;
 const MAX_ROTATION_SWEEP_STEP_RAD: f32 = 5.0_f32.to_radians();
@@ -179,6 +182,9 @@ pub struct MoverCollider {
     /// origin can sit far from the geometry, so `local_radius` is too loose here.
     bound_center: Vec3,
     bound_radius: f32,
+    /// What shots and sight pass. Movement reads none of it: every triangle
+    /// stops a body.
+    pub(super) passes: TrianglePasses,
 }
 
 impl MoverCollider {
@@ -214,7 +220,28 @@ impl MoverCollider {
             local_radius,
             bound_center,
             bound_radius,
+            passes: TrianglePasses::default(),
         })
+    }
+
+    /// Give each triangle the shot and sight rules of the texture its face
+    /// wears; `surface_of` looks one up by index. `faces` are the mover's, in
+    /// the order of its triangle fans. Without this every triangle stops every
+    /// query.
+    pub fn with_face_surfaces(
+        self,
+        faces: &[KinematicFaceMeta],
+        surface_of: impl Fn(u32) -> TextureSurface,
+    ) -> Self {
+        let indices = self.local_mesh.indices().as_flattened();
+        let passes =
+            TrianglePasses::of_mover(indices, faces, |face| surface_of(face.texture_index));
+        Self { passes, ..self }
+    }
+
+    /// Whether every side of the brush `triangle` bounds stops shots.
+    pub fn brush_stops_shots(&self, triangle: u32) -> bool {
+        self.passes.brush_stops_shots(triangle)
     }
 
     /// Farthest collider point from the mover origin: no rotation about the
@@ -303,8 +330,7 @@ fn cast_capsule_movers_targeted<const BROAD_PHASE: bool>(
 }
 
 /// Cast a ray against static geometry and every mover at its pose; the nearest
-/// contact wins. `rule` names the static surfaces that stop it; a mover always
-/// does.
+/// contact wins. `rule` names the surfaces that stop it, on either.
 pub fn cast_ray_combined(
     static_world: &CollisionWorld,
     movers: &[MoverCollider],
@@ -330,12 +356,12 @@ fn cast_ray_combined_with<const BROAD_PHASE: bool>(
         .map(|hit| static_ray_hit(hit, CollisionSource::Static));
     choose_nearest(
         &mut nearest,
-        cast_ray_movers_with::<BROAD_PHASE>(movers, poses, origin, dir, max_toi),
+        cast_ray_movers_with::<BROAD_PHASE>(movers, poses, origin, dir, max_toi, rule),
     );
     nearest
 }
 
-/// [`cast_ray_combined`] against movers alone.
+/// A body's ray against movers alone: every face stops it, see-through or not.
 pub(super) fn cast_ray_against_movers(
     movers: &[MoverCollider],
     poses: &(impl MoverPoseSource + ?Sized),
@@ -343,7 +369,7 @@ pub(super) fn cast_ray_against_movers(
     dir: Vec3,
     max_toi: f32,
 ) -> Option<CombinedCastHit> {
-    cast_ray_movers_with::<true>(movers, poses, origin, dir, max_toi)
+    cast_ray_movers_with::<true>(movers, poses, origin, dir, max_toi, StopRule::EveryClass)
 }
 
 fn cast_ray_movers_with<const BROAD_PHASE: bool>(
@@ -352,6 +378,7 @@ fn cast_ray_movers_with<const BROAD_PHASE: bool>(
     origin: Vec3,
     dir: Vec3,
     max_toi: f32,
+    rule: StopRule,
 ) -> Option<CombinedCastHit> {
     let mut nearest = None;
     let ray = Ray::new(origin, dir);
@@ -367,9 +394,13 @@ fn cast_ray_movers_with<const BROAD_PHASE: bool>(
         {
             continue;
         }
-        let hit = mover
-            .local_mesh
-            .cast_ray_and_get_normal(&mover_pose, &ray, inclusive_query_limit(max_toi), true)
+        let mesh = &mover.local_mesh;
+        let limit = inclusive_query_limit(max_toi);
+        let hit = match mover.passes.stopping_mesh(mesh, rule) {
+            Some(stopping) => stopping.cast_ray(&mover_pose, &ray, limit),
+            None => mesh.cast_ray_and_get_normal(&mover_pose, &ray, limit, true),
+        };
+        let hit = hit
             .filter(|hit| within_limit(hit.time_of_impact, max_toi))
             .map(|hit| mover_ray_hit(hit, mover.mover_id, pose));
         choose_nearest(&mut nearest, hit);
@@ -1000,6 +1031,10 @@ fn swept_push_normal(normal: Vec3, delta: Vec3) -> Vec3 {
 #[cfg(test)]
 #[path = "moving_broad_phase_tests.rs"]
 mod broad_phase_tests;
+
+#[cfg(test)]
+#[path = "mover_surface_tests.rs"]
+mod surface_tests;
 
 #[cfg(test)]
 mod tests {

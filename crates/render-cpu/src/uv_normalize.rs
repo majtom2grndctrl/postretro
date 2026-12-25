@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §3 · context/lib/boot_sequence.md §3
 
 use crate::texture_prep::{PLACEHOLDER_DIFFUSE_SIZE, PreparedTexture, PreparedWorldTextures};
+use postretro_level_format::kinematic_geometry::face_index_ranges;
 
 /// Each bound world material slot's diffuse `(width, height)` as the GPU
 /// pass will upload it, parallel to `prepared.entries`: a bundle whose plan
@@ -87,19 +88,10 @@ fn normalize_kinematic_mover_uvs(
 ) {
     for mover in movers {
         let mut normalized = vec![false; mover.vertices.len()];
-        let mut offset = 0usize;
-        for face in &mover.face_meta {
-            if offset + 2 >= mover.indices.len() {
-                break;
-            }
-            let face_base = mover.indices[offset];
-            let start = offset;
-            while offset + 2 < mover.indices.len() && mover.indices[offset] == face_base {
-                offset += 3;
-            }
+        for (face, range) in face_index_ranges(&mover.indices, &mover.face_meta) {
             normalize_kinematic_face_uvs(
                 &mut mover.vertices,
-                &mover.indices[start..offset],
+                &mover.indices[range],
                 face.texture_index,
                 texture_dimensions,
                 &mut normalized,
@@ -136,7 +128,8 @@ fn normalize_kinematic_face_uvs(
 mod tests {
     use super::*;
     use glam::Vec3;
-    use postretro_level_format::geometry::{FaceMeta, Vertex};
+    use postretro_level_format::geometry::Vertex;
+    use postretro_level_format::kinematic_geometry::KinematicFaceMeta;
     use postretro_render_data::geometry::{BvhLeaf, WorldVertex};
 
     fn world_vertex(base_uv: [f32; 2]) -> WorldVertex {
@@ -166,7 +159,7 @@ mod tests {
     fn loaded_mover(
         vertices: Vec<Vertex>,
         indices: Vec<u32>,
-        face_meta: Vec<FaceMeta>,
+        face_meta: Vec<KinematicFaceMeta>,
     ) -> postretro_level_loader::LoadedKinematicMover {
         postretro_level_loader::LoadedKinematicMover {
             mover_id: 7,
@@ -253,13 +246,15 @@ mod tests {
             ],
             vec![0, 1, 2, 0, 2, 3, 4, 5, 6],
             vec![
-                FaceMeta {
+                KinematicFaceMeta {
                     leaf_index: 0,
                     texture_index: 1,
+                    source_brush: 0,
                 },
-                FaceMeta {
+                KinematicFaceMeta {
                     leaf_index: 0,
                     texture_index: 2,
+                    source_brush: 0,
                 },
             ],
         )];

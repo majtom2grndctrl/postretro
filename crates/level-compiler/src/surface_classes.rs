@@ -78,6 +78,23 @@ impl SurfaceClasses {
         Self { see_through }
     }
 
+    /// Classes naming each texture of `see_through` at its default rules.
+    #[cfg(test)]
+    pub(crate) fn for_test(see_through: &[(&str, SurfaceClass)]) -> Self {
+        let see_through = see_through
+            .iter()
+            .map(|&(name, class)| {
+                let texture = SeeThroughTexture {
+                    surface: TextureSurface::with_default_rules(class),
+                    source: ClassSource::MaterialsToml,
+                    wearers: Wearers::default(),
+                };
+                (normalize_map_texture_name(name), texture)
+            })
+            .collect();
+        Self { see_through }
+    }
+
     /// The surface of the texture a map spells `name`.
     pub(crate) fn surface(&self, name: &str) -> TextureSurface {
         self.see_through

@@ -207,6 +207,89 @@ fn a_mover_between_two_fences_stops_shots_and_sight() {
     }
 }
 
+/// Fly one rocket at a door wearing `surface`, 3.5 m ahead and rising by
+/// `rise` a step; the contacts, and whether the target behind was hurt. No
+/// step begins inside the door.
+fn fly_at_a_door(surface: TextureSurface, rise: f32, radius: f32) -> (Vec<Vec3>, bool) {
+    let mut rig = walled(&SurfacedLevel::default());
+    rig.dress_door(surface);
+    rig.close_door_at(-3.55);
+    let target = rig.target(Vec3::new(0.0, 0.0, -8.0));
+    rig.rocket(Vec3::ZERO, Vec3::NEG_Z, radius, None);
+    let contacts = (0..FLIGHT_STEPS)
+        .flat_map(|_| {
+            rig.raise_door(rise);
+            rig.step()
+        })
+        .collect();
+    (contacts, rig.health(target) < 20.0)
+}
+
+#[test]
+fn projectile_passes_a_cutout_gate_and_stops_at_a_glass_door_still_or_rising() {
+    // Four steps raise the door's foot from -1 to -0.8.
+    for rise in [0.0, 0.05] {
+        for radius in RADII {
+            for surface in [fence(), shot_through_glass()] {
+                let (contacts, hurt) = fly_at_a_door(surface, rise, radius);
+                let what = format!("{surface:?}, rising {rise}, radius {radius}");
+                assert_eq!(contacts.len(), 1, "{what}: {contacts:?}");
+                assert!(hurt, "{what}: the target behind is struck");
+            }
+            for surface in [glass(), stopping_fence(), TextureSurface::Opaque] {
+                let (contacts, hurt) = fly_at_a_door(surface, rise, radius);
+                let what = format!("{surface:?}, rising {rise}, radius {radius}");
+                let [contact] = contacts.as_slice() else {
+                    panic!("{what}: one contact: {contacts:?}");
+                };
+                let expected = Vec3::new(0.0, 0.0, radius - 3.5);
+                assert!(contact.distance(expected) < EPS, "{what}: {contact}");
+                assert!(!hurt, "{what}: the door shields the target");
+            }
+        }
+    }
+}
+
+#[test]
+fn client_predicted_projectile_passes_a_cutout_gate_and_stops_at_a_glass_door() {
+    for (surface, stops_at) in [(fence(), WALL), (glass(), 3.5)] {
+        let mut rig = walled(&SurfacedLevel::default());
+        rig.dress_door(surface);
+        rig.close_door_at(-3.55);
+        let impacts = predicted_impacts(&rig);
+        let [impact] = impacts.as_slice() else {
+            panic!("{surface:?}: one impact: {impacts:?}");
+        };
+        let expected = Vec3::new(0.0, 0.0, 0.1 - stops_at);
+        assert!(impact.distance(expected) < EPS, "{surface:?}: {impact}");
+    }
+}
+
+#[test]
+fn splash_reaches_past_a_cutout_gate_and_not_past_a_glass_door() {
+    for (surface, passes) in [
+        (fence(), true),
+        (glass(), false),
+        (TextureSurface::Opaque, false),
+    ] {
+        let mut rig = Rig::new(
+            SurfacedLevel::default()
+                .with_pane(Vec3::NEG_Z, 6.0, 0.1, TextureSurface::Opaque)
+                .build(),
+        );
+        rig.dress_door(surface);
+        rig.stand_door_beside_the_flight();
+        let open = rig.target(Vec3::new(-1.5, 0.0, -5.5));
+        let behind = rig.target(Vec3::new(2.0, 0.0, -5.5));
+        rig.rocket(Vec3::ZERO, Vec3::NEG_Z, 0.1, Some(3.0));
+        for _ in 0..FLIGHT_STEPS {
+            rig.step();
+        }
+        let hurt = [open, behind].map(|target| rig.health(target) < 20.0);
+        assert_eq!(hurt, [true, passes], "{surface:?}");
+    }
+}
+
 /// Launch from a muzzle 0.5 m right of the eye and fly to the first contact.
 fn fly_from_the_muzzle(level: &SurfacedLevel, radius: f32) -> Vec3 {
     let rig = walled(level);

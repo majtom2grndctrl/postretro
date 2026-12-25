@@ -17,8 +17,8 @@ use super::moving::{
 };
 use super::{StopRule, cast_sphere_exact_parry, inclusive_query_limit, within_limit};
 
-/// Whether the exact segment from `eye` to `aim` is clear of the static
-/// surfaces `rule` names and of every mover at its pose. Damage paths ask for
+/// Whether the exact segment from `eye` to `aim` is clear of the surfaces
+/// `rule` names, static or on a mover at its pose. Damage paths ask for
 /// [`StopRule::Shots`], perception for [`StopRule::Sight`]. The static part is
 /// [`super::line_of_sight`] exactly: a hit at the aim point counts as clear,
 /// and a degenerate segment as blocked.
@@ -47,8 +47,8 @@ pub fn line_of_sight_combined(
     !matches!(hit, Some(hit) if hit.time_of_impact < distance - 1.0e-4)
 }
 
-/// Sweep a sphere of its exact authored radius against the static surfaces
-/// `rule` names and every mover at its pose; the nearest contact wins. The
+/// Sweep a sphere of its exact authored radius against the surfaces `rule`
+/// names, static or on a mover at its pose; the nearest contact wins. The
 /// static part is [`super::cast_sphere_exact`] exactly. A zero radius sweeps a
 /// point, so it returns the combined ray's hit from any origin off a surface;
 /// from an origin on a surface it passes that surface, as the static sweep
@@ -57,8 +57,8 @@ pub fn line_of_sight_combined(
 /// A sphere that starts overlapping a mover's surface and moving into it hits
 /// at 0; one moving along or away from it flies on, as against a static wall.
 /// A sphere whose centre starts inside a mover's hull reports that hull's far
-/// face: ask [`mover_enclosing_point`] first where an enclosed start must stop
-/// the sweep.
+/// face where `rule` stops at it: ask [`mover_enclosing_point`] first where an
+/// enclosed start must stop the sweep.
 pub fn cast_sphere_exact_combined(
     world: &CombinedCollisionWorld<'_>,
     pos: Vec3,
@@ -85,19 +85,24 @@ pub fn cast_sphere_exact_combined(
         if !mover_bound_may_reach_segment(mover, &mover_pose, pos, dir * max_toi, radius) {
             continue;
         }
-        let hit = cast_shapes(
-            &sphere_pose,
-            dir,
-            &ball,
-            &mover_pose,
-            Vec3::ZERO,
-            &mover.local_mesh,
-            options,
-        )
-        .ok()
-        .flatten()
-        .filter(|hit| within_limit(hit.time_of_impact, max_toi))
-        .map(|hit| mover_shape_hit(hit, &mover_pose, mover.mover_id, pose));
+        let mesh = &mover.local_mesh;
+        let hit = match mover.passes.stopping_mesh(mesh, rule) {
+            Some(stopping) => stopping.cast_ball(&mover_pose, pos, &ball, dir, options),
+            None => cast_shapes(
+                &sphere_pose,
+                dir,
+                &ball,
+                &mover_pose,
+                Vec3::ZERO,
+                mesh,
+                options,
+            )
+            .ok()
+            .flatten(),
+        };
+        let hit = hit
+            .filter(|hit| within_limit(hit.time_of_impact, max_toi))
+            .map(|hit| mover_shape_hit(hit, &mover_pose, mover.mover_id, pose));
         choose_nearest(&mut nearest, hit);
     }
     nearest

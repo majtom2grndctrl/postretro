@@ -5,6 +5,7 @@ use crate::render::gpu_create::GpuCreate;
 use crate::render::{GpuBuffer, GpuDevice};
 use std::collections::HashMap;
 
+use postretro_level_format::kinematic_geometry::{KinematicFaceMeta, face_index_ranges};
 use postretro_render_cpu::frame_uniforms::SpecularStyle;
 use postretro_render_cpu::planar_reflection::aabb_in_planes;
 use postretro_render_data::cone_frustum::Aabb;
@@ -326,28 +327,18 @@ fn triangle_positions(
 
 fn derive_material_ranges(
     indices: &[u32],
-    face_meta: &[postretro_level_format::geometry::FaceMeta],
+    face_meta: &[KinematicFaceMeta],
     material_count: usize,
 ) -> Vec<MaterialRange> {
     let mut ranges = Vec::new();
     let mut offset = 0usize;
-    for face in face_meta {
-        if offset + 2 >= indices.len() {
-            break;
-        }
-        let face_base = indices[offset];
-        let start = offset;
-        while offset + 2 < indices.len() && indices[offset] == face_base {
-            offset += 3;
-        }
-        if offset == start {
-            break;
-        }
+    for (face, range) in face_index_ranges(indices, face_meta) {
+        offset = range.end;
         push_or_merge_material_range(
             &mut ranges,
             material_index(face.texture_index, material_count),
-            start as u32,
-            (offset - start) as u32,
+            range.start as u32,
+            range.len() as u32,
         );
     }
     if offset < indices.len() {

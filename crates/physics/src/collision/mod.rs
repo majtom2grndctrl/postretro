@@ -271,10 +271,11 @@ impl CollisionWorld {
         })
     }
 
-    /// Whether some static surface stops only one of shots and sight. Movers
-    /// stop both, so where none does, a line's [`StopRule::Sight`] verdict is
-    /// its [`StopRule::Shots`] verdict too, and a caller holding one need not
-    /// cast for the other. Settled when the world is built.
+    /// Whether some static surface stops only one of shots and sight. Where
+    /// none does, a line's [`StopRule::Sight`] verdict is its
+    /// [`StopRule::Shots`] verdict too, and a caller holding one need not cast
+    /// for the other. Movers are not counted: across a glass one, that caller
+    /// takes a blocked shot for a clear one. Settled when the world is built.
     pub fn shots_and_sight_differ(&self) -> bool {
         self.surfaces.shots_and_sight_differ()
     }
@@ -514,7 +515,7 @@ pub(crate) fn cast_sphere_exact_parry(
         ..Default::default()
     };
     let hit = match world.surfaces.stopping_mesh(&world.mesh, rule) {
-        Some(stopping) => stopping.cast_ball(pos, &ball, dir, options),
+        Some(stopping) => stopping.cast_ball(&Pose::IDENTITY, pos, &ball, dir, options),
         None => cast_shapes(
             &Pose::from_translation(pos),
             dir,
@@ -564,7 +565,11 @@ pub(crate) fn cast_ray_parry(
 ) -> Option<RayIntersection> {
     match world.surfaces.stopping_mesh(&world.mesh, rule) {
         Some(stopping) => stopping
-            .cast_ray(&Ray::new(origin, dir), inclusive_query_limit(max_toi))
+            .cast_ray(
+                &Pose::IDENTITY,
+                &Ray::new(origin, dir),
+                inclusive_query_limit(max_toi),
+            )
             .filter(|hit| within_limit(hit.time_of_impact, max_toi)),
         None => cast_ray_mesh(&world.mesh, origin, dir, max_toi),
     }

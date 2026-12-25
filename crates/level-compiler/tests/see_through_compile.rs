@@ -4,6 +4,8 @@
 //! texture in the fence's place seals the doorway and hides that water.
 //! See: context/lib/build_pipeline.md §Compiler pipeline
 
+#[path = "see_through_compile/gates.rs"]
+mod gates;
 mod prl_build_support;
 
 use std::io::Cursor;
@@ -91,15 +93,28 @@ fn compile_wearing(texture: &str) -> Level {
 /// Compile the fixture with the fence brush wearing `texture`, `materials` as
 /// the mod's `materials.toml` and `entities` after the map's own.
 fn compile(texture: &str, materials: &str, entities: &str) -> Level {
+    let map = fixture().replace(FENCE, texture) + entities;
+    let (_dir, prl) = build(&map, materials);
+    read_level(&prl)
+}
+
+/// The fixture's map text.
+fn fixture() -> String {
     let source = workspace().join("content/dev/maps/see-through-fence.map");
     let map = std::fs::read_to_string(&source).expect("read the fixture");
     assert_eq!(map.matches(&format!(") {FENCE} ")).count(), 6, "one brush");
+    map
+}
+
+/// Compile `map` with `materials` as the mod's `materials.toml`: the PRL, in a
+/// directory that lasts as long as the guard beside it.
+fn build(map: &str, materials: &str) -> (BuildDir, PathBuf) {
     let dir = BuildDir::temp();
     link_dev_textures(dir.path());
     let maps = dir.path().join("maps");
     std::fs::create_dir(&maps).unwrap();
     let input = maps.join("fence.map");
-    std::fs::write(&input, map.replace(FENCE, texture) + entities).unwrap();
+    std::fs::write(&input, map).unwrap();
     if !materials.is_empty() {
         std::fs::write(dir.path().join("materials.toml"), materials).unwrap();
     }
@@ -119,8 +134,11 @@ fn compile(texture: &str, materials: &str, entities: &str) -> Level {
         String::from_utf8_lossy(&run.stdout),
         String::from_utf8_lossy(&run.stderr)
     );
+    (dir, output)
+}
 
-    let mut cursor = Cursor::new(std::fs::read(&output).expect("read PRL"));
+fn read_level(prl: &Path) -> Level {
+    let mut cursor = Cursor::new(std::fs::read(prl).expect("read PRL"));
     let meta = read_container(&mut cursor).expect("container");
     let triggers = read_section_data(&mut cursor, &meta, SectionId::TriggerVolumes as u32)
         .expect("read section")

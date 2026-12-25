@@ -6996,8 +6996,7 @@ mod tests {
         use postretro_entities::{EntityRegistry, Transform, components::mesh::MeshComponent};
         use postretro_level_format::geometry::Vertex;
         use postretro_level_format::kinematic_geometry::{
-            KINEMATIC_GEOMETRY_VERSION, KinematicGeometrySection, KinematicMoverRecord,
-            KinematicWaypointRecord,
+            KinematicGeometrySection, KinematicMoverRecord, KinematicWaypointRecord,
         };
         use postretro_level_loader::{
             CellData, CellLocatorChild, CellLocatorNodeData, KinematicGeometry, LevelWorld,
@@ -7011,7 +7010,6 @@ mod tests {
         assert!(fixture.contains("\"origin\" \"168 -16 48\""));
 
         let mover_section = KinematicGeometrySection {
-            version: KINEMATIC_GEOMETRY_VERSION,
             movers: vec![KinematicMoverRecord {
                 mover_id: 3,
                 name: "closet_door".to_string(),

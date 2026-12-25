@@ -5,6 +5,8 @@ use std::collections::HashMap;
 
 use glam::{Quat, Vec3};
 use postretro_entities::Transform;
+use postretro_level_format::kinematic_geometry::KinematicFaceMeta;
+use postretro_level_format::surface_class::TextureSurface;
 
 use super::moving::{MoverCollider, MoverPose, MoverPoseSource};
 
@@ -53,6 +55,24 @@ pub fn door_slab(
     let (vertices, triangles) = door_slab_triangles(half_thickness, height, half_width);
     MoverCollider::from_local_triangles(mover_id, &vertices, &triangles)
         .expect("door slab is a valid mesh")
+}
+
+/// [`door_slab`] as one brush wearing `surface` on every side.
+pub fn surfaced_door_slab(
+    mover_id: u32,
+    half_thickness: f32,
+    height: f32,
+    half_width: f32,
+    surface: TextureSurface,
+) -> MoverCollider {
+    // Each side of the slab is one fan of two triangles.
+    let side = KinematicFaceMeta {
+        leaf_index: 0,
+        texture_index: 0,
+        source_brush: 0,
+    };
+    door_slab(mover_id, half_thickness, height, half_width)
+        .with_face_surfaces(&[side; 6], |_| surface)
 }
 
 /// A pose source holding one still transform per mover.

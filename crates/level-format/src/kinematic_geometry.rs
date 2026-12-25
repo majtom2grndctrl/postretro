@@ -3,44 +3,24 @@
 // See: context/lib/build_pipeline.md §PRL section IDs (KinematicGeometry, id 43).
 
 use std::collections::HashSet;
+use std::ops::Range;
 
 use crate::FormatError;
-use crate::geometry::{FaceMeta, Vertex};
+use crate::geometry::Vertex;
 use glam::Vec3;
 
-pub const KINEMATIC_GEOMETRY_VERSION: u16 = KINEMATIC_GEOMETRY_VERSION_V8;
-const KINEMATIC_GEOMETRY_VERSION_V1: u16 = 1;
-const KINEMATIC_GEOMETRY_VERSION_V2: u16 = 2;
-const KINEMATIC_GEOMETRY_VERSION_V3: u16 = 3;
-pub const KINEMATIC_GEOMETRY_VERSION_V4: u16 = 4;
-/// Version 5 introduced sealed portal ids. Its byte layout remains stable.
-pub const KINEMATIC_GEOMETRY_VERSION_V5: u16 = 5;
-/// Version 6 appended per-mover carried dynamic-light links.
-pub const KINEMATIC_GEOMETRY_VERSION_V6: u16 = 6;
-/// Version 7 appended presentation-only mover transition sound keys.
-pub const KINEMATIC_GEOMETRY_VERSION_V7: u16 = 7;
-/// Version 8 appended the crusher's damage-type name.
-pub const KINEMATIC_GEOMETRY_VERSION_V8: u16 = 8;
+pub const KINEMATIC_GEOMETRY_VERSION: u16 = 9;
 pub const KINEMATIC_WAYPOINT_MIN_SEGMENT_LENGTH: f32 = f32::EPSILON;
 const KINEMATIC_WAYPOINT_MIN_ENCODED_BYTES: usize = 4 + 4 + 12;
+const VERTEX_ENCODED_BYTES: usize = 36;
+const FACE_ENCODED_BYTES: usize = 4 + 4 + 4;
 const MOVE_MODE_ONCE: u8 = 0;
 const MOVE_MODE_PING_PONG: u8 = 1;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct KinematicGeometrySection {
-    pub version: u16,
     pub movers: Vec<KinematicMoverRecord>,
     pub waypoints: Vec<KinematicWaypointRecord>,
-}
-
-impl Default for KinematicGeometrySection {
-    fn default() -> Self {
-        Self {
-            version: KINEMATIC_GEOMETRY_VERSION,
-            movers: Vec::new(),
-            waypoints: Vec::new(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -56,7 +36,9 @@ pub struct KinematicMoverRecord {
     pub start_on_spawn: bool,
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
-    pub face_meta: Vec<FaceMeta>,
+    /// One entry per face, in the order of the triangle fans in `indices`; see
+    /// [`face_index_ranges`].
+    pub face_meta: Vec<KinematicFaceMeta>,
     pub spin_axis: [f32; 3],
     pub spin_speed_deg_s: f32,
     pub spin_accel_deg_s2: f32,
@@ -64,7 +46,7 @@ pub struct KinematicMoverRecord {
     pub block_policy: String,
     pub crush_damage: f32,
     /// FGD `crush_damage_type`: the damage type a crush deals, by name.
-    /// Absent (and before V8) the mod's default type, if any.
+    /// Absent: the mod's default type, if any.
     pub crush_damage_type: Option<String>,
     pub crush_interval_ms: f32,
     /// `None` inherits the mod default; `Some(0.0)` explicitly disables it.
@@ -77,14 +59,26 @@ pub struct KinematicMoverRecord {
     /// Presentation-only: camera visibility derives the live blocked set.
     pub sealed_portal_ids: Vec<u32>,
     /// Dynamic AlphaLights records carried by this mover. These are derived
-    /// compiler links, not mover geometry, and are empty in v1-v5 payloads.
+    /// compiler links, not mover geometry.
     pub carried_lights: Vec<MemberLight>,
-    /// Presentation-only sound keys for the mover's transition edges. Absent
-    /// in v1-v6 payloads; never part of the multiplayer static-content hash.
+    /// Presentation-only sound keys for the mover's transition edges; never
+    /// part of the multiplayer static-content hash.
     pub open_sound: Option<String>,
     pub close_sound: Option<String>,
     pub blocked_sound: Option<String>,
     pub crush_sound: Option<String>,
+}
+
+/// One face of a mover: a side of one of its brushes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KinematicFaceMeta {
+    pub leaf_index: u32,
+    pub texture_index: u32,
+    /// The brush this face is a side of, numbered from 0 within its mover over
+    /// the brushes that hold a face, in authored order. A mover's faces come
+    /// brush by brush, so an entry repeats the last one's brush or names the
+    /// next.
+    pub source_brush: u32,
 }
 
 /// One dynamic light in the positional AlphaLights namespace carried by a
@@ -106,11 +100,7 @@ pub struct KinematicWaypointRecord {
 impl KinematicGeometrySection {
     pub fn byte_len(&self) -> usize {
         2 + 4
-            + self
-                .movers
-                .iter()
-                .map(|mover| mover_byte_len(mover, self.version))
-                .sum::<usize>()
+            + self.movers.iter().map(mover_byte_len).sum::<usize>()
             + 4
             + self
                 .waypoints
@@ -121,10 +111,10 @@ impl KinematicGeometrySection {
 
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut buf = Vec::new();
-        buf.extend_from_slice(&self.version.to_le_bytes());
+        buf.extend_from_slice(&KINEMATIC_GEOMETRY_VERSION.to_le_bytes());
         write_count(&mut buf, self.movers.len());
         for mover in &self.movers {
-            write_mover(&mut buf, mover, self.version);
+            write_mover(&mut buf, mover);
         }
         write_count(&mut buf, self.waypoints.len());
         for waypoint in &self.waypoints {
@@ -138,26 +128,16 @@ impl KinematicGeometrySection {
     pub fn from_bytes(data: &[u8]) -> crate::Result<Self> {
         let mut offset = 0usize;
         let version = read_u16(data, &mut offset, "version")?;
-        if !matches!(
-            version,
-            KINEMATIC_GEOMETRY_VERSION_V1
-                | KINEMATIC_GEOMETRY_VERSION_V2
-                | KINEMATIC_GEOMETRY_VERSION_V3
-                | KINEMATIC_GEOMETRY_VERSION_V4
-                | KINEMATIC_GEOMETRY_VERSION_V5
-                | KINEMATIC_GEOMETRY_VERSION_V6
-                | KINEMATIC_GEOMETRY_VERSION_V7
-                | KINEMATIC_GEOMETRY_VERSION_V8
-        ) {
+        if version != KINEMATIC_GEOMETRY_VERSION {
             return invalid_data(format!(
-                "kinematic geometry: unsupported version {version} (expected 1, 2, 3, 4, 5, 6, 7, or {KINEMATIC_GEOMETRY_VERSION})"
+                "kinematic geometry: unsupported version {version} (expected {KINEMATIC_GEOMETRY_VERSION}); recompile the .prl with the current `prl-build`"
             ));
         }
 
         let mover_count = read_count(data, &mut offset, "mover count")?;
-        let mut movers = Vec::with_capacity(mover_count);
+        let mut movers = Vec::new();
         for mover_idx in 0..mover_count {
-            movers.push(read_mover(data, &mut offset, mover_idx, version)?);
+            movers.push(read_mover(data, &mut offset, mover_idx)?);
         }
         validate_unique_mover_ids(&movers)?;
 
@@ -198,22 +178,37 @@ impl KinematicGeometrySection {
             ));
         }
 
-        Ok(Self {
-            version,
-            movers,
-            waypoints,
-        })
+        Ok(Self { movers, waypoints })
     }
 }
 
-fn mover_byte_len(mover: &KinematicMoverRecord, version: u16) -> usize {
+/// The run of `indices` each of a mover's `faces` draws, in face order. The
+/// compiler emits a face as one triangle fan over vertices no other face uses,
+/// so a fan ends where the triangles stop sharing its first index. Shorter than
+/// `faces` when the indices run out first; indices past the last range belong
+/// to no face.
+pub fn face_index_ranges<'a>(
+    indices: &'a [u32],
+    faces: &'a [KinematicFaceMeta],
+) -> impl Iterator<Item = (&'a KinematicFaceMeta, Range<usize>)> {
+    let mut start = 0usize;
+    faces.iter().map_while(move |face| {
+        let triangles = indices.get(start..)?.as_chunks::<3>().0;
+        let base = triangles.first()?[0];
+        let fan = triangles.iter().take_while(|corners| corners[0] == base);
+        let range = start..start + fan.count() * 3;
+        start = range.end;
+        Some((face, range))
+    })
+}
+
+fn mover_byte_len(mover: &KinematicMoverRecord) -> usize {
     let string_len = |value: &str| 4 + value.len();
     let optional_string_len = |value: Option<&String>| match value {
         Some(value) => 1 + string_len(value),
         None => 1,
     };
-    let mut len = 4
-        + string_len(&mover.name)
+    4 + string_len(&mover.name)
         + 4
         + mover.tags.iter().map(|tag| string_len(tag)).sum::<usize>()
         + 12
@@ -223,42 +218,33 @@ fn mover_byte_len(mover: &KinematicMoverRecord, version: u16) -> usize {
         + 1
         + 1
         + 4
-        + mover.vertices.len() * 36
+        + mover.vertices.len() * VERTEX_ENCODED_BYTES
         + 4
         + mover.indices.len() * 4
         + 4
-        + mover.face_meta.len() * 8;
-    if version >= KINEMATIC_GEOMETRY_VERSION_V2 {
-        len += 21;
-    }
-    if version >= KINEMATIC_GEOMETRY_VERSION_V3 {
-        len += string_len(&mover.block_policy) + 8;
-        len += if version == KINEMATIC_GEOMETRY_VERSION_V3 {
-            4
-        } else {
-            1 + usize::from(mover.auto_close_ms.is_some()) * 4
-        };
-        len += optional_string_len(mover.open_event.as_ref());
-        len += optional_string_len(mover.close_event.as_ref());
-        len += optional_string_len(mover.blocked_event.as_ref());
-        len += optional_string_len(mover.crush_event.as_ref());
-    }
-    if version >= KINEMATIC_GEOMETRY_VERSION_V5 {
-        len += 4 + mover.sealed_portal_ids.len() * 4;
-    }
-    if version >= KINEMATIC_GEOMETRY_VERSION_V6 {
-        len += 4 + mover.carried_lights.len() * 16;
-    }
-    if version >= KINEMATIC_GEOMETRY_VERSION_V7 {
-        len += optional_string_len(mover.open_sound.as_ref());
-        len += optional_string_len(mover.close_sound.as_ref());
-        len += optional_string_len(mover.blocked_sound.as_ref());
-        len += optional_string_len(mover.crush_sound.as_ref());
-    }
-    if version >= KINEMATIC_GEOMETRY_VERSION_V8 {
-        len += optional_string_len(mover.crush_damage_type.as_ref());
-    }
-    len
+        + mover.face_meta.len() * FACE_ENCODED_BYTES
+        + 12
+        + 4
+        + 4
+        + 1
+        + string_len(&mover.block_policy)
+        + 4
+        + 4
+        + 1
+        + usize::from(mover.auto_close_ms.is_some()) * 4
+        + optional_string_len(mover.open_event.as_ref())
+        + optional_string_len(mover.close_event.as_ref())
+        + optional_string_len(mover.blocked_event.as_ref())
+        + optional_string_len(mover.crush_event.as_ref())
+        + 4
+        + mover.sealed_portal_ids.len() * 4
+        + 4
+        + mover.carried_lights.len() * 16
+        + optional_string_len(mover.open_sound.as_ref())
+        + optional_string_len(mover.close_sound.as_ref())
+        + optional_string_len(mover.blocked_sound.as_ref())
+        + optional_string_len(mover.crush_sound.as_ref())
+        + optional_string_len(mover.crush_damage_type.as_ref())
 }
 
 fn validate_unique_mover_ids(movers: &[KinematicMoverRecord]) -> crate::Result<()> {
@@ -274,7 +260,7 @@ fn validate_unique_mover_ids(movers: &[KinematicMoverRecord]) -> crate::Result<(
     Ok(())
 }
 
-fn write_mover(buf: &mut Vec<u8>, mover: &KinematicMoverRecord, version: u16) {
+fn write_mover(buf: &mut Vec<u8>, mover: &KinematicMoverRecord) {
     buf.extend_from_slice(&mover.mover_id.to_le_bytes());
     write_string(buf, &mover.name);
     write_count(buf, mover.tags.len());
@@ -300,63 +286,45 @@ fn write_mover(buf: &mut Vec<u8>, mover: &KinematicMoverRecord, version: u16) {
     for face in &mover.face_meta {
         buf.extend_from_slice(&face.leaf_index.to_le_bytes());
         buf.extend_from_slice(&face.texture_index.to_le_bytes());
+        buf.extend_from_slice(&face.source_brush.to_le_bytes());
     }
 
-    if version >= KINEMATIC_GEOMETRY_VERSION_V2 {
-        write_vec3(buf, mover.spin_axis);
-        buf.extend_from_slice(&mover.spin_speed_deg_s.to_le_bytes());
-        buf.extend_from_slice(&mover.spin_accel_deg_s2.to_le_bytes());
-        buf.push(if mover.carry_yaw { 1 } else { 0 });
+    write_vec3(buf, mover.spin_axis);
+    buf.extend_from_slice(&mover.spin_speed_deg_s.to_le_bytes());
+    buf.extend_from_slice(&mover.spin_accel_deg_s2.to_le_bytes());
+    buf.push(if mover.carry_yaw { 1 } else { 0 });
+    write_string(buf, &mover.block_policy);
+    buf.extend_from_slice(&mover.crush_damage.to_le_bytes());
+    buf.extend_from_slice(&mover.crush_interval_ms.to_le_bytes());
+    write_optional_f32(buf, mover.auto_close_ms);
+    write_optional_string(buf, mover.open_event.as_deref());
+    write_optional_string(buf, mover.close_event.as_deref());
+    write_optional_string(buf, mover.blocked_event.as_deref());
+    write_optional_string(buf, mover.crush_event.as_deref());
+    write_count(buf, mover.sealed_portal_ids.len());
+    for &portal_id in &mover.sealed_portal_ids {
+        buf.extend_from_slice(&portal_id.to_le_bytes());
     }
-    if version >= KINEMATIC_GEOMETRY_VERSION_V3 {
-        write_string(buf, &mover.block_policy);
-        buf.extend_from_slice(&mover.crush_damage.to_le_bytes());
-        buf.extend_from_slice(&mover.crush_interval_ms.to_le_bytes());
-        if version == KINEMATIC_GEOMETRY_VERSION_V3 {
-            // V3 had no presence bit: zero meant inherit and could not encode
-            // an authored disable. Preserve that exact legacy layout.
-            buf.extend_from_slice(&mover.auto_close_ms.unwrap_or(0.0).to_le_bytes());
-        } else {
-            write_optional_f32(buf, mover.auto_close_ms);
-        }
-        write_optional_string(buf, mover.open_event.as_deref());
-        write_optional_string(buf, mover.close_event.as_deref());
-        write_optional_string(buf, mover.blocked_event.as_deref());
-        write_optional_string(buf, mover.crush_event.as_deref());
+    write_count(buf, mover.carried_lights.len());
+    for member in &mover.carried_lights {
+        buf.extend_from_slice(&member.alpha_light_index.to_le_bytes());
+        write_vec3(buf, member.local_offset);
     }
-    if version >= KINEMATIC_GEOMETRY_VERSION_V5 {
-        write_count(buf, mover.sealed_portal_ids.len());
-        for &portal_id in &mover.sealed_portal_ids {
-            buf.extend_from_slice(&portal_id.to_le_bytes());
-        }
-    }
-    if version >= KINEMATIC_GEOMETRY_VERSION_V6 {
-        write_count(buf, mover.carried_lights.len());
-        for member in &mover.carried_lights {
-            buf.extend_from_slice(&member.alpha_light_index.to_le_bytes());
-            write_vec3(buf, member.local_offset);
-        }
-    }
-    if version >= KINEMATIC_GEOMETRY_VERSION_V7 {
-        write_optional_string(buf, mover.open_sound.as_deref());
-        write_optional_string(buf, mover.close_sound.as_deref());
-        write_optional_string(buf, mover.blocked_sound.as_deref());
-        write_optional_string(buf, mover.crush_sound.as_deref());
-    }
-    if version >= KINEMATIC_GEOMETRY_VERSION_V8 {
-        write_optional_string(buf, mover.crush_damage_type.as_deref());
-    }
+    write_optional_string(buf, mover.open_sound.as_deref());
+    write_optional_string(buf, mover.close_sound.as_deref());
+    write_optional_string(buf, mover.blocked_sound.as_deref());
+    write_optional_string(buf, mover.crush_sound.as_deref());
+    write_optional_string(buf, mover.crush_damage_type.as_deref());
 }
 
 fn read_mover(
     data: &[u8],
     offset: &mut usize,
     mover_idx: usize,
-    version: u16,
 ) -> crate::Result<KinematicMoverRecord> {
     let mover_id = read_u32(data, offset, &format!("mover {mover_idx} id"))?;
     let name = read_string(data, offset, &format!("mover {mover_idx} name"))?;
-    let tag_count = read_count(data, offset, &format!("mover {mover_idx} tag count"))?;
+    let tag_count = read_bounded_count(data, offset, &format!("mover {mover_idx} tag count"), 4)?;
     let mut tags = Vec::with_capacity(tag_count);
     for tag_idx in 0..tag_count {
         tags.push(read_string(
@@ -386,13 +354,19 @@ fn read_mover(
         }
     };
 
-    let vertex_count = read_count(data, offset, &format!("mover {mover_idx} vertex count"))?;
+    let vertex_count = read_bounded_count(
+        data,
+        offset,
+        &format!("mover {mover_idx} vertex count"),
+        VERTEX_ENCODED_BYTES,
+    )?;
     let mut vertices = Vec::with_capacity(vertex_count);
     for vertex_idx in 0..vertex_count {
         vertices.push(read_vertex(data, offset, mover_idx, vertex_idx)?);
     }
 
-    let index_count = read_count(data, offset, &format!("mover {mover_idx} index count"))?;
+    let index_count =
+        read_bounded_count(data, offset, &format!("mover {mover_idx} index count"), 4)?;
     let mut indices = Vec::with_capacity(index_count);
     for index_idx in 0..index_count {
         indices.push(read_u32(
@@ -402,7 +376,12 @@ fn read_mover(
         )?);
     }
 
-    let face_count = read_count(data, offset, &format!("mover {mover_idx} face_meta count"))?;
+    let face_count = read_bounded_count(
+        data,
+        offset,
+        &format!("mover {mover_idx} face_meta count"),
+        FACE_ENCODED_BYTES,
+    )?;
     let mut face_meta = Vec::with_capacity(face_count);
     for face_idx in 0..face_count {
         let leaf_index = read_u32(
@@ -415,86 +394,53 @@ fn read_mover(
             offset,
             &format!("mover {mover_idx} face_meta {face_idx} texture_index"),
         )?;
-        face_meta.push(FaceMeta {
+        let source_brush = read_u32(
+            data,
+            offset,
+            &format!("mover {mover_idx} face_meta {face_idx} source_brush"),
+        )?;
+        face_meta.push(KinematicFaceMeta {
             leaf_index,
             texture_index,
+            source_brush,
         });
     }
 
-    let (spin_axis, spin_speed_deg_s, spin_accel_deg_s2, carry_yaw) =
-        if version >= KINEMATIC_GEOMETRY_VERSION_V2 {
-            let spin_axis = read_vec3(data, offset, &format!("mover {mover_idx} spin_axis"))?;
-            let spin_speed_deg_s =
-                read_f32(data, offset, &format!("mover {mover_idx} spin_speed_deg_s"))?;
-            let spin_accel_deg_s2 = read_f32(
-                data,
-                offset,
-                &format!("mover {mover_idx} spin_accel_deg_s2"),
-            )?;
-            let carry_yaw_raw = read_u8(data, offset, &format!("mover {mover_idx} carry_yaw"))?;
-            let carry_yaw = match carry_yaw_raw {
-                0 => false,
-                1 => true,
-                value => {
-                    return invalid_data(format!(
-                        "kinematic geometry: mover {mover_idx} has invalid carry_yaw byte {value}"
-                    ));
-                }
-            };
-            (spin_axis, spin_speed_deg_s, spin_accel_deg_s2, carry_yaw)
-        } else {
-            ([0.0; 3], 0.0, 0.0, false)
-        };
-
-    let (
-        block_policy,
-        crush_damage,
-        crush_interval_ms,
-        auto_close_ms,
-        open_event,
-        close_event,
-        blocked_event,
-        crush_event,
-    ) = if version >= KINEMATIC_GEOMETRY_VERSION_V3 {
-        let block_policy = read_string(data, offset, &format!("mover {mover_idx} block_policy"))?;
-        let crush_damage = read_f32(data, offset, &format!("mover {mover_idx} crush_damage"))?;
-        let crush_interval_ms = read_f32(
-            data,
-            offset,
-            &format!("mover {mover_idx} crush_interval_ms"),
-        )?;
-        let auto_close_ms = if version == KINEMATIC_GEOMETRY_VERSION_V3 {
-            let legacy = read_f32(data, offset, &format!("mover {mover_idx} auto_close_ms"))?;
-            // V3 runtime treated zero as absence/inherit. Decoding it as an
-            // explicit disable would silently change existing compiled maps.
-            (legacy != 0.0).then_some(legacy)
-        } else {
-            read_optional_f32(data, offset, &format!("mover {mover_idx} auto_close_ms"))?
-        };
-        (
-            block_policy,
-            crush_damage,
-            crush_interval_ms,
-            auto_close_ms,
-            read_optional_string(data, offset, &format!("mover {mover_idx} open_event"))?,
-            read_optional_string(data, offset, &format!("mover {mover_idx} close_event"))?,
-            read_optional_string(data, offset, &format!("mover {mover_idx} blocked_event"))?,
-            read_optional_string(data, offset, &format!("mover {mover_idx} crush_event"))?,
-        )
-    } else {
-        (
-            "displace".to_string(),
-            0.0,
-            0.0,
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
+    let spin_axis = read_vec3(data, offset, &format!("mover {mover_idx} spin_axis"))?;
+    let spin_speed_deg_s = read_f32(data, offset, &format!("mover {mover_idx} spin_speed_deg_s"))?;
+    let spin_accel_deg_s2 = read_f32(
+        data,
+        offset,
+        &format!("mover {mover_idx} spin_accel_deg_s2"),
+    )?;
+    let carry_yaw = match read_u8(data, offset, &format!("mover {mover_idx} carry_yaw"))? {
+        0 => false,
+        1 => true,
+        value => {
+            return invalid_data(format!(
+                "kinematic geometry: mover {mover_idx} has invalid carry_yaw byte {value}"
+            ));
+        }
     };
 
-    let sealed_portal_ids = if version >= KINEMATIC_GEOMETRY_VERSION_V5 {
+    let block_policy = read_string(data, offset, &format!("mover {mover_idx} block_policy"))?;
+    let crush_damage = read_f32(data, offset, &format!("mover {mover_idx} crush_damage"))?;
+    let crush_interval_ms = read_f32(
+        data,
+        offset,
+        &format!("mover {mover_idx} crush_interval_ms"),
+    )?;
+    let auto_close_ms =
+        read_optional_f32(data, offset, &format!("mover {mover_idx} auto_close_ms"))?;
+    let open_event = read_optional_string(data, offset, &format!("mover {mover_idx} open_event"))?;
+    let close_event =
+        read_optional_string(data, offset, &format!("mover {mover_idx} close_event"))?;
+    let blocked_event =
+        read_optional_string(data, offset, &format!("mover {mover_idx} blocked_event"))?;
+    let crush_event =
+        read_optional_string(data, offset, &format!("mover {mover_idx} crush_event"))?;
+
+    let sealed_portal_ids = {
         let count = read_count(
             data,
             offset,
@@ -531,11 +477,9 @@ fn read_mover(
             )?);
         }
         portal_ids
-    } else {
-        Vec::new()
     };
 
-    let carried_lights = if version >= KINEMATIC_GEOMETRY_VERSION_V6 {
+    let carried_lights = {
         let count = read_count(
             data,
             offset,
@@ -586,30 +530,20 @@ fn read_mover(
             });
         }
         members
-    } else {
-        Vec::new()
     };
 
-    let (open_sound, close_sound, blocked_sound, crush_sound) =
-        if version >= KINEMATIC_GEOMETRY_VERSION_V7 {
-            (
-                read_optional_string(data, offset, &format!("mover {mover_idx} open_sound"))?,
-                read_optional_string(data, offset, &format!("mover {mover_idx} close_sound"))?,
-                read_optional_string(data, offset, &format!("mover {mover_idx} blocked_sound"))?,
-                read_optional_string(data, offset, &format!("mover {mover_idx} crush_sound"))?,
-            )
-        } else {
-            (None, None, None, None)
-        };
-    let crush_damage_type = if version >= KINEMATIC_GEOMETRY_VERSION_V8 {
-        read_optional_string(
-            data,
-            offset,
-            &format!("mover {mover_idx} crush_damage_type"),
-        )?
-    } else {
-        None
-    };
+    let open_sound = read_optional_string(data, offset, &format!("mover {mover_idx} open_sound"))?;
+    let close_sound =
+        read_optional_string(data, offset, &format!("mover {mover_idx} close_sound"))?;
+    let blocked_sound =
+        read_optional_string(data, offset, &format!("mover {mover_idx} blocked_sound"))?;
+    let crush_sound =
+        read_optional_string(data, offset, &format!("mover {mover_idx} crush_sound"))?;
+    let crush_damage_type = read_optional_string(
+        data,
+        offset,
+        &format!("mover {mover_idx} crush_damage_type"),
+    )?;
 
     let mover = KinematicMoverRecord {
         mover_id,
@@ -861,6 +795,27 @@ fn validate_mover_geometry(mover_idx: usize, mover: &KinematicMoverRecord) -> cr
             ));
         }
     }
+    validate_source_brushes(mover_idx, &mover.face_meta)
+}
+
+/// Whoever groups faces by brush reads each run of one number as a whole brush,
+/// so a sequence that skips a brush or comes back to one is refused.
+fn validate_source_brushes(mover_idx: usize, faces: &[KinematicFaceMeta]) -> crate::Result<()> {
+    let mut last = None;
+    for (face_idx, face) in faces.iter().enumerate() {
+        let brush = face.source_brush;
+        let follows = match last {
+            None => brush == 0,
+            Some(last) => brush == last || brush.checked_sub(1) == Some(last),
+        };
+        if !follows {
+            return invalid_data(format!(
+                "kinematic geometry: mover {mover_idx} face_meta {face_idx} source_brush {brush} must be {}",
+                last.map_or("0".to_string(), |last| format!("{last} or one more"))
+            ));
+        }
+        last = Some(brush);
+    }
     Ok(())
 }
 
@@ -902,6 +857,24 @@ fn write_optional_f32(buf: &mut Vec<u8>, value: Option<f32>) {
 
 fn read_count(data: &[u8], offset: &mut usize, ctx: &str) -> crate::Result<usize> {
     Ok(read_u32(data, offset, ctx)? as usize)
+}
+
+/// A list's length, refused when the bytes left cannot hold that many entries:
+/// a corrupt count must not size an allocation.
+fn read_bounded_count(
+    data: &[u8],
+    offset: &mut usize,
+    ctx: &str,
+    min_entry_bytes: usize,
+) -> crate::Result<usize> {
+    let count = read_count(data, offset, ctx)?;
+    let bytes_remaining = data.len().saturating_sub(*offset);
+    if count > bytes_remaining / min_entry_bytes {
+        return invalid_data(format!(
+            "kinematic geometry: {ctx} {count} exceeds the {bytes_remaining} bytes remaining"
+        ));
+    }
+    Ok(count)
 }
 
 fn read_u8(data: &[u8], offset: &mut usize, ctx: &str) -> crate::Result<u8> {
@@ -1012,786 +985,4 @@ fn invalid_data<T>(message: String) -> crate::Result<T> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::SectionId;
-
-    fn sample_vertex(position: [f32; 3]) -> Vertex {
-        Vertex::new(
-            position,
-            [0.25, 0.5],
-            [0.0, 1.0, 0.0],
-            [1.0, 0.0, 0.0],
-            true,
-            [0.0, 0.0],
-            0,
-        )
-    }
-
-    fn sample_section() -> KinematicGeometrySection {
-        KinematicGeometrySection {
-            version: KINEMATIC_GEOMETRY_VERSION,
-            movers: vec![KinematicMoverRecord {
-                mover_id: 7,
-                name: "lift_a".to_string(),
-                tags: vec!["platform".to_string(), "arena".to_string()],
-                origin: [1.0, 2.0, 3.0],
-                path: "wp_a".to_string(),
-                speed: 2.5,
-                wait_ms: 125.0,
-                move_mode: MOVE_MODE_PING_PONG,
-                start_on_spawn: true,
-                vertices: vec![
-                    sample_vertex([0.0, 0.0, 0.0]),
-                    sample_vertex([1.0, 0.0, 0.0]),
-                    sample_vertex([0.0, 1.0, 0.0]),
-                ],
-                indices: vec![0, 1, 2],
-                face_meta: vec![FaceMeta {
-                    leaf_index: 0,
-                    texture_index: 3,
-                }],
-                spin_axis: [0.0, 1.0, 0.0],
-                spin_speed_deg_s: 90.0,
-                spin_accel_deg_s2: 45.0,
-                carry_yaw: true,
-                block_policy: "stop".to_string(),
-                crush_damage: 20.0,
-                crush_interval_ms: 250.0,
-                auto_close_ms: Some(3_000.0),
-                open_event: Some("open".to_string()),
-                close_event: Some("close".to_string()),
-                blocked_event: Some("blocked".to_string()),
-                crush_event: Some("crush".to_string()),
-                sealed_portal_ids: vec![2, 7],
-                carried_lights: vec![MemberLight {
-                    alpha_light_index: 3,
-                    local_offset: [0.5, 1.0, -0.25],
-                }],
-                open_sound: Some("sfx/lift_open".to_string()),
-                close_sound: Some("sfx/lift_close".to_string()),
-                blocked_sound: Some("sfx/lift_blocked".to_string()),
-                crush_sound: Some("sfx/lift_crush".to_string()),
-                crush_damage_type: None,
-            }],
-            waypoints: vec![
-                KinematicWaypointRecord {
-                    name: "wp_a".to_string(),
-                    next: "wp_b".to_string(),
-                    origin: [1.0, 2.0, 3.0],
-                },
-                KinematicWaypointRecord {
-                    name: "wp_b".to_string(),
-                    next: String::new(),
-                    origin: [1.0, 3.0, 3.0],
-                },
-            ],
-        }
-    }
-
-    #[test]
-    fn v7_round_trip_preserves_member_light_records_and_mover_sounds() {
-        let section = sample_section();
-        let restored = KinematicGeometrySection::from_bytes(&section.to_bytes()).unwrap();
-        assert_eq!(section, restored);
-        assert_eq!(
-            restored.movers[0].crush_sound.as_deref(),
-            Some("sfx/lift_crush")
-        );
-    }
-
-    #[test]
-    fn v7_round_trips_a_mix_of_present_and_absent_mover_sounds() {
-        let mut section = sample_section();
-        section.movers[0].close_sound = None;
-        section.movers[0].blocked_sound = None;
-
-        let restored = KinematicGeometrySection::from_bytes(&section.to_bytes()).unwrap();
-
-        let mover = &restored.movers[0];
-        assert_eq!(mover.open_sound.as_deref(), Some("sfx/lift_open"));
-        assert_eq!(mover.close_sound, None);
-        assert_eq!(mover.blocked_sound, None);
-        assert_eq!(mover.crush_sound.as_deref(), Some("sfx/lift_crush"));
-        assert_eq!(restored, section);
-    }
-
-    #[test]
-    fn v8_appends_the_crush_damage_type_after_the_v7_sound_tail() {
-        let mut v8 = v1_fixture_section();
-        v8.version = KINEMATIC_GEOMETRY_VERSION_V8;
-        v8.movers[0].crush_damage_type = Some("ballistic".to_string());
-        let mut v7 = v8.clone();
-        v7.version = KINEMATIC_GEOMETRY_VERSION_V7;
-        v7.movers[0].crush_damage_type = None;
-
-        let v8_bytes = v8.to_bytes();
-        let v7_bytes = v7.to_bytes();
-        let mut expected_tail = vec![1];
-        expected_tail.extend_from_slice(&9u32.to_le_bytes());
-        expected_tail.extend_from_slice(b"ballistic");
-        assert_eq!(v8_bytes.len(), v7_bytes.len() + expected_tail.len());
-        assert_eq!(&v8_bytes[..2], &[8, 0]);
-        assert_eq!(KinematicGeometrySection::from_bytes(&v8_bytes).unwrap(), v8);
-        // A V7 section reads with no crush type.
-        let restored_v7 = KinematicGeometrySection::from_bytes(&v7_bytes).unwrap();
-        assert_eq!(restored_v7.movers[0].crush_damage_type, None);
-    }
-
-    #[test]
-    fn v7_appends_mover_sounds_after_the_v6_carried_light_tail() {
-        let mut v7 = v1_fixture_section();
-        v7.version = KINEMATIC_GEOMETRY_VERSION_V7;
-        v7.movers[0].open_sound = Some("open_snd".to_string());
-        v7.movers[0].crush_sound = Some("crush_snd".to_string());
-        let mut v6 = v7.clone();
-        v6.version = KINEMATIC_GEOMETRY_VERSION_V6;
-
-        let v7_bytes = v7.to_bytes();
-        let v6_bytes = v6.to_bytes();
-        let mover_end = v6_bytes.len() - 4; // final waypoint count
-
-        // Same optional-string encoding as the `*_event` fields: presence
-        // byte, then a length-prefixed string. Order: open, close, blocked, crush.
-        let mut expected_tail = vec![1];
-        expected_tail.extend_from_slice(&8u32.to_le_bytes());
-        expected_tail.extend_from_slice(b"open_snd");
-        expected_tail.push(0);
-        expected_tail.push(0);
-        expected_tail.push(1);
-        expected_tail.extend_from_slice(&9u32.to_le_bytes());
-        expected_tail.extend_from_slice(b"crush_snd");
-
-        assert_eq!(&v7_bytes[..2], &[7, 0]);
-        assert_eq!(&v7_bytes[2..mover_end], &v6_bytes[2..mover_end]);
-        assert_eq!(
-            &v7_bytes[mover_end..mover_end + expected_tail.len()],
-            expected_tail.as_slice()
-        );
-        assert_eq!(
-            &v7_bytes[mover_end + expected_tail.len()..],
-            &v6_bytes[mover_end..]
-        );
-        assert_eq!(KinematicGeometrySection::from_bytes(&v7_bytes).unwrap(), v7);
-    }
-
-    #[test]
-    fn v6_payload_decodes_with_no_mover_sounds() {
-        let fixture = exact_v6_fixture();
-        let mut authored = v5_fixture_section();
-        authored.version = KINEMATIC_GEOMETRY_VERSION_V6;
-        authored.movers[0].open_sound = Some("ignored".to_string());
-
-        // A v6 writer has no sound tail, so authored sounds cannot leak into
-        // the legacy layout.
-        assert_eq!(authored.to_bytes(), fixture);
-
-        let restored = KinematicGeometrySection::from_bytes(&fixture)
-            .expect("v6 kinematic geometry must remain loadable");
-
-        assert_eq!(restored.version, KINEMATIC_GEOMETRY_VERSION_V6);
-        let mover = &restored.movers[0];
-        assert_eq!(mover.sealed_portal_ids, vec![11, 29]);
-        assert_eq!(mover.open_sound, None);
-        assert_eq!(mover.close_sound, None);
-        assert_eq!(mover.blocked_sound, None);
-        assert_eq!(mover.crush_sound, None);
-    }
-
-    #[test]
-    fn rejects_invalid_v7_mover_sound_presence_byte() {
-        let mut section = v1_fixture_section();
-        section.version = KINEMATIC_GEOMETRY_VERSION_V7;
-        let mut bytes = section.to_bytes();
-        let open_sound_presence = bytes.len() - 4 - 4; // four absent sounds, then waypoint count
-        bytes[open_sound_presence] = 2;
-
-        let error = KinematicGeometrySection::from_bytes(&bytes)
-            .expect_err("an invalid mover sound presence byte must reject");
-
-        assert!(error.to_string().contains("open_sound"));
-    }
-
-    #[test]
-    fn byte_len_matches_v1_v5_v6_and_v7_kinematic_payloads() {
-        let mut v6 = v5_fixture_section();
-        v6.version = KINEMATIC_GEOMETRY_VERSION_V6;
-        for section in [
-            sample_section(),
-            v5_fixture_section(),
-            v6,
-            v1_fixture_section(),
-        ] {
-            assert_eq!(section.byte_len(), section.to_bytes().len());
-        }
-    }
-
-    #[test]
-    fn v5_fixture_preserves_sealed_portal_layout_and_decodes_without_member_lights() {
-        let section = v5_fixture_section();
-        let fixture = exact_v5_fixture();
-
-        // Regression: V6 appended carried-light records. Keep V5's sealed
-        // portal payload byte-for-byte compatible with maps baked before E22.
-        assert_eq!(section.to_bytes(), fixture);
-
-        let restored = KinematicGeometrySection::from_bytes(&fixture)
-            .expect("v5 kinematic geometry must remain loadable");
-
-        assert_eq!(restored.version, KINEMATIC_GEOMETRY_VERSION_V5);
-        assert_eq!(restored.movers[0].sealed_portal_ids, vec![11, 29]);
-        assert!(restored.movers[0].carried_lights.is_empty());
-    }
-
-    #[test]
-    fn v4_records_decode_with_no_v5_v6_or_v7_fields() {
-        let mut section = sample_section();
-        section.version = KINEMATIC_GEOMETRY_VERSION_V4;
-
-        let restored = KinematicGeometrySection::from_bytes(&section.to_bytes())
-            .expect("v4 kinematic geometry must remain loadable");
-
-        assert_eq!(restored.version, KINEMATIC_GEOMETRY_VERSION_V4);
-        assert!(restored.movers[0].sealed_portal_ids.is_empty());
-        assert!(restored.movers[0].carried_lights.is_empty());
-        assert_eq!(restored.movers[0].open_sound, None);
-        assert_eq!(restored.movers[0].crush_sound, None);
-    }
-
-    #[test]
-    fn empty_section_round_trips_with_version_and_zero_counts() {
-        let section = KinematicGeometrySection::default();
-        let bytes = section.to_bytes();
-        assert_eq!(bytes, vec![8, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-        assert_eq!(
-            KinematicGeometrySection::from_bytes(&bytes).unwrap(),
-            section
-        );
-    }
-
-    #[test]
-    fn rejects_unsupported_section_version() {
-        let bytes = vec![9, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-        let error = KinematicGeometrySection::from_bytes(&bytes)
-            .expect_err("unsupported kinematic geometry section versions must reject");
-        assert!(
-            error
-                .to_string()
-                .contains("expected 1, 2, 3, 4, 5, 6, 7, or 8")
-        );
-    }
-
-    // Regression: V3 encoded zero as inherit; treating it as an authored
-    // disable would change old maps under a positive manifest default.
-    #[test]
-    fn v3_zero_retains_legacy_absent_semantics() {
-        let mut section = sample_section();
-        section.version = KINEMATIC_GEOMETRY_VERSION_V3;
-        section.movers[0].auto_close_ms = Some(0.0);
-
-        let restored = KinematicGeometrySection::from_bytes(&section.to_bytes()).unwrap();
-
-        assert_eq!(restored.version, KINEMATIC_GEOMETRY_VERSION_V3);
-        assert_eq!(restored.movers[0].auto_close_ms, None);
-    }
-
-    #[test]
-    fn v3_positive_auto_close_retains_legacy_authored_semantics() {
-        let mut section = sample_section();
-        section.version = KINEMATIC_GEOMETRY_VERSION_V3;
-        section.movers[0].auto_close_ms = Some(750.0);
-
-        let restored = KinematicGeometrySection::from_bytes(&section.to_bytes()).unwrap();
-
-        assert_eq!(restored.movers[0].auto_close_ms, Some(750.0));
-    }
-
-    // Regression: the V3 scalar layout could not distinguish zero from
-    // absence, so V4 must preserve authored zero through a presence marker.
-    #[test]
-    fn v4_explicit_zero_round_trips_as_present() {
-        let mut section = sample_section();
-        section.movers[0].auto_close_ms = Some(0.0);
-
-        let restored = KinematicGeometrySection::from_bytes(&section.to_bytes()).unwrap();
-
-        assert_eq!(restored.movers[0].auto_close_ms, Some(0.0));
-    }
-
-    #[test]
-    fn v1_fixture_decodes_with_default_spin_fields_and_exact_legacy_bytes() {
-        let section = v1_fixture_section();
-        let fixture = exact_v1_fixture();
-        assert_eq!(section.to_bytes(), fixture);
-
-        let restored = KinematicGeometrySection::from_bytes(&fixture).unwrap();
-        assert_eq!(restored.version, KINEMATIC_GEOMETRY_VERSION_V1);
-        assert_eq!(restored.movers.len(), 1);
-        assert_eq!(restored.movers[0].spin_axis, [0.0; 3]);
-        assert_eq!(restored.movers[0].spin_speed_deg_s, 0.0);
-        assert_eq!(restored.movers[0].spin_accel_deg_s2, 0.0);
-        assert!(!restored.movers[0].carry_yaw);
-        assert_eq!(restored.movers[0].block_policy, "displace");
-        assert_eq!(restored.movers[0].crush_damage, 0.0);
-        assert_eq!(restored.movers[0].crush_interval_ms, 0.0);
-        assert_eq!(restored.movers[0].auto_close_ms, None);
-        assert_eq!(restored.movers[0].open_event, None);
-        assert_eq!(restored.movers[0].close_event, None);
-        assert_eq!(restored.movers[0].blocked_event, None);
-        assert_eq!(restored.movers[0].crush_event, None);
-        assert_eq!(restored.movers[0].open_sound, None);
-        assert_eq!(restored.movers[0].close_sound, None);
-        assert_eq!(restored.movers[0].blocked_sound, None);
-        assert_eq!(restored.movers[0].crush_sound, None);
-    }
-
-    #[test]
-    fn v2_legacy_fixture_round_trips_with_default_blocking_fields() {
-        let v1 = v1_fixture_section();
-        let v1_bytes = v1.to_bytes();
-        let mover_end = v1_bytes.len() - 4; // final v1 waypoint count
-
-        let mut v2 = v1;
-        v2.version = KINEMATIC_GEOMETRY_VERSION_V2;
-        v2.movers[0].spin_axis = [1.0, 2.0, 3.0];
-        v2.movers[0].spin_speed_deg_s = -90.0;
-        v2.movers[0].spin_accel_deg_s2 = 12.5;
-        v2.movers[0].carry_yaw = true;
-        v2.movers[0].block_policy = "displace".to_string();
-        v2.movers[0].crush_damage = 0.0;
-        v2.movers[0].crush_interval_ms = 0.0;
-        v2.movers[0].auto_close_ms = None;
-        v2.movers[0].open_event = None;
-        v2.movers[0].close_event = None;
-        v2.movers[0].blocked_event = None;
-        v2.movers[0].crush_event = None;
-        let v2_bytes = v2.to_bytes();
-
-        let mut expected_append = Vec::new();
-        for component in [1.0f32, 2.0, 3.0] {
-            expected_append.extend_from_slice(&component.to_le_bytes());
-        }
-        expected_append.extend_from_slice(&(-90.0f32).to_le_bytes());
-        expected_append.extend_from_slice(&12.5f32.to_le_bytes());
-        expected_append.push(1);
-
-        assert_eq!(&v2_bytes[..2], &[2, 0]);
-        assert_eq!(&v2_bytes[2..mover_end], &v1_bytes[2..mover_end]);
-        assert_eq!(
-            &v2_bytes[mover_end..mover_end + expected_append.len()],
-            expected_append.as_slice()
-        );
-        assert_eq!(
-            &v2_bytes[mover_end + expected_append.len()..],
-            &v1_bytes[mover_end..]
-        );
-        assert_eq!(v2_bytes.len(), v1_bytes.len() + 21);
-        assert_eq!(KinematicGeometrySection::from_bytes(&v2_bytes).unwrap(), v2);
-    }
-
-    #[test]
-    fn rejects_invalid_utf8() {
-        let mut bytes = KinematicGeometrySection {
-            version: KINEMATIC_GEOMETRY_VERSION,
-            movers: Vec::new(),
-            waypoints: vec![KinematicWaypointRecord {
-                name: "a".to_string(),
-                next: String::new(),
-                origin: [0.0, 0.0, 0.0],
-            }],
-        }
-        .to_bytes();
-        let name_payload = 2 + 4 + 4 + 4;
-        bytes[name_payload] = 0xff;
-        assert!(KinematicGeometrySection::from_bytes(&bytes).is_err());
-    }
-
-    #[test]
-    fn rejects_invalid_bool() {
-        let mut bytes = sample_section().to_bytes();
-        let index = find_first_move_mode_and_bool_offset(&bytes).1;
-        bytes[index] = 2;
-        assert!(KinematicGeometrySection::from_bytes(&bytes).is_err());
-    }
-
-    #[test]
-    fn rejects_invalid_v2_carry_yaw_bool() {
-        let mut bytes = sample_section().to_bytes();
-        let index = find_first_mover_v2_append_offset(&bytes) + 20;
-        bytes[index] = 2;
-        assert!(KinematicGeometrySection::from_bytes(&bytes).is_err());
-    }
-
-    #[test]
-    fn rejects_truncated_v2_spin_append() {
-        let mut bytes = sample_section().to_bytes();
-        let append_offset = find_first_mover_v2_append_offset(&bytes);
-        bytes.truncate(append_offset + 20);
-        assert!(KinematicGeometrySection::from_bytes(&bytes).is_err());
-    }
-
-    // Regression: a truncated V5 sealed-ID count used to reserve before
-    // proving the declared IDs fit in the remaining section payload.
-    #[test]
-    fn rejects_truncated_v5_sealed_portal_ids_before_reserving() {
-        let mut section = sample_section();
-        section.version = KINEMATIC_GEOMETRY_VERSION_V5;
-        let mut bytes = section.to_bytes();
-        let count_offset = find_first_mover_v5_sealed_portal_count_offset(&bytes);
-        bytes[count_offset..count_offset + 4].copy_from_slice(&u32::MAX.to_le_bytes());
-        bytes.truncate(count_offset + 4);
-
-        let error = KinematicGeometrySection::from_bytes(&bytes)
-            .expect_err("a truncated sealed portal-ID list must reject before reserving");
-
-        assert!(error.to_string().contains("sealed_portal_ids count"));
-    }
-
-    // Regression: malformed V6 member counts must reject before allocation,
-    // even when no complete member record remains in the section payload.
-    #[test]
-    fn rejects_truncated_v6_carried_lights_before_reserving() {
-        let mut bytes = sample_section().to_bytes();
-        let count_offset = find_first_mover_v6_carried_light_count_offset(&bytes);
-        bytes[count_offset..count_offset + 4].copy_from_slice(&u32::MAX.to_le_bytes());
-        bytes.truncate(count_offset + 4);
-
-        let error = KinematicGeometrySection::from_bytes(&bytes)
-            .expect_err("a truncated carried-light list must reject before reserving");
-
-        assert!(error.to_string().contains("carried_lights count"));
-    }
-
-    #[test]
-    fn rejects_oversized_v6_carried_lights_count_before_reserving() {
-        let mut bytes = sample_section().to_bytes();
-        let count_offset = find_first_mover_v6_carried_light_count_offset(&bytes);
-        bytes[count_offset..count_offset + 4].copy_from_slice(&2u32.to_le_bytes());
-        bytes.truncate(count_offset + 4);
-
-        let error = KinematicGeometrySection::from_bytes(&bytes)
-            .expect_err("an oversized carried-light count must reject before reserving");
-
-        assert!(
-            error
-                .to_string()
-                .contains("carried_lights count 2 requires 32 bytes")
-        );
-    }
-
-    #[test]
-    fn rejects_non_finite_v6_member_light_local_offset() {
-        let mut bytes = sample_section().to_bytes();
-        let count_offset = find_first_mover_v6_carried_light_count_offset(&bytes);
-        let local_offset = count_offset + 4 + 4;
-        bytes[local_offset..local_offset + 4].copy_from_slice(&f32::NAN.to_le_bytes());
-
-        let error = KinematicGeometrySection::from_bytes(&bytes)
-            .expect_err("a non-finite carried-light local offset must reject");
-
-        assert!(error.to_string().contains("local_offset is non-finite"));
-    }
-
-    #[test]
-    fn rejects_v2_spin_axis_as_impossible_v1_waypoint_count() {
-        let mut section = sample_section();
-        section.movers[0].spin_axis = [1.0, 0.0, 0.0];
-        let mut bytes = section.to_bytes();
-        bytes[..2].copy_from_slice(&KINEMATIC_GEOMETRY_VERSION_V1.to_le_bytes());
-
-        let error = KinematicGeometrySection::from_bytes(&bytes)
-            .expect_err("a v2 body marked v1 must reject before waypoint allocation");
-
-        assert!(error.to_string().contains("waypoint count"));
-    }
-
-    #[test]
-    fn rejects_non_finite_v2_spin_values() {
-        let append_offset = find_first_mover_v2_append_offset(&sample_section().to_bytes());
-
-        for (field_offset, value) in [
-            (0usize, f32::NAN),
-            (12usize, f32::NAN),
-            (16usize, f32::INFINITY),
-        ] {
-            let mut bytes = sample_section().to_bytes();
-            bytes[append_offset + field_offset..append_offset + field_offset + 4]
-                .copy_from_slice(&value.to_le_bytes());
-            assert!(KinematicGeometrySection::from_bytes(&bytes).is_err());
-        }
-    }
-
-    #[test]
-    fn rejects_v2_nonzero_spin_with_axis_that_normalizes_to_zero() {
-        for spin_axis in [[0.0; 3], [f32::MIN_POSITIVE; 3]] {
-            let mut section = sample_section();
-            section.movers[0].spin_axis = spin_axis;
-            section.movers[0].spin_speed_deg_s = 90.0;
-
-            let error = KinematicGeometrySection::from_bytes(&section.to_bytes())
-                .expect_err("nonzero v2 spin requires a normalizable axis");
-
-            assert!(error.to_string().contains("spin_axis normalizes to zero"));
-        }
-    }
-
-    #[test]
-    fn accepts_v2_zero_spin_with_zero_axis_for_delayed_or_disabled_spin() {
-        let mut section = sample_section();
-        section.movers[0].spin_axis = [0.0; 3];
-        section.movers[0].spin_speed_deg_s = 0.0;
-
-        let restored = KinematicGeometrySection::from_bytes(&section.to_bytes()).unwrap();
-
-        assert_eq!(restored.movers[0].spin_axis, [0.0; 3]);
-        assert_eq!(restored.movers[0].spin_speed_deg_s, 0.0);
-    }
-
-    #[test]
-    fn rejects_invalid_move_mode() {
-        let mut bytes = sample_section().to_bytes();
-        let index = find_first_move_mode_and_bool_offset(&bytes).0;
-        bytes[index] = 9;
-        assert!(KinematicGeometrySection::from_bytes(&bytes).is_err());
-    }
-
-    #[test]
-    fn rejects_nonzero_lightmap_data() {
-        let mut section = sample_section();
-        section.movers[0].vertices[0].lightmap_uv = [1, 0];
-        assert!(KinematicGeometrySection::from_bytes(&section.to_bytes()).is_err());
-    }
-
-    #[test]
-    fn rejects_duplicate_mover_ids() {
-        let mut section = sample_section();
-        section.movers.push(section.movers[0].clone());
-
-        assert!(KinematicGeometrySection::from_bytes(&section.to_bytes()).is_err());
-    }
-
-    #[test]
-    fn rejects_empty_mover_geometry() {
-        let mut section = sample_section();
-        section.movers[0].vertices.clear();
-        section.movers[0].indices.clear();
-
-        assert!(KinematicGeometrySection::from_bytes(&section.to_bytes()).is_err());
-    }
-
-    #[test]
-    fn section_id_is_43_and_from_u32_matches() {
-        assert_eq!(SectionId::KinematicGeometry as u32, 43);
-        assert_eq!(SectionId::from_u32(43), Some(SectionId::KinematicGeometry));
-    }
-
-    fn find_first_move_mode_and_bool_offset(bytes: &[u8]) -> (usize, usize) {
-        let mut offset = 0usize;
-        offset += 2; // version
-        offset += 4; // mover count
-        offset += 4; // mover_id
-        skip_string(bytes, &mut offset); // name
-        let tag_count = read_u32_for_test(bytes, &mut offset);
-        for _ in 0..tag_count {
-            skip_string(bytes, &mut offset);
-        }
-        offset += 12; // origin
-        skip_string(bytes, &mut offset); // path
-        offset += 4; // speed
-        offset += 4; // wait
-        (offset, offset + 1)
-    }
-
-    fn find_first_mover_v2_append_offset(bytes: &[u8]) -> usize {
-        let mut offset = find_first_move_mode_and_bool_offset(bytes).1 + 1;
-        let vertex_count = read_u32_for_test(bytes, &mut offset) as usize;
-        offset += vertex_count * 36;
-        let index_count = read_u32_for_test(bytes, &mut offset) as usize;
-        offset += index_count * 4;
-        let face_count = read_u32_for_test(bytes, &mut offset) as usize;
-        offset + face_count * 8
-    }
-
-    fn find_first_mover_v5_sealed_portal_count_offset(bytes: &[u8]) -> usize {
-        let mut offset = find_first_mover_v2_append_offset(bytes) + 21;
-        skip_string(bytes, &mut offset); // block_policy
-        offset += 4; // crush_damage
-        offset += 4; // crush_interval_ms
-        skip_optional_f32(bytes, &mut offset); // auto_close_ms
-        for _ in 0..4 {
-            skip_optional_string(bytes, &mut offset);
-        }
-        offset
-    }
-
-    fn find_first_mover_v6_carried_light_count_offset(bytes: &[u8]) -> usize {
-        let mut offset = find_first_mover_v5_sealed_portal_count_offset(bytes);
-        let sealed_portal_count = read_u32_for_test(bytes, &mut offset) as usize;
-        offset + sealed_portal_count * std::mem::size_of::<u32>()
-    }
-
-    fn v1_fixture_section() -> KinematicGeometrySection {
-        KinematicGeometrySection {
-            version: KINEMATIC_GEOMETRY_VERSION_V1,
-            movers: vec![KinematicMoverRecord {
-                mover_id: 7,
-                name: "m".to_string(),
-                tags: Vec::new(),
-                origin: [0.0; 3],
-                path: "p".to_string(),
-                speed: 1.0,
-                wait_ms: 0.0,
-                move_mode: MOVE_MODE_ONCE,
-                start_on_spawn: true,
-                vertices: vec![
-                    Vertex {
-                        position: [0.0; 3],
-                        uv: [0.0; 2],
-                        normal_oct: [0; 2],
-                        tangent_packed: [0; 2],
-                        lightmap_uv: [0; 2],
-                        lightmap_block: 0,
-                        animated_block: 0,
-                    };
-                    3
-                ],
-                indices: vec![0, 1, 2],
-                face_meta: Vec::new(),
-                spin_axis: [1.0, 2.0, 3.0],
-                spin_speed_deg_s: 90.0,
-                spin_accel_deg_s2: 10.0,
-                carry_yaw: true,
-                block_policy: "crush".to_string(),
-                crush_damage: 10.0,
-                crush_interval_ms: 100.0,
-                auto_close_ms: None,
-                open_event: Some("open".to_string()),
-                close_event: Some("close".to_string()),
-                blocked_event: Some("blocked".to_string()),
-                crush_event: Some("crush".to_string()),
-                sealed_portal_ids: Vec::new(),
-                carried_lights: Vec::new(),
-                open_sound: None,
-                close_sound: None,
-                blocked_sound: None,
-                crush_sound: None,
-                crush_damage_type: None,
-            }],
-            waypoints: Vec::new(),
-        }
-    }
-
-    fn v5_fixture_section() -> KinematicGeometrySection {
-        let mut section = v1_fixture_section();
-        section.version = KINEMATIC_GEOMETRY_VERSION_V5;
-        section.movers[0].spin_axis = [0.0, 1.0, 0.0];
-        section.movers[0].spin_speed_deg_s = 0.0;
-        section.movers[0].spin_accel_deg_s2 = 0.0;
-        section.movers[0].carry_yaw = false;
-        section.movers[0].block_policy = "displace".to_string();
-        section.movers[0].crush_damage = 0.0;
-        section.movers[0].crush_interval_ms = 0.0;
-        section.movers[0].auto_close_ms = None;
-        section.movers[0].open_event = None;
-        section.movers[0].close_event = None;
-        section.movers[0].blocked_event = None;
-        section.movers[0].crush_event = None;
-        section.movers[0].sealed_portal_ids = vec![11, 29];
-        section.movers[0].carried_lights = Vec::new();
-        section.movers[0].open_sound = None;
-        section.movers[0].close_sound = None;
-        section.movers[0].blocked_sound = None;
-        section.movers[0].crush_sound = None;
-        section
-    }
-
-    fn exact_v1_fixture() -> Vec<u8> {
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(&1u16.to_le_bytes());
-        bytes.extend_from_slice(&1u32.to_le_bytes());
-        bytes.extend_from_slice(&7u32.to_le_bytes());
-        bytes.extend_from_slice(&1u32.to_le_bytes());
-        bytes.push(b'm');
-        bytes.extend_from_slice(&0u32.to_le_bytes());
-        bytes.extend_from_slice(&[0; 12]);
-        bytes.extend_from_slice(&1u32.to_le_bytes());
-        bytes.push(b'p');
-        bytes.extend_from_slice(&1.0f32.to_le_bytes());
-        bytes.extend_from_slice(&0.0f32.to_le_bytes());
-        bytes.push(MOVE_MODE_ONCE);
-        bytes.push(1);
-        bytes.extend_from_slice(&3u32.to_le_bytes());
-        bytes.extend_from_slice(&[0; 36 * 3]);
-        bytes.extend_from_slice(&3u32.to_le_bytes());
-        for index in 0..3u32 {
-            bytes.extend_from_slice(&index.to_le_bytes());
-        }
-        bytes.extend_from_slice(&0u32.to_le_bytes());
-        bytes.extend_from_slice(&0u32.to_le_bytes());
-        bytes
-    }
-
-    fn exact_v5_fixture() -> Vec<u8> {
-        let mut bytes = exact_v1_fixture();
-        bytes[..2].copy_from_slice(&KINEMATIC_GEOMETRY_VERSION_V5.to_le_bytes());
-        let mover_end = bytes.len() - 4; // final waypoint count
-        let mut v5_append = Vec::new();
-        for component in [0.0f32, 1.0, 0.0] {
-            v5_append.extend_from_slice(&component.to_le_bytes());
-        }
-        v5_append.extend_from_slice(&0.0f32.to_le_bytes());
-        v5_append.extend_from_slice(&0.0f32.to_le_bytes());
-        v5_append.push(0);
-        v5_append.extend_from_slice(&8u32.to_le_bytes());
-        v5_append.extend_from_slice(b"displace");
-        v5_append.extend_from_slice(&0.0f32.to_le_bytes());
-        v5_append.extend_from_slice(&0.0f32.to_le_bytes());
-        v5_append.extend_from_slice(&[0; 5]); // auto-close and four event presence bytes
-        v5_append.extend_from_slice(&2u32.to_le_bytes());
-        v5_append.extend_from_slice(&11u32.to_le_bytes());
-        v5_append.extend_from_slice(&29u32.to_le_bytes());
-        bytes.splice(mover_end..mover_end, v5_append);
-        bytes
-    }
-
-    fn exact_v6_fixture() -> Vec<u8> {
-        let mut bytes = exact_v5_fixture();
-        bytes[..2].copy_from_slice(&KINEMATIC_GEOMETRY_VERSION_V6.to_le_bytes());
-        let mover_end = bytes.len() - 4; // final waypoint count
-        // Empty carried-light list; v6 ends the mover record here.
-        bytes.splice(mover_end..mover_end, 0u32.to_le_bytes());
-        bytes
-    }
-
-    fn skip_string(bytes: &[u8], offset: &mut usize) {
-        let len = read_u32_for_test(bytes, offset) as usize;
-        *offset += len;
-    }
-
-    fn skip_optional_f32(bytes: &[u8], offset: &mut usize) {
-        let is_present = bytes[*offset];
-        *offset += 1;
-        if is_present == 1 {
-            *offset += 4;
-        }
-    }
-
-    fn skip_optional_string(bytes: &[u8], offset: &mut usize) {
-        let is_present = bytes[*offset];
-        *offset += 1;
-        if is_present == 1 {
-            skip_string(bytes, offset);
-        }
-    }
-
-    fn read_u32_for_test(bytes: &[u8], offset: &mut usize) -> u32 {
-        let value = u32::from_le_bytes([
-            bytes[*offset],
-            bytes[*offset + 1],
-            bytes[*offset + 2],
-            bytes[*offset + 3],
-        ]);
-        *offset += 4;
-        value
-    }
-}
+mod tests;

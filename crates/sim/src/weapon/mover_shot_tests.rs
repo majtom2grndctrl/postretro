@@ -7,7 +7,10 @@ use super::*;
 use crate::collision::CollisionWorld;
 use crate::collision::MovingBody;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider};
-use crate::collision::test_movers::{DoorPoses, door_slab};
+use crate::collision::test_movers::{DoorPoses, door_slab, surfaced_door_slab};
+use crate::collision::test_surfaces::{
+    TextureSurface, fence, glass, shot_through_glass, stopping_fence,
+};
 use glam::Quat;
 use postretro_foundation::ActivationTrigger;
 
@@ -102,6 +105,40 @@ fn hitscan_reaches_the_target_through_an_open_gap() {
     );
 
     assert_eq!(only_impact(&events).target, Some(target));
+}
+
+#[test]
+fn hitscan_passes_a_gate_whose_surface_passes_shots_and_stops_at_the_others() {
+    // Shut, and part-way through its travel with the line still behind it.
+    let half_raised =
+        DoorPoses::default().place(DOOR, Vec3::new(DOOR_X, -0.5, 0.0), Quat::IDENTITY);
+    for (surface, passes) in [
+        (fence(), true),
+        (shot_through_glass(), true),
+        (glass(), false),
+        (stopping_fence(), false),
+        (TextureSurface::Opaque, false),
+    ] {
+        let movers = [surfaced_door_slab(DOOR, HALF_THICKNESS, 3.0, 2.0, surface)];
+        for poses in [closed(), half_raised.clone()] {
+            let mut registry = EntityRegistry::new();
+            let target = spawn_hitbox_entity(
+                &mut registry,
+                Vec3::new(8.0, 0.0, 0.0),
+                Vec3::splat(0.5),
+                Vec3::ZERO,
+            );
+            let static_world = CollisionWorld::new();
+            let events = fire_along_x(
+                &mut registry,
+                &CombinedCollisionWorld::new(&static_world, &movers, &poses, MovingBody::Nobody),
+            );
+            let impact = only_impact(&events);
+            assert_eq!(impact.target, passes.then_some(target), "{surface:?}");
+            let stopped_at = if passes { 7.5 } else { DOOR_X - HALF_THICKNESS };
+            assert_vec3_approx(impact.point, Vec3::new(stopped_at, 0.0, 0.0));
+        }
+    }
 }
 
 #[test]

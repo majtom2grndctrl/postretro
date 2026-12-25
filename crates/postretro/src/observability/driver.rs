@@ -268,6 +268,7 @@ fn run_headless_inner(
             content_root: content_root.as_path(),
             active_level_tags: &active_level_tags,
             nav_graph: nav_graph.as_ref(),
+            light_bridge: &presentation.light_bridge,
             fog_volume_bridge: &mut presentation.fog_volume_bridge,
             emissive_volume_bridge: &mut presentation.emissive_volume_bridge,
             trigger_volume_bridge: &mut trigger_volume_bridge,

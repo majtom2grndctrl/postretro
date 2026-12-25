@@ -686,6 +686,8 @@ To see the volumes while you play, turn on their outlines (see [Runtime Diagnost
 
 A `kinematic_mover` is a brush entity that slides along a path of `kinematic_waypoint` points, spins, or both: doors, lifts, platforms, carousels. This section covers what a mover does to a player in its way, then to enemies and their corpses, and then to baked lighting.
 
+A mover's `path` names its first waypoint, and each waypoint's `next` names the one after it. To place the same door or lift many times, group it with its waypoints and copy the group: see [Copying a Group](#copying-a-group).
+
 ### Pinned players
 
 A mover never presses a player into the world or into another mover, unless its `block_policy` is `crush`. A player is **pinned** when the mover's next move would do that:
@@ -980,7 +982,9 @@ and `stop` switch the repeats. One trigger can drive movers, traps, spawners
 and attack pools sharing a tag; each takes only the commands it understands
 (movers `start`, `stop`, `reverse`, `go_to_path_node`; traps `fire`, `start`,
 `stop`; spawners `fire`, one batch each; attack pools `start`, `stop`). A tag
-that only reaches things that ignore the command warns at level load. Triggers
+that only reaches things that ignore the command warns at level load. Set
+`target_scope` to `group` to keep the tag inside the trigger's own map group (see
+[Copying a Group](#copying-a-group)). Triggers
 act when a player enters; to stop a trap when the player leaves, use a second
 trigger or a script. Scripting:
 [scripting-reference.md](scripting-reference.md#projectile-trap-members).
@@ -1034,6 +1038,86 @@ attacks are decided. Scripting:
 An empty `member_tag`, or two pools sharing a `_tags` tag, fails the build
 naming the entities. A `budget_profile` your mod does not declare warns when the
 level loads and uses `default`.
+
+---
+
+## Copying a Group
+
+Build a door, a lift, a trap or a teleporter once, group it in TrenchBroom, and copy the group as often as you like. Each copy keeps to its own parts, with no key changed. A plain duplicate and a linked duplicate build alike. Pick a linked duplicate when an edit to one copy should reach them all, and a plain one when each copy will go its own way.
+
+A TrenchBroom group is called a **map group** here and in scripts. Layers are not map groups: moving a door to another layer rewires nothing.
+
+### A door to copy
+
+Everything the door needs, in one group named `blast_door`:
+
+| Entity | Keys |
+|---|---|
+| `kinematic_mover` | `name` `door`, `path` `closed`, `move_mode` `once`, `start_on_spawn` `0`, `_tags` `door` |
+| `kinematic_waypoint` | `name` `closed`, `next` `open` |
+| `kinematic_waypoint` | `name` `open` |
+| `light_dynamic` | Its light keys, with `carrier` left blank |
+| `switch` | `target_tag` `door`, `target_scope` `group`, `command` `start` |
+
+Copy the group three times and you have three doors. Each switch opens its own door, each door travels between its own waypoints, and each light rides its own door. A dynamic light with a blank `carrier` rides the mover in its group when the group directly holds exactly one, and that mover has a `name`. With two movers in the group, set `carrier` to the one you mean.
+
+### Which entity a name means
+
+These keys name another entity, and each takes the **closest match**:
+
+| Key | On | Names |
+|---|---|---|
+| `path` | `kinematic_mover` | The first waypoint |
+| `next` | `kinematic_waypoint` | The next waypoint |
+| `carrier` | `light_dynamic`, `light_dynamic_spot` | The mover the light rides |
+| `target`, `landmark` | `trigger_teleport`, `ghost_link` | A `teleport_destination` |
+| `landmark` | `level_seam` | A `teleport_destination` |
+
+The search starts in the group that holds the entity with the key, and goes outward one group at a time until it reaches the whole map. At each step it looks first at what sits directly there, then at what sits in groups inside it. The first of these with a match decides.
+
+- **Names can repeat from group to group.** Placing a door whose waypoint is `start` does not disturb a lift outside any group that uses its own `start`.
+- **A key can still name something outside its group,** as long as nothing closer has that name.
+- **`next` is looked up from its waypoint,** not from the mover, so a path that enters a group carries on inside it.
+- **Two equally close matches are ambiguous.** For a waypoint or a destination the build fails and names each match with its group. For `carrier` it warns, and the light stays where you placed it. Names that no key refers to can repeat freely.
+- **Within one mover's path, every waypoint needs its own name.** The `go_to_path_node` command and a script's `goToPathNode` find a waypoint by its name in that path.
+
+To join two copies, as a teleporter between two rooms does, give the far point a name the near copy does not use. See [Names and map groups](teleporters.md#names-and-map-groups).
+
+### Keeping a switch to its own copy
+
+Tags are shared on purpose: a `target_tag` reaches every entity in the map that carries the tag, so by default one copy's switch opens every copy's door. Set `target_scope` to `group` on the `switch` or `trigger_volume` to keep it inside its own group.
+
+- It reaches every mover, projectile trap, spawner and attack pool carrying the tag in the group that holds the switch, and in groups inside that one. Tag both leaves of a double door and it opens both.
+- It never reaches outside that group. Group the switch together with what it drives: one grouped only with its own trim, beside the door's group, has nothing to reach, and the build fails.
+
+### Naming a group
+
+Name the group before you copy it. The build looks out for a copy that is wired to another copy by mistake, and it knows two groups as copies when they share a name or are linked duplicates of each other. TrenchBroom calls a new group `Unnamed`, which counts as no name, as a blank does. So the build cannot help with plain duplicates of an `Unnamed` group, or with a plain duplicate you rename afterwards. A group is never a copy of one it sits inside.
+
+Scripts find a group by the same name: see [getMapGroups](scripting-reference.md#getmapgroups).
+
+### What the build checks
+
+| What it finds | Result | Fix |
+|---|---|---|
+| A `path`, `next` or `carrier` that lands in another copy, because its own copy lost the waypoint or mover | Warns and names both groups. With two or more other copies equally close, a lost waypoint is ambiguous and the build fails | Put the missing part back |
+| A `landmark` that lands in another copy | Fails and names both groups | Put the missing `teleport_destination` back. A `target` may land in another copy: joining two is its job |
+| Two equally close waypoints, or two equally close destinations | Fails and names both | Rename one, or group each with what refers to it |
+| Two equally close movers for a `carrier` | Warns; the light does not move | Rename one, or group the light with its mover |
+| A path that reaches two waypoints with one name | Fails | Rename one |
+| A waypoint no mover's path reaches | Warns | Fix the `path` or `next` meant to reach it, or delete it |
+| `target_scope` `group` with no target carrying the tag in the group | Fails and names the switch, the tag and the group | Tag the target, or move it into the group |
+| `target_scope` `group` on an entity in no group | Warns and reaches the whole map | Group it with what it drives |
+| `target_scope` with no `target_tag`, or with a value other than `group` | Fails | Set the tag, or leave `target_scope` unset |
+| A grouped switch or `trigger_volume` without `target_scope` whose tag reaches targets both in a group around it and in a copy of that group | Warns and names both groups | Set `target_scope` to `group`. If it should drive every copy, move it out of the group |
+
+### What copies still share
+
+- **Reactions and events.** `on_fire`, `on_exit`, a mover's `open_event` and the like run a reaction by name, the same one for every copy.
+- **Other tags.** `ghost_tags`, `member_tag` and `spawned_tags` reach every copy. So does a tag in a script, unless the script asks one map group for its members.
+- **Names that must stay unique.** A group that holds a `level_seam` fails the build once copied, since a seam's `name` is unique in its map. So does one that holds a tagged `ai_attack_pool`, since two pools cannot share a `_tags` tag. Give each copy its own.
+
+A `command` cannot reach a light, a fog volume or a glow. To light a lamp from each copy's own button, use a level script: one loop over `getMapGroups` wires every copy, those you add later included. A script finds lights placed in the map, not the light a prop carries, so put a map light beside a lit prop, in the same group.
 
 ---
 
@@ -1665,6 +1749,9 @@ Each lit face can hold precise shadows for the highlights of up to four lights. 
 | `ai_attack_pool` has an empty `member_tag` | An attack pool names no members | Set `member_tag` to the tag its enemies carry |
 | … `ai_attack_pool` … share `_tags` … | Two attack pools carry the same tag, so a trigger on it would reach both | Give each pool its own tag |
 | `ai_attack_pool` has a `member_tag` with whitespace | A member tag is one tag, so a space-separated list matches nothing | Set `member_tag` to a single tag with no spaces |
+| … is ambiguous; these are equally close … (or … path reaches an ambiguous waypoint name …) | Two waypoints or destinations with the name are equally close to the entity that names them | Rename one, or group each with what refers to it. See [Copying a Group](#copying-a-group) |
+| … `landmark` … is not in its own copy … | A copied group lost the `teleport_destination` its `landmark` names, and the closest one left is in another copy | Put the point back in the copy the error names first |
+| … states `target_scope` `group`, but … holds no … tagged … | Nothing in the switch's or trigger's own group carries its `target_tag` | Tag the target, move it into the group, or leave `target_scope` unset to reach the whole map |
 | `light_ramp_start` and `light_ramp_end` must satisfy … | A mover's ramp keys are out of order or outside `0`–`1` | Keep both between `0` and `1` with the start below the end, or remove them (see Movers: Lighting) |
 | `light_ramp_start` (or `light_ramp_end`) value … is not a valid float, or … is not finite | A mover's ramp key is not a number, or is `nan` or `inf` | Write a number between `0` and `1`, or remove the key |
 | `light_bounces` must be an integer of at least 0 | A mover's `light_bounces` is negative, fractional or not a number | Use a whole number, `0` or more, or remove the key or leave it empty |

@@ -9,7 +9,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::rc::Rc;
 use std::sync::{Mutex, OnceLock};
 
@@ -102,7 +102,23 @@ pub(super) fn run_prl_build_reporting(source: &Path, extra: &[&str]) -> (Vec<u8>
     let out = tempfile::tempdir().unwrap();
     let map = source.file_stem().unwrap().to_string_lossy();
     let prl = out.path().join(format!("{map}.prl"));
-    let output = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+    let output = prl_build(source, &prl, extra);
+    assert!(
+        output.status.success(),
+        "`{map}` failed to compile\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    (
+        std::fs::read(&prl).expect("read the compiled PRL"),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+    )
+}
+
+/// Run the real `prl-build` on `source`, cold, writing `prl`, whether or not
+/// the map compiles.
+pub(super) fn prl_build(source: &Path, prl: &Path, extra: &[&str]) -> Output {
+    Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
         .args([
             "run",
             "--quiet",
@@ -114,25 +130,15 @@ pub(super) fn run_prl_build_reporting(source: &Path, extra: &[&str]) -> (Vec<u8>
         ])
         .arg(source)
         .arg("-o")
-        .arg(&prl)
+        .arg(prl)
         .arg("--no-tui")
         .arg("--no-cache")
         .arg("--baked-root")
-        .arg(out.path().join("baked"))
+        .arg(prl.with_file_name("baked"))
         .args(extra)
         .current_dir(workspace())
         .output()
-        .expect("launch prl-build");
-    assert!(
-        output.status.success(),
-        "`{map}` failed to compile\nstdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr),
-    );
-    (
-        std::fs::read(&prl).expect("read the compiled PRL"),
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-    )
+        .expect("launch prl-build")
 }
 
 /// Keys sorted; values untouched, so an explicit `null` is a divergence. The
@@ -224,6 +230,7 @@ impl Level {
                 content_root: &content_root,
                 active_level_tags: &[],
                 nav_graph: nav_graph.as_ref(),
+                light_bridge: &app.presentation.light_bridge,
                 fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
                 emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
                 trigger_volume_bridge: &mut session.trigger_volume_bridge,

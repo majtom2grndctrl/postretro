@@ -204,6 +204,7 @@ fn host() -> FireOrigin {
 fn primitive(name: &str, tag: &str, verb: &str, args: Value) -> NamedReaction {
     NamedReaction {
         name: name.into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: verb.into(),
             target: None,
@@ -217,6 +218,7 @@ fn primitive(name: &str, tag: &str, verb: &str, args: Value) -> NamedReaction {
 fn sequence(name: &str, id: EntityId, verb: &str, args: Value) -> NamedReaction {
     NamedReaction {
         name: name.into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(vec![SequenceStep {
             id: id.into(),
             primitive: verb.into(),
@@ -558,6 +560,7 @@ fn prepartitioned_host_followup_and_real_wait_landing_capture_without_subject() 
     let follow = primitive("follow", "mist", "setEmitterRate", json!({"rate":3.0}));
     let delayed = NamedReaction {
         name: "delayed".into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(vec![
             SequenceStep {
                 id: postretro_entities::SequenceTarget::Wait,
@@ -926,6 +929,7 @@ fn actual_cpu_install_starts_level_load_and_already_met_progress_at_zero_clock()
             postretro_entities::ScopedReaction {
                 reaction: NamedReaction {
                     name: "already-met".into(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Progress(
                         postretro_entities::ProgressDescriptor {
                             tag: "install-progress".into(),

@@ -20,7 +20,8 @@ const PINNED_STAGES: &str = "
     h volumes_and_links        -
     h movers                   bridges_populated
     h placements               -
-    h classname_dispatch       classname_dispatch
+    h classname_dispatch       -
+    h map_groups               classname_dispatch
     h data_script              -
     h trigger_bindings         data_script
     h descriptors              -
@@ -116,6 +117,13 @@ fn stages_run_after_what_they_read() {
             "movers",
             "movers spawn into the level's collision",
         ),
+        ("movers", "map_groups", "a mover's group names its entity"),
+        (
+            "classname_dispatch",
+            "map_groups",
+            "and so does a placement's",
+        ),
+        ("map_groups", "data_script", "the script asks for groups"),
         ("boot_pawn", "first_player_bind", "the bind takes the pawn"),
         (
             "first_player_bind",

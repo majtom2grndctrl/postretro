@@ -1028,8 +1028,7 @@ mod tests {
         use postretro_level_format::geometry::Vertex;
         use postretro_level_format::map_entity::MapEntityRecord;
         use postretro_level_loader::{
-            CellData, CellLocatorChild, KinematicGeometry, LoadedKinematicMover,
-            LoadedKinematicWaypoint,
+            CellData, CellLocatorChild, KinematicGeometry, LoadedKinematicMover, LoadedPathNode,
         };
 
         let mut world = postretro_level_loader::LevelWorld::new_visibility_only(
@@ -1057,7 +1056,16 @@ mod tests {
                 name: "capture-lift".to_string(),
                 tags: Vec::new(),
                 origin: Vec3::new(1.0, 2.0, 3.0),
-                path: "a".to_string(),
+                nodes: vec![
+                    LoadedPathNode {
+                        name: "a".to_string(),
+                        origin: Vec3::new(1.0, 2.0, 3.0),
+                    },
+                    LoadedPathNode {
+                        name: "b".to_string(),
+                        origin: Vec3::new(2.0, 2.0, 3.0),
+                    },
+                ],
                 speed_mps: 1.0,
                 wait_ms: 0.0,
                 move_mode: 1,
@@ -1114,18 +1122,6 @@ mod tests {
                 crush_damage_type: None,
                 light_ramp: Default::default(),
             }],
-            waypoints: vec![
-                LoadedKinematicWaypoint {
-                    name: "a".to_string(),
-                    next: "b".to_string(),
-                    origin: Vec3::new(1.0, 2.0, 3.0),
-                },
-                LoadedKinematicWaypoint {
-                    name: "b".to_string(),
-                    next: String::new(),
-                    origin: Vec3::new(2.0, 2.0, 3.0),
-                },
-            ],
         };
         world.map_entities = vec![MapEntityRecord {
             classname: "prop_mesh".to_string(),

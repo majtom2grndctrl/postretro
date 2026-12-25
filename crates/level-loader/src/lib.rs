@@ -11,6 +11,8 @@ mod prl;
 #[cfg(feature = "load-prl")]
 mod prl_animated_atlas;
 #[cfg(feature = "load-prl")]
+mod prl_assemblies;
+#[cfg(feature = "load-prl")]
 mod prl_blocking_volumes;
 #[cfg(feature = "load-prl")]
 mod prl_container;
@@ -84,7 +86,7 @@ pub use prl::{
 #[cfg(feature = "load-prl")]
 pub use prl::{
     CellDrawIndex, FaceMeta, KinematicGeometry, LightmapMode, LoadedKinematicMover,
-    LoadedKinematicWaypoint, LoadedMemberLight, MoverLightRamp, PrlLoadError,
+    LoadedMemberLight, LoadedPathNode, MoverLightRamp, PrlLoadError,
 };
 #[cfg(feature = "load-prl")]
 pub use prl_file::PrlReadCounters;

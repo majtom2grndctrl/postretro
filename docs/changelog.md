@@ -23,8 +23,8 @@ someone holding the previous version's bundle takes.
    Drop `behavior` to keep a player.
 4. **Rebuild maps so enemies route by slope.** Maps now record how steep their
    ground is, and `nav_max_slope` defaults to 70 where it was 45. An older map
-   still loads, with a warning, and its enemies plan as if all its walkable
-   ground were level. See "Slopes in enemy routes" in `docs/level_design.md`.
+   that step 7 does not refuse still loads, with a warning, and its enemies plan
+   as if all its walkable ground were level. See "Slopes in enemy routes" in `docs/level_design.md`.
 5. **Set `air.climbJumpCap` to 0 to keep every jump the height it was.** A jump
    while running uphill now rises higher than one on flat ground. See "Jumping
    uphill" in `docs/scripting-reference.md`.
@@ -32,11 +32,30 @@ someone holding the previous version's bundle takes.
    step onto a ledge more than 1 cm taller than their step height, where before
    they climbed one up to about 10 cm taller. Lower the ledge, or raise the
    player's `ground.stepHeight` or the map's `nav_step_height`.
-7. **Package your game again for every co-op player.** This version does not
+7. **Rebuild levels you built with an earlier `prl-build`.** The engine
+   refuses an older `.prl` that holds a mover, a `trigger_volume` or a
+   `switch`. `bin/postretro dist` rebuilds every level it ships.
+8. **Name unnamed reactions that must each run.** Two unnamed reactions with
+   the same body now count as one and run once, where both ran before. Give
+   each a name to keep both. See "Named and unnamed reactions" in
+   `docs/scripting-reference.md`.
+9. **Package your game again for every co-op player.** This version does not
    connect to a 0.4.0 host or client.
 
 ### Added
 
+- Copy a group and each copy works on its own. A door, lift or teleporter
+  copied in TrenchBroom keeps to its own waypoints, mover and destinations,
+  with no key changed: `path`, `next`, `carrier`, `target` and `landmark` take
+  the closest match, looking outward from their own group. `target_scope` =
+  `group` on a `switch` or `trigger_volume` keeps its `target_tag` inside its
+  group. The build warns about a copy wired to another copy, or refuses it. Run
+  `bin/postretro trenchbroom install` again for the `target_scope` key in
+  TrenchBroom. See "Copying a Group" in `docs/level_design.md`.
+- `getMapGroups(name)` gives a level script every map group with that name, and
+  each one's `getMapEntities` answers only for what is inside it, so one loop
+  wires every copy of a trap. See "getMapGroups" in
+  `docs/scripting-reference.md`.
 - Invisible walls. A `blocking_volume` brush stops players and enemies, or only
   the kind its `blocks` key names, and lets shots, sight, light and sound
   through. Enemies plan their routes round one that stops them. Run
@@ -62,6 +81,10 @@ someone holding the previous version's bundle takes.
 
 ### Changed
 
+- Two waypoints, or two `teleport_destination`s, may share a name, where a
+  repeated name always failed before. The build fails when a key names two
+  equally close ones, or one mover's path reaches two waypoints of one name. A
+  `level_seam`'s `name` stays unique in its map.
 - Players see a loading bar only if your loading screen draws one. The engine's
   own `loadingScreen` is now the logo alone, at the size the boot splash draws
   it. The authoring engine draws its own thin progress bar over any loading

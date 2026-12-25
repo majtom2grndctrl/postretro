@@ -8,7 +8,7 @@ use postretro_level_format::navmesh::NavMeshSection;
 use super::{NAVMESH_STAGE_VERSION, bake_navmesh_with_movers, blocking_volumes};
 use crate::cache::{CacheKey, StageCache};
 use crate::geometry::GeometryResult;
-use crate::map_data::{BrushVolume, MapKinematicMover, MapKinematicWaypoint, NavParams};
+use crate::map_data::{BrushVolume, MapKinematicMover, NavParams};
 
 /// The build cache as the navmesh stage keys it: the cache, and the whole
 /// digest of the pre-atlas geometry the bake reads, taken once per build
@@ -25,13 +25,11 @@ pub fn bake_or_load_navmesh(
     geo: &GeometryResult,
     params: &NavParams,
     movers: &[MapKinematicMover],
-    waypoints: &[MapKinematicWaypoint],
     volumes: &[BlockingVolumeRecord],
     stage_cache: Option<NavMeshCache<'_>>,
 ) -> (Option<NavMeshSection>, bool) {
     let keyed = stage_cache.map(|NavMeshCache { cache, geometry }| {
-        let key = stage_key(&geometry, params, movers, waypoints, volumes);
-        (cache, key)
+        (cache, stage_key(&geometry, params, movers, volumes))
     });
 
     // Cache stores the section's `to_bytes()`; an empty payload is the sentinel
@@ -51,7 +49,7 @@ pub fn bake_or_load_navmesh(
         None => log::info!("[cache] navmesh miss"),
     }
 
-    let section = bake_navmesh_with_movers(geo, params, movers, waypoints, volumes);
+    let section = bake_navmesh_with_movers(geo, params, movers, volumes);
     if let Some((cache, key)) = &keyed {
         cache.put(
             key,
@@ -62,39 +60,35 @@ pub fn bake_or_load_navmesh(
 }
 
 /// The stage key over every bake input: the geometry (`geometry`, its
-/// digest), nav parameters, each mover's id, origin, path name, spin axis and
-/// brushes (planes, bounds, side geometry), every waypoint's name, next link
-/// and origin, and the brushes of `volumes` that stop NPCs. All waypoints are
-/// folded, not just the ones a mover's path walks, so an unrelated waypoint edit
-/// misses the cache. Anything the bake does not read (textures, speed, sound)
-/// stays out, so those edits still hit.
+/// digest), nav parameters, each mover's id, origin, path node origins, spin
+/// axis and brushes (planes, bounds, side geometry), and the brushes of
+/// `volumes` that stop NPCs. Anything the bake does not read (names, textures,
+/// speed, sound) stays out, so those edits still hit.
 pub(super) fn stage_key(
     geometry: &[u8; 32],
     params: &NavParams,
     movers: &[MapKinematicMover],
-    waypoints: &[MapKinematicWaypoint],
     volumes: &[BlockingVolumeRecord],
 ) -> CacheKey {
     let mut buf = Vec::new();
     buf.extend_from_slice(b"geometry");
     buf.extend_from_slice(geometry);
     buf.extend_from_slice(&postcard::to_allocvec(params).expect("postcard serialize nav params"));
-    fold_mover_inputs(&mut buf, movers, waypoints);
+    fold_mover_inputs(&mut buf, movers);
     blocking_volumes::fold_key(&mut buf, volumes);
     let input_hash = blake3::hash(&buf);
     CacheKey::new("navmesh", NAVMESH_STAGE_VERSION, input_hash.as_bytes())
 }
 
-fn fold_mover_inputs(
-    buf: &mut Vec<u8>,
-    movers: &[MapKinematicMover],
-    waypoints: &[MapKinematicWaypoint],
-) {
+fn fold_mover_inputs(buf: &mut Vec<u8>, movers: &[MapKinematicMover]) {
     fold_len(buf, movers.len());
     for mover in movers {
         buf.extend_from_slice(&mover.mover_id.to_le_bytes());
         fold_point(buf, mover.origin);
-        fold_str(buf, &mover.path);
+        fold_len(buf, mover.nodes.len());
+        for node in &mover.nodes {
+            fold_point(buf, node.origin);
+        }
         for component in mover.spin_axis {
             buf.extend_from_slice(&component.to_le_bytes());
         }
@@ -102,12 +96,6 @@ fn fold_mover_inputs(
         for brush in &mover.brush_volumes {
             fold_brush(buf, brush);
         }
-    }
-    fold_len(buf, waypoints.len());
-    for waypoint in waypoints {
-        fold_str(buf, &waypoint.name);
-        fold_str(buf, &waypoint.next);
-        fold_point(buf, waypoint.origin);
     }
 }
 
@@ -133,11 +121,6 @@ fn fold_brush(buf: &mut Vec<u8>, brush: &BrushVolume) {
 
 pub(super) fn fold_len(buf: &mut Vec<u8>, len: usize) {
     buf.extend_from_slice(&(len as u64).to_le_bytes());
-}
-
-fn fold_str(buf: &mut Vec<u8>, text: &str) {
-    fold_len(buf, text.len());
-    buf.extend_from_slice(text.as_bytes());
 }
 
 fn fold_point(buf: &mut Vec<u8>, point: DVec3) {

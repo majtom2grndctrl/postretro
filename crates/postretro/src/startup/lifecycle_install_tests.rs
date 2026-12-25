@@ -154,7 +154,9 @@ fn resolved_spawner_mesh_models_include_only_renderable_resolved_archetypes() {
 #[test]
 fn windowed_carrier_binding_reresolves_before_first_bridge_update_after_reload() {
     use postretro_entities::components::light::LightComponent;
-    use postretro_level_loader::{KinematicGeometry, LoadedKinematicMover, LoadedMemberLight};
+    use postretro_level_loader::{
+        KinematicGeometry, LoadedKinematicMover, LoadedMemberLight, LoadedPathNode,
+    };
 
     fn geometry() -> KinematicGeometry {
         KinematicGeometry {
@@ -163,7 +165,16 @@ fn windowed_carrier_binding_reresolves_before_first_bridge_update_after_reload()
                 name: "reload_lift".to_string(),
                 tags: Vec::new(),
                 origin: Vec3::ZERO,
-                path: "reload_lift_start".to_string(),
+                nodes: vec![
+                    LoadedPathNode {
+                        name: "reload_lift_start".to_string(),
+                        origin: Vec3::ZERO,
+                    },
+                    LoadedPathNode {
+                        name: "reload_lift_end".to_string(),
+                        origin: Vec3::Y,
+                    },
+                ],
                 speed_mps: 1.0,
                 wait_ms: 0.0,
                 move_mode: 0,
@@ -195,7 +206,6 @@ fn windowed_carrier_binding_reresolves_before_first_bridge_update_after_reload()
                 crush_damage_type: None,
                 light_ramp: Default::default(),
             }],
-            waypoints: Vec::new(),
         }
     }
 
@@ -315,6 +325,7 @@ fn trap_pool_trigger_record(
         enabled_on_spawn,
         on_fire: String::new(),
         on_exit: String::new(),
+        target_scope: Default::default(),
     }
 }
 
@@ -920,6 +931,7 @@ fn windowed_install_assigns_light_entity_ids_before_fog_entity_ids() {
             content_root: std::path::Path::new("content/dev"),
             active_level_tags: &[],
             nav_graph: None,
+            light_bridge: &app.presentation.light_bridge,
             fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
             emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
             trigger_volume_bridge: &mut session.trigger_volume_bridge,

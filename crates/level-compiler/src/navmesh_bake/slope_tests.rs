@@ -84,7 +84,7 @@ impl Set {
         volumes: &[BlockingVolumeRecord],
     ) -> NavMeshSection {
         let geo = geo_from_triangles(&self.triangles);
-        bake_navmesh_with_movers(&geo, params, &[], &[], volumes).expect("the set must bake")
+        bake_navmesh_with_movers(&geo, params, &[], volumes).expect("the set must bake")
     }
 
     /// The region under the local point `at`, on the level nearest `y`.

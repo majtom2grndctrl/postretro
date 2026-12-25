@@ -90,7 +90,7 @@ fn wall(from: [f32; 2], to: [f32; 2], thick: f32, heights: [f32; 2]) -> Environm
 }
 
 fn bake(geo: &GeometryResult, volumes: &[BlockingVolumeRecord]) -> NavMeshSection {
-    bake_navmesh_with_movers(geo, &params(), &[], &[], volumes).expect("fixture must bake")
+    bake_navmesh_with_movers(geo, &params(), &[], volumes).expect("fixture must bake")
 }
 
 fn geometry(quads: &[Quad]) -> GeometryResult {
@@ -258,8 +258,8 @@ fn thin_stubs_from_both_edges_close_a_gap_too_narrow_for_the_body() {
                 .chain(&sides)
                 .map(|&(min, max)| npcs(box_brush(min, max)))
                 .collect();
-            let section = bake_navmesh_with_movers(&geo, &params, &[], &[], &volumes)
-                .expect("fixture must bake");
+            let section =
+                bake_navmesh_with_movers(&geo, &params, &[], &volumes).expect("fixture must bake");
             let from = region_at(&section, 1.1, 0.6, 0.0);
             let to = region_at(&section, 8.9, 0.6, 0.0);
             reaches(&section, from, to, &[])
@@ -399,7 +399,7 @@ fn a_volume_that_fills_the_space_under_a_ramp_blocks_nothing() {
     // The same wedge a hand's width higher closes it.
     wedge.planes.last_mut().unwrap().distance = 0.1;
     wedge.aabb_max[1] = 3.0;
-    let raised = bake_navmesh_with_movers(&geo, &params(), &[], &[], &[npcs(wedge)]);
+    let raised = bake_navmesh_with_movers(&geo, &params(), &[], &[npcs(wedge)]);
     assert!(
         raised.is_none_or(|section| section.regions.len() < open.regions.len() / 2),
         "nothing on the buried ramp is walkable"
@@ -479,10 +479,9 @@ fn a_players_volume_changes_no_byte_and_volume_order_changes_no_route() {
 
 #[test]
 fn a_thin_volume_between_a_lift_and_its_landing_breaks_the_link() {
-    let (geo, movers, waypoints) = lift_map(&[]);
+    let (geo, movers) = lift_map(&[]);
     let with = |volumes: &[BlockingVolumeRecord]| {
-        bake_navmesh_with_movers(&geo, &params(), &movers, &waypoints, volumes)
-            .expect("fixture must bake")
+        bake_navmesh_with_movers(&geo, &params(), &movers, volumes).expect("fixture must bake")
     };
     let open = with(&[]);
     assert_eq!(open.links.len(), 2);
@@ -514,7 +513,7 @@ fn each_edit_to_a_volume_that_stops_npcs_misses_the_stage_and_equals_a_cold_bake
     let dir = tempfile::tempdir().unwrap();
     let cache = StageCache::new(dir.path()).unwrap();
     let key = |volumes: &[BlockingVolumeRecord]| {
-        stage_key(&GEOMETRY, &params, &[], &[], volumes).as_filename()
+        stage_key(&GEOMETRY, &params, &[], volumes).as_filename()
     };
     let near = || box_brush([5.0, 0.0, -1.0], [5.5, 3.0, 2.0]);
     let moved = || box_brush([6.0, 0.0, -1.0], [6.5, 3.0, 2.0]);
@@ -531,9 +530,9 @@ fn each_edit_to_a_volume_that_stops_npcs_misses_the_stage_and_equals_a_cold_bake
     for (edit, volumes) in &edits {
         assert!(!keys.contains(&key(volumes)), "{edit} must miss the stage");
         keys.push(key(volumes));
-        let cold = bake_navmesh_with_movers(&geo, &params, &[], &[], volumes);
+        let cold = bake_navmesh_with_movers(&geo, &params, &[], volumes);
         for (pass, served) in [("miss", false), ("hit", true)] {
-            let warm = bake_or_load_navmesh(&geo, &params, &[], &[], volumes, Some(keyed(&cache)));
+            let warm = bake_or_load_navmesh(&geo, &params, &[], volumes, Some(keyed(&cache)));
             assert_eq!(warm, (cold.clone(), served), "{edit}, warm {pass}");
         }
     }

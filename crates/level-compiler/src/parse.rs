@@ -12,19 +12,21 @@ use shambler::entity::EntityId;
 
 use crate::format::quake_map;
 use crate::map_data::{
-    BrushPlane, BrushSide, BrushVolume, EntityInfo, EntityShadowParams, KinematicMoveMode,
-    LeakSeed, LightType, MapAreaLight, MapAssembly, MapData, MapEntityRecord, MapFogVolume,
-    MapKinematicMover, MapKinematicWaypoint, MapLight, MapLightmapScaleRegion,
+    BrushPlane, BrushSide, BrushVolume, EntityInfo, EntityShadowParams, LeakSeed, MapAreaLight,
+    MapData, MapEntityRecord, MapFogVolume, MapLight, MapLightmapScaleRegion,
     MapStreamingHintRegion, MapStreamingPriorityRegion, MapTriggerVolume, NavParams,
     TextureProjection,
 };
 use crate::map_format::MapFormat;
-use crate::mover_light_gate::MAX_POSES;
+use crate::member_groups::MemberGroups;
+use crate::name_scope::GroupId;
 use crate::surface_radiance;
+use postretro_level_format::assemblies::AssemblyTable;
 use postretro_level_format::environment_volumes::DEFAULT_WORLD_GRAVITY_MPS2;
 use postretro_level_format::fog_volumes::MAX_FOG_VOLUMES;
-use postretro_level_format::kinematic_geometry::KINEMATIC_WAYPOINT_MIN_SEGMENT_LENGTH;
 
+#[path = "parse/assemblies.rs"]
+mod assemblies;
 #[path = "parse/attack_pools.rs"]
 mod attack_pools;
 #[path = "parse/authoring_regions.rs"]
@@ -35,6 +37,10 @@ mod blocking_volume_warnings;
 mod blocking_volumes;
 #[path = "parse/brush_sources.rs"]
 mod brush_sources;
+#[path = "parse/carried_lights.rs"]
+mod carried_lights;
+#[path = "parse/destinations.rs"]
+mod destinations;
 #[path = "parse/emissive_volumes.rs"]
 mod emissive_volumes;
 #[cfg(test)]
@@ -46,11 +52,23 @@ mod environment_volumes;
 mod fog_volumes;
 #[path = "parse/ghost_links.rs"]
 mod ghost_links;
+#[path = "parse/kinematic_movers.rs"]
+mod kinematic_movers;
+#[cfg(test)]
+#[path = "parse/map_group_tests.rs"]
+mod map_group_tests;
+#[path = "parse/map_groups.rs"]
+mod map_groups;
 #[cfg(test)]
 #[path = "parse/map_marker_tests.rs"]
 mod map_marker_tests;
 #[path = "parse/map_source.rs"]
 mod map_source;
+#[cfg(test)]
+#[path = "parse/map_text_test_fixtures.rs"]
+pub(crate) mod map_text_test_fixtures;
+#[path = "parse/mover_paths.rs"]
+mod mover_paths;
 #[path = "parse/player_starts.rs"]
 mod player_starts;
 #[path = "parse/reflection_capture.rs"]
@@ -72,16 +90,26 @@ mod streaming_hint_source;
 #[cfg(test)]
 #[path = "parse/streaming_hint_tests.rs"]
 mod streaming_hint_tests;
+#[path = "parse/target_scope.rs"]
+mod target_scope;
 #[path = "parse/teleporters.rs"]
 mod teleporters;
 
+use assemblies::{
+    AssemblyMembers, assign_assembly_addresses, map_assembly_from_marker, marker_tree_link,
+};
 use authoring_regions::{
     resolve_lightmap_scale_region, resolve_sh_protect_aabb, resolve_streaming_hint_region,
     resolve_streaming_priority_region,
 };
+use carried_lights::{resolve_carried_light_links, synthesize_grouped_light_carriers};
 use fog_volumes::{resolve_fog_ellipsoid, resolve_fog_lamp, resolve_fog_tube, resolve_fog_volume};
+use kinematic_movers::{PendingKinematicMover, parse_kinematic_mover};
+use map_groups::MapGroups;
 use map_source::{normalize_map_source, parse_complete_map};
+use mover_paths::{PendingWaypoint, resolve_kinematic_movers};
 use streaming_hint_source::reject_invalid_streaming_hint_source_hulls;
+use target_scope::resolve_target_scopes;
 
 /// Convert a shambler nalgebra Vector3 to glam DVec3.
 ///
@@ -120,79 +148,6 @@ pub(super) fn parse_origin(s: &str) -> Option<DVec3> {
         Some(DVec3::new(parts[0], parts[1], parts[2]))
     } else {
         None
-    }
-}
-
-#[derive(Debug)]
-struct PendingKinematicMover {
-    name: String,
-    tags: Vec<String>,
-    authored_origin: Option<DVec3>,
-    path: String,
-    speed: f32,
-    wait_ms: f32,
-    spin_axis: [f32; 3],
-    spin_speed_deg_s: f32,
-    spin_accel_deg_s2: f32,
-    carry_yaw: bool,
-    block_policy: String,
-    crush_damage: f32,
-    crush_interval_ms: f32,
-    auto_close_ms: Option<f32>,
-    open_event: Option<String>,
-    close_event: Option<String>,
-    blocked_event: Option<String>,
-    crush_event: Option<String>,
-    open_sound: Option<String>,
-    close_sound: Option<String>,
-    blocked_sound: Option<String>,
-    crush_sound: Option<String>,
-    crush_damage_type: Option<String>,
-    light_ramp_start: f32,
-    light_ramp_end: f32,
-    light_bounces: Option<u32>,
-    light_poses: Option<u32>,
-    move_mode: KinematicMoveMode,
-    start_on_spawn: bool,
-    brush_ids: Vec<BrushId>,
-}
-
-/// Transient indices of sibling members recognized by the format adapter.
-///
-/// Assemblies themselves remain compiler-shaped identity/provenance records;
-/// this map exists only while the parser has indices into its typed outputs.
-/// A later assembly consumer can use it before those temporary parse vectors
-/// are resolved without letting `_tb_group` enter a generic runtime KVP bag.
-#[derive(Debug, Default)]
-struct AssemblyMembers {
-    light_indices: Vec<usize>,
-    pending_mover_indices: Vec<usize>,
-    map_entity_indices: Vec<usize>,
-    trigger_indices: Vec<usize>,
-}
-
-impl AssemblyMembers {
-    #[cfg(debug_assertions)]
-    fn indices_are_in_bounds(
-        &self,
-        light_count: usize,
-        pending_mover_count: usize,
-        map_entity_count: usize,
-        trigger_count: usize,
-    ) -> bool {
-        self.light_indices.iter().all(|&index| index < light_count)
-            && self
-                .pending_mover_indices
-                .iter()
-                .all(|&index| index < pending_mover_count)
-            && self
-                .map_entity_indices
-                .iter()
-                .all(|&index| index < map_entity_count)
-            && self
-                .trigger_indices
-                .iter()
-                .all(|&index| index < trigger_count)
     }
 }
 
@@ -351,473 +306,6 @@ fn is_runtime_map_entity_key(key: &str) -> bool {
     !quake_map::RESERVED_MAP_ENTITY_KEYS.contains(&key) && !quake_map::is_editor_key(key)
 }
 
-/// Read a `func_group` marker into the canonical identity the rest of the
-/// compiler can use. The editor-specific keys stop at this adapter boundary.
-fn map_assembly_from_marker(geo_map: &GeoMap, entity_id: &EntityId) -> MapAssembly {
-    let group_id = get_property(geo_map, entity_id, "_tb_id")
-        .map(|value| value.trim().to_owned())
-        .unwrap_or_default();
-    let provenance = get_property(geo_map, entity_id, "_tb_name")
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| {
-            if group_id.is_empty() {
-                "group <unnamed>".to_string()
-            } else {
-                format!("group {group_id}")
-            }
-        });
-    let linked_group_id = get_property(geo_map, entity_id, "_tb_linked_group_id")
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
-        .map(|value| {
-            value
-                .strip_prefix('{')
-                .and_then(|value| value.strip_suffix('}'))
-                .unwrap_or(&value)
-                .to_owned()
-        });
-
-    MapAssembly {
-        provenance,
-        address: vec![group_id.clone()],
-        group_id,
-        linked_group_id,
-    }
-}
-
-/// A marker's place in the editor's group tree: the `_tb_id` its own
-/// `_tb_group` names, and its `_tb_name` (empty when absent).
-struct MarkerTreeLink {
-    parent_group_id: Option<String>,
-    name: String,
-}
-
-fn marker_tree_link(geo_map: &GeoMap, entity_id: &EntityId) -> MarkerTreeLink {
-    MarkerTreeLink {
-        parent_group_id: get_property(geo_map, entity_id, "_tb_group")
-            .map(|value| value.trim().to_owned())
-            .filter(|value| !value.is_empty()),
-        name: get_property(geo_map, entity_id, "_tb_name")
-            .map(|value| value.trim().to_owned())
-            .unwrap_or_default(),
-    }
-}
-
-/// Fill each assembly's sync-stable [`MapAssembly::address`].
-///
-/// TrenchBroom keeps a group's `_tb_id` across saves, except that editing one
-/// instance of a linked group rebuilds every other instance's contents: each
-/// group nested inside an instance takes a new `_tb_id`, keeping its name,
-/// while the outermost linked instance keeps its own id. So a group with a
-/// linked ancestor (or itself linked) is addressed from the outermost linked
-/// instance in its chain by name path; any other group by its own id. A
-/// parent the marker table cannot resolve (missing or duplicated id) ends the
-/// chain; a loop leaves the group at its own id.
-fn assign_assembly_addresses(
-    assemblies: &mut [MapAssembly],
-    links: &[MarkerTreeLink],
-    assembly_by_group_id: &HashMap<String, usize>,
-) {
-    debug_assert_eq!(assemblies.len(), links.len());
-    let addresses: Vec<Option<Vec<String>>> = (0..assemblies.len())
-        .map(|index| {
-            // `chain[0]` is this group, the last entry its root.
-            let mut chain = vec![index];
-            let mut visited = HashSet::from([index]);
-            let mut current = index;
-            while let Some(parent) = links[current]
-                .parent_group_id
-                .as_ref()
-                .and_then(|id| assembly_by_group_id.get(id).copied())
-            {
-                if !visited.insert(parent) {
-                    return None;
-                }
-                chain.push(parent);
-                current = parent;
-            }
-            let outermost_linked = chain
-                .iter()
-                .rposition(|&member| assemblies[member].linked_group_id.is_some())?;
-            let mut address = vec![assemblies[chain[outermost_linked]].group_id.clone()];
-            address.extend(
-                chain[..outermost_linked]
-                    .iter()
-                    .rev()
-                    .map(|&member| links[member].name.clone()),
-            );
-            Some(address)
-        })
-        .collect();
-    for (assembly, address) in assemblies.iter_mut().zip(addresses) {
-        if let Some(address) = address {
-            assembly.address = address;
-        }
-    }
-}
-
-/// How a diagnostic names a group after its name: by id when its address is
-/// its id, otherwise by the address, which is a name path, not an id.
-fn assembly_reference(assembly: &MapAssembly) -> String {
-    match assembly.address.as_slice() {
-        [id] => format!("id `{id}`"),
-        address => format!("address `{}`", address.join("/")),
-    }
-}
-
-fn parse_kinematic_mover(
-    props: &HashMap<String, String>,
-    authored_origin: Option<DVec3>,
-    brush_ids: Vec<BrushId>,
-) -> anyhow::Result<PendingKinematicMover> {
-    let name = props
-        .get("name")
-        .map(|value| value.trim().to_string())
-        .unwrap_or_default();
-    let path = props
-        .get("path")
-        .map(|value| value.trim().to_string())
-        .unwrap_or_default();
-    if path.is_empty() {
-        anyhow::bail!("kinematic_mover `{name}` missing required `path` waypoint name");
-    }
-
-    let speed = parse_optional_finite_f32(props, "speed", 1.0, "kinematic_mover", &name)?;
-    if speed <= 0.0 {
-        anyhow::bail!("kinematic_mover `{name}` `speed` must be finite and positive, got {speed}");
-    }
-
-    let wait_ms = parse_optional_finite_f32(props, "wait_ms", 0.0, "kinematic_mover", &name)?;
-    if wait_ms < 0.0 {
-        anyhow::bail!(
-            "kinematic_mover `{name}` `wait_ms` must be finite and non-negative, got {wait_ms}"
-        );
-    }
-
-    let spin_speed_deg_s =
-        parse_optional_finite_f32(props, "spin_speed", 0.0, "kinematic_mover", &name)?;
-    let spin_accel_deg_s2 =
-        parse_optional_finite_f32(props, "spin_accel", 0.0, "kinematic_mover", &name)?;
-    if spin_speed_deg_s != 0.0 && spin_speed_deg_s.to_radians() == 0.0 {
-        anyhow::bail!(
-            "kinematic_mover `{name}` non-zero `spin_speed` becomes zero after conversion to radians/sec"
-        );
-    }
-    if spin_accel_deg_s2 < 0.0 {
-        anyhow::bail!(
-            "kinematic_mover `{name}` `spin_accel` must be finite and non-negative, got {spin_accel_deg_s2}"
-        );
-    }
-    if spin_accel_deg_s2 > 0.0 && spin_accel_deg_s2.to_radians() == 0.0 {
-        anyhow::bail!(
-            "kinematic_mover `{name}` positive `spin_accel` becomes zero after conversion to radians/sec²"
-        );
-    }
-    let spin_axis = parse_kinematic_spin_axis(props, &name, spin_speed_deg_s)?;
-
-    let carry_yaw = match props
-        .get("carry_yaw")
-        .map(|value| value.trim())
-        .unwrap_or("0")
-    {
-        "1" | "true" | "True" => true,
-        "0" | "false" | "False" => false,
-        other => {
-            anyhow::bail!(
-                "kinematic_mover `{name}` `carry_yaw` must be `0`, `1`, `false`, `true`, `False`, or `True`, got `{other}`"
-            );
-        }
-    };
-
-    let block_policy = match props
-        .get("block_policy")
-        .map(|value| value.trim())
-        .filter(|value| !value.is_empty())
-        .unwrap_or("displace")
-    {
-        policy @ ("displace" | "reverse" | "stop" | "crush") => policy.to_string(),
-        other => {
-            anyhow::bail!(
-                "kinematic_mover `{name}` `block_policy` must be `displace`, `reverse`, `stop`, or `crush`, got `{other}`"
-            );
-        }
-    };
-    let crush_damage =
-        parse_optional_finite_f32(props, "crush_damage", 0.0, "kinematic_mover", &name)?;
-    if crush_damage < 0.0 {
-        anyhow::bail!(
-            "kinematic_mover `{name}` `crush_damage` must be finite and non-negative, got {crush_damage}"
-        );
-    }
-    let crush_interval_ms =
-        parse_optional_finite_f32(props, "crush_interval_ms", 0.0, "kinematic_mover", &name)?;
-    if crush_interval_ms < 0.0 {
-        anyhow::bail!(
-            "kinematic_mover `{name}` `crush_interval_ms` must be finite and non-negative, got {crush_interval_ms}"
-        );
-    }
-    let auto_close_ms = props
-        .get("auto_close_ms")
-        .map(|value| value.trim())
-        .filter(|value| !value.is_empty())
-        .map(|value| {
-            value.parse::<f32>().map_err(|_| {
-                anyhow::anyhow!(
-                    "kinematic_mover `{name}` `auto_close_ms` must be a finite number, got `{value}`"
-                )
-            })
-        })
-        .transpose()?;
-    if auto_close_ms.is_some_and(|value| !value.is_finite() || value < 0.0) {
-        anyhow::bail!(
-            "kinematic_mover `{name}` `auto_close_ms` must be finite and non-negative, got {}",
-            auto_close_ms.expect("checked as present")
-        );
-    }
-    // Events and sound keys share one rule: trimmed, and blank reads as absent.
-    let optional_event = |key: &str| {
-        props
-            .get(key)
-            .map(|value| value.trim())
-            .filter(|value| !value.is_empty())
-            .map(str::to_string)
-    };
-    let open_event = optional_event("open_event");
-    let close_event = optional_event("close_event");
-    let blocked_event = optional_event("blocked_event");
-    let crush_event = optional_event("crush_event");
-    let open_sound = optional_event("open_sound");
-    let close_sound = optional_event("close_sound");
-    let blocked_sound = optional_event("blocked_sound");
-    let crush_sound = optional_event("crush_sound");
-    // A damage-type name; the engine resolves it against the mod's registered
-    // types at level load and warns on an unknown one.
-    let crush_damage_type = optional_event("crush_damage_type");
-    let (light_ramp_start, light_ramp_end) = parse_kinematic_light_ramp(props, &name)?;
-    let light_bounces = parse_kinematic_light_bounces(props, &name)?;
-    let light_poses = parse_kinematic_light_poses(props, &name)?;
-
-    let move_mode = match props
-        .get("move_mode")
-        .map(|value| value.trim())
-        .unwrap_or("once")
-    {
-        "once" | "0" => KinematicMoveMode::Once,
-        "ping_pong" | "1" => KinematicMoveMode::PingPong,
-        other => {
-            anyhow::bail!(
-                "kinematic_mover `{name}` `move_mode` must be `once` or `ping_pong`, got `{other}`"
-            );
-        }
-    };
-
-    let start_on_spawn = match props
-        .get("start_on_spawn")
-        .map(|value| value.trim())
-        .unwrap_or("1")
-    {
-        "1" | "true" | "True" => true,
-        "0" | "false" | "False" => false,
-        other => {
-            anyhow::bail!("kinematic_mover `{name}` `start_on_spawn` must be 0/1, got `{other}`");
-        }
-    };
-
-    let tags = props
-        .get("_tags")
-        .map(|s| s.split_whitespace().map(|tag| tag.to_string()).collect())
-        .unwrap_or_default();
-
-    Ok(PendingKinematicMover {
-        name,
-        tags,
-        authored_origin,
-        path,
-        speed,
-        wait_ms,
-        spin_axis,
-        spin_speed_deg_s,
-        spin_accel_deg_s2,
-        carry_yaw,
-        block_policy,
-        crush_damage,
-        crush_interval_ms,
-        auto_close_ms,
-        open_event,
-        close_event,
-        blocked_event,
-        crush_event,
-        open_sound,
-        close_sound,
-        blocked_sound,
-        crush_sound,
-        crush_damage_type,
-        light_ramp_start,
-        light_ramp_end,
-        light_bounces,
-        light_poses,
-        move_mode,
-        start_on_spawn,
-        brush_ids,
-    })
-}
-
-/// The mover's light ramp keys, `light_ramp_start` (default 0) and
-/// `light_ramp_end` (default 1): the travel window its light state ramps
-/// across. Each must be a finite number, with `0 <= start < end <= 1`; a
-/// blank key is absent. A start of `-0` reads as 0.
-fn parse_kinematic_light_ramp(
-    props: &HashMap<String, String>,
-    name: &str,
-) -> anyhow::Result<(f32, f32)> {
-    let key = |key: &str, default: f32| {
-        non_blank(props, key).map_or(Ok(default), |raw| {
-            parse_finite_f32(raw, key, "kinematic_mover", name)
-        })
-    };
-    // `-0` parses as −0.0; adding +0.0 turns it into +0.0 and leaves every
-    // other value as it is, so one ramp has one encoding in id 57.
-    let start = key("light_ramp_start", 0.0)? + 0.0;
-    let end = key("light_ramp_end", 1.0)?;
-    if !(0.0..end).contains(&start) || end > 1.0 {
-        anyhow::bail!(
-            "kinematic_mover `{name}` `light_ramp_start` and `light_ramp_end` must satisfy \
-             0 <= light_ramp_start < light_ramp_end <= 1, got {start} and {end}"
-        );
-    }
-    Ok((start, end))
-}
-
-/// The mover's `light_bounces` key: how many static bounces its poses
-/// re-bake, an integer of at least 0. Absent or blank re-bakes every bounce
-/// the SH base bakes. The integer reads as the map's other integer keys do
-/// (`priority`, `_stream_priority`): an optional sign, so `+2` is 2 and `-0`
-/// is 0. A negative, fractional or non-numeric value fails the build, naming
-/// the mover, as does one past `u32::MAX`, which says it is too large.
-fn parse_kinematic_light_bounces(
-    props: &HashMap<String, String>,
-    name: &str,
-) -> anyhow::Result<Option<u32>> {
-    let Some(raw) = non_blank(props, "light_bounces") else {
-        return Ok(None);
-    };
-    let too_large = || {
-        anyhow::anyhow!(
-            "kinematic_mover `{name}` `light_bounces` `{raw}` is too large: it must be at most \
-             {}, and any count past the level's bounces bakes them all",
-            u32::MAX
-        )
-    };
-    let not_a_count = || {
-        anyhow::anyhow!(
-            "kinematic_mover `{name}` `light_bounces` must be an integer of at least 0, \
-             got `{raw}`"
-        )
-    };
-    match raw.parse::<i64>() {
-        Ok(value) if value < 0 => Err(not_a_count()),
-        Ok(value) => u32::try_from(value).map(Some).map_err(|_| too_large()),
-        Err(error) if *error.kind() == std::num::IntErrorKind::PosOverflow => Err(too_large()),
-        Err(_) => Err(not_a_count()),
-    }
-}
-
-/// The mover's `light_poses` key: how many even poses the mover probe
-/// channel bakes along its path, termini included, an integer of at least 2,
-/// and no geometry poses. Absent or blank places them automatically: even
-/// poses about one probe spacing apart, up to a cap, plus geometry poses
-/// where the mover's brushes start or stop enclosing a probe. Reads
-/// as `light_bounces` does, with an optional sign; anything else fails the
-/// build naming the mover, as does a count past the most poses a path can
-/// place ([`MAX_POSES`]), which says it is too large. Placement refuses that
-/// count again before it allocates.
-fn parse_kinematic_light_poses(
-    props: &HashMap<String, String>,
-    name: &str,
-) -> anyhow::Result<Option<u32>> {
-    let Some(raw) = non_blank(props, "light_poses") else {
-        return Ok(None);
-    };
-    let too_large = || {
-        anyhow::anyhow!(
-            "kinematic_mover `{name}` `light_poses` `{raw}` is too large: it must be at most \
-             {MAX_POSES}, the most poses a path can place; past it, neighbouring poses fall on \
-             one point of travel"
-        )
-    };
-    let not_a_count = || {
-        anyhow::anyhow!(
-            "kinematic_mover `{name}` `light_poses` must be an integer of at least 2 (2 bakes \
-             only the path's two ends), got `{raw}`"
-        )
-    };
-    match raw.parse::<i64>() {
-        Ok(value) if value < 2 => Err(not_a_count()),
-        Ok(value) => u32::try_from(value)
-            .ok()
-            .filter(|&count| count <= MAX_POSES)
-            .map(Some)
-            .ok_or_else(too_large),
-        Err(error) if *error.kind() == std::num::IntErrorKind::PosOverflow => Err(too_large()),
-        Err(_) => Err(not_a_count()),
-    }
-}
-
-fn parse_kinematic_spin_axis(
-    props: &HashMap<String, String>,
-    name: &str,
-    spin_speed_deg_s: f32,
-) -> anyhow::Result<[f32; 3]> {
-    let Some(raw) = props.get("spin_axis") else {
-        if spin_speed_deg_s != 0.0 {
-            anyhow::bail!(
-                "kinematic_mover `{name}` `spin_axis` must be finite and non-zero when `spin_speed` is non-zero"
-            );
-        }
-        return Ok([0.0; 3]);
-    };
-
-    let components: Vec<&str> = raw.split_whitespace().collect();
-    if components.len() != 3 {
-        anyhow::bail!(
-            "kinematic_mover `{name}` `spin_axis` must contain exactly three components, got `{raw}`"
-        );
-    }
-    let mut axis = [0.0f32; 3];
-    for (index, component) in components.iter().enumerate() {
-        let parsed: f32 = component.parse().map_err(|error| {
-            anyhow::anyhow!(
-                "kinematic_mover `{name}` `spin_axis` component {index} `{component}` is not a valid float: {error}"
-            )
-        })?;
-        if !parsed.is_finite() {
-            anyhow::bail!(
-                "kinematic_mover `{name}` `spin_axis` component {index} is not finite: `{component}`"
-            );
-        }
-        axis[index] = parsed;
-    }
-
-    let axis = quake_to_engine(DVec3::new(
-        f64::from(axis[0]),
-        f64::from(axis[1]),
-        f64::from(axis[2]),
-    ));
-    let length = axis.length();
-    if length == 0.0 {
-        if spin_speed_deg_s != 0.0 {
-            anyhow::bail!(
-                "kinematic_mover `{name}` `spin_axis` must be finite and non-zero when `spin_speed` is non-zero"
-            );
-        }
-        return Ok([0.0; 3]);
-    }
-
-    let axis = axis / length;
-    Ok([axis.x as f32, axis.y as f32, axis.z as f32])
-}
-
 fn parse_optional_finite_f32(
     props: &HashMap<String, String>,
     key: &str,
@@ -949,6 +437,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
     // brush entity has none and is not counted.
     let mut empty_marker_count = 0usize;
     let mut marker_links = Vec::new();
+    let mut marker_ids = Vec::new();
     for entity_id in geo_map.entities.iter() {
         let classname = get_property(&geo_map, entity_id, "classname");
         if classname.as_deref() != Some("func_group") {
@@ -965,6 +454,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         }
         assemblies.push(assembly);
         marker_links.push(marker_tree_link(&geo_map, entity_id));
+        marker_ids.push(*entity_id);
     }
 
     if empty_marker_count > 0 {
@@ -999,6 +489,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         }
     }
     assign_assembly_addresses(&mut assemblies, &marker_links, &assembly_by_group_id);
+    let groups = MapGroups::from_markers(&geo_map, &marker_ids, &assemblies, &assembly_by_group_id);
     let mut assembly_members: Vec<AssemblyMembers> = (0..assemblies.len())
         .map(|_| AssemblyMembers::default())
         .collect();
@@ -1077,7 +568,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
     // separately by their dedicated subsystems (e.g. `fog_volume`).
     let mut map_entities: Vec<MapEntityRecord> = Vec::new();
     let mut pending_kinematic_movers: Vec<PendingKinematicMover> = Vec::new();
-    let mut kinematic_waypoints: Vec<MapKinematicWaypoint> = Vec::new();
+    let mut kinematic_waypoints: Vec<PendingWaypoint> = Vec::new();
     // Resolved fog volume entities (brush `fog_volume` plus point `fog_lamp`
     // and `fog_tube`). Walked alongside the entity pass; brush AABBs come from
     // brush-face vertices, point-entity AABBs from origin + radius/height.
@@ -1092,6 +583,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
     let mut stream_resident_regions: Vec<MapStreamingHintRegion> = Vec::new();
     let mut stream_priority_regions: Vec<MapStreamingPriorityRegion> = Vec::new();
     let mut trigger_volumes = Vec::new();
+    let mut trigger_labels: Vec<String> = Vec::new();
     let mut environment_volumes = Vec::new();
     let mut blocking_volumes = Vec::new();
     let mut teleporters = teleporters::TeleporterParser::default();
@@ -1337,6 +829,8 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         }
     }
 
+    let mut member_groups = MemberGroups::new(groups.tree.clone());
+    let mut group: Option<GroupId> = None;
     for entity_id in geo_map.entities.iter() {
         let classname =
             get_property(&geo_map, entity_id, "classname").unwrap_or_else(|| "unknown".to_string());
@@ -1360,6 +854,20 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         let sibling_assembly_index = get_property(&geo_map, entity_id, "_tb_group")
             .map(|value| value.trim().to_owned())
             .and_then(|group_id| assembly_by_group_id.get(&group_id).copied());
+
+        // Whatever the entity before this one added is in that one's group.
+        member_groups.record_new(
+            member_table_lengths(
+                &lights,
+                &map_entities,
+                &fog_volumes,
+                &pending_kinematic_movers,
+                &trigger_volumes,
+                &pending_emissive_volumes,
+            ),
+            group,
+        );
+        group = groups.of(&geo_map, entity_id);
 
         if !entity_classnames.contains(&classname) {
             entity_classnames.push(classname.clone());
@@ -1534,6 +1042,8 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
                 scale,
                 &classname,
                 entities.len() - 1,
+                group,
+                &groups.tree,
                 &mut map_entities,
             )?;
             continue;
@@ -1547,6 +1057,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
                 &props,
                 scale,
                 entities.len() - 1,
+                group,
                 &mut map_entities,
             )?;
             continue;
@@ -1560,6 +1071,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
                 &props,
                 scale,
                 entities.len() - 1,
+                group,
                 &mut map_entities,
             )?;
             continue;
@@ -1709,9 +1221,15 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
             }
             if classname == "trigger_volume" {
                 let props = collect_entity_properties(&geo_map, entity_id);
-                trigger_volumes.push(crate::trigger_volumes::resolve_trigger_volume(
+                let trigger = crate::trigger_volumes::resolve_trigger_volume(
                     &geo_map, &brush_ids, &props, scale, &classname,
-                )?);
+                )?;
+                trigger_labels.push(format!(
+                    "entity {} '{classname}' `{}`",
+                    entities.len() - 1,
+                    trigger.name
+                ));
+                trigger_volumes.push(trigger);
                 continue;
             }
             // A brush volume marking world space where SH probe coarsening must
@@ -1846,13 +1364,12 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
                     margin: use_reach * scale as f32,
                     brush_ids: brush_ids.clone(),
                 });
-                let trigger_index = trigger_volumes.len();
+                trigger_labels.push(format!(
+                    "entity {} '{classname}' `{}`",
+                    entities.len() - 1,
+                    trigger.name
+                ));
                 trigger_volumes.push(trigger);
-                if let Some(assembly_index) = sibling_assembly_index {
-                    assembly_members[assembly_index]
-                        .trigger_indices
-                        .push(trigger_index);
-                }
                 reflection_capture_overrides.record_brush_entity(
                     &props,
                     &format!("entity {} '{classname}'", entities.len() - 1),
@@ -1864,7 +1381,13 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
             if classname == "kinematic_mover" {
                 let props = collect_entity_properties(&geo_map, entity_id);
                 let pending_mover_index = pending_kinematic_movers.len();
-                pending_kinematic_movers.push(parse_kinematic_mover(&props, origin, brush_ids)?);
+                pending_kinematic_movers.push(parse_kinematic_mover(
+                    &props,
+                    origin,
+                    brush_ids,
+                    group,
+                    entities.len() - 1,
+                )?);
                 if let Some(assembly_index) = sibling_assembly_index {
                     assembly_members[assembly_index]
                         .pending_mover_indices
@@ -1968,10 +1491,16 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
                 .get("next")
                 .map(|value| value.trim().to_string())
                 .unwrap_or_default();
-            kinematic_waypoints.push(MapKinematicWaypoint {
+            kinematic_waypoints.push(PendingWaypoint {
                 name,
                 next,
                 origin: entity_origin,
+                group,
+                source_label: quake_map::entity_source_label(
+                    entities.len() - 1,
+                    &classname,
+                    &get_property(&geo_map, entity_id, "origin").unwrap_or_default(),
+                ),
             });
             continue;
         }
@@ -1994,7 +1523,6 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         // MapEntity persists this sequence; HashMap iteration order is randomized.
         key_values.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
 
-        let map_entity_index = map_entities.len();
         map_entities.push(MapEntityRecord {
             classname: classname.clone(),
             origin: entity_origin,
@@ -2002,23 +1530,17 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
             key_values,
             tags,
         });
-        if let Some(assembly_index) = sibling_assembly_index {
-            assembly_members[assembly_index]
-                .map_entity_indices
-                .push(map_entity_index);
-        }
     }
-
-    #[cfg(debug_assertions)]
-    debug_assert!(
-        assembly_members
-            .iter()
-            .all(|members| members.indices_are_in_bounds(
-                lights.len(),
-                pending_kinematic_movers.len(),
-                map_entities.len(),
-                trigger_volumes.len(),
-            ))
+    member_groups.record_new(
+        member_table_lengths(
+            &lights,
+            &map_entities,
+            &fog_volumes,
+            &pending_kinematic_movers,
+            &trigger_volumes,
+            &pending_emissive_volumes,
+        ),
+        group,
     );
 
     environment_volumes::attach_fluid_surface_sides(
@@ -2078,9 +1600,23 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         &geo_map,
         pending_kinematic_movers,
         &kinematic_waypoints,
+        &member_groups.tree,
         scale,
     )?;
-    let carried_light_links = resolve_carried_light_links(&mut lights, &kinematic_movers);
+    let carried_light_links = resolve_carried_light_links(
+        &mut lights,
+        member_groups.of_table(AssemblyTable::Lights),
+        &kinematic_movers,
+        member_groups.of_table(AssemblyTable::Movers),
+        &member_groups.tree,
+    );
+    resolve_target_scopes(
+        &mut trigger_volumes,
+        &trigger_labels,
+        &kinematic_movers,
+        &map_entities,
+        &member_groups,
+    )?;
 
     // Stat logging
     let total_brushes = geo_map.brushes.len();
@@ -2099,18 +1635,19 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
     log::info!("Blocking volumes: {}", blocking_volumes.len());
     log::info!("Reflection volumes: {}", reflection_volumes.len());
     log::info!("Emissive volumes: {}", emissive_volumes.len());
-    let ghost_links = ghost_links.finish(teleporters.destinations())?;
+    let ghost_links = ghost_links.finish(teleporters.destinations(), &member_groups.tree)?;
     player_starts::warn_without_player_spawn(&map_entities);
     seams.warn_without_player_spawn(&map_entities);
-    let seams = seams.finish(teleporters.destinations())?;
+    let seams = seams.finish(teleporters.destinations(), &member_groups.tree)?;
     blocking_volume_warnings::warn_of_misplaced_volumes(
         &blocking_volumes,
         &leak_seeds,
         &teleporters,
+        &member_groups.tree,
         &kinematic_movers,
-        &kinematic_waypoints,
         format,
     );
+    let teleporters = teleporters.finish(&member_groups.tree)?;
 
     Ok(MapData {
         brush_volumes,
@@ -2120,6 +1657,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         brush_source_labels,
         brush_owner_digests,
         entity_brushes: entity_brushes_summary,
+        member_groups,
         entities,
         leak_seeds,
         lights,
@@ -2130,13 +1668,12 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         data_script,
         map_entities,
         kinematic_movers,
-        kinematic_waypoints,
         trigger_volumes,
         environment_volumes,
         blocking_volumes,
         reflection_volumes,
         emissive_volumes,
-        teleporters: teleporters.finish()?,
+        teleporters,
         ghost_links,
         seams,
         sh_protect_aabbs,
@@ -2157,6 +1694,26 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         nav_params,
         entity_shadow_params,
     })
+}
+
+/// How many records each table a level script can reach holds so far. The movers
+/// and emissive volumes are resolved later, one for one and in this order.
+fn member_table_lengths(
+    lights: &[MapLight],
+    map_entities: &[MapEntityRecord],
+    fog_volumes: &[MapFogVolume],
+    movers: &[PendingKinematicMover],
+    triggers: &[MapTriggerVolume],
+    emissive_volumes: &[emissive_volumes::PendingEmissiveVolume],
+) -> [(AssemblyTable, usize); AssemblyTable::COUNT] {
+    [
+        (AssemblyTable::Lights, lights.len()),
+        (AssemblyTable::MapEntities, map_entities.len()),
+        (AssemblyTable::FogVolumes, fog_volumes.len()),
+        (AssemblyTable::Movers, movers.len()),
+        (AssemblyTable::Triggers, triggers.len()),
+        (AssemblyTable::EmissiveVolumes, emissive_volumes.len()),
+    ]
 }
 
 /// Each area light's brushes as indices into the retained world hulls, the
@@ -2184,188 +1741,6 @@ fn area_lights_for_retained_hulls(
             area
         })
         .collect()
-}
-
-/// Fill eligible dynamic-light carrier names from unambiguous editor assemblies.
-///
-/// This deliberately stops at the canonical carrier name. The existing resolver
-/// below remains the only place that derives offsets, applies degradation, and
-/// constructs carried-light links.
-fn synthesize_grouped_light_carriers(
-    assemblies: &[MapAssembly],
-    assembly_members: &[AssemblyMembers],
-    pending_movers: &[PendingKinematicMover],
-    lights: &mut [MapLight],
-) {
-    debug_assert_eq!(assemblies.len(), assembly_members.len());
-
-    for (assembly, members) in assemblies.iter().zip(assembly_members) {
-        let eligible_light_indices: Vec<usize> = members
-            .light_indices
-            .iter()
-            .copied()
-            .filter(|&index| {
-                let light = &lights[index];
-                light.is_dynamic && !light.bake_only && light.carrier.is_empty()
-            })
-            .collect();
-
-        match members.pending_mover_indices.as_slice() {
-            [] => {}
-            [mover_index] => {
-                let mover = &pending_movers[*mover_index];
-                if mover.name.is_empty() {
-                    if !eligible_light_indices.is_empty() {
-                        log::warn!(
-                            "[Compiler] group `{}` ({}) contains an eligible dynamic light but its only kinematic_mover has no name; grouped carry needs a named mover",
-                            assembly.provenance,
-                            assembly_reference(assembly),
-                        );
-                    }
-                    continue;
-                }
-
-                for &light_index in &members.light_indices {
-                    let light = &lights[light_index];
-                    let names_another_mover = light.is_dynamic
-                        && !light.bake_only
-                        && !light.carrier.is_empty()
-                        && light.carrier != mover.name
-                        && pending_movers
-                            .iter()
-                            .any(|other| other.name == light.carrier);
-                    if names_another_mover {
-                        log::warn!(
-                            "[Compiler] group `{}` ({}) contains a dynamic light with explicit carrier `{}` instead of its grouped kinematic_mover `{}`; explicit carrier wins",
-                            assembly.provenance,
-                            assembly_reference(assembly),
-                            light.carrier,
-                            mover.name,
-                        );
-                    }
-                }
-
-                for light_index in eligible_light_indices {
-                    lights[light_index].carrier.clone_from(&mover.name);
-                }
-            }
-            mover_indices => {
-                if eligible_light_indices.is_empty() {
-                    continue;
-                }
-
-                let movers = mover_indices
-                    .iter()
-                    .map(|&index| {
-                        let mover = &pending_movers[index];
-                        format!("`{}` (member {index})", mover.name)
-                    })
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                log::warn!(
-                    "[Compiler] group `{}` ({}) contains eligible dynamic lights but multiple kinematic_movers {movers}; grouped carry is ambiguous",
-                    assembly.provenance,
-                    assembly_reference(assembly),
-                );
-            }
-        }
-    }
-}
-
-/// Resolve dynamic-light carrier names after all movers are available.
-///
-/// Carrier bindings are presentation-only authoring, so malformed bindings warn
-/// and leave the light unbound rather than failing the map build. Baked lights
-/// cannot carry because their contribution is already fixed in the bake.
-fn resolve_carried_light_links(
-    lights: &mut [MapLight],
-    movers: &[MapKinematicMover],
-) -> Vec<crate::map_data::CarriedLightLink> {
-    let mut links = Vec::new();
-
-    for (source_light_index, light) in lights.iter_mut().enumerate() {
-        if light.carrier.is_empty() {
-            continue;
-        }
-
-        if light.is_dynamic && light.bake_only {
-            log::warn!(
-                "[Compiler] dynamic bake-only light at {:?} ignores carrier `{}`; bake-only lights have no runtime presence and cannot be carried",
-                light.origin,
-                light.carrier,
-            );
-            light.carrier.clear();
-            continue;
-        }
-
-        if !light.is_dynamic {
-            log::warn!(
-                "[Compiler] baked light at {:?} ignores carrier `{}`; baked lights cannot be carried",
-                light.origin,
-                light.carrier,
-            );
-            light.carrier.clear();
-            continue;
-        }
-
-        let matching_movers: Vec<_> = movers
-            .iter()
-            .filter(|mover| mover.name == light.carrier)
-            .collect();
-        let mover = match matching_movers.as_slice() {
-            [] => {
-                log::warn!(
-                    "[Compiler] dynamic light at {:?} carrier `{}` matches no kinematic_mover; leaving it unbound",
-                    light.origin,
-                    light.carrier,
-                );
-                continue;
-            }
-            [mover] => *mover,
-            movers => {
-                let duplicate_movers = movers
-                    .iter()
-                    .map(|mover| format!("`{}` (id {})", mover.name, mover.mover_id))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                log::warn!(
-                    "[Compiler] dynamic light at {:?} carrier `{}` matches duplicate kinematic_movers {duplicate_movers}; leaving it unbound",
-                    light.origin,
-                    light.carrier,
-                );
-                continue;
-            }
-        };
-
-        if light.light_type == LightType::Spot && mover.spin_axis != [0.0; 3] {
-            log::warn!(
-                "[Compiler] dynamic spot light at {:?} carrier `{}` targets spinner-capable kinematic_mover `{}` (id {}); cone re-aim under rotation is deferred, carrying position only",
-                light.origin,
-                light.carrier,
-                mover.name,
-                mover.mover_id,
-            );
-        }
-
-        let derived_offset = light.origin - mover.origin;
-        let local_offset = derived_offset.to_array().map(|value| value as f32);
-        if !local_offset.iter().all(|component| component.is_finite()) {
-            log::warn!(
-                "[Compiler] dynamic light at {:?} carrier `{}` produces local offset {derived_offset:?} outside the runtime f32 range; leaving it unbound",
-                light.origin,
-                light.carrier,
-            );
-            continue;
-        }
-
-        links.push(crate::map_data::CarriedLightLink {
-            source_light_index,
-            mover_id: mover.mover_id,
-            local_offset,
-        });
-    }
-
-    links
 }
 
 /// Brush hulls for `brush_ids`, with the ids dropped.
@@ -2790,158 +2165,6 @@ fn apply_switch_use_reach(
             pending.len(),
         );
     }
-}
-
-fn resolve_kinematic_movers(
-    geo_map: &GeoMap,
-    pending_movers: Vec<PendingKinematicMover>,
-    waypoints: &[MapKinematicWaypoint],
-    scale: f64,
-) -> anyhow::Result<Vec<MapKinematicMover>> {
-    validate_kinematic_waypoints(waypoints)?;
-    let waypoint_by_name: HashMap<&str, &MapKinematicWaypoint> = waypoints
-        .iter()
-        .map(|waypoint| (waypoint.name.as_str(), waypoint))
-        .collect();
-    let mut reached_waypoints = HashSet::new();
-    let mut movers = Vec::with_capacity(pending_movers.len());
-
-    for pending in pending_movers {
-        let path = resolve_kinematic_path(&pending, &waypoint_by_name)?;
-        for waypoint_name in &path {
-            reached_waypoints.insert(waypoint_name.clone());
-        }
-        let first = waypoint_by_name[pending.path.as_str()];
-        if let Some(authored_origin) = pending.authored_origin {
-            let delta = authored_origin - first.origin;
-            if delta.length() > 0.001 {
-                log::warn!(
-                    "[Compiler] kinematic_mover `{}` authored origin {:?} differs from first waypoint `{}` at {:?}",
-                    pending.name,
-                    authored_origin,
-                    first.name,
-                    first.origin
-                );
-            }
-        }
-
-        let brush_volumes = build_brush_volumes(geo_map, &pending.brush_ids, scale);
-        movers.push(MapKinematicMover {
-            mover_id: movers.len() as u32,
-            name: pending.name,
-            tags: pending.tags,
-            origin: first.origin,
-            authored_origin: pending.authored_origin,
-            path: pending.path,
-            speed: pending.speed,
-            wait_ms: pending.wait_ms,
-            spin_axis: pending.spin_axis,
-            spin_speed_deg_s: pending.spin_speed_deg_s,
-            spin_accel_deg_s2: pending.spin_accel_deg_s2,
-            carry_yaw: pending.carry_yaw,
-            block_policy: pending.block_policy,
-            crush_damage: pending.crush_damage,
-            crush_interval_ms: pending.crush_interval_ms,
-            auto_close_ms: pending.auto_close_ms,
-            open_event: pending.open_event,
-            close_event: pending.close_event,
-            blocked_event: pending.blocked_event,
-            crush_event: pending.crush_event,
-            open_sound: pending.open_sound,
-            close_sound: pending.close_sound,
-            blocked_sound: pending.blocked_sound,
-            crush_sound: pending.crush_sound,
-            crush_damage_type: pending.crush_damage_type,
-            light_ramp_start: pending.light_ramp_start,
-            light_ramp_end: pending.light_ramp_end,
-            light_bounces: pending.light_bounces,
-            light_poses: pending.light_poses,
-            move_mode: pending.move_mode,
-            start_on_spawn: pending.start_on_spawn,
-            brush_volumes,
-        });
-    }
-
-    for waypoint in waypoints {
-        if !reached_waypoints.contains(&waypoint.name) {
-            log::warn!(
-                "[Compiler] kinematic_waypoint `{}` is not reached by any kinematic_mover path",
-                waypoint.name
-            );
-        }
-    }
-
-    Ok(movers)
-}
-
-fn validate_kinematic_waypoints(waypoints: &[MapKinematicWaypoint]) -> anyhow::Result<()> {
-    let mut names = HashSet::new();
-    for waypoint in waypoints {
-        if !waypoint.origin.is_finite() {
-            anyhow::bail!(
-                "kinematic_waypoint `{}` origin is non-finite: {:?}",
-                waypoint.name,
-                waypoint.origin
-            );
-        }
-        if !names.insert(waypoint.name.as_str()) {
-            anyhow::bail!("duplicate kinematic_waypoint name `{}`", waypoint.name);
-        }
-    }
-    Ok(())
-}
-
-fn resolve_kinematic_path(
-    mover: &PendingKinematicMover,
-    waypoint_by_name: &HashMap<&str, &MapKinematicWaypoint>,
-) -> anyhow::Result<Vec<String>> {
-    let mut path: Vec<String> = Vec::new();
-    let mut current = mover.path.as_str();
-    let mut seen = HashSet::new();
-
-    loop {
-        if !seen.insert(current.to_string()) {
-            anyhow::bail!(
-                "kinematic_mover `{}` path `{}` contains waypoint cycle at `{current}`",
-                mover.name,
-                mover.path
-            );
-        }
-        let Some(waypoint) = waypoint_by_name.get(current) else {
-            anyhow::bail!(
-                "kinematic_mover `{}` path references unknown waypoint `{current}`",
-                mover.name
-            );
-        };
-        if let Some(previous_name) = path.last() {
-            let previous = waypoint_by_name[previous_name.as_str()];
-            if (previous.origin - waypoint.origin).length()
-                <= KINEMATIC_WAYPOINT_MIN_SEGMENT_LENGTH as f64
-            {
-                anyhow::bail!(
-                    "kinematic_mover `{}` path has zero-length segment between waypoints `{}` and `{}`",
-                    mover.name,
-                    previous.name,
-                    waypoint.name
-                );
-            }
-        }
-        path.push(waypoint.name.clone());
-        if waypoint.next.trim().is_empty() {
-            break;
-        }
-        current = waypoint.next.as_str();
-    }
-
-    if path.len() < 2 && mover.spin_speed_deg_s == 0.0 {
-        anyhow::bail!(
-            "kinematic_mover `{}` path `{}` resolves to fewer than two waypoints without non-zero spin_speed",
-            mover.name,
-            mover.path
-        );
-    }
-
-    Ok(path)
 }
 
 /// True iff every face plane in `brush_ids` has a normal within `EPS` of a

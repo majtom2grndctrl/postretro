@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 fn fire(name: &str) -> NamedReaction {
     NamedReaction {
         name: name.into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(vec![SequenceStep {
             id: SequenceTarget::Fire,
             primitive: "fire".into(),
@@ -334,6 +335,7 @@ fn actual_movement_ai_mover_and_death_producers_select_frame_origins() {
         .iter()
         .map(|name| NamedReaction {
             name: (*name).into(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Sequence(vec![SequenceStep {
                 id: lamp.into(),
                 primitive: "setLightAnimation".into(),
@@ -484,6 +486,7 @@ fn observer_delivery_and_weapon_aliases_remain_every_machine_through_followups()
         reactions.push(reaction);
         reactions.push(NamedReaction {
             name: format!("{name}.follow"),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "playSound".into(),
                 target: None,

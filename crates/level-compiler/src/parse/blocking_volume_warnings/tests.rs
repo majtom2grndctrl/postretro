@@ -370,3 +370,51 @@ fn a_mover_that_travels_and_spins_is_taken_to_reach_every_turn_on_the_way() {
     );
     assert_quiet(&[north, mover("fan", &[], &path, &[blade()])]);
 }
+
+/// A map group's own entity and its `members`, each marked as in it.
+fn group(id: &str, name: &str, members: &[String]) -> Vec<String> {
+    let mark = format!("\n\"_tb_group\" \"{id}\"\n\"classname\"");
+    let keys = [
+        ("_tb_type", "_tb_group"),
+        ("_tb_id", id),
+        ("_tb_name", name),
+    ];
+    std::iter::once(entity("func_group", &keys, &[]))
+        .chain(
+            members
+                .iter()
+                .map(|text| text.replace("\n\"classname\"", &mark)),
+        )
+        .collect()
+}
+
+#[test]
+fn copies_of_a_group_are_judged_by_their_own_arrival_and_their_own_path() {
+    // Each copy's pad and lift share their names with the other copy's.
+    let room = |x: i32| {
+        let [low, high] = [16, 256].map(|z| format!("{x} 0 {z}"));
+        [
+            teleporter(&[("target", "pad")]),
+            destination("pad", &format!("{x} 500 32")),
+            mover("lift", &[], &[&low, &high], &[platform([x, 0, 16])]),
+        ]
+    };
+    let copies = [
+        group("1", "room", &room(0)),
+        group("2", "room", &room(1000)),
+    ]
+    .concat();
+    assert_quiet(&copies);
+    for x in [0, 1000] {
+        let over_pad = volume("", &[block([x - 32, 468, 0], [x + 32, 532, 64])]);
+        let over_lift = volume("", &[block([x - 8, -8, 96], [x + 8, 8, 128])]);
+        assert_warns_once(
+            &[copies.clone(), vec![over_pad]].concat(),
+            &[&format!("`pad` at origin \"{x} 500 32\""), "a teleport"],
+        );
+        assert_warns_once(
+            &[copies.clone(), vec![over_lift]].concat(),
+            &[&format!("`lift` centred at \"{x} 0 8\"")],
+        );
+    }
+}

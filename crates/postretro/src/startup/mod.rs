@@ -49,10 +49,21 @@ mod grant_layer_surface_tests;
 mod held_frame;
 #[cfg(test)]
 mod layer_lifecycle_surface_tests;
+#[cfg(test)]
+mod level_host;
 pub(crate) mod level_loads;
 mod life_state_validation;
 pub(crate) mod lifecycle;
 pub(crate) mod loading_screen;
+mod map_groups_install;
+#[cfg(test)]
+mod map_groups_query_surface_tests;
+#[cfg(test)]
+mod map_groups_script_surface_tests;
+#[cfg(test)]
+mod map_groups_surface_tests;
+#[cfg(test)]
+mod map_groups_test_map;
 #[cfg(test)]
 mod movement_names_gate_tests;
 #[cfg(test)]

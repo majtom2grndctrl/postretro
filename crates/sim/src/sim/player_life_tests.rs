@@ -448,6 +448,7 @@ fn life_state_o16_o35_trigger_transition_blocks_weapons_but_keeps_stage_pickup_p
             data.populate_level(
                 vec![NamedReaction {
                     name: "close".into(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                         primitive: "setLifeState".into(),
                         target: Some("@activators".into()),

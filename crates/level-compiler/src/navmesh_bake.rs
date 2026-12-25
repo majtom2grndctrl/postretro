@@ -6,7 +6,7 @@ use postretro_level_format::blocking_volumes::BlockingVolumeRecord;
 use postretro_level_format::navmesh::{NAVMESH_VERSION, NavMeshSection, NavRegion};
 
 use crate::geometry::GeometryResult;
-use crate::map_data::{MapKinematicMover, MapKinematicWaypoint, NavParams};
+use crate::map_data::{MapKinematicMover, NavParams};
 
 mod blocking_volumes;
 mod erosion;
@@ -17,7 +17,7 @@ mod join;
 mod mover_footprint;
 mod mover_gates;
 mod mover_links;
-mod mover_poses;
+pub(crate) mod mover_poses;
 mod portals;
 mod slope;
 mod stage;
@@ -45,7 +45,8 @@ use walk_grid::{FloorSpan, WalkGrid, rasterize};
 /// 9: a merged span's floor is the surface an agent stands on, and headroom ends
 ///    at the underside of what is overhead.
 /// 10: blocking volumes that stop NPCs are cut out of that floor, sloped or level.
-pub const NAVMESH_STAGE_VERSION: u32 = 10;
+/// 11: each mover folds its own path, not the map's waypoint table.
+pub const NAVMESH_STAGE_VERSION: u32 = 11;
 
 /// Tolerance on every `step_height` comparison. A floor delta exactly equal to
 /// `step_height` must count as a climbable step (a one-step riser is reachable),
@@ -60,12 +61,12 @@ const STEP_EPS: f32 = 1.0e-4;
 /// library surface, for bake contract tests in other crates.
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn bake_navmesh(geo: &GeometryResult, params: &NavParams) -> Option<NavMeshSection> {
-    bake_navmesh_with_movers(geo, params, &[], &[], &[])
+    bake_navmesh_with_movers(geo, params, &[], &[])
 }
 
 /// Bake a navmesh from the extracted geometry's triangles plus the resolved
-/// nav parameters, with mover gates and links for `movers` along `waypoints`.
-/// Those of `volumes` that stop NPCs are solid to it; the rest change nothing.
+/// nav parameters, with mover gates and links for `movers`. Those of `volumes`
+/// that stop NPCs are solid to it; the rest change nothing.
 /// Returns `None` when no walkable region survives (then the caller emits no
 /// section and the build still succeeds).
 ///
@@ -76,7 +77,6 @@ pub fn bake_navmesh_with_movers(
     geo: &GeometryResult,
     params: &NavParams,
     movers: &[MapKinematicMover],
-    waypoints: &[MapKinematicWaypoint],
     volumes: &[BlockingVolumeRecord],
 ) -> Option<NavMeshSection> {
     let triangles = collect_triangles(geo);
@@ -96,7 +96,7 @@ pub fn bake_navmesh_with_movers(
     }
     .drop_blocked_spans(&mut grid);
     let grid = erode(grid, params);
-    let poses = nav_poses(movers, waypoints, params);
+    let poses = nav_poses(movers, params);
     let footprints = MoverFootprints::of_poses(&grid, &poses, params);
     let regions = decompose_regions(&grid, &footprints);
     if regions.is_empty() {

@@ -184,7 +184,7 @@ pub enum SectionId {
     /// See `shadowmask_atlas::ShadowmaskAtlasSection`.
     ShadowmaskAtlas = 42,
 
-    /// Origin-relative brush geometry and waypoint records for deterministic
+    /// Origin-relative brush geometry and path nodes of the deterministic
     /// kinematic movers. See `kinematic_geometry::KinematicGeometrySection`.
     KinematicGeometry = 43,
     /// Invisible AABB brush triggers with declarative mover commands.
@@ -290,6 +290,11 @@ pub enum SectionId {
     /// Written only when the map has a `blocking_volume`; absent means none.
     /// See `blocking_volumes::BlockingVolumesSection`.
     BlockingVolumes = 66,
+    /// Optional map groups: the group tree with each group's name, and the
+    /// innermost group around each entity a level script can ask for. Absent
+    /// means none of those is in a group.
+    /// See `assemblies::AssembliesSection`.
+    Assemblies = 67,
 }
 
 impl SectionId {
@@ -346,6 +351,7 @@ impl SectionId {
             61 => Some(Self::Seams),
             62 => Some(Self::AreaGlow),
             66 => Some(Self::BlockingVolumes),
+            67 => Some(Self::Assemblies),
             _ => None,
         }
     }
@@ -409,6 +415,7 @@ mod tests {
             SectionId::Seams,
             SectionId::AreaGlow,
             SectionId::BlockingVolumes,
+            SectionId::Assemblies,
         ];
 
         for section_id in registered {

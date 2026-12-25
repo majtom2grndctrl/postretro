@@ -126,7 +126,6 @@ mod tests {
     fn resolve(registry: &EntityRegistry, events: &[(MoverEventKind, u32)]) -> Vec<MoverEdge> {
         let world = single_cell_world(KinematicGeometry {
             movers: vec![mover(1)],
-            waypoints: Vec::new(),
         });
         let mut movers = KinematicMoverRenderCollector::new();
         let mut scene = AnchorScene {
@@ -254,7 +253,6 @@ mod tests {
     fn presented_point_follows_the_interpolated_pose_and_ends_with_the_entity() {
         let world = single_cell_world(KinematicGeometry {
             movers: vec![mover(1)],
-            waypoints: Vec::new(),
         });
         let mut registry = EntityRegistry::new();
         let entity = door(&mut registry, |_| {});

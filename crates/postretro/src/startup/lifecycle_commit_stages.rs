@@ -123,10 +123,14 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
     world("placements", None, |handles, state| {
         entities::partition_placements(handles, state);
     }),
+    world("classname_dispatch", None, |handles, state| {
+        entities::dispatch_classnames(handles, state)
+    }),
+    // Every member a script can ask for has spawned, and the script has not run.
     world(
-        "classname_dispatch",
+        "map_groups",
         Some("classname_dispatch"),
-        |handles, state| entities::dispatch_classnames(handles, state),
+        |handles, state| entities::install_level_map_groups(handles, state),
     ),
     world("data_script", None, |handles, _| {
         data_script::run_level_data_script(handles);

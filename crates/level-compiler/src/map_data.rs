@@ -6,6 +6,8 @@ use postretro_foundation::SlopeParams;
 use serde::{Deserialize, Serialize};
 
 use crate::area_light::emitter::AreaEmitter;
+use crate::member_groups::MemberGroups;
+use postretro_level_format::trigger_volumes::TargetScope;
 
 impl Default for TextureProjection {
     fn default() -> Self {
@@ -217,9 +219,8 @@ impl KinematicMoveMode {
 
 /// Brush-entity mover extracted from authored `kinematic_mover` entities.
 ///
-/// `origin` is resolved after waypoint validation to the first waypoint in the
-/// path. `authored_origin` is the optional brush-entity origin KVP, retained
-/// only for diagnostics.
+/// `origin` is the first waypoint in the path. `authored_origin` is the
+/// optional brush-entity origin KVP, retained only for diagnostics.
 #[derive(Debug, Clone)]
 pub struct MapKinematicMover {
     pub mover_id: u32,
@@ -227,7 +228,9 @@ pub struct MapKinematicMover {
     pub tags: Vec<String>,
     pub origin: DVec3,
     pub authored_origin: Option<DVec3>,
-    pub path: String,
+    /// The path in travel order, at least one node, the first at `origin`. A
+    /// node's index is the runtime's `segment_index`.
+    pub nodes: Vec<MapPathNode>,
     pub speed: f32,
     pub wait_ms: f32,
     pub spin_axis: [f32; 3],
@@ -270,10 +273,11 @@ pub struct MapKinematicMover {
     pub brush_volumes: Vec<BrushVolume>,
 }
 
+/// One stop on a mover's path, from the `kinematic_waypoint` its name lookup
+/// reached. The name is unique within the path.
 #[derive(Debug, Clone)]
-pub struct MapKinematicWaypoint {
+pub struct MapPathNode {
     pub name: String,
-    pub next: String,
     pub origin: DVec3,
 }
 
@@ -294,6 +298,9 @@ pub struct MapTriggerVolume {
     pub enabled_on_spawn: bool,
     pub on_fire: String,
     pub on_exit: String,
+    /// Whether `target_tag` stays inside the trigger's own map group. A trigger
+    /// that says so is in one, and the group holds a target.
+    pub target_scope: TargetScope,
 }
 
 /// One authored reflection-probe box. Compiler-only: no static BSP, geometry,
@@ -834,6 +841,12 @@ pub struct MapData {
     // `map_data` without the pipeline.
     #[allow(dead_code)]
     pub(crate) brush_owner_digests: Vec<u128>,
+    /// The map's groups, and the one around each record a level script can
+    /// reach.
+    // Read by the `prl-build` target only; the library target compiles
+    // `map_data` without the pipeline.
+    #[allow(dead_code)]
+    pub(crate) member_groups: MemberGroups,
     /// Brush count per non-worldspawn entity. Diagnostic only; editor-group
     /// brushes are flattened into static brush volumes, while semantic brush
     /// entities are resolved by their owning subsystems.
@@ -871,12 +884,11 @@ pub struct MapData {
     /// into `fog_volumes` during parsing rather than emitted here. See the
     /// MapEntity PRL section in `context/lib/build_pipeline.md`.
     pub map_entities: Vec<MapEntityRecord>,
-    /// Kinematic brush movers and point waypoints for the PRL
-    /// `KinematicGeometry` section. These are compiler-owned special entities:
-    /// movers are brush entities and waypoints are point entities, and neither
-    /// flows through generic runtime classname dispatch.
+    /// Kinematic brush movers, each with its path resolved, for the PRL
+    /// `KinematicGeometry` section. Movers and the waypoints behind their paths
+    /// are compiler-owned special entities: neither flows through generic
+    /// runtime classname dispatch.
     pub kinematic_movers: Vec<MapKinematicMover>,
-    pub kinematic_waypoints: Vec<MapKinematicWaypoint>,
     /// Invisible `trigger_volume` brush entities, emitted as PRL AABBs only.
     pub trigger_volumes: Vec<MapTriggerVolume>,
     /// Static regional gravity, push and fluid volumes in source map entity

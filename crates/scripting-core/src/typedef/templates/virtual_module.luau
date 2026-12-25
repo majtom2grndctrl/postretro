@@ -135,14 +135,16 @@ export type PostretroUiModule = {
   --- Open the engine keyboard modal. Optional `onCommit` fires when text entry commits. Optional `target` is the writable String slot the entry is for: the keyboard opens with its text, and commit copies the entry into it.
   openTextEntry: (onCommit: string?, target: Ref<string>?) -> SystemReactionStep,
   KEYBOARD_TREE: "keyboard",
-  CLOSE_DIALOG_ACTION: "ui.closeDialog",
-  EXIT_TO_DESKTOP_ACTION: "ui.exitToDesktop",
-  --- Reserved button `onPress` action for quitting to the frontend menu, resolved by role: single-player returns to the frontend, a host ends the session then returns, a connected client leaves the session.
-  QUIT_TO_MENU_ACTION: "ui.quitToMenu",
-  --- Reserved button `onPress` action that opens the engine accessibility panel.
-  OPEN_ACCESSIBILITY_ACTION: "ui.openAccessibility",
-  --- Reserved button `onPress` action that opens the engine controls panel.
-  OPEN_CONTROLS_ACTION: "ui.openControls",
+  --- Reserved button `onPress` action, `"ui.closeDialog"`, that closes the active modal.
+  CLOSE_DIALOG_ACTION: string,
+  --- Reserved button `onPress` action, `"ui.exitToDesktop"`, that requests a clean app shutdown.
+  EXIT_TO_DESKTOP_ACTION: string,
+  --- Reserved button `onPress` action, `"ui.quitToMenu"`, for quitting to the frontend menu, resolved by role: single-player returns to the frontend, a host ends the session then returns, a connected client leaves the session.
+  QUIT_TO_MENU_ACTION: string,
+  --- Reserved button `onPress` action, `"ui.openAccessibility"`, that opens the engine accessibility panel.
+  OPEN_ACCESSIBILITY_ACTION: string,
+  --- Reserved button `onPress` action, `"ui.openControls"`, that opens the engine controls panel.
+  OPEN_CONTROLS_ACTION: string,
   --- Build a reserved `ui.displayMode.<op>` action. `next`/`previous` browse without saving;
   --- `apply` commits the selection (exclusive opens the engine confirmation).
   displayModeAction: (op: DisplayModeOperation) -> string,

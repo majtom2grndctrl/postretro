@@ -607,7 +607,7 @@ export type ImpactEvent = {
 --- `entities` is absent: entity-type registrations belong in
 --- `ModManifest.entities`, not here.
 export type LevelManifest = {
-  reactions: {NamedReactionDescriptor},
+  reactions: {NamedReactionDescriptor}?,
   events: {ImpactEvent}?,
   -- State-crossing watchers (HUD dynamics). `CrossingDescriptor` is declared
   -- in postretro.d.luau (the generated SDK-lib type block). See
@@ -676,8 +676,10 @@ type StoreRef<T> = Ref<T> & {
   byPlayer: (self: StoreRef<T>, owner: PlayerOwner) -> OwnerAddressedRef<T>,
 }
 export type StateRef<T> = StoreComputedRef<T> | StoreRef<T>
+-- Luau cannot type each slot from its schema; the engine rejects a write to a
+-- `readonly` slot.
 export type StoreDefinition = {
-  [string]: StateRef<any>,
+  [string]: StoreRef<any>,
 }
 
 local DataScriptSdk = {}

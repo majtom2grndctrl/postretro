@@ -110,7 +110,7 @@ pub fn generate_luau(registry: &PrimitiveRegistry) -> String {
         if i > 0 {
             out.push('\n');
         }
-        emit_luau_type(ty, &mut out);
+        emit_luau_type(registry, ty, &mut out);
     }
 
     for p in visible_primitives(registry) {

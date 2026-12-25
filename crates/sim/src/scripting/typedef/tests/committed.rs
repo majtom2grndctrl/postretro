@@ -311,7 +311,7 @@ fn committed_sdk_types_contain_weapon_ammo_resource() {
     }
     for output in [&generated_luau, &committed_luau] {
         assert!(output.contains("export type AmmoResource = {"));
-        assert!(output.contains("(AmmoResource & { kind: \"ammo\" })"));
+        assert!(output.contains("{ kind: \"ammo\", type: string, "));
         assert!(output.contains("resource: WeaponResource?,"));
         assert!(output.contains("costPerShot: number?,"));
         assert!(output.contains("reloadMs: number?,"));
@@ -353,8 +353,8 @@ fn committed_sdk_types_contain_heat_and_cell_resources() {
         ));
     }
     for output in [generate_luau(&registry), committed("postretro.d.luau")] {
-        assert!(output.contains("| (HeatResource & { kind: \"heat\" })"));
-        assert!(output.contains("| (CellResource & { kind: \"cell\" })"));
+        assert!(output.contains("| { kind: \"heat\", "));
+        assert!(output.contains("| { kind: \"cell\", "));
         assert!(output.contains("coolDelayMs: number?,"));
         assert!(output.contains("overheat: string?,"));
         assert!(output.contains("cellCapacity: PlayerComputedRef<number>,"));
@@ -914,8 +914,7 @@ fn define_store_emits_flattened_handle_and_converged_refs() {
         "luau missing StoreDefinition defineStore declaration:\n{luau}"
     );
     assert!(
-        luau.contains("export type StoreStateRef<T> = StoreComputedRef<T> | StoreRef<T>")
-            && luau.contains("export type StoreDefinition = {\n  [string]: StoreStateRef<any>,\n}")
+        luau.contains("export type StoreDefinition = {\n  [string]: StoreRef<any>,\n}")
             && luau.contains("declare function defineMod(config: ModManifestInput): ModManifest"),
         "luau StoreDefinition must expose the flattened handle:\n{luau}"
     );

@@ -410,8 +410,9 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "BehaviorRowTarget" => "string | Stance | Attack".to_string(),
         "BehaviorInitial" => "string | Stance".to_string(),
         // See the TS mapping: a guard's Rust type is the raw `IrNode`, whose
-        // author surface is `RuntimeValue`.
-        "IrNode" => "RuntimeValue".to_string(),
+        // author surface is `RuntimeValue`. Luau's old solver does not match a
+        // built guard against that union, so the guard's own type is named too.
+        "IrNode" => "RuntimeValue | RuntimeGuardNode".to_string(),
         "AnimationStateDescriptor" => "AnimationStateDescriptor".to_string(),
         "InterruptPolicy" => "InterruptPolicy".to_string(),
         "MeshAnimationStates" => "{ [string]: AnimationStateDescriptor }".to_string(),
@@ -521,7 +522,7 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "ThemeTextShadowMap" => {
             "{ [string]: { color: {number}, outline: number?, blur: number?, offset: {number}?, strength: number? } }".to_string()
         }
-        "FontFamilyMap" => "{ [string]: FontFamily }".to_string(),
+        "FontFamilyMap" => "{ [string]: FontFamily } | { [string]: any }".to_string(),
         "ThemeSpacingMap" => "{ [string]: number }".to_string(),
         "ModLoading" => "ModLoading".to_string(),
         "SavesManifest" => "SavesManifest".to_string(),

@@ -227,7 +227,7 @@ fn rust_to_luau_known_types() {
     // resolve on the Luau side too rather than falling through as-is.
     assert_eq!(
         rust_to_luau("postretro_foundation::ir::IrNode"),
-        "RuntimeValue"
+        "RuntimeValue | RuntimeGuardNode"
     );
     assert_eq!(
         rust_to_luau("BehaviorActivities"),

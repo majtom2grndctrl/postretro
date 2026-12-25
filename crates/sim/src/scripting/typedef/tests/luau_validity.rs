@@ -286,6 +286,68 @@ fn generated_luau_has_no_costly_overloads() {
     assert_eq!(costly_overloads(&full_registry_luau()), BTreeSet::new());
 }
 
+/// Flat tagged variants spelled `Payload & { kind: "x" }`, by payload.
+///
+/// Luau's old solver does not carry an expected type into a table literal
+/// through an intersection, so `kind = "x"` widens to `string` and correct
+/// code is an error. A union of whole tables carries it.
+fn intersected_variants(declarations: &str) -> BTreeSet<String> {
+    declarations
+        .split(" & { kind: \"")
+        .filter_map(|before| before.rsplit_once('('))
+        .map(|(_, payload)| payload.to_string())
+        .filter(|payload| payload.chars().all(|c| c.is_ascii_alphanumeric()))
+        .collect()
+}
+
+/// Types that intersect a table with a union of tables. The old solver rejects
+/// correct literals for the same reason; write each arm out as a whole table.
+fn intersected_unions(declarations: &str) -> BTreeSet<String> {
+    declarations
+        .lines()
+        .filter(|line| line.contains(" } & ({ "))
+        .map(|line| line.chars().take(60).collect())
+        .collect()
+}
+
+#[test]
+fn luau_literals_are_checked_against_whole_tables() {
+    let luau = full_registry_luau();
+    // `HeatGlow` is an alias, not a registered struct, and authors build it
+    // with `glow.byHeat`, never as a literal.
+    assert_eq!(
+        intersected_variants(&luau),
+        BTreeSet::from(["HeatGlow".to_string()])
+    );
+    assert_eq!(intersected_unions(&luau), BTreeSet::new());
+}
+
+/// `AttackDeclaration` writes out both `AttackParams` shapes, so a field added
+/// to one must reach the other.
+#[test]
+fn attack_declaration_repeats_every_attack_params_shape() {
+    let luau = full_registry_luau();
+    let own = "beginningStance: Stance?, endingStance: Stance?, \
+               release: AttackRelease?, recover: AttackRecover? }";
+    let params = extract_decl_line(&luau, "export type AttackParams = ");
+    let shapes: Vec<String> = params
+        .trim_start_matches("export type AttackParams = ")
+        .split(" | { weapon: ")
+        .map(|shape| {
+            shape
+                .trim_start_matches("{ weapon: ")
+                .trim_end_matches(" }")
+        })
+        .map(|shape| format!("{{ weapon: {shape}, {own}"))
+        .collect();
+    assert_eq!(shapes.len(), 2, "{params}");
+    let expected = format!(
+        "export type AttackDeclaration =\n  {}\n",
+        shapes.join("\n  | ")
+    );
+    assert!(luau.contains(&expected), "expected:\n{expected}");
+}
+
 /// Regression: patrol points and reposition arcs were emitted as
 /// `{number, number}`, which made the whole declaration file unparseable.
 #[test]

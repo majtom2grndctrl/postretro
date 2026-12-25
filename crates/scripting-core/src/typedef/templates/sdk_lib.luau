@@ -1132,7 +1132,7 @@ export type CrossingDescriptor = ThresholdCrossingDescriptor | PredicateCrossing
 --- Bundle returned from `setupLevel`. The engine deserializes
 --- this shape in one pass at level load.
 export type LevelManifest = {
-  reactions: {NamedReactionDescriptor},
+  reactions: {NamedReactionDescriptor}?,
   events: {ImpactEvent}?,
   crossings: {CrossingDescriptor}?,
   --- Level trigger events, keyed by volume: build each with a trigger
@@ -1356,7 +1356,13 @@ export type WeaponEntityDescriptor = EntityTypeDescriptor & { components: Entity
 --- canonical names after validating each reference by value. Validates
 --- each behavior `action.wield` (closed keys, a weapon descriptor); the
 --- engine lowers that handle and rejects a non-string `at`.
-declare function defineEntity<T>(descriptor: T & EntityTypeDescriptor): T
+---
+--- Returns a `WeaponEntityDescriptor` when the descriptor declares a weapon
+--- block, which is what a loadout, a mount or `wield` takes.
+declare defineEntity: (
+  (<Overload>(descriptor: WeaponEntityDescriptor) -> WeaponEntityDescriptor)
+  & (<Overload>(descriptor: EntityTypeDescriptor) -> EntityTypeDescriptor)
+)
 --- Pure identity builder for the mod manifest consumed from the chunk return.
 --- `config.name`, `config.id`, and `config.version` are required. Peers must
 --- declare the same id to connect. `id` must match `[A-Za-z0-9_.-]{1,64}`;
@@ -1465,18 +1471,20 @@ declare function showDialog(tree: string, onCommit: string?): SystemReactionStep
 declare KEYBOARD_TREE: "keyboard"
 
 --- Reserved button `onPress` action that closes the active modal. The App
---- intercepts this exact wire value before named-reaction dispatch.
-declare CLOSE_DIALOG_ACTION: "ui.closeDialog"
+--- intercepts this exact wire value, `"ui.closeDialog"`, before named-reaction
+--- dispatch.
+declare CLOSE_DIALOG_ACTION: string
 
 --- Reserved button `onPress` action that requests a clean app shutdown. The App
---- intercepts this exact wire value before named-reaction dispatch.
-declare EXIT_TO_DESKTOP_ACTION: "ui.exitToDesktop"
+--- intercepts this exact wire value, `"ui.exitToDesktop"`, before named-reaction
+--- dispatch.
+declare EXIT_TO_DESKTOP_ACTION: string
 
 --- Reserved button `onPress` action that opens the engine accessibility panel.
-declare OPEN_ACCESSIBILITY_ACTION: "ui.openAccessibility"
+declare OPEN_ACCESSIBILITY_ACTION: string
 
 --- Reserved button `onPress` action that opens the engine controls panel.
-declare OPEN_CONTROLS_ACTION: "ui.openControls"
+declare OPEN_CONTROLS_ACTION: string
 
 --- The reserved `onPress` action for one accessibility field. Toggles `cycle`;
 --- numeric fields `increase` or `decrease`. `AccessibilityToggleField` and
@@ -1490,7 +1498,7 @@ declare accessibilityAction: ((field: AccessibilityToggleField, op: "cycle") -> 
 --- it by role: in single-player it unloads gameplay, shows the declared frontend
 --- menu and reloads its optional backdrop level; a host ends the session first;
 --- a connected client leaves the session.
-declare QUIT_TO_MENU_ACTION: "ui.quitToMenu"
+declare QUIT_TO_MENU_ACTION: string
 
 --- System reaction (M13 Text Entry): open the engine-shipped on-screen
 --- keyboard, a capturing modal that edits the `ui.textEntry` slot. Optional
@@ -1678,12 +1686,15 @@ export type StoreSlotSchema = (
 
 --- Plain declaration data returned through `ModManifest.stores`.
 export type StoreDeclaration = { namespace: string, schema: { [string]: StoreSlotSchema } }
-export type StoreStateRef<T> = StoreComputedRef<T> | StoreRef<T>
 
 --- Frozen store handle whose enumerable keys are its slot refs. Pass it to
 --- `defineMod({ stores = { store } })` so the SDK can resolve declaration data.
+--- Luau cannot type each slot from its schema, so every slot reads as a
+--- writable ref. The engine rejects a write to a `readonly` slot. To have the
+--- editor reject it too, annotate the slot:
+--- `local score: ComputedRef<number> = store.score`.
 export type StoreDefinition = {
-  [string]: StoreStateRef<any>,
+  [string]: StoreRef<any>,
 }
 --- Luau has no mapped `Omit` type, so this mirrors `ModManifest` while
 --- widening only `stores` to accept unresolved store handles.
@@ -1712,7 +1723,10 @@ export type ModManifestInput = {
   presentationTemplates: {PresentationTemplate}?,
   presentationOverlays: PresentationOverlays?,
   theme: ThemeTokens?,
-  fonts: { [string]: FontFamily }?,
+  --- The bare map lets one map mix plain paths and tables of files, which Luau
+  --- cannot check inline. A family that is not a `FontFamily` is skipped with a
+  --- warning at load.
+  fonts: { [string]: FontFamily } | { [string]: any }?,
   uiImages: { [string]: string }?,
   loading: ModLoading?,
   maps: {ModMapEntry}?,
@@ -1846,11 +1860,11 @@ export type Stance = { kind: "stance", name: string } & StanceOptions
 --- clip it plays back to back, striking at `at` on each, a whole number from
 --- 1 to 8 (default 1). A repeating release plays a looping state, stands still, never fires
 --- on entry, and needs a `recover` with its own animation; one turn and one
---- cooldown cover every pass.
+--- cooldown cover every pass. `at = true` has no meaning and rejects load.
 export type AttackRelease = {
   animation: string,
   ms: number?,
-  at: (string | false)?,
+  at: (string | boolean)?,
   motion: ("hold" | "chaseTarget" | "strafe" | "reposition" | "leap")?,
   speed: number?,
   ["repeat"]: number?,
@@ -1860,12 +1874,10 @@ export type AttackRecover = { animation: string, ms: number? }
 --- What `defineAttack` declares: the engine's attack fields plus the stance it
 --- begins in (`beginningStance`), the stance it rests in afterwards
 --- (`endingStance`, defaulting to the beginning), and its `release` and `recover`.
-export type AttackDeclaration = AttackParams & {
-  beginningStance: Stance?,
-  endingStance: Stance?,
-  release: AttackRelease?,
-  recover: AttackRecover?,
-}
+--- Each `AttackParams` shape is written out with those four fields.
+export type AttackDeclaration =
+  { weapon: never?, mode: never?, damage: number, damageType: DamageType?, maxRange: number, queueRange: number?, cooldownMs: number, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}?, beginningStance: Stance?, endingStance: Stance?, release: AttackRelease?, recover: AttackRecover? }
+  | { weapon: WeaponEntityDescriptor, mode: AttackMode?, damage: never?, damageType: never?, maxRange: never?, queueRange: never?, cooldownMs: never?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}?, beginningStance: Stance?, endingStance: Stance?, release: AttackRelease?, recover: AttackRecover? }
 --- An attack handle from `defineAttack`. It crosses as `{ kind, name, ...declaration }`;
 --- load-time lowering resolves it to the attack's name. Pass it wherever an
 --- attack is meant: `action = { attack = slam }`, `attackTurn`, a behavior's
@@ -1975,7 +1987,10 @@ declare assist: Assist
 --- Linear RGBA color token value. Components are in display-linear 0-1 space;
 --- alpha is the fourth element.
 export type ThemeColorValue = {number}
-export type ThemeTokenTree<Leaf> = { [string]: Leaf | ThemeTokenTree<Leaf> }
+--- Theme tokens of one kind, flat or in nested groups. Luau cannot check a
+--- nested tree written inline, so a wrong leaf is not an editor error;
+--- `defineTheme` checks every leaf and names a wrong one by its path.
+export type ThemeTokenTree<Leaf> = { [string]: Leaf } | { [string]: any }
 --- A theme's text shadow: a crisp outline, a blurred shadow, or both. Lengths are
 --- logical px. `color` is linear RGBA and tints both parts. `outline` is the
 --- outline's width, 0 to 8. `blur` is the blurred shadow's radius, 0 to 32, as in
@@ -2123,14 +2138,14 @@ export type AnnouncePriority = "polite" | "assertive"
 --- State binding for a `Text` widget. Stamped facts are accepted only inside
 --- `definePresentationTemplate`; ordinary UI trees reject them during manifest
 --- validation. `format` is a one-placeholder string such as `"HP {}"`.
-export type TextBindProp = (ComputedRef<ScalarStateValue> | LocalBindRef | FactBindRef) & { format: string?, decimalPlaces: number?, tween: NumberTween? }
+export type TextBindProp = ComputedRef<number> | ComputedRef<string> | ComputedRef<boolean> | LocalBindRef | FactBindRef | ((ComputedRef<ScalarStateValue> | LocalBindRef | FactBindRef) & { format: string?, decimalPlaces: number?, tween: NumberTween? })
 --- State binding for a `Panel` fill color. The source resolves to a numeric RGBA
 --- array; `tween` eases the displayed color and never writes back to state.
-export type PanelBindProp = (ComputedRef<NumericArrayStateValue> | LocalBindRef) & { tween: ColorTween? }
+export type PanelBindProp = ComputedRef<NumericArrayStateValue> | LocalBindRef | ((ComputedRef<NumericArrayStateValue> | LocalBindRef) & { tween: ColorTween? })
 --- State binding for a writable numeric `Slider`. Engine refs must be writable;
 --- a local cell is display-only. The optional number tween controls displayed
 --- thumb movement only.
-export type SliderBindProp = (Ref<number> | LocalBindRef) & { tween: NumberTween? }
+export type SliderBindProp = Ref<number> | LocalBindRef | ((Ref<number> | LocalBindRef) & { tween: NumberTween? })
 --- One band in a `styleRanges` map. `upTo` is an inclusive normalized threshold;
 --- omit it on the final entry to make that entry the default band. `color`,
 --- `pulse`, and `flash` affect the rendered style, not authoritative state.
@@ -2174,7 +2189,7 @@ export type PanelProps = { fill: WidgetColor, border: BorderProp?, bind: PanelBi
 declare function Panel(props: PanelProps): WidgetDescriptor
 
 --- Props for `Image`. No bind. Name-XOR-decorative (M13 G2): exactly one of `label` or `decorative = true` (the union narrows it; neither/both errors).
-export type ImageProps = { asset: string, width: number?, height: number?, id: string?, focusNeighbors: FocusNeighborsProp?, visibleWhen: Predicate?, role: WidgetRole? } & ({ label: string } | { decorative: true })
+export type ImageProps = { asset: string, width: number?, height: number?, id: string?, focusNeighbors: FocusNeighborsProp?, visibleWhen: Predicate?, role: WidgetRole?, label: string, decorative: nil } | { asset: string, width: number?, height: number?, id: string?, focusNeighbors: FocusNeighborsProp?, visibleWhen: Predicate?, role: WidgetRole?, label: nil, decorative: true }
 --- An `image` leaf referencing a texture asset by key. Without `width` / `height` (logical-reference px) it takes the asset's natural size; one keeps the source aspect; both give an exact box. Exactly one of `label` / `decorative = true` is required.
 declare function Image(props: ImageProps): WidgetDescriptor
 
@@ -2192,22 +2207,22 @@ declare function Glyph(props: GlyphProps): WidgetDescriptor
 --- One `Button.valueText` case: `text` shows while every predicate in `when` holds. An absent or empty `when` always holds.
 export type ValueTextCase = { when: { Predicate }?, text: LocalizedText }
 --- Props for `Button`. `onPress` is a reaction handle or a bare name string. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `selected`/`checked` are reactive predicates; `bind`+`styleRanges` drive the highlight; `disabled` makes it non-interactive. `valueText` makes the visible text follow state: the first case whose predicates all hold, else `label`.
-export type ButtonProps = { id: string, onPress: ReactionHandleRef | string, repeatOnHold: RepeatPolicyProp?, focusNeighbors: FocusNeighborsProp?, selected: Predicate?, checked: Predicate?, bind: Predicate?, styleRanges: StyleRangesProp?, disabled: boolean?, visibleWhen: Predicate?, role: WidgetRole?, valueText: { ValueTextCase }?, textShadow: TextShadowProp? } & ({ label: LocalizedText } | { labelledBy: string })
+export type ButtonProps = { id: string, onPress: ReactionHandleRef | NamedReactionDescriptor | string, repeatOnHold: RepeatPolicyProp?, focusNeighbors: FocusNeighborsProp?, selected: Predicate?, checked: Predicate?, bind: Predicate?, styleRanges: StyleRangesProp?, disabled: boolean?, visibleWhen: Predicate?, role: WidgetRole?, valueText: { ValueTextCase }?, textShadow: TextShadowProp?, label: LocalizedText, labelledBy: nil } | { id: string, onPress: ReactionHandleRef | NamedReactionDescriptor | string, repeatOnHold: RepeatPolicyProp?, focusNeighbors: FocusNeighborsProp?, selected: Predicate?, checked: Predicate?, bind: Predicate?, styleRanges: StyleRangesProp?, disabled: boolean?, visibleWhen: Predicate?, role: WidgetRole?, valueText: { ValueTextCase }?, textShadow: TextShadowProp?, label: nil, labelledBy: string }
 --- An interactive `button`. `id` is required. `onPress` accepts a `defineReaction` handle (its `.name` is read) or a bare reaction-name string, emitting the unchanged `onPress: string` wire form. Exactly one of `label` / `labelledBy` is required.
 declare function Button(props: ButtonProps): WidgetDescriptor
 
 export type SliderValueDisplay = { min: number, max: number, suffix: string?, decimalPlaces: number? }
 --- Props for `Slider`. `bind` is a `SliderBindProp` (numeric slot); required. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `disabled` makes it non-interactive. `textShadow` covers the label and the value text.
-export type SliderProps = { id: string, bind: SliderBindProp, min: number, max: number, step: number, valueDisplay: SliderValueDisplay?, capturesNav: {string}?, focusNeighbors: FocusNeighborsProp?, disabled: boolean?, visibleWhen: Predicate?, role: WidgetRole?, textShadow: TextShadowProp? } & ({ label: LocalizedText } | { labelledBy: string })
+export type SliderProps = { id: string, bind: SliderBindProp, min: number, max: number, step: number, valueDisplay: SliderValueDisplay?, capturesNav: {string}?, focusNeighbors: FocusNeighborsProp?, disabled: boolean?, visibleWhen: Predicate?, role: WidgetRole?, textShadow: TextShadowProp?, label: LocalizedText, labelledBy: nil } | { id: string, bind: SliderBindProp, min: number, max: number, step: number, valueDisplay: SliderValueDisplay?, capturesNav: {string}?, focusNeighbors: FocusNeighborsProp?, disabled: boolean?, visibleWhen: Predicate?, role: WidgetRole?, textShadow: TextShadowProp?, label: nil, labelledBy: string }
 --- An interactive `slider`. Pressing or dragging the track with the left mouse button sets the value; list nav wires in `capturesNav` so keyboard and gamepad can step it too. Values land on `min` plus whole steps, or on `max`. A slider bound to a local cell displays it, but input cannot change it. Exactly one of `label` / `labelledBy` is required.
 declare function Slider(props: SliderProps): WidgetDescriptor
 
 --- State binding for a readonly numeric `Bar`. Stamped facts are accepted only
 --- inside `definePresentationTemplate`; ordinary UI trees reject them during
 --- manifest validation.
-export type BarBindProp = (ComputedRef<number> | LocalBindRef | FactBindRef) & { tween: NumberTween? }
+export type BarBindProp = ComputedRef<number> | LocalBindRef | FactBindRef | ((ComputedRef<number> | LocalBindRef | FactBindRef) & { tween: NumberTween? })
 --- Readonly numeric bind for `Ring` geometry. Presentation facts are unsupported.
-export type RingBindProp = (ComputedRef<number> | LocalBindRef) & { tween: NumberTween? }
+export type RingBindProp = ComputedRef<number> | LocalBindRef | ((ComputedRef<number> | LocalBindRef) & { tween: NumberTween? })
 --- Bar denominator: either a literal number or a readonly numeric state ref such
 --- as `getGameState().player.maxHealth`.
 export type BarMaxProp = number | ComputedRef<number>
@@ -2305,7 +2320,7 @@ export type NumberStateBindOptions = { format: string?, decimalPlaces: number?, 
 --- Bind-only options for numeric-array refs (panel color shape).
 export type NumericArrayStateBindOptions = { tween: ColorTween? }
 --- Bind-only options for string/boolean scalar refs (text format only).
-export type ScalarStateBindOptions = { format: string? }
+export type ScalarStateBindOptions = { format: string?, decimalPlaces: nil, tween: nil }
 --- Compose bind-only options onto a state ref, emitting `{ slot, ...options }`.
 declare bindState: ((ComputedRef<number>, NumberStateBindOptions?) -> ComputedRef<number> & NumberStateBindOptions)
   & ((ComputedRef<{number}>, NumericArrayStateBindOptions?) -> ComputedRef<{number}> & NumericArrayStateBindOptions)

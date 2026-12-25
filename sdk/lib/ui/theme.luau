@@ -3,7 +3,7 @@
 -- returned theme tables keep the flat manifest shape consumed by Rust.
 
 export type ThemeColorValue = { number }
-export type ThemeTokenTree<Leaf> = { [string]: Leaf | ThemeTokenTree<Leaf> }
+export type ThemeTokenTree<Leaf> = { [string]: Leaf } | { [string]: any }
 -- A text shadow. Lengths are logical px.
 export type ThemeTextShadow = {
   color: ThemeColorValue,

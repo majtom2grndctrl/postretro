@@ -732,7 +732,9 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .doc("A layer is either a selector list or a nested behavior envelope.")
         .alias(
             "ReadonlyArray<BehaviorSelectorRow | MotionVerb> | BehaviorGraphEnvelope",
-            "{BehaviorSelectorRow | MotionVerb} | BehaviorGraphEnvelope",
+            // One table for both forms: against a union of a list and a table,
+            // Luau's solvers check neither and reject correct code.
+            "{ [number]: BehaviorSelectorRow | MotionVerb, initial: (string | Stance)?, activities: { [string]: BehaviorActivityDescriptor }?, transitions: { [string]: {GuardedRow} }? }",
         )
         .finish();
     registry

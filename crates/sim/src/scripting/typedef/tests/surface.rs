@@ -142,7 +142,7 @@ fn reaction_handle_authoring_types_widen_in_both_outputs() {
     // Widened reaction-reference props still appear in the Luau UI module
     // prop types. TypeScript root no longer exposes UI prop types in Task 1.
     assert!(
-        luau.contains("onPress: ReactionHandleRef | string"),
+        luau.contains("onPress: ReactionHandleRef | NamedReactionDescriptor | string"),
         "luau ButtonProps.onPress must accept a handle or string"
     );
     assert!(
@@ -286,7 +286,7 @@ fn luau_virtual_module_types_and_require_overloads_are_generated() {
             && luau.contains("export type WidgetColor = {number} | ColorToken")
             && luau.contains("export type WidgetSpacing = number | SpacingToken")
             && luau.contains(
-                "export type RingBindProp = (ComputedRef<number> | LocalBindRef) & { tween: NumberTween? }"
+                "export type RingBindProp = ComputedRef<number> | LocalBindRef | ((ComputedRef<number> | LocalBindRef) & { tween: NumberTween? })"
             )
             && luau.contains("font: FontToken?"),
         "luau output missing virtual module aliases:\n{luau}"
@@ -816,11 +816,12 @@ fn luau_widget_props_narrow_per_kind() {
     );
 
     // The interactive widgets DO carry the `label` xor `labelledBy` name
-    // requirement (the union tail).
+    // requirement: one full table per name, each forbidding the other.
     for props in ["ButtonProps", "SliderProps"] {
         let luau_line = extract_decl_line(&luau, &format!("export type {props} = "));
         assert!(
-            luau_line.contains("({ label: LocalizedText } | { labelledBy: string })"),
+            luau_line.contains("label: LocalizedText, labelledBy: nil } | {")
+                && luau_line.ends_with("label: nil, labelledBy: string }"),
             "luau {props} must carry the label-xor-labelledBy union, got: {luau_line}"
         );
     }
@@ -829,7 +830,8 @@ fn luau_widget_props_narrow_per_kind() {
     // contract): neither/both is a type error.
     let img_luau = extract_decl_line(&luau, "export type ImageProps = ");
     assert!(
-        img_luau.contains("({ label: string } | { decorative: true })"),
+        img_luau.contains("label: string, decorative: nil } | {")
+            && img_luau.ends_with("label: nil, decorative: true }"),
         "luau ImageProps must narrow label xor decorative, got: {img_luau}"
     );
 }

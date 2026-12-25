@@ -124,7 +124,7 @@ Rows are numbered in the brief's order. "Harness" is the co-op harness in `host_
 | 48 Handovers (P15) | `each_clip_replaces_only_its_own_stand_in`, `a_vault_lowers_a_fully_authored_weapon` | achievable as stated | pass |
 | 49 View-feel scale and reduced motion | `clips_ignore_view_feel_scale` | achievable as stated | pass; `clips_present_alike_at_every_view_feel_setting` |
 | 50 Full palette, shared seed | `the_first_person_group_survives_a_full_palette`, `a_body_sharing_the_viewmodel_seed_keeps_its_fade` | achievable as stated | pass |
-| 51 Capture, or tick-only sampling | `viewmodel_draws_the_reload_clip_and_the_arms_at_its_tick` (needs a GPU adapter); without one, `a_capture_mid_reload_draws_the_reload_at_its_tick` | achievable as stated, first arm | pass, equal bytes from two processes, on a software Vulkan adapter, before the hands' fade fix `fd6274311`; `manual-tests.md` part C runs it on a hardware GPU |
+| 51 Capture, or tick-only sampling | `viewmodel_draws_the_reload_clip_and_the_arms_at_its_tick` (needs a GPU adapter); without one, `a_capture_mid_reload_draws_the_reload_at_its_tick` | achievable as stated, first arm | pass, equal bytes from two processes, on a software Vulkan adapter, rerun after the last merge; `manual-tests.md` part C runs it on a hardware GPU |
 | 52 Palms meet grips | `each_palm_meets_its_grip_at_rest_in_clips_and_through_fades`, `hands_without_grips_hold_and_no_weapon_plans_no_arms` | achievable as stated | pass |
 | 53 Motion layer does not change the solve | `the_arm_solve_ignores_the_motion_layer` | achievable as stated | pass |
 | 54 Reach limits | property test `any_grip_distance_gives_finite_unstretched_arms` | achievable as stated | pass |

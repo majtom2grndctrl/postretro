@@ -89,10 +89,10 @@ Read "Weapon clips" and "First-person arms" in `docs/scripting-reference.md`, an
 **Captures (51).** The container this was built in has no GPU. This draws a capture taken mid-reload and compares two runs byte for byte:
 
 ```sh
-POSTRETRO_REQUIRE_GPU=1 cargo test -p postretro-engine --features capture,observability --test scripted_run_view
+POSTRETRO_REQUIRE_GPU=1 cargo test -p postretro-engine --features capture,observability --test scripted_run_view -- --ignored
 ```
 
-In PowerShell, set `$env:POSTRETRO_REQUIRE_GPU = '1'` first. **Fails if** any test fails.
+In PowerShell, set `$env:POSTRETRO_REQUIRE_GPU = '1'` first. **Fails if** any test fails, or if none ran.
 
 ## D. Co-op (row 61)
 

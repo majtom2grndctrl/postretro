@@ -13,7 +13,7 @@ Every source symbol checkpoint 2's Decisions and Path cite was re-read at 1a7097
 - **Not here:** prefetch targeting, the measured distance and the blind check (3); the swap, the capped stepper, the wait and D8 conversion (4). No production code loads beside a level yet, so the test-only beside verb holds B, and tests supply B's matching seam and whose eyes are where.
 - **What a player sees change:** one thing. A lightmap or mask pool that grows during play no longer stops surfaces from loading while it copies. `seamless` seams still cross as classic.
 - **What an author sees change:** the `level_seam_prefetch` brush, new build errors and warnings, and window lines in the Build Summary.
-- **Foundation (owner, 2026-12-24):** this work builds on `see-through-surfaces` (PR #792), its SH probe lookup fix included. The owner accepted merging it here before it reached `main`; it is in at 9382b5952. The task order did not change for it. Merge `origin/main` again once #792 lands, and any commit it gains before then.
+- **Foundation (owner, 2026-12-24):** this work builds on `see-through-surfaces` (PR #792), its SH probe lookup fix included. The owner accepted merging it here before it reached `main`; #792 has since landed (a6925cc9b) and `main` is merged in. The task order did not change for it.
 - After landing, the brief stays in `in-progress/` and U3 stays unticked.
 
 ## Confirmed readings
@@ -81,7 +81,7 @@ In order on the feature branch, one commit or more each, this file updated in th
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
 | 1 | Baselines from this branch's starting engine on freshly baked maps: 73 pictures, and the walk harness on `stress-pool-compaction`. Needs the Mac free | measurement agent | — | |
-| 2 | Splits with no behaviour change, each its own commit: `level_build.rs` (1,366), `sh_streaming/growth.rs` (795), `memory/src/ledger.rs` (867), `pack.rs` (854) | builder | 1 | |
+| 2 | Splits with no behaviour change, each its own commit: `level_build.rs` (1,366), `sh_streaming/growth.rs` (795), `memory/src/ledger.rs` (867), `pack.rs` (854) | builder | 1 | done: four commits, moves only, checked by comparing every line. The largest file left is 476 lines. Memory 48, renderer 2,051 and pack 162 tests pass |
 | 3 | Lightmap model: unheld growth with both pools written, the sized-and-waiting state, the size-change guard against repacks (P67, P74, P103, P104, P106, P108) | builder | 2 | |
 | 4 | Lightmap model: the shrink. Second allocator and slots, packing into a smaller pool, the demand gate, aborts (P105, P107) | builder | 3 | |
 | 5 | Walk harness learns sliced growth, a region switch, and a shrink-and-regrow walk. **Report late block-frames before any GPU work on the shrink** | builder | 4 | |
@@ -123,7 +123,7 @@ Read on 2026-12-24; recheck before Tasks 2, 10 and 18, merging `origin/main` eac
 - **Numbers.** Hallway route peak 1,949 MiB: SH 636, shadows 488, lightmap 471, materials 128, staging 116. campaign-test about 1.1 to 1.2 GiB. Streaming has 4 ms of CPU a frame for both levels. Per-drain counts: 256 blocks for a repack, 2 layers for a growth, 256 slots for an SH slice, 8 MiB of SH zeroing a job.
 - **Pictures:** `target/baseline-e25/captures/run.sh <engine> <tree> <out>`, then `compare.sh <A> <B>`. The engine needs `--features capture`. Never trust a PRL already on disk.
 - **Engine tests run three ways:** default, `--features dev-tools`, `--features capture,observability`; always `--no-fail-fast`.
-- **Known failures that are not this work's:** `forced_missing_lightmap_block_…` and `kinematic_receiver_behind_the_static_door_darkens_with_tiles` (ignored capture tests); two in `test_gen_stress_map.py`; two `model_glow` lints under clippy `--all-targets`; `playback_ring_times_marked_drain_and_frame_encoders_on_the_gpu`; `telemetry_run` when the display sleeps.
+- **Known failures that are not this work's:** `ui_md_states_the_change_gated_text_contract`, on `main` too since the UI text briefs added planned text to `ui.md` §5; `forced_missing_lightmap_block_…` and `kinematic_receiver_behind_the_static_door_darkens_with_tiles` (ignored capture tests); two in `test_gen_stress_map.py`; two `model_glow` lints under clippy `--all-targets`; `playback_ring_times_marked_drain_and_frame_encoders_on_the_gpu`; `telemetry_run` when the display sleeps.
 - **Not tested in checkpoint 1:** two-machine co-op, and Windows.
 - **Contract text to update at landing:** `rendering_pipeline.md` §4 (Seam windows, growth and hold) and §12 (Gating); `build_pipeline.md` (`level_seam`, `level_seam_prefetch`, id 63, seam compile checks); `boot_sequence.md` §9; `entity_model.md` §7e.
 - **Where things are,** read at 1a7097f87:

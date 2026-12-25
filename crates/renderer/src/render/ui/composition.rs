@@ -49,10 +49,12 @@ pub(super) struct OrderedRingBatch {
 }
 
 /// A text span: consecutive text items in one layer. A shape or a layer
-/// boundary ends it. `(layer, span)` names its retained glyphon slot.
+/// boundary ends it. Its layer and `span` name its retained glyphon slot.
 pub(super) struct OrderedTextBatch {
     pub(super) range: std::ops::Range<usize>,
-    pub(super) layer: usize,
+    /// Where the text that opened the span sits. The whole span draws at this
+    /// depth: nothing paints between two of its texts.
+    pub(super) slot: PaintSlot,
     pub(super) span: usize,
 }
 
@@ -88,7 +90,6 @@ pub(crate) struct UiComposition<'a> {
     pub(super) batches: Vec<OrderedUiBatch<'a>>,
     pub(super) ring_batches: Vec<OrderedRingBatch>,
     pub(super) texts: Vec<UiText>,
-    pub(super) text_slots: Vec<PaintSlot>,
     /// Per-text clip, parallel to `texts`: a scroll viewport bounds the run's
     /// glyphs (glyphon `TextBounds` is per text area, so a clip change never
     /// splits a text batch).
@@ -122,7 +123,6 @@ impl<'a> UiComposition<'a> {
         let mut batches: Vec<OrderedUiBatch<'a>> = Vec::new();
         let mut ring_batches: Vec<OrderedRingBatch> = Vec::new();
         let mut texts: Vec<UiText> = Vec::new();
-        let mut text_slots: Vec<PaintSlot> = Vec::new();
         let mut text_clips: Vec<Option<[f32; 4]>> = Vec::new();
         let mut text_batches: Vec<OrderedTextBatch> = Vec::new();
         let mut commands: Vec<UiDrawCommand> = Vec::new();
@@ -141,7 +141,6 @@ impl<'a> UiComposition<'a> {
                     batches: &mut batches,
                     ring_batches: &mut ring_batches,
                     texts: &mut texts,
-                    text_slots: &mut text_slots,
                     text_clips: &mut text_clips,
                     text_batches: &mut text_batches,
                     commands: &mut commands,
@@ -264,13 +263,13 @@ impl<'a> UiComposition<'a> {
                     }
                     tree::UiPaintOp::Text { index } => {
                         if let Some(text) = draw.texts.get(index) {
-                            text_slots.push(cursor.slot(order));
                             text_clips.push(clip);
                             texts.push(text.clone());
                             append_ordered_text_batch(
                                 &mut text_batches,
                                 &mut commands,
                                 texts.len() - 1,
+                                order,
                                 &mut cursor,
                             );
                             order += 1;
@@ -284,7 +283,6 @@ impl<'a> UiComposition<'a> {
             batches,
             ring_batches,
             texts,
-            text_slots,
             text_clips,
             text_batches,
             commands,
@@ -306,7 +304,6 @@ impl<'a> UiComposition<'a> {
             layer: 0,
             layer_order: order,
         };
-        let text_slot = single_layer(batches.len());
         let batches: Vec<OrderedUiBatch<'a>> = batches
             .into_iter()
             .enumerate()
@@ -326,14 +323,13 @@ impl<'a> UiComposition<'a> {
             commands.push(UiDrawCommand::Text(0));
             vec![OrderedTextBatch {
                 range: 0..texts.len(),
-                layer: 0,
+                slot: single_layer(batches.len()),
                 span: 0,
             }]
         };
         Self {
             batches,
             ring_batches: Vec::new(),
-            text_slots: std::iter::repeat_n(text_slot, texts.len()).collect(),
             text_clips: vec![None; texts.len()],
             texts,
             text_batches,
@@ -389,11 +385,12 @@ pub(super) fn append_ordered_text_batch(
     batches: &mut Vec<OrderedTextBatch>,
     commands: &mut Vec<UiDrawCommand>,
     text_index: usize,
+    order: usize,
     cursor: &mut LayerCursor,
 ) {
     if let Some(UiDrawCommand::Text(batch_index)) = commands.last().copied()
         && batches[batch_index].range.end == text_index
-        && batches[batch_index].layer == cursor.layer
+        && batches[batch_index].slot.layer == cursor.layer
     {
         batches[batch_index].range.end += 1;
         return;
@@ -402,7 +399,7 @@ pub(super) fn append_ordered_text_batch(
     let batch_index = batches.len();
     batches.push(OrderedTextBatch {
         range: text_index..text_index + 1,
-        layer: cursor.layer,
+        slot: cursor.slot(order),
         span: cursor.spans,
     });
     cursor.spans += 1;
@@ -435,7 +432,6 @@ pub(super) struct LegacyDrawAppend<'a, 'out> {
     pub(super) batches: &'out mut Vec<OrderedUiBatch<'a>>,
     pub(super) ring_batches: &'out mut Vec<OrderedRingBatch>,
     pub(super) texts: &'out mut Vec<UiText>,
-    pub(super) text_slots: &'out mut Vec<PaintSlot>,
     pub(super) text_clips: &'out mut Vec<Option<[f32; 4]>>,
     pub(super) text_batches: &'out mut Vec<OrderedTextBatch>,
     pub(super) commands: &'out mut Vec<UiDrawCommand>,
@@ -486,17 +482,13 @@ impl<'a, 'out> LegacyDrawAppend<'a, 'out> {
             *self.order += 1;
         }
         if !draw.texts.is_empty() {
-            self.text_slots.extend(std::iter::repeat_n(
-                self.cursor.slot(*self.order),
-                draw.texts.len(),
-            ));
             self.text_clips
                 .extend(std::iter::repeat_n(None, draw.texts.len()));
             self.texts.extend_from_slice(&draw.texts);
             let batch_index = self.text_batches.len();
             self.text_batches.push(OrderedTextBatch {
                 range: self.texts.len() - draw.texts.len()..self.texts.len(),
-                layer: self.cursor.layer,
+                slot: self.cursor.slot(*self.order),
                 span: self.cursor.spans,
             });
             self.cursor.spans += 1;

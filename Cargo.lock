@@ -4856,6 +4856,7 @@ dependencies = [
  "serde_json",
  "taffy",
  "tempfile",
+ "unicode-bidi",
  "unicode-segmentation",
 ]
 

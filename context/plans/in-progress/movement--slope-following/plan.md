@@ -66,11 +66,13 @@ Found by the review of the whole branch, and fixed:
 - Rounding a route's corners could carry it round the outside of a wall opposite. A rounded path must now cross every portal, in order, or keep less room.
 - Headroom under a slab was measured to its top. It is now measured to its underside.
 
-Merged `main` at 1ccedf29 (2026-12-25):
+Merged `main` at 1ccedf29, then 144f68ef (2026-12-25):
 
 - Blocking volumes and see-through brushes now cut the navmesh through the same join test as erosion and portals (`WalkGrid::joined`), so a hull on a ramp cuts the ramp's links however far it climbs in a cell. A hull is measured from the span's recorded floor, which on this branch is already where a body stands, so `main`'s separate `feet_y` is gone.
 - Every slope probe goes through the body-aware casts, so a player or NPC reads a blocking volume that stops it and no other.
 - 37: an older navmesh section still decodes and warns, but `main` now refuses any level without a SurfaceClass section, so in practice every older map must be rebuilt. That is `main`'s rule, not this brief's; the changelog's upgrade steps say it once.
+- An entity with both `behavior` and a player's `movement` is refused here, so a `main` test that used one as a player now gives an enemy its own `movement` block instead.
+- Checked on Rust 1.101 at 1ccedf29: format, clippy, both feature sets compile, and the tests of physics, sim, AI, netcode, scripting-core, the format and loader crates, the level compiler and the engine. The closet goldens reproduce `main`'s digests once section 36 is rewritten in its old form. The full preflight waits for landing.
 
 Acceptance, clarified with the same meaning:
 

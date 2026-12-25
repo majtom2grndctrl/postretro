@@ -178,7 +178,7 @@ fn source_brushes_start_at_zero_and_repeat_or_step_by_one() {
         let error = decode(brushes).expect_err("out of sequence").to_string();
         assert!(
             error.contains(&format!("face_meta {face} source_brush"))
-                && error.ends_with(&format!("must be {expected}")),
+                && error.contains(&format!("must be {expected};")),
             "{brushes:?}: {error}"
         );
     }

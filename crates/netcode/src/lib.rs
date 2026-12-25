@@ -3099,6 +3099,7 @@ mod tests {
     mod allegiance_shot_tests;
     mod blocking_volume_tests;
     mod life_state_projectile_tests;
+    mod mover_enclosure_march_tests;
     mod mover_shot_tests;
     mod see_through_shot_tests;
     mod splash_march_scale_tests;

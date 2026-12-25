@@ -29,9 +29,19 @@ const DOC_FACTS: &[(&str, &[&str])] = &[
             "A see-through brush seals nothing.",
             "Casts no shadow,",
             "Shows in no baked reflection.",
-            // Gone once movers take a class.
-            "A mover cannot be see-through yet.",
-            "draws opaque, stops shots and sight, and blocks light",
+            // Movers, and the door lines that hold for opaque ones alone.
+            "Every texture on a world brush or a [mover's](#see-through-movers) is one of three classes:",
+            "`light_area` and `kinematic_mover` brushes",
+            "Passes shots and sight by its class.",
+            "Seals no doorway, hides no room and blocks no light,",
+            "Movement stops at every class",
+            "an opaque frame around a glass or cutout panel works",
+            "A projectile passes a gate only where it meets cutout faces.",
+            "A closed opaque door stops an enemy's movement, its line of sight and its shots.",
+            "Close an opaque door and the light that spilled through the doorway fades out",
+            "light no longer leaks through a closed opaque door",
+            "Across every doorway a closed opaque door seals.",
+            "- an opaque door seals it;",
         ],
     ),
     (
@@ -44,6 +54,7 @@ const DOC_FACTS: &[(&str, &[&str])] = &[
             "it can read `true` through glass while every attack is held",
             "at any distance and for a contact strike too, the sightline crosses a surface that passes sight and stops shots",
             "A launched shot or a landed contact strike ends that attack's hold.",
+            "a closed opaque door hides the target, and a shut gate or glass door does not",
         ],
     ),
     (
@@ -57,6 +68,15 @@ const DOC_FACTS: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// What was true while every mover was opaque, in a doc or a comment.
+const RETIRED_PHRASES: &[&str] = &[
+    "cannot be see-through",
+    "a closed door hides the target",
+    "A closed door stops",
+    "through a closed door",
+    "Across every doorway a closed door seals",
+];
+
 /// Every place a script author reads the brain facts' doc comments.
 const BRAIN_COMMENT_FILES: &[&str] = &[
     "sdk/lib/brain.ts",
@@ -68,6 +88,7 @@ const BRAIN_COMMENT_FILES: &[&str] = &[
 ];
 const BRAIN_COMMENT_FACTS: &[&str] = &[
     "true through glass while every attack is held",
+    "on static geometry and on movers at their current pose",
     "at any distance by a surface on the sightline that passes sight and stops shots",
     "a landed contact strike ends that attack's hold",
 ];
@@ -111,6 +132,19 @@ fn docs_state_what_a_see_through_brush_does() {
     for (file, facts) in DOC_FACTS {
         let missing = unstated(&read(file), facts);
         assert!(missing.is_empty(), "{file} no longer states: {missing:#?}");
+    }
+}
+
+#[test]
+fn docs_and_comments_no_longer_call_every_mover_opaque() {
+    let docs = DOC_FACTS.iter().map(|(file, _)| file);
+    for file in docs.chain(BRAIN_COMMENT_FILES) {
+        let text = flat(&read(file));
+        let kept: Vec<_> = RETIRED_PHRASES
+            .iter()
+            .filter(|phrase| text.contains(*phrase))
+            .collect();
+        assert!(kept.is_empty(), "{file} still says: {kept:#?}");
     }
 }
 

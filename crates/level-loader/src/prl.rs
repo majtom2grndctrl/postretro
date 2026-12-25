@@ -6781,6 +6781,29 @@ mod tests {
     }
 
     #[test]
+    fn load_prl_refuses_a_mover_whose_source_brushes_skip_one_and_names_a_recompile() {
+        let mut section = sample_kinematic_section();
+        let faces = &mut section.movers[0].face_meta;
+        let mut skipping = faces[0];
+        skipping.source_brush = 2;
+        faces.push(skipping);
+        let tmp = write_prl_fixture(
+            minimal_sections_with_kinematic(Some(section)),
+            "postretro_test_kinematic_brush_gap.prl",
+        );
+        let err = load_prl(tmp.to_str().unwrap()).unwrap_err().to_string();
+        std::fs::remove_file(&tmp).ok();
+        for part in [
+            "KinematicGeometry",
+            "mover 0",
+            "source_brush 2",
+            "recompile",
+        ] {
+            assert!(err.contains(part), "`{part}` is missing: {err}");
+        }
+    }
+
+    #[test]
     fn load_prl_rejects_invalid_kinematic_waypoint_chains() {
         let mut unknown = sample_kinematic_section();
         unknown.waypoints[0].next = "missing".to_string();

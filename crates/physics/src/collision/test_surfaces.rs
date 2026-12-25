@@ -82,14 +82,22 @@ pub struct SurfacedLevel {
 
 impl SurfacedLevel {
     /// Add the closed box `min..max` wearing `surface`.
-    pub fn with_box(mut self, min: Vec3, max: Vec3, surface: TextureSurface) -> Self {
+    pub fn with_box(self, min: Vec3, max: Vec3, surface: TextureSurface) -> Self {
+        self.with_sided_box(min, max, [surface; 6])
+    }
+
+    /// Add the closed box `min..max` wearing `sides`, in the order of
+    /// [`door_slab_triangles`].
+    pub fn with_sided_box(mut self, min: Vec3, max: Vec3, sides: [TextureSurface; 6]) -> Self {
         let half = (max - min) * 0.5;
         let foot = Vec3::new(min.x + half.x, min.y, min.z + half.z);
         let (vertices, triangles) = door_slab_triangles(half.x, max.y - min.y, half.z);
         let base = self.vertices.len() as u32;
         self.vertices
             .extend(vertices.into_iter().map(|vertex| foot + vertex));
-        self.surfaces.extend(triangles.iter().map(|_| surface));
+        // Two triangles to a side.
+        self.surfaces
+            .extend(sides.into_iter().flat_map(|surface| [surface; 2]));
         self.triangles.extend(
             triangles
                 .into_iter()

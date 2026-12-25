@@ -2296,8 +2296,9 @@ weapon: {
 ### Projectile splash damage
 
 `splash` is a peer of `projectile`, not projectile travel tuning. The current
-engine applies it only when a projectile contacts world geometry (level
-geometry that stops shots, or a mover such as a door where it stands) or a damageable entity. A hitscan descriptor containing `splash` is rejected at
+engine applies it only when a projectile contacts world geometry (a surface that
+stops shots, in the level or on a mover such as a door where it stands) or a
+damageable entity. A hitscan descriptor containing `splash` is rejected at
 load; omit the block to keep ordinary no-splash hitscan behavior.
 
 The projectile contact point is the blast center. Every live damageable volume
@@ -2305,10 +2306,11 @@ intersecting `radius` is considered once. Damage uses the weapon's effective
 `damage` at the center and falls off linearly to
 `damage * minFraction` at the radius edge, measured to the nearest point on each
 target's damageable volume. World geometry blocks the blast, movers included
-where they stand; other entities do not. A rocket a door closes on detonates
-at once, and its blast reaches only the side it came from. A projectile and its
-blast pass a fence and stop at glass, unless the texture's `shots` rule says
-otherwise (see [Fences, Grates and Glass](level_design.md#fences-grates-and-glass)).
+where they stand; other entities do not. A rocket an opaque or glass door closes
+on detonates at once, and its blast reaches only the side it came from. A
+projectile and its blast pass a fence and stop at glass, in the level and on a
+mover alike, unless the texture's `shots` rule says otherwise (see
+[Fences, Grates and Glass](level_design.md#fences-grates-and-glass)).
 
 | Splash field | Type | Default | Validation and behavior |
 |--------------|------|---------|-------------------------|
@@ -3717,7 +3719,7 @@ exception is `brain.targetDistance`, which keeps its `1e9` sentinel.
 | `brain` property | `read` name | Type | Meaning |
 |------------------|-------------|------|---------|
 | `brain.hasTarget` | `@brain.hasTarget` | `boolean` | Whether the enemy has a selected target this tick. |
-| `brain.targetVisible` | `@brain.targetVisible` | `boolean` | Engine's shared, debounced line-of-sight verdict for the selected target. Movers block it where they stand, so a closed door hides the target. Level geometry blocks it unless its texture passes sight, as [fences and glass](level_design.md#fences-grates-and-glass) do by default. `false` with no target; independent of range, cooldown, and facing. It is the eye's verdict, which perception and the engine fire gate share; the fire gate also tests the gun's near path and whether the sightline passes shots, so it can read `true` through glass while every attack is held (see `attacksHeldInActivity`). |
+| `brain.targetVisible` | `@brain.targetVisible` | `boolean` | Engine's shared, debounced line-of-sight verdict for the selected target. Level geometry blocks it, and so does a mover where it stands, unless the texture there passes sight, as [fences and glass](level_design.md#fences-grates-and-glass) do by default. So a closed opaque door hides the target, and a shut gate or glass door does not. `false` with no target; independent of range, cooldown, and facing. It is the eye's verdict, which perception and the engine fire gate share; the fire gate also tests the gun's near path and whether the sightline passes shots, so it can read `true` through glass while every attack is held (see `attacksHeldInActivity`). |
 | `brain.targetDistance` | `@brain.targetDistance` | `number` | Distance to the selected target in metres — or the `1e9` no-target sentinel. **Read the trap below before using it.** |
 | `brain.timeInActivityMs` | `@brain.timeInActivityMs` | `number` | Milliseconds since the activity whose transition rows are being evaluated was entered. Scope-relative in nested graphs; resets on entry. A stance's pose counts as one activity, so it keeps running from rest to hold and back. |
 | `brain.attackCooldownMs` | `@brain.attackCooldownMs` | `number` | Milliseconds left on the active named attack cooldown; `0` when no action is active or the entry has elapsed. |

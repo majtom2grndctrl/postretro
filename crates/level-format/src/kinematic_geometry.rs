@@ -810,7 +810,7 @@ fn validate_source_brushes(mover_idx: usize, faces: &[KinematicFaceMeta]) -> cra
         };
         if !follows {
             return invalid_data(format!(
-                "kinematic geometry: mover {mover_idx} face_meta {face_idx} source_brush {brush} must be {}",
+                "kinematic geometry: mover {mover_idx} face_meta {face_idx} source_brush {brush} must be {}; recompile the .prl with the current `prl-build`",
                 last.map_or("0".to_string(), |last| format!("{last} or one more"))
             ));
         }

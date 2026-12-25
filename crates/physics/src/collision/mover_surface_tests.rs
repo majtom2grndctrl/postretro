@@ -5,9 +5,10 @@ use postretro_level_format::kinematic_geometry::KinematicFaceMeta;
 use postretro_level_format::surface_class::{SeeThroughRules, SurfaceRule, TextureSurface};
 
 use super::*;
+use crate::collision::mover_shots_pass_by_triangle;
 use crate::collision::shot_queries::{cast_sphere_exact_combined, line_of_sight_combined};
 use crate::collision::test_movers::{
-    DoorPoses, door_slab, door_slab_triangles, surfaced_door_slab,
+    DoorPoses, door_slab, door_slab_triangles, panelled_door, surfaced_door_slab, trimmed_door_slab,
 };
 use crate::collision::test_surfaces::{
     SurfacedLevel, blind_glass, fence, glass, shot_through_glass, stopping_fence,
@@ -162,8 +163,17 @@ fn a_gate_stops_only_the_queries_its_surface_names_wherever_it_stands() {
 }
 
 #[test]
-fn a_body_meets_a_cutout_gate_as_it_meets_a_solid_one() {
-    let gated = gate(fence());
+fn a_body_meets_a_see_through_door_as_it_meets_a_solid_one() {
+    for door in [
+        gate(fence()),
+        gate(glass()),
+        [trimmed_door_slab(GATE, 0.1, 3.0, 2.0, fence())],
+    ] {
+        assert_a_body_meets_it_as_a_solid_door(door);
+    }
+}
+
+fn assert_a_body_meets_it_as_a_solid_door(gated: [MoverCollider; 1]) {
     let solid = [door_slab(GATE, 0.1, 3.0, 2.0)];
     let body = CollisionCapsule::new(0.4, 0.8).parry();
     for (pose, poses) in gate_poses() {
@@ -301,6 +311,74 @@ fn a_mover_nothing_passes_keeps_the_plain_mesh_query() {
     assert_eq!(filters(gate(TextureSurface::Opaque)), [false; 3]);
     assert_eq!(filters(gate(glass())), [false, false, true]);
     assert_eq!(filters(gate(fence())), [false, true, true]);
+}
+
+#[test]
+fn a_world_reports_when_a_mover_surface_stops_only_one_of_shots_and_sight() {
+    let plain_level = walled();
+    let glazed_level = SurfacedLevel::default()
+        .with_pane(Vec3::X, WALL, 0.1, glass())
+        .build();
+    let poses = DoorPoses::default();
+    let differ = |level: &CollisionWorld, movers: &[MoverCollider]| {
+        world(level, movers, &poses).shots_and_sight_differ()
+    };
+    for (surface, expected) in [
+        (TextureSurface::Opaque, false),
+        (fence(), false),
+        (shot_through_glass(), false),
+        (blind_glass(), false),
+        (glass(), true),
+        (stopping_fence(), true),
+    ] {
+        assert_eq!(
+            differ(&plain_level, &gate(surface)),
+            expected,
+            "{surface:?} on a mover alone"
+        );
+        assert!(
+            differ(&glazed_level, &gate(surface)),
+            "{surface:?} on a mover beside static glass"
+        );
+    }
+    assert!(!differ(&plain_level, &[]));
+    // One glass panel among opaque and cutout ones, on the last of two movers.
+    let movers = [
+        door_slab(GATE + 1, 0.1, 3.0, 2.0),
+        panelled_door(GATE, 0.1, 3.0),
+    ];
+    assert!(differ(&plain_level, &movers));
+}
+
+#[test]
+fn a_movers_shot_rule_list_is_what_its_collider_casts_against() {
+    let surfaces = [TextureSurface::Opaque, fence(), glass(), blind_glass()];
+    let surface_of = |texture: u32| surfaces[texture as usize];
+    let at = |x: f32| (Vec3::new(x, 0.0, 0.0), Vec3::new(x + 1.0, 1.0, 1.0));
+    let mover = boxes(&[at(0.0), at(2.0), at(4.0)]);
+    // Only the first two brushes are described.
+    let faces = box_faces(&[[0, 1, 2, 3, 1, 0], [1; 6]]);
+    let indices = mover.local_mesh.indices().as_flattened().to_vec();
+    let listed = mover_shots_pass_by_triangle(&indices, &faces, surface_of);
+
+    let mover = mover.with_face_surfaces(&faces, surface_of);
+    let shots = mover
+        .passes
+        .stopping_mesh(&mover.local_mesh, StopRule::Shots)
+        .expect("a fence passes shots");
+    // The mesh the collider casts against holds the triangles shots stop at.
+    let stopping: Vec<[u32; 3]> = shots.indices().copied().collect();
+    let expected: Vec<[u32; 3]> = indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(&listed)
+        .filter(|&(_, &passes)| !passes)
+        .map(|(triangle, _)| *triangle)
+        .collect();
+    assert_eq!(listed.len(), 36);
+    assert_eq!(listed.iter().filter(|&&passes| passes).count(), 16);
+    assert_eq!(stopping, expected);
 }
 
 #[test]

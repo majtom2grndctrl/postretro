@@ -11,9 +11,9 @@ use parry3d::query::{RayCast, ShapeCastOptions, cast_shapes};
 use parry3d::shape::Ball;
 
 use super::moving::{
-    CollisionSource, CombinedCastHit, CombinedCollisionWorld, choose_nearest,
+    CollisionSource, CombinedCastHit, CombinedCollisionWorld, MoverCollider, choose_nearest,
     mover_bound_may_reach_segment, mover_shape_hit, point_inside_posed_mover, static_shape_hit,
-    transform_pose,
+    transform_pose, triangles_enclose_point,
 };
 use super::{StopRule, cast_sphere_exact_parry, inclusive_query_limit, within_limit};
 
@@ -56,9 +56,9 @@ pub fn line_of_sight_combined(
 ///
 /// A sphere that starts overlapping a mover's surface and moving into it hits
 /// at 0; one moving along or away from it flies on, as against a static wall.
-/// A sphere whose centre starts inside a mover's hull reports that hull's far
-/// face where `rule` stops at it: ask [`mover_enclosing_point`] first where an
-/// enclosed start must stop the sweep.
+/// A sphere whose centre starts inside a mover's brush reports the first face
+/// `rule` stops at on the way out: ask [`mover_enclosing_point`] first where
+/// an enclosed start must stop the sweep.
 pub fn cast_sphere_exact_combined(
     world: &CombinedCollisionWorld<'_>,
     pos: Vec3,
@@ -108,9 +108,11 @@ pub fn cast_sphere_exact_combined(
     nearest
 }
 
-/// The first mover, in collider order, whose posed hull strictly encloses
-/// `point`. A projectile whose centre is enclosed at the start of its step is
-/// struck where it is: a sweep from inside a hull would report the far face.
+/// The first mover, in collider order, with a brush that strictly encloses
+/// `point` and stops shots on every side. A projectile whose centre is enclosed
+/// at the start of its step is struck where it is: a sweep from inside the
+/// brush would report the far face. A brush with any side shots pass encloses
+/// nothing, as a static fence does not: the sweep meets its faces from within.
 /// A sphere that only overlaps a surface is not enclosed; the sweep handles it.
 /// A point on a surface may read either way.
 pub fn mover_enclosing_point(world: &CombinedCollisionWorld<'_>, point: Vec3) -> Option<u32> {
@@ -119,15 +121,25 @@ pub fn mover_enclosing_point(world: &CombinedCollisionWorld<'_>, point: Vec3) ->
     }
     world.movers.iter().find_map(|mover| {
         let pose = world.poses.pose(mover.mover_id)?;
-        // Its broad phase skips movers whose bound cannot reach the point.
-        point_inside_posed_mover(mover, &transform_pose(pose.transform), point)
+        shot_stopping_brush_encloses(mover, &transform_pose(pose.transform), point)
             .then_some(mover.mover_id)
     })
 }
 
-/// Distance along `dir` from `origin` to the first surface of mover
-/// `mover_id`'s posed hull, within `max_toi`. From inside the hull this is
-/// where the ray leaves it; from a point on the surface heading inward it is 0.
+/// Movers whose bound cannot reach the point are skipped.
+fn shot_stopping_brush_encloses(mover: &MoverCollider, mover_pose: &Pose, point: Vec3) -> bool {
+    match mover.passes.shot_stopping_brushes(&mover.local_mesh) {
+        Some(brushes) => triangles_enclose_point(mover, mover_pose, brushes.indices(), point),
+        None => point_inside_posed_mover(mover, mover_pose, point),
+    }
+}
+
+/// Distance along `dir` from `origin`, within `max_toi`, to the first surface
+/// of mover `mover_id` that bounds a brush [`mover_enclosing_point`] counts.
+/// From inside such a brush this is where the ray leaves it, or meets another;
+/// from a point on the surface heading inward it is 0. The sides of a brush
+/// shots pass are no way out of anything, so the ray ignores them, the ones
+/// that stop shots too.
 pub fn mover_surface_distance(
     world: &CombinedCollisionWorld<'_>,
     mover_id: u32,
@@ -140,18 +152,23 @@ pub fn mover_surface_distance(
         .iter()
         .find(|mover| mover.mover_id == mover_id)?;
     let pose = world.poses.pose(mover_id)?;
+    let mover_pose = transform_pose(pose.transform);
     let ray = parry3d::query::Ray::new(origin, dir);
-    mover
-        .local_mesh
-        .cast_ray(
-            &transform_pose(pose.transform),
-            &ray,
-            inclusive_query_limit(max_toi),
-            true,
-        )
-        .filter(|toi| within_limit(*toi, max_toi))
+    let limit = inclusive_query_limit(max_toi);
+    let mesh = &mover.local_mesh;
+    let distance = match mover.passes.shot_stopping_brushes(mesh) {
+        Some(brushes) => brushes
+            .cast_ray(&mover_pose, &ray, limit)
+            .map(|hit| hit.time_of_impact),
+        None => mesh.cast_ray(&mover_pose, &ray, limit, true),
+    };
+    distance.filter(|toi| within_limit(*toi, max_toi))
 }
 
 #[cfg(test)]
 #[path = "shot_queries_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "mover_enclosure_tests.rs"]
+mod enclosure_tests;

@@ -60,7 +60,7 @@ pub use blocking::{BodyWalls, MovingBody, NpcVolumes};
 pub use overlap::{
     MAP_UNIT_METRES, OverlapCheckTimer, OverlapSurface, StaticOverlap, map_position,
 };
-pub use surfaces::{StopRule, shots_pass_by_triangle};
+pub use surfaces::{StopRule, mover_shots_pass_by_triangle, shots_pass_by_triangle};
 mod skin_cast;
 mod solid_cells;
 
@@ -271,12 +271,10 @@ impl CollisionWorld {
         })
     }
 
-    /// Whether some static surface stops only one of shots and sight. Where
-    /// none does, a line's [`StopRule::Sight`] verdict is its
-    /// [`StopRule::Shots`] verdict too, and a caller holding one need not cast
-    /// for the other. Movers are not counted: across a glass one, that caller
-    /// takes a blocked shot for a clear one. Settled when the world is built.
-    pub fn shots_and_sight_differ(&self) -> bool {
+    /// Whether some static surface stops only one of shots and sight. Private to
+    /// collision: it knows nothing of movers, so a caller asks
+    /// [`moving::CombinedCollisionWorld::shots_and_sight_differ`].
+    fn shots_and_sight_differ(&self) -> bool {
         self.surfaces.shots_and_sight_differ()
     }
 

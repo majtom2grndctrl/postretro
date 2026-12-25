@@ -7,9 +7,12 @@ use super::*;
 use crate::collision::CollisionWorld;
 use crate::collision::MovingBody;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider};
-use crate::collision::test_movers::{DoorPoses, door_slab, surfaced_door_slab};
+use crate::collision::test_movers::{
+    DoorPoses, PANEL_REACH, POST_REACH, door_slab, panelled_door, surfaced_door_slab,
+    trimmed_door_slab,
+};
 use crate::collision::test_surfaces::{
-    TextureSurface, fence, glass, shot_through_glass, stopping_fence,
+    SurfacedLevel, TextureSurface, fence, glass, shot_through_glass, stopping_fence,
 };
 use glam::Quat;
 use postretro_foundation::ActivationTrigger;
@@ -138,6 +141,71 @@ fn hitscan_passes_a_gate_whose_surface_passes_shots_and_stops_at_the_others() {
             let stopped_at = if passes { 7.5 } else { DOOR_X - HALF_THICKNESS };
             assert_vec3_approx(impact.point, Vec3::new(stopped_at, 0.0, 0.0));
         }
+    }
+}
+
+/// Shut, and part-way up with the line still behind it, `z` to one side.
+fn shut_or_rising(z: f32) -> [DoorPoses; 2] {
+    [-1.0, -0.5].map(|y| DoorPoses::default().place(DOOR, Vec3::new(DOOR_X, y, z), Quat::IDENTITY))
+}
+
+#[test]
+fn hitscan_stops_at_a_doors_frame_and_glass_and_passes_its_cutout_panel() {
+    let panel = (POST_REACH + PANEL_REACH) * 0.5;
+    let movers = [panelled_door(DOOR, HALF_THICKNESS, 3.0)];
+    let static_world = CollisionWorld::new();
+    for (across, passes, brush) in [
+        (0.0, false, "frame"),
+        (panel, true, "cutout panel"),
+        (-panel, false, "glass panel"),
+    ] {
+        // The shot flies down the X axis, so the door steps aside instead.
+        for poses in shut_or_rising(-across) {
+            let mut registry = EntityRegistry::new();
+            let target = spawn_hitbox_entity(
+                &mut registry,
+                Vec3::new(8.0, 0.0, 0.0),
+                Vec3::splat(0.5),
+                Vec3::ZERO,
+            );
+            let events = fire_along_x(
+                &mut registry,
+                &CombinedCollisionWorld::new(&static_world, &movers, &poses, MovingBody::Nobody),
+            );
+            let impact = only_impact(&events);
+            assert_eq!(impact.target, passes.then_some(target), "{brush}");
+            let stopped_at = if passes { 7.5 } else { DOOR_X - HALF_THICKNESS };
+            assert_vec3_approx(impact.point, Vec3::new(stopped_at, 0.0, 0.0));
+        }
+    }
+}
+
+#[test]
+fn hitscan_crosses_a_fence_a_gate_and_a_second_fence_to_the_target_or_the_wall() {
+    const WALL_X: f32 = 9.0;
+    let level = SurfacedLevel::default()
+        .with_pane(Vec3::X, 2.0, 0.1, fence())
+        .with_pane(Vec3::X, 6.0, 0.1, fence())
+        .with_pane(Vec3::X, WALL_X, 0.1, TextureSurface::Opaque)
+        .build();
+    let movers = [trimmed_door_slab(DOOR, HALF_THICKNESS, 3.0, 2.0, fence())];
+    for poses in shut_or_rising(0.0) {
+        let world = CombinedCollisionWorld::new(&level, &movers, &poses, MovingBody::Nobody);
+
+        let miss = fire_along_x(&mut EntityRegistry::new(), &world);
+        let impact = only_impact(&miss);
+        assert_eq!(impact.target, None);
+        assert_vec3_approx(impact.point, Vec3::new(WALL_X, 0.0, 0.0));
+
+        let mut registry = EntityRegistry::new();
+        let target = spawn_hitbox_entity(
+            &mut registry,
+            Vec3::new(8.0, 0.0, 0.0),
+            Vec3::splat(0.5),
+            Vec3::ZERO,
+        );
+        let hit = fire_along_x(&mut registry, &world);
+        assert_eq!(only_impact(&hit).target, Some(target));
     }
 }
 

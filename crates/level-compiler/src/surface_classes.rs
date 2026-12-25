@@ -14,7 +14,6 @@ use crate::cache::StageCache;
 use crate::diffuse_alpha::DiffuseAlphas;
 use crate::map_data::{BrushVolume, MapData, MapKinematicMover};
 use crate::materials_toml::{AuthoredRule, AuthoredSurface, MaterialEntry, MaterialsToml};
-use crate::mover_light_gate::mover_labels;
 use crate::texture_mips::{TextureIndex, normalize_map_texture_name};
 
 /// The class and rules of every texture on a static or mover brush side, by
@@ -157,30 +156,6 @@ impl SurfaceClasses {
             .iter()
             .map(|side| normalize_map_texture_name(&side.texture))
             .find(|name| self.see_through.contains_key(name))
-    }
-
-    /// Warn once of each mover that wears a see-through texture: movers have
-    /// no see-through draw yet, so every side draws opaque. Goes when they get
-    /// one.
-    pub(crate) fn warn_opaque_movers(&self, movers: &[MapKinematicMover]) {
-        for (mover, label) in movers.iter().zip(mover_labels(movers)) {
-            let worn: BTreeSet<String> = mover
-                .brush_volumes
-                .iter()
-                .flat_map(|brush| &brush.sides)
-                .map(|side| normalize_map_texture_name(&side.texture))
-                .filter(|name| self.see_through.contains_key(name))
-                .collect();
-            if worn.is_empty() {
-                continue;
-            }
-            let worn: Vec<String> = worn.iter().map(|name| format!("'{name}'")).collect();
-            log::warn!(
-                "[prl-build] {label} wears see-through texture(s) {}, but a mover cannot draw \
-                 see-through yet: it draws opaque. Give it an opaque texture",
-                worn.join(", ")
-            );
-        }
     }
 
     /// The class table over `texture_names`, in their order.

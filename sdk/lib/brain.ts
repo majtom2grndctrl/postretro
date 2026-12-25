@@ -72,14 +72,14 @@ export interface BrainInputs {
    * guard refresh (number). */
   readonly attacksFiredInActivity: RuntimeGuardNode;
   /** `true` when the selected target is clear on the enemy's shared,
-   * debounced sightline, which movers at their current pose and static
-   * surfaces that stop sight block (a closed door hides the target, glass does
-   * not); false with no target. This is the eye's line-of-sight verdict, which
-   * perception and the engine fire gate share, before the gate's range,
-   * cooldown, and facing requirements. The fire gate also tests the gun's near
-   * path and whether the sightline passes shots, so `targetVisible` can read
-   * true through glass while every attack is held (see
-   * `attacksHeldInActivity`) (boolean). */
+   * debounced sightline, which surfaces that stop sight block, on static
+   * geometry and on movers at their current pose (a closed opaque door hides
+   * the target, a cutout or glass one does not); false with no target. This is
+   * the eye's line-of-sight verdict, which perception and the engine fire gate
+   * share, before the gate's range, cooldown, and facing requirements. The fire
+   * gate also tests the gun's near path and whether the sightline passes shots,
+   * so `targetVisible` can read true through glass while every attack is held
+   * (see `attacksHeldInActivity`) (boolean). */
   readonly targetVisible: RuntimeGuardNode;
   /** Milliseconds since this enemy last took damage. A fresh never-hit brain
    * reads `1e9`; a landed hit resets it to zero and later AI ticks monotonically

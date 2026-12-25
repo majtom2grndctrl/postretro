@@ -248,9 +248,10 @@ impl SplashMarch {
             return;
         };
         let position = flight.origin + flight.direction * self.travelled;
-        // A sweep from inside a hull meets its far face: a cursor enclosed in
-        // one is struck where it is, before any expiry. One only overlapping a
-        // surface is the sweep's to judge.
+        // A sweep from inside a mover's brush meets its far face: a cursor
+        // enclosed in one that stops shots is struck where it is, before any
+        // expiry. One only overlapping a surface, or inside a gate shots pass,
+        // is the sweep's to judge.
         if mover_enclosing_point(world, position).is_some() {
             self.contact = Some(MarchContact {
                 distance: self.travelled,

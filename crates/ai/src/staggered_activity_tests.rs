@@ -20,6 +20,9 @@ mod lifecycle;
 #[path = "staggered_target_tests.rs"]
 mod target;
 
+#[path = "staggered_script_tests.rs"]
+mod script;
+
 use fight::*;
 use postretro_foundation::{
     BRAIN_DAMAGE_IN_ACTIVITY_INPUT, BRAIN_HEALTH_INPUT, KnockbackDescriptor,
@@ -49,7 +52,11 @@ fn engaged(
     graph: &BehaviorGraphDescriptor,
     policies: Vec<ImpactEventDescriptor>,
 ) -> (Fight, EntityId) {
-    let mut fight = Fight::new(policies);
+    engaged_in(Fight::new(policies), graph)
+}
+
+/// [`engaged`], in a fight already set up.
+fn engaged_in(mut fight: Fight, graph: &BehaviorGraphDescriptor) -> (Fight, EntityId) {
     let enemy = fight.spawn(ENEMY_CELL, graph);
     let log = fight.run(enemy, SETTLE);
     let last = log.last().unwrap();
@@ -59,18 +66,17 @@ fn engaged(
     (fight, enemy)
 }
 
-// The recipe end to end: two hits short of the limit build the total, the third
-// breaks it, and hits on the enemy while it is down cost it health and nothing
-// else.
-#[test]
-fn the_poise_recipe_puts_the_enemy_down_once_and_it_re_engages() {
+/// The recipe end to end, from the engaged enemy `start` gives: two hits short
+/// of the limit build the total, the third breaks it, and hits on the enemy
+/// while it is down cost it health and nothing else.
+fn assert_poise_fight(label: &str, start: impl Fn() -> (Fight, EntityId)) {
     let hits_down = |hits: &'static [usize]| {
-        let (mut fight, enemy) = engaged(&recipe(), vec![poise()]);
+        let (mut fight, enemy) = start();
         for total in [25.0, 50.0] {
             fight.shoot(enemy, Gun::of(25.0));
             fight.run(enemy, 1);
-            assert_eq!(fight.poise_of(enemy), total);
-            assert!(!fight.has(enemy, BROKEN));
+            assert_eq!(fight.poise_of(enemy), total, "{label}");
+            assert!(!fight.has(enemy, BROKEN), "{label}");
         }
         fight.shoot(enemy, Gun::of(25.0));
         let log = fight.run_with(enemy, WHOLE, |fight, tick| {
@@ -82,26 +88,35 @@ fn the_poise_recipe_puts_the_enemy_down_once_and_it_re_engages() {
         (log, fight.health_of(enemy), poise)
     };
     let (alone, health, poise) = hits_down(&[]);
-    assert_eq!((health, poise), (925.0, 0.0));
+    assert_eq!((health, poise), (925.0, 0.0), "{label}");
     assert_eq!(
         route(&alone),
         [ENGAGE, FALL, SIT, RISE, ENGAGE],
-        "{:?}",
+        "{label}: {:?}",
         paths(&alone)
     );
-    assert_down_is_harmless(&alone, "alone");
-    assert!(alone.iter().all(|seen| !seen.flinching));
+    assert_down_is_harmless(&alone, label);
+    assert!(alone.iter().all(|seen| !seen.flinching), "{label}");
     let up = alone.iter().rposition(Seen::down).unwrap();
     assert!(
         alone[up..].iter().any(|seen| seen.attacked),
-        "it attacks once up"
+        "{label}: it attacks once up"
     );
 
     // While it falls, sits, and sits again, all while the marker lives.
     let (beaten, health, poise) = hits_down(&[10, 40, 60, 90, 110]);
-    assert_eq!(health, 925.0 - 5.0 * 25.0, "every hit lands in full");
-    assert_eq!(poise, 0.0, "and adds nothing to the total");
-    assert_eq!(beaten, alone, "nor to the knockdown");
+    assert_eq!(
+        health,
+        925.0 - 5.0 * 25.0,
+        "{label}: every hit lands in full"
+    );
+    assert_eq!(poise, 0.0, "{label}: and adds nothing to the total");
+    assert_eq!(beaten, alone, "{label}: nor to the knockdown");
+}
+
+#[test]
+fn the_poise_recipe_puts_the_enemy_down_once_and_it_re_engages() {
+    assert_poise_fight("fixture", || engaged(&recipe(), vec![poise()]));
 }
 
 #[test]

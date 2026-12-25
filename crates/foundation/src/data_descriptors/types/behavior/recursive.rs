@@ -14,6 +14,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use super::activity_motion::validate_reposition;
 use super::attack_turn_marks::validate_attack_turn_marks;
 use super::clip_timed_actions::{imply_attack_turn, reject_row_at, validate_action};
+use super::staggered_attacks::validate_staggered_activities;
 use super::stance_defaults::MAX_RELEASE_REPEAT;
 use super::{
     ActionVerb, AttackParams, FacingPolicy, MotionVerb, PatrolDescriptor, RepositionParams,
@@ -582,6 +583,9 @@ impl BehaviorGraphDescriptor {
             }
         }
 
+        // Before the envelope check writes the marks a timed attack implies, so
+        // the rejection names the attack the author wrote.
+        validate_staggered_activities(&self.envelope, "components.behavior")?;
         validate_envelope(
             &mut self.envelope,
             "components.behavior",
@@ -592,11 +596,14 @@ impl BehaviorGraphDescriptor {
         validate_attack_turn_marks(&self.envelope, "components.behavior", &self.attacks)?;
 
         for lint in behavior_lints::inspect(&self) {
+            let activities = lint.activities.join(", ");
+            let envelope = &lint.envelope_path;
             match lint.kind {
                 behavior_lints::BehaviorLintKind::UnreachableActivity => log::warn!(
-                    "components.behavior: activities [{}] are unreachable at `{}`",
-                    lint.activities.join(", "),
-                    lint.envelope_path,
+                    "components.behavior: activities [{activities}] are unreachable at `{envelope}`"
+                ),
+                behavior_lints::BehaviorLintKind::StaggeredWithoutExit => log::warn!(
+                    "components.behavior: no row leads out of staggered activity `{envelope}.activities.{activities}`; an enemy in it cannot fight back until it dies"
                 ),
             }
         }

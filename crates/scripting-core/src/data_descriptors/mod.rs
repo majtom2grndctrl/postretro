@@ -150,7 +150,9 @@ pub(crate) use attack_mode_lowering::{lower_attack_weapon_and_mode, lower_weapon
 pub(crate) use audio_profile::*;
 #[cfg(test)]
 pub(crate) use behavior_lowering::lowering_runs;
-pub(crate) use behavior_lowering::{lower_behavior, stance_floor_warning_scope};
+pub(crate) use behavior_lowering::{
+    lower_behavior, staggered_type_error, stance_floor_warning_scope,
+};
 pub(crate) use charge_interrupts::*;
 pub(crate) use equipment_lowering::equipment_entries_from_json;
 pub use error::*;

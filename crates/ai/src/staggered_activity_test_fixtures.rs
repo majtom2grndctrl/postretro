@@ -6,9 +6,13 @@
 use std::sync::Arc;
 
 use postretro_entities::components::inventory::Inventory;
-use postretro_entities::{LifeStatesDescriptor, NpcBody, NpcLifeStateProfile};
+use postretro_entities::{LifeStatesDescriptor, NamedReaction, NpcBody, NpcLifeStateProfile};
 use postretro_foundation::{ActivationTrigger, KnockbackDescriptor};
-use postretro_scripting_core::reaction_registry::ReactionPrimitiveRegistry;
+use postretro_scripting_core::reaction_dispatch::fire_named_event_with_sequences;
+use postretro_scripting_core::reaction_registry::{
+    ReactionPrimitiveRegistry, SystemReactionRegistry,
+};
+use postretro_scripting_core::sequence::SequencedPrimitiveRegistry;
 use postretro_sim::npc_perception::test_support::{Row, centre, three_arenas};
 use postretro_sim::npc_perception::{GhostLinkCells, NpcPerception, resolve_ai_lead};
 use postretro_sim::npc_tiers::{NpcScheduler, NpcTier, ScheduleInput};
@@ -183,6 +187,14 @@ impl Fight {
         }
     }
 
+    /// Replace the fixture's markers with those a mod registered.
+    pub(super) fn register_statuses(
+        &self,
+        vocabulary: postretro_foundation::defense::DefenseVocabulary,
+    ) {
+        self.reg().set_defense_vocabulary(Arc::new(vocabulary));
+    }
+
     pub(super) fn reg(&self) -> std::cell::RefMut<'_, EntityRegistry> {
         self.ctx.registry.borrow_mut()
     }
@@ -256,6 +268,23 @@ impl Fight {
         self.reactions
             .dispatch(primitive, &mut reg, &targets, &args)
             .expect("the reaction runs");
+    }
+
+    /// Install a level script's `reactions` and fire the one named `event`.
+    pub(super) fn fire(&mut self, event: &str, reactions: Vec<NamedReaction>) {
+        self.ctx
+            .data_registry
+            .borrow_mut()
+            .populate_level(reactions, Vec::new(), &[]);
+        let _ = fire_named_event_with_sequences(
+            event,
+            &self.ctx.data_registry.borrow(),
+            &SequencedPrimitiveRegistry::new(),
+            &self.reactions,
+            &SystemReactionRegistry::new(),
+            &self.ctx,
+            None,
+        );
     }
 
     /// `npcs({ tag: "boss" }).applyStatus(name)`, or its clear.

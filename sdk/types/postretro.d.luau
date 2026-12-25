@@ -1196,7 +1196,7 @@ export type BehaviorActivityDescriptor = {
   onEnter: string?,
   --- Optional sound key played at the enemy when a leaf activity is entered, whether or not it authors `onEnter`.
   sound: string?,
-  --- Which heading the enemy faces while this activity is active, covering the motion its own `move` layer supplies. Omitted, the motion's default applies: `strafe` and `reposition` face the target, and other verbs keep their usual rule.
+  --- Which heading the enemy faces while this activity is active, covering the motion its own `move` layer supplies. Omitted, the motion's default applies: `strafe` and `reposition` face the target, and other verbs keep their usual rule; in a staggered activity it is `travel`, whatever an activity around it authors.
   facing: FacingPolicy?,
   --- Bounds for this activity's own `reposition` motion. Valid only when `motion` is `"reposition"`; a `move` selector's `reposition` uses the defaults.
   reposition: RepositionParams?,
@@ -1204,6 +1204,8 @@ export type BehaviorActivityDescriptor = {
   attackTurn: Attack?,
   --- Multiplier on the archetype's `moveSpeed` while this is the innermost active activity that sets one: an inner activity's `speed` overrides an outer one's, and one without inherits its nearest ancestor's. Omitted everywhere, it is 1. Scales the enemy's own steered travel only; knockback is unaffected. Must be finite and > 0.
   speed: number?,
+  --- `true` makes the enemy staggered while this activity, or anything inside it, is active: entering ends the attack in progress, and until it leaves the enemy attacks nothing, keeps its target and ignores a script's animation switch. Nothing inside it may attack, take a stance or carry an `attackTurn` mark; load warns when no row leads out. Defaults to false.
+  staggered: boolean?,
   --- Composite-only orthogonal layers.
   layers: BehaviorLayers?,
 }
@@ -2862,11 +2864,12 @@ export type ProgressReactionDescriptor = {
 --- `"@teleporter"` or `"@player"`. A raw descriptor with
 --- only a non-empty `tag` resolves over every entity carrying it — the form for fog,
 --- emitter and animation primitives (`setFogGlow`, `setEmitterRate`,
---- `setAnimationState`), which have no typed builder. True system reactions
---- carry neither and enqueue typed engine commands such as `playSound`,
---- `rumble`, `flashScreen`, and the UI-stack reactions. `args` carries the
---- primitive's typed payload (e.g. `{ rate = 0 }` for `setEmitterRate`,
---- `{ sound = "alarm" }` for `playSound`).
+--- `setAnimationState`), which have no typed builder. `setAnimationState` on a
+--- living enemy is a short flinch, as an impact's `playAnim` is; on a staggered
+--- one it does nothing. True system reactions carry neither and enqueue typed
+--- engine commands such as `playSound`, `rumble`, `flashScreen`, and the
+--- UI-stack reactions. `args` carries the primitive's typed payload (e.g.
+--- `{ rate = 0 }` for `setEmitterRate`, `{ sound = "alarm" }` for `playSound`).
 export type PrimitiveReactionDescriptor = {
   primitive: string,
   kind: GroupKind?,
@@ -3385,6 +3388,11 @@ export type TargetHandle = {
   healthAfter: NumberRef,
   maxHealth: NumberRef,
   despawn: (self: TargetHandle, opts: { afterMs: number? }?) -> Effect,
+  --- Draw the mesh animation state `clip`. On a living enemy it is a short
+  --- flinch: the enemy stands still and attacks nothing until the clip has
+  --- played through or 600 ms have passed, whichever is sooner, then draws its
+  --- own animation again. On a staggered enemy it does nothing. A dead one
+  --- keeps it.
   playAnim: (self: TargetHandle, clip: string) -> Effect,
   --- Clamp to the health range. A positive stored result re-arms HP death
   --- detection; zero preserves its latch. A settled stateless NPC refuses revival.
@@ -4711,7 +4719,7 @@ export type CandidateInputs = {
 --- Pre-wrapped leaves for graph candidate eligibility.
 declare candidate: CandidateInputs
 
---- Read a per-entity state field as a guard input: `state("staggered")` is the `@state.staggered` leaf. Unset fields read as `0`. Impact policies and reactions write these; guards only read them.
+--- Read a per-entity state field as a guard input: `state("poise")` is the `@state.poise` leaf. Unset fields read as `0`. Impact policies and reactions write these; guards only read them. To send an enemy into an activity from a hit or a level script, read a marker status instead: `hasStatus(broken)`.
 declare function state(name: string): RuntimeGuardNode
 
 --- Read the brain entity's own defense layer as guard inputs, as `state(name)` reads its own state: `defense(armor).current:le(0)`. An entity without the layer reads `0`; a bad reference fails load.

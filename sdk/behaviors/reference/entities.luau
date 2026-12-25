@@ -100,7 +100,7 @@ M.poseFixtureEnemyEntity = defineEntity({
 -- coming; they cannot tell which one, or when it lands. Luau passes each name.
 local guard = defineStance("guard", {
   animation = "guard",
-  breakOn = { damage = 20, to = "stagger" }, -- enough damage in the pose staggers it
+  breakOn = { damage = 20, to = "flinch" }, -- enough damage in the pose makes it flinch
 })
 local chop = defineAttack("chop", {
   damage = 8,
@@ -140,7 +140,7 @@ M.stanceReferenceEnemyEntity = defineEntity({
         guard = { clip = "Rest", loop = false },
         chop = { clip = "Rest", loop = false, interrupt = "snap" },
         thrust = { clip = "Rest", loop = false, interrupt = "snap" },
-        stagger = { clip = "Rest", loop = false, interrupt = "snap" },
+        flinch = { clip = "Rest", loop = false, interrupt = "snap" },
       },
       defaultState = "idle",
     },
@@ -155,7 +155,7 @@ M.stanceReferenceEnemyEntity = defineEntity({
       activities = {
         idle = { animation = "idle", motion = "hold" },
         approach = { animation = "walk", motion = "chaseTarget" },
-        stagger = { animation = "stagger", motion = "hold" },
+        flinch = { animation = "flinch", motion = "hold" },
       },
       transitions = {
         ["*"] = {
@@ -179,7 +179,7 @@ M.stanceReferenceEnemyEntity = defineEntity({
           { to = thrust }, -- no `when`: always enabled
           { to = "approach", when = brain.targetDistance:gt(STRIKE_RANGE + 1) },
         },
-        stagger = { { to = "approach", when = brain.timeInActivityMs:ge(500) } },
+        flinch = { { to = "approach", when = brain.timeInActivityMs:ge(500) } },
       },
     },
   },

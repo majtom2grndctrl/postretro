@@ -170,7 +170,7 @@ pub(super) fn policy(
     }
 }
 
-/// The recipe's poise policy: a hit on a standing champion adds to its total,
+/// The recipe's poise policy, as both SDKs build it: a hit on a standing champion adds to its total,
 /// and one that reaches the limit empties it and applies the marker.
 pub(super) fn poise() -> ImpactEventDescriptor {
     use serde_json::json;
@@ -179,20 +179,23 @@ pub(super) fn poise() -> ImpactEventDescriptor {
         "a": policy_input("@state.poise"),
         "b": policy_input("@impact.amount"),
     });
-    let standing = json!({
-        "op": "and",
-        "a": { "op": "gt", "a": policy_input("@impact.healthAfter"), "b": policy_number(0.0) },
-        "b": { "op": "not", "x": policy_input("@status.broken") },
-    });
-    let group = |compare: &str, effects: Vec<serde_json::Value>| {
+    // The SDK writes an impact guard's `and` and `not` as `select`.
+    let both = |cond: &serde_json::Value, then: serde_json::Value| {
+        let otherwise = json!({ "op": "const", "value": false });
+        json!({ "op": "select", "cond": cond, "a": then, "b": otherwise })
+    };
+    let standing = both(
+        &json!({ "op": "gt", "a": policy_input("@impact.healthAfter"), "b": policy_number(0.0) }),
         json!({
-            "when": {
-                "op": "and",
-                "a": standing,
-                "b": { "op": compare, "a": total, "b": policy_number(POISE_LIMIT) },
-            },
-            "do": effects,
-        })
+            "op": "select",
+            "cond": policy_input("@status.broken"),
+            "a": { "op": "const", "value": false },
+            "b": { "op": "const", "value": true },
+        }),
+    );
+    let group = |compare: &str, effects: Vec<serde_json::Value>| {
+        let reaches = json!({ "op": compare, "a": total, "b": policy_number(POISE_LIMIT) });
+        json!({ "when": both(&standing, reaches), "do": effects })
     };
     let set_poise = |value: serde_json::Value| {
         on_target("setState", json!({ "name": "poise", "value": value }))

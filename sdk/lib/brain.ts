@@ -203,9 +203,11 @@ export const candidate: CandidateInputs = Object.freeze({
   tolerance: input("@candidate.tolerance"),
 });
 
-/** Read a per-entity state field as a guard input: `state("staggered")` is the
- * `@state.staggered` leaf. Unset fields read as `0`. Impact policies and
- * reactions write these; guards only read them. */
+/** Read a per-entity state field as a guard input: `state("poise")` is the
+ * `@state.poise` leaf. Unset fields read as `0`. Impact policies and
+ * reactions write these; guards only read them. To send an enemy into an
+ * activity from a hit or a level script, read a marker status instead:
+ * `hasStatus(broken)`. */
 export function state(name: string): RuntimeGuardNode {
   return runtime.read("@state." + name) as RuntimeGuardNode;
 }

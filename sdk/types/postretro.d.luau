@@ -3878,7 +3878,9 @@ export type StateRef<T> = ComputedRef<T> | Ref<T>
 --- Who `byPlayer` addresses: the impact damager (`impact.source`), a player
 --- event's player (`on.player`), or a side of an assist pair expression
 --- (`assist.helper`, `assist.target`).
-export type PlayerOwner = SourceHandle | PlayerTarget | AssistSide
+-- Spelled by each handle's brand. Naming the handles would close a cycle through
+-- `DefenseLayer` back to `PlayerComputedRef<number>`, which Luau rejects.
+export type PlayerOwner = { __impactSourceBrand: true } | { __playerTarget: true } | { __assistSideBrand: true }
 --- A per-player engine slot. A plain read means the local player (HUD binds,
 --- crossings, impact policies), or the evaluated player inside a player-event
 --- condition; `byPlayer(on.player)` in a player-event reaction, or

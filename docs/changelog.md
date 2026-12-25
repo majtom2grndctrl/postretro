@@ -82,10 +82,12 @@ someone holding the previous version's bundle takes.
 
 ### Fixed
 
-- `postretro.d.luau` is valid Luau. Three types in it were not: a reposition
-  `arc`, patrol `points`, and the `animation` of `setLightAnimation`. Luau
-  cannot fix a table's length, so the comments on `arc` and `points` now say
-  they take exactly two numbers.
+- Luau editors load `postretro.d.luau`. Before, `luau-lsp` refused the whole
+  file over a reposition `arc`, patrol `points`, the `animation` of
+  `setLightAnimation`, and `PlayerOwner`. Luau cannot fix a table's length, so
+  the comments on `arc` and `points` now say they take exactly two numbers.
+  Luau's new type solver still refuses the file: it finds the overloads of
+  `getMapEntities` and `defineReaction` too complex. Leave it off.
 
 ## 0.4.0 — 2026-12-24
 

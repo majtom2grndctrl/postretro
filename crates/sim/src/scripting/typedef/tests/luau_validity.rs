@@ -1,7 +1,7 @@
 // Validity of the generated Luau declarations, checked with the embedded Luau parser.
 // See: context/lib/scripting.md §7
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 
@@ -69,12 +69,12 @@ fn tokens(line: &str) -> Vec<&str> {
     out
 }
 
-/// Type names used but never declared. The parser accepts any identifier as a
-/// type, so `T | null` parses; only resolving names rejects it.
-fn undeclared_types(declarations: &str) -> BTreeSet<String> {
-    let module = as_module(declarations);
-    // One token list per declaration, so a generic parameter stays in scope
-    // only inside its own.
+fn is_name(token: &str) -> bool {
+    token.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+}
+
+/// One token list per declaration in an `as_module` rewrite.
+fn statements(module: &str) -> Vec<Vec<&str>> {
     let mut statements: Vec<Vec<&str>> = Vec::new();
     for line in module.lines() {
         if ["export type ", "type ", "function "]
@@ -90,16 +90,28 @@ fn undeclared_types(declarations: &str) -> BTreeSet<String> {
             assert!(line_tokens.is_empty(), "code before a declaration: {line}");
         }
     }
+    statements
+}
 
+/// The name a `type` or `export type` statement declares.
+fn declared_type<'a>(statement: &[&'a str]) -> Option<&'a str> {
+    let keyword = statement
+        .iter()
+        .take(2)
+        .position(|token| *token == "type")?;
+    Some(statement[keyword + 1])
+}
+
+/// Type names used but never declared. The parser accepts any identifier as a
+/// type, so `T | null` parses; only resolving names rejects it.
+fn undeclared_types(declarations: &str) -> BTreeSet<String> {
+    let module = as_module(declarations);
+    let statements = statements(&module);
     let declared: BTreeSet<&str> = statements
         .iter()
-        .filter_map(|statement| {
-            let keyword = statement.iter().position(|token| *token == "type")?;
-            (keyword <= 1).then(|| statement[keyword + 1])
-        })
+        .filter_map(|statement| declared_type(statement))
         .collect();
 
-    let is_name = |token: &str| token.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
     let mut undeclared = BTreeSet::new();
     for statement in &statements {
         let at = |index: usize| statement.get(index).copied().unwrap_or("");
@@ -141,6 +153,72 @@ fn undeclared_types(declarations: &str) -> BTreeSet<String> {
     undeclared
 }
 
+/// The `<...>` tokens right after `name`, brackets excluded; empty when none.
+fn type_arguments<'a, 'b>(after_name: &'b [&'a str]) -> &'b [&'a str] {
+    if after_name.first() != Some(&"<") {
+        return &[];
+    }
+    let mut depth = 0;
+    let close = after_name.iter().position(|token| {
+        match *token {
+            "<" => depth += 1,
+            ">" => depth -= 1,
+            _ => {}
+        }
+        depth == 0
+    });
+    &after_name[1..close.expect("unclosed type arguments")]
+}
+
+/// Generic aliases that reach themselves with arguments other than their own
+/// parameters, directly or through other aliases. Luau rejects these, and an
+/// editor then drops the whole declaration file.
+fn bad_generic_recursion(declarations: &str) -> BTreeSet<String> {
+    let module = as_module(declarations);
+    let statements = statements(&module);
+    let aliases: BTreeMap<&str, &[&str]> = statements
+        .iter()
+        .filter_map(|statement| {
+            let name = declared_type(statement)?;
+            let at = statement.iter().position(|token| *token == name)?;
+            Some((name, &statement[at + 1..]))
+        })
+        .collect();
+    let reachable = |from: &str| {
+        let mut seen = BTreeSet::new();
+        let mut pending = vec![from];
+        while let Some(alias) = pending.pop() {
+            for token in aliases[alias] {
+                if let Some((name, _)) = aliases.get_key_value(token)
+                    && seen.insert(*name)
+                {
+                    pending.push(name);
+                }
+            }
+        }
+        seen
+    };
+
+    let mut bad = BTreeSet::new();
+    for (name, body) in &aliases {
+        let parameters = type_arguments(body);
+        if parameters.is_empty() {
+            continue;
+        }
+        for user in reachable(name) {
+            let recursive = user == *name || reachable(user).contains(name);
+            let changes_arguments = aliases[user].iter().enumerate().any(|(index, token)| {
+                token == name
+                    && (user != *name || type_arguments(&aliases[user][index + 1..]) != parameters)
+            });
+            if recursive && changes_arguments {
+                bad.insert(name.to_string());
+            }
+        }
+    }
+    bad
+}
+
 fn full_registry_luau() -> String {
     use crate::scripting::typedef::register_all;
     use postretro_entities::ctx::ScriptCtx;
@@ -158,6 +236,14 @@ fn generated_luau_parses() {
 #[test]
 fn generated_luau_uses_only_declared_types() {
     assert_eq!(undeclared_types(&full_registry_luau()), BTreeSet::new());
+}
+
+#[test]
+fn generated_luau_has_no_bad_generic_recursion() {
+    assert_eq!(
+        bad_generic_recursion(&full_registry_luau()),
+        BTreeSet::new()
+    );
 }
 
 /// Regression: patrol points and reposition arcs were emitted as
@@ -187,4 +273,19 @@ fn name_check_rejects_an_undeclared_type() {
         undeclared_types(declarations),
         BTreeSet::from(["null".to_string(), "T".to_string()])
     );
+}
+
+/// Regression: `PlayerComputedRef<T>` took a `PlayerOwner` whose handles reached
+/// `DefenseLayer`, which holds a `PlayerComputedRef<number>`.
+#[test]
+fn recursion_check_rejects_a_cycle_that_changes_the_arguments() {
+    let cycle = "export type Ref<T> = { value: T, by: (self: Ref<T>, owner: Owner) -> T }\n\
+        export type Owner = { grant: (layer: Layer) -> () }\n\
+        export type Layer = { current: Ref<number> }\n";
+    assert_eq!(
+        bad_generic_recursion(cycle),
+        BTreeSet::from(["Ref".to_string()])
+    );
+    let broken = cycle.replace("(layer: Layer)", "(layer: string)");
+    assert_eq!(bad_generic_recursion(&broken), BTreeSet::new());
 }

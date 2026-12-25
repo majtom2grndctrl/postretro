@@ -1,12 +1,12 @@
 # E25--seamless-seam — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: 1a7097f87 (re-read what `see-through-surfaces` changed before Task 2)
 
 **Checkpoint 2 is the current work**, in one pull request into `main`. Branch `e25-seam-windows`. Checkpoint 1 landed in PR #784; its record is below, under *Checkpoint 1*. Checkpoints 3 and 4 extend this file later, each with its own approval and pull request.
 
-Every source symbol checkpoint 2's Decisions and Path cite was re-read at 1a7097f87. No Decision premise is false. No Acceptance row changes meaning. The owner is asked to confirm how three passages read (*To confirm*).
+Every source symbol checkpoint 2's Decisions and Path cite was re-read at 1a7097f87. No Decision premise is false. No Acceptance row changes meaning. The owner approved this plan and how three passages read (*Confirmed readings*).
 
 ## Scope
 - **Builds:** seam windows (PRL id 63), generated and authored prefetch regions, resizes of the SH, lightmap and mask pools, the fit guard, the Build Summary's window lines and the stress seam pair.
@@ -16,8 +16,8 @@ Every source symbol checkpoint 2's Decisions and Path cite was re-read at 1a7097
 - **Foundation (owner, 2026-12-24):** Task 1 starts from `main` once `see-through-surfaces` has landed, its SH probe lookup fix included. The task order does not change for it. The branch is not merged here before then.
 - After landing, the brief stays in `in-progress/` and U3 stays unticked.
 
-## To confirm
-Each keeps its rule's meaning as read here. Approving the plan approves these readings.
+## Confirmed readings
+Approved by the owner with this plan, 2026-12-24. Each keeps its rule's meaning. R2's is now written into the rule itself (`ip-recheck.md`, `rendering_pipeline.md` §4).
 
 1. **R2, "copies whole records byte for byte".** An SH sparse row stores where its tiles sit as absolute addresses. When a shrink moves a row, its tiles and light list copy byte for byte, and its address table is rewritten. That table is read as the map entry R2 already lets repoint, and it repoints only once the tiles are in place.
 2. **Wire format, id 63's SH figures.** The brief gives their units, not how a reader finds the count of leads and families. The record holds id 49's bound tail in its existing layout, which carries its own counts, so one codec serves both. The loader refuses a record whose leads or families differ from id 49's.

@@ -34,7 +34,7 @@
 ## Invariants to add (proposed; amend the check's invariants 4–7)
 
 - **R1.** A planned resize's target is a compiled bound (whole-map or seam window), chosen by whether the local eye's cell lies in a compiled cell set, or a per-device figure the tier planner fixes before play. Growth for unplaced mandatory demand stays today's net. No camera-to-probe distance, dwell time or score sets capacity (WO 5–8, '250).
-- **R2.** A resize copies whole records byte-for-byte. A map entry repoints only once its record is complete in the new pool. No record splits across frames (WO 10, 14, 19).
+- **R2.** A resize copies whole records byte-for-byte. Light data copies byte for byte; the table saying where it sits may be rewritten (owner, 2026-12-24). A map entry repoints only once its record is complete in the new pool. No record splits across frames (WO 10, 14, 19).
 - **R3.** Each loaded level keeps its own flat id→slot map, keyed by that level's probe id. There is no cross-level hierarchy, and no lookup by sample position (CN114549723B).
 - **R4.** The fit guard reads projected bytes and compiled bounds. It admits or refuses a change and never ranks, merges or reprioritises either level's demand ('250 "based on an analysis of output from each predictor").
 

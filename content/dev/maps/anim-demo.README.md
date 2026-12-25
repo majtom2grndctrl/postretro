@@ -60,7 +60,8 @@ per-instance sampling path, end to end:
 
 - The rigid marker stays at the grunt's right hand through both the looping
   `idle` clip and the installed `alert` state. This is the visual E21 socket
-  check; E20 v1 captures contain world geometry only, not mesh attachments.
+  check. A headless run with a `capture` section shows it (`docs/agent-runs.md`);
+  a static `--capture` draws the world only.
 
 ## Why the state switch is a HARD CUT here, not a crossfade
 

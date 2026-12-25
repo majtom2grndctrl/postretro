@@ -1230,6 +1230,7 @@ mod tests {
         for expected in [
             "entityExists",
             "worldQuery",
+            "worldGroupQuery",
             "worldGetGravity",
             "worldSetGravity",
             "setLightAnimation",

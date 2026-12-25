@@ -600,9 +600,16 @@ fn raw_world_query_is_hidden_and_get_map_entities_selects_member_handles() {
     let luau = generate_luau(&r);
 
     assert!(
-        !ts.contains("function worldQuery") && !luau.contains("declare worldQuery"),
+        !ts.contains("worldQuery") && !luau.contains("worldQuery"),
         "the raw worldQuery primitive must not appear in author-facing typedefs"
     );
+    assert!(
+        !ts.contains("worldGroupQuery") && !luau.contains("worldGroupQuery"),
+        "the raw worldGroupQuery primitive must not appear in author-facing typedefs"
+    );
+    assert!(ts.contains("export function getMapGroups(name: string): MapGroupHandle[];"));
+    assert!(luau.contains("declare getMapGroups: (name: string) -> {MapGroupHandle}"));
+    assert!(luau.contains("getMapGroups: typeof(getMapGroups)"));
     assert!(
         ts.contains(
             "export function getMapEntities<K extends MapEntityKind>(kind: K, filter?: MapEntityFilter): MapEntityForKind<K>[];"

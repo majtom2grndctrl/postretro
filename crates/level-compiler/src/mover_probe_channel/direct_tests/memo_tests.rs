@@ -134,7 +134,7 @@ fn the_memo_serves_a_warm_bake_without_tracing_and_keys_on_occlusion_only() {
     );
 
     // A second mover far from both lights leaves both keys alone; moving the
-    // slab's last waypoint re-keys the light reaching it and not the other.
+    // slab's last node re-keys the light reaching it and not the other.
     let far_mover = mover(
         7,
         vec![box_brush(DVec3::splat(30.0), DVec3::splat(31.0))],
@@ -142,9 +142,9 @@ fn the_memo_serves_a_warm_bake_without_tracing_and_keys_on_occlusion_only() {
     );
     let with_far = poses_of(&[slab_mover(), far_mover]);
     assert_eq!(key(&scene, &lights[0], &with_far), base);
-    let mut moved_waypoints = waypoints(0, DVec3::new(0.0, 3.0, 0.0)).to_vec();
-    moved_waypoints.extend(waypoints(7, DVec3::X * 40.0));
-    let moved = posed(&[slab_mover()], &moved_waypoints);
+    let mut moved_slab = slab_mover();
+    moved_slab.nodes = path(0, DVec3::new(0.0, 3.0, 0.0));
+    let moved = poses_of(&[moved_slab]);
     assert_ne!(key(&scene, &lights[0], &moved), base);
     assert_eq!(
         key(&scene, &lights[1], &moved),
@@ -348,7 +348,7 @@ fn an_edit_in_one_lights_reach_rebakes_only_that_lights_direct_entry() {
     let other = point_light(DVec3::new(3.0, -3.0, -3.0), 1.5, 0.1);
     let lights = [static_light(&light, 0), static_light(&other, 1)];
     // A second mover beside the other light, parked 40 m east at its last
-    // waypoint.
+    // node.
     let beside = mover(
         1,
         vec![box_brush(

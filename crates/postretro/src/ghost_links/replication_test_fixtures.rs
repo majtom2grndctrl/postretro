@@ -108,32 +108,26 @@ pub(super) const BARRIER_CLOSED: Vec3 = Vec3::new(4.0, -2.0, 2.0);
 pub(super) const BARRIER_OPEN: Vec3 = Vec3::new(4.0, 2.0, 2.0);
 
 /// The barrier: a tagged mover in copy A, closed until started.
-fn barrier() -> (
-    postretro_level_loader::LoadedKinematicMover,
-    Vec<postretro_level_loader::LoadedKinematicWaypoint>,
-) {
+fn barrier() -> postretro_level_loader::LoadedKinematicMover {
     let mut mover = crate::runtime_movers::tests::mover(1);
     mover.mover_id = BARRIER_MOVER_ID;
     mover.name = "barrier".into();
     mover.tags = vec!["barrier".into()];
     mover.origin = BARRIER_CLOSED;
-    mover.path = "barrier_closed".into();
-    mover.speed_mps = 4.0;
-    mover.wait_ms = 0.0;
-    mover.start_on_spawn = false;
-    let waypoints = vec![
-        postretro_level_loader::LoadedKinematicWaypoint {
+    mover.nodes = vec![
+        postretro_level_loader::LoadedPathNode {
             name: "barrier_closed".into(),
-            next: "barrier_open".into(),
             origin: BARRIER_CLOSED,
         },
-        postretro_level_loader::LoadedKinematicWaypoint {
+        postretro_level_loader::LoadedPathNode {
             name: "barrier_open".into(),
-            next: String::new(),
             origin: BARRIER_OPEN,
         },
     ];
-    (mover, waypoints)
+    mover.speed_mps = 4.0;
+    mover.wait_ms = 0.0;
+    mover.start_on_spawn = false;
+    mover
 }
 
 /// Link 0 covers copy A and maps it onto copy B; link 1 the reverse. Teleporter
@@ -183,9 +177,7 @@ pub(super) fn level(links_armed: bool, barrier: bool) -> LevelWorld {
         })
         .collect();
     if barrier {
-        let (mover, waypoints) = self::barrier();
-        world.kinematic_geometry.movers = vec![mover];
-        world.kinematic_geometry.waypoints = waypoints;
+        world.kinematic_geometry.movers = vec![self::barrier()];
     }
     world.teleporters.teleporters = (0..2)
         .map(|index| TeleporterRecord {

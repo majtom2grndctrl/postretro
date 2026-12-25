@@ -57,6 +57,7 @@ fn global(world: &World, name: &str) -> f32 {
 fn system(name: &str, primitive: &str, args: serde_json::Value) -> NamedReaction {
     NamedReaction {
         name: name.to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: primitive.to_string(),
             target: None,
@@ -78,6 +79,7 @@ fn with_on_complete(mut reaction: NamedReaction, next: &str) -> NamedReaction {
 fn sequence(name: &str, steps: Vec<SequenceStep>) -> NamedReaction {
     NamedReaction {
         name: name.to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(steps),
     }
 }

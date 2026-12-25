@@ -60,10 +60,15 @@ impl Kind {
         }
     }
     pub(super) fn volume(self, app: &App, index: usize) -> EntityId {
-        let session = app.session.as_ref().unwrap();
         match self {
-            Kind::Fog => session.fog_volume_bridge.entity_for_map_index(index),
-            Kind::Emissive => session.emissive_volume_bridge.entity_for_map_index(index),
+            Kind::Fog => app
+                .presentation
+                .fog_volume_bridge
+                .entity_for_map_index(index),
+            Kind::Emissive => app
+                .presentation
+                .emissive_volume_bridge
+                .entity_for_map_index(index),
         }
         .expect("fixture volume")
     }
@@ -637,6 +642,7 @@ fn p20_level_load_wait_tail_lands_on_the_host_and_reaches_the_client_as_state() 
         let reactions = vec![
             NamedReaction {
                 name: "levelLoad".into(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Sequence(vec![
                     SequenceStep {
                         id: SequenceTarget::Wait,

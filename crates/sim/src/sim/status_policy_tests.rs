@@ -106,6 +106,7 @@ fn hit(
 fn primitive(name: &str, primitive: &str, args: Value) -> NamedReaction {
     NamedReaction {
         name: name.into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: primitive.into(),
             target: None,

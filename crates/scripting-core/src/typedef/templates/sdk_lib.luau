@@ -277,6 +277,34 @@ declare getMapEntities: (<Overload>(kind: "mover", filter: MapEntityFilter?) -> 
   & (<Overload>(kind: "attackPool", filter: MapEntityFilter?) -> {AttackPoolEntityHandle})
   & (<Overload>(kind: "seam", filter: MapEntityFilter?) -> {SeamHandle})
 
+--- One map group: a group the author made in the map editor, returned by
+--- `getMapGroups`. `group:getMapEntities(kind, filter)` is `getMapEntities`,
+--- answering only for what stands inside the group, at any depth. Not the
+--- entity groups `npcs()` and `players()`.
+export type MapGroupHandle = {
+  id: number,
+  getMapEntities: (<Overload>(self: MapGroupHandle, kind: "mover", filter: MapEntityFilter?) -> {MoverEntityHandle})
+    & (<Overload>(self: MapGroupHandle, kind: "trigger", filter: MapEntityFilter?) -> {TriggerVolumeHandle})
+    & (<Overload>(self: MapGroupHandle, kind: "teleporter", filter: MapEntityFilter?) -> {TeleporterHandle})
+    & (<Overload>(self: MapGroupHandle, kind: "ghostLink", filter: MapEntityFilter?) -> {GhostLinkHandle})
+    & (<Overload>(self: MapGroupHandle, kind: "light", filter: MapEntityFilter?) -> {LightEntityHandle})
+    & (<Overload>(self: MapGroupHandle, kind: "fog", filter: MapEntityFilter?) -> {FogVolumeHandle})
+    & (<Overload>(self: MapGroupHandle, kind: "emissive", filter: MapEntityFilter?) -> {EmissiveVolumeHandle})
+    & (<Overload>(self: MapGroupHandle, kind: "emitter", filter: MapEntityFilter?) -> {EmitterEntity})
+    & (<Overload>(self: MapGroupHandle, kind: "spawner", filter: MapEntityFilter?) -> {SpawnerEntityHandle})
+    & (<Overload>(self: MapGroupHandle, kind: "trap", filter: MapEntityFilter?) -> {TrapEntityHandle})
+    & (<Overload>(self: MapGroupHandle, kind: "attackPool", filter: MapEntityFilter?) -> {AttackPoolEntityHandle})
+    & (<Overload>(self: MapGroupHandle, kind: "seam", filter: MapEntityFilter?) -> {SeamHandle}),
+}
+
+--- Return every map group named `name`, in map order, groups inside other
+--- groups included: one for each copy of a door or a trap, so one loop wires
+--- them all. A placed prefab goes by the prefab's name. A group that holds
+--- nothing `getMapEntities` can answer is left out. Returns an empty array when
+--- no group has the name. Callable where `getMapEntities` is; elsewhere it
+--- raises.
+declare getMapGroups: (name: string) -> {MapGroupHandle}
+
 --- Level default gravity in m/s² (negative = downward; positive = upward):
 --- the gravity outside every gravity volume. Seeded from the worldspawn
 --- `initialGravity` KVP at level load and persists until the next level load
@@ -1164,9 +1192,10 @@ export type LevelManifest = {
 --- step raises. Any other body, a misspelled key included, passes through, and
 --- the level load skips that one reaction with a warning. `name` is optional;
 --- when omitted a deterministic, run-stable id is derived from the lowered
---- body. An explicit `name` wins over a body's own. Use explicit names when TS
---- and Luau scripts must agree. The returned handle can be passed to button
---- `onPress` or crossing `fire` entries.
+--- body. Unnamed reactions with the same body are one reaction, which runs once
+--- each time it fires; name them to have each run. An explicit `name` wins over
+--- a body's own. Use explicit names when TS and Luau scripts must agree. The
+--- returned handle can be passed to button `onPress` or crossing `fire` entries.
 declare defineReaction: (
   (<Overload>(descriptor: ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList) -> NamedReactionDescriptor)
   & (<Overload>(name: string, descriptor: ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList) -> NamedReactionDescriptor)

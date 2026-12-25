@@ -192,7 +192,7 @@ fn a_check_that_refuses_a_bundle_fails_its_load_and_touches_nothing_else() {
         let running = active_set(&app);
         let running_generations = running.map(|set| generations(&app, set));
         let state = |app: &mut App| {
-            app.script_time = 0.0;
+            app.presentation.script_time = 0.0;
             format!("{} {:?}", untouched_state(app), registry_fingerprint(app))
         };
         let before = state(&mut app);

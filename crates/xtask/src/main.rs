@@ -215,12 +215,13 @@ fn refresh_project_script_types(workspace_root: &Path) -> Result<(), String> {
 }
 
 /// `observe <runspec.json>`: build the scripts sidecar, then run the engine
-/// headless under the `observability` feature. xtask is a transparent pipe — it
-/// forwards the child's stdout, stderr, and exit code untouched and never parses
-/// the runspec or the JSON document the engine emits. Unlike `run`, `observe`
-/// takes no general cargo/engine passthrough: it always builds with `--features
-/// observability` and always passes `--headless`. `--pool-seed` is the one
-/// supported engine option because headless pool rolls must be pinnable.
+/// headless. xtask is a transparent pipe — it forwards the child's stdout,
+/// stderr, and exit code untouched and never parses the runspec or the JSON
+/// document the engine emits. The runspec alone decides whether the run
+/// captures, so the build always carries both `observability` and `capture`.
+/// Unlike `run`, `observe` takes no general cargo/engine passthrough and always
+/// passes `--headless`. `--pool-seed` is the one supported engine option because
+/// headless pool rolls must be pinnable.
 fn observe_headless(args: Vec<OsString>) -> Result<i32, String> {
     let observe_args = parse_observe_args(args)?;
     let workspace_root = workspace_root()?;
@@ -241,7 +242,7 @@ fn observe_headless(args: Vec<OsString>) -> Result<i32, String> {
         .arg("--bin")
         .arg("postretro-engine")
         .arg("--features")
-        .arg("observability")
+        .arg("observability,capture")
         .arg("--")
         .args(observe_postretro_args(&observe_args))
         .stdin(Stdio::inherit())
@@ -476,8 +477,10 @@ fn print_help() {
            run                  Build scripts-build, regenerate sdk/types from the\n\
                                 engine's primitives, then run the engine\n\
            observe              Build scripts-build, then run the engine headless\n\
-                                (--features observability --headless), forwarding\n\
-                                the JSON document on stdout untouched\n\
+                                (--features observability,capture --headless),\n\
+                                forwarding the JSON document on stdout untouched. A\n\
+                                runspec with a `capture` section also writes PNGs and\n\
+                                needs a GPU\n\
            capture              Run the engine's world-only frame capture\n\
                                 (--features capture --capture <scene.json>)\n\
            crate-graph          Analyze the internal crate dependency graph: print it,\n\
@@ -493,8 +496,10 @@ fn print_help() {
            sdk-check            Build the SDK bundle as sdk-dist does, copy it outside the\n\
                                 repository, create an external project from its starter\n\
                                 with one fixture level, bake and boot that level headless\n\
-                                with the bundle's own tools, then run the bundle's\n\
-                                `bin/postretro dist` there and verify the payload.\n\
+                                with the bundle's own tools, capture it (skipped with no\n\
+                                GPU adapter unless POSTRETRO_REQUIRE_GPU is set), then run\n\
+                                the bundle's `bin/postretro dist` there and verify the\n\
+                                payload.\n\
                                 Slow (debug and release engine builds); keeps its temp\n\
                                 directory on failure\n\n\
          CONTENT TOOLING:\n\

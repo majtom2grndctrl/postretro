@@ -144,6 +144,7 @@ fn conditioned_wait_spawned_light_starts_at_capture_without_another_fixed_tick()
     );
     h.install_reactions(vec![NamedReaction {
         name: "plate".into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(vec![
             SequenceStep {
                 id: SequenceTarget::Wait,
@@ -174,10 +175,11 @@ fn conditioned_wait_spawned_light_starts_at_capture_without_another_fixed_tick()
     }
     // The final fixed tick sees no spawned light. Only the frame-end landing
     // below creates it, exactly as in the production frame loop.
-    session
+    h.host
+        .presentation
         .light_bridge
         .absorb_dynamic_lights(&ctx.registry.borrow());
-    let enrolled_before = session.light_bridge.light_count();
+    let enrolled_before = h.host.presentation.light_bridge.light_count();
     session.scripting.scheduler.drain_landings(
         &ctx.data_registry.borrow(),
         &session.scripting.sequence_registry,
@@ -185,7 +187,10 @@ fn conditioned_wait_spawned_light_starts_at_capture_without_another_fixed_tick()
         &session.scripting.system_registry,
         &ctx,
     );
-    assert_eq!(session.light_bridge.light_count(), enrolled_before);
+    assert_eq!(
+        h.host.presentation.light_bridge.light_count(),
+        enrolled_before
+    );
     let host_light = tagged(&ctx, "late_light");
     let captured =
         ctx.presentation_overrides.borrow().records[&(host_light, ComponentKind::Light)].clone();
@@ -196,7 +201,7 @@ fn conditioned_wait_spawned_light_starts_at_capture_without_another_fixed_tick()
     // must both discover this entity and start its finite clock now.
     let first = sample(&mut h.host, h.clock);
     assert_eq!(
-        h.host.session.as_ref().unwrap().light_bridge.light_count(),
+        h.host.presentation.light_bridge.light_count(),
         enrolled_before + 1
     );
     assert!((first.last().copied().unwrap() - 0.2).abs() < 1e-5);
@@ -312,9 +317,7 @@ fn conditioned_bridge_finite_replacement_keeps_capture_and_client_finish_aligned
     );
     let brightness = |app: &mut App, clock: f64| {
         let ctx = script_ctx(app);
-        app.session
-            .as_mut()
-            .unwrap()
+        app.presentation
             .light_bridge
             .update(&mut ctx.registry.borrow_mut(), clock as f32, 0.0)
             .unwrap()
@@ -566,6 +569,7 @@ fn conditioned_install_animations_keep_zero_origin_through_first_frame_and_clien
             ),
             NamedReaction {
                 name: "already-met".into(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Progress(postretro_entities::ProgressDescriptor {
                     tag: "lit_prop".into(),
                     at: 0.0,
@@ -669,9 +673,7 @@ fn conditioned_install_animations_keep_zero_origin_through_first_frame_and_clien
     // Actual light evaluator, including the rebased client seed, at the same instant.
     let brightness = |app: &mut App| {
         let ctx = script_ctx(app);
-        app.session
-            .as_mut()
-            .unwrap()
+        app.presentation
             .light_bridge
             .update(&mut ctx.registry.borrow_mut(), 0.7, 0.0)
             .unwrap()
@@ -767,9 +769,7 @@ fn conditioned_overrides_late_join_sample_finite_loop_fog_spin_and_display_copy_
         let registry = ctx.registry.borrow();
         let finite = peer
             .app
-            .session
-            .as_ref()
-            .unwrap()
+            .presentation
             .light_bridge
             .entity_for_map_index(0)
             .unwrap();
@@ -807,9 +807,7 @@ fn conditioned_overrides_late_join_sample_finite_loop_fog_spin_and_display_copy_
         );
         let fog = peer
             .app
-            .session
-            .as_ref()
-            .unwrap()
+            .presentation
             .fog_volume_bridge
             .entity_for_map_index(0)
             .unwrap();
@@ -839,9 +837,7 @@ fn conditioned_overrides_late_join_sample_finite_loop_fog_spin_and_display_copy_
         let ctx = script_ctx(app);
         let registry = ctx.registry.borrow();
         let id = app
-            .session
-            .as_ref()
-            .unwrap()
+            .presentation
             .light_bridge
             .entity_for_map_index(1)
             .unwrap();
@@ -928,8 +924,11 @@ fn conditioned_overrides_late_join_sample_finite_loop_fog_spin_and_display_copy_
             .enumerate()
         {
             let ctx = script_ctx(app);
-            let session = app.session.as_ref().unwrap();
-            let light = session.light_bridge.entity_for_map_index(0).unwrap();
+            let light = app
+                .presentation
+                .light_bridge
+                .entity_for_map_index(0)
+                .unwrap();
             if ctx
                 .registry
                 .borrow()
@@ -941,7 +940,11 @@ fn conditioned_overrides_late_join_sample_finite_loop_fog_spin_and_display_copy_
             {
                 finishes[index] = Some(h.clock);
             }
-            let fog = session.fog_volume_bridge.entity_for_map_index(0).unwrap();
+            let fog = app
+                .presentation
+                .fog_volume_bridge
+                .entity_for_map_index(0)
+                .unwrap();
             if ctx
                 .registry
                 .borrow()
@@ -966,9 +969,7 @@ fn conditioned_overrides_late_join_sample_finite_loop_fog_spin_and_display_copy_
     }
     let host_fog = h
         .host
-        .session
-        .as_ref()
-        .unwrap()
+        .presentation
         .fog_volume_bridge
         .entity_for_map_index(0)
         .unwrap();
@@ -983,8 +984,12 @@ fn conditioned_overrides_late_join_sample_finite_loop_fog_spin_and_display_copy_
     );
     for peer in &h.peers {
         let ctx = script_ctx(&peer.app);
-        let session = peer.app.session.as_ref().unwrap();
-        let light = session.light_bridge.entity_for_map_index(0).unwrap();
+        let light = peer
+            .app
+            .presentation
+            .light_bridge
+            .entity_for_map_index(0)
+            .unwrap();
         assert!(
             ctx.registry
                 .borrow()
@@ -993,7 +998,12 @@ fn conditioned_overrides_late_join_sample_finite_loop_fog_spin_and_display_copy_
                 .animation
                 .is_none()
         );
-        let fog = session.fog_volume_bridge.entity_for_map_index(0).unwrap();
+        let fog = peer
+            .app
+            .presentation
+            .fog_volume_bridge
+            .entity_for_map_index(0)
+            .unwrap();
         assert!(
             (ctx.registry
                 .borrow()
@@ -1074,6 +1084,7 @@ fn conditioned_trigger_audiences_player_residual_wait_and_positioned_mover_sound
     let finite = tagged(&script_ctx(&h.host), "prl");
     reactions.push(NamedReaction {
         name: "plate".into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(vec![
             SequenceStep {
                 id: SequenceTarget::Wait,
@@ -1305,9 +1316,7 @@ fn conditioned_state_waits_for_clock_empty_release_and_unchanged_baseline_preser
     );
     let finite = h.peers[0]
         .app
-        .session
-        .as_ref()
-        .unwrap()
+        .presentation
         .light_bridge
         .entity_for_map_index(0)
         .unwrap();
@@ -1326,9 +1335,7 @@ fn conditioned_state_waits_for_clock_empty_release_and_unchanged_baseline_preser
     // but the last-applied memo keeps the local script edit until host changes.
     let host_finite = h
         .host
-        .session
-        .as_ref()
-        .unwrap()
+        .presentation
         .light_bridge
         .entity_for_map_index(0)
         .unwrap();
@@ -1547,9 +1554,7 @@ end
     let client_ctx = script_ctx(&h.peers[0].app);
     let client_light = h.peers[0]
         .app
-        .session
-        .as_ref()
-        .unwrap()
+        .presentation
         .light_bridge
         .entity_for_map_index(0)
         .unwrap();

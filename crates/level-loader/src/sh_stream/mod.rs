@@ -27,6 +27,9 @@ pub use projection::{
 
 use crate::prl::PrlLoadError;
 
+/// The variable naming SH's mode.
+pub const SH_STREAMING_VAR: &str = "POSTRETRO_SH_STREAMING";
+
 /// Resolve the developer/test gate only after id-50 structural validation.
 /// A PRL without id 50 ignores this setting and loads whole, refused by name
 /// if any SH body is omitted.
@@ -38,7 +41,7 @@ pub fn requested_streaming_mode() -> Result<ShStreamingMode, PrlLoadError> {
 /// caller with its own default reads this: static capture runs sync-proof
 /// unless the variable names another mode.
 pub fn explicit_streaming_mode() -> Result<Option<ShStreamingMode>, PrlLoadError> {
-    match std::env::var("POSTRETRO_SH_STREAMING") {
+    match std::env::var(SH_STREAMING_VAR) {
         Err(std::env::VarError::NotPresent) => Ok(None),
         Ok(value) => parse_streaming_mode(&value).map(Some),
         Err(std::env::VarError::NotUnicode(_)) => Err(PrlLoadError::InvalidShStreamingMode {

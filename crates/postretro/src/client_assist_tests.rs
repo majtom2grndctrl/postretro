@@ -905,11 +905,11 @@ fn client_assist_helper_without_use_never_abstains() {
 /// after movement, sees it.
 #[test]
 fn client_assist_step_runs_after_movement_prediction() {
-    let frame_loop = include_str!("frame_loop/mod.rs");
-    let movement = frame_loop
+    let client_tick = crate::frame_loop::source::file("client_tick.rs");
+    let movement = client_tick
         .find("app.client_predict_movement_tick(&command, tick_dt)")
         .expect("the predict closure runs movement prediction");
-    let assist = frame_loop
+    let assist = client_tick
         .find("app.predict_client_assist(&command, input_tick)")
         .expect("the predict closure runs the assist step");
     assert!(movement < assist, "assist must follow movement prediction");

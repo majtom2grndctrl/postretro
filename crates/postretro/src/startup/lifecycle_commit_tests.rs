@@ -223,6 +223,7 @@ fn trigger_record(
         enabled_on_spawn: true,
         on_fire: String::new(),
         on_exit: String::new(),
+        target_scope: Default::default(),
     }
 }
 

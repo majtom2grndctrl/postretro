@@ -292,7 +292,7 @@ fn a_resource_the_weapon_was_tuned_to_does_not_drive_visual_heat() {
         .wieldables[0]
         .unwrap();
     let tuned = WeaponComponent::from_descriptor(&stage.descriptor("blaster"));
-    stage.edit::<WeaponComponent>(rifle, |weapon| weapon.heat = tuned.heat.clone());
+    stage.edit::<WeaponComponent>(rifle, |weapon| weapon.heat = tuned.heat);
     stage.set_heat(rifle, 100.0, true);
     fire(&mut stage, pawn, "rifle", 2);
     near(first_person(&stage), 0.25);

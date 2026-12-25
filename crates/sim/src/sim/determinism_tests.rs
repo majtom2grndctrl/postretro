@@ -626,6 +626,7 @@ impl SimHarness {
             dispatch_data.populate_level(
                 vec![NamedReaction {
                     name: "levelLoad".to_string(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Sequence(vec![
                         SequenceStep {
                             id: SequenceTarget::Entity(pre),
@@ -1187,6 +1188,7 @@ fn deterministic_trigger_primitive(
 ) -> NamedReaction {
     NamedReaction {
         name: "determinismTrigger".to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: primitive.to_string(),
             target: None,
@@ -1204,6 +1206,7 @@ fn deterministic_trigger_primitive(
 fn deterministic_trigger_activator_damage(amount: f32) -> NamedReaction {
     NamedReaction {
         name: "determinismTrigger".to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: "applyDamage".to_string(),
             target: Some("@activators".to_string()),

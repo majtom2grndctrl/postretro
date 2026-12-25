@@ -386,7 +386,7 @@ fn mover_and_billboard_ghosts_record_through_their_pipelines_in_both_modes() {
         name: "barrier".into(),
         tags: vec!["barrier".into()],
         origin: Vec3::ZERO,
-        path: String::new(),
+        nodes: Vec::new(),
         speed_mps: 1.0,
         wait_ms: 0.0,
         move_mode: 1,
@@ -421,7 +421,6 @@ fn mover_and_billboard_ghosts_record_through_their_pipelines_in_both_modes() {
     };
     let geometry = postretro_level_loader::KinematicGeometry {
         movers: vec![mover],
-        waypoints: Vec::new(),
     };
     let device = renderer.device.clone();
     renderer

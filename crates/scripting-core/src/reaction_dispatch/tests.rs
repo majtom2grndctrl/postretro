@@ -31,6 +31,7 @@ fn per_owner_number_slot(value: f32) -> SlotRecord {
 fn progress_reaction(name: &str, tag: &str, at: f32, fire: &str) -> NamedReaction {
     NamedReaction {
         name: name.to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Progress(ProgressDescriptor {
             tag: tag.to_string(),
             at,
@@ -47,6 +48,7 @@ fn primitive_reaction(
 ) -> NamedReaction {
     NamedReaction {
         name: name.to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: primitive.to_string(),
             target: None,
@@ -759,6 +761,7 @@ fn add_slot_tag_target_resolves_owner_seat_for_level_load_and_crossing_dispatch(
     data.populate_level(
         vec![NamedReaction {
             name: "levelLoadOrCrossing".to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "addSlot".to_string(),
                 target: None,
@@ -818,6 +821,7 @@ fn address_fired_write_to_released_seat_warns_and_skips() {
     data.populate_level(
         vec![NamedReaction {
             name: "crossing".to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "addSlot".to_string(),
                 target: None,
@@ -927,6 +931,7 @@ fn named_add_slot_validates_global_slot_without_recipients_and_runs_sibling_effe
         vec![
             NamedReaction {
                 name: "levelLoadOrCrossing".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "addSlot".to_string(),
                     target: None,
@@ -941,6 +946,7 @@ fn named_add_slot_validates_global_slot_without_recipients_and_runs_sibling_effe
             },
             NamedReaction {
                 name: "levelLoadOrCrossing".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "record".to_string(),
                     target: None,
@@ -1000,6 +1006,7 @@ fn named_add_slot_with_valid_descriptor_and_zero_recipients_is_silent_and_runs_s
         vec![
             NamedReaction {
                 name: "levelLoadOrCrossing".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "addSlot".to_string(),
                     target: None,
@@ -1011,6 +1018,7 @@ fn named_add_slot_with_valid_descriptor_and_zero_recipients_is_silent_and_runs_s
             },
             NamedReaction {
                 name: "levelLoadOrCrossing".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "record".to_string(),
                     target: None,
@@ -1073,6 +1081,7 @@ fn prepartitioned_progress_is_a_noop_and_yields_no_follow_up() {
     data.populate_level(
         vec![NamedReaction {
             name: "release".into(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "record".into(),
                 target: None,
@@ -1143,6 +1152,7 @@ fn progress_tracker_still_fires_its_target_at_threshold() {
             progress_reaction("waveDone", "wave", 1.0, "release"),
             NamedReaction {
                 name: "release".into(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "record".into(),
                     target: None,
@@ -1207,6 +1217,7 @@ fn deferred_named_events_are_breadth_first_and_batch_hop_bounded() {
 
     let named = |name: &str, on_complete: Option<&str>| NamedReaction {
         name: name.into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: "record".into(),
             target: None,
@@ -1268,6 +1279,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 fn sequence_reaction(name: &str, steps: Vec<SequenceStep>) -> NamedReaction {
     NamedReaction {
         name: name.to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(steps),
     }
 }
@@ -1285,6 +1297,7 @@ fn system_reaction_fired_by_named_event_enqueues_command() {
     data.populate_level(
         vec![NamedReaction {
             name: "lowHealth".to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "playSound".to_string(),
                 target: None,
@@ -1525,6 +1538,7 @@ fn named_dispatch_skips_sentinel_target_primitive_but_runs_sentinel_free_command
             // Sentinel target with no trigger fire context: must warn-skip.
             NamedReaction {
                 name: "onPress".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "applyDamage".to_string(),
                     target: Some("@activators".to_string()),
@@ -1537,6 +1551,7 @@ fn named_dispatch_skips_sentinel_target_primitive_but_runs_sentinel_free_command
             // Sentinel-free system reaction on the same event name: must run.
             NamedReaction {
                 name: "onPress".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "playSound".to_string(),
                     target: None,
@@ -2100,6 +2115,7 @@ fn deferred_named_followups_keep_origin_clear_subject_and_restore_ambient_contex
         let mut data = DataRegistry::new();
         let named = |name: &str, next: Option<&str>| NamedReaction {
             name: name.into(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "playSound".into(),
                 target: None,

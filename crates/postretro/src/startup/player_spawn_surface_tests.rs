@@ -85,6 +85,7 @@ impl Installed {
                 content_root: &content_root,
                 active_level_tags: &[],
                 nav_graph: None,
+                light_bridge: &app.presentation.light_bridge,
                 fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
                 emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
                 trigger_volume_bridge: &mut session.trigger_volume_bridge,

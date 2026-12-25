@@ -30,9 +30,25 @@ someone holding the previous version's bundle takes.
    unchanged.
 5. **Package your game again for every co-op player.** This version does not
    connect to a 0.4.0 host or client.
+6. **Name unnamed reactions that must each run.** Two unnamed reactions with
+   the same body now count as one and run once, where both ran before. Give
+   each a name to keep both. See "Named and unnamed reactions" in
+   `docs/scripting-reference.md`.
 
 ### Added
 
+- Copy a group and each copy works on its own. A door, lift or teleporter
+  copied in TrenchBroom keeps to its own waypoints, mover and destinations,
+  with no key changed: `path`, `next`, `carrier`, `target` and `landmark` take
+  the closest match, looking outward from their own group. `target_scope` =
+  `group` on a `switch` or `trigger_volume` keeps its `target_tag` inside its
+  group. The build warns about a copy wired to another copy, or refuses it. Run
+  `bin/postretro trenchbroom install` again for the `target_scope` key in
+  TrenchBroom. See "Copying a Group" in `docs/level_design.md`.
+- `getMapGroups(name)` gives a level script every map group with that name, and
+  each one's `getMapEntities` answers only for what is inside it, so one loop
+  wires every copy of a trap. See "getMapGroups" in
+  `docs/scripting-reference.md`.
 - Fences, grates and glass. A world texture whose diffuse has holes draws with
   them cut away, and shots and sight pass it. One that `materials.toml` declares
   `surface = "translucent"` draws as glass, which stops shots and lets enemies
@@ -80,6 +96,10 @@ someone holding the previous version's bundle takes.
 
 ### Changed
 
+- Two waypoints, or two `teleport_destination`s, may share a name, where a
+  repeated name always failed before. The build fails when a key names two
+  equally close ones, or one mover's path reaches two waypoints of one name. A
+  `level_seam`'s `name` stays unique in its map.
 - Height maps keep their depth ten times as far off as before, wherever the
   player's Surface Depth option is on: ten times each material's own fade
   distance. The holes of a fence keep theirs at any distance, until their texels

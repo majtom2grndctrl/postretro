@@ -204,7 +204,7 @@ pub(super) fn mover_of(
             name: "glossy-guard-mover".into(),
             tags: Vec::new(),
             origin: Vec3::ZERO,
-            path: String::new(),
+            nodes: Vec::new(),
             speed_mps: 1.0,
             wait_ms: 0.0,
             move_mode: 1,
@@ -233,7 +233,6 @@ pub(super) fn mover_of(
             crush_damage_type: None,
             light_ramp: Default::default(),
         }],
-        waypoints: Vec::new(),
     }
 }
 

@@ -1359,6 +1359,7 @@ mod tests {
         ctx.data_registry.borrow_mut().populate_level(
             vec![NamedReaction {
                 name: "door.open".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "playSound".to_string(),
                     target: None,

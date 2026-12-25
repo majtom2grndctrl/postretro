@@ -251,6 +251,9 @@ mod predict_reconcile_harness_landing;
 mod predict_reconcile_harness_riders;
 #[cfg(test)]
 mod predict_reconcile_harness_vault;
+// A client's press on one copy of a map group moves that copy on both peers.
+#[cfg(test)]
+mod predict_reconcile_harness_map_groups;
 // Co-op blocking volumes: running into, along and onto them replayed from acked baselines.
 #[cfg(test)]
 mod predict_reconcile_harness_blocking_volumes;

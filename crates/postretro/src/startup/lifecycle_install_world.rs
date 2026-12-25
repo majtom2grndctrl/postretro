@@ -137,6 +137,7 @@ impl App {
                 content_root: &self.content_root,
                 active_level_tags: &self.active_level_tags,
                 nav_graph: self.nav_graph.as_ref(),
+                light_bridge: &self.presentation.light_bridge,
                 fog_volume_bridge: &mut self.presentation.fog_volume_bridge,
                 emissive_volume_bridge: &mut self.presentation.emissive_volume_bridge,
                 trigger_volume_bridge: &mut session.trigger_volume_bridge,

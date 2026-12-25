@@ -57,6 +57,7 @@ pub(super) fn fire(reaction: &str) -> SequenceStep {
 pub(super) fn sequence(name: &str, steps: Vec<SequenceStep>) -> NamedReaction {
     NamedReaction {
         name: name.to_owned(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(steps),
     }
 }
@@ -70,6 +71,7 @@ pub(super) fn primitive(
 ) -> NamedReaction {
     NamedReaction {
         name: name.to_owned(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: primitive.to_owned(),
             target: None,

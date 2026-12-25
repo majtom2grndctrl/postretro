@@ -76,6 +76,7 @@ pub(super) fn downs_at_zero_health(ctx: &ScriptCtx) -> PlayerEventTable {
         let mut data = ctx.data_registry.borrow_mut();
         data.set_level_reactions(vec![NamedReaction {
             name: "enter-down".into(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "setLifeState".into(),
                 target: Some("@player".into()),

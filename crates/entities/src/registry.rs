@@ -4,7 +4,9 @@
 #[cfg(test)]
 mod impact_particle_tests;
 mod inventory_ownership;
+mod map_groups;
 mod presentation_surface;
+pub use map_groups::{MapGroup, MapGroups};
 use presentation_surface::EmergenceOffset;
 pub use presentation_surface::PresentationSurface;
 
@@ -1014,6 +1016,8 @@ pub struct EntityRegistry {
     /// `getEntityProperty` primitive. Sparsely populated — entities spawned
     /// outside the map-load path have no entry here.
     kvp_table: HashMap<EntityId, HashMap<String, String>>,
+    /// The installed level's map groups; see [`MapGroups`].
+    map_groups: MapGroups,
     /// Engine-internal selection for the one local player pawn driven by the
     /// Phase 0 sim command. Not script-visible and not a tag/KVP, so it cannot
     /// affect world queries or authored entity properties.
@@ -1105,6 +1109,7 @@ impl EntityRegistry {
             light_membership_generation: 0,
             tags: Vec::new(),
             kvp_table: HashMap::new(),
+            map_groups: MapGroups::default(),
             local_player_pawn: None,
             pawn_seats: HashMap::new(),
             inventory_owners: HashMap::new(),
@@ -1507,6 +1512,7 @@ impl EntityRegistry {
         self.emergence_offsets[index] = EmergenceOffset::ZERO;
         self.tags[index].clear();
         self.kvp_table.remove(&id);
+        self.map_groups.forget(id);
         // Seat ownership is a property of a live pawn. Clearing it here is also
         // what keeps `clear_for_level_unload` — which despawns every live
         // entity — from leaving an entry behind for a recycled slot index.
@@ -1952,6 +1958,7 @@ impl EntityRegistry {
                 .filter(|(_, slot)| !slot.retired)
                 .map(|(idx, _)| idx as u16),
         );
+        self.map_groups = MapGroups::default();
         self.impact_dispatches.clear();
         self.statuses.clear();
         self.clear_presentation_spawns();

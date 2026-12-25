@@ -18,7 +18,8 @@ The look: games that looked pixelated in the 90s, with pixels that come alive in
 | Characters cast no sun shadow. | Directional lights never promote to the entity shadow pool. The docs say so. Not fixed here. |
 | Example art is exported from `mockup.html` once; only PNGs are committed. | Done: `content/dev/textures/skies/`. The generator fills order maps by window. `tools/` ships in every SDK bundle, so a committed generator breaks rule S13. |
 | Each sky has an anchor: the centre of the bounds of the faces that wear it, stored in its record. | Layers with a `distance`, overhead heights and overhead order maps are placed from it, not from the map origin. |
-| Parallax stops at half a layer's `distance` from the anchor, and at half an overhead layer's `height` above it. | Without it a player walks through the skyline. The build warns when a sky's faces reach past that. |
+| Parallax stops at half a layer's `distance` from the anchor. An overhead sheet comes no nearer than half its distance from the anchor. | Without it a player walks through the skyline. The build warns when a sky's faces reach past that. |
+| Overhead layers take a `tilt` (owner, 2026-12-25). | It was added after the brief's reviews, so no reviewer has read it. The sheet is still one flat plane hit analytically (S1). |
 | New cyberpunk surface textures are part of this work (owner). | They dress the rooftop level's walls, roof and machinery. A generator in `tools/` writes them; the PNGs are committed. It makes level surfaces only: no sky image, no order map, and no facade with lit or unlit windows (S3, S13, S14). |
 
 ## Invariants
@@ -49,7 +50,9 @@ Hard constraints. Breaking one breaks the build or the design; turn each you tou
 | Compositing | Farthest first: `c = c × (1 − a) + lit × a + glow`, where `a` is the colour image's alpha after `visible`. Glow adds whatever the alpha is, so stars and a streak show on clear sky. `_e` alpha is ignored. |
 | Horizon projection | A cylinder round the anchor. Texels are square at the horizon: a row and a column span the same angle there. Columns run clockwise with bearing. |
 | Overhead image | Laid out as a ground plan: its top points along bearing 0, or `facing` for an order map; its right is the right hand of someone facing that way. A layer's `texel` sets one image texel's size. |
-| Overhead normals | +X image right, +Y image down, +Z toward the ground. Horizon normals: +Z toward the viewer. |
+| `tilt` | Degrees. With `h` the height, `F` the `facing` direction and `U` up: the sheet's normal is `n = F sin(tilt) + U cos(tilt)` and its distance from the anchor `D = h cos(tilt)`. A ray hits where `n · d > 0`, and draws only above the horizon. |
+| On a tilted sheet | Metres are measured along the sheet from the point `h` above the anchor. Ground-plan directions, wind included, turn with the sheet about its level axis and keep their length. |
+| Overhead normals | +X image right, +Y image down, +Z toward the ground, square to the sheet. Horizon normals: +Z toward the viewer. |
 | An order map with no `span` | Covers one repeat of its layer's colour image, centred over the anchor. |
 | Order values | 0 first, 254 last, 255 outside. A texel's place is `t = v / 254`. |
 | `drivenBy` | With `p = 1 − control` and a fixed stretch `S = 1/12`: `cut` turns a texel off where `p > t·(1 − S)`. `stutter` and `fade` finish within `S` after that. All off at 0, all on at 1. |

@@ -137,9 +137,7 @@ fn differences(
             (Some(_), None) => found.push(format!("{name}: dropped")),
             (None, Some(_)) => found.push(format!("{name}: added")),
             (Some((v0, p0)), Some((v1, p1)))
-                if id == KINEMATIC_GEOMETRY
-                    && [*v0, *v1] == MOVER_VERSIONS
-                    && only_source_brushes_added(p0, p1) => {}
+                if id == KINEMATIC_GEOMETRY && v0 == v1 && only_source_brushes_added(p0, p1) => {}
             (Some((v0, p0)), Some((v1, p1))) => {
                 if v0 != v1 {
                     found.push(format!("{name}: table version {v0} -> {v1}"));

@@ -34,7 +34,7 @@ const LIGHT: [SectionId; 9] = [
 ];
 
 /// The sections a door that seals its doorway cuts.
-const CELLS: [SectionId; 3] = [SectionId::BspNodes, SectionId::Cells, SectionId::Portals];
+const CELLS: [SectionId; 3] = [SectionId::Portals, SectionId::Cells, SectionId::CellLocator];
 
 fn mover(name: &str, brushes: &[String], from: [i32; 3], to: [i32; 3]) -> String {
     let waypoint = |suffix: &str, next: &str, [x, y, z]: [i32; 3]| {

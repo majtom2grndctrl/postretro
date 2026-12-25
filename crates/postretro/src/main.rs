@@ -4964,7 +4964,7 @@ impl App {
                 weapon_owners,
                 command_queues,
                 (*host_pawn).map(|pawn| (pawn, host_aim_pitch)),
-                tick.wrapping_add(1),
+                netcode::stamp_of_completed_ticks(*tick),
                 server_script_time,
                 level_tick,
                 snapshot_due,
@@ -5233,8 +5233,10 @@ impl App {
     /// Fix B — record each connected-client pawn's authoritative `Transform` for the
     /// current fixed tick into the host presentation buffer. Called after the tick's
     /// movement has written the authoritative pose and before the tick stamp advances,
-    /// so the sample carries the correct end-of-tick pose. Thin delegation.
+    /// so the sample carries the correct end-of-tick pose. The same point of the tick
+    /// records every pawn's weapon action. Thin delegation.
     fn host_record_client_pawn_poses(&mut self) {
+        let tick_dt = self.frame_timing.tick_dt();
         let Some(script_ctx) = self
             .session
             .as_ref()
@@ -5247,6 +5249,9 @@ impl App {
             owners,
             allocator,
             tick,
+            command_queues,
+            host_pawn,
+            replicable,
             ..
         }) = self
             .session
@@ -5257,6 +5262,15 @@ impl App {
         };
         let current_tick = *tick;
         let registry = script_ctx.registry.borrow();
+        netcode::host_record_weapon_actions(
+            &registry,
+            owners,
+            command_queues,
+            *host_pawn,
+            replicable,
+            current_tick,
+            tick_dt,
+        );
         netcode::host_record_client_pawn_poses(
             client_pawn_presentation,
             owners,
@@ -5349,6 +5363,7 @@ impl App {
             owners,
             server,
             weapon_owners,
+            tick,
             ..
         }) = session.net_endpoint.as_mut()
         else {
@@ -5362,6 +5377,7 @@ impl App {
             weapon_owners,
             mod_block_during_reload,
             tick_dt,
+            *tick,
         )
     }
 

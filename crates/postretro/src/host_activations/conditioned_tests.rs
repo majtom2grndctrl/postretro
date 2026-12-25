@@ -1072,6 +1072,7 @@ impl Fixture {
             &mut self.weapon_owners,
             false,
             DT,
+            self.tick,
         );
         let started = pending_start.map(|pending| {
             let (started, turns) =
@@ -1287,6 +1288,17 @@ impl Fixture {
             &mut self.weapon_owners,
         );
         self.resend_switch_tuning();
+        if let Some(receive) = self.receive.as_mut() {
+            netcode::host_record_weapon_actions(
+                &self.host.borrow(),
+                &self.owners,
+                &self.queues,
+                self.host.borrow().local_player_pawn(),
+                &mut receive.set,
+                self.tick,
+                DT,
+            );
+        }
         self.publish_receive_snapshots();
         self.tick = self.tick.wrapping_add(1);
     }

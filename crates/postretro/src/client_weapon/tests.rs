@@ -452,6 +452,7 @@ fn client_weapon_outcomes_require_token_host_identity_and_captured_instance() {
         O::InitiationAccepted {
             token: wire,
             weapon: NetworkId(991),
+            host_tick: 0,
         },
     );
     assert!(
@@ -868,6 +869,7 @@ fn client_weapon_charge_correction_uses_frozen_zero_scale_and_preserves_live_fli
         O::InitiationAccepted {
             token: wire,
             weapon: NetworkId(999),
+            host_tick: 0,
         },
     );
     let accepted = O::ExecutionAccepted {
@@ -1253,6 +1255,7 @@ fn client_weapon_host_completion_ahead_of_prediction_keeps_the_remaining_burst_s
         O::InitiationAccepted {
             token: wire,
             weapon: NetworkId(3),
+            host_tick: 0,
         },
         O::Completed {
             token: wire,
@@ -1395,6 +1398,7 @@ fn client_weapon_invalid_old_charge_correction_retracts_only_that_activation() {
         O::InitiationAccepted {
             token: wire_a,
             weapon: NetworkId(17),
+            host_tick: 0,
         },
     );
     let effect = frame

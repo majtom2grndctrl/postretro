@@ -354,6 +354,8 @@ pub struct ClientTimeSync {
     switch_outcomes: VecDeque<SwitchOutcome>,
     /// The owner's unacknowledged selection presses and the host's answers.
     pub attack_mode_selections: crate::ClientAttackModeSelections,
+    /// The host's newest accepts, kept past the outcome drains.
+    pub accepts: crate::ClientAccepts,
     pub(crate) clock: EngineClock,
     sender: TimeSyncSender,
     pub(crate) estimator: ClockEstimator,
@@ -385,6 +387,7 @@ impl ClientTimeSync {
             weapon_cues: VecDeque::new(),
             switch_outcomes: VecDeque::new(),
             attack_mode_selections: Default::default(),
+            accepts: Default::default(),
             sender: TimeSyncSender::new(),
             // The engine sim runs at 60 Hz; the estimator converts microseconds to
             // ticks at the same rate so its offset is in sim ticks.
@@ -400,6 +403,7 @@ impl ClientTimeSync {
             if !crate::wire_convert::valid_activation_outcome(&outcome) {
                 continue;
             }
+            self.accepts.note_activation(&outcome);
             if self.activation_outcomes.len() == 64 {
                 self.activation_outcomes.pop_front();
             }
@@ -435,6 +439,9 @@ impl ClientTimeSync {
     }
 
     pub(crate) fn retain_switch_outcome(&mut self, outcome: SwitchOutcome) {
+        if let SwitchOutcome::Accepted(accepted) = outcome {
+            self.accepts.note_switch(accepted);
+        }
         self.switch_outcomes.push_back(outcome);
     }
 
@@ -447,6 +454,7 @@ impl ClientTimeSync {
         self.weapon_cues.clear();
         self.switch_outcomes.clear();
         self.attack_mode_selections.clear();
+        self.accepts.clear();
     }
 
     /// Emit a 5 Hz probe if the cadence is due, recording the issued `sample_id`

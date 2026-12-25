@@ -66,6 +66,7 @@ fn client_predicted_shots_each_kick_once_whatever_the_host_answers() {
     let accepted = O::InitiationAccepted {
         token,
         weapon: NetworkId(3),
+        host_tick: 0,
     };
     for projectile in [false, true] {
         for answers in [

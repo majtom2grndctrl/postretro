@@ -851,6 +851,7 @@ impl RelayHarness {
                 &mut self.weapon_owners,
                 false,
                 DT,
+                self.host_tick,
             );
             combat(
                 &self.host_registry,

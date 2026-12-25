@@ -2,6 +2,7 @@
 // See: context/lib/networking.md
 
 use super::*;
+use postretro_entities::components::mesh::clamp_rate_scale;
 
 /// Produce the owned post-tick snapshots for the net tracker. Borrows the registry
 /// immutably, copies each replicable entity's wire-mirror state into an owned
@@ -115,6 +116,10 @@ pub fn produce_owned_snapshots_with_host_aim(
         // path. A non-descriptor entity stays `None`.
         let entity_class = descriptor_entity_class(registry, id, &components);
         let active_weapon_archetype = active_weapon_archetype(registry, id, &components);
+        // The action belongs to the weapon the record names.
+        let weapon_action = set
+            .weapon_action(id)
+            .filter(|_| active_weapon_archetype.is_some());
         let npc_equipment = capture_npc_equipment(registry, set, id, entity_class.as_deref());
         snapshots.push(EntitySnapshot {
             network_id,
@@ -128,6 +133,7 @@ pub fn produce_owned_snapshots_with_host_aim(
             presentation_binding: binding,
             rays_pass: registry.rays_pass(id),
             takes_up_space: taken_up_space(registry, id),
+            weapon_action,
         });
     }
     snapshots
@@ -151,7 +157,7 @@ fn taken_up_space(registry: &EntityRegistry, id: EntityId) -> Option<WireSpacedB
 /// `Transform` first, then `PlayerMovementState` and mesh animation state if
 /// present. Descriptor-owned presentation data is not collected here; the producer
 /// appends validated presentation overrides separately. Mesh payload carries only
-/// the current authoritative animation state.
+/// the current authoritative animation state and the scale it plays at.
 fn collect_payloads(
     registry: &EntityRegistry,
     id: EntityId,
@@ -200,6 +206,8 @@ fn collect_payloads(
     {
         let payload = ComponentPayload::MeshAnimationState(WireMeshAnimationState {
             current_state: animation.current_state.clone(),
+            // A NaN would differ from itself and mint a baseline every tick.
+            rate_scale: clamp_rate_scale(animation.rate_scale),
         });
         debug_assert_eq!(
             component_kind_discriminant(ComponentKind::Mesh),

@@ -31,6 +31,8 @@ use crate::wire::{
 
 #[cfg(test)]
 mod presentation_budget_tests;
+#[cfg(test)]
+mod weapon_action_tests;
 
 mod assist_facts;
 mod cursor_delivery;
@@ -97,6 +99,9 @@ pub struct EntitySnapshot {
     /// The space the entity takes up now; a change advances the baseline, as
     /// `rays_pass` does.
     pub takes_up_space: Option<crate::wire::WireSpacedBody>,
+    /// The timed action of the pawn's active weapon. A change advances the
+    /// baseline even at a fixed pose.
+    pub weapon_action: Option<crate::wire::WireWeaponAction>,
 }
 
 impl EntitySnapshot {
@@ -117,6 +122,7 @@ impl EntitySnapshot {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
         }
     }
 }
@@ -156,6 +162,7 @@ struct EntityState {
     presentation_binding: Option<WirePresentationBinding>,
     rays_pass: bool,
     takes_up_space: Option<crate::wire::WireSpacedBody>,
+    weapon_action: Option<crate::wire::WireWeaponAction>,
 }
 
 /// A despawned entity awaiting per-client tombstone acks. Held until every client
@@ -856,6 +863,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
         }
     }
 
@@ -1031,6 +1039,7 @@ mod tests {
                 record_for(&changed, 1),
                 Some(EntityRecord::Delta {
                     takes_up_space: None,
+                    weapon_action: None,
                     ..
                 })
             ));
@@ -2029,6 +2038,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
         }
     }
 
@@ -2095,6 +2105,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
         }]);
 
         let snap = server.encode_for_client(CLIENT_A, 60).unwrap();
@@ -2215,6 +2226,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
         }]);
 
         let snap = server.encode_for_client(CLIENT_A, 60).unwrap();

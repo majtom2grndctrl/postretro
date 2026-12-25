@@ -295,6 +295,7 @@ mod tests {
             O::InitiationAccepted {
                 token: wire,
                 weapon: NetworkId(3),
+                host_tick: 0,
             },
         );
         let completed = records

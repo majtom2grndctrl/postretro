@@ -212,8 +212,13 @@ fn materialize_remote_enemy_presentation(
         materialize_armed_remote_enemy(remote, descriptors, registry, Some(agent_params()))
     };
     replication.cache_remote_presentation_complete(remote.network_id, materialized);
-    if materialized && let Some(state) = remote.initial_animation_state.as_deref() {
-        super::client::apply_mesh_animation_state(registry, remote.entity_id, state, true);
+    if materialized && let Some(state) = &remote.initial_animation_state {
+        super::client::apply_mesh_animation_state(
+            registry,
+            remote.entity_id,
+            &state.current_state,
+            true,
+        );
     }
 }
 
@@ -1479,6 +1484,7 @@ fn remote_enemy_spawn_baseline_applies_initial_mesh_animation_state() {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components: vec![
                 ComponentPayload::Transform(WireTransform {
                     position: [0.0, 0.0, 0.0],
@@ -1487,6 +1493,7 @@ fn remote_enemy_spawn_baseline_applies_initial_mesh_animation_state() {
                 }),
                 ComponentPayload::MeshAnimationState(WireMeshAnimationState {
                     current_state: "attack".to_string(),
+                    rate_scale: 1.0,
                 }),
             ],
         }],
@@ -2052,6 +2059,7 @@ fn remote_enemy_rebaseline_does_not_resurface_materialize_or_reset_animation() {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components: vec![ComponentPayload::Transform(WireTransform {
                 position: [5.0, 0.0, 0.0],
                 rotation: [0.0, 0.0, 0.0, 1.0],

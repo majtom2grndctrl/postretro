@@ -252,6 +252,7 @@ mod tests {
                 SwitchOutcome::Accepted(ServerSwitchAccepted {
                     declaration_id: 21,
                     slot: 1,
+                    host_tick: 0,
                 }),
             ),
             CurrentSwitchResolution::None,
@@ -265,6 +266,7 @@ mod tests {
                 SwitchOutcome::Accepted(ServerSwitchAccepted {
                     declaration_id: 22,
                     slot: 2,
+                    host_tick: 0,
                 }),
             ),
             CurrentSwitchResolution::Accepted {
@@ -299,6 +301,7 @@ mod tests {
                 SwitchOutcome::Accepted(ServerSwitchAccepted {
                     declaration_id: 31,
                     slot: 1,
+                    host_tick: 0,
                 }),
             ),
             CurrentSwitchResolution::None
@@ -339,6 +342,7 @@ mod tests {
                 SwitchOutcome::Accepted(ServerSwitchAccepted {
                     declaration_id: 41,
                     slot: 0,
+                    host_tick: 0,
                 }),
             ),
             CurrentSwitchResolution::Accepted {
@@ -403,6 +407,7 @@ mod tests {
                     SwitchOutcome::Accepted(ServerSwitchAccepted {
                         declaration_id,
                         slot,
+                        host_tick: 0,
                     }),
                 ),
                 expected

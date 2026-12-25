@@ -13,6 +13,9 @@ use postretro_net::wire::WireMeshAnimationState;
 
 use super::*;
 
+#[path = "enemy_rate_scale_tests.rs"]
+mod rate_scale;
+
 const ENEMY: u32 = 30;
 
 fn animated_mesh() -> MeshComponent {
@@ -43,13 +46,16 @@ fn enemy(x: f32, state: Option<&str>) -> EntitySnapshot {
     if let Some(state) = state {
         snapshot
             .components
-            .push(ComponentPayload::MeshAnimationState(
-                WireMeshAnimationState {
-                    current_state: state.to_string(),
-                },
-            ));
+            .push(ComponentPayload::MeshAnimationState(wire_state(state, 1.0)));
     }
     snapshot
+}
+
+fn wire_state(state: &str, rate_scale: f32) -> WireMeshAnimationState {
+    WireMeshAnimationState {
+        current_state: state.to_string(),
+        rate_scale,
+    }
 }
 
 struct Observer {
@@ -258,7 +264,7 @@ fn gated_enemy_first_state_waits_for_emergence_and_window_enemy_applies_at_once(
     assert!(
         !observer
             .client
-            .defer_initial_enemy_state(NetworkId(ENEMY), "windup"),
+            .defer_initial_enemy_state(NetworkId(ENEMY), &wire_state("windup", 1.0)),
         "inside the window: applies on the mapping frame"
     );
     // A second enemy mapped after the window closes.
@@ -278,7 +284,7 @@ fn gated_enemy_first_state_waits_for_emergence_and_window_enemy_applies_at_once(
     assert!(
         observer
             .client
-            .defer_initial_enemy_state(NetworkId(LATE), "windup")
+            .defer_initial_enemy_state(NetworkId(LATE), &wire_state("windup", 1.0))
     );
     let state = |observer: &Observer| {
         observer

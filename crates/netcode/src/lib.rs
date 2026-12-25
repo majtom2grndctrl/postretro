@@ -34,6 +34,8 @@ extern crate self as netcode;
 use std::collections::VecDeque;
 
 mod client;
+mod client_accepts;
+pub use client_accepts::{ActivationAccept, ClientAccepts};
 mod client_attack_mode;
 pub use client_attack_mode::ClientAttackModeSelections;
 mod client_clock;
@@ -72,6 +74,10 @@ pub use host_loadout::{answer_final_character_requests, send_character_loadouts}
 mod host_switch;
 mod host_switch_timing;
 pub use host_switch_timing::{host_resolve_remote_commands_with_switches, host_settle_switches};
+mod host_ticks;
+pub use host_ticks::{
+    stamp_of_completed_ticks, stamp_of_host_presented_tick, stamp_of_running_tick,
+};
 // Fix B: host-side delay-buffered presentation of connected-client pawns. New logic
 // lives here; `main.rs`/`interpolation.rs`/`endpoint.rs` carry only thin wiring.
 mod host_presentation;
@@ -140,6 +146,8 @@ pub use splash_march::{MarchRelease, host_step_splash_marches};
 pub use tuning_resend::{SentTuning, host_resend_changed_tuning, host_send_tuning_if_changed};
 #[cfg(test)]
 mod teleport_tests;
+mod weapon_action_records;
+pub use weapon_action_records::host_record_weapon_actions;
 pub mod weapon_cues;
 // Third-person weapon mounts: the one writer, its host and single-player
 // synchronizers, and the connected client's own-pawn apply.
@@ -280,7 +288,7 @@ mod snapshot_regression_harness_test;
 
 pub use client::{
     AssistPairEntry, AssistProgressSample, ClientPresentationInputs, ClientReplication,
-    GhostLinkUpdate, MoverCorrection, RemoteAssistFacts,
+    GhostLinkUpdate, MoverCorrection, ObservedWeaponAction, RemoteAssistFacts,
 };
 pub use client_spawn_pose_hint::ClientSpawnPoseHint;
 #[cfg(test)]
@@ -7712,6 +7720,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components: vec![ComponentPayload::Transform(sample_wire_transform())],
         });
         let classless = snapshot_with_record(EntityRecord::FullBaseline {
@@ -7727,6 +7736,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components: vec![ComponentPayload::Transform(sample_wire_transform())],
         });
 
@@ -7926,6 +7936,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components: vec![ComponentPayload::Transform(WireTransform {
                 position: [x, 0.0, 0.0],
                 rotation: [0.0, 0.0, 0.0, 1.0],
@@ -8019,6 +8030,7 @@ mod tests {
                     presentation_binding: None,
                     rays_pass: false,
                     takes_up_space: None,
+                    weapon_action: None,
                     components: vec![ComponentPayload::Transform(WireTransform {
                         position: [4.0, 0.0, 0.0],
                         rotation: [0.0, 0.0, 0.0, 1.0],
@@ -8143,6 +8155,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components: vec![
                 ComponentPayload::Transform(WireTransform {
                     position: [transform_x, 0.0, 0.0],
@@ -8741,6 +8754,7 @@ mod tests {
                             presentation_binding: None,
                             rays_pass: false,
                             takes_up_space: None,
+                            weapon_action: None,
                             components: vec![
                                 ComponentPayload::Transform(WireTransform {
                                     position: [3.0, 0.0, 0.0],
@@ -8785,6 +8799,7 @@ mod tests {
                             presentation_binding: None,
                             rays_pass: false,
                             takes_up_space: None,
+                            weapon_action: None,
                             components: vec![ComponentPayload::Transform(WireTransform {
                                 position: [9.0, 0.0, 0.0],
                                 rotation: [0.0, 0.0, 0.0, 1.0],

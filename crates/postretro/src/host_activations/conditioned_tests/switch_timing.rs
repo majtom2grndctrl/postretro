@@ -945,3 +945,6 @@ mod presentation;
 
 #[path = "switch_timing_reload_dip.rs"]
 mod reload_dip;
+
+#[path = "switch_timing_weapon_actions.rs"]
+mod weapon_actions;

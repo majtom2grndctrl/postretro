@@ -90,6 +90,7 @@ fn record(
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components,
         }
     } else {
@@ -107,6 +108,7 @@ fn record(
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components,
         }
     }

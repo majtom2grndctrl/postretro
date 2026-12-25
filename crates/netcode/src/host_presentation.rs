@@ -320,10 +320,12 @@ pub(crate) fn presentation_target_tick(current_tick: u32, alpha: f32, delay_tick
 }
 
 /// The host time a connected-client pawn presents at on the host seat this frame,
-/// in snapshot-stamp units: the post-increment tick a snapshot of an end-of-tick
-/// state carries. [`present_client_pawns`] samples at [`presentation_target_tick`],
-/// but [`record_client_pawn_poses`] labels each end-of-tick pose with the tick's
-/// pre-increment number, so the same instant is one tick later in stamp units.
+/// as the post-increment tick of the end-of-tick state it shows, one below the
+/// stamp a snapshot of that state carries
+/// ([`crate::stamp_of_host_presented_tick`]). [`present_client_pawns`] samples at
+/// [`presentation_target_tick`], but [`record_client_pawn_poses`] labels each
+/// end-of-tick pose with the tick's pre-increment number, so the same instant is
+/// one tick later here.
 /// Presentation state stamped by host time (ghost-link history) reads at this value
 /// so it presents with the pose it describes (`networking.md` §Host-side remote-pawn
 /// presentation).
@@ -333,10 +335,10 @@ pub fn presented_client_pawn_host_tick(current_tick: u32, alpha: f32) -> f64 {
 }
 
 /// The host time whose state `pawn`'s presented pose shows on the host seat this
-/// frame, in snapshot-stamp units: [`presented_client_pawn_host_tick`], except
-/// that a blend shows its leading sample and a pose held on the near side of a
-/// teleport cut shows no state of the cut's own tick. Link state read at this
-/// value presents an arm sent with a seamless swap on the cut frame.
+/// frame: [`presented_client_pawn_host_tick`], except that a blend shows its
+/// leading sample and a pose held on the near side of a teleport cut shows no
+/// state of the cut's own tick. Link state read at this value presents an arm
+/// sent with a seamless swap on the cut frame.
 /// `None` for a pawn with no recorded sample.
 #[must_use]
 pub fn presented_client_pawn_state_tick(

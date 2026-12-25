@@ -10351,8 +10351,10 @@ fn reference_enemy_startles_only_for_recent_side_or_rear_damage() {
 fn statecharts_keep_the_wire_animation_mirror_as_one_current_state_string() {
     let payload = ComponentPayload::MeshAnimationState(WireMeshAnimationState {
         current_state: "engage/offense/commit".to_string(),
+        rate_scale: 1.0,
     });
-    let ComponentPayload::MeshAnimationState(WireMeshAnimationState { current_state }) = payload
+    let ComponentPayload::MeshAnimationState(WireMeshAnimationState { current_state, .. }) =
+        payload
     else {
         panic!("the mesh animation payload keeps its established wire variant");
     };

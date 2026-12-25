@@ -39,6 +39,7 @@
 - **Audio / spatial sound / positional sound events / descriptor sound fields / reverb zones** → `audio.md` · emitter token: `scripting.md` §12
 - **Entity model / game objects / sprites** → `entity_model.md`
 - **Particles / particle pool / what belongs in the registry versus outside it / emitter parameters at spawn** → `entity_model.md` §1, §8 · billboard draw: `rendering_pipeline.md` §7.4
+- **Particle effects a mod names / what a hit throws / declared surfaces / effect sprites** → `entity_model.md` §8 · `resource_management.md` §1.3, §3 · declarations: `scripting.md` §2, §10.1 · co-op: `networking.md` §Presentation events vs. replicated state
 - **Enemy AI / behavior state graph / transition guards / brain component** → `entity_model.md` §7c · `scripting.md` §11
 - **Hierarchical enemy behavior / statecharts / nested activities / layers / committed attack phases** → `entity_model.md` §7c · `scripting.md` §11
 - **Enemy combat pacing / attack budget / attack tokens / turns / refresh / `ai_attack_pool` / strafe and reposition / activity facing** → `entity_model.md` §7c (Engaged motion, Attack budget) · `scripting.md` §2 (Attack token declarations), §11 (attack turn facts), §12 (Entity addressing) · `build_pipeline.md` §Custom FGD

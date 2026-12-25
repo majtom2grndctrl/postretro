@@ -7,12 +7,27 @@ use postretro_level_format::lightmap_pool::{PerPool, PoolKind, mask_item};
 use postretro_level_loader::{LightmapBlockClass, LightmapTarget};
 
 use super::super::{BlockAddresses, MaskAddresses};
+pub(super) use super::unheld_growth_reached::Reached;
 use super::*;
 
 pub(super) const EDGE: u32 = 64;
 pub(super) const ALIGN: u32 = 4;
 pub(super) const A: [bool; 2] = [true, false];
 pub(super) const NONE: [bool; 2] = [false, false];
+pub(super) const FULL: (u32, u32) = (EDGE, EDGE);
+
+pub(super) fn request<'a>(
+    set: &'a [LightmapTarget],
+    remove: &'a [u32],
+    ready: &'a [u32],
+) -> DrainRequest<'a> {
+    DrainRequest {
+        target_set: set,
+        target_remove: remove,
+        ready,
+        ..DrainRequest::default()
+    }
+}
 
 pub(super) fn mandatory(block: u32) -> LightmapTarget {
     LightmapTarget {
@@ -99,91 +114,13 @@ enum Job {
     },
 }
 
-/// What a run reached, so a test can show its cases reach the orders it is
-/// about.
-#[derive(Debug, Clone, Copy, Default)]
-pub(super) struct Reached {
-    pub swaps: u32,
-    /// Second writes landed, and those that landed after their swap.
-    pub second_writes: u32,
-    pub second_writes_past_swap: u32,
-    /// Slices asked for while an earlier drain's uploads were out.
-    pub slices_behind_uploads: u32,
-    /// Uploads into a rect another item held in the growing generation.
-    pub retenanted: u32,
-    pub repack_copies: u32,
-    /// Drains a sized growth waited, not permitted.
-    pub refused_drains: u32,
-    pub shrink_swaps: u32,
-    pub shrink_copies: u32,
-    /// Second writes into a shrink's generation, and those past its swap.
-    pub shrink_second_writes: u32,
-    pub shrink_second_writes_past_swap: u32,
-    /// Queued blocks a shrink's slice passed over: evicted before their turn,
-    /// or back by a pair of their own.
-    pub passed_over: u32,
-    /// Those whose live rect, or whose rect in the shrink's generation, holds
-    /// another item by then.
-    pub reused_sources: u32,
-    pub reused_destinations: u32,
-    /// Blocks that joined a shrink's queue before its generation arrived.
-    pub queued_installs: u32,
-    /// Those back at another live rect than the layout's.
-    pub moved_while_queued: u32,
-    pub misfits: u32,
-    /// Growths begun in a pool below its full bound: a regrow, or a pair's.
-    pub regrows: u32,
-    pub growths_while_shrunk: u32,
-    pub repacks_while_shrunk: u32,
-    /// Shrinks dropped: by a reset, or their generation given up.
-    pub dropped_shrinks: u32,
-    pub aborts_while_shrinking: u32,
-    pub withdrawn_layouts: u32,
-}
-
-impl Reached {
-    pub(super) fn add(&mut self, other: &Self) {
-        let mut into = self.fields();
-        for (into, from) in into.iter_mut().zip(other.clone().fields()) {
-            **into += *from;
-        }
-    }
-
-    fn fields(&mut self) -> [&mut u32; 23] {
-        [
-            &mut self.swaps,
-            &mut self.second_writes,
-            &mut self.second_writes_past_swap,
-            &mut self.slices_behind_uploads,
-            &mut self.retenanted,
-            &mut self.repack_copies,
-            &mut self.refused_drains,
-            &mut self.shrink_swaps,
-            &mut self.shrink_copies,
-            &mut self.shrink_second_writes,
-            &mut self.shrink_second_writes_past_swap,
-            &mut self.passed_over,
-            &mut self.reused_sources,
-            &mut self.reused_destinations,
-            &mut self.queued_installs,
-            &mut self.moved_while_queued,
-            &mut self.misfits,
-            &mut self.regrows,
-            &mut self.growths_while_shrunk,
-            &mut self.repacks_while_shrunk,
-            &mut self.dropped_shrinks,
-            &mut self.aborts_while_shrinking,
-            &mut self.withdrawn_layouts,
-        ]
-    }
-}
-
 type RigState = (
     parked_checks::ModelSnapshot,
     parked_checks::ShrinkSnapshot,
     [PerPool<Option<PoolGrowth>>; 2],
     PerPool<Option<PoolResize>>,
     PerPool<(u32, bool, Option<resize::Misfit>)>,
+    Option<usize>,
 );
 
 /// Whether an item other than the one `seat` was made for sits on part of it.
@@ -317,7 +254,8 @@ impl Rig {
 
     /// What an abort restores: every placement, held seat and layer count,
     /// both generations of a shrinking pool, and each pool's growth, sized and
-    /// begun, resize asked for, layer limit and refused layout.
+    /// begun, resize asked for, layer limit and refused layout, and the blocks
+    /// evicted for an offered one.
     fn state(model: &LightmapPoolModel) -> RigState {
         let growing = PerPool::from_fn(|kind| model.growing(kind));
         (
@@ -333,17 +271,23 @@ impl Rig {
                     model.resize.misfit[kind],
                 )
             }),
+            model
+                .plan_state
+                .offered_layout()
+                .map(|layout| layout.evicted),
         )
     }
 
     /// Abort the planned drain: the model is as the plan found it.
     pub(super) fn abort(&mut self) {
         self.model.abort_drain();
-        let (now, shrink, growths, asked, limits) = Self::state(&self.model);
+        let (now, shrink, growths, asked, limits, evicted) = Self::state(&self.model);
         assert_eq!(now.placement_difference(&self.before.0), None);
         assert_eq!(shrink, self.before.1);
         assert_eq!((growths, asked), (self.before.2, self.before.3));
         assert_eq!(limits, self.before.4);
+        // A reset lets the layout go for good, its abort included.
+        assert!(evicted.is_none() || evicted == self.before.5);
         self.reached.aborts_while_shrinking += u32::from(shrink.is_open());
     }
 
@@ -357,6 +301,8 @@ impl Rig {
             .iter()
             .flatten()
             .any(|job| matches!(job, Job::Plan { plan, .. } if !plan.uploads.is_empty()));
+        let layout = self.model.plan_state.offered_layout();
+        self.reached.eviction_drains += u32::from(layout.is_some_and(|layout| layout.evicted > 0));
         let mut slices = Vec::new();
         let shrink = self.model.shrink_snapshot();
         self.queued.truncate(shrink.queue().len());
@@ -709,10 +655,10 @@ impl Rig {
         }
         for kind in PoolKind::ALL {
             let live = &self.model.pools[kind];
-            let held = !self.model.grows_unheld();
-            let limit = match held && !self.model.regrows(kind) {
-                true => live.layers,
-                false => self.model.live_layers(kind),
+            let to_swap = self.model.sizes_growth_apart() || self.model.regrows(kind);
+            let limit = match to_swap {
+                true => self.model.live_layers(kind),
+                false => live.layers,
             };
             self.check_pool_rects(kind, live, limit);
             let Some(next) = self.model.resize.next_of(kind) else {
@@ -756,4 +702,58 @@ impl Rig {
             }
         }
     }
+}
+
+/// Land every job out, planning nothing.
+pub(super) fn land_all(rig: &mut Rig) {
+    while rig.jobs_out() {
+        rig.land(1);
+    }
+}
+
+/// `layers` whole-layer blocks fill the lightmap pool, the last as band when
+/// `band_last`; the rest of `blocks` wait to be targeted, with no planes. A
+/// slice copies one layer.
+pub(super) fn full_pool_held(blocks: usize, layers: u32, band_last: bool, hold: GrowthHold) -> Rig {
+    let mut rig = Rig::new(&vec![(FULL, NONE); blocks], PerPool::both(layers), hold);
+    rig.model.set_growth_layers_per_drain(1);
+    let set: Vec<LightmapTarget> = (0..layers)
+        .map(|block| match band_last && block == layers - 1 {
+            true => band(block, 9),
+            false => mandatory(block),
+        })
+        .collect();
+    let ready: Vec<u32> = (0..layers).collect();
+    assert_eq!(rig.drain(request(&set, &[], &ready), 0).installed, ready);
+    rig.land(1);
+    rig
+}
+
+/// Block 2 fits the mask pool only once a downward pass repacks it, and the
+/// lightmap pool, which block 3 fills with the rest, not at all.
+pub(super) fn one_pool_repacks_and_the_other_grows(hold: GrowthHold) -> Rig {
+    let blocks = [
+        ((64, 24), A),
+        ((64, 16), A),
+        ((64, 40), A),
+        ((64, 24), NONE),
+        ((4, 4), A),
+    ];
+    let mut rig = Rig::new(&blocks, PerPool::both(1), hold);
+    rig.model.set_repack_copies_per_drain(1);
+    let set = [mandatory(0), mandatory(1), mandatory(3)];
+    rig.drain(request(&set, &[], &[0, 1, 3]), 0);
+    rig
+}
+
+/// Ask for the growth `ready` needs and land its size: the hold's drains, and
+/// no more. Returns the landing drain's plan.
+pub(super) fn size_growth(rig: &mut Rig, set: &[LightmapTarget], ready: &[u32]) -> DrainPlan {
+    rig.drain(request(set, &[], ready), 1);
+    assert!(
+        rig.model.level_held(),
+        "the worker holds the pools it reads"
+    );
+    assert!(rig.run_chain(), "the drain asked for a plan");
+    rig.drain(DrainRequest::default(), 1).clone()
 }

@@ -63,6 +63,10 @@ pub(crate) fn assemble_live_diagnostics(
     live.hold_deferrals = counters.hold_deferrals;
     live.longest_hold_frames = counters.longest_hold_frames;
     live.holds_past_ceiling = counters.holds_past_ceiling;
+    live.resize_holds_past_ceiling = counters.resize_holds_past_ceiling;
+    live.growth_waits = counters.growth_waits;
+    live.longest_growth_wait_frames = counters.longest_growth_wait_frames;
+    live.growth_waits_past_ceiling = counters.growth_waits_past_ceiling;
     live.failed_reads = counters.failed_reads;
     live.failed_installs = counters.failed_installs;
     live.cancelled_reads = counters.cancelled_reads;
@@ -267,7 +271,9 @@ fn format_line(
         "[Lightmap streaming] last {elapsed_seconds:.1} s: {requested} pairs requested \
          ({reads} reads, id 22 {read_22}, id 42 {read_42}), {installs} installs, \
          {evictions} evictions, {refusals} refusals, {deferrals} deferrals, {holds} holds \
-         ({hold_deferrals} pairs waited, {holds_past_ceiling} past ceiling), \
+         ({hold_deferrals} pairs waited, {holds_past_ceiling} past ceiling, \
+         {resize_holds_past_ceiling} resizes past it), {growth_waits} growths made to wait \
+         ({growth_waits_past_ceiling} past ceiling), \
          {failed_installs} failed installs, {failed_reads} failed reads, {repacks} repacks \
          ({mask_repacks} mask), {compactions} compactions ({mask_compactions} mask), \
          {rollbacks} compaction rollbacks ({mask_rollbacks} mask), {growths} growths \
@@ -293,6 +299,9 @@ fn format_line(
         holds = delta(|d| d.holds),
         hold_deferrals = delta(|d| d.hold_deferrals),
         holds_past_ceiling = delta(|d| d.holds_past_ceiling),
+        resize_holds_past_ceiling = delta(|d| d.resize_holds_past_ceiling),
+        growth_waits = delta(|d| d.growth_waits),
+        growth_waits_past_ceiling = delta(|d| d.growth_waits_past_ceiling),
         failed_installs = delta(|d| d.failed_installs),
         failed_reads = delta(|d| d.failed_reads),
         repacks = delta(|d| d.repacks.lightmap),

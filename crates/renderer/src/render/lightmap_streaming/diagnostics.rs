@@ -117,8 +117,14 @@ pub struct LightmapStreamingLiveDiagnostics {
     /// ended it.
     pub longest_hold_frames: u32,
     /// Ended holds past the engine controller's hold ceiling: reported, not
-    /// enforced.
+    /// enforced. Those of a planned pool resize count apart.
     pub holds_past_ceiling: u64,
+    pub resize_holds_past_ceiling: u64,
+    /// Waits of a sized pool growth for permission to begin, the level not
+    /// held; the longest, in frames; and those past the same ceiling.
+    pub growth_waits: u64,
+    pub longest_growth_wait_frames: u32,
+    pub growth_waits_past_ceiling: u64,
     pub failed_reads: u64,
     pub failed_installs: u64,
     pub cancelled_reads: u64,

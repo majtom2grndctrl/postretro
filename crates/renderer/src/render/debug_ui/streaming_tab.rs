@@ -369,10 +369,21 @@ fn lightmap_sections(d: &LightmapStreamingLiveDiagnostics) -> [StreamingSection;
                     ),
                 ),
                 (
-                    "Level holds (pairs waited, longest frames, past ceiling)",
+                    "Level holds (pairs waited, longest frames, past ceiling, resizes past it)",
                     format!(
-                        "{} ({}, {}, {})",
-                        d.holds, d.hold_deferrals, d.longest_hold_frames, d.holds_past_ceiling,
+                        "{} ({}, {}, {}, {})",
+                        d.holds,
+                        d.hold_deferrals,
+                        d.longest_hold_frames,
+                        d.holds_past_ceiling,
+                        d.resize_holds_past_ceiling,
+                    ),
+                ),
+                (
+                    "Growths made to wait (longest frames, past ceiling)",
+                    format!(
+                        "{} ({}, {})",
+                        d.growth_waits, d.longest_growth_wait_frames, d.growth_waits_past_ceiling,
                     ),
                 ),
             ],

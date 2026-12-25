@@ -340,6 +340,9 @@ counters!(LightmapCounters, LightmapStreamingLiveDiagnostics, {
     holds: |d: &LightmapStreamingLiveDiagnostics| d.holds,
     hold_deferrals: |d: &LightmapStreamingLiveDiagnostics| d.hold_deferrals,
     holds_past_ceiling: |d: &LightmapStreamingLiveDiagnostics| d.holds_past_ceiling,
+    resize_holds_past_ceiling: |d: &LightmapStreamingLiveDiagnostics| d.resize_holds_past_ceiling,
+    growth_waits: |d: &LightmapStreamingLiveDiagnostics| d.growth_waits,
+    growth_waits_past_ceiling: |d: &LightmapStreamingLiveDiagnostics| d.growth_waits_past_ceiling,
     failed_installs: |d: &LightmapStreamingLiveDiagnostics| d.failed_installs,
     failed_reads: |d: &LightmapStreamingLiveDiagnostics| d.failed_reads,
     cancelled_reads: |d: &LightmapStreamingLiveDiagnostics| d.cancelled_reads,
@@ -396,8 +399,11 @@ pub(crate) struct LightmapGauges {
     pub(crate) install_last_ms: f64,
     pub(crate) install_max_ms: f64,
     /// The longest ended level hold so far, in frames from its request drain
-    /// to the drain that ended it: a repack's last slice or a growth's swap.
+    /// to the drain that ended it: a repack's last slice, or a growth's or a
+    /// planned resize's swap.
     pub(crate) longest_hold_frames: u32,
+    /// The longest a sized growth waited to begin, the level not held.
+    pub(crate) longest_growth_wait_frames: u32,
 }
 
 impl LightmapGauges {
@@ -418,6 +424,7 @@ impl LightmapGauges {
             install_last_ms: now.last_drain_install_micros as f64 / 1000.0,
             install_max_ms: now.max_drain_install_micros as f64 / 1000.0,
             longest_hold_frames: now.longest_hold_frames,
+            longest_growth_wait_frames: now.longest_growth_wait_frames,
         }
     }
 }

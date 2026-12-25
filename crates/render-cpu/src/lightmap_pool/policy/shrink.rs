@@ -1,12 +1,14 @@
-// A pool's shrink: its layout lands, its blocks copy into a smaller generation beside the drains' installs, and the swap makes that one live.
+// A pool's shrink: its layout lands, its blocks copy into a smaller generation, and the swap makes that one live.
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool; Seam windows)
 //
 // The planning worker packs the pool's residents from scratch into the layers
-// asked for (`shrink_layout`), and the level is held only for that. If the
-// mandatory and visible ones do not fit, nothing changes. Otherwise the drain
-// that lands the layout evicts the band blocks it left out and asks for the
-// generation, and from then on both generations hold the same items
-// (`next_generation`).
+// asked for (`shrink_layout`). If the mandatory and visible ones do not fit,
+// nothing changes, and the hold ends there. Otherwise the band blocks it left
+// out leave first, a fixed number a drain, the layout still offered and the
+// level held for it. The drain that evicts the last of them lands the layout
+// and asks for the generation, and from then on both generations hold the same
+// items (`next_generation`). The level stays held to the swap, unless its
+// `GrowthHold` copies beside the drains' installs.
 //
 // Every block changes address, so the block table has a second generation too.
 // It starts with no entry resident and fills as blocks are copied or installed
@@ -24,6 +26,13 @@ use super::resize::{Misfit, PoolResize};
 use super::shrink_layout::NextGeneration;
 use super::worker_plan::{PlanWork, PlannedChain};
 use super::{JournalOp, LightmapPoolModel};
+
+/// Blocks a drain evicts for a shrink's layout. A block costs about 0.6 µs of
+/// frame-thread time, 1.04 µs at the worst measured, so a drain spends 77 µs
+/// here, 133 µs at worst: under a quarter of the lightmap drain's time budget,
+/// which a held drain has no pairs to spend on. The most a layout was measured
+/// to leave out, 485 blocks, takes four drains of the hold's 24.
+pub const SHRINK_EVICTIONS_PER_DRAIN: usize = 128;
 
 /// A smaller pool generation: `to_layers + 1` array layers (the last is the
 /// spare), every layer zeroed, and with it a second block table, no entry
@@ -86,16 +95,54 @@ impl LightmapPoolModel {
         true
     }
 
-    /// Land the offered layout. It begins if it fits and its ask, permitted,
-    /// still stands.
+    /// The blocks a drain evicts for a layout, for a test of small pools.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_shrink_evictions_per_drain(&mut self, blocks: usize) {
+        assert!(blocks > 0, "a drain evicts at least one block");
+        self.resize.evictions_per_drain = Some(blocks);
+    }
+
+    /// Whether `kind`'s ask for a layout in `layers` is permitted and stands.
+    fn shrink_stands(&self, kind: PoolKind, layers: u32) -> bool {
+        !self.resize.refused && self.resize.asked[kind] == Some(PoolResize::Shrink(layers))
+    }
+
+    /// Evict the next of the band blocks the offered layout leaves out, out of
+    /// the live generation before there is a next one, which never holds them.
+    /// Farthest lead first: an ask taken back part-way loses the least useful.
+    /// Returns whether any are left for a later drain; none are for a layout
+    /// that no longer stands or does not fit.
+    fn evict_left_out(&mut self) -> bool {
+        let limit = self
+            .resize
+            .evictions_per_drain
+            .unwrap_or(SHRINK_EVICTIONS_PER_DRAIN);
+        let layout = self.plan_state.offered_layout_mut();
+        let (kind, layers, previous) = (layout.kind, layout.to_layers, layout.evicted);
+        let left = layout.left_out.len() - previous;
+        if left == 0 || !self.shrink_stands(kind, layers) {
+            return false;
+        }
+        for at in (left.saturating_sub(limit)..left).rev() {
+            let block = self.plan_state.offered_layout_mut().left_out[at];
+            self.release(block, EvictionReason::Pressure);
+        }
+        self.plan_state.offered_layout_mut().evicted = previous + left.min(limit);
+        self.journal.push(JournalOp::EvictLeftOut { previous });
+        left > limit
+    }
+
+    /// Land the offered layout, once the blocks it leaves out are gone. It
+    /// begins if it fits and its ask, permitted, still stands.
     pub(super) fn land_shrink(&mut self) {
+        if self.evict_left_out() {
+            return;
+        }
         let mut chain = self.plan_state.take_offered();
         let layout = chain.shrink.as_mut().expect("the offered plan is a shrink");
         let kind = layout.kind;
         let misfit = self.resize.misfit[kind];
-        let stands = !self.resize.refused
-            && self.resize.asked[kind] == Some(PoolResize::Shrink(layout.to_layers));
-        if stands {
+        if self.shrink_stands(kind, layout.to_layers) {
             let from_layers = self.pools[kind].layers;
             let shrink = PoolShrink {
                 from_layers,
@@ -103,11 +150,7 @@ impl LightmapPoolModel {
             };
             match layout.next.take() {
                 Some(next) => {
-                    // Out of the live generation first: the next one never
-                    // held them.
-                    for &block in &layout.left_out {
-                        self.release(block, EvictionReason::Pressure);
-                    }
+                    // Before the next generation is open: it never held them.
                     for &item in &layout.room_lost {
                         self.return_item_room(kind, item);
                     }

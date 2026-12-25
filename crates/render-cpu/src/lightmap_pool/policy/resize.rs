@@ -6,7 +6,8 @@
 // the caller withdraws it. It begins in an unheld drain that leaves nothing
 // else open in either pool: no size change, repack, plan or generation still
 // retiring, and no growth a waiting pair needs, which goes first. Until then
-// it costs nothing and holds nothing.
+// it costs nothing and holds nothing. Once it begins it holds the level to its
+// swap, unless the level's `GrowthHold` copies beside installs.
 //
 // A regrow copies as a growth does, with no pair waiting on it. A shrink is
 // planned first (`shrink_layout`), then copies block by block (`shrink`).
@@ -54,6 +55,10 @@ pub(super) struct ResizeState {
     pub(super) misfit: PerPool<Option<Misfit>>,
     /// The shrink begun and not yet swapped. One a level.
     pub(super) shrink: Option<Box<Shrink>>,
+    /// Blocks a drain evicts for a layout:
+    /// [`SHRINK_EVICTIONS_PER_DRAIN`](super::shrink::SHRINK_EVICTIONS_PER_DRAIN)
+    /// outside tests.
+    pub(super) evictions_per_drain: Option<usize>,
     /// What the drain's landing, drop or swap let go of, for its undo.
     pub(super) kept: Option<Kept>,
     /// The last plan's writes that are on the live table are those to the
@@ -91,7 +96,7 @@ impl LightmapPoolModel {
     /// before. One already begun finishes first. Only a model that spreads
     /// its growth resizes.
     pub fn ask_resize(&mut self, kind: PoolKind, resize: PoolResize) {
-        assert!(self.growth_spreads(), "a resize copies beside the drains");
+        assert!(self.growth_spreads(), "a resize spreads across drains");
         let (PoolResize::Shrink(layers) | PoolResize::Regrow(layers)) = resize;
         assert!(layers > 0, "a pool keeps a layer");
         self.resize.asked[kind] = Some(resize);
@@ -162,6 +167,16 @@ impl LightmapPoolModel {
                 return;
             }
         }
+    }
+
+    /// Whether what holds the level is a planned resize, from the drain that
+    /// asks for a shrink's layout or a regrow's generation to its swap. A
+    /// resize begins only with nothing else open, so a hold is never part one
+    /// and part a growth's or a repack's.
+    pub fn held_for_resize(&self) -> bool {
+        let begun =
+            self.resize.shrink.is_some() || PoolKind::ALL.iter().any(|&kind| self.regrows(kind));
+        self.level_held() && (begun || (self.plan_out() && self.plan_state.lays_out))
     }
 
     /// `kind`'s ask is done with.

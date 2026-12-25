@@ -190,7 +190,7 @@ impl LightmapPoolModel {
             return;
         }
         self.place_with_growth(pairs);
-        if self.grows_unheld() {
+        if self.sizes_growth_apart() {
             self.shelve_growths(pairs);
         }
         for kind in PoolKind::ALL {

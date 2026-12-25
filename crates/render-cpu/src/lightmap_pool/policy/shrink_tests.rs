@@ -7,19 +7,13 @@ use postretro_level_loader::LightmapTarget;
 use super::unheld_growth_fixtures::*;
 use super::*;
 
-const FULL: (u32, u32) = (EDGE, EDGE);
 const HALF: (u32, u32) = (EDGE, EDGE / 2);
 const AB: [bool; 2] = [true, true];
-const HOLDS: [GrowthHold; 2] = [GrowthHold::WhilePlanning, GrowthHold::ThroughSwap];
-
-fn request<'a>(set: &'a [LightmapTarget], remove: &'a [u32], ready: &'a [u32]) -> DrainRequest<'a> {
-    DrainRequest {
-        target_set: set,
-        target_remove: remove,
-        ready,
-        ..DrainRequest::default()
-    }
-}
+pub(super) const HOLDS: [GrowthHold; 3] = [
+    GrowthHold::WhilePlanning,
+    GrowthHold::ThroughSwap,
+    GrowthHold::OnceBegun,
+];
 
 /// `blocks` in pools of `layers`, those of `set` resident and landed.
 fn rig(
@@ -38,7 +32,7 @@ fn rig(
 
 /// Ask for `kind`'s shrink and land its layout: two drains, held between.
 /// Returns the landing drain's plan.
-fn lay_out(rig: &mut Rig, kind: PoolKind, layers: u32) -> DrainPlan {
+pub(super) fn lay_out(rig: &mut Rig, kind: PoolKind, layers: u32) -> DrainPlan {
     rig.model.ask_resize(kind, PoolResize::Shrink(layers));
     rig.drain(DrainRequest::default(), 1);
     assert!(rig.model.level_held(), "the worker reads the pools");
@@ -55,7 +49,7 @@ fn begin(rig: &mut Rig, kind: PoolKind, layers: u32) {
 }
 
 /// Empty drains, each landing one drain's jobs, until nothing is open.
-fn finish(rig: &mut Rig) {
+pub(super) fn finish(rig: &mut Rig) {
     for _ in 0..64 {
         for kind in PoolKind::ALL {
             if rig.model.growing(kind).is_some() && rig.model.growth_layers_asked(kind) == 0 {
@@ -78,7 +72,7 @@ fn slice(plan: &DrainPlan, kind: PoolKind) -> &ShrinkSlice {
 }
 
 /// Four half-layer blocks, each alone in a layer of four.
-fn sparse(hold: GrowthHold) -> Rig {
+pub(super) fn sparse(hold: GrowthHold) -> Rig {
     // Blocks 4..8 fill the other halves, then leave.
     let mut blocks = vec![(HALF, NONE); 8];
     blocks.extend([(FULL, NONE); 4]);

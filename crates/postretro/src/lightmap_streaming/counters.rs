@@ -45,8 +45,18 @@ pub(crate) struct LightmapResidencyCounters {
     /// that ended it, both counted: one batch a frame.
     pub(crate) longest_hold_frames: u32,
     /// Ended holds longer than [`HOLD_CEILING_FRAMES`]: reported, not
-    /// enforced.
+    /// enforced. A planned resize's are the second count, and none is warned
+    /// of: no demand waits for one.
     pub(crate) holds_past_ceiling: u64,
+    pub(crate) resize_holds_past_ceiling: u64,
+    /// Unheld waits of a sized pool growth for its caller's permission. No
+    /// hold counts them.
+    pub(crate) growth_waits: u64,
+    /// Longest such wait, one still open included: drains, one a frame.
+    pub(crate) longest_growth_wait_frames: u32,
+    /// Such waits that passed [`HOLD_CEILING_FRAMES`], each logged once as it
+    /// passed: reported, not enforced.
+    pub(crate) growth_waits_past_ceiling: u64,
     pub(crate) evictions: u64,
     pub(crate) cancelled_reads: u64,
     pub(crate) failed_reads: u64,

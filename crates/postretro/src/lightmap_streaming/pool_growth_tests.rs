@@ -2,7 +2,7 @@
 //! See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
 use log::Level;
-use postretro_render_cpu::lightmap_pool::{LightmapPoolModel, PerPool};
+use postretro_render_cpu::lightmap_pool::{GrowthHold, LightmapPoolModel, PerPool, PoolResize};
 use postretro_test_log_capture::LogCapture;
 use postretro_visibility::{VisibilityPath, VisibleCells};
 
@@ -153,6 +153,38 @@ fn a_spread_growth_reports_the_live_generation_and_warns_at_its_swap() {
         Level::Warn,
         "The lightmap pool grew to 4 layers at camera cell 0",
     );
+}
+
+// A planned regrow adds layers no demand outgrew, so nothing warns of a pool
+// that grew. The controller hears its hold as a resize's, and reads the new
+// layers from its swap on.
+#[test]
+fn a_planned_regrow_warns_of_no_growth() {
+    let capture = LogCapture::start();
+    let mut rig = Rig::corridor(None);
+    let mut model = pool(&rig, 4, EVERY_PLANE);
+    model.spread_growth();
+    model.hold_growth(GrowthHold::OnceBegun);
+    run(&mut rig, &mut model, 0, &[], 6);
+    model.ask_resize(PoolKind::Lightmap, PoolResize::Regrow(7));
+    let mut held_for_it = 0;
+    for _ in 0..12 {
+        let batch = rig.portal(0, &[]).expect("no outcome outstanding");
+        let outcome = model_drain(&mut model, batch);
+        assert!(!outcome.pool.lightmap.grew);
+        assert_eq!(outcome.held, outcome.held_for_resize);
+        held_for_it += u32::from(outcome.held);
+        rig.controller.apply_outcome(outcome).unwrap();
+        rig.complete_all();
+        if model.growing(PoolKind::Lightmap).is_some() {
+            model.generation_arrived(PoolKind::Lightmap);
+        }
+        model.release_retirement(PoolKind::Lightmap);
+    }
+    assert!(held_for_it > 0, "the regrow held the level");
+    assert_eq!(rig.controller.counters().holds, 1);
+    assert_eq!(rig.controller.pool_report().lightmap.layers, 7);
+    capture.assert_not_logged(Level::Warn, "pool grew");
 }
 
 // The device limit defers as it always has: a counted miss, and no growth to

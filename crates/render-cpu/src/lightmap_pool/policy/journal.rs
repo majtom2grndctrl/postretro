@@ -186,6 +186,11 @@ pub(super) enum JournalOp {
         kind: PoolKind,
         ask: super::PoolResize,
     },
+    /// The drain evicted blocks an offered layout leaves out, `previous`
+    /// evicted before it.
+    EvictLeftOut {
+        previous: usize,
+    },
     /// The drain landed a shrink's layout: it began, did not fit, or no
     /// longer stood.
     LandShrink,
@@ -448,7 +453,7 @@ impl LightmapPoolModel {
         self.pools[kind].texture_allocations += 1;
         // A growth sized apart may never begin: its pool's compaction stays
         // spent until the swap adds the room.
-        if !self.grows_unheld() {
+        if !self.sizes_growth_apart() {
             self.set_compaction_spent(kind, false);
         }
     }
@@ -617,6 +622,9 @@ impl LightmapPoolModel {
             JournalOp::BeginSized { kind, sized } => self.unbegin_sized(kind, sized),
             JournalOp::BeginRegrow { kind } => self.unbegin_regrow(kind),
             JournalOp::CloseAsk { kind, ask } => self.reopen_ask(kind, ask),
+            JournalOp::EvictLeftOut { previous } => {
+                self.plan_state.offered_layout_mut().evicted = previous;
+            }
             JournalOp::LandShrink => self.unland_shrink(),
             JournalOp::DropShrink => self.undrop_shrink(),
             JournalOp::QueueShrinkCopies { previous } => self.unqueue_shrink_copies(previous),

@@ -65,6 +65,10 @@ fn lightmap_streaming_counters_serialize_every_measured_field() {
         hold_deferrals: 42,
         longest_hold_frames: 43,
         holds_past_ceiling: 44,
+        resize_holds_past_ceiling: 47,
+        growth_waits: 48,
+        longest_growth_wait_frames: 49,
+        growth_waits_past_ceiling: 50,
         ..Default::default()
     };
     let json = serde_json::to_value(LightmapStreamingReportJson::from(
@@ -131,6 +135,10 @@ fn lightmap_streaming_counters_serialize_every_measured_field() {
         "hold_deferrals": 42,
         "longest_hold_frames": 43,
         "holds_past_ceiling": 44,
+        "resize_holds_past_ceiling": 47,
+        "growth_waits": 48,
+        "longest_growth_wait_frames": 49,
+        "growth_waits_past_ceiling": 50,
     });
     let serde_json::Value::Object(misses) = misses else {
         unreachable!("an object literal")

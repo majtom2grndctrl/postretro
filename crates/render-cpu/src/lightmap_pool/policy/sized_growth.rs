@@ -1,20 +1,24 @@
 // A growth whose size came back and whose generation is not asked for yet, and what holds the level while a pool grows.
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool; Seam windows)
 //
-// Under `GrowthHold::WhilePlanning` a growth is sized first and begun apart.
-// Sizing gives back the seats the plan took past the live layers, so the
-// pool's layer count stays the live generation's, and nothing places past it,
-// until the swap adds the grown layers. A sized growth begins in the first
-// drain its caller permits and no repack is out in. Until it does, the level
-// installs what fits, and a pair that asks again reuses the size. The size
-// covers more demand than it was asked for, by the pool margin. So it stands
-// while the mandatory and visible demand stays within that, or falls less than
-// a layer, and only a demand outside drops it, for the next ask to size anew:
-// each sizing holds the level, and a camera on the move changes demand in
-// every drain. It also drops once every item in demand has room without it.
+// Under any `GrowthHold` but `ThroughSwap` a growth is sized first and begun
+// apart. Sizing gives back the seats the plan took past the live layers, so
+// the pool's layer count stays the live generation's, and nothing places past
+// it, until the swap adds the grown layers. A sized growth begins in the first
+// drain its caller permits and no repack is out in. Until it does, nothing
+// holds the level for it, the level installs what fits, and a pair that asks
+// again reuses the size.
+//
+// The size covers more demand than it was asked for, by the pool margin. So it
+// stands while the mandatory and visible demand stays within that, or falls
+// less than a layer, and only a demand outside drops it, for the next ask to
+// size anew: each sizing holds the level, and a camera on the move changes
+// demand in every drain. It also drops once every item in demand has room
+// without it.
 //
 // A repack moves blocks inside a pool that a growth copies layer by layer, so
-// a level never runs both, in either pool. A pair that would need a repack
+// a level never runs both, in either pool. One plan can ask for both: the
+// repack's copies land first, under its hold. A pair that would need a repack
 // while a size change is open waits for its swap (`swap_wait`).
 
 use postretro_level_format::lightmap_pool::{LIGHTMAP_POOL_MARGIN, PerPool, PoolKind};
@@ -22,14 +26,25 @@ use postretro_level_format::lightmap_pool::{LIGHTMAP_POOL_MARGIN, PerPool, PoolK
 use super::plan::PoolGrowth;
 use super::{JournalOp, LightmapPoolModel};
 
-/// How long a spread growth holds the level.
+/// How long a spread growth holds the level, a planned resize (`resize`) with
+/// it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum GrowthHold {
-    /// From the drain that asks for its plan to the drain that swaps it in.
+    /// From the drain that asks for its plan to the drain that swaps it in: a
+    /// level alone, whose growth asks nobody. A planned resize holds as under
+    /// [`OnceBegun`](Self::OnceBegun).
     #[default]
     ThroughSwap,
-    /// Only while the planning worker sizes it. Installs and evictions go on
-    /// beside its copy, and reach both generations.
+    /// While the planning worker sizes it, then from the drain that begins it
+    /// to the drain that swaps it in: a level beside another, whose caller may
+    /// make a sized growth wait. Nothing holds the level for one that waits. A
+    /// planned resize holds from the drain that asks for its layout or its
+    /// generation.
+    OnceBegun,
+    /// Only while the planning worker sizes it, or lays a shrink out. Installs
+    /// and evictions go on beside its copy, and reach both generations. No
+    /// caller in play chooses it: it is the remedy should a pause held to the
+    /// swap outlast the residency lead.
     WhilePlanning,
 }
 
@@ -45,21 +60,36 @@ pub(super) struct SizedGrowth {
 }
 
 impl LightmapPoolModel {
-    /// Hold the level through a spread resize as `hold` says from now on.
-    /// Not while one is open.
+    /// Hold the level through a spread resize as `hold` says from now on. A
+    /// size change open, or a plan out that may open one, finishes as it
+    /// began: `hold` is in force from the first drain that finds neither. A
+    /// growth sized and refused is open until it begins or is not needed, so
+    /// a caller that goes back to [`GrowthHold::ThroughSwap`] permits it.
     pub fn hold_growth(&mut self, hold: GrowthHold) {
-        assert!(
-            !self.size_change_open(),
-            "a growth keeps the hold it was sized under"
-        );
-        self.growth_spread.hold = hold;
+        self.growth_spread.next_hold = hold;
+        self.settle_growth_hold();
+    }
+
+    /// The hold in force: the last one [`hold_growth`](Self::hold_growth)
+    /// asked for, unless something open began under another.
+    pub fn growth_hold(&self) -> GrowthHold {
+        self.growth_spread.hold
+    }
+
+    /// Between drains, and as one starts: the hold asked for comes into force
+    /// once nothing open began under the old one.
+    pub(super) fn settle_growth_hold(&mut self) {
+        if !self.size_change_open() && !self.plan_out() {
+            self.growth_spread.hold = self.growth_spread.next_hold;
+        }
     }
 
     /// Whether a sized growth may begin, until said otherwise: permitted by
     /// default. A caller that weighs each growth refuses standing, reads
     /// [`sized_growths`](Self::sized_growths) after a drain, and permits the
     /// next drain to begin them. One answer covers every pool sized, since
-    /// one ask can grow both. A growth that holds through its swap never asks.
+    /// one ask can grow both. Under [`GrowthHold::ThroughSwap`] a growth never
+    /// asks.
     pub fn permit_growth(&mut self, permitted: bool) {
         self.growth_spread.refused = !permitted;
     }
@@ -78,6 +108,20 @@ impl LightmapPoolModel {
             || self.resize.shrink.is_some()
             || self.growth_spread.sized.lightmap.is_some()
             || self.growth_spread.sized.mask.is_some()
+    }
+
+    /// Whether a growth is sized and its caller makes it wait, with nothing
+    /// holding the level: its pairs are misses for as long as that lasts.
+    pub fn growth_waits(&self) -> bool {
+        let sized = &self.growth_spread.sized;
+        self.growth_spread.refused
+            && (sized.lightmap.is_some() || sized.mask.is_some())
+            && !self.level_held()
+    }
+
+    /// Whether a growth is sized first and begun apart.
+    pub(super) fn sizes_growth_apart(&self) -> bool {
+        self.growth_spread.on && self.growth_spread.hold != GrowthHold::ThroughSwap
     }
 
     /// Whether resizes copy with the level unheld.

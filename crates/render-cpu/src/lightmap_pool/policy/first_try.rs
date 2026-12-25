@@ -173,7 +173,7 @@ impl LightmapPoolModel {
             return;
         }
         self.place_with_growth(list);
-        if self.grows_unheld() {
+        if self.sizes_growth_apart() {
             if self.plan.grew().any() {
                 self.size_drain_growths(list);
             }

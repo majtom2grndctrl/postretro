@@ -52,8 +52,18 @@ impl RetiredPlanState {
 impl PlanState {
     /// Whether the plan offered and not landed is a shrink's layout.
     pub(super) fn offers_shrink(&self) -> bool {
-        let ready = self.ready.as_ref();
-        ready.is_some_and(|chain| chain.shrink.is_some())
+        self.offered_layout().is_some()
+    }
+
+    /// The shrink's layout offered and not landed.
+    pub(super) fn offered_layout(&self) -> Option<&ShrinkLayout> {
+        self.ready.as_ref()?.shrink.as_ref()
+    }
+
+    pub(super) fn offered_layout_mut(&mut self) -> &mut ShrinkLayout {
+        let ready = self.ready.as_mut();
+        let layout = ready.and_then(|chain| chain.shrink.as_mut());
+        layout.expect("a layout is offered")
     }
 
     pub(super) fn take_offered(&mut self) -> Box<PlannedChain> {
@@ -102,8 +112,8 @@ pub struct PlanRequest {
     /// The model spreads growth: a growing pool's copies stage through its
     /// live spare.
     pub(super) spread_growth: bool,
-    /// What holds the level while a pool grows: a growth that copies unheld
-    /// comes back sized, its seats past the live layers given up.
+    /// What holds the level while a pool grows: a growth sized apart comes
+    /// back with its seats past the live layers given up.
     pub(super) growth_hold: super::GrowthHold,
     pub(super) cancel: Arc<AtomicBool>,
     #[cfg(test)]
@@ -225,6 +235,9 @@ pub(super) struct PlanState {
     next_id: u64,
     /// The request this drain built, handed out once nothing can fail it.
     pending: Option<PlanWork>,
+    /// The last request built was for a shrink's layout. Read while a plan is
+    /// out.
+    pub(super) lays_out: bool,
     /// The request out on the worker, and its cancel flag.
     out: Option<(u64, Arc<AtomicBool>)>,
     /// Its result, offered and not yet landed.
@@ -459,6 +472,7 @@ impl LightmapPoolModel {
     /// is held from here to the drain that lands it.
     pub(super) fn request_plan(&mut self, work: PlanWork) {
         debug_assert!(!self.plan_out(), "one plan a level at a time");
+        self.plan_state.lays_out = matches!(work, PlanWork::Shrink { .. });
         self.plan_state.pending = Some(work);
         self.journal.push(JournalOp::RequestPlan);
     }
@@ -576,7 +590,7 @@ impl LightmapPoolModel {
             chain_size,
         });
         self.journal.push(JournalOp::LandPlan);
-        if self.grows_unheld() {
+        if self.sizes_growth_apart() {
             self.size_growths();
         } else if self.growth_spread.on {
             // The generation is asked for once nothing can fail this drain,

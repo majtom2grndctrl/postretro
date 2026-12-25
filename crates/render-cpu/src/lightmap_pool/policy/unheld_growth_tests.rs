@@ -7,61 +7,13 @@ use postretro_level_loader::LightmapTarget;
 use super::unheld_growth_fixtures::*;
 use super::*;
 
-const FULL: (u32, u32) = (EDGE, EDGE);
-
-fn request<'a>(set: &'a [LightmapTarget], remove: &'a [u32], ready: &'a [u32]) -> DrainRequest<'a> {
-    DrainRequest {
-        target_set: set,
-        target_remove: remove,
-        ready,
-        ..DrainRequest::default()
-    }
-}
-
-/// `layers` whole-layer blocks fill the lightmap pool, the last as band when
-/// `band_last`; the rest of `blocks` wait to be targeted, with no planes. A
-/// slice copies one layer.
 fn full_pool(blocks: usize, layers: u32, band_last: bool) -> Rig {
-    let mut rig = Rig::new(
-        &vec![(FULL, NONE); blocks],
-        PerPool::both(layers),
-        GrowthHold::WhilePlanning,
-    );
-    rig.model.set_growth_layers_per_drain(1);
-    let set: Vec<LightmapTarget> = (0..layers)
-        .map(|block| match band_last && block == layers - 1 {
-            true => band(block, 9),
-            false => mandatory(block),
-        })
-        .collect();
-    let ready: Vec<u32> = (0..layers).collect();
-    assert_eq!(rig.drain(request(&set, &[], &ready), 0).installed, ready);
-    rig.land(1);
-    rig
-}
-
-/// Ask for `block`'s growth and land its size: the hold's drains, and no
-/// more. Returns the landing drain's plan.
-fn size_growth(rig: &mut Rig, set: &[LightmapTarget], ready: &[u32]) -> DrainPlan {
-    rig.drain(request(set, &[], ready), 1);
-    assert!(
-        rig.model.level_held(),
-        "the worker holds the pools it reads"
-    );
-    assert!(rig.run_chain(), "the drain asked for a plan");
-    rig.drain(DrainRequest::default(), 1).clone()
+    full_pool_held(blocks, layers, band_last, GrowthHold::WhilePlanning)
 }
 
 /// The plan's second writes in the lightmap pool.
 fn second_writes(plan: &DrainPlan) -> &[GenerationCopy] {
     &plan.pools.lightmap.second_writes
-}
-
-/// Land every job out, planning nothing.
-fn land_all(rig: &mut Rig) {
-    while rig.jobs_out() {
-        rig.land(1);
-    }
 }
 
 // The hold covers the plan alone. Permitted, the growth asks for its
@@ -312,30 +264,13 @@ fn a_rect_reused_mid_copy_keeps_its_later_pairs_texels() {
     }
 }
 
-/// Block 2 fits the mask pool only once a downward pass repacks it, and the
-/// lightmap pool, which block 3 fills with the rest, not at all.
-fn one_pool_repacks_and_the_other_grows() -> Rig {
-    let blocks = [
-        ((64, 24), A),
-        ((64, 16), A),
-        ((64, 40), A),
-        ((64, 24), NONE),
-        ((4, 4), A),
-    ];
-    let mut rig = Rig::new(&blocks, PerPool::both(1), GrowthHold::WhilePlanning);
-    rig.model.set_repack_copies_per_drain(1);
-    let set = [mandatory(0), mandatory(1), mandatory(3)];
-    rig.drain(request(&set, &[], &[0, 1, 3]), 0);
-    rig
-}
-
 // P106, and P108 with the repack first: one plan repacks the mask pool and
 // sizes the lightmap pool's growth. The repack's slices land under its hold.
 // The growth, permitted throughout, asks for its generation in the drain that
 // ends the hold and copies unheld; the pair installs once both have landed.
 #[test]
 fn a_plan_that_repacks_one_pool_and_grows_the_other_lands_both_in_turn() {
-    let mut rig = one_pool_repacks_and_the_other_grows();
+    let mut rig = one_pool_repacks_and_the_other_grows(GrowthHold::WhilePlanning);
     rig.drain(request(&[mandatory(2)], &[0], &[2]), 1);
     assert!(rig.run_chain());
     let plan = rig.drain(DrainRequest::default(), 1);

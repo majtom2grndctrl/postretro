@@ -18,11 +18,13 @@
 // then grows no further until its gate lifts, as after a chain at the device
 // limit.
 //
-// That is `GrowthHold::ThroughSwap`. Under `GrowthHold::WhilePlanning` a growth
-// is sized before it is asked for (`sized_growth`), the level installs beside
-// its copy, and slices run in unheld drains, ahead of the drain's pairs. The
-// pool's layer count is then the live generation's until the swap, and a pair
-// uploaded after its layer's slice carries a second write (`second_writes`).
+// That is `GrowthHold::ThroughSwap`. Under the other holds a growth is sized
+// before it is asked for (`sized_growth`), and the pool's layer count is the
+// live generation's until the swap. `GrowthHold::OnceBegun` then copies in
+// held drains, as above. Under `GrowthHold::WhilePlanning` the level installs
+// beside the copy: slices run in unheld drains, ahead of the drain's pairs,
+// and a pair uploaded after its layer's slice carries a second write
+// (`second_writes`).
 
 use postretro_level_format::lightmap_pool::{PerPool, PoolKind};
 
@@ -73,8 +75,10 @@ pub(super) struct GrowthSpread {
     /// Growth spreads across drains: the renderer's choice. The level
     /// compiler's dry run and the harnesses grow in the drain.
     pub(super) on: bool,
-    /// What holds the level while a pool grows.
+    /// What holds the level while a pool grows, and what does once nothing
+    /// open began under that.
     pub(super) hold: GrowthHold,
+    pub(super) next_hold: GrowthHold,
     /// Each pool's growth sized and not begun.
     pub(super) sized: PerPool<Option<SizedGrowth>>,
     /// The caller lets no sized growth begin.
@@ -188,7 +192,7 @@ impl LightmapPoolModel {
     /// Whether the pool's layer count stays the live generation's until
     /// `pending` swaps.
     fn adds_layers_at_swap(&self, pending: PendingGrowth) -> bool {
-        pending.planned || self.growth_spread.hold == GrowthHold::WhilePlanning
+        pending.planned || self.sizes_growth_apart()
     }
 
     /// Usable layers the pool's model holds while `pending` is begun.
@@ -298,6 +302,7 @@ impl LightmapPoolModel {
                 let compaction_spent = self.pools[kind].room.compaction_spent;
                 self.make_generation_live(kind);
                 self.plan.pools[kind].generation_live = true;
+                self.plan.pools[kind].regrew = pending.planned;
                 self.journal.push(JournalOp::SwapGeneration {
                     kind,
                     pending,

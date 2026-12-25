@@ -52,6 +52,10 @@ fn lightmap_sections_split_bytes_by_section_and_show_misses_and_each_pools_work(
         hold_deferrals: 11,
         longest_hold_frames: 30,
         holds_past_ceiling: 1,
+        resize_holds_past_ceiling: 5,
+        growth_waits: 6,
+        longest_growth_wait_frames: 7,
+        growth_waits_past_ceiling: 8,
         pool_layers: PerPool {
             lightmap: 7,
             mask: 3,
@@ -113,9 +117,16 @@ fn lightmap_sections_split_bytes_by_section_and_show_misses_and_each_pools_work(
     assert_eq!(
         value(
             "Residency",
-            "Level holds (pairs waited, longest frames, past ceiling)"
+            "Level holds (pairs waited, longest frames, past ceiling, resizes past it)"
         ),
-        "2 (11, 30, 1)"
+        "2 (11, 30, 1, 5)"
+    );
+    assert_eq!(
+        value(
+            "Residency",
+            "Growths made to wait (longest frames, past ceiling)"
+        ),
+        "6 (7, 8)"
     );
     assert_eq!(value("Pool", "Layers (peak)"), "7 (9)");
     assert_eq!(value("Pool", "Mask layers (peak)"), "3 (4)");

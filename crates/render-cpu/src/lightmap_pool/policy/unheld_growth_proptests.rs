@@ -1,4 +1,4 @@
-// Property tests over random demand, evictions, landings and slices: a growth, a shrink and a regrow that copy beside installs lose no block's texels.
+// Property tests over random demand, evictions, landings and slices: a growth, a shrink and a regrow lose no block's texels, whatever holds the level while they copy.
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool; Seam windows)
 
 use postretro_level_loader::{LightmapBlockClass, LightmapTarget};
@@ -39,6 +39,8 @@ struct Step {
     shrink_arrives: bool,
     /// The blocks the last drain's changes untargeted are mandatory again.
     returns: bool,
+    /// The hold asked for from here on, in a run that switches.
+    hold: Option<GrowthHold>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -56,6 +58,7 @@ struct Case {
     copies_per_drain: usize,
     layers_per_drain: u32,
     slices_first: bool,
+    evictions_per_drain: usize,
     steps: Vec<Step>,
 }
 
@@ -76,6 +79,14 @@ fn step(resizes: bool) -> impl Strategy<Value = Step> {
         rare(0.02),
         rare(0.15),
         rare(0.75),
+        prop::option::weighted(
+            0.1,
+            prop_oneof![
+                Just(GrowthHold::ThroughSwap),
+                Just(GrowthHold::OnceBegun),
+                Just(GrowthHold::WhilePlanning),
+            ],
+        ),
     );
     let drain = (
         prop::collection::vec((0..BLOCKS as u32, 0u8..4, 0u32..8), 0..4),
@@ -90,7 +101,7 @@ fn step(resizes: bool) -> impl Strategy<Value = Step> {
     (drain, resize).prop_map(
         |(
             (changes, ready, lands, arrives, releases, plans, permits, aborts),
-            (ask, permits_resize, gives_up, resets, shrink_arrives, returns),
+            (ask, permits_resize, gives_up, resets, shrink_arrives, returns, hold),
         )| Step {
             changes,
             ready,
@@ -106,6 +117,7 @@ fn step(resizes: bool) -> impl Strategy<Value = Step> {
             resets,
             shrink_arrives,
             returns,
+            hold,
         },
     )
 }
@@ -121,15 +133,25 @@ fn case(resizes: bool) -> impl Strategy<Value = Case> {
         1usize..=4,
         1u32..=2,
         any::<bool>(),
+        1usize..=2,
         prop::collection::vec(step(resizes), 8..48),
     )
         .prop_map(
-            |(blocks, layers, copies_per_drain, layers_per_drain, slices_first, steps)| Case {
+            |(
                 blocks,
                 layers,
                 copies_per_drain,
                 layers_per_drain,
                 slices_first,
+                evictions_per_drain,
+                steps,
+            )| Case {
+                blocks,
+                layers,
+                copies_per_drain,
+                layers_per_drain,
+                slices_first,
+                evictions_per_drain,
                 steps,
             },
         )
@@ -152,6 +174,8 @@ struct Driver {
     waiters: Vec<u32>,
     /// Blocks the last drain untargeted.
     untargeted: Vec<u32>,
+    /// Every drain's plan, for a run that keeps them.
+    plans: Option<Vec<String>>,
 }
 
 impl Driver {
@@ -257,6 +281,9 @@ impl Driver {
         }
         let rig = &mut self.rig;
         let plan = rig.model.plan();
+        if let Some(plans) = &mut self.plans {
+            plans.push(format!("{plan:?}"));
+        }
         self.targets = next;
         if !held {
             self.untargeted = remove;
@@ -290,21 +317,40 @@ impl Driver {
             assert!(model.is_resident(block), "never-refused {block} lost");
         }
         assert!(plan.awaiting_swap.iter().all(|b| plan.deferred.contains(b)));
-        if !model.grows_unheld() {
+        if !model.sizes_growth_apart() {
             return;
         }
+        let pools = [&plan.pools.lightmap, &plan.pools.mask];
         let shrinks = PoolKind::ALL.iter().any(|&k| model.shrinking(k).is_some());
         assert!(!(shrinks && model.growth_pending()), "one resize at a time");
         if shrinks || model.growth_pending() {
-            assert!(!model.level_held(), "a copy holds nothing");
+            assert_eq!(
+                model.level_held(),
+                !model.grows_unheld(),
+                "a copy holds the level, or nothing"
+            );
             assert!(!model.plan_out(), "a plan is asked while a pool copies");
-            for kind in PoolKind::ALL {
-                assert!(plan.pools[kind].copies.is_empty(), "a repack beside a copy");
+            assert!(
+                pools.iter().all(|pool| pool.copies.is_empty()),
+                "a repack beside a copy"
+            );
+            let begins = pools
+                .iter()
+                .any(|pool| pool.shrink_request.is_some() || pool.growth_request.is_some());
+            if !model.grows_unheld() && !begins {
+                assert!(plan.uploads.is_empty() && plan.evicted.is_empty());
             }
         }
+        if !model.grows_unheld() {
+            assert!(pools.iter().all(|pool| pool.second_writes.is_empty()));
+        }
         let sized = model.sized_growths();
-        self.rig.reached.refused_drains +=
-            u32::from(sized.lightmap.is_some() || sized.mask.is_some());
+        let sized = sized.lightmap.is_some() || sized.mask.is_some();
+        assert!(
+            !sized || model.repack_copies_out() || !model.level_held(),
+            "a growth that waits holds the level"
+        );
+        self.rig.reached.refused_drains += u32::from(sized);
     }
 
     /// Every pair stays ready, everything asked for comes, and each
@@ -326,6 +372,7 @@ impl Driver {
             resets: false,
             shrink_arrives: true,
             returns: false,
+            hold: None,
         };
         for _ in 0..200 {
             self.drain(&step);
@@ -353,7 +400,7 @@ impl Driver {
     }
 }
 
-fn run(case: &Case, hold: GrowthHold) -> Reached {
+fn driver(case: &Case, hold: GrowthHold) -> Driver {
     let layers = PerPool {
         lightmap: case.layers.0,
         mask: case.layers.1,
@@ -361,18 +408,63 @@ fn run(case: &Case, hold: GrowthHold) -> Reached {
     let mut rig = Rig::new(&case.blocks, layers, hold);
     rig.model.set_repack_copies_per_drain(case.copies_per_drain);
     rig.model.set_growth_layers_per_drain(case.layers_per_drain);
+    rig.model
+        .set_shrink_evictions_per_drain(case.evictions_per_drain);
     rig.slices_first = case.slices_first;
-    let mut driver = Driver {
+    Driver {
         rig,
         targets: vec![None; BLOCKS],
         waiters: Vec::new(),
         untargeted: Vec::new(),
-    };
+        plans: None,
+    }
+}
+
+fn run(case: &Case, hold: GrowthHold) -> Reached {
+    let mut driver = driver(case, hold);
     for step in &case.steps {
         driver.drain(step);
     }
     driver.settle();
     driver.rig.reached
+}
+
+/// [`run`], the hold changing under whatever the drains have open.
+fn run_switching(case: &Case) -> Reached {
+    let mut driver = driver(case, GrowthHold::ThroughSwap);
+    for step in &case.steps {
+        if let Some(hold) = step.hold {
+            let model = &mut driver.rig.model;
+            let (was, open) = (model.growth_hold(), model.size_change_open());
+            model.hold_growth(hold);
+            assert!(
+                !open || model.growth_hold() == was,
+                "what is open keeps its"
+            );
+        }
+        driver.drain(step);
+    }
+    driver.settle();
+    driver.rig.reached
+}
+
+/// Every plan of a level alone. With `guarded` its caller refuses growths as
+/// the case says, and asks for another hold and takes that back ahead of each
+/// drain.
+fn plans_alone(case: &Case, guarded: bool) -> Vec<String> {
+    let mut driver = driver(case, GrowthHold::default());
+    driver.plans = Some(Vec::new());
+    for step in &case.steps {
+        let mut step = step.clone();
+        if guarded {
+            driver.rig.model.hold_growth(GrowthHold::OnceBegun);
+            driver.rig.model.hold_growth(GrowthHold::ThroughSwap);
+        } else {
+            step.permits = true;
+        }
+        driver.drain(&step);
+    }
+    driver.plans.unwrap()
 }
 
 proptest! {
@@ -396,6 +488,35 @@ proptest! {
     fn a_resize_held_to_its_swap_carries_every_resident_blocks_texels(case in case(true)) {
         run(&case, GrowthHold::ThroughSwap);
     }
+
+    // Sized apart, then held: no drain of its copy uploads, evicts or writes
+    // twice, and one that waits holds nothing.
+    #[test]
+    fn a_growth_held_once_begun_carries_every_resident_blocks_texels(case in case(false)) {
+        run(&case, GrowthHold::OnceBegun);
+    }
+
+    #[test]
+    fn a_resize_held_once_begun_carries_every_resident_blocks_texels(case in case(true)) {
+        run(&case, GrowthHold::OnceBegun);
+    }
+
+    #[test]
+    fn a_hold_switched_under_open_work_loses_no_texels(case in case(true)) {
+        run_switching(&case);
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(128))]
+
+    // A level alone asks nobody for its growth. What a caller weighs growths
+    // with, a refusal and a hold asked for and taken back, changes no drain of
+    // one that holds through its swap.
+    #[test]
+    fn a_level_alone_plans_the_same_drains_under_a_guard_as_without(case in case(false)) {
+        prop_assert_eq!(plans_alone(&case, false), plans_alone(&case, true));
+    }
 }
 
 proptest! {
@@ -411,12 +532,12 @@ proptest! {
     }
 }
 
-fn reached(resizes: bool, hold: GrowthHold) -> Reached {
+fn reached(resizes: bool, run: impl Fn(&Case) -> Reached) -> Reached {
     let mut runner = TestRunner::deterministic();
     let mut total = Reached::default();
     for _ in 0..768 {
         let case = case(resizes).new_tree(&mut runner).unwrap().current();
-        total.add(&run(&case, hold));
+        total.add(&run(&case));
     }
     println!("{total:?}");
     total
@@ -433,7 +554,7 @@ fn assert_reached(total: &Reached, counts: &[(&str, u32)]) {
 // growing generation, a repack, and a growth refused.
 #[test]
 fn the_random_cases_reach_every_order_a_growth_can_meet() {
-    let total = reached(false, GrowthHold::WhilePlanning);
+    let total = reached(false, |case| run(case, GrowthHold::WhilePlanning));
     assert_reached(
         &total,
         &[
@@ -451,15 +572,47 @@ fn the_random_cases_reach_every_order_a_growth_can_meet() {
     );
 }
 
+// Held once begun, the cases reach a growth made to wait and one that swaps,
+// with a repack beside them; and switched between holds, every kind of copy.
+#[test]
+fn the_random_cases_reach_a_growth_that_waits_and_then_holds() {
+    let total = reached(false, |case| run(case, GrowthHold::OnceBegun));
+    assert_reached(
+        &total,
+        &[
+            ("swaps", total.swaps),
+            ("repack copies", total.repack_copies),
+            ("refused drains", total.refused_drains),
+        ],
+    );
+    assert_eq!(total.second_writes, 0);
+    let total = reached(true, run_switching);
+    assert_reached(
+        &total,
+        &[
+            ("swaps", total.swaps),
+            ("second writes", total.second_writes),
+            ("refused drains", total.refused_drains),
+            ("shrink swaps", total.shrink_swaps),
+            ("shrink second writes", total.shrink_second_writes),
+        ],
+    );
+}
+
 // Those with resizes reach a shrink's own orders under either hold: a block
 // evicted or back before its slice, a copy over a rect re-tenanted, a layout
-// that does not fit, one withdrawn while the worker has it; then a regrow, a
+// that does not fit, one withdrawn while the worker has it, one whose band
+// blocks take more than a drain to leave; then a regrow, a
 // pair's growth and a repack in the smaller pool; and a shrink dropped, or a
 // drain of its aborted.
 #[test]
 fn the_random_cases_reach_every_order_a_shrink_can_meet() {
-    for hold in [GrowthHold::WhilePlanning, GrowthHold::ThroughSwap] {
-        let total = reached(true, hold);
+    for hold in [
+        GrowthHold::WhilePlanning,
+        GrowthHold::ThroughSwap,
+        GrowthHold::OnceBegun,
+    ] {
+        let total = reached(true, |case| run(case, hold));
         assert_reached(
             &total,
             &[
@@ -467,6 +620,7 @@ fn the_random_cases_reach_every_order_a_shrink_can_meet() {
                 ("shrink copies", total.shrink_copies),
                 ("layouts that do not fit", total.misfits),
                 ("layouts withdrawn", total.withdrawn_layouts),
+                ("drains evicting for a layout", total.eviction_drains),
                 ("regrows", total.regrows),
                 ("growths in a shrunk pool", total.growths_while_shrunk),
                 ("repacks in a shrunk pool", total.repacks_while_shrunk),
@@ -474,7 +628,8 @@ fn the_random_cases_reach_every_order_a_shrink_can_meet() {
                 ("drains aborted mid-shrink", total.aborts_while_shrinking),
             ],
         );
-        if hold == GrowthHold::ThroughSwap {
+        if hold != GrowthHold::WhilePlanning {
+            assert_eq!(total.shrink_second_writes + total.second_writes, 0);
             continue;
         }
         assert_reached(

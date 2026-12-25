@@ -96,8 +96,8 @@ impl ResizeRun {
     }
 }
 
-/// The drain that landed a shrink's layout: the frame thread's time in the
-/// model, and the band blocks it evicted.
+/// A drain that evicted for a shrink's layout, or landed it: the frame
+/// thread's time in the model, and the band blocks it evicted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct LayoutLanding {
     pub(crate) nanos: u64,
@@ -151,6 +151,8 @@ impl SizeChangeStats {
         plan_nanos: u64,
     ) -> [bool; HoldCause::COUNT] {
         let plan = model.plan();
+        // Nothing else evicts in a drain a planned resize already held.
+        let mut layout = self.open.is_some() && model.held_for_resize() && !plan.evicted.is_empty();
         for kind in PoolKind::ALL {
             let pool = &plan.pools[kind];
             assert!(
@@ -175,17 +177,18 @@ impl SizeChangeStats {
                     blocks_copied: 0,
                 });
             }
-            if pool.shrink_request.is_some() || pool.shrink_misfit {
-                self.misfits += u64::from(pool.shrink_misfit);
-                self.layouts.push(LayoutLanding {
-                    nanos: plan_nanos,
-                    evicted: plan.evicted.len() as u64,
-                });
-            }
+            self.misfits += u64::from(pool.shrink_misfit);
+            layout |= pool.shrink_request.is_some() || pool.shrink_misfit;
             if let (Some(slice), Some(run)) = (&pool.shrink_slice, self.open_run(kind)) {
                 run.blocks_copied += slice.entries.len() as u64;
             }
             self.growths_sized += u64::from(pool.growth_sized.is_some());
+        }
+        if layout {
+            self.layouts.push(LayoutLanding {
+                nanos: plan_nanos,
+                evicted: plan.evicted.len() as u64,
+            });
         }
         let sized = model.sized_growths();
         self.sized_drains += u64::from(sized.lightmap.is_some() || sized.mask.is_some());

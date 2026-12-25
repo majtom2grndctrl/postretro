@@ -157,7 +157,8 @@ const MAX_BLOCK_FAILURES: u8 = 2;
 /// hold is logged and counted, never cut short. This is the only hold
 /// ceiling: comments and reports refer to it rather than repeat its value.
 /// A pair the renderer's frame budget cut shares it: a wait past it is
-/// logged and counted the same way.
+/// logged and counted the same way. So does a pool growth made to wait with
+/// the level unheld, whose wait no hold counts.
 pub(crate) const HOLD_CEILING_FRAMES: u32 = 24;
 
 /// Session-local lightmap block policy. It owns demand, reads, and the
@@ -226,6 +227,11 @@ pub(crate) struct LightmapResidencyController {
     held: bool,
     /// Outcomes of the current hold, its request drain's included.
     hold_frames: u32,
+    /// The current hold is a planned resize's.
+    held_for_resize: bool,
+    /// Outcomes in a row that left a sized growth waiting, the level unheld;
+    /// `None` while none waits.
+    growth_wait_frames: Option<u32>,
     /// The level streams beside the running one (`beside.rs`).
     beside: bool,
     permits_in_use: usize,
@@ -392,6 +398,8 @@ impl LightmapResidencyController {
             drain_outstanding: false,
             held: false,
             hold_frames: 0,
+            held_for_resize: false,
+            growth_wait_frames: None,
             beside: false,
             permits_in_use: 0,
             placed_out: VecDeque::new(),

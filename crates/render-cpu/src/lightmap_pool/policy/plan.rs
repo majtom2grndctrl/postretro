@@ -106,11 +106,15 @@ pub struct PoolPlan {
     /// Copies of this drain's uploads into the pool's next generation: into a
     /// growing one for each half whose layer a slice was already asked to
     /// copy, into a shrink's for every half once it has arrived. They run
-    /// after the uploads, in the job that makes them.
+    /// after the uploads, in the job that makes them. Empty while the level is
+    /// held to its swap, which uploads nothing.
     pub second_writes: Vec<super::GenerationCopy>,
     /// The grown generation went live: in this drain, or at a landing since
     /// the last one ([`land_slices_later`](super::LightmapPoolModel::land_slices_later)).
     pub generation_live: bool,
+    /// That generation is a planned regrow's: no demand outgrew the pool, so
+    /// the report names no growth.
+    pub regrew: bool,
     /// A from-empty reset dropped the generation asked for, before its swap:
     /// the caller drops it off the frame thread once nothing can fail this
     /// drain.
@@ -166,6 +170,7 @@ impl PoolPlan {
         self.growth_slice = None;
         self.second_writes.clear();
         self.generation_live = false;
+        self.regrew = false;
         self.growth_dropped = false;
         self.shrink_request = None;
         self.shrink_misfit = false;
@@ -247,8 +252,8 @@ pub struct DrainPlan {
     /// headroom); at the device limit it lasts while that pair stays wanted and
     /// the resident set leaves it no room.
     pub deferred: Vec<u32>,
-    /// Those of `deferred` that wait, the level unheld, for a pool's size
-    /// change to swap. Sorted.
+    /// Those of `deferred` that wait for a pool's size change to swap, in a
+    /// drain that did not find the level held for it. Sorted.
     pub awaiting_swap: Vec<u32>,
     /// Uploads the GPU layer failed and the model rolled back.
     pub failed: Vec<u32>,

@@ -270,12 +270,11 @@ impl LightmapStreamState {
         )
         .expect("plan_streaming_pool checked that every block fits a pool layer");
         // Repack and growth chains run on the level's planning worker, and
-        // each growth spreads across drains behind the upload thread. A
-        // growth holds the level to its swap: the jobs here make no second
-        // write, which installs beside a copy need.
+        // each growth spreads across drains behind the upload thread. Until
+        // told otherwise (`hold_growth`) the level streams alone, and holds
+        // from a growth's plan to its swap.
         model.plan_off_thread();
         model.spread_growth();
-        model.hold_growth(GrowthHold::ThroughSwap);
         model.land_slices_later();
         // Play drains run on the frame's time budget.
         model.budget_drains(lightmap_drain_limits());
@@ -665,11 +664,28 @@ impl LightmapStreamState {
             },
             pool: plan.report,
             held: self.model.level_held(),
+            held_for_resize: self.model.held_for_resize(),
+            growth_waits: self.model.growth_waits(),
             cut: plan.cut.clone(),
             band_cut: plan.band_cut.clone(),
             target_units_applied: steps.target_units as usize,
             target_apply_ns: steps.target_apply_ns,
         }
+    }
+
+    /// How a pool's size change holds the level from now on: one already
+    /// open finishes as it began.
+    pub(crate) fn hold_growth(&mut self, hold: GrowthHold) {
+        assert!(
+            hold != GrowthHold::WhilePlanning,
+            "the jobs here make no second write, which installs beside a copy need"
+        );
+        self.model.hold_growth(hold);
+    }
+
+    /// Whether a growth sized apart may begin, until said otherwise.
+    pub(crate) fn permit_growth(&mut self, permitted: bool) {
+        self.model.permit_growth(permitted);
     }
 
     /// Plan play drains on `limits` from now on, or lifted with `None`.

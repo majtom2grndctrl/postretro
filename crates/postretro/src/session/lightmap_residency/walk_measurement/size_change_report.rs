@@ -18,7 +18,8 @@
 //   block-frames of `lm_late_waiting_on_hold` that waited on one.
 // - `shrinks`, `regrows`: each `asked` and `live`, with `frames` from ask to
 //   swap for each that went live; `shrink_misfits`, `resizes_withdrawn`.
-// - `shrink_layouts`: each layout landed, `[microseconds, blocks evicted]`.
+// - `shrink_layouts`: each drain that evicted for a layout or landed one,
+//   `[microseconds, blocks evicted]`.
 // - `growths_sized`, `sized_drains`.
 
 use postretro_render_cpu::lightmap_pool::PerPool;
@@ -138,7 +139,7 @@ pub(super) fn print(report: &RunReport) {
         let evicted = stats.layouts.iter().map(|landing| landing.evicted).max();
         let nanos = stats.layouts.iter().map(|landing| landing.nanos).max();
         println!(
-            "   shrink layouts landed {} ({} misfits), at most {} blocks evicted and {:.1} us; \
+            "   shrink layout drains {} ({} misfits), at most {} blocks evicted and {:.1} us; \
              asks withdrawn {}",
             stats.layouts.len(),
             stats.misfits,

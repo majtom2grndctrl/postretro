@@ -97,9 +97,9 @@ impl LightmapPoolModel {
     /// ([`take_plan_request`](Self::take_plan_request)), and the first drain
     /// after the worker's result is offered lands it, its copies spreading
     /// as above. A growth that spreads asks for its generation and holds the
-    /// level until a slice drain swaps it in, or, under
-    /// [`GrowthHold::WhilePlanning`](super::GrowthHold::WhilePlanning), copies
-    /// beside the drains' installs. A new generation's reset
+    /// level until a slice drain swaps it in. A level beside another sizes it
+    /// first and may make it wait, unheld ([`GrowthHold`](super::GrowthHold)).
+    /// A new generation's reset
     /// ([`plan_batch_from_empty`](Self::plan_batch_from_empty)) empties the
     /// pools at once and clears the old table entries a slice a drain.
     pub fn plan_drain(&mut self, request: DrainRequest<'_>) -> &DrainPlan {
@@ -116,6 +116,7 @@ impl LightmapPoolModel {
         self.clear_ended_spread();
         self.touched.clear();
         self.plan.clear();
+        self.settle_growth_hold();
         self.swap_wait_at_start = self.swap_wait;
         self.report_landed_generations();
         let holds_last_drain = self.landing_hold.take_last_drain();

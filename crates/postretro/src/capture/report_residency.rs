@@ -266,6 +266,13 @@ struct LightmapStreamingCountersJson {
     hold_deferrals: u64,
     longest_hold_frames: u32,
     holds_past_ceiling: u64,
+    /// Those of a planned pool resize, counted apart; then the waits of a
+    /// sized growth for permission to begin, the longest in frames, and those
+    /// past the same ceiling.
+    resize_holds_past_ceiling: u64,
+    growth_waits: u64,
+    longest_growth_wait_frames: u32,
+    growth_waits_past_ceiling: u64,
 }
 
 impl From<&LightmapStreamingLiveDiagnostics> for LightmapStreamingCountersJson {
@@ -317,6 +324,10 @@ impl From<&LightmapStreamingLiveDiagnostics> for LightmapStreamingCountersJson {
             hold_deferrals: live.hold_deferrals,
             longest_hold_frames: live.longest_hold_frames,
             holds_past_ceiling: live.holds_past_ceiling,
+            resize_holds_past_ceiling: live.resize_holds_past_ceiling,
+            growth_waits: live.growth_waits,
+            longest_growth_wait_frames: live.longest_growth_wait_frames,
+            growth_waits_past_ceiling: live.growth_waits_past_ceiling,
         }
     }
 }

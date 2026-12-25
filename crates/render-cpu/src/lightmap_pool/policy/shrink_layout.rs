@@ -36,8 +36,10 @@ pub(super) struct ShrinkLayout {
     pub(super) to_layers: u32,
     /// `None` when the mandatory and visible residents do not fit.
     pub(super) next: Option<Box<NextGeneration>>,
-    /// Resident band blocks with no place in it.
+    /// Resident band blocks with no place in it, nearest lead first.
     pub(super) left_out: Vec<u32>,
+    /// Of those, the farthest, already evicted for it (`shrink`).
+    pub(super) evicted: usize,
     /// Items whose held room has no place in it.
     pub(super) room_lost: Vec<u32>,
 }
@@ -54,6 +56,7 @@ impl LightmapPoolModel {
             to_layers,
             next: None,
             left_out: Vec::new(),
+            evicted: 0,
             room_lost: Vec::new(),
         };
         let (mut keep, mut held, mut waiting, mut band) = (vec![], vec![], vec![], vec![]);

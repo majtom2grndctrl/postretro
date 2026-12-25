@@ -681,6 +681,8 @@ impl PoolMirror {
             },
             pool: plan.report,
             held: self.model.level_held(),
+            held_for_resize: self.model.held_for_resize(),
+            growth_waits: self.model.growth_waits(),
             cut: plan.cut.clone(),
             band_cut: plan.band_cut.clone(),
             target_units_applied: steps.target_units as usize,

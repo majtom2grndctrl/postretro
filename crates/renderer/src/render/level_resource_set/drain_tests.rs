@@ -15,7 +15,7 @@ use postretro_level_loader::{
     ShStreamManifest,
 };
 use postretro_memory::{Family, Lifetime, MemorySnapshot};
-use postretro_render_cpu::lightmap_pool::{PerPool, StreamedPoolSizing};
+use postretro_render_cpu::lightmap_pool::{GrowthHold, PerPool, StreamedPoolSizing};
 use postretro_render_cpu::reflection_probe_pool::ProbeInstallMode;
 use postretro_render_data::material::TextureMaterial;
 
@@ -744,6 +744,52 @@ fn dropping_a_lightmaps_batches_takes_its_replaced_generation_off_the_report() {
     assert_eq!(reported(&sets), 0);
 }
 
+/// How a growth holds its level is each set's own choice. The set told to make
+/// a sized growth wait streams on unheld and asks for no generation, however
+/// often its pair comes back, until its growth is permitted; the other set's
+/// grows at once.
+#[test]
+fn a_set_told_to_make_its_growth_wait_does_and_the_other_does_not() {
+    let test = "a_set_told_to_make_its_growth_wait_does_and_the_other_does_not";
+    let Some(mut sets) = Sets::new(test) else {
+        return;
+    };
+    let (published, unpublished) = (sets.published, sets.unpublished);
+    for set in [published, unpublished] {
+        sets.drain(Resource::Lightmap, set, true, &[0]);
+    }
+    let renderer = &mut sets.renderer;
+    renderer
+        .hold_lightmap_growth(unpublished, GrowthHold::OnceBegun)
+        .unwrap();
+    renderer.permit_lightmap_growth(unpublished, false).unwrap();
+
+    assert!(
+        sets.drain_lightmap(unpublished, false, &[1]).is_empty(),
+        "no room"
+    );
+    while sets.lightmap_held(unpublished) {
+        sets.renderer.settle_lightmap_plan(unpublished).unwrap();
+        sets.drain_lightmap(unpublished, false, &[]);
+    }
+    let sets_made = |sets: &Sets| {
+        let counters = sets.renderer.lightmap_stream_counters(unpublished).unwrap();
+        counters.pool_texture_sets.lightmap
+    };
+    for _ in 0..4 {
+        assert!(sets.drain_lightmap(unpublished, false, &[1]).is_empty());
+        assert!(!sets.lightmap_held(unpublished), "a wait holds nothing");
+        assert_eq!(sets_made(&sets), 1, "and asks for no generation");
+    }
+    sets.grow(Resource::Lightmap, published);
+
+    sets.renderer
+        .permit_lightmap_growth(unpublished, true)
+        .unwrap();
+    sets.grow(Resource::Lightmap, unpublished);
+    assert_eq!(sets_made(&sets), 2);
+}
+
 /// The staging a probe drain makes is the drained set's, not the device's:
 /// it leaves with the set.
 #[test]
@@ -793,6 +839,10 @@ fn misses(renderer: &mut Renderer, set: LevelSetId) -> Vec<Option<LevelSetMiss>>
         renderer.lightmap_stream_counters(set).err(),
         renderer.settle_lightmap_plan(set).err(),
         renderer.land_lightmap_synchronously(set).err(),
+        renderer
+            .hold_lightmap_growth(set, GrowthHold::OnceBegun)
+            .err(),
+        renderer.permit_lightmap_growth(set, true).err(),
         renderer.drop_lightmap_batches(set).err(),
         renderer.land_reflection_probes_synchronously(set).err(),
         renderer.drop_reflection_probe_batches(set).err(),

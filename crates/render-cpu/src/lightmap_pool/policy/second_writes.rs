@@ -9,7 +9,8 @@
 // shrink gives each block a new address and copies it alone, so every pair
 // uploaded once the generation exists makes its own copy, to that address. The
 // pair's job makes that copy itself, after its upload, from the live pool: its
-// bytes are staged once.
+// bytes are staged once. Only `GrowthHold::WhilePlanning` installs beside a
+// copy; a hold to the swap uploads nothing, and makes none.
 
 use postretro_level_format::lightmap_pool::PoolKind;
 

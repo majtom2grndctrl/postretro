@@ -64,7 +64,7 @@ pub use reset_spread::RESET_CLEARS_PER_DRAIN;
 pub use resize::PoolResize;
 pub use second_writes::GenerationCopy;
 use shared::Shared;
-pub use shrink::PoolShrink;
+pub use shrink::{PoolShrink, SHRINK_EVICTIONS_PER_DRAIN};
 pub use shrink_copy::ShrinkSlice;
 pub use sized_growth::GrowthHold;
 pub use swap_wait::SwapWait;
@@ -584,13 +584,14 @@ impl LightmapPoolModel {
     }
 
     /// Each pool as its live generation stands: a growing pool reports the
-    /// layers and headroom it has until its swap.
+    /// layers and headroom it has until its swap. A planned regrow is no
+    /// growth, which would be demand past the pool's first size.
     fn report(&self, repacked: PerPool<bool>, grew: PerPool<bool>) -> LightmapPoolReport {
         PerPool::from_fn(|kind| {
             self.pools[kind].report(
                 self.live_layers(kind),
                 repacked[kind],
-                grew[kind],
+                grew[kind] && !self.plan.pools[kind].regrew,
                 self.retiring[kind],
             )
         })
@@ -658,6 +659,8 @@ mod budget_pair_tests;
 #[cfg(test)]
 mod gpu_mirror;
 #[cfg(test)]
+mod held_resize_tests;
+#[cfg(test)]
 mod pair_tests;
 #[cfg(test)]
 mod parked_checks;
@@ -669,6 +672,8 @@ mod shrink_tests;
 mod unheld_growth_fixtures;
 #[cfg(test)]
 mod unheld_growth_proptests;
+#[cfg(test)]
+mod unheld_growth_reached;
 #[cfg(test)]
 mod unheld_growth_tests;
 #[cfg(test)]

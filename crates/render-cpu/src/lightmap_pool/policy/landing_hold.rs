@@ -30,6 +30,7 @@ pub(super) struct LandingHold {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LandedGeneration {
     Grown,
+    Regrown,
     Shrunk,
 }
 
@@ -96,8 +97,12 @@ impl LightmapPoolModel {
             self.land_shrink_swap();
             LandedGeneration::Shrunk
         } else {
+            let landed = match self.regrows(kind) {
+                true => LandedGeneration::Regrown,
+                false => LandedGeneration::Grown,
+            };
             self.make_generation_live(kind);
-            LandedGeneration::Grown
+            landed
         };
         self.landing_hold.live[kind] = Some(landed);
     }
@@ -113,7 +118,9 @@ impl LightmapPoolModel {
         }
         for kind in PoolKind::ALL {
             let plan = &mut self.plan.pools[kind];
-            plan.generation_live |= live[kind] == Some(LandedGeneration::Grown);
+            let regrew = live[kind] == Some(LandedGeneration::Regrown);
+            plan.generation_live |= regrew || live[kind] == Some(LandedGeneration::Grown);
+            plan.regrew |= regrew;
             plan.generation_shrunk |= live[kind] == Some(LandedGeneration::Shrunk);
         }
         self.plan.report = self.report(self.plan.repacked(), self.plan.grew());

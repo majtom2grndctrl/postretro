@@ -221,8 +221,7 @@ fn run_after_parsing(
         &map_data,
         &see_through_brushes,
         &surface_classes,
-        args.verbose,
-        args.fail_on_leak,
+        args,
         &reporter,
         &mut timings,
     )?;

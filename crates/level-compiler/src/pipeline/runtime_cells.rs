@@ -478,7 +478,7 @@ pub(crate) mod collapse;
 mod world_faces;
 
 #[cfg(test)]
-mod test_fixtures;
+pub(crate) mod test_fixtures;
 
 #[cfg(test)]
 mod tests;
@@ -506,6 +506,9 @@ mod see_through_tests;
 
 #[cfg(test)]
 mod prism_tests;
+
+#[cfg(test)]
+mod small_opening_tests;
 
 #[cfg(test)]
 mod pocket_tests;

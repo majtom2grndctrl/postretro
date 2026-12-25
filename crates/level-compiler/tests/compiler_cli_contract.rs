@@ -755,12 +755,15 @@ fn warning_count(stdout: &str) -> usize {
         .expect("warning tally must be an integer")
 }
 
-/// Real-map projection gate for the default-spacing warren. A zero budget
-/// intentionally refuses after the production CSR plan but before base SH,
-/// making this practical to run whenever animated reach policy changes.
+/// Real-map projection gate for the default-spacing warren. The budget admits
+/// the movers' poses (about 62 MB), whose own gate runs first, and is far under
+/// the delta stages' peak. So the build refuses after the production CSR plan
+/// but before base SH, which keeps this practical to run whenever animated
+/// reach policy or the probe lattice changes.
 #[test]
 #[ignore = "real warren CSR projection; run on demand with -- --ignored"]
-fn warren_zero_budget_projects_current_membership_before_base_sh_bake() {
+fn warren_over_budget_projects_current_membership_before_base_sh_bake() {
+    const BUDGET: u64 = 1 << 30;
     let workspace = workspace_root();
     let input = workspace.join("content/dev/maps/stress-warren-hallway-inspection.map");
     assert!(input.is_file(), "fixture map missing: {}", input.display());
@@ -780,12 +783,12 @@ fn warren_zero_budget_projects_current_membership_before_base_sh_bake() {
         .arg("--lightmap-density")
         .arg("0.25")
         .arg("--working-set-max-size")
-        .arg("0")
+        .arg(BUDGET.to_string())
         .output()
         .expect("spawn current-policy warren projection");
     assert!(
         !output.status.success(),
-        "zero-budget projection must refuse before baking"
+        "a projection over the budget must refuse before baking"
     );
 
     let diagnostic = format!(
@@ -814,11 +817,11 @@ fn warren_zero_budget_projects_current_membership_before_base_sh_bake() {
                 panic!("projection must report dense bytes after `{marker}`:\n{diagnostic}")
             })
     };
-    assert_eq!(dense_bytes("DeltaShVolumes (id 27)"), 272_388_096);
-    assert_eq!(dense_bytes("DirectShDeltaVolumes (id 41)"), 1_214_161_920);
+    assert_eq!(dense_bytes("DeltaShVolumes (id 27)"), 263_098_368);
+    assert_eq!(dense_bytes("DirectShDeltaVolumes (id 41)"), 1_263_651_840);
     assert_eq!(
         dense_bytes("AnimatedDirectShDeltaVolumes (id 45)"),
-        151_524_864
+        149_091_840
     );
 
     let refusal_marker = "SH delta working-set gate refused before dense baking: estimated peak ";
@@ -832,9 +835,9 @@ fn warren_zero_budget_projects_current_membership_before_base_sh_bake() {
         .map(|(_, refusal)| refusal)
         .expect("projection diagnostic must expose its refusal details");
     let (peak, refusal) = refusal
-        .split_once(" bytes exceeds budget 0 bytes (")
+        .split_once(&format!(" bytes exceeds budget {BUDGET} bytes ("))
         .and_then(|(peak, tail)| peak.parse::<u64>().ok().map(|peak| (peak, tail)))
-        .expect("projection refusal must expose the zero-budget estimated peak");
+        .expect("projection refusal must expose the estimated peak over the budget");
     let (cumulative, copy_chain_factor, carried) = refusal
         .split_once(" cumulative dense bytes × copy-chain factor ")
         .and_then(|(cumulative, factor)| {
@@ -852,14 +855,14 @@ fn warren_zero_budget_projects_current_membership_before_base_sh_bake() {
             "projection refusal must expose cumulative dense bytes, copy-chain factor and the \
              bytes the mover probe channel carries",
         );
-    assert_eq!(cumulative, 1_638_074_880);
+    assert_eq!(cumulative, 1_675_842_048);
     assert_eq!(copy_chain_factor, 3);
-    // The copy chain, 4,914,224,640 bytes, plus what the map's movers carry
+    // The copy chain, 5,027,526,144 bytes, plus what the map's movers carry
     // through the delta stages.
     assert_eq!(peak, cumulative * copy_chain_factor + carried);
     assert!(
         !diagnostic.contains("SH volume bake..."),
-        "zero-budget projection must refuse before the base-SH ray stage:\n{diagnostic}",
+        "a projection over the budget must refuse before the base-SH ray stage:\n{diagnostic}",
     );
     assert!(
         !output_path.exists(),

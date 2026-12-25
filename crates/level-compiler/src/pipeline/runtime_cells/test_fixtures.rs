@@ -38,14 +38,14 @@ pub(super) fn engine(q: [f64; 3]) -> DVec3 {
 
 /// A fixture map: worldspawn brushes, then entities, in Quake units.
 #[derive(Clone, Default)]
-pub(super) struct MapText {
+pub(crate) struct MapText {
     world_keys: Vec<(String, String)>,
     world_brushes: Vec<String>,
     entities: Vec<String>,
 }
 
 impl MapText {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
@@ -115,10 +115,21 @@ impl MapText {
             min = min.min(DVec3::from_array(a));
             max = max.max(DVec3::from_array(b));
         }
-        let closed = ((min + max) * 0.5).to_array();
-        let open = (DVec3::from_array(closed) + DVec3::Z * rise).to_array();
+        let closed = (min + max) * 0.5;
+        let brushes: Vec<String> = boxes.iter().map(|&(a, b)| box_brush(a, b)).collect();
+        self.mover_brushes(name, &brushes, [closed, closed + DVec3::Z * rise])
+    }
+
+    /// A `kinematic_mover` of the brush texts `brushes`, standing at its
+    /// first waypoint, `path[0]`, with its second at `path[1]`.
+    pub(crate) fn mover_brushes(
+        &mut self,
+        name: &str,
+        brushes: &[String],
+        path: [DVec3; 2],
+    ) -> &mut Self {
         let (closed_name, open_name) = (format!("{name}_closed"), format!("{name}_open"));
-        self.brush_entity(
+        self.entities.push(entity(
             "kinematic_mover",
             &[
                 ("name", name),
@@ -127,20 +138,29 @@ impl MapText {
                 ("move_mode", "once"),
                 ("start_on_spawn", "0"),
             ],
-            boxes,
-        )
-        .point_entity(
+            brushes,
+        ));
+        self.point_entity(
             "kinematic_waypoint",
             &[
                 ("name", &closed_name),
                 ("next", &open_name),
-                ("origin", &quake_triple(closed)),
+                ("origin", &quake_triple(path[0].to_array())),
             ],
         )
         .point_entity(
             "kinematic_waypoint",
-            &[("name", &open_name), ("origin", &quake_triple(open))],
+            &[
+                ("name", &open_name),
+                ("origin", &quake_triple(path[1].to_array())),
+            ],
         )
+    }
+
+    /// Worldspawn brushes given as brush texts.
+    pub(crate) fn solid_brushes(&mut self, brushes: Vec<String>) -> &mut Self {
+        self.world_brushes.extend(brushes);
+        self
     }
 
     pub(super) fn text(&self) -> String {
@@ -155,7 +175,7 @@ impl MapText {
     }
 
     /// Parse the map as `prl-build` does, through unit scale.
-    pub(super) fn parse(&self) -> MapData {
+    pub(crate) fn parse(&self) -> MapData {
         let dir = tempfile::tempdir().expect("temporary map directory");
         let path = write_map(dir.path(), self);
         crate::parse::parse_map_file(&path, MapFormat::IdTech2).expect("fixture map parses")
@@ -192,6 +212,31 @@ fn box_brush(min: [f64; 3], max: [f64; 3]) -> String {
          ( 0 0 {z1} ) ( 0 1 {z1} ) ( 1 0 {z1} ) {TEXTURE} 0 0 0 1 1\n\
          }}"
     )
+}
+
+/// The brush text of an upright prism over the counter-clockwise convex
+/// `plan`, from `z0` to `z1`, its corners placed by `place`, a turn about the
+/// vertical. Each side's three points are its bottom edge and a corner lifted
+/// by one unit, so its normal is exactly horizontal.
+pub(crate) fn prism_brush(
+    plan: &[[f64; 2]],
+    [z0, z1]: [f64; 2],
+    place: impl Fn([f64; 2]) -> [f64; 2],
+) -> String {
+    let mut faces: Vec<String> = (0..plan.len())
+        .map(|i| {
+            let [ax, ay] = place(plan[i]);
+            let [bx, by] = place(plan[(i + 1) % plan.len()]);
+            format!("( {ax} {ay} 0 ) ( {ax} {ay} 1 ) ( {bx} {by} 0 ) {TEXTURE} 0 0 0 1 1")
+        })
+        .collect();
+    faces.push(format!(
+        "( 0 0 {z0} ) ( 1 0 {z0} ) ( 0 1 {z0} ) {TEXTURE} 0 0 0 1 1"
+    ));
+    faces.push(format!(
+        "( 0 0 {z1} ) ( 0 1 {z1} ) ( 1 0 {z1} ) {TEXTURE} 0 0 0 1 1"
+    ));
+    format!("{{\n{}\n}}", faces.join("\n"))
 }
 
 /// `<dir>/maps/fixture.map`, so the content root resolves inside `dir`.

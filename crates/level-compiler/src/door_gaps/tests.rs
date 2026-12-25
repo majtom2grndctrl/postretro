@@ -599,6 +599,21 @@ fn a_door_drawn_open_is_silent() {
                 .mover("aside", &[slab([-W - 2.0, -2.0], [4.0, 12.0], [below, H])])
                 .sliding([side * (W + 2.0), 0.0])
                 .is_silent();
+
+            // A block 64 square in a wall 72 thick, drawn aside the same way.
+            let wall = [0.0, 72.0];
+            rooms()
+                .solids(&[
+                    slab([-256.0, end], wall, [0.0, CEILING]),
+                    slab([end, 0.0], [0.0, 2.0], [0.0, CEILING]),
+                    slab([end, 0.0], [70.0, 72.0], [0.0, CEILING]),
+                    slab([end, 0.0], [2.0, 70.0], [H, CEILING]),
+                    slab([W, 320.0], wall, [0.0, CEILING]),
+                    slab([0.0, W], wall, [H, CEILING]),
+                ])
+                .mover("block", &[slab([-W - 2.0, -2.0], [4.0, 68.0], [below, H])])
+                .sliding([side * (W + 2.0), 0.0])
+                .is_silent();
         }
     }
 }

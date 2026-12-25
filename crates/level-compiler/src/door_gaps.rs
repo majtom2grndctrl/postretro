@@ -126,40 +126,54 @@ fn gaps<'a>(
     let mut all = fixed.clone();
     all.extend(other_movers.filter(is_near));
 
+    // A square footprint has no thinner axis: look across its slide first.
+    let is_square = frame.extents[broad] - frame.extents[thin] <= SAME_WIDTH_M;
+    let slides_along = |axis: usize| first_leg.dot(frame.axes[axis]);
+    let [thin, broad] = if is_square && slides_along(thin).abs() > slides_along(broad).abs() {
+        [broad, thin]
+    } else {
+        [thin, broad]
+    };
+
     // Through the thinner axis, unless static solid covers the door's whole
     // face there, as jambs do for a door deeper than it is wide. Another
     // mover across the face is a second door in the same doorway.
     let bound_by = |axis: usize| [frame.extents[axis] * 0.5 + BOUND_REACH_M; 2];
-    let judge = |[thin, broad]: [usize; 2]| {
-        let across_face = View::new(&frame, [thin, broad], bound_by(thin), mover, &fixed);
-        if !across_face.is_covered(across_face.face) {
-            return View::new(&frame, [thin, broad], bound_by(thin), mover, &all).gaps();
-        }
-
-        // A door drawn aside slides along this axis out of a pocket, whose
-        // end can stand further off than a doorway's bounds do. A pocket's
-        // sides run on past the door; a doorway's jambs give on to a room.
-        let mut reach = bound_by(broad);
-        let slides = first_leg.dot(frame.axes[broad]);
-        if slides.abs() >= frame.extents[broad] * 0.5 {
-            let mut behind = across_face.face;
-            if slides > 0.0 {
-                behind.max.x = behind.min.x;
-                behind.min.x -= LOOK_PAST_M;
-            } else {
-                behind.min.x = behind.max.x;
-                behind.max.x += LOOK_PAST_M;
-            }
-            if across_face.is_covered(behind) {
-                reach[usize::from(slides < 0.0)] += frame.extents[broad];
-            }
-        }
-        View::new(&frame, [broad, thin], reach, mover, &all).gaps()
+    let view = |[through, across]: [usize; 2], solids: &[&BrushVolume]| {
+        View::new(&frame, [through, across], bound_by(through), mover, solids)
     };
-    let found = judge([thin, broad]);
-    // A square footprint has no thinner axis.
-    let is_square = frame.extents[broad] - frame.extents[thin] <= SAME_WIDTH_M;
-    found.or_else(|| is_square.then(|| judge([broad, thin])).flatten())
+    let across_face = view([thin, broad], &fixed);
+    if !across_face.is_covered(across_face.face) {
+        let found = view([thin, broad], &all).gaps();
+        if found.is_some() || !is_square {
+            return found;
+        }
+        let other_face = view([broad, thin], &fixed);
+        if other_face.is_covered(other_face.face) {
+            return None;
+        }
+        return view([broad, thin], &all).gaps();
+    }
+
+    // A door drawn aside slides along this axis out of a pocket, whose end
+    // can stand further off than a doorway's bounds do. A pocket's sides run
+    // on past the door; a doorway's jambs give on to a room.
+    let mut reach = bound_by(broad);
+    let slides = slides_along(broad);
+    if slides.abs() >= frame.extents[broad] * 0.5 {
+        let mut behind = across_face.face;
+        if slides > 0.0 {
+            behind.max.x = behind.min.x;
+            behind.min.x -= LOOK_PAST_M;
+        } else {
+            behind.min.x = behind.max.x;
+            behind.max.x += LOOK_PAST_M;
+        }
+        if across_face.is_covered(behind) {
+            reach[usize::from(slides < 0.0)] += frame.extents[broad];
+        }
+    }
+    View::new(&frame, [broad, thin], reach, mover, &all).gaps()
 }
 
 /// The smallest box around a mover that stands on a horizontal base and

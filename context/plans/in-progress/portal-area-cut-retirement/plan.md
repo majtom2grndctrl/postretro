@@ -49,7 +49,7 @@ Rows are numbered in the brief's order.
 | M2 door gap shows the floor beyond | capture of `mover-pins`' `mp_c6_door`, held closed, from both sides | pass: background colour before, floor beyond after |
 | M3 warm build over an old cache equals cold | base compiler fills the cache, branch compiler builds over it | pass: byte-identical PRL |
 | M4 ray sweep on `mover-pins` | `world_poses_ray_sweep`, 2,396 poses at 160 × 90 rays | pass: `misses`, `culled_misses` and `faceless_misses` all zero. They were zero there before too; the niche fixture shows the sweep sees the defect, 582 poses before and none after |
-| M5 list every dev-map mover that warns | partition-only run over all 89 dev maps | @M5@ |
+| M5 list every dev-map mover that warns | partition-only run over all 89 dev maps | pass: one mover, `mp_c6_door` on `mover-pins`, with 1 unit below and 1 above. Its brush runs z 1..95 between a floor at 0 and a lintel at 96. Maps left as they are |
 | M6 before and after costs on four maps | sweep, bake gap and section sizes | measured below. No worst walk passes its "after" figure, so nothing stops for the owner |
 
 Software GPU: lavapipe refuses the engine's 2 GiB storage-buffer floor, so the captures ran a scratch copy of the engine with that floor lowered. Nothing in the tree changed for it.
@@ -77,4 +77,25 @@ On `stress-pool-compaction` the old build also missed three rays by the guard an
 | 4 | Door-gap warning: geometry module, author-facing text, its rows | integrating executor | — | `door_gaps`: 23 tests pass, most both square and turned 45° |
 | 5 | Unchanged rows: digests against the base commit | integrating executor | 3 | done, 89 maps |
 | 6 | Manual rows run here: ray sweep, warm over cold, dev-map warnings, costs, captures | integrating executor | 3, 4 | done |
-| 7 | Preflight, review loop, results | integrating executor | 1–6 | |
+| 7 | Preflight, review loop, results | integrating executor | 1–6 | done; waiting for "land the plane" |
+
+## Review loop
+
+Three rounds, one read-only reviewer each (the diff is under 2,500 Rust lines), all on opus. The portal half drew no defect. Every fault was in the door warning, and each fix has its test.
+
+| Round | Found | Outcome |
+|---|---|---|
+| 1 | A door drawn into a deep pocket warned falsely; two doors in one doorway silenced each other; doors of an octagonal or slanted outline were never judged; slanted gaps were measured along the axes; noise-wide gaps printed as 0; two weak tests; no changelog line; two comments | all fixed; the proud block door is recorded as a limit |
+| 2 | A bevel's wide opening read as narrow; doors with tapered faces were skipped; square movers were judged by brush order; a block pushed along its depth counted a room's far wall | all fixed |
+| 3 | A square block drawn into a deep pocket warned falsely | fixed |
+
+## Preflight
+
+Format, clippy with warnings denied, the workspace tests, both release-profile checks, the crate graph and both reducer suites pass. The renderer's tests ran one at a time and with no GPU, so its GPU-gated tests skipped.
+
+`postretro-cli`'s `docs_name_the_install_command_and_keep_no_manual_copy` was already broken on main: it read the changelog's `## Unreleased` section, which the 0.4.0 release renamed. It now reads `## 0.4.0`, with the same assertions.
+
+## Left for landing
+
+- `context/lib/build_pipeline.md`: step 2's crack exception narrows to cracks under the clip tolerance. Step 5 drops the cut, and its two "decided, not yet built" bullets move to the present tense.
+- `context/plans/roadmap.md`: tick this brief. Move it to `done/`.

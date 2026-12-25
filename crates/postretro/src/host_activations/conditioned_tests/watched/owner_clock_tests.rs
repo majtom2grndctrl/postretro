@@ -1,5 +1,6 @@
 // One clock for a reload the host runs: the HUD's meter, the view's clip and the dip
 // that stands in for it, at any frame rate and over any link.
+// See: context/lib/networking.md §Combat authority · §Time sync
 
 use super::owner_tests::{ACROSS, dips_right, phase};
 use super::*;

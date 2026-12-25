@@ -217,6 +217,7 @@ fn heard_over_a_reload(edit: impl FnOnce(&mut EntityTypeDescriptor)) -> (Machine
             }
         }
         heard.extend(marks);
+        heard.extend(rig.actions.drain_body_sounds().map(|body| body.sound));
     }
     (rig, heard)
 }

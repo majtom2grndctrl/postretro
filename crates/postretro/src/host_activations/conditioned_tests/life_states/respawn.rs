@@ -8,27 +8,34 @@ use std::f32::consts::FRAC_PI_2;
 const ARRIVAL: Vec3 = Vec3::new(40.0, 0.0, 0.0);
 
 fn enable_respawn(life: &mut LifeFixture, yaw: f32) {
-    let capsule = life
-        .ctx
-        .registry
-        .borrow()
-        .get_component::<PlayerMovementComponent>(life.fixture.host_actors.pawn)
-        .unwrap()
-        .capsule
-        .clone();
-    *life.ctx.respawn_placements.borrow_mut() = RespawnPlacements {
+    respawns_at(&life.ctx, life.fixture.host_actors.pawn, ARRIVAL, yaw);
+    life.fixture.host_ctx = Some(life.ctx.clone());
+}
+
+/// Have `pawn`, in seat 1, stand centred on `at` when it respawns.
+pub(in crate::host_activations::conditioned_tests) fn respawns_at(
+    ctx: &ScriptCtx,
+    pawn: EntityId,
+    at: Vec3,
+    yaw: f32,
+) {
+    let registry = ctx.registry.borrow();
+    let movement = registry
+        .get_component::<PlayerMovementComponent>(pawn)
+        .unwrap();
+    let capsule = &movement.capsule;
+    *ctx.respawn_placements.borrow_mut() = RespawnPlacements {
         seats: BTreeMap::from([(Seat(1), 0)]),
         map_order: vec![RespawnPlacement {
             map_index: 0,
-            foot_anchor: ARRIVAL - Vec3::Y * (capsule.radius + capsule.half_height),
+            foot_anchor: at - Vec3::Y * (capsule.radius + capsule.half_height),
             yaw,
         }],
         first_player: Some(0),
     };
-    life.fixture.host_ctx = Some(life.ctx.clone());
 }
 
-fn request(ctx: &ScriptCtx, pawn: EntityId) {
+pub(in crate::host_activations::conditioned_tests) fn request(ctx: &ScriptCtx, pawn: EntityId) {
     let mut reactions = ReactionPrimitiveRegistry::new();
     postretro_sim::respawn_commands::register_respawn_reaction_primitives(
         &mut reactions,

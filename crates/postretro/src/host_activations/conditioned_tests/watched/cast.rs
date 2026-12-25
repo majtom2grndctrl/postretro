@@ -1,5 +1,6 @@
 // The watched pawn's content: a body with a marked clip for every weapon action, and
 // four weapons, each a model of its own, that play and sound them.
+// See: context/lib/testing_guide.md
 
 use std::sync::Arc;
 

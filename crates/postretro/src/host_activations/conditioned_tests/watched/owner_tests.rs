@@ -1,5 +1,6 @@
 // The owning client's first-person weapon: what it takes from the record of a reload
 // its host runs, and what that sounds and raises.
+// See: context/lib/networking.md §Combat authority
 
 use postretro_foundation::{
     ViewmodelMotionDescriptor, ViewmodelMotionGroup, ViewmodelMotionPose, ViewmodelReloadDip,

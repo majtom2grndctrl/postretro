@@ -1,5 +1,6 @@
 // What the host hears of a client's reload: the weapon's own reload sounds, or the
 // marks of the clip that stands in for them.
+// See: context/lib/networking.md §Host-side remote-pawn presentation
 
 use super::*;
 use WeaponClipAction as Action;

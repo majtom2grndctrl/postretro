@@ -15,6 +15,7 @@ use postretro_renderer::sample_palette_for_test;
 
 use super::*;
 use crate::scripting_systems::hit_zones::{ModelHitZones, ModelLoadWarningOwner};
+use crate::viewmodel::test_support::clip_at;
 
 const SKINNED: &str = "models/cyberpunk_weapons/rifle/view.gltf";
 const RIGID: &str = "models/cyberpunk_weapons/rifle/model.gltf";
@@ -43,12 +44,7 @@ impl Rifle {
     }
 
     fn clip(&self, name: &str, time: f32) -> ActionClip {
-        let mut clips = self.model.clips.iter();
-        ActionClip {
-            clip_index: clips.position(|clip| clip.name == name).unwrap(),
-            time,
-            looping: false,
-        }
+        clip_at(&self.model.clips, name, time)
     }
 
     fn collect(&mut self, model: &str, action: ActionLayer) -> MeshInstanceInput {

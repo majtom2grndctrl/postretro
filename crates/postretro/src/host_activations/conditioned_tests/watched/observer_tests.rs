@@ -1,5 +1,6 @@
 // A client watching another player's pawn: the shipped record, drawn at the tick it
 // names on any link, and the marks its clips pass.
+// See: context/lib/networking.md §Presentation events vs. replicated state
 
 use super::*;
 use WeaponClipAction as Action;

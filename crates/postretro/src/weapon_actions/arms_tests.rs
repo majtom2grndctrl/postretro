@@ -11,6 +11,7 @@ use postretro_entities::{EntityTypeDescriptor, Transform};
 use postretro_foundation::{ArmsDescriptor, WeaponClipAction};
 use postretro_model::ModelHandle;
 use postretro_model::clip_events::ClipEvent;
+use postretro_model::gltf_loader::SocketBinding;
 use postretro_model::hand_ik::ArmChain;
 use postretro_model::pose_modifier::{JointMask, ModifierEntry, PoseModifier, PoseModifierStack};
 use postretro_model::skeleton::AnimationClip;
@@ -108,31 +109,61 @@ fn each_arms_asset_error_warns_once_a_level() {
     }
 }
 
+/// The view model with these grips, whose reload frees a hand by each of `spans` till `end`.
+fn gripped_view(grips: &[&str], spans: &[&str], end: Option<f32>) -> ModelHitZones {
+    let bare = view_model(1.0);
+    let mut clips = bare.clips.to_vec();
+    let reload = clips.iter_mut().find(|clip| clip.name == "rifle_reload");
+    let spans = spans.iter().map(|&span| ClipEvent {
+        name: span.to_owned(),
+        time: 0.2,
+        end,
+    });
+    reload.unwrap().events.extend(spans);
+    let grip = |name: &&str| ((*name).to_owned(), SocketBinding::SkinnedJoint(0));
+    ModelHitZones::for_test(
+        bare.skeleton,
+        Arc::new(clips),
+        Vec::new(),
+        grips.iter().map(grip).collect(),
+        None,
+        Vec::new(),
+        Default::default(),
+    )
+}
+
+/// A weapon made for one hand, or for arms of its own, is no mistake.
+#[test]
+fn a_missing_grip_warns_nothing() {
+    let arm = Some(ArmChain {
+        upper: 0,
+        forearm: 0,
+        hand: 0,
+        palm: 0,
+    });
+    for grips in [&GRIP_SOCKETS[1..], &[]] {
+        let mut models = HitZoneStore::new();
+        let arms = arms_model(HOLD_CLIP, [arm; 2]);
+        models.insert_for_test(ModelHandle::from("arms.glb"), arms);
+        models.insert_for_test(ModelHandle::from(VIEW), gripped_view(grips, &[], None));
+        let mut rifle = weapon("rifle", &[Action::Idle, Action::Reload], |_| {});
+        mirror_in_view(&mut rifle, 0.0);
+        let content = content(vec![rifle, player_with(PLAYER, "arms.glb")]);
+        let mut links = ClipLinks::default();
+        let logs = LogCapture::start();
+
+        links.check_loadouts(&content, &models);
+        let rifle = links.view(&content, &models, "rifle");
+        assert!(links.views.resolved(rifle).reload, "its clips resolved");
+        logs.assert_nothing_above(Level::Info);
+    }
+}
+
 /// A span frees no hand that the weapon has no grip for, nor one where it never ends.
 #[test]
 fn a_release_span_that_frees_no_hand_warns_once() {
-    let bare = view_model(1.0);
     let warnings = |end: Option<f32>| {
-        let mut clips = bare.clips.to_vec();
-        let reload = clips.iter_mut().find(|clip| clip.name == "rifle_reload");
-        reload
-            .unwrap()
-            .events
-            .extend(RELEASE_SPANS.map(|span| ClipEvent {
-                name: span.to_owned(),
-                time: 0.2,
-                end,
-            }));
-        let grip = postretro_model::gltf_loader::SocketBinding::SkinnedJoint(0);
-        let view = ModelHitZones::for_test(
-            bare.skeleton.clone(),
-            Arc::new(clips),
-            Vec::new(),
-            [(GRIP_SOCKETS[1].to_owned(), grip)].into(),
-            None,
-            Vec::new(),
-            Default::default(),
-        );
+        let view = gripped_view(&GRIP_SOCKETS[1..], &RELEASE_SPANS, end);
         let mut models = HitZoneStore::new();
         models.insert_for_test(ModelHandle::from(VIEW), view);
         let mut rifle = weapon("rifle", &[Action::Idle, Action::Reload], |_| {});

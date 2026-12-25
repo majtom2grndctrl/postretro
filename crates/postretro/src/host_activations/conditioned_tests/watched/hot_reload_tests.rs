@@ -1,5 +1,6 @@
 // A reload of the mod in the middle of a reload of the weapon, on every machine at once:
 // each plays its own content over the same host record.
+// See: context/lib/entity_model.md §Components (Weapon clips)
 
 use postretro_foundation::WeaponClips;
 

@@ -1,5 +1,6 @@
 // News that finds an action already under way: on a peer that sees the pawn for the
 // first time, and on one that has been showing it.
+// See: context/lib/networking.md §Presentation events vs. replicated state
 
 use super::*;
 use WeaponClipAction as Action;

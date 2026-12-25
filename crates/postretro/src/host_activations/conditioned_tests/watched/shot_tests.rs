@@ -1,5 +1,6 @@
 // Shots against the record: `fire` starts with its sound on a client, on the drawn
 // tick on the host seat, and orders by the tick it was fired on.
+// See: context/lib/networking.md §Presentation events vs. replicated state
 
 use super::*;
 use WeaponClipAction as Action;

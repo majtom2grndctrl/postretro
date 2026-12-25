@@ -1,11 +1,10 @@
 // The shooter's own machine in the run: its view, its HUD and its own body, frame by
 // frame at the frame rate the test asks for.
+// See: context/lib/testing_guide.md
 
-use postretro_entities::components::mesh::ActionLayer;
-
+use super::drawn::clip_of;
 use super::owner_seat::OwnerFrame;
 use super::*;
-use crate::weapon_actions::machine_test_fixtures::STATES;
 
 /// One frame of the owner's.
 #[derive(Debug, Clone)]
@@ -15,11 +14,6 @@ pub(super) struct Seen {
     /// The stamp of the host's last tick by then.
     pub(super) now: u32,
     pub(super) frame: OwnerFrame,
-}
-
-fn clip_of(layer: &ActionLayer) -> Option<(WeaponClipAction, f32)> {
-    let clip = layer.blend()?.to()?;
-    Some((STATES[clip.clip_index - 1].1, clip.time))
 }
 
 impl Seen {
@@ -77,7 +71,8 @@ impl Owner {
             );
             let pawn = fixture.local.borrow().local_player_movement_pawn();
             if let (Some(pawn), Some(tick)) = (pawn, frame.tick) {
-                let body = Drawn::read(&fixture.local.borrow(), pawn, tick, Vec::new());
+                let registry = fixture.local.borrow();
+                let body = Drawn::read(&registry, pawn, tick, Vec::new(), Vec::new());
                 self.body.push(body);
             }
             self.seen.push(Seen {

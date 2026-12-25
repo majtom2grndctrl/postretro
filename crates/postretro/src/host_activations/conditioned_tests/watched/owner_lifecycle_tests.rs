@@ -1,5 +1,6 @@
 // The owning client's view and body when an action's last tick falls between frames,
 // and when its weapon, its pawn, its level or its connection goes.
+// See: context/lib/networking.md §Combat authority
 
 use super::owner_tests::{phase, view_marks};
 use super::*;

@@ -1,4 +1,5 @@
 // The host's own screen and speakers: a client's pawn, drawn late so its steps blend.
+// See: context/lib/networking.md §Host-side remote-pawn presentation
 
 use postretro_entities::EntityTypeDescriptor;
 
@@ -69,6 +70,9 @@ impl HostSeat {
         );
         let peers = self.weapons.presented(&registry);
         self.actions.advance_peers(peers, &content, models, DT);
+        let seat = crate::followed_player_pawn(&registry);
+        self.actions
+            .present_view(&registry, &content, models, seat, None, FRAME);
         let mut movers = KinematicMoverRenderCollector::new();
         let mut sounds = Vec::new();
         for event in &std::mem::take(&mut self.events) {
@@ -91,6 +95,8 @@ impl HostSeat {
             &mut self.actions,
             &mut scene(&registry, &mut movers),
         )));
+        sounds.extend(asked(self.actions.view_sounds()));
+        let raised = asked(self.actions.view_emits());
         // Its frame ends by mounting what no client's pawn's delay covers.
         netcode::synchronize_weapon_owner_attachments(
             &mut registry,
@@ -99,7 +105,6 @@ impl HostSeat {
             &content.entities,
             models,
         );
-        let seat = crate::followed_player_pawn(&registry);
         self.actions
             .present(&mut registry, &content, models, seat, false, FRAME);
 
@@ -110,7 +115,8 @@ impl HostSeat {
             .find(|presented| presented.pawn == pawn)
             .map(|presented| presented.timeline.tick());
         if let Some(tick) = drawn {
-            self.log.push(Drawn::read(&registry, pawn, tick, sounds));
+            self.log
+                .push(Drawn::read(&registry, pawn, tick, sounds, raised));
         }
     }
 }
@@ -132,6 +138,11 @@ pub(super) fn scene<'a>(
         world: None,
         movers,
     }
+}
+
+/// What a view's marks ask for, at whatever pawn.
+pub(super) fn asked<'a>(marks: impl Iterator<Item = (EntityId, &'a str)>) -> Vec<String> {
+    marks.map(|(_, does)| does.to_owned()).collect()
 }
 
 /// The keys of `requests`, each of which some entity's position carries.

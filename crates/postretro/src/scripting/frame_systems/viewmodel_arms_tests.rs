@@ -21,7 +21,7 @@ use super::*;
 use crate::scripting_systems::attachments::SocketPoseResolver;
 use crate::scripting_systems::viewmodel_render::{ViewmodelCollector, ViewmodelDraw};
 use crate::viewmodel::motion::offset::ViewmodelOffset;
-use crate::viewmodel::test_support::{placement, swaying_eye};
+use crate::viewmodel::test_support::{clip_at, placement, swaying_eye};
 use crate::viewmodel::transform::viewmodel_world_transform;
 
 const RIFLE: &str = "models/cyberpunk_weapons/rifle/view.gltf";
@@ -82,12 +82,7 @@ impl Rig {
     }
 
     fn clip(&self, name: &str, time: f32) -> ActionClip {
-        let mut clips = self.rifle.clips.iter();
-        ActionClip {
-            clip_index: clips.position(|clip| clip.name == name).unwrap(),
-            time,
-            looping: false,
-        }
+        clip_at(&self.rifle.clips, name, time)
     }
 
     fn arms_draw(&self) -> ArmsDraw<'static> {
@@ -440,4 +435,17 @@ fn a_weapon_change_carries_no_release_over() {
         assert_on_grip(&drawn, LEFT);
         assert_on_grip(&drawn, RIGHT);
     }
+
+    // A weapon with no grip for the hand that is leaving has it in `hold` at once.
+    let held = rig.held();
+    let leaving = ActionLayer::playing(rig.clip("reload", 0.6));
+    rig.seed = 7;
+    let released = rig.draw(leaving);
+    assert!(apart(released.palms[LEFT], held[LEFT]) > 0.01);
+    rig.rifle.sockets.remove(GRIP_SOCKETS[LEFT]);
+    rig.install();
+    rig.seed = 8;
+    let drawn = rig.draw(ActionLayer::playing(idle));
+    assert!(apart(drawn.palms[LEFT], held[LEFT]) < CLOSE);
+    assert_on_grip(&drawn, RIGHT);
 }

@@ -1,5 +1,6 @@
 // Weapon changes on every other peer: the model in the hand, the clips it plays and
 // the put-away and draw around it all wait for the tick they belong to.
+// See: context/lib/networking.md §Host-side remote-pawn presentation
 
 use super::*;
 use WeaponClipAction as Action;
@@ -162,6 +163,55 @@ fn mount_entries_and_draw_change_on_one_frame() {
         );
     }
     assert_changes_on_their_ticks(&watched, 1);
+}
+
+/// The tick it was fired on says whose shot it is, not the weapon the news names by then.
+#[test]
+fn a_shot_before_the_lower_plays_the_outgoing_weapons_fire() {
+    for link in [delayed(75), lossy()] {
+        // Without a lower the next weapon is in the hand a tick or so after the shot,
+        // which is before even the host seat draws it.
+        for lower_ms in [100, 0] {
+            let label = format!("lower {lower_ms} on {link:?}");
+            let cast = Cast::new(timed(lower_ms, 300));
+            let mut watched = Watched::new(cast, LinkConfig::perfect());
+            let index = watched.watch_and_settle(link);
+            // Far enough that a lost cue comes again ahead of its tick.
+            watched.watchers[index].clock = Clock::Behind(40.0);
+            watched.idle(60);
+            watched.clear_logs();
+            let pressed = watched.press(firing(), 1);
+            watched.press(selecting(1), 30);
+            let shot = watched.applied(pressed);
+            let watcher = &watched.watchers[index];
+            let pawn = wire::NetworkId(watched.fixture.pawn_network());
+            let replication = &watcher.peer.replication;
+            let news = replication.observed_active_weapon_archetype(pawn);
+            assert_eq!(news, TARGET, "{label}: the news is in");
+            assert!(watcher.log.last().tick < shot.into(), "{label}");
+            let mut held = watched.truth.iter();
+            let taken = held.find(|truth| truth.weapon.as_deref() == TARGET);
+            let taken = taken.unwrap().stamp;
+            assert!(taken > shot, "{label}");
+            assert!(lower_ms > 0 || taken <= shot + 2, "{label}: {taken}");
+
+            watched.idle(80);
+            for (peer, log) in watched.peers() {
+                let fired = log.at(shot);
+                assert_eq!(fired.weapon, ORIGIN, "{peer}, {label}");
+                assert_eq!(fired.clip(), Some((Action::Fire, 0.0)), "{peer}, {label}");
+                assert_eq!(log.count("switch-origin/fire"), 1, "{peer}, {label}");
+                assert_eq!(log.heard("switch-target/fire"), [""; 0], "{peer}, {label}");
+                let next = log.frames().iter();
+                let mut next = next.filter(|frame| frame.weapon == TARGET).peekable();
+                assert!(next.peek().is_some(), "{peer}, {label}");
+                assert!(
+                    next.all(|frame| frame.action() != Some(Action::Fire)),
+                    "{peer}, {label}"
+                );
+            }
+        }
+    }
 }
 
 #[test]

@@ -84,7 +84,10 @@ fn assert_warned(logs: &LogCapture, weapon: &str, times: usize) {
 #[test]
 fn each_clip_asset_error_warns_once_and_degrades() {
     let models = models();
-    let entities = vec![faulty("started"), faulty("found"), player(&["started"])];
+    let mut other = player(&[]);
+    other.canonical_name = Some("other".to_owned());
+    let player = player(&["started"]);
+    let entities = vec![faulty("started"), faulty("found"), player, other];
     let mut content = content(entities);
     let mut links = ClipLinks::default();
     let logs = LogCapture::start();
@@ -133,6 +136,15 @@ fn each_clip_asset_error_warns_once_and_degrades() {
     // The next level warns afresh.
     links.clear_level();
     links.check_loadouts(&content, &models);
+    assert_warned(&logs, "started", 2);
+
+    // Another character's body may lack something else, and warns for itself.
+    links.body(&content, &models, "other", "started");
+    links.body(&content, &models, "other", "started");
+    for error in ERRORS {
+        let error = format!("`started` {error}").replace("`player`", "`other`");
+        logs.assert_logged_once(Level::Warn, &error);
+    }
     assert_warned(&logs, "started", 2);
 }
 

@@ -7,7 +7,10 @@ use WeaponClipAction as Action;
 use glam::{Mat4, Vec3};
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::{Recipients, SequenceTarget, SystemReactionCommand};
-use postretro_foundation::{ReloadStyle, WeaponClipAction};
+use postretro_foundation::{
+    ReloadStyle, ViewmodelKick, ViewmodelMotionDescriptor, ViewmodelMotionGroup,
+    ViewmodelMotionOffset, ViewmodelMotionPose, WeaponClipAction,
+};
 use postretro_render_cpu::mesh_instances::MeshPresentation;
 use postretro_sim::scripting_systems::reaction_scheduler::SchedulerRole;
 use postretro_visibility::VisibleCells;
@@ -18,12 +21,13 @@ use super::machine_test_fixtures::{MachineRig, Press, TICK, mirror_in_view, relo
 use super::{PredictedTick, WeaponActions};
 use crate::App;
 use crate::netcode::{PawnWeaponTimeline, PresentedPawnWeapon};
+use crate::options::PlayerOptions;
 use crate::scripting_systems::hit_zones::ModelLoadWarningOwner;
 use crate::scripting_systems::viewmodel_render::ViewmodelDraw;
 use crate::session::Session;
 use crate::startup::lifecycle::tests::test_app;
 use crate::viewmodel::asset::drawn_viewmodel;
-use crate::viewmodel::motion::FrameClock;
+use crate::viewmodel::motion::{FrameClock, FrameInputs};
 
 /// An `App` around the world of a rig, which ticks it.
 struct AppRig {
@@ -74,6 +78,21 @@ impl AppRig {
         let content = ctx.data_registry.borrow();
         let mut registry = ctx.registry.borrow_mut();
         let pawn = crate::followed_player_pawn(&registry);
+        let settings = session.options_bridge.resolved();
+        self.app.viewmodel_motion.advance(
+            &registry,
+            &content,
+            FrameInputs {
+                host_reload: session.weapon_actions.host_reload(),
+                weapon_events: match ticks {
+                    0 => &[],
+                    _ => &self.rig.weapon_events,
+                },
+                resolved_clips: session.weapon_actions.view_clips(),
+                view_feel_scale: settings.map_or(1.0, |it| it.presented_view_feel_scale()),
+                ..FrameInputs::quiet(pawn, clock)
+            },
+        );
         session.weapon_actions.present(
             &mut registry,
             &content,
@@ -103,7 +122,7 @@ impl AppRig {
             session.mesh_render.collect_viewmodel(
                 ViewmodelDraw {
                     model: drawn.model,
-                    transform: Mat4::IDENTITY,
+                    transform: self.app.viewmodel_motion.offset().apply(Mat4::IDENTITY),
                     seed: drawn.seed.to_raw(),
                     action: session.weapon_actions.view_layer(drawn.seed),
                     glow: None,
@@ -170,6 +189,8 @@ fn example_rifle_reload_runs_whole_through_the_apps_frame() {
         for (alpha, ticks) in [(0.2, 1), (0.7, 0)] {
             rig.frame(alpha, ticks);
             assert_eq!(rig.first_person(), [VIEWMODEL, &arms], "tick {tick}");
+            let on_body = rig.session().weapon_actions.drain_body_sounds();
+            sounds.extend(on_body.map(|body| body.sound));
             let pawn = rig.rig.pawn;
             let actions = &rig.app.session.as_ref().unwrap().weapon_actions;
             sounds.extend(actions.view_sounds().map(|(_, sound)| sound.to_owned()));
@@ -370,4 +391,127 @@ fn an_ended_session_leaves_no_other_body() {
     let weapon = rig.rig.weapons[0];
     let own = rig.session().weapon_actions.view_layer(weapon);
     assert!(own.blend().is_some(), "its own goes on");
+}
+
+/// Through a reload, a switch and a shot, whose kick alone a setting may change.
+#[test]
+fn clips_present_alike_at_every_view_feel_setting() {
+    const SHOT: usize = 75;
+    let run = |view_feel_scale: f32, reduce_motion: bool| {
+        let gun = |name| {
+            let mut gun = weapon(name, &Action::ALL, |weapon| {
+                weapon.resource = reloading(ReloadStyle::Magazine, 300);
+                (weapon.lower_ms, weapon.raise_ms) = (150, 200);
+                weapon.viewmodel_motion = Some(ViewmodelMotionDescriptor {
+                    fire_kick: Some(ViewmodelMotionGroup::On(ViewmodelKick {
+                        pose: ViewmodelMotionPose {
+                            position_from_center: ViewmodelMotionOffset {
+                                forward: -0.05,
+                                ..Default::default()
+                            },
+                            ..Default::default()
+                        },
+                        tension: 12.0,
+                    })),
+                    ..Default::default()
+                });
+            });
+            mirror_in_view(&mut gun, 100.0);
+            gun
+        };
+        let rig = MachineRig::with_views(vec![gun("rifle"), gun("pistol")]);
+        rig.edit_weapon(0, |weapon| weapon.magazine -= 3);
+        let slots = rig.ctx.slot_table.clone();
+        let mut rig = AppRig::new(rig);
+        let mut options = PlayerOptions::default();
+        options.view_feel_scale = view_feel_scale;
+        options.accessibility.reduce_motion = Some(reduce_motion);
+        let bridge = &mut rig.session().options_bridge;
+        bridge.seed_accessibility(&mut slots.borrow_mut(), &options);
+        let mut frames = Vec::new();
+        for tick in 0..SHOT + 15 {
+            rig.tick(match tick {
+                5 => Press::Reload,
+                40 => Press::Select(1),
+                SHOT => Press::Fire,
+                _ => Press::Nothing,
+            });
+            rig.frame(0.5, 1);
+            let session = rig.session();
+            let sounds = session.weapon_actions.view_sounds();
+            let sounds: Vec<_> = sounds.map(|(_, sound)| sound.to_owned()).collect();
+            frames.push((session.mesh_render.instances().to_vec(), sounds));
+        }
+        frames
+    };
+    let full = run(1.0, false);
+    let heard: Vec<_> = full.iter().flat_map(|(_, sounds)| sounds).collect();
+    for mark in ["reload.late", "putAway.late", "draw.late", "fire.start"] {
+        assert!(heard.iter().any(|sound| *sound == mark), "{mark}");
+    }
+    for (scale, reduce_motion) in [(0.0, false), (1.0, true)] {
+        let label = format!("scale {scale}, reduced motion {reduce_motion}");
+        let still = run(scale, reduce_motion);
+        let mut kicked = false;
+        for (frame, (full, still)) in full.iter().zip(&still).enumerate() {
+            assert_eq!(full.1, still.1, "frame {frame} at {label}");
+            assert_eq!(full.0.len(), still.0.len(), "frame {frame} at {label}");
+            for (full, still) in full.0.iter().zip(&still.0) {
+                assert_eq!(full.sample, still.sample, "frame {frame} at {label}");
+                let moved = full.transform != still.transform;
+                assert!(!moved || frame >= SHOT, "frame {frame} at {label}");
+                kicked |= moved;
+            }
+        }
+        assert!(kicked, "{label} reaches the frame");
+    }
+}
+
+/// Nothing else in the suite runs the frame loop's own order.
+#[test]
+fn the_frame_moves_every_clip_ahead_of_what_reads_it() {
+    const REMOTE: &str = "app.net_sample_remote_interpolation(";
+    const CUES: &str = "app.release_observer_weapon_cues()";
+    const BODIES: &str = "app.present_body_weapons(";
+    const VIEW: &str = "app.present_weapon_view(";
+    const KEYS: &str = "session.weapon_actions.view_voices(";
+    const BODY_SOUNDS: &str = "crate::pawn_weapons::body_sounds(";
+    const VIEW_SOUNDS: &str = "session.weapon_actions.view_sounds()";
+    const EFFECTS: &str = "crate::weapon_actions::run_clip_marks(";
+    const MOTION: &str = "app.viewmodel_motion.advance(";
+    const LAYERS: &str = "session.weapon_actions.present(";
+    const COLLECT: &str = "session.mesh_render.collect_with_mirror(";
+    const COLLECT_VIEW: &str = "session.mesh_render.collect_viewmodel(";
+    const COLLECT_GHOSTS: &str = "app.ghost_render.collect(";
+    const COLLECTED: &str = "session.fade_poses.end_collection()";
+    const RENDER: &str = "renderer.render_frame_indirect(";
+    let orders = [
+        (REMOTE, BODIES, "a body's clip is at the tick its pose is"),
+        (CUES, BODIES, "a shot's clip starts on the frame it sounds"),
+        (BODIES, VIEW, "a client's view reads its record's new tick"),
+        (BODIES, BODY_SOUNDS, "a mark sounds on the frame it passes"),
+        (VIEW, KEYS, "a clip silences the keys of its own reload"),
+        (VIEW, VIEW_SOUNDS, "a mark sounds on the frame it passes"),
+        (VIEW, EFFECTS, "and raises its reaction there"),
+        (VIEW, MOTION, "a clip and its stand-in never both show"),
+        (LAYERS, COLLECT, "a body draws this frame's clip"),
+        (COLLECT, COLLECTED, "a body keeps the pose it fades from"),
+        (COLLECT_VIEW, COLLECTED, "so does the view"),
+        (COLLECT_GHOSTS, COLLECTED, "so does a ghost"),
+        (COLLECTED, RENDER, "only poses still in use are drawn from"),
+    ];
+    let stripped = |source: &str| -> String {
+        let shown = source.chars();
+        shown
+            .filter(|character| !character.is_whitespace())
+            .collect()
+    };
+    let frame_loop = stripped(include_str!("../frame_loop/mod.rs"));
+    let at = |call: &str| {
+        assert_eq!(frame_loop.matches(call).count(), 1, "one `{call}`");
+        frame_loop.find(call).unwrap()
+    };
+    for (first, then, why) in orders {
+        assert!(at(first) < at(then), "`{first}`, then `{then}`: {why}");
+    }
 }

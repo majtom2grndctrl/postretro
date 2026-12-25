@@ -1,4 +1,5 @@
 // What one peer drew of the watched pawn and played for it, frame by frame.
+// See: context/lib/testing_guide.md
 
 use postretro_entities::components::mesh::{ActionLayer, MeshComponent};
 
@@ -15,6 +16,14 @@ pub(super) struct Drawn {
     pub(super) layer: ActionLayer,
     /// The sounds this peer began at the pawn this frame.
     pub(super) sounds: Vec<String>,
+    /// The reactions its own view's marks raised this frame, at any pawn.
+    pub(super) raised: Vec<String>,
+}
+
+/// The action `layer` shows, or fades into, and the time in its clip.
+pub(super) fn clip_of(layer: &ActionLayer) -> Option<(WeaponClipAction, f32)> {
+    let clip = layer.blend()?.to()?;
+    Some((STATES[clip.clip_index - 1].1, clip.time))
 }
 
 impl Drawn {
@@ -23,6 +32,7 @@ impl Drawn {
         pawn: EntityId,
         tick: f64,
         sounds: Vec<String>,
+        raised: Vec<String>,
     ) -> Self {
         let mesh = registry.get_component::<MeshComponent>(pawn).unwrap();
         Self {
@@ -30,13 +40,12 @@ impl Drawn {
             weapon: cast::mounted_weapon(mesh),
             layer: mesh.animation.as_ref().unwrap().action,
             sounds,
+            raised,
         }
     }
 
-    /// The action shown, or faded into, and the time in its clip.
     pub(super) fn clip(&self) -> Option<(WeaponClipAction, f32)> {
-        let clip = self.layer.blend()?.to()?;
-        Some((STATES[clip.clip_index - 1].1, clip.time))
+        clip_of(&self.layer)
     }
 
     pub(super) fn action(&self) -> Option<WeaponClipAction> {

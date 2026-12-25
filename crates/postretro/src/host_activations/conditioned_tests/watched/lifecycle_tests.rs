@@ -1,12 +1,19 @@
 // A running action when its weapon, its pawn or its level goes, and when its pawn
 // goes down and comes back.
+// See: context/lib/networking.md §Host-side remote-pawn presentation
 
+use super::life_states::{downs_at_zero_health, respawn};
+use super::owner_tests::{assert_on_the_clock, view_marks};
 use super::*;
 use WeaponClipAction as Action;
 
 /// A watched pawn 30 ticks into a two-second reload, past its start mark alone.
 fn mid_reload() -> Watched {
-    let mut watched = Watched::new(Cast::new(timed(200, 200)), LinkConfig::perfect());
+    let cast = Cast::new(timed(200, 200));
+    reload_under_way(Watched::new(cast, LinkConfig::perfect()))
+}
+
+fn reload_under_way(mut watched: Watched) -> Watched {
     watched.watch_and_settle(LinkConfig::perfect());
     watched.short(0, ReloadStyle::Magazine, 2000);
     watched.press(reloading(true), 30);
@@ -192,6 +199,13 @@ fn a_reload_outlasts_death(watched: &mut Watched) {
     watched.idle(40);
     set_health(watched, 100.0);
     watched.idle(90);
+    assert_the_reload_ran_whole(watched, started);
+}
+
+/// Every other peer showed the two-second reload begun on `started` at its phase
+/// throughout, and paid what was ahead of its first 30 ticks once.
+#[track_caller]
+fn assert_the_reload_ran_whole(watched: &Watched, started: f64) {
     for (peer, log) in watched.peers() {
         let reloading = log.frames().iter();
         let reloading = reloading.filter(|frame| frame.tick < started + 119.0);
@@ -208,4 +222,69 @@ fn a_reload_outlasts_death(watched: &mut Watched) {
         assert_eq!(log.heard("switch-origin/reload"), ahead, "{peer}");
         assert_eq!(log.last().action(), Some(Action::Idle), "{peer}");
     }
+}
+
+/// A mod's event brings the pawn down on the tick its health runs out, and the host puts
+/// it back where players respawn, all while its reload runs.
+#[test]
+fn a_reload_outlasts_the_downed_state_and_the_respawn() {
+    let cast = Cast::new(timed(200, 200));
+    let (watched, ctx) = Watched::scripted(cast, LinkConfig::perfect());
+    let mut events = downs_at_zero_health(&ctx);
+    let mut watched = reload_under_way(watched);
+    let record = watched.record().unwrap();
+    let pawn = watched.fixture.host_actors.pawn;
+    let live = |watched: &Watched| {
+        let registry = watched.fixture.host.borrow();
+        let state = registry
+            .get_component::<PlayerMovementComponent>(pawn)
+            .unwrap()
+            .life_state;
+        let health = registry.get_component::<HealthComponent>(pawn).unwrap();
+        let at = registry.get_component::<Transform>(pawn).unwrap().position;
+        (state, health.current, health.death_handled, at)
+    };
+    let named = |state: &str| {
+        let content = ctx.data_registry.borrow();
+        let mut players = content.entities.iter();
+        let states = players.find_map(|entity| entity.life_states.as_ref());
+        states.unwrap().state(state).unwrap().0
+    };
+
+    let (alive, _, _, stood) = live(&watched);
+    assert_eq!(alive, named("alive"));
+    let mut hurt = ctx.registry.borrow_mut();
+    let Ok(ComponentValue::Health(health)) =
+        hurt.get_component_value_mut(pawn, ComponentKind::Health)
+    else {
+        panic!("the player has health")
+    };
+    health.current = 0.0;
+    drop(hurt);
+    for _ in 0..25 {
+        watched.idle(1);
+        events.run_tick(&ctx, &[], &mut Vec::new());
+    }
+    let (state, health, dead, _) = live(&watched);
+    assert_eq!((state, health, dead), (named("down"), 0.0, true));
+
+    respawn::respawns_at(&ctx, pawn, stood + Vec3::X * 10.0, 0.0);
+    respawn::request(&ctx, pawn);
+    for _ in 0..105 {
+        watched.idle(1);
+        events.run_tick(&ctx, &[], &mut Vec::new());
+    }
+    let (state, health, dead, at) = live(&watched);
+    assert_eq!((state, dead), (named("alive"), false));
+    assert!(health > 0.0);
+    assert!(at.distance(stood) > 9.0, "it stands at {at}");
+
+    assert_the_reload_ran_whole(&watched, f64::from(record.start_tick));
+    let owner = &watched.owner;
+    assert_on_the_clock(&record, &owner.showing(Action::Reload));
+    assert_eq!(owner.actions(), [Action::Reload, Action::Idle].map(Some));
+    let marks = view_marks("switch-origin", "reload");
+    assert_eq!(owner.heard("/reload"), marks[1..]);
+    let body: Vec<_> = owner.body.changes().iter().map(|it| it.2).collect();
+    assert_eq!(body, [Action::Reload, Action::Idle].map(Some));
 }

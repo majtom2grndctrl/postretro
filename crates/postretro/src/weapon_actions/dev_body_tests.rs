@@ -105,7 +105,13 @@ fn drawn_hand(body: &DevBody, drawn: &MeshInstanceInput) -> Mat4 {
 
 #[test]
 fn the_mount_stays_in_the_drawn_hand() {
-    for how in [Move::Stand, Move::Run, Move::CrouchWalk, Move::Fall] {
+    for how in [
+        Move::Stand,
+        Move::Run,
+        Move::CrouchWalk,
+        Move::StrafeBack,
+        Move::Fall,
+    ] {
         let mut body = DevBody::reloading_only();
         let now = move_for(&mut body, how, true);
         body.pose(Some(aiming_on_a_step()));

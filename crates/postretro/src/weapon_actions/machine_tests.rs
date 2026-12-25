@@ -16,7 +16,7 @@ use postretro_foundation::{
 
 use super::dev_body_test_fixtures::DevBody;
 use super::machine_test_fixtures::{
-    MachineRig, Press, Shown, TICK_MS, fired, provenance, reloading, weapon,
+    MachineRig, Press, Shown, TICK_MS, fired, mirror_in_view, provenance, reloading, weapon,
 };
 use super::{TickOutcome, WeaponActions};
 use crate::weapon::{ClientPullPresentation, client_pull_effects};
@@ -221,11 +221,12 @@ fn a_shell_starts_where_the_last_ran_over_to() {
 #[test]
 fn a_switch_press_cuts_the_reload_without_a_step() {
     let actions = [Action::Reload, Action::PutAway, Action::Draw];
+    let slow = |weapon: &mut WeaponDescriptor| {
+        weapon.resource = reloading(ReloadStyle::Magazine, 500);
+        weapon.lower_ms = 300;
+    };
     let mut rig = MachineRig::new(vec![
-        weapon("rifle", &actions, |weapon| {
-            weapon.resource = reloading(ReloadStyle::Magazine, 500);
-            weapon.lower_ms = 300;
-        }),
+        weapon("rifle", &actions, slow),
         weapon("pistol", &actions, |weapon| weapon.raise_ms = 200),
     ]);
     rig.edit_weapon(0, |weapon| weapon.magazine -= 3);
@@ -257,6 +258,42 @@ fn a_switch_press_cuts_the_reload_without_a_step() {
         &["draw.start", "draw.early", "draw.late", "draw.end"],
     ];
     assert_eq!(fired(&frames), expected.concat());
+
+    // With no clip for it the motion layer lowers the weapon, and the reload fades out
+    // of the pose it reached meanwhile.
+    let mut rifle = weapon("rifle", &[Action::Reload], slow);
+    mirror_in_view(&mut rifle, 100.0);
+    let mut rig = MachineRig::with_views(vec![rifle, weapon("pistol", &[], |_| {})]);
+    rig.edit_weapon(0, |weapon| weapon.magazine -= 3);
+    rig.tick(Press::Nothing);
+    let mut frames = Vec::new();
+    for tick in 0..20 {
+        rig.tick(if tick == 0 {
+            Press::Reload
+        } else {
+            Press::Nothing
+        });
+        frames.push(rig.view_frame(0.5));
+    }
+    let (_, reached) = frames.last().unwrap().action().unwrap();
+
+    rig.tick(Press::Select(1));
+    let press = rig.view_frame(0.0);
+    assert_eq!(state(&rig, 0), WieldableState::Lowering);
+    assert!(!rig.actions.view_clips().put_away);
+    let blend = press.blend().unwrap();
+    assert_eq!((blend.to(), blend.weight()), (None, 0.0));
+    let ActionFrom::Clip(left) = blend.from() else {
+        panic!("leaves {:?}", blend.from())
+    };
+    let step = left.time - reached;
+    assert!((0.0..=TICK_MS / 500.0).contains(&step), "stepped {step} s");
+    frames.push(press);
+    for _ in 0..32 {
+        rig.tick(Press::Nothing);
+        frames.push(rig.view_frame(0.5));
+    }
+    assert_eq!(fired(&frames), RELOAD_MARKS[..2]);
 }
 
 #[test]

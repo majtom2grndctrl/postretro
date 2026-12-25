@@ -26,14 +26,16 @@
 //!
 //! A watcher joins whenever [`Watched::watch`] is called, mid-run too.
 
+use super::receive_alternate::HostSession;
 use super::switch_timing::weapon_actions::{reloading, resync, short_weapon};
 use super::switch_timing::{
     Observer, SLOT_NAMES, SlotTimings, SwitchSetup, selecting, switch_descriptors,
 };
 use super::*;
 use crate::weapon_actions::WeaponActions;
+use postretro_entities::ScriptCtx;
 use postretro_entities::components::inventory::Inventory;
-use postretro_foundation::{ReloadStyle, WeaponClipAction};
+use postretro_foundation::{ReloadStyle, Seat, WeaponClipAction};
 
 use cast::Cast;
 use drawn::{Drawn, Log};
@@ -90,12 +92,38 @@ struct Truth {
 impl Watched {
     /// `cast`'s pawn on the host, with its shooter joined over `link` and at rest.
     fn new(cast: Cast, link: LinkConfig) -> Self {
+        Self::hosted(cast, link, None)
+    }
+
+    /// [`Self::new`] on a host whose ticks start from a script context, as shipped ones
+    /// do: a respawn asked of it happens. Returns that context.
+    fn scripted(mut cast: Cast, link: LinkConfig) -> (Self, ScriptCtx) {
+        let mut ctx = ScriptCtx::new();
+        ctx.slot_table = cast.client_ctx.slot_table.clone();
+        // Its own would read a store this host never declared.
+        cast.descriptors[0].weapon_speed = None;
+        ctx.data_registry
+            .borrow_mut()
+            .replace_entity_types(cast.descriptors);
+        // Committing them stamped their life states' ids.
+        cast.descriptors = ctx.data_registry.borrow().entities.clone();
+        let host = HostSession {
+            ctx,
+            seat: Seat(1),
+            seed: None,
+        };
+        let watched = Self::hosted(cast, link, Some(host));
+        let ctx = watched.fixture.host_ctx.clone().unwrap();
+        (watched, ctx)
+    }
+
+    fn hosted(cast: Cast, link: LinkConfig, host: Option<HostSession>) -> Self {
         let mut fixture = Fixture::with_switch_setup(SwitchSetup {
             client_ctx: cast.client_ctx,
             host_descriptors: cast.descriptors.clone(),
             client_descriptors: cast.client.unwrap_or_else(|| cast.descriptors.clone()),
-            observer_slots: postretro_entities::ScriptCtx::new().slot_table,
-            host: None,
+            observer_slots: ScriptCtx::new().slot_table,
+            host,
             payload_after_baseline: false,
             link,
         });

@@ -1,9 +1,11 @@
 // The owning client's own body, as its shadow and mirrors draw it: the host's record
 // of it, on the weapon the host has in its hand, with the client's own shots.
+// See: context/lib/networking.md §Combat authority
 
 use super::owner_tests::phase;
 use super::*;
 use WeaponClipAction as Action;
+use postretro_foundation::{HeatResource, WeaponResource};
 
 fn settled(cast: Cast, link: LinkConfig) -> Watched {
     let mut watched = Watched::new(cast, link);
@@ -122,6 +124,50 @@ fn a_shot_waits_for_what_the_body_holds(link: LinkConfig) {
     assert!(fired(&watched, TARGET) > 0, "{link:?}");
 }
 
+/// The host refuses the second of two pulls, and the client knows it will.
+#[test]
+fn a_dry_and_a_silent_pull_show_no_shot() {
+    let overheats_at_once = WeaponResource::Heat(HeatResource {
+        heat_per_shot: 10.0,
+        overheat_at: 10.0,
+        cool_per_second: 1.0,
+        cool_delay_ms: 0.0,
+        overheat_behavior: Default::default(),
+    });
+    for link in [delayed(75), lossy()] {
+        for silent in [false, true] {
+            let label = format!("silent {silent}, {link:?}");
+            let mut cast = Cast::new(timed(200, 200));
+            if silent {
+                let heat = overheats_at_once.clone();
+                cast.edit(0, |_, weapon| weapon.resource = Some(heat));
+            }
+            let mut watched = settled(cast, link);
+            if !silent {
+                let weapon = watched.fixture.host_weapon(0);
+                let mut registry = watched.fixture.host.borrow_mut();
+                let Ok(ComponentValue::Weapon(weapon)) =
+                    registry.get_component_value_mut(weapon, ComponentKind::Weapon)
+                else {
+                    panic!("the slot holds a weapon")
+                };
+                weapon.magazine = 1;
+            }
+            for (pull, shows) in [("first", true), ("second", false)] {
+                watched.owner.clear();
+                let pulled = watched.fixture.snapshots.len();
+                watched.press(firing(), 120);
+                let pulls = watched.fixture.snapshots.len() - pulled;
+                assert_eq!(pulls, 1, "{label}: the {pull}");
+                let view = !watched.owner.showing(Action::Fire).is_empty();
+                let mut body = watched.owner.body.frames().iter();
+                let body = body.any(|frame| frame.action() == Some(Action::Fire));
+                assert_eq!((view, body), (shows, shows), "{label}: the {pull}");
+            }
+        }
+    }
+}
+
 /// The reload of the view alone raises its reaction, on the machine of its player.
 #[test]
 fn a_marks_reaction_is_the_owners_alone() {
@@ -135,9 +181,11 @@ fn a_marks_reaction_is_the_owners_alone() {
         let raised: Vec<_> = seen.flat_map(|seen| &seen.frame.view_emits).collect();
         assert_eq!(raised, ["switch-origin/seated"; 3], "{link:?}");
         for (peer, log) in watched.peers() {
-            let emits = log.sounds().into_iter();
-            let mut emits = emits.filter(|(_, sound)| sound.contains("seated"));
-            assert_eq!(emits.next(), None, "{peer}");
+            let heard = log.heard("reload_late");
+            assert!(!heard.is_empty(), "{peer} plays the reload");
+            let raised = log.frames().iter().flat_map(|frame| &frame.raised);
+            assert_eq!(raised.count(), 0, "{peer}");
+            assert_eq!(log.heard("/view/"), [""; 0], "{peer}");
         }
     }
 }

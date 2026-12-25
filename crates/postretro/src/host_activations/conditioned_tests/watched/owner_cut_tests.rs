@@ -1,5 +1,6 @@
 // The owning client's input over the reload its host runs: what the view shows from
 // the press to the answer, and what an accept and a refusal make of it.
+// See: context/lib/networking.md §Combat authority
 
 use super::owner_tests::{assert_on_the_clock, view_marks};
 use super::*;
@@ -61,6 +62,7 @@ fn a_pending_cut_outranks_the_record() {
     for link in LINKS.map(|link| link()) {
         a_switch_outranks_it(link);
         a_shot_outranks_the_next_shell(link);
+        a_shot_held_up_outranks_the_shells_before_it(link);
         a_reload_after_the_cut_shows(link);
     }
 }
@@ -139,6 +141,25 @@ fn a_shot_outranks_the_next_shell(link: LinkConfig) {
         assert_eq!(watched.owner.heard("/view/fire"), marks[..2], "{label}");
     }
     assert!(unheard > 0 || link.delay == 0, "no shell began unheard");
+}
+
+/// The shot gets through an outage once the host has gone on to further shells.
+fn a_shot_held_up_outranks_the_shells_before_it(link: LinkConfig) {
+    let cast = Cast::new(timed(200, 200));
+    let mut watched = before_a_reload(cast, link, ReloadStyle::PerShell, 500);
+    let since = watched.now();
+    watched.press(reloading(true), 30);
+    watched.fixture.cut_up = true;
+    let pressed = watched.press(firing(), 30);
+    watched.fixture.cut_up = false;
+    assert!(!watched.actions_since(since).is_empty(), "{link:?}");
+    assert!(watched.record().is_some(), "{link:?}: another shell runs");
+    watched.idle(90);
+    let start = token(pressed, ActivationLane::Primary);
+    assert_eq!(watched.fixture.accepted(start), 1, "{link:?}");
+    assert_no_reload_from(&watched, pressed + 1, &format!("held up, {link:?}"));
+    let marks = view_marks("switch-origin", "fire");
+    assert_eq!(watched.owner.heard("/view/fire"), marks[..2], "{link:?}");
 }
 
 /// It starts past the tick the host took the cut on.
@@ -239,6 +260,52 @@ fn a_refusal_mid_lower_returns_to_the_record() {
         let lowered = owner.heard("putAway").len();
         assert!((1..4).contains(&lowered), "{label}: {lowered}");
         assert_eq!(owner.last().frame.weapon.as_deref(), ORIGIN, "{label}");
+    }
+}
+
+/// To the host the shooter was vaulting when the shot left, so its shell runs on.
+#[test]
+fn a_refused_shot_returns_to_the_shell() {
+    for link in [delayed(75), lossy()] {
+        for heard in [true, false] {
+            let label = format!("heard {heard}, {link:?}");
+            let cast = Cast::new(timed(200, 200));
+            let mut watched = before_a_reload(cast, link, ReloadStyle::PerShell, 2000);
+            let since = watched.now();
+            let into = if heard { 70 } else { 1 };
+            watched.press(reloading(true), into);
+            watched.fixture.vault_ticks = Some(watched.next..watched.next + 4);
+            let pressed = watched.press(firing(), 180 - into);
+            let start = token(pressed, ActivationLane::Primary);
+            assert!(rejected(&watched.fixture, start), "{label}");
+
+            let changes = watched.owner.changes();
+            let from = changes.iter().position(|it| it.0 >= f64::from(pressed));
+            let mut shown: Vec<_> = changes[from.unwrap()..].iter().map(|it| it.2).collect();
+            // The shot's clip may run out before the answer is in.
+            shown.retain(|action| *action != Some(Action::Idle));
+            let expected = [Action::Fire, Action::Reload];
+            assert_eq!(shown, expected.map(Some), "{label}: into the next shell");
+            let owner = &watched.owner;
+            let back = owner.showing(Action::Reload).into_iter();
+            let back: Vec<_> = back.filter(|seen| seen.at > pressed.into()).collect();
+            let waited = back[0].at - f64::from(pressed);
+            assert!(waited >= 5.0, "{label}: not before the answer, {waited}");
+            assert!(back[0].fades(), "{label}");
+
+            let (shell, ended) = watched.actions_since(since)[0];
+            let ended = f64::from(ended);
+            let mut of_it = back;
+            of_it.retain(|seen| seen.frame.tick.unwrap() < ended);
+            assert_on_the_clock(&shell, &of_it);
+            // Its passed marks were heard before the press or never.
+            let heard_of_it = owner.heard("/reload");
+            let marks = vec![view_marks("switch-origin", "reload"); 2].concat();
+            let passed = usize::from(!heard);
+            let paid = passed..passed + heard_of_it.len();
+            assert!(paid.end > 4, "{label}: {heard_of_it:?}");
+            assert_eq!(heard_of_it, marks[paid], "{label}");
+        }
     }
 }
 

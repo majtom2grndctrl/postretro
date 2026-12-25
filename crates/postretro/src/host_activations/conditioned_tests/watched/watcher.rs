@@ -1,13 +1,16 @@
 // A connected client that watches the pawn: its own link, content, render clock and
 // cues, through the client's shipped receive and presentation steps.
+// See: context/lib/networking.md §Presentation events vs. replicated state
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
-use super::host_seat::{FRAME, at_the_pawn, scene};
+use super::host_seat::{FRAME, asked, at_the_pawn, scene};
 use super::*;
 use crate::pawn_weapons;
 use crate::runtime_movers::KinematicMoverRenderCollector;
+use crate::sound_events::ReloadReading;
+use crate::weapon_actions::{HostAnswers, HostView};
 
 /// Where a watcher's render clock stands.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -147,18 +150,34 @@ impl Watcher {
         }
         let peers = replication.presented_pawn_weapons();
         self.actions.advance_peers(peers, &content, models, DT);
+        // It has no pawn of its own, as one that has yet to spawn.
+        let (accepts, switches, starts) = Default::default();
+        let host = HostView {
+            own: replication.presented_own_weapon(),
+            reading: ReloadReading::Absent,
+            answers: HostAnswers {
+                accepts: &accepts,
+                switches: &switches,
+                starts: &starts,
+            },
+        };
+        let seat = crate::followed_player_pawn(registry);
+        self.actions
+            .present_view(registry, &content, models, seat, Some(host), FRAME);
         sounds.extend(at_the_pawn(pawn_weapons::body_sounds(
             &mut self.actions,
             &mut scene(registry, &mut KinematicMoverRenderCollector::new()),
         )));
+        sounds.extend(asked(self.actions.view_sounds()));
+        let raised = asked(self.actions.view_emits());
         self.actions
-            .present(registry, &content, models, None, true, FRAME);
+            .present(registry, &content, models, seat, true, FRAME);
 
         if let Some(pawn) = self.pawn(fixture) {
             let mut peers = self.peer.replication.presented_pawn_weapons();
             if let Some(shown) = peers.find(|presented| presented.pawn == pawn) {
                 let tick = shown.timeline.tick();
-                let drawn = Drawn::read(&self.peer.registry, pawn, tick, sounds);
+                let drawn = Drawn::read(&self.peer.registry, pawn, tick, sounds, raised);
                 self.log.push(drawn);
             }
         }

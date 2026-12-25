@@ -5,8 +5,34 @@ someone holding the previous version's bundle takes.
 
 ## Unreleased
 
+### Added
+
+- An activity can declare `staggered: true`, for a knockdown, a stun or a pose
+  held until a reveal. Entering it ends the attack in progress. Until it leaves,
+  the enemy attacks nothing, keeps its target, does not turn to it and ignores a
+  script's animation switch, while hits still land. Load rejects an attack, a
+  stance or an `attackTurn` inside one, and warns when no row leads out. See
+  "Staggered activities" and "Recipe: poise and a knockdown" in
+  `docs/scripting-reference.md`.
+
 ### Changed
 
+- An impact policy's effects now run in the order you wrote them, first to
+  last. This can change an existing mod: a `playAnim` written before a
+  `setHealth` that heals a killed enemy now plays on a dead one, and is dropped
+  when the enemy recovers. Move it after the heal. See "Impact policies" in
+  `docs/scripting-reference.md`.
+- A script's animation switch on a living enemy is now a short flinch that
+  always ends by itself. `playAnim` and `setAnimationState` stop the enemy and
+  its attack until the clip has played through or 600 ms have passed, whichever
+  is sooner; then it draws its own animation and carries on. Before, the enemy
+  could freeze on the clip's last frame and hold its fire until its activity
+  changed. If a script held a living enemy in a pose this way, use a staggered
+  activity on a marker status instead. See "Flinches" in
+  `docs/scripting-reference.md`.
+- An enemy whose own switch to an activity's animation failed holds its fire
+  until one succeeds, so one whose model did not load fires nothing. Its contact
+  strikes still land.
 - Players see a loading bar only if your loading screen draws one. The engine's
   own `loadingScreen` is now the logo alone, at the size the boot splash draws
   it. The authoring engine draws its own thin progress bar over any loading

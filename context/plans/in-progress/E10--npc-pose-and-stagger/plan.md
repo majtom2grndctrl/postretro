@@ -29,6 +29,8 @@ Every source symbol Decisions and Path cite was re-read at `90ff0306`. No Decisi
 - What makes a row "a row into an attack" (ES-20) — a property of the graph, computed per row when the graph is built, not on each decide. The three cases are an activity that could attack from where the row leads, a stance's hold or release, and a mark the enemy is not already under. Only the last reads the live path.
 - How `staggered` reaches code outside the AI crate — `BrainComponent` answers one question, "is the active path staggered", used by entry, the attack gates, target keeping, facing and the script switch check. No caller walks the path itself.
 - Where the no-way-out warning lives — in `behavior_lints.rs`, beside the unreachable-activity lint, and through the same log.
+- Reveal champion's faction — `closet-reveal` places `closet_champion`, the same enemy on the default enemy faction. On the brute's trooper faction it and the closet's residents fight each other.
+- Reveal pose length — the script clears the marker 1.5 s after the door starts to open, so the pose shows in the open doorway.
 - Champion health — 300, three times the stock brute. It outlives several knockdowns at the example's limit of 60. The owner tunes it at the playtest.
 
 ## Design notes for a resuming session
@@ -94,7 +96,7 @@ Test names are planned.
 | 42 | owner, two peers under the dev lag profile | manual |
 | 43 | owner, in-engine, `closet-reveal`; the existing surface test still passes for the residents | manual |
 | 44 | Text check of the reference and SDK comments, then the owner's read | manual |
-| 45 | `xtask sdk-check` builds the recipe outside the repository, then the owner's read | manual |
+| 45 | `the_reference_prints_the_recipe_the_proofs_run` loads the docs' own blocks in both languages and matches them to the proven recipe; then the owner's read | manual |
 
 ## Tasks
 
@@ -107,5 +109,5 @@ Task 0 is the brief's "rename first" and "split first". It changes no behavior a
 | 2 | Flinch ownership and the final aiming rule: every flinch ends and redraws, rows into attacks wait, contact strikes and turn grants hold, revival hands the pose back. Rows 1–19. | worker; executor owns the clock/apply seam | 1 | done: `flinch_tests.rs`, `flinch_attack_tests.rs`, `flinch_recovery_tests.rs`, `attack_turns/tests/tick/flinch_turns.rs`. ai 764, entities 417, sim 2549, netcode 1503, engine 3819 passed. Row 11's one-policy order landed with task 3 |
 | 3 | The rest of `staggered` at run time: all attack systems cut on entry, target kept, facing, outer attacks and marks inert, script switches ignored, save and dormancy. Impact effects apply in authored order (owner ruling). Rows 11, 21–24, 26–33, 36–39. | worker; executor owns the shared cut | 2 | done: `staggered_{activity,attack,target,lifecycle}_tests.rs`, `stagger_turns.rs`, `npc_switch_stagger_tests.rs`, `effect_order_tests.rs`. ai 795, entities 417 (all features), sim 2551, netcode 1503, engine 3819 passed |
 | 4 | `staggered` as authored: load rejections, the no-way-out warning, TS and Luau types, SDK comments, typedef fixtures, the example running in both languages. Rows 20, 34, 35. | worker | 3 | done: `staggered_attacks.rs` and `behavior_lints.rs` (foundation), `behavior_lowering/staggered.rs` and `tests/staggered.rs` (scripting-core), `staggered_script_tests.rs` (ai), `sdk/type-tests/staggered-knockdown.{ts,luau}`. foundation 265, scripting-core 1365, sim 2551, ai 798, engine 3819 passed; `tsc` clean. The Luau example runs, but no tool here type-checks it whole: `luau-analyze` cannot load the declaration file, so only its activity tables were checked |
-| 5 | Content and docs: the champion and poise policy on `movement-feel`, the posed champion on `closet-reveal` in both languages, the poise recipe, scripting reference (including that a hit's effects run in the order written), stale comments, changelog. Rows 43–45 prepared. | worker | 4 | |
+| 5 | Content and docs: the champion and poise policy on `movement-feel`, the posed champion on `closet-reveal` in both languages, the poise recipe, scripting reference (including that a hit's effects run in the order written), stale comments, changelog. Rows 43–45 prepared. | worker | 4 | done: `cannon-champion.ts`, both maps, `closet-reveal.{ts,luau}`, reference sections and recipe, changelog, `champion_surface_tests.rs`. engine 3822, ai 799, sim 2551, netcode 1503 passed |
 | 6 | Integration: compile both maps, capture stills for the owner's checks where the container can render, the row 40 diff gate, the full relevant test run. | integrating executor | 5 | |

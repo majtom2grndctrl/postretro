@@ -93,6 +93,82 @@ fn both() -> [(&'static str, Authored); 2] {
     ]
 }
 
+/// The recipe the scripting reference prints, in TypeScript and in Luau, with
+/// what a reader supplies around it: the attack it calls `blast` and the mod.
+fn documented() -> [(&'static str, Authored); 2] {
+    let docs = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/scripting-reference.md");
+    let docs = std::fs::read_to_string(docs)
+        .expect("the reference reads")
+        .replace("\r\n", "\n");
+    let section = docs
+        .split_once("\n### Recipe: poise and a knockdown\n")
+        .expect("the reference has the recipe")
+        .1;
+    let section = section.split("\n### ").next().unwrap();
+    let block = |language: &str| -> String {
+        section
+            .split(&format!("```{language}\n"))
+            .skip(1)
+            .map(|rest| rest.split("```").next().unwrap())
+            .find(|block| block.contains("POISE_LIMIT"))
+            .unwrap_or_else(|| panic!("the recipe has its {language} block"))
+            .to_string()
+    };
+    let typescript = format!(
+        r#"import {{ defineAttack, defineEntity, defineMod }} from "postretro";
+const blast = defineAttack({{ damage: 8, maxRange: 50, cooldownMs: 500 }});
+{}
+const champion = defineEntity({{
+  canonicalName: "champion",
+  components: {{
+    health: {{ max: 1000 }},
+    behavior: {{ initial: "idle", moveSpeed: 3.5, activities, transitions }},
+  }},
+}});
+export default defineMod({{
+  name: "Recipe", id: "recipe", version: "1",
+  statuses: [broken], entities: [champion], events: [poise],
+}});
+export function setupLevel() {{ return {{ reactions: [] }}; }}
+"#,
+        block("typescript")
+    );
+    let entry = std::env::temp_dir().join(format!(
+        "postretro-ai-documented-recipe-{}-{:?}.ts",
+        std::process::id(),
+        std::thread::current().id(),
+    ));
+    std::fs::write(&entry, typescript).expect("the TypeScript recipe writes");
+    let bundle = postretro_script_compiler::bundle_entry(&entry);
+    let _ = std::fs::remove_file(&entry);
+    let luau = format!(
+        r#"local Postretro = require("postretro")
+local blast = Postretro.defineAttack("blast", {{ damage = 8, maxRange = 50, cooldownMs = 500 }})
+{}
+local champion = Postretro.defineEntity({{
+  canonicalName = "champion",
+  components = {{
+    health = {{ max = 1000 }},
+    behavior = {{ initial = "idle", moveSpeed = 3.5, activities = activities, transitions = transitions }},
+  }},
+}})
+function setupLevel(_ctx) return {{ reactions = {{}} }} end
+return Postretro.defineMod({{
+  name = "Recipe", id = "recipe", version = "1",
+  statuses = {{ broken }}, entities = {{ champion }}, events = {{ poise }},
+}})
+"#,
+        block("lua")
+    );
+    [
+        (
+            "TypeScript",
+            authored(&bundle.expect("the TypeScript bundles"), "js"),
+        ),
+        ("Luau", authored(&luau, "luau")),
+    ]
+}
+
 /// `value` with every number a float: a script's `60` and a fixture's `60.0`
 /// are one number to the policy.
 fn floats(value: &Value) -> Value {
@@ -148,6 +224,24 @@ fn both_scripts_lower_to_the_recipe_the_other_proofs_run() {
         policy.policy.iter().map(floats).collect()
     };
     assert_eq!(groups(policy), groups(&fixture));
+}
+
+/// The blocks a reader copies out of the reference are the proven recipe, so an
+/// edit to either cannot leave the other behind.
+#[test]
+fn the_reference_prints_the_recipe_the_proofs_run() {
+    let [(_, example), _] = both();
+    for (language, documented) in documented() {
+        assert_eq!(documented.behavior(), example.behavior(), "{language}");
+        assert_eq!(
+            documented.manifest.events, example.manifest.events,
+            "{language}"
+        );
+        assert_eq!(
+            documented.manifest.defense, example.manifest.defense,
+            "{language}"
+        );
+    }
 }
 
 #[test]

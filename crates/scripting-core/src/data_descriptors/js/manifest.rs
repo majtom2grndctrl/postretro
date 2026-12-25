@@ -671,9 +671,8 @@ fn trigger_pool_entries_js<'js>(
     arr: &Array<'js>,
     scope: &str,
 ) -> Result<Vec<(u64, JsValue<'js>)>, DescriptorError> {
-    // `Array::len()` asserts that QuickJS stores `length` as a 32-bit integer.
-    // Read the standard array length as a JS number instead so a hostile sparse
-    // index still degrades through this parser rather than panicking.
+    // `Array::len()` panics when QuickJS cannot read the length. Read it as a
+    // JS number instead, so a hostile array degrades through this parser.
     let len = match safe_js_array_len(arr, "`triggerPools`") {
         Ok(len) => len,
         Err(error) => {

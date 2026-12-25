@@ -1,11 +1,11 @@
 # E22--group-scoped-names — plan of record
 
 mode: resumable
-status: approved
+status: done, 2026-12-25
 read at: ecd5d37ad
 branch: `claude/trusting-carson-kdo3tu`
 
-Owner approved this plan on 2026-12-24.
+Owner approved this plan on 2026-12-24 and closed it on 2026-12-25 (§Outcome).
 
 Every symbol Decisions and Path cite was re-read at this commit. No Decision rests on a false premise, and no Acceptance row needs a restatement. Source changed since the brief's read only in UI and options code.
 
@@ -82,11 +82,11 @@ Rows are numbered in the brief's order within each heading. "Map to play" means 
 | 1 round trips, refusals, old versions | format tests; loader tests for the checks that cross sections | pass: section tests in `postretro-level-format`, `load_prl_rejects_a_mover_with_a_malformed_path` |
 | 2 no editor ids in the level | whole-file search for distinctive ids planted in the map; query test for `tags` | pass: `a_compiled_level_holds_no_editor_id_link_id_or_prefab_version` |
 | 3 the digest sees one node | digest test in `runtime_movers.rs` | pass: `level_content_digest_changes_for_prediction_inputs` |
-| 4 rename and remove in one of two copies | map tool tests beside `refs_guard_rename_and_tag_drop` | not built: task 8 is on hold |
-| 5 `clone` warnings | map tool tests beside `clone_of_a_named_region_joins_it_and_warns` | not built: task 8 is on hold |
+| 4 rename and remove in one of two copies | map tool tests beside `refs_guard_rename_and_tag_drop` | not built: moved to `E26--map-cli-authoring` phase 4 |
+| 5 `clone` warnings | map tool tests beside `clone_of_a_named_region_joins_it_and_warns` | not built: moved to `E26--map-cli-authoring` phase 4 |
 | **Manual** | | |
-| 1 door group in TrenchBroom | owner, in-engine | outstanding |
-| 2 dart trap in TrenchBroom | owner, in-engine | outstanding |
+| 1 door group in TrenchBroom | owner, in-engine | not run: waived by the owner, 2026-12-25 |
+| 2 dart trap in TrenchBroom | owner, in-engine | not run: waived by the owner, 2026-12-25 |
 
 ## Tasks
 The integrating executor owns shared contracts, every cargo run, this file and all commits.
@@ -101,10 +101,15 @@ The integrating executor owns shared contracts, every cargo run, this file and a
 | 5 | `getMapGroups` at load: both queries, both languages, type definitions. Scripts 6, 7, 12, and the mod start part of 9. | integrating executor; the SDK half to a worker | 3 | done: 5 query tests in both languages, 3 on the registry side |
 | 6 | The build's side of it: groups in the light table, the lights-only version gone, both warnings, the passed-on output. Scripts 1–5, 8, 9, 14. | integrating executor | 4, 5 | done: 4 build-world tests, 11 map-to-play tests |
 | 7 | Docs and FGD help: `level_design.md`, `teleporters.md`, `level-seams.md`, `scripting-reference.md`, changelog. | worker | 6 | done: docs and FGD gates pass |
-| 8 | The map tool: references judged by the shared lookup, `clone` warnings, the light rule and its parity test, the agent guide. Level file 4, 5. | worker | 2, and E26 phases 1–3 on `main` | on hold: E26 phases 1–3 are not on `main` |
+| 8 | The map tool: references judged by the shared lookup, `clone` warnings, the light rule and its parity test, the agent guide. Level file 4, 5. | worker | 2, and E26 phases 1–3 on `main` | not built: moved to `E26--map-cli-authoring` phase 4 |
 | 9 | Preflight, the review loop, the full gate, results. | integrating executor | all | done for tasks 0–7: see §Merge with `main` after 0.4.0 for the gate on the merged tree |
 
-**If E26 phases 1–3 are not on `main` when tasks 0–7 are done:** hold task 8, report, and let the owner choose between waiting and landing the rest first. That branch splits the reference guard this task changes and adds the light rule it moves, so building against today's `main` would be done twice. Until task 8 lands, the tool still lets a rename break one of two copies; the build then warns or fails.
+## Outcome
+Landed on `main` in PR 785, 2026-12-25, with tasks 0–7. The owner closed the brief that day.
+
+- **The map tool was no prerequisite** (owner). Copies that work alone and a script API that can address them were a problem of their own, with or without the tool. Task 8, its Decision and its two Acceptance rows moved to the start of phase 4 of `E26--map-cli-authoring`.
+- **The TrenchBroom checks are waived, not passed.** Tests cover groups written the way TrenchBroom writes them. No one has yet duplicated, saved and played a group from the editor itself.
+- **Known gap until that phase:** a rename or removal in `postretro map` can still break one of two copies. The build then warns or fails.
 
 ## Review
 The panel ran eight read-only reviewers over tasks 0–7 and found no serious defect. A second round, one reviewer over the fixes, found two missing or toothless tests and some wording. All acted on except where noted.

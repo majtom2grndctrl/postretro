@@ -83,7 +83,7 @@ The exact wire representation is a per-spec **Wire format** decision, deliberate
 | `E22--assembly-carried-members` | Foundation: canonical assembly + a mover-carried dynamic light | adapter + canonical + kinematic runtime | E17-F non-visibility slice | medium |
 | `E22--group-recognition` | Adapter recognition of `func_group` / linked-group; provenance & diagnostics | `format/` adapter + canonical | no | low–medium |
 | `E22--kinematic-instancing` | Shared-template dedupe + instanced draw path | compiler + renderer | forces Chunk-Primitive decision | high |
-| `E22--group-scoped-names` | Copies that work alone: names looked up by group, scoped tags, `getMapGroups` | adapter + canonical + wire + scripting + map tool | no | medium |
+| `E22--group-scoped-names` | Copies that work alone: names looked up by group, scoped tags, `getMapGroups` | adapter + canonical + wire + scripting | no | medium |
 | `E22--runtime-addressable-assemblies` | Commands on a whole assembly | runtime + scripting (E14/E18) | no | medium |
 
 ## Child-spec briefs

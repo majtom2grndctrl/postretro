@@ -171,7 +171,8 @@ impl PoolStats {
     /// Wall-clock nanoseconds a target unit took to apply over the play
     /// drains, weighted by units; `None` with none applied.
     pub(crate) fn target_apply_ns_per_unit(&self) -> Option<f64> {
-        (self.target_units > 0).then(|| self.target_apply_wall_ns as f64 / self.target_units as f64)
+        (self.target_units > 0)
+            .then_some(self.target_apply_wall_ns as f64 / self.target_units as f64)
     }
 
     /// Growths of either pool.

@@ -258,6 +258,8 @@ Combat feedback is presentation, not gameplay replication. Floating damage-numbe
 
 **Impact bursts follow the same rule: one per contact on every peer, spawned locally.** The built-in spark burst never crosses the wire. The firing peer's own simulation spawns it: the host's local fire, or the client's predicted hitscan and projectile contact, gated like its `impact` event, so a dry or silent pull shows none and a later rejection does not retract it. Every other client spawns it from the reliable observer impact cue's contacts when that cue presents (below), using each contact's normal. The host spawns it for a client's shot from the validated contacts: a hitscan's at HIT ingestion, a marched splash shot's at its blast's release, a direct projectile's when its flight arrives at the contact (§Snapshot envelope). One route per peer is the invariant: splash sends no Presentation-channel burst, since it would double the cue's. An impact that publishes no cue (no `shot_id`, or more contacts than a cue carries) shows no burst to observers.
 
+**What the burst is (decided, not yet built).** Each peer picks it from its own content (`entity_model.md` §8). One burst per contact, spawned locally, stands. The cue names the weapon and the resolved damage type, frozen at the shot, and each peer reads that weapon's own descriptor, never the weapon in the shooter's hand. A peer remembers what a removed body was for as long as a contact may still name it, so the shot that kills a body still throws that body's effect. A policy's throw, and a host-only reaction's to other machines, do cross the wire, as a presentation command carrying the effect's name, a point and its directions.
+
 **Observer cues present on the render tick.** Each observer weapon cue carries the host tick of its event: the fire for an activate cue, the contact for an impact cue (§Message family). A client holds the cue until its render tick reaches that tick, so the fire sound, burst, impact sound and named events (`activate`, `impact`, aliases) land with the drawn shot. Held cues present in tick order, then arrival order, except that a shot's activate precedes its same-tick impact, even when the host sent the impact first. A cue whose tick has passed, or that arrives before the render clock names a tick, presents on arrival. Each cue resolves its anchor on the frame it presents. Mid-session no cue is dropped unfired: the held store's bound counts unmatched cues, and at it the earliest-tick cue among the held and the arriving one presents, so there an impact can precede its activate. Level unload and demotion drop held cues with their world.
 
 - **Stated identity.** An impact cue names its projectile's network id when the shot was a projectile, and the player pawns its contact or blast damaged. Hitscan and projectile impacts are told apart by these fields, never inferred.
@@ -1343,6 +1345,8 @@ read the host's pawn. The victim's pose is still never compared.
   channel): frozen fire/impact sound keys, action aliases, shot identity, and captured
   entity/contact anchors, independently of snapshot cadence. The firing owner is
   excluded. Receivers resolve local assets without re-reading weapon descriptors.
+  Decided, not yet built: the cue names its weapon, whose descriptor gives the burst
+  and the weapon glow.
   Queues clear on demotion, level changes, and world-less polling. Explicit projectile
   sprite size/model scale and shot identity survive snapshot seeds, deltas, and late
   joins; local projectile assets keep the established local-resolution policy.

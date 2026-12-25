@@ -39,6 +39,7 @@
 - **Audio / spatial sound / positional sound events / descriptor sound fields / reverb zones** → `audio.md` · emitter token: `scripting.md` §12
 - **Entity model / game objects / sprites** → `entity_model.md`
 - **Particles / particle pool / what belongs in the registry versus outside it / emitter parameters at spawn** → `entity_model.md` §1, §8 · billboard draw: `rendering_pipeline.md` §7.4
+- **Particle effects a mod names / what a hit throws / declared surfaces / effect sprites** → `entity_model.md` §8 · `resource_management.md` §1.3, §3 · declarations: `scripting.md` §2, §10.1 · co-op: `networking.md` §Presentation events vs. replicated state
 - **Enemy AI / behavior state graph / transition guards / brain component** → `entity_model.md` §7c · `scripting.md` §11
 - **Hierarchical enemy behavior / statecharts / nested activities / layers / committed attack phases** → `entity_model.md` §7c · `scripting.md` §11
 - **Enemy combat pacing / attack budget / attack tokens / turns / refresh / `ai_attack_pool` / strafe and reposition / activity facing** → `entity_model.md` §7c (Engaged motion, Attack budget) · `scripting.md` §2 (Attack token declarations), §11 (attack turn facts), §12 (Entity addressing) · `build_pipeline.md` §Custom FGD
@@ -75,7 +76,7 @@
 - **Damage direction indicator / player damage bearing** → `networking.md` §Presentation events vs. replicated state
 - **Impact burst / spark burst / observer impact cue / which peer spawns the burst / when an observer cue presents** → `networking.md` §Presentation events vs. replicated state
 - **Remote presentation timeline / when a remote entity first draws / opening window / emergence offset / where a remote player's projectile first draws / held-gun launch point / projectile retirement at the drawn contact / host enemy animation and removal timing / in-flight baseline resends** → `networking.md` §Time sync, §Wire/codec invariants (Snapshot envelope), §Current contract (Join baseline budget) · observer cue tick per producer: §Message family · drawn flag, presentation surface, offset storage: `entity_model.md` §5
-- **UI text cost / shaped-text reuse (run cache) / large text on whole pixels / text width across resolutions (decided, not yet built)** → `ui.md` §1 (Large text), §5 (shared shaped text)
+- **UI text cost / shaped-text reuse (run cache) / large text on whole pixels, text width across resolutions (both decided, not yet built)** → `ui.md` §1 (Large text), §5 (shared shaped text)
 - **UI fonts / font weight and italics / `fontWeight` tokens / `ModManifest.fonts` / variable fonts / host-font fallback** → `ui.md` §2 (tokens), §5 (faces and sources)
 - **UI text shadows / text outline / text legibility without a panel / `textShadow` tokens** → `ui.md` §2 (tokens and the default), §5 (glyph masks, no pop-in)
 - **UI layer / HUD / widgets / theming / UI state binding / repeated rows (`forEach`)** → `ui.md`

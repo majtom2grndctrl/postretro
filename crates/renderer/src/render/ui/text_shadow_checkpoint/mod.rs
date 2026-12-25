@@ -1,9 +1,11 @@
-//! Measurement helper: what 40 letters no cache has seen add to their first
+//! Measurement helper: what 40 letters no glyph atlas has seen add to their first
 //! frame when they carry the default shadow, at 3840x2160 and 4K HUD size.
 //! Drives the real `UiPass::encode`, shadow on and shadow off, interleaved.
 //! Every frame nudges the font size, so neither glyphon nor the shadow atlas
 //! has seen a letter; a fresh pass every few rounds keeps the shadow atlas
-//! from filling, and warms its pipelines before it is sampled.
+//! from filling, and warms its pipelines before it is sampled. Shaping is not
+//! new: a word's shaped run does not depend on its size, so after its first
+//! frame it comes from the font system's cache, as it does after layout.
 //!
 //! `rig` times a frame. `scenarios` and `stages` hold two more measurements,
 //! and `text_shadow_limit_checkpoint` a fourth, a screen near the shadow

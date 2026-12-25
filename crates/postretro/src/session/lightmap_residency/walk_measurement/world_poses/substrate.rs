@@ -342,7 +342,7 @@ pub(super) fn is_record(path: &str) -> bool {
 
 fn share(part: Option<u64>, whole: Option<u64>) -> Option<f64> {
     let (part, whole) = (part?, whole?);
-    (whole > 0).then(|| part as f64 / whole as f64)
+    (whole > 0).then_some(part as f64 / whole as f64)
 }
 
 pub(super) fn print_summary(name: &str, record: &SubstrateRecord) {

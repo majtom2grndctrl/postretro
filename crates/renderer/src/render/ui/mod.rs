@@ -78,6 +78,10 @@ mod text_prepare_gate_test;
 #[cfg(test)]
 mod text_test_fixtures;
 
+/// Words layout and drawing share, and when they are forgotten.
+#[cfg(test)]
+mod text_run_cache_test;
+
 /// Shadow cost measurements at 4K: the checkpoint, the finished screens and
 /// the stages. Ignored by default.
 #[cfg(test)]
@@ -443,6 +447,8 @@ impl UiPass {
     /// live span, all BEFORE the pass opens (it needs `device`/`queue`, not the
     /// pass); the rest draw retained vertices.
     /// With no UI draws the pass still opens so the caller's `load` op lands.
+    /// Counts one UI frame on `font_system`, with text or without: its cache of
+    /// shaped words cleans up on that count.
     /// Returns what the text prepare phase did, for the timing count.
     // Wide by necessity: the GPU handles (device/queue/encoder/view), the
     // viewport, the target's `load` op, and the whole-frame `UiComposition` are
@@ -498,19 +504,14 @@ impl UiPass {
         // A changed span shapes and prepares (CPU layout + atlas upload); an
         // unchanged one keeps its retained vertices. All of it completes before
         // `begin_render_pass`; the `render` calls below only record draws.
-        let text_depths: Vec<f32> = composition
-            .text_slots
-            .iter()
-            .map(|&slot| composition.painter_depth(slot))
-            .collect();
         let text_spans: Vec<TextSpan<'_>> = composition
             .text_batches
             .iter()
             .map(|batch| TextSpan {
-                layer: batch.layer,
+                layer: batch.slot.layer,
                 span: batch.span,
                 texts: &texts[batch.range.clone()],
-                depths: &text_depths[batch.range.clone()],
+                depth: composition.painter_depth(batch.slot),
                 clips: &composition.text_clips[batch.range.clone()],
             })
             .collect();
@@ -529,6 +530,9 @@ impl UiPass {
             timestamps.shadow_masks,
             &mut text_stats,
         );
+        // Every UI frame encodes once, with or without text, so text laid out
+        // but never drawn is cleaned up too.
+        font_system.end_ui_frame();
 
         self.ensure_depth_target(device, viewport);
         let depth_view = self
@@ -638,7 +642,8 @@ impl UiPass {
                 }
                 UiDrawCommand::Text(batch_index) => {
                     let batch = &composition.text_batches[batch_index];
-                    self.text.render_span(batch.layer, batch.span, &mut pass);
+                    self.text
+                        .render_span(batch.slot.layer, batch.span, &mut pass);
                 }
             }
         }

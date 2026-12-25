@@ -115,3 +115,7 @@ pub use store_identity::{StoreIdentityLedger, generate_durable_key};
 
 #[cfg(debug_assertions)]
 pub mod watcher;
+// Only the watcher uses the debouncer, and a manifest cannot gate a dependency
+// on `debug_assertions`.
+#[cfg(not(debug_assertions))]
+use notify_debouncer_full as _;

@@ -11,7 +11,7 @@ use super::TextSpan;
 #[derive(Default)]
 pub(super) struct SpanKey {
     texts: Vec<UiText>,
-    depth_bits: Vec<u32>,
+    depth_bits: u32,
     /// Each text's scroll-viewport clip, by bit pattern: it sets the area's
     /// `TextBounds`, which `prepare` reads.
     clip_bits: Vec<Option<[u32; 4]>>,
@@ -34,12 +34,7 @@ impl SpanKey {
                 .iter()
                 .zip(span.texts)
                 .all(|(a, b)| same_text(a, b))
-            && self.depth_bits.len() == span.depths.len()
-            && self
-                .depth_bits
-                .iter()
-                .zip(span.depths)
-                .all(|(&bits, depth)| bits == depth.to_bits())
+            && self.depth_bits == span.depth.to_bits()
             && self.clip_bits.len() == span.clips.len()
             && self
                 .clip_bits
@@ -51,9 +46,7 @@ impl SpanKey {
     pub(super) fn store(&mut self, span: &TextSpan<'_>, viewport: [u32; 2], font_generation: u64) {
         self.texts.clear();
         self.texts.extend_from_slice(span.texts);
-        self.depth_bits.clear();
-        self.depth_bits
-            .extend(span.depths.iter().map(|depth| depth.to_bits()));
+        self.depth_bits = span.depth.to_bits();
         self.clip_bits.clear();
         self.clip_bits
             .extend(span.clips.iter().map(|clip| clip_bits(*clip)));

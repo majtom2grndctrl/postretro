@@ -6,8 +6,13 @@
 //
 // See: context/lib/ui.md §5
 
-use postretro_ui::text::{FaceRequest, UI_FONT_FAMILY};
-use postretro_ui::{UiText, UiTextShadow};
+use postretro_scripting_core::data_descriptors::FontFamilyFiles;
+use postretro_ui::descriptor::{AnchoredTree, CaptureMode, ColorValue, TextWidget, Widget};
+use postretro_ui::layout::Anchor;
+use postretro_ui::modal_stack::ScopeTier;
+use postretro_ui::text::{FaceRequest, FontSystem, UI_FONT_FAMILY};
+use postretro_ui::theme::UiTheme;
+use postretro_ui::{UiText, UiTextShadow, UiTreeEntry};
 
 use super::text::UiTextRenderer;
 use super::tree::UiDrawData;
@@ -95,6 +100,57 @@ pub(super) fn count_where(rb: &Readback, keep: impl Fn(u32, u32, [u8; 4]) -> boo
     pixels(rb).filter(|&(x, y, p)| keep(x, y, p)).count()
 }
 
+/// Register the dev content's Chakra Petch `file` as every weight and style of
+/// "Titles".
+pub(super) fn register_titles(fonts: &mut FontSystem, file: &str) {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../content/dev/fonts/chakra-petch");
+    assert!(fonts.register_mod_family(&root, "Titles", &FontFamilyFiles::single(file)));
+}
+
+/// A white text with nothing else authored. `font_size` is in logical pixels.
+pub(super) fn text_widget(content: &str, font_size: f32) -> TextWidget {
+    TextWidget {
+        content: content.into(),
+        font_size,
+        color: ColorValue::Literal(WHITE),
+        font: None,
+        font_weight: None,
+        font_style: None,
+        bind: None,
+        style_ranges: None,
+        id: None,
+        focus_neighbors: Default::default(),
+        visible_when: None,
+        role: None,
+        mask: false,
+        text_shadow: None,
+    }
+}
+
+/// `root` as a passive HUD tree.
+pub(super) fn hud_entry(anchor: Anchor, offset: [f32; 2], root: Widget) -> UiTreeEntry {
+    let descriptor = AnchoredTree {
+        anchor,
+        offset,
+        root,
+        capture_mode: CaptureMode::Passthrough,
+        initial_focus: None,
+        text_entry_target: None,
+        accessible_name: None,
+        role: None,
+        restore_on_return: None,
+        background: None,
+    };
+    UiTreeEntry {
+        name: "hud".into(),
+        tier: ScopeTier::Engine,
+        capture_mode: descriptor.capture_mode,
+        descriptor,
+        on_commit: None,
+    }
+}
+
 /// One pass driven frame after frame, as the windowed path drives it: encode
 /// into the same target, submit, `mark_submitted`.
 pub(super) struct Rig {
@@ -154,6 +210,30 @@ impl Rig {
             prepare_counts: self.pass.text_prepare_counts_for_test(),
             pixels,
         }
+    }
+
+    /// Lay `entry` out through the retained tree of the bottom modal layer, with
+    /// no slots, at a clock that stands still.
+    pub(super) fn lay_out(
+        &mut self,
+        entry: &UiTreeEntry,
+        theme: &UiTheme,
+        theme_generation: u64,
+    ) -> UiDrawData {
+        self.pass.layout_gameplay_tree(
+            &mut self.font_system,
+            0,
+            entry,
+            self.size,
+            &super::tree::ImageSizes::new(),
+            0,
+            &Default::default(),
+            &super::tree::CellValues::new(),
+            theme,
+            theme_generation,
+            postretro_ui::tree::TweenClock::easing(0.0),
+            postretro_ui::tree::ScrollInput::default(),
+        )
     }
 
     pub(super) fn text(&mut self) -> &mut UiTextRenderer {

@@ -88,5 +88,5 @@ pub(crate) fn parse(verb: &str, args: Vec<OsString>, spec: &Spec) -> Result<Args
 /// `-x=…`, `-y=…` or `-z=…`: a face's texture by its normal, not an option.
 fn is_axis_word(word: &str) -> bool {
     let bytes = word.as_bytes();
-    bytes.len() > 2 && matches!(bytes[1], b'x' | b'y' | b'z') && bytes[2] == b'='
+    bytes.len() > 2 && matches!(bytes[1], b'x'..=b'z') && bytes[2] == b'='
 }

@@ -230,7 +230,7 @@ fn align_items(align: Align) -> AlignItems {
 /// `gap` → both axes, `align` → `align_items`.
 pub fn container_base_style(gap: f32, padding: f32, align: Align) -> Style {
     Style {
-        align_items: Some(align_items(align)),
+        align_items: align_items(align),
         gap: Size {
             width: length(gap),
             height: length(gap),

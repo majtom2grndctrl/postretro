@@ -147,7 +147,7 @@ impl ReflectorPlane {
                             .dot(normal)
                     })
                     .sum();
-                (!indices.is_empty()).then(|| sum / indices.len() as f64)
+                (!indices.is_empty()).then_some(sum / indices.len() as f64)
             })
             .max_by(f64::total_cmp)
             .map(|height| Self { normal, height })

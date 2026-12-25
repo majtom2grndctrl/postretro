@@ -4,6 +4,7 @@
 
 mod faces;
 mod family_files;
+mod run_cache;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -65,6 +66,7 @@ pub struct FontSystem {
     /// Names the next face's database alias. Never reused, so nothing cached
     /// under a replaced face can answer for its successor.
     next_alias: u64,
+    ui_frames_since_cleanup: u32,
 }
 
 /// Build a `FontSystem` over the host's fonts with the embedded Inter (body)
@@ -91,6 +93,7 @@ impl FontSystem {
             faces: FaceTable::default(),
             generation: 0,
             next_alias: 0,
+            ui_frames_since_cleanup: 0,
         };
         for (family, bytes) in [
             (UI_FONT_FAMILY, UI_FONT_TTF),
@@ -147,6 +150,7 @@ impl FontSystem {
             self.cosmic.db_mut().remove_face(unused);
         }
         self.generation += 1;
+        self.forget_shaped_runs();
     }
 
     /// Let every substitution warn again. Called with each theme install, since
@@ -155,11 +159,14 @@ impl FontSystem {
         self.faces.rearm_warnings();
     }
 
-    /// The attributes that shape and draw `request`. This is the one place that
-    /// picks a file for a weight and style; a request with no exact match draws
-    /// its nearest and warns. A family nobody registered passes through to the
-    /// host's fonts.
-    pub fn attrs<'a>(&'a mut self, request: FaceRequest<'a>) -> Attrs<'a> {
+    /// The attributes that shape and draw `content` as `request` asks. This is
+    /// the one place that picks a file for a weight and style; a request with no
+    /// exact match draws its nearest and warns. A family nobody registered
+    /// passes through to the host's fonts.
+    ///
+    /// They are also the shaped-run cache's key, so layout and drawing reuse
+    /// each other's words only while both shape with exactly these.
+    pub fn attrs<'a>(&'a mut self, request: FaceRequest<'a>, content: &str) -> Attrs<'a> {
         let (name, weight) = self
             .faces
             .pick(request.family, request.weight, request.style)
@@ -174,6 +181,7 @@ impl FontSystem {
             .family(Family::Name(name))
             .weight(fontdb::Weight(weight.get()))
             .style(style)
+            .metadata(run_cache::sharing_group(content))
     }
 }
 
@@ -188,7 +196,12 @@ pub fn measure_run(
     let metrics = Metrics::new(font_size, line_height);
     let mut buffer = TextBuffer::new(font_system.cosmic_mut(), metrics);
     buffer.set_size(None, None);
-    buffer.set_text(content, &font_system.attrs(face), Shaping::Advanced, None);
+    buffer.set_text(
+        content,
+        &font_system.attrs(face, content),
+        Shaping::Advanced,
+        None,
+    );
     buffer.shape_until_scroll(font_system.cosmic_mut(), false);
 
     let mut width = 0.0_f32;

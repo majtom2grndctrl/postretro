@@ -261,7 +261,7 @@ pub(super) fn print_instruments(keys: &RunKeys<'_>, report: &RunReport) {
         pool.largest_target_slice,
         pool.preload_target_units,
         (pool.preload_target_units > 0)
-            .then(|| pool.preload_target_apply_wall_ns as f64 / pool.preload_target_units as f64)
+            .then_some(pool.preload_target_apply_wall_ns as f64 / pool.preload_target_units as f64)
             .map_or_else(|| "-".to_string(), |ns| format!("{ns:.1}")),
     );
     println!(

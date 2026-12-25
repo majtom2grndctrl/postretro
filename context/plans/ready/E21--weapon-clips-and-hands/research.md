@@ -114,10 +114,14 @@ One rule covers every case: fire what the clip time passed since the last evalua
 - Tests build their own small skinned models with events, spans, grips and palms, as the loader tests already build fixtures.
 
 ## Art
-Needed for proof:
-- Third person: nothing new. The Mixamo clips above serve.
-- First-person rifle: a skinned mesh, its travel keyed below the root, with the magazine split onto its own joint; clips `idle`, `fire`, `reload`, `draw`; events `mag_out`, `mag_in`; grips `grip_r` and `grip_l`, the left on a joint; one `release_l` span.
-- Arms: cut from `exo_red` at the shoulders, with arm tags, palm leaf joints and a `hold` clip that curls the fingers.
+The dev assets are ready for integration. The model loader resolves their clips and sockets. A Blender preview shows their motion. In-engine proof remains open.
+
+- Third person uses the Mixamo clips above.
+- `content/dev/models/cyberpunk_weapons/rifle/view.gltf` is skinned, with travel keyed below the root and the magazine on its own joint. It carries `idle`, `fire`, `reload` and `draw`, both grips, `mag_out` and `mag_in` events, and a `release_l` span. The left grip follows the magazine. The `fire` clip leaves kick to the motion layer. The existing rigid `model.gltf` remains the pickup model.
+- `content/dev/models/exo_red/arms.gltf` has tagged arm chains, palm leaf sockets and a looping `hold` clip. Its placement in the examples fits the rifle's existing `reference-rifle.ts` placement.
+- `sounds/weapons/rifle_mag_out` and `sounds/weapons/rifle_mag_in` supply the reload marks. Their source credits are in `content/dev/sounds/weapons/CREDITS.txt`.
+
+The examples show the proposed descriptors. Update the dev rifle and player scripts as part of this brief. Regenerate the models with `tools/build_dev_viewmodels.py` as described in `tools/README.md`.
 
 Polish, not needed for proof: clips for the other weapons, a `putAway` clip, body draw and put-away clips, a crouched reload, per-weapon finger poses.
 
@@ -141,7 +145,7 @@ local rifle = defineEntity({
   components = {
     weapon = {
       --[[ … ]]
-      viewmodel = "models/rifle/view.gltf",
+      viewmodel = "models/cyberpunk_weapons/rifle/view.gltf",
       clips = {
         view = {
           idle = { clip = "idle" },

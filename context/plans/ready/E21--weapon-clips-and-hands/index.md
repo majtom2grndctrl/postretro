@@ -64,7 +64,7 @@ Requested capability (owner, 2026-12-20): authored weapon animation in both view
 - **Lifecycle.** A drop, level install or pawn change ends the action and clears the record. A death, a downed state and a respawn leave it to the weapon's state, which keeps running (owner, 2026-12-21).
 - **Hot reload** re-resolves entries at once. A fitted action in flight continues on the new clip at the same progress over its latched duration, `fire` and `idle` at the same elapsed time, and any of them ends if its entry is gone (owner, 2026-12-21). A body entry resolves against the states the live pawn has; an added or edited state waits for the next level load, as other `mesh` edits do (owner, 2026-12-21).
 - **Hot reload of `arms`** (owner, 2026-12-21). A changed `placement` applies at once. A changed `model` waits for the next level load, and the old arms keep drawing until then.
-- **First art** (owner, 2026-12-20). This work makes it in Blender: the dev rifle with a split magazine, its clips and grips, and arms cut from `exo_red` (`research.md` §Art).
+- **First art** (owner, 2026-12-20). The dev rifle and `exo_red` arms are ready for integration (`research.md` §Art). Their runtime wiring and in-engine proof remain in this brief.
 - **Names and frames** (owner, 2026-12-21). The names and the palm and grip frame in the Scripting surface and its asset contract stand as written.
 - **Docs.** `docs/scripting-reference.md` gains `weapon.clips` and `components.arms`. `docs/character-animation.md` gains the asset contract below.
 - **Not doing.**
@@ -100,7 +100,7 @@ export const rifle = defineEntity({
   components: {
     weapon: {
       /* … */
-      viewmodel: "models/rifle/view.gltf",
+      viewmodel: "models/cyberpunk_weapons/rifle/view.gltf",
       clips: {
         view: {
           idle: { clip: "idle" },
@@ -263,7 +263,7 @@ Non-binding. Derivation is in `research.md`.
 - **Sounds.** Reload edges become sounds in `sound_events` (descriptors.rs, client_reload.rs) and `observe_client_weapon_edges`; the replaced keys are best silenced there, per weapon and view.
 - **Handover.** The motion layer's signals are the read point; per-action "clip resolved" facts can join them. `WieldableTuningPayload::weapon_descriptor()` builds a literal, so a client's weapon entity has no `clips`: resolve by archetype. The stat-driven brief's test for a player descriptor serves `arms`. `arms.placement` reuses the value type but not `resolve_weapon_placement`, whose defaults are not zero.
 - **Preload.** `weapon_presentation_models` and the player-model preload list must gain the arms model; there is no runtime loading. `visual_deferral.rs` lists the fields a hot reload defers; `arms.model` joins them.
-- **Not verified:** that a skinned viewmodel draws bind pose today (read, not run); that a leaf joint added in Blender survives the model pipeline as a socket; how an outcome, which carries no host tick, is ordered against a shell the host began before it.
+- **Not verified:** that a skinned viewmodel draws bind pose today (read, not run); how an outcome, which carries no host tick, is ordered against a shell the host began before it. The model loader resolves both palm leaf sockets in the dev arms.
 - **Large files** this touches: `crates/postretro/src/main.rs`, `crates/model/src/gltf_loader.rs`, `crates/net/src/wire.rs`. New code goes in its own modules.
 - **At landing.** `context/lib` marks this contract "decided, not yet built" in `entity_model.md` §Components (Weapon speed, Weapon clips) and §7b, `rendering_pipeline.md` §9, `resource_management.md` §7, `networking.md` (§Wire/codec invariants, §Host-side remote-pawn presentation) and `audio.md` §4. Drop the markers, and state the version advance in `networking.md` §Version gates. Drop the stat-driven brief's NPC-lower exception where its docs state it.
 

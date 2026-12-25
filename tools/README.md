@@ -121,6 +121,37 @@ Then bake the atlas into the runtime `.prm` cache:
 postretro bake-model-textures <out.gltf>
 ```
 
+### `build_dev_viewmodels.py`
+
+Rebuilds the first-person rifle and shared Exo Red arms from the two dev
+`model.gltf` files. From the checkout root with Blender 5.3, run
+
+```sh
+blender -b --factory-startup --python-exit-code 1 -P tools/build_dev_viewmodels.py
+```
+
+The outputs are `cyberpunk_weapons/rifle/view.gltf` and `exo_red/arms.gltf`
+under `content/dev/models/`, each with its own binary buffer. Both reuse the
+textures and licences in their source directories. Keep the rifle placement
+from `reference-rifle.ts` and set the arms' `positionFromCenter.up` to
+`-0.25`. The fire clip cycles the slide, leaving the kick to the motion layer.
+The left grip rides the magazine. The reload marks `mag_out` and `mag_in`
+match `weapons/rifle_mag_out` and `weapons/rifle_mag_in`.
+
+### `mutant_stagger.py`
+
+After rebuilding `mixamo_brute`, or to retune the poses, run
+`blender -b --factory-startup --python-exit-code 1 -P tools/mutant_stagger.py`
+from the checkout root. The script adds the following clips to the library
+shared by the mutant and cannon brute. Both models keep their existing rigs.
+
+| Clip | Seconds | Playback |
+| --- | ---: | --- |
+| `knocked_back` | 0.8 | Once, from idle to the seated pose |
+| `sit_dazed` | 1.2 | Loop while the marker lasts |
+| `get_up` | 1.1 | Once, from the seated pose back to idle |
+| `reveal_hold` | 1.8 | Loop in a low guard until the reveal |
+
 ### `mixamo_to_gltf.py`
 
 Converts Mixamo FBXs to engine glTF: a rig plus clips into one character, or
@@ -302,8 +333,8 @@ The generator's tests run with the standard library:
 script still runs but falls back to a flat/neutral normal map instead of the
 Sobel-filtered one.
 
-`blender_model_rebake.py`, `prop_to_gltf.py`, `mixamo_to_gltf.py`, and
-`extract_cyberpunk_weapons.py` import `bpy` (and `mathutils`), Blender's own
+`blender_model_rebake.py`, `prop_to_gltf.py`, `mixamo_to_gltf.py`,
+`extract_cyberpunk_weapons.py`, `mutant_stagger.py` and `build_dev_viewmodels.py` import Blender's
 Python API. They run **inside Blender's bundled Python interpreter** (`blender
 --background --python tools/<script>.py -- ...`), not a standalone
 interpreter — nothing from `requirements.txt` needs to be pip-installed for

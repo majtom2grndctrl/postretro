@@ -3283,14 +3283,18 @@ mod tests {
             vec![
                 "death",
                 "falling",
+                "get_up",
                 "hit_reaction",
                 "idle",
                 "jab_quick",
+                "knocked_back",
                 "punch",
                 "punch_strike",
                 "punch_windup",
+                "reveal_hold",
                 "roar",
                 "run",
+                "sit_dazed",
                 "smash",
                 "smash_strike",
                 "smash_windup",
@@ -3367,7 +3371,7 @@ mod tests {
     }
 
     #[test]
-    fn reference_enemy_strikes_start_on_their_windup_pose() {
+    fn reference_enemy_clip_transitions_match_at_the_seam() {
         // A stance holds its windup's last pose, then its release plays the
         // strike from 0: the two poses must agree, or the body pops. The leap
         // plays `smash_strike` from the crouch as the slam does, and the
@@ -3388,21 +3392,26 @@ mod tests {
                 .unwrap_or_else(|| panic!("clip `{name}` binds"))
         };
         let (mut held, mut released) = (Vec::new(), Vec::new());
-        for (windup_name, strike_name) in [
+        for (from, to) in [
             ("smash_windup", "smash_strike"),
             ("swipe_windup", "swipe_strike"),
             ("punch_windup", "punch_strike"),
             ("punch_windup", "jab_quick"),
+            ("knocked_back", "sit_dazed"),
+            ("sit_dazed", "sit_dazed"),
+            ("sit_dazed", "get_up"),
+            ("get_up", "idle"),
+            ("reveal_hold", "reveal_hold"),
         ] {
-            let (windup, strike) = (clip(windup_name), clip(strike_name));
+            let outgoing = clip(from);
             sample_clip_looped_world(
-                windup,
+                outgoing,
                 &model.skeleton,
-                windup.duration + 1.0,
+                outgoing.duration + 1.0,
                 Loop::Clamp,
                 &mut held,
             );
-            sample_clip_looped_world(strike, &model.skeleton, 0.0, Loop::Clamp, &mut released);
+            sample_clip_looped_world(clip(to), &model.skeleton, 0.0, Loop::Clamp, &mut released);
             let gap = held
                 .iter()
                 .zip(&released)
@@ -3413,10 +3422,7 @@ mod tests {
                         .map(|(x, y)| (x - y).abs())
                 })
                 .fold(0.0_f32, f32::max);
-            assert!(
-                gap < 1e-3,
-                "`{strike_name}` starts {gap} off `{windup_name}`'s held pose"
-            );
+            assert!(gap < 1e-3, "`{to}` starts {gap} off `{from}`'s held pose");
         }
     }
 

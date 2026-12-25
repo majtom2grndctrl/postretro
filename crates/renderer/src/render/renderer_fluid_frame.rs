@@ -30,6 +30,7 @@ impl Renderer {
         full.sorted_stage.sort(
             fluids,
             &level.panes,
+            full.kinematic_brush.posed_panes(&level.kinematic),
             visible,
             view_proj,
             full.last_camera_position,
@@ -111,12 +112,27 @@ impl Renderer {
             ..Default::default()
         });
         fluid_pass.set_bind_group(0, &self.full().uniform_bind_group, &[]);
-        fluid_pass.set_bind_group(2, &self.level().lighting_bind_group, &[]);
-        fluid_pass.set_bind_group(3, self.level().sh_bind_group(), &[]);
         // Farthest first. Glass and fluid fill groups 1, 4 and 5 their own
-        // way, so each run binds its own.
+        // way, so each run binds its own. A mover's pane fills 2 and 3 its own
+        // way too, so they go back after it.
+        let mut world_groups_bound = false;
         for run in self.full().sorted_stage.runs() {
+            let mover_run = matches!(run, StageRun::MoverPanes { .. });
+            if !mover_run && !world_groups_bound {
+                fluid_pass.set_bind_group(2, &self.level().lighting_bind_group, &[]);
+                fluid_pass.set_bind_group(3, self.level().sh_bind_group(), &[]);
+            }
+            world_groups_bound = !mover_run;
             match run {
+                StageRun::MoverPanes { ids, first } => self.full().kinematic_brush.record_panes(
+                    &mut fluid_pass,
+                    &self.level().kinematic,
+                    &self.level().gpu_textures,
+                    self.level().sh_mesh_bind_group(),
+                    self.full().frame_specular_style,
+                    ids,
+                    first,
+                ),
                 StageRun::Panes { ids, first } => self.level().panes.record(
                     &mut fluid_pass,
                     &self.full().glass_pipeline,

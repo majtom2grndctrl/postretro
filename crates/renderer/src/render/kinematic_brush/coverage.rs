@@ -6,7 +6,8 @@ use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
 
 use super::{
-    KinematicBrushPass, KinematicLevelState, MoverView, mover_primitive_state, mover_vertex_layout,
+    KinematicBrushPass, KinematicLevelState, MoverIndexRange, MoverView, UploadedMoverDraw,
+    mover_primitive_state, mover_vertex_layout,
 };
 
 impl KinematicBrushPass {
@@ -14,8 +15,9 @@ impl KinematicBrushPass {
     /// does (`vs_depth` from the same module, same layout, vertex layout and
     /// culling), tests `Equal` against that depth without writing it, and
     /// writes `fragment`'s outputs. So it covers exactly the pixels the mover
-    /// colour pass shades, a face coplanar with a world face included. Built
-    /// at full init.
+    /// colour pass shades, a face coplanar with a world face included. It
+    /// reads no texture: over a cutout's hole the depth is another surface's,
+    /// unless that surface lies in the cutout's own plane. Built at full init.
     pub(crate) fn coverage_pipeline(
         &self,
         device: &GpuDevice,
@@ -48,25 +50,28 @@ impl KinematicBrushPass {
     }
 
     /// The main view's movers through `pipeline`, a [`Self::coverage_pipeline`],
-    /// walking the list the main depth pre-pass and colour pass walk. The
-    /// caller binds group 0 (the main camera).
+    /// walking the list the main depth pre-pass and colour pass walk, and
+    /// every face of it they draw. The caller binds group 0 (the main camera).
     pub(crate) fn record_coverage(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         level: &KinematicLevelState,
         pipeline: &wgpu::RenderPipeline,
     ) {
-        self.record_clip(pass, level, MoverView::Main, pipeline);
+        self.record_clip(pass, level, MoverView::Main, pipeline, |mover| {
+            &mover.solid_runs
+        });
     }
 
-    /// `view`'s movers through `pipeline`, a pipeline over the clip layout:
-    /// camera at group 0, instance transforms at group 3.
+    /// The `runs` of `view`'s movers through `pipeline`, a pipeline over the
+    /// clip layout: camera at group 0, instance transforms at group 3.
     pub(super) fn record_clip(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         level: &KinematicLevelState,
         view: MoverView,
         pipeline: &wgpu::RenderPipeline,
+        runs: impl Fn(&UploadedMoverDraw) -> &[MoverIndexRange],
     ) {
         if !self.has_draws(level) {
             return;
@@ -76,15 +81,13 @@ impl KinematicBrushPass {
         pass.set_vertex_buffer(0, level.vertex_buffer.slice(..));
         pass.set_index_buffer(level.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
         for active in self.view_draws(level, view) {
-            let range = level.mover_index_ranges[active.mover_draw_index];
-            if range.index_count == 0 {
-                continue;
+            for run in runs(&level.movers[active.mover_draw_index]) {
+                pass.draw_indexed(
+                    run.index_start..run.index_start + run.index_count,
+                    0,
+                    active.instance_index..active.instance_index + 1,
+                );
             }
-            pass.draw_indexed(
-                range.index_start..range.index_start + range.index_count,
-                0,
-                active.instance_index..active.instance_index + 1,
-            );
         }
     }
 }

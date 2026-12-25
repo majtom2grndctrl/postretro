@@ -11,17 +11,15 @@ use super::glossy_floor::{GLOSSY_FLOOR_MARCH_SHADER_SOURCE, cut_entry, march_pip
 use super::glossy_overlay::{
     GLOSSY_OVERLAY_SHADER_SOURCE, GLOSSY_STYLES, GlossyOverlayForm, overlay_pipeline, style_index,
 };
+use super::shader_edits::{ShaderEdit, edited};
 use super::{GpuDevice, LevelResourceSet, SHADER_SOURCE, strip_point_shadow_cube};
 
 const CUTOUT_FILL_SHADER: &str = include_str!("../shaders/cutout_fill.wgsl");
 
-/// One statement of a composed source, and what a cutout's copy has instead.
-type Edit = (&'static str, &'static str);
-
 /// The march's fade, in every shader that marches a cutout, so all of them read
 /// one relief. The fill it fades by comes in from the caller, which needs it too:
 /// each fragment works it out once.
-const MARCH_EDITS: [Edit; 2] = [
+const MARCH_EDITS: [ShaderEdit; 2] = [
     (
         "fn surface_depth_resolve(\n",
         "fn surface_depth_resolve(\n    cutout_amount: f32,\n",
@@ -32,15 +30,26 @@ const MARCH_EDITS: [Edit; 2] = [
     ),
 ];
 
+/// The march's call in forward's text and the movers': the pre-pass's own.
+pub(in crate::render) const MARCH_CALL_EDIT: ShaderEdit = (
+    "    let depth = surface_depth_resolve(\n",
+    "    let cutout = cutout_fill(ddx, ddy, ddx_world, ddy_world, mesh_n, V, view_distance);\n    \
+     let depth = surface_depth_resolve(\n        cutout.amount,\n",
+);
+
+/// The ambient term's occlusion, in the same two texts.
+pub(in crate::render) const INDIRECT_AO_EDIT: ShaderEdit = (
+    "    indirect = indirect * surface_depth_indirect_ao(depth, light_terms);\n",
+    "    indirect = indirect * cutout_indirect_ao(\n        \
+     surface_depth_indirect_ao(depth, light_terms), cutout, light_terms);\n",
+);
+
 /// Forward's shading of a filled pixel: a bar's, lit in the bars' share. The
 /// march's own terms leave as the fill takes over, so a whole fill, which skips
-/// the march, joins what precedes it. The march's call is the pre-pass's own.
-const FORWARD_EDITS: [Edit; 7] = [
-    (
-        "    let depth = surface_depth_resolve(\n",
-        "    let cutout = cutout_fill(ddx, ddy, ddx_world, ddy_world, mesh_n, V, view_distance);\n    \
-         let depth = surface_depth_resolve(\n        cutout.amount,\n",
-    ),
+/// the march, joins what precedes it.
+const FORWARD_EDITS: [ShaderEdit; 7] = [
+    MARCH_CALL_EDIT,
+    INDIRECT_AO_EDIT,
     (
         "    let shade_uv = depth.uv;\n",
         "    let shade_uv = depth.uv;\n    let cutout_lit = cutout_lit_share(cutout);\n",
@@ -49,11 +58,6 @@ const FORWARD_EDITS: [Edit; 7] = [
         "    let N_shade = select(depth.normal, N_bump, depth.hit_top);\n",
         "    let N_shade = cutout_shading_normal(\n        \
          select(depth.normal, N_bump, depth.hit_top), N_bump, cutout);\n",
-    ),
-    (
-        "    indirect = indirect * surface_depth_indirect_ao(depth, light_terms);\n",
-        "    indirect = indirect * cutout_indirect_ao(\n        \
-         surface_depth_indirect_ao(depth, light_terms), cutout, light_terms);\n",
     ),
     (
         "        + static_direct;\n",
@@ -71,7 +75,7 @@ const FORWARD_EDITS: [Edit; 7] = [
 ];
 
 /// The overlay's march, which the floor's shader shares.
-const OVERLAY_MARCH_EDIT: Edit = (
+const OVERLAY_MARCH_EDIT: ShaderEdit = (
     "    return surface_depth_resolve(in.uv, in.world_position, mesh_n, normalize(view_vector),\n",
     "    let cutout = cutout_fill(d.ddx, d.ddy, d.ddx_world, d.ddy_world, mesh_n,\n        \
      normalize(view_vector), length(view_vector));\n    \
@@ -81,7 +85,7 @@ const OVERLAY_MARCH_EDIT: Edit = (
 
 /// The floor march's cut, following the pre-pass's: a filled hole has no floor
 /// showing through it to take the layer.
-const FLOOR_MARCH_EDITS: [Edit; 2] = [
+const FLOOR_MARCH_EDITS: [ShaderEdit; 2] = [
     OVERLAY_MARCH_EDIT,
     (
         "    return sample_post_retro(base_texture, aniso_sampler, uv, d.ddx, d.ddy).a < 0.5;\n",
@@ -93,20 +97,13 @@ const FLOOR_MARCH_EDITS: [Edit; 2] = [
     ),
 ];
 
-/// `source` with the fill beside it, the march's edits and `edits` made. Panics,
-/// at the build that composes it, if `source` no longer holds an edited statement
-/// exactly once.
-fn with_cutout_fill(source: &str, edits: &[Edit]) -> String {
-    let mut composed = format!("{source}\n{CUTOUT_FILL_SHADER}\n");
-    for (statement, replacement) in MARCH_EDITS.iter().chain(edits) {
-        assert_eq!(
-            composed.matches(statement).count(),
-            1,
-            "a cutout's shader edits one `{statement}`"
-        );
-        composed = composed.replace(statement, replacement);
-    }
-    composed
+/// `source` with the fill beside it, the march's edits and `edits` made.
+pub(in crate::render) fn with_cutout_fill(source: &str, edits: &[ShaderEdit]) -> String {
+    edited(
+        format!("{source}\n{CUTOUT_FILL_SHADER}\n"),
+        MARCH_EDITS.iter().chain(edits),
+        "a cutout's shader",
+    )
 }
 
 /// A cutout shader that reads the fill and hands it to the march itself: the

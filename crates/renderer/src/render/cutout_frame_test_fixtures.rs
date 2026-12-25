@@ -184,6 +184,14 @@ impl SceneTexels {
     pub fn at(&self, pixel: UVec2) -> Vec4 {
         self.texels[(pixel.y * self.extent.x + pixel.x) as usize]
     }
+
+    /// The frame above its middle row.
+    pub fn upper_half(mut self) -> Self {
+        self.extent.y /= 2;
+        self.texels
+            .truncate((self.extent.x * self.extent.y) as usize);
+        self
+    }
 }
 
 /// One frame through `view`: the scene colour it left.

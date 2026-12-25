@@ -10,7 +10,8 @@
 // entries, one per `render.ghosts` mode, each sampling before any `discard` so
 // the derivatives stay in uniform control flow; neither loops (§8 FXC).
 // `fs_blend_depth` and `fs_dither_depth` are the depth-only draws' entries;
-// they sample nothing.
+// they sample nothing. Their `_cutout_` forms, for a texture with holes, read
+// its alpha.
 
 struct CameraUniforms {
     view_proj: mat4x4<f32>,
@@ -108,6 +109,31 @@ fn fs_blend_depth(in: VertexOutput) -> @location(0) vec4<f32> {
 @fragment
 fn fs_dither_depth(in: VertexOutput) -> @location(0) vec4<f32> {
     if screen_door_drops(in.look, in.clip_position) {
+        discard;
+    }
+    return vec4<f32>(0.0);
+}
+
+// True in a cutout's hole, by the alpha test the mover's own depth makes. The
+// ghost is flat, so its texel is the one its colour draw reads.
+fn ghost_hole(uv: vec2<f32>) -> bool {
+    return ghost_base(uv).a < 0.5;
+}
+
+// The two depth entries for a cutout. A hole writes no depth, so the colour
+// draw's `Equal` fails there and what is behind stays.
+@fragment
+fn fs_blend_cutout_depth(in: VertexOutput) -> @location(0) vec4<f32> {
+    if ghost_hole(in.uv) {
+        discard;
+    }
+    return vec4<f32>(0.0);
+}
+
+@fragment
+fn fs_dither_cutout_depth(in: VertexOutput) -> @location(0) vec4<f32> {
+    let hole = ghost_hole(in.uv);
+    if hole || screen_door_drops(in.look, in.clip_position) {
         discard;
     }
     return vec4<f32>(0.0);

@@ -3,10 +3,12 @@
 Reads how many registers AMD's Metal compiler gives each mover beauty
 pipeline's fragment entry: `fs_pixel` and `fs_smooth`, one per specular style,
 and their glossy floor-layer forms `fs_pixel_highlight_free` and
-`fs_smooth_highlight_free`, which also write the highlight-free colour.
-The mover shader sits near a register cliff on the RDNA1 Mac target
-(`context/lib/rendering_pipeline.md` §7.3): a small WGSL edit can push an
-entry's VGPR count into a slower occupancy tier. Screen every beauty entry after
+`fs_smooth_highlight_free`, which also write the highlight-free colour. Movers
+in see-through textures draw through edited copies of the shader, screened too:
+the four `fs_cutout_*` entries, for a cutout with relief, and `fs_glass_pixel`
+and `fs_glass_smooth`. The mover shader sits near a register cliff on the RDNA1
+Mac target (`context/lib/rendering_pipeline.md` §7.3): a small WGSL edit can
+push an entry's VGPR count into a slower occupancy tier. Screen every beauty entry after
 every edit to `kinematic_brush.wgsl`, or to any snippet composed into it,
 before it lands. The tool also screens the fluid surface, glossy overlay,
 glossy floor march and world forward entries (see their sections).
@@ -24,9 +26,9 @@ tools/metal_register_screen/screen_mover.sh <out dir> [fragment entry...]
 ```
 
 It prints `<entry> fragment: sgprs=<n> vgprs=<n>` for each named fragment
-entry, the four beauty entries by default. `<out dir>` keeps the captured
-MSL (`<entry>.metal` for every entry wgpu compiled), one serialized archive per
-screened entry (`<entry>.metallib`) and the capture's test log. Two captures
+entry, the four beauty entries and the six see-through ones by default.
+`<out dir>` keeps the captured MSL (`<entry>.metal` for every entry wgpu
+compiled), one serialized archive per screened entry (`<entry>.metallib`) and the capture's test log. Two captures
 diff with `diff <a>/fs_smooth.metal <b>/fs_smooth.metal`.
 
 The three steps, each runnable alone:

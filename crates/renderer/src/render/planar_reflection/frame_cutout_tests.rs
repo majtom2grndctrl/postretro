@@ -18,8 +18,8 @@ use postretro_render_cpu::fluid_surface::reflection_style::FluidReflectionStyle;
 use postretro_render_data::material::Material;
 
 /// The waterside fence: four upright strips, two of them open.
-const STRIPS: u32 = 4;
-const WATER_FENCE: RoomMaterial = RoomMaterial {
+pub(super) const STRIPS: u32 = 4;
+pub(super) const WATER_FENCE: RoomMaterial = RoomMaterial {
     size: STRIPS,
     albedo: |x, _| {
         if x.is_multiple_of(2) {

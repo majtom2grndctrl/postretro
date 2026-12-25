@@ -5,8 +5,7 @@ use crate::render::gpu_create::GpuCreate;
 use crate::render::{GpuBuffer, GpuDevice};
 use std::collections::HashMap;
 
-use postretro_level_format::kinematic_geometry::{KinematicFaceMeta, face_index_ranges};
-use postretro_level_format::surface_class::TextureSurface;
+use postretro_level_format::surface_class::{SurfaceClass, TextureSurface};
 use postretro_render_cpu::frame_uniforms::SpecularStyle;
 use postretro_render_cpu::planar_reflection::aabb_in_planes;
 use postretro_render_data::cone_frustum::Aabb;
@@ -17,6 +16,10 @@ pub(crate) use beauty::MoverBeautyPipelines;
 use beauty::beauty_pipeline;
 #[cfg(test)]
 pub(crate) use beauty::{beauty_fragment_entry, highlight_free_fragment_entry};
+use panes::MoverPane;
+pub(crate) use see_through::SeeThroughMoverPipelines;
+#[cfg(test)]
+pub(crate) use see_through::{cutout_fragment_entry, glass_fragment_entry, glass_mover_source};
 use surface_runs::ClassedFaces;
 
 const INSTANCE_ENTRY_SIZE: usize = 64;
@@ -50,12 +53,46 @@ struct MaterialRange {
     index_count: u32,
 }
 
+impl MaterialRange {
+    fn material<'a>(&self, materials: &'a [GpuMaterial]) -> &'a GpuMaterial {
+        materials
+            .get(self.material_index)
+            .or_else(|| materials.first())
+            .expect("renderer always keeps a placeholder material bind group")
+    }
+
+    fn indices(&self) -> std::ops::Range<u32> {
+        self.index_start..self.index_start + self.index_count
+    }
+
+    /// Draw it for the instance at `instance_index`, its material at group 1.
+    fn record_range(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        materials: &[GpuMaterial],
+        instance_index: u32,
+    ) {
+        pass.set_bind_group(1, &self.material(materials).bind_group, &[]);
+        pass.draw_indexed(self.indices(), 0, instance_index..instance_index + 1);
+    }
+}
+
+/// One uploaded mover's draws, by the class of the texture each face wears.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct UploadedMoverDraw {
     mover_id: u32,
-    material_ranges: Vec<MaterialRange>,
-    /// What it draws into a light's shadow: `mover_index_ranges`' one span
-    /// unless a brush is see-through.
+    opaque_ranges: Vec<MaterialRange>,
+    cutout_ranges: Vec<MaterialRange>,
+    /// Its glass, for a pass that draws a mover whole (its ghost). The scene
+    /// draws glass a face at a time, from the level's `panes`.
+    glass_ranges: Vec<MaterialRange>,
+    /// Its opaque faces for a depth pass: one span over the whole mover when
+    /// no face is see-through.
+    opaque_runs: Vec<MoverIndexRange>,
+    /// Its opaque and cutout faces: all it writes depth for.
+    solid_runs: Vec<MoverIndexRange>,
+    /// What it draws into a light's shadow: `opaque_runs` unless a brush is
+    /// see-through.
     shadow_runs: Vec<MoverIndexRange>,
 }
 
@@ -65,6 +102,15 @@ struct UploadedMoverDraw {
 pub(crate) struct MoverIndexRange {
     pub(crate) index_start: u32,
     pub(crate) index_count: u32,
+}
+
+/// One material's span of a mover ([`KinematicLevelState::material_spans`]).
+pub(super) struct MoverMaterialSpan {
+    /// The world material the span binds.
+    pub(super) material_index: usize,
+    pub(super) indices: std::ops::Range<u32>,
+    /// Whether its texture has holes to cut.
+    pub(super) cutout: bool,
 }
 
 /// One active mover's dense transform-buffer index. `mover_draw_index` is the
@@ -90,6 +136,9 @@ pub(crate) struct KinematicBrushPass {
     /// coverage pipeline (`coverage.rs`) shares, so they cannot drift.
     clip_module: wgpu::ShaderModule,
     clip_layout: wgpu::PipelineLayout,
+    /// The pipelines cutout and glass faces draw through, built by the first
+    /// level that needs them. A level build holds a handle too.
+    see_through: std::sync::Arc<SeeThroughMoverPipelines>,
     instance_buffer: GpuBuffer,
     instance_capacity: usize,
     instance_bind_group_layout: wgpu::BindGroupLayout,
@@ -127,9 +176,8 @@ pub(crate) struct KinematicLevelState {
     index_count: u32,
     movers: Vec<UploadedMoverDraw>,
     mover_lookup: HashMap<u32, usize>,
-    /// Each uploaded mover's whole span, parallel to `movers`: a view's depth
-    /// and coverage.
-    mover_index_ranges: Vec<MoverIndexRange>,
+    /// Every mover's glass faces, one sorted unit each, by mover then face.
+    panes: Vec<MoverPane>,
     /// Each uploaded mover's local geometry bounds, parallel to `movers`: a
     /// ghost of it sorts among the frame's ghosts by these bounds under its
     /// model transform.
@@ -303,6 +351,20 @@ fn light_bind_group_layout_entries(cube_array_supported: bool) -> Vec<wgpu::Bind
     entries
 }
 
+/// Group 3: the frame's per-instance model transforms.
+fn instance_bind_group_layout_entry() -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding: 0,
+        visibility: wgpu::ShaderStages::VERTEX,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only: true },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
 fn pack_vertex(
     vertex: &postretro_level_format::geometry::Vertex,
 ) -> postretro_render_data::geometry::WorldVertex {
@@ -329,56 +391,6 @@ fn triangle_positions(
         Some(glam::Vec3::from_array(vertex.position))
     };
     Some([position(0)?, position(1)?, position(2)?])
-}
-
-fn derive_material_ranges(
-    indices: &[u32],
-    face_meta: &[KinematicFaceMeta],
-    material_count: usize,
-) -> Vec<MaterialRange> {
-    let mut ranges = Vec::new();
-    let mut offset = 0usize;
-    for (face, range) in face_index_ranges(indices, face_meta) {
-        offset = range.end;
-        push_or_merge_material_range(
-            &mut ranges,
-            material_index(face.texture_index, material_count),
-            range.start as u32,
-            range.len() as u32,
-        );
-    }
-    if offset < indices.len() {
-        push_or_merge_material_range(
-            &mut ranges,
-            0,
-            offset as u32,
-            (indices.len() - offset) as u32,
-        );
-    }
-    ranges
-}
-
-fn push_or_merge_material_range(
-    ranges: &mut Vec<MaterialRange>,
-    material_index: usize,
-    index_start: u32,
-    index_count: u32,
-) {
-    if index_count == 0 {
-        return;
-    }
-    if let Some(last) = ranges.last_mut()
-        && last.material_index == material_index
-        && last.index_start + last.index_count == index_start
-    {
-        last.index_count += index_count;
-        return;
-    }
-    ranges.push(MaterialRange {
-        material_index,
-        index_start,
-        index_count,
-    });
 }
 
 fn material_index(texture_index: u32, material_count: usize) -> usize {
@@ -480,16 +492,7 @@ impl KinematicBrushPass {
         let instance_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("Kinematic Brush Instance BGL"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: true },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                }],
+                entries: &[instance_bind_group_layout_entry()],
             });
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -573,9 +576,19 @@ impl KinematicBrushPass {
             mapped_at_creation: false,
         });
 
+        let see_through = std::sync::Arc::new(SeeThroughMoverPipelines::new(
+            device,
+            &pipeline_layout,
+            [camera_bgl, material_bgl, &instance_bind_group_layout],
+            &shader,
+            depth_format,
+            cube_array_supported,
+        ));
+
         Self {
             beauty_pipelines,
             depth_pipeline,
+            see_through,
             clip_module: shader,
             clip_layout: depth_pipeline_layout,
             instance_buffer,
@@ -624,7 +637,7 @@ impl KinematicLevelState {
         let level_movers = geometry.map_or(&[][..], |geometry| geometry.movers.as_slice());
         let mut movers = Vec::new();
         let mut mover_lookup = HashMap::new();
-        let mut mover_index_ranges = Vec::new();
+        let mut panes = Vec::new();
         let mut mover_bounds = Vec::new();
         let mut mover_triangles = Vec::new();
         mover_triangles.reserve_exact(
@@ -648,34 +661,31 @@ impl KinematicLevelState {
             vertices.extend(mover.vertices.iter().map(pack_vertex));
             indices.extend(mover.indices.iter().map(|index| vertex_base + *index));
 
-            let mut ranges =
-                derive_material_ranges(&mover.indices, &mover.face_meta, material_count);
-            for range in &mut ranges {
-                range.index_start += index_base;
-            }
-            if ranges.is_empty() {
-                ranges.push(MaterialRange {
-                    material_index: 0,
-                    index_start: index_base,
-                    index_count: mover.indices.len() as u32,
-                });
-            }
+            let faces = ClassedFaces::new(
+                &mover.indices,
+                &mover.face_meta,
+                surfaces,
+                material_count,
+                index_base,
+            );
             let draw_index = movers.len();
             mover_lookup.insert(mover.mover_id, draw_index);
+            panes::collect(
+                &mut panes,
+                draw_index,
+                &mover.vertices,
+                &mover.indices,
+                &faces,
+                index_base,
+            );
             movers.push(UploadedMoverDraw {
                 mover_id: mover.mover_id,
-                material_ranges: ranges,
-                shadow_runs: ClassedFaces::new(
-                    &mover.indices,
-                    &mover.face_meta,
-                    surfaces,
-                    index_base,
-                )
-                .shadow_runs(),
-            });
-            mover_index_ranges.push(MoverIndexRange {
-                index_start: index_base,
-                index_count: mover.indices.len() as u32,
+                opaque_ranges: faces.material_ranges(SurfaceClass::Opaque),
+                cutout_ranges: faces.material_ranges(SurfaceClass::Cutout),
+                glass_ranges: faces.material_ranges(SurfaceClass::Translucent),
+                opaque_runs: faces.opaque_runs(),
+                solid_runs: faces.solid_runs(),
+                shadow_runs: faces.shadow_runs(),
             });
             let (min, max) = mover.vertices.iter().fold(
                 (glam::Vec3::INFINITY, glam::Vec3::NEG_INFINITY),
@@ -721,7 +731,7 @@ impl KinematicLevelState {
             index_count,
             movers,
             mover_lookup,
-            mover_index_ranges,
+            panes,
             mover_bounds,
             mover_triangles,
             mover_triangle_spans,
@@ -739,11 +749,31 @@ impl KinematicLevelState {
         geometry: &postretro_level_loader::KinematicGeometry,
         material_count: usize,
     ) {
+        self.replace_geometry_wearing(device, geometry, material_count, &[]);
+    }
+
+    /// [`Self::replace_geometry`] with the level's texture table `surfaces`.
+    /// The caller prepares the pipelines its classes need, as a level build
+    /// does ([`SeeThroughMoverPipelines::prepare`]).
+    #[cfg(test)]
+    pub(crate) fn replace_geometry_wearing(
+        &mut self,
+        device: &GpuDevice,
+        geometry: &postretro_level_loader::KinematicGeometry,
+        material_count: usize,
+        surfaces: &[TextureSurface],
+    ) {
         let light_groups = LevelLightGroups {
             light: self.light_groups.light.clone(),
             mirror: self.light_groups.mirror.clone(),
         };
-        *self = Self::install(device, Some(geometry), material_count, &[], light_groups);
+        *self = Self::install(
+            device,
+            Some(geometry),
+            material_count,
+            surfaces,
+            light_groups,
+        );
     }
 
     /// Shared position-bearing vertex buffer. The rigid depth path consumes
@@ -783,25 +813,29 @@ impl KinematicLevelState {
     }
 
     /// One uploaded mover's per-material index spans in the shared index
-    /// buffer, as `(world material index, index range)`: what a draw path that
-    /// binds world materials itself (the ghost pass) records per instance.
-    /// `None` for a mover id this level did not upload.
+    /// buffer, every class of texture: what a draw path that binds world
+    /// materials itself (the ghost pass) records per instance. Cutouts come
+    /// after the opaque spans and glass last. `None` for a mover id this level
+    /// did not upload.
     pub(super) fn material_spans(
         &self,
         mover_id: u32,
-    ) -> Option<impl Iterator<Item = (usize, std::ops::Range<u32>)> + '_> {
+    ) -> Option<impl Iterator<Item = MoverMaterialSpan> + '_> {
+        fn spans(
+            ranges: &[MaterialRange],
+            cutout: bool,
+        ) -> impl Iterator<Item = MoverMaterialSpan> + '_ {
+            ranges.iter().map(move |range| MoverMaterialSpan {
+                material_index: range.material_index,
+                indices: range.indices(),
+                cutout,
+            })
+        }
         let mover = &self.movers[*self.mover_lookup.get(&mover_id)?];
         Some(
-            mover
-                .material_ranges
-                .iter()
-                .filter(|range| range.index_count > 0)
-                .map(|range| {
-                    (
-                        range.material_index,
-                        range.index_start..range.index_start + range.index_count,
-                    )
-                }),
+            spans(&mover.opaque_ranges, false)
+                .chain(spans(&mover.cutout_ranges, true))
+                .chain(spans(&mover.glass_ranges, false)),
         )
     }
 }
@@ -970,11 +1004,20 @@ impl KinematicBrushPass {
         );
     }
 
+    /// Whether the camera sees a mover that writes depth, so the passes that
+    /// write or test it open only when they record something. A mover all of
+    /// glass draws in the sorted stage alone.
     pub(crate) fn has_draws(&self, level: &KinematicLevelState) -> bool {
+        self.view_draws(level, MoverView::Main).next().is_some()
+    }
+
+    /// Whether the camera sees any mover, glass ones included: the frame then
+    /// reads the light params.
+    pub(crate) fn has_movers_in_view(&self, level: &KinematicLevelState) -> bool {
         level.index_count > 0 && !self.beauty_draws.is_empty()
     }
 
-    /// This frame's movers for `view`: the one list both
+    /// This frame's movers for `view` that write depth: the one list both
     /// [`Self::record_depth`] and [`Self::record_draws`] walk. Movers the
     /// mirror cannot show (bounds off its cull frustum or wholly below its
     /// clip plane) cost it no vertex work.
@@ -983,41 +1026,58 @@ impl KinematicBrushPass {
         level: &'a KinematicLevelState,
         view: MoverView,
     ) -> impl Iterator<Item = &'a ActiveMoverDraw> + 'a {
-        self.beauty_draws.iter().filter(move |active| match view {
-            MoverView::Main => true,
-            MoverView::Mirror {
-                cull_planes,
-                clip_plane,
-            } => {
-                let local = level.mover_bounds[active.mover_draw_index];
-                self.instance_model(active.instance_index)
-                    .is_none_or(|model| {
-                        mover_reaches_mirror(local, model, &cull_planes, clip_plane)
-                    })
-            }
-        })
+        let solid = move |active: &&ActiveMoverDraw| {
+            level
+                .movers
+                .get(active.mover_draw_index)
+                .is_some_and(|mover| !mover.solid_runs.is_empty())
+        };
+        self.beauty_draws
+            .iter()
+            .filter(solid)
+            .filter(move |active| match view {
+                MoverView::Main => true,
+                MoverView::Mirror {
+                    cull_planes,
+                    clip_plane,
+                } => {
+                    let local = level.mover_bounds[active.mover_draw_index];
+                    self.instance_model(active.instance_index)
+                        .is_none_or(|model| {
+                            mover_reaches_mirror(local, model, &cull_planes, clip_plane)
+                        })
+                }
+            })
     }
 
     /// Whether `view` has a mover to draw, so a view's mover passes open
     /// only when they record something.
     pub(crate) fn has_view_draws(&self, level: &KinematicLevelState, view: MoverView) -> bool {
-        self.has_draws(level) && self.view_draws(level, view).next().is_some()
+        self.view_draws(level, view).next().is_some()
     }
 
     /// Append `view`'s mover depth to its open depth pre-pass, after the
-    /// static world. The caller binds group 0 (that view's camera).
+    /// static world: every opaque face, then the cutouts, whose holes are cut
+    /// here. Glass writes none. The caller binds group 0 (that view's camera).
     pub(crate) fn record_depth(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         level: &KinematicLevelState,
+        materials: &[GpuMaterial],
         view: MoverView,
     ) {
-        self.record_clip(pass, level, view, &self.depth_pipeline);
+        self.record_clip(pass, level, view, &self.depth_pipeline, |mover| {
+            &mover.opaque_runs
+        });
+        self.record_cutout_depth(pass, level, materials, view);
     }
 
     /// `view`'s mover colour draws, `Equal` against the depth
     /// [`Self::record_depth`] wrote for the same view, through `style`'s
-    /// beauty pipeline in the `outputs` form the caller's pass attaches.
+    /// beauty pipeline in the `outputs` form the caller's pass attaches. A
+    /// flat cutout shades as an opaque face does, the depth having cut it; one
+    /// with relief takes its own copy ([`Self::record_carved_cutouts`]). Glass
+    /// waits for the sorted stage ([`Self::record_panes`]).
     /// `style` is the frame's snapshot, taken with group 0, so the main view
     /// and the mirror draw one style. The mirror reads its
     /// own light records (group 2) on a frame a mirror-only light holds a
@@ -1056,23 +1116,15 @@ impl KinematicBrushPass {
 
         for active in self.view_draws(level, view) {
             let mover = &level.movers[active.mover_draw_index];
-            let instance_range = active.instance_index..active.instance_index + 1;
-            for range in &mover.material_ranges {
-                if range.index_count == 0 {
-                    continue;
-                }
-                let material = materials
-                    .get(range.material_index)
-                    .or_else(|| materials.first())
-                    .expect("renderer always keeps a placeholder material bind group");
-                pass.set_bind_group(1, &material.bind_group, &[]);
-                pass.draw_indexed(
-                    range.index_start..range.index_start + range.index_count,
-                    0,
-                    instance_range.clone(),
-                );
+            let flat_cutouts = mover
+                .cutout_ranges
+                .iter()
+                .filter(|range| !range.material(materials).can_march);
+            for range in mover.opaque_ranges.iter().chain(flat_cutouts) {
+                range.record_range(pass, materials, active.instance_index);
             }
         }
+        self.record_carved_cutouts(pass, level, materials, view, outputs, style);
     }
 
     /// The model transform `upload_instances` packed at `instance_index`.
@@ -1193,6 +1245,9 @@ fn mover_reaches_mirror(
 
 mod beauty;
 mod coverage;
+mod cutouts;
+mod panes;
+mod see_through;
 mod surface_runs;
 
 #[cfg(test)]

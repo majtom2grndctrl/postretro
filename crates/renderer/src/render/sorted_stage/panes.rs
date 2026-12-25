@@ -49,20 +49,14 @@ impl LevelPanes {
                 .iter()
                 .map(|corners| corners.map(|i| Vec3::from(vertices[i as usize].position)))
                 .collect();
-            let mut first = leaf.index_offset;
-            for run in triangles.chunk_by(|a, b| winding(a).dot(winding(b)) >= 0.0) {
-                let end = first + 3 * run.len() as u32;
-                // A run with no area covers no pixel.
-                if let Some(outline) = UnitOutline::from_triangles(run) {
-                    panes.push(Pane {
-                        outline,
-                        bucket: leaf.material_bucket_id,
-                        cell: leaf.cell_id,
-                        indices: first..end,
-                    });
-                }
-                first = end;
-            }
+            panes.extend(
+                flat_runs(&triangles, leaf.index_offset).map(|(outline, indices)| Pane {
+                    outline,
+                    bucket: leaf.material_bucket_id,
+                    cell: leaf.cell_id,
+                    indices,
+                }),
+            );
         }
         Self { panes }
     }
@@ -126,7 +120,6 @@ impl LevelPanes {
         }
     }
 
-    #[cfg(test)]
     pub(super) fn len(&self) -> usize {
         self.panes.len()
     }
@@ -135,6 +128,22 @@ impl LevelPanes {
     pub(super) fn indices(&self, index: usize) -> std::ops::Range<u32> {
         self.panes[index].indices.clone()
     }
+}
+
+/// A face's `triangles`, whose indices start at `first`, as the units it sorts
+/// as: a run facing one way each, with its indices. A run with no area covers
+/// no pixel and gives none.
+pub(in crate::render) fn flat_runs(
+    triangles: &[[Vec3; 3]],
+    mut first: u32,
+) -> impl Iterator<Item = (UnitOutline, std::ops::Range<u32>)> {
+    triangles
+        .chunk_by(|a, b| winding(a).dot(winding(b)) >= 0.0)
+        .filter_map(move |run| {
+            let indices = first..first + 3 * run.len() as u32;
+            first = indices.end;
+            Some((UnitOutline::from_triangles(run)?, indices))
+        })
 }
 
 /// The triangle's normal by its winding, unscaled.

@@ -14,7 +14,8 @@ impl Renderer {
     /// the mesh dynamic-object lighting bindings (baked SH indirect/static
     /// direct + runtime dynamic direct). On a frame that runs the glossy
     /// floor layer (`floor_layer`) they also write the highlight-free colour,
-    /// overwriting forward's at every pixel they draw.
+    /// overwriting forward's at every pixel they draw. A mover all of glass
+    /// draws in the sorted stage, by the light params written here.
     pub(super) fn record_mover_pass(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -26,7 +27,7 @@ impl Renderer {
             || !self
                 .full()
                 .kinematic_brush
-                .has_draws(&self.level().kinematic)
+                .has_movers_in_view(&self.level().kinematic)
         {
             return;
         }
@@ -53,6 +54,13 @@ impl Renderer {
                 full.ambient_floor,
                 full.frame_indirect_scale,
             );
+        }
+        if !self
+            .full()
+            .kinematic_brush
+            .has_draws(&self.level().kinematic)
+        {
+            return;
         }
         let kinematic_ts = self
             .full()

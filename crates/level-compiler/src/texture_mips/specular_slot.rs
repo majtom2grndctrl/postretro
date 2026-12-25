@@ -107,6 +107,7 @@ pub(super) fn require_matching_slot_dimensions(
 /// mid-gray. The bundle hash covers source PNG bytes only, so a changed
 /// transform would silently reuse stale sidecars; changing the height
 /// inversion, either marker or either marker clamp bumps `STAGE_VERSION`.
+/// A cutout's sink under its holes comes after, under its own epoch in the key.
 /// Callers run [`require_matching_slot_dimensions`] first.
 pub(super) fn bake_specular_slot(slot: &SpecularSources<'_>) -> anyhow::Result<Option<PrmSlot>> {
     let markers = SurfaceMarkers {

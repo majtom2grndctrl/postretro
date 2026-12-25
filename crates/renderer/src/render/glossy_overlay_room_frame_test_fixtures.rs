@@ -480,6 +480,7 @@ impl Room {
             kinematic_geometry: None,
             cells: &cells,
             texture_materials: &[],
+            texture_surfaces: &[],
         })
     }
 
@@ -568,8 +569,19 @@ impl RoomMaterial {
 /// measured from the slot's height bytes and its uniform at the renderer's
 /// Surface Depth setting.
 pub(super) fn set_room_material(renderer: &mut Renderer, material: &RoomMaterial) {
+    set_room_bucket_material(renderer, 0, material, true);
+}
+
+/// [`set_room_material`] for material bucket `bucket`, glossy when `reflects`
+/// holds. A bucket one past the level's materials is appended.
+pub(super) fn set_room_bucket_material(
+    renderer: &mut Renderer,
+    bucket: usize,
+    material: &RoomMaterial,
+    reflects: bool,
+) {
     use super::loaded_texture::{placeholder_loaded_texture, upload_texture_data};
-    use postretro_render_cpu::surface_depth::surface_relief_from_surface_map;
+    use postretro_render_cpu::surface_depth::{CutoutHoles, surface_relief_from_surface_map};
     let device = renderer.device.clone();
     let queue = renderer.queue.raw().clone();
     let size = material.size;
@@ -577,15 +589,18 @@ pub(super) fn set_room_material(renderer: &mut Renderer, material: &RoomMaterial
         upload_texture_data(&device, &queue, format, &[(size, size, bytes)], label)
     };
     let mut texture = placeholder_loaded_texture(&device, &queue);
+    let albedo = material.texels(material.albedo);
     (texture.diffuse_texture, texture.diffuse_view) = upload(
         wgpu::TextureFormat::Rgba8UnormSrgb,
-        &material.texels(material.albedo),
+        &albedo,
         "glossy room albedo",
     );
     let slot = material.texels(material.slot);
     (texture.specular_texture, texture.specular_view) =
         upload(wgpu::TextureFormat::Rgba8Unorm, &slot, "glossy room slot");
     texture.surface_relief = surface_relief_from_surface_map(&[(size, size, &slot[..])], 4);
+    texture.cutout_holes =
+        CutoutHoles::measure((size, size, &albedo[..]), (size, size, &slot[..]), 4);
     let neutral = [NEUTRAL_NORMAL_BYTE, NEUTRAL_NORMAL_BYTE, 255, 255];
     (texture.normal_texture, texture.normal_view) = upload_texture_data(
         &device,
@@ -597,6 +612,8 @@ pub(super) fn set_room_material(renderer: &mut Renderer, material: &RoomMaterial
     let mut texture_material = TextureMaterial {
         material: material.material,
         emissive_strength: 0.0,
+        cutout: renderer.level().bucket_is_cutout(bucket as u32),
+        translucent: renderer.level().bucket_is_translucent(bucket as u32),
     };
     if let Some((glow, strength)) = material.glow {
         (texture.emissive_texture, texture.emissive_view) = upload(
@@ -606,8 +623,8 @@ pub(super) fn set_room_material(renderer: &mut Renderer, material: &RoomMaterial
         );
         texture_material.emissive_strength = strength;
     }
-    texture.reflects = true;
-    let surface_depth_quality = renderer.surface_depth_quality;
+    texture.reflects = reflects;
+    let surface_depth = renderer.surface_depth;
     let full = renderer.full();
     let sampler = full
         .samplers
@@ -621,12 +638,24 @@ pub(super) fn set_room_material(renderer: &mut Renderer, material: &RoomMaterial
         &texture,
         &sampler,
         texture_material,
-        surface_depth_quality,
+        surface_depth,
         "Glossy Room Material",
     );
     let level = renderer.level_mut();
-    level.loaded_textures[0] = texture;
-    level.gpu_textures[0] = binding.into();
+    assert!(
+        bucket <= level.loaded_textures.len(),
+        "buckets fill in order"
+    );
+    if bucket == level.loaded_textures.len() {
+        level.loaded_textures.push(texture);
+        level.gpu_textures.push(binding.into());
+    } else {
+        level.loaded_textures[bucket] = texture;
+        level.gpu_textures[bucket] = binding.into();
+    }
+    // A level build does this once its textures are in the set.
+    let level = renderer.level();
+    renderer.full().cutout_fill.prepare(&device, level);
 }
 
 /// Run `frame` with the overlay's fragment `entry` from `source` (extra WGSL

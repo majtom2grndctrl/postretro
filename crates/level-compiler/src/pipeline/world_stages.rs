@@ -114,9 +114,12 @@ pub(super) struct GeometryStage {
 }
 
 /// The Geometry stage: world faces over the runtime cells, the kinematic
-/// geometry and the trigger volumes.
+/// geometry and the trigger volumes. `see_through_brushes` indexes the map's
+/// whole brush list, and its brushes' faces come back flagged.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn run_geometry(
     faces: &[map_data::Face],
+    see_through_brushes: &[bool],
     runtime: &RuntimeCells,
     map_data: &map_data::MapData,
     alpha_lights_ns: &AlphaLightsNs<'_>,
@@ -130,6 +133,7 @@ pub(super) fn run_geometry(
         &runtime.cells.tree,
         &runtime.cells.exterior_cells,
     );
+    geo_result.flag_see_through_faces(&face_brushes, see_through_brushes);
     #[cfg(test)]
     super::face_removal_seam::remove_faces(&mut geo_result);
     let carried_lights_by_mover = kinematic_geometry::member_lights_by_mover(
@@ -238,11 +242,12 @@ pub(super) fn run_cell_visibility(
     Ok(cell_visibility_section)
 }
 
-/// The NavMesh stage.
+/// The NavMesh stage. `see_through_brushes` indexes the map's whole brush list.
 pub(super) fn run_navmesh(
     geo_result: &geometry::GeometryResult,
     pre_atlas_geometry: Option<&LazyGeometryDigests<'_>>,
     map_data: &map_data::MapData,
+    see_through_brushes: &[bool],
     stage_cache: &Option<cache::StageCache>,
     reporter: &Arc<dyn Reporter>,
     timings: &mut Timings,
@@ -256,13 +261,15 @@ pub(super) fn run_navmesh(
     // (already filtered to empty, non-exterior leaf faces), plus mover gates and
     // links from the kinematic movers and waypoints. `None` when no walkable
     // region survives — the section is then omitted and the build still
-    // succeeds (SDF-atlas precedent). This runs before atlas preparation, so the
-    // stage key sees no lightmap attributes.
+    // succeeds (SDF-atlas precedent). The see-through brushes go in beside the
+    // geometry, which still holds the floor under them. This runs before atlas
+    // preparation, so the stage key sees no lightmap attributes.
     let (navmesh_section, navmesh_hit) = navmesh_bake::bake_or_load_navmesh(
         geo_result,
         &map_data.nav_params,
         &map_data.kinematic_movers,
         &map_data.kinematic_waypoints,
+        &navmesh_bake::see_through_hulls(&map_data.brush_volumes, see_through_brushes),
         stage_cache
             .as_ref()
             .zip(pre_atlas_geometry)

@@ -174,6 +174,87 @@ fn cost_fits_against_limit_and_oversized_draw_admits_when_empty() {
     );
 }
 
+// An attack that will be held only asks when its turn comes: it waits behind
+// earlier waiters, and takes and reserves nothing.
+#[test]
+fn a_probe_keeps_its_place_in_line_and_leaves_every_other_request_alone() {
+    let table = table(&[2]);
+    let target = targets(1)[0];
+    let (light, heavy) = (draws(&[(MELEE, 1)]), draws(&[(MELEE, 2)]));
+    let mut arbiter = Arbiter::default();
+
+    // First in line, its turn comes and the whole limit is still there.
+    arbiter.begin();
+    arbiter.probe(group(target), key(1, 0), heavy, 0);
+    arbiter.request(group(target), key(2, 1), heavy, true, 1);
+    assert_eq!(grants(&mut arbiter, &table), vec![0, 1]);
+
+    // Behind the request that takes the limit, it waits.
+    arbiter.begin();
+    arbiter.request(group(target), key(1, 1), heavy, true, 1);
+    arbiter.probe(group(target), key(2, 0), light, 0);
+    assert_eq!(grants(&mut arbiter, &table), vec![1]);
+
+    // First in line beside a holder that leaves it no room, its turn comes all
+    // the same, since later requests could keep that room full for good. It
+    // keeps none from them.
+    arbiter.begin();
+    arbiter.hold(group(target), light);
+    arbiter.probe(group(target), key(1, 0), heavy, 0);
+    arbiter.request(group(target), key(2, 1), light, true, 1);
+    assert_eq!(grants(&mut arbiter, &table), vec![0, 1]);
+
+    // Behind an earlier request still waiting, it waits.
+    arbiter.begin();
+    arbiter.hold(group(target), light);
+    arbiter.request(group(target), key(1, 1), heavy, true, 1);
+    arbiter.probe(group(target), key(2, 0), heavy, 0);
+    assert_eq!(grants(&mut arbiter, &table), Vec::<usize>::new());
+
+    // A single unit waits for its room: it is served as soon as any frees.
+    arbiter.begin();
+    arbiter.hold(group(target), heavy);
+    arbiter.probe(group(target), key(1, 0), light, 0);
+    assert_eq!(grants(&mut arbiter, &table), Vec::<usize>::new());
+}
+
+// Later requests could take turns filling either token, so a probe of one unit
+// from each heads its line as a costly one does.
+#[test]
+fn a_probe_of_two_tokens_counts_with_only_one_of_them_free() {
+    let table = table(&[1, 1]);
+    let target = targets(1)[0];
+    let mut arbiter = Arbiter::default();
+    arbiter.begin();
+    arbiter.hold(group(target), draws(&[(0, 1)]));
+    arbiter.probe(group(target), key(1, 0), draws(&[(0, 1), (1, 1)]), 0);
+    assert_eq!(grants(&mut arbiter, &table), vec![0]);
+}
+
+// Regression: a request waiting for another token kept a costly probe from its
+// turn for as long as later requests used the room it needed.
+#[test]
+fn a_probe_waits_only_behind_requests_for_its_own_tokens() {
+    let table = table(&[1, 2]);
+    let target = targets(1)[0];
+    let (melee, ranged) = (AttackTokenId(0), AttackTokenId(1));
+    let mut arbiter = Arbiter::default();
+    for (waited_for, expected) in [(melee, vec![0]), (ranged, vec![])] {
+        arbiter.begin();
+        arbiter.hold(group(target), draws(&[(melee.0, 1)]));
+        arbiter.hold(group(target), draws(&[(ranged.0, 1)]));
+        arbiter.request(
+            group(target),
+            key(1, 1),
+            draws(&[(waited_for.0, 2)]),
+            true,
+            1,
+        );
+        arbiter.probe(group(target), key(2, 0), draws(&[(ranged.0, 2)]), 0);
+        assert_eq!(grants(&mut arbiter, &table), expected, "{waited_for:?}");
+    }
+}
+
 // B4 / P8: an attack drawing nothing is always granted, never counts, and
 // never blocks an oversized waiter.
 #[test]

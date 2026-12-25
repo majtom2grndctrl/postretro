@@ -5,8 +5,51 @@ someone holding the previous version's bundle takes.
 
 ## Unreleased
 
+### Upgrading
+
+1. **Rebuild every level.** The engine refuses a level built by an earlier
+   `prl-build`, naming the missing SurfaceClass section and asking for a
+   rebuild. `bin/postretro dist` rebuilds every level it ships.
+2. **Check which textures now have holes.** The alpha of a world texture's
+   diffuse was ignored before. Now one texel with alpha 127 or less makes every
+   world brush wearing that texture see-through: it closes no room, casts no
+   shadow, and shots and sight pass it. After the rebuild, read the see-through
+   textures the Build Summary lists. For one you meant to be solid, fill in the
+   PNG's alpha, or set `surface = "opaque"` on it in `materials.toml`. Then run
+   `bin/postretro map leaks` on the map, since a brush that closes nothing can
+   open a leak. See "Fences, Grates and Glass" in `docs/level_design.md`.
+
+### Added
+
+- Fences, grates and glass. A world texture whose diffuse has holes draws with
+  them cut away, and shots and sight pass it. One that `materials.toml` declares
+  `surface = "translucent"` draws as glass, which stops shots and lets enemies
+  see through; they hold their attacks behind it. `shots` and `sight` there
+  change either rule for a texture. Light passes both, and bodies stop at both. On a
+  moving brush either still draws solid and stops everything, and the build
+  warns. See "Fences, Grates and Glass" in `docs/level_design.md`.
+- Far grates hold still. A fence or grate with a height map, seen at a slant from
+  far off, is drawn with its holes shut in one even shade, but only where its own
+  walls would hide what is behind them. Seen square on, its holes stay open at any
+  distance. A grate with no height map is never filled. See "Depth in holes and
+  cracks" in `docs/level_design.md`.
+- A capture scene takes `surface_depth_range`, a number from 0.25 to 10: how
+  far off height maps keep their depth, as a multiple of each material's own
+  fade distance. Without it a capture renders at 1, as before. See
+  `docs/agent-runs.md`.
+
 ### Changed
 
+- Height maps keep their depth ten times as far off as before, wherever the
+  player's Surface Depth option is on: ten times each material's own fade
+  distance. The holes of a fence keep theirs at any distance, until their texels
+  are too small on screen to show it; the entry on far grates says what happens
+  then. See "The player's setting" in `docs/level_design.md`.
+- Relief from height maps on solid walls, floors and glass flattens sooner where
+  its texels get small on screen, so distant fine textures no longer crawl as the
+  camera moves. It starts to go at about 1.2 texels to a screen pixel and is gone
+  by about 2.8, where it went from 2 to 8 before. The holes of a fence keep their
+  old range. See "The player's setting" in `docs/level_design.md`.
 - Players see a loading bar only if your loading screen draws one. The engine's
   own `loadingScreen` is now the logo alone, at the size the boot splash draws
   it. The authoring engine draws its own thin progress bar over any loading

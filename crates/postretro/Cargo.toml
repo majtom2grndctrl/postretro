@@ -213,6 +213,11 @@ path = "tests/capture_probe_depth_tiles.rs"
 required-features = ["capture"]
 
 [[test]]
+name = "capture_see_through"
+path = "tests/capture_see_through.rs"
+required-features = ["capture"]
+
+[[test]]
 name = "capture_mover_probe_channel"
 path = "tests/capture_mover_probe_channel.rs"
 required-features = ["capture"]

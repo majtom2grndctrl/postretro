@@ -400,6 +400,7 @@ mod tests {
             lightmap_pool_layers: None,
             mask_pool_layers: None,
             reflection_quality: None,
+            surface_depth_range: None,
             reflection_style: None,
             specular_style: None,
             reflection_march: None,

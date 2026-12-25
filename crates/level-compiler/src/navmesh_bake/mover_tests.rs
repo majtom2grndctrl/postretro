@@ -17,7 +17,7 @@ use crate::partition::Aabb;
 
 /// A stand-in for the pre-atlas geometry's digest: these fixtures edit only
 /// movers and waypoints, so the geometry part of the key never moves.
-const GEOMETRY: [u8; 32] = [7; 32];
+pub(super) const GEOMETRY: [u8; 32] = [7; 32];
 
 fn keyed(cache: &StageCache) -> NavMeshCache<'_> {
     NavMeshCache {
@@ -27,7 +27,7 @@ fn keyed(cache: &StageCache) -> NavMeshCache<'_> {
 }
 
 /// An axis-aligned brush with all six textured sides, as parse emits one.
-fn box_brush(min: DVec3, max: DVec3) -> BrushVolume {
+pub(super) fn box_brush(min: DVec3, max: DVec3) -> BrushVolume {
     let side = |normal: DVec3, distance: f64, vertices: [DVec3; 4]| BrushSide {
         vertices: vertices.to_vec(),
         normal,
@@ -171,7 +171,7 @@ fn bake(
     movers: &[MapKinematicMover],
     waypoints: &[MapKinematicWaypoint],
 ) -> NavMeshSection {
-    bake_navmesh_with_movers(geo, &params(), movers, waypoints).expect("fixture must bake")
+    bake_navmesh_with_movers(geo, &params(), movers, waypoints, &[]).expect("fixture must bake")
 }
 
 /// The region on floor level `floor` covering world `(x, z)`.
@@ -532,15 +532,13 @@ fn each_mover_edit_misses_the_stage_and_equals_a_cold_bake() {
     let cache_dir = tempfile::tempdir().expect("cache dir");
     let cache = StageCache::new(cache_dir.path()).expect("cache");
     let key = |movers: &[MapKinematicMover], waypoints: &[MapKinematicWaypoint]| {
-        stage_key(&GEOMETRY, &params, movers, waypoints).as_filename()
+        stage_key(&GEOMETRY, &params, movers, waypoints, &[]).as_filename()
     };
 
-    let base = bake_or_load_navmesh(&geo, &params, &movers, &waypoints, Some(keyed(&cache))).0;
-    assert_eq!(
-        bake_or_load_navmesh(&geo, &params, &movers, &waypoints, Some(keyed(&cache))).0,
-        base,
-        "a repeat build hits and matches"
-    );
+    let unedited =
+        || bake_or_load_navmesh(&geo, &params, &movers, &waypoints, &[], Some(keyed(&cache))).0;
+    let base = unedited();
+    assert_eq!(unedited(), base, "a repeat build hits and matches");
 
     let mut moved_waypoint = waypoints.clone();
     moved_waypoint[0].origin.x += 0.5;
@@ -564,13 +562,14 @@ fn each_mover_edit_misses_the_stage_and_equals_a_cold_bake() {
             key(&movers, &waypoints),
             "{edit} must miss the stage"
         );
-        let cold = bake_navmesh_with_movers(&geo, &params, edited_movers, edited_waypoints);
+        let cold = bake_navmesh_with_movers(&geo, &params, edited_movers, edited_waypoints, &[]);
         for pass in ["miss", "hit"] {
             let warm = bake_or_load_navmesh(
                 &geo,
                 &params,
                 edited_movers,
                 edited_waypoints,
+                &[],
                 Some(keyed(&cache)),
             )
             .0;
@@ -587,7 +586,7 @@ fn a_mover_edit_the_bake_never_reads_keeps_the_stage_key() {
     faster[0].speed = 9.0;
 
     assert_eq!(
-        stage_key(&GEOMETRY, &params, &faster, &waypoints).as_filename(),
-        stage_key(&GEOMETRY, &params, &movers, &waypoints).as_filename(),
+        stage_key(&GEOMETRY, &params, &faster, &waypoints, &[]).as_filename(),
+        stage_key(&GEOMETRY, &params, &movers, &waypoints, &[]).as_filename(),
     );
 }

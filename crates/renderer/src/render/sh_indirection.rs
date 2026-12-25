@@ -481,3 +481,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "sh_merged_lookup_tests.rs"]
+mod sh_merged_lookup_tests;

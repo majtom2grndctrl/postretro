@@ -577,6 +577,8 @@ mod overlap_tests;
 #[cfg(test)]
 mod push_tests;
 #[cfg(test)]
+mod see_through_tests;
+#[cfg(test)]
 mod swim_tests;
 #[cfg(test)]
 mod vault_tests;

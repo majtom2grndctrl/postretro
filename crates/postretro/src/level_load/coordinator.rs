@@ -32,7 +32,7 @@ use super::{
 use crate::load_pool::{CancelToken, GroupSpawner, Priority, TaskError, TaskHandle};
 use crate::render::LevelGeometryParts;
 use crate::session::level_streaming::StreamingLevelData;
-use crate::startup::render_profile::renderer_surface_depth_quality;
+use crate::startup::render_profile::renderer_surface_depth_tier;
 
 /// What a finished prep task hands back.
 enum Product {
@@ -644,7 +644,7 @@ impl PrepShared {
             return;
         }
         // Every model of the load keys at the dispatch tier.
-        let params = ModelInstallParams::at_tier(renderer_surface_depth_quality(
+        let params = ModelInstallParams::at_tier(renderer_surface_depth_tier(
             self.inputs.tiers.surface_depth_quality,
         ));
         for (index, handle) in handles.into_iter().enumerate() {

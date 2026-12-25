@@ -69,6 +69,7 @@ pub mod sh_volume;
 pub mod shadowmask_atlas;
 pub mod specular_smoothness;
 pub mod sprite_collection;
+pub mod surface_class;
 pub mod teleporters;
 pub mod texture_cache_keys;
 pub mod texture_names;

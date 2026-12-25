@@ -633,11 +633,12 @@ impl Renderer {
         // nothing at lower tiers or with no selected plane.
         self.record_planar_reflection_pass(encoder, render_world, world_mesh_frame_plan);
 
-        // Fluid surfaces: translucent, after every opaque pass and before
-        // billboards, so smoke above the water draws over it undimmed (and
-        // smoke below it does too, the accepted draw-order limit). Gated on
-        // its own visible draws, never on the smoke pass's particle gate.
-        if render_world && self.full().fluid_surface.has_draws(self.fluid_surfaces()) {
+        // Glass and fluid surfaces, sorted as one: translucent, after every
+        // opaque pass and before billboards, so smoke in front of a pane or
+        // above the water draws over it undimmed (and smoke behind either does
+        // too, the accepted draw-order limit). Gated on its own units in view,
+        // never on the smoke pass's particle gate.
+        if render_world && self.sort_see_through_units(visible, view_proj) {
             let _fluid_scope = cpu.scope(RenderStage::FluidSurface);
             self.record_fluid_surface_passes(
                 encoder,

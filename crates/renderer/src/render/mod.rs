@@ -8,6 +8,8 @@ mod billboard_ghost;
 mod bloom;
 mod bloom_profile;
 pub mod cpu_stages;
+pub(crate) mod cutout_depth;
+pub(crate) mod cutout_fill;
 #[cfg(feature = "dev-tools")]
 mod debug_lines;
 #[cfg(feature = "dev-tools")]
@@ -86,6 +88,7 @@ mod sh_volume;
 mod shadow_tier;
 mod shadowmask;
 mod smoke;
+pub(crate) mod sorted_stage;
 mod splash_pass;
 pub(crate) mod stream_thread;
 mod streaming_spend;
@@ -101,6 +104,12 @@ mod animated_atlas_parity_test;
 pub(crate) mod composed_tiles;
 #[cfg(test)]
 mod curve_eval_test;
+#[cfg(test)]
+mod cutout_fill_frame_test;
+#[cfg(test)]
+mod cutout_frame_test;
+#[cfg(test)]
+mod cutout_frame_test_fixtures;
 #[cfg(all(test, feature = "dev-tools"))]
 mod debug_ui_gpu_test;
 #[cfg(test)]
@@ -144,6 +153,8 @@ mod skinned_material_frame_test;
 mod specular_slot_fixtures;
 #[cfg(test)]
 mod specular_style_frame_tests;
+#[cfg(test)]
+mod surface_depth_range_tests;
 #[cfg(test)]
 mod world_specular_harness;
 #[cfg(test)]
@@ -265,6 +276,12 @@ mod renderer_timed_frame;
 mod renderer_types;
 mod renderer_ui_layer;
 mod renderer_world_less_capture;
+#[cfg(test)]
+mod see_through_frame_test;
+#[cfg(test)]
+mod see_through_frame_test_fixtures;
+#[cfg(test)]
+mod see_through_order_frame_test;
 #[cfg(test)]
 mod shadow_reach_probes;
 mod shadow_world_draws;

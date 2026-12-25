@@ -26,10 +26,12 @@ pub(super) struct WorldFaces {
 
 /// Flood `tree` from outside, group each of `tier`'s leaves into interior
 /// pockets, and extract the world faces against that tier and those pockets.
+/// `see_through` flags the brushes the tree was built without.
 pub(super) fn extract_world_faces(
     tree: BspTree,
     tier: &OccluderTier,
     brushes: &[BrushVolume],
+    see_through: &[bool],
 ) -> WorldFaces {
     let FullFlood {
         exterior: full_exterior,
@@ -44,6 +46,7 @@ pub(super) fn extract_world_faces(
             node_is_tier: &tier.node_is_tier,
             pockets: &pockets,
             exterior: &full_exterior,
+            see_through,
         },
     );
     WorldFaces {

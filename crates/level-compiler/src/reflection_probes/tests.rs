@@ -273,6 +273,7 @@ pub(super) fn with_inputs_at<R>(
         environment_volumes: &Digested::new(environment),
         reflection_volumes: &extras.authored,
         brush_volumes: &[],
+        see_through_brushes: &[],
         face_brushes: &face_brushes,
         capture_override: &[],
         tree: &tree,
@@ -286,6 +287,7 @@ pub(super) fn with_inputs_at<R>(
         alpha_lights: &extras.alpha_lights,
         chunk_light_list: &extras.chunk_list,
         texture_keys: &room.keys,
+        surface_classes: &SurfaceClassSection::default(),
         emissive_textures: &extras.emissive,
         emissive_volumes: &extras.emissive_volumes,
         area_glow: extras.area_glow.as_ref(),
@@ -695,6 +697,7 @@ fn identity_keys_under(
         let brush_ids = crate::brush_identity::StableBrushId::of_all(inputs.brush_volumes);
         let brushes = CaptureBrushes {
             volumes: inputs.brush_volumes,
+            see_through: inputs.see_through_brushes,
             face_brushes: inputs.face_brushes,
             faces: &brush_faces,
             ids: &brush_ids,

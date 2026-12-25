@@ -20,8 +20,9 @@ use crate::map_data::{LightType, MapLight};
 use crate::map_format::MapFormat;
 use crate::parse::{parse_map_file, quake_to_engine};
 use crate::partition::{ExteriorSide, find_leaf_for_point};
-use crate::pipeline::runtime_cells::{OccluderPartition, partition_with_occluders, quake_pitch_m};
+use crate::pipeline::runtime_cells::{OccluderPartition, ShippedCells};
 use crate::texel_footprint::has_emitter_sphere;
+use crate::texture_mips::TextureIndex;
 
 /// Quake map units to engine metres.
 const UNIT: f64 = 0.0254;
@@ -111,10 +112,11 @@ fn resolve(map_text: &str) -> anyhow::Result<(MapData, Vec<Face>, Vec<ExteriorSi
     let content = content(map_text);
     let mut map = parse_map_file(&content.map, MapFormat::IdTech2)?;
     let OccluderPartition { result, .. } =
-        partition_with_occluders(&map.brush_volumes, &map.kinematic_movers, quake_pitch_m())?;
-    let lookup =
-        crate::texture_mips::emissive_map_lookup(&crate::resolve_texture_root(&content.map));
-    resolve_area_lights(&mut map, &result.faces, &result.exterior_sides, lookup)?;
+        ShippedCells::build(&map.brush_volumes, &map.kinematic_movers)?.partition;
+    let textures = TextureIndex::of_root(&crate::resolve_texture_root(&content.map));
+    resolve_area_lights(&mut map, &result.faces, &result.exterior_sides, |name| {
+        textures.has_emissive_map(name)
+    })?;
     Ok((map, result.faces, result.exterior_sides))
 }
 
@@ -193,6 +195,64 @@ fn only_the_glass_faces_of_a_framed_panel_emit_and_its_brushes_are_solid_world()
     );
 }
 
+// A see-through brush joins no tree, so its faces reach the resolver by
+// another road; the light they emit is the opaque brush's, for glass and for
+// a texture with holes alike.
+#[test]
+fn a_see_through_panel_emits_the_polygons_an_opaque_one_does() {
+    let frame = brush([80, 80, 124], [176, 176, 128], WALL);
+    let glass = brush([96, 96, 120], [160, 160, 124], GLASS);
+    let framed = room_map("", &area_entity("", &(frame + &glass)));
+    let free_standing = room_map("", &area_entity("", &glass));
+    let inside = engine(128.0, 128.0, 122.0);
+    let solid = |fixture: &FixturePipeline| {
+        fixture.full_tree.leaves[find_leaf_for_point(&fixture.full_tree, inside)].is_solid
+    };
+    // `surface` as `materials.toml` gives it, or none: the holes decide.
+    let resolved = |map: &str, holes: bool, surface: Option<&str>| {
+        let content = content(map);
+        let root = content._dir.path();
+        let mut image = image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 220, 255, 255]));
+        if holes {
+            image.get_pixel_mut(3, 3).0[3] = 0;
+        }
+        image
+            .save(root.join("textures").join("glass").join("pane.png"))
+            .unwrap();
+        if let Some(surface) = surface {
+            std::fs::write(
+                root.join("materials.toml"),
+                format!("[\"{GLASS}\"]\nsurface = \"{surface}\"\n"),
+            )
+            .unwrap();
+        }
+        load_map(&content.map)
+    };
+    for (panel, map, sides, holes, surface) in [
+        ("translucent", &framed, 5, false, Some("translucent")),
+        ("cutout", &framed, 5, true, None),
+        ("free-standing cutout", &free_standing, 6, true, None),
+    ] {
+        let see_through = resolved(map, holes, surface);
+        let opaque = resolved(map, holes, Some("opaque"));
+        assert!(!solid(&see_through) && solid(&opaque), "{panel}");
+
+        let (light, emitter) = only_area(&see_through.lights);
+        let (opaque_light, opaque_emitter) = only_area(&opaque.lights);
+        assert_eq!(
+            emitter.polygons.len(),
+            sides,
+            "{panel}: each exposed side once"
+        );
+        assert_eq!(emitter.polygons.len(), opaque_emitter.polygons.len());
+        for (polygon, opaque) in emitter.polygons.iter().zip(&opaque_emitter.polygons) {
+            assert!((polygon.normal - opaque.normal).length() < 1.0e-9);
+            assert!((polygon.centroid() - opaque.centroid()).length() < 1.0e-6);
+            assert_close(polygon.area, opaque.area, 1.0e-6, panel);
+        }
+        assert!((light.origin - opaque_light.origin).length() < 1.0e-6);
+    }
+}
 // Acceptance row 23 (research.md O6): four 2 × 2 brushes tiling one panel
 // light every receiver as the one brush does, and resolve the same reach.
 #[test]
@@ -477,8 +537,9 @@ fn a_light_in_a_leaking_map_fails_saying_its_e_faces_were_culled() {
         result,
         full_exterior: exterior,
         ..
-    } = partition_with_occluders(&map.brush_volumes, &map.kinematic_movers, quake_pitch_m())
-        .unwrap();
+    } = ShippedCells::build(&map.brush_volumes, &map.kinematic_movers)
+        .unwrap()
+        .partition;
     let area = map.area_lights[0].clone();
     assert!(
         result

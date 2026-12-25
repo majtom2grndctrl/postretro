@@ -240,8 +240,10 @@ pub(crate) struct Session {
     /// level unload.
     pub(crate) fade_poses: postretro_model::fade_store::FadePoseStore,
     pub(crate) model_glow: crate::model_glow::ModelGlow,
-    /// What the local weapon plays on its wielder's drawn body, and the clips every
-    /// weapon resolves to here. Cleared on level unload.
+    /// What every player's weapon plays on their drawn body, and the local one's in the
+    /// first-person view with the arms that hold it: the clips they resolve to here, the
+    /// events those pass, and on a client the host's reload of its own weapon. Cleared
+    /// on level unload.
     pub(crate) weapon_actions: crate::weapon_actions::WeaponActions,
 
     /// Game-side per-model animation clip tables (name → glTF index + per-index
@@ -534,8 +536,9 @@ impl Session {
         }
     }
 
-    /// Resolve the weapon clips every player class starts with, warning once a level
-    /// about each one its models cannot play. Runs beside
+    /// Resolve every weapon's view clips and the body clips every player class starts
+    /// with, warning once a level about each one its models cannot play, and about what
+    /// each class's first-person arms lack. Runs beside
     /// [`refresh_descriptor_sounds`](Self::refresh_descriptor_sounds), after the
     /// level's models are bound.
     pub(crate) fn check_weapon_clips(&mut self) {

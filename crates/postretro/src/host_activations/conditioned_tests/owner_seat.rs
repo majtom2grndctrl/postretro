@@ -218,9 +218,13 @@ impl Fixture {
         let edges = owner.reload_edges.observe_reading(reading);
         if let ReloadReading::Sample(sample) = reading
             && !edges.is_empty()
-            && !owner
-                .actions
-                .view_voices_reload_of(&registry, &content, &self.zones, sample.weapon)
+            && !owner.actions.view_voices_reload_of(
+                &registry,
+                &content,
+                &self.zones,
+                sample.weapon,
+                |_| true,
+            )
         {
             owner.keys.extend(edges);
         }

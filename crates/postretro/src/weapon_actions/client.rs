@@ -1,11 +1,15 @@
 // What a connected client predicts of its own weapon: the switches and shots its view
-// shows at the press, and its own body with them.
+// shows at the press. Its own body shows the shots too, and follows the host's record
+// for the rest.
 // See: context/lib/networking.md §Combat authority
 
+use postretro_entities::components::inventory::Inventory;
 use postretro_entities::{DataRegistry, EntityId, EntityRegistry};
 use postretro_foundation::{ActivationToken, ReloadStyle};
 
-use super::local::{LocalTracks, TickOutcome};
+use super::clip_links::ClipLinks;
+use super::local::TickOutcome;
+use super::track::WeaponKey;
 use super::{WeaponActions, archetype};
 use crate::client_weapon::QueuedShot;
 use crate::scripting_systems::hit_zones::HitZoneStore;
@@ -34,18 +38,14 @@ impl WeaponActions {
         tick_dt: f32,
         predicted: PredictedTick<'_>,
     ) {
-        let left = self.local.held().map(|(weapon, _)| weapon);
-        let same_pawn = self.local.pawn() == pawn;
         // The host hides a shot it shows nothing of, and so does the view.
         let shots = predicted
             .pulls
             .iter()
             .filter(|pull| pull.presentation == ClientPullPresentation::Fire);
         for shot in shots.clone() {
-            if let Some(weapon) = archetype(registry, shot.weapon) {
-                let weapon = self.links.view(content, models, weapon);
-                self.peers.own_shots.push(weapon);
-            }
+            let weapon = view_key(&mut self.links, registry, content, models, shot.weapon);
+            self.peers.own_shots.extend(weapon);
         }
         let links = &mut self.links;
         self.local.observe_tick(
@@ -55,20 +55,23 @@ impl WeaponActions {
             TickOutcome {
                 accepted_switch: predicted.switch,
                 predicted_shots: shots.clone().count(),
+                shot_weapon: shots.clone().next().map(|shot| shot.weapon),
                 ends_shell: shots.clone().any(cancels_a_shell),
                 ..TickOutcome::default()
             },
-            |weapon| Some(links.view(content, models, archetype(registry, weapon)?)),
-            LocalTracks {
-                body: None,
-                view: &mut self.view.track,
-                view_changes: &mut self.view.changes,
-            },
+            |weapon| view_key(links, registry, content, models, weapon),
+            self.view.local_tracks(None),
         );
         let at = self.local.latest_tick();
         let reload = &mut self.view.host_reload;
         reload.watch(pawn);
-        if let Some(weapon) = left.filter(|_| same_pawn && predicted.switch.is_some()) {
+        // The weapon the press put away, not the one last watched in hand: a refusal just
+        // before the tick may have given another back.
+        let left = predicted.switch.and_then(|switch| {
+            let inventory = registry.get_component::<Inventory>(pawn?).ok()?;
+            *inventory.wieldables.get(switch.origin)?
+        });
+        if let Some(weapon) = left {
             reload.cut_by_switch(weapon, predicted.declaration, at);
         }
         for shot in shots.filter(|shot| cancels_a_shell(shot)) {
@@ -82,20 +85,34 @@ impl WeaponActions {
     }
 
     /// Whether the clip marks of this client's view sound a reload of `weapon` in place
-    /// of the weapon's own keys. Good at any point of the frame.
+    /// of the weapon's own keys, `is_loaded` knowing a key they play. Good at any point of
+    /// the frame.
     pub(crate) fn view_voices_reload_of(
         &mut self,
         registry: &EntityRegistry,
         content: &DataRegistry,
         models: &HitZoneStore,
         weapon: EntityId,
+        is_loaded: impl Fn(&str) -> bool,
     ) -> bool {
         archetype(registry, weapon).is_some_and(|weapon| {
             self.links.sync(content, models);
             self.links.view(content, models, weapon);
-            self.links.views.voices_reload(weapon)
+            self.links.views.voices_reload(weapon, is_loaded)
         })
     }
+}
+
+/// The key `weapon` plays in the view under. A client's body goes by the host's records
+/// and asks for none here.
+pub(super) fn view_key(
+    links: &mut ClipLinks,
+    registry: &EntityRegistry,
+    content: &DataRegistry,
+    models: &HitZoneStore,
+    weapon: EntityId,
+) -> Option<WeaponKey> {
+    Some(links.view(content, models, archetype(registry, weapon)?))
 }
 
 /// Whether the host ends a shell its weapon may be loading for `shot`. A magazine reload

@@ -170,6 +170,12 @@ impl GhostRenderCollector {
             // Every presented ghost passes its clamp, culled or not: the
             // limiter judges the source's presented value, not its framing.
             let ghost_look = presented_look(&mut self.clamp, member);
+            if member.frozen {
+                // Culled or not, too: no live body captures the poses again for it.
+                for instance in &group.instances {
+                    fades.keep(instance.fade_owner, &instance.sample);
+                }
+            }
             if ghost_look.opacity <= 0.0
                 || !mesh_model_visible(frame.world, frame.visible, &group.instances[0].transform)
             {
@@ -182,7 +188,6 @@ impl GhostRenderCollector {
                     // Hold the cached pose: never resample a departed pose. One
                     // out of the cache reads the fade its group was built on.
                     ghost.resample = false;
-                    fades.keep(ghost.fade_owner, &ghost.sample);
                 }
                 self.instances.push(ghost);
             }

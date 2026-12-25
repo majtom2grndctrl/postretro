@@ -19,7 +19,7 @@ use crate::scripting_systems::weapon_mounts::{
 
 /// The class a pawn's descriptor-less record resolves as, matching body
 /// materialization's default.
-pub(crate) const DEFAULT_WIELDER_CLASS: &str = "player";
+pub const DEFAULT_WIELDER_CLASS: &str = "player";
 
 /// Recompose `pawn`'s mounted attachments from the wielder descriptor named
 /// `wielder_class`: its base `mesh.attachments`, then its `mesh.mounts`

@@ -23,8 +23,10 @@ use super::clip_links::{ClipLinks, WielderKey};
 use super::track::{
     ActionFact, ActionTrack, Arrival, FadePolicy, FittedAction, FittedBegin, WeaponKey,
 };
-use super::{DEFAULT_WIELDER, WeaponActions, archetype};
-use crate::netcode::{PawnWeaponState, PawnWeaponTimeline, PresentedPawnWeapon};
+use super::{WeaponActions, archetype};
+use crate::netcode::{
+    DEFAULT_WIELDER_CLASS, PawnWeaponState, PawnWeaponTimeline, PresentedPawnWeapon,
+};
 use crate::scripting_systems::hit_zones::HitZoneStore;
 
 /// A sound one of a pawn's body events plays, at the pawn.
@@ -69,7 +71,8 @@ struct PeerBody {
     /// The tick last drawn.
     now: Option<f64>,
     layer: ActionLayer,
-    /// Whether this frame presented the pawn.
+    /// Whether this frame presented the pawn. One it did not is dropped once its layer
+    /// is off the body.
     present: bool,
 }
 
@@ -114,8 +117,9 @@ impl WeaponActions {
         self.peers.sounds.drain(..)
     }
 
-    /// Whether `pawn`'s body sounds the reload of `weapon` itself, by an event its
-    /// clip has, so the weapon's own reload sounds stay silent there.
+    /// Whether `pawn`'s body sounds the reload of `weapon` itself, by an event its clip
+    /// has and a key `is_loaded` knows, so the weapon's own reload sounds stay silent
+    /// there.
     pub(crate) fn body_sounds_reload(
         &mut self,
         registry: &EntityRegistry,
@@ -123,10 +127,11 @@ impl WeaponActions {
         models: &HitZoneStore,
         pawn: EntityId,
         weapon: &str,
+        is_loaded: impl Fn(&str) -> bool,
     ) -> bool {
-        let wielder = archetype(registry, pawn).unwrap_or(DEFAULT_WIELDER);
+        let wielder = archetype(registry, pawn).unwrap_or(DEFAULT_WIELDER_CLASS);
         let (wielder, weapon) = self.links.body(content, models, wielder, weapon);
-        self.links.reload_sounds_on_body(wielder, weapon)
+        self.links.reload_sounds_on_body(wielder, weapon, is_loaded)
     }
 }
 
@@ -148,6 +153,7 @@ impl PeerBodies {
         self.shots.sort_by_key(|shot| shot.tick);
         for body in self.bodies.values_mut() {
             body.present = false;
+            body.layer = ActionLayer::default();
         }
         for presented in pawns {
             let pawn = presented.pawn;
@@ -187,17 +193,17 @@ impl PeerBodies {
             );
         }
         self.own_shots.clear();
-        self.bodies.retain(|_, body| body.present);
         let bodies = &self.bodies;
         self.shots.retain(|shot| {
-            let body = bodies.get(&shot.pawn);
+            let body = bodies.get(&shot.pawn).filter(|body| body.present);
             body.and_then(|body| body.now)
                 .is_some_and(|now| shot.waits_at(now))
         });
     }
 
-    /// Put every pawn's clips on its body.
-    pub(super) fn write_layers(&self, registry: &mut EntityRegistry) {
+    /// Put every pawn's clips on its body, and take them off one no longer presented: a
+    /// client's copy of it can stay in the level.
+    pub(super) fn write_layers(&mut self, registry: &mut EntityRegistry) {
         for (&pawn, body) in &self.bodies {
             if let Ok(ComponentValue::Mesh(mesh)) =
                 registry.get_component_value_mut(pawn, ComponentKind::Mesh)
@@ -206,6 +212,7 @@ impl PeerBodies {
                 animation.action = body.layer;
             }
         }
+        self.bodies.retain(|_, body| body.present);
     }
 }
 

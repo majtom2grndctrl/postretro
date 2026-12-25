@@ -4,13 +4,13 @@
 use postretro_entities::components::mesh::ActionLayer;
 use postretro_entities::{DataRegistry, Emitter, EntityId, EntityRegistry, WeaponEmission};
 
-use super::client::PredictedTick;
+use super::client::{PredictedTick, view_key};
 use super::clip_links::ClipLinks;
 use super::host_reload::{HostReload, HostView, ViewChanges};
 use super::local::{LocalTracks, LocalWeapon};
 use super::track::{ActionTrack, FadePolicy, WeaponKey};
 use super::view_links::ViewMark;
-use super::{TickOutcome, WeaponActions, archetype};
+use super::{TickOutcome, WeaponActions};
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::sound_events::is_reload_cue;
 use crate::viewmodel::motion::signals::ReloadCycle;
@@ -60,6 +60,19 @@ impl WeaponView {
         self.layer = ActionLayer::default();
         self.resolved = ResolvedClips::default();
         self.passed.clear();
+    }
+
+    /// What shows the local pawn's weapon: this view, and `body` where the pawn's own
+    /// weapon machine moves it.
+    pub(super) fn local_tracks<'a>(
+        &'a mut self,
+        body: Option<&'a mut ActionTrack>,
+    ) -> LocalTracks<'a> {
+        LocalTracks {
+            body,
+            view: &mut self.track,
+            view_changes: &mut self.changes,
+        }
     }
 
     fn evaluate(&mut self, links: &ClipLinks, local: &LocalWeapon, clock: FrameClock) {
@@ -124,12 +137,8 @@ impl WeaponActions {
             self.local.observe_between_ticks(
                 registry,
                 clock,
-                |weapon| Some(links.view(content, models, archetype(registry, weapon)?)),
-                LocalTracks {
-                    body: None,
-                    view: &mut self.view.track,
-                    view_changes: &mut self.view.changes,
-                },
+                |weapon| view_key(links, registry, content, models, weapon),
+                self.view.local_tracks(None),
             );
             let changes = std::mem::take(&mut self.view.changes);
             let (track, local) = (&mut self.view.track, &self.local);
@@ -171,12 +180,17 @@ impl WeaponActions {
     }
 
     /// Whether the clip marks of the local view sound the reload `emission` tells of,
-    /// in place of the weapon's own key.
-    pub(crate) fn view_voices(&self, emission: &WeaponEmission) -> bool {
+    /// in place of the weapon's own key. A mark whose key `is_loaded` does not know
+    /// sounds nothing.
+    pub(crate) fn view_voices(
+        &self,
+        emission: &WeaponEmission,
+        is_loaded: impl Fn(&str) -> bool,
+    ) -> bool {
         let ours =
             matches!(emission.emitter, Emitter::Entity { id, .. } if Some(id) == self.view.pawn);
         ours && is_reload_cue(emission.address)
             && (emission.weapon.as_deref())
-                .is_some_and(|weapon| self.links.views.voices_reload(weapon))
+                .is_some_and(|weapon| self.links.views.voices_reload(weapon, is_loaded))
     }
 }

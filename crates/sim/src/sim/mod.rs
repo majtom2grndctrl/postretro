@@ -487,6 +487,9 @@ pub struct TickEvents {
     /// no longer than the tick has already ended by its close, so nothing else
     /// tells presentation that it ran.
     pub accepted_switch: Option<AcceptedSwitch>,
+    /// The weapon the local pawn fired this tick. The one in its hand can change on
+    /// either side of the shot, and its emission names no more than the archetype.
+    pub local_shot_weapon: Option<EntityId>,
     /// Pawns whose active inventory slot repointed this tick. Presentation drains
     /// this after simulation so the mounted weapon follows committed ownership,
     /// never a pending selection.

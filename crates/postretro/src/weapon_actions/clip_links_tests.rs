@@ -4,6 +4,7 @@
 
 use WeaponClipAction as Action;
 use log::Level;
+use postretro_entities::EntityTypeDescriptor;
 use postretro_entities::components::animation::DEFAULT_CROSSFADE_MS;
 use postretro_foundation::{BodyClipEvent, WeaponClips};
 use postretro_model::ModelHandle;
@@ -204,9 +205,12 @@ fn each_view_asset_error_warns_once_a_level_and_gives_the_stand_ins_back() {
     assert!(links.views.entry(rifle, Action::Idle).is_none());
     let reload = links.views.entry(rifle, Action::Reload).unwrap();
     assert!(reload.events.is_empty());
-    assert!(!links.views.voices_reload("rifle"), "its keys play");
+    assert!(
+        !links.views.voices_reload("rifle", |_| true),
+        "its keys play"
+    );
     assert_eq!(links.views.resolved(club), ResolvedClips::default());
-    assert!(!links.views.voices_reload("club"));
+    assert!(!links.views.voices_reload("club", |_| true));
 
     // Quiet for the rest of the level, though everything resolves again.
     edit_clips(&mut content, "rifle", |clips| clips.view.draw = None);
@@ -225,7 +229,7 @@ fn each_view_asset_error_warns_once_a_level_and_gives_the_stand_ins_back() {
     edit_clips(&mut content, "rifle", |clips| *clips = mended);
     links.sync(&content, &models);
     assert!(links.views.resolved(rifle).idle);
-    assert!(links.views.voices_reload("rifle"));
+    assert!(links.views.voices_reload("rifle", |_| true));
 
     // The next level warns afresh.
     edit_clips(&mut content, "rifle", |clips| {
@@ -238,6 +242,40 @@ fn each_view_asset_error_warns_once_a_level_and_gives_the_stand_ins_back() {
         .iter()
         .filter(|it| it.message.contains("no clip `gone`"));
     assert_eq!(gone.count(), 2);
+}
+
+/// A key that no installed sound has plays nothing, so it stands in for nothing. One
+/// loaded later does so from then on, with the descriptors as they were.
+#[test]
+fn only_a_sound_that_can_play_voices_a_reload() {
+    let mut content = content(vec![
+        viewed("rifle", &[Action::Reload], |_| {}),
+        player_descriptor(&["rifle"]),
+    ]);
+    edit_clips(&mut content, "rifle", |clips| {
+        let view = &mut clips.view.reload.as_mut().unwrap().events;
+        view.retain(|name, _| name == "early" || name == "late");
+        let body = &mut clips.body.reload.as_mut().unwrap().events;
+        body.retain(|name, _| name == "early" || name == "late");
+    });
+    let models = models_with_views();
+    let mut links = ClipLinks::default();
+    links.view(&content, &models, "rifle");
+    let (wielder, rifle) = links.body(&content, &models, PLAYER, "rifle");
+    let voiced_with = |loaded: &[&str]| {
+        let is_loaded = |sound: &str| loaded.contains(&sound);
+        (
+            links.views.voices_reload("rifle", is_loaded),
+            links.reload_sounds_on_body(wielder, rifle, is_loaded),
+        )
+    };
+    assert_eq!(voiced_with(&[]), (false, false));
+    assert_eq!(
+        voiced_with(&["reload.start", "reload_start"]),
+        (false, false)
+    );
+    assert_eq!(voiced_with(&["reload.late"]), (true, false));
+    assert_eq!(voiced_with(&["reload_late"]), (false, true));
 }
 
 #[test]

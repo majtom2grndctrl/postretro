@@ -108,6 +108,28 @@ fn each_clip_replaces_only_its_own_stand_in() {
     }
 }
 
+/// The clip starts from the held pose, which a weapon still coming up is not in yet.
+#[test]
+fn a_half_raised_weapon_settles_under_its_put_away_clip() {
+    let mut rig = Rig::new(&[weapon(150, 200); 2]);
+    rig.clips[1].put_away = true;
+    let raised = rig.weapons[1];
+    rig.play(Some(1), &TICK_FRAMES);
+    let half_up = loop {
+        let shown = *rig.play_for(1, &TICK_FRAMES).last().unwrap();
+        if shown.weapon == Some(raised) && shown.weight < 0.6 {
+            break shown;
+        }
+    };
+    assert!(half_up.weight > 0.3, "{}", half_up.weight);
+
+    let mut frames = rig.play(Some(0), &TICK_FRAMES);
+    frames.extend(rig.play_for(7, &TICK_FRAMES));
+    let lowering = |frame: &Shown| frame.weapon == Some(raised) && frame.switching;
+    assert!(frames.iter().all(lowering), "its clip runs throughout");
+    assert_releases(half_up, &frames, "a cut raise");
+}
+
 #[test]
 fn a_vault_lowers_a_fully_authored_weapon() {
     let mut rig = Rig::new(&[weapon(150, 200)]);

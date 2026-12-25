@@ -525,6 +525,7 @@ impl MachineRig {
             weapon_events: &events.weapon,
             reloads: &events.reload_deliveries,
             accepted_switch: events.accepted_switch,
+            shot_weapon: events.local_shot_weapon,
             ..TickOutcome::default()
         });
         self.weapon_events = events.weapon;

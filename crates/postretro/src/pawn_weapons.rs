@@ -166,8 +166,8 @@ pub(crate) fn hold_client_shots(
 }
 
 /// Whether the host seat leaves a reload sound of `emission`'s out, the pawn being a
-/// client's, by `owners`, and sounding that reload by its body clip's events. The
-/// event itself still goes to everything else that listens.
+/// client's, by `owners`, and sounding that reload by its body clip's events, with a key
+/// `is_loaded` knows. The event itself still goes to everything else that listens.
 pub(crate) fn body_sounds_reload(
     emission: &WeaponEmission,
     owners: &netcode::MovementOwners,
@@ -175,11 +175,12 @@ pub(crate) fn body_sounds_reload(
     registry: &EntityRegistry,
     content: &DataRegistry,
     models: &HitZoneStore,
+    is_loaded: impl Fn(&str) -> bool,
 ) -> bool {
     let reload = sound_events::is_reload_cue(emission.address);
     match (&emission.emitter, &emission.weapon) {
         (&Emitter::Entity { id, .. }, Some(weapon)) if reload && owners.owner_of(id).is_some() => {
-            actions.body_sounds_reload(registry, content, models, id, weapon)
+            actions.body_sounds_reload(registry, content, models, id, weapon, is_loaded)
         }
         _ => false,
     }

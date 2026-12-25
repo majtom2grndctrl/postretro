@@ -28,6 +28,7 @@ use super::signals::{WeaponInHand, weapon_in_hand};
 use super::{FrameClock, FrameInputs, ResolvedClips};
 use crate::life_state_eye::LookTurn;
 use crate::sim;
+use crate::view_feel::presented_weight::MIN_RELEASE_S;
 use crate::viewmodel::test_support::weapon_viewmodel_descriptor;
 
 pub(super) const TICK_60: f32 = 1.0 / 60.0;
@@ -821,4 +822,22 @@ pub(super) fn assert_no_step(from: Shown, frames: &[Shown], ramps_s: &[f32], lab
         );
         last = frame;
     }
+}
+
+/// Assert `frames` only fall from `from`, over a tenth of a second and no more.
+pub(super) fn assert_releases(from: Shown, frames: &[Shown], label: &str) {
+    assert!(from.weight > 0.1, "{label}: something to release");
+    assert_no_step(from, frames, &[MIN_RELEASE_S / from.weight], label);
+    for pair in frames.windows(2) {
+        assert!(pair[1].weight <= pair[0].weight, "{label}: {pair:?}");
+    }
+    for frame in frames {
+        let elapsed = frame.at_s - from.at_s;
+        if elapsed < MIN_RELEASE_S * 0.9 {
+            assert!(frame.weight > 0.0, "{label}: still falling at {elapsed} s");
+        } else if elapsed > MIN_RELEASE_S + 1.0e-4 {
+            assert_eq!(frame.weight, 0.0, "{label}: at rest by {elapsed} s");
+        }
+    }
+    assert_eq!(frames.last().unwrap().weight, 0.0, "{label}");
 }

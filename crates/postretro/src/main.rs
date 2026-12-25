@@ -4665,7 +4665,7 @@ impl App {
         let script_ctx = session.scripting.script_ctx.clone();
         let registry = script_ctx.registry.borrow();
         let projection = netcode::client_weapon_projection(session.net_endpoint.as_ref());
-        let reading = self.client_reload_reading(&registry);
+        let reading = sound_events::ReloadReading::for_local_pawn(&projection, &registry);
         let reload_weapon = match reading {
             sound_events::ReloadReading::Sample(sample) => Some(sample.weapon),
             _ => None,
@@ -4705,6 +4705,7 @@ impl App {
             return;
         };
         // The marks of the reload clip in the view stand in for the weapon's own keys.
+        let audio = session.audio.as_ref();
         cues.retain(|&(weapon, address)| {
             !(sound_events::is_reload_cue(address)
                 && session.weapon_actions.view_voices_reload_of(
@@ -4712,6 +4713,7 @@ impl App {
                     &script_ctx.data_registry.borrow(),
                     &session.hit_zone_store,
                     weapon,
+                    |key| audio.is_some_and(|audio| audio.has_sound(key)),
                 ))
         });
         let Some(pawn) = registry.local_player_movement_pawn() else {

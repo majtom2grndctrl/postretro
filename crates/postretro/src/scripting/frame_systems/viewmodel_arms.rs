@@ -40,13 +40,16 @@ pub(crate) struct ArmsDraw<'a> {
     pub(crate) hold_seconds: f64,
 }
 
+/// Where `arms` has the [`HOLD_CLIP`] it draws by. `None` for a model that cannot draw.
+pub(crate) fn hold_clip(arms: &ModelHitZones) -> Option<usize> {
+    let mut clips = arms.clips.iter();
+    let clip = clips.position(|clip| clip.name == HOLD_CLIP);
+    clip.filter(|_| arms.skinned)
+}
+
 /// The arms' own [`HOLD_CLIP`] pose at `seconds`, or `None` for a model that has none.
 pub(super) fn hold_sample(arms: &ModelHitZones, seconds: f64) -> Option<MeshSampleParams> {
-    if !arms.skinned {
-        return None;
-    }
-    let mut clips = arms.clips.iter();
-    let clip_index = clips.position(|clip| clip.name == HOLD_CLIP)?;
+    let clip_index = hold_clip(arms)?;
     let duration = f64::from(arms.clips[clip_index].duration);
     // Wrapped here, where a long level has not yet cost it its precision.
     let time = if duration > 0.0 {

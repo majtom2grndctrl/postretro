@@ -3,7 +3,7 @@
 // See: context/lib/entity_model.md §7b
 
 use postretro_entities::EntityId;
-use postretro_foundation::{ReloadStyle, WeaponClipAction as Action};
+use postretro_foundation::{PlayerMovementComponent, ReloadStyle, WeaponClipAction as Action};
 use postretro_net::wire::{WireWeaponAction, WireWeaponActionKind};
 
 use super::machine_test_fixtures::{MachineRig, STATES, TICK, reloading, weapon};
@@ -109,6 +109,23 @@ fn a_pawn_that_goes_and_returns_is_first_seen_again() {
         (shown.time - 21.0 / 90.0).abs() < 1.0e-3,
         "nor its shot kept"
     );
+}
+
+/// A client's copy of a pawn has no movement, and can stay in the level when the host
+/// stops telling of it.
+#[test]
+fn a_body_no_longer_presented_drops_its_clip() {
+    let mut peer = Peer::new();
+    let removed =
+        (peer.rig.ctx.registry.borrow_mut()).remove_component::<PlayerMovementComponent>(peer.pawn);
+    removed.unwrap();
+    peer.timeline.observe(100, 98, Some("rifle"), None);
+    peer.frame(100.0, true);
+    peer.reload(110);
+    peer.frame(112.0, true);
+    assert!(peer.rig.layer_on(peer.pawn).blend().is_some());
+    peer.frame(113.0, false);
+    assert_eq!(peer.rig.layer_on(peer.pawn).blend(), None);
 }
 
 /// A shot orders by the tick it was fired on, whenever the cue of it comes.

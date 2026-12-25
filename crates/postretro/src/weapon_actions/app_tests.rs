@@ -185,7 +185,10 @@ fn example_rifle_reload_runs_whole_through_the_apps_frame() {
         }
         for emission in &rig.rig.weapon_events {
             let actions = &rig.app.session.as_ref().unwrap().weapon_actions;
-            assert!(actions.view_voices(emission), "its keys stay silent");
+            assert!(
+                actions.view_voices(emission, |_| true),
+                "its keys stay silent"
+            );
             reload_events += 1;
         }
     }

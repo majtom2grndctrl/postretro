@@ -6,13 +6,14 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::convert::Infallible;
 
-use postretro_entities::{DataRegistry, EntityTypeDescriptor};
+use postretro_entities::DataRegistry;
 use postretro_foundation::{BodyClipEntry, WeaponClipAction, WeaponClipSet};
 use postretro_model::clip_events::ClipEvent;
 
 use super::arms::check_arms;
 use super::track::{ActionEntry, WeaponKey};
 use super::view_links::ViewLinks;
+use crate::scripting::builtins::data_archetype::find_descriptor;
 use crate::scripting_systems::hit_zones::{HitZoneStore, ModelHitZones};
 
 /// A character class, as the wielder of a weapon.
@@ -39,6 +40,15 @@ impl LinkedClip {
             crossfade_ms: self.crossfade_ms,
             events: &self.events,
         }
+    }
+
+    /// Whether an event of the clip plays a sound whose key `is_loaded` knows.
+    pub(super) fn sounds_with(&self, is_loaded: impl Fn(&str) -> bool) -> bool {
+        let mut events = self.events.iter();
+        events.any(|event| {
+            let sound = self.sounds.get(&event.name);
+            sound.is_some_and(|sound| is_loaded(sound))
+        })
     }
 }
 
@@ -173,10 +183,16 @@ impl ClipLinks {
     }
 
     /// Whether a body event of `weapon`'s reload sounds here, and so stands in for the
-    /// weapon's own reload sounds. An event its clip lacks does not.
-    pub(super) fn reload_sounds_on_body(&self, wielder: WielderKey, weapon: WeaponKey) -> bool {
+    /// weapon's own reload sounds. An event its clip lacks does not, nor a key that
+    /// `is_loaded` does not know.
+    pub(super) fn reload_sounds_on_body(
+        &self,
+        wielder: WielderKey,
+        weapon: WeaponKey,
+        is_loaded: impl Fn(&str) -> bool,
+    ) -> bool {
         self.body_clip(wielder, weapon, WeaponClipAction::Reload)
-            .is_some_and(|clip| !clip.events.is_empty())
+            .is_some_and(|clip| clip.sounds_with(is_loaded))
     }
 
     /// Forget every resolved clip and every warning given: the models go with the
@@ -212,11 +228,6 @@ impl ClipLinks {
     }
 }
 
-pub(super) fn named<'a>(content: &'a DataRegistry, name: &str) -> Option<&'a EntityTypeDescriptor> {
-    let mut entities = content.entities.iter();
-    entities.find(|entity| entity.canonical_name.as_deref() == Some(name))
-}
-
 /// Resolve `weapon`'s body entries against the states `wielder` declares. Those are
 /// the live pawn's too: a reload holds back `mesh` edits until the next level.
 fn link_body(
@@ -226,10 +237,10 @@ fn link_body(
     weapon: &str,
     warned: &mut HashSet<String>,
 ) -> WeaponClipSet<LinkedClip> {
-    let clips = named(content, weapon)
+    let clips = find_descriptor(&content.entities, weapon)
         .and_then(|entity| entity.weapon.as_ref())
         .and_then(|weapon| weapon.clips.as_ref());
-    let mesh = named(content, wielder).and_then(|entity| entity.mesh.as_ref());
+    let mesh = find_descriptor(&content.entities, wielder).and_then(|entity| entity.mesh.as_ref());
     let (Some(clips), Some(mesh)) = (clips, mesh) else {
         return WeaponClipSet::default();
     };

@@ -7,12 +7,13 @@ use postretro_entities::{
     ComponentKind, ComponentValue, DataRegistry, DescriptorProvenance, EntityId, EntityRegistry,
 };
 
+use crate::netcode::DEFAULT_WIELDER_CLASS;
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::viewmodel::motion::FrameClock;
 
 use arms::HoldClock;
 use clip_links::{ClipLinks, WielderKey};
-use local::{LocalTracks, LocalWeapon};
+use local::LocalWeapon;
 use peers::PeerBodies;
 use track::{ActionTrack, FadePolicy, FiredEvent};
 use view::WeaponView;
@@ -32,9 +33,6 @@ pub(crate) use client::PredictedTick;
 pub(crate) use clip_marks::run_clip_marks;
 pub(crate) use host_reload::{HostAnswers, HostView};
 pub(crate) use local::TickOutcome;
-
-/// The class a pawn without provenance wields as, like its weapon mounts.
-const DEFAULT_WIELDER: &str = "player";
 
 /// The weapon action of every player body on this machine, and of its own player's
 /// first-person weapon, for as long as one level.
@@ -89,7 +87,7 @@ impl WeaponActions {
         let local_wielder = &mut self.local_wielder;
         let key_of = |weapon| {
             let wielder = pawn.and_then(|pawn| archetype(registry, pawn));
-            let wielder = wielder.unwrap_or(DEFAULT_WIELDER);
+            let wielder = wielder.unwrap_or(DEFAULT_WIELDER_CLASS);
             let weapon = archetype(registry, weapon)?;
             links.view(content, models, weapon);
             let (wielder, weapon) = links.body(content, models, wielder, weapon);
@@ -102,11 +100,7 @@ impl WeaponActions {
             tick_dt,
             outcome,
             key_of,
-            LocalTracks {
-                body: Some(&mut self.local_body),
-                view: &mut self.view.track,
-                view_changes: &mut self.view.changes,
-            },
+            self.view.local_tracks(Some(&mut self.local_body)),
         );
     }
 
@@ -115,10 +109,9 @@ impl WeaponActions {
     ///
     /// The local pawn's body plays its own weapon machine where this peer runs one. Every
     /// other pawn, a connected client's own among them, plays what
-    /// [`advance_peers`](Self::advance_peers) last found.
-    /// Every other player body is cleared, so one that stops being either cannot
-    /// keep a clip. No other mesh is touched: an NPC's own graph plays its
-    /// weapon clips.
+    /// [`advance_peers`](Self::advance_peers) last found. A body that stops being either
+    /// is cleared, so it cannot keep a clip. No other mesh is touched: an NPC's own graph
+    /// plays its weapon clips.
     pub(crate) fn present(
         &mut self,
         registry: &mut EntityRegistry,

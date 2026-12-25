@@ -51,6 +51,7 @@ mod bandwidth_measurement;
 mod host_seat_tests;
 mod hot_reload_tests;
 mod late_join_tests;
+mod late_news_tests;
 mod lifecycle_tests;
 mod lost_news_tests;
 mod observer_tests;

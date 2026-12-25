@@ -79,6 +79,7 @@ impl HostSeat {
                 &registry,
                 &content,
                 models,
+                |_| true,
             );
             if !on_body {
                 let mut scene = scene(&registry, &mut movers);

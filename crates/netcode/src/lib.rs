@@ -158,7 +158,8 @@ pub mod weapon_cues;
 // synchronizers, and the connected client's own-pawn apply.
 mod weapon_mounts;
 pub use weapon_mounts::{
-    synchronize_weapon_attachment_for_pawn, synchronize_weapon_owner_attachments,
+    DEFAULT_WIELDER_CLASS, synchronize_weapon_attachment_for_pawn,
+    synchronize_weapon_owner_attachments,
 };
 // M15 Phase 3.5: the replicated-slot schema/fingerprint/lowering, the engine
 // production (`HostStateReplication`) and client apply (`ClientStateApply`) glue. The

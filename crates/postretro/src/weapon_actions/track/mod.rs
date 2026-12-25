@@ -340,7 +340,7 @@ impl ActionTrack {
             let drawn_to = fire.paid_through.unwrap_or(f64::NEG_INFINITY);
             let ended = replay.end_of(&fire).unwrap_or(to).max(drawn_to).min(to);
             let left_at = replay.finish(&mut fire);
-            self.layer.left_at(fire.id, left_at);
+            self.layer.left_at(fire.id, ended, left_at);
             self.settle(ended, replay);
         }
     }
@@ -351,25 +351,24 @@ impl ActionTrack {
         let Some(mut fitted) = self.fitted.take() else {
             return;
         };
+        let ran_to = ended.min(at);
         let left_at = if fitted.ran_out_by(ended, replay.tick_dt) {
             replay.finish(&mut fitted)
         } else {
-            // Told late, it leaves from the pose it was last drawn in.
-            let drawn_to = self.evaluated.map_or(ended, |drawn| drawn.max(ended));
-            replay.cut(&mut fitted, drawn_to.min(at))
+            replay.cut(&mut fitted, ran_to)
         };
-        self.layer.left_at(fitted.id, left_at);
+        self.layer.left_at(fitted.id, ran_to, left_at);
     }
 
     fn cut_fire(&mut self, at: f64, replay: &mut Replay<'_, '_>) {
         if let Some(mut fire) = self.fire.take() {
-            self.layer.left_at(fire.id, replay.cut(&mut fire, at));
+            self.layer.left_at(fire.id, at, replay.cut(&mut fire, at));
         }
     }
 
     fn cut_idle(&mut self, at: f64, replay: &mut Replay<'_, '_>) {
         if let Some(mut idle) = self.idle.take() {
-            self.layer.left_at(idle.id, replay.cut(&mut idle, at));
+            self.layer.left_at(idle.id, at, replay.cut(&mut idle, at));
         }
     }
 }

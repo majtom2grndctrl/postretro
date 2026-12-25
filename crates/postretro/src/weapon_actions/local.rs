@@ -23,6 +23,9 @@ pub(crate) struct TickOutcome<'a> {
     pub(crate) reloads: &'a [ReloadDelivery],
     /// The switch this pawn's press began or re-targeted.
     pub(crate) accepted_switch: Option<AcceptedSwitch>,
+    /// The weapon this pawn's shots left, which on a tick that changes the one in hand
+    /// may be either.
+    pub(crate) shot_weapon: Option<EntityId>,
     /// Shots a connected client predicts, which raises none of `weapon_events`.
     pub(crate) predicted_shots: usize,
     /// Whether those shots end the shell the host may be loading.
@@ -172,12 +175,12 @@ impl LocalWeapon {
             self.key = hand.and_then(|hand| key_of(hand.weapon));
             tick.push(ActionFact::Weapon(self.key));
         }
-        if was.is_none() {
-            // A weapon switched to fires on no tick it arrives, but one the pawn
-            // starts out with may.
-            tick.shots();
-        }
         if let Some(now) = hand {
+            // One that a drop puts in hand can fire on the tick it arrives. A shot of the
+            // old one's would be cut on the tick it began.
+            if outcome.shot_weapon == Some(now.weapon) {
+                tick.shots();
+            }
             tick.weapon_taken(&now);
         }
     }
@@ -243,7 +246,6 @@ impl TickFacts<'_> {
     fn weapon_left(&mut self, was: &WeaponInHand, now: Option<&WeaponInHand>) {
         // The change of weapon ends whatever still runs.
         self.reload_steps(was);
-        self.shots();
         // A lower no longer than the tick it began on is over before it can be read.
         // A drop is no switch, whatever was pressed beside it.
         let was_lowering = (was.equip).is_some_and(|equip| equip.phase == EquipPhase::Lowering);

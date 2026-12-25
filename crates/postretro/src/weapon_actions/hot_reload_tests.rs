@@ -129,7 +129,7 @@ fn a_removed_entry_returns_the_stand_in() {
         assert_eq!(fired(&before)[..2], marks_of(Action::Reload)[..2]);
         let voiced = |rig: &MachineRig| {
             let mut events = rig.weapon_events.iter();
-            events.any(|emission| rig.actions.view_voices(emission))
+            events.any(|emission| rig.actions.view_voices(emission, |_| true))
         };
         assert!(rig.actions.view_clips().reload);
 

@@ -350,6 +350,48 @@ fn every_shot_restarts_fire() {
     assert_action(&rig.frame(0.5), Action::Idle, since_end);
 }
 
+/// The held trigger fires the weapon that a drop put in hand on the very tick it
+/// arrives. A shot of the dropped one leaves the new one at rest.
+#[test]
+fn a_weapon_that_arrives_firing_plays_its_own_shot() {
+    let actions = [Action::Fire, Action::Idle];
+    let pair = || {
+        MachineRig::new(vec![
+            weapon("dropped", &actions, automatic),
+            weapon("taken", &actions, automatic),
+        ])
+    };
+    let drop_first = |rig: &MachineRig| {
+        let mut registry = rig.ctx.registry.borrow_mut();
+        crate::sim::release_wieldable_for_test(&mut registry, rig.pawn, 0).unwrap();
+    };
+
+    let mut rig = pair();
+    rig.tick(Press::Nothing);
+    rig.frame(0.5);
+    drop_first(&rig);
+    rig.tick(Press::HoldFire);
+    assert_eq!(rig.shots, 1, "the new weapon fires at once");
+    let arrived = rig.frame(0.5);
+    assert_action(&arrived, Action::Fire, half_way_into(0, 1000));
+    assert!(arrived.fired.iter().any(|mark| mark == "fire.start"));
+
+    let mut rig = pair();
+    rig.tick(Press::Fire);
+    rig.frame(0.5);
+    let shot = rig.weapon_events.clone();
+    assert!(shot.iter().any(WeaponEmission::is_shot));
+    drop_first(&rig);
+    rig.observe(&TickOutcome {
+        weapon_events: &shot,
+        shot_weapon: Some(rig.weapons[0]),
+        ..TickOutcome::default()
+    });
+    let arrived = rig.frame(0.5);
+    assert_eq!(arrived.action().unwrap().0, Action::Idle);
+    assert!(!arrived.fired.iter().any(|mark| mark == "fire.start"));
+}
+
 #[test]
 fn charge_wait_dry_and_silent_shots_play_no_fire() {
     let actions = [Action::Fire, Action::Idle];

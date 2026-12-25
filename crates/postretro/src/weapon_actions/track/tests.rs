@@ -540,6 +540,62 @@ fn facts_older_than_the_last_evaluation_still_pay_in_order() {
     assert_shows(Some((shown.clip_index, shown.time)), Action::Fire, 0.03);
 }
 
+/// The frames since a change really came drew the old clip going on, so the fade out of it
+/// leaves from the last of them.
+#[test]
+fn a_change_told_late_leaves_from_the_pose_last_drawn() {
+    let fading = || {
+        let mut rig = Rig::body();
+        for action in Action::ALL {
+            rig.entry(RIFLE, action).crossfade_ms = 100.0;
+        }
+        rig
+    };
+    let mut idling = fading();
+    idling.at(40.0);
+    idling.begin(35.0, FittedAction::Reload, 400);
+    let mut firing = fading();
+    firing.shoot(0.0);
+    firing.at(40.0);
+    firing.begin(35.0, FittedAction::Reload, 400);
+    let mut reloading = fading();
+    reloading.begin(0.0, FittedAction::Reload, 800);
+    reloading.at(40.0);
+    reloading.end(35.0);
+    let mut told_when = fading();
+    told_when.begin(0.0, FittedAction::Reload, 800);
+    told_when.at(40.0);
+    told_when.track.push(40.5, ActionFact::EndedAt(35.0));
+    for (rig, action, time) in [
+        (&mut idling, Action::Idle, 0.4),
+        (&mut firing, Action::Fire, 0.4),
+        (&mut reloading, Action::Reload, 0.5),
+        (&mut told_when, Action::Reload, 0.5),
+    ] {
+        let leaving = blend(rig, 41.0);
+        assert_leaves(leaving, action, time);
+        assert!(leaving.weight() <= 0.1 + EPSILON, "begun by the last frame");
+    }
+
+    // Out of a fade under way, it leaves from that fade as it was drawn.
+    let mut rig = fading();
+    rig.at(5.0);
+    rig.shoot(10.0);
+    let drawn = blend(&mut rig, 14.0);
+    rig.begin(12.0, FittedAction::Reload, 400);
+    let layer = rig.at(15.0).0;
+    let interrupt = layer.interrupt().expect("a fade cut a fade");
+    assert_eq!(interrupt.previous, drawn);
+    assert_weight(layer.blend().unwrap(), 0.1);
+
+    // A clock that stepped back drew the earlier time last.
+    let mut rig = fading();
+    rig.at(40.0);
+    rig.at(30.0);
+    rig.begin(35.0, FittedAction::Reload, 400);
+    assert_leaves(blend(&mut rig, 36.0), Action::Idle, 0.35);
+}
+
 #[test]
 fn a_fact_ahead_of_the_evaluated_time_waits_for_it() {
     let mut rig = Rig::body();

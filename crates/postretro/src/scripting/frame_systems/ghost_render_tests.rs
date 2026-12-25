@@ -519,14 +519,8 @@ fn aiming_pawn(registry: &mut EntityRegistry, aim_pitch: f32) -> EntityId {
     id
 }
 
-/// One frame of `pawn` over [`aim_pitch_socket_store`]: its real draw, then its
-/// ghost's, both capturing into `fades`.
-fn draw_real_and_ghost(
-    registry: &EntityRegistry,
-    pawn: EntityId,
-    fades: &mut FadePoseStore,
-) -> (Vec<MeshInstanceInput>, Vec<MeshInstanceInput>) {
-    let store = aim_pitch_socket_store();
+/// The clips [`AIMING_HOLDER`] states name.
+fn aiming_tables() -> MeshClipTables {
     let mut tables = MeshClipTables::new();
     tables.insert_with_bounds(
         ModelHandle::from(AIMING_HOLDER),
@@ -536,6 +530,18 @@ fn draw_real_and_ghost(
         }],
         Aabb::default(),
     );
+    tables
+}
+
+/// One frame of `pawn` over [`aim_pitch_socket_store`]: its real draw, then its
+/// ghost's, both capturing into `fades`.
+fn draw_real_and_ghost(
+    registry: &EntityRegistry,
+    pawn: EntityId,
+    fades: &mut FadePoseStore,
+) -> (Vec<MeshInstanceInput>, Vec<MeshInstanceInput>) {
+    let store = aim_pitch_socket_store();
+    let tables = aiming_tables();
     let mut fixture = Fixture::new();
     let mut real = MeshRenderCollector::new();
     real.collect_with_mirror(
@@ -682,6 +688,54 @@ fn a_ghost_pawn_shares_its_real_draws_captured_fade() {
             "{name} goes on from the drawn pose"
         );
         assert_eq!(drawn[0].fade_owner, FadeOwner::Entity(pawn.to_raw()));
+    }
+}
+
+/// Its body is gone, so a pose dropped while the ghost is out of sight could never be
+/// captured again.
+#[test]
+fn a_fading_ghost_out_of_sight_keeps_its_captured_fade() {
+    let mut registry = EntityRegistry::new();
+    let pawn = aiming_pawn(&mut registry, 0.0);
+    let action = ActionClip {
+        clip_index: 1,
+        time: 0.0,
+        looping: false,
+    };
+    let halfway = ActionLayer::fading(None, Some(action), 0.5);
+    let cut = ActionLayer::interrupting(1, halfway.blend().unwrap(), None, 0.0);
+    set_action(&mut registry, pawn, cut);
+    let store = aim_pitch_socket_store();
+    let socket_poses = SocketPoseResolver::new(&store);
+    let tables = aiming_tables();
+    let mut fixture = Fixture::new();
+    let mut fades = FadePoseStore::default();
+    let elsewhere = VisibleCells::Culled(vec![REAL_CELL as u32]);
+    for (frozen, visible, drawn) in [
+        (false, &VisibleCells::DrawAll, 2),
+        (true, &elsewhere, 0),
+        (true, &VisibleCells::DrawAll, 2),
+    ] {
+        fixture.collector.collect(
+            &registry,
+            &[member(pawn, 1.0, frozen)],
+            &mut fades,
+            &GhostDrawFrame {
+                world: &fixture.world,
+                visible,
+                anim_time: 0.0,
+                camera_pos: Vec3::ZERO,
+                tables: &tables,
+                socket_poses: &socket_poses,
+                force_resample_model: &|_| false,
+                limiter: None,
+                transparency: Default::default(),
+            },
+        );
+        fades.end_collection();
+        assert_eq!(fixture.collector.instances().len(), drawn);
+        assert_eq!(fades.len(), 1, "the pose its fade reads");
+        registry.despawn(pawn).ok();
     }
 }
 

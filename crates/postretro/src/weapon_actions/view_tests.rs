@@ -211,7 +211,7 @@ fn heard_over_a_reload(edit: impl FnOnce(&mut EntityTypeDescriptor)) -> (Machine
             movers: &mut KinematicMoverRenderCollector::new(),
         };
         for emission in &rig.weapon_events {
-            if !rig.actions.view_voices(emission) {
+            if !rig.actions.view_voices(emission, |_| true) {
                 let request = weapon_emission_sound(&table, emission, &mut scene);
                 heard.extend(request.map(|request| request.sound));
             }
@@ -245,15 +245,22 @@ fn no_mark_sounds_twice_on_one_machine() {
         },
         weapon: Some("rifle".to_owned()),
     };
-    assert!(rig.actions.view_voices(&emission));
+    assert!(rig.actions.view_voices(&emission, |_| true));
+    assert!(
+        !rig.actions.view_voices(&emission, |_| false),
+        "no mark has a sound to play"
+    );
     emission.address = "activate";
-    assert!(!rig.actions.view_voices(&emission), "a shot keeps its key");
+    assert!(
+        !rig.actions.view_voices(&emission, |_| true),
+        "a shot keeps its key"
+    );
     emission.address = "reload_started";
     emission.emitter = Emitter::Entity {
         id: EntityId::from_raw(900),
         origin: Default::default(),
     };
-    assert!(!rig.actions.view_voices(&emission));
+    assert!(!rig.actions.view_voices(&emission, |_| true));
 
     // A clip that sounds nothing leaves the reload its keys.
     let (_, heard) = heard_over_a_reload(|rifle| {
@@ -301,10 +308,12 @@ fn a_connected_clients_view_plays_its_clips_and_no_reload_of_its_own() {
     let registry = rig.ctx.registry.borrow();
     let content = rig.ctx.data_registry.borrow();
     let rifle = rig.weapons[0];
-    assert!(
-        rig.actions
-            .view_voices_reload_of(&registry, &content, &rig.store, rifle)
-    );
+    for loaded in [true, false] {
+        let voiced =
+            rig.actions
+                .view_voices_reload_of(&registry, &content, &rig.store, rifle, |_| loaded);
+        assert_eq!(voiced, loaded, "only by a sound that can play");
+    }
 }
 
 /// Every frame asks again, so a weapon that loses a clip to a reload of the mod gets its

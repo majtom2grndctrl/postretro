@@ -7,11 +7,16 @@ use std::collections::HashSet;
 use glam::Mat4;
 use postretro_entities::{DataRegistry, EntityId, EntityRegistry};
 use postretro_foundation::WeaponPlacementDescriptor;
+use postretro_model::elapsed_over_ticks_ms;
 
-use super::clip_links::{named, warn_once};
-use super::{DEFAULT_WIELDER, WeaponActions, archetype};
+use super::clip_links::warn_once;
+use super::{WeaponActions, archetype};
+use crate::netcode::DEFAULT_WIELDER_CLASS;
+use crate::scripting::builtins::data_archetype::find_descriptor;
 use crate::scripting_systems::hit_zones::{HitZoneStore, ModelHitZones};
-use crate::scripting_systems::viewmodel_arms::{ArmsDraw, GRIP_SOCKETS, HOLD_CLIP, RELEASE_SPANS};
+use crate::scripting_systems::viewmodel_arms::{
+    ArmsDraw, GRIP_SOCKETS, HOLD_CLIP, RELEASE_SPANS, hold_clip,
+};
 use crate::viewmodel::motion::FrameClock;
 
 /// The tags and socket each side of an arms model needs, left then right.
@@ -32,7 +37,8 @@ impl HoldClock {
     pub(super) fn advance(&mut self, clock: FrameClock) {
         self.ticks += u64::from(clock.ticks);
         let behind = 1.0 - f64::from(clock.alpha.clamp(0.0, 1.0));
-        self.seconds = (self.ticks as f64 - behind).max(0.0) * f64::from(clock.tick_dt);
+        let shown = (self.ticks as f64 - behind).max(0.0);
+        self.seconds = elapsed_over_ticks_ms(shown, clock.tick_dt) / 1000.0;
     }
 }
 
@@ -49,8 +55,8 @@ impl WeaponActions {
         pawn: EntityId,
         weapon: &WeaponPlacementDescriptor,
     ) -> Option<ArmsDraw<'a>> {
-        let wielder = archetype(registry, pawn).unwrap_or(DEFAULT_WIELDER);
-        let arms = named(content, wielder)?.arms.as_ref()?;
+        let wielder = archetype(registry, pawn).unwrap_or(DEFAULT_WIELDER_CLASS);
+        let arms = find_descriptor(&content.entities, wielder)?.arms.as_ref()?;
         Some(ArmsDraw {
             model: &arms.model,
             from_weapon: placed(weapon).inverse() * placed(&arms.placement),
@@ -83,7 +89,7 @@ pub(super) fn check_arms(
             warn("it is not loaded; no arms draw");
             continue;
         };
-        if !model.skinned || !model.clips.iter().any(|clip| clip.name == HOLD_CLIP) {
+        if hold_clip(model).is_none() {
             warn(&format!(
                 "it has no skinned clip `{HOLD_CLIP}`; no arms draw"
             ));
@@ -99,8 +105,8 @@ pub(super) fn check_arms(
     }
 }
 
-/// Warn, through `warn`, for each span of `viewmodel`'s clip `clip_index` that frees a
-/// hand the weapon has no grip for.
+/// Warn, through `warn`, for each span of `viewmodel`'s clip `clip_index` that frees no
+/// hand: one the weapon has no grip for, or one that never ends.
 pub(super) fn check_release_spans(
     viewmodel: &ModelHitZones,
     clip_index: usize,
@@ -111,11 +117,19 @@ pub(super) fn check_release_spans(
     };
     for (span, grip) in RELEASE_SPANS.into_iter().zip(GRIP_SOCKETS) {
         let mut events = clip.events.iter();
-        if events.any(|event| event.name == span) && !viewmodel.has_socket(grip) {
-            let clip = &clip.name;
+        let Some(event) = events.find(|event| event.name == span) else {
+            continue;
+        };
+        let clip = &clip.name;
+        if !viewmodel.has_socket(grip) {
             warn(format!(
                 "clip `{clip}` frees a hand by `{span}`, but the model has no socket `{grip}`; \
                  the span does nothing"
+            ));
+        } else if event.end.is_none() {
+            warn(format!(
+                "clip `{clip}` frees a hand by `{span}`, but the event has no `end`; it does \
+                 nothing"
             ));
         }
     }

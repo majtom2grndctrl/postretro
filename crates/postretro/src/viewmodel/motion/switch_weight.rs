@@ -61,6 +61,9 @@ impl SwitchWeight {
                 if finished_unseen(hand, last_weapon, last, clock) {
                     self.weight.rest();
                 } else if last.is_some() {
+                    // Also a raise cut by a lower that the weapon's own clip shows. The
+                    // clip starts from the held pose and knows nothing of this weight, so
+                    // dropping what is left of it would step the weapon.
                     self.weight.begin_release();
                 }
                 None

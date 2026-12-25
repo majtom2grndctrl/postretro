@@ -108,45 +108,54 @@ fn each_arms_asset_error_warns_once_a_level() {
     }
 }
 
+/// A span frees no hand that the weapon has no grip for, nor one where it never ends.
 #[test]
-fn a_release_span_for_a_hand_without_a_grip_warns_once() {
+fn a_release_span_that_frees_no_hand_warns_once() {
     let bare = view_model(1.0);
-    let mut clips = bare.clips.to_vec();
-    let reload = clips.iter_mut().find(|clip| clip.name == "rifle_reload");
-    reload
-        .unwrap()
-        .events
-        .extend(RELEASE_SPANS.map(|span| ClipEvent {
-            name: span.to_owned(),
-            time: 0.2,
-            end: Some(0.8),
-        }));
-    let grip = postretro_model::gltf_loader::SocketBinding::SkinnedJoint(0);
-    let view = ModelHitZones::for_test(
-        bare.skeleton,
-        Arc::new(clips),
-        Vec::new(),
-        [(GRIP_SOCKETS[1].to_owned(), grip)].into(),
-        None,
-        Vec::new(),
-        Default::default(),
-    );
-    let mut models = HitZoneStore::new();
-    models.insert_for_test(ModelHandle::from(VIEW), view);
-    let mut rifle = weapon("rifle", &[Action::Idle, Action::Reload], |_| {});
-    mirror_in_view(&mut rifle, 0.0);
-    let content = content(vec![rifle]);
-    let mut links = ClipLinks::default();
-    let logs = LogCapture::start();
+    let warnings = |end: Option<f32>| {
+        let mut clips = bare.clips.to_vec();
+        let reload = clips.iter_mut().find(|clip| clip.name == "rifle_reload");
+        reload
+            .unwrap()
+            .events
+            .extend(RELEASE_SPANS.map(|span| ClipEvent {
+                name: span.to_owned(),
+                time: 0.2,
+                end,
+            }));
+        let grip = postretro_model::gltf_loader::SocketBinding::SkinnedJoint(0);
+        let view = ModelHitZones::for_test(
+            bare.skeleton.clone(),
+            Arc::new(clips),
+            Vec::new(),
+            [(GRIP_SOCKETS[1].to_owned(), grip)].into(),
+            None,
+            Vec::new(),
+            Default::default(),
+        );
+        let mut models = HitZoneStore::new();
+        models.insert_for_test(ModelHandle::from(VIEW), view);
+        let mut rifle = weapon("rifle", &[Action::Idle, Action::Reload], |_| {});
+        mirror_in_view(&mut rifle, 0.0);
+        let content = content(vec![rifle]);
+        let mut links = ClipLinks::default();
+        let logs = LogCapture::start();
+        links.check_loadouts(&content, &models);
+        links.check_loadouts(&content, &models);
+        logs
+    };
+    let at = "`rifle` clips.view.reload on viewmodel `models/view.glb`: clip `rifle_reload`";
+    let no_grip = format!("{at} frees a hand by `release_l`, but the model has no socket `grip_l`");
+    let no_end = format!("{at} frees a hand by `release_r`, but the event has no `end`");
 
-    links.check_loadouts(&content, &models);
-    links.check_loadouts(&content, &models);
-    logs.assert_logged_once(
-        Level::Warn,
-        "`rifle` clips.view.reload on viewmodel `models/view.glb`: clip `rifle_reload` frees a \
-         hand by `release_l`, but the model has no socket `grip_l`",
-    );
+    let logs = warnings(Some(0.8));
+    logs.assert_logged_once(Level::Warn, &no_grip);
     logs.assert_not_logged(Level::Warn, "release_r");
+    drop(logs);
+
+    let logs = warnings(None);
+    logs.assert_logged_once(Level::Warn, &no_grip);
+    logs.assert_logged_once(Level::Warn, &no_end);
 }
 
 /// The drawing half of a reload: the content names the installed model until the next

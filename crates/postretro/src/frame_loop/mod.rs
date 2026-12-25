@@ -1208,6 +1208,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                         weapon_events: &tick_events.weapon,
                         reloads: &tick_events.reload_deliveries,
                         accepted_switch: tick_events.accepted_switch,
+                        shot_weapon: tick_events.local_shot_weapon,
                         ..Default::default()
                     },
                 );
@@ -1341,12 +1342,13 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     }
 
     // After the frame's ticks, and ahead of the sounds below and the motion layer.
-    app.present_weapon_view(FrameClock {
+    let weapon_clock = FrameClock {
         tick_dt,
         ticks,
         alpha: frame_result.alpha,
         frame_dt,
-    });
+    };
+    app.present_weapon_view(weapon_clock);
 
     drop(stage_scope);
     let stage_scope = cpu_stages.scope(cpu_timing::FrameStage::Audio);
@@ -1407,8 +1409,11 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                         .map(Into::into),
                 );
             }
+            // A clip's sound stands in for a weapon's own key only where it can play.
+            let audio = session.audio.as_ref();
+            let is_loaded = |key: &str| audio.is_some_and(|audio| audio.has_sound(key));
             for emission in &pending_weapon_script_events {
-                if session.weapon_actions.view_voices(emission) {
+                if session.weapon_actions.view_voices(emission, is_loaded) {
                     continue;
                 }
                 if let Some(netcode::NetEndpoint::Host { owners, .. }) = &session.net_endpoint
@@ -1419,6 +1424,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                         &registry,
                         &session.scripting.script_ctx.data_registry.borrow(),
                         &session.hit_zone_store,
+                        is_loaded,
                     )
                 {
                     continue;
@@ -1965,12 +1971,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                     Some(_) => 0.0,
                     None => view_feel_scale,
                 },
-                clock: FrameClock {
-                    tick_dt,
-                    ticks,
-                    alpha: frame_result.alpha,
-                    frame_dt,
-                },
+                clock: weapon_clock,
             },
         );
     }
@@ -1986,12 +1987,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             &session.hit_zone_store,
             pawn,
             connected_client,
-            FrameClock {
-                tick_dt,
-                ticks,
-                alpha: frame_result.alpha,
-                frame_dt,
-            },
+            weapon_clock,
         );
     }
     let render_camera = eye.camera;

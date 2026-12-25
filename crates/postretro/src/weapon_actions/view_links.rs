@@ -10,8 +10,9 @@ use postretro_entities::components::animation::DEFAULT_CROSSFADE_MS;
 use postretro_foundation::{WeaponClipAction, WeaponClipSet};
 
 use super::arms::check_release_spans;
-use super::clip_links::{LinkedClip, link_clip, named, warn_once};
+use super::clip_links::{LinkedClip, link_clip, warn_once};
 use super::track::{ActionEntry, FiredEvent, WeaponKey};
+use crate::scripting::builtins::data_archetype::find_descriptor;
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::viewmodel::motion::ResolvedClips;
 
@@ -126,14 +127,13 @@ impl ViewLinks {
         }
     }
 
-    /// Whether the archetype `weapon` has a reload clip with a sound that can play.
-    pub(super) fn voices_reload(&self, weapon: &str) -> bool {
+    /// Whether the archetype `weapon` has a reload clip that sounds a key `is_loaded`
+    /// knows.
+    pub(super) fn voices_reload(&self, weapon: &str, is_loaded: impl Fn(&str) -> bool) -> bool {
         let mut links = self.weapons.values();
         let link = links.find(|link| link.weapon == weapon);
         link.and_then(|link| link.clips.reload.as_ref())
-            .is_some_and(|ViewClip { clip, .. }| {
-                (clip.events.iter()).any(|event| clip.sounds.contains_key(&event.name))
-            })
+            .is_some_and(|reload| reload.clip.sounds_with(is_loaded))
     }
 
     fn clip(&self, weapon: WeaponKey, action: WeaponClipAction) -> Option<&ViewClip> {
@@ -149,7 +149,8 @@ fn link_view(
     weapon: &str,
     warned: &mut HashSet<String>,
 ) -> WeaponClipSet<ViewClip> {
-    let descriptor = named(content, weapon).and_then(|entity| entity.weapon.as_ref());
+    let descriptor = find_descriptor(&content.entities, weapon);
+    let descriptor = descriptor.and_then(|entity| entity.weapon.as_ref());
     let Some((clips, viewmodel)) =
         descriptor.and_then(|weapon| Some((weapon.clips.as_ref()?, weapon.viewmodel.as_deref()?)))
     else {

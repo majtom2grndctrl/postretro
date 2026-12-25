@@ -80,10 +80,12 @@ impl FadingLayer {
         self.policy
     }
 
-    /// Playback `id` ended in `pose`. The next fade leaves from there if that is
-    /// what was drawn, though no frame fell on its last tick.
-    pub(super) fn left_at(&mut self, id: u64, pose: Option<ActionClip>) {
-        if let Some(drawn) = self.drawn.as_mut().filter(|drawn| drawn.id == Some(id)) {
+    /// Playback `id` ended at `at`, in `pose`. The next fade leaves from there if that
+    /// is what was drawn, though no frame fell on its last tick. One that ended before
+    /// the last frame, which showed it going on, leaves from what that frame drew.
+    pub(super) fn left_at(&mut self, id: u64, at: f64, pose: Option<ActionClip>) {
+        let last = self.drawn.as_mut();
+        if let Some(drawn) = last.filter(|last| last.id == Some(id) && last.at < at) {
             drawn.clip = pose.or(drawn.clip);
         }
     }

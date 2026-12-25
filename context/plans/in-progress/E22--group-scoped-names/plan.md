@@ -102,7 +102,7 @@ The integrating executor owns shared contracts, every cargo run, this file and a
 | 6 | The build's side of it: groups in the light table, the lights-only version gone, both warnings, the passed-on output. Scripts 1–5, 8, 9, 14. | integrating executor | 4, 5 | done: 4 build-world tests, 11 map-to-play tests |
 | 7 | Docs and FGD help: `level_design.md`, `teleporters.md`, `level-seams.md`, `scripting-reference.md`, changelog. | worker | 6 | done: docs and FGD gates pass |
 | 8 | The map tool: references judged by the shared lookup, `clone` warnings, the light rule and its parity test, the agent guide. Level file 4, 5. | worker | 2, and E26 phases 1–3 on `main` | on hold: E26 phases 1–3 are not on `main` |
-| 9 | Preflight, the review loop, the full gate, results. | integrating executor | all | done for tasks 0–7: 111 test programs, 22,430 tests passed, none failed; every other preflight check passes |
+| 9 | Preflight, the review loop, the full gate, results. | integrating executor | all | done for tasks 0–7: see §Merge with `main` after 0.4.0 for the gate on the merged tree |
 
 **If E26 phases 1–3 are not on `main` when tasks 0–7 are done:** hold task 8, report, and let the owner choose between waiting and landing the rest first. That branch splits the reference guard this task changes and adds the light rule it moves, so building against today's `main` would be done twice. Until task 8 lands, the tool still lets a rename break one of two copies; the build then warns or fails.
 
@@ -118,7 +118,9 @@ The panel ran eight read-only reviewers over tasks 0–7 and found no serious de
 Merged `780cb3bb`, which brought see-through surfaces, blocking volumes, scripted run captures and the staged level install. No Decision or Acceptance row changed, and no section number, section version or digest epoch clashed.
 
 - **Groups at install.** `main` made the install a list of commit stages. Groups are now one of them, `map_groups`, after classname dispatch and before the level script; the stage list test pins its place.
-- **Classic teleporter arrivals.** `main` checks a blocking volume against each classic teleporter's arrival, and matched destinations by name across the map. It now uses the lookup, so each copy's own arrival is checked.
+- **Classic teleporter arrivals.** `main` checks a blocking volume against each classic teleporter's arrival, and matched destinations by name across the map. It now uses the lookup, so each copy's own arrival is checked: `an_arrival_is_checked_in_the_teleporters_own_copy_of_a_group`.
 - **Navigation bake.** It takes the movers, their nodes resolved, beside `main`'s blocking volumes and see-through brushes. `NAVMESH_STAGE_VERSION` is 8.
 - **Spawn-state poses.** `main` works out where each mover stands before the level installs, by walking the waypoint table. It reads each mover's nodes.
 - **Blocking volumes** are not a kind a script can ask for and refer to nothing by name, so groups do not touch them.
+- **Moved bytes.** The mover closet's goldens were recaptured. A section comparison against `main`'s compiler, all five rows, moved `KinematicGeometry` alone.
+- **Gate.** 118 test programs, 23,523 tests passed, none failed, 212 ignored; every other preflight check passes.

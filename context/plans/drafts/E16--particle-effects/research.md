@@ -117,6 +117,7 @@ The brief ships a surface declaration. `resource_management.md` §3 already hang
 | `rendering_pipeline.md` §7.4: every sprite adds; highlight with `N = V`; shimmer walks every light per pixel | two blends; forward scatter; one direction per sprite |
 | `scripting.md` §10.1: `emitter()`, presets, `setSpinRate` | one effect definition; rate scale only |
 | `networking.md`: one built-in burst | one burst per contact stands; the burst is chosen locally |
+| `resource_management.md` §1.3: its example puts `fireball_NN` frames in `explosions/`, which the loader does not find | a collection's frames carry their own folder's name, at any depth; a mod's collection beats the engine's |
 | `resource_management.md` §3: hooks hang off the material prefix | impact hangs off a declared surface; the material prefix keeps shading |
 | `ready/E23--accessibility` I2: every luminance source passes a clamp | layer `emissive` and scripted throws exempt until the source floor |
 

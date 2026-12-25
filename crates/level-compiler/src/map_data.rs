@@ -911,6 +911,10 @@ pub struct MapData {
     pub ghost_links: postretro_level_format::ghost_links::GhostLinksSection,
     /// Level-seam records (id 61), in source entity order, landmarks resolved.
     pub seams: postretro_level_format::seams::SeamsSection,
+    /// `level_seam_prefetch` brush entities in source entity order, at most one
+    /// per seam and none for a classic one. Not emitted: the seam-window step
+    /// turns each into its seam's region cells.
+    pub seam_prefetch_regions: Vec<MapSeamPrefetchRegion>,
     /// Mapper-authored SH probe-coarsening protection volumes: world-space AABBs
     /// `[minx,miny,minz,maxx,maxy,maxz]` in engine meters (Y-up), one per
     /// `sh_protect_volume` brush entity, already dilated by its `dilation` KVP.
@@ -1099,6 +1103,16 @@ pub struct MapLightmapScaleRegion {
     /// Positive multiplier applied to the global lightmap density. Values below
     /// one make charts coarser; values above one make them finer.
     pub scale: f32,
+}
+
+/// One `level_seam_prefetch` entity: the region that replaces the generated one
+/// for its seam.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MapSeamPrefetchRegion {
+    /// The seamless seam it names, as an index into [`MapData::seams`].
+    pub seam_index: u32,
+    /// Convex leaves in engine metres; the region is their union.
+    pub brushes: Vec<postretro_level_format::environment_volumes::EnvironmentBrush>,
 }
 
 /// One convex compiler-only region used to resolve an SH streaming hint after

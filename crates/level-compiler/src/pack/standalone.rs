@@ -185,6 +185,7 @@ pub fn pack_and_write_portals_with_billboard_scatter(
         &TeleportersSection::default(),
         &GhostLinksSection::default(),
         &SeamsSection::default(),
+        &[],
         None,
         None,
         None,

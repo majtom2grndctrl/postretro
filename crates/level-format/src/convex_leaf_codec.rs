@@ -1,5 +1,6 @@
-// Shared little-endian codec of the convex-leaf sections (ids 52, 55, 56, 61):
-// bounded reader, scalar and string writers, and the id-52 brush encoding.
+// Shared little-endian codec of the convex-leaf sections (ids 52, 55, 56, 61)
+// and id 63: bounded reader, scalar and string writers, and the id-52 brush
+// encoding.
 // See: context/lib/build_pipeline.md §PRL section IDs
 
 use std::io::{self, Write};
@@ -169,6 +170,22 @@ impl<'a> SectionReader<'a> {
             ));
         }
         Ok(n)
+    }
+
+    /// Read a value whose own codec says how many bytes it took: `parse` gets
+    /// every byte left and returns the value with that length.
+    pub(crate) fn embedded<T, E: std::fmt::Display>(
+        &mut self,
+        what: &str,
+        parse: impl FnOnce(&'a [u8]) -> Result<(T, usize), E>,
+    ) -> crate::Result<T> {
+        match parse(&self.data[self.offset..]) {
+            Ok((value, read)) => {
+                self.take(read, what)?;
+                Ok(value)
+            }
+            Err(error) => self.invalid(format!("{what}: {error}")),
+        }
     }
 
     pub(crate) fn string(&mut self, what: &str) -> crate::Result<String> {

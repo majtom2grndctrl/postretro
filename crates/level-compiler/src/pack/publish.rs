@@ -51,6 +51,9 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
     ghost_links: &GhostLinksSection,
     // Seams (id 61); written only when non-empty.
     seams: &SeamsSection,
+    // Each seamless seam's cells, for SeamWindows (id 63); written only when
+    // non-empty.
+    seam_windows: &[SeamWindowCells],
     // MoverProbeChannel (id 57), or `None` when no mover changes the probe
     // data.
     mover_probe_channel: Option<&MoverProbeChannelSection>,
@@ -167,9 +170,12 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
         cells: &cells_section,
         residency: cell_residency_set_section,
         emission: finalized_sh,
+        mover_direct_records: mover_probe_channel
+            .map_or(&[][..], |channel| channel.direct_records.as_slice()),
         demand: cluster_payload
             .as_ref()
             .map(cluster_sh_payloads::ClusterPayloadSpool::storage_demand),
+        windows: seam_windows,
     })?;
     let lightmap_pool = resolve_lightmap_pool_bound(LightmapPoolBoundInputs {
         lightmap,
@@ -177,7 +183,16 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
         cells: &cells_section,
         directory: &cluster_bake.directory,
         residency: cell_residency_set_section,
+        windows: seam_windows,
         governor: work.governor,
+    })?;
+    let seam_windows_section = seam_windows_section(SeamWindowsInputs {
+        windows: seam_windows,
+        sh_bounds: sh_bound.windows,
+        lightmap_layers: lightmap_pool.windows,
+        seams,
+        cell_count: cells_section.cells.len(),
+        level_bound: &sh_bound.entries,
     })?;
     log::info!(
         "[Compiler] SH cluster directory: {} clusters, {} ranges, {} active affinity cells, {} covering references, max {} adaptive nodes visited/cluster, {} bytes, <= {} bytes construction metadata, {:.3} ms",
@@ -243,6 +258,7 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
         cluster_directory: &cluster_bake.directory,
         sh_mandatory_bound: sh_bound.entries,
         lightmap_pool_bound: lightmap_pool.section,
+        seam_windows: seam_windows_section,
         cluster_payload,
         whole_load_sh,
     })?;

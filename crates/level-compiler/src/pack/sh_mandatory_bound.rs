@@ -1,4 +1,5 @@
-//! The worst mandatory SH demand of any camera cell, for id 49's bound tail.
+//! The worst mandatory SH demand of any camera cell, for id 49's bound tail,
+//! and of each seam window's, for id 63.
 //! See: context/lib/build_pipeline.md §PRL section IDs (SH mandatory bound)
 
 use std::time::Instant;
@@ -10,10 +11,12 @@ use postretro_level_format::cluster_directory::{
     CLUSTER_HINT_FLAG_PINNED, ClusterDirectorySection, ClusterResourceDomain,
     ShMandatoryBoundEntry, ShMandatoryBoundFamily, WHOLE_MAP_WORST_CELL,
 };
+use postretro_level_format::mover_probe_channel::{MoverDirectRecord, MoverLightNamespace};
 use postretro_level_format::sh_pool_cost::ShDenseSlotTextures;
 
 use super::FinalizedShEmissionView;
 use crate::cell_residency_bake::camera_cells;
+use crate::seam_windows::SeamWindowCells;
 
 mod report;
 #[cfg(test)]
@@ -77,10 +80,12 @@ pub(super) struct ClusterStorageDemand {
     pub(super) families: Vec<SparseFamilyDemand>,
 }
 
-/// The bound's two destinations: id 49's tail and the Build Summary.
+/// The bound's destinations: id 49's tail, the Build Summary and id 63.
 pub(super) struct ShMandatoryBound {
     pub(super) entries: Vec<ShMandatoryBoundEntry>,
     pub(super) report: ShMandatoryReport,
+    /// Per seam window, in their order.
+    pub(super) windows: Vec<Vec<ShMandatoryBoundEntry>>,
 }
 
 pub(super) struct ShMandatoryBoundInputs<'a> {
@@ -88,8 +93,12 @@ pub(super) struct ShMandatoryBoundInputs<'a> {
     pub(super) cells: &'a CellsSection,
     pub(super) residency: Option<&'a CellResidencySetSection>,
     pub(super) emission: FinalizedShEmissionView<'a>,
+    /// Id 57's, whether or not it streams: `emission` holds it only when it
+    /// does.
+    pub(super) mover_direct_records: &'a [MoverDirectRecord],
     /// `None` when no id 50 was written: no streamed pool exists to size.
     pub(super) demand: Option<&'a ClusterStorageDemand>,
+    pub(super) windows: &'a [SeamWindowCells],
 }
 
 /// Compute, price and report a level's bound. Runs on every build, cache hits
@@ -102,26 +111,54 @@ pub(super) fn resolve_sh_mandatory_bound(
         cells,
         residency,
         emission,
+        mover_direct_records,
         demand,
+        windows,
     } = inputs;
     let Some(demand) = demand else {
         return Ok(ShMandatoryBound {
             entries: Vec::new(),
             report: ShMandatoryReport::default(),
+            windows: vec![Vec::new(); windows.len()],
         });
     };
     let started = Instant::now();
     let entries = sh_mandatory_bound(directory, cells, residency, demand)?;
     let elapsed = started.elapsed();
-    let textures = ShDenseSlotTextures {
-        indirect_format: emission.octahedral.irradiance_format,
-        direct_format: emission.direct.map(|direct| direct.irradiance_format),
-        direct_compose: emission.direct_delta.is_some() || emission.animated_direct_delta.is_some(),
-        animated_direct_compose: emission.animated_direct_delta.is_some(),
-    };
+    let windows = seam_window_bounds(directory, cells, residency, demand, windows)?;
+    let textures = dense_slot_textures(emission, mover_direct_records);
     let report = ShMandatoryReport::price(&entries, textures, cells, elapsed)?;
     report.log();
-    Ok(ShMandatoryBound { entries, report })
+    Ok(ShMandatoryBound {
+        entries,
+        report,
+        windows,
+    })
+}
+
+/// The textures one dense slot of this level's streamed pool costs.
+fn dense_slot_textures(
+    emission: FinalizedShEmissionView<'_>,
+    mover_direct_records: &[MoverDirectRecord],
+) -> ShDenseSlotTextures {
+    let animated_direct_compose = emission.animated_direct_delta.is_some();
+    ShDenseSlotTextures {
+        indirect_format: emission.octahedral.irradiance_format,
+        direct_format: emission.direct.map(|direct| direct.irradiance_format),
+        direct_compose: emission.direct_delta.is_some()
+            || animated_direct_compose
+            || (emission.direct.is_some() && movers_gate_static_direct(mover_direct_records)),
+        animated_direct_compose,
+    }
+}
+
+/// Whether a mover gates a direct term that no delta layer carries. The runtime
+/// then composes direct SH with neither id 41 nor id 45. An animated light's
+/// term is always id 45's, so its records say nothing here.
+fn movers_gate_static_direct(records: &[MoverDirectRecord]) -> bool {
+    records.iter().any(|record| {
+        record.carries_own_tile && record.namespace != MoverLightNamespace::AnimatedBaked
+    })
 }
 
 /// Worst mandatory demand over every camera cell, with pins, each stored node
@@ -135,72 +172,171 @@ pub(super) fn sh_mandatory_bound(
     residency: Option<&CellResidencySetSection>,
     demand: &ClusterStorageDemand,
 ) -> anyhow::Result<Vec<ShMandatoryBoundEntry>> {
-    if directory.clusters.is_empty() || !names_dense_probes(directory) {
+    match BoundSource::of(directory, cells, residency, demand)? {
+        BoundSource::NoProbes => Ok(Vec::new()),
+        BoundSource::WholeMap => Ok(vec![whole_map_bound(demand)?]),
+        BoundSource::CellSets(mut fits) => fits
+            .worst_of(&camera_cells(cells))?
+            .into_iter()
+            .map(|worst| worst.into_entry(demand))
+            .collect(),
+    }
+}
+
+/// Each window's bound at the level bound's leads: the same worst demand over
+/// the window's cells alone, raised to its seam's own cells' sets held at once.
+/// A seam that spans cells can need that union, and no one cell's set shows it.
+pub(super) fn seam_window_bounds(
+    directory: &ClusterDirectorySection,
+    cells: &CellsSection,
+    residency: Option<&CellResidencySetSection>,
+    demand: &ClusterStorageDemand,
+    windows: &[SeamWindowCells],
+) -> anyhow::Result<Vec<Vec<ShMandatoryBoundEntry>>> {
+    if windows.is_empty() {
         return Ok(Vec::new());
     }
-    anyhow::ensure!(
-        demand.cluster_nodes.cluster_count() == directory.clusters.len(),
-        "SH mandatory bound covers {} clusters, id 49 has {}",
-        demand.cluster_nodes.cluster_count(),
-        directory.clusters.len(),
-    );
-    let camera_cells = camera_cells(cells);
-    let residency = residency.filter(|residency| {
-        residency.camera_cell_count() == cells.cells.len() && !camera_cells.is_empty()
-    });
-    let Some(residency) = residency else {
-        return whole_map_bound(demand).map(|entry| vec![entry]);
-    };
-    let cell_to_cluster = cell_to_cluster(directory)?;
-    let leads = stored_leads(residency.max_lead);
-    let mut walk = UnionWalk::new(demand);
-
-    // Every camera cell shares the pins, so they are walked once and stamped
-    // past any cell's stamp: no per-cell work, and no cell counts them twice.
-    walk.stamp = PINNED_STAMP;
-    for cluster in pinned_clusters(directory) {
-        anyhow::ensure!(
-            (cluster as usize) < directory.clusters.len(),
-            "SH mandatory bound: pin names cluster {cluster} outside id 49"
-        );
-        walk.add_cluster(cluster);
+    match BoundSource::of(directory, cells, residency, demand)? {
+        BoundSource::NoProbes => Ok(vec![Vec::new(); windows.len()]),
+        BoundSource::WholeMap => Ok(vec![vec![whole_map_bound(demand)?]; windows.len()]),
+        BoundSource::CellSets(mut fits) => windows
+            .iter()
+            .map(|window| -> anyhow::Result<Vec<ShMandatoryBoundEntry>> {
+                let mut worst = fits.worst_of(&window.window)?;
+                fits.at_each_lead(&window.seam, |lead, union| worst[lead].raise(union))?;
+                worst
+                    .into_iter()
+                    .map(|worst| worst.into_entry(demand))
+                    .collect()
+            })
+            .collect(),
     }
-    let pinned = walk.totals.clone();
-    walk.stamp = 0;
+}
 
-    let mut worst: Vec<WorstCell> = leads
-        .iter()
-        .map(|&lead| WorstCell::new(lead, demand))
-        .collect();
-    for &cell in &camera_cells {
-        walk.restart(&pinned);
-        // Entries ascend by lead, so one walk serves every stored lead: each
-        // lead's union is the running union when the walk passes that lead.
-        let mut next = 0;
-        for entry in residency.entries_for(cell as usize) {
-            while next < worst.len() && entry.lead > worst[next].lead {
-                worst[next].offer(cell, &walk.totals);
-                next += 1;
-            }
-            if next == worst.len() {
-                break;
-            }
-            let cluster = *cell_to_cluster.get(entry.cell_id as usize).ok_or_else(|| {
-                anyhow::anyhow!(
-                    "SH mandatory bound: id 51 names cell {} outside id 49",
-                    entry.cell_id
-                )
-            })?;
+/// What a level offers to bound.
+enum BoundSource<'a> {
+    /// No id 34.
+    NoProbes,
+    /// No usable mandatory sets: every probe stays loaded.
+    WholeMap,
+    CellSets(Box<CellFits<'a>>),
+}
+
+impl<'a> BoundSource<'a> {
+    fn of(
+        directory: &ClusterDirectorySection,
+        cells: &CellsSection,
+        residency: Option<&'a CellResidencySetSection>,
+        demand: &'a ClusterStorageDemand,
+    ) -> anyhow::Result<Self> {
+        if directory.clusters.is_empty() || !names_dense_probes(directory) {
+            return Ok(Self::NoProbes);
+        }
+        anyhow::ensure!(
+            demand.cluster_nodes.cluster_count() == directory.clusters.len(),
+            "SH mandatory bound covers {} clusters, id 49 has {}",
+            demand.cluster_nodes.cluster_count(),
+            directory.clusters.len(),
+        );
+        let usable = residency.filter(|residency| {
+            residency.camera_cell_count() == cells.cells.len() && !camera_cells(cells).is_empty()
+        });
+        match usable {
+            Some(residency) => Ok(Self::CellSets(Box::new(CellFits::new(
+                directory, residency, demand,
+            )?))),
+            None => Ok(Self::WholeMap),
+        }
+    }
+}
+
+/// The demand of camera cells' mandatory sets, pins included, at every stored
+/// lead.
+struct CellFits<'a> {
+    residency: &'a CellResidencySetSection,
+    cell_to_cluster: Vec<u32>,
+    leads: Vec<u32>,
+    walk: UnionWalk<'a>,
+    pinned: UnionTotals,
+    /// How far into each walked cell's entries the walk is.
+    cursors: Vec<usize>,
+}
+
+impl<'a> CellFits<'a> {
+    fn new(
+        directory: &ClusterDirectorySection,
+        residency: &'a CellResidencySetSection,
+        demand: &'a ClusterStorageDemand,
+    ) -> anyhow::Result<Self> {
+        let mut walk = UnionWalk::new(demand);
+        // Every camera cell shares the pins, so they are walked once and stamped
+        // past any cell's stamp: no per-cell work, and no cell counts them twice.
+        walk.stamp = PINNED_STAMP;
+        for cluster in pinned_clusters(directory) {
+            anyhow::ensure!(
+                (cluster as usize) < directory.clusters.len(),
+                "SH mandatory bound: pin names cluster {cluster} outside id 49"
+            );
             walk.add_cluster(cluster);
         }
-        for worst in &mut worst[next..] {
-            worst.offer(cell, &walk.totals);
-        }
+        let pinned = walk.totals.clone();
+        walk.stamp = 0;
+        Ok(Self {
+            residency,
+            cell_to_cluster: cell_to_cluster(directory)?,
+            leads: stored_leads(residency.max_lead),
+            walk,
+            pinned,
+            cursors: Vec::new(),
+        })
     }
-    worst
-        .into_iter()
-        .map(|worst| worst.into_entry(demand))
-        .collect()
+
+    /// The worst single cell of `cells` at each stored lead.
+    fn worst_of(&mut self, cells: &[u32]) -> anyhow::Result<Vec<WorstCell>> {
+        let demand = self.walk.demand;
+        let mut worst: Vec<WorstCell> = self
+            .leads
+            .iter()
+            .map(|&lead| WorstCell::new(lead, demand))
+            .collect();
+        for &cell in cells {
+            self.at_each_lead(&[cell], |lead, totals| worst[lead].offer(cell, totals))?;
+        }
+        Ok(worst)
+    }
+
+    /// Visit the demand of `cells`' sets held at once, by stored lead index.
+    fn at_each_lead(
+        &mut self,
+        cells: &[u32],
+        mut visit: impl FnMut(usize, &UnionTotals),
+    ) -> anyhow::Result<()> {
+        self.walk.restart(&self.pinned);
+        self.cursors.clear();
+        self.cursors.resize(cells.len(), 0);
+        // Entries ascend by lead, so one walk serves every stored lead: each
+        // lead's union is the running union once every cell has passed it.
+        for (index, &lead) in self.leads.iter().enumerate() {
+            for (&cell, cursor) in cells.iter().zip(&mut self.cursors) {
+                let entries = &self.residency.entries_for(cell as usize)[*cursor..];
+                for entry in entries.iter().take_while(|entry| entry.lead <= lead) {
+                    let cluster = *self
+                        .cell_to_cluster
+                        .get(entry.cell_id as usize)
+                        .ok_or_else(|| {
+                            anyhow::anyhow!(
+                                "SH mandatory bound: id 51 names cell {} outside id 49",
+                                entry.cell_id
+                            )
+                        })?;
+                    self.walk.add_cluster(cluster);
+                    *cursor += 1;
+                }
+            }
+            visit(index, &self.walk.totals);
+        }
+        Ok(())
+    }
 }
 
 /// The two stored leads: default and baked maximum, or one when the maximum
@@ -381,6 +517,15 @@ impl WorstCell {
         for (worst, candidate) in self.totals.families.iter_mut().zip(&candidate.families) {
             worst.0 = worst.0.max(candidate.0);
             worst.1 = worst.1.max(candidate.1);
+        }
+    }
+
+    /// Hold `union` too, keeping the cell the worst single set names.
+    fn raise(&mut self, union: &UnionTotals) {
+        self.totals.dense_slots = self.totals.dense_slots.max(union.dense_slots);
+        for (worst, union) in self.totals.families.iter_mut().zip(&union.families) {
+            worst.0 = worst.0.max(union.0);
+            worst.1 = worst.1.max(union.1);
         }
     }
 

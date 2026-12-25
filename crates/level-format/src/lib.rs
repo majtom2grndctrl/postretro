@@ -64,6 +64,7 @@ pub mod probe_depth_tiles;
 pub mod push_forces;
 pub mod reflection_probes;
 pub mod sdf_atlas;
+pub mod seam_windows;
 pub mod seams;
 pub mod sh_body;
 pub mod sh_pool_cost;

@@ -3,6 +3,7 @@
 //! See: context/lib/entity_model.md §7e · context/lib/boot_sequence.md §4
 
 use glam::Vec3;
+use postretro_level_format::seams::SeamMode;
 
 use crate::App;
 use crate::seam_crossing::harvest_crossing;
@@ -58,12 +59,38 @@ impl App {
                 }
                 continue;
             }
+            self.warn_without_seam_window(index);
             // Unlike `loadLevel`, a seam clears no pushed tree.
             self.enqueue_level_request(LevelRequest::Seam {
                 catalog_id: target,
                 seam,
             });
             return;
+        }
+    }
+
+    /// A seamless seam the compiled level holds no window for can only cross
+    /// behind a loading screen: say so as it does. Every level baked before
+    /// windows lacks the whole section, which a rebuild adds.
+    fn warn_without_seam_window(&self, index: u16) {
+        let (Some(record), Some(world)) = (self.seam_stage.record(index), self.level.as_ref())
+        else {
+            return;
+        };
+        if record.mode != SeamMode::Seamless {
+            return;
+        }
+        let name = &record.name;
+        match &world.seam_windows {
+            None => log::warn!(
+                "[Loader] seamless seam `{name}` crosses behind a loading screen: this level \
+                 has no seam windows; rebuild its map with prl-build"
+            ),
+            Some(windows) if windows.record_for(usize::from(index)).is_none() => log::warn!(
+                "[Loader] seamless seam `{name}` crosses behind a loading screen: its window \
+                 holds no cell a player can stand in"
+            ),
+            Some(_) => {}
         }
     }
 

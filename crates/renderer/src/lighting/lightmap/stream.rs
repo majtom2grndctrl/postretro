@@ -32,8 +32,8 @@ use postretro_level_format::lightmap::{LIGHTMAP_POOL_LAYER_EDGE, LightmapHeader}
 use postretro_level_loader::{LightmapDrainBatch, LightmapDrainOutcome};
 use postretro_render_cpu::frame_budget::{BudgetClock, BudgetLimits};
 use postretro_render_cpu::lightmap_pool::{
-    BLOCK_TABLE_ENTRY_BYTES, LightmapBudgetLimits, LightmapBudgetStep, LightmapPoolModel, PerPool,
-    PoolKind, RESET_CLEARS_PER_DRAIN, payload_mismatch,
+    BLOCK_TABLE_ENTRY_BYTES, GrowthHold, LightmapBudgetLimits, LightmapBudgetStep,
+    LightmapPoolModel, PerPool, PoolKind, RESET_CLEARS_PER_DRAIN, payload_mismatch,
 };
 use postretro_render_cpu::streaming_ledger::LIGHTMAP_DRAIN_SHARE;
 
@@ -270,9 +270,12 @@ impl LightmapStreamState {
         )
         .expect("plan_streaming_pool checked that every block fits a pool layer");
         // Repack and growth chains run on the level's planning worker, and
-        // each growth spreads across drains behind the upload thread.
+        // each growth spreads across drains behind the upload thread. A
+        // growth holds the level to its swap: the jobs here make no second
+        // write, which installs beside a copy need.
         model.plan_off_thread();
         model.spread_growth();
+        model.hold_growth(GrowthHold::ThroughSwap);
         model.land_slices_later();
         // Play drains run on the frame's time budget.
         model.budget_drains(lightmap_drain_limits());

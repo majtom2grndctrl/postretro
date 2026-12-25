@@ -97,7 +97,9 @@ impl LightmapPoolModel {
     /// ([`take_plan_request`](Self::take_plan_request)), and the first drain
     /// after the worker's result is offered lands it, its copies spreading
     /// as above. A growth that spreads asks for its generation and holds the
-    /// level until a slice drain swaps it in. A new generation's reset
+    /// level until a slice drain swaps it in, or, under
+    /// [`GrowthHold::WhilePlanning`](super::GrowthHold::WhilePlanning), copies
+    /// beside the drains' installs. A new generation's reset
     /// ([`plan_batch_from_empty`](Self::plan_batch_from_empty)) empties the
     /// pools at once and clears the old table entries a slice a drain.
     pub fn plan_drain(&mut self, request: DrainRequest<'_>) -> &DrainPlan {
@@ -114,6 +116,7 @@ impl LightmapPoolModel {
         self.clear_ended_spread();
         self.touched.clear();
         self.plan.clear();
+        self.swap_wait_at_start = self.swap_wait;
         self.report_landed_generations();
         let holds_last_drain = self.landing_hold.take_last_drain();
         self.steps = DrainSteps::default();
@@ -158,6 +161,9 @@ impl LightmapPoolModel {
             self.plan_held_drain(request);
             return &self.plan;
         }
+        // A growth that copies unheld takes its slice ahead of the pairs, so
+        // one placed below knows whether its layer's copy was asked for.
+        self.slice_growths();
         self.apply_targets_timed(request);
         self.classify_ready(request.ready, request.waiters, request.cut);
         // The budget starts at the first budgeted step: target changes and
@@ -190,6 +196,7 @@ impl LightmapPoolModel {
                 });
             }
         }
+        self.count_swap_wait();
         self.finish();
         &self.plan
     }
@@ -457,6 +464,8 @@ impl LightmapPoolModel {
                 self.plan.installed.push(block);
             }
         }
+        self.rebuild_second_writes();
+        self.plan.awaiting_swap.sort_unstable();
         for at in 0..self.touched.len() {
             let touched = self.touched[at];
             if let Some(reason) = touched.reason
@@ -481,10 +490,13 @@ impl LightmapPoolModel {
         }
         // A pair a spread held back, or one waiting for the next drain's
         // chain or for a reset's old entries to clear, did not fail: a later
-        // drain repacks for it again if it must.
+        // drain repacks for it again if it must. Nor did one waiting for a
+        // swap: the swap is what makes its room.
         if !self.scratch.holding && !self.scratch.chain_waits && !self.scratch.reset_waits {
             for &block in &self.plan.deferred {
-                self.deferred_stamp[block as usize] = self.drain;
+                if self.plan.awaiting_swap.binary_search(&block).is_err() {
+                    self.deferred_stamp[block as usize] = self.drain;
+                }
             }
         }
         for kind in PoolKind::ALL {

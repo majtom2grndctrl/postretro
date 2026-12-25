@@ -141,6 +141,26 @@ pub(super) enum JournalOp {
     SwapGeneration {
         kind: PoolKind,
         pending: super::growth_spread::PendingGrowth,
+        compaction_spent: bool,
+    },
+    /// The layers a growth planned in `kind`, up to `layers`, were taken back.
+    ShelveLayers {
+        kind: PoolKind,
+        layers: u32,
+    },
+    /// `kind`'s growth was sized and not begun.
+    SizeGrowth {
+        kind: PoolKind,
+    },
+    /// `kind`'s sized growth was dropped, its demand changed.
+    DropSized {
+        kind: PoolKind,
+        growth: super::PoolGrowth,
+    },
+    /// `kind`'s sized growth asked for its generation.
+    BeginSized {
+        kind: PoolKind,
+        growth: super::PoolGrowth,
     },
     /// A from-empty reset dropped `kind`'s generation before its swap.
     DropGrowth {
@@ -212,6 +232,7 @@ impl LightmapPoolModel {
         self.plan.installed.retain(|&installed| installed != block);
         self.release(block, EvictionReason::Pressure);
         self.plan.failed.push(block);
+        self.rebuild_second_writes();
         self.rebuild_table_writes();
         self.plan.report = self.report(self.plan.repacked(), self.plan.grew());
         Ok(())
@@ -228,6 +249,7 @@ impl LightmapPoolModel {
         self.rollback_to(0);
         self.truncate_reopen_log();
         self.landing_hold.unreport_generations();
+        self.swap_wait = self.swap_wait_at_start;
         // Nothing this drain deferred stands.
         self.drain += 1;
         self.plan.clear();
@@ -280,6 +302,7 @@ impl LightmapPoolModel {
             self.scratch.demand_changed = true;
             self.set_wanted(block, never_refused(target));
             self.log_demand_flip(block);
+            self.drop_sized_growths();
         }
         if !never_refused(target) {
             self.return_room(block);
@@ -363,7 +386,11 @@ impl LightmapPoolModel {
         // A spread growth retires its old generation at the swap.
         self.retiring[kind] = !self.growth_spread.on;
         self.pools[kind].texture_allocations += 1;
-        self.set_compaction_spent(kind, false);
+        // A growth sized apart may never begin: its pool's compaction stays
+        // spent until the swap adds the room.
+        if !self.grows_unheld() {
+            self.set_compaction_spent(kind, false);
+        }
     }
 
     /// Undo the journal back to `len`. A dropped request's worker stops
@@ -498,7 +525,15 @@ impl LightmapPoolModel {
             JournalOp::LandPlan => self.unland_plan(),
             JournalOp::BeginGrowth { kind } => self.withdraw_growth(kind),
             JournalOp::GrowthSlice { kind, previous } => self.rewind_growth(kind, previous),
-            JournalOp::SwapGeneration { kind, pending } => self.unswap_generation(kind, pending),
+            JournalOp::SwapGeneration {
+                kind,
+                pending,
+                compaction_spent,
+            } => self.unswap_generation(kind, pending, compaction_spent),
+            JournalOp::ShelveLayers { kind, layers } => self.unshelve_layers(kind, layers),
+            JournalOp::SizeGrowth { kind } => self.unsize_growth(kind),
+            JournalOp::DropSized { kind, growth } => self.restore_sized(kind, growth),
+            JournalOp::BeginSized { kind, growth } => self.unbegin_sized(kind, growth),
             JournalOp::DropGrowth { kind, pending } => self.undrop_growth(kind, pending),
             JournalOp::ClearOld { block, undo } => self.unclear_old(block, undo),
             JournalOp::SeatAsRoom { kind, item, slot } => {

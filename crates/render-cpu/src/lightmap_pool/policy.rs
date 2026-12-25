@@ -20,8 +20,11 @@ mod repack;
 mod reservation;
 mod reset_spread;
 mod roomless;
+mod second_writes;
 mod shared;
+mod sized_growth;
 mod spread;
+mod swap_wait;
 mod table_mirror;
 mod targets;
 mod victims;
@@ -53,7 +56,10 @@ pub use plan::{
 pub use pool_state::{PoolOccupancy, PoolState};
 use repack::RepackEntry;
 pub use reset_spread::RESET_CLEARS_PER_DRAIN;
+pub use second_writes::GenerationCopy;
 use shared::Shared;
+pub use sized_growth::GrowthHold;
+pub use swap_wait::SwapWait;
 use targets::Targets;
 pub use worker_plan::{PlanCancel, PlanCounts, PlanRequest, PlannedChain, RetiredPlanState};
 
@@ -172,7 +178,8 @@ struct Scratch {
     /// The pools the last failed placement found no room in, with every band
     /// block evicted.
     short: PerPool<bool>,
-    /// Extents deferred at the device layer limit this drain, by pool.
+    /// Extents this drain could not place with every band block evicted, by
+    /// pool: at the device layer limit, or while a size change is open.
     device_limited: PerPool<Vec<(u32, u32)>>,
     /// The drain's pairs' items in the pool a repack runs on.
     repack_pending: Vec<u32>,
@@ -221,6 +228,10 @@ pub struct LightmapPoolModel {
     growth_spread: growth_spread::GrowthSpread,
     /// Slices planned and not landed, when the caller lands them later.
     landing_hold: landing_hold::LandingHold,
+    /// The level's wait for a size change's swap, and as it stood at the
+    /// drain's start, for an abort.
+    swap_wait: SwapWait,
+    swap_wait_at_start: SwapWait,
     #[cfg(test)]
     growth_sizing: growth::GrowthSizing,
     /// Repack as the pool did before compaction, so a test can show what
@@ -338,6 +349,8 @@ impl LightmapPoolModel {
             plan_state: worker_plan::PlanState::default(),
             growth_spread: growth_spread::GrowthSpread::default(),
             landing_hold: landing_hold::LandingHold::default(),
+            swap_wait: SwapWait::default(),
+            swap_wait_at_start: SwapWait::default(),
             #[cfg(test)]
             growth_sizing: growth::GrowthSizing::default(),
             #[cfg(test)]
@@ -600,6 +613,7 @@ impl LightmapPoolModel {
             p.installed.capacity(),
             p.refused.capacity(),
             p.deferred.capacity(),
+            p.awaiting_swap.capacity(),
             p.failed.capacity(),
             p.evicted.capacity(),
             p.cut.capacity(),
@@ -628,5 +642,11 @@ mod pair_tests;
 mod parked_checks;
 #[cfg(test)]
 mod per_pool_tests;
+#[cfg(test)]
+mod unheld_growth_fixtures;
+#[cfg(test)]
+mod unheld_growth_proptests;
+#[cfg(test)]
+mod unheld_growth_tests;
 #[cfg(test)]
 mod worker_pair_tests;

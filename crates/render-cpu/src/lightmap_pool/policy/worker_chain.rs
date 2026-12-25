@@ -55,6 +55,7 @@ impl PlanRequest {
             short,
             retiring,
             spread_growth,
+            growth_hold,
             cancel,
             #[cfg(test)]
             settings,
@@ -70,6 +71,7 @@ impl PlanRequest {
         let mut model = LightmapPoolModel::scratch(demand, targets, scratch_pools, retiring);
         model.plan_state.cancel = Some(Arc::clone(&cancel));
         model.growth_spread.on = spread_growth;
+        model.growth_spread.hold = growth_hold;
         #[cfg(test)]
         {
             model.growth_sizing = settings.growth_sizing;
@@ -180,6 +182,9 @@ impl LightmapPoolModel {
             return;
         }
         self.place_with_growth(pairs);
+        if self.grows_unheld() {
+            self.shelve_growths(pairs);
+        }
         for kind in PoolKind::ALL {
             if self.plan.pools[kind].growth.is_some() && !self.cancelled() {
                 self.hold_room_for_demand(kind);

@@ -37,6 +37,13 @@ impl LightmapPoolModel {
         list.extend_from_slice(&self.scratch.cut);
         list.extend_from_slice(&self.scratch.never_refused);
         let checkpoint = self.journal.len();
+        // While a pool's size change is open no repack runs and no chain is
+        // asked, so each pair seats alone or waits for the swap.
+        let swap_due = self.size_change_open();
+        if swap_due {
+            self.scratch.device_limited.lightmap.clear();
+            self.scratch.device_limited.mask.clear();
+        }
         let mut stopped = [false; 2];
         let mut failed = false;
         for (at, &block) in list.iter().enumerate() {
@@ -57,7 +64,9 @@ impl LightmapPoolModel {
                 }
                 self.take_unit(step);
             }
-            if !self.place_without_growth(block, None) {
+            if swap_due {
+                self.seat_or_await_swap(block);
+            } else if !self.place_without_growth(block, None) {
                 failed = true;
                 break;
             }
@@ -164,6 +173,12 @@ impl LightmapPoolModel {
             return;
         }
         self.place_with_growth(list);
+        if self.grows_unheld() {
+            if self.plan.grew().any() {
+                self.size_drain_growths(list);
+            }
+            return;
+        }
         for kind in PoolKind::ALL {
             if self.plan.pools[kind].growth.is_some() {
                 // Off the frame thread's chain, a growth here follows a jam:

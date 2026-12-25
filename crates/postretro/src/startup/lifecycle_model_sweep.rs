@@ -173,6 +173,38 @@ pub(crate) fn install_parsed_models(
     timings.record("hit_zone_build");
 }
 
+/// Upload each parsed model into `renderer`'s active set and build its
+/// clip-table entry from the same parse (glTF index order), the values the
+/// renderer caches. A failed parse warns in the renderer, caches nothing, and
+/// gets the empty entry with zero bounds, so the table maps no clips.
+#[cfg(any(test, all(feature = "capture", feature = "observability")))]
+pub(crate) fn upload_parsed_models(
+    renderer: &mut crate::render::Renderer,
+    prm_cache_root: &Path,
+    parsed: &[ParsedSweepModel],
+    clip_tables: &mut MeshClipTables,
+) -> ModelLoadWarningOwner {
+    // Per-level transient mesh-pass state clears at the model-cache install
+    // seam.
+    renderer.clear_mesh_pass_for_level_load();
+    for model in parsed {
+        renderer.upload_parsed_skinned_model(
+            &model.handle,
+            &model.open_path,
+            &model.result,
+            prm_cache_root,
+        );
+        model_clip_entry(&model.result).insert_into(clip_tables, &model.handle);
+    }
+    if !parsed.is_empty() {
+        log::info!(
+            "[Model] uploaded {} distinct mesh model(s) for this level",
+            parsed.len(),
+        );
+    }
+    ModelLoadWarningOwner::Renderer
+}
+
 /// The windowed install's model sweep: each model's renderer entry, its
 /// clip-table entry and its hit zones, from one of two sources.
 pub(crate) struct WindowedModelSweep<'a> {
@@ -250,30 +282,7 @@ impl ModelSweep for WindowedModelSweep<'_> {
                 hit_zone_store,
                 timings,
                 |parsed, clip_tables| {
-                    // Clear per-level transient mesh-pass state at the
-                    // model-cache install seam, then upload each distinct
-                    // model and build its game-side clip table from the same
-                    // parse (glTF index order), the values the renderer
-                    // caches. A failed parse warns here, caches nothing, and
-                    // gets the empty entry with zero bounds, so the table
-                    // maps no clips.
-                    renderer.clear_mesh_pass_for_level_load();
-                    for model in parsed {
-                        renderer.upload_parsed_skinned_model(
-                            &model.handle,
-                            &model.open_path,
-                            &model.result,
-                            prm_cache_root,
-                        );
-                        model_clip_entry(&model.result).insert_into(clip_tables, &model.handle);
-                    }
-                    if !parsed.is_empty() {
-                        log::info!(
-                            "[Model] uploaded {} distinct mesh model(s) for this level",
-                            parsed.len(),
-                        );
-                    }
-                    ModelLoadWarningOwner::Renderer
+                    upload_parsed_models(renderer, prm_cache_root, parsed, clip_tables)
                 },
             ),
             LevelModels::Prepared(sweep) => sweep.install(

@@ -432,10 +432,10 @@ fn the_host_players_own_switch_records_its_weapon_states() {
         component.lower_ms = 200;
         component.raise_ms = 300;
         let mut inventory = Inventory::default();
-        for slot in 0..2 {
+        for slot in inventory.wieldables.iter_mut().take(2) {
             let weapon = registry.spawn(Transform::default());
             registry.set_component(weapon, component.clone()).unwrap();
-            inventory.wieldables[slot] = Some(weapon);
+            *slot = Some(weapon);
         }
         registry.set_component(pawn, inventory).unwrap();
         pawn

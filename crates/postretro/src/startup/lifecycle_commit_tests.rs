@@ -404,41 +404,40 @@ fn assert_same_clip_tables(label: &str, committed: &App, oracle: &App, models: &
 /// The fixture quad at clip-space depth 0.5, drawn through cell 0.
 fn frame_hash(app: &mut App) -> u64 {
     let cells = VisibleCells::Culled(vec![0]);
-    let pixels =
-        app.renderer
-            .as_mut()
-            .unwrap()
-            .capture_frame_indirect(
-                CameraCullVisibility {
-                    cells: &cells,
-                    path: VisibilityPath::PrlPortal { walk_reach: 1 },
-                },
-                &[],
-                &[],
-                &[],
-                ShSampleRegionSets {
-                    visible_cells: &cells,
-                    fog_cells: &[],
-                    movers: &[],
-                },
-                Some(0),
-                Mat4::IDENTITY,
-                Vec3::new(0.0, 0.0, 1.0),
-                &[],
-                &[],
-                1.0,
-                ClearColor {
-                    r: 0.05,
-                    g: 0.1,
-                    b: 0.2,
-                    a: 1.0,
-                },
-                crate::render::FrameScene::World(
-                    &postretro_model::fade_store::FadePoseStore::default(),
-                ),
-            )
-            .frame
-            .expect("the capture records");
+    let pixels = app
+        .renderer
+        .as_mut()
+        .unwrap()
+        .capture_frame_indirect(
+            CameraCullVisibility {
+                cells: &cells,
+                path: VisibilityPath::PrlPortal { walk_reach: 1 },
+            },
+            &[],
+            &[],
+            &[],
+            ShSampleRegionSets {
+                visible_cells: &cells,
+                fog_cells: &[],
+                movers: &[],
+            },
+            Some(0),
+            Mat4::IDENTITY,
+            Vec3::new(0.0, 0.0, 1.0),
+            &[],
+            &[],
+            1.0,
+            ClearColor {
+                r: 0.05,
+                g: 0.1,
+                b: 0.2,
+                a: 1.0,
+            },
+            crate::render::FrameScene::World(&Default::default()),
+            crate::render::FirstPersonPass::Omit,
+        )
+        .frame
+        .expect("the capture records");
     pixels.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
     })
@@ -693,7 +692,7 @@ pub(super) fn untouched_state(app: &App) -> String {
         app.level.is_some(),
         app.active_level_tags,
         app.active_level_source,
-        app.script_time,
+        app.presentation.script_time,
         app.nav_graph.is_some(),
         app.published_level_identity,
         app.collision_world.triangle_count(),
@@ -745,7 +744,7 @@ fn streaming_session_checks_fail_before_commit() {
         return;
     };
     host_level_change(&mut app, &streamed.map);
-    app.script_time = 17.0;
+    app.presentation.script_time = 17.0;
 
     // No residency snapshot: the streamed level's data over a set built for
     // a level that streams no SH.

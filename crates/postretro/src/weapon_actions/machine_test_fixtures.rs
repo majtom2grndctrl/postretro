@@ -271,12 +271,12 @@ impl Shown {
     }
 }
 
-pub(super) struct MachineRig {
-    pub(super) ctx: ScriptCtx,
-    pub(super) store: HitZoneStore,
+pub(crate) struct MachineRig {
+    pub(crate) ctx: ScriptCtx,
+    pub(crate) store: HitZoneStore,
     pub(super) actions: WeaponActions,
-    pub(super) pawn: EntityId,
-    pub(super) weapons: Vec<EntityId>,
+    pub(crate) pawn: EntityId,
+    pub(crate) weapons: Vec<EntityId>,
     /// Shots that left the local weapon.
     pub(super) shots: u32,
     /// What the latest tick's weapons did, their reloads included.
@@ -419,7 +419,7 @@ impl MachineRig {
             .state
     }
 
-    pub(super) fn edit_weapon(&self, slot: usize, edit: impl FnOnce(&mut WeaponComponent)) {
+    pub(crate) fn edit_weapon(&self, slot: usize, edit: impl FnOnce(&mut WeaponComponent)) {
         let mut registry = self.ctx.registry.borrow_mut();
         let weapon = self.weapons[slot];
         let mut live = registry

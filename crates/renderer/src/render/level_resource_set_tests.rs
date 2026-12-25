@@ -9,7 +9,7 @@ use super::renderer_textures::tests::{
 use super::*;
 use crate::render::fluid_baked_frame_test_fixtures::{direct_section, sh_section};
 use crate::render::gpu_test_harness::offscreen_renderer_or_skip;
-use crate::render::{ClearColor, ShSampleRegionSets};
+use crate::render::{ClearColor, FirstPersonPass, ShSampleRegionSets};
 use glam::{Mat4, Vec3};
 use postretro_level_format::prm::PrmFormat;
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
@@ -74,6 +74,7 @@ pub(in crate::render) fn capture(renderer: &mut Renderer, render_world: bool) ->
             1.0,
             CLEAR,
             scene,
+            FirstPersonPass::Omit,
         )
         .frame
         .expect("capture records")

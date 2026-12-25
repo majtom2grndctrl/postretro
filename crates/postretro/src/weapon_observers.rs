@@ -45,7 +45,7 @@ impl App {
             }));
         for cue in &self.observer_weapon_cues {
             if let Some(pawn) = crate::pawn_weapons::observed_shooter(cue) {
-                session.weapon_actions.hear_shot(pawn, cue.tick);
+                self.presentation.weapon_actions.hear_shot(pawn, cue.tick);
             }
         }
     }
@@ -84,7 +84,7 @@ impl App {
             return;
         };
         crate::pawn_weapons::hold_client_shots(
-            &mut session.weapon_actions,
+            &mut self.presentation.weapon_actions,
             owners,
             *tick,
             &events.weapon,

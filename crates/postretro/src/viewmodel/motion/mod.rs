@@ -19,7 +19,7 @@ mod vault_lower;
 #[cfg(test)]
 mod clip_handover_tests;
 #[cfg(test)]
-mod motion_test_fixtures;
+pub(crate) mod motion_test_fixtures;
 
 /// Where one render frame falls between ticks.
 #[derive(Debug, Clone, Copy, PartialEq)]

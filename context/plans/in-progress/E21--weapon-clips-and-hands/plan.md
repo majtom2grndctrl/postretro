@@ -50,7 +50,7 @@ Plan approved (owner, 2026-12-25), with both calls settled.
 
 **First person**
 - The arms take every offset the weapon takes → as one rigid delta from the weapon's placement. Running the motion on the arms' own placement would pivot at the eye and pull the hands off.
-- `ready/E20--scripted-run-capture` → it is in progress and unmerged ([postretro#783](https://github.com/majtom2grndctrl/postretro/pull/783)), and it moves the viewmodel collect and splits the frame loop. Row 51 takes its second arm unless that lands first. New frame-loop code here is one call per seam.
+- `ready/E20--scripted-run-capture` → it landed after this work's review ([postretro#783](https://github.com/majtom2grndctrl/postretro/pull/783)), so row 51 takes its first arm. A run drives weapon clips and arms as play does. Its clip marks play no sound and run no reaction, as that brief rules for sounds and gameplay-event reactions.
 - P15, no motion-layer weight for a half a clip plays → a stand-in raise cut by an authored `putAway` still eases its weight out over 0.1 s under the clip. Dropping it at once would step the weapon.
 - The new viewmodel's `muzzle` is a joint → nothing at runtime reads it, but `solve-weapon-mount --read-muzzle-offset` refuses it. The docs say to read the offset from the rigid pickup model.
 
@@ -124,7 +124,7 @@ Rows are numbered in the brief's order. "Harness" is the co-op harness in `host_
 | 48 Handovers (P15) | `each_clip_replaces_only_its_own_stand_in`, `a_vault_lowers_a_fully_authored_weapon` | achievable as stated | pass |
 | 49 View-feel scale and reduced motion | `clips_ignore_view_feel_scale` | achievable as stated | pass; `clips_present_alike_at_every_view_feel_setting` |
 | 50 Full palette, shared seed | `the_first_person_group_survives_a_full_palette`, `a_body_sharing_the_viewmodel_seed_keeps_its_fade` | achievable as stated | pass |
-| 51 Capture, or tick-only sampling | `the_viewmodel_sample_depends_on_tick_and_alpha_alone`; the capture row if E20 lands first | achievable as stated | pass on the second arm; E20 has not landed, so no capture |
+| 51 Capture, or tick-only sampling | `viewmodel_draws_the_reload_clip_and_the_arms_at_its_tick` (needs a GPU adapter); without one, `a_capture_mid_reload_draws_the_reload_at_its_tick` | achievable as stated, first arm | pass, equal bytes from two processes, on a software Vulkan adapter; no hardware GPU yet |
 | 52 Palms meet grips | `each_palm_meets_its_grip_at_rest_in_clips_and_through_fades`, `hands_without_grips_hold_and_no_weapon_plans_no_arms` | achievable as stated | pass |
 | 53 Motion layer does not change the solve | `the_arm_solve_ignores_the_motion_layer` | achievable as stated | pass |
 | 54 Reach limits | property test `any_grip_distance_gives_finite_unstretched_arms` | achievable as stated | pass |

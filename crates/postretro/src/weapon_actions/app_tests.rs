@@ -16,13 +16,12 @@ use postretro_sim::scripting_systems::reaction_scheduler::SchedulerRole;
 use postretro_visibility::VisibleCells;
 
 use super::clip_marks_test_fixtures::{Reactions, rumble, sequence, step, wait};
-use super::dev_body_test_fixtures::DevBody;
+use super::dev_body_test_fixtures::{DevBody, RIFLE_VIEW};
 use super::machine_test_fixtures::{MachineRig, Press, TICK, mirror_in_view, reloading, weapon};
 use super::{PredictedTick, WeaponActions};
 use crate::App;
 use crate::netcode::{PawnWeaponTimeline, PresentedPawnWeapon};
 use crate::options::PlayerOptions;
-use crate::scripting_systems::hit_zones::ModelLoadWarningOwner;
 use crate::scripting_systems::viewmodel_render::ViewmodelDraw;
 use crate::session::Session;
 use crate::startup::lifecycle::tests::test_app;
@@ -50,11 +49,18 @@ impl AppRig {
 
     fn swap_world(&mut self) {
         let session = self.app.session.as_mut().unwrap();
-        std::mem::swap(&mut session.weapon_actions, &mut self.rig.actions);
+        std::mem::swap(
+            &mut self.app.presentation.weapon_actions,
+            &mut self.rig.actions,
+        );
         std::mem::swap(&mut session.hit_zone_store, &mut self.rig.store);
     }
 
-    /// One fixed tick, which the session's own weapon actions observe.
+    fn actions(&mut self) -> &mut WeaponActions {
+        &mut self.app.presentation.weapon_actions
+    }
+
+    /// One fixed tick, which the app's own weapon actions observe.
     fn tick(&mut self, press: Press) {
         self.swap_world();
         self.rig.tick(press);
@@ -72,36 +78,33 @@ impl AppRig {
         };
         self.app.present_body_weapons(alpha, TICK);
         self.app.present_weapon_view(clock);
-        let connected_client = self.app.is_connected_client();
-        let session = self.app.session.as_mut().unwrap();
-        let ctx = &session.scripting.script_ctx;
-        let content = ctx.data_registry.borrow();
-        let mut registry = ctx.registry.borrow_mut();
-        let pawn = crate::followed_player_pawn(&registry);
-        let settings = session.options_bridge.resolved();
-        self.app.viewmodel_motion.advance(
-            &registry,
-            &content,
-            FrameInputs {
-                host_reload: session.weapon_actions.host_reload(),
-                weapon_events: match ticks {
-                    0 => &[],
-                    _ => &self.rig.weapon_events,
+        {
+            let presentation = &mut self.app.presentation;
+            let session = self.app.session.as_ref().unwrap();
+            let ctx = &session.scripting.script_ctx;
+            let registry = ctx.registry.borrow();
+            let settings = session.options_bridge.resolved();
+            presentation.viewmodel_motion.advance(
+                &registry,
+                &ctx.data_registry.borrow(),
+                FrameInputs {
+                    host_reload: presentation.weapon_actions.host_reload(),
+                    weapon_events: match ticks {
+                        0 => &[],
+                        _ => &self.rig.weapon_events,
+                    },
+                    resolved_clips: presentation.weapon_actions.view_clips(),
+                    view_feel_scale: settings.map_or(1.0, |it| it.presented_view_feel_scale()),
+                    ..FrameInputs::quiet(crate::followed_player_pawn(&registry), clock)
                 },
-                resolved_clips: session.weapon_actions.view_clips(),
-                view_feel_scale: settings.map_or(1.0, |it| it.presented_view_feel_scale()),
-                ..FrameInputs::quiet(pawn, clock)
-            },
-        );
-        session.weapon_actions.present(
-            &mut registry,
-            &content,
-            &session.hit_zone_store,
-            pawn,
-            connected_client,
-            clock,
-        );
-        session.mesh_render.collect_with_mirror(
+            );
+        }
+        self.app.present_weapon_bodies(clock);
+        let session = self.app.session.as_ref().unwrap();
+        let presentation = &mut self.app.presentation;
+        let ctx = &session.scripting.script_ctx;
+        let (registry, content) = (ctx.registry.borrow(), ctx.data_registry.borrow());
+        presentation.mesh_render.collect_with_mirror(
             &registry,
             &crate::runtime_movers::tests::single_cell_world(Default::default()),
             &VisibleCells::DrawAll,
@@ -111,34 +114,32 @@ impl AppRig {
             &session.mesh_clip_tables,
             Vec3::ZERO,
             &session.hit_zone_store,
-            &mut session.fade_poses,
-            &session.model_glow,
+            &mut presentation.fade_poses,
+            &presentation.model_glow,
         );
-        let pawn = pawn.expect("a player");
+        let pawn = crate::followed_player_pawn(&registry).expect("a player");
         let endpoint = session.net_endpoint.as_ref();
         if let Some(drawn) = drawn_viewmodel(&registry, pawn, &content, endpoint) {
-            let arms = &session.weapon_actions;
-            let arms = arms.arms(&registry, &content, pawn, &drawn.placement);
-            session.mesh_render.collect_viewmodel(
+            let actions = &presentation.weapon_actions;
+            presentation.mesh_render.collect_viewmodel(
                 ViewmodelDraw {
                     model: drawn.model,
-                    transform: self.app.viewmodel_motion.offset().apply(Mat4::IDENTITY),
+                    transform: presentation.viewmodel_motion.offset().apply(Mat4::IDENTITY),
                     seed: drawn.seed.to_raw(),
-                    action: session.weapon_actions.view_layer(drawn.seed),
+                    action: actions.view_layer(drawn.seed),
                     glow: None,
-                    arms,
+                    arms: actions.arms(&registry, &content, pawn, &drawn.placement),
                 },
                 &session.hit_zone_store,
-                &mut session.fade_poses,
+                &mut presentation.fade_poses,
             );
         }
-        session.fade_poses.end_collection();
+        crate::scene_presentation::end_collection(presentation);
     }
 
     /// The models drawn first-person this frame.
     fn first_person(&self) -> Vec<String> {
-        let session = self.app.session.as_ref().unwrap();
-        let drawn = session.mesh_render.instances().iter();
+        let drawn = self.app.presentation.mesh_render.instances().iter();
         drawn
             .filter(|instance| instance.presentation == MeshPresentation::Viewmodel)
             .map(|instance| instance.model.as_str().to_owned())
@@ -150,22 +151,13 @@ impl AppRig {
 /// the player's on the body, the sounds, the reaction, and the arms that hold it.
 #[test]
 fn example_rifle_reload_runs_whole_through_the_apps_frame() {
-    const VIEWMODEL: &str = "models/cyberpunk_weapons/rifle/view.gltf";
-    let body = DevBody::new();
+    const VIEWMODEL: &str = RIFLE_VIEW;
+    let mut body = DevBody::new();
+    let arms = body.load_view();
     let reloading = body.model.clips.iter();
     let reloading = reloading.position_of("reloading");
     let rifle = body.rifle;
     let mut rig = body.into_machine();
-    let content = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../content/dev");
-    let arms = {
-        let content = rig.ctx.data_registry.borrow();
-        let mut arms = content.entities.iter().filter_map(|it| it.arms.as_ref());
-        arms.next().expect("the dev player has arms").model.clone()
-    };
-    for model in [VIEWMODEL, &arms] {
-        rig.store
-            .insert_from_load(model, &content, ModelLoadWarningOwner::GameSide);
-    }
     let clips = rig.store.get_by_name(VIEWMODEL).unwrap().clips.clone();
     let reload = clips.iter().position_of("reload");
     rig.weapons = vec![rifle];
@@ -189,10 +181,10 @@ fn example_rifle_reload_runs_whole_through_the_apps_frame() {
         for (alpha, ticks) in [(0.2, 1), (0.7, 0)] {
             rig.frame(alpha, ticks);
             assert_eq!(rig.first_person(), [VIEWMODEL, &arms], "tick {tick}");
-            let from_body = rig.session().weapon_actions.drain_body_sounds();
+            let from_body = rig.actions().drain_body_sounds();
             sounds.extend(from_body.map(|body| body.sound));
             let pawn = rig.rig.pawn;
-            let actions = &rig.app.session.as_ref().unwrap().weapon_actions;
+            let actions = &rig.app.presentation.weapon_actions;
             sounds.extend(actions.view_sounds().map(|(_, sound)| sound.to_owned()));
             felt.extend(reactions.mark(actions.view_emits()));
             let playing = |layer: postretro_entities::components::mesh::ActionLayer| {
@@ -205,7 +197,7 @@ fn example_rifle_reload_runs_whole_through_the_apps_frame() {
             on_body += usize::from(playing(layer) == Some(reloading));
         }
         for emission in &rig.rig.weapon_events {
-            let actions = &rig.app.session.as_ref().unwrap().weapon_actions;
+            let actions = &rig.app.presentation.weapon_actions;
             assert!(
                 actions.view_voices(emission, |_| true),
                 "its keys stay silent"
@@ -264,20 +256,22 @@ fn stores(actions: &WeaponActions) -> Vec<(String, String)> {
 }
 
 /// A store's name, and whether it is empty.
-type Beside = (&'static str, fn(&Session) -> bool);
+type Beside = (&'static str, fn(&App) -> bool);
 
-/// What else in the session a weapon action leaves something in, and whether it is empty.
+/// What else in the app a weapon action leaves something in, and whether it is empty.
 const BESIDE: [Beside; 4] = [
-    ("poses a fade leaves", |session| {
-        session.fade_poses.is_empty()
+    ("poses a fade leaves", |app| {
+        app.presentation.fade_poses.is_empty()
     }),
-    ("models drawn", |session| {
-        session.mesh_render.instances().is_empty()
+    ("models drawn", |app| {
+        app.presentation.mesh_render.instances().is_empty()
     }),
-    ("steps after a `wait`", |session| {
+    ("steps after a `wait`", |app| {
+        let session = app.session.as_ref().unwrap();
         session.scripting.scheduler.pending_len() == 0
     }),
-    ("steps told of as skipped", |session| {
+    ("steps told of as skipped", |app| {
+        let session = app.session.as_ref().unwrap();
         let ctx = &session.scripting.script_ctx;
         ctx.clip_mark_skips.borrow().is_empty()
     }),
@@ -319,8 +313,8 @@ fn full() -> AppRig {
     let mut timeline = PawnWeaponTimeline::default();
     timeline.observe(100, 98, Some("rifle"), None);
     timeline.present(Some(100.0));
-    let session = rig.app.session.as_mut().unwrap();
-    let actions = &mut session.weapon_actions;
+    let session = rig.app.session.as_ref().unwrap();
+    let actions = &mut rig.app.presentation.weapon_actions;
     actions.hold_shot(other, 130);
     actions.advance_peers(
         std::iter::once(PresentedPawnWeapon {
@@ -357,20 +351,18 @@ fn no_store_outlives_its_level() {
         ("suspend", App::suspend_platform),
     ] {
         let mut rig = full();
-        let session = rig.session();
-        for ((name, held), (_, none)) in stores(&session.weapon_actions).iter().zip(&empty) {
+        for ((name, held), (_, none)) in stores(rig.actions()).iter().zip(&empty) {
             assert_ne!(held, none, "`{name}` holds something to forget");
         }
         for (name, is_empty) in BESIDE {
-            assert!(!is_empty(session), "there are {name}");
+            assert!(!is_empty(&rig.app), "there are {name}");
         }
 
         leave(&mut rig.app);
 
-        let session = rig.session();
-        assert_eq!(stores(&session.weapon_actions), empty, "after {exit}");
+        assert_eq!(stores(rig.actions()), empty, "after {exit}");
         for (name, is_empty) in BESIDE {
-            assert!(is_empty(session), "no {name} after {exit}");
+            assert!(is_empty(&rig.app), "no {name} after {exit}");
         }
     }
 }
@@ -380,7 +372,7 @@ fn no_store_outlives_its_level() {
 fn an_ended_session_leaves_no_other_body() {
     let mut rig = full();
     let peers = |rig: &mut AppRig| {
-        let stores = stores(&rig.session().weapon_actions);
+        let stores = stores(rig.actions());
         let mut stores = stores.into_iter();
         stores.find(|(name, _)| name == "peers").unwrap().1
     };
@@ -389,7 +381,7 @@ fn an_ended_session_leaves_no_other_body() {
     let mut none = AppRig::new(MachineRig::new(Vec::new()));
     assert_eq!(peers(&mut rig), peers(&mut none));
     let weapon = rig.rig.weapons[0];
-    let own = rig.session().weapon_actions.view_layer(weapon);
+    let own = rig.actions().view_layer(weapon);
     assert!(own.blend().is_some(), "its own goes on");
 }
 
@@ -437,10 +429,12 @@ fn clips_present_alike_at_every_view_feel_setting() {
                 _ => Press::Nothing,
             });
             rig.frame(0.5, 1);
-            let session = rig.session();
-            let sounds = session.weapon_actions.view_sounds();
+            let sounds = rig.actions().view_sounds();
             let sounds: Vec<_> = sounds.map(|(_, sound)| sound.to_owned()).collect();
-            frames.push((session.mesh_render.instances().to_vec(), sounds));
+            frames.push((
+                rig.app.presentation.mesh_render.instances().to_vec(),
+                sounds,
+            ));
         }
         frames
     };
@@ -474,16 +468,17 @@ fn the_frame_moves_every_clip_ahead_of_what_reads_it() {
     const CUES: &str = "app.release_observer_weapon_cues()";
     const BODIES: &str = "app.present_body_weapons(";
     const VIEW: &str = "app.present_weapon_view(";
-    const KEYS: &str = "session.weapon_actions.view_voices(";
-    const BODY_SOUNDS: &str = "crate::pawn_weapons::body_sounds(";
-    const VIEW_SOUNDS: &str = "session.weapon_actions.view_sounds()";
+    const KEYS: &str = "weapon_actions.view_voices(";
+    const BODY_SOUNDS: &str = "pawn_weapons::body_sounds(";
+    const VIEW_SOUNDS: &str = "weapon_actions.view_sounds()";
     const EFFECTS: &str = "crate::weapon_actions::run_clip_marks(";
-    const MOTION: &str = "app.viewmodel_motion.advance(";
-    const LAYERS: &str = "session.weapon_actions.present(";
-    const COLLECT: &str = "session.mesh_render.collect_with_mirror(";
-    const COLLECT_VIEW: &str = "session.mesh_render.collect_viewmodel(";
-    const COLLECT_GHOSTS: &str = "app.ghost_render.collect(";
-    const COLLECTED: &str = "session.fade_poses.end_collection()";
+    const MOTION: &str = "app.presentation.viewmodel_motion.advance(";
+    const LAYERS: &str = "app.present_weapon_bodies(";
+    const JUDGE_GHOSTS: &str = "state.ghost_render.judge(";
+    const COLLECT: &str = "state.mesh_render.collect_with_mirror(";
+    const COLLECT_VIEW: &str = "state.mesh_render.collect_viewmodel(";
+    const COLLECT_GHOSTS: &str = "state.ghost_render.collect(";
+    const COLLECTED: &str = "state.fade_poses.end_collection()";
     const RENDER: &str = "renderer.render_frame_indirect(";
     let orders = [
         (REMOTE, BODIES, "a body's clip is at the tick its pose is"),
@@ -494,22 +489,26 @@ fn the_frame_moves_every_clip_ahead_of_what_reads_it() {
         (VIEW, VIEW_SOUNDS, "a mark sounds on the frame it passes"),
         (VIEW, EFFECTS, "and raises its reaction there"),
         (VIEW, MOTION, "a clip and its stand-in never both show"),
-        (LAYERS, COLLECT, "a body draws this frame's clip"),
+        (LAYERS, JUDGE_GHOSTS, "a ghost draws this frame's clip"),
+        (LAYERS, COLLECT, "so does its body"),
         (COLLECT, COLLECTED, "a body keeps the pose it fades from"),
         (COLLECT_VIEW, COLLECTED, "so does the view"),
-        (COLLECT_GHOSTS, COLLECTED, "so does a ghost"),
+        (JUDGE_GHOSTS, COLLECT_GHOSTS, "a ghost draws what it judged"),
+        (
+            COLLECT_GHOSTS,
+            COLLECTED,
+            "and keeps the pose it fades from",
+        ),
         (COLLECTED, RENDER, "only poses still in use are drawn from"),
     ];
-    let stripped = |source: &str| -> String {
-        let shown = source.chars();
-        shown
-            .filter(|character| !character.is_whitespace())
-            .collect()
-    };
-    let frame_loop = stripped(include_str!("../frame_loop/mod.rs"));
+    let frame = crate::frame_loop::source::redraw_in_execution_order();
+    let shown = frame.chars();
+    let frame: String = shown
+        .filter(|character| !character.is_whitespace())
+        .collect();
     let at = |call: &str| {
-        assert_eq!(frame_loop.matches(call).count(), 1, "one `{call}`");
-        frame_loop.find(call).unwrap()
+        assert_eq!(frame.matches(call).count(), 1, "one `{call}`");
+        frame.find(call).unwrap()
     };
     for (first, then, why) in orders {
         assert!(at(first) < at(then), "`{first}`, then `{then}`: {why}");

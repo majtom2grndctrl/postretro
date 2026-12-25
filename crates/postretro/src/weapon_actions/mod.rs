@@ -190,7 +190,7 @@ mod clip_marks_test_fixtures;
 #[cfg(test)]
 mod clip_marks_tests;
 #[cfg(test)]
-mod dev_body_test_fixtures;
+pub(crate) mod dev_body_test_fixtures;
 #[cfg(test)]
 mod dev_body_tests;
 #[cfg(test)]

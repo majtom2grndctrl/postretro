@@ -58,14 +58,14 @@ pub(super) fn running_frame_in(
     }
     let step = app.poll_beside_level_load(exit);
     assert_eq!(app.boot_state, BootState::Running, "the poll keeps Running");
-    app.script_time += f64::from(DT);
+    app.presentation.script_time += f64::from(DT);
     if let Some(session) = app.session.as_mut() {
         session.streaming.advance_clock(DT);
         session.scripting.scheduler.begin_frame();
     }
     app.commit_render_extents();
     let cpu = postretro_stage_timing::StageFrame::default();
-    let scene_time = app.script_time;
+    let scene_time = app.presentation.script_time;
     let (Some(world), Some(session), Some(renderer)) = (
         app.level.as_ref(),
         app.session.as_mut(),
@@ -100,6 +100,7 @@ pub(super) fn running_frame_in(
         levels.push(level_frame(set, &bundle.world, cells, true));
     }
     let streaming = session
+        .streaming
         .run_level_streaming_step(renderer, frame, &levels)
         .expect("the in-play streaming step runs");
     let installed = |renderer: &Renderer| {
@@ -109,10 +110,12 @@ pub(super) fn running_frame_in(
     };
     let before = installed(renderer);
     session
+        .streaming
         .drain_sh_streaming(renderer, streaming.sh)
         .expect("SH drains");
     let sh_installed = installed(renderer).saturating_sub(before);
     session
+        .streaming
         .run_beside_streaming_step(renderer, frame, streaming.beside)
         .expect("the load beside drains");
     let result = renderer.capture_frame_indirect(
@@ -141,8 +144,10 @@ pub(super) fn running_frame_in(
             a: 1.0,
         },
         crate::render::FrameScene::World(&Default::default()),
+        crate::render::FirstPersonPass::Omit,
     );
     session
+        .streaming
         .withdraw_sampled_sh(&result.sh_withdrawn)
         .expect("the controller takes back what the frame withdrew");
     let composed = result.compose_submitted;

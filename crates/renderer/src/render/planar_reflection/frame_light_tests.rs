@@ -8,11 +8,13 @@ use crate::render::fluid_reflection_frame_test_fixtures::{
     self as fixture, FRAME, View, WorldQuad, pixels, rgb,
 };
 use crate::render::fluid_surface_frame_test::look_draw;
-use crate::render::{ClearColor, FrameScene, Renderer, ShSampleRegionSets};
+use crate::render::rigid_occluder_depth::MoverOccluderAabb;
+use crate::render::{ClearColor, FirstPersonPass, FrameScene, Renderer, ShSampleRegionSets};
 use glam::{Mat4, UVec2, Vec3};
 use postretro_level_loader::{CellData, FalloffModel, LightType, MapLight, ShadowType};
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 use postretro_render_cpu::fluid_surface::reflection_style::FluidReflectionStyle;
+use postretro_render_data::cone_frustum::Aabb;
 use postretro_render_data::influence::LightInfluence;
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 
@@ -24,7 +26,7 @@ const SPOT_RANGE: f32 = 10.0;
 
 /// Main-view light reach far from the spot: its influence meets no
 /// main-view cell, so with a mirror reach it ranks mirror-only.
-const FAR_CELL: (Vec3, Vec3) = (Vec3::splat(50.0), Vec3::splat(51.0));
+pub(super) const FAR_CELL: (Vec3, Vec3) = (Vec3::splat(50.0), Vec3::splat(51.0));
 /// The mirror's light reach: every cell of the scene.
 const MIRROR_CELLS: (Vec3, Vec3) = (Vec3::splat(-10.0), Vec3::splat(10.0));
 
@@ -54,7 +56,7 @@ const TOWARD_SPOT: [u16; 2] = [65535, 65535];
 
 /// `quads` as one cell's world, under one BVH leaf, lit by `lights`, every
 /// quad facing −z; each wound both ways, as [`fixture::install_world_quads`]
-/// winds them.
+/// winds them. A static light is selected for entity shadows, so it can promote.
 fn install_lit_quads(renderer: &mut Renderer, quads: &[WorldQuad], lights: &[MapLight]) {
     use postretro_render_data::geometry::{
         BVH_NODE_FLAG_LEAF, BvhLeaf, BvhNode, BvhTree, WorldVertex,
@@ -131,6 +133,9 @@ fn install_lit_quads(renderer: &mut Renderer, quads: &[WorldQuad], lights: &[Map
             radius: light.falloff_range,
         })
         .collect();
+    let selected: Vec<u32> = (0..lights.len() as u32)
+        .filter(|&index| !lights[index as usize].is_dynamic)
+        .collect();
     renderer
         .install_level_geometry(
             &crate::render::LevelGeometry {
@@ -159,7 +164,7 @@ fn install_lit_quads(renderer: &mut Renderer, quads: &[WorldQuad], lights: &[Map
                 billboard_direct_scatter_volume: None,
                 animated_billboard_direct_scatter_delta_volumes: None,
                 mover_probe_channel: None,
-                entity_shadow_lights: &[],
+                entity_shadow_lights: &selected,
                 shadowmask_atlas: None,
                 sdf_atlas: None,
                 lightmap_mode: postretro_level_loader::LightmapMode::Shadowed,
@@ -187,6 +192,11 @@ fn panel() -> Mat4 {
 /// panel, at very high with the planar layer at full scale and the base
 /// pool's plane selected.
 fn lit_renderer() -> Option<(Renderer, View)> {
+    renderer_lit_by(spot())
+}
+
+/// [`lit_renderer`]'s scene under `light` in the spot's place.
+fn renderer_lit_by(light: MapLight) -> Option<(Renderer, View)> {
     let mut renderer = fixture::ssr_renderer()?;
     renderer.set_fluid_reflection_style(FluidReflectionStyle::Smooth);
     install_lit_quads(
@@ -200,7 +210,7 @@ fn lit_renderer() -> Option<(Renderer, View)> {
             ),
             fixture::upright([0.2, 1.2], [1.6, 2.4], 6.5, fixture::BLACK_UV),
         ],
-        &[spot()],
+        &[light],
     );
     let device = renderer.device.clone();
     renderer
@@ -228,6 +238,24 @@ fn lit_renderer() -> Option<(Renderer, View)> {
     Some((renderer, view))
 }
 
+/// [`lit_renderer`]'s scene with the spot baked and promotable. The panel is
+/// the entity occluder that lets it promote.
+pub(super) fn promotable_renderer() -> Option<(Renderer, View)> {
+    let (mut renderer, view) = renderer_lit_by(MapLight {
+        is_dynamic: false,
+        casts_entity_shadows: true,
+        ..spot()
+    })?;
+    renderer.set_mover_occluder_aabbs(&[MoverOccluderAabb {
+        mover_id: MOVER,
+        world_aabb: Aabb {
+            min: panel().transform_point3(Vec3::new(-0.7, 0.0, 0.0)),
+            max: panel().transform_point3(Vec3::new(0.7, 1.8, 0.0)),
+        },
+    }]);
+    Some((renderer, view))
+}
+
 /// One captured frame through `view` with the main view's light reach
 /// `main_reach` (empty: every light reaches the main view) and the mirror's
 /// `mirror_reach`, inside a validation error scope.
@@ -236,6 +264,19 @@ fn capture_lit(
     view: View,
     main_reach: &[(Vec3, Vec3)],
     mirror_reach: &[(Vec3, Vec3)],
+) -> Vec<u8> {
+    capture_lit_at(renderer, view, main_reach, mirror_reach, &[], 1.0)
+}
+
+/// [`capture_lit`] at `time` seconds on the render clock, its fog reached
+/// through the cells `fog_reachable` (empty: every volume).
+pub(super) fn capture_lit_at(
+    renderer: &mut Renderer,
+    view: View,
+    main_reach: &[(Vec3, Vec3)],
+    mirror_reach: &[(Vec3, Vec3)],
+    fog_reachable: &[u32],
+    time: f32,
 ) -> Vec<u8> {
     renderer.set_planar_mirror_light_reach(mirror_reach);
     let scope = renderer
@@ -250,7 +291,7 @@ fn capture_lit(
             },
             &[],
             main_reach,
-            &[],
+            fog_reachable,
             ShSampleRegionSets {
                 visible_cells: &all,
                 fog_cells: &[],
@@ -261,7 +302,7 @@ fn capture_lit(
             view.eye,
             &[],
             &[],
-            1.0,
+            time,
             ClearColor {
                 r: 1.0,
                 g: 1.0,
@@ -269,6 +310,7 @@ fn capture_lit(
                 a: 1.0,
             },
             FrameScene::World(&Default::default()),
+            FirstPersonPass::Omit,
         )
         .frame
         .expect("capture records");
@@ -456,4 +498,52 @@ fn planar_mirror_reads_the_committed_specular_style_on_the_same_frame() {
             );
         }
     }
+}
+
+// Regression: the mirror drew each promotion and demotion a frame late,
+// because its uniform was copied before slot assignment counted the frame's
+// promoted lights and only the main view's count was rewritten.
+#[test]
+fn planar_mirror_light_count_equals_the_main_views_on_every_frame() {
+    use crate::render::gpu_test_harness::read_uniform_bytes;
+    use postretro_render_cpu::frame_uniforms::{TOTAL_LIGHT_COUNT_OFFSET, UNIFORM_SIZE};
+    let Some((mut renderer, view)) = promotable_renderer() else {
+        return;
+    };
+    const FAR: &[(Vec3, Vec3)] = &[FAR_CELL];
+    const NEAR: &[(Vec3, Vec3)] = &[];
+    let count = |bytes: Vec<u8>| {
+        let at = TOTAL_LIGHT_COUNT_OFFSET as usize;
+        u32::from_ne_bytes(bytes[at..at + 4].try_into().expect("a word"))
+    };
+    // Unpromoted; promoted, fading in, whole; out of reach, held through the
+    // sticky window, fading out, gone.
+    for (time, reach, promoted) in [
+        (1.75, FAR, 0),
+        (2.0, NEAR, 1),
+        (2.25, NEAR, 1),
+        (2.5, FAR, 1),
+        (2.75, FAR, 1),
+        (2.85, FAR, 1),
+        (3.1, FAR, 0),
+        (3.35, FAR, 0),
+    ] {
+        capture_lit_at(&mut renderer, view, reach, &[], &[], time);
+        let full = renderer.full();
+        assert!(
+            full.planar_reflection.camera.is_some(),
+            "{time}: the planar mirror drew this frame"
+        );
+        let read = |buffer: &wgpu::Buffer| {
+            count(read_uniform_bytes(&renderer, buffer, UNIFORM_SIZE as u64))
+        };
+        let main = read(&full.uniform_buffer);
+        assert_eq!(main, promoted, "{time}: the main view's light count");
+        assert_eq!(
+            read(&full.planar_reflection.uniform_buffer),
+            main,
+            "{time}: the mirror's light count"
+        );
+    }
+    renderer.release_level_resources();
 }

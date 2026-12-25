@@ -26,6 +26,84 @@ pub(super) enum LevelSounds {
     Decoded(Option<postretro_audio::DecodedLevelSounds>),
 }
 
+/// The renderer half of the fog bridge: pixel scale and per-cell masks. The
+/// fog-volume entities were created in segment B.
+pub(crate) fn upload_level_fog_masks(
+    renderer: &mut render::Renderer,
+    world: &postretro_level_loader::LevelWorld,
+) {
+    renderer.set_fog_pixel_scale(world.fog_pixel_scale);
+    renderer.install_fog_cell_masks_for_level(world.fog_cell_masks.clone());
+}
+
+/// Which collections a sprite pass registers.
+#[derive(Clone, Copy)]
+pub(crate) enum LevelSpritePass {
+    /// Every collection the level holds.
+    Install,
+    /// Those `levelLoad` brought in: what the pass before had no candidate for.
+    AfterLevelLoad,
+}
+
+/// What a sprite pass finds a level's collections in.
+pub(crate) struct LevelSpriteInputs<'a> {
+    pub(crate) map_entities: &'a [postretro_level_format::map_entity::MapEntityRecord],
+    pub(crate) script_ctx: &'a postretro_entities::ScriptCtx,
+    pub(crate) content_root: &'a Path,
+    pub(crate) prm_cache_root: &'a Path,
+    /// A connected client's: its host-replicated placements never spawned, so
+    /// their sprites come from the map records.
+    pub(crate) suppress: bool,
+}
+
+/// Sprite collections for every distinct emitter `sprite` in the registry,
+/// map-spawned and descriptor-spawned alike, plus descriptor projectile
+/// bodies and trails, suppressed descriptor emitters, resolved spawner
+/// emitters and the weapon impact collection. Deferred presentation must
+/// have its assets ready before gameplay; uploads stay renderer-owned.
+pub(crate) fn install_level_sprites(
+    renderer: &mut render::Renderer,
+    particle_render: &mut crate::scripting_systems::particle_render::ParticleRenderCollector,
+    inputs: LevelSpriteInputs<'_>,
+    pass: LevelSpritePass,
+) {
+    let LevelSpriteInputs {
+        map_entities,
+        script_ctx,
+        content_root,
+        prm_cache_root,
+        suppress,
+    } = inputs;
+    let candidates = {
+        let data_registry = script_ctx.data_registry.borrow();
+        let projectile_sprites =
+            crate::scripting::builtins::data_archetype::projectile_presentation_assets(
+                &data_registry.entities,
+            )
+            .1;
+        lifecycle_sprite_collections::discover_sprite_collection_candidates(
+            &script_ctx.registry.borrow(),
+            projectile_sprites,
+            if suppress { map_entities } else { &[] },
+            &data_registry.entities,
+        )
+    };
+    let sources = lifecycle_sprite_collections::SpriteSources {
+        texture_root: &content_root.join("textures"),
+        prm_cache_root,
+        map_billboard_collections: &lifecycle_sprite_collections::map_billboard_sprite_collections(
+            map_entities,
+        ),
+    };
+    let register = match pass {
+        LevelSpritePass::Install => lifecycle_sprite_collections::install_sprite_collections,
+        LevelSpritePass::AfterLevelLoad => {
+            lifecycle_sprite_collections::install_new_sprite_collections
+        }
+    };
+    register(renderer, particle_render, &sources, candidates);
+}
+
 impl App {
     /// Place the camera at the pose the installed level's entry resolves to
     /// ([`EntryPose`](crate::startup::entry_pose::EntryPose)), spending the
@@ -73,96 +151,43 @@ impl App {
     /// The renderer half of the fog bridge: pixel scale and per-cell masks,
     /// unless the level's set was built with them (`LevelFogMasks::InSet`).
     pub(super) fn install_level_fog_masks(&mut self, fog_masks: LevelFogMasks) {
-        // Renderer-side fog: pixel scale + per-cell masks. The fog-volume entities
-        // were created in segment B; this is the windowed GPU half.
         if fog_masks == LevelFogMasks::Upload
             && let Some(world) = self.level.as_ref()
             && let Some(renderer) = self.renderer.as_mut()
         {
-            renderer.set_fog_pixel_scale(world.fog_pixel_scale);
-            renderer.install_fog_cell_masks_for_level(world.fog_cell_masks.clone());
+            upload_level_fog_masks(renderer, world);
         }
     }
 
-    /// Sprite collections for every distinct emitter `sprite` in the registry,
-    /// map-spawned and descriptor-spawned alike, plus descriptor projectile
-    /// bodies and trails, suppressed descriptor emitters, resolved spawner
-    /// emitters and the weapon impact collection. Deferred presentation must
-    /// have its assets ready before gameplay; uploads stay renderer-owned.
-    /// Returns the GPU objects registration created on this thread: a named,
-    /// counted exception at a load's commit.
+    /// The level's sprite collections ([`install_level_sprites`]). The pass
+    /// after `levelLoad` also settles the fallback collection over what the
+    /// level now holds. Returns the GPU objects registration created on this
+    /// thread: a named, counted exception at a load's commit.
     pub(super) fn install_level_sprite_collections(
         &mut self,
         prm_cache_root: &Path,
         suppress: bool,
-    ) -> postretro_renderer::GpuCreationCounts {
-        self.register_level_sprites(
-            prm_cache_root,
-            suppress,
-            lifecycle_sprite_collections::install_sprite_collections,
-        )
-    }
-
-    /// The collections `levelLoad` brought in: those the pass before it had no
-    /// candidate for. Also settles the fallback collection over what the level
-    /// now holds. Returns what it created, as the first pass does.
-    pub(super) fn install_level_load_sprite_collections(
-        &mut self,
-        prm_cache_root: &Path,
-        suppress: bool,
-    ) -> postretro_renderer::GpuCreationCounts {
-        self.register_level_sprites(
-            prm_cache_root,
-            suppress,
-            lifecycle_sprite_collections::install_new_sprite_collections,
-        )
-    }
-
-    fn register_level_sprites(
-        &mut self,
-        prm_cache_root: &Path,
-        suppress: bool,
-        register: impl FnOnce(
-            &mut render::Renderer,
-            &mut crate::scripting_systems::particle_render::ParticleRenderCollector,
-            &lifecycle_sprite_collections::SpriteSources<'_>,
-            Vec<lifecycle_sprite_collections::SpriteCollectionCandidate>,
-        ),
+        pass: LevelSpritePass,
     ) -> postretro_renderer::GpuCreationCounts {
         let before = postretro_renderer::gpu_creation_counts();
-        let (Some(renderer), Some(session)) = (self.renderer.as_mut(), self.session.as_mut())
+        let (Some(renderer), Some(session)) = (self.renderer.as_mut(), self.session.as_ref())
         else {
             return Default::default();
         };
-        let map_entities = self
-            .level
-            .as_ref()
-            .map_or(&[][..], |world| world.map_entities.as_slice());
-        let candidates = {
-            let script_ctx = &session.scripting.script_ctx;
-            let data_registry = script_ctx.data_registry.borrow();
-            let projectile_sprites =
-                crate::scripting::builtins::data_archetype::projectile_presentation_assets(
-                    &data_registry.entities,
-                )
-                .1;
-            lifecycle_sprite_collections::discover_sprite_collection_candidates(
-                &script_ctx.registry.borrow(),
-                projectile_sprites,
-                if suppress { map_entities } else { &[] },
-                &data_registry.entities,
-            )
-        };
-        register(
+        install_level_sprites(
             renderer,
-            &mut session.particle_render,
-            &lifecycle_sprite_collections::SpriteSources {
-                texture_root: &self.content_root.join("textures"),
+            &mut self.presentation.particle_render,
+            LevelSpriteInputs {
+                map_entities: self
+                    .level
+                    .as_ref()
+                    .map_or(&[][..], |world| world.map_entities.as_slice()),
+                script_ctx: &session.scripting.script_ctx,
+                content_root: &self.content_root,
                 prm_cache_root,
-                map_billboard_collections:
-                    &lifecycle_sprite_collections::map_billboard_sprite_collections(map_entities),
+                suppress,
             },
-            candidates,
+            pass,
         );
         postretro_renderer::gpu_creation_counts().since(before)
     }
@@ -196,7 +221,7 @@ impl App {
                 }
             }
             session.refresh_descriptor_sounds();
-            session.check_weapon_clips();
         }
+        self.check_weapon_clips();
     }
 }

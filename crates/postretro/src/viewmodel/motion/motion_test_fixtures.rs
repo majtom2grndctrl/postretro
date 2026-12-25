@@ -31,7 +31,7 @@ use crate::sim;
 use crate::view_feel::presented_weight::MIN_RELEASE_S;
 use crate::viewmodel::test_support::weapon_viewmodel_descriptor;
 
-pub(super) const TICK_60: f32 = 1.0 / 60.0;
+pub(crate) const TICK_60: f32 = 1.0 / 60.0;
 pub(super) const EPS: f32 = 1.0e-4;
 /// Frames at both ends of a tick and in its middle. A frame never reaches
 /// alpha 1: that instant belongs to the next tick.
@@ -51,7 +51,7 @@ const ROUNDS: &str = "rounds";
 /// reads its weight alone.
 pub(super) const DIP_RIGHT: f32 = 0.2;
 
-pub(super) fn reload_dip(ease_in: f32, ease_out: f32) -> ViewmodelMotionDescriptor {
+pub(crate) fn reload_dip(ease_in: f32, ease_out: f32) -> ViewmodelMotionDescriptor {
     ViewmodelMotionDescriptor {
         reload_dip: Some(ViewmodelMotionGroup::On(ViewmodelReloadDip {
             pose: ViewmodelMotionPose {
@@ -122,7 +122,7 @@ pub(super) fn idle_drift(pose: ViewmodelMotionPose, frequency: f32) -> Viewmodel
 }
 
 /// Every channel at once, each strong enough to see.
-pub(super) fn every_channel() -> ViewmodelMotionDescriptor {
+pub(crate) fn every_channel() -> ViewmodelMotionDescriptor {
     ViewmodelMotionDescriptor {
         lowered: None,
         vault: None,
@@ -144,7 +144,7 @@ pub(super) struct Reload {
 
 /// One weapon the rig's pawn carries, as local content authors it.
 #[derive(Debug, Clone, Copy, Default)]
-pub(super) struct Weapon {
+pub(crate) struct Weapon {
     pub(super) lower_ms: u32,
     pub(super) raise_ms: u32,
     pub(super) motion: Option<ViewmodelMotionDescriptor>,
@@ -155,7 +155,7 @@ pub(super) struct Weapon {
     pub(super) burst_ms: u32,
 }
 
-pub(super) fn weapon(lower_ms: u32, raise_ms: u32) -> Weapon {
+pub(crate) fn weapon(lower_ms: u32, raise_ms: u32) -> Weapon {
     Weapon {
         lower_ms,
         raise_ms,
@@ -164,12 +164,12 @@ pub(super) fn weapon(lower_ms: u32, raise_ms: u32) -> Weapon {
 }
 
 impl Weapon {
-    pub(super) fn with(mut self, motion: ViewmodelMotionDescriptor) -> Self {
+    pub(crate) fn with(mut self, motion: ViewmodelMotionDescriptor) -> Self {
         self.motion = Some(motion);
         self
     }
 
-    pub(super) fn reloading(mut self, style: ReloadStyle, ms: u32, missing: u32) -> Self {
+    pub(crate) fn reloading(mut self, style: ReloadStyle, ms: u32, missing: u32) -> Self {
         self.reload = Some(Reload { style, ms, missing });
         self
     }
@@ -270,16 +270,16 @@ fn ledge_world() -> CollisionWorld {
 
 /// What the local player presses for one authoritative tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum Press {
+pub(crate) enum Press {
     Nothing,
     Reload,
     Fire,
     Select(usize),
 }
 
-pub(super) struct Rig {
-    pub(super) ctx: ScriptCtx,
-    pub(super) pawn: EntityId,
+pub(crate) struct Rig {
+    pub(crate) ctx: ScriptCtx,
+    pub(crate) pawn: EntityId,
     pub(super) weapons: Vec<EntityId>,
     pub(super) motion: ViewmodelMotion,
     /// Walk into the ledge, so the pawn vaults.
@@ -290,8 +290,8 @@ pub(super) struct Rig {
     /// Which of its actions each weapon's clips show.
     pub(super) clips: Vec<ResolvedClips>,
     /// What the ticks since the last frame emitted.
-    pub(super) weapon_events: Vec<WeaponEmission>,
-    pub(super) movement_events: Vec<MovementEmission>,
+    pub(crate) weapon_events: Vec<WeaponEmission>,
+    pub(crate) movement_events: Vec<MovementEmission>,
     tick_dt: f32,
     world: CollisionWorld,
     hit_zones: crate::scripting_systems::hit_zones::HitZoneStore,
@@ -302,7 +302,7 @@ pub(super) struct Rig {
 }
 
 impl Rig {
-    pub(super) fn new(weapons: &[Weapon]) -> Self {
+    pub(crate) fn new(weapons: &[Weapon]) -> Self {
         Self::with_player(TICK_60, weapons, &vaulter(420.0))
     }
 
@@ -459,7 +459,7 @@ impl Rig {
 
     /// One authoritative tick of the local pawn, as a host or a single player
     /// runs it: the only kind that starts a reload or fires.
-    pub(super) fn host_tick(&mut self, press: Press) {
+    pub(crate) fn host_tick(&mut self, press: Press) {
         self.host_tick_beside(press, None);
     }
 
@@ -665,7 +665,7 @@ impl Rig {
     }
 
     /// Lift a pawn `height` off the floor, to fall and land.
-    pub(super) fn lift(&self, pawn: EntityId, height: f32) {
+    pub(crate) fn lift(&self, pawn: EntityId, height: f32) {
         let mut registry = self.ctx.registry.borrow_mut();
         let mut transform = *registry.get_component::<Transform>(pawn).unwrap();
         transform.position.y += height;

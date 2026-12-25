@@ -1451,10 +1451,10 @@ mod impact_burst {
         let ctx = session.scripting.script_ctx.clone();
         weapon::drain_impact_particle_requests(
             &mut ctx.registry.borrow_mut(),
-            &mut session.particle_pool,
-            &mut session.impact_particle_requests,
+            &mut app.presentation.particle_pool,
+            &mut app.presentation.impact_particle_requests,
         );
-        session.particle_pool.len()
+        app.presentation.particle_pool.len()
     }
 
     fn wall_ahead(app: &mut crate::App, distance: f32) {

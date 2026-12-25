@@ -2,7 +2,7 @@
 //! See: context/plans/done/per-frame-upload-batching/index.md
 
 use super::UploadCounts;
-use crate::render::{ClearColor, FrameScene, Renderer, ShSampleRegionSets};
+use crate::render::{ClearColor, FirstPersonPass, FrameScene, Renderer, ShSampleRegionSets};
 use glam::{Mat4, Vec3};
 use postretro_level_loader::ShDrainBatch;
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
@@ -215,6 +215,7 @@ fn record_window(
             1.0,
             CLEAR,
             FrameScene::World(&Default::default()),
+            FirstPersonPass::Record,
         )
         .unwrap();
     encoder
@@ -643,6 +644,7 @@ fn capture_warmup_sample_and_png_submit_their_own_staged_writes() {
         3.75,
         CLEAR,
         FrameScene::Empty,
+        FirstPersonPass::Omit,
     );
     assert_eq!(result.frame.unwrap().len(), 64 * 64 * 4);
     assert_submit(&renderer, before, 2); // Scene carries one batch; PNG readback carries none.

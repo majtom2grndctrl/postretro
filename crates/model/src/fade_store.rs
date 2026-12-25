@@ -110,7 +110,8 @@ impl FadePoseStore {
     }
 
     /// Drop every pose no body collected since the last call fades out of. Call it
-    /// once per frame, after the last collector and before the frame renders.
+    /// once per frame, after the last collector of its last view. A pose the frame's
+    /// own draws read outlasts it, so rendering may come before or after.
     pub fn end_collection(&mut self) {
         let spare = &mut self.spare;
         self.entries.retain(|_, stored| {

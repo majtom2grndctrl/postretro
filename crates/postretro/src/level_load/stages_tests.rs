@@ -149,6 +149,7 @@ fn capture(renderer: &mut Renderer) -> Vec<u8> {
                 a: 1.0,
             },
             crate::render::FrameScene::World(&Default::default()),
+            crate::render::FirstPersonPass::Omit,
         )
         .frame
         .expect("the capture records")

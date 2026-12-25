@@ -7,7 +7,7 @@ use postretro_model::elapsed_over_ticks_ms;
 
 use super::host_reload::ViewChanges;
 use super::track::{ActionFact, ActionTrack, Arrival, FittedAction, FittedBegin, WeaponKey};
-use crate::sim::{AcceptedSwitch, ReloadDelivery, ReloadOutcome};
+use crate::sim::{AcceptedSwitch, ReloadDelivery, ReloadOutcome, TickEvents};
 use crate::viewmodel::motion::FrameClock;
 use crate::viewmodel::motion::signals::{EquipPhase, StateTimer, WeaponInHand, weapon_in_hand};
 
@@ -30,6 +30,19 @@ pub(crate) struct TickOutcome<'a> {
     pub(crate) predicted_shots: usize,
     /// Whether those shots end the shell the host may be loading.
     pub(crate) ends_shell: bool,
+}
+
+impl<'a> TickOutcome<'a> {
+    /// What the simulation raised on a tick it ran.
+    pub(crate) fn of(tick: &'a TickEvents) -> Self {
+        Self {
+            weapon_events: &tick.weapon,
+            reloads: &tick.reload_deliveries,
+            accepted_switch: tick.accepted_switch,
+            shot_weapon: tick.local_shot_weapon,
+            ..Self::default()
+        }
+    }
 }
 
 /// Everything that shows the local pawn's weapon. Each hears every fact.

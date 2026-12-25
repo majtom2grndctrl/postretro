@@ -36,6 +36,8 @@ use crate::startup::lifecycle::tests::{script_ctx, test_app};
 use crate::viewmodel::motion::FrameClock;
 
 const GUN: &str = "models/cyberpunk_weapons/rifle/exo_red.gltf";
+/// The rifle as its player sees it.
+pub(crate) const RIFLE_VIEW: &str = "models/cyberpunk_weapons/rifle/view.gltf";
 const REFERENCE_RIFLE: &str = "reference_rifle";
 pub(super) const TICK: f32 = 1.0 / 60.0;
 
@@ -57,23 +59,23 @@ pub(super) enum Move {
     Fall,
 }
 
-pub(super) struct DevBody {
+pub(crate) struct DevBody {
     /// The dev mod's content.
     pub(super) ctx: ScriptCtx,
     pub(super) actions: WeaponActions,
     pub(super) registry: EntityRegistry,
     pub(super) store: HitZoneStore,
-    pub(super) tables: MeshClipTables,
-    pub(super) model: LoadedModel,
+    pub(crate) tables: MeshClipTables,
+    pub(crate) model: LoadedModel,
     /// The poses the last [`draw`](Self::draw) left its fades to blend out of.
     pub(super) fades: FadePoseStore,
     pub(super) pawn: EntityId,
-    pub(super) rifle: EntityId,
+    pub(crate) rifle: EntityId,
 }
 
 impl DevBody {
-    pub(super) fn new() -> Self {
-        let content = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../content/dev");
+    pub(crate) fn new() -> Self {
+        let content = dev_content();
         let mut app = test_app();
         let ctx = script_ctx(&app);
         let mut primitives = PrimitiveRegistry::new();
@@ -154,6 +156,21 @@ impl DevBody {
         }
     }
 
+    /// Load what its first-person view draws, the rifle and the arms that hold it, and
+    /// name the arms model.
+    pub(crate) fn load_view(&mut self) -> String {
+        let arms = {
+            let content = self.ctx.data_registry.borrow();
+            let mut arms = content.entities.iter().filter_map(|it| it.arms.as_ref());
+            arms.next().expect("the dev player has arms").model.clone()
+        };
+        for model in [RIFLE_VIEW, &arms] {
+            self.store
+                .insert_from_load(model, &dev_content(), ModelLoadWarningOwner::GameSide);
+        }
+        arms
+    }
+
     /// Its weapon's clips but for the reload's: at rest the body plays no action.
     pub(super) fn reloading_only() -> Self {
         let body = Self::new();
@@ -230,7 +247,7 @@ impl DevBody {
     }
 
     /// The same pawn and content on the real weapon machine, with rounds to spare.
-    pub(super) fn into_machine(mut self) -> MachineRig {
+    pub(crate) fn into_machine(mut self) -> MachineRig {
         self.registry.mark_local_player_pawn(self.pawn).unwrap();
         let mut reserve = AmmoReserve::new();
         reserve.credit("bullets.rifle", 100);
@@ -325,6 +342,10 @@ impl DevBody {
         })
         .collect()
     }
+}
+
+fn dev_content() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../content/dev")
 }
 
 fn spawn_weapon(registry: &mut EntityRegistry, weapon: &WeaponDescriptor) -> EntityId {

@@ -7,13 +7,44 @@ use postretro_entities::{DataRegistry, Emitter, EntityId, EntityRegistry, Weapon
 
 use crate::netcode::weapon_cues::{ObserverWeaponCueDelivery, WeaponCueKind};
 use crate::scripting_systems::hit_zones::HitZoneStore;
-use crate::sim::AcceptedSwitch;
+use crate::sim::{AcceptedSwitch, TickEvents};
 use crate::sound_events::{self, AnchorScene, ReloadReading};
 use crate::viewmodel::motion::FrameClock;
-use crate::weapon_actions::{HostAnswers, HostView, PredictedTick, WeaponActions};
-use crate::{App, netcode};
+use crate::weapon_actions::{HostAnswers, HostView, PredictedTick, TickOutcome, WeaponActions};
+use crate::{App, followed_player_pawn, netcode};
 
 impl App {
+    /// Resolve every weapon's view clips and the body clips every player class starts
+    /// with, warning once a level about each one its models cannot play, and about what
+    /// each class's first-person arms lack. Runs beside
+    /// [`Session::refresh_descriptor_sounds`](crate::session::Session::refresh_descriptor_sounds),
+    /// after the level's models are bound.
+    pub(crate) fn check_weapon_clips(&mut self) {
+        if let Some(session) = self.session.as_ref() {
+            self.presentation.weapon_actions.check_loadouts(
+                &session.scripting.script_ctx.data_registry.borrow(),
+                &session.hit_zone_store,
+            );
+        }
+    }
+
+    /// Note what the local pawn's weapon did this tick, on a peer that simulates its own.
+    pub(crate) fn observe_weapon_tick(&mut self, tick: &TickEvents, tick_dt: f32) {
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
+        let script_ctx = &session.scripting.script_ctx;
+        let registry = script_ctx.registry.borrow();
+        self.presentation.weapon_actions.observe_tick(
+            &registry,
+            &script_ctx.data_registry.borrow(),
+            &session.hit_zone_store,
+            followed_player_pawn(&registry),
+            tick_dt,
+            TickOutcome::of(tick),
+        );
+    }
+
     /// Note what this connected client's tick predicted of its own weapon, for its view
     /// and its own body. `pulls_before` counts the pulls already queued as it began.
     pub(crate) fn observe_predicted_weapon_tick(
@@ -28,7 +59,7 @@ impl App {
         };
         let script_ctx = &session.scripting.script_ctx;
         let registry = script_ctx.registry.borrow();
-        session.weapon_actions.observe_predicted_tick(
+        self.presentation.weapon_actions.observe_predicted_tick(
             &registry,
             &script_ctx.data_registry.borrow(),
             &session.hit_zone_store,
@@ -76,12 +107,31 @@ impl App {
             }),
             _ => None,
         };
-        session.weapon_actions.present_view(
+        self.presentation.weapon_actions.present_view(
             &registry,
             &script_ctx.data_registry.borrow(),
             &session.hit_zone_store,
             registry.local_player_movement_pawn(),
             host,
+            clock,
+        );
+    }
+
+    /// Put this frame's weapon clips on every drawn body, the local pawn's included.
+    pub(crate) fn present_weapon_bodies(&mut self, clock: FrameClock) {
+        let connected_client = self.is_connected_client();
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
+        let script_ctx = &session.scripting.script_ctx;
+        let mut registry = script_ctx.registry.borrow_mut();
+        let pawn = followed_player_pawn(&registry);
+        self.presentation.weapon_actions.present(
+            &mut registry,
+            &script_ctx.data_registry.borrow(),
+            &session.hit_zone_store,
+            pawn,
+            connected_client,
             clock,
         );
     }
@@ -113,7 +163,7 @@ impl App {
                     *tick,
                     alpha,
                 );
-                session.weapon_actions.advance_peers(
+                self.presentation.weapon_actions.advance_peers(
                     client_pawn_weapons.presented(&registry),
                     &content,
                     &session.hit_zone_store,
@@ -121,7 +171,7 @@ impl App {
                 );
             }
             Some(netcode::NetEndpoint::Client { replication, .. }) => {
-                session.weapon_actions.advance_peers(
+                self.presentation.weapon_actions.advance_peers(
                     replication.presented_pawn_weapons(),
                     &content,
                     &session.hit_zone_store,
@@ -129,7 +179,7 @@ impl App {
                 );
             }
             // A host that ended its session plays on without the others.
-            None => session.weapon_actions.advance_peers(
+            None => self.presentation.weapon_actions.advance_peers(
                 std::iter::empty(),
                 &content,
                 &session.hit_zone_store,

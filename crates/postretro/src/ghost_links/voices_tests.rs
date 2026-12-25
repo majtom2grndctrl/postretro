@@ -675,7 +675,7 @@ fn app_records_shot_owners_from_fire_emissions_on_a_level_with_links() {
     };
     app.record_ghost_shot_owners(&[fire.clone(), unattributed.clone()], &[]);
     assert_eq!(
-        app.ghost_links.shot_owner(Some(shot(0, 7))),
+        app.presentation.ghost_links.shot_owner(Some(shot(0, 7))),
         None,
         "no link, no ledger"
     );
@@ -683,9 +683,12 @@ fn app_records_shot_owners_from_fire_emissions_on_a_level_with_links() {
     let world = world("impacts");
     let mut registry = EntityRegistry::new();
     spawn_loaded_ghost_links(&mut registry, &world);
-    app.ghost_links = GhostLinks::install(&world, &registry);
+    app.presentation.ghost_links = GhostLinks::install(&world, &registry);
     app.record_ghost_shot_owners(&[fire, unattributed], &[]);
-    assert_eq!(app.ghost_links.shot_owner(Some(shot(0, 7))), Some(shooter));
+    assert_eq!(
+        app.presentation.ghost_links.shot_owner(Some(shot(0, 7))),
+        Some(shooter)
+    );
 }
 
 // Regression: the host records each shot under two ids, so a 256-entry ledger

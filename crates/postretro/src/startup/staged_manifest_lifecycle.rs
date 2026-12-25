@@ -215,8 +215,8 @@ impl App {
         // event, and a newly unknown key warns once.
         if let Some(session) = self.session.as_mut() {
             session.refresh_descriptor_sounds();
-            session.check_weapon_clips();
         }
+        self.check_weapon_clips();
     }
 
     pub(crate) fn poll_staged_manifest_results(&mut self) {

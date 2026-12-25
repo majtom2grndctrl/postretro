@@ -65,6 +65,7 @@ impl Renderer {
                 now_seconds,
                 clear_color,
                 FrameScene::World(&no_fades),
+                FirstPersonPass::Omit,
             )?;
             let submission = self.queue.submit(std::iter::once(encoder.finish()));
             let submitted = Instant::now();

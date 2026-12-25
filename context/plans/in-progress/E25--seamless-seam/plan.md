@@ -2,7 +2,7 @@
 
 mode: resumable
 status: proposed
-read at: 1a7097f87
+read at: 1a7097f87 (re-read what `see-through-surfaces` changed before Task 2)
 
 **Checkpoint 2 is the current work**, in one pull request into `main`. Branch `e25-seam-windows`. Checkpoint 1 landed in PR #784; its record is below, under *Checkpoint 1*. Checkpoints 3 and 4 extend this file later, each with its own approval and pull request.
 
@@ -13,6 +13,7 @@ Every source symbol checkpoint 2's Decisions and Path cite was re-read at 1a7097
 - **Not here:** prefetch targeting, the measured distance and the blind check (3); the swap, the capped stepper, the wait and D8 conversion (4). No production code loads beside a level yet, so the test-only beside verb holds B, and tests supply B's matching seam and whose eyes are where.
 - **What a player sees change:** one thing. A lightmap or mask pool that grows during play no longer stops surfaces from loading while it copies. `seamless` seams still cross as classic.
 - **What an author sees change:** the `level_seam_prefetch` brush, new build errors and warnings, and window lines in the Build Summary.
+- **Foundation (owner, 2026-12-24):** Task 1 starts from `main` once `see-through-surfaces` has landed, its SH probe lookup fix included. The task order does not change for it. The branch is not merged here before then.
 - After landing, the brief stays in `in-progress/` and U3 stays unticked.
 
 ## To confirm
@@ -37,7 +38,7 @@ Each keeps its rule's meaning as read here. Approving the plan approves these re
 
 ## Delegated answers
 - **SH shrink: clear the tail, then copy.** Growth's copy needs every address equal in both pools, and dense addresses live in one shared table. So a shrink first empties the slots past the new size inside the live pool: placement is capped, undemanded residents there are evicted, and demanded ones copy down and recompose before their words repoint. Then today's growth copy runs into the smaller pool. The clearing creates nothing and can stop at any drain (P46, P49). Evicting and re-reading instead was rejected: it darkens surfaces A still needs.
-- **SH words of one node change together.** A renderer fix under way on another branch makes the shader read a merged node through its first valid word. A move that repoints part of a node before a draw would sample the wrong slot, so a node's words repoint in one write or are zeroed first. A test moves nodes live and checks it, whether or not that fix has landed.
+- **SH words of one node change together.** The SH probe lookup fix on the `see-through-surfaces` branch makes the shader read a merged node through its first valid word. A move that repoints part of a node before a draw would sample the wrong slot, so a node's words repoint in one write or are zeroed first. A test moves nodes live and checks it.
 - **Lightmap double write.** While a pool copies, each install lands in the live pool, then copies region by region into the new one in the same job, so staging does not double.
 - **A pair waiting for a swap** is set aside and charged nothing against the install cap, as a held pair is today.
 - **Planning a shrink again** waits on its own gate, which lifts only when demanded texels fall. Today's repack gate also lifts on any eviction.
@@ -113,10 +114,10 @@ Read on 2026-12-24; recheck before Tasks 2, 10 and 18, merging `origin/main` eac
 | Work | Touches |
 |---|---|
 | PR #783, scripted run capture | `session/level_streaming/`, `sh_streaming/drain.rs`, `frame_loop/mod.rs`. The biggest overlap |
-| PR #782, blocking volumes; PR #785, map groups; `see-through-surfaces` | Section registry (ids 66, 67, 64), `pack.rs`, `section_plan.rs`, the loader. #785 keeps seam names unique in the whole map, so `level_seam_prefetch`'s `seam` key looks map-wide |
+| PR #782, blocking volumes; PR #785, map groups | Section registry (ids 66, 67), `pack.rs`, `section_plan.rs`, the loader. #785 keeps seam names unique in the whole map, so `level_seam_prefetch`'s `seam` key looks map-wide |
 | PRs #781 and #786 | `postretro.fgd` |
 | `portal-area-cut-retirement` | More portals, so distances, regions and windows can change: bake the stress pair after it lands |
-| SH probe lookup fix, uncommitted elsewhere | `sh_sample.wgsl`. Cuts frames by 5 to 28 ms on the 5300M in its author's runs on one map, so before and after timings use one source |
+| `see-through-surfaces` | The foundation (Scope). Edits `pack.rs`, `section_plan.rs`, the section registry (id 64), `parse.rs` and the loader: re-read those claims once it lands, before Task 2 |
 
 ## Working notes
 - **Numbers.** Hallway route peak 1,949 MiB: SH 636, shadows 488, lightmap 471, materials 128, staging 116. campaign-test about 1.1 to 1.2 GiB. Streaming has 4 ms of CPU a frame for both levels. Per-drain counts: 256 blocks for a repack, 2 layers for a growth, 256 slots for an SH slice, 8 MiB of SH zeroing a job.

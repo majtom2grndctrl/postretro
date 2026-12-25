@@ -31,10 +31,10 @@ Tests are in `text_run_cache_test.rs` unless named otherwise. GPU rows ran on ll
 ## Verification
 
 - fmt, clippy, both release checks, the crate graph and both reducer suites pass.
-- `cargo test --no-fail-fast` in the cloud container: 22,787 pass, 420 fail, none from this change.
+- `cargo test --no-fail-fast` in the cloud container: 22,787 pass, 420 fail. No failure traces to this change.
   - 418 stop at renderer start-up: llvmpipe binds 128 MiB of storage and the engine asks for 2 GiB. With that limit lowered in the working tree only, the `ui_text_timing`, `render_extent`, `font_weight` and `ui_lifecycle` tests all pass (27). The rest of the 418 have not run against this change.
   - `a_declared_glow_scales_and_tints_the_glow_alone_on_both_targets` fails with the same figure on the base commit.
-  - `reload_while_a_generation_retires_releases_both_pools_and_refuses_the_old_generation` fails only in a parallel run; alone it passes three times of three.
+  - `reload_while_a_generation_retires_releases_both_pools_and_refuses_the_old_generation` failed once in the parallel run and passed three times of three alone. It looks like a timing flake; it was not run on the base commit.
 - Review: one read-only reviewer over four lenses. Approved; two stale comments and six small items, all fixed.
 
 ## Tasks
@@ -43,5 +43,5 @@ Tests are in `text_run_cache_test.rs` unless named otherwise. GPU rows ran on ll
 |---|---|---|---|---|
 | 1 | The brief's first slice: the feature, the index out of the metadata with one depth per span, and the layout-then-draw reuse row | integrating executor | — | done: `drawing_reuses_the_run_layout_shaped_at_another_size` |
 | 2 | Right-to-left separation, the 120-frame clean-up, and emptying on registration | integrating executor | 1 | done; proven by task 3 |
-| 3 | The remaining automated rows | delegated: one worker | 2 | done: 391 UI crate and 141 `render::ui` tests pass on llvmpipe, none skipped; each new test was seen to fail with its behaviour broken |
+| 3 | The remaining automated rows | delegated: one worker | 2 | done: 391 UI crate and 141 `render::ui` tests pass on llvmpipe, none skipped; each behaviour, when broken on purpose, failed at least one new test. Only row 6 catches a missing empty-on-registration: in row 5 the new family already changes the cache key |
 | 4 | Preflight, review and fixes | integrating executor | 3 | done: see Verification |

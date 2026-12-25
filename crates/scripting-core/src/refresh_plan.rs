@@ -2088,6 +2088,7 @@ mod tests {
             switches: Default::default(),
             zero_phase_states: Default::default(),
             declares_glow: false,
+            action: Default::default(),
         };
         let live = MeshComponent {
             model: "decraniated".into(),

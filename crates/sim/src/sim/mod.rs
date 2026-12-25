@@ -1774,6 +1774,7 @@ mod tests {
                 derived_bound: None,
                 legs: Vec::new(),
                 pose_stack: Default::default(),
+                action_mask: Default::default(),
             },
         );
         // `air_ticks` 0 is grounded; otherwise airborne that many ticks, with the

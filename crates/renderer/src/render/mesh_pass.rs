@@ -55,6 +55,7 @@
 // context/lib/entity_model.md §4.)
 
 mod frame_upload;
+mod layered_pose;
 mod lighting;
 pub(in crate::render) use lighting::{LightGroupInputs, LightGroupLayout};
 #[cfg(test)]
@@ -71,6 +72,8 @@ use postretro_model::BonePaletteEntry;
 use postretro_model::anim::LocalTrs;
 
 pub(super) use models::{LevelModels, ModelAnimationData, ModelEntry, UploadedModel};
+#[cfg(feature = "test-seams")]
+pub use pose::sample_palette_for_test;
 use pose::{PaletteCache, SnapshotStore};
 
 /// Byte size of one `BonePaletteEntry` (mat4x4<f32> = 64 B).

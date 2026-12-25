@@ -4,10 +4,12 @@
 use std::collections::HashMap;
 
 use postretro_model::BonePaletteEntry;
-use postretro_model::anim::{BlendSource, LocalTrs};
+use postretro_model::anim::{ActionLayerMask, BlendSource, LocalTrs};
 use postretro_model::sample_params::{ClipSample, FadeSource, MeshSampleParams, SnapshotTag};
 use postretro_model::skeleton::{AnimationClip, Skeleton};
 use postretro_render_cpu::mesh_instances::MeshPaletteCacheKey;
+
+use super::layered_pose::{action_pose, sample_layered_instance};
 
 /// One captured `"smooth"`-interrupt snapshot: the per-joint local-TRS pose
 /// frozen at the interrupt instant, tagged with the entered state's entry stamp.
@@ -224,14 +226,14 @@ impl PaletteCache {
 /// reconstructed by reference. `BlendSource` borrows the clip, so the borrow
 /// must outlive the `BlendSource` — this holds the `(clip, time, loop)` and
 /// hands out a fresh `BlendSource` on demand.
-struct ClipBlend<'a> {
+pub(super) struct ClipBlend<'a> {
     clip: &'a AnimationClip,
     time: f32,
     loop_policy: postretro_model::anim::Loop,
 }
 
 impl<'a> ClipBlend<'a> {
-    fn as_blend_source(&self) -> BlendSource<'a> {
+    pub(super) fn as_blend_source(&self) -> BlendSource<'a> {
         BlendSource::Clip {
             clip: self.clip,
             time: self.time,
@@ -242,7 +244,7 @@ impl<'a> ClipBlend<'a> {
 
 /// Resolve a [`ClipSample`] leg into a borrowed [`ClipBlend`], or `None` if its
 /// clip index is absent from the model.
-fn clip_blend_source<'a>(
+pub(super) fn clip_blend_source<'a>(
     leg: &ClipSample,
     resolve_clip: &impl Fn(usize) -> Option<&'a AnimationClip>,
 ) -> Option<ClipBlend<'a>> {
@@ -316,8 +318,9 @@ fn sample_modified_rest_instance<'a>(
 
 /// Sample one instance's pose into `out` per its resolved [`MeshSampleParams`]:
 /// explicit rest pose, a single clip, a clip→clip blend, or a snapshot→clip
-/// blend. Always writes a full run into `out` and returns `true`, so the caller's
-/// palette write covers the whole region.
+/// blend, each under the action layer when one plays. Always writes a full run
+/// into `out` and returns `true`, so the caller's palette write covers the whole
+/// region.
 ///
 /// When the primary clip does not resolve, an active modifier stack samples the
 /// skeleton rest pose so a model whose primary clip is unresolved can still
@@ -336,11 +339,26 @@ pub(super) fn sample_instance<'a>(
     instance: InstancePoseSample<'_>,
     skeleton: &Skeleton,
     pose_stack: &postretro_model::pose_modifier::PoseModifierStack,
+    action_mask: &ActionLayerMask,
     store: &SnapshotStore,
     resolve_clip: &impl Fn(usize) -> Option<&'a AnimationClip>,
     out: &mut Vec<BonePaletteEntry>,
 ) -> bool {
     let sample = instance.params;
+    if let Some(action) = action_pose(sample, resolve_clip) {
+        sample_layered_instance(
+            &instance,
+            &action,
+            action_mask,
+            skeleton,
+            pose_stack,
+            store,
+            resolve_clip,
+            out,
+        );
+        return true;
+    }
+
     let pose_inputs = instance.pose_inputs;
     let seed = instance.seed;
     if sample.is_rest_pose() {
@@ -466,4 +484,29 @@ pub(super) fn sample_instance<'a>(
         }
     }
     true
+}
+
+/// The palette the mesh pass uploads for one instance of `model`, with no snapshot
+/// captured. The app's tests check what they mount on a body against it.
+#[cfg(feature = "test-seams")]
+pub fn sample_palette_for_test(
+    model: &postretro_model::gltf_loader::LoadedModel,
+    params: &MeshSampleParams,
+    pose_inputs: Option<&postretro_entities::PoseInputs>,
+) -> Vec<BonePaletteEntry> {
+    let mut palette = Vec::new();
+    sample_instance(
+        InstancePoseSample {
+            params,
+            pose_inputs,
+            seed: 0,
+        },
+        &model.skeleton,
+        &model.pose_stack,
+        &ActionLayerMask::from_upper_body(model.pose_masks.upper_body),
+        &SnapshotStore::default(),
+        &|index| model.clips.get(index),
+        &mut palette,
+    );
+    palette
 }

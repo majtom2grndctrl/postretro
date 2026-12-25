@@ -360,6 +360,8 @@ pub use lightmap_streaming::{
     LightmapMissBuckets, LightmapStreamingLiveDiagnostics, StreamingReachLever,
 };
 pub use memory_snapshot::{MemoryReads, OFFSCREEN_SWAPCHAIN_ABSENT};
+#[cfg(feature = "test-seams")]
+pub use mesh_pass::sample_palette_for_test;
 pub use model_cache::{
     CachedModel, ModelCacheCommit, ModelCacheHandle, ModelCacheOffer, ModelContentKey,
     ModelEntryIdentity,

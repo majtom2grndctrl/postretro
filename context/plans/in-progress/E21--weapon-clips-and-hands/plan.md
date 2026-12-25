@@ -142,7 +142,7 @@ Task 1 is the slice the brief's Path names. The integrating executor owns shared
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | First slice: in single player, the action layer plays the library's `reloading` clip on the dev player's body from local weapon state, under the waist split, aim bend and foot IK, with the rifle in the hand, without touching the base layer's clock or the hit-zone pose | worker | — | |
+| 1 | First slice: in single player, the action layer plays the library's `reloading` clip on the dev player's body from local weapon state, under the waist split, aim bend and foot IK, with the rifle in the hand, without touching the base layer's clock or the hit-zone pose | worker | — | done — the masked layer composes under split, aim bend and foot IK on the real dev body; `anim/layer_tests.rs`, `weapon_actions/{tests,dev_body_tests}.rs`, `hit_zones_action_layer_tests.rs`. Hips stay with the legs, so a reload over crouch-walk lifts the torso 10–30° and walking sways the shoulders about 21° instead of 7°: a look for the owner to judge on screen |
 | 2 | Authored surface: `weapon.clips` and `components.arms` in both parsers, shape errors, SDK types and type tests, preload and hot-reload deferral of the arms model | worker | 1 | |
 | 3 | Clip spans, fitted clip time and the event windows, as pure functions with their property tests | worker | 1 | |
 | 4 | NPC `wield` rate on the host: the latched speed, the clip clock, flinch and throw | worker | 1 | |

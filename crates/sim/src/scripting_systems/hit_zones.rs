@@ -15,9 +15,10 @@ use postretro_entities::components::mesh::{BodyFrame, MeshAnimation, MeshCompone
 use postretro_entities::registry::{ComponentKind, EntityId, EntityRegistry, Transform};
 use postretro_model::ModelHandle;
 use postretro_model::anim::{
-    BlendSource, LocalTrs, Loop, capture_blend, sample_blended_world, sample_clip_looped_world,
+    ActionLayerMask, BlendSource, LocalTrs, Loop, capture_blend, sample_blended_world,
+    sample_clip_looped_world,
 };
-use postretro_model::gltf_loader::{self, JointZone, SocketBinding};
+use postretro_model::gltf_loader::{self, JointZone, PoseMaskSet, SocketBinding};
 use postretro_model::pose_modifier::{LegChain, PoseModifierStack};
 /// An enemy's clip clock starts a looping state at the phase this seeds, so its
 /// game-time moments line up with the clip the renderer and hit zones draw.
@@ -83,6 +84,10 @@ pub struct ModelHitZones {
     /// renderer palette and attachment collector's socket-pose sampler consume
     /// the same stack; hit-zone authority intentionally samples unmodified poses.
     pub pose_stack: Arc<PoseModifierStack>,
+    /// The joints a body action covers, for the attachment collector's
+    /// socket-pose sampler. Hit-zone authority never reads it: it samples the
+    /// base pose alone.
+    pub action_mask: ActionLayerMask,
 }
 
 impl ModelHitZones {
@@ -112,7 +117,15 @@ impl ModelHitZones {
             derived_bound,
             legs,
             pose_stack,
+            action_mask: ActionLayerMask::default(),
         }
+    }
+
+    /// [`for_test`](Self::for_test) on a model that tags its upper body.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_action_mask(mut self, action_mask: ActionLayerMask) -> Self {
+        self.action_mask = action_mask;
+        self
     }
 
     /// The clip a mesh animation state plays, for its load-derived stride and
@@ -143,11 +156,20 @@ impl ModelHitZones {
             clips,
             joint_zones,
             sockets,
+            pose_masks,
             pose_stack,
             legs,
             ..
         } = model;
-        Self::from_parts(skeleton, clips, joint_zones, sockets, legs, pose_stack)
+        Self::from_parts(
+            skeleton,
+            clips,
+            joint_zones,
+            sockets,
+            legs,
+            pose_stack,
+            &pose_masks,
+        )
     }
 
     /// [`from_loaded`](Self::from_loaded) on a parse another consumer still
@@ -160,6 +182,7 @@ impl ModelHitZones {
             model.sockets.clone(),
             model.legs.clone(),
             model.pose_stack.clone(),
+            &model.pose_masks,
         )
     }
 
@@ -170,6 +193,7 @@ impl ModelHitZones {
         sockets: HashMap<String, SocketBinding>,
         legs: Vec<LegChain>,
         pose_stack: PoseModifierStack,
+        pose_masks: &PoseMaskSet,
     ) -> Self {
         // Only zone-bearing models get a derived bound; an AABB-only model needs
         // none here (it falls back to the authored hitbox in the consumer). A
@@ -188,6 +212,7 @@ impl ModelHitZones {
             derived_bound,
             legs,
             pose_stack: Arc::new(pose_stack),
+            action_mask: ActionLayerMask::from_upper_body(pose_masks.upper_body),
         }
     }
 }
@@ -1809,6 +1834,10 @@ mod load_equivalence_tests;
 mod body_frame_tests;
 
 #[cfg(test)]
+#[path = "hit_zones_action_layer_tests.rs"]
+mod action_layer_tests;
+
+#[cfg(test)]
 mod tests {
     // `Mat4`, `Quat`, `Vec3`, and sample-param imports come through `super::*`
     // (the module's own imports).
@@ -2211,6 +2240,7 @@ mod tests {
                 derived_bound: Some(Aabb::default()),
                 legs: Vec::new(),
                 pose_stack: Arc::new(PoseModifierStack::default()),
+                action_mask: Default::default(),
             },
         );
 
@@ -2404,6 +2434,7 @@ mod tests {
             derived_bound,
             legs: Vec::new(),
             pose_stack: Arc::new(PoseModifierStack::default()),
+            action_mask: Default::default(),
         }
     }
 
@@ -2444,6 +2475,7 @@ mod tests {
             derived_bound,
             legs: Vec::new(),
             pose_stack: Arc::new(PoseModifierStack::default()),
+            action_mask: Default::default(),
         }
     }
 
@@ -2473,6 +2505,7 @@ mod tests {
             derived_bound,
             legs: Vec::new(),
             pose_stack: Arc::new(PoseModifierStack::default()),
+            action_mask: Default::default(),
         }
     }
 
@@ -3364,6 +3397,7 @@ mod tests {
             derived_bound,
             legs: Vec::new(),
             pose_stack: Arc::new(PoseModifierStack::default()),
+            action_mask: Default::default(),
         }
     }
 
@@ -3979,6 +4013,7 @@ mod tests {
             derived_bound: None,
             legs: Vec::new(),
             pose_stack: Arc::new(PoseModifierStack::default()),
+            action_mask: Default::default(),
         };
         let store = store_with("plain", no_zone);
 

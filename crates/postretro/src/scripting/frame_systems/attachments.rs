@@ -8,10 +8,10 @@ use postretro_entities::PoseInputs;
 use postretro_entities::components::mesh::{AttachmentBinding, MeshAttachment};
 use postretro_model::ModelHandle;
 use postretro_model::anim::{
-    BlendSource, Loop, sample_blended_world_modified, sample_clip_looped_world_modified,
-    sample_rest_pose_world_modified,
+    ActionPose, BasePose, BlendSource, Loop, sample_blended_world_modified,
+    sample_clip_looped_world_modified, sample_layered_world, sample_rest_pose_world_modified,
 };
-use postretro_model::sample_params::{ClipSample, FadeSource, MeshSampleParams};
+use postretro_model::sample_params::{ClipSample, FadeSource, MeshFade, MeshSampleParams};
 use postretro_model::skeleton::AnimationClip;
 use postretro_render_cpu::mesh_instances::{
     MeshInstanceInput, MeshPaletteCacheKey, MeshPresentation, MirrorReach,
@@ -151,6 +151,19 @@ fn sample_modified_world_pose(
         return false;
     };
 
+    if let Some(action) = action_pose(model, params) {
+        sample_layered_world(
+            &base_pose(model, params),
+            &action,
+            &model.action_mask,
+            &model.skeleton,
+            &model.pose_stack,
+            pose_inputs,
+            out,
+        );
+        return true;
+    }
+
     if params.is_rest_pose() {
         sample_rest_pose(model, pose_inputs, out);
         return true;
@@ -185,6 +198,33 @@ fn sample_modified_world_pose(
         None => sample_primary_world_pose(model, params.primary, pose_inputs, out),
     }
     true
+}
+
+fn action_pose(model: &ModelHitZones, params: MeshSampleParams) -> Option<ActionPose<'_>> {
+    let action = params.action?;
+    Some(ActionPose {
+        source: clip_blend_source(model, action.clip)?,
+        weight: action.weight,
+    })
+}
+
+/// The pose an action layers over, by the unlayered path's rules: an unresolved
+/// primary stands at rest, and a snapshot fade reads its primary.
+fn base_pose(model: &ModelHitZones, params: MeshSampleParams) -> BasePose<'_> {
+    let Some(to) = clip_blend_source(model, params.primary) else {
+        return BasePose::Single(BlendSource::Rest);
+    };
+    let Some(MeshFade {
+        from: FadeSource::Clip(leg),
+        weight,
+    }) = params.fade
+    else {
+        return BasePose::Single(to);
+    };
+    match clip_blend_source(model, leg) {
+        Some(from) => BasePose::Fade { from, to, weight },
+        None => BasePose::Single(to),
+    }
 }
 
 fn sample_primary_world_pose(

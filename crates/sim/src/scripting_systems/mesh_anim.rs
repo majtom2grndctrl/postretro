@@ -222,7 +222,11 @@ pub fn animate_entity(anim: &MeshAnimation, anim_time: f64, phase: f32) -> Optio
     let capture = build_capture(anim, phase, &fade);
 
     Some(AnimResult {
-        sample: MeshSampleParams { primary, fade },
+        sample: MeshSampleParams {
+            primary,
+            fade,
+            action: None,
+        },
         capture,
     })
 }

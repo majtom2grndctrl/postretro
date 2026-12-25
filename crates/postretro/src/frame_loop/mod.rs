@@ -1899,6 +1899,26 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             },
         );
     }
+    // After every presented pose and ahead of whatever samples a drawn body.
+    {
+        let mut registry = script_ctx.registry.borrow_mut();
+        let pawn = followed_player_pawn(&registry);
+        crate::weapon_actions::present_weapon_actions(
+            &mut registry,
+            &app.session
+                .as_ref()
+                .expect("running session installed")
+                .hit_zone_store,
+            pawn,
+            app.is_connected_client(),
+            FrameClock {
+                tick_dt,
+                ticks,
+                alpha: frame_result.alpha,
+                frame_dt,
+            },
+        );
+    }
     let render_camera = eye.camera;
     let view_proj = render_camera.view_projection;
     // The render eye and matrix are assembled together.

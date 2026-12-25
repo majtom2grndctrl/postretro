@@ -437,6 +437,7 @@ pub(in crate::render) fn build_model_entry(
         mesh,
         skeleton,
         clips,
+        pose_masks,
         pose_stack,
         ..
     } = model;
@@ -466,6 +467,9 @@ pub(in crate::render) fn build_model_entry(
             skeleton: skeleton.clone(),
             clips: clips.clone(),
             pose_stack: pose_stack.clone(),
+            action_mask: postretro_model::anim::ActionLayerMask::from_upper_body(
+                pose_masks.upper_body,
+            ),
         },
         glow_source,
     );

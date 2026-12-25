@@ -152,6 +152,7 @@ export const playerEntity = defineEntity({
         jump_up: { clip: "jump_up", loop: false, crossfadeMs: 60 },
         jump_loop: { clip: "jump_loop", loop: true, crossfadeMs: 60 },
         jump_down: { clip: "jump_down", loop: false, crossfadeMs: 60 },
+        rifle_reload: { clip: "reloading" },
       },
       defaultState: "idle",
       locomotion: { speedScale: true },

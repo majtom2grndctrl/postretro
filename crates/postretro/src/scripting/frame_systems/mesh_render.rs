@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use super::action_layer;
 use super::attachments::{self, SocketPoseResolver};
 use super::hit_zones::HitZoneStore;
 use super::mesh_anim::{self, MeshClipTables};
@@ -577,11 +578,15 @@ fn influence_from_light(
 /// resample). A change between frames means the entity (re)entered a state — the
 /// signal that forces a resample. The current state name does not need hashing
 /// in: a switch always moves the entered stamp (the resolve pass restamps on
-/// entry), so the stamp bits alone capture a (re)entry.
+/// entry), so the stamp bits alone capture a (re)entry. A playing action mixes in
+/// its own sample, so the body resamples as it advances and when it ends.
 pub(super) fn state_fingerprint(
     animation: Option<&postretro_entities::components::mesh::MeshAnimation>,
 ) -> Option<u64> {
-    animation.map(|anim| anim.entered_at.map(|t| t.to_bits()).unwrap_or(0))
+    animation.map(|anim| {
+        let entered = anim.entered_at.map(|t| t.to_bits()).unwrap_or(0);
+        action_layer::fingerprint(entered, anim.action)
+    })
 }
 
 /// Resolve one entity's sample params + optional capture instruction.
@@ -593,7 +598,8 @@ pub(super) fn state_fingerprint(
 /// computes clip-local times, the crossfade weight, the snapshot fade, and the
 /// `"smooth"`-interrupt capture instruction. If the current state is unresolved
 /// (no usable clip) the entity falls back to the legacy clip-zero sample so it
-/// still renders rather than vanishing.
+/// still renders rather than vanishing. Either way the entity's action layer rides
+/// along, over whichever base sample was chosen.
 pub(super) fn resolve_sample(
     animation: Option<&postretro_entities::components::mesh::MeshAnimation>,
     handle: &ModelHandle,
@@ -604,14 +610,14 @@ pub(super) fn resolve_sample(
     MeshSampleParams,
     Option<postretro_model::sample_params::CaptureInstruction>,
 ) {
-    if animation.is_none() {
+    let Some(anim) = animation else {
         return (MeshSampleParams::rest(), None);
-    }
+    };
 
     let table = tables.get(handle);
 
     // Animated entity with a resolved clip table → state-driven sampling.
-    if let (Some(anim), Some(table)) = (animation, table) {
+    if let Some(table) = table {
         // Per-instance phase from the CURRENT state's clip duration so a looping
         // wave de-syncs; one-shot states ignore it inside `animate_entity`.
         let phase = current_state_phase(anim, table, seed);
@@ -620,7 +626,11 @@ pub(super) fn resolve_sample(
             if let Some(c) = capture.as_mut() {
                 c.seed = seed; // key the snapshot store on the entity id
             }
-            return (result.sample, capture);
+            let sample = MeshSampleParams {
+                action: action_layer::sample(anim.action),
+                ..result.sample
+            };
+            return (sample, capture);
         }
     }
 
@@ -628,7 +638,11 @@ pub(super) fn resolve_sample(
     // is index 0; phase folds in against its duration (0 if uncached).
     let duration = table.and_then(|t| t.duration(0)).unwrap_or(0.0);
     let phase = postretro_model::sample_params::instance_phase(seed, duration);
-    (MeshSampleParams::stateless(anim_time as f32 + phase), None)
+    let sample = MeshSampleParams {
+        action: action_layer::sample(anim.action),
+        ..MeshSampleParams::stateless(anim_time as f32 + phase)
+    };
+    (sample, None)
 }
 
 /// The per-instance phase offset for an entity's current animation state,

@@ -7,11 +7,13 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+mod action_layer;
 mod playback;
 mod resolve;
 mod state;
 mod transitions;
 
+pub use action_layer::{ActionClip, ActionLayer};
 pub use playback::{PlaybackRateTarget, RATE_CHANGE_EPSILON, RATE_MAX, RATE_MIN};
 pub use resolve::resolve_pending_animation_stamps;
 pub use state::{
@@ -151,6 +153,9 @@ pub struct MeshAnimation {
     /// states. Derived in [`Self::new`]; like the glows, never persisted.
     #[serde(skip, default)]
     pub declares_glow: bool,
+    /// The action drawn over the base state this frame.
+    #[serde(skip, default)]
+    pub action: ActionLayer,
 }
 
 /// The looping states of one mesh that start at clip time 0 on entry. Derived
@@ -267,6 +272,7 @@ impl MeshAnimation {
             locomotion_jump: LocomotionJumpPhase::Grounded,
             switches: SwitchCount::default(),
             zero_phase_states: ZeroPhaseStates::default(),
+            action: ActionLayer::default(),
         }
     }
 

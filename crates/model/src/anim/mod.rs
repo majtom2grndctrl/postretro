@@ -3,6 +3,7 @@
 
 mod blend;
 mod compose;
+mod layer;
 mod track;
 mod types;
 
@@ -21,6 +22,7 @@ use track::{sample_local_pose, sample_local_trs};
 use types::resolve_time;
 
 pub use blend::capture_blend;
+pub use layer::{ActionLayerMask, ActionPose, BasePose, sample_layered, sample_layered_world};
 pub use types::{BlendSource, LocalTrs, Loop};
 
 #[cfg(test)]

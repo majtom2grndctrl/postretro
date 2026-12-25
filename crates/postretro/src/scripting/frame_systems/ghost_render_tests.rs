@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use glam::{Mat4, Quat, Vec3};
 use postretro_entities::components::mesh::{
-    AnimationState, AttachmentBinding, BodyFrame, InterruptPolicy, MeshAnimation, MeshAttachment,
-    MeshComponent, resolve_pending_animation_stamps,
+    ActionClip, AnimationState, AttachmentBinding, BodyFrame, InterruptPolicy, MeshAnimation,
+    MeshAttachment, MeshComponent, resolve_pending_animation_stamps,
 };
 use postretro_entities::{EntityRegistry, PoseInputs, SlotTable, SlotValue, Transform};
 use postretro_foundation::{
@@ -16,6 +16,7 @@ use postretro_foundation::{
 };
 use postretro_level_format::ghost_links::GhostMembers;
 use postretro_level_loader::{CellData, CellLocatorChild, CellLocatorNodeData, LevelWorld};
+use postretro_model::anim::ActionLayerMask;
 use postretro_model::pose_modifier::{JointMask, ModifierEntry, PoseModifier, PoseModifierStack};
 use postretro_model::skeleton::{
     AnimationClip, Interp, Joint, JointTracks, RestLocal, Skeleton, Track,
@@ -401,8 +402,8 @@ fn pawn_ghost_group_carries_its_weapon_attachment_at_the_mapped_transform() {
 const AIMING_HOLDER: &str = "models/aiming_pawn.gltf";
 
 /// [`AIMING_HOLDER`]'s pose data: two joints, the child (the weapon socket) 2 m
-/// up its root and bent by the aim pitch, and an idle clip carrying the root
-/// 3 m along +x.
+/// up its root and bent by the aim pitch, an idle clip carrying the root 3 m
+/// along +x, and an action clip holding the child 1 m up it.
 fn aim_pitch_socket_store() -> HitZoneStore {
     let skeleton = Skeleton {
         joints: vec![
@@ -435,6 +436,18 @@ fn aim_pitch_socket_store() -> HitZoneStore {
         travel_speed: None,
         events: Vec::new(),
     };
+    let action = AnimationClip {
+        name: "action".to_string(),
+        joints: vec![
+            JointTracks::default(),
+            JointTracks {
+                translation: Track::new(vec![0.0], vec![Vec3::Y], Interp::Linear)
+                    .expect("one finite key builds"),
+                ..JointTracks::default()
+            },
+        ],
+        ..AnimationClip::default()
+    };
     let mut socket = JointMask::new();
     assert!(socket.insert(1));
     let mut store = HitZoneStore::new();
@@ -442,7 +455,7 @@ fn aim_pitch_socket_store() -> HitZoneStore {
         ModelHandle::from(AIMING_HOLDER),
         ModelHitZones::for_test(
             Arc::new(skeleton),
-            Arc::new(vec![clip]),
+            Arc::new(vec![clip, action]),
             vec![None, None],
             HashMap::new(),
             None,
@@ -453,7 +466,8 @@ fn aim_pitch_socket_store() -> HitZoneStore {
                     bend_weights: vec![1.0],
                 },
             }])),
-        ),
+        )
+        .with_action_mask(ActionLayerMask::from_upper_body(socket)),
     );
     store
 }
@@ -503,14 +517,12 @@ fn aiming_pawn(registry: &mut EntityRegistry, aim_pitch: f32) -> EntityId {
     id
 }
 
-// A ghost pawn presents its real draw carried through the mapping: the body
-// turned to front model +Z along its view, the aim pitch its pose modifiers
-// bend by, and the third-person weapon on the socket that pitch bends. The
-// mapping turns yaw only, so the pitch passes through: the weapon sits on the
-// ghost holder as the source's aim pitch places it. The ghost composes the
-// mapping onto the real turned draw and never turns the body a second time.
-#[test]
-fn a_ghost_pawn_presents_its_mapped_real_draw_aim_pitch_and_weapon_included() {
+/// One frame of `pawn` over [`aim_pitch_socket_store`]: its real draw, then its
+/// ghost's.
+fn draw_real_and_ghost(
+    registry: &EntityRegistry,
+    pawn: EntityId,
+) -> (Vec<MeshInstanceInput>, Vec<MeshInstanceInput>) {
     let store = aim_pitch_socket_store();
     let mut tables = MeshClipTables::new();
     tables.insert_with_bounds(
@@ -521,43 +533,56 @@ fn a_ghost_pawn_presents_its_mapped_real_draw_aim_pitch_and_weapon_included() {
         }],
         Aabb::default(),
     );
+    let mut fixture = Fixture::new();
+    let mut real = MeshRenderCollector::new();
+    real.collect_with_hit_zones(
+        registry,
+        &fixture.world,
+        &VisibleCells::DrawAll,
+        1.0,
+        0.0,
+        &tables,
+        Vec3::ZERO,
+        &store,
+    );
+    let socket_poses = SocketPoseResolver::new(&store);
+    fixture.collector.collect(
+        registry,
+        &[member(pawn, 1.0, false)],
+        &GhostDrawFrame {
+            world: &fixture.world,
+            visible: &VisibleCells::DrawAll,
+            anim_time: 0.0,
+            camera_pos: Vec3::ZERO,
+            tables: &tables,
+            socket_poses: &socket_poses,
+            force_resample_model: &|_| false,
+            limiter: None,
+            transparency: Default::default(),
+        },
+    );
+    (
+        real.instances().to_vec(),
+        fixture.collector.instances().to_vec(),
+    )
+}
+
+// A ghost pawn presents its real draw carried through the mapping: the body
+// turned to front model +Z along its view, the aim pitch its pose modifiers
+// bend by, and the third-person weapon on the socket that pitch bends. The
+// mapping turns yaw only, so the pitch passes through: the weapon sits on the
+// ghost holder as the source's aim pitch places it. The ghost composes the
+// mapping onto the real turned draw and never turns the body a second time.
+#[test]
+fn a_ghost_pawn_presents_its_mapped_real_draw_aim_pitch_and_weapon_included() {
     let mapped = mapping().matrix();
     for aim_pitch in [0.0, 0.5] {
         let mut registry = EntityRegistry::new();
         let pawn = aiming_pawn(&mut registry, aim_pitch);
-        let mut fixture = Fixture::new();
-        let mut real = MeshRenderCollector::new();
-        real.collect_with_hit_zones(
-            &registry,
-            &fixture.world,
-            &VisibleCells::DrawAll,
-            1.0,
-            0.0,
-            &tables,
-            Vec3::ZERO,
-            &store,
-        );
-        let socket_poses = SocketPoseResolver::new(&store);
-        fixture.collector.collect(
-            &registry,
-            &[member(pawn, 1.0, false)],
-            &GhostDrawFrame {
-                world: &fixture.world,
-                visible: &VisibleCells::DrawAll,
-                anim_time: 0.0,
-                camera_pos: Vec3::ZERO,
-                tables: &tables,
-                socket_poses: &socket_poses,
-                force_resample_model: &|_| false,
-                limiter: None,
-                transparency: Default::default(),
-            },
-        );
-
-        let (real, ghost) = (real.instances(), fixture.collector.instances());
+        let (real, ghost) = draw_real_and_ghost(&registry, pawn);
         assert_eq!(ghost.len(), 2, "pitch {aim_pitch}: holder then its weapon");
         assert_eq!(real.len(), ghost.len());
-        for (real, ghost) in real.iter().zip(ghost) {
+        for (real, ghost) in real.iter().zip(&ghost) {
             assert_eq!(ghost.model, real.model);
             assert!(
                 ghost.transform.abs_diff_eq(mapped * real.transform, 1e-4),
@@ -588,6 +613,32 @@ fn a_ghost_pawn_presents_its_mapped_real_draw_aim_pitch_and_weapon_included() {
             "pitch {aim_pitch}: the weapon rides the pitch-bent socket: {socket:?}"
         );
     }
+}
+
+#[test]
+fn a_ghost_pawn_plays_the_action_its_real_draw_plays() {
+    let aim_pitch = 0.5;
+    let mut registry = EntityRegistry::new();
+    let pawn = aiming_pawn(&mut registry, aim_pitch);
+    let mut mesh = registry
+        .get_component::<MeshComponent>(pawn)
+        .unwrap()
+        .clone();
+    mesh.animation.as_mut().unwrap().action.clip = Some(ActionClip {
+        clip_index: 1,
+        time: 0.0,
+        weight: 1.0,
+    });
+    registry.set_component(pawn, mesh).unwrap();
+
+    let (real, ghost) = draw_real_and_ghost(&registry, pawn);
+    assert!(real[0].sample.action.is_some());
+    assert_eq!(ghost[0].sample, real[0].sample);
+    // The base clip's root, the action's socket, then the aim bend over both.
+    let socket = ghost[0].transform.inverse() * ghost[1].transform;
+    let composed =
+        Mat4::from_translation(Vec3::new(3.0, 1.0, 0.0)) * Mat4::from_rotation_x(-aim_pitch);
+    assert!(socket.abs_diff_eq(composed, 1e-4), "{socket}");
 }
 
 #[test]

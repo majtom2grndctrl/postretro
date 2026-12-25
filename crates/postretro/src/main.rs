@@ -150,6 +150,7 @@ mod trigger_diagnostics;
 use postretro_sim::{trigger_pools, trigger_system};
 mod view_feel;
 mod viewmodel;
+mod weapon_actions;
 
 #[cfg(test)]
 use postretro_sim::alloc_probe;

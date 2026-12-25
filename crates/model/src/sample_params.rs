@@ -79,6 +79,17 @@ pub struct MeshSampleParams {
     /// the blend weight (`0` → all `from`, `1` → all `primary`). `None` once the
     /// fade window closes (steady state — one clip sample per instance).
     pub fade: Option<MeshFade>,
+    /// The action played over the base pose above, on the joints the model's
+    /// [`crate::anim::ActionLayerMask`] covers. `None` for a base pose alone.
+    pub action: Option<ActionSample>,
+}
+
+/// One action layer's sample. `Copy` POD, like the base it plays over.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ActionSample {
+    pub clip: ClipSample,
+    /// The layer's weight over the base pose: `0` → all base, `1` → all action.
+    pub weight: f32,
 }
 
 /// An active crossfade leg: the outgoing source and the current blend weight.
@@ -131,6 +142,7 @@ impl MeshSampleParams {
                 loop_policy: Loop::Clamp,
             },
             fade: None,
+            action: None,
         }
     }
 
@@ -149,6 +161,7 @@ impl MeshSampleParams {
                 loop_policy: Loop::Wrap,
             },
             fade: None,
+            action: None,
         }
     }
 
@@ -163,6 +176,7 @@ impl MeshSampleParams {
                 loop_policy: Loop::Clamp,
             },
             fade: None,
+            action: None,
         }
     }
 }

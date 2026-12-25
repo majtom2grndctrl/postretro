@@ -186,6 +186,7 @@ impl MeshPass {
                             },
                             &model.skeleton,
                             &model.pose_stack,
+                            &model.action_mask,
                             snapshot_store,
                             &resolve_clip,
                             scratch,

@@ -1,0 +1,265 @@
+// The dev player's body as a level spawns it, from the dev mod's own descriptors
+// and model files, holding the reference rifle.
+// See: context/lib/testing_guide.md
+
+use std::path::PathBuf;
+
+use glam::{Mat4, Vec3};
+use postretro_entities::components::inventory::Inventory;
+use postretro_entities::components::mesh::{
+    BodyFrame, MeshAnimation, MeshAttachment, MeshComponent, resolve_pending_animation_stamps,
+};
+use postretro_entities::components::weapon::WeaponComponent;
+use postretro_entities::components::wieldable_state::WieldableState;
+use postretro_entities::{EntityId, EntityRegistry, PoseInputs, Transform};
+use postretro_foundation::{MovementState, PlayerMovementComponent, WeaponDescriptor};
+use postretro_model::gltf_loader::{LoadedModel, SocketBinding, load_model};
+use postretro_model::{ClipMetadata, ModelHandle};
+use postretro_render_cpu::mesh_instances::MeshInstanceInput;
+use postretro_scripting_core::primitives_registry::PrimitiveRegistry;
+use postretro_visibility::VisibleCells;
+
+use super::present_weapon_actions;
+use crate::coop_fixture_tests::initialize_dev_mod;
+use crate::scripting::builtins::net_descriptor::materialize_net_mesh_presentation;
+use crate::scripting_systems::hit_zones::{HitZoneStore, ModelLoadWarningOwner};
+use crate::scripting_systems::mesh_anim::MeshClipTables;
+use crate::scripting_systems::mesh_render::MeshRenderCollector;
+use crate::startup::lifecycle::tests::{script_ctx, test_app};
+use crate::viewmodel::motion::FrameClock;
+
+const GUN: &str = "models/cyberpunk_weapons/rifle/exo_red.gltf";
+pub(super) const TICK: f32 = 1.0 / 60.0;
+
+/// A frame showing the latest tick itself, so a timer reads as its tick left it.
+pub(super) const AT_TICK: FrameClock = FrameClock {
+    tick_dt: TICK,
+    ticks: 1,
+    alpha: 1.0,
+    frame_dt: TICK,
+};
+
+/// How the pawn moves, as its movement component says it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Move {
+    Stand,
+    Run,
+    StrafeBack,
+    CrouchWalk,
+    Fall,
+}
+
+pub(super) struct DevBody {
+    pub(super) registry: EntityRegistry,
+    pub(super) store: HitZoneStore,
+    pub(super) tables: MeshClipTables,
+    pub(super) model: LoadedModel,
+    pub(super) pawn: EntityId,
+    pub(super) rifle: EntityId,
+}
+
+impl DevBody {
+    pub(super) fn new() -> Self {
+        let content = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../content/dev");
+        let mut app = test_app();
+        let ctx = script_ctx(&app);
+        let mut primitives = PrimitiveRegistry::new();
+        crate::scripting::primitives::register_all(&mut primitives, ctx.clone());
+        initialize_dev_mod(&mut app, &primitives);
+        let entities = &ctx.data_registry.borrow().entities;
+        let named = |name: &str| {
+            entities
+                .iter()
+                .find(|entity| entity.canonical_name.as_deref() == Some(name))
+                .unwrap_or_else(|| panic!("the dev mod defines `{name}`"))
+        };
+        let player = named("player");
+        let body = player.mesh.as_ref().expect("the dev player has a mesh");
+        let model = load_model(&content.join(&body.model)).expect("the dev player model loads");
+
+        let mut store = HitZoneStore::new();
+        for path in [body.model.as_str(), GUN] {
+            store.insert_from_load(path, &content, ModelLoadWarningOwner::GameSide);
+        }
+        let mut tables = MeshClipTables::new();
+        let clips: Vec<ClipMetadata> = model
+            .clips
+            .iter()
+            .map(|clip| ClipMetadata {
+                name: clip.name.clone(),
+                duration: clip.duration,
+            })
+            .collect();
+        tables.insert_with_bounds(
+            ModelHandle::from(body.model.as_str()),
+            &clips,
+            model.mesh.bounds(),
+        );
+
+        let mut registry = EntityRegistry::new();
+        let rifle = spawn_weapon(
+            &mut registry,
+            named("reference_rifle").weapon.as_ref().unwrap(),
+        );
+        let pawn = registry.spawn(Transform::default());
+        let movement = PlayerMovementComponent::from_descriptor(player.movement.as_ref().unwrap());
+        registry.set_component(pawn, movement).unwrap();
+        let mut inventory = Inventory::default();
+        inventory.wieldables[0] = Some(rifle);
+        registry.set_component(pawn, inventory).unwrap();
+        assert!(materialize_net_mesh_presentation(
+            "player",
+            entities,
+            &mut registry,
+            pawn,
+            None
+        ));
+        let mut mesh = registry
+            .get_component::<MeshComponent>(pawn)
+            .unwrap()
+            .clone();
+        mesh.body_frame = BodyFrame::View;
+        mesh.attachments = vec![MeshAttachment::unresolved("hand_r".into(), GUN.into())];
+        registry.set_component(pawn, mesh).unwrap();
+        crate::resolve_mesh_entity_bindings(&mut registry, &tables, &store);
+        resolve_pending_animation_stamps(&mut registry, 0.0);
+        Self {
+            registry,
+            store,
+            tables,
+            model,
+            pawn,
+            rifle,
+        }
+    }
+
+    pub(super) fn joint(&self, socket: &str) -> usize {
+        match self.model.sockets.get(socket) {
+            Some(SocketBinding::SkinnedJoint(joint)) => *joint,
+            other => panic!("`{socket}` is a skinned socket, not {other:?}"),
+        }
+    }
+
+    pub(super) fn animation(&self) -> &MeshAnimation {
+        let mesh = self.registry.get_component::<MeshComponent>(self.pawn);
+        mesh.unwrap().animation.as_ref().unwrap()
+    }
+
+    /// Put the rifle `elapsed_ms` into a timed `state` latched at `total_ms`.
+    pub(super) fn weapon_state(&mut self, state: WieldableState, total_ms: u32, elapsed_ms: u32) {
+        let mut weapon = self
+            .registry
+            .get_component::<WeaponComponent>(self.rifle)
+            .unwrap()
+            .clone();
+        weapon.state = state;
+        weapon.state_total_ms = total_ms;
+        weapon.state_remaining_ms = total_ms - elapsed_ms;
+        weapon.state_elapsed_sub_ms = 0.0;
+        self.registry.set_component(self.rifle, weapon).unwrap();
+    }
+
+    pub(super) fn present(&mut self, connected_client: bool, clock: FrameClock) {
+        present_weapon_actions(
+            &mut self.registry,
+            &self.store,
+            Some(self.pawn),
+            connected_client,
+            clock,
+        );
+    }
+
+    pub(super) fn pose(&mut self, inputs: Option<PoseInputs>) {
+        let mut mesh = self
+            .registry
+            .get_component::<MeshComponent>(self.pawn)
+            .unwrap()
+            .clone();
+        mesh.pose_inputs = inputs;
+        self.registry.set_component(self.pawn, mesh).unwrap();
+    }
+
+    /// One tick of the body's locomotion selection, as the sim runs it.
+    pub(super) fn walk(&mut self, how: Move, now: f64) {
+        let mut movement = self
+            .registry
+            .get_component::<PlayerMovementComponent>(self.pawn)
+            .unwrap()
+            .clone();
+        let forward = Vec3::NEG_Z;
+        let grounded = how != Move::Fall;
+        movement.set_grounded(grounded);
+        movement.air_ticks = if grounded { 0 } else { 60 };
+        movement.movement_state = match how {
+            Move::CrouchWalk => MovementState::Crouching { eye_current: 0.2 },
+            _ => MovementState::Normal,
+        };
+        movement.velocity = match how {
+            Move::Stand => Vec3::ZERO,
+            Move::Run => forward * 11.0,
+            Move::StrafeBack => (Vec3::X - forward * 2.0).normalize() * 11.0,
+            Move::CrouchWalk => forward * 3.0,
+            Move::Fall => forward * 7.0 + Vec3::NEG_Y * 4.0,
+        };
+        self.registry.set_component(self.pawn, movement).unwrap();
+        crate::sim::update_player_animation_locomotion(&mut self.registry, &self.store, now);
+        resolve_pending_animation_stamps(&mut self.registry, now);
+    }
+
+    /// The body, then the gun in its hand, as the world collector draws them.
+    pub(super) fn draw(&self, now: f64) -> Vec<MeshInstanceInput> {
+        let mut collector = MeshRenderCollector::new();
+        collector.collect_with_hit_zones(
+            &self.registry,
+            &crate::runtime_movers::tests::single_cell_world(Default::default()),
+            &VisibleCells::DrawAll,
+            1.0,
+            now,
+            &self.tables,
+            Vec3::ZERO,
+            &self.store,
+        );
+        collector.instances().to_vec()
+    }
+
+    /// Each joint where the renderer's palette for `body` puts it, in model space.
+    pub(super) fn drawn_joints(&self, body: &MeshInstanceInput) -> Vec<Mat4> {
+        postretro_renderer::sample_palette_for_test(
+            &self.model,
+            &body.sample,
+            body.pose_inputs.as_ref(),
+        )
+        .iter()
+        .zip(&self.model.skeleton.joints)
+        .map(|(entry, joint)| {
+            Mat4::from_cols_array_2d(&entry.matrix)
+                * Mat4::from_cols_array_2d(&joint.inverse_bind).inverse()
+        })
+        .collect()
+    }
+}
+
+fn spawn_weapon(registry: &mut EntityRegistry, weapon: &WeaponDescriptor) -> EntityId {
+    let id = registry.spawn(Transform::default());
+    registry
+        .set_component(id, WeaponComponent::from_descriptor(weapon))
+        .unwrap();
+    id
+}
+
+/// Aiming up and across the heading, with the ground risen under one foot.
+pub(super) fn aiming_on_a_step() -> PoseInputs {
+    let mut inputs = PoseInputs {
+        aim_pitch: 0.5,
+        aim_yaw: 0.4,
+        heading_yaw: -0.2,
+        foot_count: 2,
+        ..PoseInputs::default()
+    };
+    for (foot, contact_height) in inputs.feet.iter_mut().zip([0.15, 0.0]) {
+        foot.contact_height = contact_height;
+        foot.normal = Vec3::Y;
+        foot.hit = true;
+    }
+    inputs
+}

@@ -42,6 +42,8 @@ pub(in crate::render) struct UploadedModel {
     /// CPU-only presentation modifiers resolved beside the skeleton at palette
     /// sampling time. Never copied into the per-instance payload.
     pub(super) pose_stack: postretro_model::pose_modifier::PoseModifierStack,
+    /// The joints a body action covers at palette sampling.
+    pub(super) action_mask: postretro_model::anim::ActionLayerMask,
 }
 
 /// CPU animation assets moved into the mesh cache together at model install.
@@ -51,6 +53,7 @@ pub(in crate::render) struct ModelAnimationData {
     pub(in crate::render) skeleton: Skeleton,
     pub(in crate::render) clips: Vec<AnimationClip>,
     pub(in crate::render) pose_stack: postretro_model::pose_modifier::PoseModifierStack,
+    pub(in crate::render) action_mask: postretro_model::anim::ActionLayerMask,
 }
 
 /// One uploaded skinned model with its CPU-side companions: the conservative
@@ -299,6 +302,7 @@ impl MeshPass {
             skeleton,
             clips,
             pose_stack,
+            action_mask,
         } = animation;
         let vertex_buffer = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Skinned Mesh Vertex Buffer"),
@@ -319,6 +323,7 @@ impl MeshPass {
                 material_uniforms: Vec::new(),
                 skeleton,
                 pose_stack,
+                action_mask,
             },
             bounds: mesh.bounds(),
             clips,

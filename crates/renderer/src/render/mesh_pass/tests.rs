@@ -1001,7 +1001,7 @@ fn loaded_multi_clip_model_is_queryable_by_name_and_metadata_through_cache() {
 // renderer consumes it without exposing renderer internals across crates.
 
 use glam::{EulerRot, Mat4, Quat};
-use postretro_model::anim::Loop as AnimLoop;
+use postretro_model::anim::{ActionLayerMask, Loop as AnimLoop};
 use postretro_model::sample_params::{
     CaptureInstruction, ClipSample, FadeSource, MeshFade, MeshSampleParams,
 };
@@ -1066,6 +1066,7 @@ fn sample_unmodified_instance<'a>(
         },
         skeleton,
         &postretro_model::pose_modifier::PoseModifierStack::default(),
+        &ActionLayerMask::default(),
         store,
         resolve_clip,
         out,
@@ -1080,6 +1081,7 @@ fn sample_instance_single_clip_no_fade_samples_primary() {
     let params = MeshSampleParams {
         primary: clip_leg(0, 0.0),
         fade: None,
+        action: None,
     };
     let mut out = Vec::new();
     let sampled =
@@ -1155,6 +1157,7 @@ fn sample_instance_applies_pose_stack_for_single_clip_and_all_fade_sources() {
         MeshSampleParams {
             primary: clip_leg(1, 0.0),
             fade: None,
+            action: None,
         },
         MeshSampleParams {
             primary: clip_leg(1, 0.0),
@@ -1162,6 +1165,7 @@ fn sample_instance_applies_pose_stack_for_single_clip_and_all_fade_sources() {
                 from: FadeSource::Clip(clip_leg(0, 0.0)),
                 weight: 0.5,
             }),
+            action: None,
         },
         MeshSampleParams {
             primary: clip_leg(1, 0.0),
@@ -1172,6 +1176,7 @@ fn sample_instance_applies_pose_stack_for_single_clip_and_all_fade_sources() {
                 },
                 weight: 0.5,
             }),
+            action: None,
         },
     ];
 
@@ -1185,6 +1190,7 @@ fn sample_instance_applies_pose_stack_for_single_clip_and_all_fade_sources() {
             },
             &skel,
             &stack,
+            &ActionLayerMask::default(),
             &store,
             &|i| clips.get(i),
             &mut out,
@@ -1211,6 +1217,7 @@ fn sample_instance_unresolved_primary_writes_identity_bind_pose_run() {
     let params = MeshSampleParams {
         primary: clip_leg(0, 0.0),
         fade: None,
+        action: None,
     };
     // Pre-fill `out` with a stranger's stale pose to prove it is overwritten.
     let mut out = palette_run(99.0, 1);
@@ -1240,6 +1247,7 @@ fn sample_instance_unresolved_primary_modifies_rest_pose_when_active() {
     let params = MeshSampleParams {
         primary: clip_leg(0, 0.0),
         fade: None,
+        action: None,
     };
     let mut mask = JointMask::new();
     assert!(mask.insert(0));
@@ -1273,6 +1281,7 @@ fn sample_instance_unresolved_primary_modifies_rest_pose_when_active() {
         },
         &skel,
         &stack,
+        &ActionLayerMask::default(),
         &store,
         &|i| clips.get(i),
         &mut out,
@@ -1342,6 +1351,7 @@ fn unresolved_primary_fade_blends_outgoing_clip_toward_modified_rest() {
         let params = MeshSampleParams {
             primary: clip_leg(9, 0.0),
             fade: Some(MeshFade { from, weight: 0.5 }),
+            action: None,
         };
         let mut out = Vec::new();
         sample_instance(
@@ -1352,6 +1362,7 @@ fn unresolved_primary_fade_blends_outgoing_clip_toward_modified_rest() {
             },
             &skel,
             &stack,
+            &ActionLayerMask::default(),
             &store,
             &|i| clips.get(i),
             &mut out,
@@ -1384,6 +1395,7 @@ fn sample_instance_clip_fade_blends_endpoints_and_midpoint() {
             from: FadeSource::Clip(clip_leg(0, 0.0)),
             weight,
         }),
+        action: None,
     };
     // Weight 0 → all `from` (x=0); weight 1 → all primary (x=10); 0.5 → 5.
     sample_unmodified_instance(&make(0.0), &skel, &store, 1, &|i| clips.get(i), &mut out);
@@ -1435,6 +1447,7 @@ fn capture_then_snapshot_fade_reproduces_in_flight_blend() {
             },
             weight: 0.0,
         }),
+        action: None,
     };
     let mut out = Vec::new();
     sample_unmodified_instance(&params, &skel, &store, 7, &|i| clips.get(i), &mut out);
@@ -1484,6 +1497,7 @@ fn smooth_interrupt_cpu_contract_reproduces_snapshot_then_eases_to_primary() {
             },
             weight,
         }),
+        action: None,
     };
     let mut out = Vec::new();
     sample_unmodified_instance(&sample(0.0), &skel, &store, 7, &|i| clips.get(i), &mut out);
@@ -1548,6 +1562,7 @@ fn missing_snapshot_degrades_to_fallback_clip() {
             },
             weight: 0.5,
         }),
+        action: None,
     };
     let mut out = Vec::new();
     sample_unmodified_instance(&params, &skel, &store, 5, &|i| clips.get(i), &mut out);

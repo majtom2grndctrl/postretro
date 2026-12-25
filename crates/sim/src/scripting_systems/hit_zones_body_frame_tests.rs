@@ -69,6 +69,7 @@ fn body_model() -> ModelHitZones {
         derived_bound,
         legs: Vec::new(),
         pose_stack: Arc::new(PoseModifierStack::default()),
+        action_mask: Default::default(),
     }
 }
 

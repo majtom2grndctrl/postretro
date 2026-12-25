@@ -153,6 +153,7 @@ fn completed_reads_walk_places_and_cuts_alike_twice() {
     let mut modes = WalkModes::from_env();
     modes.reads = ReadsMode::CompletedReads;
     modes.planar = false;
+    modes.speed = None;
     let _cores = modes.cores.apply();
     let world = postretro_level_loader::load_prl(&path).expect("load PRL");
     let bake = bake_identity(&path, &world);

@@ -121,6 +121,7 @@ pub(super) fn result_line(keys: &RunKeys<'_>, report: &RunReport) -> Value {
         "unit_ns": keys.levers.drain_budget.map(|budget| budget.unit_ns),
         "price_scale": keys.levers.price_scale.map(|scale| scale.factor),
         "planar": keys.modes.planar,
+        "speed_mps": keys.modes.speed,
         "modes": keys.modes.label(),
     });
     let lightmap_part = json!({
@@ -318,6 +319,7 @@ mod tests {
             pitch: 0.0,
             pitch_degrees: 0.0,
             reads: ReadsMode::CompletedReads,
+            speed: None,
             record_out: None,
             record_in: None,
             planar: false,

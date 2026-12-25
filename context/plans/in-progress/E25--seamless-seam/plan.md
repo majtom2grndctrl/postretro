@@ -112,9 +112,14 @@ In order on the feature branch, one commit or more each, this file updated in th
 | Small map, no lead, all 12 regions | tighter: no margin | 21 each | 8,991 summed | 6,273 summed: 9 better, 3 worse |
 | Hallway, 16 m lead, 1 region | as shipped, less the floor | 11 | 10 | 10 |
 | Hallway, longest pause, drains | as above | 5 | 28; 42 when creating a pool takes 10 frames | 5; 5 |
+| A game project's map, 16 m lead, 6 regions, at 8 and at 15 m/s | as shipped, less the floor | 0 | 0 in all | 0 in all |
+| The same, no lead | as shipped, less the floor | 0 | 0 in five, 2 to 3 in one | the same six |
+| The same, longest pause at 16 m, drains | as above | 0 | 15 to 16; 29 when creating a pool takes 10 frames | 3 to 6; 3 |
 
 - With the floor, no window on the small map would shrink. The walks move at 8 m/s, below the 11 to 15 m/s of sustained play.
 - Held's pause grows with the pool and with creation time; unheld's does not.
+- The game project's map (run at the owner's request) also misses the rule: every pair ties at both speeds. Its worst cell needs 3 of the whole map's 7 lightmap layers, so a window still holds what the camera needs. The 96 MiB floor alone would stop every shrink there.
+- The walk runs two drains a frame where the engine runs one, so a pause lasts about twice as many frames in play. That favours held.
 - Landing a shrink's layout takes about 0.6 µs a left-out block, 279 µs at worst (485 blocks). It needs a per-drain bound whichever way the gate goes.
 
 ## Risks

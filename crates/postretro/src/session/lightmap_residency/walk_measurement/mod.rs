@@ -9,7 +9,8 @@
 // lightmap only with `POSTRETRO_LIGHTMAP_WALK_SH=on` (`sh_walk`).
 //
 // Time model: the camera dwells in each walk cell for the frames it takes to
-// reach the next cell's centre at `RUN_SPEED` m/s at 60 Hz, turning 90° per
+// reach the next cell's centre at `RUN_SPEED` m/s, or at
+// `POSTRETRO_LIGHTMAP_WALK_SPEED`, at 60 Hz, 60 frames at most, turning 90° per
 // frame at a fixed pitch. Paths and eyes are seeded, so frame i is the same
 // pose in every run, mode and build over one cell layout. Route generation
 // (walks, the eye stream, exact routes) lives in the `postretro-camera-route`
@@ -213,8 +214,8 @@ use mirror::{MirrorStats, WalkMirror};
 use modes::{ReadsMode, WalkModes, render_camera};
 use pool_mirror::pool_sizing;
 use postretro_camera_route::{
-    ExactRoute, FRAME_SECONDS, MAX_DWELL_FRAMES, RUN_SPEED, WALK_SEED, Walk, WalkKind,
-    bake_identity, bake_token, pose_fingerprint,
+    ExactRoute, FRAME_SECONDS, MAX_DWELL_FRAMES, WALK_SEED, Walk, WalkKind, bake_identity,
+    bake_token, pose_fingerprint,
 };
 use report::{RunReport, print_run, print_split};
 use results::{RunKeys, ShStatus, print_instruments};
@@ -578,12 +579,13 @@ fn lightmap_residency_walks_from_prl() {
     let view = LightmapLevelView::of(&world)
         .expect("the PRL must stream its lightmap: id 51, portals, POSTRETRO_LIGHTMAP_STREAMING");
     println!(
-        "{} blocks, {} cells, max lead {:.1} m; steps {steps}, {RUN_SPEED} m/s at 60 Hz, \
+        "{} blocks, {} cells, max lead {:.1} m; steps {steps}, {} m/s at 60 Hz, \
          dwell capped at {MAX_DWELL_FRAMES} frames, 4 headings 90 deg apart, {}, seed \
          {WALK_SEED:#x}",
         view.manifest.block_count(),
         world.cells.len(),
         view.residency_set.max_lead as f32 / LEAD_UNITS_PER_METRE as f32,
+        modes.metres_per_second(),
         modes.label(),
     );
     // One install serves the header's count and the first run; each later
@@ -661,7 +663,7 @@ fn lightmap_residency_walks_from_prl() {
     }
     let mut records = Vec::new();
     for kind in WalkKind::ALL {
-        let walk = Walk::build(&world, kind, steps);
+        let walk = Walk::build_at_speed(&world, kind, steps, WALK_SEED, modes.metres_per_second());
         println!(
             "\n### {}: {} steps, {} teleports, {} frames ({:.0} s of play)",
             kind.label(),

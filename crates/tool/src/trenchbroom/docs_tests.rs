@@ -168,15 +168,11 @@ fn docs_name_the_install_command_and_keep_no_manual_copy() {
     }
 
     let changelog = doc("changelog.md");
-    let unreleased = section(&changelog, "## Unreleased");
-    assert!(
-        unreleased.contains("postretro trenchbroom install"),
-        "{unreleased}"
-    );
-    assert!(
-        unreleased.contains("`postretro.toml` refuses"),
-        "{unreleased}"
-    );
+    // The whole file: a release renames `## Unreleased`, so the entries move
+    // under a version heading and stay there.
+    for entry in ["postretro trenchbroom install", "`postretro.toml` refuses"] {
+        assert!(changelog.contains(entry), "changelog.md names {entry:?}");
+    }
 
     let external = doc("external-projects.md");
     assert!(

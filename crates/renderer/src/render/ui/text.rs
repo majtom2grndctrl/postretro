@@ -63,6 +63,9 @@ pub(crate) struct UiTextRenderer {
     depth_stencil: wgpu::DepthStencilState,
     /// Encodes with text since the last trim, saturating.
     encodes_since_reclaim: u32,
+    /// Empty the shaped-run cache before each text shapes.
+    #[cfg(test)]
+    shape_texts_alone: bool,
     /// Debug-only guard: counts UI encodes since the last submitted UI command
     /// buffer. A second encode could prepare a span another encode drew from
     /// before either executes. Release builds carry no guard cost (the field and
@@ -189,6 +192,8 @@ impl UiTextRenderer {
             shadows,
             depth_stencil,
             encodes_since_reclaim: 0,
+            #[cfg(test)]
+            shape_texts_alone: false,
             #[cfg(debug_assertions)]
             encode_count: 0,
         }
@@ -565,6 +570,11 @@ impl UiTextRenderer {
         self.slots[layer][span].shapes
     }
 
+    /// From here on no text reuses a word another text, frame or layout shaped.
+    pub(super) fn shape_texts_alone_for_test(&mut self) {
+        self.shape_texts_alone = true;
+    }
+
     /// Start over with the letter atlas as glyphon makes it. For a pass that
     /// has drawn nothing.
     pub(super) fn start_letter_atlas_small_for_test(
@@ -636,8 +646,8 @@ struct PreparePass {
 mod tests {
     /// The gate works around glyphon's direct writes, and the UI's font system
     /// tends cosmic-text's run cache, without owning either: no fork, patch or
-    /// vendored copy of them or of wgpu stands in for the registry crates. A path, git or patched dependency locks without the
-    /// registry source.
+    /// vendored copy of them or of wgpu stands in for the registry crates. A
+    /// path, git or patched dependency locks without the registry source.
     #[test]
     fn the_text_stack_and_wgpu_come_from_the_registry_unpatched() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

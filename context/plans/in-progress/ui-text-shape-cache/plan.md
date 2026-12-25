@@ -31,6 +31,6 @@ None asked.
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
 | 1 | The brief's first slice: the feature, the index out of the metadata with one depth per span, and the layout-then-draw reuse row | integrating executor | — | done: `drawing_reuses_the_run_layout_shaped_at_another_size` |
-| 2 | Right-to-left separation, the 120-frame clean-up, and emptying on registration | integrating executor | 1 | done in code; proof is task 3 |
-| 3 | The remaining automated rows | delegated: one worker | 2 | |
+| 2 | Right-to-left separation, the 120-frame clean-up, and emptying on registration | integrating executor | 1 | done; proven by task 3 |
+| 3 | The remaining automated rows | delegated: one worker | 2 | done: 391 UI crate and 141 `render::ui` tests pass on llvmpipe, none skipped; each new test was seen to fail with its behaviour broken |
 | 4 | Preflight, review and fixes | integrating executor | 3 | |

@@ -52,6 +52,13 @@ impl UiTextRenderer {
                     #[cfg(test)]
                     {
                         slot.shapes += 1;
+                        if self.shape_texts_alone {
+                            slot.buffers.clear();
+                            for t in span.texts {
+                                font_system.cosmic_mut().shape_run_cache = Default::default();
+                                slot.buffers.push(shape_text(font_system, t, viewport));
+                            }
+                        }
                     }
                     slot.shadows_stale = true;
                     self.shadows.probe.mark(Stage::Shape);
@@ -65,10 +72,7 @@ impl UiTextRenderer {
     }
 }
 
-/// Shape each `UiText` of one span into a glyphon `Buffer`, selecting the line's
-/// own face at its device-pixel font size. A word layout measured, or an earlier
-/// frame drew, comes from the font system's run cache. Add nothing to the
-/// attributes that tells one text from another: they are part of the cache's key.
+/// Shape each `UiText` of one span into a glyphon `Buffer`.
 pub(in crate::render::ui) fn shape_span(
     font_system: &mut FontSystem,
     buffers: &mut Vec<TextBuffer>,
@@ -76,22 +80,28 @@ pub(in crate::render::ui) fn shape_span(
     viewport: [u32; 2],
 ) {
     buffers.clear();
-    for t in texts {
-        let metrics = Metrics::new(t.font_size, t.font_size * LINE_HEIGHT_FACTOR);
-        let mut buffer = TextBuffer::new(font_system.cosmic_mut(), metrics);
-        // Bound the layout box to the UI layer (surface extent): glyphon needs a finite
-        // layout size to resolve the run (an unbounded box has nothing to lay
-        // glyphs against).
-        buffer.set_size(Some(viewport[0] as f32), Some(viewport[1] as f32));
-        buffer.set_text(
-            &t.content,
-            &font_system.attrs(t.face(), &t.content),
-            Shaping::Advanced,
-            None,
-        );
-        buffer.shape_until_scroll(font_system.cosmic_mut(), false);
-        buffers.push(buffer);
-    }
+    buffers.extend(texts.iter().map(|t| shape_text(font_system, t, viewport)));
+}
+
+/// Shape one text in its own face at its device-pixel font size. A word layout
+/// measured, or an earlier frame drew, comes from the font system's run cache.
+/// Add nothing to the attributes that tells one text from another: they are
+/// part of the cache's key.
+fn shape_text(font_system: &mut FontSystem, t: &UiText, viewport: [u32; 2]) -> TextBuffer {
+    let metrics = Metrics::new(t.font_size, t.font_size * LINE_HEIGHT_FACTOR);
+    let mut buffer = TextBuffer::new(font_system.cosmic_mut(), metrics);
+    // Bound the layout box to the UI layer (surface extent): glyphon needs a finite
+    // layout size to resolve the run (an unbounded box has nothing to lay
+    // glyphs against).
+    buffer.set_size(Some(viewport[0] as f32), Some(viewport[1] as f32));
+    buffer.set_text(
+        &t.content,
+        &font_system.attrs(t.face(), &t.content),
+        Shaping::Advanced,
+        None,
+    );
+    buffer.shape_until_scroll(font_system.cosmic_mut(), false);
+    buffer
 }
 
 /// glyphon bounds for one text run: its scroll viewport cut to the layer, or

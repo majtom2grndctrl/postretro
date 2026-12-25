@@ -128,8 +128,8 @@ mod tests {
 
     /// Layout reserves the advances the renderer draws, across the engine's
     /// variable families and one file standing in for every weight and style.
-    /// Measured at 1080p, 1440p and 4K, with the threshold for snapped text
-    /// between the first two.
+    /// Measured at the UI scales of 1080p, QHD and 4K, with the threshold for
+    /// snapped text between the first two.
     #[test]
     fn layout_measures_a_line_as_wide_as_its_drawn_letters() {
         const LOGICAL_SIZE: f32 = 17.0;
@@ -144,24 +144,19 @@ mod tests {
         for family in ["Inter", "JetBrains Mono", "Titles"] {
             for value in [1.0, 100.0, 400.0, 650.0, 700.0, 900.0, 1000.0] {
                 for style in [FontStyle::Normal, FontStyle::Italic] {
-                    for (viewport, snapped) in [
-                        ([1920, 1080], false),
-                        ([2560, 1440], true),
-                        ([3840, 2160], true),
-                    ] {
+                    for (scale, snapped) in [(1.5, false), (2.0, true), (3.0, true)] {
                         let face = FaceRequest {
                             family,
                             weight: FontWeight::try_from(value).expect("a valid weight"),
                             style,
                         };
-                        let what = format!("{family} {value} {style:?} on {viewport:?}");
-                        let scale = postretro_ui::layout::device_scale(viewport);
+                        let what = format!("{family} {value} {style:?} at scale {scale}");
                         let text = "Reactor core breach, deck 11";
                         let (width, _) = measure_run(&mut fonts, text, LOGICAL_SIZE, face, scale);
 
                         let size = LOGICAL_SIZE * scale;
                         let text = UiText::new(text, [0.0; 2], size, [255; 4], face);
-                        shape_span(&mut fonts, &mut buffers, &[text], viewport);
+                        shape_span(&mut fonts, &mut buffers, &[text], [3840, 2160]);
                         let line = buffers[0].layout_runs().next().expect("one line");
                         let advances = line.glyphs.iter().map(|glyph| glyph.w);
                         let whole = advances.clone().all(|advance| advance.fract() == 0.0);

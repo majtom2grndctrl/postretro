@@ -116,6 +116,7 @@ Read on 2026-12-24; recheck before Tasks 2, 10 and 18, merging `origin/main` eac
 | PR #783, scripted run capture | `session/level_streaming/`, `sh_streaming/drain.rs`, `frame_loop/mod.rs`. The biggest overlap |
 | PR #782, blocking volumes; PR #785, map groups | Section registry (ids 66, 67), `pack.rs`, `section_plan.rs`, the loader. #785 keeps seam names unique in the whole map, so `level_seam_prefetch`'s `seam` key looks map-wide |
 | PRs #781 and #786 | `postretro.fgd` |
+| `living-sky` | Built beside this work, on `see-through-surfaces` alone. Adds section 65 and a sky-image term to whole-load pricing (Task 8), and warns from the compiler's list of a seam's own cells (Task 10), not from id 63 |
 | `portal-area-cut-retirement` | More portals, so distances, regions and windows can change: bake the stress pair after it lands |
 | `see-through-surfaces` (#792) | The foundation (Scope), merged here. It took section id 64 and left 63 reserved, and added id 64's row to `pack.rs`, `section_plan.rs` and the loader. No claim this plan rests on changed |
 

@@ -20,6 +20,7 @@ pub const MESH_DESCRIPTOR_KEYS: &[&str] = &[
     "defaultState",
     "locomotion",
     "mounts",
+    "glow",
 ];
 
 /// Every key one `components.mesh.mounts` entry accepts.

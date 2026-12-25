@@ -10,9 +10,7 @@ use crate::render::fluid_reflection_frame_test_fixtures::{
 use crate::render::fluid_surface_frame_test::look_draw;
 use crate::render::{ClearColor, Renderer, ShSampleRegionSets};
 use glam::{Mat4, UVec2, Vec3};
-use postretro_level_loader::{
-    CellData, FalloffModel, LightType, MapLight, ShDrainBatch, ShadowType,
-};
+use postretro_level_loader::{CellData, FalloffModel, LightType, MapLight, ShadowType};
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 use postretro_render_cpu::fluid_surface::reflection_style::FluidReflectionStyle;
 use postretro_render_data::influence::LightInfluence;
@@ -169,6 +167,7 @@ fn install_lit_quads(renderer: &mut Renderer, quads: &[WorldQuad], lights: &[Map
                 kinematic_geometry: None,
                 cells: &cells,
                 texture_materials: &[],
+                texture_surfaces: &[],
             },
             Default::default(),
         )
@@ -270,9 +269,7 @@ fn capture_lit(
                 a: 1.0,
             },
             true,
-            ShDrainBatch::default(),
         )
-        .expect("capture drains")
         .frame
         .expect("capture records");
     let error = pollster::block_on(scope.pop());

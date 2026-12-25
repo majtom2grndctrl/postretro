@@ -25,8 +25,8 @@ const TICKS: u32 = 900;
 fn routes(volumes: &[BlockingVolumeRecord]) -> NavGraph {
     let geometry = geo_from_triangles(&floor_quad(-6.0, -6.0, 6.0, 6.0, 0.0));
     let params = NavParams::default();
-    let section =
-        bake_navmesh_with_movers(&geometry, &params, &[], &[], volumes).expect("the floor bakes");
+    let section = bake_navmesh_with_movers(&geometry, &params, &[], &[], volumes, &[])
+        .expect("the floor bakes");
     NavGraph::from_section(&section)
 }
 

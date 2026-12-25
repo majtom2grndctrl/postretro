@@ -39,6 +39,7 @@ pub mod fog_volumes;
 pub mod geometry;
 pub mod ghost_links;
 pub mod glossy_opt_in;
+pub mod glow_texels;
 #[cfg(feature = "gltf-resolve")]
 pub mod gltf_resolve;
 pub mod indirect_display;
@@ -69,6 +70,7 @@ pub mod sh_volume;
 pub mod shadowmask_atlas;
 pub mod specular_smoothness;
 pub mod sprite_collection;
+pub mod surface_class;
 pub mod teleporters;
 pub mod texture_cache_keys;
 pub mod texture_names;

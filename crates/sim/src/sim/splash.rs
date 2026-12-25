@@ -6,6 +6,7 @@ use postretro_entities::{EntityId, EntityRegistry, LiveFriendlyFire};
 use postretro_foundation::SplashDescriptor;
 use postretro_render_data::cone_frustum::Aabb;
 
+use crate::collision::StopRule;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::shot_queries::line_of_sight_combined;
 use crate::scripting_systems::health::splash_damage_eligible;
@@ -38,8 +39,9 @@ const ZERO_LENGTH_OCCLUSION_EPSILON: f32 = 1.0e-5;
 /// sightline; it never changes the overlap sphere, falloff center,
 /// or returned nearest-point distance.
 ///
-/// When `occlude` is present, static geometry and movers at their pose remove
-/// candidates hidden from the blast center. Entities never occlude.
+/// When `occlude` is present, static surfaces that stop shots and movers at
+/// their pose remove candidates hidden from the blast center. Entities never
+/// occlude.
 pub(crate) fn entities_in_sphere(
     registry: &EntityRegistry,
     hit_zone_store: &HitZoneStore,
@@ -67,7 +69,12 @@ pub(crate) fn entities_in_sphere(
         if distance <= radius {
             let occluded = occlude.is_some_and(|world| {
                 distance > ZERO_LENGTH_OCCLUSION_EPSILON
-                    && !line_of_sight_combined(occlusion_origin, nearest_point, world)
+                    && !line_of_sight_combined(
+                        occlusion_origin,
+                        nearest_point,
+                        world,
+                        StopRule::Shots,
+                    )
             });
             if occluded {
                 return;

@@ -386,7 +386,7 @@ impl Controller {
 
 impl Controller {
     /// Read once on every redraw, even before session installation and during
-    /// Loading. Settling adopts an unwritten actual baseline, never a preference.
+    /// Loading. A settled window adopts an unwritten actual baseline, never a preference.
     pub(super) fn observe(
         &mut self,
         backend: &mut impl Backend,

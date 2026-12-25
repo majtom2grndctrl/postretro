@@ -247,10 +247,19 @@ pub(crate) fn prediction_inputs(
     )
 }
 
+/// The tiers of default player options.
+pub(crate) fn default_tiers() -> LevelTiers {
+    let options = crate::options::PlayerOptions::default();
+    LevelTiers {
+        shadow_quality: options.shadow_quality,
+        surface_depth_quality: options.surface_depth_quality,
+        reflection_quality: options.reflection_quality,
+    }
+}
+
 /// Prep inputs for `map` with test limits and default tiers, audio on, and
 /// no descriptors to predict models from.
 pub(crate) fn inputs_for(map: &Path, prm_cache_root: &Path) -> LevelPrepInputs {
-    let options = crate::options::PlayerOptions::default();
     LevelPrepInputs {
         map_path: map.to_path_buf(),
         content_root: map.parent().map(Path::to_path_buf).unwrap_or_default(),
@@ -258,11 +267,7 @@ pub(crate) fn inputs_for(map: &Path, prm_cache_root: &Path) -> LevelPrepInputs {
         device_limits: test_device_limits(),
         sh_streaming_mode: postretro_level_loader::requested_streaming_mode()
             .map_err(|error| error.to_string()),
-        tiers: LevelTiers {
-            shadow_quality: options.shadow_quality,
-            surface_depth_quality: options.surface_depth_quality,
-            reflection_quality: options.reflection_quality,
-        },
+        tiers: default_tiers(),
         audio_enabled: true,
         models: prediction_inputs(&[], false),
         upload: None,
@@ -447,6 +452,11 @@ pub(crate) fn write_textured_level() -> (
                 sections,
                 SectionId::Emissive,
                 postretro_level_format::emissive::EmissiveSection::dark(1).to_bytes(),
+            );
+            replace(
+                sections,
+                SectionId::SurfaceClass,
+                postretro_level_format::surface_class::SurfaceClassSection::opaque(1).to_bytes(),
             );
         },
     );

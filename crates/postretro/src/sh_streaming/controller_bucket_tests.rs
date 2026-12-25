@@ -321,6 +321,7 @@ fn a_replacement_clears_waiters_ride_uncharged_in_the_wait_bucket_and_hold_the_s
 /// drain that lands the clear's last batch places it.
 #[test]
 fn a_cluster_readied_mid_clear_rides_uncharged_in_the_wait_bucket() {
+    use crate::streaming::load::LoadRank;
     use crate::streaming::request::StreamResource;
     use crate::streaming::shared_drain::SharedDrain;
     let mut c = independent(2);
@@ -344,12 +345,19 @@ fn a_cluster_readied_mid_clear_rides_uncharged_in_the_wait_bucket() {
     assert_eq!(episodes(&c), only(|b| &mut b.waiting_on_stream, 2));
     for clearing in [true, false] {
         let mut shared = SharedDrain::default();
-        let mut batch = c.begin_drain(true, &mut shared).unwrap();
+        let offered = c
+            .begin_drain(true, &mut shared.offers(LoadRank::Running))
+            .unwrap();
         shared.admit().unwrap();
-        c.finish_drain(&mut batch, &shared).unwrap();
+        let mut batch = c
+            .finish_drain(offered, shared.share(LoadRank::Running))
+            .unwrap();
         assert_eq!(handed(&batch), [0, 1], "both ride");
         assert_eq!(
-            shared.admission(StreamResource::Sh).bytes,
+            shared
+                .share(LoadRank::Running)
+                .admission(StreamResource::Sh)
+                .bytes,
             0,
             "nothing is charged"
         );

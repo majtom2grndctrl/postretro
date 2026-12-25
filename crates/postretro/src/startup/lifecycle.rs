@@ -9,6 +9,12 @@ mod allegiance_drain_tests;
 #[path = "attack_mode_content_tests.rs"]
 mod attack_mode_content_tests;
 #[cfg(test)]
+#[path = "bundle_pose_tests.rs"]
+mod bundle_pose_tests;
+#[cfg(test)]
+#[path = "bundle_reservation_tests.rs"]
+mod bundle_reservation_tests;
+#[cfg(test)]
 #[path = "character_loadout_wire_tests.rs"]
 mod character_loadout_wire_tests;
 #[path = "host_named_level.rs"]
@@ -23,11 +29,29 @@ mod lifecycle_beside;
 mod lifecycle_blocked_placement_tests;
 #[path = "lifecycle_boot_state.rs"]
 mod lifecycle_boot_state;
+#[path = "lifecycle_bundle_ready.rs"]
+mod lifecycle_bundle_ready;
 #[cfg(test)]
 #[path = "lifecycle_client_assist_tests.rs"]
 mod lifecycle_client_assist_tests;
 #[path = "lifecycle_commit.rs"]
 mod lifecycle_commit;
+#[cfg(test)]
+#[path = "lifecycle_commit_registration_tests.rs"]
+mod lifecycle_commit_registration_tests;
+#[path = "lifecycle_commit_run.rs"]
+mod lifecycle_commit_run;
+#[cfg(test)]
+#[path = "lifecycle_commit_run_fixtures.rs"]
+mod lifecycle_commit_run_fixtures;
+#[cfg(test)]
+#[path = "lifecycle_commit_run_tests.rs"]
+mod lifecycle_commit_run_tests;
+#[cfg(test)]
+#[path = "lifecycle_commit_stage_tests.rs"]
+mod lifecycle_commit_stage_tests;
+#[path = "lifecycle_commit_stages.rs"]
+mod lifecycle_commit_stages;
 #[cfg(test)]
 #[path = "lifecycle_commit_tests.rs"]
 mod lifecycle_commit_tests;
@@ -47,6 +71,8 @@ mod lifecycle_install_tests;
 mod lifecycle_install_world;
 #[path = "lifecycle_level_data.rs"]
 mod lifecycle_level_data;
+#[path = "lifecycle_level_name.rs"]
+mod lifecycle_level_name;
 #[cfg(test)]
 #[path = "lifecycle_life_state_tests.rs"]
 mod lifecycle_life_state_tests;
@@ -91,10 +117,20 @@ pub(in crate::startup) mod lifecycle_test_fixtures;
 #[cfg(test)]
 #[path = "lifecycle_unload_tests.rs"]
 mod lifecycle_unload_tests;
+#[path = "lifecycle_world_archetypes.rs"]
+mod lifecycle_world_archetypes;
 #[path = "lifecycle_world_cpu.rs"]
 mod lifecycle_world_cpu;
+#[path = "lifecycle_world_data_script.rs"]
+mod lifecycle_world_data_script;
+#[path = "lifecycle_world_entities.rs"]
+mod lifecycle_world_entities;
 #[path = "lifecycle_world_handles.rs"]
 mod lifecycle_world_handles;
+#[path = "lifecycle_world_level_load.rs"]
+mod lifecycle_world_level_load;
+#[path = "lifecycle_world_models.rs"]
+mod lifecycle_world_models;
 #[cfg(test)]
 #[path = "save_verbs_tests.rs"]
 mod save_verbs_tests;
@@ -146,6 +182,7 @@ mod spawn_pose_stand_in_tests;
 
 #[cfg(feature = "observability")]
 pub(crate) use lifecycle_install_world::resolve_carried_light_bindings_after_mover_spawn;
+pub(in crate::startup) use lifecycle_level_name::client_seats;
 #[cfg(test)]
 pub(crate) use lifecycle_model_sweep::parse_sweep_models;
 pub(crate) use lifecycle_model_sweep::{ModelClipEntry, model_clip_entry};
@@ -157,11 +194,11 @@ pub(crate) use lifecycle_spawners::{resolve_spawners_for_level, resolved_spawner
 #[cfg(any(test, feature = "observability"))]
 pub(crate) use lifecycle_world_cpu::install_world_cpu;
 pub(crate) use lifecycle_world_cpu::{
-    install_world_cpu_with_models, is_region_companion, start_installed_presentation_animations,
+    is_region_companion, start_installed_presentation_animations,
 };
+pub(crate) use lifecycle_world_entities::level_spawn_points;
 pub(crate) use lifecycle_world_handles::{
-    WorldInstallHandles, WorldInstallProducts, bind_installed_first_player,
-    install_world_gravity_and_nav,
+    WorldInstallHandles, bind_installed_first_player, install_world_gravity_and_nav,
 };
 
 use std::path::{Component, Path, PathBuf};
@@ -191,7 +228,7 @@ pub(crate) const FRONTEND_CLEAR_COLOR: render::ClearColor = render::ClearColor {
     a: 1.0,
 };
 
-fn level_source_for_load_entry(entry: &LevelLoadEntry) -> LevelSource {
+pub(crate) fn level_source_for_load_entry(entry: &LevelLoadEntry) -> LevelSource {
     if let Some(id) = entry.catalog_id.as_ref() {
         LevelSource::Catalog(id.clone())
     } else {
@@ -339,6 +376,8 @@ impl App {
              installed to return to (a loading-screen load unloads the previous level before \
              it starts)"
         );
+        #[cfg(feature = "dev-tools")]
+        self.playback_level_failed(format!("loading {level} failed: {reason}"));
         if let Some(renderer) = self.renderer.as_mut() {
             renderer.clear_splash();
         }
@@ -380,9 +419,12 @@ fn failed_level_label(entry: &LevelLoadEntry) -> String {
 /// Fixture paths the crate's tests import as `lifecycle::tests::*`.
 #[cfg(test)]
 pub(crate) mod tests {
+    #[cfg(feature = "dev-tools")]
+    pub(crate) use super::lifecycle_test_fixtures::catalog_map;
     pub(super) use super::lifecycle_test_fixtures::descriptor;
     pub(crate) use super::lifecycle_test_fixtures::{
-        connect_test_app_as_client, drop_in_flight_load, install_capture_world,
+        connect_test_app_as_client, declare_fluids, drop_in_flight_load, install_capture_world,
         install_descriptor_world, level_world, runtime_audience_manifest, script_ctx, test_app,
     };
+    pub(crate) use super::seam_test_fixtures::load_entry;
 }

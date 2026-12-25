@@ -183,7 +183,7 @@ impl Harness {
             ready,
             waiters,
             cut: &[],
-            settling: false,
+            bounds: DrainBounds::Play,
         })
     }
 

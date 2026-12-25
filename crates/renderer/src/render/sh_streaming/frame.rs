@@ -224,6 +224,8 @@ impl ShResidencyState {
             let mut encoded_any = false;
 
             if !promotion_plan.rows().is_empty() {
+                #[cfg(any(test, feature = "test-seams"))]
+                self.injected_compose_failure(compose_plan::ComposePass::StaticDirect)?;
                 let dispatches = self
                     .gpu
                     .as_mut()
@@ -244,6 +246,8 @@ impl ShResidencyState {
             }
 
             if !animated_plan.rows().is_empty() {
+                #[cfg(any(test, feature = "test-seams"))]
+                self.injected_compose_failure(compose_plan::ComposePass::AnimatedDirect)?;
                 let dispatches = self
                     .gpu
                     .as_mut()
@@ -299,6 +303,8 @@ impl ShResidencyState {
             return Ok(());
         }
         let result: Result<(), ShResidencyDrainError> = (|| {
+            #[cfg(any(test, feature = "test-seams"))]
+            self.injected_compose_failure(compose_plan::ComposePass::Indirect)?;
             let gpu = self
                 .gpu
                 .as_mut()

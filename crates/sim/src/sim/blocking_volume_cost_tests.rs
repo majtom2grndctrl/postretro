@@ -217,7 +217,7 @@ fn setup(walls: Walls) -> String {
     let geometry = geo_from_triangles(&drawn(walls));
     let volumes = volumes(walls);
     let began = Instant::now();
-    let baked = bake_navmesh_with_movers(&geometry, &NavParams::default(), &[], &[], &volumes);
+    let baked = bake_navmesh_with_movers(&geometry, &NavParams::default(), &[], &[], &volumes, &[]);
     let bake = began.elapsed();
     let regions = baked.expect("the floor bakes").regions.len();
     let empty = world(Walls::None);

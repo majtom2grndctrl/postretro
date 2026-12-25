@@ -1,5 +1,5 @@
-//! The CPU world install's boundary: segment A, segment B's handles and
-//! products, and the first player's seat binding.
+//! The CPU world install's boundary: segment A, segment B's handles, and the
+//! first player's seat binding.
 //! See: context/lib/boot_sequence.md §3
 
 use super::*;
@@ -29,43 +29,6 @@ pub(crate) fn install_world_gravity_and_nav(
         .map(crate::nav::NavGraph::from_section)
 }
 
-/// CPU world-install products the tick loop consumes. [`install_world_cpu`]
-/// fills these from a level payload without touching the renderer, so a headless
-/// caller assembles `simulate_tick`'s arguments from the return value plus the
-/// nav graph produced by [`install_world_gravity_and_nav`] and the handles it
-/// passed in (populated registry, collision world, hit-zone store).
-pub(crate) struct WorldInstallProducts {
-    /// Static colliders for every loaded kinematic mover.
-    pub(crate) mover_colliders: Vec<crate::collision::moving::MoverCollider>,
-    /// Spawned mover entity ids aligned with `KinematicGeometry::movers`.
-    /// A failed all-or-nothing mover spawn returns an empty vector.
-    pub(crate) spawned_mover_entities: Vec<postretro_entities::registry::EntityId>,
-    /// Trigger reactions partitioned from the final composed active set.
-    pub(crate) trigger_bindings: TriggerBindingTable,
-    pub(crate) teleporter_bindings: postretro_sim::teleporter_system::TeleporterBindingTable,
-    pub(crate) seam_bindings: postretro_sim::seam_system::SeamBindingTable,
-    /// Host-only trigger-pool outcome retained by `App` for diagnostics and
-    /// tests. Connected clients receive the default empty report.
-    pub(crate) trigger_pool_report: TriggerPoolInstallReport,
-    /// A fresh, empty mover tick-state table. Not an install product — it is
-    /// caller-owned per-tick state — returned only so the headless batch runner
-    /// has one to hand `simulate_tick` without reaching into `App` (the windowed
-    /// `App` field is its own `MoverTickStateTable::default()` and ignores this).
-    /// The headless driver (`observability::driver`) is the sole reader, so the
-    /// field is dead only in a build without that feature.
-    #[cfg_attr(not(feature = "observability"), allow(dead_code))]
-    pub(crate) mover_tick_states: crate::kinematic_mover::MoverTickStateTable,
-    /// Where a pawn stands at the first player's `player_spawn`, plus that
-    /// spawn's engine-convention YXZ angles (x=pitch, y=yaw), for the windowed
-    /// camera teleport. `None` when the map has no spawn.
-    pub(crate) first_spawn: Option<(Vec3, Vec3)>,
-    /// The map's `player_spawn` placements, retained by the windowed host for the
-    /// runtime net-slot accept path.
-    pub(crate) spawn_points: Vec<crate::scripting::map_entity::MapEntity>,
-    /// Every `player_spawn`, keyed or not, for a later checkpoint's set.
-    pub(crate) level_spawn_points: Vec<crate::scripting::map_entity::MapEntity>,
-}
-
 /// Bind the installed first player to the host's seat (seat 0) and record the
 /// `player_spawn` it took, so joiners are assigned the spawns left free.
 pub(crate) fn bind_installed_first_player(
@@ -81,12 +44,12 @@ pub(crate) fn bind_installed_first_player(
     }
 }
 
-/// Borrowed handles segment B ([`install_world_cpu`]) reads or mutates. Bundled
-/// so the windowed install and the headless driver pass one context rather than a
-/// long run of positional args; every field is a live borrow held only for the one
-/// call. The registry, data registry, and slot table are reached through
-/// `script_ctx`'s `RefCell`s at runtime, so borrowing them never conflicts with
-/// the session field borrows below.
+/// Borrowed handles the world stages read or mutate. Bundled so the windowed
+/// install and the headless driver pass one context rather than a long run of
+/// positional args; a commit's run holds one for a single stage,
+/// [`install_world_cpu`] for its whole call. The registry, data registry, and
+/// slot table are reached through `script_ctx`'s `RefCell`s at runtime, so
+/// borrowing them never conflicts with the session field borrows below.
 pub(crate) struct WorldInstallHandles<'a> {
     pub(crate) world: &'a postretro_level_loader::LevelWorld,
     pub(crate) script_ctx: &'a postretro_entities::ScriptCtx,
@@ -148,12 +111,12 @@ pub(crate) struct WorldInstallHandles<'a> {
     /// held at the menu camera pose, so a map without a `player_spawn` is
     /// expected rather than warned.
     pub(crate) frontend_backdrop: bool,
-    /// Seat-zero carried record, resolved by the caller before descriptor spawn. The
-    /// world installer remains seat-table agnostic.
-    pub(crate) local_carried_loadout: Option<postretro_combat_model::CarriedState>,
+    /// The session's seats: seat 0's carried record equips the boot pawn, which
+    /// then binds to that seat. `None` binds and carries nothing.
+    pub(crate) seat_table: Option<&'a mut crate::netcode::SeatTable>,
     /// The checkpoint whose arrival set the level starts from: Continue's own
     /// arrival at a saved checkpoint; `None` is the level-start set.
-    pub(crate) spawn_checkpoint: Option<String>,
+    pub(crate) spawn_checkpoint: Option<&'a str>,
     /// `spawn_checkpoint` is a level seam's: no keyed set falls back silently.
     pub(crate) spawn_checkpoint_seam: bool,
 }

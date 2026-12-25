@@ -94,6 +94,7 @@ fn body_mesh(body_frame: BodyFrame, heading: f32) -> MeshComponent {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(0),
+            glow: None,
         },
     );
     let mut animation = MeshAnimation::new(states, "idle".into());

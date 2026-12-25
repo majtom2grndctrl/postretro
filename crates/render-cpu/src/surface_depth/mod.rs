@@ -19,6 +19,9 @@
 //! packs the band of the mip the march reads. A map that never rises above
 //! mid-gray pays nothing for raise, and an all-mid-gray map marches nothing.
 //!
+//! A cutout adds one question the march cannot settle far off: whether a hole's
+//! own walls close it ([`cutout`]).
+//!
 //! Everything in this module is GPU-free, and it is the authority for the
 //! march itself, the packed material layout, and every tuning constant that
 //! the WGSL snippet `shaders/surface_depth.wgsl` mirrors — the renderer's rule
@@ -36,12 +39,14 @@
 //! never a corrupted game-logic value, and there is no save data or netcode
 //! downstream of it to silently corrupt.
 
+mod cutout;
 mod frame;
 mod height;
 mod march;
 mod shading;
 mod uniform;
 
+pub use cutout::*;
 pub use frame::*;
 pub use height::*;
 pub use march::*;

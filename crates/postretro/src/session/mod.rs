@@ -67,8 +67,7 @@ pub(crate) mod sh_residency;
 mod sh_streaming_diagnostics;
 pub(crate) mod store_saves;
 mod streaming_window_events;
-use level_streaming::LevelStreaming;
-use sh_residency::ShStreamingSession;
+use level_streaming::SessionStreaming;
 
 /// Live session-lifetime container, held on `App` as `Option<Session>` and built
 /// once after first pixels by [`Session::build`]. Owns EVERY session-lifetime
@@ -236,6 +235,7 @@ pub(crate) struct Session {
     /// Packs per-instance skinned-mesh world matrices in the Render stage; never
     /// touches wgpu. See: context/lib/scripting.md.
     pub(crate) mesh_render: scripting_systems::mesh_render::MeshRenderCollector,
+    pub(crate) model_glow: crate::model_glow::ModelGlow,
 
     /// Game-side per-model animation clip tables (name → glTF index + per-index
     /// duration). Cleared on level unload. See: context/lib/scripting.md §10.3.
@@ -246,20 +246,11 @@ pub(crate) struct Session {
     /// CPU-only — no wgpu. See: context/lib/entity_model.md §7.
     pub(crate) hit_zone_store: scripting_systems::hit_zones::HitZoneStore,
 
-    /// Session-owned streamed-SH controller. `None` for a legacy level; a
-    /// streamed level creates it at install, after the renderer's pool
-    /// allocation snapshot exists.
-    ///
-    /// Declared before `level_streaming`: fields drop in order, and SH's
-    /// workers must drop their handle on the level's shared issuer before
-    /// the issuer's owner joins its thread.
-    pub(crate) sh_streaming: Option<ShStreamingSession>,
-
-    /// The level's lightmap residency session, the one read issuer SH and
-    /// lightmaps share, and a replaced level's retiring threads. The frame
-    /// path polls retirement and never joins a live positional read; session
-    /// teardown still joins.
-    pub(crate) level_streaming: LevelStreaming,
+    /// Each loaded level's streaming state, and the read issuer and decode
+    /// pool every level streams through. Its threads start on first need and
+    /// stop only as this session drops, which joins them; no frame waits on
+    /// them.
+    pub(crate) streaming: SessionStreaming,
 
     // --- Remaining session state: player options, settings path, frontend
     // declaration, net endpoint, audio subsystem, and (dev-tools) debug-UI. ---
@@ -755,7 +746,10 @@ impl Session {
             bindings,
             glyph_art: Default::default(),
             mod_ui_images: Default::default(),
-            loading_screen: Default::default(),
+            loading_screen: crate::startup::loading_screen::LoadingScreenState::new(
+                core_root,
+                crate::startup::loading_screen::draws_developer_bar(),
+            ),
             device_family: Default::default(),
             controls: Default::default(),
             pending_slider_writes: Vec::new(),
@@ -800,10 +794,10 @@ impl Session {
             impact_particle_requests: Vec::new(),
             particle_render: scripting_systems::particle_render::ParticleRenderCollector::new(),
             mesh_render: scripting_systems::mesh_render::MeshRenderCollector::new(),
+            model_glow: crate::model_glow::ModelGlow::default(),
             mesh_clip_tables: scripting_systems::mesh_anim::MeshClipTables::new(),
             hit_zone_store: scripting_systems::hit_zones::HitZoneStore::new(),
-            sh_streaming: None,
-            level_streaming: LevelStreaming::at_launch(),
+            streaming: SessionStreaming::at_launch(),
             player_options,
             options_bridge,
             os_preferences,

@@ -7,7 +7,7 @@ use postretro_level_format::navmesh::{NAVMESH_VERSION, NavMeshSection, NavPortal
 
 use crate::bake_math;
 use crate::geometry::GeometryResult;
-use crate::map_data::{MapKinematicMover, MapKinematicWaypoint, NavParams};
+use crate::map_data::{BrushVolume, MapKinematicMover, MapKinematicWaypoint, NavParams};
 
 mod blocking_volumes;
 mod floor_profile;
@@ -16,11 +16,13 @@ mod mover_footprint;
 mod mover_gates;
 mod mover_links;
 mod mover_poses;
+mod see_through;
 mod stage;
 
+pub use see_through::see_through_hulls;
 pub use stage::{NavMeshCache, bake_or_load_navmesh};
 
-use hull_solid::{BodyBand, Footing, Hull, HullSolid};
+use hull_solid::{Footing, Hull, HullSolid};
 use mover_footprint::MoverFootprints;
 use mover_poses::nav_poses;
 
@@ -121,17 +123,20 @@ impl WalkGrid {
     }
 }
 
-/// Bake a navmesh with no movers or blocking volumes: [`bake_navmesh_with_movers`]
-/// with both empty. The `prl-build` pipeline always passes its own, so this is
-/// library surface, for bake contract tests in other crates.
+/// Bake a navmesh with no movers, blocking volumes or see-through brushes:
+/// [`bake_navmesh_with_movers`] with those inputs empty. The `prl-build`
+/// pipeline always passes the map's, so this is library surface, for bake
+/// contract tests in other crates.
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn bake_navmesh(geo: &GeometryResult, params: &NavParams) -> Option<NavMeshSection> {
-    bake_navmesh_with_movers(geo, params, &[], &[], &[])
+    bake_navmesh_with_movers(geo, params, &[], &[], &[], &[])
 }
 
 /// Bake a navmesh from the extracted geometry's triangles plus the resolved
 /// nav parameters, with mover gates and links for `movers` along `waypoints`.
-/// Those of `volumes` that stop NPCs are solid to it; the rest change nothing.
+///
+/// Two kinds of brush are solid and bury no geometry: those of `volumes` that
+/// stop NPCs (the rest change nothing), and the static ones in `see_through`.
 /// Returns `None` when no walkable region survives (then the caller emits no
 /// section and the build still succeeds).
 ///
@@ -144,13 +149,16 @@ pub fn bake_navmesh_with_movers(
     movers: &[MapKinematicMover],
     waypoints: &[MapKinematicWaypoint],
     volumes: &[BlockingVolumeRecord],
+    see_through: &[&BrushVolume],
 ) -> Option<NavMeshSection> {
     let triangles = collect_triangles(geo);
     if triangles.is_empty() {
         return None;
     }
 
-    let hulls = blocking_volumes::npc_hulls(volumes);
+    let mut hulls: Vec<Hull> = blocking_volumes::npc_hulls(volumes).collect();
+    let undrawn = hulls.len();
+    hulls.extend(see_through::solid_hulls(see_through));
     let grid = rasterize(&triangles, &hulls, params)?;
     let poses = nav_poses(movers, waypoints, params);
     let footprints = MoverFootprints::of_poses(&grid, &poses, params);
@@ -160,7 +168,9 @@ pub fn bake_navmesh_with_movers(
     }
     let portals = extract_portals(&grid, &regions, params);
     let gates = mover_gates::bake_gates(&grid, &regions, &portals, &poses, params);
-    let links = mover_links::bake_links(&grid, &regions, &poses, &triangles, &hulls, params);
+    // A see-through brush is among the triangles, which a link tests as walls.
+    let undrawn = &hulls[..undrawn];
+    let links = mover_links::bake_links(&grid, &regions, &poses, &triangles, undrawn, params);
 
     log::info!(
         "[Compiler] NavMesh: {} regions, {} portals ({}x{} grid @ {} m)",
@@ -217,9 +227,10 @@ fn collect_triangles(geo: &GeometryResult) -> Vec<Triangle> {
     triangles
 }
 
-/// Rasterize triangles into column spans, merge per column, take out what `hulls`
-/// block, then erode walkable cells against true non-walkable boundaries.
-/// Returns the surviving walkable grid, or `None` if the geometry has no finite XZ extent.
+/// Rasterize triangles into column spans, bury the floors the drawn `hulls` cover,
+/// merge per column, take out what `hulls` block or cut off, then erode walkable
+/// cells against true non-walkable boundaries. Returns the surviving walkable
+/// grid, or `None` if the geometry has no finite XZ extent.
 fn rasterize(triangles: &[Triangle], hulls: &[Hull], params: &NavParams) -> Option<WalkGrid> {
     let cell = params.cell_size;
     let cos_max_slope = bake_math::cos(params.max_slope_deg.to_radians());
@@ -296,6 +307,17 @@ fn rasterize(triangles: &[Triangle], hulls: &[Hull], params: &NavParams) -> Opti
         }
     }
 
+    let hulls = HullSolid {
+        hulls,
+        triangles,
+        origin: origin.as_dvec3(),
+        cell_size: f64::from(cell),
+        dim_x,
+        dim_z,
+        params,
+    };
+    let buried = hulls.bury_floors(&mut fragments, merge_distance(params.agent_height));
+
     // Merge fragments per column bottom-up into spans, then keep every walkable
     // span whose clearance admits the agent (ascending by floor height). A
     // column with two stacked floors keeps both, so the decomposition can build
@@ -314,17 +336,7 @@ fn rasterize(triangles: &[Triangle], hulls: &[Hull], params: &NavParams) -> Opti
     }
     // Before erosion, which then keeps the agent radius off a hull as it does
     // off a wall.
-    HullSolid {
-        hulls,
-        triangles,
-        origin: origin.as_dvec3(),
-        cell_size: f64::from(cell),
-        dim_x,
-        dim_z,
-        params,
-        body: BodyBand::from_the_floor(params),
-    }
-    .drop_blocked_spans(&mut footings);
+    hulls.drop_blocked_spans(&mut footings, buried);
 
     let grid = WalkGrid {
         origin,
@@ -381,11 +393,17 @@ fn sample_triangle_y(t: &Triangle, x: f32, z: f32) -> Option<f32> {
     Some(l1 * t.a.y + l2 * t.b.y + l3 * t.c.y)
 }
 
+/// The gap up to which [`merge_column`] reads two fragments as one physical
+/// surface sampled by adjacent triangles: a small fraction of agent height.
+fn merge_distance(agent_height: f32) -> f32 {
+    (agent_height * 0.25).max(1.0e-3)
+}
+
 /// Merge a column's raw fragments into bottom-up spans and compute clearance.
-/// Fragments whose floors are within `merge_eps` collapse into one span; a span
-/// is walkable iff any contributing fragment is walkable (a walkable surface is
-/// not masked by a coincident non-walkable one). A merged span's floor tracks
-/// the lowest WALKABLE surface — the height an agent stands on. Non-walkable
+/// Fragments whose floors are within [`merge_distance`] collapse into one span;
+/// a span is walkable iff any contributing fragment is walkable (a walkable
+/// surface is not masked by a coincident non-walkable one). A merged span's floor
+/// tracks the lowest WALKABLE surface — the height an agent stands on. Non-walkable
 /// fragments (e.g. a thin deck's underside) do not drag the floor down: if they
 /// did, the region would sink a slab-thickness below the walk surface and the
 /// step delta to flush ground would exceed `step_height`, leaving it a
@@ -398,9 +416,7 @@ fn merge_column(fragments: &mut [Fragment], agent_height: f32) -> Vec<Span> {
     // Stable sort by floor so identical inputs merge identically.
     fragments.sort_by(|a, b| a.min_y.total_cmp(&b.min_y));
 
-    // Merge threshold: fragments closer than a small fraction of agent height
-    // are the same physical surface sampled by adjacent triangles.
-    let merge_eps = (agent_height * 0.25).max(1.0e-3);
+    let merge_eps = merge_distance(agent_height);
 
     let mut spans: Vec<Span> = Vec::new();
     for frag in fragments.iter() {
@@ -895,5 +911,7 @@ fn region_ref_height(region: &NavRegion) -> f32 {
 mod blocking_volume_tests;
 #[cfg(test)]
 mod mover_tests;
+#[cfg(test)]
+mod see_through_tests;
 #[cfg(test)]
 mod tests;

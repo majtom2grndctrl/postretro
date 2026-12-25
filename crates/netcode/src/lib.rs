@@ -1594,12 +1594,12 @@ pub fn client_local_presentation_offset(endpoint: Option<&NetEndpoint>) -> Vec3 
 
 /// The fixed-tick time scale for the frame about to begin: lead control's
 /// held scale on a connected client, 1 everywhere else (single player, the
-/// host seat, the frontend, after leaving a session). `reveal` marks a
-/// relevel's reveal frame, which returns the scale to 1. Call before
+/// host seat, the frontend, after leaving a session). `commit` marks a level's
+/// commit frame, which returns the scale to 1. Call before
 /// `FrameTiming::begin_frame`.
-pub fn client_time_scale(endpoint: Option<&mut NetEndpoint>, reveal: bool) -> f64 {
+pub fn client_time_scale(endpoint: Option<&mut NetEndpoint>, commit: bool) -> f64 {
     match endpoint {
-        Some(NetEndpoint::Client { prediction, .. }) => prediction.lead_time_scale(reveal),
+        Some(NetEndpoint::Client { prediction, .. }) => prediction.lead_time_scale(commit),
         _ => 1.0,
     }
 }
@@ -2291,7 +2291,13 @@ fn valid_hitscan_world_contact(
         return None;
     }
     let short_of_surface = point + (eye - point).normalize_or_zero() * WORLD_CONTACT_LOS_PULLBACK;
-    collision::line_of_sight(eye, short_of_surface, collision_world).then_some(point)
+    collision::line_of_sight(
+        eye,
+        short_of_surface,
+        collision_world,
+        collision::StopRule::Shots,
+    )
+    .then_some(point)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2766,7 +2772,7 @@ fn apply_valid_hit_record(
         let Some(eye) = attacker_eye(registry, shot.pawn) else {
             return false;
         };
-        if !collision::line_of_sight(eye, point, collision_world) {
+        if !collision::line_of_sight(eye, point, collision_world, collision::StopRule::Shots) {
             return false;
         }
         eye
@@ -3094,6 +3100,7 @@ mod tests {
     mod blocking_volume_tests;
     mod life_state_projectile_tests;
     mod mover_shot_tests;
+    mod see_through_shot_tests;
     mod splash_march_scale_tests;
     mod splash_march_tests;
     use super::tuning_resend::tuning_control_if_changed;
@@ -3603,6 +3610,7 @@ mod tests {
                 viewmodel: None,
                 placement: Some(authored.clone()),
                 viewmodel_motion: None,
+                glow: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,
@@ -3697,6 +3705,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 45,
@@ -4143,6 +4152,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -8055,6 +8065,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: None,
+                glow: None,
             },
         );
         registry
@@ -8296,6 +8307,7 @@ mod tests {
                 default_state: None,
                 locomotion: None,
                 mounts: None,
+                glow: None,
             }),
             health: None,
             behavior: None,

@@ -172,7 +172,7 @@ fn texel_shader_source() -> String {
     eye_and_exponent: vec4<f32>,
     // xy march shift in texels; z texels added per column mod 3.
     march: vec4<f32>,
-    // x geometry, y per-fragment visibility on, z frozen path.
+    // x geometry, y per-fragment visibility on, z frozen path, w always 0.
     modes: vec4<u32>,
 "#;
     let consts = format!(
@@ -193,10 +193,18 @@ fn harness_fragment_visibility(pixel: vec2<f32>) -> f32 {
     return select(select(0.0, 0.5, k == 1u), 1.0, k == 0u);
 }
 
+// `v`, bit for bit, with the arithmetic behind it hidden from the driver's
+// compiler, which cannot know `modes.w` is 0. Forward's world position is an
+// interpolated input; computed in the open, it could be fused into one path's
+// maths and not the other's, and the two would round apart.
+fn harness_opaque(v: vec3<f32>) -> vec3<f32> {
+    return bitcast<vec3<f32>>(bitcast<vec3<u32>>(v) ^ vec3<u32>(uniforms.modes.w));
+}
+
 @fragment
 fn fs_main(in: HarnessVaryings) -> @location(0) vec4<f32> {
     let plane_uv = (in.position.xy + vec2<f32>(SUBPIXEL_OFFSET)) * UV_PER_PIXEL;
-    let world = vec3<f32>(plane_uv.x, 0.0, plane_uv.y) * METRES_PER_UV;
+    let world = harness_opaque(vec3<f32>(plane_uv.x, 0.0, plane_uv.y) * METRES_PER_UV);
     var uv = plane_uv;
     if uniforms.modes.x == GEOMETRY_EDGE_ON {
         // The face projects to a line: both UV derivatives align.

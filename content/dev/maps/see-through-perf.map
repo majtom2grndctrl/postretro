@@ -1,0 +1,194 @@
+// Game: Generic
+// Format: Standard
+// see-through-perf: eight fence layers and a glass wall, each filling the view from
+// 48 256 128 along +x, in one sealed room.
+// Written by tools/gen_see_through_maps.py; edit that, not this.
+// entity 0
+{
+"classname" "worldspawn"
+"wad" ""
+"_lightmap_density" "0.05"
+// perf floor
+{
+( -16 0 0 ) ( -16 1 0 ) ( -16 0 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 1040 0 0 ) ( 1040 0 1 ) ( 1040 1 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// perf ceiling
+{
+( -16 0 0 ) ( -16 1 0 ) ( -16 0 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 1040 0 0 ) ( 1040 0 1 ) ( 1040 1 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 256 ) ( 1 0 256 ) ( 0 1 256 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 272 ) ( 0 1 272 ) ( 1 0 272 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+}
+// perf south wall
+{
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 1024 0 0 ) ( 1024 0 1 ) ( 1024 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// perf north wall
+{
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 1024 0 0 ) ( 1024 0 1 ) ( 1024 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 512 0 ) ( 0 512 1 ) ( 1 512 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// perf west wall
+{
+( -16 0 0 ) ( -16 1 0 ) ( -16 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// perf east wall
+{
+( 1024 0 0 ) ( 1024 1 0 ) ( 1024 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 1040 0 0 ) ( 1040 0 1 ) ( 1040 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// fence layer 1
+{
+( 192 0 0 ) ( 192 1 0 ) ( 192 0 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 196 0 0 ) ( 196 0 1 ) ( 196 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 512 0 ) ( 1 512 0 ) ( 0 512 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) test/metal_fence_cutout 0 0 0 4 4
+}
+// fence layer 2
+{
+( 256 0 0 ) ( 256 1 0 ) ( 256 0 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 260 0 0 ) ( 260 0 1 ) ( 260 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 512 0 ) ( 1 512 0 ) ( 0 512 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) test/metal_fence_cutout 0 0 0 4 4
+}
+// fence layer 3
+{
+( 320 0 0 ) ( 320 1 0 ) ( 320 0 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 324 0 0 ) ( 324 0 1 ) ( 324 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 512 0 ) ( 1 512 0 ) ( 0 512 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) test/metal_fence_cutout 0 0 0 4 4
+}
+// fence layer 4
+{
+( 384 0 0 ) ( 384 1 0 ) ( 384 0 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 388 0 0 ) ( 388 0 1 ) ( 388 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 512 0 ) ( 1 512 0 ) ( 0 512 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) test/metal_fence_cutout 0 0 0 4 4
+}
+// fence layer 5
+{
+( 448 0 0 ) ( 448 1 0 ) ( 448 0 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 452 0 0 ) ( 452 0 1 ) ( 452 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 512 0 ) ( 1 512 0 ) ( 0 512 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) test/metal_fence_cutout 0 0 0 4 4
+}
+// fence layer 6
+{
+( 512 0 0 ) ( 512 1 0 ) ( 512 0 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 516 0 0 ) ( 516 0 1 ) ( 516 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 512 0 ) ( 1 512 0 ) ( 0 512 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) test/metal_fence_cutout 0 0 0 4 4
+}
+// fence layer 7
+{
+( 576 0 0 ) ( 576 1 0 ) ( 576 0 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 580 0 0 ) ( 580 0 1 ) ( 580 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 512 0 ) ( 1 512 0 ) ( 0 512 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) test/metal_fence_cutout 0 0 0 4 4
+}
+// fence layer 8
+{
+( 640 0 0 ) ( 640 1 0 ) ( 640 0 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 644 0 0 ) ( 644 0 1 ) ( 644 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 512 0 ) ( 1 512 0 ) ( 0 512 1 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) test/metal_fence_cutout 0 0 0 4 4
+}
+// glass wall
+{
+( 736 0 0 ) ( 736 1 0 ) ( 736 0 1 ) test/glass_tank 0 0 0 4 4
+( 740 0 0 ) ( 740 0 1 ) ( 740 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) test/glass_tank 0 0 0 4 4
+( 0 512 0 ) ( 1 512 0 ) ( 0 512 1 ) test/glass_tank 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) test/glass_tank 0 0 0 4 4
+}
+// red block
+{
+( 848 0 0 ) ( 848 1 0 ) ( 848 0 1 ) DebugTextures/debug_wall_red 0 0 0 1 1
+( 912 0 0 ) ( 912 0 1 ) ( 912 1 0 ) DebugTextures/debug_wall_red 0 0 0 1 1
+( 0 128 0 ) ( 0 128 1 ) ( 1 128 0 ) DebugTextures/debug_wall_red 0 0 0 1 1
+( 0 192 0 ) ( 1 192 0 ) ( 0 192 1 ) DebugTextures/debug_wall_red 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_red 0 0 0 1 1
+( 0 0 160 ) ( 0 1 160 ) ( 1 0 160 ) DebugTextures/debug_wall_red 0 0 0 1 1
+}
+// green block
+{
+( 912 0 0 ) ( 912 1 0 ) ( 912 0 1 ) DebugTextures/debug_wall_green 0 0 0 1 1
+( 976 0 0 ) ( 976 0 1 ) ( 976 1 0 ) DebugTextures/debug_wall_green 0 0 0 1 1
+( 0 288 0 ) ( 0 288 1 ) ( 1 288 0 ) DebugTextures/debug_wall_green 0 0 0 1 1
+( 0 352 0 ) ( 1 352 0 ) ( 0 352 1 ) DebugTextures/debug_wall_green 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_green 0 0 0 1 1
+( 0 0 224 ) ( 0 1 224 ) ( 1 0 224 ) DebugTextures/debug_wall_green 0 0 0 1 1
+}
+}
+// entity 1
+{
+"classname" "player_spawn"
+"origin" "48 256 24"
+"angles" "0 0 0"
+}
+// entity 2
+{
+"classname" "light"
+"origin" "96 256 224"
+"light" "400"
+"_color" "255 255 255"
+"_falloff_range" "900"
+}
+// entity 3
+{
+"classname" "light"
+"origin" "416 256 224"
+"light" "400"
+"_color" "255 255 255"
+"_falloff_range" "900"
+}
+// entity 4
+{
+"classname" "light"
+"origin" "880 256 224"
+"light" "400"
+"_color" "255 255 255"
+"_falloff_range" "900"
+}

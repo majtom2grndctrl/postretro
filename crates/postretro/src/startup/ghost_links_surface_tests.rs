@@ -309,29 +309,20 @@ impl Level {
                 suppress_host_replicated: false,
                 suppress_boot_pawn: false,
                 frontend_backdrop: false,
-                local_carried_loadout: None,
+                // The windowed host's seat binding.
+                seat_table: Some(&mut seats),
                 spawn_checkpoint: None,
                 spawn_checkpoint_seam: false,
             };
-            install_world_cpu(
-                handles,
-                &mut StartupTimings::new(),
-                |_models, _clips| {
-                    crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
-                },
-                // The windowed host's seat binding (`lifecycle.rs`).
-                |first_player| {
-                    crate::startup::lifecycle::bind_installed_first_player(
-                        &mut seats,
-                        &mut ctx.registry.borrow_mut(),
-                        first_player,
-                    )
-                },
-            )
+            install_world_cpu(handles, &mut StartupTimings::new(), |_models, _clips| {
+                crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
+            })
         };
         // The windowed install's post-install wiring (`lifecycle.rs`).
-        app.collision_world =
-            crate::collision::CollisionWorld::from_level(&world).expect("static collision builds");
+        let collision =
+            crate::level_load::LevelCollision::from_level(&world).expect("static collision builds");
+        app.collision_world = collision.static_world;
+        app.kinematic_mover_colliders = collision.movers;
         crate::runtime_teleporters::bind_loaded_teleporters(
             &mut app.collision_world.teleporters,
             &ctx.registry.borrow(),
@@ -345,7 +336,6 @@ impl Level {
         app.ghost_links
             .bind_styles(&world, &ctx.data_registry.borrow().ghost_styles);
         app.rebuild_active_system_reaction_bindings();
-        app.kinematic_mover_colliders = products.mover_colliders;
         app.kinematic_mover_tick_states = products.mover_tick_states;
         app.trigger_bindings = products.trigger_bindings;
         app.teleporter_bindings = products.teleporter_bindings;

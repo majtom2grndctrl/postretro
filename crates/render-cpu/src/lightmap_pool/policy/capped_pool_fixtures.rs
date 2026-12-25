@@ -12,6 +12,8 @@
 // draws twice the blocks at half the texels each: per-layer fill stays, and
 // blocks per layer double.
 
+use std::sync::OnceLock;
+
 use postretro_level_loader::LightmapTarget;
 
 use super::compaction_scale_tests::{
@@ -79,7 +81,8 @@ struct Step {
 pub(super) enum CappedDrain {
     /// Its first compaction, planned or rolled back.
     Compaction,
-    /// Its first downward repack, whose copies the drain schedules.
+    /// Its first downward repack, whose copies the drain schedules: earlier
+    /// than its first compaction.
     Downward,
 }
 
@@ -94,51 +97,94 @@ pub(super) struct CappedPool {
     pub drains: usize,
 }
 
+/// A capped pool's history through its first compaction. Choosing the drains
+/// packs the demand from scratch for every arrival tried, which costs far
+/// more than planning them.
+struct Recording {
+    extents: Vec<(u32, u32)>,
+    /// Every drain in order; the last is the first compaction.
+    steps: Vec<Step>,
+    /// The first downward repack's index in `steps`.
+    downward: Option<usize>,
+}
+
+/// By [`CappedSize`]. A recording's first caller makes it while any other
+/// caller of the same one waits.
+static RECORDINGS: [OnceLock<Recording>; 3] = [const { OnceLock::new() }; 3];
+
+impl Recording {
+    /// The draw and the history are seeded and fixed, so one recording serves
+    /// the whole process.
+    fn of(size: CappedSize) -> &'static Self {
+        RECORDINGS[size as usize].get_or_init(|| Self::run(size))
+    }
+
+    /// Run the history to its first compaction, planned or rolled back.
+    fn run(size: CappedSize) -> Self {
+        let extents = capped_extents(size);
+        let mut steps = Vec::new();
+        let mut downward = None;
+        let mut model = capped_model(&extents);
+        let mut history = History::new(size);
+        loop {
+            assert!(
+                steps.len() < MAX_DRAINS,
+                "the {size:?} capped pool reached no compaction in {MAX_DRAINS} drains"
+            );
+            let step = history.next(&extents, &model);
+            let plan = model.plan_drain(request(&step));
+            let pool = &plan.pools[POOL];
+            assert_eq!(pool.growth, None, "the demand packs, so it needs no growth");
+            if downward.is_none() && pool.repack == Some(RepackKind::Downward) {
+                downward = Some(steps.len());
+            }
+            let compacts = matches!(pool.repack, Some(RepackKind::Compaction(_)))
+                || pool.compaction_rolled_back;
+            steps.push(step);
+            if compacts {
+                return Self {
+                    extents,
+                    steps,
+                    downward,
+                };
+            }
+        }
+    }
+
+    /// `stop`'s first drain, as an index in `steps`.
+    fn index_of(&self, stop: CappedDrain) -> usize {
+        match stop {
+            CappedDrain::Compaction => self.steps.len() - 1,
+            CappedDrain::Downward => self
+                .downward
+                .expect("the history repacks downward before it compacts"),
+        }
+    }
+}
+
 impl CappedPool {
-    /// Run the history to its first compaction, then replay it on a fresh
-    /// model up to the drain before. The draw and the history are seeded and
-    /// fixed, so every build returns the same pool.
+    /// The pool one drain before its history's first compaction. Every build
+    /// replays the same recorded drains on a fresh model, so every build
+    /// returns the same pool and shares nothing with another.
     pub(super) fn build(size: CappedSize) -> Self {
         Self::build_to(size, CappedDrain::Compaction)
     }
 
     /// [`build`](Self::build), stopping before `stop`'s first drain.
     pub(super) fn build_to(size: CappedSize, stop: CappedDrain) -> Self {
-        let extents = capped_extents(size);
-        let mut steps = Vec::new();
-        let mut model = capped_model(&extents);
-        let mut history = History::new(size);
-        loop {
-            assert!(
-                steps.len() < MAX_DRAINS,
-                "the {size:?} capped pool reached no {stop:?} drain in {MAX_DRAINS} drains"
-            );
-            let step = history.next(&extents, &model);
-            let plan = model.plan_drain(request(&step));
-            let pool = &plan.pools[POOL];
-            assert_eq!(pool.growth, None, "the demand packs, so it needs no growth");
-            let stops = match stop {
-                CappedDrain::Compaction => {
-                    matches!(pool.repack, Some(RepackKind::Compaction(_)))
-                        || pool.compaction_rolled_back
-                }
-                CappedDrain::Downward => pool.repack == Some(RepackKind::Downward),
-            };
-            if stops {
-                let mut replayed = capped_model(&extents);
-                for step in &steps {
-                    replayed.plan_drain(request(step));
-                }
-                let drains = steps.len();
-                return Self {
-                    model: replayed,
-                    set: step.set,
-                    remove: step.remove,
-                    ready: step.ready,
-                    drains,
-                };
-            }
-            steps.push(step);
+        let recording = Recording::of(size);
+        let drains = recording.index_of(stop);
+        let mut model = capped_model(&recording.extents);
+        for step in &recording.steps[..drains] {
+            model.plan_drain(request(step));
+        }
+        let stop = &recording.steps[drains];
+        Self {
+            model,
+            set: stop.set.clone(),
+            remove: stop.remove.clone(),
+            ready: stop.ready.clone(),
+            drains,
         }
     }
 
@@ -152,7 +198,7 @@ impl CappedPool {
             ready: &self.ready,
             waiters: &[],
             cut: &[],
-            settling: false,
+            bounds: DrainBounds::Play,
         })
     }
 }
@@ -165,7 +211,7 @@ fn request(step: &Step) -> DrainRequest<'_> {
         ready: &step.ready,
         waiters: &[],
         cut: &[],
-        settling: false,
+        bounds: DrainBounds::Play,
     }
 }
 

@@ -90,8 +90,8 @@ impl Closet {
             t,
         }]);
         self.renderer
-            .drain_sh_residency(ShDrainBatch::default())
-            .expect("whole-load drain");
+            .write_mover_depth_tiles()
+            .expect("the frame's write");
         self.renderer
             .update_per_frame_uniforms(Mat4::IDENTITY, Vec3::ZERO, 0.0);
         self.renderer

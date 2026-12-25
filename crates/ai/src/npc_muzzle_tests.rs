@@ -111,6 +111,7 @@ fn animation_state(clip: &str, looping: bool, clip_index: Option<usize>) -> Anim
         scale_with_speed: true,
         playback_rate: None,
         clip_index,
+        glow: None,
     }
 }
 
@@ -184,6 +185,7 @@ fn archetype(body: &str, mounts: Option<Vec<MountDescriptor>>) -> EntityTypeDesc
             default_state: None,
             locomotion: None,
             mounts,
+            glow: None,
         }),
         health: None,
         behavior: None,
@@ -3356,3 +3358,5 @@ fn two_attacks_withheld_on_one_tick_both_count_and_neither_spends() {
 
 #[path = "blocking_volume_muzzle_tests.rs"]
 mod blocking_volumes;
+#[path = "see_through_hold_tests.rs"]
+mod see_through_hold;

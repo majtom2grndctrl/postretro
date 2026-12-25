@@ -7,6 +7,8 @@ pub mod splash;
 #[cfg(test)]
 mod font_weight_fixture_test;
 #[cfg(test)]
+mod text_shadow_fixture_test;
+#[cfg(test)]
 mod ui_lifecycle_render_test;
 
 #[cfg(feature = "dev-tools")]

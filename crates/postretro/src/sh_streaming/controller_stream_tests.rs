@@ -8,6 +8,7 @@ use super::in_hand::MAX_SH_IN_HAND_BYTES;
 use super::tests::{controller, topology};
 use super::*;
 use crate::streaming::drain_budget::{DrainItem, DrainRank, MAX_INSTALL_DECODED_BYTES_PER_DRAIN};
+use crate::streaming::load::LoadRank;
 use crate::streaming::request::StreamResource;
 use crate::streaming::shared_drain::SharedDrain;
 use postretro_level_format::cluster_sh_payloads::DecodedClusterShPayload;
@@ -51,10 +52,20 @@ pub(super) fn admit(c: &mut ShResidencyController, id: u32, bytes: u64) {
 /// bytes it charged.
 pub(super) fn hand_off(c: &mut ShResidencyController) -> (ShDrainBatch, u64) {
     let mut drain = SharedDrain::default();
-    let mut batch = c.begin_drain(true, &mut drain).unwrap();
+    let offered = c
+        .begin_drain(true, &mut drain.offers(LoadRank::Running))
+        .unwrap();
     drain.admit().unwrap();
-    c.finish_drain(&mut batch, &drain).unwrap();
-    (batch, drain.admission(StreamResource::Sh).bytes)
+    let batch = c
+        .finish_drain(offered, drain.share(LoadRank::Running))
+        .unwrap();
+    (
+        batch,
+        drain
+            .share(LoadRank::Running)
+            .admission(StreamResource::Sh)
+            .bytes,
+    )
 }
 
 pub(super) fn ids(batch: &ShDrainBatch) -> Vec<u32> {
@@ -107,11 +118,21 @@ fn a_placed_cluster_holds_its_permit_and_charge_until_it_lands() {
 
     // Not offered again while its writes are out.
     let mut drain = SharedDrain::default();
-    let mut batch = c.begin_drain(true, &mut drain).unwrap();
+    let offered = c
+        .begin_drain(true, &mut drain.offers(LoadRank::Running))
+        .unwrap();
     drain.admit().unwrap();
-    c.finish_drain(&mut batch, &drain).unwrap();
+    let batch = c
+        .finish_drain(offered, drain.share(LoadRank::Running))
+        .unwrap();
     assert!(batch.ready.is_empty());
-    assert_eq!(drain.admission(StreamResource::Sh).bytes, 0);
+    assert_eq!(
+        drain
+            .share(LoadRank::Running)
+            .admission(StreamResource::Sh)
+            .bytes,
+        0
+    );
     c.apply_drain_outcome(ShDrainOutcome {
         installed: vec![0],
         ..ShDrainOutcome::default()
@@ -184,11 +205,22 @@ fn at_the_in_hand_cap_ready_work_waits_uncharged_and_returns_in_order() {
     view(&mut c, &[0, 1, 2, 3], 1.0);
     ready_all(&mut c, &[cap, MIB, 2 * MIB, 3 * MIB]);
     let mut drain = SharedDrain::default();
-    let mut batch = c.begin_drain(true, &mut drain).unwrap();
+    let offered = c
+        .begin_drain(true, &mut drain.offers(LoadRank::Running))
+        .unwrap();
     drain.admit().unwrap();
-    c.finish_drain(&mut batch, &drain).unwrap();
+    let batch = c
+        .finish_drain(offered, drain.share(LoadRank::Running))
+        .unwrap();
     assert!(batch.ready.is_empty(), "at the cap nothing is offered");
-    assert_eq!(drain.admission(StreamResource::Sh).bytes, 0, "uncharged");
+    assert_eq!(
+        drain
+            .share(LoadRank::Running)
+            .admission(StreamResource::Sh)
+            .bytes,
+        0,
+        "uncharged"
+    );
     c.apply_drain_outcome(ShDrainOutcome::default()).unwrap();
     for id in [1, 2, 3] {
         let state = &c.states[id as usize];
@@ -243,20 +275,25 @@ fn work_the_cap_holds_back_leaves_every_other_admission_as_if_absent() {
     };
     let admitted_lightmap = |sh: &mut Option<&mut ShResidencyController>| {
         let mut drain = SharedDrain::default();
-        let batch = sh
-            .as_deref_mut()
-            .map(|c| c.begin_drain(true, &mut drain).unwrap());
-        drain.offer(lightmap);
+        let offered = sh.as_deref_mut().map(|c| {
+            c.begin_drain(true, &mut drain.offers(LoadRank::Running))
+                .unwrap()
+        });
+        drain.offers(LoadRank::Running).offer(lightmap);
         drain.admit().unwrap();
-        if let (Some(c), Some(mut batch)) = (sh.as_deref_mut(), batch) {
-            c.finish_drain(&mut batch, &drain).unwrap();
+        if let (Some(c), Some(offered)) = (sh.as_deref_mut(), offered) {
+            let batch = c
+                .finish_drain(offered, drain.share(LoadRank::Running))
+                .unwrap();
             c.apply_drain_outcome(ShDrainOutcome {
                 placed: ids(&batch),
                 ..ShDrainOutcome::default()
             })
             .unwrap();
         }
-        drain.admission(StreamResource::LightmapBlock)
+        drain
+            .share(LoadRank::Running)
+            .admission(StreamResource::LightmapBlock)
     };
     let alone = admitted_lightmap(&mut None);
 
@@ -372,11 +409,21 @@ fn riders_and_offers_together_stay_within_the_in_hand_cap() {
     view(&mut c, &[0, 1, 2], 1.0);
     ready_all(&mut c, &[0, MIB, 2 * MIB]);
     let mut drain = SharedDrain::default();
-    let mut batch = c.begin_drain(true, &mut drain).unwrap();
+    let offered = c
+        .begin_drain(true, &mut drain.offers(LoadRank::Running))
+        .unwrap();
     drain.admit().unwrap();
-    c.finish_drain(&mut batch, &drain).unwrap();
+    let batch = c
+        .finish_drain(offered, drain.share(LoadRank::Running))
+        .unwrap();
     assert_eq!(ids(&batch), [0, 1], "the rider, then what fits beside it");
-    assert_eq!(drain.admission(StreamResource::Sh).bytes, MIB);
+    assert_eq!(
+        drain
+            .share(LoadRank::Running)
+            .admission(StreamResource::Sh)
+            .bytes,
+        MIB
+    );
     assert!(c.states[2].cap_held, "past the room the rider leaves");
     let handed: u64 = batch.ready.iter().map(|p| p.chunk.bytes.len() as u64).sum();
     assert!(c.in_hand_bytes() + handed <= cap);

@@ -36,6 +36,7 @@ use postretro_level_format::sdf_atlas::SdfAtlasSection;
 use postretro_level_format::seams::SeamsSection;
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 use postretro_level_format::shadowmask_atlas::{ShadowmaskBlockIndex, SpecOwnerVertex};
+use postretro_level_format::surface_class::SurfaceClassSection;
 use postretro_level_format::teleporters::TeleportersSection;
 use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
 use postretro_level_format::trigger_volumes::TriggerVolumeRecord;
@@ -246,6 +247,9 @@ pub struct GeometryHandOut {
     pub emissive: EmissiveSection,
     /// Id 62: each area light's glow and emitting faces; empty when absent.
     pub area_glow: AreaGlowSection,
+    /// Id 64: per-texture see-through class and rules, parallel to
+    /// `texture_names`.
+    pub surface_classes: SurfaceClassSection,
 }
 
 /// Hand-out 3: BVH, cells, visibility, residency set and locator. The portal
@@ -611,6 +615,7 @@ pub fn assemble(hand_outs: CompleteHandOuts) -> LevelWorld {
         texture_cache_keys,
         emissive,
         area_glow,
+        surface_classes,
     } = unshare(geometry);
     let SpatialHandOut {
         bvh,
@@ -704,6 +709,7 @@ pub fn assemble(hand_outs: CompleteHandOuts) -> LevelWorld {
         texture_cache_keys,
         emissive,
         area_glow,
+        surface_classes,
         bvh,
         lights,
         light_influences,

@@ -8,6 +8,8 @@ mod billboard_ghost;
 mod bloom;
 mod bloom_profile;
 pub mod cpu_stages;
+pub(crate) mod cutout_depth;
+pub(crate) mod cutout_fill;
 #[cfg(feature = "dev-tools")]
 mod debug_lines;
 #[cfg(feature = "dev-tools")]
@@ -86,6 +88,7 @@ mod sh_volume;
 mod shadow_tier;
 mod shadowmask;
 mod smoke;
+pub(crate) mod sorted_stage;
 mod splash_pass;
 pub(crate) mod stream_thread;
 mod streaming_spend;
@@ -101,6 +104,12 @@ mod animated_atlas_parity_test;
 pub(crate) mod composed_tiles;
 #[cfg(test)]
 mod curve_eval_test;
+#[cfg(test)]
+mod cutout_fill_frame_test;
+#[cfg(test)]
+mod cutout_frame_test;
+#[cfg(test)]
+mod cutout_frame_test_fixtures;
 #[cfg(all(test, feature = "dev-tools"))]
 mod debug_ui_gpu_test;
 #[cfg(test)]
@@ -144,6 +153,8 @@ mod skinned_material_frame_test;
 mod specular_slot_fixtures;
 #[cfg(test)]
 mod specular_style_frame_tests;
+#[cfg(test)]
+mod surface_depth_range_tests;
 #[cfg(test)]
 mod world_specular_harness;
 #[cfg(test)]
@@ -260,9 +271,17 @@ mod renderer_shadow_passes;
 mod renderer_splash;
 mod renderer_state;
 mod renderer_textures;
+#[cfg(any(test, feature = "test-seams"))]
+mod renderer_timed_frame;
 mod renderer_types;
 mod renderer_ui_layer;
 mod renderer_world_less_capture;
+#[cfg(test)]
+mod see_through_frame_test;
+#[cfg(test)]
+mod see_through_frame_test_fixtures;
+#[cfg(test)]
+mod see_through_order_frame_test;
 #[cfg(test)]
 mod shadow_reach_probes;
 mod shadow_world_draws;
@@ -349,7 +368,7 @@ pub use level_build::{
     LevelSetBuilder, LevelSetBuilderProbe, PendingLevelSet, SmokeCollectionRequest,
 };
 use level_resource_set::{LevelLightGroups, LevelResourceSet, LevelTextures, SamplerMaps};
-pub use level_resource_set::{LevelSetId, PreviousLevelSet};
+pub use level_resource_set::{LevelSetId, LevelSetMiss, PreviousLevelSet};
 pub use lightmap_residency::{
     LIGHTMAP_ANIMATED_DIRECTION, LIGHTMAP_ANIMATED_IRRADIANCE, LIGHTMAP_SHADOWMASK,
     LIGHTMAP_STATIC_DIRECTION, LIGHTMAP_STATIC_IRRADIANCE, LightmapResidencyReport,
@@ -381,8 +400,10 @@ pub use reflection_probe_streaming::{
 pub use renderer_playback::{
     PlaybackDrainCounters, PlaybackPoolCounters, PlaybackStepCounters, PlaybackStreamWait,
 };
-pub use renderer_render_frame::{FrameScene, ShDrainFrameResult};
+pub use renderer_render_frame::{FrameResult, FrameScene};
 pub use renderer_splash::PresentationDrawInput;
+#[cfg(feature = "test-seams")]
+pub use renderer_timed_frame::TimedFrame;
 pub use residency::{
     ResidencyAllocation, ResidencyAllocationShape, ResidencyAllocationState, ResidencySource,
 };
@@ -397,7 +418,8 @@ pub use sh_residency::{
 pub use sh_sample_regions::{ShSampleRegion, ShSampleRegionSets};
 pub use sh_streaming::{
     ShBudgetInForce, ShComposePassDiagnostics, ShDrainCounters, ShDrainPhase, ShLimitedStep,
-    ShMissBuckets, ShResidencyDrainError, ShResidencySnapshot, ShStreamingLiveDiagnostics,
+    ShMissBuckets, ShResidencyDrainError, ShResidencySnapshot, ShSetDrainError,
+    ShStreamingLiveDiagnostics,
 };
 use sh_volume::{ShVolumeResources, ShVolumeSections};
 use smoke::SmokePass;

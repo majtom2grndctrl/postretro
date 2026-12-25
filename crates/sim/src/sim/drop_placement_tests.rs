@@ -8,6 +8,7 @@ use super::drop_placement::{DropCarrier, Dropped, resolve_drop_position};
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider};
 use crate::collision::test_drawn::drawn_boxes;
 use crate::collision::test_movers::{DoorPoses, door_slab};
+use crate::collision::test_surfaces::{SurfacedLevel, TextureSurface, fence};
 use crate::collision::test_volumes::volume_box;
 use crate::collision::{
     CollisionCapsule, CollisionWorld, MovingBody, SKIN_DISTANCE, sphere_fits_world,
@@ -126,6 +127,24 @@ fn assert_at(position: Option<Vec3>, expected: Vec3) {
         position.distance(expected) < 1.0e-4,
         "{position} instead of {expected}"
     );
+}
+
+#[test]
+fn drop_over_a_grate_rests_on_the_grate_not_the_floor_beneath() {
+    let layer = |top: f32| {
+        (
+            Vec3::new(-20.0, top - 0.1, -20.0),
+            Vec3::new(20.0, top, 20.0),
+        )
+    };
+    let (grate, floor) = (layer(0.0), layer(-1.0));
+    let scene = Scene::still(
+        SurfacedLevel::default()
+            .with_box(grate.0, grate.1, fence())
+            .with_box(floor.0, floor.1, TextureSurface::Opaque)
+            .build(),
+    );
+    assert_at(scene.drop_item(0.1), floor_spot(0.1, 1.0));
 }
 
 #[test]

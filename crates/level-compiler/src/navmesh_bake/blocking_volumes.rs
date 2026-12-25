@@ -5,7 +5,7 @@
 use postretro_level_format::blocking_volumes::BlockingVolumeRecord;
 use postretro_level_format::environment_volumes::EnvironmentBrush;
 
-use super::hull_solid::Hull;
+use super::hull_solid::{Faces, Hull};
 use super::stage::fold_len;
 use crate::partition::Aabb;
 
@@ -17,20 +17,18 @@ fn npc_brushes(volumes: &[BlockingVolumeRecord]) -> impl Iterator<Item = &Enviro
 }
 
 /// The brushes that stop NPCs, in map order.
-pub(super) fn npc_hulls(volumes: &[BlockingVolumeRecord]) -> Vec<Hull> {
-    npc_brushes(volumes)
-        .map(|brush| {
-            let bounds = Aabb {
-                min: glam::Vec3::from(brush.aabb_min).as_dvec3(),
-                max: glam::Vec3::from(brush.aabb_max).as_dvec3(),
-            };
-            let planes = brush.planes.iter().map(|plane| {
-                let normal = glam::Vec3::from(plane.normal).as_dvec3();
-                (normal, f64::from(plane.distance))
-            });
-            Hull::new(bounds, planes)
-        })
-        .collect()
+pub(super) fn npc_hulls(volumes: &[BlockingVolumeRecord]) -> impl Iterator<Item = Hull> {
+    npc_brushes(volumes).map(|brush| {
+        let bounds = Aabb {
+            min: glam::Vec3::from(brush.aabb_min).as_dvec3(),
+            max: glam::Vec3::from(brush.aabb_max).as_dvec3(),
+        };
+        let planes = brush.planes.iter().map(|plane| {
+            let normal = glam::Vec3::from(plane.normal).as_dvec3();
+            (normal, f64::from(plane.distance))
+        });
+        Hull::new(Faces::Undrawn, bounds, planes)
+    })
 }
 
 /// Every plane and bound of the brushes that stop NPCs. Writes nothing when

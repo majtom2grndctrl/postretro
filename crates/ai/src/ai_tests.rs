@@ -250,6 +250,7 @@ fn usable_state(clip: &str, idx: usize) -> AnimationState {
         scale_with_speed: true,
         playback_rate: None,
         clip_index: Some(idx),
+        glow: None,
     }
 }
 
@@ -275,6 +276,7 @@ fn enemy_mesh() -> MeshComponent {
         attachments: Vec::new(),
         pose_inputs: None,
         body_frame: Default::default(),
+        glow: None,
     }
 }
 
@@ -11391,6 +11393,7 @@ fn projectile_weapon_descriptor(
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -14019,6 +14022,10 @@ mod awareness;
 mod blocking_volumes;
 #[path = "mover_sight_tests.rs"]
 mod mover_sight;
+#[path = "see_through_sight_tests.rs"]
+mod see_through_sight;
+#[path = "see_through_slot_tests.rs"]
+mod see_through_slot;
 
 #[path = "tier_tests.rs"]
 mod tier;

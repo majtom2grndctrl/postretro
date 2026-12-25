@@ -4,6 +4,7 @@
 use super::super::*;
 use super::behavior::{normalize_behavior_selectors, validate_behavior_raw_fields_lua};
 use super::equipment::equipment_from_lua;
+use super::glow::glow_from_lua;
 use super::mesh_mounts::{mounts_from_lua, reject_unknown_mesh_keys, string_map_from_lua};
 use postretro_entities::data_descriptors::mesh_owner_label;
 
@@ -486,6 +487,7 @@ pub fn mesh_descriptor_from_lua(
             shadow_bias_scale,
             shadow_only,
             mounts,
+            glow: glow_from_lua(table, "components.mesh")?,
         },
         owner,
     )
@@ -533,5 +535,6 @@ pub fn raw_animation_state_from_lua(
         max_playback_rate,
         scale_with_speed,
         playback_rate,
+        glow: glow_from_lua(table, &format!("components.mesh.animations.{name}"))?,
     })
 }

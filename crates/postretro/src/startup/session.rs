@@ -80,6 +80,20 @@ impl SessionBootConfig {
         }
     }
 
+    /// A config as `--start-pose` would parse `pose`.
+    #[cfg(test)]
+    pub(crate) fn with_start_pose(pose: super::start_pose::StartPose) -> Self {
+        Self {
+            pool_seed_override: None,
+            start_pose: Some(pose),
+        }
+    }
+
+    /// `--start-pose`, while no install has taken it.
+    pub(crate) fn start_pose(&self) -> Option<super::start_pose::StartPose> {
+        self.start_pose
+    }
+
     /// `--start-pose` override, handed out once: only the session's first
     /// gameplay install starts there; later installs use their map spawn.
     pub(crate) fn take_start_pose(&mut self) -> Option<super::start_pose::StartPose> {
@@ -331,7 +345,6 @@ pub(crate) fn build_session() -> Result<BootSession> {
         baked_root,
         core_root,
         exit_result: Ok(()),
-        telemetry_commit_level: None,
         camera: Camera::new(initial_camera_pos, 0.0, 0.0),
         // The entire `Session` (options, audio, scripting core, input/UI/modal
         // group, net endpoint) is built post-first-pixel by
@@ -422,9 +435,9 @@ pub(crate) fn build_session() -> Result<BootSession> {
         last_resolve_at: None,
         boot_destination: None,
         pending_level_log: false,
-        settle: None,
         settle_summary: None,
         published_level_identity: None,
+        committing_set: None,
         pending_splash_override: None,
         boot_timings,
         session_boot_config,

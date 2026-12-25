@@ -147,6 +147,23 @@ pub struct UiUniform {
     pub _pad: [f32; 2],
 }
 
+/// Dark outline plus blurred shadow drawn behind a text line. Lengths are
+/// logical-reference px on a tree node, and device pixels once
+/// `shadow_in_device_px` has scaled them for a [`UiText`]. `color` tints both
+/// parts and is linear RGBA.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UiTextShadow {
+    pub color: [f32; 4],
+    /// How far the crisp outline reaches past the letter's edge.
+    pub outline: f32,
+    /// CSS blur radius: twice the Gaussian's standard deviation.
+    pub blur: f32,
+    /// Moves the blurred part only.
+    pub offset: [f32; 2],
+    /// Multiplies the blurred part's coverage, which then clamps to 1.
+    pub strength: f32,
+}
+
 /// One shaped text line for the renderer text backend. Positions and font size
 /// arrive already in **device pixels** (device-scaled by the caller, not in
 /// logical-reference units), so text and quad output share one
@@ -168,10 +185,12 @@ pub struct UiText {
     pub family: String,
     pub weight: FontWeight,
     pub style: FontStyle,
+    pub shadow: Option<UiTextShadow>,
 }
 
 impl UiText {
-    /// Convenience constructor for a single device-positioned line.
+    /// Convenience constructor for a single device-positioned line, with no
+    /// shadow.
     pub fn new(
         content: impl Into<String>,
         position: [f32; 2],
@@ -187,6 +206,7 @@ impl UiText {
             family: face.family.to_string(),
             weight: face.weight,
             style: face.style,
+            shadow: None,
         }
     }
 

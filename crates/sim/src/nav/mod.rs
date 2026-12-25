@@ -216,6 +216,16 @@ impl SnapBest {
     }
 }
 
+/// The agent a section was baked for.
+pub fn section_agent_params(section: &NavMeshSection) -> NavAgentParams {
+    NavAgentParams {
+        radius: section.agent_radius,
+        height: section.agent_height,
+        step_height: section.step_height,
+        max_slope_deg: section.max_slope_deg,
+    }
+}
+
 impl NavGraph {
     /// Build the runtime graph from a decoded section. Region rects are
     /// cell-space integers; each is decoded to a world footprint here so a
@@ -227,12 +237,7 @@ impl NavGraph {
             dim_x: section.dim_x,
             dim_z: section.dim_z,
         };
-        let agent = NavAgentParams {
-            radius: section.agent_radius,
-            height: section.agent_height,
-            step_height: section.step_height,
-            max_slope_deg: section.max_slope_deg,
-        };
+        let agent = section_agent_params(section);
 
         let regions: Vec<NavRegionRecord> = section
             .regions

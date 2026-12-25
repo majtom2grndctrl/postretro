@@ -47,16 +47,20 @@ mod carry_tests;
 pub mod moving;
 mod overlap;
 pub mod shot_queries;
+mod surfaces;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_drawn;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_movers;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_surfaces;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_volumes;
 pub use blocking::{BodyWalls, MovingBody, NpcVolumes};
 pub use overlap::{
     MAP_UNIT_METRES, OverlapCheckTimer, OverlapSurface, StaticOverlap, map_position,
 };
+pub use surfaces::{StopRule, shots_pass_by_triangle};
 mod skin_cast;
 mod solid_cells;
 
@@ -114,8 +118,8 @@ pub struct CollisionWorld {
     /// Invisible shapes that stop bodies and nothing else.
     volumes: blocking::BlockingVolumes,
     pub teleporters: crate::teleporters::Teleporters,
-    /// Texture per triangle, for the tick overlap check's warning.
-    surfaces: overlap::SurfaceTable,
+    /// Texture and shot and sight rules per triangle.
+    surfaces: surfaces::SurfaceTable,
     /// The tick overlap check's one warning per level load.
     overlap_warned: AtomicBool,
     overlap_timer: OverlapCheckTimer,
@@ -142,7 +146,23 @@ impl CollisionWorld {
         texture_names: Vec<String>,
     ) -> Self {
         Self {
-            surfaces: overlap::SurfaceTable::for_test(triangle_textures, texture_names),
+            surfaces: surfaces::SurfaceTable::for_test(triangle_textures, texture_names),
+            ..Self::from_triangles_for_test(vertices, triangles)
+        }
+    }
+
+    /// [`Self::from_triangles_for_test`] with the surface each triangle wears,
+    /// index-aligned with `triangles`. `test_surfaces` builds the usual fences
+    /// and panes.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn from_surfaced_triangles_for_test(
+        vertices: Vec<Vec3>,
+        triangles: Vec<[u32; 3]>,
+        triangle_surfaces: &[postretro_level_format::surface_class::TextureSurface],
+    ) -> Self {
+        assert_eq!(triangles.len(), triangle_surfaces.len());
+        Self {
+            surfaces: surfaces::SurfaceTable::from_surfaces_for_test(triangle_surfaces),
             ..Self::from_triangles_for_test(vertices, triangles)
         }
     }
@@ -207,10 +227,10 @@ impl CollisionWorld {
     }
 
     /// Build the trimesh from PRL static geometry, and the level's blocking
-    /// volumes beside it. All triangles are included — no material filter. A
-    /// level with no triangles yields the empty placeholder mesh. Pure: level
-    /// install builds this before mutating any state, so a rejected level fails
-    /// the load cleanly.
+    /// volumes beside it. All triangles are included, see-through ones with the
+    /// rules a query reads through its [`StopRule`]. A level with no triangles
+    /// yields the empty placeholder mesh. Pure: level install builds this before
+    /// mutating any state, so a rejected level fails the load cleanly.
     ///
     /// Fails on a blocking volume whose brush encloses no space. The meshes
     /// themselves cannot fail today: parry's only error for one built without
@@ -246,9 +266,17 @@ impl CollisionWorld {
             solid_cells: solid_cells::SolidCells::from_level(world),
             volumes,
             teleporters: crate::teleporters::Teleporters::from_section(&world.teleporters),
-            surfaces: overlap::SurfaceTable::from_level(world),
+            surfaces: surfaces::SurfaceTable::from_level(world),
             ..Self::new()
         })
+    }
+
+    /// Whether some static surface stops only one of shots and sight. Movers
+    /// stop both, so where none does, a line's [`StopRule::Sight`] verdict is
+    /// its [`StopRule::Shots`] verdict too, and a caller holding one need not
+    /// cast for the other. Settled when the world is built.
+    pub fn shots_and_sight_differ(&self) -> bool {
+        self.surfaces.shots_and_sight_differ()
     }
 
     /// Reset to the empty placeholder state.
@@ -456,16 +484,18 @@ fn cast_capsule_mesh_to(
     .filter(|hit| within_limit(hit.time_of_impact, max_toi))
 }
 
-/// Sweep a sphere using its exact authored radius. Unlike movement capsule
-/// casts, projectile casts add no skin distance: proximity is not impact.
+/// Sweep a sphere using its exact authored radius, stopping at the surfaces
+/// `rule` names. Unlike movement capsule casts, projectile casts add no skin
+/// distance: proximity is not impact.
 pub fn cast_sphere_exact(
     world: &CollisionWorld,
     pos: Vec3,
     radius: f32,
     dir: Vec3,
     max_toi: f32,
+    rule: StopRule,
 ) -> Option<CastHit> {
-    cast_sphere_exact_parry(world, pos, radius, dir, max_toi).map(shape_cast_hit)
+    cast_sphere_exact_parry(world, pos, radius, dir, max_toi, rule).map(shape_cast_hit)
 }
 
 pub(crate) fn cast_sphere_exact_parry(
@@ -474,33 +504,37 @@ pub(crate) fn cast_sphere_exact_parry(
     radius: f32,
     dir: Vec3,
     max_toi: f32,
+    rule: StopRule,
 ) -> Option<ShapeCastHit> {
-    let pos1 = Pose::from_translation(pos);
+    let ball = Ball::new(radius);
     let options = ShapeCastOptions {
         max_time_of_impact: inclusive_query_limit(max_toi),
         target_distance: 0.0,
         stop_at_penetration: false,
         ..Default::default()
     };
-    cast_shapes(
-        &pos1,
-        dir,
-        &Ball::new(radius),
-        &Pose::IDENTITY,
-        Vec3::ZERO,
-        &world.mesh,
-        options,
-    )
-    .ok()
-    .flatten()
-    .filter(|hit| within_limit(hit.time_of_impact, max_toi))
+    let hit = match world.surfaces.stopping_mesh(&world.mesh, rule) {
+        Some(stopping) => stopping.cast_ball(pos, &ball, dir, options),
+        None => cast_shapes(
+            &Pose::from_translation(pos),
+            dir,
+            &ball,
+            &Pose::IDENTITY,
+            Vec3::ZERO,
+            &world.mesh,
+            options,
+        )
+        .ok()
+        .flatten(),
+    };
+    hit.filter(|hit| within_limit(hit.time_of_impact, max_toi))
 }
 
 /// Return whether the exact segment from `eye` to `aim` is unobstructed by
-/// static world geometry. Dynamic movers intentionally do not participate:
-/// callers that need mover-aware collision use the combined query surface
-/// explicitly instead.
-pub fn line_of_sight(eye: Vec3, aim: Vec3, world: &CollisionWorld) -> bool {
+/// the static surfaces `rule` names. Dynamic movers intentionally do not
+/// participate: callers that need mover-aware collision use the combined query
+/// surface explicitly instead.
+pub fn line_of_sight(eye: Vec3, aim: Vec3, world: &CollisionWorld, rule: StopRule) -> bool {
     let to_aim = aim - eye;
     let distance = to_aim.length();
     if !distance.is_finite() || distance <= 1.0e-5 {
@@ -508,16 +542,17 @@ pub fn line_of_sight(eye: Vec3, aim: Vec3, world: &CollisionWorld) -> bool {
     }
 
     let direction = to_aim / distance;
-    let hit = cast_ray(world, eye, direction, distance);
+    let hit = cast_ray_parry(world, eye, direction, distance, rule);
     !matches!(hit, Some(hit) if hit.time_of_impact < distance - 1.0e-4)
 }
 
 /// Cast a ray through the world trimesh, returning the first intersection
 /// (with normal). `solid = true` so the ray exits a triangle hit on the back
 /// face — matches the conventions used by the movement code's ground-stick
-/// fallback.
+/// fallback. Stops at every surface, see-through ones included: a probe for
+/// ground or placement, never a shot or a sightline.
 pub fn cast_ray(world: &CollisionWorld, origin: Vec3, dir: Vec3, max_toi: f32) -> Option<CastHit> {
-    cast_ray_parry(world, origin, dir, max_toi).map(ray_hit)
+    cast_ray_parry(world, origin, dir, max_toi, StopRule::EveryClass).map(ray_hit)
 }
 
 pub(crate) fn cast_ray_parry(
@@ -525,13 +560,20 @@ pub(crate) fn cast_ray_parry(
     origin: Vec3,
     dir: Vec3,
     max_toi: f32,
+    rule: StopRule,
 ) -> Option<RayIntersection> {
-    cast_ray_mesh(&world.mesh, origin, dir, max_toi)
+    match world.surfaces.stopping_mesh(&world.mesh, rule) {
+        Some(stopping) => stopping
+            .cast_ray(&Ray::new(origin, dir), inclusive_query_limit(max_toi))
+            .filter(|hit| within_limit(hit.time_of_impact, max_toi)),
+        None => cast_ray_mesh(&world.mesh, origin, dir, max_toi),
+    }
 }
 
 fn cast_ray_mesh(mesh: &TriMesh, origin: Vec3, dir: Vec3, max_toi: f32) -> Option<RayIntersection> {
     let ray = Ray::new(origin, dir);
-    mesh.cast_ray_and_get_normal(&Pose::IDENTITY, &ray, inclusive_query_limit(max_toi), true)
+    let limit = inclusive_query_limit(max_toi);
+    mesh.cast_ray_and_get_normal(&Pose::IDENTITY, &ray, limit, true)
         .filter(|hit| within_limit(hit.time_of_impact, max_toi))
 }
 
@@ -719,8 +761,15 @@ mod tests {
             capsule_normal_length
         );
 
-        let sphere_hit = cast_sphere_exact(&wall_world(1.0), Vec3::ZERO, 0.1, Vec3::X, 10.0)
-            .expect("engine-native sphere should hit the wall");
+        let sphere_hit = cast_sphere_exact(
+            &wall_world(1.0),
+            Vec3::ZERO,
+            0.1,
+            Vec3::X,
+            10.0,
+            StopRule::Shots,
+        )
+        .expect("engine-native sphere should hit the wall");
         assert!((sphere_hit.time_of_impact - 0.9).abs() < 1.0e-5);
         assert!((sphere_hit.normal.abs() - Vec3::X).length() < 1.0e-5);
     }
@@ -735,7 +784,7 @@ mod tests {
 
         let ray = cast_ray(&wall, origin, Vec3::X, 1.0).expect("ray reaches the wall at its limit");
         assert_eq!(ray.time_of_impact, 1.0);
-        let sphere = cast_sphere_exact(&wall, origin, 0.0, Vec3::X, 1.0)
+        let sphere = cast_sphere_exact(&wall, origin, 0.0, Vec3::X, 1.0, StopRule::Shots)
             .expect("zero-radius sphere reaches the wall at its limit");
         assert_eq!(sphere.time_of_impact, 1.0);
         assert!(cast_ray(&wall, origin, Vec3::X, 1.0f32.next_down()).is_none());
@@ -748,15 +797,15 @@ mod tests {
         let aim = Vec3::new(2.0, 0.0, 0.0);
 
         assert!(
-            !line_of_sight(eye, aim, &wall),
+            !line_of_sight(eye, aim, &wall, StopRule::Sight),
             "a static wall before the aim point blocks sight"
         );
         assert!(
-            line_of_sight(eye, aim, &CollisionWorld::new()),
+            line_of_sight(eye, aim, &CollisionWorld::new(), StopRule::Sight),
             "the empty static world leaves sight clear"
         );
         assert!(
-            !line_of_sight(eye, eye, &wall),
+            !line_of_sight(eye, eye, &wall, StopRule::Sight),
             "a zero-length sightline is never considered clear"
         );
     }

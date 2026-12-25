@@ -29,7 +29,7 @@ fn raised() -> DoorPoses {
 }
 
 /// Fire one exact-axis hitscan pellet along +X from the origin.
-fn fire_along_x(
+pub(super) fn fire_along_x(
     registry: &mut EntityRegistry,
     world: &CombinedCollisionWorld<'_>,
 ) -> WeaponFireEvents {

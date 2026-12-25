@@ -3,7 +3,7 @@
 // See: context/lib/resource_management.md
 
 use crate::render::{GpuDevice, GpuTexture};
-use postretro_render_cpu::surface_depth::SurfaceReliefLevels;
+use postretro_render_cpu::surface_depth::{CutoutHoles, SurfaceReliefLevels};
 
 use super::{LoadedTexture, upload_texture_data};
 
@@ -128,6 +128,7 @@ pub(in crate::render) fn placeholder_loaded_texture(
         emissive_view,
         mip_count: 1,
         surface_relief: SurfaceReliefLevels::FLAT,
+        cutout_holes: CutoutHoles::NONE,
         reflects: false,
         normal_mapped: false,
     }

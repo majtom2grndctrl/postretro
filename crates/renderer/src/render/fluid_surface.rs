@@ -1,5 +1,5 @@
-// Fluid surface pass: environment-volume surface faces drawn translucent,
-// two-sided and moving in whole texels, after skinned meshes and before billboards.
+// Fluid surfaces: environment-volume surface faces drawn translucent,
+// two-sided and moving in whole texels, each plane in the sorted stage's order.
 // Submodules: the pipeline state (`fluid_surface/pipeline.rs`), the renderer
 // API (`fluid_surface/api.rs`), the level install (`fluid_surface/install.rs`),
 // the screen-space reflection pass (`fluid_surface/reflection_pass.rs`) and
@@ -348,10 +348,12 @@ impl FluidSurfacePass {
         })
     }
 
-    /// Record this frame's draws. The caller binds groups 0, 2 and 3; this
-    /// binds 1, 4 and the scene inputs (5), built with the scene targets and
-    /// the reflection target. Group 5 starts as the SSR group; the routed
-    /// plane's reflecting runs rebind the planar group (`planar_routing.rs`).
+    /// Record `planes`, indices into the installed planes, in their order:
+    /// one run of the sorted stage, between whose runs other pipelines draw.
+    /// The caller binds groups 0, 2 and 3; this binds 1, 4 and the scene
+    /// inputs (5), built with the scene targets and the reflection target.
+    /// Group 5 starts as the SSR group; the routed plane's reflecting runs
+    /// rebind the planar group (`planar_routing.rs`).
     /// Each draw takes its row's shader variant under `light_term_mask` and
     /// `quality`, the frame's group-0 mask and tier, the ones the reflection
     /// pass took its draws by; the pipeline is set only where it changes
@@ -363,13 +365,11 @@ impl FluidSurfacePass {
         materials: &[GpuMaterial],
         light_term_mask: LightTermMask,
         quality: FluidReflectionQuality,
+        planes: &[u32],
     ) {
         let Some(installed) = installed else {
             return;
         };
-        if !installed.slots.has_draws() {
-            return;
-        }
         pass.set_bind_group(
             FLUID_SCENE_INPUTS_GROUP,
             self.scene_inputs.bind_group(),
@@ -387,7 +387,12 @@ impl FluidSurfacePass {
         let mut bound_variant = None;
         let mut bound_window = None;
         let mut bound_material = None;
-        for (slot, variant) in installed.slots.frame_draws(light_term_mask.bits(), quality) {
+        for &plane in planes {
+            let plane = &installed.planes[plane as usize];
+            let slot = plane.slot;
+            let variant = installed
+                .slots
+                .slot_variant(slot, light_term_mask.bits(), quality);
             if bound_variant != Some(variant) {
                 pass.set_pipeline(self.pipeline(variant));
                 bound_variant = Some(variant);
@@ -403,7 +408,7 @@ impl FluidSurfacePass {
                 );
                 bound_window = Some(window);
             }
-            for range in &installed.volumes[slot as usize].material_ranges {
+            for range in &plane.ranges {
                 if bound_material != Some(range.material_index) {
                     let material = materials
                         .get(range.material_index)

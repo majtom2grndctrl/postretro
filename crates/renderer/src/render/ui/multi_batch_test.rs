@@ -99,6 +99,7 @@ fn render_two_batches_offscreen(ctx: &GpuCtx) -> Readback {
         viewport,
         wgpu::LoadOp::Clear(wgpu::Color::BLACK),
         &composition,
+        Default::default(),
     );
 
     let expected_writes = 1

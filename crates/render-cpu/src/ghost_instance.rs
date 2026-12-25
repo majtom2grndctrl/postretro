@@ -36,8 +36,9 @@ pub fn drawn_tint(tint: [f32; 3]) -> [f32; 3] {
 }
 
 impl GhostInstanceLook {
-    /// Pack into the skinned `Instance.base_and_pad.zw` lanes, which the opaque
-    /// draw leaves zero. The instance record keeps its 80-byte stride.
+    /// Pack into the skinned `Instance.base_and_pad.zw` lanes, where the opaque
+    /// draw packs its dissolve bit and declared glow instead. The instance
+    /// record keeps its 80-byte stride.
     ///
     /// - z: `pack2x16unorm(opacity, saturation)` — opacity in bits 0..16,
     ///   saturation in bits 16..32; the shader reads `unpack2x16unorm`.

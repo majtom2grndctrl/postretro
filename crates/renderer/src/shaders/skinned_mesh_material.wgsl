@@ -18,7 +18,8 @@ struct SkinnedMaterial {
     // (pixel style) or the fragment (smooth style).
     spec_point: SpecularPoint,
     spec: SpecularTexel,
-    // The glow: emissive texel times the material's strength; zero without.
+    // The glow: emissive texel times the material's strength, and times the
+    // instance's declared glow where it has one; zero without.
     emissive: vec3<f32>,
 };
 
@@ -66,20 +67,39 @@ fn skinned_material(
         ddy_world,
     );
 
-    var emissive = vec3<f32>(0.0);
-    if material.emissive_strength > 0.0 {
-        emissive = sample_post_retro(emissive_texture, aniso_sampler, in.uv, ddx, ddy).rgb
-            * material.emissive_strength;
+    return SkinnedMaterial(n, spec_point, spec, skinned_emissive(in, ddx, ddy));
+}
+
+// The instance's packed glow, as `PresentedGlow::pack` writes it: the strength
+// lane's sign bit marks a declared glow, and the colour lane holds 10 bits a
+// channel above the dissolve bit.
+const GLOW_DECLARED: u32 = 0x80000000u;
+const GLOW_CHANNEL_SHIFTS: vec3<u32> = vec3<u32>(1u, 11u, 21u);
+const GLOW_CHANNEL_MAX: u32 = 0x3ffu;
+// The most a material's strength times an instance's glow may reach
+// (`EMISSIVE_VALUE_CEILING`).
+const GLOW_STRENGTH_CEILING: f32 = 64.0;
+
+// The material's glow at this fragment. A declared glow scales the material's
+// strength and tints the texel; an instance with none glows as authored.
+fn skinned_emissive(in: VertexOutput, ddx: vec2<f32>, ddy: vec2<f32>) -> vec3<f32> {
+    let declared = (in.glow.y & GLOW_DECLARED) != 0u;
+    var strength = material.emissive_strength;
+    if declared {
+        strength = min(
+            strength * bitcast<f32>(in.glow.y & ~GLOW_DECLARED),
+            GLOW_STRENGTH_CEILING,
+        );
     }
-    if material.emissive_flicker != 0u {
-        // Match the pulse sampled by LightComponent::for_projectile. A small
-        // UV wave moves the hottest patch without changing the shared pulse.
-        let cycle = fract(camera.time) * 6.2831853;
-        let pulse = 0.55 + 0.33 * sin(3.0 * cycle) + 0.12 * sin(7.0 * cycle + 0.8);
-        let detail = 0.94 + 0.06 * sin(11.0 * cycle + 18.0 * in.uv.x - 12.0 * in.uv.y);
-        emissive *= pulse * detail;
+    if !(strength > 0.0) {
+        return vec3<f32>(0.0);
     }
-    return SkinnedMaterial(n, spec_point, spec, emissive);
+    let glow = sample_post_retro(emissive_texture, aniso_sampler, in.uv, ddx, ddy).rgb * strength;
+    if !declared {
+        return glow;
+    }
+    let channels = (vec3<u32>(in.glow.x) >> GLOW_CHANNEL_SHIFTS) & vec3<u32>(GLOW_CHANNEL_MAX);
+    return glow * (vec3<f32>(channels) / f32(GLOW_CHANNEL_MAX));
 }
 
 // One selected-static record's highlight, the mover rule: direction,

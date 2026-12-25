@@ -94,18 +94,13 @@ fn install_reports_a_map_enemy_in_a_volume_and_its_spawners_report_theirs() {
             suppress_host_replicated: false,
             suppress_boot_pawn: false,
             frontend_backdrop: false,
-            local_carried_loadout: None,
+            seat_table: None,
             spawn_checkpoint: None,
             spawn_checkpoint_seam: false,
         };
-        let _ = install_world_cpu(
-            handles,
-            &mut timings,
-            |_models, _clip_tables| {
-                crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
-            },
-            |_first_player| {},
-        );
+        let _ = install_world_cpu(handles, &mut timings, |_models, _clip_tables| {
+            crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
+        });
     }
     logs.assert_logged_once(Level::Warn, "is placed inside a `blocking_volume`");
     logs.assert_logged_once(

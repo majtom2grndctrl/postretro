@@ -159,27 +159,17 @@ impl App {
         let local_seat = local
             .and_then(|pawn| registry.seat_for_pawn(pawn))
             .unwrap_or(postretro_foundation::Seat(0));
-        let mut crossing = crossing;
         // A crossing's arrival, else Continue's saved pose: seat 0 takes at
         // most one, and its first spawn consumes it either way.
-        let arrival = crossing
-            .as_mut()
-            .and_then(|crossing| {
-                let motion = crossing.arrivals.remove(&local_seat)?;
-                Some((crossing.seam.clone(), motion))
-            })
-            .or_else(|| {
-                continue_pose.map(|saved| {
-                    (
-                        saved.seam,
-                        postretro_physics::movement::seam_arrival::LandmarkRelative::at_rest(
-                            Vec3::from(saved.pose.offset),
-                            saved.pose.view_yaw,
-                            saved.pose.view_pitch,
-                        ),
-                    )
-                })
-            });
+        let arrival = crate::seam_crossing::local_arrival(
+            crossing.as_ref(),
+            local_seat,
+            continue_pose.as_ref(),
+        );
+        let mut crossing = crossing;
+        if let Some(crossing) = crossing.as_mut() {
+            crossing.arrivals.remove(&local_seat);
+        }
         let mut released_start = false;
         if let (Some(pawn), Some((seam, motion))) = (local, arrival) {
             match crate::seam_crossing::arrive_pawn(
@@ -216,25 +206,15 @@ impl App {
         drop(registry);
         // Every other seat's arrival waits for its client's participation
         // entry through the host's spawn-pose resolver.
-        let mut offers = std::collections::BTreeMap::new();
-        if let Some(crossing) = crossing {
-            for (seat, motion) in crossing.arrivals {
-                match crate::seam_crossing::SeamSpawnArrival::resolve(
-                    &self.seam_stage,
+        let offers = crossing.map_or_else(Default::default, |crossing| {
+            crossing.offers(&self.seam_stage, |seat| {
+                crate::seam_crossing::warn_fallback(
                     &crossing.seam,
-                    motion,
-                ) {
-                    Some(arrival) => {
-                        offers.insert(seat, arrival);
-                    }
-                    None => crate::seam_crossing::warn_fallback(
-                        &crossing.seam,
-                        crate::seam_crossing::ArrivalFallback::MissingSeam,
-                        &format!("seat {}", seat.0),
-                    ),
-                }
-            }
-        }
+                    crate::seam_crossing::ArrivalFallback::MissingSeam,
+                    &format!("seat {}", seat.0),
+                );
+            })
+        });
         self.spawn_poses.set_seam_offers(offers);
         if released_start {
             // Respawn's reservations no longer name seat 0's start.

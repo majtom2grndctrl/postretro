@@ -69,9 +69,7 @@ mod tests {
             expected >= vertex_bytes,
             "the vertices alone are part of it"
         );
-        let collision = crate::collision::CollisionWorld::from_level(&world)
-            .expect("fixture collision mesh is valid");
-        app.install_level_without_renderer(world, collision);
+        app.install_level_world(world);
 
         let row = app
             .level_data_row
@@ -93,9 +91,7 @@ mod tests {
     fn unloading_a_level_drops_its_level_data_row() {
         let mut app = test_app();
         let world = level_world("level_data_unload", 4);
-        let collision = crate::collision::CollisionWorld::from_level(&world)
-            .expect("fixture collision mesh is valid");
-        app.install_level_without_renderer(world, collision);
+        app.install_level_world(world);
         let watch = app
             .level_data_row
             .as_ref()

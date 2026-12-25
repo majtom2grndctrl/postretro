@@ -5,7 +5,7 @@ use glam::DVec3;
 use postretro_level_format::blocking_volumes::BlockingVolumeRecord;
 use postretro_level_format::navmesh::NavMeshSection;
 
-use super::{NAVMESH_STAGE_VERSION, bake_navmesh_with_movers, blocking_volumes};
+use super::{NAVMESH_STAGE_VERSION, bake_navmesh_with_movers, blocking_volumes, see_through};
 use crate::cache::{CacheKey, StageCache};
 use crate::geometry::GeometryResult;
 use crate::map_data::{BrushVolume, MapKinematicMover, MapKinematicWaypoint, NavParams};
@@ -27,10 +27,11 @@ pub fn bake_or_load_navmesh(
     movers: &[MapKinematicMover],
     waypoints: &[MapKinematicWaypoint],
     volumes: &[BlockingVolumeRecord],
+    see_through: &[&BrushVolume],
     stage_cache: Option<NavMeshCache<'_>>,
 ) -> (Option<NavMeshSection>, bool) {
     let keyed = stage_cache.map(|NavMeshCache { cache, geometry }| {
-        let key = stage_key(&geometry, params, movers, waypoints, volumes);
+        let key = stage_key(&geometry, params, movers, waypoints, volumes, see_through);
         (cache, key)
     });
 
@@ -51,7 +52,7 @@ pub fn bake_or_load_navmesh(
         None => log::info!("[cache] navmesh miss"),
     }
 
-    let section = bake_navmesh_with_movers(geo, params, movers, waypoints, volumes);
+    let section = bake_navmesh_with_movers(geo, params, movers, waypoints, volumes, see_through);
     if let Some((cache, key)) = &keyed {
         cache.put(
             key,
@@ -63,8 +64,9 @@ pub fn bake_or_load_navmesh(
 
 /// The stage key over every bake input: the geometry (`geometry`, its
 /// digest), nav parameters, each mover's id, origin, path name, spin axis and
-/// brushes (planes, bounds, side geometry), every waypoint's name, next link
-/// and origin, and the brushes of `volumes` that stop NPCs. All waypoints are
+/// brushes (planes, bounds, side geometry), every waypoint's name, next link and
+/// origin, the brushes of `volumes` that stop NPCs, and each see-through brush's
+/// hull (planes, bounds). All waypoints are
 /// folded, not just the ones a mover's path walks, so an unrelated waypoint edit
 /// misses the cache. Anything the bake does not read (textures, speed, sound)
 /// stays out, so those edits still hit.
@@ -74,6 +76,7 @@ pub(super) fn stage_key(
     movers: &[MapKinematicMover],
     waypoints: &[MapKinematicWaypoint],
     volumes: &[BlockingVolumeRecord],
+    see_through_brushes: &[&BrushVolume],
 ) -> CacheKey {
     let mut buf = Vec::new();
     buf.extend_from_slice(b"geometry");
@@ -81,6 +84,7 @@ pub(super) fn stage_key(
     buf.extend_from_slice(&postcard::to_allocvec(params).expect("postcard serialize nav params"));
     fold_mover_inputs(&mut buf, movers, waypoints);
     blocking_volumes::fold_key(&mut buf, volumes);
+    see_through::fold_key(&mut buf, see_through_brushes);
     let input_hash = blake3::hash(&buf);
     CacheKey::new("navmesh", NAVMESH_STAGE_VERSION, input_hash.as_bytes())
 }
@@ -114,13 +118,7 @@ fn fold_mover_inputs(
 /// Planes and bounds feed the gate test, sides the link test. Textures stay out:
 /// a retexture moves no walkable surface.
 fn fold_brush(buf: &mut Vec<u8>, brush: &BrushVolume) {
-    fold_len(buf, brush.planes.len());
-    for plane in &brush.planes {
-        fold_point(buf, plane.normal);
-        buf.extend_from_slice(&plane.distance.to_le_bytes());
-    }
-    fold_point(buf, brush.aabb.min);
-    fold_point(buf, brush.aabb.max);
+    fold_hull(buf, brush);
     fold_len(buf, brush.sides.len());
     for side in &brush.sides {
         fold_point(buf, side.normal);
@@ -129,6 +127,16 @@ fn fold_brush(buf: &mut Vec<u8>, brush: &BrushVolume) {
             fold_point(buf, vertex);
         }
     }
+}
+
+pub(super) fn fold_hull(buf: &mut Vec<u8>, brush: &BrushVolume) {
+    fold_len(buf, brush.planes.len());
+    for plane in &brush.planes {
+        fold_point(buf, plane.normal);
+        buf.extend_from_slice(&plane.distance.to_le_bytes());
+    }
+    fold_point(buf, brush.aabb.min);
+    fold_point(buf, brush.aabb.max);
 }
 
 pub(super) fn fold_len(buf: &mut Vec<u8>, len: usize) {

@@ -10,10 +10,10 @@ use super::pacing;
 /// Where a run stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Phase {
-    /// Before the session's first gameplay level installs.
-    AwaitingInstall,
-    /// The level is installed and held; Settling streams from pose 0 and no
-    /// row is written.
+    /// Before the session's first gameplay level is ready.
+    AwaitingLevel,
+    /// The level is held before its commit, streaming from pose 0; no row is
+    /// written.
     Settling,
     /// `presented` hold frames have drawn pose 0 so far.
     Hold { presented: u32 },
@@ -114,7 +114,7 @@ impl RouteRun {
             hold,
             poses,
             clock,
-            phase: Phase::AwaitingInstall,
+            phase: Phase::AwaitingLevel,
             route_start: None,
             current: None,
         }
@@ -124,14 +124,14 @@ impl RouteRun {
         self.phase
     }
 
-    /// The first gameplay level installed and matched the route.
+    /// The first gameplay level is ready and matches the route.
     pub(crate) fn arm(&mut self) {
-        if self.phase == Phase::AwaitingInstall {
+        if self.phase == Phase::AwaitingLevel {
             self.phase = Phase::Settling;
         }
     }
 
-    /// Armed and not ended: Settling, hold or route. Gameplay input stays
+    /// Armed and not ended: settling, hold or route. Gameplay input stays
     /// suspended for all of it, and a level request aborts it.
     pub(crate) fn is_playing(&self) -> bool {
         matches!(
@@ -140,13 +140,13 @@ impl RouteRun {
         )
     }
 
-    /// Past Settling and not ended: frames write rows, and a mid-run change
+    /// Past the settle and not ended: frames write rows, and a mid-run change
     /// marks them.
     pub(crate) fn writes_rows(&self) -> bool {
         matches!(self.phase, Phase::Hold { .. } | Phase::Route { .. })
     }
 
-    /// The pose Settling holds.
+    /// The pose the level settles from.
     pub(crate) fn settling_pose(&self) -> Option<usize> {
         (self.phase == Phase::Settling).then_some(0)
     }
@@ -169,7 +169,7 @@ impl RouteRun {
     }
 
     /// The plan for a world frame beginning at `now`. The first one after
-    /// Settling is the reveal frame: hold frame 1, or route frame 0 with a
+    /// the settle is the commit frame: hold frame 1, or route frame 0 with a
     /// zero hold.
     pub(crate) fn begin_world_frame(&mut self, now: Instant) -> Option<FramePlan> {
         if self.phase == Phase::Settling {
@@ -184,7 +184,7 @@ impl RouteRun {
                 last: false,
             }),
             Phase::Route { frame } => Some(self.route_plan(frame, now)),
-            Phase::AwaitingInstall | Phase::Settling | Phase::Complete | Phase::Aborted => None,
+            Phase::AwaitingLevel | Phase::Settling | Phase::Complete | Phase::Aborted => None,
         };
         self.current
     }
@@ -330,7 +330,7 @@ mod tests {
         assert_eq!(rows.len(), hold as usize + poses);
         assert!(
             rows[..3].iter().all(|row| *row == (RowKind::Hold, 0)),
-            "the reveal frame is hold frame 1: {rows:?}"
+            "the commit frame is hold frame 1: {rows:?}"
         );
         assert_eq!(
             rows[3..].to_vec(),
@@ -373,7 +373,7 @@ mod tests {
     }
 
     #[test]
-    fn route_run_zero_hold_starts_the_route_on_the_reveal_frame() {
+    fn route_run_zero_hold_starts_the_route_on_the_first_drawn_frame() {
         let mut run = armed(0, 2);
         let frames = drive(&mut run, presented(2));
         assert_eq!(

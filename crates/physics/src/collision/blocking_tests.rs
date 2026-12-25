@@ -65,14 +65,17 @@ fn shots_and_sight_pass_a_volume_whatever_world_they_are_handed() {
     // Even a world built for a player's body: these queries serve none.
     let combined = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
     assert!(cast_ray(&world, START, Vec3::X, 10.0).is_none());
-    for radius in [0.0, 0.2] {
-        assert!(cast_sphere_exact_combined(&combined, START, radius, Vec3::X, 10.0).is_none());
+    for rule in [StopRule::EveryClass, StopRule::Shots, StopRule::Sight] {
+        for radius in [0.0, 0.2] {
+            let hit = cast_sphere_exact_combined(&combined, START, radius, Vec3::X, 10.0, rule);
+            assert!(hit.is_none(), "{rule:?}");
+        }
+        let far = START + Vec3::X * 9.0;
+        assert!(
+            line_of_sight_combined(START, far, &combined, rule),
+            "{rule:?}"
+        );
     }
-    assert!(line_of_sight_combined(
-        START,
-        START + Vec3::X * 9.0,
-        &combined
-    ));
 }
 
 #[test]

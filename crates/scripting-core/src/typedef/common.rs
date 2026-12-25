@@ -232,6 +232,9 @@ pub fn rust_to_ts(ty_name: &str) -> String {
         "PoseRow" => "PoseRow".to_string(),
         "VaultPoseRow" => "VaultPoseRow".to_string(),
         "LedgeFocus" => "LedgeFocus".to_string(),
+        name @ ("Glow" | "GlowLevel" | "PresentationEasing" | "WeaponGlow") => name.to_string(),
+        // What `glow.byCharge` builds on: a bare level, or a built glow.
+        "ChargeIdle" => "GlowLevel | UnchargedGlow".to_string(),
         name @ ("ViewmodelMotionDescriptor"
         | "ViewmodelMotionOffset"
         | "ViewmodelMotionRotation"
@@ -269,6 +272,9 @@ pub fn rust_to_ts(ty_name: &str) -> String {
         }
         "ThemeFontMap" => "{ readonly [token: string]: string }".to_string(),
         "ThemeFontWeightMap" => "{ readonly [token: string]: number }".to_string(),
+        "ThemeTextShadowMap" => {
+            "{ readonly [token: string]: { readonly color: readonly [number, number, number, number]; readonly outline?: number; readonly blur?: number; readonly offset?: readonly [number, number]; readonly strength?: number } }".to_string()
+        }
         "FontFamilyMap" => "{ readonly [family: string]: FontFamily }".to_string(),
         "ThemeSpacingMap" => "{ readonly [token: string]: number }".to_string(),
         "ModLoading" => "ModLoading".to_string(),
@@ -465,6 +471,10 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "PoseRow" => "PoseRow".to_string(),
         "VaultPoseRow" => "VaultPoseRow".to_string(),
         "LedgeFocus" => "LedgeFocus".to_string(),
+        name @ ("Glow" | "GlowLevel" | "PresentationEasing" | "WeaponGlow") => name.to_string(),
+        // Any table: Luau's checker refuses a literal level against the union
+        // TypeScript takes, so the loader alone judges it.
+        "ChargeIdle" => "{}".to_string(),
         name @ ("ViewmodelMotionDescriptor"
         | "ViewmodelMotionOffset"
         | "ViewmodelMotionRotation"
@@ -496,6 +506,9 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "ThemeColorMap" => "{ [string]: {number} }".to_string(),
         "ThemeFontMap" => "{ [string]: string }".to_string(),
         "ThemeFontWeightMap" => "{ [string]: number }".to_string(),
+        "ThemeTextShadowMap" => {
+            "{ [string]: { color: {number}, outline: number?, blur: number?, offset: {number}?, strength: number? } }".to_string()
+        }
         "FontFamilyMap" => "{ [string]: FontFamily }".to_string(),
         "ThemeSpacingMap" => "{ [string]: number }".to_string(),
         "ModLoading" => "ModLoading".to_string(),

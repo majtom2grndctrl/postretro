@@ -421,6 +421,7 @@ fn assemble_world(
         texture_cache_keys,
         emissive,
         area_glow,
+        surface_classes,
     } = geometry;
     let SpatialSections {
         bvh,
@@ -493,6 +494,7 @@ fn assemble_world(
         texture_cache_keys,
         emissive,
         area_glow,
+        surface_classes,
         bvh,
         lights,
         light_influences,

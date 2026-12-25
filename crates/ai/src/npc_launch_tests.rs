@@ -48,7 +48,8 @@ fn a_lip_within_the_shots_radius_of_its_line_holds_it() {
     assert!(line_of_sight_combined(
         muzzle,
         target,
-        &CombinedCollisionWorld::static_only(&lip, MovingBody::Nobody)
+        &CombinedCollisionWorld::static_only(&lip, MovingBody::Nobody),
+        StopRule::Shots,
     ));
 
     let raised = Vec3::new(0.5, 1.1 + RADIUS + 0.05, 0.0);
@@ -70,7 +71,8 @@ fn a_barrel_tip_through_a_wall_holds_the_shot_until_it_clears() {
     assert!(line_of_sight_combined(
         eye,
         target,
-        &CombinedCollisionWorld::static_only(&wall, MovingBody::Nobody)
+        &CombinedCollisionWorld::static_only(&wall, MovingBody::Nobody),
+        StopRule::Shots,
     ));
 
     let through = Vec3::new(0.6, 1.2, 0.0);
@@ -361,4 +363,51 @@ fn a_surface_beside_a_point_blank_aim_point_does_not_hold_the_shot() {
     // An obstacle squarely between the muzzle and the near target still holds.
     let between = wall_world(1.0, -1.0, 3.0);
     assert!(blocked(&between, eye, muzzle, target));
+}
+
+// A see-through surface by the gun holds the shot only where it stops shots.
+#[test]
+fn near_path_is_blocked_by_the_surfaces_that_stop_shots() {
+    use crate::collision::test_surfaces::{
+        SeeThroughRules, SurfaceRule, SurfacedLevel, TextureSurface, fence, glass,
+    };
+
+    let shot_through_glass = TextureSurface::Translucent(SeeThroughRules {
+        shots: SurfaceRule::Pass,
+        ..SeeThroughRules::TRANSLUCENT_DEFAULT
+    });
+    let stopping_fence = TextureSurface::Cutout(SeeThroughRules {
+        shots: SurfaceRule::Stop,
+        ..SeeThroughRules::CUTOUT_DEFAULT
+    });
+    let eye = Vec3::new(0.0, 1.8, 0.0);
+    let muzzle = Vec3::new(0.6, 1.2, 0.0);
+    let target = Vec3::new(10.0, 1.2, 0.0);
+    for (surface, holds) in [
+        (fence(), false),
+        (shot_through_glass, false),
+        (glass(), true),
+        (stopping_fence, true),
+        (TextureSurface::Opaque, true),
+    ] {
+        // Between eye and muzzle, then between muzzle and target.
+        for distance in [0.3, 1.5] {
+            let world = SurfacedLevel::default()
+                .with_pane(Vec3::X, distance, 0.05, surface)
+                .build();
+            for radius in [0.0, RADIUS] {
+                assert_eq!(
+                    near_path_blocked(
+                        &CombinedCollisionWorld::static_only(&world, MovingBody::Nobody),
+                        eye,
+                        muzzle,
+                        target,
+                        radius,
+                    ),
+                    holds,
+                    "{surface:?} at {distance}, radius {radius}"
+                );
+            }
+        }
+    }
 }

@@ -26,6 +26,10 @@ const MAX_FORCED_RADIANCE: f32 = 64.0;
 /// Upper bound on a capture's reflection march step budget: well past the
 /// ultra preset, short of a runaway march stalling the GPU.
 const MAX_REFLECTION_MARCH_STEPS: u32 = 4096;
+/// Bounds on a capture's Surface Depth range: the reach the player's switch
+/// turns on, and a floor below the authored distances for measuring.
+const MIN_SURFACE_DEPTH_RANGE: f32 = 0.25;
+const MAX_SURFACE_DEPTH_RANGE: f32 = 10.0;
 
 /// A deterministic capture of world geometry and authored receivers.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -67,6 +71,12 @@ pub(crate) struct CaptureScene {
     /// Read from this scene file alone, never from player options, so one
     /// binary times every tier. Omitted keeps the renderer's default, high.
     pub(crate) reflection_quality: Option<CaptureReflectionQuality>,
+    /// Capture-only Surface Depth range: a multiplier on every material's fade
+    /// distance, 0.25 to 10. A number and not the player's switch, so a
+    /// measurement can use any reach. Omitted renders at 1.0, the distances the
+    /// materials author, and not at the reach players see, so frames taken
+    /// before that reach grew still compare.
+    pub(crate) surface_depth_range: Option<f32>,
     /// Capture-only fluid reflection style, `"pixel"` or `"smooth"`. Capture
     /// loads no mod manifest, so this stands in for `render.reflections.style`.
     /// Omitted keeps the renderer's default, pixel.
@@ -99,6 +109,10 @@ pub(crate) struct CaptureScene {
     /// hand the renderer at that phase, its author ramp applied. Movers not
     /// named rest at their seeded pose with no travel state, as before.
     pub(crate) force_movers: Option<Vec<ForcedMover>>,
+    /// Capture-only glow every placed prop declares, and the time to show it
+    /// at. Capture runs no scripts, so this stands in for a `glow`. Omitted
+    /// leaves every model's glow as its materials author it.
+    pub(crate) model_glow: Option<super::model_glow::CaptureModelGlow>,
 }
 
 /// One mover a capture scene holds at a travel fraction.
@@ -309,6 +323,10 @@ pub(crate) enum SceneError {
     LightTermMaskOutOfRange { bits: u32 },
     #[error("invalid capture scene: lightmap_pool_layers and mask_pool_layers must be at least 1")]
     LightmapPoolLayersZero,
+    #[error(
+        "invalid capture scene: surface_depth_range must be finite and in {MIN_SURFACE_DEPTH_RANGE}..={MAX_SURFACE_DEPTH_RANGE}, got {value}"
+    )]
+    SurfaceDepthRangeOutOfRange { value: f32 },
     #[error("invalid capture scene: reflection_march fraction must be finite")]
     NonFiniteReflectionFraction,
     #[error("invalid capture scene: reflection_march fraction must be in (0.0, 1.0], got {value}")]
@@ -323,6 +341,8 @@ pub(crate) enum SceneError {
     NonFiniteReflectionThickness,
     #[error("invalid capture scene: reflection_march thickness must be at least 0, got {value}")]
     ReflectionThicknessNegative { value: f32 },
+    #[error("invalid capture scene: model_glow {0}")]
+    InvalidModelGlow(&'static str),
     #[error("invalid capture scene: planar_reflection {0}")]
     InvalidPlanarReflection(&'static str),
     #[error("invalid capture scene: ghost_styles[{index}].{field} {requirement}, got {got}")]
@@ -449,6 +469,12 @@ fn validate_scene(scene: &CaptureScene) -> Result<(), SceneError> {
     if scene.lightmap_pool_layers == Some(0) || scene.mask_pool_layers == Some(0) {
         return Err(SceneError::LightmapPoolLayersZero);
     }
+    // A NaN is in no range.
+    if let Some(value) = scene.surface_depth_range
+        && !(MIN_SURFACE_DEPTH_RANGE..=MAX_SURFACE_DEPTH_RANGE).contains(&value)
+    {
+        return Err(SceneError::SurfaceDepthRangeOutOfRange { value });
+    }
     if let Some(march) = &scene.reflection_march {
         validate_reflection_march(march)?;
     }
@@ -456,6 +482,9 @@ fn validate_scene(scene: &CaptureScene) -> Result<(), SceneError> {
         planar
             .validate()
             .map_err(SceneError::InvalidPlanarReflection)?;
+    }
+    if let Some(glow) = &scene.model_glow {
+        glow.validate().map_err(SceneError::InvalidModelGlow)?;
     }
     if let Some(styles) = &scene.ghost_styles {
         validate_ghost_styles(styles)?;
@@ -650,6 +679,38 @@ mod tests {
                 ..CaptureReflectionMarch::default()
             })
         );
+    }
+
+    // Absent keeps the authored distances; both bounds parse, and a value past
+    // either, or one JSON overflows to infinity, names the field.
+    #[test]
+    fn parse_scene_surface_depth_range_defaults_absent_and_rejects_values_out_of_bounds() {
+        let scene = parse_scene(SCENE_WITH_DEFAULT_FOV).expect("scene must parse");
+        assert_eq!(scene.surface_depth_range, None);
+        let with = |value: &str| {
+            SCENE_WITH_DEFAULT_FOV.replace(
+                "\"output\": \"capture.png\"",
+                &format!("\"output\": \"capture.png\", \"surface_depth_range\": {value}"),
+            )
+        };
+        for (value, expected) in [("0.25", 0.25), ("1", 1.0), ("10", 10.0)] {
+            let scene = parse_scene(&with(value)).expect("a range in bounds parses");
+            assert_eq!(scene.surface_depth_range, Some(expected));
+        }
+        for value in ["0", "0.24", "10.01", "-1.0", "1e39"] {
+            let err = parse_scene(&with(value)).expect_err("a range out of bounds must fail");
+            assert!(
+                err.to_string().contains("surface_depth_range"),
+                "{value}: {err}"
+            );
+        }
+        let mut scene = scene;
+        scene.surface_depth_range = Some(f32::NAN);
+        assert!(matches!(
+            validate_scene(&scene),
+            Err(SceneError::SurfaceDepthRangeOutOfRange { .. })
+        ));
+        assert!(parse_scene(&with("\"far\"")).is_err());
     }
 
     // Capture half: `specular_style` is capture's only source of the
@@ -1056,6 +1117,7 @@ mod tests {
             lightmap_pool_layers: None,
             mask_pool_layers: None,
             reflection_quality: None,
+            surface_depth_range: None,
             reflection_style: None,
             specular_style: None,
             reflection_march: None,
@@ -1063,6 +1125,7 @@ mod tests {
             ghost_styles: None,
             ghost_transparency: None,
             force_movers: None,
+            model_glow: None,
         };
         assert!(matches!(
             validate_scene(&scene),

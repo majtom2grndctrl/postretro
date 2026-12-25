@@ -2,14 +2,22 @@
 // splash and sight site calls a combined (static plus mover) query, static
 // line of sight stays in host hit validation, no consumer branches on a hit's
 // source, client shots read the predicted mover table, and the human docs no
-// longer say movers pass shots, splash or sight. Run by preflight's
-// `cargo test`, beside the other surface gates.
+// longer say movers pass shots, splash or sight. Every one of those calls also
+// names the static surfaces that stop it: the shot rule everywhere, but for the
+// named perception functions that ask for sight and the named ground probes that
+// stand on every surface. Which query, and under which rule, is read over the
+// whole of the three crates that fight. Run by preflight's `cargo test`, beside
+// the other surface gates.
 // See: context/lib/networking.md §Combat authority, §World-LOS-only validation ·
 //      context/lib/entity_model.md §Components (Splash), §7c
 
 use std::path::Path;
 
 use crate::surface_gates::{line_of, relative, text_files, workspace_root};
+
+/// The crates whose every cast is a shot, a splash or a sightline unless
+/// [`GROUND_PROBES`] names it.
+const CASTING_CRATES: &[&str] = &["crates/sim/src", "crates/ai/src", "crates/netcode/src"];
 
 /// Production code that resolves a shot, a splash or an NPC sightline.
 const SHOT_AND_SIGHT_SOURCES: &[&str] = &[
@@ -55,8 +63,21 @@ const COMBINED_CALLS: &[(&str, &str)] = &[
     ),
 ];
 
-/// Static-only shot and sight queries. None may appear in a shot or sight site.
+/// Static-only queries. None may appear in a shot or sight site: a ground probe
+/// may cast a ray, and [`VALIDATION_SOURCE`] may read a line of sight.
 const STATIC_QUERIES: &[&str] = &["line_of_sight(", "cast_sphere_exact(", "cast_ray("];
+
+/// The only functions that cast at every surface, see-through ones included, as
+/// (file, enclosing function): each looks down for something to stand on.
+const GROUND_PROBES: &[(&str, &str)] = &[
+    // A foot plants on a grate or a glass floor.
+    ("crates/sim/src/sim/pose_inputs.rs", "probe_foot"),
+    // A dropped item lands on one.
+    (
+        "crates/sim/src/sim/drop_placement.rs",
+        "resolve_drop_position",
+    ),
+];
 
 /// The only shot and sight functions that may build a world with no movers,
 /// as (file, enclosing function). None fires against a level's movers.
@@ -78,6 +99,34 @@ const STATIC_ONLY_WORLDS: &[(&str, &str)] = &[
 /// The only production home of static line of sight outside physics: host
 /// hit validation (`networking.md` §World-LOS-only validation).
 const VALIDATION_SOURCE: &str = "crates/netcode/src/lib.rs";
+
+/// Queries whose last argument names the static surfaces that stop them.
+const RULED_QUERIES: &[&str] = &[
+    "cast_ray_combined(",
+    "cast_sphere_exact_combined(",
+    "line_of_sight_combined(",
+    "line_of_sight(",
+];
+const SHOT_RULE: &str = "StopRule::Shots";
+const SIGHT_RULE: &str = "StopRule::Sight";
+const EVERY_RULE: &str = "StopRule::EveryClass";
+
+/// The only functions that may ask what sight passes, as (file, enclosing
+/// function). Every other ruled call but a ground probe's, host hit validation
+/// included, asks what shots pass.
+const SIGHT_QUERIES: &[(&str, &str)] = &[
+    ("crates/ai/src/perception.rs", "eye_sees_aim"),
+    ("crates/sim/src/combat_positioning.rs", "slot_sees_target"),
+];
+/// The shot line perception and slot scoring ask for beside sight, as (file,
+/// enclosing function): without it an NPC fires at glass it sees through.
+const SHOT_LINE_QUERIES: &[(&str, &str)] = &[
+    ("crates/ai/src/perception.rs", "eye_line_passes_shots"),
+    (
+        "crates/sim/src/combat_positioning.rs",
+        "slot_shot_line_is_clear",
+    ),
+];
 
 /// Reads of a hit's source that no shot, splash or sight consumer may branch on.
 const SOURCE_READS: &[&str] = &[".source()", ".is_mover()", "CollisionSource"];
@@ -117,7 +166,7 @@ const RETIRED_DOC_PHRASES: &[&str] = &[
 ];
 
 /// A file's production text: test-only files are skipped, and a trailing
-/// `#[cfg(test)]` test module is cut.
+/// inline `#[cfg(test)]` test module is cut.
 pub(crate) fn production_text(path: &Path) -> Option<String> {
     let name = path.file_name()?.to_str()?;
     let in_tests_dir = path.components().any(|part| part.as_os_str() == "tests");
@@ -125,15 +174,21 @@ pub(crate) fn production_text(path: &Path) -> Option<String> {
         return None;
     }
     let text = std::fs::read_to_string(path).ok()?;
+    Some(before_inline_tests(&text).to_string())
+}
+
+/// `text` up to its inline test module. A `mod tests;` line cuts nothing: its
+/// tests are in another file, and production code may follow it.
+fn before_inline_tests(text: &str) -> &str {
     let cut = [
-        "#[cfg(test)]\nmod tests",
-        "#[cfg(test)]\npub(crate) mod tests",
+        "#[cfg(test)]\nmod tests {",
+        "#[cfg(test)]\npub(crate) mod tests {",
     ]
     .iter()
     .filter_map(|marker| text.find(marker))
     .min()
     .unwrap_or(text.len());
-    Some(text[..cut].to_string())
+    &text[..cut]
 }
 
 pub(crate) fn sources(root: &Path, entries: &[&str]) -> Vec<std::path::PathBuf> {
@@ -206,29 +261,93 @@ fn call_arguments(text: &str, open: usize) -> &str {
     &text[open..]
 }
 
+/// Every call in `text` to one of `queries`, as (offset, query, enclosing
+/// function).
+fn query_sites<'t>(
+    text: &'t str,
+    queries: &'static [&'static str],
+) -> Vec<(usize, &'static str, &'t str)> {
+    queries
+        .iter()
+        .flat_map(|query| {
+            calls(text, query)
+                .into_iter()
+                .map(move |at| (at, *query, enclosing_fn(text, at).unwrap_or("")))
+        })
+        .collect()
+}
+
+/// The static queries in `file` that neither host hit validation nor a ground
+/// probe makes.
+fn stray_static_queries(file: &str, text: &str) -> Vec<String> {
+    query_sites(text, STATIC_QUERIES)
+        .into_iter()
+        .filter(|&(_, query, function)| {
+            let allowed = match query {
+                "line_of_sight(" => file == VALIDATION_SOURCE,
+                "cast_ray(" => GROUND_PROBES.contains(&(file, function)),
+                _ => false,
+            };
+            !allowed
+        })
+        .map(|(at, query, function)| format!("{file}:{}: {query} in {function}", line_of(text, at)))
+        .collect()
+}
+
+/// The ruled queries in `file` that name another rule than their function's.
+fn wrongly_ruled_queries(file: &str, text: &str) -> Vec<String> {
+    query_sites(text, RULED_QUERIES)
+        .into_iter()
+        .filter_map(|(at, query, function)| {
+            let expected = if SIGHT_QUERIES.contains(&(file, function)) {
+                SIGHT_RULE
+            } else if GROUND_PROBES.contains(&(file, function)) {
+                EVERY_RULE
+            } else {
+                SHOT_RULE
+            };
+            let arguments = call_arguments(text, at + query.len());
+            let rule = arguments.trim_end().trim_end_matches(',').trim_end();
+            (!rule.ends_with(expected)).then(|| {
+                format!(
+                    "{file}:{}: {query} in {function} without {expected}",
+                    line_of(text, at)
+                )
+            })
+        })
+        .collect()
+}
+
 #[test]
 fn shot_splash_and_sight_sites_call_combined_queries_only() {
     let root = workspace_root();
     let mut hits = Vec::new();
-    for path in sources(&root, SHOT_AND_SIGHT_SOURCES) {
+    let mut casts = Vec::new();
+    for path in sources(&root, CASTING_CRATES) {
         let Some(text) = production_text(&path) else {
             continue;
         };
-        for query in STATIC_QUERIES {
-            for at in calls(&text, query) {
-                hits.push(format!(
-                    "{}:{}: {query}",
-                    relative(&root, &path),
-                    line_of(&text, at)
-                ));
-            }
-        }
+        let file = relative(&root, &path);
+        hits.extend(stray_static_queries(&file, &text));
+        casts.extend(
+            query_sites(&text, &["cast_ray("])
+                .into_iter()
+                .map(|(_, _, function)| (file.clone(), function.to_string())),
+        );
     }
     assert!(
         hits.is_empty(),
         "static shot or sight queries remain:\n{}",
         hits.join("\n")
     );
+    for (file, function) in GROUND_PROBES {
+        assert!(
+            casts
+                .iter()
+                .any(|(site, name)| site == file && name == function),
+            "{file}: {function} no longer casts a static ray"
+        );
+    }
 
     for (file, call) in COMBINED_CALLS {
         let text = production_text(&root.join(file)).expect("a production source");
@@ -298,6 +417,44 @@ fn static_line_of_sight_remains_only_in_host_hit_validation() {
     assert!(
         stray.is_empty(),
         "static line of sight outside validation: {stray:?}"
+    );
+}
+
+#[test]
+fn every_ruled_query_names_the_shot_rule_but_the_named_sight_queries_and_ground_probes() {
+    let root = workspace_root();
+    let mut wrong = Vec::new();
+    let mut ruled_sites = Vec::new();
+    for path in sources(&root, CASTING_CRATES) {
+        let Some(text) = production_text(&path) else {
+            continue;
+        };
+        let file = relative(&root, &path);
+        wrong.extend(wrongly_ruled_queries(&file, &text));
+        ruled_sites.extend(
+            query_sites(&text, RULED_QUERIES)
+                .into_iter()
+                .map(|(_, _, function)| (file.clone(), function.to_string())),
+        );
+    }
+    assert!(
+        wrong.is_empty(),
+        "shot or sight queries name another rule:\n{}",
+        wrong.join("\n")
+    );
+    for (file, function) in SIGHT_QUERIES.iter().chain(SHOT_LINE_QUERIES) {
+        assert!(
+            ruled_sites
+                .iter()
+                .any(|(site, name)| site == file && name == function),
+            "{file}: {function} no longer casts under a rule"
+        );
+    }
+    assert!(
+        ruled_sites
+            .iter()
+            .any(|(site, _)| site == VALIDATION_SOURCE),
+        "{VALIDATION_SOURCE} no longer casts under a rule"
     );
 }
 
@@ -406,4 +563,41 @@ fn gate_helpers_match_whole_calls_and_their_arguments() {
         Some("inner_fn")
     );
     assert_eq!(enclosing_fn("let defn = 1; g()", 14), None);
+
+    let elsewhere = "#[cfg(test)]\nmod tests;\nfn shoot() {}";
+    assert_eq!(before_inline_tests(elsewhere), elsewhere);
+    for module in ["mod tests {", "pub(crate) mod tests {"] {
+        let inline = format!("fn shoot() {{}}\n#[cfg(test)]\n{module}\n}}");
+        assert_eq!(before_inline_tests(&inline), "fn shoot() {}\n");
+    }
+}
+
+#[test]
+fn a_cast_outside_the_named_functions_is_caught_wherever_it_is_written() {
+    const ANYWHERE: &str = "crates/sim/src/agent_steering.rs";
+    let stray = |file: &str, function: &str, query: &str| {
+        stray_static_queries(file, &format!("fn {function}() {{ {query}w, o); }}")).len()
+    };
+    for file in [VALIDATION_SOURCE, ANYWHERE] {
+        assert_eq!(stray(file, "f", "cast_ray("), 1, "{file}");
+        assert_eq!(stray(file, "f", "cast_sphere_exact("), 1, "{file}");
+    }
+    assert_eq!(stray(VALIDATION_SOURCE, "f", "line_of_sight("), 0);
+    assert_eq!(stray(ANYWHERE, "f", "line_of_sight("), 1);
+
+    let wrong = |file: &str, function: &str, rule: &str| {
+        let text = format!("fn {function}() {{ cast_ray_combined(\n    o,\n    {rule},\n); }}");
+        wrongly_ruled_queries(file, &text).len()
+    };
+    assert_eq!(wrong(ANYWHERE, "f", SHOT_RULE), 0);
+    assert_eq!(wrong(ANYWHERE, "f", SIGHT_RULE), 1);
+    assert_eq!(wrong(ANYWHERE, "f", EVERY_RULE), 1);
+
+    for &(file, probe) in GROUND_PROBES {
+        assert_eq!(stray(file, probe, "cast_ray("), 0, "{probe}");
+        assert_eq!(stray(file, "f", "cast_ray("), 1, "beside {probe}");
+        assert_eq!(wrong(file, probe, EVERY_RULE), 0, "{probe}");
+        assert_eq!(wrong(file, probe, SHOT_RULE), 1, "{probe}");
+        assert_eq!(wrong(file, "f", EVERY_RULE), 1, "beside {probe}");
+    }
 }

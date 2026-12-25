@@ -31,6 +31,8 @@ mod sdk_check;
 #[cfg(test)]
 mod seam_gates;
 #[cfg(test)]
+mod see_through_gates;
+#[cfg(test)]
 mod shipped_paths;
 #[cfg(test)]
 mod stance_gates;

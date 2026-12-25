@@ -50,6 +50,7 @@ mod stage_units;
 mod stamp_encode_stage;
 #[cfg(test)]
 mod summary_rows_tests;
+mod surface_class_stage;
 mod texture_stage;
 #[cfg(test)]
 mod window_ledger;
@@ -199,6 +200,14 @@ fn run_after_parsing(
         );
     }
 
+    // Which brushes seal is a fact of their textures, so the tree waits on it.
+    let surface_class_stage::ClassPass {
+        materials_toml,
+        texture_index,
+        surface_classes,
+        see_through_brushes,
+    } = surface_class_stage::run_class_pass(args, &map_data, stage_cache.as_ref(), &mut timings);
+
     let runtime_cells::OccluderPartition {
         result,
         tier,
@@ -210,6 +219,8 @@ fn run_after_parsing(
         pitch_m,
     } = partition_stage::run_partitioning(
         &map_data,
+        &see_through_brushes,
+        &surface_classes,
         args.verbose,
         args.fail_on_leak,
         &reporter,
@@ -217,7 +228,7 @@ fn run_after_parsing(
     )?;
 
     let (buried_lights, light_setup_span) =
-        light_setup_stage::resolve_area_and_buried_lights(args, &mut map_data, &result)?;
+        light_setup_stage::resolve_area_and_buried_lights(&mut map_data, &result, &texture_index)?;
     let light_setup_stage::DataScriptStage {
         data_script_section,
         membership_manifest,
@@ -265,6 +276,7 @@ fn run_after_parsing(
         trigger_volumes_section,
     } = world_stages::run_geometry(
         &result.faces,
+        &see_through_brushes,
         &runtime,
         &map_data,
         &alpha_lights_ns,
@@ -301,6 +313,7 @@ fn run_after_parsing(
         &geo_result,
         pre_atlas_geometry.as_ref(),
         &map_data,
+        &see_through_brushes,
         &stage_cache,
         &reporter,
         &mut timings,
@@ -361,7 +374,9 @@ fn run_after_parsing(
     let (prm_root, material_stage) = texture_stage::run_materials(
         args,
         &geo_result.texture_names.names,
-        &texture_root,
+        &texture_index,
+        &surface_classes,
+        materials_toml,
         &reporter,
         &mut timings,
     )?;
@@ -772,6 +787,7 @@ fn run_after_parsing(
         &mut geo_result,
         animated_face_blocks.as_ref(),
         &map_data,
+        &see_through_brushes,
         &mut timings,
     );
     let digested_environment_volumes = Digested::new(&environment_volumes_section);
@@ -785,11 +801,17 @@ fn run_after_parsing(
         texture_names: &geo_result.texture_names.names,
         map_entities: &map_data.map_entities,
         texture_root: &texture_root,
+        textures: &texture_index,
+        classes: &surface_classes,
         prm_root: &prm_root,
         material_stage,
         reporter: &reporter,
         timings: &mut timings,
     })?;
+
+    // TextureNames is complete here: fluid-only names are appended, and a
+    // name no brush side wears is opaque.
+    let surface_class_section = surface_classes.section(&geo_result.texture_names.names);
 
     let (emissive_section, area_glow_section) =
         emissive_stage::resolve_membership(emissive_stage::MembershipInputs {
@@ -825,6 +847,7 @@ fn run_after_parsing(
             reflection_volumes: &map_data.reflection_volumes,
             brush_volumes: &map_data.brush_volumes,
             face_brushes: &face_brushes,
+            see_through_brushes: &see_through_brushes,
             capture_override: &map_data.brush_capture_override,
             tree: &result.tree,
             exterior_leaves: &full_exterior_leaves,
@@ -837,6 +860,7 @@ fn run_after_parsing(
             alpha_lights: &alpha_lights_section,
             chunk_light_list: &chunk_light_list_section,
             texture_keys: &name_to_key,
+            surface_classes: &surface_class_section,
             emissive_textures: &emissive_section.textures,
             emissive_volumes: &emissive_section.volumes,
             area_glow: area_glow_section.as_ref(),
@@ -948,6 +972,7 @@ fn run_after_parsing(
         fog_cell_masks: fog_cell_masks_section.as_ref(),
         emissive: &emissive_section,
         area_glow: area_glow_section.as_ref(),
+        surface_classes: &surface_class_section,
         sdf_atlas: sdf_atlas_section.as_ref(),
         navmesh: navmesh_section.as_ref(),
         kinematic_geometry: kinematic_geometry_section.as_ref(),
@@ -981,6 +1006,7 @@ fn run_after_parsing(
         pack,
         stage_cache: &stage_cache,
         brush_sources: &brush_sources,
+        surface_classes: &surface_classes,
         mover_light_summary: &mover_light_summary,
         probe_depth_tiles: &probe_depth_tiles,
         mover_depth_reservation: &mover_depth_reservation,

@@ -1,6 +1,6 @@
-//! A connected client's unarmed stand-in takes its host's spawn-pose hint: at
-//! install, and on arrival during Settling or while Running with its pawn
-//! unarmed, except on the reveal frame, which holds it for the next frame.
+//! A connected client's unarmed stand-in takes its host's spawn-pose hint: over
+//! the bundle its load holds, at install, and on arrival while Running with its
+//! pawn unarmed, except on the commit frame, which holds it for the next frame.
 //! The hint never gates anything, and arming moves position only. Hints come
 //! from the real host over relay; the client App drains them through its
 //! Control router, one drain per frame, before that frame's snapshots.
@@ -13,13 +13,10 @@ use super::spawn_pose_stand_in_fixtures::{
     ClientView, OTHER_LEVEL, assert_pose, hint_pose, host_reinstalls, without_hints,
 };
 use super::*;
-use crate::session::level_streaming::settle::ResourceSettle;
 use crate::spawn_pose::{SpawnPose, UnbackedSpawn};
 use crate::startup::presented_pose::PresentedPose;
-use crate::startup::settling::SETTLE_TIMEOUT;
 use postretro_net::wire::{DivergenceReason, RevealedLevel, ServerControlMessage, SpawnPoseHint};
 use postretro_sim::scripting::map_entity::MapEntity;
-use std::time::{Duration, Instant};
 
 const CLIENT: u64 = 41;
 
@@ -50,28 +47,28 @@ fn joined(points: Vec<MapEntity>) -> (Relay, ClientView, SpawnPoseHint) {
 
 // C1, nonzero pitch.
 #[test]
-fn matching_hint_installs_settles_and_reveals_the_client_at_the_hinted_eye_yaw_and_pitch() {
+fn matching_hint_settles_and_commits_the_client_at_the_hinted_eye_yaw_and_pitch() {
     let points = spawn_points(3);
     let (_relay, mut client, hint) = joined(points.clone());
     assert!(hint.pitch != 0.0, "fixture: the joiner's start pitches");
     let hinted = hint_pose(&hint);
 
-    client.install();
-    assert_eq!(client.app.published_level_identity.as_deref(), Some(LEVEL));
-    client.assert_at(hinted, "install's stand-in");
+    client.hold();
     assert_pose(
-        client.app.presented_pose(),
+        client.held_pose(),
         hinted,
-        "Settling streams from the hinted pose",
+        "the held level streams from the hinted pose",
     );
+    assert_eq!(client.stored_hint(), Some(hint.clone()), "unspent");
     assert!(
         client.first_spawn_pose().position.distance(hinted.position) > 1.0,
         "the hint is not the first player's start"
     );
 
-    client.reveal();
-    client.assert_at(hinted, "the reveal frame");
-    assert_eq!(client.app.camera.pitch, hint.pitch, "the revealed pitch");
+    client.commit_edge();
+    assert_eq!(client.app.published_level_identity.as_deref(), Some(LEVEL));
+    client.assert_at(hinted, "the commit frame");
+    assert_eq!(client.app.camera.pitch, hint.pitch, "the presented pitch");
 }
 
 // C2.
@@ -91,7 +88,6 @@ fn client_whose_player_spawn_order_differs_from_the_hosts_settles_at_the_hosts_p
     client.follow(&mut relay, CLIENT);
 
     client.install();
-    client.reveal();
 
     let (host_eye, yaw, pitch) = hint_pose_of(&host_points, 1);
     let host_pose = PresentedPose {
@@ -130,7 +126,6 @@ fn hint_in_the_same_drain_as_relevel_applies_to_the_new_level_after_the_old_one_
     let mut client = ClientView::new(points.clone());
     client.follow(&mut relay, CLIENT);
     client.install();
-    client.reveal();
     assert_eq!(
         client.app.published_level_identity.as_deref(),
         Some(OTHER_LEVEL)
@@ -160,8 +155,6 @@ fn hint_in_the_same_drain_as_relevel_applies_to_the_new_level_after_the_old_one_
     assert_eq!(client.app.published_level_identity.as_deref(), Some(LEVEL));
     assert_eq!(client.stored_hint(), Some(hint.clone()));
     client.assert_at(hint_pose(&hint), "the new level's stand-in");
-    client.reveal();
-    client.assert_at(hint_pose(&hint), "the new level's reveal");
 }
 
 // C4, O4.
@@ -187,18 +180,17 @@ fn holding_notice_after_the_hint_leaves_it_and_the_client_settles_at_it() {
         "a revealed hold: {holding:?}"
     );
 
-    // The notice reaches a Settling client after its hint.
-    let mut settling = ClientView::new(points.clone());
-    settling.drain(joining.clone());
-    settling.install();
-    settling.drain(holding.clone());
-    assert_eq!(settling.app.boot_state, BootState::Settling);
-    assert_eq!(settling.stored_hint(), Some(hint.clone()));
-    settling.assert_at(hint_pose(&hint), "Settling after the hold");
-    settling.reveal();
-    settling.assert_at(hint_pose(&hint), "revealed after the hold");
+    // The notice reaches a client whose level is held, after its hint.
+    let mut held = ClientView::new(points.clone());
+    held.drain(joining.clone());
+    held.hold();
+    held.drain(holding.clone());
+    assert_eq!(held.stored_hint(), Some(hint.clone()));
+    assert_pose(held.held_pose(), hint_pose(&hint), "held after the notice");
+    held.commit_edge();
+    held.assert_at(hint_pose(&hint), "committed after the notice");
 
-    // The notice reaches a client still loading, before its install.
+    // The notice reaches a client still loading, before its bundle is ready.
     let mut loading = ClientView::new(points);
     loading.drain(joining);
     loading.drain(holding);
@@ -214,7 +206,6 @@ fn hint_naming_another_level_or_an_earlier_life_is_ignored_and_the_stand_in_stay
     let points = spawn_points(3);
     let (mut relay, mut client, first_life) = joined(points.clone());
     client.install();
-    client.reveal();
 
     // A host restart: the new life's hint is still in flight when the client
     // reinstalls, so the store holds the previous life's.
@@ -243,8 +234,6 @@ fn hint_naming_another_level_or_an_earlier_life_is_ignored_and_the_stand_in_stay
     );
     assert_eq!(client.stored_hint().unwrap().level_identity, LEVEL);
     client.assert_at(client.first_spawn_pose(), "another level is ignored");
-    client.reveal();
-    client.assert_at(client.first_spawn_pose(), "and reveals there");
 }
 
 // C6.
@@ -253,7 +242,6 @@ fn host_same_map_restart_reloads_the_client_and_settles_it_at_the_new_lifes_hint
     let points = spawn_points(3);
     let (mut relay, mut client, first_life) = joined(points.clone());
     client.install();
-    client.reveal();
 
     let restart = host_reinstalls(&mut relay, CLIENT, LEVEL, &points);
     let new_life = hints_in(&restart).pop().unwrap();
@@ -271,8 +259,6 @@ fn host_same_map_restart_reloads_the_client_and_settles_it_at_the_new_lifes_hint
 
     client.install();
     client.assert_at(hint_pose(&new_life), "the new life's stand-in");
-    client.reveal();
-    client.assert_at(hint_pose(&new_life), "the new life's reveal");
     assert_eq!(
         client.declared_reveal(),
         Some(RevealedLevel::new(LEVEL, new_life.level_life)),
@@ -280,51 +266,9 @@ fn host_same_map_restart_reloads_the_client_and_settles_it_at_the_new_lifes_hint
     );
 }
 
-// C7, O20.
-#[test]
-fn hint_during_settling_retargets_the_settle_view_without_resetting_the_settling_timer() {
-    let points = spawn_points(3);
-    let mut relay = Relay::admitted(&[CLIENT]);
-    relay.install(points.clone());
-    let hint = relay.await_hint(CLIENT);
-    let joining = relay.forward(CLIENT);
-    let mut client = ClientView::new(points);
-    // The client is already Settling when the hint lands.
-    client.drain(without_hints(&joining));
-    client.install();
-    client.assert_at(client.first_spawn_pose(), "the first-spawn stand-in");
-    let started = Instant::now() - Duration::from_millis(9_500);
-    client.app.enter_settling(started);
-
-    client.drain(vec![ServerControlMessage::SpawnPoseHint(hint.clone())]);
-    assert_eq!(client.app.boot_state, BootState::Settling);
-    assert_pose(
-        client.app.presented_pose(),
-        hint_pose(&hint),
-        "Settling now streams from the hint",
-    );
-    client.assert_at(hint_pose(&hint), "the retargeted settle view");
-
-    // The entry's deadline still counts from when it entered Settling: a
-    // reset timer would hold this unsettled frame for another 10 s.
-    let unsettled = crate::streaming::request::PerResource([
-        ResourceSettle::Unsettled(1),
-        ResourceSettle::NotStreamed,
-        ResourceSettle::NotStreamed,
-    ]);
-    client
-        .app
-        .advance_settle(unsettled, started + SETTLE_TIMEOUT);
-    assert!(
-        client.app.reveal_if_released(),
-        "the original deadline releases"
-    );
-    client.assert_at(hint_pose(&hint), "the timed-out reveal");
-}
-
 // C8, O7.
 #[test]
-fn hint_first_arriving_on_the_reveal_frame_leaves_it_at_the_settled_pose_and_moves_the_camera_on_a_later_unarmed_frame()
+fn hint_first_arriving_on_the_commit_frame_leaves_it_at_the_settled_pose_and_moves_the_camera_on_a_later_unarmed_frame()
  {
     let points = spawn_points(3);
     let mut relay = Relay::admitted(&[CLIENT]);
@@ -333,14 +277,14 @@ fn hint_first_arriving_on_the_reveal_frame_leaves_it_at_the_settled_pose_and_mov
     let joining = relay.forward(CLIENT);
     let mut client = ClientView::new(points);
     client.drain(without_hints(&joining));
-    client.install();
+    client.hold();
     let settled = client.first_spawn_pose();
 
-    // The deciding Settling frame, then the reveal edge on the next redraw,
-    // whose world poll brings the (resent) hint.
-    client.reveal_edge();
+    // The deciding frame, then the commit edge on the next redraw, whose world
+    // poll brings the (resent) hint.
+    client.commit_edge();
     client.drain(vec![ServerControlMessage::SpawnPoseHint(hint.clone())]);
-    client.assert_at(settled, "the reveal frame presents the settled pose");
+    client.assert_at(settled, "the commit frame presents the settled pose");
 
     // The next frame's drain brings nothing new.
     client.drain(Vec::new());
@@ -357,8 +301,7 @@ fn fresh_hint_moves_a_running_unarmed_client_before_its_pawn_arms_there() {
     let mut client = ClientView::new(points.clone());
     client.follow(&mut relay, CLIENT);
     client.install();
-    client.reveal();
-    client.assert_at(hint_pose(&reserved), "revealed at the reserved start");
+    client.assert_at(hint_pose(&reserved), "committed at the reserved start");
 
     relay.move_pawn(host_pawn, standing_on(&points, 1));
     relay.reveal(CLIENT);
@@ -396,7 +339,6 @@ fn hint_after_the_pawn_arms_moves_neither_the_camera_position_nor_its_facing() {
     let mut client = ClientView::new(points.clone());
     client.follow(&mut relay, CLIENT);
     client.install();
-    client.reveal();
 
     relay.move_pawn(host_pawn, standing_on(&points, 1));
     relay.reveal(CLIENT);
@@ -437,7 +379,6 @@ fn client_revealed_before_connecting_applies_its_post_marker_hint_while_unarmed_
     let mut armed = ClientView::new(points.clone());
     for client in [&mut unarmed, &mut armed] {
         client.install();
-        client.reveal();
         assert_eq!(client.app.published_level_identity, Some(identity.clone()));
         client.assert_at(client.first_spawn_pose(), "no hint yet");
     }
@@ -483,15 +424,15 @@ fn client_revealed_before_connecting_applies_its_post_marker_hint_while_unarmed_
 
 // C11.
 #[test]
-fn client_with_no_hint_reveals_at_the_first_spawn_stand_in_with_no_added_hold() {
+fn client_with_no_hint_commits_at_the_first_spawn_stand_in_with_no_added_hold() {
     let mut client = ClientView::new(spawn_points(3));
-    client.install();
+    client.hold();
     assert_eq!(client.stored_hint(), None);
     let stand_in = client.first_spawn_pose();
-    client.assert_at(stand_in, "the first-spawn stand-in");
-    // The first settled check releases it: `reveal` asserts the edge fires.
-    client.reveal();
-    client.assert_at(stand_in, "revealed at the stand-in");
+    assert_pose(client.held_pose(), stand_in, "the first-spawn stand-in");
+    // The first settled check releases it.
+    client.commit_edge();
+    client.assert_at(stand_in, "committed at the stand-in");
 }
 
 // C12, O14.
@@ -506,13 +447,13 @@ fn non_finite_hint_is_rejected_before_it_moves_the_stand_in() {
     poisoned.eye[1] = f32::NAN;
     poisoned.yaw += 1.0;
 
-    // Settling at a finite hint: a finite arrival would retarget now.
-    let mut settling = ClientView::new(points.clone());
-    settling.drain(joining.clone());
-    settling.install();
-    settling.drain(vec![ServerControlMessage::SpawnPoseHint(poisoned.clone())]);
-    assert_eq!(settling.stored_hint(), Some(hint.clone()));
-    settling.assert_at(hint_pose(&hint), "the finite hint stands");
+    // Held at a finite hint: a finite arrival would retarget now.
+    let mut held = ClientView::new(points.clone());
+    held.drain(joining.clone());
+    held.hold();
+    held.drain(vec![ServerControlMessage::SpawnPoseHint(poisoned.clone())]);
+    assert_eq!(held.stored_hint(), Some(hint.clone()));
+    assert_pose(held.held_pose(), hint_pose(&hint), "the finite hint stands");
 
     // The only hint is non-finite: install keeps the first-spawn stand-in.
     let mut unhinted = ClientView::new(points);
@@ -544,7 +485,6 @@ fn arming_with_an_applied_hint_keeps_the_camera_within_a_centimetre_and_its_faci
             );
         }
         client.install();
-        client.reveal();
         relay.reveal(CLIENT);
         relay.host_reveal();
         let pawn = relay.await_pawn(CLIENT);
@@ -569,7 +509,6 @@ fn view_turned_while_unarmed_keeps_its_yaw_and_pitch_when_the_pawn_arms() {
     let points = spawn_points(3);
     let (mut relay, mut client, hint) = joined(points);
     client.install();
-    client.reveal();
     client.app.camera.rotate(0.6, -0.2);
     let turned = client.camera();
     client.drain(Vec::new());
@@ -633,7 +572,6 @@ fn unbacked_test_pose_drives_the_stand_in_and_the_arming_frame_single_use_or_not
 
         client.install();
         client.assert_at(scout_pose, &what("the stand-in takes the unbacked pose"));
-        client.reveal();
         relay.reveal(CLIENT);
         relay.host_reveal();
         let pawn = relay.await_pawn(CLIENT);

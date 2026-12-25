@@ -103,6 +103,8 @@ const KEYFRAMES_LUAU: &str = include_str!("../../../sdk/lib/util/keyframes.luau"
 const EMITTERS_LUAU: &str = include_str!("../../../sdk/lib/entities/emitters.luau");
 const EXPRESSION_REFS_LUAU: &str = include_str!("../../../sdk/lib/util/expression_refs.luau");
 const ACTIVATION_LUAU: &str = include_str!("../../../sdk/lib/activation.luau");
+const GLOW_SHAPES_LUAU: &str = include_str!("../../../sdk/lib/util/glow_shapes.luau");
+const GLOW_LUAU: &str = include_str!("../../../sdk/lib/glow.luau");
 const DATA_SCRIPT_LUAU: &str = include_str!("../../../sdk/lib/data_script.luau");
 /// `data_script.luau` part chunks, evaluated in this order before it and
 /// published through the temporary `__postretroDataScriptParts` bridge,
@@ -799,10 +801,16 @@ fn install_lua_prelude(lua: &Lua, mod_root: &Path) -> mlua::Result<()> {
     let game_state = eval_lua_table(lua, GAME_STATE_LUAU, "sdk/lib/game_state.luau")?;
     copy_lua_fields(&globals, &game_state, &["getGameState"])?;
 
+    let glow_shapes = eval_lua_table(lua, GLOW_SHAPES_LUAU, "sdk/lib/util/glow_shapes.luau")?;
+    globals.set("__postretroGlowShapes", glow_shapes)?;
+    let glow = eval_lua_table(lua, GLOW_LUAU, "sdk/lib/glow.luau")?;
+    globals.set("glow", glow.clone())?;
+
     for (wrapper, source, name) in MEMBER_WRAPPER_LUAU {
         let module = eval_lua_table(lua, source, name)?;
         globals.set(*wrapper, module.get::<LuaValue>(*wrapper)?)?;
     }
+    globals.set("__postretroGlowShapes", LuaValue::Nil)?;
     let map_entities = eval_lua_table(lua, MAP_ENTITIES_LUAU, "sdk/lib/map_entities.luau")?;
     copy_lua_fields(&globals, &map_entities, MAP_ENTITIES_FIELDS)?;
     for (wrapper, _, _) in MEMBER_WRAPPER_LUAU {
@@ -849,9 +857,14 @@ fn install_lua_prelude(lua: &Lua, mod_root: &Path) -> mlua::Result<()> {
         "__postretroUnwrapThemeToken",
         ui_theme.get::<LuaValue>("__unwrapThemeToken")?,
     )?;
+    globals.set(
+        "__postretroReadTextShadowProp",
+        ui_theme.get::<LuaValue>("__readTextShadowProp")?,
+    )?;
     let ui_widgets = eval_lua_table(lua, UI_WIDGETS_LUAU, "sdk/lib/ui/widgets.luau")?;
     let ui_layout = eval_lua_table(lua, UI_LAYOUT_LUAU, "sdk/lib/ui/layout.luau")?;
     globals.set("__postretroUnwrapThemeToken", LuaValue::Nil)?;
+    globals.set("__postretroReadTextShadowProp", LuaValue::Nil)?;
     let ui_tree = eval_lua_table(lua, UI_TREE_LUAU, "sdk/lib/ui/tree.luau")?;
     let ui_presentation =
         eval_lua_table(lua, UI_PRESENTATION_LUAU, "sdk/lib/ui/presentation.luau")?;
@@ -872,6 +885,7 @@ fn install_lua_prelude(lua: &Lua, mod_root: &Path) -> mlua::Result<()> {
     copy_lua_fields(&root, &map_entities, MAP_ENTITIES_FIELDS)?;
     copy_lua_fields(&root, &gravity, GRAVITY_FIELDS)?;
     root.set("runtime", runtime)?;
+    root.set("glow", glow)?;
     copy_lua_fields(&root, &game_state, &["getGameState"])?;
     copy_lua_fields(&root, &brain, BRAIN_LUAU_FIELDS)?;
     copy_lua_fields(&root, &keyframes, &["timeline", "sequence"])?;

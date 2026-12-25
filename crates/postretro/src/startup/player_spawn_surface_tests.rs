@@ -73,7 +73,6 @@ impl Installed {
         app.collision_world =
             crate::collision::CollisionWorld::from_level(&world).expect("static collision builds");
         let content_root = workspace().join("content/dev");
-        let mut first_player = None;
         let products = {
             let session = app.session.as_mut().unwrap();
             let handles = WorldInstallHandles {
@@ -107,23 +106,18 @@ impl Installed {
                 suppress_host_replicated: false,
                 suppress_boot_pawn: false,
                 frontend_backdrop,
-                local_carried_loadout: None,
+                seat_table: None,
                 spawn_checkpoint: None,
                 spawn_checkpoint_seam: false,
             };
-            install_world_cpu(
-                handles,
-                &mut StartupTimings::new(),
-                |_models, _clips| {
-                    crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
-                },
-                |first| first_player = first,
-            )
+            install_world_cpu(handles, &mut StartupTimings::new(), |_models, _clips| {
+                crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
+            })
         };
         Self {
             app,
             ctx,
-            first_player,
+            first_player: products.first_player,
             spawn_count: products.spawn_points.len(),
         }
     }

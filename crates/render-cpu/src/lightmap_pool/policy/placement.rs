@@ -2,7 +2,7 @@
 // See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
 use postretro_level_format::lightmap_pool::{PerPool, PoolKind};
-use postretro_level_loader::{LightmapDrainBatch, LightmapRefusal, LightmapTarget};
+use postretro_level_loader::{DrainBounds, LightmapDrainBatch, LightmapRefusal, LightmapTarget};
 
 use super::drain_steps::{DrainStep, DrainSteps, LightmapBudgetStep, StepOrder};
 use super::journal::half_at;
@@ -49,7 +49,7 @@ impl LightmapPoolModel {
                 ready: &ready,
                 waiters: &batch.waiters,
                 cut: &batch.cut,
-                settling: batch.settling,
+                bounds: batch.bounds,
             },
             from_empty,
         );
@@ -118,6 +118,10 @@ impl LightmapPoolModel {
         let holds_last_drain = self.landing_hold.take_last_drain();
         self.steps = DrainSteps::default();
         self.budget_open = false;
+        self.left = match request.bounds {
+            DrainBounds::Left(left) => Some(left),
+            DrainBounds::Play | DrainBounds::Lifted => None,
+        };
         #[cfg(test)]
         {
             self.scratch.victims_built = false;
@@ -158,7 +162,7 @@ impl LightmapPoolModel {
         self.classify_ready(request.ready, request.waiters, request.cut);
         // The budget starts at the first budgeted step: target changes and
         // sorting are the drain's fixed work.
-        self.open_budget(request.settling);
+        self.open_budget(request.bounds);
         // While a reset's old entries remain, clearing goes first, so pairs
         // that spend the clock cannot hold the spread to one entry a drain.
         // The clock still stops it. The spread reads as running for the

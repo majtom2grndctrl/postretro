@@ -94,6 +94,13 @@ impl PoolTextures {
             .sum()
     }
 
+    /// The generation stops serving: its rows read `retiring` until it drops.
+    fn retire_rows(&self) {
+        for texture in self.all() {
+            texture.set_lifetime(postretro_memory::Lifetime::Retiring);
+        }
+    }
+
     /// A growth slice: stage copies of whole layers `first..first + count` of
     /// every texture into `next` at the same index, so every placement keeps
     /// its address in the new generation.
@@ -163,6 +170,7 @@ impl PoolGeneration {
     pub(super) fn replace(&mut self, queue: &wgpu::Queue, next: PoolTextures) {
         debug_assert!(self.retiring.is_none(), "one generation retires at a time");
         let previous = std::mem::replace(&mut self.live, next);
+        previous.retire_rows();
         self.retiring = Some(RetiringPool::after_submitted_work(queue, previous));
     }
 

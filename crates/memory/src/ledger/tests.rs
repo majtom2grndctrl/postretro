@@ -300,3 +300,40 @@ fn family_and_lifetime_totals_sum_rows_and_list_every_family() {
     assert_eq!(total.scope, scope);
     assert_eq!(total.amount, Amount::Bytes(182));
 }
+
+// A generation asked whether it has left: its bytes read under `retiring`
+// from its relabel, stay through its drop until its work completes, and
+// always equal what a summary sums from the rows.
+#[test]
+fn a_retired_generations_bytes_stay_under_retiring_until_its_work_completes() {
+    const SET: Lifetime = Lifetime::LevelSet(3);
+    let ledger = Arc::new(Ledger::new());
+    let (old, new) = {
+        let _claim = scope(Family::Lightmap, SET);
+        (
+            ledger.record(buffer(700, "old")),
+            ledger.record(buffer(900, "new")),
+        )
+    };
+    let held = |lifetime| {
+        let bytes = ledger.lifetime_bytes(lifetime);
+        assert_eq!(bytes, ledger.summary().lifetime_bytes(lifetime));
+        bytes
+    };
+    assert_eq!((held(SET), held(Lifetime::Retiring)), (1_600, 0));
+
+    old.set_lifetime(Lifetime::Retiring);
+    old.set_lifetime(Lifetime::Retiring);
+    assert_eq!((held(SET), held(Lifetime::Retiring)), (900, 700));
+    drop(old);
+    let closed = ledger.advance_epoch();
+    assert_eq!(held(Lifetime::Retiring), 700, "its work may still run");
+    ledger.complete_through(closed.epoch);
+    assert_eq!((held(SET), held(Lifetime::Retiring)), (900, 0));
+
+    drop(new);
+    let closed = ledger.advance_epoch();
+    ledger.complete_through(closed.epoch);
+    assert_eq!(held(SET), 0);
+    assert_eq!(ledger.held_bytes(), 0);
+}

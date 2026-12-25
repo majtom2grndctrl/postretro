@@ -10,7 +10,7 @@ use postretro_render_cpu::lightmap_pool::{GrowthSlice, PairLandings, PerPool, Po
 
 use super::execute::Executed;
 use super::install_job::{GrowthJob, PlanJob, payload_bytes};
-use super::{LightmapDrainPhase, LightmapResidencyDrainError, LightmapStreamState};
+use super::{DrainEffects, LightmapDrainPhase, LightmapResidencyDrainError, LightmapStreamState};
 use crate::render::GpuDevice;
 use crate::render::stream_thread::{LaneRank, PayloadHold, StreamJob, StreamThread};
 use crate::render::uploads::stream_landing::{LandingPolicy, StreamFailed, StreamLanding};
@@ -203,9 +203,18 @@ impl LightmapStreamState {
 
     /// Drop every batch out, its payloads and slices on the stream thread.
     /// For a level no later drain fills: the model keeps the places it gave.
-    pub(crate) fn drop_batches(&mut self) {
+    /// A replaced generation goes to the upload thread to drop, its work done
+    /// or not, as when the level ends: only a drain would have released it.
+    /// Returns what a refused drain landed and no later one will report.
+    pub(crate) fn drop_batches(&mut self) -> DrainEffects {
         self.stream.landing.reset();
         self.stream.pairs = PairLandings::default();
+        self.retire_replaced();
+        for kind in PoolKind::ALL {
+            self.model.release_retirement(kind);
+            self.counters.retiring_pool_bytes[kind] = 0;
+        }
+        std::mem::take(&mut self.landed_effects)
     }
 
     /// When this level's batches land: capture's synchronous path, and tests.

@@ -24,6 +24,7 @@ use crate::render::{
     LevelBuildError, LevelSetBuilder, LevelSetBuilderProbe, LevelSetId, PendingLevelSet, Renderer,
 };
 use crate::session::level_streaming::StreamingLevelData;
+use crate::startup::level_loads::SetBuild;
 use postretro_renderer::GpuCreationCounts;
 
 /// Everything one load made, ready for the commit: prep's main-pinned
@@ -166,12 +167,14 @@ impl App {
     /// full-ready renderer, creating nothing on this thread. `None`, having
     /// started nothing, before the session exists or while the renderer is
     /// missing or not yet full-ready: the load state machine holds such a
-    /// load queued, so no production bundle is prep-only.
+    /// load queued, so no production bundle is prep-only. `set_build` says
+    /// whether the build starts parked.
     pub(crate) fn begin_level_load_stages(
         &mut self,
         group: TaskGroup,
         map_path: PathBuf,
         content_root: PathBuf,
+        set_build: SetBuild,
         progress: Arc<LevelLoadProgress>,
     ) -> Option<LevelLoadStages> {
         if !self
@@ -191,6 +194,12 @@ impl App {
             .renderer
             .as_mut()
             .map(|renderer| renderer.begin_level_set_build(level_build_snapshot(inputs.tiers)));
+        if set_build == SetBuild::Parked
+            && let Some((builder, _)) = &upload
+        {
+            // Before prep starts, so no part can pass it.
+            builder.park_geometry();
+        }
         Some(start_level_load_stages(group, inputs, upload, progress))
     }
 
@@ -207,7 +216,8 @@ impl App {
 
 /// The main thread's half of the set build.
 struct UploadHandle {
-    /// The handle's own builder clone, kept only to cancel the build.
+    /// The handle's own builder clone, kept to cancel the build or release
+    /// a parked one.
     builder: Option<LevelSetBuilder>,
     probe: LevelSetBuilderProbe,
     pending: Option<PendingLevelSet>,
@@ -315,6 +325,17 @@ impl LevelLoadStages {
             return None;
         }
         Some(self.bundle(renderer))
+    }
+
+    /// Release the set build's geometry if it is parked. Never waits.
+    pub(crate) fn release_set_build(&self) {
+        if let Some(builder) = self
+            .upload
+            .as_ref()
+            .and_then(|upload| upload.builder.as_ref())
+        {
+            builder.release_geometry();
+        }
     }
 
     /// Prep's outcome, once: a success is kept for the bundle, a failure

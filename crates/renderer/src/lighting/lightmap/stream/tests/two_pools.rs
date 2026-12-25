@@ -553,3 +553,117 @@ fn pools_retire_independently_and_meter_counts_both() {
     let state = resources.stream_state().expect("streamed");
     assert_samples_own_texels(&ctx, state, &level);
 }
+
+// A replaced generation of either pool reads `retiring` in the memory ledger
+// from its swap, beside the one that replaced it, until its work is done and
+// it drops; the generations in use stay on the level's rows.
+#[test]
+fn a_replaced_generation_of_either_pool_reads_retiring_until_it_leaves() {
+    use postretro_memory::{Family, Lifetime};
+    const SET: Lifetime = Lifetime::LevelSet(7);
+    let test = "a_replaced_generation_of_either_pool_reads_retiring_until_it_leaves";
+    let Some(ctx) = bc_gpu_or_skip(test) else {
+        return;
+    };
+    let queue = crate::render::uploads::UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
+    let level = planned_fixture(&[((WIDE, 1100), PLANE_A), ((WIDE, 1100), PLANE_A)]);
+    // The pools a level build makes, under that build's claim. The drains
+    // below run with no scope open, as a frame's do.
+    let mut resources = {
+        let _claim = postretro_memory::scope(Family::Lightmap, SET);
+        sized_resources(&ctx, &level, PerPool::both(1), 0)
+    };
+    let ledger = Arc::clone(ctx.device.ledger());
+    let retiring = || {
+        ledger
+            .summary()
+            .bytes_of(Family::Lightmap, Lifetime::Retiring)
+    };
+    for first in [true, false] {
+        let block = u32::from(!first);
+        let target = vec![mandatory(block)];
+        let (reset, set) = if first {
+            (Some(target), vec![])
+        } else {
+            (None, target)
+        };
+        let ready = vec![prepared(&level, 1, block)];
+        resources
+            .drain_streaming(&ctx.device, &queue, batch(1, reset, set, ready))
+            .expect("the drain succeeds");
+    }
+    assert_eq!(retiring(), 0, "nothing is replaced before the swap");
+
+    let (swaps, flags) = drain_to_swaps(&ctx, &queue, &mut resources);
+    assert_eq!(swaps, PerPool::both(vec![true]), "each pool swaps once");
+    let counters = resources.stream_state().expect("streamed").counters();
+    let replaced = counters.retiring_pool_bytes;
+    assert!(replaced.lightmap > 0 && replaced.mask > 0);
+    assert_eq!(retiring(), replaced.total(), "both pools' old generations");
+    let live = ledger.summary().bytes_of(Family::Lightmap, SET);
+    assert!(live >= counters.active_pool_bytes.total());
+
+    for flag in [flags.lightmap, flags.mask] {
+        flag.expect("the pool retires")
+            .store(true, Ordering::Release);
+    }
+    resources
+        .drain_streaming(&ctx.device, &queue, batch(1, None, vec![], vec![]))
+        .expect("the drain succeeds");
+    assert_eq!(resources.retiring_bytes(), 0);
+    // The generations drop on the upload thread, then leave with the epoch.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while retiring() > 0 {
+        assert!(std::time::Instant::now() < deadline, "they never left");
+        queue.flush_skipped_frame();
+        queue.complete_frame();
+        ctx.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll");
+    }
+    assert_eq!(ledger.lifetime_bytes(Lifetime::Retiring), 0);
+}
+
+// A lightmap that stops streaming drains no more, and only a drain releases a
+// replaced generation: dropping its batches lets both pools' go.
+#[test]
+fn a_lightmap_that_stops_streaming_keeps_no_replaced_generation() {
+    use postretro_memory::Lifetime;
+    let test = "a_lightmap_that_stops_streaming_keeps_no_replaced_generation";
+    let Some(ctx) = bc_gpu_or_skip(test) else {
+        return;
+    };
+    let queue = crate::render::uploads::UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
+    let level = planned_fixture(&[((WIDE, 1100), PLANE_A), ((WIDE, 1100), PLANE_A)]);
+    let mut resources = {
+        let _claim =
+            postretro_memory::scope(postretro_memory::Family::Lightmap, Lifetime::LevelSet(7));
+        sized_resources(&ctx, &level, PerPool::both(1), 0)
+    };
+    let ready = |block| vec![prepared(&level, 1, block)];
+    for batch in [
+        batch(1, Some(vec![mandatory(0)]), vec![], ready(0)),
+        batch(1, None, vec![mandatory(1)], ready(1)),
+    ] {
+        resources
+            .drain_streaming(&ctx.device, &queue, batch)
+            .expect("the drain succeeds");
+    }
+    // The flags stay unset: neither generation's work reads as done.
+    let (swaps, _flags) = drain_to_swaps(&ctx, &queue, &mut resources);
+    assert_eq!(swaps, PerPool::both(vec![true]), "each pool swaps once");
+    let ledger = Arc::clone(ctx.device.ledger());
+    assert!(ledger.lifetime_bytes(Lifetime::Retiring) > 0);
+
+    resources.drop_stream_batches(&ctx.device);
+    assert_eq!(resources.retiring_bytes(), 0);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while ledger.lifetime_bytes(Lifetime::Retiring) > 0 {
+        assert!(std::time::Instant::now() < deadline, "they never left");
+        queue.flush_skipped_frame();
+        queue.complete_frame();
+        ctx.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll");
+    }
+}

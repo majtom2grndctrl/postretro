@@ -4,6 +4,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 
+use super::parking::BuildPart;
 use super::report::LevelBuildEventHook;
 use super::{LevelBuildContext, LevelBuildError, LevelBuildEvent, LevelBuildPart};
 use crate::render::gpu_create::GpuCreationCounts;
@@ -78,6 +79,9 @@ pub(super) struct BuildState {
     pub(super) creations: GpuCreationCountsSum,
     /// The share of `creations` the model parts made (cache misses).
     pub(super) model_creations: GpuCreationCountsSum,
+    /// The geometry and finish held back so far while the build is parked;
+    /// `None` when each queues as it comes, the default.
+    pub(super) parked: Option<Vec<BuildPart>>,
 }
 
 impl BuildState {
@@ -133,7 +137,13 @@ impl BuildShared {
     /// [`LevelBuildEvent::Failed`] (unless a cancel) and deliver the error. A
     /// build that already ended keeps its first outcome.
     pub(super) fn fail(&self, error: LevelBuildError) {
-        self.end_failed(error, false);
+        drop(self.end(error));
+    }
+
+    /// [`Self::fail`], handing back the parts still parked, for the caller to
+    /// drop where it can afford to.
+    pub(super) fn end(&self, error: LevelBuildError) -> Vec<BuildPart> {
+        self.end_failed(error, false)
     }
 
     /// A part's settling panicked on the upload thread: end the build with
@@ -149,11 +159,12 @@ impl BuildShared {
     /// marked finished whose set is not yet delivered. Only settling passes
     /// it: the upload thread alone delivers a finished build, so a finished
     /// build whose sender is still here has no delivery in flight.
-    fn end_failed(&self, error: LevelBuildError, over_finish: bool) {
-        let partial = {
+    /// Returns the parts still parked, unrun.
+    fn end_failed(&self, error: LevelBuildError, over_finish: bool) -> Vec<BuildPart> {
+        let mut partial = {
             let mut state = self.state();
             if state.failed || (state.finished && !over_finish) {
-                return;
+                return Vec::new();
             }
             if state.finished
                 && self
@@ -163,7 +174,7 @@ impl BuildShared {
                     .is_none()
             {
                 // The finished set was delivered: that outcome stays.
-                return;
+                return Vec::new();
             }
             let failed = BuildState {
                 failed: true,
@@ -173,6 +184,7 @@ impl BuildShared {
             };
             std::mem::replace(&mut *state, failed)
         };
+        let parked = partial.parked.take().unwrap_or_default();
         // The partial resources drop outside the lock: a main-thread cancel
         // takes it and must never wait on GPU work.
         drop(partial);
@@ -182,6 +194,7 @@ impl BuildShared {
             let _ = self.report(LevelBuildEvent::Failed);
         }
         self.deliver(Err(error));
+        parked
     }
 
     /// Panic when a test asked settling to panic at `at`.

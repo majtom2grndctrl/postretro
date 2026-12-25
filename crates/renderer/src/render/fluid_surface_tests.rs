@@ -6750,6 +6750,10 @@ fn the_sums_live_with_the_level_and_their_pipeline_builds_at_full_init() {
             include_str!("level_build/geometry.rs"),
         ),
         (
+            "level_build/parking.rs",
+            include_str!("level_build/parking.rs"),
+        ),
+        (
             "level_build/pending.rs",
             include_str!("level_build/pending.rs"),
         ),

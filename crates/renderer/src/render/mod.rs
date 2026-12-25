@@ -225,6 +225,9 @@ pub(crate) mod level_pool_zeroing_tests;
 mod level_resource_set;
 #[cfg(test)]
 mod level_resource_set_tests;
+pub(crate) mod level_work;
+#[cfg(test)]
+mod level_work_tests;
 mod material_plan;
 mod model_cache;
 #[cfg(test)]

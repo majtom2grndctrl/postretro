@@ -14,12 +14,14 @@ use crate::row::{Allocation, Claim, Lifetime, Row};
 
 mod entry;
 mod snapshot;
+mod step_peak;
 mod summary;
 #[cfg(test)]
 mod tests;
 
 pub use entry::{LedgerEntry, RecordingGuard};
 pub use snapshot::{LedgerSnapshot, SnapshotRow};
+pub use step_peak::StepPeak;
 pub use summary::{FamilyRow, LedgerSummary, UnclaimedRow};
 
 /// Thread-safe store of one device's rows.
@@ -109,7 +111,7 @@ impl Ledger {
         let mut state = self.state();
         let id = state.next_id;
         state.next_id += 1;
-        state.held.add(row.family, row.bytes);
+        state.held.add(&row);
         state.live.insert(id, row);
         LedgerEntry {
             ledger: Arc::clone(self),
@@ -128,7 +130,10 @@ impl Ledger {
     /// Moves a live row to `lifetime`: a pool generation that starts retiring
     /// re-tags its rows `retiring`.
     fn retag(&self, id: u64, lifetime: Lifetime) {
-        if let Some(row) = self.state().live.get_mut(&id) {
+        let mut state = self.state();
+        let State { live, held, .. } = &mut *state;
+        if let Some(row) = live.get_mut(&id) {
+            held.retag(row, lifetime);
             row.lifetime = lifetime;
         }
     }
@@ -235,7 +240,7 @@ impl Ledger {
         pending.retain(|pending| {
             let keep = pending.epoch > epoch;
             if !keep {
-                held.remove(pending.row.family, pending.row.bytes);
+                held.remove(&pending.row);
             }
             keep
         });
@@ -245,6 +250,13 @@ impl Ledger {
     /// Requested bytes every row holds now, live and pending-free.
     pub fn held_bytes(&self) -> u64 {
         self.state().held.total()
+    }
+
+    /// Requested bytes every row under `lifetime` holds now, live and
+    /// pending-free: zero once the last of them has left. A running figure,
+    /// cheap to poll each frame.
+    pub fn lifetime_bytes(&self, lifetime: Lifetime) -> u64 {
+        self.state().held.of_lifetime(lifetime)
     }
 
     /// Rows released and not yet completed, parked ones included.

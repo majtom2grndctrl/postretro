@@ -11,6 +11,7 @@ use postretro_render_cpu::texture_prep::{PreparedModelMaterials, PreparedWorldTe
 use postretro_render_data::material::TextureMaterial;
 
 use super::geometry::build_geometry_set;
+use super::parking::BuildPart;
 #[cfg(test)]
 use super::shared::SettlePanic;
 use super::shared::{BuildShared, PartDone};
@@ -92,12 +93,17 @@ impl LevelSetBuilder {
         self.shared.events.set(Box::new(hook)).is_ok()
     }
 
-    /// End the build now: every queued and later part does nothing, its
-    /// partial resources drop, and the pending handle reports
+    /// End the build now: every queued, parked and later part does nothing,
+    /// its partial resources drop, and the pending handle reports
     /// [`LevelBuildError::Cancelled`] unless the build already ended. Never
     /// waits on the upload thread.
     pub fn cancel(&self) {
-        self.shared.fail(LevelBuildError::Cancelled);
+        // A parked part owns the level's decoded data. Queued to the ended
+        // build, it drops that on the upload thread, as a queued part does,
+        // not in the caller's frame.
+        for part in self.shared.end(LevelBuildError::Cancelled) {
+            self.send_part(part);
+        }
     }
 
     /// The model cache of the renderer this build belongs to: a load looks
@@ -193,7 +199,7 @@ impl LevelSetBuilder {
     /// The geometry part over any owned level data that lends a
     /// [`LevelGeometry`] on the upload thread (a world, or a test fixture).
     pub(in crate::render) fn geometry_from(&self, source: GeometrySource, rest: GeometryRest) {
-        self.queue_part(Some(LevelBuildPart::Geometry), move |shared, upload| {
+        self.queue_or_park(LevelBuildPart::Geometry, move |shared, upload| {
             let context = &shared.context;
             if shared.state().set.is_some() {
                 return Err(LevelBuildError::DuplicatePart("geometry"));
@@ -334,7 +340,7 @@ impl LevelSetBuilder {
     /// Join the parts into the set and deliver it, after this job's writes
     /// (and so every earlier part's) are submitted.
     pub fn finish(&self) {
-        self.queue_part(Some(LevelBuildPart::Finish), |shared, upload| {
+        self.queue_or_park(LevelBuildPart::Finish, |shared, upload| {
             // The parts come out under the lock; the placeholder material is
             // created outside it, since a main-thread cancel takes this lock
             // and must never wait on GPU work.
@@ -421,13 +427,30 @@ impl LevelSetBuilder {
         + Send
         + 'static,
     ) {
+        self.queue(BuildPart {
+            part,
+            work: Box::new(work),
+        });
+    }
+
+    pub(super) fn queue(&self, part: BuildPart) {
+        if !self.send_part(part) {
+            self.shared
+                .fail(LevelBuildError::Upload(UploadError::ThreadGone));
+        }
+    }
+
+    /// Hand `part` to the upload thread. Returns `false`, with the part
+    /// dropped unrun, when the thread is gone. Takes no lock of the build's.
+    pub(super) fn send_part(&self, part: BuildPart) -> bool {
+        let BuildPart { part, work } = part;
         // Every part creates for this build's set. Opened here, on the
         // submitting thread, so the job carries the set's lifetime onto the
         // upload thread and each part's family scope reads under it.
         let _set_lifetime = postretro_memory::lifetime(self.shared.context.id.lifetime());
         let job_shared = Arc::clone(&self.shared);
         let deliver_shared = Arc::clone(&self.shared);
-        let queued = self.shared.submitter.as_ref().is_some_and(|submitter| {
+        self.shared.submitter.as_ref().is_some_and(|submitter| {
             submitter.submit_then(
                 move |upload: &UploadContext| {
                     if job_shared.state().ended() {
@@ -454,11 +477,7 @@ impl LevelSetBuilder {
                     }
                 },
             )
-        });
-        if !queued {
-            self.shared
-                .fail(LevelBuildError::Upload(UploadError::ThreadGone));
-        }
+        })
     }
 }
 

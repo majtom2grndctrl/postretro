@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 
 use postretro_level_format::content_root::content_root_for_map;
 use postretro_level_format::level_load_cost::{
-    LevelLoadCost, LevelLoadSections, LoadAssets, ModelLoad, price_level_load,
+    LevelLoadCost, LevelLoadSections, LoadAssets, LoadTerm, ModelLoad, price_level_load,
 };
 use postretro_level_format::memory_target::SEAM_SIDE_BYTES;
 use postretro_level_format::pool_window_cost::{
@@ -26,10 +26,14 @@ use postretro_render_cpu::sh_residency::plan_sh_residency;
 
 use prl_build_support::{fixture_dir, prl_build};
 
-/// The dev seam pair's first map, whose one seam is classic.
+/// The dev seam pair's first map, whose one seam is classic, without the data
+/// script it finds beside its own folder.
 fn classic_map() -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev/maps/seam-pair-a.map");
-    std::fs::read_to_string(path).expect("read seam-pair-a.map")
+    let map = std::fs::read_to_string(path).expect("read seam-pair-a.map");
+    let script = "\"data_script\" \"../scripts/seam-pair.luau\"\n";
+    assert_eq!(map.matches(script).count(), 1, "one data script");
+    map.replace(script, "")
 }
 
 fn seamless_map() -> String {
@@ -59,6 +63,7 @@ fn build(out: &Path, name: &str, map_text: &str) -> (PathBuf, Output) {
     std::fs::write(&map, map_text).expect("write map");
     let prl = out.join(format!("{name}.prl"));
     let output = prl_build()
+        .env("RUST_LOG", "info,seam_share=debug")
         .arg(&map)
         .arg("-o")
         .arg(&prl)
@@ -301,4 +306,21 @@ fn the_build_summary_prices_a_seamless_window_as_the_runtime_sizes_it_and_no_cla
         "`{line}` in\n{}",
         seamless.text
     );
+
+    // To the byte: a term this small a map rounds away still has to be priced.
+    let mut exact = vec![format!("Seam window \"pair_door\": {window_bytes} bytes")];
+    exact.extend(
+        load.terms()
+            .map(|(term, bytes)| format!("Level load, {}: {bytes} bytes", term.label())),
+    );
+    for line in exact {
+        assert!(
+            seamless.text.contains(&line),
+            "`{line}` in\n{}",
+            seamless.text
+        );
+    }
+    for term in [LoadTerm::WorldGeometry, LoadTerm::WorldTextures] {
+        assert!(load.bytes(term) > 0, "the map loads {}", term.label());
+    }
 }

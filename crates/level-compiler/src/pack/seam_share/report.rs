@@ -7,6 +7,9 @@ use postretro_level_format::memory_target::SEAM_SIDE_BYTES;
 
 use crate::pack::bound_report::mib;
 
+/// Log target of the exact bytes: `RUST_LOG=info,seam_share=debug`.
+const BYTES_LOG_TARGET: &str = "seam_share";
+
 /// One seamless seam's window, at the larger of the sizes its pools take when
 /// the map is left and when it is entered.
 #[derive(Debug, Clone, PartialEq)]
@@ -64,9 +67,18 @@ impl SeamShareReport {
                 mib(seam.window_bytes),
                 self.share_text(seam),
             );
+            log::debug!(
+                target: BYTES_LOG_TARGET,
+                "Seam window \"{}\": {} bytes",
+                seam.name,
+                seam.window_bytes
+            );
             if let Some(warning) = self.warning(seam) {
                 log::warn!("[Compiler] {warning}");
             }
+        }
+        for (term, bytes) in self.load.terms() {
+            log::debug!(target: BYTES_LOG_TARGET, "Level load, {}: {bytes} bytes", term.label());
         }
     }
 

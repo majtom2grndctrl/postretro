@@ -41,11 +41,14 @@ pub const SHARED_SCREEN_TARGET_BYTES: u64 = {
 /// loads or resizes, which is while two levels are held.
 pub const SHARED_UPLOAD_BLOCK_BYTES: u64 = 8 * 4 * MIB;
 
-/// Room for every other buffer the device holds: frame staging (4 MiB kept at
-/// most), the bone palette, instance and uniform buffers, and stand-ins.
-pub const SHARED_SMALL_RESOURCE_BYTES: u64 = 8 * MIB;
+/// The most frame staging kept between frames.
+pub const SHARED_FRAME_STAGING_BYTES: u64 = 4 * MIB;
 
-/// What the device holds once however many levels are loaded, about 600 MiB: the
+/// Room for every other buffer the device holds: the bone palette, instance and
+/// uniform buffers. A renderer with no level holds 0.7 MiB of them.
+pub const SHARED_SMALL_RESOURCE_BYTES: u64 = MIB;
+
+/// What the device holds once however many levels are loaded, about 597 MiB: the
 /// one figure for the default shadow tier at [`SHARED_COST_EXTENT`]. The
 /// renderer's tests hold each part to what it allocates.
 ///
@@ -54,6 +57,7 @@ pub const SHARED_SMALL_RESOURCE_BYTES: u64 = 8 * MIB;
 pub const SHARED_DEVICE_BYTES: u64 = SHARED_SHADOW_BYTES
     + SHARED_SCREEN_TARGET_BYTES
     + SHARED_UPLOAD_BLOCK_BYTES
+    + SHARED_FRAME_STAGING_BYTES
     + SHARED_SMALL_RESOURCE_BYTES;
 
 /// Half of what the shared cost leaves: two levels that each hold more cannot
@@ -73,10 +77,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_shared_cost_leaves_each_side_of_a_seam_about_724_mib() {
+    fn the_shared_cost_leaves_each_side_of_a_seam_about_725_mib() {
         assert_eq!(SHARED_SHADOW_BYTES, 500 * MIB);
         assert_eq!(SHARED_SCREEN_TARGET_BYTES, 62_889_600);
-        assert_eq!(SHARED_DEVICE_BYTES, 629_120_640);
-        assert_eq!(SEAM_SIDE_BYTES, 759_181_504);
+        assert_eq!(SHARED_DEVICE_BYTES, 625_974_912);
+        assert_eq!(SEAM_SIDE_BYTES, 760_754_368);
     }
 }

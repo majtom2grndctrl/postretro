@@ -114,9 +114,12 @@ fn a_region_touches_a_cell_through_any_brush_and_any_piece() {
     let far_piece = ([10.0, 0.0, 0.0], [11.0, 1.0, 1.0]);
     let (cells, hulls) = level(&[(0, vec![piece(UNIT_BOX), piece(far_piece)])]);
     let miss = box_brush(([20.0, 0.0, 0.0], [21.0, 1.0, 1.0]));
-    let region = [miss.clone(), box_brush(far_piece)];
-    let touched = cells_touched_by(&[&region, &[miss]], &cells, &hulls).unwrap();
-    assert_eq!(touched, [vec![0], vec![]]);
+    // The second region keeps the near piece in play while the first touches
+    // only the far one.
+    let far = [miss.clone(), box_brush(far_piece)];
+    let near = [box_brush(UNIT_BOX)];
+    let touched = cells_touched_by(&[&far, &near, &[miss]], &cells, &hulls).unwrap();
+    assert_eq!(touched, [vec![0], vec![0], vec![]]);
 }
 
 #[test]

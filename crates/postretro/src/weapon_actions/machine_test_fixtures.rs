@@ -432,11 +432,19 @@ impl MachineRig {
 
     /// Give the state `action` plays this crossfade, as a level would load it.
     pub(super) fn set_crossfade(&self, action: WeaponClipAction, crossfade_ms: f32) {
+        self.reload_mod(|entities| {
+            let player = entities.iter_mut().find(|entity| entity.mesh.is_some());
+            let states = &mut player.unwrap().mesh.as_mut().unwrap().animations;
+            states.get_mut(state_of(action)).unwrap().crossfade_ms = crossfade_ms;
+        });
+    }
+
+    /// Edit the live descriptors, the weapons' first, as a reload of the mod commits
+    /// them.
+    pub(super) fn reload_mod(&self, edit: impl FnOnce(&mut [EntityTypeDescriptor])) {
         let mut content = self.ctx.data_registry.borrow_mut();
         let mut entities = content.entities.clone();
-        let player = entities.iter_mut().find(|entity| entity.mesh.is_some());
-        let states = &mut player.unwrap().mesh.as_mut().unwrap().animations;
-        states.get_mut(state_of(action)).unwrap().crossfade_ms = crossfade_ms;
+        edit(&mut entities);
         content.replace_entity_types(entities);
     }
 
@@ -570,6 +578,9 @@ impl MachineRig {
     pub(super) fn frame(&mut self, alpha: f32) -> Shown {
         let clock = self.clock(alpha);
         let mut fired = Vec::new();
+        let content = self.ctx.data_registry.borrow();
+        self.actions.links.sync(&content, &self.store);
+        drop(content);
         self.actions.evaluate_local_body(clock, |event| {
             fired.push(format!("{}.{}", event.action.key(), event.event));
         });
@@ -605,10 +616,11 @@ impl MachineRig {
         let registry = self.ctx.registry.borrow();
         let (accepts, switches, starts) = Default::default();
         self.actions.present_view(
+            &registry,
             &self.ctx.data_registry.borrow(),
             &self.store,
+            pawn,
             connected_client.then_some(HostView {
-                registry: &registry,
                 own: None,
                 reading: ReloadReading::Absent,
                 answers: HostAnswers {

@@ -30,7 +30,6 @@ use cuts::{CutBy, ReloadCuts};
 /// What a connected client's frame gives its view beside its own prediction.
 #[derive(Clone, Copy)]
 pub(crate) struct HostView<'a> {
-    pub(crate) registry: &'a EntityRegistry,
     /// The client's own pawn as the host records it, at the tick it is drawn at.
     pub(crate) own: Option<PresentedPawnWeapon<'a>>,
     /// Which weapon the host's own-weapon slots describe. The record names an archetype,
@@ -103,6 +102,7 @@ impl HostReload {
         track: &mut ActionTrack,
         local: &LocalWeapon,
         changes: ViewChanges,
+        registry: &EntityRegistry,
         host: &HostView<'_>,
         clock: FrameClock,
     ) {
@@ -120,7 +120,7 @@ impl HostReload {
             };
             return;
         };
-        self.cuts.resolve(now, host.answers, host.registry);
+        self.cuts.resolve(now, host.answers, registry);
         if let ReloadReading::Sample(sample) = host.reading {
             self.described = Some(sample.weapon);
         }
@@ -145,7 +145,7 @@ impl HostReload {
         let mut begins = false;
         for state in timeline.reached() {
             let at = f64::from(state.tick) + offset;
-            let shown = self.shown(state, hand, host.registry);
+            let shown = self.shown(state, hand, registry);
             if let Some(was) = self.playing.filter(|was| state.action != Some(*was)) {
                 let paused = shown
                     .filter(|_| displaced.is_none())
@@ -183,7 +183,7 @@ impl HostReload {
         told = told.max(now);
         let shown = timeline
             .in_hand()
-            .and_then(|state| self.shown(state, hand, host.registry));
+            .and_then(|state| self.shown(state, hand, registry));
         match (shown, self.playing) {
             (Some(action), None) => {
                 self.begin(track, told, action, offset, Arrival::SkipsPassed);

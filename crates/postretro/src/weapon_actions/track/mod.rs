@@ -335,7 +335,10 @@ impl ActionTrack {
             to > fire.start && ended.is_some_and(|ended| ended <= to)
         };
         if let Some(mut fire) = self.fire.take_if(over) {
-            let ended = replay.end_of(&fire).unwrap_or(to);
+            // A shorter clip that a reload brought may be over before now, but it was
+            // still playing at the last frame.
+            let drawn_to = fire.paid_through.unwrap_or(f64::NEG_INFINITY);
+            let ended = replay.end_of(&fire).unwrap_or(to).max(drawn_to).min(to);
             let left_at = replay.finish(&mut fire);
             self.layer.left_at(fire.id, left_at);
             self.settle(ended, replay);

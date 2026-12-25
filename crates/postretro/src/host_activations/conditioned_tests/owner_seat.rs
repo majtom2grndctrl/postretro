@@ -22,7 +22,7 @@ use crate::weapon_actions::{HostAnswers, HostView, PredictedTick, WeaponActions}
 pub(super) struct OwnerSeat {
     pub(super) actions: WeaponActions,
     motion: ViewmodelMotion,
-    content: ScriptCtx,
+    pub(super) content: ScriptCtx,
     reload_edges: ClientReloadEdges,
     ticks_since_frame: u32,
     /// Reload cues the weapon's own keys play.
@@ -225,10 +225,11 @@ impl Fixture {
             owner.keys.extend(edges);
         }
         owner.actions.present_view(
+            &registry,
             &content,
             &self.zones,
+            registry.local_player_movement_pawn(),
             Some(HostView {
-                registry: &registry,
                 own: replication.presented_own_weapon(),
                 reading,
                 answers: HostAnswers {

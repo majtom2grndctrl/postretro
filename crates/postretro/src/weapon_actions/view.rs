@@ -2,14 +2,15 @@
 // See: context/lib/entity_model.md §Components (Weapon clips)
 
 use postretro_entities::components::mesh::ActionLayer;
-use postretro_entities::{DataRegistry, Emitter, EntityId, WeaponEmission};
+use postretro_entities::{DataRegistry, Emitter, EntityId, EntityRegistry, WeaponEmission};
 
+use super::client::PredictedTick;
 use super::clip_links::ClipLinks;
 use super::host_reload::{HostReload, HostView, ViewChanges};
 use super::local::{LocalTracks, LocalWeapon};
 use super::track::{ActionTrack, FadePolicy, WeaponKey};
 use super::view_links::ViewMark;
-use super::{WeaponActions, archetype};
+use super::{TickOutcome, WeaponActions, archetype};
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::sound_events::is_reload_cue;
 use crate::viewmodel::motion::signals::ReloadCycle;
@@ -93,22 +94,37 @@ impl WeaponActions {
     /// drawn or not, after its ticks: ahead of the sounds, and of the motion layer,
     /// which stands in only for what no clip shows.
     ///
-    /// `host` is given on a connected client, whose reloads its host runs.
+    /// `pawn` is the local one, and `host` is given on a connected client, whose reloads
+    /// its host runs.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn present_view(
         &mut self,
+        registry: &EntityRegistry,
         content: &DataRegistry,
         models: &HitZoneStore,
+        pawn: Option<EntityId>,
         host: Option<HostView<'_>>,
         clock: FrameClock,
     ) {
         self.links.sync(content, models);
         self.hold_clock.advance(clock);
+        if self.local.pawn() != pawn {
+            // Drawn before its first tick: what it holds shows at once all the same.
+            let dt = clock.tick_dt;
+            if host.is_some() {
+                let nothing = PredictedTick::default();
+                self.observe_predicted_tick(registry, content, models, pawn, dt, nothing);
+            } else {
+                let nothing = TickOutcome::default();
+                self.observe_tick(registry, content, models, pawn, dt, nothing);
+            }
+        }
         if let Some(host) = host {
             let links = &mut self.links;
             self.local.observe_between_ticks(
-                host.registry,
+                registry,
                 clock,
-                |weapon| Some(links.view(content, models, archetype(host.registry, weapon)?)),
+                |weapon| Some(links.view(content, models, archetype(registry, weapon)?)),
                 LocalTracks {
                     body: None,
                     view: &mut self.view.track,
@@ -119,7 +135,7 @@ impl WeaponActions {
             let (track, local) = (&mut self.view.track, &self.local);
             self.view
                 .host_reload
-                .follow(track, local, changes, &host, clock);
+                .follow(track, local, changes, registry, &host, clock);
         }
         self.view.evaluate(&self.links, &self.local, clock);
     }

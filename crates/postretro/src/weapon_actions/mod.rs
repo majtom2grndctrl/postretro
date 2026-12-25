@@ -129,7 +129,8 @@ impl WeaponActions {
         clock: FrameClock,
     ) {
         self.links.sync(content, models);
-        let layer = if connected_client {
+        // A pawn taken over since the view was presented has a body of its own.
+        let layer = if connected_client || self.local.pawn() != pawn {
             ActionLayer::default()
         } else {
             // The player hears the view's events, never their own body's.
@@ -190,6 +191,8 @@ fn archetype(registry: &EntityRegistry, entity: EntityId) -> Option<&str> {
 }
 
 #[cfg(test)]
+mod app_tests;
+#[cfg(test)]
 mod clip_marks_test_fixtures;
 #[cfg(test)]
 mod clip_marks_tests;
@@ -197,6 +200,10 @@ mod clip_marks_tests;
 mod dev_body_test_fixtures;
 #[cfg(test)]
 mod dev_body_tests;
+#[cfg(test)]
+mod hot_reload_tests;
+#[cfg(test)]
+mod lifecycle_tests;
 #[cfg(test)]
 pub(crate) mod machine_test_fixtures;
 #[cfg(test)]

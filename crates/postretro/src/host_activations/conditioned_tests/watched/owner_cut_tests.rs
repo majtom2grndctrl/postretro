@@ -8,7 +8,12 @@ use WeaponClipAction as Action;
 const LINKS: [fn() -> LinkConfig; 3] = [LinkConfig::perfect, || delayed(75), lossy];
 
 /// The first weapon needs rounds, and nothing keeps it in hand through a reload.
-fn before_a_reload(cast: Cast, link: LinkConfig, style: ReloadStyle, ms: u32) -> Watched {
+pub(super) fn before_a_reload(
+    cast: Cast,
+    link: LinkConfig,
+    style: ReloadStyle,
+    ms: u32,
+) -> Watched {
     let mut watched = Watched::new(cast, link);
     watched.idle(120);
     watched.short(0, style, ms);
@@ -17,7 +22,7 @@ fn before_a_reload(cast: Cast, link: LinkConfig, style: ReloadStyle, ms: u32) ->
 }
 
 /// The host refuses to put the weapon in `slot` away while it reloads.
-fn kept_through_reloads(timings: SlotTimings, slot: usize) -> Cast {
+pub(super) fn kept_through_reloads(timings: SlotTimings, slot: usize) -> Cast {
     let mut cast = Cast::new(timings);
     cast.edit(slot, |_, weapon| weapon.block_during_reload = Some(true));
     cast

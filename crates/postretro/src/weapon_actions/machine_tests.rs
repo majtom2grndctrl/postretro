@@ -560,9 +560,13 @@ fn a_level_change_forgets_the_action() {
     let mut rig = rifle(&[Action::Reload], ReloadStyle::Magazine, 500, 3);
     rig.play(Press::Reload, 14);
     rig.actions.clear_level();
-    assert_eq!(rig.frame(0.5).fired, [""; 0]);
-    assert_eq!(rig.frame(0.5).blend(), None);
     assert!(rig.actions.links.is_empty());
+    rig.present_at(0.5);
+    let body = rig.layer_on(rig.pawn).blend().unwrap();
+    for blend in [rig.view().blend().unwrap(), body] {
+        assert_eq!(blend.weight(), 1.0, "it fades out of nothing");
+    }
+    assert_eq!(rig.view().fired, [""; 0], "what it had passed is over");
 }
 
 #[test]

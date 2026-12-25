@@ -180,8 +180,25 @@ fn a_refused_reload_keeps_the_live_clips() {
     assert_eq!(reloads.clips(), None);
 }
 
+/// The clips are of the new viewmodel, but the installed one plays what it has of them.
 #[test]
-fn reload_of_arms_applies_the_placement_and_defers_the_model() {
+fn clips_apply_while_their_viewmodel_waits() {
+    let new_view = rifle(r#"clips: { view: { fire: { clip: "fire_v2" } } }"#)
+        .replace("models/rifle/view.gltf", "models/rifle/view_v2.gltf");
+    let mut reloads = Reloads::installed(&[rifle(FIRE), player("")]);
+    let viewmodel = |reloads: &Reloads| reloads.named("rifle").weapon.unwrap().viewmodel;
+    let installed = viewmodel(&reloads);
+    reloads.commit(&[new_view, player("")]);
+    let fire = reloads.clips().unwrap().view.fire.unwrap();
+    assert_eq!(fire.clip, "fire_v2");
+    assert_eq!(viewmodel(&reloads), installed);
+    reloads.load_level();
+    let next = viewmodel(&reloads);
+    assert_eq!(next.as_deref(), Some("models/rifle/view_v2.gltf"));
+}
+
+#[test]
+fn arms_placement_applies_and_model_waits() {
     let raised = |model: &str, up: f32| {
         player(&format!(
             r#"arms: {{ model: "{model}", placement: {{ positionFromCenter: {{ up: {up} }} }} }}"#

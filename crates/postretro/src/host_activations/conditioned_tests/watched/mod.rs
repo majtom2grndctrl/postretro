@@ -48,6 +48,7 @@ mod owner;
 mod watcher;
 
 mod host_seat_tests;
+mod hot_reload_tests;
 mod late_join_tests;
 mod lifecycle_tests;
 mod observer_tests;

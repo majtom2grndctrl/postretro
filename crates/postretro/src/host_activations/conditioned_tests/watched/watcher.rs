@@ -31,7 +31,7 @@ pub(super) struct Watcher {
     pub(super) cues_at_once: bool,
     pub(super) log: Log,
     time_sync: netcode::ClientTimeSync,
-    content: postretro_entities::ScriptCtx,
+    pub(super) content: postretro_entities::ScriptCtx,
 }
 
 impl Watcher {

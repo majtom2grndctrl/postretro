@@ -95,9 +95,10 @@ impl App {
         // slots or bindings if a future surface re-creation re-runs
         // `populate_from_level`. Model glows go too: the next install restarts
         // the animation clock, which would leave their start times in the
-        // future. Install replaces collision_world by assignment, so its reset
-        // here serves Frontend and suspend: no collision persists without a
-        // level.
+        // future. So do weapon clips, the poses they fade out of and what drew
+        // them, which index this level's models. Install replaces
+        // collision_world by assignment, so its reset here serves Frontend and
+        // suspend: no collision persists without a level.
         // Called both from `unload_level` (session installed) and the suspend
         // path (session may be absent if suspend arrives pre-install), so the
         // session-owned state clears are guarded — a no-op with no session yet.
@@ -121,6 +122,9 @@ impl App {
             session.fog_volume_bridge.clear();
             session.emissive_volume_bridge.clear();
             session.model_glow.clear();
+            session.fade_poses.clear();
+            session.mesh_render.clear();
+            session.weapon_actions.clear_level();
             session.trigger_volume_bridge.clear();
             session.trigger_system.clear();
             session.touch_system.clear();
@@ -166,7 +170,7 @@ impl App {
     /// | `self.level` (LevelWorld) | renderer device/queue, window |
     /// | per-level GPU resources (textures, geometry) | `script_ctx`, `ScriptRuntime` |
     /// | light bridge, fog bridge, trigger-volume bridge, trigger system, trigger bindings, collision world | slot table (engine-global; unload only zeroes the session counts and rows and drops level-only `occupancy` families) |
-    /// | level sounds (world-anchored voices fade out), sprite collections, `emitter_bridge`, `mesh_render`, `model_glow`, `mesh_clip_tables`, `hit_zone_store`, seat pawn bindings | entity-type registry (`data_registry.entities`), mod map catalog (`data_registry.maps`), carried per-seat health and inventory |
+    /// | level sounds (world-anchored voices fade out), sprite collections, `emitter_bridge`, `mesh_render`, `fade_poses`, `weapon_actions`, `model_glow`, `mesh_clip_tables`, `hit_zone_store`, seat pawn bindings | entity-type registry (`data_registry.entities`), mod map catalog (`data_registry.maps`), carried per-seat health and inventory |
     /// | `data_registry` reactions + crossings, accumulator bindings, presentation cells | persisted-state save path |
     /// | level-scope UI trees (`modal_stack` `ScopeTier::Level`) | |
     /// | session player counts and rows (read 0 / absent), the host's recorded seat statuses, the level's `occupancy` references (every remaining family reads 0) | the mod's `occupancy` references |
@@ -285,9 +289,6 @@ impl App {
             session.particle_render.reset_for_level();
             session.mesh_clip_tables.clear();
             session.hit_zone_store.clear();
-            session.mesh_render.clear();
-            session.fade_poses.clear();
-            session.weapon_actions.clear_level();
             session.emitter_bridge.clear();
             session.particle_pool.clear();
             session.impact_particle_requests.clear();

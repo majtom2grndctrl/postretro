@@ -63,7 +63,6 @@ impl App {
                 pending_switch_declarations,
                 ..
             }) => Some(HostView {
-                registry: &registry,
                 own: replication.presented_own_weapon(),
                 reading: ReloadReading::for_local_pawn(
                     &netcode::client_weapon_projection(endpoint),
@@ -78,8 +77,10 @@ impl App {
             _ => None,
         };
         session.weapon_actions.present_view(
+            &registry,
             &script_ctx.data_registry.borrow(),
             &session.hit_zone_store,
+            registry.local_player_movement_pawn(),
             host,
             clock,
         );
@@ -127,7 +128,13 @@ impl App {
                     tick_dt,
                 );
             }
-            None => {}
+            // A host that ended its session plays on without the others.
+            None => session.weapon_actions.advance_peers(
+                std::iter::empty(),
+                &content,
+                &session.hit_zone_store,
+                tick_dt,
+            ),
         }
     }
 }

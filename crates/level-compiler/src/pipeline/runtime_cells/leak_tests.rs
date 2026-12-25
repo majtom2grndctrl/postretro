@@ -815,20 +815,22 @@ fn doorway_wall_hall() -> MapText {
 #[test]
 fn walk_from_in_front_of_a_wall_beside_a_lintelled_doorway_draws_no_cell_holding_space_hidden_behind_it()
  {
-    assert_no_hidden_space_drawn(&doorway_wall_hall(), &[LANED_WALL]);
+    assert_no_hidden_space_drawn(doorway_wall_hall(), &[LANED_WALL]);
 }
 
 /// The behind-the-wall row on `laned_wall_hall(layers)`: no walk from the
 /// eye lattice in front reaches a cell holding a hidden sample.
 fn assert_no_hidden_space_drawn_behind_laned_wall(layers: usize) {
     let occluders: Vec<usize> = (LANED_WALL..=LANED_WALL + layers).collect();
-    assert_no_hidden_space_drawn(&laned_wall_hall(layers), &occluders);
+    assert_no_hidden_space_drawn(laned_wall_hall(layers), &occluders);
 }
 
 /// The behind-the-wall row on `map`, whose retaining wall stands where the
 /// laned hall's does and whose `occluders` brushes each occlude: no walk
 /// from the eye lattice in front reaches a cell holding a hidden sample.
-fn assert_no_hidden_space_drawn(map: &MapText, occluders: &[usize]) {
+fn assert_no_hidden_space_drawn(mut map: MapText, occluders: &[usize]) {
+    // The row reads no light: skip the bounce bake.
+    map.world_key("_bounce_fill", "0");
     let map_data = map.parse();
     let verdicts = classify(&map_data.brush_volumes)
         .expect("classifies")
@@ -839,7 +841,7 @@ fn assert_no_hidden_space_drawn(map: &MapText, occluders: &[usize]) {
 
     let setup = laned_wall_setup();
     // Ten times the default texel pitch: the row reads no texel.
-    let compiled = compile(map, &["--lightmap-density", "0.25"]);
+    let compiled = compile(&map, &["--lightmap-density", "0.25"]);
     let world = &compiled.world;
     let triangles = Triangles::of(world);
     let samples = HiddenSamples::of(&setup, &map_data.brush_volumes, &triangles);

@@ -5,11 +5,15 @@
 
 #![allow(dead_code)] // Each suite uses a different subset.
 
+use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
+
+use postretro_level_compiler::texture_mips::bake_world_texture_mips;
+use postretro_level_format::prm::cache_filename_for_key;
 
 /// `1` turns the reach cull's verify mode on, `0` off. Verify mode reads
 /// neither the lightmap layer cache nor the `lightmap_section` memo, so a
@@ -163,6 +167,16 @@ impl BuildDir {
     }
 }
 
+fn dev_textures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .expect("workspace root")
+        .join("content")
+        .join("dev")
+        .join("textures")
+}
+
 /// Link the workspace's dev textures into the content root `root` as
 /// `root/textures`, where `prl-build` looks for a map's textures beside its
 /// `maps/` directory. Unix links them; Windows makes a directory junction,
@@ -176,13 +190,7 @@ impl BuildDir {
 // Windows bake read the checkerboard and the low-against-high rest gate
 // measured 65 levels on `mover-closet` (10.75 with the textures).
 pub fn link_dev_textures(root: &Path) {
-    let textures = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(Path::parent)
-        .expect("workspace root")
-        .join("content")
-        .join("dev")
-        .join("textures");
+    let textures = dev_textures();
     let link = root.join("textures");
     #[cfg(unix)]
     std::os::unix::fs::symlink(&textures, &link).expect("link the dev textures");
@@ -209,6 +217,105 @@ pub fn link_dev_textures(root: &Path) {
         "the dev textures read back through {}",
         link.display()
     );
+}
+
+/// What this process baked into its shared baked root: the brush textures
+/// covered, and the sidecar files that must be there and no others.
+struct BakedTextures {
+    names: BTreeSet<String>,
+    sidecars: BTreeSet<String>,
+}
+
+static BAKED_TEXTURES: Mutex<BakedTextures> = Mutex::new(BakedTextures {
+    names: BTreeSet::new(),
+    sidecars: BTreeSet::new(),
+});
+
+fn shared_baked_dir() -> &'static Path {
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    DIR.get_or_init(|| fixture_dir("shared-baked-root"))
+}
+
+/// The `--baked-root` this process's builds share, holding the sidecar of
+/// every texture on `map_text`'s brush sides, for a map whose textures are
+/// the linked dev tree's ([`link_dev_textures`]).
+///
+/// Each texture is baked here once, before the first build that reads it
+/// spawns, so `prl-build` only reads: two compilers racing to replace one
+/// sidecar can fail on Windows, where a rename over an open file is refused.
+/// A sidecar is named by its sources' content, so a later map's textures add
+/// files and rewrite none. [`assert_shared_baked_root_only_read`] holds
+/// builds to that.
+///
+/// Not for a test of the texture bake itself: every build here is served
+/// its sidecars, and counts its Materials units cached.
+pub fn shared_baked_root(map_text: &str) -> &'static Path {
+    let root = shared_baked_dir();
+    let mut baked = BAKED_TEXTURES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let missing: Vec<String> = brush_textures(map_text)
+        .difference(&baked.names)
+        .cloned()
+        .collect();
+    if !missing.is_empty() {
+        let (keys, _) = bake_world_texture_mips(&missing, &dev_textures(), &root.join("materials"))
+            .expect("bake the dev textures' sidecars");
+        // An all-zero key is a name with no source: it has no sidecar.
+        baked.sidecars.extend(
+            keys.values()
+                .filter(|key| **key != [0; 32])
+                .map(|key| format!("{}.prm", cache_filename_for_key(key))),
+        );
+        baked.names.extend(missing);
+    }
+    root
+}
+
+/// Assert no build wrote to the shared baked root: it holds the sidecars
+/// [`shared_baked_root`] baked and nothing else. Called after each build
+/// that reads it.
+pub fn assert_shared_baked_root_only_read() {
+    let extra: Vec<String> = {
+        let baked = BAKED_TEXTURES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        std::fs::read_dir(shared_baked_dir().join("materials"))
+            .expect("list the shared sidecars")
+            .map(|entry| {
+                let name = entry.expect("shared sidecar").file_name();
+                name.to_string_lossy().into_owned()
+            })
+            .filter(|name| !baked.sidecars.contains(name))
+            .collect()
+    };
+    assert!(
+        extra.is_empty(),
+        "a build wrote to the shared baked root, so its map reads a texture no brush side \
+         names; give it a baked root of its own: {extra:?}"
+    );
+}
+
+/// The texture on every brush side of `map_text`.
+fn brush_textures(map_text: &str) -> BTreeSet<String> {
+    map_text
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with('('))
+        .map(|side| {
+            let texture = side
+                .splitn(4, ')')
+                .nth(3)
+                .unwrap_or_else(|| panic!("three plane points in {side}"))
+                .trim_start();
+            match texture.strip_prefix('"') {
+                Some(quoted) => quoted.split('"').next(),
+                None => texture.split_whitespace().next(),
+            }
+            .unwrap_or_else(|| panic!("a texture in {side}"))
+            .to_owned()
+        })
+        .collect()
 }
 
 /// Copy the directory tree `from` into `to`, as a warm build's cache copy.

@@ -23,6 +23,8 @@ use postretro_render_cpu::texture_prep::{prepare_model_materials, prepare_world_
 use postretro_render_cpu::uv_normalize::{diffuse_dims, normalize_world_uvs_with_dims};
 use postretro_render_data::material::TextureMaterial;
 
+use super::shared::SettlePanic;
+use super::summary::level_resource_summary;
 use super::*;
 use crate::render::fluid_baked_frame_test_fixtures::{direct_section, sh_section};
 use crate::render::fluid_reflection_frame_test_fixtures::{
@@ -31,14 +33,17 @@ use crate::render::fluid_reflection_frame_test_fixtures::{
 };
 use crate::render::gpu_create::gpu_creation_counts;
 use crate::render::gpu_test_harness::{gpu_or_skip, offscreen_renderer_or_skip};
-use crate::render::level_resource_set::PreviousLevelSet;
+use crate::render::level_resource_set::{LevelResourceSet, PreviousLevelSet};
 use crate::render::level_resource_set_tests::{capture, hash, spot_light};
 use crate::render::queue_writes::QueueWrites;
 use crate::render::renderer_textures::tests::{chain, with_one_triangle, write_prm};
-use crate::render::upload_thread::UploadThread;
+use crate::render::smoke::SpriteCollectionRegistration;
 use crate::render::upload_thread::tests::wait_for;
+use crate::render::upload_thread::{UploadContext, UploadThread};
 use crate::render::upload_writes::UPLOAD_SUBMIT_CHUNK_BYTES;
-use crate::render::{LevelGeometryShStorage, sh_streaming};
+use crate::render::{
+    LevelGeometryShStorage, LevelInstallError, level_world_to_geometry, sh_streaming,
+};
 
 /// Poll `pending` until it reports, failing after a bound; its outcome is
 /// reported once.
@@ -1279,26 +1284,35 @@ fn publish_after_extent_change_rebuilds_once() {
 /// device wait anywhere in the module's production code.
 #[test]
 fn off_main_build_main_thread_half_never_blocks() {
-    let source = include_str!("level_build.rs");
-    let production = source
+    let root = include_str!("level_build.rs")
         .split("#[cfg(test)]\n#[path = \"level_build_tests.rs\"]")
         .next()
         .unwrap();
-    for blocking in [
-        ".recv()",
-        ".recv_timeout(",
-        ".join()",
-        "wait_for_oracle",
-        "block_on",
-        "PollType::wait",
-        "Condvar",
-    ] {
-        assert!(
-            !production.contains(blocking),
-            "level_build.rs reaches a blocking wait: {blocking}"
-        );
+    let mut files = vec![("level_build.rs".to_owned(), root.to_owned())];
+    // Every file beside it, so one added later is checked too.
+    let children = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/render/level_build");
+    for entry in std::fs::read_dir(children).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        files.push((name, std::fs::read_to_string(&path).unwrap()));
     }
-    assert!(production.contains("self.result.try_recv()"));
+    for (file, production) in &files {
+        for blocking in [
+            ".recv()",
+            ".recv_timeout(",
+            ".join()",
+            "wait_for_oracle",
+            "block_on",
+            "PollType::wait",
+            "Condvar",
+        ] {
+            assert!(
+                !production.contains(blocking),
+                "{file} reaches a blocking wait: {blocking}"
+            );
+        }
+    }
+    assert!(include_str!("level_build/pending.rs").contains("self.result.try_recv()"));
 }
 
 // A staged mod init that commits a specular style while a
@@ -1353,7 +1367,7 @@ fn the_level_build_snapshot_carries_no_specular_style() {
         surface_depth: SurfaceDepthQuality::On.into(),
         reflection_quality: FluidReflectionQuality::High,
     };
-    let source = include_str!("level_build.rs");
+    let source = include_str!("level_build/context.rs");
     let snapshot = source
         .split("pub struct LevelBuildSnapshotInputs {")
         .nth(1)

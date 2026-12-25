@@ -3086,7 +3086,7 @@ fn commit_path_has_no_blocking_wait() {
     let residency = include_str!("lifecycle_spawn_residency.rs");
     let hooks = include_str!("../session/level_streaming/hooks.rs");
     let images = include_str!("loading_screen_images.rs");
-    let level_build = include_str!("../../../renderer/src/render/level_build.rs");
+    let pending = include_str!("../../../renderer/src/render/level_build/pending.rs");
     let publish = include_str!("../../../renderer/src/render/renderer_resources/publish.rs");
     let cache = include_str!("../../../renderer/src/render/model_cache.rs");
     for (name, source, function) in [
@@ -3107,7 +3107,7 @@ fn commit_path_has_no_blocking_wait() {
             images,
             "promote_level_tree_images",
         ),
-        ("PendingLevelSet::try_take", level_build, "try_take"),
+        ("PendingLevelSet::try_take", pending, "try_take"),
         ("Renderer::publish_level_set", publish, "publish_level_set"),
         (
             "Renderer::enter_model_cache_offers",

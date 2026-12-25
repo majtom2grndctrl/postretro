@@ -6738,6 +6738,30 @@ fn the_sums_live_with_the_level_and_their_pipeline_builds_at_full_init() {
         ("renderer_capture.rs", include_str!("renderer_capture.rs")),
         ("level_build.rs", include_str!("level_build.rs")),
         (
+            "level_build/builder.rs",
+            include_str!("level_build/builder.rs"),
+        ),
+        (
+            "level_build/context.rs",
+            include_str!("level_build/context.rs"),
+        ),
+        (
+            "level_build/geometry.rs",
+            include_str!("level_build/geometry.rs"),
+        ),
+        (
+            "level_build/pending.rs",
+            include_str!("level_build/pending.rs"),
+        ),
+        (
+            "level_build/report.rs",
+            include_str!("level_build/report.rs"),
+        ),
+        (
+            "level_build/shared.rs",
+            include_str!("level_build/shared.rs"),
+        ),
+        (
             "fluid_surface/install.rs",
             include_str!("fluid_surface/install.rs"),
         ),
@@ -6807,13 +6831,14 @@ fn the_sums_live_with_the_level_and_their_pipeline_builds_at_full_init() {
             "{file} constructs dummies"
         );
         // The level's probe build: the set build and the oracle's install.
-        let expected_builds =
-            usize::from(file == "render/level_build.rs" || file == "render/fluid_surface/api.rs");
+        let expected_builds = usize::from(
+            file == "render/level_build/geometry.rs" || file == "render/fluid_surface/api.rs",
+        );
         assert_eq!(builds, expected_builds, "{file} builds a level's probes");
     }
     assert!(
         code_only(wgsl_fn(
-            production(include_str!("level_build.rs")),
+            production(include_str!("level_build/geometry.rs")),
             "build_geometry_set"
         ))
         .contains(

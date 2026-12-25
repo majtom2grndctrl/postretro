@@ -266,7 +266,7 @@ fn fill_arithmetic_matches_the_cpu_mirror() {
 // from here, and every level build readies them before its set is filed.
 #[test]
 fn every_level_build_prepares_the_copies_and_every_pass_draws_through_them() {
-    let build = squashed(include_str!("level_build.rs"));
+    let build = squashed(include_str!("level_build/builder.rs"));
     let filed = "set.install_textures(textures);\
                  ifshared.state().ended(){returnOk(PartDone::Skipped);}\
                  shared.context.cutout_fill.prepare(&upload.device,&set);\

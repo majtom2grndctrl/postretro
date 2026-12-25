@@ -38,4 +38,81 @@ In order. Each names the result that would refute it and what the brief does the
 
 ## Findings
 
-Not run. Fill in per hypothesis: result, figure, machine, commit, and what it changes in the brief. A finding that changes a Decision goes to the owner.
+Run 2026-12-25. The 60 ms no longer appears. H3 and H4 hold. H5 holds for one shot, not for a crowded tick.
+
+| | Result | Changes in the brief |
+|---|---|---|
+| H1 | Refuted as written: today's build has no 60 ms to explain | Lighting is no longer justified by that record |
+| H2 | Refuted: a nine-sprite burst does not move the frame | None |
+| H3 | Holds: no measurable cost at 10,000 sprites; bindings fit with none spare | None; a limit on what else the vertex stage may read |
+| H4 | Holds: solid is cheaper | None; no coverage limit or depth pre-draw |
+| H5 | Holds for one shot; fails near 800 casts a tick on the stress map | **Owner:** the collision Decision needs a cast limit per tick |
+
+**Machine and method.** Intel Mac, Radeon Pro 5300M, 2560×1440 window. Base `c10f491f3`; prototype `5b917baa4` on a local throwaway branch, not pushed. One build switches modes every few frames in one run. GPU figures are the median time of the sprite pass in a Metal System Trace, so they include everything that pass draws. "Third" is an 854×480 scene, "half" 1280×720. The stress map is `stress-env-volumes`, baked coarse (`--sh-probe-spacing 10.0 --lightmap-density 0.25`), at the recorded pose.
+
+**Not covered**
+- Native resolution. The memory clock swung between 194 and 1,370 MHz in both native runs, so both are discarded.
+- The GTX 1660 Super. Not run; whether it was free was not checked.
+- Solid's place in the frame. The prototype drew solid sprites in today's sprite pass, not with the opaque scene.
+- How any of it looks.
+
+### H1. The recorded 60 ms
+
+- Same pose, about 10,000 live sprites, third: the frame averages 20.3 and 19.9 ms with emitters, 20.2 and 20.3 ms on a copy of the map with none.
+- `smoke_puff` against `smoke_puff_isotropic`, half: the pass takes 0.15 against 0.12 ms.
+- Only about 133 of the 10,000 sprites reach the draw at this pose. Whether that was so when the 60 ms was recorded is unknown. The old build was not rerun, so the old figure's cause stays unknown.
+- Shimmer is still dear per covered pixel, and grows with resolution. With 64 one-metre puffs at 1.0–1.6 m, the pass takes 1.4 ms at third and 2.7 ms at half. Without shimmer it takes 0.36 ms at third; with one direction per sprite, 0.56 ms at half. Two lights reached those sprites; the map's most crowded cell lists 11.
+- Overdraw is what remains: 2,000 one-metre puffs in the same place take 7.1 ms at third without shimmer.
+
+**For the brief.** One direction per sprite is still worth having, for close smoke and not for the recorded pose. `research.md` calls shimmer the main suspect in the 60 ms, and `index.md` lists that diagnosis under scope; both can now say it does not reproduce.
+
+### H2. A single hit
+
+Nine 0.18 m sprites at 1.4–1.6 m, with map smoke hidden, half: 0.14 ms with today's shimmer, 0.13 ms with one direction per sprite. The rest of the frame costs tens of milliseconds.
+
+### H3. One direction per sprite, in the vertex stage
+
+10,000 sprites of 0.18 m at 2–6 m, third, in `campaign-test`, in a cell where two of three lights are animated:
+
+| Lighting | Sprite pass |
+|---|---|
+| No highlight (`smoke_puff_isotropic`) | 0.36 ms |
+| One direction | 0.37 ms |
+| One direction, live brightness | 0.37 ms |
+| The same, light list walked eight times | 0.60 ms |
+
+- Each further light in a cell costs about 0.01 ms per 10,000 sprites. No dev map measured lists more than 11 in a cell.
+- **Live brightness fits the bindings, with none to spare.** The vertex stage goes from six storage buffers to eight, the limit. Anything more it reads must be a uniform, a texture or a vertex attribute.
+- Each static light record must also carry its animation slot. The prototype used the unused `cone_cos.z` lane.
+
+The baked direction is not needed.
+
+### H4. Solid against airborne
+
+Same sprites, same pixel grid, one direction per sprite:
+
+| Sprites | Resolution | Airborne | Solid |
+|---|---|---|---|
+| 64 one-metre, stacked at 1.0–1.6 m | third | 0.33 ms | 0.16 ms |
+| the same | half | 0.56 ms | 0.18 ms |
+| 10,000 of 0.18 m at 2–6 m | third | 0.84 ms | 0.84 ms |
+| the same | half | 0.91 ms | 0.85 ms |
+
+`smoke_puff` alpha is fully on or off, so both kinds cover the same pixels. Snapping to the grid added nothing: 0.36 ms without it, 0.33 ms with it, for the stacked sprites at third.
+
+### H5. Casts at spawn
+
+Median of 200 repeats on the CPU, release build, movers included. Each piece is a falling arc cut into four casts. The range runs from contacts in one place to contacts across the level.
+
+| Level | 100 casts | 1,000 | 5,000 |
+|---|---|---|---|
+| `campaign-test`, 3 movers | 0.02 ms | 0.25–0.30 ms | 1.2–1.6 ms |
+| `stress-env-volumes`, 12 movers | 0.06 ms | 0.63–0.66 ms | 3.3–3.4 ms |
+
+- One shotgun blast of 8 pellets, 7 pieces each, is 224 casts: about 0.06 and 0.15 ms.
+- Half a millisecond buys about 1,700–2,000 casts on `campaign-test` and 750–800 on the stress map. Four such blasts in one tick, 896 casts, go over on the stress map.
+- Movers more than double the stress map's cost: 1,000 casts take 0.29–0.31 ms without them. Every cast checks every mover's bounds.
+- Slow repeats matter: at 1,000 casts the 95th percentile is 0.83–0.84 ms on the stress map.
+- Contacts were random points in the level and only 1–8% of casts hit. A real fight against walls may differ.
+
+**For the owner.** The collision Decision bounds casts per particle, not per tick. Recommended: also cap casts per tick, about 700, and let particles past the cap fly without collision or wait a tick. Testing movers once per burst instead of once per cast would raise the cap; that is untested.

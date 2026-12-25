@@ -193,6 +193,7 @@ Rows the hub's U3 pins do not hold. Each is a test; the Acceptance row cites its
 | P105 | Need arises mid-shrink | A's lightmap shrink is copying → mandatory demand passes what the smaller pool holds | The pair is a counted miss; the shrink finishes; the growth then takes its turn (P75) |
 | P106 | One plan repacks one pool and grows the other | a worker's plan returns a layout for the mask pool and a size for the lightmap pool | The repack's slices land under its hold, which then ends; the growth copies unheld; the pairs that asked install once both have landed |
 | P107 | Shrink that does not fit its residents | eye in the region → the layout comes back short → the camera moves for many frames, demand unchanged or rising → demand falls | The pool stays as it was and installs what fits; no further plan or hold until demand falls; the shrink then plans once more, and starts if it fits |
+| P108 | Repack and size change due together | A's lightmap shrink is copying → a pair needs a repack or compaction of the mask pool → the shrink swaps; separately, a repack's slices are out → the eye enters the region → its last slice lands | The second starts only once the first is done. The waiting repack opens no hold, and its pair is a counted miss until it lands; the waiting shrink opens no hold either |
 
 ## 8. Rivals weighed
 

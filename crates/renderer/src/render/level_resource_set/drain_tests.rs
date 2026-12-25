@@ -719,6 +719,31 @@ fn lightmap_growth_on_an_unpublished_set_stands_on_its_own_ledger_rows() {
     growth_rows(test, Resource::Lightmap, Family::Lightmap);
 }
 
+// Its replaced generation leaves with its batches, and the memory report,
+// which no later drain corrects, says so.
+#[test]
+fn dropping_a_lightmaps_batches_takes_its_replaced_generation_off_the_report() {
+    let test = "dropping_a_lightmaps_batches_takes_its_replaced_generation_off_the_report";
+    let Some(mut sets) = Sets::new(test) else {
+        return;
+    };
+    let set = sets.unpublished;
+    assert_eq!(sets.drain_lightmap(set, true, &[0]), [0]);
+    sets.drain_lightmap(set, false, &[1]);
+    while sets.lightmap_held(set) {
+        sets.renderer.settle_lightmap_plan(set).unwrap();
+        sets.drain_lightmap(set, false, &[]);
+    }
+    let reported = |sets: &Sets| {
+        let level = sets.renderer.level_set(set).unwrap();
+        level.lightmap_residency_report.retiring_bytes
+    };
+    assert!(reported(&sets) > 0, "the growth's old generation");
+
+    sets.renderer.drop_lightmap_batches(set).unwrap();
+    assert_eq!(reported(&sets), 0);
+}
+
 /// The staging a probe drain makes is the drained set's, not the device's:
 /// it leaves with the set.
 #[test]

@@ -269,6 +269,8 @@ fn cancelling_a_parked_build_frees_what_it_holds_and_a_release_after_does_nothin
     assert!(!renderer.level_set_has_left(id), "its build is still open");
 
     builder.cancel();
+    run_upload_job(&renderer);
+    assert!(!level.held(), "the cancel alone frees it");
     builder.release_geometry();
     // A part a load's task queues late does nothing either.
     builder.finish();
@@ -328,6 +330,8 @@ fn a_part_failing_beside_a_parked_geometry_ends_the_build_once() {
         take(&mut renderer, &mut pending),
         Err(LevelBuildError::DuplicatePart("test"))
     ));
+    run_upload_job(&renderer);
+    assert!(!level.held(), "the failure alone frees it");
     builder.release_geometry();
     let probe = builder.probe();
     drop(builder);
@@ -376,6 +380,20 @@ fn a_released_level_has_left_once_its_set_build_and_bytes_are_gone() {
     assert!(!renderer.level_set_has_left(id), "a builder is still out");
     drop(builder);
     wait_until("the build's end", || probe.is_released());
+    assert!(renderer.level_set_has_left(id));
+
+    // With its build and jobs long gone, its bytes alone keep it.
+    let (builder, mut pending, _events) = begin(&mut renderer);
+    legacy_fixture(0x5A).queue(&builder, false);
+    builder.finish();
+    let id = take(&mut renderer, &mut pending).expect("the build succeeds");
+    drop(builder);
+    run_upload_job(&renderer);
+    assert_eq!(renderer.device.level_work().open(id.lifetime()), 0);
+    assert!(!renderer.level_set_has_left(id), "it is resident");
+    assert!(renderer.release_level_set(id));
+    assert!(!renderer.level_set_has_left(id), "its bytes are pending");
+    complete_and_wait(&renderer);
     assert!(renderer.level_set_has_left(id));
 
     // A generation it retired before its release holds memory still.

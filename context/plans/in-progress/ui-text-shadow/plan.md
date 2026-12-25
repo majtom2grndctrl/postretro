@@ -125,6 +125,20 @@ The full 2048² atlas with 54 px letters holds 2,177 distinct default masks, or 
 
 At 95% about 2,000 different shadowed letters are on screen at once. No remedy built.
 
+## Settled block of wide shadows
+
+2026-12-24, at `f5b789955`, i5-9400F and GTX 1660 SUPER (Vulkan, driver 621.47), `--release`, pass timestamps, Balanced plan with the Best performance overlay. Hypothesis: a settled 1,000-letter block at the widest style adds more than 1 ms of GPU time per frame. The 1 ms is a yardstick; the brief sets no limit for this case.
+
+A temporary test, not committed, drew the finished-cost tracker screen (20 rows of 50 letters at HUD size, 4K) for 320 frames, shadow on and off, and dropped the first 20. Styles are `SHADOW` and `WIDEST` from `text_shadow_checkpoint`.
+
+| Added per frame | Default | Widest |
+|---|---|---|
+| GPU UI pass, median | 0.186 ms | 3.334 ms (p10 3.303, p90 3.651) |
+| CPU encode, finish and submit, median | under 0.01 ms | under 0.01 ms |
+| Masks built | none | none |
+
+Confirmed. A first run, before the machine was known to be quiet, read 0.187 and 3.316 ms. The GPU clock read about 1,950 MHz near the end of each run. The cost is in drawing; the likely cause, not measured, is overlap between wide shadow quads. No remedy built.
+
 ## Review panel
 
 Eight reviewers read the branch at `bb3347852`: six depth lenses (frame encode, worker hand-over, atlas policy, mask math, theme to renderer, authored surface) and two breadth passes. No must-fix finding. All fixed:

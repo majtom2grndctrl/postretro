@@ -29,11 +29,12 @@ GENERATOR = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(GENERATOR)
 
 PLAYTEST = "see-through-playtest"
+FLOORS = "see-through-floors"
 PAIRS = [
     ("see-through-perf", "see-through-perf-opaque"),
     ("see-through-units", "see-through-units-opaque"),
 ]
-LEVELS = [PLAYTEST] + [name for pair in PAIRS for name in pair]
+LEVELS = [PLAYTEST, FLOORS] + [name for pair in PAIRS for name in pair]
 
 FENCES = {"test/metal_fence_cutout", "test/grate_deep_cutout"}
 PANES = {"test/glass_tank", "test/glass_amber", "test/glass_cracked", "test/glass_shots_pass"}
@@ -424,6 +425,82 @@ class SeeThroughMaps(unittest.TestCase):
         troopers = [origin(keys) for keys in level.of("rifle_trooper")]
         in_arena = [(x // 16 * 16, y, 0) in reached for x, y, _ in troopers]
         self.assertEqual(in_arena, [False, False, True, True, True])
+
+    def floor_heights(self):
+        return {name: dz for name, _, _, _, dz in GENERATOR.floor_plan()}
+
+    def test_every_floor_opens_onto_its_lifts(self):
+        """Each lift rests flush in both its doorways, and each floor's walk
+        reaches the lift below it from the one above, and its own room."""
+        level = self.levels[FLOORS]
+        heights = sorted(self.floor_heights().values())
+        points = {keys["name"]: origin(keys) for keys in level.of("kinematic_waypoint")}
+        lifts = [
+            (keys["name"], brushes[0])
+            for keys, brushes in level.entities
+            if keys["classname"] == "kinematic_mover" and keys["name"].startswith("lift_from_")
+        ]
+        self.assertEqual(len(lifts), len(heights) - 1)
+        decks = {height: [] for height in heights}
+        for (name, brush), low, high in zip(lifts, heights, heights[1:]):
+            rise = points[f"{name}_east"][2] - points[f"{name}_west"][2]
+            self.assertEqual((brush.bounds[5], brush.bounds[5] + rise), (low, high))
+            for height in (low, high):
+                deck = Brush.__new__(Brush)
+                deck.bounds = brush.bounds[:4] + [height - 12, height]
+                decks[height].append(deck)
+            swept = brush.bounds[:5] + [high]
+            for solid in level.world:
+                self.assertFalse(solid.meets(swept), (name, solid.bounds))
+        for height, here in decks.items():
+            spots = [tuple((lo + hi) // 2 // 16 * 16 for lo, hi in d.spans()[:2]) + (height,) for d in here]
+            reached = walkable(level.world + here, spots[0])
+            self.assertTrue(set(spots) <= reached, height)
+            self.assertGreater(len(reached), 100)
+
+    def test_no_light_reaches_another_floor(self):
+        """Nor does the engine load one floor's baked light from another: it
+        looks 32 m ahead of the camera."""
+        level = self.levels[FLOORS]
+        heights = sorted(self.floor_heights().values())
+        for below, above in zip(heights, heights[1:]):
+            self.assertGreater(above - below, 32 / 0.0254)
+        for keys, _ in level.entities:
+            if not keys["classname"].startswith("light") or keys["_falloff_range"] == "300":
+                continue  # A lift tube's own light sits in its tube.
+            z, reach = origin(keys)[2], int(keys["_falloff_range"])
+            touched = [h for h in heights if z - reach < h + 192 and z + reach > h]
+            self.assertEqual(len(touched), 1, keys)
+
+    def test_the_plain_floors_differ_in_one_thing_each(self):
+        plan = {name: scene for name, scene, *_ in GENERATOR.floor_plan()}
+
+        def shape(name):
+            return [b["bounds"] for b in plan[name][0]]
+
+        def lights(name, classname="light"):
+            return [e["keys"] for e in plan[name][1] if e["classname"] == classname]
+
+        # One doorway more on every floor but the first.
+        self.assertEqual(shape("static"), shape("dynamic"))
+        self.assertEqual(shape("static"), shape("relief"))
+        self.assertEqual(lights("static"), lights("dynamic"))
+        self.assertEqual(lights("static"), lights("relief"))
+        self.assertEqual(
+            [dict(keys, light=0) for keys in lights("control")], [dict(keys, light=0) for keys in lights("static")]
+        )
+        # Live shadows go to static lights at least half as bright as the brightest.
+        brightest = max(int(keys["light"]) for keys in self.levels[FLOORS].of("light"))
+        self.assertEqual({keys["light"] for keys in lights("static")}, {brightest})
+        self.assertTrue(all(keys["light"] < brightest / 2 for keys in lights("control")))
+        self.assertEqual(len(lights("dynamic", "light_dynamic")), 6)
+        self.assertEqual(self.levels[FLOORS].of("light_dynamic_spot"), [])
+        self.assertEqual(len(self.levels[FLOORS].of("light_dynamic")), 6)
+
+    def test_the_long_floor_outruns_both_surface_depth_levels(self):
+        x0, x1 = GENERATOR.LONG_ROOM[:2]
+        # High draws carved concrete to 14 m x 10.
+        self.assertGreater((x1 - x0) * 0.0254, 140)
 
     def test_opaque_twin_differs_from_its_map_in_textures_alone(self):
         for name, twin in PAIRS:

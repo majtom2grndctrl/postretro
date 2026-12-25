@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Generate the see-through playtest map, the two measurement maps and their scenes.
+"""Generate the two see-through maps to walk, the two measurement maps and their scenes.
 
 Writes into `content/dev/maps/`, with capture scenes in its `test-fixtures/`:
 
 * `see-through-playtest.map`: one walk east through eight rooms of fences,
   grates and glass. `see-through-playtest.README.md` lists the stations.
+* `see-through-floors.map`: the same features one to a floor, with plain rooms
+  to compare them against. `see-through-floors.README.md` lists the floors.
 * `see-through-perf.map`: a view that eight fence layers and a glass wall each
   fill.
 * `see-through-units.map`: a view of two hundred sorted units, glass faces and
@@ -34,6 +36,9 @@ UNIT_M = 0.0254
 
 SHELL = 16
 DOOR_TOP = 112
+# The two places a doorway stands, as (y0, y1).
+LANE = (192, 320)
+SOUTH_LANE = (64, 192)
 # See-through textures are 16 texels square; at 4 a bar is 12 units, a hole 20.
 SEE_THROUGH_SCALE = 4
 
@@ -68,6 +73,18 @@ OPAQUE_TWIN = {
     FENCE: "DebugTextures/debug_wall_yellow",
     GLASS: "DebugTextures/debug_wall_blue",
 }
+
+# The stacked floors. Four rooms share one shape so that they can be compared.
+PLAIN_ROOM = (0, 1024, 0, 512, 0, 192)
+LONG_ROOM = (0, 5888, 0, 512, 0, 192)
+# Between one floor's ceiling and the next one's floor: past the furthest light
+# (900) and past how far ahead of the camera baked light loads (32 m, 1260).
+FLOOR_GAP = 1312
+LIFT_DEPTH = 128
+# The compiler gives live shadows only to static lights at least half as bright
+# as the map's brightest, which is the static floor's.
+STATIC_INTENSITY = 700
+BAKED_INTENSITY = 300
 
 # The perf view: every layer fills the frame from here.
 PERF_ROOM = (0, 1024, 0, 512, 0, 256)
@@ -185,26 +202,29 @@ def water(name, bounds):
     return entity("fluid_volume", [box(name, bounds, FLUID)], fluid="water")
 
 
-def lamp(name, bounds, travel, speed, light_class, light_drop, **light_keys):
-    """A small opaque mover sliding `travel` units along +x and back, and the
-    dynamic light it carries, placed `light_drop` = (dx, dy, dz) from its middle."""
+def slider(name, bounds, travel, **mover_keys):
+    """A small opaque mover going `travel` = (dx, dy, dz) and back."""
     x0, x1, y0, y1, z0, z1 = bounds
     middle = ((x0 + x1) // 2, (y0 + y1) // 2, (z0 + z1) // 2)
-    end = (middle[0] + travel, middle[1], middle[2])
+    keys = dict(
+        name=name, path=f"{name}_west", move_mode="ping_pong", start_on_spawn=1, block_policy="displace"
+    )
+    # The order the walk's lamps were first written in.
+    ordered = {k: keys.pop(k) for k in ("name", "path")} | mover_keys | keys
+    end = tuple(m + d for m, d in zip(middle, travel))
     return [
-        entity(
-            "kinematic_mover",
-            [box(name, bounds, METAL)],
-            name=name,
-            path=f"{name}_west",
-            speed=speed,
-            wait_ms=500,
-            move_mode="ping_pong",
-            start_on_spawn=1,
-            block_policy="displace",
-        ),
+        entity("kinematic_mover", [box(name, bounds, METAL)], **ordered),
         entity("kinematic_waypoint", name=f"{name}_west", next=f"{name}_east", origin=at(middle)),
         entity("kinematic_waypoint", name=f"{name}_east", origin=at(end)),
+    ]
+
+
+def lamp(name, bounds, travel, speed, light_class, light_drop, **light_keys):
+    """A `slider` going `travel` units along +x, and the dynamic light it
+    carries, placed `light_drop` = (dx, dy, dz) from its middle."""
+    x0, x1, y0, y1, z0, z1 = bounds
+    middle = ((x0 + x1) // 2, (y0 + y1) // 2, (z0 + z1) // 2)
+    return slider(name, bounds, (travel, 0, 0), speed=speed, wait_ms=500) + [
         entity(
             light_class,
             carrier=name,
@@ -214,14 +234,120 @@ def lamp(name, bounds, travel, speed, light_class, light_drop, **light_keys):
     ]
 
 
+def grate_lane():
+    """(brushes, entities) of room 2 of the walk."""
+    # A lane between two grate walls, each before a lit recess.
+    brushes = room(
+        "gallery", (864, 1376, 96, 416, 0, 144), "grey", west=LANE, east=LANE, ends={"s": "blue", "n": "green"}
+    )
+    brushes += [
+        see_through("gallery flat grate", (864, 1376, 160, 164, 0, 144), FENCE),
+        see_through("gallery height-mapped grate", (864, 1376, 348, 356, 0, 144), DEEP_GRATE),
+    ]
+    entities = [light((x, y, 104), 180, 400) for y in (128, 386) for x in (992, 1248)]
+    entities += [light((1120, 256, 128), 120, 400)]
+    return brushes, entities
+
+
+def cracked_room(with_lamp=True):
+    """(brushes, entities) of room 3. The lamp is its one dynamic light."""
+    # Cracked glass, and a light that slides along it.
+    brushes = room("cracked", (1408, 1920, 0, 512, 0, 192), "grey", west=LANE, east=LANE, ends={"n": "purple"})
+    brushes += [see_through("cracked pane", (1472, 1856, 352, 356, 0, 128), CRACKED)]
+    entities = [light((1664, 96, 160), 120, 500), light((1664, 448, 160), 90, 400)]
+    if with_lamp:
+        entities += lamp(
+            "cracked_lamp",
+            (1480, 1496, 304, 320, 140, 156),
+            352,
+            1,
+            "light_dynamic",
+            (0, 0, -20),
+            light=500,
+            _color="255 220 170",
+            _falloff_range=400,
+        )
+    return brushes, entities
+
+
+def tinted_room():
+    """(brushes, entities) of room 5."""
+    # Two tints in line along x, and a glass tank half full of water.
+    brushes = room("tints", (2496, 3008, 0, 512, 0, 192), "grey", west=LANE, east=LANE)
+    brushes += [
+        see_through("teal pane", (2656, 2660, 352, 480, 0, 112), GLASS),
+        see_through("amber pane", (2752, 2756, 352, 480, 0, 112), AMBER),
+        see_through("tank west pane", (2688, 2692, 48, 144, 0, 80), GLASS),
+        see_through("tank east pane", (2812, 2816, 48, 144, 0, 80), GLASS),
+        see_through("tank south pane", (2692, 2812, 48, 52, 0, 80), GLASS),
+        see_through("tank north pane", (2692, 2812, 140, 144, 0, 80), GLASS),
+    ]
+    entities = [
+        light((2560, 256, 160), 300, 600),
+        light((2944, 256, 160), 300, 600),
+        water("the tank's water", (2692, 2812, 52, 140, 0, 48)),
+    ]
+    return brushes, entities
+
+
+def pool_room():
+    """(brushes, entities) of room 6."""
+    # A glass railing across a pool. North of the bridge its foot is level
+    # with the water, south of it the foot hangs clear.
+    brushes = room("pool", (3040, 3936, -192, 704, -128, 224), "grey", west=LANE, east=SOUTH_LANE)
+    # Its east wall north of the door is the furthest thing seen from the west
+    # end of the walk.
+    far_wall = "pool east wall, north of the door"
+    split_at_y(brushes, far_wall, FAR_WALL_SPLIT_Y)
+    wear(brushes, f"{far_wall}, south part", "w", FINE, FINE_SCALE)
+    wear(brushes, f"{far_wall}, north part", "w", CHUNKY, CHUNKY_SCALE)
+    brushes += [
+        box("pool near bank", (3040, 3168, -192, 704, -128, 0), STONE, top=FLOOR),
+        box("pool far bank", (3776, 3936, -192, 704, -128, 0), STONE, top=FLOOR),
+        box("pool bridge", (3168, 3776, 192, 320, -12, 0), STONE, top=FLOOR),
+        box("pool north balcony", (3168, 3312, 320, 448, -12, 0), STONE, top=FLOOR),
+        box("pool south balcony", (3168, 3312, 64, 192, -12, 0), STONE, top=FLOOR),
+        see_through("pool north railing", (3440, 3444, 320, 704, -16, 48), GLASS),
+        see_through("pool south railing", (3440, 3444, -192, 192, -4, 48), GLASS),
+    ]
+    entities = [light((x, y, 192), 450, 800) for y in (0, 512) for x in (3264, 3680)]
+    entities += [water("the pool", (3168, 3776, -192, 704, -128, -16))]
+    return brushes, entities
+
+
+def arena():
+    """(brushes, entities) of room 8."""
+    # A baffle hides the fight until the player steps out; the
+    # divider is part fence, part glass, with a way round its north end.
+    brushes = room("arena", (4608, 5888, 0, 896, 0, 256), "grey", west=SOUTH_LANE, ends={"n": "red"})
+    # The longest wall of the walk that can be seen along its own length.
+    wear(brushes, "arena north wall", "s", FINE, FINE_SCALE)
+    brushes += [
+        box("arena baffle", (4736, 4752, 0, 288, 0, 256), STONE),
+        see_through("arena fence", (5248, 5252, 0, 440, 0, 128), FENCE),
+        box("arena middle post", (5240, 5260, 440, 456, 0, 136), METAL),
+        see_through("arena glass", (5248, 5252, 456, 736, 0, 128), GLASS),
+        box("arena end post", (5240, 5260, 736, 752, 0, 136), METAL),
+        box("arena west cover, south", (4928, 4992, 192, 256, 0, 40), STONE),
+        box("arena west cover, north", (4992, 5056, 576, 640, 0, 40), STONE),
+        box("arena east cover, south", (5568, 5632, 192, 256, 0, 40), STONE),
+        box("arena east cover, north", (5504, 5568, 576, 640, 0, 40), STONE),
+    ]
+    entities = [light((x, y, 224), 600, 900) for y in (224, 672) for x in (4928, 5568)]
+    entities += [trooper((5696, 160, 4), 180), trooper((5728, 448, 4), 180), trooper((5696, 736, 4), 180)]
+    return brushes, entities
+
+
 def playtest():
     """(brushes, entities) of the walk, west to east."""
-    lane = (192, 320)
-    south_lane = (64, 192)
     brushes, entities = [], []
 
+    def extend(scene):
+        brushes.extend(scene[0])
+        entities.extend(scene[1])
+
     # 1: a grate catwalk over a lit room, with stairs back up from below.
-    brushes += room("catwalk", (0, 832, 0, 512, -224, 192), "grey", east=lane)
+    brushes += room("catwalk", (0, 832, 0, 512, -224, 192), "grey", east=LANE)
     brushes += [
         box("catwalk west ledge", (0, 128, 0, 512, -224, 0), STONE, top=FLOOR),
         box("catwalk east ledge", (704, 832, 0, 512, -224, 0), STONE, top=FLOOR),
@@ -251,35 +377,14 @@ def playtest():
         light((592, 416, -72), 250, 420, "120 190 255"),
     ]
 
-    # 2: a lane between two grate walls, each before a lit recess.
-    brushes += room(
-        "gallery", (864, 1376, 96, 416, 0, 144), "grey", west=lane, east=lane, ends={"s": "blue", "n": "green"}
-    )
-    brushes += [
-        see_through("gallery flat grate", (864, 1376, 160, 164, 0, 144), FENCE),
-        see_through("gallery height-mapped grate", (864, 1376, 348, 356, 0, 144), DEEP_GRATE),
-    ]
-    entities += [light((x, y, 104), 180, 400) for y in (128, 386) for x in (992, 1248)]
-    entities += [light((1120, 256, 128), 120, 400)]
+    # 2: see `grate_lane`.
+    extend(grate_lane())
 
-    # 3: cracked glass, and a light that slides along it.
-    brushes += room("cracked", (1408, 1920, 0, 512, 0, 192), "grey", west=lane, east=lane, ends={"n": "purple"})
-    brushes += [see_through("cracked pane", (1472, 1856, 352, 356, 0, 128), CRACKED)]
-    entities += [light((1664, 96, 160), 120, 500), light((1664, 448, 160), 90, 400)]
-    entities += lamp(
-        "cracked_lamp",
-        (1480, 1496, 304, 320, 140, 156),
-        352,
-        1,
-        "light_dynamic",
-        (0, 0, -20),
-        light=500,
-        _color="255 220 170",
-        _falloff_range=400,
-    )
+    # 3: see `cracked_room`.
+    extend(cracked_room())
 
     # 4: a sliding shadow light behind a fence and an opaque wall of its size.
-    brushes += room("shadow", (1952, 2464, 0, 656, 0, 192), "grey", west=lane, east=lane)
+    brushes += room("shadow", (1952, 2464, 0, 656, 0, 192), "grey", west=LANE, east=LANE)
     brushes += [
         see_through("shadow fence", (2016, 2176, 336, 344, 0, 112), FENCE),
         box("shadow wall", (2240, 2400, 336, 344, 0, 112), METAL),
@@ -300,47 +405,16 @@ def playtest():
         angles="-12 270 0",
     )
 
-    # 5: two tints in line along x, and a glass tank half full of water.
-    brushes += room("tints", (2496, 3008, 0, 512, 0, 192), "grey", west=lane, east=lane)
-    brushes += [
-        see_through("teal pane", (2656, 2660, 352, 480, 0, 112), GLASS),
-        see_through("amber pane", (2752, 2756, 352, 480, 0, 112), AMBER),
-        see_through("tank west pane", (2688, 2692, 48, 144, 0, 80), GLASS),
-        see_through("tank east pane", (2812, 2816, 48, 144, 0, 80), GLASS),
-        see_through("tank south pane", (2692, 2812, 48, 52, 0, 80), GLASS),
-        see_through("tank north pane", (2692, 2812, 140, 144, 0, 80), GLASS),
-    ]
-    entities += [
-        light((2560, 256, 160), 300, 600),
-        light((2944, 256, 160), 300, 600),
-        water("the tank's water", (2692, 2812, 52, 140, 0, 48)),
-    ]
+    # 5: see `tinted_room`.
+    extend(tinted_room())
 
-    # 6: a glass railing across a pool. North of the bridge its foot is level
-    # with the water, south of it the foot hangs clear.
-    brushes += room("pool", (3040, 3936, -192, 704, -128, 224), "grey", west=lane, east=south_lane)
-    # Its east wall north of the door is the furthest thing seen from the west
-    # end of the walk.
-    far_wall = "pool east wall, north of the door"
-    split_at_y(brushes, far_wall, FAR_WALL_SPLIT_Y)
-    wear(brushes, f"{far_wall}, south part", "w", FINE, FINE_SCALE)
-    wear(brushes, f"{far_wall}, north part", "w", CHUNKY, CHUNKY_SCALE)
-    brushes += [
-        box("pool near bank", (3040, 3168, -192, 704, -128, 0), STONE, top=FLOOR),
-        box("pool far bank", (3776, 3936, -192, 704, -128, 0), STONE, top=FLOOR),
-        box("pool bridge", (3168, 3776, 192, 320, -12, 0), STONE, top=FLOOR),
-        box("pool north balcony", (3168, 3312, 320, 448, -12, 0), STONE, top=FLOOR),
-        box("pool south balcony", (3168, 3312, 64, 192, -12, 0), STONE, top=FLOOR),
-        see_through("pool north railing", (3440, 3444, 320, 704, -16, 48), GLASS),
-        see_through("pool south railing", (3440, 3444, -192, 192, -4, 48), GLASS),
-    ]
-    entities += [light((x, y, 192), 450, 800) for y in (0, 512) for x in (3264, 3680)]
-    entities += [water("the pool", (3168, 3776, -192, 704, -128, -16))]
+    # 6: see `pool_room`.
+    extend(pool_room())
 
     # 7: two shut booths, a trooper in each: one behind glass that stops shots,
     # one behind glass that passes them. The wing hides the second trooper from
     # anyone standing at the first pane.
-    brushes += room("booths", (3968, 4576, 0, 640, 0, 192), "grey", west=south_lane, east=south_lane)
+    brushes += room("booths", (3968, 4576, 0, 640, 0, 192), "grey", west=SOUTH_LANE, east=SOUTH_LANE)
     brushes += [
         see_through("booth glass, stops shots", (3968, 4256, 448, 452, 0, 192), GLASS),
         box("booth wing", (4256, 4288, 256, 640, 0, 192), STONE),
@@ -355,24 +429,141 @@ def playtest():
         trooper((4432, 560, 4), 270),
     ]
 
-    # 8: the arena. A baffle hides the fight until the player steps out; the
-    # divider is part fence, part glass, with a way round its north end.
-    brushes += room("arena", (4608, 5888, 0, 896, 0, 256), "grey", west=south_lane, ends={"n": "red"})
-    # The longest wall of the walk that can be seen along its own length.
-    wear(brushes, "arena north wall", "s", FINE, FINE_SCALE)
-    brushes += [
-        box("arena baffle", (4736, 4752, 0, 288, 0, 256), STONE),
-        see_through("arena fence", (5248, 5252, 0, 440, 0, 128), FENCE),
-        box("arena middle post", (5240, 5260, 440, 456, 0, 136), METAL),
-        see_through("arena glass", (5248, 5252, 456, 736, 0, 128), GLASS),
-        box("arena end post", (5240, 5260, 736, 752, 0, 136), METAL),
-        box("arena west cover, south", (4928, 4992, 192, 256, 0, 40), STONE),
-        box("arena west cover, north", (4992, 5056, 576, 640, 0, 40), STONE),
-        box("arena east cover, south", (5568, 5632, 192, 256, 0, 40), STONE),
-        box("arena east cover, north", (5504, 5568, 576, 640, 0, 40), STONE),
+    # 8: see `arena`.
+    extend(arena())
+    return brushes, entities
+
+
+def shifted(scene, dx, dz, dy=0):
+    """`scene` moved. Keep each distance a multiple of 32, a lattice's cell, or
+    its bars land elsewhere on the brush."""
+    assert dx % 32 == dy % 32 == dz % 32 == 0, (dx, dy, dz)
+    step = (dx, dy, dz)
+
+    def moved(brushes):
+        return [dict(b, bounds=tuple(v + step[i // 2] for i, v in enumerate(b["bounds"]))) for b in brushes]
+
+    brushes, entities = scene
+    placed = []
+    for item in entities:
+        keys = dict(item["keys"])
+        if "origin" in keys:
+            keys["origin"] = at(int(v) + d for v, d in zip(keys["origin"].split(), step))
+        placed.append(dict(item, keys=keys, brushes=moved(item["brushes"])))
+    return moved(brushes), placed
+
+
+def plain_room(name, intensity, east=None, relief=False):
+    """(brushes, entities) of a flat, opaque room with a small sliding block.
+    `intensity` is each light's: at `STATIC_INTENSITY` the block earns the light
+    live shadows, at `BAKED_INTENSITY` the light is baked and no more. `relief`
+    puts height maps on the long walls."""
+    brushes = room(name, PLAIN_ROOM, "grey", west=LANE, east=east)
+    if relief:
+        wear(brushes, f"{name} north wall", "s", FINE, FINE_SCALE)
+        wear(brushes, f"{name} south wall", "n", CHUNKY, CHUNKY_SCALE)
+    entities = [light((x, y, 160), intensity, 700) for y in (128, 384) for x in (256, 768)]
+    entities += slider(f"{name}_block", (448, 464, 96, 112, 140, 156), (128, 0, 0), speed=1, wait_ms=500)
+    return brushes, entities
+
+
+def long_room():
+    """(brushes, entities) of a room long enough to see each Surface Depth
+    level give out: height maps on both long walls and the east end."""
+    brushes = room("long", LONG_ROOM, "grey", west=LANE, east=SOUTH_LANE)
+    wear(brushes, "long north wall", "s", FINE, FINE_SCALE)
+    wear(brushes, "long south wall", "n", CHUNKY, CHUNKY_SCALE)
+    for part in ("south of the door", "north of the door"):
+        wear(brushes, f"long east wall, {part}", "w", CHUNKY, CHUNKY_SCALE)
+    return brushes, [light((x, 256, 160), 300, 600) for x in range(320, LONG_ROOM[1], 656)]
+
+
+def lift(name, wall_x, side, lane, low, high):
+    """(brushes, entities) of a tube outside two rooms' walls, whose inner faces
+    share `wall_x`, with a lift between their doorways at floors `low` and
+    `high`. `side` is 1 east of the rooms, -1 west. A sight line cannot leave a
+    room eastward and come back, so neither floor sees the other."""
+    y0, y1 = lane
+    top = high + DOOR_TOP + SHELL
+    base = low - SHELL
+
+    def part(label, u0, u1, ya, yb, z0, z1, texture=METAL, **faces):
+        """A box from `u0` to `u1` units out of the wall."""
+        xs = sorted((wall_x + side * u0, wall_x + side * u1))
+        return box(f"{name} {label}", (*xs, ya, yb, z0, z1), texture, **faces)
+
+    near, inside, far, out = SHELL, 2 * SHELL, 2 * SHELL + LIFT_DEPTH, 3 * SHELL + LIFT_DEPTH
+    brushes = [
+        part("tube floor", near, out, y0 - SHELL, y1 + SHELL, base - SHELL, base),
+        part("tube ceiling", near, out, y0 - SHELL, y1 + SHELL, top, top + SHELL),
+        part("tube south wall", near, out, y0 - SHELL, y0, base, top),
+        part("tube north wall", near, out, y1, y1 + SHELL, base, top),
+        part("tube far wall", far, out, y0, y1, base, top),
+        part("tube sill, low", near, inside, y0, y1, base, low, top=FLOOR),
+        part("tube wall between the doors", near, inside, y0, y1, low + DOOR_TOP, high, top=FLOOR),
+        part("tube wall over the high door", near, inside, y0, y1, high + DOOR_TOP, top),
     ]
-    entities += [light((x, y, 224), 600, 900) for y in (224, 672) for x in (4928, 5568)]
-    entities += [trooper((5696, 160, 4), 180), trooper((5728, 448, 4), 180), trooper((5696, 736, 4), 180)]
+    middle = wall_x + side * (inside + LIFT_DEPTH // 2)
+    half = LIFT_DEPTH // 2 - 2
+    deck = (middle - half, middle + half, y0 + 2, y1 - 2, low - 12, low)
+    # Two poses and no bounce: the tube's own light is all its deck needs.
+    entities = slider(name, deck, (0, 0, high - low), speed=10, wait_ms=4000, light_poses=2, light_bounces=0)
+    entities += [light((middle, (y0 + y1) // 2, floor + 96), 60, 300) for floor in (low, high)]
+    return brushes, entities
+
+
+def floor_plan():
+    """The stacked floors, bottom to top: (name, scene, dx, dy, dz), where dx, dy
+    and dz move the scene from its own coordinates."""
+    dynamic = plain_room("dynamic", STATIC_INTENSITY, east=LANE)
+    dynamic[1].extend(
+        entity("light_dynamic", origin=at((x, y, 120)), light=200, _color="255 255 255", _falloff_range=500)
+        for y in (200, 328)
+        for x in (352, 512, 672)
+    )
+    # Name, scene, its west and east wall, how far it goes below its doorways
+    # and how high above them, and how far north to move it.
+    rooms = [
+        ("control", plain_room("control", BAKED_INTENSITY), 0, 1024, 0, 192, 0),
+        ("static", plain_room("static", STATIC_INTENSITY, east=LANE), 0, 1024, 0, 192, 0),
+        ("dynamic", dynamic, 0, 1024, 0, 192, 0),
+        ("relief", plain_room("relief", STATIC_INTENSITY, east=LANE, relief=True), 0, 1024, 0, 192, 0),
+        ("grates", grate_lane(), 864, 1376, 0, 144, 0),
+        ("cracked", cracked_room(with_lamp=False), 1408, 1920, 0, 192, 0),
+        ("tints", tinted_room(), 2496, 3008, 0, 192, 0),
+        ("long", long_room(), 0, LONG_ROOM[1], 0, 192, 0),
+        ("pool", pool_room(), 3040, 3936, 128, 224, 0),
+        ("fights", arena(), 4608, 5888, 0, 256, 128),
+    ]
+    plan, wall_x, ceiling = [], 0, None
+    for index, (name, scene, west, east, depth, height, dy) in enumerate(rooms):
+        # Lifts 0, 2, 4... stand at west walls, the rest at east ones.
+        arrives_west = index % 2 == 1
+        dx = wall_x - (west if arrives_west else east) if index else 0
+        dz = 0 if ceiling is None else -(-(ceiling + FLOOR_GAP + depth) // 32) * 32
+        plan.append((name, scene, dx, dy, dz))
+        wall_x = dx + (east if arrives_west else west)
+        ceiling = dz + height
+    return plan
+
+
+def floors():
+    """(brushes, entities) of the stacked floors and the lifts between them."""
+    brushes, entities = [], [entity("player_spawn", origin="64 128 24", angles="0 0 0")]
+    plan = floor_plan()
+    for name, scene, dx, dy, dz in plan:
+        room_brushes, room_entities = shifted(scene, dx, dz, dy)
+        brushes += room_brushes
+        entities += room_entities
+    # Which wall each lift stands at, and its doorways' lane.
+    west_walls = {"control": 0, "dynamic": 0, "grates": 864, "tints": 2496, "pool": 3040}
+    east_walls = {"static": 1024, "relief": 1024, "cracked": 1920, "long": LONG_ROOM[1]}
+    for (name, _, dx, _, low), (_, _, _, _, high) in zip(plan, plan[1:]):
+        side, wall = (-1, west_walls[name]) if name in west_walls else (1, east_walls[name])
+        lane = SOUTH_LANE if name == "long" else LANE
+        tube_brushes, tube_entities = lift(f"lift_from_{name}", wall + dx, side, lane, low, high)
+        brushes += tube_brushes
+        entities += tube_entities
     return brushes, entities
 
 
@@ -495,7 +686,14 @@ def outputs():
                 "and glass. see-through-playtest.README.md lists the stations.",
             ],
             playtest(),
-        )
+        ),
+        "see-through-floors.map": map_text(
+            [
+                "see-through-floors: one feature a floor, joined by lifts, for finding what a",
+                "frame's time goes on. see-through-floors.README.md lists the floors.",
+            ],
+            floors(),
+        ),
     }
     for name, summary, scene, eye in (
         ("see-through-perf", perf_summary, perf(), PERF_EYE),

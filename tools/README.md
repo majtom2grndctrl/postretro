@@ -70,6 +70,35 @@ water, neon water, sludge, lava and slime, each on a periodic domain and quantiz
 small palette so single-texel motion stays visible. Standard library only, fixed seeds.
 Run with `python3 tools/gen_fluid_textures.py --out content/dev/textures/fluids`.
 
+### `gen_cyberpunk_textures.py`
+
+Generates the dev mod's cyberpunk level surfaces (`content/dev/textures/cyberpunk/`): pixel art on a shared
+palette, for a night rooftop and the way up to it. Each has `_n` (from the drawn height, not from colour) and `_s`;
+relief pieces have `_h`; the wet roof alone has `_p`, so only its puddles reflect; the lit pieces have `_e`, with
+strength set in the dev mod's `materials.toml`. Level surfaces only: no sky image, no order map, and no building
+facade with lit or unlit windows.
+
+| Texture | Size | Repeats |
+| --- | --- | --- |
+| `concrete_parapet` | 128×64 | both ways |
+| `concrete_coping` | 64×16 | along U |
+| `concrete_brick_city` | 64×64 | both ways |
+| `concrete_stairwell_wall` | 64×128 | along U |
+| `concrete_roof_membrane`, `concrete_roof_membrane_wet` | 128×128 | both ways; the two share a layout |
+| `grate_walkway` | 64×64 | both ways |
+| `metal_cladding_dark`, `metal_hvac_corrugated`, `metal_vent_louver` | 64×64 | both ways |
+| `metal_pipe_wall` | 128×64 | both ways |
+| `metal_neon_strip` | 64×16 | along U |
+| `metal_fan_grille`, `metal_junction_panel` | 64×64 | single face |
+| `metal_door_bulkhead` | 64×128 | single face |
+| `glass_sign_glyphs` | 128×64 | single face |
+| `metal_status_panel`, `metal_lamp_caged` | 32×32 | single face |
+
+The drawing lives in the `cyberpunk_textures/` package beside it, which has no entry point of its own. Standard
+library only; it writes its own PNG compression, so the bytes match on every machine. Run with `python3
+tools/gen_cyberpunk_textures.py`; its tests run with
+`python3 -m unittest discover -s tools/tests -p test_gen_cyberpunk_textures.py`.
+
 ### `metal_register_screen/`
 
 Reads the VGPR and SGPR counts AMD's Metal compiler gives each mover beauty

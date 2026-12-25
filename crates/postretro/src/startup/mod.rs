@@ -14,6 +14,8 @@ mod area_lights_surface_tests;
 #[cfg(test)]
 mod assist_rebind_tests;
 pub(crate) mod audio_profile;
+#[cfg(test)]
+mod blocking_volumes_surface_tests;
 mod bundle_pose;
 pub(crate) mod camera_route_flags;
 #[cfg(test)]

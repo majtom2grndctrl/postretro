@@ -7,6 +7,7 @@ use super::tests::{
 };
 use super::*;
 use crate::collision::CollisionWorld;
+use crate::collision::MovingBody;
 use crate::collision::test_surfaces::{
     GLASS_BEHIND_FENCE, SurfacedLevel, TextureSurface, blind_glass, eight_fences, fence,
     fence_before_glass, glass, shot_through_glass, stopping_fence, three_fences,
@@ -31,7 +32,10 @@ fn fire_through(level: SurfacedLevel, target: bool) -> (Option<EntityId>, Weapon
     let world = level
         .with_pane(Vec3::X, WALL_X, 0.1, TextureSurface::Opaque)
         .build();
-    let events = fire_along_x(&mut registry, &CombinedCollisionWorld::static_only(&world));
+    let events = fire_along_x(
+        &mut registry,
+        &CombinedCollisionWorld::static_only(&world, MovingBody::Nobody),
+    );
     (target, events)
 }
 
@@ -115,7 +119,7 @@ fn launch_pose(world: &CollisionWorld, radius: f32) -> (Vec3, Vec3) {
         &WeaponPlacementDescriptor::default(),
         Some(MUZZLE),
         radius,
-        &CombinedCollisionWorld::static_only(world),
+        &CombinedCollisionWorld::static_only(world, MovingBody::Nobody),
         &EntityRegistry::new(),
         &HitZoneStore::new(),
         ShotAllegiance::unattributed(),
@@ -185,7 +189,7 @@ fn client_fire(
         1,
         &[],
         &[],
-        &CombinedCollisionWorld::static_only(world),
+        &CombinedCollisionWorld::static_only(world, MovingBody::Nobody),
         registry,
         &HitZoneStore::new(),
         LiveFriendlyFire::engine_defaults(),

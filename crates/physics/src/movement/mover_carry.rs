@@ -10,12 +10,12 @@ use crate::collision::moving::{
     MoverPose, MoverPoseSource, deepest_mover_penetration, deepest_mover_push_penetration,
     deepest_mover_push_penetration_excluding_swept, point_inside_mover,
 };
-use crate::collision::{CollisionWorld, SKIN_DISTANCE, cast_capsule_parry};
+use crate::collision::{BodyWalls, SKIN_DISTANCE};
 use postretro_foundation::GroundRef;
 
 pub(super) fn ground_ref_from_hit(hit: CombinedCastHit) -> GroundRef {
     match hit.source {
-        CollisionSource::Static => GroundRef::World,
+        CollisionSource::Static | CollisionSource::Volume => GroundRef::World,
         CollisionSource::Mover(mover_id) => GroundRef::Mover(mover_id),
     }
 }
@@ -110,14 +110,14 @@ pub(super) fn displace_from_movers(
 /// from inside, so its normal points deeper in, and left to
 /// [`displace_from_movers`] a trailing face would drag the body along inside the
 /// hull. This pushes it out through that face instead, or leaves it in place
-/// when static geometry blocks the way. A body touching no face stays until the
-/// mover moves off it.
+/// when a wall that stops the body blocks the way. One touching no face stays
+/// until the mover moves off it.
 ///
 /// A body already overlapping the mover before this tick's motion, its centre
 /// outside: the overlap is no new hit, so the mover's sweep says nothing about
 /// it, and its swept push would drag the body along behind a mover moving off
-/// it. Present contact alone pushes it, again left in place when static
-/// geometry blocks the way.
+/// it. Present contact alone pushes it, again left in place when a wall that
+/// stops the body blocks the way.
 pub(super) fn displace_out_of_hull(
     previous_ground: GroundRef,
     collision: &CombinedCollisionWorld<'_>,
@@ -222,8 +222,7 @@ fn unblocked_mover_displacement(
     collision: &CombinedCollisionWorld<'_>,
     capsule: &Capsule,
 ) -> Option<Vec3> {
-    let blocked =
-        mover_push_is_blocked_by_static(collision.static_world, position, capsule, penetration);
+    let blocked = mover_push_is_blocked_by_walls(collision.walls(), position, capsule, penetration);
     if blocked {
         #[cfg(debug_assertions)]
         log::warn!(
@@ -236,22 +235,17 @@ fn unblocked_mover_displacement(
     }
 }
 
-/// Whether the static world prevents the mover-overlap recovery push.
+/// Whether something fixed in place prevents the mover-overlap recovery push.
 ///
 /// The host pin test (`kinematic_mover/pin.rs`) mirrors this skin cast, widened to
 /// other movers; the predicted displacement path keeps its static-only test.
-fn mover_push_is_blocked_by_static(
-    static_world: &CollisionWorld,
+fn mover_push_is_blocked_by_walls(
+    walls: BodyWalls<'_>,
     position: Vec3,
     capsule: &Capsule,
     penetration: MoverPenetration,
 ) -> bool {
-    cast_capsule_parry(
-        static_world,
-        position,
-        capsule,
-        penetration.normal,
-        penetration.depth,
-    )
-    .is_some()
+    walls
+        .cast_capsule(position, capsule, penetration.normal, penetration.depth)
+        .is_some()
 }

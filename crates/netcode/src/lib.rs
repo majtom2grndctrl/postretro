@@ -237,6 +237,9 @@ mod predict_reconcile_harness_landing;
 mod predict_reconcile_harness_riders;
 #[cfg(test)]
 mod predict_reconcile_harness_vault;
+// Co-op blocking volumes: running into, along and onto them replayed from acked baselines.
+#[cfg(test)]
+mod predict_reconcile_harness_blocking_volumes;
 // E24 swim slots: the output-only immersion component is never read by prediction,
 // replay or the wire merge.
 #[cfg(test)]
@@ -422,6 +425,7 @@ use postretro_net::wire::{
 };
 
 use crate::collision::CollisionWorld;
+use crate::collision::MovingBody;
 use crate::movement::{MovementCollisionSource, MovementEvents};
 use crate::sim::SimCommand;
 use crate::weapon::{ActivationOutcome, WeaponImpact};
@@ -1510,7 +1514,7 @@ pub(crate) fn client_predict_tick_with_sender<C: MovementCollisionSource>(
     // 4. Advance the local pawn one predicted tick through the movement-only helper
     //    and record it, with the bodies it read, in the history ring.
     let bodies = replication.near_bodies(
-        collision.combined_collision().poses,
+        collision.combined_collision(MovingBody::Player).poses,
         &prev.1,
         prev.0.position,
     );
@@ -1524,7 +1528,7 @@ pub(crate) fn client_predict_tick_with_sender<C: MovementCollisionSource>(
             bodies,
             |index| {
                 collision
-                    .combined_collision()
+                    .combined_collision(MovingBody::Player)
                     .static_world
                     .teleporters
                     .armed(registry, index)
@@ -1539,7 +1543,9 @@ pub(crate) fn client_predict_tick_with_sender<C: MovementCollisionSource>(
 
     if let Some(overlap) = &movement_events.static_overlap {
         crate::sim::report_static_overlap(
-            collision.combined_collision().static_world,
+            collision
+                .combined_collision(MovingBody::Player)
+                .static_world,
             registry,
             armed.entity_id,
             overlap,
@@ -2705,7 +2711,8 @@ pub(crate) fn ingest_hit_declaration_for_test(
         return (result.fire_accepted, result.hit_accepted);
     }
     // A splash declaration releases when its march reaches its deciding point.
-    let world = collision::moving::CombinedCollisionWorld::static_only(collision_world);
+    let world =
+        collision::moving::CombinedCollisionWorld::static_only(collision_world, MovingBody::Nobody);
     let (fire_tick, timeout_budget_ticks) = budget.unwrap_or_default();
     for tick in fire_tick.wrapping_add(1)..=fire_tick.wrapping_add(timeout_budget_ticks) {
         if let Some(released) = crate::splash_march::step_and_release(
@@ -3090,6 +3097,7 @@ pub fn remote_entity_positions(endpoint: &NetEndpoint, registry: &EntityRegistry
 #[cfg(test)]
 mod tests {
     mod allegiance_shot_tests;
+    mod blocking_volume_tests;
     mod life_state_projectile_tests;
     mod mover_shot_tests;
     mod see_through_shot_tests;
@@ -4741,6 +4749,7 @@ mod tests {
             &fixture.collision_world,
             &fixture.movers,
             &fixture.poses,
+            crate::collision::MovingBody::Nobody,
         );
         hit_accepted |= host_step_splash_marches(
             &mut server,
@@ -5433,6 +5442,7 @@ mod tests {
                 &self.collision_world,
                 &self.movers,
                 &self.poses,
+                crate::collision::MovingBody::Nobody,
             );
             crate::splash_march::step_and_release(
                 &mut self.registry,
@@ -7193,6 +7203,7 @@ mod tests {
         let local_impact = crate::sim::resolve_projectile_impact(
             &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
                 &fixture.collision_world,
+                postretro_physics::collision::MovingBody::Nobody,
             ),
             &fixture.registry,
             &fixture.hit_zone_store,

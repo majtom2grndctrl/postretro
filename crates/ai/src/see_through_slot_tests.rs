@@ -3,12 +3,12 @@
 // See: context/lib/entity_model.md §7c
 
 use super::*;
-use crate::collision::StopRule;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::shot_queries::line_of_sight_combined;
 use crate::collision::test_surfaces::{
     SeeThroughRules, SurfaceRule, SurfacedLevel, TextureSurface, fence, glass,
 };
+use crate::collision::{MovingBody, StopRule};
 use crate::decide::DECIDE_INTERVAL_TICKS;
 
 const RIFLE: &str = "enemy.rifle";
@@ -184,7 +184,7 @@ impl Stalk {
         line_of_sight_combined(
             spot + Vec3::Y * eye_height,
             aim,
-            &CombinedCollisionWorld::static_only(world),
+            &CombinedCollisionWorld::static_only(world, MovingBody::Nobody),
             StopRule::Shots,
         )
     }

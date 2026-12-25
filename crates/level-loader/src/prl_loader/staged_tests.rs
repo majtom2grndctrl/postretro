@@ -202,6 +202,7 @@ fn assert_worlds_match_as(staged: &LevelWorld, monolithic: &LevelWorld, identity
         teleporters,
         ghost_links,
         seams,
+        blocking_volumes,
         fog_volumes,
         fog_pixel_scale,
         environment_volumes,
@@ -321,6 +322,7 @@ fn assert_worlds_match_as(staged: &LevelWorld, monolithic: &LevelWorld, identity
     same_debug("teleporters", teleporters, &m.teleporters);
     same_debug("ghost_links", ghost_links, &m.ghost_links);
     same_debug("seams", seams, &m.seams);
+    same_debug("blocking_volumes", blocking_volumes, &m.blocking_volumes);
     same_debug("fog_volumes", fog_volumes, &m.fog_volumes);
     same_debug("fog_pixel_scale", fog_pixel_scale, &m.fog_pixel_scale);
     same_debug(
@@ -415,6 +417,7 @@ fn assert_hand_outs_match(hand_outs: &[HandOut], monolithic: &LevelWorld) {
                     teleporters,
                     ghost_links,
                     seams,
+                    blocking_volumes,
                     environment_volumes,
                     environment_push_forces,
                     reflection_probes,

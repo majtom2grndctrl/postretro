@@ -42,6 +42,11 @@ someone holding the previous version's bundle takes.
   sets that `default` and names others. The `textShadow` prop on `Text`,
   `Button`, `Slider` and `Glyph` takes a token, a shadow of its own, or
   `"none"`. See "Text shadows" in `docs/scripting-reference.md`.
+- Invisible walls. A `blocking_volume` brush stops players and enemies, or only
+  the kind its `blocks` key names, and lets shots, sight, light and sound
+  through. Enemies plan their routes round one that stops them. Run
+  `bin/postretro trenchbroom install` again for the class in TrenchBroom. See
+  "Invisible Walls: Blocking Volumes" in `docs/level_design.md`.
 
 ### Changed
 
@@ -67,6 +72,13 @@ someone holding the previous version's bundle takes.
 - `levelLoad` reactions run on the frame that first shows the level. Before,
   they ran while the loading screen was still up. A loading tree no longer sees
   what they write, and a load cancelled before that frame never runs them.
+- The build now refuses a brush thinner than 1 mm (a twenty-fifth of a map unit)
+  in a fluid, gravity or push volume, a teleporter, a level seam or a ghost
+  link. The error names the entity and the brush.
+- An item a player drops never lands past something that stops the player. It
+  lands on the near side of a wall, a closed door or a `blocking_volume` that
+  stops players, or stays in hand when there is no room. Before, it could land
+  behind a thin wall, a low wall or a closed door, out of the player's reach.
 
 ## 0.4.0 — 2026-12-24
 

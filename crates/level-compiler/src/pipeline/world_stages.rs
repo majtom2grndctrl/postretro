@@ -269,6 +269,7 @@ pub(super) fn run_navmesh(
         &map_data.nav_params,
         &map_data.kinematic_movers,
         &map_data.kinematic_waypoints,
+        &map_data.blocking_volumes,
         &navmesh_bake::see_through_hulls(&map_data.brush_volumes, see_through_brushes),
         stage_cache
             .as_ref()

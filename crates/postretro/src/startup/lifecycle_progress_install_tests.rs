@@ -94,6 +94,7 @@ fn install_captures_map_placed_descriptor_npcs_and_excludes_later_spawner_output
         let session = app.session.as_mut().expect("test app session installed");
         crate::scripting::builtins::register_builtins(&mut session.classname_dispatch);
         let handles = WorldInstallHandles {
+            npc_volumes: Default::default(),
             command_diagnostics: Default::default(),
             mover_auto_close_ms: crate::runtime_movers::ENGINE_AUTO_CLOSE_MS,
             spawn_context: spawn_context.clone(),

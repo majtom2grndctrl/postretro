@@ -3,6 +3,24 @@
 What changed in each SDK release, newest first. **Upgrading** lists the steps
 someone holding the previous version's bundle takes.
 
+## Unreleased
+
+### Added
+
+- `prl-build` warns about a closed door that stops just short of its frame.
+  When a `kinematic_mover` that fills its doorway leaves a gap of up to 10 cm
+  you can see straight through, the room behind it keeps drawing. The warning
+  names the mover and says where each gap is. See "Cells and Portals" in
+  `docs/level_design.md`.
+
+### Changed
+
+- Niches, vents and slits smaller than 0.1 m² show what is behind them. The
+  build used to leave such an opening out, so the player saw the background
+  colour through it, light stopped at it, and a `stream_split_volume` across
+  one failed the build. Compile a map again to pick this up. The same goes for
+  a small gap at a closed door, which now draws the room behind it.
+
 ## 0.4.0 — 2026-12-24
 
 ### Upgrading

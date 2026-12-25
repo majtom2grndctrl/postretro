@@ -31,6 +31,18 @@ fn a_polygon_the_loader_would_refuse_is_dropped_and_the_pairs_others_stay() {
     assert_eq!(polygons.len(), 1);
     assert_eq!(polygon_area(&polygons[0]), polygon_area(&doorway));
     assert!(loads(&polygons[0]));
+
+    let portals: Vec<Portal> = polygons
+        .into_iter()
+        .map(|polygon| Portal {
+            polygon,
+            front_leaf: 0,
+            back_leaf: 1,
+        })
+        .collect();
+    let written = crate::pack::encode_portals(&portals).expect("the build succeeds");
+    assert_eq!(written.portals.len(), 1);
+    assert!(portal_polygon_is_usable(&written.vertices), "it loads");
 }
 
 #[test]

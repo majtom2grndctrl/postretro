@@ -1,6 +1,6 @@
 // The door-gap warning: which closed doors leave a narrow gap a player can
 // see straight through, and where.
-// See: context/lib/build_pipeline.md §Compiler pipeline (step 2)
+// See: context/lib/build_pipeline.md §Compiler pipeline (step 5)
 
 mod silhouette;
 
@@ -13,7 +13,7 @@ use crate::format::quake_map::engine_to_map_units;
 use crate::map_data::{BrushVolume, MapKinematicMover, MapKinematicWaypoint};
 use crate::map_format::MapFormat;
 use crate::partition::Aabb;
-use crate::partition::occluder_classify::{BrushFrame, brush_polytope};
+use crate::partition::occluder_classify::{BrushFrame, brush_polytope, canonical_direction};
 use crate::partition::occluder_cluster::convex_hull;
 use silhouette::{Crossing, End, Outline, Owner, Rect, Uncovered, crossing, visit_uncovered};
 
@@ -30,8 +30,12 @@ const BOUND_REACH_M: f64 = 0.25;
 /// [`NARROW_GAP_M`], so a gap just over it measures as wide.
 const LOOK_PAST_M: f64 = 0.15;
 
-/// An axis whose vertical component is at least this stands upright.
-const UPRIGHT_COS: f64 = 1.0 - 1.0e-6;
+/// Two directions whose cosine is at least this are one.
+const SAME_DIRECTION_COS: f64 = 1.0 - 1.0e-6;
+
+/// A side whose unit normal rises or falls by no more than this stands
+/// upright.
+const UPRIGHT_SLOPE: f64 = 1.0e-3;
 
 /// Two measured gaps this close are the same width.
 const SAME_WIDTH_M: f64 = 1.0e-4;
@@ -70,25 +74,28 @@ pub(crate) fn check(
     movers: &[MapKinematicMover],
     waypoints: &[MapKinematicWaypoint],
 ) -> Vec<DoorGaps> {
-    let travels = |mover: &MapKinematicMover| {
-        waypoints
-            .iter()
-            .any(|waypoint| waypoint.name == mover.path && !waypoint.next.is_empty())
-    };
     movers
         .iter()
         .enumerate()
-        .filter(|(_, mover)| travels(mover))
         .filter_map(|(mover_index, mover)| {
+            let first_leg = first_leg(mover, waypoints)?;
             let others = movers
                 .iter()
                 .enumerate()
                 .filter(|&(index, _)| index != mover_index)
                 .flat_map(|(_, other)| &other.brush_volumes);
-            let gaps = gaps(&mover.brush_volumes, static_brushes.iter().chain(others))?;
+            let gaps = gaps(&mover.brush_volumes, first_leg, static_brushes, others)?;
             Some(DoorGaps { mover_index, gaps })
         })
         .collect()
+}
+
+/// From a mover's first waypoint to its second, or `None` when it has only
+/// one.
+fn first_leg(mover: &MapKinematicMover, waypoints: &[MapKinematicWaypoint]) -> Option<DVec3> {
+    let named = |name: &str| waypoints.iter().find(|waypoint| waypoint.name == name);
+    let start = named(&mover.path)?;
+    Some(named(&start.next)?.origin - start.origin)
 }
 
 /// Warn once per door, naming it and where each of its gaps is.
@@ -101,34 +108,90 @@ pub(crate) fn warn(doors: &[DoorGaps], movers: &[MapKinematicMover], format: Map
 /// The gaps of one mover, or `None` when it has none to warn about.
 fn gaps<'a>(
     mover: &[BrushVolume],
-    solids: impl Iterator<Item = &'a BrushVolume>,
+    first_leg: DVec3,
+    static_brushes: &'a [BrushVolume],
+    other_movers: impl Iterator<Item = &'a BrushVolume>,
 ) -> Option<Vec<Gap>> {
-    let frame = BrushFrame::of_brushes(mover)?;
-    let up = (0..3).find(|&axis| frame.axes[axis].y.abs() >= UPRIGHT_COS)?;
-    let (mut thin, mut broad) = ((up + 1) % 3, (up + 2) % 3);
-    if frame.extents[broad] < frame.extents[thin] {
-        (thin, broad) = (broad, thin);
-    }
+    let UprightBox { frame, thin, broad } = UprightBox::around(mover)?;
 
     let mut reach = Aabb::empty();
     for brush in mover {
         reach.expand_aabb(&brush.aabb);
     }
-    let margin = DVec3::splat(BOUND_REACH_M + LOOK_PAST_M);
+    let margin = DVec3::splat(BOUND_REACH_M + LOOK_PAST_M + frame.extents[broad]);
     let (reach_min, reach_max) = (reach.min - margin, reach.max + margin);
-    let near: Vec<&BrushVolume> = solids
-        .filter(|brush| {
-            brush.aabb.min.cmple(reach_max).all() && brush.aabb.max.cmpge(reach_min).all()
-        })
-        .collect();
+    let is_near = |brush: &&BrushVolume| {
+        brush.aabb.min.cmple(reach_max).all() && brush.aabb.max.cmpge(reach_min).all()
+    };
+    let mut near: Vec<&BrushVolume> = static_brushes.iter().filter(is_near).collect();
 
-    // Through the thinner axis, unless what bounds the door covers its whole
-    // face there, as jambs do for a door deeper than it is wide.
-    let view = View::new(&frame, thin, broad, mover, &near);
-    if view.face_is_covered() {
-        View::new(&frame, broad, thin, mover, &near).gaps()
-    } else {
-        view.gaps()
+    // Through the thinner axis, unless static solid covers the door's whole
+    // face there, as jambs do for a door deeper than it is wide. Another
+    // mover across the face is a second door in the same doorway.
+    let bound_by = |axis: usize| [frame.extents[axis] * 0.5 + BOUND_REACH_M; 2];
+    let face_is_covered =
+        View::new(&frame, [thin, broad], bound_by(thin), mover, &near).face_is_covered();
+    near.extend(other_movers.filter(is_near));
+    if !face_is_covered {
+        return View::new(&frame, [thin, broad], bound_by(thin), mover, &near).gaps();
+    }
+
+    // A door that slides along this axis is drawn aside, and the end of the
+    // pocket behind it can stand further off than a doorway's bounds do.
+    let mut reach = bound_by(broad);
+    let slides = first_leg.dot(frame.axes[broad]);
+    if slides.abs() >= frame.extents[broad] * 0.5 {
+        reach[usize::from(slides < 0.0)] += frame.extents[broad];
+    }
+    View::new(&frame, [broad, thin], reach, mover, &near).gaps()
+}
+
+/// The smallest box around a mover that stands on a horizontal base and
+/// lines up with one of the mover's upright sides, whatever the outline of
+/// its face. A box fitted to every side would lean with a leaf cut on the
+/// slant.
+struct UprightBox {
+    frame: BrushFrame,
+    /// Its horizontal axes, the shorter first.
+    thin: usize,
+    broad: usize,
+}
+
+impl UprightBox {
+    /// `None` for a mover with no upright side across its thinner axis, such
+    /// as a leaning one: it fills no upright doorway.
+    fn around(mover: &[BrushVolume]) -> Option<Self> {
+        let corners: Vec<DVec3> = mover
+            .iter()
+            .flat_map(|brush| brush_polytope(brush).vertices().collect::<Vec<_>>())
+            .collect();
+        if corners.is_empty() {
+            return None;
+        }
+        let upright_sides: Vec<DVec3> = mover
+            .iter()
+            .flat_map(|brush| &brush.planes)
+            .map(|side| side.normal.normalize())
+            .filter(|normal| normal.y.abs() <= UPRIGHT_SLOPE)
+            .map(|normal| canonical_direction(DVec3::new(normal.x, 0.0, normal.z).normalize()))
+            .collect();
+        let floor_area = |frame: &BrushFrame| frame.extents[0] * frame.extents[2];
+        let frame = upright_sides
+            .iter()
+            .map(|&side| {
+                let across = canonical_direction(side.cross(DVec3::Y));
+                BrushFrame::fit([side, DVec3::Y, across], &corners)
+            })
+            .min_by(|a, b| floor_area(a).total_cmp(&floor_area(b)))?;
+        let (thin, broad) = if frame.extents[2] < frame.extents[0] {
+            (2, 0)
+        } else {
+            (0, 2)
+        };
+        upright_sides
+            .iter()
+            .any(|side| side.dot(frame.axes[thin]).abs() >= SAME_DIRECTION_COS)
+            .then_some(Self { frame, thin, broad })
     }
 }
 
@@ -144,10 +207,13 @@ struct View {
 }
 
 impl View {
+    /// The view along the first of two horizontal axes of `frame`, the other
+    /// across it. Solid bounds the door up to `reach` behind and ahead of
+    /// its middle.
     fn new(
         frame: &BrushFrame,
-        through: usize,
-        across: usize,
+        [through, across]: [usize; 2],
+        [behind, ahead]: [f64; 2],
         mover: &[BrushVolume],
         near: &[&BrushVolume],
     ) -> Self {
@@ -155,7 +221,6 @@ impl View {
         let plane = [frame.axes[across], DVec3::Y];
         let flat = |p: DVec3| DVec2::new(p.dot(plane[0]), p.dot(plane[1]));
         let depth = frame.center.dot(through_axis);
-        let reach = frame.extents[through] * 0.5 + BOUND_REACH_M;
 
         let mut outlines: Vec<Outline> = Vec::new();
         for brush in mover {
@@ -171,9 +236,9 @@ impl View {
         let window = face.grown(LOOK_PAST_M);
         for brush in near {
             let slab = brush_polytope(brush)
-                .clip(through_axis, depth + reach)
+                .clip(through_axis, depth + ahead)
                 .1
-                .clip(-through_axis, reach - depth)
+                .clip(-through_axis, behind - depth)
                 .1;
             let corners = slab.vertices().map(flat).collect();
             outlines.extend(
@@ -251,27 +316,27 @@ impl View {
         let shortest = |kind: fn(&Crossing) -> bool| {
             (0..2)
                 .filter(|&axis| kind(&crossings[axis]))
-                .map(|axis| (crossings[axis].length(), axis))
-                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .min_by(|&a, &b| crossings[a].length().total_cmp(&crossings[b].length()))
         };
         let at_edge =
             shortest(|c| c.ends.contains(&End::Solid(Owner::Mover)) && c.ends[0] != c.ends[1]);
         let own = shortest(|c| c.ends == [End::Solid(Owner::Mover); 2]);
         let elsewhere = shortest(|c| c.ends == [End::Solid(Owner::Bound); 2]);
 
-        if let Some((own, _)) = own
-            && at_edge.is_none_or(|(edge, _)| own < edge)
+        if let Some(own) = own
+            && at_edge.is_none_or(|edge| crossings[own].length() < crossings[edge].length())
         {
             return Patch::NeverWarns;
         }
-        let Some((width, axis)) = at_edge else {
+        let Some(axis) = at_edge else {
             return Patch::NotTheDoors;
         };
+        let width = crossings[axis].width();
         if width > NARROW_GAP_M {
             // A slit under or beside a neighbour, such as the other leaf's
             // gap, runs into the door's edge from the side.
             return match elsewhere {
-                Some((slit, _)) if slit <= NARROW_GAP_M => Patch::NotTheDoors,
+                Some(slit) if crossings[slit].width() <= NARROW_GAP_M => Patch::NotTheDoors,
                 _ => Patch::NeverWarns,
             };
         }
@@ -314,7 +379,11 @@ fn warning(door: &DoorGaps, name: &str, format: MapFormat) -> String {
         .gaps
         .iter()
         .map(|gap| {
-            let width = units(gap.width_m / format.units_to_meters());
+            let width = match units(gap.width_m / format.units_to_meters()) {
+                // Kilometres out, parse noise alone parts two turned faces.
+                hair if hair == "0" => "under 0.01".to_owned(),
+                width => width,
+            };
             let side = side_name(gap.toward, format);
             let at = engine_to_map_units(gap.at, format)
                 .to_array()

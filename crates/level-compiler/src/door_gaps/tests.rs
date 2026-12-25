@@ -19,6 +19,11 @@ struct Scene {
     /// Upright prisms: a counter-clockwise plan, then the height range.
     prisms: Vec<(Vec<[f64; 2]>, [f64; 2])>,
     movers: Vec<(&'static str, Vec<Box3>)>,
+    /// Solids, or the one mover named, of any outline seen through the
+    /// doorway, from the front of the depth range to its back.
+    outlined: Vec<(Option<&'static str>, Vec<[f64; 2]>, [f64; 2])>,
+    /// Where the movers go from their first waypoint, along x: up when `None`.
+    slides: Option<f64>,
 }
 
 fn plan(&(min, max): &Box3) -> Vec<[f64; 2]> {
@@ -30,7 +35,54 @@ fn plan(&(min, max): &Box3) -> Vec<[f64; 2]> {
     ]
 }
 
+/// A brush over the counter-clockwise convex `outline`, x across and z up.
+fn outline_brush(
+    outline: &[[f64; 2]],
+    [front, back]: [f64; 2],
+    place: impl Fn([f64; 2]) -> [f64; 2],
+) -> String {
+    let point = |x: f64, y: f64, z: f64| {
+        let [x, y] = place([x, y]);
+        format!("( {x} {y} {z} )")
+    };
+    let side = |a: String, b: String, c: String| format!("{a} {b} {c} wall 0 0 0 1 1");
+    let ends = outline.iter().zip(outline.iter().cycle().skip(1));
+    let mut sides: Vec<String> = ends
+        .map(|(a, b)| {
+            side(
+                point(a[0], back, a[1]),
+                point(a[0], front, a[1]),
+                point(b[0], back, b[1]),
+            )
+        })
+        .collect();
+    for (y, turn) in [(front, 1.0), (back, -1.0)] {
+        sides.push(side(
+            point(0.0, y, 0.0),
+            point(0.0, y, 64.0),
+            point(64.0 * turn, y, 0.0),
+        ));
+    }
+    format!("{{\n{}\n}}", sides.join("\n"))
+}
+
 impl Scene {
+    fn outlined_solid(mut self, outline: &[[f64; 2]]) -> Self {
+        self.outlined.push((None, outline.to_vec(), WALL));
+        self
+    }
+
+    fn outlined_mover(mut self, name: &'static str, outline: &[[f64; 2]]) -> Self {
+        self.outlined
+            .push((Some(name), outline.to_vec(), [4.0, 12.0]));
+        self
+    }
+
+    fn sliding(mut self, along_x: f64) -> Self {
+        self.slides = Some(along_x);
+        self
+    }
+
     fn solid(mut self, min: [f64; 3], max: [f64; 3]) -> Self {
         self.solids.push((min, max));
         self
@@ -64,14 +116,33 @@ impl Scene {
                 .map(|(plan, z)| prism_brush(plan, *z, place))
                 .collect(),
         );
-        for (name, boxes) in &self.movers {
-            let brushes: Vec<String> = boxes.iter().map(brush).collect();
-            let [x, y] = place([32.0, 8.0]);
-            let stand = DVec3::new(x, y, 64.0);
-            map.mover_brushes(name, &brushes, [stand, stand + DVec3::Z * 128.0]);
+        let mut movers: Vec<(&str, Vec<String>)> = self
+            .movers
+            .iter()
+            .map(|(name, boxes)| (*name, boxes.iter().map(brush).collect()))
+            .collect();
+        for (mover, outline, y) in &self.outlined {
+            let brush = outline_brush(outline, *y, place);
+            match mover {
+                Some(name) => movers.push((name, vec![brush])),
+                None => {
+                    map.solid_brushes(vec![brush]);
+                }
+            }
+        }
+        let at = |x: f64, z: f64| {
+            let [x, y] = place([x, 8.0]);
+            DVec3::new(x, y, z)
+        };
+        let path = match self.slides {
+            Some(along_x) => [at(32.0, 64.0), at(32.0 + along_x, 64.0)],
+            None => [at(32.0, 64.0), at(32.0, 192.0)],
+        };
+        for (name, brushes) in &movers {
+            map.mover_brushes(name, brushes, path);
         }
         let map_data = map.parse();
-        assert_eq!(map_data.kinematic_movers.len(), self.movers.len());
+        assert_eq!(map_data.kinematic_movers.len(), movers.len());
         let doors = check(
             &map_data.brush_volumes,
             &map_data.kinematic_movers,
@@ -170,6 +241,15 @@ fn a_warning_names_the_door_and_each_gap_in_map_units() {
              Extend the door or its frame until they meet, or overlap them."
         ]
     );
+    let all_round = &hung([1.0, 2.0, 0.5, 1.5]).warnings(0.0)[0];
+    for gap in [
+        "0.5 below it near (543.5, 264, 0.25)",
+        "1.5 above it near (543.5, 264, 111.25)",
+        "1 on its -x side near (512.5, 264, 55.5)",
+        "2 on its +x side near (575, 264, 55.5)",
+    ] {
+        assert!(all_round.contains(gap), "no {gap:?} in {all_round}");
+    }
     let turned = hung([1.0, 0.0, 0.0, 0.0]).warnings(EIGHTH_TURN);
     assert!(turned[0].contains("1 on its -x -y side"), "{}", turned[0]);
 }
@@ -236,6 +316,113 @@ fn a_gap_below_warns_whatever_the_door_is_made_of_or_hung_in() {
             &[([-4.0, -10.0, 1.0], [W + 4.0, -2.0, H + 4.0])],
         )
         .warns(&["in_front"], 1);
+}
+
+#[test]
+fn a_gap_no_wider_than_parse_noise_is_not_reported_as_zero() {
+    let doors = DoorGaps {
+        mover_index: 0,
+        gaps: vec![Gap {
+            toward: DVec3::NEG_Y,
+            width_m: 2.0e-5,
+            at: DVec3::ZERO,
+        }],
+    };
+    let warning = warning(&doors, "door", MapFormat::IdTech2);
+    assert!(warning.contains("under 0.01 below it near"), "{warning}");
+}
+
+#[test]
+fn two_doors_in_one_doorway_each_warn() {
+    // Front and back of a wall 24 thick, both a unit off the floor.
+    let deep = |x: [f64; 2], z: [f64; 2]| ([x[0], 0.0, z[0]], [x[1], 24.0, z[1]]);
+    let doorway = rooms().solids(&[
+        deep([-256.0, 0.0], [0.0, CEILING]),
+        deep([W, 320.0], [0.0, CEILING]),
+        deep([0.0, W], [H, CEILING]),
+    ]);
+    let leaf = |y: f64, below: f64| [([0.0, y, below], [W, y + 6.0, H])];
+    doorway
+        .clone()
+        .mover("front", &leaf(2.0, 1.0))
+        .mover("back", &leaf(16.0, 1.0))
+        .warns(&["front", "back"], 1);
+    // One that meets the floor hides the room for both.
+    doorway
+        .mover("front", &leaf(2.0, 1.0))
+        .mover("back", &leaf(16.0, 0.0))
+        .is_silent();
+}
+
+/// An eight-sided hatch in a matching hole 64 square, its corners cut 19
+/// along each side, `clear` units clear of the hole all round.
+fn eight_sided(clear: f64) -> Scene {
+    let [front, back] = WALL;
+    let (size, cut) = (64.0, 19.0);
+    // How far a corner slides along its straight side as both sides move in.
+    let slid = clear * (std::f64::consts::SQRT_2 - 1.0);
+    let (near, far) = (clear, size - clear);
+    let (low, high) = (cut + slid, size - cut - slid);
+    rooms()
+        .solid([-256.0, front, 0.0], [0.0, back, CEILING])
+        .solid([size, front, 0.0], [320.0, back, CEILING])
+        .solid([0.0, front, size], [size, back, CEILING])
+        .outlined_solid(&[[0.0, 0.0], [cut, 0.0], [0.0, cut]])
+        .outlined_solid(&[[size - cut, 0.0], [size, 0.0], [size, cut]])
+        .outlined_solid(&[[size, size - cut], [size, size], [size - cut, size]])
+        .outlined_solid(&[[0.0, size - cut], [cut, size], [0.0, size]])
+        .outlined_mover(
+            "hatch",
+            &[
+                [low, near],
+                [high, near],
+                [far, low],
+                [far, high],
+                [high, far],
+                [low, far],
+                [near, high],
+                [near, low],
+            ],
+        )
+}
+
+#[test]
+fn a_door_of_any_outline_is_judged_upright_and_straight_across_its_gaps() {
+    eight_sided(0.0).is_silent();
+    // Three units wide on the slant too, though 4.24 along either axis.
+    for turn in [0.0, EIGHTH_TURN] {
+        let warnings = eight_sided(3.0).warnings(turn);
+        assert_eq!(warnings.len(), 1, "turned {turn}");
+        let gaps = warnings[0].matches(" near (").count();
+        assert_eq!(gaps, 4, "{warnings:?}");
+        let widths = ["3 below", "3 above"].map(|gap| warnings[0].contains(gap));
+        assert_eq!(widths, [true; 2], "{warnings:?}");
+        assert_eq!(warnings[0].matches("3 on its").count(), 2, "{warnings:?}");
+    }
+    eight_sided(4.0).is_silent();
+
+    // A leaf whose sides both lean 16 over its height, in a frame to match.
+    let leaning = |below: f64| {
+        let lean = |z: f64| 16.0 * z / H;
+        let [front, back] = WALL;
+        rooms()
+            .solid([-256.0, front, 0.0], [0.0, back, CEILING])
+            .solid([48.0, front, 0.0], [320.0, back, CEILING])
+            .solid([0.0, front, H], [48.0, back, CEILING])
+            .outlined_solid(&[[0.0, 0.0], [16.0, H], [0.0, H]])
+            .outlined_solid(&[[32.0, 0.0], [48.0, 0.0], [48.0, H]])
+            .outlined_mover(
+                "leaf",
+                &[
+                    [lean(below), below],
+                    [32.0 + lean(below), below],
+                    [48.0, H],
+                    [16.0, H],
+                ],
+            )
+    };
+    leaning(0.0).is_silent();
+    leaning(1.0).warns(&["leaf"], 1);
 }
 
 #[test]
@@ -343,15 +530,30 @@ fn a_door_drawn_open_is_silent() {
         .mover("raised", &[([0.0, 4.0, H + 1.0], [W, 12.0, 2.0 * H])])
         .is_silent();
 
-    rooms()
-        .solid([-256.0, front, 0.0], [-W - 6.0, back, CEILING])
-        .solid([-W - 6.0, front, 0.0], [0.0, near, CEILING])
-        .solid([-W - 6.0, far, 0.0], [0.0, back, CEILING])
-        .solid([-W - 6.0, near, H], [0.0, far, CEILING])
-        .solid([W, front, 0.0], [320.0, back, CEILING])
-        .solid([0.0, front, H], [W, back, CEILING])
-        .mover("aside", &[([-W - 2.0, 4.0, 1.0], [-2.0, 12.0, H])])
-        .is_silent();
+    // Pockets a little and a lot deeper than the door, on either side.
+    for (spare, below) in [(6.0, 1.0), (16.0, 1.0), (16.0, 0.0), (56.0, 1.0)] {
+        for side in [1.0, -1.0] {
+            // The scene drawn with its pocket at -x, or mirrored.
+            let mirrored = |x: f64| if side > 0.0 { x } else { W - x };
+            let slab = |x: [f64; 2], y: [f64; 2], z: [f64; 2]| {
+                let x = x.map(mirrored);
+                ([x[0].min(x[1]), y[0], z[0]], [x[0].max(x[1]), y[1], z[1]])
+            };
+            let end = -W - spare;
+            rooms()
+                .solids(&[
+                    slab([-256.0, end], WALL, [0.0, CEILING]),
+                    slab([end, 0.0], [front, near], [0.0, CEILING]),
+                    slab([end, 0.0], [far, back], [0.0, CEILING]),
+                    slab([end, 0.0], [near, far], [H, CEILING]),
+                    slab([W, 320.0], WALL, [0.0, CEILING]),
+                    slab([0.0, W], WALL, [H, CEILING]),
+                ])
+                .mover("aside", &[slab([-W - 2.0, -2.0], [4.0, 12.0], [below, H])])
+                .sliding(side * (W + 2.0))
+                .is_silent();
+        }
+    }
 }
 
 #[test]
@@ -538,5 +740,9 @@ fn a_slanted_gap_is_measured_between_its_slanted_edges() {
     assert!(view(1.5).gaps().is_none(), "flush along the slant");
     let gaps = view(1.52).gaps().expect("a gap along the slant");
     assert_eq!(gaps.len(), 1, "{gaps:?}");
-    assert!((gaps[0].width_m - 0.02).abs() < 1.0e-5, "{gaps:?}");
+    let straight_across = 0.02 / std::f64::consts::SQRT_2;
+    assert!(
+        (gaps[0].width_m - straight_across).abs() < 1.0e-9,
+        "{gaps:?}"
+    );
 }

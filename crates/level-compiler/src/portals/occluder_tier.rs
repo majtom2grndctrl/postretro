@@ -43,10 +43,10 @@ type PairFragments = ((usize, usize), Vec<Vec<DVec3>>);
 /// portal rather than one hull spanning the facade. The openings whose hulls
 /// fall under `OWN_PORTAL_AREA_M2` share one hull per cell pair, a portal
 /// whatever its area. A hull can only widen what its fragments let through,
-/// so no opening above clipping dust goes without a portal that covers it.
-/// The one exception is a polygon the runtime loader would refuse, dropped
-/// here because the loader refuses the whole section over one. A cell pair
-/// no interior fragment joins gets no portal, so none leads into solid,
+/// so every opening the clipper keeps, above dust, has a portal that covers
+/// it. The one exception is a polygon the runtime loader would refuse,
+/// dropped here because the loader refuses the whole section over one. A
+/// cell pair no interior fragment joins gets no portal, so none leads into solid,
 /// joins interior to exterior, or joins two pockets of one tier leaf. Each
 /// portal is wound counter-clockwise seen from the front side of its tier
 /// node's plane; order follows the tree, then each piece's cell pairs in the

@@ -1,7 +1,7 @@
 // Silhouettes: a mover and the solids around it seen along one axis, as
 // convex outlines in the plane across it, and the sight lines no outline
 // covers.
-// See: context/lib/build_pipeline.md §Compiler pipeline (step 2)
+// See: context/lib/build_pipeline.md §Compiler pipeline (step 5)
 
 use std::ops::ControlFlow;
 
@@ -60,6 +60,14 @@ impl Rect {
     }
 }
 
+/// Where a line along an axis lies inside an outline.
+struct Span {
+    low: f64,
+    high: f64,
+    /// The outward normals of the edges it enters and leaves through.
+    normals: [DVec2; 2],
+}
+
 /// One convex solid's outline.
 #[derive(Debug, Clone)]
 pub(super) struct Outline {
@@ -98,26 +106,34 @@ impl Outline {
     /// Where the line running along `axis` at `at` on the other axis lies
     /// inside the outline grown by [`HALF_NOISE_M`]. The grown bounds cut the
     /// spike a sharp corner's grown sides would meet in.
-    fn span(&self, axis: usize, at: f64) -> Option<(f64, f64)> {
+    fn span(&self, axis: usize, at: f64) -> Option<Span> {
         let across = 1 - axis;
         let grown = self.bounds.grown(HALF_NOISE_M);
         if at < grown.min[across] || at > grown.max[across] {
             return None;
         }
-        let (mut low, mut high) = (grown.min[axis], grown.max[axis]);
+        let unit = DVec2::AXES[axis];
+        let mut span = Span {
+            low: grown.min[axis],
+            high: grown.max[axis],
+            normals: [-unit, unit],
+        };
         for &(normal, distance) in &self.sides {
             let slack = distance + HALF_NOISE_M - normal[across] * at;
             if normal[axis].abs() < 1.0e-12 {
                 if slack < 0.0 {
                     return None;
                 }
-            } else if normal[axis] > 0.0 {
-                high = high.min(slack / normal[axis]);
-            } else {
-                low = low.max(slack / normal[axis]);
+                continue;
+            }
+            let at = slack / normal[axis];
+            if normal[axis] > 0.0 && at < span.high {
+                (span.high, span.normals[1]) = (at, normal);
+            } else if normal[axis] < 0.0 && at > span.low {
+                (span.low, span.normals[0]) = (at, normal);
             }
         }
-        (low < high).then_some((low, high))
+        (span.low < span.high).then_some(span)
     }
 }
 
@@ -135,12 +151,24 @@ pub(super) struct Crossing {
     pub(super) ends: [End; 2],
     pub(super) low: f64,
     pub(super) high: f64,
+    axis: usize,
+    /// The outward normals of the edges it ends on, along the axis where it
+    /// is open.
+    normals: [DVec2; 2],
 }
 
 impl Crossing {
-    /// The stretch as authored, before the outlines grew.
+    /// The stretch along its axis.
     pub(super) fn length(&self) -> f64 {
-        self.high - self.low + 2.0 * HALF_NOISE_M
+        self.high - self.low
+    }
+
+    /// The width of the gap it crosses, as authored, before the outlines
+    /// grew: from its end on one edge square to the other edge, whichever way
+    /// is shorter. A slanted gap is then as wide as an upright one.
+    pub(super) fn width(&self) -> f64 {
+        let [low, high] = self.normals.map(|normal| normal[self.axis].abs());
+        self.length() * low.min(high) + 2.0 * HALF_NOISE_M
     }
 }
 
@@ -152,24 +180,30 @@ pub(super) fn crossing(outlines: &[Outline], point: DVec2, axis: usize) -> Cross
         ends: [End::Open; 2],
         low: f64::NEG_INFINITY,
         high: f64::INFINITY,
+        axis,
+        normals: [DVec2::AXES[axis]; 2],
     };
-    let noise = 2.0 * HALF_NOISE_M;
-    for outline in outlines {
-        let Some((low, high)) = outline.span(axis, point[1 - axis]) else {
+    // The mover last, so its ties hold whatever order the outlines come in.
+    let of = |owner| outlines.iter().filter(move |o| o.owner == owner);
+    for outline in of(Owner::Bound).chain(of(Owner::Mover)) {
+        let Some(span) = outline.span(axis, point[1 - axis]) else {
             continue;
         };
         let end = End::Solid(outline.owner);
-        let ties = outline.owner == Owner::Mover;
-        if high <= point[axis] {
-            if high > crossing.low || (ties && high > crossing.low - noise) {
-                crossing.ends[0] = end;
+        let tie = match outline.owner {
+            Owner::Mover => 2.0 * HALF_NOISE_M,
+            Owner::Bound => 0.0,
+        };
+        if span.high <= point[axis] {
+            if span.high > crossing.low - tie {
+                (crossing.ends[0], crossing.normals[0]) = (end, span.normals[1]);
             }
-            crossing.low = crossing.low.max(high);
-        } else if low >= point[axis] {
-            if low < crossing.high || (ties && low < crossing.high + noise) {
-                crossing.ends[1] = end;
+            crossing.low = crossing.low.max(span.high);
+        } else if span.low >= point[axis] {
+            if span.low < crossing.high + tie {
+                (crossing.ends[1], crossing.normals[1]) = (end, span.normals[0]);
             }
-            crossing.high = crossing.high.min(low);
+            crossing.high = crossing.high.min(span.low);
         }
     }
     crossing
@@ -195,7 +229,11 @@ pub(super) fn visit_uncovered<B>(
     let stops = [0, 1].map(|axis| stops(outlines, rect, axis));
     for row in stops[1].windows(2) {
         let v = (row[0] + row[1]) * 0.5;
-        let mut covered: Vec<(f64, f64)> = outlines.iter().filter_map(|o| o.span(0, v)).collect();
+        let mut covered: Vec<(f64, f64)> = outlines
+            .iter()
+            .filter_map(|o| o.span(0, v))
+            .map(|span| (span.low, span.high))
+            .collect();
         covered.sort_by(|a, b| a.0.total_cmp(&b.0));
         // The open stretches of this row, each cut at the stops inside it.
         let mut from = rect.min.x;

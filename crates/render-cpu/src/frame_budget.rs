@@ -220,11 +220,13 @@ impl<const N: usize> FrameBudget<N> {
 
     /// Whether reading the clock costs nothing: a priced clock's.
     fn reads_free(&self) -> bool {
-        #[cfg(any(test, feature = "test-support"))]
-        if matches!(self.clock, BudgetClock::UnitPriced(_)) {
-            return true;
+        match self.clock {
+            BudgetClock::Wall => false,
+            #[cfg(any(test, feature = "test-support"))]
+            BudgetClock::Scripted(_) => false,
+            #[cfg(any(test, feature = "test-support"))]
+            BudgetClock::UnitPriced(_) => true,
         }
-        false
     }
 
     fn elapsed_ns(&self) -> u64 {

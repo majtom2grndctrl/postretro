@@ -928,8 +928,7 @@ fn built_executable(messages: &[u8], bin: &str) -> Option<PathBuf> {
 
 /// Locate the `scripts-build` sidecar for compiling and evaluating worldspawn
 /// data scripts: beside this executable, then on `PATH`. With the checkout
-/// present, Cargo rebuilds it when missing or stale. Tests take only one the
-/// outer build left up to date, else always rebuild.
+/// present, Cargo rebuilds it when missing or stale, and always in tests.
 ///
 // TODO(scripting-tools-dedup): the first two steps repeat
 // `TsCompilerPath::detect` in `crates/scripting-core/src/watcher.rs`, and
@@ -939,18 +938,6 @@ fn built_executable(messages: &[u8], bin: &str) -> Option<PathBuf> {
 // level-compiler gains more scripting integration. See:
 // context/plans/drafts/scripting-tools-dedup/index.md
 fn find_scripts_build() -> Option<PathBuf> {
-    #[cfg(test)]
-    {
-        let profile = if cfg!(debug_assertions) {
-            "debug"
-        } else {
-            "release"
-        };
-        if let Some(built) = postretro_test_built_binary::fresh_binary("scripts-build", profile) {
-            return Some(built);
-        }
-    }
-
     let name = if cfg!(windows) {
         "scripts-build.exe"
     } else {
@@ -998,13 +985,19 @@ fn find_scripts_build() -> Option<PathBuf> {
         // Run from the checkout, not the caller's directory (`postretro`
         // uses the project root): Cargo finds `.cargo/config.toml`, and rustup
         // `rust-toolchain.toml`, from the working directory, not the manifest.
-        cmd.current_dir(workspace)
-            .arg("build")
-            .arg("-p")
-            .arg("postretro-script-compiler")
-            .arg("--bin")
-            .arg("scripts-build")
-            .arg("--message-format=json-render-diagnostics");
+        cmd.current_dir(workspace);
+        #[cfg(not(test))]
+        cmd.args([
+            "build",
+            "-p",
+            "postretro-script-compiler",
+            "--bin",
+            "scripts-build",
+            "--message-format=json-render-diagnostics",
+        ]);
+        // The one a full test build makes, so nothing compiles again after it.
+        #[cfg(test)]
+        cmd.args(postretro_test_built_binary::cargo_args("scripts-build"));
         if !cfg!(debug_assertions) {
             cmd.arg("--release");
         }

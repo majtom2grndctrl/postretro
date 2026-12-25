@@ -4904,7 +4904,7 @@ dependencies = [
 name = "postretro-test-built-binary"
 version = "0.4.0"
 dependencies = [
- "tempfile",
+ "serde_json",
 ]
 
 [[package]]

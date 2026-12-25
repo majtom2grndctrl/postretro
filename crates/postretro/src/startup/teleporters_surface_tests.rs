@@ -65,7 +65,7 @@ pub(super) fn workspace() -> PathBuf {
 /// does, and load the PRL the engine would load from its own copy in `out`.
 ///
 /// The compiler pipeline lives in the `prl-build` binary, not the library, so each
-/// compile is a nested `cargo run`. One compile per map per test process: tests
+/// compile runs that binary. One compile per map per test process: tests
 /// running in parallel would otherwise contend on cargo's build lock and rebuild
 /// the same map. Each test still writes and loads its own PRL, since a loaded
 /// level may keep its file open for streaming.
@@ -90,32 +90,13 @@ fn run_prl_build(map: &str) -> Vec<u8> {
     )
 }
 
-/// The debug `prl-build` of this checkout, awaiting its arguments. Cargo builds
-/// it when the outer build left none up to date.
-fn prl_build_command() -> Command {
-    if let Some(binary) = postretro_test_built_binary::fresh_binary("prl-build", "debug") {
-        return Command::new(binary);
-    }
-    let mut cargo = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
-    cargo.args([
-        "run",
-        "--quiet",
-        "-p",
-        "postretro-level-compiler",
-        "--bin",
-        "prl-build",
-        "--",
-    ]);
-    cargo
-}
-
 /// Compile `source` with the real `prl-build`, cold, with `extra` arguments
 /// after the defaults, and return the PRL bytes.
 pub(crate) fn run_prl_build_on(source: &Path, extra: &[&str]) -> Vec<u8> {
     let out = tempfile::tempdir().unwrap();
     let map = source.file_stem().unwrap().to_string_lossy();
     let prl = out.path().join(format!("{map}.prl"));
-    let output = prl_build_command()
+    let output = Command::new(postretro_test_built_binary::built_binary("prl-build"))
         .arg(source)
         .arg("-o")
         .arg(&prl)

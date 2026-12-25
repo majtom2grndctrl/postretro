@@ -11,6 +11,7 @@ use postretro_foundation::{BodyClipEntry, WeaponClipAction, WeaponClipSet};
 use postretro_model::clip_events::ClipEvent;
 
 use super::track::{ActionEntry, WeaponKey};
+use super::view_links::ViewLinks;
 use crate::scripting_systems::hit_zones::{HitZoneStore, ModelHitZones};
 
 /// A character class, as the wielder of a weapon.
@@ -19,14 +20,25 @@ pub(crate) struct WielderKey(u32);
 
 /// One action's entry, resolved against the model that plays it.
 #[derive(Debug, Clone, PartialEq)]
-struct LinkedClip {
+pub(super) struct LinkedClip {
     clip_index: usize,
     length: f32,
     crossfade_ms: f32,
     /// The clip's events the entry names; no other does anything.
-    events: Vec<ClipEvent>,
+    pub(super) events: Vec<ClipEvent>,
     /// Sound key by event name.
-    sounds: BTreeMap<String, String>,
+    pub(super) sounds: BTreeMap<String, String>,
+}
+
+impl LinkedClip {
+    pub(super) fn entry(&self) -> ActionEntry<'_> {
+        ActionEntry {
+            clip_index: self.clip_index,
+            length: self.length,
+            crossfade_ms: self.crossfade_ms,
+            events: &self.events,
+        }
+    }
 }
 
 /// What `weapon` plays on `wielder`'s body.
@@ -48,6 +60,7 @@ pub(crate) struct ClipLinks {
     /// Entity names to their keys, which outlive a level.
     names: HashMap<String, u32>,
     bodies: BTreeMap<(WielderKey, u32), BodyLink>,
+    pub(super) views: ViewLinks,
     /// The errors already warned about this level.
     warned: HashSet<String>,
     generation: Option<u64>,
@@ -71,11 +84,18 @@ impl ClipLinks {
                 &mut self.warned,
             );
         }
+        self.views.relink(content, models, &mut self.warned);
     }
 
-    /// Resolve what every player class starts with, so its errors warn at load.
+    /// Resolve every weapon's view, and the bodies of what every player class starts
+    /// with, so their errors warn at load.
     pub(crate) fn check_loadouts(&mut self, content: &DataRegistry, models: &HitZoneStore) {
         self.sync(content, models);
+        for entity in content.entities.iter().filter(|it| it.weapon.is_some()) {
+            if let Some(name) = &entity.canonical_name {
+                self.view(content, models, name);
+            }
+        }
         for player in content
             .entities
             .iter()
@@ -111,6 +131,20 @@ impl ClipLinks {
         (wielder_key, WeaponKey(weapon_key))
     }
 
+    /// The key `weapon` plays in its wielder's own view under. The first call for a
+    /// weapon resolves it, and warns; a later one allocates nothing.
+    pub(crate) fn view(
+        &mut self,
+        content: &DataRegistry,
+        models: &HitZoneStore,
+        weapon: &str,
+    ) -> WeaponKey {
+        let key = WeaponKey(self.name(weapon));
+        let warned = &mut self.warned;
+        self.views.link(content, models, key, weapon, warned);
+        key
+    }
+
     /// What the track shows of `action` on `wielder`'s body, if the pair resolved
     /// and has an entry for it.
     pub(crate) fn body_entry(
@@ -120,12 +154,7 @@ impl ClipLinks {
         action: WeaponClipAction,
     ) -> Option<ActionEntry<'_>> {
         let clip = self.body_clip(wielder, weapon, action)?;
-        Some(ActionEntry {
-            clip_index: clip.clip_index,
-            length: clip.length,
-            crossfade_ms: clip.crossfade_ms,
-            events: &clip.events,
-        })
+        Some(clip.entry())
     }
 
     /// The sound key a body event of `action` plays. The local body is silent to its
@@ -152,13 +181,14 @@ impl ClipLinks {
     /// level.
     pub(crate) fn clear_level(&mut self) {
         self.bodies.clear();
+        self.views.clear();
         self.warned.clear();
         self.generation = None;
     }
 
     #[cfg(test)]
     pub(super) fn is_empty(&self) -> bool {
-        self.bodies.is_empty() && self.warned.is_empty()
+        self.bodies.is_empty() && self.views.is_empty() && self.warned.is_empty()
     }
 
     fn body_clip(
@@ -180,7 +210,7 @@ impl ClipLinks {
     }
 }
 
-fn named<'a>(content: &'a DataRegistry, name: &str) -> Option<&'a EntityTypeDescriptor> {
+pub(super) fn named<'a>(content: &'a DataRegistry, name: &str) -> Option<&'a EntityTypeDescriptor> {
     let mut entities = content.entities.iter();
     entities.find(|entity| entity.canonical_name.as_deref() == Some(name))
 }
@@ -242,7 +272,7 @@ fn link_body(
 
 /// Find clip `name` and those of its events that `events` names, passing `warn`
 /// each one that is missing.
-fn link_clip<'e>(
+pub(super) fn link_clip<'e>(
     model: Option<&ModelHitZones>,
     name: &str,
     crossfade_ms: f32,
@@ -278,7 +308,7 @@ fn link_clip<'e>(
 
 /// The message names everything the error depends on, so it is its own key: the
 /// same error stays quiet through a reload, and another one there warns.
-fn warn_once(warned: &mut HashSet<String>, message: String) {
+pub(super) fn warn_once(warned: &mut HashSet<String>, message: String) {
     if !warned.contains(&message) {
         log::warn!("[Weapon clips] {message}");
         warned.insert(message);

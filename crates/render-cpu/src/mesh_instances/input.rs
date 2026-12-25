@@ -24,6 +24,14 @@ pub enum MeshPaletteCacheKey {
         holder: u32,
         attachment_index: usize,
     },
+    /// The first-person weapon, or what is drawn with it, by the weapon's seed.
+    /// One seed can draw several models at once, or another one from the next
+    /// frame on, so the key names the model too (by the collector's number for
+    /// it): a cached run never outlives the skeleton it was sampled for.
+    Viewmodel {
+        holder: u32,
+        model: u32,
+    },
     /// A ghost's copy of a holder (`attachment_index` `None`) or of one of its
     /// attachments, seen through `link` (`rendering_pipeline.md` §7.9). Its own
     /// namespace: a fading ghost holds its last in-volume pose while the real
@@ -45,12 +53,13 @@ impl MeshPaletteCacheKey {
     pub fn holder_group(self) -> (u32, u32) {
         match self {
             Self::Entity(entity) => (0, entity),
-            Self::Attachment { holder, .. } => (0, holder),
+            Self::Attachment { holder, .. } | Self::Viewmodel { holder, .. } => (0, holder),
             Self::Ghost { link, holder, .. } => (u32::from(link) + 1, holder),
         }
     }
 
-    /// This real key's ghost twin through `link`. A ghost key maps to itself.
+    /// This real key's ghost twin through `link`. A ghost key maps to itself, and
+    /// so does a viewmodel's, which no ghost shows.
     pub fn ghost_through(self, link: u16) -> Self {
         match self {
             Self::Entity(holder) => Self::Ghost {
@@ -66,7 +75,7 @@ impl MeshPaletteCacheKey {
                 holder,
                 attachment_index: Some(attachment_index),
             },
-            ghost @ Self::Ghost { .. } => ghost,
+            own @ (Self::Viewmodel { .. } | Self::Ghost { .. }) => own,
         }
     }
 }

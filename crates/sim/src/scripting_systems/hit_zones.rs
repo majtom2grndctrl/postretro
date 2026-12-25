@@ -88,6 +88,8 @@ pub struct ModelHitZones {
     /// socket-pose sampler. Hit-zone authority never reads it: it samples the
     /// base pose alone.
     pub action_mask: ActionLayerMask,
+    /// Whether the model has a skin for a clip to move. One without draws rigid.
+    pub skinned: bool,
 }
 
 impl ModelHitZones {
@@ -97,8 +99,18 @@ impl ModelHitZones {
         self.sockets.contains_key(socket)
     }
 
+    /// Where `socket` sits in model space on the pose that `joints` holds, one
+    /// model-space matrix per joint. `None` without the socket or its joint.
+    pub fn posed_socket(&self, socket: &str, joints: &[Mat4]) -> Option<Mat4> {
+        match self.sockets.get(socket)? {
+            SocketBinding::SkinnedJoint(joint) => joints.get(*joint).copied(),
+            SocketBinding::RigidRest(rest) => Some(*rest),
+        }
+    }
+
     /// Build retained CPU pose data for cross-crate harnesses. Production
-    /// instances originate from the glTF loader.
+    /// instances originate from the glTF loader. One with no joints stands for a
+    /// model with no skin.
     #[cfg(any(test, feature = "test-support"))]
     pub fn for_test(
         skeleton: Arc<Skeleton>,
@@ -109,6 +121,7 @@ impl ModelHitZones {
         legs: Vec<LegChain>,
         pose_stack: Arc<PoseModifierStack>,
     ) -> Self {
+        let skinned = !skeleton.joints.is_empty();
         Self {
             skeleton,
             clips,
@@ -118,6 +131,7 @@ impl ModelHitZones {
             legs,
             pose_stack,
             action_mask: ActionLayerMask::default(),
+            skinned,
         }
     }
 
@@ -159,31 +173,38 @@ impl ModelHitZones {
             pose_masks,
             pose_stack,
             legs,
+            skinned,
             ..
         } = model;
-        Self::from_parts(
-            skeleton,
-            clips,
-            joint_zones,
-            sockets,
-            legs,
-            pose_stack,
-            &pose_masks,
-        )
+        Self {
+            skinned,
+            ..Self::from_parts(
+                skeleton,
+                clips,
+                joint_zones,
+                sockets,
+                legs,
+                pose_stack,
+                &pose_masks,
+            )
+        }
     }
 
     /// [`from_loaded`](Self::from_loaded) on a parse another consumer still
     /// needs: the parts it keeps are cloned.
     pub fn build(model: &gltf_loader::LoadedModel) -> Self {
-        Self::from_parts(
-            model.skeleton.clone(),
-            model.clips.clone(),
-            model.joint_zones.clone(),
-            model.sockets.clone(),
-            model.legs.clone(),
-            model.pose_stack.clone(),
-            &model.pose_masks,
-        )
+        Self {
+            skinned: model.skinned,
+            ..Self::from_parts(
+                model.skeleton.clone(),
+                model.clips.clone(),
+                model.joint_zones.clone(),
+                model.sockets.clone(),
+                model.legs.clone(),
+                model.pose_stack.clone(),
+                &model.pose_masks,
+            )
+        }
     }
 
     fn from_parts(
@@ -213,6 +234,8 @@ impl ModelHitZones {
             legs,
             pose_stack: Arc::new(pose_stack),
             action_mask: ActionLayerMask::from_upper_body(pose_masks.upper_body),
+            // The model's own answer; both callers fill it in.
+            skinned: false,
         }
     }
 }
@@ -2241,6 +2264,7 @@ mod tests {
                 legs: Vec::new(),
                 pose_stack: Arc::new(PoseModifierStack::default()),
                 action_mask: Default::default(),
+                skinned: true,
             },
         );
 
@@ -2435,6 +2459,7 @@ mod tests {
             legs: Vec::new(),
             pose_stack: Arc::new(PoseModifierStack::default()),
             action_mask: Default::default(),
+            skinned: true,
         }
     }
 
@@ -2476,6 +2501,7 @@ mod tests {
             legs: Vec::new(),
             pose_stack: Arc::new(PoseModifierStack::default()),
             action_mask: Default::default(),
+            skinned: true,
         }
     }
 
@@ -2506,6 +2532,7 @@ mod tests {
             legs: Vec::new(),
             pose_stack: Arc::new(PoseModifierStack::default()),
             action_mask: Default::default(),
+            skinned: true,
         }
     }
 
@@ -3398,6 +3425,7 @@ mod tests {
             legs: Vec::new(),
             pose_stack: Arc::new(PoseModifierStack::default()),
             action_mask: Default::default(),
+            skinned: true,
         }
     }
 
@@ -4014,6 +4042,7 @@ mod tests {
             legs: Vec::new(),
             pose_stack: Arc::new(PoseModifierStack::default()),
             action_mask: Default::default(),
+            skinned: true,
         };
         let store = store_with("plain", no_zone);
 

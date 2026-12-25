@@ -427,6 +427,7 @@ fn each_draw_carries_the_glow_resolved_for_it() {
     use crate::scripting_systems::hit_zones::HitZoneStore;
     use crate::scripting_systems::mesh_anim::MeshClipTables;
     use crate::scripting_systems::mesh_render::MeshRenderCollector;
+    use crate::scripting_systems::viewmodel_render::ViewmodelDraw;
     use postretro_entities::components::mesh::AttachmentBinding;
 
     let plain = |name, strength| {
@@ -472,10 +473,15 @@ fn each_draw_carries_the_glow_resolved_for_it() {
         &stage.glow,
     );
     collector.collect_viewmodel(
-        MODEL,
-        glam::Mat4::IDENTITY,
-        pawn.to_raw(),
-        stage.glow.first_person(),
+        ViewmodelDraw {
+            model: MODEL,
+            transform: glam::Mat4::IDENTITY,
+            seed: pawn.to_raw(),
+            action: Default::default(),
+            glow: stage.glow.first_person(),
+        },
+        &HitZoneStore::new(),
+        &mut Default::default(),
     );
     let drawn: Vec<(&str, bool, Option<f32>)> = collector
         .instances()

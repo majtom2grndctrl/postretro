@@ -63,6 +63,7 @@ fn armed_store() -> HitZoneStore {
         legs: Vec::new(),
         pose_stack: Arc::new(PoseModifierStack::default()),
         action_mask: ActionLayerMask::default(),
+        skinned: true,
     };
     let mut store = HitZoneStore::new();
     store.models.insert("body".to_string(), model);

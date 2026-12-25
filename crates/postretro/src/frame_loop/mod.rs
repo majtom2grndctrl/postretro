@@ -20,6 +20,7 @@ use self::prologue::{BootDispatch, RedrawClock};
 use self::streaming_step::StreamingStepInputs;
 use crate::input::{Action, ButtonState};
 use crate::netcode::frame_order;
+use crate::scripting_systems::viewmodel_render::ViewmodelDraw;
 #[cfg(feature = "dev-tools")]
 use crate::session::level_streaming::LevelStreaming;
 use crate::startup::BootState;
@@ -1200,6 +1201,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                     crate::weapon_actions::TickOutcome {
                         weapon_events: &tick_events.weapon,
                         reloads: &tick_events.reload_deliveries,
+                        accepted_switch: tick_events.accepted_switch,
                     },
                 );
             }
@@ -1331,6 +1333,23 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
         app.spawn_observer_impact_bursts(&mut script_ctx.registry.borrow_mut());
     }
 
+    // After the frame's ticks, and ahead of the sounds below and the motion layer.
+    {
+        let connected_client = app.is_connected_client();
+        let session = app.session.as_mut().expect("running session installed");
+        session.weapon_actions.present_view(
+            &script_ctx.data_registry.borrow(),
+            &session.hit_zone_store,
+            connected_client,
+            FrameClock {
+                tick_dt,
+                ticks,
+                alpha: frame_result.alpha,
+                frame_dt,
+            },
+        );
+    }
+
     drop(stage_scope);
     let stage_scope = cpu_stages.scope(cpu_timing::FrameStage::Audio);
 
@@ -1391,6 +1410,9 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 );
             }
             for emission in &pending_weapon_script_events {
+                if session.weapon_actions.view_voices(emission) {
+                    continue;
+                }
                 if let Some(netcode::NetEndpoint::Host { owners, .. }) = &session.net_endpoint
                     && crate::pawn_weapons::body_sounds_reload(
                         emission,
@@ -1421,6 +1443,11 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 crate::pawn_weapons::body_sounds(&mut session.weapon_actions, &mut scene)
                     .map(Into::into),
             );
+            requests.extend(session.weapon_actions.view_sounds().map(|(pawn, key)| {
+                let emitter = postretro_sim::emission::entity_emitter(&registry, pawn);
+                let request = sound_events::frozen_sound(key, &emitter, &mut scene);
+                crate::ghost_links::LocalSound::from(request)
+            }));
         }
         for cue in &app.observer_weapon_cues {
             let shot_owner = (cue.kind == netcode::weapon_cues::WeaponCueKind::Impact)
@@ -1917,6 +1944,11 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 look: look_turn,
                 weapon_events: &pending_weapon_script_events,
                 movement_events: &pending_movement_events,
+                resolved_clips: app
+                    .session
+                    .as_ref()
+                    .map(|session| session.weapon_actions.view_clips())
+                    .unwrap_or_default(),
                 // A camera route shows no view feel, the weapon's included, so
                 // every run of it draws the weapon alike.
                 view_feel_scale: match playing_route_hfov {
@@ -2516,14 +2548,19 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 )
             {
                 session.mesh_render.collect_viewmodel(
-                    viewmodel.model,
-                    viewmodel_world_transform(
-                        &eye,
-                        &viewmodel.placement,
-                        app.viewmodel_motion.offset(),
-                    ),
-                    viewmodel.seed.to_raw(),
-                    session.model_glow.first_person(),
+                    ViewmodelDraw {
+                        model: viewmodel.model,
+                        transform: viewmodel_world_transform(
+                            &eye,
+                            &viewmodel.placement,
+                            app.viewmodel_motion.offset(),
+                        ),
+                        seed: viewmodel.seed.to_raw(),
+                        action: session.weapon_actions.view_layer(viewmodel.seed),
+                        glow: session.model_glow.first_person(),
+                    },
+                    &session.hit_zone_store,
+                    &mut session.fade_poses,
                 );
             }
             renderer.set_mesh_draws(session.mesh_render.instances());

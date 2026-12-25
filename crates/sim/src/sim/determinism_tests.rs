@@ -2202,6 +2202,7 @@ fn reference_enemy_walking_hit_zones() -> Option<(String, usize, HitZoneStore)> 
             legs: model.legs,
             pose_stack: Arc::new(model.pose_stack),
             action_mask: Default::default(),
+            skinned: true,
         },
     );
     Some((model_key, walking_index, store))
@@ -2508,6 +2509,7 @@ fn hit_zone_store_with_clip_travel_speeds(
             legs: Vec::new(),
             pose_stack: Arc::new(postretro_model::pose_modifier::PoseModifierStack::default()),
             action_mask: Default::default(),
+            skinned: true,
         },
     );
     store
@@ -2890,6 +2892,7 @@ fn spawner_path_first_rate_pass_uses_derived_clip_calibration_before_index_resol
             legs: Vec::new(),
             pose_stack: Arc::new(postretro_model::pose_modifier::PoseModifierStack::default()),
             action_mask: Default::default(),
+            skinned: true,
         },
     );
 
@@ -3318,6 +3321,7 @@ fn leg_model() -> crate::scripting_systems::hit_zones::ModelHitZones {
             postretro_model::pose_modifier::PoseModifierStack::default(),
         ),
         action_mask: Default::default(),
+        skinned: true,
     }
 }
 

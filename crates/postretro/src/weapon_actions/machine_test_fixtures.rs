@@ -1,10 +1,11 @@
-// Test rig: the local pawn's body over a weapon machine that really reloads, fires
-// and switches, on marked clips a second long.
+// Test rig: the local pawn's body and first-person weapon over a weapon machine that
+// really reloads, fires and switches, on marked clips a second long.
 // See: context/lib/testing_guide.md
 
+use std::convert::Infallible;
 use std::sync::Arc;
 
-use glam::{Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use postretro_entities::components::animation::DEFAULT_CROSSFADE_MS;
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::mesh::{
@@ -17,15 +18,16 @@ use postretro_entities::data_descriptors::{InventoryDescriptor, MeshDescriptor};
 use postretro_entities::provenance::DescriptorSpawnPath;
 use postretro_entities::{
     AmmoReserve, DescriptorProvenance, EntityId, EntityTypeDescriptor, ScriptCtx, Transform,
+    WeaponEmission,
 };
 use postretro_foundation::{
     ActivationInput, ActivationRelease, AmmoResource, BodyClipEntry, BodyClipEvent,
-    PlayerMovementComponent, ReloadStyle, WeaponClipAction, WeaponClips, WeaponDescriptor,
-    WeaponResource,
+    PlayerMovementComponent, ReloadStyle, ViewClipEntry, ViewClipEvent, WeaponClipAction,
+    WeaponClipSet, WeaponClips, WeaponDescriptor, WeaponResource,
 };
 use postretro_model::ModelHandle;
 use postretro_model::clip_events::ClipEvent;
-use postretro_model::skeleton::AnimationClip;
+use postretro_model::skeleton::{AnimationClip, Joint, Skeleton};
 use postretro_physics::collision::CollisionWorld;
 use postretro_physics::movement::MovementInput;
 
@@ -41,6 +43,7 @@ pub(super) const TICK: f32 = 1.0 / 60.0;
 pub(super) const TICK_MS: f32 = 1000.0 / 60.0;
 pub(super) const PLAYER: &str = "player";
 pub(crate) const BODY: &str = "models/body.glb";
+pub(super) const VIEW: &str = "models/view.glb";
 const ROUNDS: &str = "rounds";
 const MAGAZINE: u32 = 8;
 
@@ -81,9 +84,27 @@ pub(crate) fn body_model(fire_s: f32) -> ModelHitZones {
     };
     let clips = std::iter::once(clip("stand"))
         .chain(STATES.iter().map(|(state, _)| clip(state)))
-        .collect();
+        .collect::<Vec<_>>();
+    model(Default::default(), clips)
+}
+
+/// The body's clips on a viewmodel of one joint.
+pub(super) fn view_model(fire_s: f32) -> ModelHitZones {
+    let joint = Joint {
+        parent: None,
+        inverse_bind: Mat4::IDENTITY.to_cols_array_2d(),
+        rest_local: Default::default(),
+    };
+    let clips = body_model(fire_s).clips.to_vec();
+    let skeleton = Skeleton {
+        joints: vec![joint],
+    };
+    model(skeleton, clips)
+}
+
+fn model(skeleton: Skeleton, clips: Vec<AnimationClip>) -> ModelHitZones {
     ModelHitZones::for_test(
-        Default::default(),
+        Arc::new(skeleton),
         Arc::new(clips),
         Vec::new(),
         Default::default(),
@@ -170,6 +191,40 @@ pub(crate) fn weapon(
     entity
 }
 
+/// Author in the view what `weapon` plays on the body, each clip fading in over
+/// `crossfade_ms` and each mark sounding as `action.mark`.
+pub(super) fn mirror_in_view(weapon: &mut EntityTypeDescriptor, crossfade_ms: f32) {
+    let weapon = weapon.weapon.as_mut().unwrap();
+    let Some(clips) = &mut weapon.clips else {
+        return;
+    };
+    let entry = |action: WeaponClipAction| {
+        clips
+            .body
+            .get(action)
+            .map(|_| view_entry(action, crossfade_ms))
+    };
+    let view = WeaponClipSet::try_from_entries(|action| Ok::<_, Infallible>(entry(action)));
+    clips.view = view.unwrap();
+    weapon.viewmodel = Some(VIEW.to_owned());
+}
+
+/// `action`'s clip, each mark sounding as `action.mark`.
+pub(super) fn view_entry(action: WeaponClipAction, crossfade_ms: f32) -> ViewClipEntry {
+    let event = |mark: &str| ViewClipEvent {
+        sound: Some(format!("{}.{mark}", action.key())),
+        emits: None,
+    };
+    ViewClipEntry {
+        clip: state_of(action).to_owned(),
+        crossfade_ms: Some(crossfade_ms),
+        events: MARKS
+            .iter()
+            .map(|(mark, _)| ((*mark).to_owned(), event(mark)))
+            .collect(),
+    }
+}
+
 pub(super) fn reloading(style: ReloadStyle, reload_ms: u32) -> Option<WeaponResource> {
     Some(WeaponResource::Ammo(AmmoResource {
         ammo_type: ROUNDS.to_owned(),
@@ -195,7 +250,7 @@ pub(super) enum Press {
     Select(usize),
 }
 
-/// What one frame put on the local body.
+/// What one frame put on the local body, or on the first-person weapon.
 #[derive(Debug)]
 pub(super) struct Shown {
     pub(super) layer: ActionLayer,
@@ -223,13 +278,31 @@ pub(super) struct MachineRig {
     pub(super) weapons: Vec<EntityId>,
     /// Shots that left the local weapon.
     pub(super) shots: u32,
+    /// What the latest tick's weapons did, their reloads included.
+    pub(super) weapon_events: Vec<WeaponEmission>,
+    /// Whether the view is authored as the body is.
+    mirrored: bool,
     world: CollisionWorld,
     ticks: u32,
 }
 
 impl MachineRig {
-    /// A pawn holding `weapons`, the first in hand, before its first tick.
-    pub(super) fn new(weapons: Vec<EntityTypeDescriptor>) -> Self {
+    /// A pawn holding `weapons`, the first in hand, before its first tick. Each
+    /// plays in the view what it plays on the body, and every [`frame`](Self::frame)
+    /// checks that both do.
+    pub(super) fn new(mut weapons: Vec<EntityTypeDescriptor>) -> Self {
+        for weapon in &mut weapons {
+            mirror_in_view(weapon, 0.0);
+        }
+        Self::authored(weapons, true)
+    }
+
+    /// [`new`](Self::new) over weapons that author their views themselves.
+    pub(super) fn with_views(weapons: Vec<EntityTypeDescriptor>) -> Self {
+        Self::authored(weapons, false)
+    }
+
+    fn authored(weapons: Vec<EntityTypeDescriptor>, mirrored: bool) -> Self {
         let names: Vec<String> = weapons
             .iter()
             .map(|weapon| weapon.canonical_name.clone().unwrap())
@@ -241,18 +314,19 @@ impl MachineRig {
         ctx.data_registry
             .borrow_mut()
             .replace_entity_types(entities);
-        let mut store = HitZoneStore::new();
-        store.insert_for_test(ModelHandle::from(BODY), body_model(1.0));
         let mut rig = Self {
-            store,
+            store: HitZoneStore::new(),
             actions: WeaponActions::default(),
             pawn: EntityId::from_raw(0),
             weapons: Vec::new(),
             shots: 0,
+            weapon_events: Vec::new(),
+            mirrored,
             world: floor(),
             ticks: 0,
             ctx,
         };
+        rig.load_models(1.0);
         rig.pawn = rig.spawn_pawn();
         rig.weapons = names.iter().map(|name| rig.spawn_weapon(name)).collect();
         rig.hold(&rig.weapons);
@@ -268,8 +342,18 @@ impl MachineRig {
             pawn,
             weapons: Vec::new(),
             shots: 0,
+            weapon_events: Vec::new(),
+            mirrored: false,
             world: floor(),
             ticks: 0,
+        }
+    }
+
+    /// Give the body and the viewmodel a `fire` clip this long.
+    pub(super) fn load_models(&mut self, fire_s: f32) {
+        let models = [(BODY, body_model(fire_s)), (VIEW, view_model(fire_s))];
+        for (path, model) in models {
+            self.store.insert_for_test(ModelHandle::from(path), model);
         }
     }
 
@@ -431,7 +515,10 @@ impl MachineRig {
         self.observe(&TickOutcome {
             weapon_events: &events.weapon,
             reloads: &events.reload_deliveries,
+            accepted_switch: events.accepted_switch,
         });
+        self.weapon_events = events.weapon;
+        self.weapon_events.extend(events.reload);
         self.ticks += 1;
     }
 
@@ -453,6 +540,30 @@ impl MachineRig {
         }
     }
 
+    /// What the first-person weapon shows and sounds since the last frame.
+    pub(super) fn view(&self) -> Shown {
+        let registry = self.ctx.registry.borrow();
+        let inventory = registry.get_component::<Inventory>(self.pawn).unwrap();
+        let held = inventory.active_wieldable();
+        Shown {
+            layer: held.map_or_else(ActionLayer::default, |held| self.actions.view_layer(held)),
+            fired: self
+                .actions
+                .view_sounds()
+                .map(|(pawn, sound)| {
+                    assert_eq!(pawn, self.pawn);
+                    sound.to_owned()
+                })
+                .collect(),
+        }
+    }
+
+    /// [`frame`](Self::frame), as the first-person weapon shows it.
+    pub(super) fn view_frame(&mut self, alpha: f32) -> Shown {
+        self.present_at(alpha);
+        self.view()
+    }
+
     /// The frame `alpha` of a tick after the latest one.
     pub(super) fn frame(&mut self, alpha: f32) -> Shown {
         let clock = self.clock(alpha);
@@ -461,10 +572,16 @@ impl MachineRig {
             fired.push(format!("{}.{}", event.action.key(), event.event));
         });
         self.present(clock, false);
-        Shown {
+        let shown = Shown {
             layer: self.layer_on(self.pawn),
             fired,
+        };
+        if self.mirrored {
+            let view = self.view();
+            assert_eq!(view.action(), shown.action(), "the view and the body");
+            assert_eq!(view.fired, shown.fired, "the view and the body");
         }
+        shown
     }
 
     pub(super) fn clock(&self, alpha: f32) -> FrameClock {
@@ -483,6 +600,12 @@ impl MachineRig {
 
     pub(super) fn present(&mut self, clock: FrameClock, connected_client: bool) {
         let pawn = crate::followed_player_pawn(&self.ctx.registry.borrow());
+        self.actions.present_view(
+            &self.ctx.data_registry.borrow(),
+            &self.store,
+            connected_client,
+            clock,
+        );
         self.actions.present(
             &mut self.ctx.registry.borrow_mut(),
             &self.ctx.data_registry.borrow(),

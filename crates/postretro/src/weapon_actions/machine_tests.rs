@@ -13,11 +13,10 @@ use postretro_foundation::{
     ActivationCharge, ActivationStepDescriptor, ActivationTrigger, PlayerMovementComponent,
     ReloadStyle, WeaponClipAction, WeaponDescriptor,
 };
-use postretro_model::ModelHandle;
 
 use super::dev_body_test_fixtures::DevBody;
 use super::machine_test_fixtures::{
-    BODY, MachineRig, Press, Shown, TICK_MS, body_model, fired, provenance, reloading, weapon,
+    MachineRig, Press, Shown, TICK_MS, fired, provenance, reloading, weapon,
 };
 use super::{TickOutcome, WeaponActions};
 use crate::weapon::{ClientPullPresentation, client_pull_effects};
@@ -333,8 +332,7 @@ fn every_shot_restarts_fire() {
         &[Action::Fire, Action::Idle],
         automatic,
     )]);
-    let short = body_model(0.05);
-    rig.store.insert_for_test(ModelHandle::from(BODY), short);
+    rig.load_models(0.05);
     rig.tick(Press::Fire);
     assert_action(&rig.frame(0.5), Action::Fire, half_way_into(0, 1000));
     rig.tick(Press::HoldFire);
@@ -378,8 +376,7 @@ fn charge_wait_dry_and_silent_shots_play_no_fire() {
         let wait = ActivationStepDescriptor::Wait { duration_ms: 200.0 };
         weapon.primary.steps = vec![shot.clone(), wait, shot];
     })]);
-    let short = body_model(0.05);
-    rig.store.insert_for_test(ModelHandle::from(BODY), short);
+    rig.load_models(0.05);
     rig.tick(Press::Fire);
     assert_eq!(rig.frame(0.5).action().unwrap().0, Action::Fire);
     rig.tick_for(3);
@@ -428,7 +425,7 @@ fn charge_wait_dry_and_silent_shots_play_no_fire() {
     events.push(emission("activate", EntityId::from_raw(900)));
     let outcome = |weapon_events| TickOutcome {
         weapon_events,
-        reloads: &[],
+        ..TickOutcome::default()
     };
     rig.observe(&outcome(&events));
     assert_eq!(rig.frame(0.5).action().unwrap().0, Action::Idle);
@@ -524,10 +521,7 @@ fn a_dropped_weapon_ends_its_action_and_another_pawn_starts_afresh() {
     // The weapon itself still says it reloads, some way in.
     let half_done = held.clone();
     hold(&rig, rig.pawn, held);
-    rig.observe(&TickOutcome {
-        weapon_events: &[],
-        reloads: &[],
-    });
+    rig.observe(&TickOutcome::default());
     let taken = rig.frame(0.5);
     assert_eq!(taken.action().unwrap().0, Action::Reload);
     assert_eq!(taken.fired, [""; 0], "what it passed is over");
@@ -603,10 +597,7 @@ fn an_npc_with_the_states_plays_no_body_action() {
     let mut actions = WeaponActions::default();
     let clock = rig.clock(0.5);
     let content = rig.ctx.data_registry.borrow();
-    let nothing = TickOutcome {
-        weapon_events: &[],
-        reloads: &[],
-    };
+    let nothing = TickOutcome::default();
     let mut registry = rig.ctx.registry.borrow_mut();
     let named = Some(npc);
     actions.observe_tick(

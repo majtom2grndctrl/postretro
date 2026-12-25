@@ -79,7 +79,7 @@ impl FadePoseStore {
         captures: &FadeCaptures,
         model: Option<PosedModel<'_>>,
     ) {
-        if let Some(model) = model {
+        if let Some(model) = model.map(|model| model.for_owner(owner)) {
             // The base first: the action captures the pose composed over it.
             if let Some(capture) = &captures.base {
                 self.capture_base(owner, capture, model);

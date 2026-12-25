@@ -495,9 +495,10 @@ fn plans_partition_world_and_viewmodel_with_shared_buffer_offsets() {
     let viewmodel_group = &plans.viewmodel.groups[0];
     assert_eq!(world_group.instance_offset, 0);
     assert_eq!(viewmodel_group.instance_offset, 2);
-    assert_eq!(world_group.instances[0].palette_base, 0);
-    assert_eq!(world_group.instances[1].palette_base, 3);
-    assert_eq!(viewmodel_group.instances[0].palette_base, 6);
+    // Admitted first, though drawn last.
+    assert_eq!(viewmodel_group.instances[0].palette_base, 0);
+    assert_eq!(world_group.instances[0].palette_base, 4);
+    assert_eq!(world_group.instances[1].palette_base, 7);
 }
 
 // Regression: planning every world priority before the viewmodel let a
@@ -534,8 +535,8 @@ fn plans_apply_visibility_priority_globally_across_world_and_viewmodel() {
     assert_eq!(plans.world.dropped, 1, "promoted-static-only drops last");
     assert_eq!(plans.viewmodel.instance_count, 1);
     assert_eq!(plans.viewmodel.dropped, 0, "forward viewmodel survives");
-    assert_eq!(plans.world.groups[0].instances[0].palette_base, 0);
-    assert_eq!(plans.viewmodel.groups[0].instances[0].palette_base, per);
+    assert_eq!(plans.viewmodel.groups[0].instances[0].palette_base, 0);
+    assert_eq!(plans.world.groups[0].instances[0].palette_base, per);
     assert_eq!(plans.world.groups[1].instances[0].palette_base, per * 2);
     assert_eq!(plans.world.groups[0].instance_offset, 0);
     assert_eq!(plans.world.groups[1].instance_offset, 1);
@@ -572,8 +573,8 @@ fn plans_separate_adjacent_same_holder_world_and_viewmodel_inputs() {
     assert!(plans.viewmodel.groups[0].instances[0].forward_visible);
     assert_eq!(plans.world.groups[0].instance_offset, 0);
     assert_eq!(plans.viewmodel.groups[0].instance_offset, 2);
-    assert_eq!(plans.world.groups[0].instances[0].palette_base, 0);
-    assert_eq!(plans.viewmodel.groups[0].instances[0].palette_base, 5);
+    assert_eq!(plans.viewmodel.groups[0].instances[0].palette_base, 0);
+    assert_eq!(plans.world.groups[0].instances[0].palette_base, 1);
     assert!(
         plans
             .world
@@ -582,6 +583,45 @@ fn plans_separate_adjacent_same_holder_world_and_viewmodel_inputs() {
             .all(|group| group.model.as_str() != "viewmodel-weapon"),
         "the world plan is the shadow-depth plan, so it must contain no viewmodel entry",
     );
+}
+
+/// A crowd that wants every palette slot, collected ahead of the weapon and what is
+/// drawn with it, which take one admission between them.
+#[test]
+fn the_first_person_group_survives_a_full_palette() {
+    let per = (MAX_PALETTE_ENTRIES / 4) as u32;
+    let joints = joints(&[("grunt", per), ("weapon", 7), ("arms", 30)]);
+    let first_person = |name: &str, model: u32| {
+        let mut input = instance(name, 0.0, 42);
+        input.presentation = MeshPresentation::Viewmodel;
+        input.dynamic_shadow_visible = false;
+        input.palette_cache_key = MeshPaletteCacheKey::Viewmodel { holder: 42, model };
+        input
+    };
+    let crowd = (0..4).map(|seed| instance("grunt", seed as f32, seed));
+    let mut inputs: Vec<_> = crowd.collect();
+    inputs.extend([first_person("weapon", 0), first_person("arms", 1)]);
+    let mirrored = mirror_only_instance("grunt", 9.0, 9);
+    let mut mixed = inputs.clone();
+    mixed.push(mirrored);
+
+    // Behind the crowd as the collector puts it, and amid the world.
+    for inputs in [inputs, mixed] {
+        let plans = plan_mesh_frame_plans(&inputs, &[], &joints);
+        let drawn = plans.viewmodel.groups.iter();
+        let drawn: Vec<_> = drawn.map(|group| group.model.as_str()).collect();
+        assert_eq!(drawn, ["weapon", "arms"]);
+        assert_eq!(plans.viewmodel.dropped, 0);
+        assert_eq!(plans.world.groups[0].instances.len(), 3, "one gives way");
+        assert_eq!(plans.viewmodel.groups[0].instance_offset, 3, "drawn last");
+    }
+
+    // With no room for both, neither draws.
+    let joints = self::joints(&[("weapon", 7), ("arms", MAX_PALETTE_ENTRIES as u32)]);
+    let group = [first_person("weapon", 0), first_person("arms", 1)];
+    let plans = plan_mesh_frame_plans(&group, &[], &joints);
+    assert_eq!(plans.viewmodel.instance_count, 0);
+    assert_eq!(plans.viewmodel.dropped, 2);
 }
 
 #[test]

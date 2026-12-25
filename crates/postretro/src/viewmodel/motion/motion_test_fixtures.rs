@@ -25,7 +25,7 @@ use postretro_physics::movement::{MovementInput, tick_with_immersion_and_armed};
 use super::layer::ViewmodelMotion;
 use super::offset::ViewmodelOffset;
 use super::signals::{WeaponInHand, weapon_in_hand};
-use super::{FrameClock, FrameInputs};
+use super::{FrameClock, FrameInputs, ResolvedClips};
 use crate::life_state_eye::LookTurn;
 use crate::sim;
 use crate::viewmodel::test_support::weapon_viewmodel_descriptor;
@@ -286,6 +286,8 @@ pub(super) struct Rig {
     /// The player's look the next frame applies.
     pub(super) look: LookTurn,
     pub(super) view_feel_scale: f32,
+    /// Which of its actions each weapon's clips show.
+    pub(super) clips: Vec<ResolvedClips>,
     /// What the ticks since the last frame emitted.
     pub(super) weapon_events: Vec<WeaponEmission>,
     pub(super) movement_events: Vec<MovementEmission>,
@@ -321,6 +323,7 @@ impl Rig {
             walk: false,
             look: LookTurn::default(),
             view_feel_scale: 1.0,
+            clips: vec![ResolvedClips::default(); weapons.len()],
             weapon_events: Vec::new(),
             movement_events: Vec::new(),
             tick_dt,
@@ -570,6 +573,9 @@ impl Rig {
             alpha,
             frame_dt,
         };
+        let held = self.hand().map(|hand| hand.weapon);
+        let slot = self.weapons.iter().position(|id| Some(*id) == held);
+        let resolved_clips = slot.map(|slot| self.clips[slot]).unwrap_or_default();
         let registry = self.ctx.registry.borrow();
         let content = self.ctx.data_registry.borrow();
         self.motion.advance(
@@ -579,6 +585,7 @@ impl Rig {
                 look: std::mem::take(&mut self.look),
                 weapon_events: &self.weapon_events,
                 movement_events: &self.movement_events,
+                resolved_clips,
                 view_feel_scale: self.view_feel_scale,
                 ..FrameInputs::quiet(crate::followed_player_pawn(&registry), clock)
             },

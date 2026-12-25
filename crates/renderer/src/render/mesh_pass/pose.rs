@@ -110,6 +110,7 @@ pub(super) fn sample_instance(
     fades: &FadePoseStore,
     out: &mut Vec<BonePaletteEntry>,
 ) {
+    let model = model.for_owner(owner);
     let pose = resolve_drawn_pose(params, owner, model.clips, fades);
     let unposed = pose.action.is_none()
         && !params.is_rest_pose()

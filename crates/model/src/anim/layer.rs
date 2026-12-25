@@ -29,6 +29,13 @@ impl ActionLayerMask {
         Self { upper_body }
     }
 
+    /// The default, for a constant.
+    pub const fn every_joint() -> Self {
+        Self {
+            upper_body: JointMask::new(),
+        }
+    }
+
     pub fn covers(&self, joint_index: usize) -> bool {
         self.upper_body.is_empty() || self.upper_body.contains(joint_index)
     }

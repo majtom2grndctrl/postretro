@@ -829,6 +829,7 @@ where
         shot_damaged_pawns,
         reload_deliveries,
         reload,
+        accepted_switch: local_result.accepted_switch,
         repointed_pawns,
         dropped_item_meshes: touch_events.dropped_item_meshes,
         trigger_residuals,

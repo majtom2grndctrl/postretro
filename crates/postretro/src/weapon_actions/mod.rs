@@ -1,5 +1,5 @@
-// Weapon actions on the wielder's drawn body: each weapon's clips, played on the
-// action layer over the body's locomotion.
+// Weapon actions: each weapon's clips, played on its wielder's drawn body over its
+// locomotion, and the local weapon's on the first-person weapon.
 // See: context/lib/entity_model.md §7b
 
 use postretro_entities::components::mesh::ActionLayer;
@@ -11,21 +11,25 @@ use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::viewmodel::motion::FrameClock;
 
 use clip_links::{ClipLinks, WielderKey};
-use local::LocalWeapon;
+use local::{LocalTracks, LocalWeapon};
 use peers::PeerBodies;
 use track::{ActionTrack, FadePolicy, FiredEvent};
+use view::WeaponView;
 
 mod clip_links;
 mod local;
 mod peers;
 mod track;
+mod view;
+mod view_links;
 
 pub(crate) use local::TickOutcome;
 
 /// The class a pawn without provenance wields as, like its weapon mounts.
 const DEFAULT_WIELDER: &str = "player";
 
-/// Every player body's weapon action on this machine, for as long as one level.
+/// The weapon action of every player body on this machine, and of its own player's
+/// first-person weapon, for as long as one level.
 #[derive(Debug)]
 pub(crate) struct WeaponActions {
     links: ClipLinks,
@@ -35,6 +39,7 @@ pub(crate) struct WeaponActions {
     local_wielder: Option<WielderKey>,
     /// The bodies of the pawns other machines play.
     peers: PeerBodies,
+    view: WeaponView,
 }
 
 impl Default for WeaponActions {
@@ -45,14 +50,15 @@ impl Default for WeaponActions {
             local_body: ActionTrack::new(FadePolicy::EveryChange),
             local_wielder: None,
             peers: PeerBodies::default(),
+            view: WeaponView::default(),
         }
     }
 }
 
 impl WeaponActions {
-    /// Warn about what every player class's starting weapons name and this
-    /// machine's models lack. Runs once the level's models are in, and again when a
-    /// reload replaces the descriptors.
+    /// Warn about what this machine's models lack of the clips that every weapon's
+    /// view, and every player class's starting weapons on its body, name. Runs once
+    /// the level's models are in, and again when a reload replaces the descriptors.
     pub(crate) fn check_loadouts(&mut self, content: &DataRegistry, models: &HitZoneStore) {
         self.links.check_loadouts(content, models);
     }
@@ -74,6 +80,7 @@ impl WeaponActions {
             let wielder = pawn.and_then(|pawn| archetype(registry, pawn));
             let wielder = wielder.unwrap_or(DEFAULT_WIELDER);
             let weapon = archetype(registry, weapon)?;
+            links.view(content, models, weapon);
             let (wielder, weapon) = links.body(content, models, wielder, weapon);
             *local_wielder = Some(wielder);
             Some(weapon)
@@ -84,7 +91,10 @@ impl WeaponActions {
             tick_dt,
             outcome,
             key_of,
-            &mut self.local_body,
+            LocalTracks {
+                body: &mut self.local_body,
+                view: &mut self.view.track,
+            },
         );
     }
 
@@ -141,7 +151,7 @@ impl WeaponActions {
     ) -> ActionLayer {
         let (links, wielder) = (&self.links, self.local_wielder);
         self.local_body.evaluate(
-            self.local.latest_tick() + f64::from(clock.alpha.clamp(0.0, 1.0)),
+            self.local.presented(clock),
             clock.tick_dt,
             |weapon, action| links.body_entry(wielder?, weapon, action),
             fired,
@@ -154,6 +164,7 @@ impl WeaponActions {
         self.local_body.reset();
         self.local_wielder = None;
         self.peers.clear();
+        self.view.reset();
         self.links.clear_level();
     }
 }
@@ -180,3 +191,5 @@ mod peers_tests;
 mod tests;
 #[cfg(test)]
 mod unlayered_tests;
+#[cfg(test)]
+mod view_tests;

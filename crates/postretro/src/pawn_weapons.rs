@@ -95,7 +95,7 @@ pub(crate) fn body_sounds_reload(
     content: &DataRegistry,
     models: &HitZoneStore,
 ) -> bool {
-    let reload = sound_events::is_reload_sound(emission.address);
+    let reload = sound_events::is_reload_cue(emission.address);
     match (&emission.emitter, &emission.weapon) {
         (&Emitter::Entity { id, .. }, Some(weapon)) if reload && owners.owner_of(id).is_some() => {
             actions.body_sounds_reload(registry, content, models, id, weapon)

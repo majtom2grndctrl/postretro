@@ -201,10 +201,7 @@ impl DevBody {
                 &self.store,
                 pawn,
                 clock.tick_dt,
-                TickOutcome {
-                    weapon_events: &[],
-                    reloads: &[],
-                },
+                TickOutcome::default(),
             );
         }
         self.actions.present(

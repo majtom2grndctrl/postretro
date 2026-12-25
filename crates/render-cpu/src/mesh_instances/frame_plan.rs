@@ -113,10 +113,11 @@ impl MeshFramePlan {
 /// The plans sharing this frame's palette and instance SSBOs.
 ///
 /// Budget admission is global across the plans, in this order:
-/// 1. For each of three priorities (forward-visible, dynamic-shadow-only,
-///    promoted-static-only), the world groups, then the viewmodel groups.
-/// 2. Ghosts, after every real main-view group.
-/// 3. World instances only the planar mirror reaches.
+/// 1. The viewmodel groups.
+/// 2. The world groups, by priority: forward-visible, dynamic-shadow-only,
+///    then promoted-static-only.
+/// 3. Ghosts, after every real main-view group.
+/// 4. World instances only the planar mirror reaches.
 ///
 /// An overflow drops in the reverse order: mirror-only world first, then
 /// ghosts, before any real mesh the main view reaches. Dense instance offsets

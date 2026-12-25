@@ -89,6 +89,9 @@ pub struct LoadedModel {
     /// sweep. Static/no-skin models use one identity joint so rigid vertices
     /// bound to joint 0 always have a palette entry.
     pub skeleton: Skeleton,
+    /// Whether the file binds the mesh to a skin. Without one no clip moves it, and
+    /// `skeleton` is the stand-in joint.
+    pub skinned: bool,
     /// Animation clips in the mesh's joint order: the glTF document's, in authored
     /// order, then those bound from its clip library, in library order. All clips
     /// load; addressed by name or index.
@@ -1227,6 +1230,7 @@ pub fn load_model_from_sources(
     Ok(LoadedModel {
         mesh: skinned_mesh,
         skeleton,
+        skinned: skin.is_some(),
         clips,
         submeshes,
         sockets,

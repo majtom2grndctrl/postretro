@@ -481,6 +481,10 @@ pub struct TickEvents {
     /// descriptor, as `weapon` emissions are. The frame drain reads these, so a
     /// pawn or weapon gone by then still sounds its reload.
     pub reload: Vec<crate::emission::WeaponEmission>,
+    /// The switch the local pawn's press began or re-targeted this tick. A lower
+    /// no longer than the tick has already ended by its close, so nothing else
+    /// tells presentation that it ran.
+    pub accepted_switch: Option<AcceptedSwitch>,
     /// Pawns whose active inventory slot repointed this tick. Presentation drains
     /// this after simulation so the mounted weapon follows committed ownership,
     /// never a pending selection.
@@ -1779,6 +1783,7 @@ mod tests {
                 legs: Vec::new(),
                 pose_stack: Default::default(),
                 action_mask: Default::default(),
+                skinned: true,
             },
         );
         // `air_ticks` 0 is grounded; otherwise airborne that many ticks, with the

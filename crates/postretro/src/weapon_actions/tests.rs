@@ -74,10 +74,7 @@ fn watching_and_presenting_an_action_allocates_nothing() {
     rig.set_crossfade(Action::Idle, 100.0);
     rig.tick(Press::Reload);
     rig.frame(0.5);
-    let nothing = TickOutcome {
-        weapon_events: &[],
-        reloads: &[],
-    };
+    let nothing = TickOutcome::default();
     let clock = rig.clock(0.5);
     let watch = |rig: &mut MachineRig, frames: u32| {
         let probe = AllocSnapshot::arm();

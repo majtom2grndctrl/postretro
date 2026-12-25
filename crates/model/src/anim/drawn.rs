@@ -31,6 +31,21 @@ pub struct PosedModel<'a> {
     pub action_mask: &'a ActionLayerMask,
 }
 
+impl PosedModel<'_> {
+    /// The model as an action of `owner` covers it. A viewmodel has no base layer:
+    /// its action is its whole pose, whatever joints its model tags.
+    pub fn for_owner(self, owner: FadeOwner) -> Self {
+        static EVERY_JOINT: ActionLayerMask = ActionLayerMask::every_joint();
+        match owner {
+            FadeOwner::Entity(_) => self,
+            FadeOwner::Viewmodel(_) => Self {
+                action_mask: &EVERY_JOINT,
+                ..self
+            },
+        }
+    }
+}
+
 /// A body's pose ahead of its pose modifiers, resolved to what is sampled.
 pub struct DrawnPose<'a> {
     pub base: BasePose<'a>,

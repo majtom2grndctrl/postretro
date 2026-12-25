@@ -1,17 +1,20 @@
-// What a weapon's body entries resolve to, and the warning each authoring error in
-// them gets.
+// What a weapon's body and view entries resolve to, and the warning each authoring
+// error in them gets.
 // See: context/lib/entity_model.md §Components (Weapon clips)
 
 use WeaponClipAction as Action;
 use log::Level;
+use postretro_entities::components::animation::DEFAULT_CROSSFADE_MS;
 use postretro_foundation::{BodyClipEvent, WeaponClips};
 use postretro_model::ModelHandle;
 use postretro_test_log_capture::LogCapture;
 
 use super::super::machine_test_fixtures::{
-    BODY, PLAYER, body_clips, body_model, player_descriptor, weapon,
+    BODY, PLAYER, VIEW, body_clips, body_model, mirror_in_view, player_descriptor, view_model,
+    weapon,
 };
 use super::*;
+use crate::viewmodel::motion::ResolvedClips;
 
 fn models() -> HitZoneStore {
     let mut models = HitZoneStore::new();
@@ -130,6 +133,139 @@ fn each_clip_asset_error_warns_once_and_degrades() {
     links.clear_level();
     links.check_loadouts(&content, &models);
     assert_warned(&logs, "started", 2);
+}
+
+/// [`models`], with a skinned viewmodel and one that has the same clips and no skin.
+fn models_with_views() -> HitZoneStore {
+    let mut models = models();
+    models.insert_for_test(ModelHandle::from(VIEW), view_model(1.0));
+    models.insert_for_test(ModelHandle::from(RIGID), body_model(1.0));
+    models
+}
+
+const RIGID: &str = "models/rigid.glb";
+
+/// A weapon whose view plays `actions`, edited by `edit`.
+fn viewed(
+    name: &str,
+    actions: &[Action],
+    edit: impl FnOnce(&mut WeaponClips),
+) -> EntityTypeDescriptor {
+    let mut viewed = weapon(name, actions, |_| {});
+    mirror_in_view(&mut viewed, 40.0);
+    edit(viewed.weapon.as_mut().unwrap().clips.as_mut().unwrap());
+    viewed
+}
+
+#[test]
+fn each_view_asset_error_warns_once_a_level_and_gives_the_stand_ins_back() {
+    const ERRORS: [&str; 3] = [
+        "`rifle` clips.view.idle on viewmodel `models/view.glb`: the model has no clip `gone`",
+        "`rifle` clips.view.reload on viewmodel `models/view.glb`: clip `rifle_reload` has no \
+         event `no_event`",
+        "`club` clips.view: viewmodel `models/rigid.glb` has no skin",
+    ];
+    let actions = [Action::Idle, Action::Reload, Action::Draw];
+    let rifle = viewed("rifle", &actions, |clips| {
+        clips.view.idle.as_mut().unwrap().clip = "gone".to_owned();
+        // The one sound of the reload is on an event its clip lacks.
+        let events = &mut clips.view.reload.as_mut().unwrap().events;
+        let lost = events.remove("early").unwrap();
+        events.clear();
+        events.insert("no_event".to_owned(), lost);
+    });
+    let mut club = viewed("club", &actions, |_| {});
+    club.weapon.as_mut().unwrap().viewmodel = Some(RIGID.to_owned());
+    // Nobody starts with either.
+    let mut content = content(vec![rifle, club, player_descriptor(&[])]);
+    let models = models_with_views();
+    let mut links = ClipLinks::default();
+    let logs = LogCapture::start();
+    let assert_warned = |times: usize| {
+        for error in ERRORS {
+            let records = logs.records();
+            let warned = records
+                .iter()
+                .filter(|record| record.level == Level::Warn && record.message.contains(error));
+            assert_eq!(warned.count(), times, "{error}");
+        }
+    };
+
+    links.check_loadouts(&content, &models);
+    assert_warned(1);
+    let rifle = links.view(&content, &models, "rifle");
+    let club = links.view(&content, &models, "club");
+    let resolved = ResolvedClips {
+        reload: true,
+        draw: true,
+        ..ResolvedClips::default()
+    };
+    assert_eq!(links.views.resolved(rifle), resolved);
+    assert!(links.views.entry(rifle, Action::Idle).is_none());
+    let reload = links.views.entry(rifle, Action::Reload).unwrap();
+    assert!(reload.events.is_empty());
+    assert!(!links.views.voices_reload("rifle"), "its keys play");
+    assert_eq!(links.views.resolved(club), ResolvedClips::default());
+    assert!(!links.views.voices_reload("club"));
+
+    // Quiet for the rest of the level, though everything resolves again.
+    edit_clips(&mut content, "rifle", |clips| clips.view.draw = None);
+    links.check_loadouts(&content, &models);
+    assert_warned(1);
+
+    // A reload that brings an error warns then, and one that mends it plays at once.
+    edit_clips(&mut content, "rifle", |clips| {
+        clips.view.reload.as_mut().unwrap().clip = "lost".to_owned();
+    });
+    links.sync(&content, &models);
+    logs.assert_logged_once(Level::Warn, "the model has no clip `lost`");
+    assert!(!links.views.resolved(rifle).reload);
+    let mended = viewed("rifle", &actions, |_| {});
+    let mended = mended.weapon.unwrap().clips.unwrap();
+    edit_clips(&mut content, "rifle", |clips| *clips = mended);
+    links.sync(&content, &models);
+    assert!(links.views.resolved(rifle).idle);
+    assert!(links.views.voices_reload("rifle"));
+
+    // The next level warns afresh.
+    edit_clips(&mut content, "rifle", |clips| {
+        clips.view.idle.as_mut().unwrap().clip = "gone".to_owned();
+    });
+    links.clear_level();
+    links.check_loadouts(&content, &models);
+    let gone = logs.records();
+    let gone = gone
+        .iter()
+        .filter(|it| it.message.contains("no clip `gone`"));
+    assert_eq!(gone.count(), 2);
+}
+
+#[test]
+fn a_view_entry_takes_its_own_fade_or_the_animation_default() {
+    let content = content(vec![
+        viewed("rifle", &[Action::Reload, Action::Fire], |clips| {
+            clips.view.fire.as_mut().unwrap().crossfade_ms = None;
+        }),
+        // Until the next level a weapon that a reload brought has no viewmodel here.
+        {
+            let mut unloaded = viewed("unloaded", &[Action::Reload], |_| {});
+            unloaded.weapon.as_mut().unwrap().viewmodel = None;
+            unloaded
+        },
+    ]);
+    let models = models_with_views();
+    let mut links = ClipLinks::default();
+    let logs = LogCapture::start();
+    let rifle = links.view(&content, &models, "rifle");
+    let reload = links.views.entry(rifle, Action::Reload).unwrap();
+    let model = view_model(1.0);
+    assert_eq!(model.clips[reload.clip_index].name, "rifle_reload");
+    assert_eq!((reload.length, reload.crossfade_ms), (1.0, 40.0));
+    let fire = links.views.entry(rifle, Action::Fire).unwrap();
+    assert_eq!(fire.crossfade_ms, DEFAULT_CROSSFADE_MS);
+    let unloaded = links.view(&content, &models, "unloaded");
+    assert_eq!(links.views.resolved(unloaded), ResolvedClips::default());
+    logs.assert_not_logged(Level::Warn, "[Weapon clips]");
 }
 
 #[test]

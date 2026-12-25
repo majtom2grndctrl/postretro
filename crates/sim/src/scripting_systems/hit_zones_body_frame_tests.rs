@@ -70,6 +70,7 @@ fn body_model() -> ModelHitZones {
         legs: Vec::new(),
         pose_stack: Arc::new(PoseModifierStack::default()),
         action_mask: Default::default(),
+        skinned: true,
     }
 }
 

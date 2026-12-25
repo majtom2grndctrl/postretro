@@ -8,6 +8,7 @@ use super::action_layer;
 use super::attachments::{self, HolderPose, SocketPoseResolver};
 use super::hit_zones::HitZoneStore;
 use super::mesh_anim::{self, MeshClipTables};
+use super::viewmodel_render::{PosedViewmodel, ViewmodelCollector, ViewmodelDraw};
 use crate::model_glow::ModelGlow;
 use postretro_entities::registry::{ComponentKind, ComponentValue, EntityRegistry};
 use postretro_level_loader::LevelWorld;
@@ -18,7 +19,6 @@ use postretro_render_cpu::mesh_instances::{
     MeshInstanceInput, MeshPaletteCacheKey, MeshPresentation, MirrorReach,
 };
 use postretro_render_cpu::mesh_pass::{locate_mesh_cell, mesh_visible_in_cell};
-use postretro_render_cpu::model_glow::PresentedGlow;
 use postretro_render_data::cone_frustum::Aabb;
 use postretro_render_data::influence::LightInfluence;
 use postretro_visibility::VisibleCells;
@@ -127,10 +127,9 @@ pub(crate) struct MeshRenderCollector {
     /// Persistent path-to-handle cache for attachment draw inputs. ModelHandle
     /// paths are interned here so steady-state collection does not allocate.
     attachment_model_handles: HashMap<String, ModelHandle>,
-    /// Persistent path-to-handle cache for the first-person weapon presentation.
-    /// This stays separate from attachment handles because a viewmodel is never a
-    /// holder attachment and must enter the planner's dedicated plan.
-    viewmodel_model_handles: HashMap<String, ModelHandle>,
+    /// The first-person weapon. It stays apart from the attachments because it hangs
+    /// from no holder and enters the planner's dedicated plan.
+    viewmodel: ViewmodelCollector,
 }
 
 /// The cells one collection culls against: the main view's, and the planar
@@ -170,7 +169,7 @@ impl MeshRenderCollector {
             resample_count: 0,
             attachment_world_pose: Vec::new(),
             attachment_model_handles: HashMap::new(),
-            viewmodel_model_handles: HashMap::new(),
+            viewmodel: ViewmodelCollector::default(),
         }
     }
 
@@ -181,7 +180,7 @@ impl MeshRenderCollector {
         self.resample_count = 0;
         self.attachment_world_pose.clear();
         self.attachment_model_handles.clear();
-        self.viewmodel_model_handles.clear();
+        self.viewmodel.clear();
     }
 
     /// Walk `ComponentKind::Mesh` entities, cull each against the frame's
@@ -349,6 +348,7 @@ impl MeshRenderCollector {
         force_resample_model: impl Fn(&ModelHandle) -> bool,
     ) {
         self.instances.clear();
+        self.viewmodel.begin_frame();
         // Rebuild the last-state map into the scratch so entries absent this
         // frame (despawned / culled-out entities) drop — bounding it by the live
         // animated-entity count. Swapped back at the end; both allocations carry.
@@ -496,50 +496,25 @@ impl MeshRenderCollector {
         &self.instances
     }
 
-    /// Append the local weapon's world-space presentation after world collection.
-    /// The caller owns camera/view-feel composition, camera-to-world conversion,
-    /// and descriptor lookup; this collector only carries the finished transform
-    /// across the renderer boundary.
+    /// Append the first-person weapon after world collection. The caller owns
+    /// camera and view-feel composition and descriptor lookup.
     /// A viewmodel deliberately has no attachments, no world cull, and no shadow
     /// relevance: planner partitioning keeps it out of every depth plan.
     pub(crate) fn collect_viewmodel(
         &mut self,
-        model: &str,
-        transform: glam::Mat4,
-        weapon_seed: u32,
-        glow: Option<PresentedGlow>,
+        draw: ViewmodelDraw<'_>,
+        models: &HitZoneStore,
+        fades: &mut FadePoseStore,
     ) {
-        let handle = if let Some(handle) = self.viewmodel_model_handles.get(model) {
-            handle.clone()
-        } else {
-            let handle = ModelHandle::from(model);
-            self.viewmodel_model_handles
-                .insert(model.to_owned(), handle.clone());
-            handle
-        };
-        self.instances.push(MeshInstanceInput {
-            model: handle,
-            transform,
-            shadow_bias_scale: 1.0,
-            fade_owner: FadeOwner::Viewmodel(weapon_seed),
-            // A connected client seeds with its pawn id until its inventory
-            // holds a weapon entity. Keep the viewmodel in a distinct cache-key
-            // namespace so it cannot alias the body palette.
-            palette_cache_key: MeshPaletteCacheKey::Attachment {
-                holder: weapon_seed,
-                attachment_index: usize::MAX,
-            },
-            sample: MeshSampleParams::rigid(),
-            pose_inputs: None,
-            resample: false,
-            forward_visible: true,
-            dynamic_shadow_visible: false,
-            // The viewmodel never draws in the mirror (`rendering_pipeline.md`
-            // §7.3a Content).
-            mirror: MirrorReach::Hidden,
-            glow,
-            presentation: MeshPresentation::Viewmodel,
-        });
+        let instance = self.viewmodel.collect(draw, models, fades);
+        self.instances.push(instance);
+    }
+
+    /// The first-person weapon's pose since [`Self::collect_viewmodel`] this frame,
+    /// or `None` on a frame that draws none.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn posed_viewmodel(&self) -> Option<PosedViewmodel<'_>> {
+        self.viewmodel.posed()
     }
 
     /// Count of instances that resampled their pose this frame. The
@@ -952,12 +927,23 @@ mod tests {
         assert_eq!([t.x, t.y, t.z], [1.0, 2.0, 3.0]);
     }
 
+    /// One whose model was never loaded here, or has no skin, draws rigid.
     #[test]
     fn collect_viewmodel_appends_only_a_world_space_viewmodel_instance() {
         let mut collector = MeshRenderCollector::new();
         let transform = glam::Mat4::from_translation(Vec3::new(0.3, -0.2, -0.6));
 
-        collector.collect_viewmodel("models/pistol/view.gltf", transform, 42, None);
+        collector.collect_viewmodel(
+            ViewmodelDraw {
+                model: "models/pistol/view.gltf",
+                transform,
+                seed: 42,
+                action: Default::default(),
+                glow: None,
+            },
+            &HitZoneStore::new(),
+            &mut FadePoseStore::default(),
+        );
 
         let instances = collector.instances();
         assert_eq!(instances.len(), 1);
@@ -969,11 +955,13 @@ mod tests {
         assert_eq!(instances[0].fade_owner, FadeOwner::Viewmodel(42));
         assert_eq!(
             instances[0].palette_cache_key,
-            MeshPaletteCacheKey::Attachment {
+            MeshPaletteCacheKey::Viewmodel {
                 holder: 42,
-                attachment_index: usize::MAX,
+                model: 0,
             }
         );
+        assert_eq!(instances[0].sample, MeshSampleParams::rigid());
+        assert!(!instances[0].resample);
         assert!(instances[0].pose_inputs.is_none());
     }
 

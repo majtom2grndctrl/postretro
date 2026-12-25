@@ -6,19 +6,40 @@ use postretro_entities::{Emitter, EntityId, EntityRegistry, WeaponEmission};
 use postretro_model::elapsed_over_ticks_ms;
 
 use super::track::{ActionFact, ActionTrack, Arrival, FittedAction, FittedBegin, WeaponKey};
-use crate::sim::{ReloadDelivery, ReloadOutcome};
+use crate::sim::{AcceptedSwitch, ReloadDelivery, ReloadOutcome};
+use crate::viewmodel::motion::FrameClock;
 use crate::viewmodel::motion::signals::{EquipPhase, StateTimer, WeaponInHand, weapon_in_hand};
 
-/// The latched time given to a reload step that began and ended inside one tick.
-/// Its own is gone by then, and any this short counts as run out.
+/// The latched time given to a reload step or a lower that began and ended inside
+/// one tick. Its own is gone by then, and any this short counts as run out.
 const INSIDE_ONE_TICK_MS: u32 = 1;
 
 /// What the weapon machine did for one pawn this tick.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct TickOutcome<'a> {
     /// Every pawn's, as the tick raised them.
     pub(crate) weapon_events: &'a [WeaponEmission],
     pub(crate) reloads: &'a [ReloadDelivery],
+    /// The switch this pawn's press began or re-targeted.
+    pub(crate) accepted_switch: Option<AcceptedSwitch>,
+}
+
+/// Everything that shows the local pawn's weapon. Each hears every fact.
+pub(super) struct LocalTracks<'a> {
+    pub(super) body: &'a mut ActionTrack,
+    pub(super) view: &'a mut ActionTrack,
+}
+
+impl LocalTracks<'_> {
+    fn push(&mut self, at: f64, fact: ActionFact) {
+        self.body.push(at, fact);
+        self.view.push(at, fact);
+    }
+
+    fn reset(&mut self) {
+        self.body.reset();
+        self.view.reset();
+    }
 }
 
 /// Watches the weapon in one pawn's hand from tick to tick, and says what changed.
@@ -31,12 +52,28 @@ pub(super) struct LocalWeapon {
     tick: u32,
     pawn: Option<EntityId>,
     hand: Option<WeaponInHand>,
+    /// The archetype of the weapon in `hand`.
+    key: Option<WeaponKey>,
 }
 
 impl LocalWeapon {
-    /// The latest tick watched, on the track's timeline.
-    pub(super) fn latest_tick(&self) -> f64 {
+    /// The latest tick watched, on the tracks' timeline.
+    fn latest_tick(&self) -> f64 {
         f64::from(self.tick)
+    }
+
+    /// The instant a frame at `clock` shows, on the tracks' timeline.
+    pub(super) fn presented(&self, clock: FrameClock) -> f64 {
+        self.latest_tick() + f64::from(clock.alpha.clamp(0.0, 1.0))
+    }
+
+    pub(super) fn pawn(&self) -> Option<EntityId> {
+        self.pawn
+    }
+
+    /// The weapon in hand, with the archetype its clips are found by.
+    pub(super) fn held(&self) -> Option<(EntityId, WeaponKey)> {
+        Some((self.hand?.weapon, self.key?))
     }
 
     /// Watch no pawn. The next one seen starts afresh.
@@ -44,7 +81,7 @@ impl LocalWeapon {
         *self = Self::default();
     }
 
-    /// Push what this tick did to `track`. `key_of` names a weapon entity's
+    /// Push what this tick did to `tracks`. `key_of` names a weapon entity's
     /// archetype, and is asked once for each weapon taken in hand.
     pub(super) fn observe_tick(
         &mut self,
@@ -53,11 +90,11 @@ impl LocalWeapon {
         tick_dt: f32,
         outcome: TickOutcome<'_>,
         key_of: impl FnOnce(EntityId) -> Option<WeaponKey>,
-        track: &mut ActionTrack,
+        mut tracks: LocalTracks<'_>,
     ) {
         if self.pawn != pawn {
             self.reset();
-            track.reset();
+            tracks.reset();
             self.pawn = pawn;
         }
         let Some(pawn) = pawn else {
@@ -71,7 +108,7 @@ impl LocalWeapon {
             tick_dt,
             pawn,
             outcome,
-            track,
+            tracks,
         };
         let same_weapon = was.zip(hand).filter(|(was, now)| was.weapon == now.weapon);
         if let Some((was, now)) = same_weapon {
@@ -79,11 +116,11 @@ impl LocalWeapon {
             return;
         }
         if let Some(was) = was {
-            tick.weapon_left(&was);
+            tick.weapon_left(&was, hand.as_ref());
         }
         if was.is_some() || hand.is_some() {
-            let key = hand.and_then(|hand| key_of(hand.weapon));
-            tick.push(ActionFact::Weapon(key));
+            self.key = hand.and_then(|hand| key_of(hand.weapon));
+            tick.push(ActionFact::Weapon(self.key));
         }
         if was.is_none() {
             // A weapon switched to fires on no tick it arrives, but one the pawn
@@ -103,7 +140,7 @@ struct TickFacts<'a> {
     tick_dt: f32,
     pawn: EntityId,
     outcome: TickOutcome<'a>,
-    track: &'a mut ActionTrack,
+    tracks: LocalTracks<'a>,
 }
 
 /// What the reload steps of a tick left running.
@@ -118,7 +155,19 @@ enum ReloadStep {
 
 impl TickFacts<'_> {
     fn push(&mut self, fact: ActionFact) {
-        self.track.push(self.at, fact);
+        self.tracks.push(self.at, fact);
+    }
+
+    /// Push an action that began this tick and ran out in it.
+    fn ran_inside_the_tick(&mut self, action: FittedAction) {
+        self.push(ActionFact::Begin(FittedBegin {
+            action,
+            start: self.at,
+            total_ms: INSIDE_ONE_TICK_MS,
+            lead_ms: 0.0,
+            arrival: Arrival::PaysPassed,
+        }));
+        self.push(ActionFact::End);
     }
 
     fn weapon_kept(&mut self, was: &WeaponInHand, now: &WeaponInHand) {
@@ -141,10 +190,19 @@ impl TickFacts<'_> {
         }
     }
 
-    fn weapon_left(&mut self, was: &WeaponInHand) {
+    fn weapon_left(&mut self, was: &WeaponInHand, now: Option<&WeaponInHand>) {
         // The change of weapon ends whatever still runs.
         self.reload_steps(was);
         self.shots();
+        // A lower no longer than the tick it began on is over before it can be read.
+        // A drop is no switch, whatever was pressed beside it.
+        let was_lowering = (was.equip).is_some_and(|equip| equip.phase == EquipPhase::Lowering);
+        let switched = now.is_some_and(|now| now.switched_from == Some(was.weapon));
+        let lowered =
+            (self.outcome.accepted_switch).is_some_and(|accepted| accepted.durations.lower_ms > 0);
+        if lowered && switched && !was_lowering {
+            self.ran_inside_the_tick(FittedAction::PutAway);
+        }
     }
 
     fn weapon_taken(&mut self, now: &WeaponInHand) {
@@ -171,14 +229,15 @@ impl TickFacts<'_> {
             Some(_) => ReloadStep::Earlier,
             None => ReloadStep::None,
         };
+        let pawn = self.pawn;
         let reloads = self.outcome.reloads.iter();
         let ours =
-            |reload: &&ReloadDelivery| reload.pawn() == self.pawn && reload.weapon() == was.weapon;
+            |reload: &&ReloadDelivery| reload.pawn() == pawn && reload.weapon() == was.weapon;
         for reload in reloads.filter(ours) {
             let ended = match reload.outcome {
                 ReloadOutcome::Started => {
                     if step == ReloadStep::Earlier {
-                        self.track.push(self.at, ActionFact::End);
+                        self.push(ActionFact::End);
                     }
                     step = ReloadStep::Fresh;
                     continue;
@@ -193,17 +252,11 @@ impl TickFacts<'_> {
             if !ended {
                 continue;
             }
-            if step != ReloadStep::Earlier {
-                let begin = FittedBegin {
-                    action: FittedAction::Reload,
-                    start: self.at,
-                    total_ms: INSIDE_ONE_TICK_MS,
-                    lead_ms: 0.0,
-                    arrival: Arrival::PaysPassed,
-                };
-                self.track.push(self.at, ActionFact::Begin(begin));
+            if step == ReloadStep::Earlier {
+                self.push(ActionFact::End);
+            } else {
+                self.ran_inside_the_tick(FittedAction::Reload);
             }
-            self.track.push(self.at, ActionFact::End);
             step = ReloadStep::None;
         }
         step

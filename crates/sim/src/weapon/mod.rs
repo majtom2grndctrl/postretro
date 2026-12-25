@@ -3233,6 +3233,7 @@ pub(crate) mod tests {
             legs: Vec::new(),
             pose_stack: Arc::new(postretro_model::pose_modifier::PoseModifierStack::default()),
             action_mask: Default::default(),
+            skinned: true,
         };
         let mut store = HitZoneStore::new();
         store.insert_for_test(postretro_model::ModelHandle::from(handle), model);

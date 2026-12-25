@@ -80,6 +80,7 @@ fn two_leg_model() -> ModelHitZones {
         legs: vec![leg(1), leg(2)],
         pose_stack: std::sync::Arc::new(PoseModifierStack::default()),
         action_mask: Default::default(),
+        skinned: true,
     }
 }
 

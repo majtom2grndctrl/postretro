@@ -72,6 +72,9 @@ pub struct PlanRequest {
     /// The model spreads growth: a growing pool's copies stage through its
     /// live spare.
     pub(super) spread_growth: bool,
+    /// What holds the level while a pool grows: a growth that copies unheld
+    /// comes back sized, its seats past the live layers given up.
+    pub(super) growth_hold: super::GrowthHold,
     pub(super) cancel: Arc<AtomicBool>,
     #[cfg(test)]
     pub(super) settings: TestSettings,
@@ -328,6 +331,7 @@ impl LightmapPoolModel {
             short,
             retiring: self.retiring,
             spread_growth: self.growth_spread.on,
+            growth_hold: self.growth_spread.hold,
             cancel,
             #[cfg(test)]
             settings: TestSettings {
@@ -522,7 +526,9 @@ impl LightmapPoolModel {
         });
         self.plan_state.counts.landed += 1;
         self.journal.push(JournalOp::LandPlan);
-        if self.growth_spread.on {
+        if self.grows_unheld() {
+            self.size_growths();
+        } else if self.growth_spread.on {
             // The generation is asked for once nothing can fail this drain,
             // and its layers copy over in later drains.
             self.request_growths();

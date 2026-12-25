@@ -16,7 +16,7 @@ impl LightmapPoolModel {
     /// Land each half with reserved room and allocate the rest in their pools'
     /// current layers, as far as they go. `only` leaves the other pool's halves
     /// out. Returns the pools a half found no room in.
-    fn seat_halves(&mut self, block: u32, only: Option<PoolKind>) -> PerPool<bool> {
+    pub(super) fn seat_halves(&mut self, block: u32, only: Option<PoolKind>) -> PerPool<bool> {
         let mut short = PerPool::default();
         for (kind, item) in self.halves(block) {
             if only.is_some_and(|only| only != kind)
@@ -227,7 +227,7 @@ impl LightmapPoolModel {
                 self.deferred_stamp[block as usize] = self.drain;
                 continue;
             }
-            if self.past_device_limit(block, &limited) {
+            if self.past_failed_extent(block, &limited) {
                 let checkpoint = self.journal.len();
                 if self.seat_halves(block, None).any() {
                     self.rollback_to(checkpoint);
@@ -277,7 +277,11 @@ impl LightmapPoolModel {
     /// Whether a half of `block` is at least as large, in its own pool, as an
     /// extent that pool already failed to place this drain. Each half reads
     /// its own extent: a mask plane need not be its block's size.
-    fn past_device_limit(&self, block: u32, limited: &PerPool<Vec<(u32, u32)>>) -> bool {
+    pub(super) fn past_failed_extent(
+        &self,
+        block: u32,
+        limited: &PerPool<Vec<(u32, u32)>>,
+    ) -> bool {
         self.halves(block).any(|(kind, item)| {
             let (width, height) = self.pools[kind].alloc_extent(item);
             limited[kind]

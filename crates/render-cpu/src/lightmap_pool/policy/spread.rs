@@ -232,22 +232,24 @@ impl LightmapPoolModel {
     /// A chain asked of the planning worker holds the level too, from the
     /// drain that asks for it until it lands, and then through its spread.
     ///
-    /// A growth spread across drains holds it too, from the drain that asks
-    /// for the generation to the drain that swaps it in. Where slices land
-    /// later ([`land_slices_later`](Self::land_slices_later)), each hold lasts
-    /// to the drain that lands its last one.
+    /// A growth that holds through its swap ([`GrowthHold`](super::GrowthHold))
+    /// holds it too, from the drain that asks for the generation to the drain
+    /// that swaps it in. Where slices land later
+    /// ([`land_slices_later`](Self::land_slices_later)), each hold lasts to
+    /// the drain that lands its last one.
     pub fn level_held(&self) -> bool {
         self.repack_spreading()
             || self.plan_out()
-            || self.growth_pending()
+            || (self.growth_pending() && !self.grows_unheld())
             || self.landing_hold.slices_out()
     }
 
     /// A drain while the level holds: the worker's chain lands if it was
     /// offered, or the next slice of a spread applies, then the next slice
-    /// of each arrived generation's layers, and nothing else. The request
-    /// carries nothing: a target or a pair reaching a held level breaks the
-    /// drain contract, which the caller checks first
+    /// of each arrived generation's layers, and nothing else. A growth that
+    /// copies unheld takes no slice here: it begins once the hold's last copy
+    /// has landed. The request carries nothing: a target or a pair reaching a
+    /// held level breaks the drain contract, which the caller checks first
     /// ([`level_held`](Self::level_held)). Walks only the slices.
     pub(super) fn plan_held_drain(&mut self, request: DrainRequest<'_>) {
         debug_assert!(
@@ -279,7 +281,10 @@ impl LightmapPoolModel {
                 self.apply_spread_slice();
             }
         }
-        self.slice_growths();
+        match self.grows_unheld() {
+            true => self.begin_sized_growths(),
+            false => self.slice_growths(),
+        }
         self.finish();
         if makes_no_room {
             self.extend_jam();

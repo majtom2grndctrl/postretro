@@ -81,12 +81,19 @@ pub struct TableWrite {
 pub struct NotAPlannedUpload;
 
 /// What one drain asks of one pool. Nothing here reaches the other pool.
+#[cfg_attr(test, derive(Clone))]
 #[derive(Debug, Default)]
 pub struct PoolPlan {
     /// A growth in this drain: create the generation, copy every live layer
     /// into it and make it live. Only a model whose growth does not spread
     /// plans one.
     pub growth: Option<PoolGrowth>,
+    /// A spread growth sized in this drain, once per ask: nothing is created
+    /// for it until a drain's `growth_request`, this one's perhaps
+    /// ([`LightmapPoolModel::permit_growth`]).
+    ///
+    /// [`LightmapPoolModel::permit_growth`]: super::LightmapPoolModel::permit_growth
+    pub growth_sized: Option<PoolGrowth>,
     /// A spread growth asked for: once nothing can fail this drain, the caller
     /// has the generation created and every layer at or past `from_layers`
     /// zeroed, and offers it back ([`LightmapPoolModel::generation_arrived`]).
@@ -96,6 +103,10 @@ pub struct PoolPlan {
     /// This drain's slice of a spread growth's live layers, recorded after
     /// the drain's repack copies.
     pub growth_slice: Option<super::GrowthSlice>,
+    /// Copies of this drain's uploads into the pool's growing generation, for
+    /// each half whose layer a slice was already asked to copy. They run after
+    /// the uploads, in the job that makes them.
+    pub second_writes: Vec<super::GenerationCopy>,
     /// The grown generation went live: in this drain, or at a landing since
     /// the last one ([`land_slices_later`](super::LightmapPoolModel::land_slices_later)).
     pub generation_live: bool,
@@ -129,8 +140,10 @@ pub struct PoolPlan {
 impl PoolPlan {
     fn clear(&mut self) {
         self.growth = None;
+        self.growth_sized = None;
         self.growth_request = None;
         self.growth_slice = None;
+        self.second_writes.clear();
         self.generation_live = false;
         self.growth_dropped = false;
         self.repack = None;
@@ -142,9 +155,10 @@ impl PoolPlan {
     }
 
     #[cfg(test)]
-    pub(super) fn capacities(&self) -> [usize; 3] {
+    pub(super) fn capacities(&self) -> [usize; 4] {
         [
             self.copies.capacity(),
+            self.second_writes.capacity(),
             self.room_reserved.capacity(),
             self.room_returned.capacity(),
         ]
@@ -165,7 +179,8 @@ impl PoolPlan {
 ///    live layers into its growing generation, which goes live once the
 ///    slice that swaps is submitted.
 /// 3. `uploads`: each pair's texels, after the copies, since a new block may
-///    land where a moved one used to be.
+///    land where a moved one used to be; then each pool's `second_writes`,
+///    which copy them into its growing generation in the same job.
 /// 4. `table_writes`: only changed entries, one per block whatever moved. A
 ///    freed block's entry turns non-resident in the same batch that writes
 ///    texels into its old region.
@@ -176,6 +191,7 @@ impl PoolPlan {
 /// installed in the drain that lands it. Once nothing can fail the drain the
 /// caller sends each `growth_request` and drops each `growth_dropped`
 /// generation.
+#[cfg_attr(test, derive(Clone))]
 #[derive(Debug, Default)]
 pub struct DrainPlan {
     pub pools: PerPool<PoolPlan>,
@@ -197,6 +213,9 @@ pub struct DrainPlan {
     /// headroom); at the device limit it lasts while that pair stays wanted and
     /// the resident set leaves it no room.
     pub deferred: Vec<u32>,
+    /// Those of `deferred` that wait, the level unheld, for a pool's size
+    /// change to swap. Sorted.
+    pub awaiting_swap: Vec<u32>,
     /// Uploads the GPU layer failed and the model rolled back.
     pub failed: Vec<u32>,
     pub evicted: Vec<PlannedEviction>,
@@ -278,6 +297,7 @@ impl DrainPlan {
         self.installed.clear();
         self.refused.clear();
         self.deferred.clear();
+        self.awaiting_swap.clear();
         self.failed.clear();
         self.evicted.clear();
         self.report = LightmapPoolReport::default();

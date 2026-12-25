@@ -414,6 +414,7 @@ pub(in crate::render) fn build_level_set_core(
     }
     Ok(LevelResourceSet {
         id: context.id,
+        lane_rank: Default::default(),
         geometry_install,
         shadow,
         extent,

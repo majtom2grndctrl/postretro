@@ -22,7 +22,7 @@ use postretro_entities::EntityRegistry;
 use postretro_entities::Transform;
 use postretro_entities::components::weapon::{ReloadFeedbackConsumer, WeaponComponent};
 
-use crate::collision::CollisionWorld;
+use crate::level_load::LevelCollision;
 use crate::movement::MovementInput;
 use crate::scripting_systems::fog_volume_bridge::FogVolumeBridge;
 use crate::scripting_systems::hit_zones::HitZoneStore;
@@ -32,8 +32,7 @@ use crate::session::{HeadlessSession, require_headless_mod_manifest};
 use crate::sim::{PostMovementCommand, SimCommand, simulate_tick_with_presentation_aim};
 use crate::startup::StartupTimings;
 use crate::startup::lifecycle::{
-    WorldInstallHandles, bind_installed_first_player, install_world_cpu,
-    install_world_gravity_and_nav,
+    WorldInstallHandles, install_world_cpu, install_world_gravity_and_nav,
 };
 use crate::trigger_pools::TriggerPoolSeedPolicy;
 use crate::weapon::FireButtonState;
@@ -161,8 +160,11 @@ fn run_headless_inner(
     }
     let nav_graph = install_world_gravity_and_nav(&world, &script_ctx);
 
-    let mut collision_world =
-        CollisionWorld::from_level(&world).context("static collision mesh rejected")?;
+    let LevelCollision {
+        static_world: mut collision_world,
+        movers: mover_colliders,
+        ..
+    } = LevelCollision::from_level(&world).context("static collision mesh rejected")?;
     // Built from the level's records exactly as the windowed install builds them,
     // resolving fluid names against the drained manifest's declarations.
     let environment_fluids = postretro_combat_model::FluidMovementTable::from_registry(
@@ -259,28 +261,17 @@ fn run_headless_inner(
             suppress_host_replicated: false,
             suppress_boot_pawn: false,
             frontend_backdrop: false,
-            local_carried_loadout: None,
+            seat_table: Some(&mut seats),
             spawn_checkpoint: None,
             spawn_checkpoint_seam: false,
         };
-        install_world_cpu(
-            handles,
-            &mut timings,
-            |models, clip_tables| {
-                for model in models {
-                    crate::startup::lifecycle::model_clip_entry(&model.result)
-                        .insert_into(clip_tables, &model.handle);
-                }
-                crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
-            },
-            |first_player| {
-                bind_installed_first_player(
-                    &mut seats,
-                    &mut script_ctx.registry.borrow_mut(),
-                    first_player,
-                )
-            },
-        )
+        install_world_cpu(handles, &mut timings, |models, clip_tables| {
+            for model in models {
+                crate::startup::lifecycle::model_clip_entry(&model.result)
+                    .insert_into(clip_tables, &model.handle);
+            }
+            crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
+        })
     };
 
     crate::runtime_teleporters::bind_loaded_teleporters(
@@ -293,7 +284,6 @@ fn run_headless_inner(
         &light_bridge,
         &mut script_ctx.registry.borrow_mut(),
     );
-    let mover_colliders = products.mover_colliders;
     let mut mover_tick_states = products.mover_tick_states;
     let mut nav_graph = nav_graph;
     if let Some(graph) = nav_graph.as_mut() {

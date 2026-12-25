@@ -7,25 +7,28 @@ mod landing;
 use std::fmt;
 
 use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbeRecord};
+use postretro_level_loader::{DrainBounds, ProbeLeft};
 use postretro_render_cpu::reflection_probe_pool::ProbeInstallMode;
 
 use super::Renderer;
-use super::level_resource_set::LevelSetId;
+use super::level_resource_set::{LevelResourceSet, LevelSetId, LevelSetMiss, StreamingLevelSet};
 use super::reflection_probe_resources::ReflectionProbeResources;
 use super::uploads::stream_landing::LandingPolicy;
 pub(crate) use landing::ProbeStream;
 
-/// One frame's probe drain for the active level's pools: per class, the
-/// probes to evict and the probes to install with their read tiles; no class
-/// when the frame plans nothing. Planned for the load `set`; the renderer
-/// refuses it for any other.
+/// One frame's probe drain for the pools of the built set `set`, published or
+/// not: per class, the probes to evict and the probes to install with their
+/// read tiles; no class when the frame plans nothing.
 #[derive(Debug, Clone)]
 pub struct ReflectionProbeDrainBatch {
     pub set: LevelSetId,
     /// This frame's: what starts the fade of the probes this drain lands,
-    /// never of those it only asks for. `Settled` while settling, `Play` at
-    /// the frame's scene clock in play.
+    /// never of those it only asks for. `Settled` while settling or
+    /// before the load commits, `Play` at the frame's scene clock in play.
     pub mode: ProbeInstallMode,
+    /// How many ready batches the drain lands: one in play, every one
+    /// lifted, and beside the running level's drain the one it left.
+    pub bounds: DrainBounds<ProbeLeft>,
     pub classes: Vec<ReflectionProbeClassDrain>,
 }
 
@@ -115,15 +118,11 @@ impl std::error::Error for ReflectionProbeStreamFailed {}
 /// slot, map entry or tile changed for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReflectionProbeDrainError {
-    /// The active level holds no streamed probe pools (none, or
-    /// all-resident).
+    /// The batch's set holds no streamed probe pools (none, or all-resident).
     NotStreaming,
-    /// The batch was planned for another load's pools: a level change raced
-    /// it. Nothing of one load is written into another's.
-    StaleSet {
-        batch: LevelSetId,
-        active: Option<LevelSetId>,
-    },
+    /// No built set holds the batch's key: it was released, or never built.
+    /// Says nothing of whether its level streams.
+    UnknownSet(LevelSetId),
     /// The batch broke the drain contract: a probe past the level or outside
     /// the class, a class or an install twice, an install that already has a
     /// slot, or tile bytes of the wrong length.
@@ -133,12 +132,8 @@ pub enum ReflectionProbeDrainError {
 impl fmt::Display for ReflectionProbeDrainError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotStreaming => write!(f, "the active level does not stream reflection probes"),
-            Self::StaleSet { batch, active } => write!(
-                f,
-                "the probe drain was planned for level set {batch:?}, the active set is \
-                 {active:?}"
-            ),
+            Self::NotStreaming => write!(f, "the level set does not stream reflection probes"),
+            Self::UnknownSet(set) => write!(f, "no built level set holds {set:?}"),
             Self::InvalidBatch(reason) => write!(f, "invalid reflection probe drain: {reason}"),
         }
     }
@@ -202,13 +197,13 @@ impl ReflectionProbeResources {
 }
 
 impl Renderer {
-    /// Execute one probe drain against the active level's streamed pools.
-    /// Call once every frame, with a batch or with none to plan, after the
-    /// streaming step and before the frame records its passes: each call
-    /// lands what earlier ones asked for, with this frame's `batch.mode`, so
-    /// the frame samples it. This drain's own batch is asked for and lands in
-    /// a later one. A batch planned for another load, or one that breaks the
-    /// contract, changes nothing.
+    /// Execute one probe drain against the streamed pools of `batch.set`,
+    /// published or not. Call once every frame, with a batch or with none to
+    /// plan, after the streaming step and before the frame records its
+    /// passes: each call lands what earlier ones asked for, with this frame's
+    /// `batch.mode`, so the frame samples it. This drain's own batch is asked
+    /// for and lands in a later one. A batch whose set is gone, or one that
+    /// breaks the contract, changes nothing.
     pub fn drain_reflection_probe_residency(
         &mut self,
         batch: ReflectionProbeDrainBatch,
@@ -217,66 +212,72 @@ impl Renderer {
             device,
             queue,
             full,
+            streaming_spend,
             ..
         } = self;
-        let Some(full) = full.as_mut() else {
-            return Ok(stale(&batch, None));
+        let set = batch.set;
+        let Some(StreamingLevelSet {
+            level,
+            stream_thread,
+            ..
+        }) = full.as_mut().and_then(|full| full.streaming_level_set(set))
+        else {
+            return Ok(ReflectionProbeDrainReport::refused(
+                ReflectionProbeDrainError::UnknownSet(set),
+            ));
         };
-        let Some(level) = full.level.as_mut() else {
-            return Ok(stale(&batch, None));
+        let LevelResourceSet {
+            lane_rank,
+            reflection_probes,
+            ..
+        } = level;
+        let Some(probes) = reflection_probes.as_mut() else {
+            return Ok(ReflectionProbeDrainReport::refused(
+                ReflectionProbeDrainError::NotStreaming,
+            ));
         };
-        let active = level.id;
-        let Some(probes) = level.reflection_probes.as_mut() else {
-            return Ok(if active == batch.set {
-                ReflectionProbeDrainReport::refused(ReflectionProbeDrainError::NotStreaming)
-            } else {
-                stale(&batch, Some(active))
-            });
-        };
-        if active != batch.set {
-            let report = stale(&batch, Some(active));
-            probes.discard_classes(batch.classes);
-            return Ok(report);
+        // What the drain makes lives as long as the set, published or not.
+        let _lifetime = postretro_memory::lifetime(set.lifetime());
+        probes.attach_stream(device, stream_thread, lane_rank);
+        let running = !matches!(batch.bounds, DrainBounds::Left(_));
+        let installs = batch.classes.iter().map(|class| class.installs.len()).sum();
+        let drained = probes.drain(device, queue, batch);
+        if running {
+            streaming_spend.record_probe_gpu(probes.landed_batch(), installs);
         }
-        probes.attach_stream(device, &full.stream_thread);
-        probes.drain(device, queue, batch)
+        drained
     }
 
-    /// Land every probe batch before the drain that asks for it returns:
-    /// capture's synchronous path. Play lands one a drain and never waits.
-    pub fn land_reflection_probes_synchronously(&mut self) {
-        if let Some(probes) = self.active_probes() {
-            probes.set_stream_landing_policy(LandingPolicy::Synchronous);
-        }
+    /// Land every probe batch of `set` before the drain that asks for it
+    /// returns: capture's synchronous path. Play lands one a drain and never
+    /// waits.
+    pub fn land_reflection_probes_synchronously(
+        &mut self,
+        set: LevelSetId,
+    ) -> Result<(), LevelSetMiss> {
+        self.streamed_probes(set)?
+            .set_stream_landing_policy(LandingPolicy::Synchronous);
+        Ok(())
     }
 
-    /// Drop every probe batch out, so none lands: the level's probe streaming
-    /// declined, and drains no more. What has landed keeps drawing from its
-    /// own tiles.
-    pub fn drop_reflection_probe_batches(&mut self) {
-        if let Some(probes) = self.active_probes() {
-            probes.drop_stream_requests();
-        }
+    /// Drop every probe batch of `set` that is out, so none lands: its
+    /// level's probe streaming declined, and drains no more. What has landed
+    /// keeps drawing from its own tiles.
+    pub fn drop_reflection_probe_batches(&mut self, set: LevelSetId) -> Result<(), LevelSetMiss> {
+        self.streamed_probes(set)?.drop_stream_requests();
+        Ok(())
     }
 
-    fn active_probes(&mut self) -> Option<&mut ReflectionProbeResources> {
-        self.full
-            .as_mut()?
-            .level
-            .as_mut()?
+    fn streamed_probes(
+        &mut self,
+        set: LevelSetId,
+    ) -> Result<&mut ReflectionProbeResources, LevelSetMiss> {
+        self.level_set_mut(set)?
             .reflection_probes
             .as_mut()
+            .filter(|probes| probes.is_streamed())
+            .ok_or(LevelSetMiss::NotStreaming(set))
     }
-}
-
-fn stale(
-    batch: &ReflectionProbeDrainBatch,
-    active: Option<LevelSetId>,
-) -> ReflectionProbeDrainReport {
-    ReflectionProbeDrainReport::refused(ReflectionProbeDrainError::StaleSet {
-        batch: batch.set,
-        active,
-    })
 }
 
 #[cfg(test)]

@@ -3,6 +3,8 @@
 //! See: context/lib/networking.md §Slot lifecycle (Leaving and ending a
 //! session) · context/lib/scripting.md §10.4 (Session membership)
 
+use std::time::Instant;
+
 use super::lifecycle_test_fixtures::{
     catalog_map, connect_test_app_as_client, script_ctx, test_app,
 };
@@ -11,6 +13,7 @@ use super::spawn_pose_handoff_fixtures::{Relay, spawn_points};
 use super::*;
 use crate::netcode::{NetEndpoint, NetRole, SeatTable};
 use crate::session::role_state::{RoleBoundState, SessionRole, apply_role};
+use crate::startup::settle_test_fixtures::{SETTLE_LINE, SETTLED, hold_level, load};
 use crate::startup::{BootState, LevelRequest, LevelSource};
 use postretro_entities::{FireOrigin, MachineSource, SystemReactionCommand};
 use postretro_foundation::Seat;
@@ -587,6 +590,35 @@ fn ended_client_level_stops_before_unload() {
     crate::client_drain_control(&mut suspended, vec![session_ended()]);
     suspended.reset_boot_state_after_suspend();
     assert!(!suspended.level_stopped_by_session_end());
+}
+
+// The frame that commits a level still drains Control and commands, and a
+// session that ends there returns before the frame's tail: the entry logs its
+// line all the same, with no figure of a frame that drew nothing.
+#[test]
+fn a_session_that_ends_on_its_commit_frame_logs_the_entry_once() {
+    let ends: [fn(&mut App); 2] = [
+        |client| crate::client_drain_control(client, vec![session_ended()]),
+        |client| run(client, [leave("ui:pause.leave")]),
+    ];
+    for end in ends {
+        let capture = LogCapture::start();
+        let started = Instant::now();
+        let mut client = client_app();
+        let world = crate::runtime_movers::tests::single_cell_world(Default::default());
+        hold_level(&mut client, load(), world, started);
+        client.advance_settle(SETTLED, started);
+        client.commit_settled_load();
+        assert!(client.has_installed_level());
+        capture.assert_not_logged(log::Level::Info, SETTLE_LINE);
+
+        end(&mut client);
+        assert!(client.level_stopped_by_session_end());
+        capture.assert_logged_once(log::Level::Info, SETTLE_LINE);
+        capture.assert_logged_once(log::Level::Info, "reveal_misses=n/a");
+        client.log_settle_summary();
+        capture.assert_logged_once(log::Level::Info, SETTLE_LINE);
+    }
 }
 
 // Review: an ending during the first-launch hold leaves the session but does

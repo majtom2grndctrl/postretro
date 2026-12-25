@@ -292,7 +292,9 @@ fn unload_level_clears_pending_death_event_carryover() {
 #[test]
 fn unload_level_releases_the_level_streaming_state() {
     use crate::lightmap_streaming::prl_test_fixture::StreamedLightmapPrl;
+    use crate::render::LevelSetId;
     use crate::session::lightmap_residency::{LightmapLevelView, LightmapStreamingSession};
+    use crate::streaming::load::LoadRank;
 
     let mut app = test_app();
     let prl = StreamedLightmapPrl::write();
@@ -303,15 +305,14 @@ fn unload_level_releases_the_level_streaming_state() {
     app.session
         .as_mut()
         .expect("test app session installed")
-        .level_streaming
+        .streaming
+        .install_empty(LoadRank::Running, LevelSetId::for_test(1))
         .install_lightmap(session);
     app.level = Some(world);
 
     app.unload_level();
 
-    let session = app.session.as_ref().expect("test app session installed");
-    assert!(session.level_streaming.lightmap().is_none());
-    assert!(!session.level_streaming.is_retiring());
+    assert!(app.running_level_streaming().is_none());
     assert!(
         manifest.upgrade().is_none(),
         "the manifest and its retained file are released at unload"

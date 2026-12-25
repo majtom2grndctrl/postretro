@@ -2,7 +2,7 @@
 //! See: context/lib/experimental_spikes.md · context/lib/rendering_pipeline.md §4
 
 // Drives the real runtime path over the dry run's seeded camera walks: the
-// lightmap session inside `LevelStreaming`, whose issuer reads real block
+// lightmap session inside the level's streaming load, whose issuer reads real block
 // pairs through the level's manifest. The real `LightmapPoolModel` plans each
 // drain (see `pool_mirror`) without GPU work. Visibility is the runtime
 // portal walk from a jittered eye in each step's cell. SH streams beside the
@@ -188,8 +188,10 @@ use postretro_level_loader::{LevelWorld, PrlReadCounters};
 use postretro_visibility::{TimingGate, VisibilityPath, VisibleCells};
 
 use super::{LightmapLevelView, LightmapPreloadSummary, LightmapStreamingSession};
+use crate::render::LevelSetId;
 use crate::render_preparation::VisibleRenderPreparation;
-use crate::session::level_streaming::LevelStreaming;
+use crate::session::level_streaming::SessionStreaming;
+use crate::session::level_streaming::test_fixture::RunningLoad;
 use crate::streaming::cell_demand::CellDemand;
 use crate::streaming::cell_demand::LEAD_UNITS_PER_METRE;
 use crate::streaming::cluster_hints::decode_level_hints;
@@ -237,7 +239,7 @@ fn run_label(walk: &Walk, levers: Levers, modes: &WalkModes) -> String {
 }
 
 /// One run's streaming state before its first frame: the level's lightmap
-/// session at its levers inside `LevelStreaming`, driven over a fresh pool
+/// session at its levers inside the level's streaming load, driven over a fresh pool
 /// mirror. The walks and the world-pose replay (`world_poses`) share it.
 struct Rig<'w> {
     view: LightmapLevelView<'w>,
@@ -246,6 +248,8 @@ struct Rig<'w> {
     /// The lead L in fixed point.
     lead: u32,
     driver: FrameDriver,
+    /// The issuer's busy time on this run's reads.
+    issuer_busy: Arc<IssuerBusyLog>,
 }
 
 impl<'w> Rig<'w> {
@@ -282,10 +286,13 @@ impl<'w> Rig<'w> {
         )
         .land_after(pool_mirror::BATCH_LANDING_DRAINS);
         let mirror = plan_at(mirror, levers);
-        let mut level = LevelStreaming::default();
+        let issuer_busy = Arc::new(IssuerBusyLog::default());
+        let mut streaming = SessionStreaming::default();
+        streaming.install_issuer_busy_log(Arc::clone(&issuer_busy));
         if let Some(cap) = levers.drain_cap {
-            cap.apply(&mut level);
+            cap.apply(&mut streaming);
         }
+        let mut level = RunningLoad::over(streaming, LevelSetId::for_test(1));
         level.install_cell_demand(stage);
         level.install_lightmap(session);
         let driver = FrameDriver::new(level, mirror, reads, cell_blocks.clone());
@@ -294,6 +301,7 @@ impl<'w> Rig<'w> {
             cell_blocks,
             lead,
             driver,
+            issuer_busy,
         }
     }
 
@@ -333,8 +341,6 @@ fn run(
 ) -> (RunReport, ShStatus) {
     let mut rig = Rig::new(world, levers, modes.reads);
     let read_counters = rig.view.manifest.read_counters().clone();
-    let issuer_busy = Arc::new(IssuerBusyLog::default());
-    rig.driver.log_issuer_busy(Arc::clone(&issuer_busy));
     let sh_status = match modes.sh.then(|| sh_walk::sh_session(world)) {
         None => ShStatus::Off,
         Some(None) => ShStatus::NoId50,
@@ -378,6 +384,7 @@ fn run(
         cell_blocks,
         lead,
         mut driver,
+        issuer_busy,
     } = rig;
     report.preload_pairs = summary.reads.pairs;
     report.preload_millis = summary.elapsed.as_secs_f64() * 1000.0;

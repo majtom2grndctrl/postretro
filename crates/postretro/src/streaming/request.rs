@@ -156,24 +156,25 @@ pub(crate) struct ReadIdentity {
 ///
 /// Invariants the issuer keeps for every request, whatever its resource:
 /// - Mandatory requests of every resource are read before optional requests
-///   of any; within a tier, ranges are read in ascending file offset. A
+///   of any; within a tier, the running load's before those of a load beside
+///   it; within a load's tier, ranges are read in ascending file offset. A
 ///   request's tier is its key's live class (`ReadRoute::live_class`), or its
 ///   own class while its key has none, so a pending request whose key turns
 ///   mandatory is read in the mandatory tier with no second submission.
-/// - Ranges of one resource coalesce into one physical read under
+/// - Ranges of one route coalesce into one physical read under
 ///   `COALESCE_MAX_SPAN_BYTES`: SH ranges across gaps up to
 ///   `COALESCE_MAX_GAP_BYTES`, lightmap blocks and probe tiles only when
 ///   byte-contiguous. A
-///   read never spans two resources, so each resource's reader validates its
-///   own spans.
+///   read never spans two resources or two loads, so each route's reader
+///   validates its own spans.
 /// - New submissions are taken after every physical read, so fresh mandatory
 ///   work preempts queued optional work.
 /// - A request whose key its resource no longer targets is cancelled before
 ///   its next read, whole: bytes already read for it are dropped.
 /// - A request completes exactly once, after all its ranges are read, or
-///   is cancelled or failed whole.
-/// - A submission identical to a request still pending at the issuer (same
-///   resource, key, and identity) is absorbed: no second read, no second
+///   is cancelled or failed whole; one whose route stopped never completes.
+/// - A submission identical to a request still pending on the same route
+///   (same key and identity) is absorbed: no second read, no second
 ///   completion. A submission the issuer has already completed is read
 ///   again.
 ///

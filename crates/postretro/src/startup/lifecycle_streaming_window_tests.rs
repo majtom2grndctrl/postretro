@@ -11,10 +11,11 @@ use serde_json::Value;
 use super::lifecycle_commit_tests::CommitCase;
 use super::lifecycle_load_tests::beside::{running_frame, running_level};
 use super::lifecycle_test_fixtures::{lifecycle_events, telemetry_hub};
+use crate::session::level_streaming::LevelStreaming;
 
 /// Longer than a log window, so a frame after this step closes one when
 /// anything was counted since the last.
-const WINDOW_STEP_SECONDS: f64 = 6.0;
+const WINDOW_STEP_SECONDS: f32 = 6.0;
 
 /// Running frames that each may close a window before the test gives up.
 const WINDOW_FRAMES: usize = 12;
@@ -46,7 +47,8 @@ fn streaming_events_match_pool_rows_after_drain() {
         let mut seen = windows(&hub, kind).len();
         let mut matched = false;
         for _ in 0..WINDOW_FRAMES {
-            app.script_time += WINDOW_STEP_SECONDS;
+            let streaming = &mut app.session.as_mut().expect("a session").streaming;
+            streaming.advance_clock(WINDOW_STEP_SECONDS);
             running_frame(&mut app, &exit).expect("Running");
             let windows = windows(&hub, kind);
             let closed = windows[seen..]
@@ -91,9 +93,8 @@ fn windows(hub: &postretro_telemetry::Hub, kind: Kind) -> Vec<Value> {
 fn snapshot_pools(app: &crate::App, family: Family) -> Vec<Value> {
     let renderer = app.renderer.as_ref().expect("a renderer");
     let mandatory = app
-        .session
-        .as_ref()
-        .and_then(|session| session.sh_streaming.as_ref())
+        .running_level_streaming()
+        .and_then(LevelStreaming::sh)
         .map(|sh| sh.mandatory_targets());
     let snapshot = renderer.memory_snapshot_with(MemoryReads {
         sh_mandatory_clusters: mandatory.as_deref(),

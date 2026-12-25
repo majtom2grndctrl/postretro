@@ -62,7 +62,7 @@ impl Worker {
             ready,
             waiters,
             cut: &[],
-            settling: false,
+            bounds: DrainBounds::Play,
         });
         self.gpu.execute(self.model.plan());
         if self.model.level_held() {

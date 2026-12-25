@@ -27,8 +27,9 @@ pub enum ProbeInstallMode {
     /// clock (the frame uniforms' `time`, level-relative `script_time`) of
     /// the frame whose draws first read the install.
     Play { scene_time: f32 },
-    /// Settling, or an all-resident load: full weight from the first frame
-    /// that draws it, so probes resident before reveal never fade.
+    /// Settling, a load no frame draws yet, or an all-resident load: full
+    /// weight from the first frame that draws it, so probes resident before
+    /// reveal never fade.
     Settled,
 }
 

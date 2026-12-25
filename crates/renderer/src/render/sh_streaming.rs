@@ -15,10 +15,8 @@ use postretro_level_loader::{PreparedShCluster, ShDrainBatch, ShDrainOutcome, Sh
 use postretro_render_cpu::frame_uniforms::LightTermMask;
 use postretro_render_cpu::sh_depth_tiles::ProbeDepthTileReferences;
 
-use super::Renderer;
 use super::animated_direct_sh_compose::AnimatedDirectShDebugOverride;
 use super::direct_sh_compose::DirectShDebugOverride;
-use super::level_resource_set::LevelSetId;
 use super::renderer_types::{
     MAX_ANIMATED_BAKED_LIGHTS, PromotedBakedLightState, animated_baked_promotion_weight,
 };
@@ -54,6 +52,7 @@ mod eviction_runs;
 mod eviction_split;
 #[cfg(test)]
 mod eviction_tests;
+mod first_compose;
 mod frame;
 mod free_ranges;
 mod gpu;
@@ -88,6 +87,7 @@ mod pool_size;
 mod probe_diagnostics;
 #[cfg(feature = "dev-tools")]
 mod probe_readback;
+mod renderer_drain;
 mod requests;
 mod row_bitset;
 mod row_ref_counts;
@@ -125,7 +125,9 @@ use allocator::SparsePool;
 pub(in crate::render) use allocator::{FirstFitRanges, PoolRange};
 use compose_plan::{ComposeFramePlan, RowMembership, StreamedComposePlanner};
 use diagnostics::{InstallCpuCounters, PoolGrowthCounters};
-pub use diagnostics::{ShMissBuckets, ShStreamingLiveDiagnostics};
+pub use diagnostics::{
+    ShComposePassDiagnostics, ShMissBuckets, ShResidencySnapshot, ShStreamingLiveDiagnostics,
+};
 use direct_compose::{DirectRowPlacement, DirectSparseRowUpload};
 pub use drain_limits::LimitedStep as ShLimitedStep;
 use drain_meter::ShDrainMeter;
@@ -149,6 +151,7 @@ use pool_rows::ShPoolHighWater;
 use pool_size::plan_initial_pool;
 #[cfg(feature = "dev-tools")]
 pub(in crate::render) use probe_diagnostics::ProbeResidencyClass;
+pub use renderer_drain::ShSetDrainError;
 use row_bitset::{RowBitSet, RowQueue};
 use row_ref_counts::RowRefCounts;
 #[cfg(test)]
@@ -187,80 +190,6 @@ use postretro_render_cpu::sh_residency::{
 };
 #[cfg(test)]
 use postretro_render_cpu::sh_residency::{plan_sh_residency, plan_sh_residency_parts};
-
-/// One streamed SH compose pass's current-frame work and remaining lag.
-///
-/// These values are gauges, not lifetime counters: the renderer replaces them
-/// on every planned frame so diagnostics describe the work consumers can
-/// correlate with that frame's timing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct ShComposePassDiagnostics {
-    pub rows_composed: u64,
-    /// Composed rows whose pass input carries a CSR entry: the pass's own
-    /// section, or for Pass B also any row Pass A rewrote that frame,
-    /// whatever made Pass A plan it. On a settled frame without control
-    /// changes this equals `rows_composed`.
-    pub entry_rows_composed: u64,
-    pub dispatches: u64,
-    pub lagged_rows_composed: u64,
-    pub resident_rows_still_lagging: u64,
-}
-
-/// A plain-data read of renderer residency.  This intentionally reports pool
-/// capacity and logical occupancy separately: one is physical GPU backing,
-/// while the other is only the live subset within it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct ShResidencySnapshot {
-    pub generation: u64,
-    pub target_clusters: usize,
-    pub installed_clusters: usize,
-    pub sampleable_clusters: usize,
-    pub dense_slot_capacity: u32,
-    pub dense_live_slots: u32,
-    pub indirect_sparse_entry_capacity: u32,
-    pub direct_sparse_entry_capacity: u32,
-    pub animated_direct_sparse_entry_capacity: u32,
-    pub dirty_affinity_rows: usize,
-    /// Bytes of persistent streamed metadata (the compose indirection,
-    /// compose CSR metadata, and the fixed sample-side grid uniform).
-    pub fixed_metadata_bytes: u64,
-    /// Bytes physically allocated by the active streamed generation.
-    pub active_capacity_bytes: u64,
-    /// Bytes addressed by currently live pool allocations only.
-    pub logical_occupancy_bytes: u64,
-    /// Bytes kept alive by the single retiring generation, if any.
-    pub retiring_capacity_bytes: u64,
-    /// Temporary active-plus-retiring peak during a replacement transaction.
-    pub replacement_peak_bytes: u64,
-    /// Whole-resident billboard scatter ids 47/48; deliberately separate
-    /// from streamable SH-pool savings.
-    pub whole_resident_scatter_bytes: u64,
-    /// Cumulative CPU microseconds spent installing ready clusters, summed
-    /// over drains that carried ready work.
-    pub install_cpu_total_micros: u64,
-    /// Largest single-drain install time, in microseconds.
-    pub install_cpu_max_drain_micros: u64,
-    /// Install time of the most recent drain that carried ready work, in
-    /// microseconds.
-    pub install_cpu_last_drain_micros: u64,
-    /// Largest install time of a drain that grew no pool, in microseconds.
-    pub install_cpu_max_steady_drain_micros: u64,
-    /// Streamed pool families whose physical capacity grew, cumulative.
-    pub pool_growth_events: u64,
-    /// Active physical capacity those growths added, cumulative.
-    pub pool_growth_bytes: u64,
-    /// Cumulative CPU microseconds spent inside pool growth transactions;
-    /// part of `install_cpu_total_micros`.
-    pub pool_growth_cpu_micros: u64,
-    /// Current-frame streamed indirect compose work.
-    pub indirect_compose: ShComposePassDiagnostics,
-    /// Current-frame streamed static-direct (promotion) compose work.
-    pub static_direct_compose: ShComposePassDiagnostics,
-    /// Current-frame streamed animated-direct compose work.
-    pub animated_direct_compose: ShComposePassDiagnostics,
-    /// Current-frame CPU time spent planning all streamed compose passes.
-    pub compose_planning_cpu_micros: u64,
-}
 
 impl From<crate::render::uploads::UploadError> for ShResidencyDrainError {
     fn from(error: crate::render::uploads::UploadError) -> Self {
@@ -411,7 +340,7 @@ pub(super) struct ShResidencyState {
     direct_compose_epoch: u64,
     install_cpu: InstallCpuCounters,
     /// Each drain's phase split and counted facts (`drain_meter.rs`).
-    meter: ShDrainMeter,
+    pub(in crate::render) meter: ShDrainMeter,
     /// Each drain's eviction loops timed, logged for a cohort
     /// (`eviction_split.rs`); empty without `dev-tools`.
     eviction_split: eviction_split::EvictionSplit,
@@ -445,6 +374,8 @@ pub(super) struct ShResidencyState {
     open_undos: std::collections::VecDeque<install_journal::InstallJournal>,
     /// The promotion a limit stopped part-way (`rows.rs`).
     promotion_cursor: Option<rows::PromotionCursor>,
+    /// Rows sampled ahead of their first compose (`first_compose.rs`).
+    first_compose: first_compose::FirstCompose,
     /// `place`'s undo list, kept so a placement check allocates nothing.
     place_undo: Vec<pool_demand::PlaceUndo>,
     /// Nodes and rows every placement check has placed (tests).
@@ -504,6 +435,12 @@ impl ShResidencyState {
         }
     }
 
+    /// The word table compose reads, once the pools exist.
+    #[cfg(test)]
+    pub(in crate::render) fn compose_table(&self) -> Option<&wgpu::Buffer> {
+        self.gpu.as_ref().map(|gpu| &*gpu.compose_indirection)
+    }
+
     /// The manifest base lattice, origin and cell size: what this level's
     /// streamed grid uniform carries, so what the SH sampler reads.
     pub(in crate::render) fn base_lattice(&self) -> ([f32; 3], [f32; 3]) {
@@ -549,168 +486,6 @@ impl ShResidencyState {
                     .and_then(|entries| bytes.checked_add(entries))
             })
             .expect("validated streamed logical occupancy must fit u64")
-    }
-}
-
-impl Renderer {
-    /// Drain the loader-owned batch at the single pre-compose boundary.  The
-    /// application/controller remains responsible for applying the returned
-    /// permit and ready-byte outcome; it never observes renderer pool slots.
-    ///
-    /// Then, on any level, bring the mover depth live tiles to this frame's
-    /// mover state: every frame entry drains once before it records, so the
-    /// tiles, their references and the compose passes share one t′.
-    pub fn drain_sh_residency(
-        &mut self,
-        batch: ShDrainBatch,
-    ) -> Result<ShDrainOutcome, ShResidencyDrainError> {
-        let timed = self.cpu_frame.gate().is_enabled();
-        let earlier_spend = self.streaming_spend.take();
-        let outcome = self.drain_streamed_sh(batch, timed, earlier_spend)?;
-        // The mover flush is frame work, apart from the streaming phases.
-        if let Some(meter) = self.sh_drain_meter() {
-            meter.pin(ShDrainPhase::MoverDepthTiles);
-        }
-        let written = self.write_mover_depth_tiles();
-        if let Some(meter) = self.sh_drain_meter() {
-            meter.close();
-        }
-        written?;
-        Ok(outcome)
-    }
-
-    fn sh_drain_meter(&mut self) -> Option<&mut ShDrainMeter> {
-        let level = self.full.as_mut()?.level.as_mut()?;
-        level.sh_streaming.as_mut().map(|state| &mut state.meter)
-    }
-
-    fn drain_streamed_sh(
-        &mut self,
-        batch: ShDrainBatch,
-        timed: bool,
-        earlier_spend: std::time::Duration,
-    ) -> Result<ShDrainOutcome, ShResidencyDrainError> {
-        let Self {
-            device,
-            queue,
-            full,
-            ..
-        } = self;
-        let full = full
-            .as_mut()
-            .expect("renderer full-init must complete before full-ready paths run");
-        let stream_thread = &full.stream_thread;
-        let uploads = &full.upload_thread;
-        let Some((state, level)) = full.level.as_mut().and_then(|level| {
-            let super::LevelResourceSet {
-                sh_streaming,
-                sh_volume_resources,
-                promoted_static_weight_buffer,
-                ..
-            } = level;
-            sh_streaming.as_mut().map(|state| {
-                (
-                    state,
-                    (sh_volume_resources, &*promoted_static_weight_buffer),
-                )
-            })
-        }) else {
-            return Ok(ShDrainOutcome {
-                dropped: batch
-                    .ready
-                    .into_iter()
-                    .map(|ready| ready.chunk.cluster_id)
-                    .collect(),
-                ..ShDrainOutcome::default()
-            });
-        };
-        state.attach_stream(stream_thread);
-        // A growth's generation builds on the renderer's upload thread, ahead
-        // of any level load queued there.
-        if state.growth_needs_uploads()
-            && let Some(uploads) = uploads.submitter()
-        {
-            state.attach_growth_uploads(uploads);
-        }
-        state.meter.open(timed);
-        state.set_earlier_spend(earlier_spend);
-        state.drain(device, queue, level.0, level.1, batch)
-    }
-
-    /// Land every SH batch before the drain that asks for it returns:
-    /// capture's synchronous path. Play lands bounded and never waits.
-    pub(super) fn land_sh_synchronously(&mut self) {
-        if let Some(state) = self
-            .full
-            .as_mut()
-            .and_then(|full| full.level.as_mut())
-            .and_then(|level| level.sh_streaming.as_mut())
-        {
-            state.set_landing_policy(super::uploads::stream_landing::LandingPolicy::Synchronous);
-            state.limits_off = true;
-        }
-    }
-
-    pub fn sh_residency_snapshot(&self) -> Option<ShResidencySnapshot> {
-        self.full()
-            .level
-            .as_ref()?
-            .sh_streaming
-            .as_ref()
-            .map(ShResidencyState::snapshot)
-    }
-
-    /// [`Self::sh_residency_snapshot`] for the built set `id`, active or
-    /// resident and unpublished: what a level's commit checks its streaming
-    /// sessions against before it publishes the set. `None` for an unknown
-    /// set or one that streams no SH.
-    pub fn level_set_sh_residency_snapshot(&self, id: LevelSetId) -> Option<ShResidencySnapshot> {
-        let full = self.full.as_ref()?;
-        full.level
-            .iter()
-            .chain(&full.resident_levels)
-            .find(|level| level.id == id)?
-            .sh_streaming
-            .as_ref()
-            .map(ShResidencyState::snapshot)
-    }
-
-    /// The content checks the active level's streamed SH chunks need, for
-    /// whatever decodes them to run beside the decode: every chunk handed to
-    /// [`Self::drain_sh_residency`] carries its verdict. `None` when the
-    /// level streams nothing the renderer checks.
-    pub fn sh_chunk_checker(
-        &self,
-    ) -> Option<std::sync::Arc<dyn postretro_level_loader::ShChunkChecker>> {
-        let level = self.full().level.as_ref()?;
-        level.sh_streaming.as_ref()?;
-        chunk_check::ShChunkChecks::for_level(&level.sh_volume_resources.mover_channel)
-    }
-
-    /// [`Self::sh_chunk_checker`] for the built set `id`, active or resident
-    /// and unpublished.
-    pub fn level_set_sh_chunk_checker(
-        &self,
-        id: LevelSetId,
-    ) -> Option<std::sync::Arc<dyn postretro_level_loader::ShChunkChecker>> {
-        let full = self.full.as_ref()?;
-        let level = full
-            .level
-            .iter()
-            .chain(&full.resident_levels)
-            .find(|level| level.id == id)?;
-        level.sh_streaming.as_ref()?;
-        chunk_check::ShChunkChecks::for_level(&level.sh_volume_resources.mover_channel)
-    }
-
-    /// [`Self::sh_chunk_checker`]'s verdict on `chunk` (tests that hand the
-    /// renderer chunks they decoded themselves).
-    #[cfg(test)]
-    pub(crate) fn check_sh_chunk(
-        &self,
-        chunk: &DecodedClusterShPayload,
-    ) -> postretro_level_loader::ShChunkVerdict {
-        postretro_level_loader::check_sh_chunk(self.sh_chunk_checker().as_deref(), chunk)
     }
 }
 

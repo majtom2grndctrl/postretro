@@ -221,7 +221,12 @@ impl LightmapPoolModel {
                 // Every copy is asked for; the last has yet to land.
                 continue;
             }
-            let count = per_drain.min(from - first);
+            let left = self.left.map_or(per_drain, |left| left.growth_layers[kind]);
+            let count = per_drain.min(left).min(from - first);
+            if count == 0 {
+                // The running level's drain copied this pool's layers.
+                continue;
+            }
             let swap = first + count == from;
             self.plan.pools[kind].growth_slice = Some(super::GrowthSlice {
                 growth: pending.growth,

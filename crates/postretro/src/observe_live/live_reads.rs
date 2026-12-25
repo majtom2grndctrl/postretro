@@ -37,7 +37,7 @@ impl<'a> LiveReads<'a> {
             },
             memory: renderer.map_or(LiveMemory::NoRenderer, |renderer| LiveMemory::Renderer {
                 renderer,
-                sh: session.and_then(|session| session.sh_streaming.as_ref()),
+                sh: session.and_then(|session| session.streaming.running()?.sh()),
             }),
         }
     }

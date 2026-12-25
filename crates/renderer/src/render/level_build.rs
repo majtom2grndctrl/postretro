@@ -1348,12 +1348,7 @@ impl Renderer {
     /// level with one built under other conditions, before either commits.
     /// `None` for an unknown key.
     pub fn level_set_resource_summary(&self, id: LevelSetId) -> Option<String> {
-        let full = self.full.as_ref()?;
-        full.level
-            .iter()
-            .chain(&full.resident_levels)
-            .find(|level| level.id == id)
-            .map(level_resource_summary)
+        self.level_set(id).ok().map(level_resource_summary)
     }
 }
 

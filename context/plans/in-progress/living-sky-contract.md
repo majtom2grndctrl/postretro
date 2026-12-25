@@ -16,7 +16,7 @@ The look: games that looked pixelated in the 90s, with pixels that come alive in
 | Seam rows wait for `E25--seamless-seam` (owner). | The carry is built and tested here as one pure function. Nothing calls it at a swap. |
 | An image is at most 8192 texels a side. | It is the GPU's guaranteed limit, not a target. A larger one drops its layer with a warning. Docs teach small images and do not lead with the limit. |
 | Characters cast no sun shadow. | Directional lights never promote to the entity shadow pool. The docs say so. Not fixed here. |
-| Example art is exported from `mockup.html` once; only PNGs are committed. | The generator fills order maps by window. `tools/` ships in every SDK bundle, so a committed generator breaks rule S13. |
+| Example art is exported from `mockup.html` once; only PNGs are committed. | Done: `content/dev/textures/skies/`. The generator fills order maps by window. `tools/` ships in every SDK bundle, so a committed generator breaks rule S13. |
 | Each sky has an anchor: the centre of the bounds of the faces that wear it, stored in its record. | Layers with a `distance`, overhead heights and overhead order maps are placed from it, not from the map origin. |
 | Parallax stops at half a layer's `distance` from the anchor, and at half an overhead layer's `height` above it. | Without it a player walks through the skyline. The build warns when a sky's faces reach past that. |
 | New cyberpunk surface textures are part of this work (owner). | They dress the rooftop level's walls, roof and machinery. A generator in `tools/` writes them; the PNGs are committed. It makes level surfaces only: no sky image, no order map, and no facade with lit or unlit windows (S3, S13, S14). |
@@ -46,6 +46,11 @@ Hard constraints. Breaking one breaks the build or the design; turn each you tou
 | Image rows | Row 0 is the top, in PNG, section and skip map. |
 | Horizon layer | The bottom edge of the image sits on the horizon seen from the anchor's height. |
 | Layer order | Index 0 is farthest, in script, section and shader. |
+| Compositing | Farthest first: `c = c × (1 − a) + lit × a + glow`, where `a` is the colour image's alpha after `visible`. Glow adds whatever the alpha is, so stars and a streak show on clear sky. `_e` alpha is ignored. |
+| Horizon projection | A cylinder round the anchor. Texels are square at the horizon: a row and a column span the same angle there. Columns run clockwise with bearing. |
+| Overhead image | Laid out as a ground plan: its top points along bearing 0, or `facing` for an order map; its right is the right hand of someone facing that way. A layer's `texel` sets one image texel's size. |
+| Overhead normals | +X image right, +Y image down, +Z toward the ground. Horizon normals: +Z toward the viewer. |
+| An order map with no `span` | Covers one repeat of its layer's colour image, centred over the anchor. |
 | Order values | 0 first, 254 last, 255 outside. A texel's place is `t = v / 254`. |
 | `drivenBy` | With `p = 1 − control` and a fixed stretch `S = 1/12`: `cut` turns a texel off where `p > t·(1 − S)`. `stutter` and `fade` finish within `S` after that. All off at 0, all on at 1. |
 | `streak` | Lit where the control lies strictly inside `t·(1 − width)` to `t·(1 − width) + width`. Nothing at 0 or 1. |
@@ -105,6 +110,8 @@ Set `CARGO_INCREMENTAL=0`; build in this worktree's own `target/`.
 Each brief row a track owns has a test that fails without the work, named in its report. A row it cannot close is reported open, with the reason.
 
 ## Open
+- Where an overhead order map with a `facing` sits: the owner decides before Track 5. Track 1 centres it overhead and turns it, as `opening.png` is painted.
+- How moon and city glow light a layer: Track 1 settles it against the mockup and writes it into Conventions.
 - Skip-map tile size: 8 is assumed; Track 5's on/off measurement settles it.
 - Whether sky faces drop their lightmap chart: Track 2 decides, by which is smaller and safer.
 - The horizon fade and a streak's reach: tuned in Track 7 against the manual rows.

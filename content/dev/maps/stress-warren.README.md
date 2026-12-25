@@ -66,6 +66,13 @@ BSP-leaf limit for the chosen connectivity and props.
 The committed `.map` variants above were generated before this layout revision;
 regenerate a variant when it should adopt the new geometry.
 
+On 2026-12-25 every committed arena staircase moved out from under its
+mezzanine slab. `stress-env-volumes` and its baseline were regenerated. Today's
+generator does not reproduce `stress-warren-mini`, `stress-warren-mini-glossy`,
+`stress-warren-showcase`, `stress-warren-hallway-inspection` or
+`stress-warren-hallway-inspection-mini`, so only their staircase brushes were
+replaced, in place.
+
 The generator keeps lights out of solid: corridor spots run down the band
 centre line, finned-junction spots step off the guide fin, and room lights
 inside a monster-closet pod move to its front. prl-build drops and warns about
@@ -86,7 +93,9 @@ which globally registers the enemy and weapon archetypes in
   adding to the leaf count), two storeys tall, with solid perimeter walls holding
   **four ground-level entryways** (one per side, into the neighbouring rooms), a
   **walkable staircase** from the floor up to a **mezzanine ledge**, and a **wide
-  central gap** in that ledge the player can jump down through. Arenas stay fully
+  central gap** in that ledge the player can jump down through. The staircase
+  stands in a corner of that gap, so nothing but the arena ceiling is above it,
+  and its top step is level with the ledge on two sides. Arenas stay fully
   interior (never on the grid edge) and never cover the player spawn cell.
   **Minimum size.** An arena's *interior* is never smaller than a regulation NFL
   football field — 360 ft × 160 ft including end zones (120 yd × 53.33 yd). The
@@ -343,6 +352,7 @@ its top poses (2026-09-27):
 Launch a timing run there with
 `POSTRETRO_CPU_TIMING=1 RUST_LOG=info cargo run -p xtask -- run --release -- content/dev/maps/stress-warren-mini.prl --start-pose=0.00,2.43,-76.40,180,0`
 (the `=` form keeps the leading minus sign from reading as a flag). Re-run the
-search after regenerating the map.
+search after regenerating the map. The `stress-warren-mini` row predates that
+map's staircase move (2026-12-25).
 
-`stress-warren-mini` also carries three faction squads, hand-placed on the lower floor after generation: `crossfire_raider` in the central hall, `rifle_trooper` in the northeast room, and `rifle_warrior` in the south room. They add no geometry, so the probe row above stands (portals and cells are unchanged); rerun the search if placements start to matter. Regenerating this map drops them.
+`stress-warren-mini` also carries three faction squads, hand-placed on the lower floor after generation: `crossfire_raider` in the central hall, `rifle_trooper` in the northeast room, and `rifle_warrior` in the south room. They add no geometry, so they change no portals or cells; rerun the search if placements start to matter. Regenerating this map drops them.

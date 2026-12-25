@@ -21,28 +21,45 @@ SPEC = importlib.util.spec_from_file_location(
 GENERATOR = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(GENERATOR)
 
-# Name: (width, height, tiling axes, sibling suffixes beyond `_n` and `_s`).
+# Name: (width, height, tiling axes, sibling suffixes beyond `_n`, `_s`, `_p` and `_t`).
 SURFACES = {
     "concrete_parapet": (128, 64, "uv", "h"),
     "concrete_coping": (64, 16, "u", "h"),
     "concrete_brick_city": (64, 64, "uv", "h"),
     "concrete_stairwell_wall": (64, 128, "u", "h"),
-    "metal_cladding_dark": (64, 64, "uv", "h"),
+    "concrete_tile_glazed": (128, 64, "uv", "h"),
+    "metal_cladding_dark": (128, 64, "uv", "h"),
     "concrete_roof_membrane": (128, 128, "uv", "h"),
-    "concrete_roof_membrane_wet": (128, 128, "uv", "hp"),
+    "concrete_roof_membrane_wet": (128, 128, "uv", "h"),
+    "concrete_floor_corridor": (128, 128, "uv", "h"),
     "grate_walkway": (64, 64, "uv", "h"),
     "metal_hvac_corrugated": (64, 64, "uv", "h"),
+    "metal_duct_lagged": (128, 64, "uv", "h"),
     "metal_vent_louver": (64, 64, "uv", "h"),
     "metal_fan_grille": (64, 64, "", "h"),
     "metal_pipe_wall": (128, 64, "uv", "h"),
+    "metal_cable_tray": (128, 32, "u", "h"),
+    "concrete_ceiling_services": (128, 64, "uv", "h"),
+    "metal_meter_bank": (64, 64, "", "h"),
     "metal_junction_panel": (64, 64, "", "h"),
     "metal_door_bulkhead": (64, 128, "", "h"),
     "metal_neon_strip": (64, 16, "u", "e"),
-    "glass_sign_glyphs": (128, 64, "", "e"),
+    "glass_sign_marks": (128, 64, "", "e"),
     "metal_status_panel": (32, 32, "", "e"),
     "metal_lamp_caged": (32, 32, "", "e"),
 }
-GREY_SLOTS = ("s", "h", "p")
+# Every face wearing one of these takes a reflection probe. Name: the least and
+# greatest share of its texels that may be glossy enough to reflect.
+REFLECTING = {
+    "concrete_roof_membrane_wet": (0.08, 0.3),   # puddles
+    "concrete_floor_corridor": (0.08, 0.45),     # puddles and surviving wax
+    "concrete_tile_glazed": (0.4, 0.9),          # glaze, not grout or grime
+   "glass_sign_marks": (0.6, 0.95),             # the pane
+}
+FLOORS = ("concrete_roof_membrane", "concrete_roof_membrane_wet", "concrete_floor_corridor",
+          "grate_walkway")
+GREY_SLOTS = ("s", "h", "p", "t")
+ALWAYS = ("n", "s", "p", "t")
 # Where a drawn joint or frame edge sits on the wrap itself, so the step there is
 # meant to be the strongest in the image.
 JOINT_ON_WRAP = {
@@ -52,6 +69,7 @@ JOINT_ON_WRAP = {
     ("metal_hvac_corrugated", "v"),       # casing flange
     ("metal_vent_louver", "u"),           # each tile is one framed louvre
     ("metal_vent_louver", "v"),
+    ("concrete_ceiling_services", "v"),   # pour joint
 }
 
 
@@ -102,6 +120,9 @@ class CyberpunkTextures(unittest.TestCase):
         cls.files = GENERATOR.files()
         cls.surfaces = {s.name: s for s in GENERATOR.cyberpunk_textures.surfaces()}
 
+    def bytes_of(self, name, slot):
+        return [t[0] for row in load(f"{name}_{slot}.png") for t in row]
+
     def test_fresh_run_matches_the_committed_bytes(self):
         self.assertEqual(sorted(p.name for p in COMMITTED.iterdir()), sorted(self.files))
         for name, data in self.files.items():
@@ -114,7 +135,7 @@ class CyberpunkTextures(unittest.TestCase):
     def test_each_surface_has_its_siblings_at_one_size(self):
         expected = set()
         for name, (width, height, _, extra) in SURFACES.items():
-            for slot in ["", "n", "s", *extra]:
+            for slot in ["", *ALWAYS, *extra]:
                 file = f"{name}_{slot}.png" if slot else f"{name}.png"
                 expected.add(file)
                 with self.subTest(file):
@@ -127,7 +148,7 @@ class CyberpunkTextures(unittest.TestCase):
 
     def test_tiling_surfaces_have_no_step_at_the_wrap_beyond_their_own_detail(self):
         for name, (_, _, tiles, extra) in SURFACES.items():
-            for slot in ["", "n", "s", *extra]:
+            for slot in ["", *ALWAYS, *extra]:
                 file = f"{name}_{slot}.png" if slot else f"{name}.png"
                 rows = load(file)
                 axes = []
@@ -183,6 +204,8 @@ class CyberpunkTextures(unittest.TestCase):
                     at = lambda dx, dy: surface.rise[((y + dy) % height) * width + (x + dx) % width]
                     for channel, slope in ((0, at(1, 0) - at(-1, 0)), (1, at(0, 1) - at(0, -1))):
                         lean = normals[y][x][channel] - 128
+                        if lean == 0 and abs(slope) < 0.02:
+                            continue  # under half a byte of lean
                         sign = (slope > 0) - (slope < 0)
                         self.assertEqual((lean < 0) - (lean > 0), sign, (name, x, y, channel))
 
@@ -199,24 +222,62 @@ class CyberpunkTextures(unittest.TestCase):
                     self.assertEqual(value, max(0, min(255, math.floor(128.5 + h * 128 / reach))))
                 self.assertLess(min(stored), 128)
 
-    def test_only_standing_water_is_glossy_enough_to_reflect(self):
+    def test_only_the_chosen_surfaces_are_glossy_enough_to_reflect(self):
         # A texel reflects with `_s` above 0 and a `_p` byte of 85 or more.
-        smooth = [t[0] for row in load("concrete_roof_membrane_wet_p.png") for t in row]
-        spec = [t[0] for row in load("concrete_roof_membrane_wet_s.png") for t in row]
-        water = [i for i, p in enumerate(smooth) if p >= 85]
-        self.assertTrue(0.08 < len(water) / len(smooth) < 0.4)
-        self.assertTrue(all(spec[i] > 0 for i in water))
-        flat = load("concrete_roof_membrane_wet_n.png")
-        inside = [
-            (x, y)
-            for y in range(128)
-            for x in range(128)
-            if all(smooth[((y + dy) % 128) * 128 + (x + dx) % 128] >= 85
-                   for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)))
-        ]
-        self.assertTrue(inside)
-        self.assertTrue(all(flat[y][x] == (128, 128, 255) for x, y in inside))
+        for name in SURFACES:
+            with self.subTest(name):
+                smooth, spec = self.bytes_of(name, "p"), self.bytes_of(name, "s")
+                share = sum(p >= 85 and s > 0 for p, s in zip(smooth, spec)) / len(smooth)
+                low, high = REFLECTING.get(name, (0.0, 0.0))
+                self.assertTrue(low <= share <= high, share)
 
+    def test_standing_water_is_the_smoothest_thing_on_a_floor_and_lies_flat(self):
+        water = GENERATOR.cyberpunk_textures.stuff.WATER
+        for name in ("concrete_roof_membrane_wet", "concrete_floor_corridor"):
+            with self.subTest(name):
+                stuff, smooth = self.surfaces[name].stuff, self.bytes_of(name, "p")
+                dry = max(p for p, s in zip(smooth, stuff) if s is not water)
+                self.assertGreater(min(p for p, s in zip(smooth, stuff) if s is water), dry)
+                normals = load(f"{name}_n.png")
+                inside = [
+                    (x, y) for y in range(128) for x in range(128)
+                    if all(stuff[((y + dy) % 128) * 128 + (x + dx) % 128] is water
+                           for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)))
+                ]
+                self.assertTrue(inside)
+                self.assertTrue(all(normals[y][x] == (128, 128, 255) for x, y in inside))
+
+    def test_only_bare_metal_takes_its_own_colour_into_the_highlight(self):
+        kinds = GENERATOR.cyberpunk_textures.stuff
+        metal = (kinds.GALVANISED, kinds.FOIL, kinds.WORN)
+        glassy = (kinds.GLAZE, kinds.PANE, kinds.WATER)
+        for name, surface in self.surfaces.items():
+            with self.subTest(name):
+                for stuff, dirt, tint in zip(surface.stuff, surface.dirt, self.bytes_of(name, "t")):
+                    if stuff not in metal and stuff not in glassy:
+                        self.assertEqual(tint, 0)
+                    elif stuff in glassy:
+                        self.assertLess(tint, 64)
+                    elif dirt <= 0:
+                        self.assertGreater(tint, 192)
+
+    def test_paint_rust_and_stone_glint_less_and_wider_than_clean_metal(self):
+        kinds = GENERATOR.cyberpunk_textures.stuff
+        dull = (kinds.STONE, kinds.MEMBRANE, kinds.BRICKWORK, kinds.CLOTH, kinds.RUSTED,
+                kinds.RUBBER, kinds.FADED, kinds.PAINT)
+        for metal in (kinds.GALVANISED, kinds.WORN, kinds.FOIL):
+            for other in dull:
+                self.assertGreater(metal.spec, other.spec)
+                self.assertGreater(metal.smooth, other.smooth)
+        for name in SURFACES:
+            with self.subTest(name):
+                self.assertGreater(len(set(self.bytes_of(name, "p"))), 3)
+
+    def test_floors_never_stand_above_the_true_surface(self):
+        for name in FLOORS:
+            with self.subTest(name):
+                self.assertLessEqual(max(self.surfaces[name].rise), 0.0)
+                self.assertLessEqual(max(self.bytes_of(name, "h")), 128)
     def test_glow_maps_are_mostly_black_with_lit_texels(self):
         for name, (_, _, _, extra) in SURFACES.items():
             if "e" not in extra:

@@ -3,14 +3,15 @@
 Level surfaces only; the entry script's docstring states the limit.
 """
 
-from . import fittings, floors, glow, machinery, walls
+from . import fittings, floors, glow, machinery, services, walls
 
 BUILDERS = (
-    walls.parapet, walls.coping, walls.brick, walls.stairwell, walls.cladding,
-    floors.roof, floors.roof_wet, floors.walkway,
-    machinery.hvac, machinery.louver, machinery.fan, machinery.pipes,
+    walls.parapet, walls.coping, walls.brick, walls.stairwell, walls.tile, walls.cladding,
+    floors.roof, floors.roof_wet, floors.corridor, floors.walkway,
+    machinery.hvac, machinery.duct, machinery.louver, machinery.fan,
+    services.pipes, services.cable_tray, services.ceiling, services.meters,
     fittings.junction, fittings.door,
-    glow.neon_strip, glow.sign, glow.status_panel, glow.lamp_fixture,
+    glow.tube_strip, glow.sign, glow.status_panel, glow.lamp_fixture,
 )
 
 

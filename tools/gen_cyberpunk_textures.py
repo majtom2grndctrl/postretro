@@ -3,10 +3,11 @@
 
 Writes each surface of the `cyberpunk_textures` package beside this script, with
 its sibling maps, into `content/dev/textures/cyberpunk/` (or `--out`):
-`<name>.png`, `_n` (normal, from the drawn height), `_s` (specular), `_h`
-(height) where the piece has relief, `_p` (smoothness) on the wet roof and `_e`
-(glow) on the lit pieces. Level surfaces only: no sky image, no order map, and
-no building facade with lit or unlit windows.
+`<name>.png`, `_n` (normal, from the drawn height), `_s` (specular), `_p`
+(smoothness), `_t` (highlight tint: bare metal only), `_h` (height) where the
+piece has relief and `_e` (glow) on the lit pieces. Only the surfaces drawn with
+`reflects` are smooth enough to reflect their room. Level surfaces only: no sky
+image, no order map, and no building facade with lit or unlit windows.
 
 Standard library only. The same bytes on every run and every machine.
 

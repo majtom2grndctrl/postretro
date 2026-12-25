@@ -73,10 +73,10 @@ Run with `python3 tools/gen_fluid_textures.py --out content/dev/textures/fluids`
 ### `gen_cyberpunk_textures.py`
 
 Generates the dev mod's cyberpunk level surfaces (`content/dev/textures/cyberpunk/`): pixel art on a shared
-palette, for a night rooftop and the way up to it. Each has `_n` (from the drawn height, not from colour) and `_s`;
-relief pieces have `_h`; the wet roof alone has `_p`, so only its puddles reflect; the lit pieces have `_e`, with
-strength set in the dev mod's `materials.toml`. Level surfaces only: no sky image, no order map, and no building
-facade with lit or unlit windows.
+palette, for a night rooftop and the way up to it. Each is a full material. All have `_n` (from the drawn height,
+not from colour), `_s`, `_p` and `_t`, which is above 0 on bare metal, glass and water alone; relief pieces have
+`_h`; the lit pieces have `_e`, with strength set in the dev mod's `materials.toml`. Level surfaces only: no sky
+image, no order map, and no building facade with lit or unlit windows.
 
 | Texture | Size | Repeats |
 | --- | --- | --- |
@@ -84,16 +84,24 @@ facade with lit or unlit windows.
 | `concrete_coping` | 64×16 | along U |
 | `concrete_brick_city` | 64×64 | both ways |
 | `concrete_stairwell_wall` | 64×128 | along U |
-| `concrete_roof_membrane`, `concrete_roof_membrane_wet` | 128×128 | both ways; the two share a layout |
+| `concrete_tile_glazed` (reflects) | 128×64 | both ways |
+| `concrete_ceiling_services` | 128×64 | both ways |
+| `concrete_roof_membrane`, `concrete_roof_membrane_wet` (reflects) | 128×128 | both ways; the two share a layout |
+| `concrete_floor_corridor` (reflects) | 128×128 | both ways |
 | `grate_walkway` | 64×64 | both ways |
-| `metal_cladding_dark`, `metal_hvac_corrugated`, `metal_vent_louver` | 64×64 | both ways |
+| `metal_cladding_dark`, `metal_duct_lagged` | 128×64 | both ways |
+| `metal_hvac_corrugated`, `metal_vent_louver` | 64×64 | both ways |
 | `metal_pipe_wall` | 128×64 | both ways |
+| `metal_cable_tray` | 128×32 | along U |
 | `metal_neon_strip` | 64×16 | along U |
-| `metal_fan_grille`, `metal_junction_panel` | 64×64 | single face |
+| `metal_fan_grille`, `metal_junction_panel`, `metal_meter_bank` | 64×64 | single face |
 | `metal_door_bulkhead` | 64×128 | single face |
-| `glass_sign_glyphs` | 128×64 | single face |
+| `glass_sign_marks` (reflects) | 128×64 | single face |
 | `metal_status_panel`, `metal_lamp_caged` | 32×32 | single face |
 
+Every face wearing a surface marked "reflects" takes a reflection probe, so use those where the reflection will be
+seen; the generator holds every other `_p` below the threshold. `stuff.py` gives each drawn material its `_s`, `_p`
+and `_t`, and dirt and rain move them.
 The drawing lives in the `cyberpunk_textures/` package beside it, which has no entry point of its own. Standard
 library only; it writes its own PNG compression, so the bytes match on every machine. Run with `python3
 tools/gen_cyberpunk_textures.py`; its tests run with

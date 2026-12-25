@@ -15,6 +15,7 @@ use super::*;
 use crate::level_load::{LevelCommitReport, ModelCacheUse};
 use crate::render::{ClearColor, LevelSetId, ModelContentKey, ShSampleRegionSets};
 use crate::session::level_streaming::{LevelFrame, StreamingFrame, StreamingView};
+use crate::startup::level_loads::SetBuild;
 use crate::startup::lifecycle::lifecycle_beside::BesideLoadStep;
 
 #[path = "lifecycle_bundle_ready_tests.rs"]
@@ -27,6 +28,8 @@ mod frame_cost;
 mod frame_fixture;
 #[path = "lifecycle_held_view_tests.rs"]
 mod held_view;
+#[path = "lifecycle_beside_parked_tests.rs"]
+mod parked;
 #[path = "lifecycle_settle_tests.rs"]
 mod settle;
 #[path = "lifecycle_beside_sh_tests.rs"]
@@ -135,9 +138,19 @@ fn begin_beside(
     case: &CommitCase,
     extra: impl Fn(&mut LevelPrepInputs) + 'static,
 ) -> u64 {
+    begin_beside_building(app, case, SetBuild::AtOnce, extra)
+}
+
+/// [`begin_beside`], its set build parked or not.
+fn begin_beside_building(
+    app: &mut App,
+    case: &CommitCase,
+    set_build: SetBuild,
+    extra: impl Fn(&mut LevelPrepInputs) + 'static,
+) -> u64 {
     use_case(app, case, extra);
     assert!(
-        app.begin_level_load_beside(case.map.clone(), case.content_root.clone()),
+        app.begin_level_load_beside(case.map.clone(), case.content_root.clone(), set_build),
         "a Running level accepts a load beside it"
     );
     active_generation(app).expect("the load is active")
@@ -1441,6 +1454,7 @@ fn beside_path_has_no_blocking_wait() {
     let mut checked: Vec<(String, String)> = Vec::new();
     for name in [
         "begin_level_load_beside",
+        "release_beside_level_build",
         "poll_beside_level_load",
         "commit_ready_beside_bundle",
         "cancel_beside_level_load",

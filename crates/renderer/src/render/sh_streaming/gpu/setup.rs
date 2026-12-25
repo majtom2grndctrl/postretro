@@ -29,7 +29,7 @@ impl StreamingGpuPools {
         let shape = AtlasShape::for_slots(
             initial_pool.dense_slots,
             initial_pool.whole_map.dense_slots,
-            limits,
+            &sh_pool_limits(limits),
         )?;
         preflight_initial_resource_limits(
             base,

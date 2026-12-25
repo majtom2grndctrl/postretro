@@ -19,6 +19,7 @@ use postretro_level_format::lightmap::{
 };
 use postretro_level_format::lightmap_pool_bound::LightmapPoolBoundSection;
 
+use super::seam_windows_tests::windowed_level_sections;
 use super::tests::{cluster_directory_blob, sample_kinematic_section, zero_grid_cluster_directory};
 use super::{HandOut, HandOutCollector, HandOutStage, LoadCancel, StagedParseOutcome, assemble};
 use crate::lightmap_stream::{LightmapStorage, LightmapStreamingMode};
@@ -202,6 +203,7 @@ fn assert_worlds_match_as(staged: &LevelWorld, monolithic: &LevelWorld, identity
         teleporters,
         ghost_links,
         seams,
+        seam_windows,
         fog_volumes,
         fog_pixel_scale,
         environment_volumes,
@@ -321,6 +323,7 @@ fn assert_worlds_match_as(staged: &LevelWorld, monolithic: &LevelWorld, identity
     same_debug("teleporters", teleporters, &m.teleporters);
     same_debug("ghost_links", ghost_links, &m.ghost_links);
     same_debug("seams", seams, &m.seams);
+    same_debug("seam_windows", seam_windows, &m.seam_windows);
     same_debug("fog_volumes", fog_volumes, &m.fog_volumes);
     same_debug("fog_pixel_scale", fog_pixel_scale, &m.fog_pixel_scale);
     same_debug(
@@ -415,6 +418,7 @@ fn assert_hand_outs_match(hand_outs: &[HandOut], monolithic: &LevelWorld) {
                     teleporters,
                     ghost_links,
                     seams,
+                    seam_windows,
                     environment_volumes,
                     environment_push_forces,
                     reflection_probes,
@@ -727,6 +731,10 @@ fn staged_parse_hand_outs_equal_monolithic_parse() {
         ]))],
         "postretro_test_staged_equivalence_directory.prl",
     ));
+    let seam_windows = TempPrl(write_prl_load_fixture(
+        windowed_level_sections(),
+        "postretro_test_staged_equivalence_seam_windows.prl",
+    ));
     let streamed = write_stream_fixture(Id50Body::Valid);
     let streamed_path = streamed.path.to_str().unwrap();
 
@@ -737,6 +745,7 @@ fn staged_parse_hand_outs_equal_monolithic_parse() {
         minimal.path(),
         portal.path(),
         directory.path(),
+        seam_windows.path(),
         streamed_path,
     ] {
         for (sh, lightmap) in MODE_MATRIX {

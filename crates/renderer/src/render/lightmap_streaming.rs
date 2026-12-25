@@ -137,9 +137,22 @@ impl Renderer {
 
     /// Drop every lightmap batch of `set` that is out, so none lands: its
     /// level's lightmap streaming declined, and drains no more. Batches land
-    /// in order, so every entry still addresses its own texels.
+    /// in order, so every entry still addresses its own texels. A generation
+    /// its last growth replaced leaves too, or it would stay for the level.
     pub fn drop_lightmap_batches(&mut self, set: LevelSetId) -> Result<(), LevelSetMiss> {
-        self.streamed_lightmap(set)?.drop_stream_batches();
+        let Self { device, full, .. } = self;
+        let StreamingLevelSet { level, .. } = full
+            .as_mut()
+            .and_then(|full| full.streaming_level_set(set))
+            .ok_or(LevelSetMiss::UnknownSet(set))?;
+        let lightmap = &mut level.lightmap_resources;
+        if !lightmap.streams() {
+            return Err(LevelSetMiss::NotStreaming(set));
+        }
+        lightmap.drop_stream_batches(device);
+        level.lightmap_residency_report = level
+            .lightmap_residency_report
+            .with_static_rows(lightmap.residency.clone(), lightmap.retiring_bytes());
         Ok(())
     }
 

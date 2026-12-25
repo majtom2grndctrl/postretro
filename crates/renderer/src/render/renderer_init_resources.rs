@@ -6,6 +6,7 @@ use super::*;
 use crate::render::gpu_create::GpuCreate;
 use crate::render::{GpuBuffer, GpuDevice};
 use postretro_level_format::lightmap::RUNTIME_MAX_TEXTURE_ARRAY_LAYERS as REQUIRED_MAX_TEXTURE_ARRAY_LAYERS;
+use postretro_level_format::sh_pool_size::ShPoolLimits;
 
 /// Whether an adapter's granted `max_texture_array_layers` clears the engine's
 /// floor. Pure comparison, factored out so the abort path is unit-testable —
@@ -177,7 +178,8 @@ pub(crate) fn request_renderer_device(
     // context/plans/drafts/perf-animated-sh-light-culling/index.md
     // tracks the fix: sparse per-light delta storage that keeps the total
     // binding under the 128 MiB spec floor regardless of light count.
-    const REQUIRED_STORAGE_BUFFER_BINDING_SIZE: u64 = 2 * 1024 * 1024 * 1024 - 8;
+    const REQUIRED_STORAGE_BUFFER_BINDING_SIZE: u64 =
+        ShPoolLimits::ENGINE.max_storage_buffer_binding_size;
     // Lightmap atlases bake up to 8192² (see
     // `crates/level-compiler/src/lightmap_bake.rs::MAX_ATLAS_DIMENSION`).
     // The bake is a CLI with no GPU device, so its cap is a fixed constant —
@@ -185,7 +187,7 @@ pub(crate) fn request_renderer_device(
     // here and refusing under-spec adapters in the pre-check below. wgpu's
     // default for this field is already 8192; setting it explicitly
     // formalizes the dependency.
-    const REQUIRED_MAX_TEXTURE_DIMENSION_2D: u32 = 8192;
+    const REQUIRED_MAX_TEXTURE_DIMENSION_2D: u32 = ShPoolLimits::ENGINE.max_texture_dimension_2d;
     // Single-buffer ceiling. wgpu defaults to 256 MiB; the dev-tools SH
     // irradiance readback (full-atlas Rgba16Float copy) overruns it on large
     // maps (~327 MiB on stress-warren-crates). 2 GiB clears that with headroom
@@ -193,7 +195,7 @@ pub(crate) fn request_renderer_device(
     // silently. It also sits within reach of real adapters: the dev Apple-Silicon
     // device caps below 3 GiB, so a higher floor (e.g. 4 GiB) rejects it.
     // Revisit against a known target-hardware floor once shipping maps exist.
-    const REQUIRED_MAX_BUFFER_SIZE: u64 = 2 * 1024 * 1024 * 1024 - 8;
+    const REQUIRED_MAX_BUFFER_SIZE: u64 = ShPoolLimits::ENGINE.max_buffer_size;
     let adapter_limits = adapter.limits();
     let required_limits = wgpu::Limits {
         max_bind_groups: 8,

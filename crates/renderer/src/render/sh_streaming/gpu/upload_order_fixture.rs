@@ -613,6 +613,8 @@ mod session_clear_tests;
 mod shared_storage_tests;
 #[path = "stream_tests.rs"]
 mod stream_tests;
+#[path = "window_price_tests.rs"]
+mod window_price_tests;
 #[path = "word_changes_tests.rs"]
 mod word_changes_tests;
 

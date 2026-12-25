@@ -87,7 +87,7 @@ fn for_each_slot_region(
     len: u32,
     mut region: impl FnMut(wgpu::Origin3d, wgpu::Extent3d),
 ) {
-    let tile = super::super::atlas_shape::PHYSICAL_TILE_DIMENSION;
+    let tile = postretro_level_format::sh_pool_size::PHYSICAL_TILE_DIMENSION;
     let per_row = shape.tiles_per_row;
     let per_layer = shape.tiles_per_layer;
     let mut slot = start;

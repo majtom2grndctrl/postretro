@@ -10,7 +10,9 @@ use super::upload_thread::UploadError;
 
 mod builder;
 mod context;
+mod departure;
 mod geometry;
+mod parking;
 mod pending;
 mod report;
 mod shared;
@@ -53,8 +55,10 @@ impl Renderer {
         if shared.submitter.is_none() {
             shared.fail(LevelBuildError::Upload(UploadError::ThreadGone));
         }
+        let builder = LevelSetBuilder { shared };
+        self.full_mut().track_level_build(id, builder.probe());
         (
-            LevelSetBuilder { shared },
+            builder,
             PendingLevelSet {
                 result: receiver,
                 id,
@@ -111,3 +115,7 @@ impl Renderer {
 #[cfg(test)]
 #[path = "level_build_tests.rs"]
 pub(in crate::render) mod tests;
+
+#[cfg(test)]
+#[path = "level_build_parking_tests.rs"]
+mod parking_tests;

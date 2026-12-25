@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use postretro_level_format::sh_pool_size::reserved_tile_f16;
+
 use super::ShResidencyDrainError;
 use super::free_ranges::FreeRanges;
 
@@ -472,15 +474,6 @@ impl SparsePool {
 pub(super) struct SparseEvictScratch {
     entries: Vec<PoolRange>,
     tiles: Vec<PoolRange>,
-}
-
-/// The GPU carrier packs two f16 halves per u32. Rows may contain an odd
-/// number of halves, but their allocation must leave one padding half so the
-/// following row can start on an even word boundary.
-pub(super) fn reserved_tile_f16(tile_f16: u32) -> Result<u32, ShResidencyDrainError> {
-    tile_f16
-        .checked_add(tile_f16 & 1)
-        .ok_or(ShResidencyDrainError::SlotOverflow)
 }
 
 #[cfg(test)]

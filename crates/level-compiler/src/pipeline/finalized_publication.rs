@@ -53,6 +53,7 @@ use super::pack;
 use crate::cluster_directory_bake::ClusterDirectoryBake;
 use crate::geometry::GeometryResult;
 use crate::partition::BspTree;
+use crate::seam_windows::SeamWindowCells;
 
 /// Final post-bake data shared by directory construction and serialization.
 ///
@@ -176,6 +177,8 @@ pub(super) struct FinalizedPrlPackInputs<'a> {
     pub(super) ghost_links: &'a GhostLinksSection,
     /// Seams (id 61); written only when the map has a seam.
     pub(super) seams: &'a SeamsSection,
+    /// SeamWindows (id 63); written only when a seamless seam has a window.
+    pub(super) seam_windows: &'a [SeamWindowCells],
     /// MoverProbeChannel (id 57); written only when it has an entry.
     pub(super) mover_probe_channel: Option<&'a MoverProbeChannelSection>,
     pub(super) push_forces: Option<&'a PushForcesSection>,
@@ -193,6 +196,7 @@ pub(super) struct FinalizedPrlPackInputs<'a> {
         Option<&'a AnimatedBillboardDirectScatterDeltaVolumesSection>,
     /// `--whole-load-sh`: also write the bodies of ids 27/34/35/41/45.
     pub(super) whole_load_sh: bool,
+    pub(super) asset_roots: pack::LevelAssetRoots<'a>,
     pub(super) metadata: FinalizedClusterMetadata<'a>,
     /// The id-50 chunk memo's cache and the governor pack's parallel parts
     /// run on.
@@ -242,6 +246,7 @@ pub(super) fn write_finalized_prl(
         teleporters,
         ghost_links,
         seams,
+        seam_windows,
         mover_probe_channel,
         push_forces,
         reflection_probes,
@@ -253,6 +258,7 @@ pub(super) fn write_finalized_prl(
         billboard_direct_scatter_volume,
         animated_billboard_direct_scatter_delta_volumes,
         whole_load_sh,
+        asset_roots,
         work,
         metadata:
             FinalizedClusterMetadata {
@@ -301,6 +307,7 @@ pub(super) fn write_finalized_prl(
         teleporters,
         ghost_links,
         seams,
+        seam_windows,
         mover_probe_channel,
         push_forces,
         reflection_probes,
@@ -313,6 +320,7 @@ pub(super) fn write_finalized_prl(
         Some((sh_pack, &cluster_directory)),
         section_codec,
         whole_load_sh,
+        Some(asset_roots),
         &work,
     )
 }

@@ -681,6 +681,18 @@ impl LightmapStreamState {
         }
     }
 
+    /// Every generation still retiring goes to the upload thread to drop.
+    fn retire_replaced(&mut self) {
+        for kind in PoolKind::ALL {
+            if let Some(retiring) = self.pools[kind]
+                .as_mut()
+                .and_then(PoolGeneration::take_retiring)
+            {
+                self.growth.retire(kind, retiring);
+            }
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn model(&self) -> &LightmapPoolModel {
         &self.model
@@ -702,13 +714,6 @@ impl Drop for LightmapStreamState {
     /// thread's in-play lane, as a completed one would, and the growth lane
     /// then drops what is on its way.
     fn drop(&mut self) {
-        for kind in PoolKind::ALL {
-            if let Some(retiring) = self.pools[kind]
-                .as_mut()
-                .and_then(PoolGeneration::take_retiring)
-            {
-                self.growth.retire(kind, retiring);
-            }
-        }
+        self.retire_replaced();
     }
 }

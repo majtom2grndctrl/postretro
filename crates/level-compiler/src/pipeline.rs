@@ -8,6 +8,7 @@ use crate::bake_control::BakeControl;
 use crate::digest::{Digested, GeometryState, LazyGeometryDigests};
 use crate::governor::Governor;
 use crate::reporter::{ProgressLedger, Reporter, Timings, UnitKind, WallSpan};
+use crate::seam_windows::{SeamWindowInputs, plan_seam_windows};
 use crate::{Args, lightmap_config, resolve_data_script_source};
 
 mod animated_atlas_stage;
@@ -911,6 +912,13 @@ fn run_after_parsing(
     }
 
     let stage_start = begin_stage(reporter.as_ref(), StageId::ClusterDirectory);
+    let seam_windows = plan_seam_windows(SeamWindowInputs {
+        seams: &map_data.seams,
+        authored: &map_data.seam_prefetch_regions,
+        cells: &cell_partition.cells,
+        portals: &cell_partition.portals,
+        hulls: &runtime.cells.hulls,
+    })?;
     let finalized_cluster_metadata =
         build_finalized_cluster_metadata(FinalizedClusterMetadataInputs {
             partition: cell_partition,
@@ -943,6 +951,7 @@ fn run_after_parsing(
         true,
     );
 
+    let content_root = crate::content_root_for_map(&args.input);
     let pack = FinalizedPrlPackInputs {
         output: &args.output,
         geo_result: &geo_result,
@@ -981,6 +990,7 @@ fn run_after_parsing(
         teleporters: &map_data.teleporters,
         ghost_links: &map_data.ghost_links,
         seams: &map_data.seams,
+        seam_windows: &seam_windows,
         mover_probe_channel: delta_sections.mover_channel.as_ref(),
         push_forces: push_forces_section.as_ref(),
         reflection_probes: reflection_probes.section.as_ref(),
@@ -993,6 +1003,10 @@ fn run_after_parsing(
         animated_billboard_direct_scatter_delta_volumes:
             animated_billboard_direct_scatter_delta_volumes_section.as_ref(),
         whole_load_sh: args.whole_load_sh,
+        asset_roots: pack::LevelAssetRoots {
+            materials: &prm_root,
+            content: &content_root,
+        },
         metadata: finalized_cluster_metadata,
         work: pack::PackWork {
             cache: stage_cache.as_ref(),

@@ -11,6 +11,7 @@ use postretro_level_format::SectionId;
 #[cfg(test)]
 use postretro_level_format::cluster_directory::{ClusterDirectorySection, ClusterResourceDomain};
 use postretro_level_format::cluster_sh_payloads::DecodedClusterShPayload;
+use postretro_level_format::sh_pool_size::{AtlasShape, ShPoolBound};
 use postretro_level_loader::{PreparedShCluster, ShDrainBatch, ShDrainOutcome, ShStreamManifest};
 use postretro_render_cpu::frame_uniforms::LightTermMask;
 use postretro_render_cpu::sh_depth_tiles::ProbeDepthTileReferences;
@@ -137,7 +138,7 @@ pub(crate) use gpu::StagedUploads;
 use gpu::StreamingGpuPools;
 #[cfg(test)]
 pub(in crate::render) use gpu::write_nine_cluster_prl;
-use gpu::{AtlasShape, buffer_with_zeroes, checked_cell_count, u32_bytes};
+use gpu::{buffer_with_zeroes, checked_cell_count, u32_bytes};
 use held::Held;
 use install::InstallGpu;
 use install_journal::InstallJournal;
@@ -185,8 +186,8 @@ const LOGICAL_SPARSE_ENTRY_BYTES: u64 = 16;
 
 pub use postretro_render_cpu::sh_residency::ShResidencyDrainError;
 use postretro_render_cpu::sh_residency::{
-    ClusterStorage, DenseSpans, NodeMap, ShPoolBound, ShResidencyPlan, SparseCapacities,
-    SparseComposeLayout, SparseComposeLayouts,
+    ClusterStorage, DenseSpans, NodeMap, ShResidencyPlan, SparseCapacities, SparseComposeLayout,
+    SparseComposeLayouts,
 };
 #[cfg(test)]
 use postretro_render_cpu::sh_residency::{plan_sh_residency, plan_sh_residency_parts};

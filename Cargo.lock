@@ -4579,6 +4579,7 @@ dependencies = [
  "postretro-foundation",
  "postretro-level-format",
  "postretro-level-loader",
+ "postretro-model",
  "postretro-physics",
  "postretro-render-cpu",
  "postretro-render-data",

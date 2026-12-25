@@ -44,7 +44,8 @@ pub struct ShMandatoryBoundEntry {
     pub families: Vec<ShMandatoryBoundFamily>,
 }
 
-pub(super) fn tail_byte_len(
+/// Encoded size of `entries` as [`push_tail`] writes them.
+pub(crate) fn tail_byte_len(
     entries: &[ShMandatoryBoundEntry],
 ) -> Result<usize, ClusterDirectoryError> {
     entries
@@ -60,7 +61,9 @@ pub(super) fn tail_byte_len(
         .ok_or(ClusterDirectoryError::SizeOverflow("bound tail bytes"))
 }
 
-pub(super) fn push_tail(
+/// The bound's one encoding, which id 49 ends with and each id-63 record
+/// embeds.
+pub(crate) fn push_tail(
     bytes: &mut Vec<u8>,
     entries: &[ShMandatoryBoundEntry],
 ) -> Result<(), ClusterDirectoryError> {
@@ -79,12 +82,24 @@ pub(super) fn push_tail(
     Ok(())
 }
 
-/// Parse the bytes past the header-counted tables. Every read is checked
-/// against what remains, and counts are proven before anything allocates, so
-/// a forged count fails by name instead of reading or reserving past the
-/// section. Ordering and range rules live in [`validate_bound_entries`], which
-/// the encoder shares.
+/// Parse the bytes past the header-counted tables, which the bound must end.
 pub(super) fn parse_tail(tail: &[u8]) -> Result<Vec<ShMandatoryBoundEntry>, ClusterDirectoryError> {
+    let (entries, read) = read_tail(tail)?;
+    let extra = tail.len() - read;
+    if extra != 0 {
+        return Err(ClusterDirectoryError::BoundTrailingBytes { extra });
+    }
+    Ok(entries)
+}
+
+/// The bound at the start of `tail`, and how many bytes it took. Every read is
+/// checked against what remains, and counts are proven before anything
+/// allocates, so a forged count fails by name instead of reading or reserving
+/// past the section. Ordering and range rules live in
+/// [`validate_bound_entries`], which the encoder shares.
+pub(crate) fn read_tail(
+    tail: &[u8],
+) -> Result<(Vec<ShMandatoryBoundEntry>, usize), ClusterDirectoryError> {
     let mut cursor = TailCursor { tail, offset: 0 };
     let bound_count = cursor.take_u32()?;
     if bound_count > MAX_BOUND_ENTRIES {
@@ -120,11 +135,7 @@ pub(super) fn parse_tail(tail: &[u8]) -> Result<Vec<ShMandatoryBoundEntry>, Clus
             families,
         });
     }
-    let extra = tail.len() - cursor.offset;
-    if extra != 0 {
-        return Err(ClusterDirectoryError::BoundTrailingBytes { extra });
-    }
-    Ok(entries)
+    Ok((entries, cursor.offset))
 }
 
 struct TailCursor<'a> {

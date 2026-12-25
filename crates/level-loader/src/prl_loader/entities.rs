@@ -16,6 +16,7 @@ use postretro_level_format::kinematic_geometry::{
 use postretro_level_format::map_entity::{MapEntityRecord, MapEntitySection};
 use postretro_level_format::navmesh::NavMeshSection;
 use postretro_level_format::reflection_probes::ReflectionProbesSection;
+use postretro_level_format::seam_windows::SeamWindowsSection;
 use postretro_level_format::seams::SeamsSection;
 use postretro_level_format::teleporters::TeleportersSection;
 use postretro_level_format::trigger_volumes::{TriggerVolumeRecord, TriggerVolumesSection};
@@ -23,6 +24,7 @@ use postretro_level_format::trigger_volumes::{TriggerVolumeRecord, TriggerVolume
 use super::{section_validation, section_validation_from_error, stale_section};
 use crate::prl::{KinematicGeometry, LoadedKinematicWaypoint};
 use crate::prl_container::PrlContainer;
+use crate::prl_seam_windows::SeamWindowLevel;
 use crate::{MapLight, PrlLoadError};
 
 pub(crate) fn convert_kinematic_geometry_section(
@@ -306,6 +308,7 @@ pub(super) struct EntityDecode {
     pub(super) teleporters: TeleportersSection,
     pub(super) ghost_links: GhostLinksSection,
     pub(super) seams: SeamsSection,
+    pub(super) seam_windows: Option<SeamWindowsSection>,
     pub(super) environment_volumes: EnvironmentVolumesSection,
     pub(super) environment_push_forces: Vec<f32>,
     pub(super) reflection_probes: Option<ReflectionProbesSection>,
@@ -333,6 +336,7 @@ impl EntityDecode {
             teleporters,
             ghost_links,
             seams,
+            seam_windows,
             environment_volumes,
             environment_push_forces,
             reflection_probes,
@@ -355,6 +359,7 @@ impl EntityDecode {
             teleporters,
             ghost_links,
             seams,
+            seam_windows,
             environment_volumes,
             environment_push_forces,
             reflection_probes,
@@ -375,13 +380,14 @@ impl EntityDecode {
 /// `geometry_face_count` is Geometry (id 17)'s face count, which reflection
 /// probes' world bindings index. `probe_residency_usable` is whether the
 /// level's id 51 is usable over its cells, which reflection probes need to
-/// stream.
+/// stream. `seam_window_level` is what id 63 is checked against.
 pub(super) fn decode_entities(
     container: &PrlContainer,
     lights: &[MapLight],
     usable_portal_count: Option<usize>,
     geometry_face_count: usize,
     probe_residency_usable: bool,
+    seam_window_level: SeamWindowLevel<'_>,
 ) -> Result<EntityDecode, PrlLoadError> {
     let read_section = |section: SectionId| container.read_section(section as u32);
 
@@ -463,6 +469,11 @@ pub(super) fn decode_entities(
     let ghost_links =
         crate::prl_ghost_links::decode_ghost_links(read_section(SectionId::GhostLinks)?)?;
     let seams = crate::prl_seams::decode_seams(read_section(SectionId::Seams)?)?;
+    let seam_windows = crate::prl_seam_windows::decode_seam_windows(
+        read_section(SectionId::SeamWindows)?,
+        &seams,
+        seam_window_level,
+    )?;
     let touch_trigger_count = trigger_volumes
         .iter()
         .filter(|trigger| trigger.activation == 0)
@@ -596,6 +607,7 @@ pub(super) fn decode_entities(
         teleporters,
         ghost_links,
         seams,
+        seam_windows,
         environment_volumes,
         environment_push_forces,
         reflection_probes,

@@ -4,7 +4,7 @@
 use glam::Vec3;
 use postretro_entities::{EntityRegistry, KinematicMoverComponent, Transform};
 use postretro_level_format::geometry::Vertex;
-use postretro_level_loader::{KinematicGeometry, LoadedKinematicMover, LoadedKinematicWaypoint};
+use postretro_level_loader::{KinematicGeometry, LoadedKinematicMover, LoadedPathNode};
 
 use super::tests::{mover, single_cell_world};
 use super::{ENGINE_AUTO_CLOSE_MS, SpawnStateMovers, spawn_loaded_kinematic_movers};
@@ -16,7 +16,7 @@ use crate::kinematic_mover::MoverTickStateTable;
 pub(crate) fn door(at: Vec3, opens_to: Vec3) -> KinematicGeometry {
     let mut door = mover(0);
     door.origin = at;
-    door.path = "closed".into();
+    door.nodes = vec![node("closed", at), node("open", opens_to)];
     door.speed_mps = 100.0;
     door.wait_ms = 0.0;
     door.start_on_spawn = false;
@@ -28,29 +28,23 @@ pub(crate) fn door(at: Vec3, opens_to: Vec3) -> KinematicGeometry {
         })
         .collect();
     door.indices = vec![0, 1, 2];
-    KinematicGeometry {
-        movers: vec![door],
-        waypoints: vec![
-            waypoint("closed", "open", at),
-            waypoint("open", "", opens_to),
-        ],
-    }
+    KinematicGeometry { movers: vec![door] }
 }
 
-fn waypoint(name: &str, next: &str, origin: Vec3) -> LoadedKinematicWaypoint {
-    LoadedKinematicWaypoint {
+fn node(name: &str, origin: Vec3) -> LoadedPathNode {
+    LoadedPathNode {
         name: name.into(),
-        next: next.into(),
         origin,
     }
 }
 
-/// A platform turning in place, no path to travel.
-fn turntable() -> LoadedKinematicMover {
+/// A platform turning in place at `at`, no path to travel.
+fn turntable(at: Vec3) -> LoadedKinematicMover {
     let mut turntable = mover(1);
     turntable.mover_id = 8;
     turntable.name = "turntable".into();
-    turntable.path = "closed".into();
+    turntable.origin = at;
+    turntable.nodes = vec![node("hub", at)];
     turntable.spin_axis = Vec3::Y;
     turntable.spin_speed_deg_s = 45.0;
     turntable
@@ -61,10 +55,7 @@ fn turntable() -> LoadedKinematicMover {
 #[test]
 fn spawn_state_movers_match_what_the_spawn_installs() {
     let mut geometry = door(Vec3::new(4.0, 1.0, -2.0), Vec3::new(4.0, 9.0, -2.0));
-    geometry.movers.push(LoadedKinematicMover {
-        origin: Vec3::new(4.0, 1.0, -2.0),
-        ..turntable()
-    });
+    geometry.movers.push(turntable(Vec3::new(4.0, 1.0, -2.0)));
     let world = single_cell_world(geometry);
     let resolved = SpawnStateMovers::of_level(&world);
     let mut registry = EntityRegistry::new();
@@ -100,9 +91,9 @@ fn spawn_state_movers_match_what_the_spawn_installs() {
 #[test]
 fn spawn_state_movers_are_none_when_the_spawn_refuses_one() {
     let mut geometry = door(Vec3::ZERO, Vec3::Y);
-    let mut lost = turntable();
-    lost.path = "nowhere".into();
-    geometry.movers.push(lost);
+    let mut axisless = turntable(Vec3::ZERO);
+    axisless.spin_axis = Vec3::ZERO;
+    geometry.movers.push(axisless);
     let world = single_cell_world(geometry);
     assert_eq!(SpawnStateMovers::of_level(&world).components().len(), 0);
     assert!(

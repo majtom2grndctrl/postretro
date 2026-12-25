@@ -30,11 +30,6 @@ impl App {
 #[cfg(test)]
 mod tests {
     const MAIN: &str = include_str!("../main.rs");
-    const FRAME_LOOP: &str = include_str!("../frame_loop/mod.rs");
-    const FRAME_LOOP_PARTS: [&str; 2] = [
-        include_str!("../frame_loop/prologue.rs"),
-        include_str!("../frame_loop/streaming_step.rs"),
-    ];
     const OPTIONS: &str = "self.update_player_options(frame_dt, options_menu_was_open);";
     const COMMIT: &str = "self.commit_render_extents();";
     const FRONTEND_FN: &str = "fn run_frontend_ui_logic(";
@@ -62,18 +57,19 @@ mod tests {
     // as a resize, and the camera is built from the committed extent.
     #[test]
     fn gameplay_frame_commits_extents_after_option_writes_and_before_the_camera() {
-        // The gameplay frame is the free fn `frame_loop::redraw` (`app`, not
-        // `self`); the frontend's own option writes and commit stay in
+        // The gameplay frame is the free fn `frame_loop::redraw`, its stage
+        // functions (`app`, not `self`) and the scene presentation step; the
+        // frontend's own option writes and commit stay in
         // `run_frontend_ui_logic` in main.rs.
-        let redraw = position(FRAME_LOOP, "fn redraw(", 0);
+        let redraw = crate::frame_loop::source::redraw_in_execution_order();
         let options = position(
-            FRAME_LOOP,
+            &redraw,
             "app.update_player_options(frame_dt, options_menu_was_open);",
-            redraw,
+            0,
         );
-        let commit = position(FRAME_LOOP, "app.commit_render_extents();", options);
-        let eye = position(FRAME_LOOP, "frame_eye::assemble_frame_eye(", commit);
-        let viewmodel = position(FRAME_LOOP, ".update_viewmodel_view_projection(", eye);
+        let commit = position(&redraw, "app.commit_render_extents();", options);
+        let eye = position(&redraw, "frame_eye::assemble_frame_eye(", commit);
+        let viewmodel = position(&redraw, ".update_viewmodel_view_projection(", eye);
 
         assert!(
             options < commit && commit < eye && eye < viewmodel,
@@ -81,7 +77,7 @@ mod tests {
              resize in the same frame rebuild once (P6), and the camera and viewmodel \
              project at the committed scene aspect (P17)"
         );
-        let commits_in_window = FRAME_LOOP[options..eye]
+        let commits_in_window = redraw[options..eye]
             .matches("commit_render_extents")
             .count();
         assert_eq!(
@@ -89,10 +85,11 @@ mod tests {
             "exactly one commit_render_extents between the option writes and the eye (P6)"
         );
         assert!(
-            FRAME_LOOP[viewmodel..]
+            redraw[viewmodel..]
                 .trim_start_matches(".update_viewmodel_view_projection(")
                 .trim_start()
-                .starts_with("app.camera.aspect()"),
+                .starts_with("viewmodel_aspect,")
+                && redraw[eye..viewmodel].contains("viewmodel_aspect: app.camera.aspect(),"),
             "the viewmodel projects at the camera's committed scene aspect (P17)"
         );
     }
@@ -149,9 +146,12 @@ mod tests {
     // of both paths, so it sits with the others and shares their ranges.
     #[test]
     fn neither_frame_path_gates_the_command_drain_on_its_queue() {
-        let redraw = &FRAME_LOOP[position(FRAME_LOOP, "fn redraw(", 0)..];
+        let redraw = crate::frame_loop::source::redraw_in_execution_order();
         let (start, end) = frontend_logic_range();
-        for (path, body, drains) in [("gameplay", redraw, 2), ("frontend", &MAIN[start..end], 1)] {
+        for (path, body, drains) in [
+            ("gameplay", redraw.as_str(), 2),
+            ("frontend", &MAIN[start..end], 1),
+        ] {
             assert_eq!(
                 body.matches("dispatch_system_commands();").count(),
                 drains,
@@ -185,14 +185,9 @@ mod tests {
         assert!(!arms.contains("commit_extents"), "handlers never commit");
         assert!(!arms.contains("update_aspect"), "handlers never set aspect");
         assert!(
-            !MAIN.contains("renderer.resize(") && !FRAME_LOOP.contains("renderer.resize("),
+            !MAIN.contains("renderer.resize(")
+                && !crate::frame_loop::source::all().contains("renderer.resize("),
             "nothing rebuilds via renderer.resize"
         );
-        for part in FRAME_LOOP_PARTS {
-            assert!(
-                !part.contains("renderer.resize("),
-                "nothing rebuilds via renderer.resize"
-            );
-        }
     }
 }

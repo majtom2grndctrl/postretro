@@ -7,7 +7,7 @@ use postretro_level_loader::{DrainBounds, LevelWorld};
 use postretro_renderer::{LevelSetId, Renderer};
 
 use super::level::BegunDrains;
-use super::{ShLoadBatch, StreamingFrame};
+use super::{SessionStreaming, ShLoadBatch, StreamingFrame};
 use crate::session::probe_residency::landing_mode;
 
 /// The half-step of a load beside the running level, if one streams.
@@ -23,7 +23,7 @@ pub(super) struct BesideLoad<'a> {
     pub(super) begun: BegunDrains,
 }
 
-impl crate::session::Session {
+impl SessionStreaming {
     /// Runs the drains of the load beside the running level: its lightmap,
     /// probes, then SH. Call after every drain of the running level, its SH
     /// drain last, so the renderer knows what they left.
@@ -49,7 +49,7 @@ impl crate::session::Session {
             return Ok(());
         };
         if begun.lightmap
-            && let Some((streaming, share)) = self.streaming.beside(set)
+            && let Some((streaming, share)) = self.beside(set)
         {
             streaming.finish_lightmap_drain(begun.lifted, cpu, share)?;
             let runs = renderer.lightmap_drain_left(set).is_some_and(|left| {
@@ -58,12 +58,12 @@ impl crate::session::Session {
                     .is_none_or(|lightmap| lightmap.bound_parked_batch(left))
             });
             if runs {
-                let now_seconds = self.streaming.clock_seconds();
+                let now_seconds = self.clock_seconds();
                 self.drain_lightmap_streaming(renderer, set, cpu, now_seconds)?;
             }
         }
         if begun.probe
-            && let Some((streaming, share)) = self.streaming.beside(set)
+            && let Some((streaming, share)) = self.beside(set)
         {
             let left = renderer.probe_drain_left(set).map(DrainBounds::Left);
             streaming.finish_probe_drain(left, cpu, share)?;
@@ -73,7 +73,7 @@ impl crate::session::Session {
             }
         }
         if let Some(pending) = begun.sh
-            && let Some((streaming, share)) = self.streaming.beside(set)
+            && let Some((streaming, share)) = self.beside(set)
         {
             let left = renderer.sh_drain_left(set).map(DrainBounds::Left);
             let batch = streaming.finish_sh_drain(pending, left, share)?;

@@ -9,6 +9,8 @@ mod frame_cutout_tests;
 #[cfg(test)]
 mod frame_glass_tests;
 #[cfg(test)]
+mod frame_history_tests;
+#[cfg(test)]
 mod frame_light_tests;
 #[cfg(test)]
 mod frame_port_tests;
@@ -39,6 +41,7 @@ use crate::render::gpu_create::GpuCreate;
 use crate::render::{GpuBuffer, GpuDevice};
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 use postretro_render_cpu::fluid_surface::reflection_style::FluidReflectionStyle;
+use postretro_render_cpu::frame_uniforms::TOTAL_LIGHT_COUNT_OFFSET;
 use postretro_render_cpu::planar_reflection::{MirrorCamera, PlanarPreset, planar_preset};
 use targets::PlanarTargets;
 
@@ -230,6 +233,29 @@ impl PlanarReflectionPass {
         }
         queue.write_buffer(&self.uniform_buffer, 0, &data);
         self.uploaded_camera = Some(data);
+    }
+
+    /// Rewrite the light count in the uniform [`Self::upload_camera`] wrote
+    /// this frame, in the buffer and in the copy its change check reads.
+    /// Nothing without a mirror view or targets.
+    pub fn upload_total_light_count(
+        &mut self,
+        queue: &crate::render::uploads::UploadQueue,
+        total: u32,
+    ) {
+        if self.camera.is_none() || self.targets.is_none() {
+            return;
+        }
+        let Some(uploaded) = self.uploaded_camera.as_mut() else {
+            return;
+        };
+        let at = TOTAL_LIGHT_COUNT_OFFSET as usize;
+        let bytes = total.to_ne_bytes();
+        if uploaded[at..at + bytes.len()] == bytes {
+            return;
+        }
+        queue.write_buffer(&self.uniform_buffer, TOTAL_LIGHT_COUNT_OFFSET, &bytes);
+        uploaded[at..at + bytes.len()].copy_from_slice(&bytes);
     }
 
     /// The cells animated-lightmap compose covers this frame: `main`, plus the

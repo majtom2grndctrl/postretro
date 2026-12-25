@@ -17,21 +17,24 @@ pub use storage::LightmapStorage;
 
 use crate::prl::PrlLoadError;
 
+/// The variable naming the lightmap's mode.
+pub const LIGHTMAP_STREAMING_VAR: &str = "POSTRETRO_LIGHTMAP_STREAMING";
+
 /// Resolve the developer/test gate for lightmap residency. Unset, or
 /// `stream`, streams a level with a usable id-51 set; a level without one
 /// runs all-resident regardless. `all-resident` loads every block at install:
 /// the parity baseline, mirroring SH's `off`.
 pub fn requested_lightmap_streaming_mode() -> Result<LightmapStreamingMode, PrlLoadError> {
-    match std::env::var("POSTRETRO_LIGHTMAP_STREAMING") {
+    match std::env::var(LIGHTMAP_STREAMING_VAR) {
         Err(std::env::VarError::NotPresent) => Ok(LightmapStreamingMode::Stream),
         Ok(value) if value == "all-resident" => Ok(LightmapStreamingMode::AllResident),
         Ok(value) if value == "stream" => Ok(LightmapStreamingMode::Stream),
         Ok(value) => Err(lightmap_stream_error(format!(
-            "POSTRETRO_LIGHTMAP_STREAMING must be `all-resident` or `stream`, got `{value}`"
+            "{LIGHTMAP_STREAMING_VAR} must be `all-resident` or `stream`, got `{value}`"
         ))),
-        Err(std::env::VarError::NotUnicode(_)) => Err(lightmap_stream_error(
-            "POSTRETRO_LIGHTMAP_STREAMING is not unicode",
-        )),
+        Err(std::env::VarError::NotUnicode(_)) => Err(lightmap_stream_error(format!(
+            "{LIGHTMAP_STREAMING_VAR} is not unicode"
+        ))),
     }
 }
 

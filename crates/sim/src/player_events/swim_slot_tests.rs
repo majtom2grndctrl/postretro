@@ -154,6 +154,7 @@ impl Pool {
     fn install_events(&mut self) {
         let record_immersion = NamedReaction {
             name: "recordImmersion".to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "setState".to_string(),
                 target: None,

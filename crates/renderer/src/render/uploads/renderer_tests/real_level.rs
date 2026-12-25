@@ -254,6 +254,7 @@ impl RealLevel {
                 1.0,
                 CLEAR,
                 FrameScene::World,
+                FirstPersonPass::Record,
             )
             .unwrap();
         self.renderer.submit_windowed_frame(encoder);

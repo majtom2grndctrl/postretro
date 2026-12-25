@@ -39,6 +39,7 @@ fn fresh_install_and_staged_reload_keep_callers_of_surviving_same_address_bodies
         .expect("fixture slot is vacant");
     let primitive = |primitive: &str, args| NamedReaction {
         name: "cue".into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: primitive.into(),
             target: None,
@@ -50,6 +51,7 @@ fn fresh_install_and_staged_reload_keep_callers_of_surviving_same_address_bodies
     };
     let fire = |name: &str, event: &str| NamedReaction {
         name: name.into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(vec![SequenceStep {
             id: SequenceTarget::Fire,
             primitive: "fire".into(),
@@ -97,8 +99,9 @@ fn fresh_install_and_staged_reload_keep_callers_of_surviving_same_address_bodies
             content_root: std::path::Path::new("content/dev"),
             active_level_tags: &[],
             nav_graph: None,
-            fog_volume_bridge: &mut session.fog_volume_bridge,
-            emissive_volume_bridge: &mut session.emissive_volume_bridge,
+            light_bridge: &app.presentation.light_bridge,
+            fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
+            emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
             trigger_volume_bridge: &mut session.trigger_volume_bridge,
             classname_dispatch: &session.classname_dispatch,
             script_runtime: &session.scripting.script_runtime,

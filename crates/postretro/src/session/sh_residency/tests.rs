@@ -145,6 +145,39 @@ fn sync_proof_reads_fill_the_read_counters() {
     assert_eq!(stats.gap_bytes, 0);
 }
 
+// A capture run keeps one sync-proof session over every view it draws. Static
+// capture's draws one view and stays a no-eviction baseline.
+#[cfg(feature = "capture")]
+#[test]
+fn sync_proof_session_evicts_a_departed_cluster_only_once_asked_to() {
+    let (_temp, path) = sync_manifest_test_fixture::write_one_cluster_prl();
+    let world = postretro_level_loader::load_prl(path.to_str().unwrap()).unwrap();
+    let evicted = |evicts: bool| {
+        let manifest = Arc::clone(world.sh_stream_manifest().expect("id 50 selects streaming"));
+        let mut session = ShStreamingSession::from_manifest(manifest, level_hints(&world)).unwrap();
+        if evicts {
+            session.evict_departed();
+        }
+        let mut view = |cells: Vec<u32>, now: f64| {
+            session
+                .update_targets(&VisibleCells::Culled(cells), None, now)
+                .unwrap();
+            while let SyncReadResult::Prepared(_) = session.read_one_sync().unwrap() {}
+            let batch = session.prepare_batch().unwrap();
+            if batch.evictions.is_empty() {
+                session.accept_drain_for_test(&batch).unwrap();
+            }
+            batch
+        };
+        assert_eq!(view(vec![0], 0.0).ready.len(), 1);
+        view(Vec::new(), 0.1);
+        let past = 0.1 + crate::sh_streaming::controller::HYSTERESIS_SECONDS;
+        view(Vec::new(), past).evictions
+    };
+    assert!(evicted(false).is_empty());
+    assert_eq!(evicted(true), [0]);
+}
+
 #[test]
 fn capture_mode_gate_defaults_to_sync_proof_and_refuses_a_named_other_mode() {
     assert!(

@@ -347,7 +347,7 @@ class EnvironmentVolumeTests(unittest.TestCase):
                 self.assertIsNone(kvp(entity, "fluid"))
                 gravities.add(kvp(entity, "gravity"))
         self.assertEqual(fluids, set(GENERATOR.stress_environment.FLUIDS))
-        self.assertIn("0 0 0", gravities)
+        self.assertIn("0", gravities)
         # Mixed priorities, with ties.
         self.assertGreater(len(set(priorities)), 1)
         self.assertLess(len(set(priorities)), len(priorities))
@@ -357,9 +357,8 @@ class EnvironmentVolumeTests(unittest.TestCase):
         for entity in entities:
             if entity[1] != VOLUME_CLASSES[1]:
                 continue
-            x, y, z = (float(v) for v in kvp(entity, "gravity").split())
-            self.assertEqual((x, y), (0.0, 0.0))
-            self.assertLessEqual(z, 0.0)
+            # One signed vertical number; the compiler refuses a vector.
+            self.assertLessEqual(float(kvp(entity, "gravity")), 0.0)
 
     def test_every_volume_brush_is_a_convex_hull_with_outward_planes(self):
         _, _, entities = generate_env(volumes=400)

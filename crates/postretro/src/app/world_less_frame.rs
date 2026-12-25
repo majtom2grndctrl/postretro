@@ -69,11 +69,9 @@ impl App {
         // a level), never a stale frame's.
         {
             let registry = session.scripting.script_ctx.registry.borrow();
-            self.kinematic_mover_render.hand_over_mover_travel(
-                &registry,
-                self.level.as_ref(),
-                Some(&mut *renderer),
-            );
+            self.presentation
+                .kinematic_mover_render
+                .hand_over_mover_travel(&registry, self.level.as_ref(), Some(&mut *renderer));
         }
         renderer.set_planar_mirror_light_reach(&[]);
         let visible_render = VisibleRenderPreparation::empty_world();
@@ -91,11 +89,13 @@ impl App {
             None,
             Mat4::IDENTITY,
             &[],
-            self.script_time,
+            self.presentation.script_time,
             clear_color,
             render::FrameScene::Empty,
         );
-        let withdrawn = session.withdraw_sampled_sh(&rendered.sh_withdrawn);
+        let withdrawn = session
+            .streaming
+            .withdraw_sampled_sh(&rendered.sh_withdrawn);
         let present_handle = match rendered.frame.and_then(|frame| withdrawn.map(|()| frame)) {
             Ok(present_handle) => present_handle,
             Err(err) => {

@@ -59,11 +59,12 @@ fn install_cpu_fixture(app: &mut App, fixture: CpuFixture) {
         .map(|i| fog_record(fixture.fog_tag, i as f32 * 4.0))
         .collect::<Vec<_>>();
     {
-        let session = app.session.as_mut().expect("test app session installed");
-        session
-            .light_bridge
-            .populate_from_level(&lights, &mut ctx.registry.borrow_mut(), 0);
-        session
+        app.presentation.light_bridge.populate_from_level(
+            &lights,
+            &mut ctx.registry.borrow_mut(),
+            0,
+        );
+        app.presentation
             .fog_volume_bridge
             .populate_from_level(&mut ctx.registry.borrow_mut(), &fog_records);
     }
@@ -118,8 +119,8 @@ fn unload_level_preserves_slot_table_and_entity_type_registry() {
             triangle_count: 2,
         },
     );
-    app.script_time = 12.5;
-    app.anim_time = 3.25;
+    app.presentation.script_time = 12.5;
+    app.presentation.anim_time = 3.25;
     app.session
         .as_mut()
         .expect("test app session installed")
@@ -239,8 +240,8 @@ fn unload_level_preserves_slot_table_and_entity_type_registry() {
             .is_empty(),
         "level unload must drop every bound accumulator program"
     );
-    assert_eq!(app.script_time, 0.0);
-    assert_eq!(app.anim_time, 0.0);
+    assert_eq!(app.presentation.script_time, 0.0);
+    assert_eq!(app.presentation.anim_time, 0.0);
     assert!(
         app.session
             .as_ref()
@@ -335,22 +336,8 @@ fn reinstall_after_unload_leaves_no_fixture_a_cpu_residue() {
             triangle_count: 2,
         },
     );
-    assert_eq!(
-        app.session
-            .as_ref()
-            .expect("test app session installed")
-            .light_bridge
-            .light_count(),
-        2
-    );
-    assert_eq!(
-        app.session
-            .as_ref()
-            .expect("test app session installed")
-            .fog_volume_bridge
-            .entity_count(),
-        2
-    );
+    assert_eq!(app.presentation.light_bridge.light_count(), 2);
+    assert_eq!(app.presentation.fog_volume_bridge.entity_count(), 2);
     assert_eq!(app.collision_world.triangle_count(), 2);
 
     // A live puff, reusable drain scratch, and a final-tick request all
@@ -358,7 +345,7 @@ fn reinstall_after_unload_leaves_no_fixture_a_cpu_residue() {
     {
         let session = app.session.as_mut().unwrap();
         assert!(
-            session
+            app.presentation
                 .particle_pool
                 .spawn_impact(glam::Vec3::ZERO, glam::Vec3::Y, 0)
         );
@@ -366,7 +353,7 @@ fn reinstall_after_unload_leaves_no_fixture_a_cpu_residue() {
             point: glam::Vec3::ZERO,
             normal: glam::Vec3::Y,
         };
-        session.impact_particle_requests.push(request);
+        app.presentation.impact_particle_requests.push(request);
         session
             .scripting
             .script_ctx
@@ -392,30 +379,30 @@ fn reinstall_after_unload_leaves_no_fixture_a_cpu_residue() {
 
     {
         let session = app.session.as_mut().unwrap();
-        assert!(session.particle_pool.is_empty());
+        assert!(app.presentation.particle_pool.is_empty());
         assert_eq!(
-            session.particle_pool.parameter_block_count(),
+            app.presentation.particle_pool.parameter_block_count(),
             crate::weapon::IMPACT_PARTICLE_COUNT
         );
-        assert!(session.impact_particle_requests.is_empty());
+        assert!(app.presentation.impact_particle_requests.is_empty());
         let mut registry = session.scripting.script_ctx.registry.borrow_mut();
         crate::weapon::drain_impact_particle_requests(
             &mut registry,
-            &mut session.particle_pool,
-            &mut session.impact_particle_requests,
+            &mut app.presentation.particle_pool,
+            &mut app.presentation.impact_particle_requests,
         );
         assert!(
-            session.particle_pool.is_empty(),
+            app.presentation.particle_pool.is_empty(),
             "the retiring request never reaches the new level"
         );
         crate::weapon::spawn_impact_effect_at(&mut registry, glam::Vec3::X, glam::Vec3::Y);
         crate::weapon::drain_impact_particle_requests(
             &mut registry,
-            &mut session.particle_pool,
-            &mut session.impact_particle_requests,
+            &mut app.presentation.particle_pool,
+            &mut app.presentation.impact_particle_requests,
         );
         assert_eq!(
-            session.particle_pool.len(),
+            app.presentation.particle_pool.len(),
             crate::weapon::IMPACT_PARTICLE_COUNT
         );
     }
@@ -433,17 +420,20 @@ fn reinstall_after_unload_leaves_no_fixture_a_cpu_residue() {
     );
     drop(data_registry);
 
-    let session = app.session.as_ref().expect("test app session installed");
-    assert_eq!(session.light_bridge.light_count(), 1);
-    let light_id = session.light_bridge.entity_for_map_index(0).unwrap();
+    assert_eq!(app.presentation.light_bridge.light_count(), 1);
+    let light_id = app
+        .presentation
+        .light_bridge
+        .entity_for_map_index(0)
+        .unwrap();
     assert_eq!(
         ctx.registry.borrow().get_tags(light_id).unwrap(),
         &["combat_only"],
     );
 
-    assert_eq!(session.fog_volume_bridge.entity_count(), 1);
-    assert_eq!(session.fog_volume_bridge.cached_aabb_count(), 1);
-    assert!(session.fog_volume_bridge.active_aabbs().is_empty());
+    assert_eq!(app.presentation.fog_volume_bridge.entity_count(), 1);
+    assert_eq!(app.presentation.fog_volume_bridge.cached_aabb_count(), 1);
+    assert!(app.presentation.fog_volume_bridge.active_aabbs().is_empty());
     assert_eq!(app.collision_world.triangle_count(), 1);
     assert_eq!(app.collision_world.vertex_count(), 3);
 }

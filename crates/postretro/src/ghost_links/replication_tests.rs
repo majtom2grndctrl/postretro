@@ -376,11 +376,7 @@ fn received_out_of_range_look_values_clamp_into_range_and_warn_once_per_record()
 // before ghost-voice admission, and the membership update reads that history.
 #[test]
 fn received_link_state_drains_before_ghost_voice_admission_and_not_in_membership_update() {
-    let frame_loop = include_str!("../frame_loop/mod.rs");
-    let redraw = frame_loop
-        .split("pub(crate) fn redraw(")
-        .nth(1)
-        .expect("the frame loop keeps `redraw`");
+    let redraw = crate::frame_loop::source::redraw_in_execution_order();
     let drain = redraw
         .find("app.drain_received_ghost_link_state();")
         .expect("redraw drains received link state");
@@ -392,7 +388,7 @@ fn received_link_state_drains_before_ghost_voice_admission_and_not_in_membership
         "received link state enters history before ghost-voice admission reads it"
     );
     assert_eq!(
-        frame_loop
+        crate::frame_loop::source::all()
             .matches("drain_received_ghost_link_state(")
             .count(),
         1,
@@ -400,15 +396,17 @@ fn received_link_state_drains_before_ghost_voice_admission_and_not_in_membership
     );
 
     let frame = include_str!("frame.rs");
-    let membership_update = frame
-        .split("fn update_ghost_links(")
-        .nth(1)
-        .expect("ghost_links keeps `update_ghost_links`")
-        .split("\n    }\n")
-        .next()
-        .unwrap();
-    assert!(
-        !membership_update.contains("drain_received_ghost_link_state("),
-        "the membership update reads history the audio stage already filled"
-    );
+    for step in ["update_ghost_links", "present_frame"] {
+        let membership_update = frame
+            .split(&format!("fn {step}("))
+            .nth(1)
+            .unwrap_or_else(|| panic!("ghost_links keeps `{step}`"))
+            .split("\n    }\n")
+            .next()
+            .unwrap();
+        assert!(
+            !membership_update.contains("drain_received_ghost_link_state("),
+            "`{step}` reads history the audio stage already filled"
+        );
+    }
 }

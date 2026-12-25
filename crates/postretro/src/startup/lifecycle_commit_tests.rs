@@ -433,6 +433,7 @@ fn frame_hash(app: &mut App) -> u64 {
                 a: 1.0,
             },
             true,
+            crate::render::FirstPersonPass::Omit,
         )
         .frame
         .expect("the capture records");
@@ -690,7 +691,7 @@ pub(super) fn untouched_state(app: &App) -> String {
         app.level.is_some(),
         app.active_level_tags,
         app.active_level_source,
-        app.script_time,
+        app.presentation.script_time,
         app.nav_graph.is_some(),
         app.published_level_identity,
         app.collision_world.triangle_count(),
@@ -742,7 +743,7 @@ fn streaming_session_checks_fail_before_commit() {
         return;
     };
     host_level_change(&mut app, &streamed.map);
-    app.script_time = 17.0;
+    app.presentation.script_time = 17.0;
 
     // No residency snapshot: the streamed level's data over a set built for
     // a level that streams no SH.

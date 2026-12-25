@@ -1,4 +1,4 @@
-// Uncaptured wgpu errors while a level load is in flight: held as that load's failure instead of wgpu's default panic.
+// Uncaptured wgpu errors while a level load or a capture run holds them: that caller's failure instead of wgpu's default panic.
 // See: context/plans/done/level-load-pipeline/index.md (The commit cannot fail on level data)
 
 use crate::render::GpuDevice;
@@ -10,6 +10,7 @@ use super::Renderer;
 /// default handler does: logs and panics. Armed for one load (a token the
 /// caller chooses), it records the first error for that load and returns,
 /// so the caller can route it as the load's one failure on a later frame.
+/// A capture run arms it once for all its steps, and takes after each.
 ///
 /// wgpu calls the handler on the thread that made the failing call, after
 /// releasing its own lock. The upload thread wraps every job in error
@@ -46,7 +47,7 @@ impl LoadErrorCapture {
     fn handle(&self, error: wgpu::Error) {
         let message = error.to_string();
         if self.record(&message) {
-            log::error!("[Renderer] wgpu error during a level load, failing that load: {message}");
+            log::error!("[Renderer] wgpu error, held for the step that raised it: {message}");
             return;
         }
         // wgpu's own default handler, word for word: outside a load an

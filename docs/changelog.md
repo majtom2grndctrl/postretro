@@ -47,6 +47,12 @@ someone holding the previous version's bundle takes.
   through. Enemies plan their routes round one that stops them. Run
   `bin/postretro trenchbroom install` again for the class in TrenchBroom. See
   "Invisible Walls: Blocking Volumes" in `docs/level_design.md`.
+- A headless run draws pictures. A `capture` section in the runspec writes a PNG
+  at each tick you name, from the player's view, with the first-person weapon if
+  you ask for it, or from a camera you place. It shows play as it stands then:
+  particles, dynamic lights, fog, ghosts and animated characters. Such a run
+  needs a GPU; one without the section still needs none. See "Captures" in
+  `docs/agent-runs.md`.
 
 ### Changed
 
@@ -79,6 +85,13 @@ someone holding the previous version's bundle takes.
   lands on the near side of a wall, a closed door or a `blocking_volume` that
   stops players, or stays in hand when there is no room. Before, it could land
   behind a thin wall, a low wall or a closed door, out of the player's reach.
+
+### Fixed
+
+- A planar mirror, such as still water at the `"very_high"` reflection tier,
+  shows the shadow a character casts from a baked light on the same frame the
+  main view does. Before, the reflection took it up a frame late, and a frame
+  capture that drew a single frame left it out.
 
 ## 0.4.0 — 2026-12-24
 

@@ -13,11 +13,12 @@ use super::test_support::{gpu_required_by, renderer_or_skip};
 const HELPER: &str = "level_load/test_support.rs";
 
 /// Production constructions the gate admits, each pinned to its file and
-/// count: the windowed boot's renderer and frame capture's offscreen one.
-/// Neither runs under a test.
+/// count: the windowed boot's renderer, and the offscreen ones of frame
+/// capture and of a headless run that captures. None runs under a test.
 const PRODUCTION: &[(&str, &str, usize)] = &[
     ("main.rs", "Renderer::new", 1),
     ("capture/prepared.rs", "new_offscreen", 1),
+    ("observability/capture_run/install.rs", "new_offscreen", 1),
 ];
 
 /// What builds a renderer or a GPU device: the renderer's constructors (by
@@ -180,7 +181,7 @@ fn app_sources() -> Vec<(String, String)> {
 }
 
 // Gate: no app-crate source builds a renderer or a GPU device outside the
-// helper, but for the two pinned production sites; the helper builds each of
+// helper, but for the pinned production sites; the helper builds each of
 // its renderers through the one decision, with the variable read.
 #[test]
 fn app_gpu_tests_honor_require_gpu() {

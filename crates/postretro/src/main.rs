@@ -10608,8 +10608,7 @@ mod tests {
                     "optionsFogMedium",
                     "optionsFogHigh",
                     "optionsSurfaceDepthOff",
-                    "optionsSurfaceDepthLow",
-                    "optionsSurfaceDepthHigh",
+                    "optionsSurfaceDepthOn",
                     "optionsReflectionOff",
                     "optionsReflectionLow",
                     "optionsReflectionMedium",
@@ -10848,16 +10847,7 @@ mod tests {
                 "options.surfaceDepthQuality",
                 "off",
             ),
-            (
-                "optionsSurfaceDepthLow",
-                "options.surfaceDepthQuality",
-                "low",
-            ),
-            (
-                "optionsSurfaceDepthHigh",
-                "options.surfaceDepthQuality",
-                "high",
-            ),
+            ("optionsSurfaceDepthOn", "options.surfaceDepthQuality", "on"),
             ("optionsReflectionOff", "options.reflectionQuality", "off"),
             ("optionsReflectionLow", "options.reflectionQuality", "low"),
             (

@@ -1052,12 +1052,10 @@ const RENDER_RESOLUTION_CHOICES = [
   { value: "quarter", id: "optionsRenderResolutionQuarter", label: "1/4" },
 ] as const;
 
-/// Surface Depth levels: flat (off), then how far off height maps keep their
-/// depth. No level carves shallower.
+/// Surface Depth: height maps drawn flat (off) or with their depth (on).
 const SURFACE_DEPTH_QUALITY_CHOICES = [
   { value: "off", id: "optionsSurfaceDepthOff", label: "OFF" },
-  { value: "low", id: "optionsSurfaceDepthLow", label: "LOW" },
-  { value: "high", id: "optionsSurfaceDepthHigh", label: "HIGH" },
+  { value: "on", id: "optionsSurfaceDepthOn", label: "ON" },
 ] as const;
 
 /// Fluid reflection tiers, cheapest first: off, the probe term alone (low),

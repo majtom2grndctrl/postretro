@@ -41,7 +41,7 @@ PANES = {"test/glass_tank", "test/glass_amber", "test/glass_cracked", "test/glas
 SEE_THROUGH = FENCES | PANES
 
 # The opaque textures with height maps, and the eyes the README compares Surface
-# Depth levels from: 60 units above the floor.
+# Depth Off and On from: 60 units above the floor.
 CHUNKY = "test/concrete_carved_gloss"
 FINE = "Level Eleven Games Sci-Fi Texture Pack v1/CorrugatedMetalPanel-01V_64"
 CATWALK_EYE = (128, 256, 60)

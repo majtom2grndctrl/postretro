@@ -293,7 +293,7 @@ rides in the **G channel of the specular slot**, which becomes a two-channel
 - **Player on/off switch:** the renderer RETAINS each world/mover material's
   uniform buffer handle alongside its bind group (`GpuMaterial`), plus the
   GPU-free `MaterialUniformPlan` that produced its contents, so
-  `Renderer::set_surface_depth_quality` can rewrite those 32 bytes in place. The
+  `Renderer::set_surface_depth` can rewrite those 32 bytes in place. The
   setting is **off/on** — no middle tier; see `player_options.md` §4. The plan
   stores the material's own per-prefix tuning, unmodified by the switch, and the
   facts taken from the slot that actually loaded (does it carry a height

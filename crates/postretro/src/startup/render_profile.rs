@@ -41,11 +41,13 @@ pub(crate) const fn renderer_fog_step_size(quality: FogQuality) -> f32 {
     }
 }
 
-/// The renderer's Surface Depth tier for the player's level: the one table of
-/// what each level multiplies every material's own fade distance by. At the
-/// usual 10 m, that is 30 and 100 m. The `match` is exhaustive with no `_` arm
-/// on purpose: a new level must fail to compile here rather than silently pick
-/// a reach.
+/// How far Surface Depth reaches while it is on, as a multiple of every
+/// material's own fade distance: at the usual 10 m, 100 m.
+const SURFACE_DEPTH_RANGE: f32 = 10.0;
+
+/// The renderer's Surface Depth tier for the player's switch. The `match` is
+/// exhaustive with no `_` arm on purpose: a new state must fail to compile here
+/// rather than silently pick a reach.
 ///
 /// The option and the renderer's tier are separate types because
 /// `PlayerOptions` is a serde TOML type and `postretro-render-cpu` carries no
@@ -53,19 +55,15 @@ pub(crate) const fn renderer_fog_step_size(quality: FogQuality) -> f32 {
 /// chokepoint is the only place they meet, so option storage and the UI never
 /// own renderer vocabulary.
 pub(crate) const fn renderer_surface_depth_tier(quality: SurfaceDepthQuality) -> SurfaceDepthTier {
-    let range = match quality {
-        SurfaceDepthQuality::Off => {
-            return SurfaceDepthTier {
-                quality: RendererSurfaceDepthQuality::Off,
-                range: 1.0,
-            };
-        }
-        SurfaceDepthQuality::Low => 3.0,
-        SurfaceDepthQuality::High => 10.0,
-    };
-    SurfaceDepthTier {
-        quality: RendererSurfaceDepthQuality::On,
-        range,
+    match quality {
+        SurfaceDepthQuality::Off => SurfaceDepthTier {
+            quality: RendererSurfaceDepthQuality::Off,
+            range: 1.0,
+        },
+        SurfaceDepthQuality::On => SurfaceDepthTier {
+            quality: RendererSurfaceDepthQuality::On,
+            range: SURFACE_DEPTH_RANGE,
+        },
     }
 }
 
@@ -177,7 +175,7 @@ impl App {
         }
     }
 
-    /// Apply the player's Surface Depth level.
+    /// Apply the player's Surface Depth switch.
     ///
     /// Unlike the shadow tier this is fully live: the renderer rewrites every
     /// installed material's uniform buffer, so a change takes effect on the
@@ -186,7 +184,7 @@ impl App {
     /// the next `install_textures` builds its materials with it.
     ///
     /// A `None` renderer (pre-window boot, or suspended) is a no-op; boot
-    /// re-applies the level from `PlayerOptions` once a renderer exists.
+    /// re-applies the state from `PlayerOptions` once a renderer exists.
     pub(crate) fn apply_player_surface_depth_quality(&mut self, quality: SurfaceDepthQuality) {
         if let Some(renderer) = self.renderer.as_mut() {
             renderer.set_surface_depth(renderer_surface_depth_tier(quality));
@@ -501,7 +499,7 @@ mod tests {
         assert_eq!(setters, 1, "capture sets the specular style in one place");
     }
 
-    // The level reaches the renderer before full init builds its placeholder
+    // The switch reaches the renderer before full init builds its placeholder
     // material, before each install packs its textures, and live from the
     // options bridge.
     #[test]
@@ -678,27 +676,21 @@ mod tests {
         }
     }
 
-    // The multiple of each material's fade distance the owner chose per level.
+    // The reach the owner chose, and the feature ships on.
     #[test]
-    fn every_surface_depth_level_maps_to_its_reach() {
-        assert_eq!(SurfaceDepthQuality::default(), SurfaceDepthQuality::Low);
+    fn every_surface_depth_state_maps_to_its_reach() {
+        assert_eq!(SurfaceDepthQuality::default(), SurfaceDepthQuality::On);
         assert_eq!(
             renderer_surface_depth_tier(SurfaceDepthQuality::Off).quality,
             RendererSurfaceDepthQuality::Off
         );
-        for (level, range) in [
-            (SurfaceDepthQuality::Low, 3.0),
-            (SurfaceDepthQuality::High, 10.0),
-        ] {
-            assert_eq!(
-                renderer_surface_depth_tier(level),
-                SurfaceDepthTier {
-                    quality: RendererSurfaceDepthQuality::On,
-                    range
-                },
-                "{level:?}"
-            );
-        }
+        assert_eq!(
+            renderer_surface_depth_tier(SurfaceDepthQuality::On),
+            SurfaceDepthTier {
+                quality: RendererSurfaceDepthQuality::On,
+                range: 10.0,
+            }
+        );
     }
 
     #[test]

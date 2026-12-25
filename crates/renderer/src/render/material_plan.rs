@@ -133,7 +133,7 @@ pub(crate) fn material_uniform_plan(
 /// One material's group-1 bind group together with the uniform buffer behind
 /// its binding 3, and the GPU-free plan that produced that buffer's contents.
 ///
-/// The handle is retained because the player's Surface Depth level is applied
+/// The handle is retained because the player's Surface Depth switch is applied
 /// by REWRITING these buffers (`Renderer::set_surface_depth`), never by
 /// rebuilding bind groups — gameplay must not allocate
 /// (`resource_management.md` §8.2) — and never by growing the 128-byte group-0

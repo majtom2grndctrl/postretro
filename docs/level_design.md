@@ -1354,23 +1354,15 @@ cargo run --release --manifest-path tools/texture-tool/Cargo.toml -- \
 
 `--height-strength` scales the relief (above `1.0` exaggerates it, below flattens it; each spec profile has its own default). `--height-quantize-levels` sets how many terraces, split evenly above and below mid-gray — **lower means fewer, flatter, chunkier plateaus**, which is the retro read the effect is tuned for. Left out, it follows the stem's prefix: `concrete` 12, `metal` and `wood` 4, `grate` and anything else 6. That is twice the engine's own terraces per direction, so every terrace lands exactly on one of the engine's plateaus. A lower count still lands on plateaus when half of it divides the prefix's count: `concrete` (6 each way) also suits 4 or 6. Other counts can put a terrace on a half step, where raised sides render one terrace taller than sunk sides. The tool writes untagged linear PNGs at the diffuse's exact dimensions, so its output satisfies the rules above by construction. See `tools/texture-tool/README.md` for the full flag list and the per-profile defaults.
 
-#### The player's settings
+#### The player's setting
 
-Players get a **SURFACE DEPTH** setting in the graphics options. It says how far off the depth stays visible, as a multiple of each material's own fade distance:
+Players get a **SURFACE DEPTH** setting in the graphics options, `On` by default. `On` draws the depth out to ten times each material's own fade distance: 100 m at the usual 10 m, and 140 m for `concrete`, whose own is 14 m. `Off` renders exactly as the engine did before the feature existed and skips the per-pixel march; it is there for machines that can't afford it. There is nothing between: a shorter reach saves almost nothing, and a height map is never drawn shallower to save time.
 
-| Setting | Multiple | Reach at the usual 10 m | Reach of `concrete`, 14 m |
-|---|---|---|---|
-| Off | none | flat | flat |
-| Low (default) | 3 | 30 m | 42 m |
-| High | 10 | 100 m | 140 m |
+The holes of a fence ignore the reach. They keep their depth until their texels are too small on screen to show it; then holes that the fence's own walls hide are drawn shut. The cracks in glass follow the reach, at the usual 10 m. See [Fences, Grates and Glass](#fences-grates-and-glass).
 
-`Off` renders exactly as the engine did before the feature existed and skips the per-pixel march; it is there for machines that can't afford it. `Low` and `High` differ in reach and nothing else: a height map is never drawn shallower to save time. Most of the GPU cost comes with turning the effect on at all; the longer reach of `High` adds little.
+Full depth holds for three quarters of the reach, then flattens over the last quarter. Small texels flatten sooner, because relief finer than a pixel crawls as the camera moves: depth starts to go at about 1.2 texels to a screen pixel and is gone by about 2.8. A wall seen at a slant crowds more texels into each pixel, so it flattens nearer. So far-off depth shows most on large texels and on walls faced head-on.
 
-The holes of a fence ignore the reach. They keep their depth at every setting but `Off`, until their texels are too small on screen to show it; then holes that the fence's own walls hide are drawn shut. The cracks in glass follow the reach, at the usual 10 m. See [Fences, Grates and Glass](#fences-grates-and-glass).
-
-Full depth holds for three quarters of the reach, then flattens over the last quarter. Small texels flatten sooner, because relief finer than a pixel crawls as the camera moves: depth starts to go at about 1.2 texels to a screen pixel and is gone by about 2.8. A wall seen at a slant crowds more texels into each pixel, so it flattens nearer. So `High` shows most on large texels and on walls faced head-on.
-
-Author for `Low`, the default, but don't build a room whose readability depends on the depth: someone will be playing with it off.
+Don't build a room whose readability depends on the depth: someone will be playing with it off.
 
 ### Emissive Maps
 

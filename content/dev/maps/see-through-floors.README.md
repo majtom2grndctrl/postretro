@@ -30,7 +30,7 @@ Bottom to top. The first four share one shape and one small sliding block.
 | 5 grates | The playtest's room 2 | |
 | 6 cracked | The playtest's room 3 without its sliding lamp | |
 | 7 tints | The playtest's room 5 | |
-| 8 long | 150 m, with height maps on both long walls and the east end | Itself on Low and High: carved concrete draws to about 42 m on Low and 140 m on High |
+| 8 long | 150 m, with height maps on both long walls and the east end | Itself with Surface Depth off: carved concrete draws to about 140 m |
 | 9 pool | The playtest's room 6 | |
 | 10 fights | The playtest's room 8, with three rifle troopers | |
 

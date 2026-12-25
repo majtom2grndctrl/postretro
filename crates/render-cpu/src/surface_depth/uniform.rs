@@ -18,7 +18,7 @@ pub const SURFACE_DEPTH_HAS_DEPTH_BIT: u32 = 1 << 12;
 /// Uniform-word bit offset of the packed per-fragment self-shadow budget.
 ///
 /// The budget is per-MATERIAL data rather than a shader constant because the
-/// player's Surface Depth level is applied by rewriting this buffer, not by
+/// player's Surface Depth switch is applied by rewriting this buffer, not by
 /// compiling a shader variant — this engine has no variant system. Bits 13..16
 /// below this field and 20..32 above it are a cutout's
 /// (`CUTOUT_COVERAGE_SHIFT`, `CUTOUT_REACH_U_SHIFT`), so the word is full.
@@ -103,12 +103,11 @@ pub fn surface_depth_has_map(march_word: u32, depth_meters: f32) -> bool {
 
 /// Whether a material carves at all, before how far off it does.
 ///
-/// The player's levels are not a third state here. Each one above Off is `On`
-/// with a longer [`SurfaceDepthTier::range`], so it buys reach and never carve
-/// quality: a march it skips is a surface that has already faded flat. A tier
+/// The player's switch picks `On` with a longer [`SurfaceDepthTier::range`],
+/// which buys reach and never carve quality. There is no third state: a tier
 /// that kept the march but capped its step budget existed once. It never changed
 /// the carve DEPTH; it only made the march resolve short at grazing angles, a
-/// cost lever priced in artifacts, so no level changes the depth or the step cap.
+/// cost lever priced in artifacts.
 ///
 /// The state is applied by rewriting the per-material uniform BUFFER
 /// (`queue.write_buffer`) — never by rebuilding bind groups (which would
@@ -132,8 +131,8 @@ pub enum SurfaceDepthQuality {
 }
 
 impl SurfaceDepthQuality {
-    /// Both states, Off first. The player's three levels (Off, Low and High) are
-    /// a separate enum in `postretro`, which maps each to a [`SurfaceDepthTier`] in
+    /// Both states, Off first. The player's switch is a separate enum in
+    /// `postretro`, which maps each state to a [`SurfaceDepthTier`] in
     /// `startup/render_profile.rs`; this crate carries no serde.
     pub const ALL: [Self; 2] = [Self::Off, Self::On];
 
@@ -160,7 +159,7 @@ impl SurfaceDepthQuality {
     }
 }
 
-/// What the player's Surface Depth level comes to: whether materials carve, and
+/// What the player's Surface Depth switch comes to: whether materials carve, and
 /// how far off the carving stays visible.
 ///
 /// The two travel as one value so no path that builds a material can apply one

@@ -50,7 +50,7 @@ pub fn build_material_uniform(
 /// Depth setting, with no GPU access.
 ///
 /// The renderer retains this beside each material's uniform buffer so the
-/// player's Surface Depth level can be applied live by rewriting the
+/// player's Surface Depth switch can be applied live by rewriting the
 /// buffer — `queue.write_buffer`, not a bind-group rebuild
 /// (`resource_management.md` §8.2: handles are stable, nothing allocates during
 /// gameplay) and not a new group-0 uniform field (that struct is exactly 128
@@ -593,7 +593,7 @@ mod material_uniform_tests {
 /// Every skinned model material's uniform plan: `Material::Default`'s
 /// shininess (the fallback exponent where a texel has no `_p` smoothness),
 /// the submesh's baked glow strength, and no surface map. Models never march,
-/// so the bytes pack flat at every Surface Depth level.
+/// so the bytes pack flat in every Surface Depth state.
 pub fn model_material_uniform_plan(emissive_strength: f32) -> MaterialUniformPlan {
     MaterialUniformPlan::new(
         postretro_render_data::material::Material::Default,

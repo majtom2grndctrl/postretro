@@ -55,8 +55,8 @@ AMBER = "test/glass_amber"
 CRACKED = "test/glass_cracked"
 SHOT_GLASS = "test/glass_shots_pass"
 
-# Opaque textures with height maps, for comparing Surface Depth levels. The name
-# before the first `_` picks the material and so how far the relief is drawn:
+# Opaque textures with height maps, for comparing Surface Depth Off and On. The
+# name before the first `_` picks the material and so how far the relief is drawn:
 # `concrete` reaches further than CorrugatedMetalPanel, which gets the default.
 # A scale this coarse keeps the texels big enough on screen that distance, not
 # their size, is what flattens them.

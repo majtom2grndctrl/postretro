@@ -63,45 +63,47 @@ impl FogQuality {
     }
 }
 
-/// Surface Depth (texel-space parallax) level: off / low / high. Applies live:
-/// the renderer rewrites every installed material's uniform buffer, with no
-/// level reload.
+/// Surface Depth (texel-space parallax) on/off switch. Applies live: the
+/// renderer rewrites every installed material's uniform buffer, with no level
+/// reload.
 ///
-/// The levels change how far off relief stays visible and nothing else: each
-/// is a multiplier on every material's own fade distance, set in
-/// `startup/render_profile.rs`. None lowers the carve depth or the march's step
-/// cap. A tier that once did cut the steps read as a shallower carve at grazing
-/// angles, a cost lever priced in artifacts.
+/// Two states, because no middle one is worth having. Reach is the only lever
+/// that costs no artifacts, and a shorter one saves almost nothing: the march's
+/// cost is in close surfaces, not far ones. A tier that once cut the march's
+/// steps read as a shallower carve at grazing angles.
 ///
-/// Files written while this was an off/on switch carry `"on"`, which loads as
-/// `Low`, the default, and is rewritten as `"low"` on the next save. A settings
-/// file is PLAYER DATA, so this is no compatibility shim for a code API
-/// (`development_guide.md` §1.6). Scripts cannot write `"on"`.
+/// Defaults to `On`: the setting is an escape hatch for hardware that
+/// struggles, not an opt-in.
+///
+/// Files written while this was a ladder carry `"low"` or `"high"`. Both named
+/// a state that marched, so both load as `On` and are rewritten as `"on"` on
+/// the next save. A settings file is PLAYER DATA, so this is no compatibility
+/// shim for a code API (`development_guide.md` §1.6). Scripts cannot write the
+/// retired names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SurfaceDepthQuality {
     /// Flat: the march never runs, as if no texture had a height map.
     Off,
+    /// Every material's own carve, drawn out to the reach
+    /// `startup/render_profile.rs` sets.
     #[default]
-    #[serde(alias = "on")]
-    Low,
-    High,
+    #[serde(alias = "low", alias = "high")]
+    On,
 }
 
 impl SurfaceDepthQuality {
     pub(super) fn slot_value(self) -> &'static str {
         match self {
             Self::Off => "off",
-            Self::Low => "low",
-            Self::High => "high",
+            Self::On => "on",
         }
     }
 
     pub(super) fn from_slot_value(value: &str) -> Option<Self> {
         match value {
             "off" => Some(Self::Off),
-            "low" => Some(Self::Low),
-            "high" => Some(Self::High),
+            "on" => Some(Self::On),
             _ => None,
         }
     }
@@ -249,7 +251,7 @@ mod tests {
         assert_eq!(values.len(), variants.len(), "catalog has extra values");
     }
 
-    // The same drift guard for the Surface Depth levels.
+    // The same drift guard for the Surface Depth switch.
     #[test]
     fn surface_depth_quality_catalog_values_round_trip_through_slot_parser() {
         let values = catalog_enum_values("options.surfaceDepthQuality");
@@ -262,15 +264,10 @@ mod tests {
         }
         // Exhaustive match (no `_`): adding a variant fails to compile here
         // until it is also checked against the catalog list.
-        let variants = [
-            SurfaceDepthQuality::Off,
-            SurfaceDepthQuality::Low,
-            SurfaceDepthQuality::High,
-        ];
+        let variants = [SurfaceDepthQuality::Off, SurfaceDepthQuality::On];
         for variant in variants {
             match variant {
-                SurfaceDepthQuality::Off | SurfaceDepthQuality::Low | SurfaceDepthQuality::High => {
-                }
+                SurfaceDepthQuality::Off | SurfaceDepthQuality::On => {}
             }
             assert!(
                 values.contains(&variant.slot_value()),

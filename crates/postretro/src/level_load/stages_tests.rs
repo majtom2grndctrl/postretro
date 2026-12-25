@@ -104,18 +104,18 @@ fn apply_tiers(renderer: &mut Renderer, tiers: LevelTiers) {
 }
 
 // A load prepared beside a running level packs its materials at the player's
-// own level, never at the renderer's default.
+// own setting, never at the renderer's default.
 #[test]
-fn a_set_build_snapshots_the_players_surface_depth_level() {
+fn a_set_build_snapshots_the_players_surface_depth_state() {
     use crate::options::{ReflectionQuality, ShadowQuality, SurfaceDepthQuality};
     use crate::startup::render_profile::renderer_surface_depth_tier;
-    for level in [SurfaceDepthQuality::Off, SurfaceDepthQuality::High] {
+    for state in [SurfaceDepthQuality::Off, SurfaceDepthQuality::On] {
         let snapshot = level_build_snapshot(LevelTiers {
             shadow_quality: ShadowQuality::default(),
-            surface_depth_quality: level,
+            surface_depth_quality: state,
             reflection_quality: ReflectionQuality::default(),
         });
-        assert_eq!(snapshot.surface_depth, renderer_surface_depth_tier(level));
+        assert_eq!(snapshot.surface_depth, renderer_surface_depth_tier(state));
     }
 }
 

@@ -34,29 +34,25 @@ Positions are map units.
 
 The two lamps are the only movers, and both wear an opaque texture.
 
-## Comparing Surface Depth Low and High
+## Comparing Surface Depth Off and On
 
-Surface Depth, in the graphics options, sets how far off relief is still drawn.
-It applies live, so stand still and switch. Two opaque textures here have height
-maps:
+Surface Depth, in the graphics options, draws height maps flat or with their
+depth. It applies live, so stand still and switch. Two opaque textures here have
+height maps:
 
-| Texture | Low draws it to | High draws it to |
-|---|---|---|
-| Carved concrete, big blocks | about 42 m | about 140 m |
-| Corrugated metal, narrow ribs | about 30 m | about 100 m |
+| Texture | On draws it to |
+|---|---|
+| Carved concrete, big blocks | about 140 m |
+| Corrugated metal, narrow ribs | about 100 m |
 
 Each flattens gradually over the last quarter of its reach. Positions are map
-units; the eye is about 60 above the floor.
+units; the eye is about 60 above the floor. Off is flat everywhere.
 
-| Stand | Look | What you see |
+| Stand | Look | What On shows |
 |---|---|---|
-| Room 4, at (2000, 256) | East through the doorways, at the far wall 49 m off | Low: both halves flat. High: both carved |
-| Catwalk west ledge, at (128, 256) | East, at the same wall 97 m off | Only High carves the concrete. The metal is nearly flat on both |
-| Arena, at (4624, 640) | East along the north wall, which runs out to 33 m | Low: the ribs fade from about 22 m (x 5470) and are gone past 30 m (x 5780). High: they start to fade at about the same place, because at this slant their texels get small on screen, but more slowly: a trace is left at the corner |
-
-Expect very little. In captures at 1600x900 and 1920x1080, switching between Low
-and High changes at most 0.2% of the frame from room 4 or the arena. In an open
-54 m hall with a carved far wall it changed at most 1.6%.
+| Room 4, at (2000, 256) | East through the doorways, at the far wall 49 m off | Both halves carved |
+| Catwalk west ledge, at (128, 256) | East, at the same wall 97 m off | The concrete is carved, the metal nearly flat |
+| Arena, at (4624, 640) | East along the north wall, which runs out to 33 m | The ribs start to fade about 22 m off (x 5470), because at this slant their texels get small on screen. A trace is left at the corner |
 
 Seen square on from far away, as the far wall is, relief shows as darker
 grooves rather than as depth. The arena wall is the one seen at a slant, where
@@ -64,8 +60,7 @@ the ribs have visible sides. The arena spot is out from behind the baffle, so
 deal with the troopers first.
 
 To see both textures close up, walk to the far wall from the pool's far bank, or
-to the arena's north wall. Walking east from the catwalk on Low, the far wall's
-concrete starts to carve about 42 m out, in room 4.
+to the arena's north wall.
 
 ## The catwalk's two rails
 

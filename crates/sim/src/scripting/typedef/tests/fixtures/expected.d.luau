@@ -2184,7 +2184,7 @@ export type GameStateRefs = {
     sfxVolume: Ref<number>,
     shadowQuality: Ref<"low" | "medium" | "high">,
     sprintMode: Ref<"hold" | "toggle">,
-    surfaceDepthQuality: Ref<"off" | "low" | "high">,
+    surfaceDepthQuality: Ref<"off" | "on">,
     swapConfirmCancel: Ref<boolean>,
     uiVolume: Ref<number>,
     viewFeelScale: Ref<number>,

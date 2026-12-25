@@ -62,10 +62,6 @@ someone holding the previous version's bundle takes.
    PNG's alpha, or set `surface = "opaque"` on it in `materials.toml`. Then run
    `bin/postretro map leaks` on the map, since a brush that closes nothing can
    open a leak. See "Fences, Grates and Glass" in `docs/level_design.md`.
-10. **Rename the Surface Depth value in an options menu of your own.**
-    `options.surfaceDepthQuality` no longer takes `"on"`. Its values are now
-    `"off"`, `"low"` and `"high"`, and `"low"` is the default. Write and
-    compare `"low"` where you had `"on"`, or offer all three.
 
 ### Added
 
@@ -214,18 +210,18 @@ someone holding the previous version's bundle takes.
   stores and the `player.*` values a HUD binds to, after the last tick. Set
   `"slots": false` in the runspec's `dump` to leave it out. See
   `docs/agent-runs.md`.
-- Surface Depth levels: the player's Surface Depth option is now Off, Low or
-  High, where it was Off or On. Low and High say how far off height maps keep
-  their depth: 3 and 10 times each material's own fade distance. It starts at
-  Low, so height maps now show depth three times as far off as before. The
-  holes of a fence keep their depth at both levels, until their texels are too
-  small on screen to show it; the entry on far grates says what happens then. A
-  saved `on` loads as Low. A capture scene takes
-  `surface_depth_range`, a number from 0.25 to 10, and without it renders at
-  1, as before. See "The player's settings" in `docs/level_design.md`.
+- A capture scene takes `surface_depth_range`, a number from 0.25 to 10: how
+  far off height maps keep their depth, as a multiple of each material's own
+  fade distance. Without it a capture renders at 1, as before. See
+  `docs/agent-runs.md`.
 
 ### Changed
 
+- Height maps keep their depth ten times as far off as before, wherever the
+  player's Surface Depth option is on: ten times each material's own fade
+  distance. The holes of a fence keep theirs at any distance, until their texels
+  are too small on screen to show it; the entry on far grates says what happens
+  then. See "The player's setting" in `docs/level_design.md`.
 - An NPC's attack that cannot fire is skipped: the behavior takes its next
   row on the same decide, and an NPC already in that attack leaves it on its
   next decide. Before, the NPC entered the attack and fired nothing.
@@ -268,7 +264,7 @@ someone holding the previous version's bundle takes.
   its texels get small on screen, so distant fine textures no longer crawl as the
   camera moves. It starts to go at about 1.2 texels to a screen pixel and is gone
   by about 2.8, where it went from 2 to 8 before. The holes of a fence keep their
-  old range. See "The player's settings" in `docs/level_design.md`.
+  old range. See "The player's setting" in `docs/level_design.md`.
 
 ### Fixed
 

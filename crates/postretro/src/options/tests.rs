@@ -98,7 +98,7 @@ fn save_then_load_yields_equal_options() {
         crouch_mode: CrouchMode::Toggle,
         shadow_quality: ShadowQuality::Medium,
         fog_quality: FogQuality::Low,
-        surface_depth_quality: SurfaceDepthQuality::High,
+        surface_depth_quality: SurfaceDepthQuality::On,
         reflection_quality: ReflectionQuality::Low,
         switch_cycle_dwell_ms: Some(400),
         scroll_notch_pixels: 100.0,
@@ -124,63 +124,74 @@ fn load_applies_present_keys_and_defaults_absent_keys() {
     assert_eq!(loaded.player_id, None, "an absent key stays absent on load");
     // Schema evolution: a settings.toml written before Surface Depth
     // shipped must load with the feature on, not silently disabled.
-    assert_eq!(loaded.surface_depth_quality, SurfaceDepthQuality::Low);
+    assert_eq!(loaded.surface_depth_quality, SurfaceDepthQuality::On);
 }
 
 #[test]
-fn surface_depth_quality_persists_each_level_as_its_snake_case_name() {
+fn surface_depth_quality_persists_each_state_as_its_snake_case_name() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("settings.toml");
-    for (level, wire) in [
+    for (state, wire) in [
         (SurfaceDepthQuality::Off, "off"),
-        (SurfaceDepthQuality::Low, "low"),
-        (SurfaceDepthQuality::High, "high"),
+        (SurfaceDepthQuality::On, "on"),
     ] {
         let options = PlayerOptions {
-            surface_depth_quality: level,
+            surface_depth_quality: state,
             ..PlayerOptions::default()
         };
         options.save(&path).unwrap();
         let text = fs::read_to_string(&path).unwrap();
         assert!(
             text.contains(&format!("surface_depth_quality = \"{wire}\"")),
-            "{level:?} must persist as `{wire}`; got:\n{text}"
+            "{state:?} must persist as `{wire}`; got:\n{text}"
         );
-        assert_eq!(PlayerOptions::load(&path).surface_depth_quality, level);
-        assert_eq!(level.slot_value(), wire);
-        assert_eq!(SurfaceDepthQuality::from_slot_value(wire), Some(level));
+        assert_eq!(PlayerOptions::load(&path).surface_depth_quality, state);
+        assert_eq!(state.slot_value(), wire);
+        assert_eq!(SurfaceDepthQuality::from_slot_value(wire), Some(state));
     }
-    // The old switch's name loads from a file alone, never through a slot.
-    assert_eq!(SurfaceDepthQuality::from_slot_value("on"), None);
+    // The retired names load from a file alone, never through a slot.
+    for retired in ["low", "high"] {
+        assert_eq!(SurfaceDepthQuality::from_slot_value(retired), None);
+    }
 }
 
 #[test]
-fn the_old_surface_depth_on_loads_as_low_and_is_rewritten() {
-    let dir = tempdir().unwrap();
-    let path = dir.path().join("settings.toml");
-    fs::write(&path, "invert_y = true\nsurface_depth_quality = \"on\"\n").unwrap();
-    let capture = LogCapture::start();
+fn the_retired_surface_depth_levels_load_as_on_and_are_rewritten() {
+    for retired in ["low", "high"] {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        fs::write(
+            &path,
+            format!("invert_y = true\nsurface_depth_quality = \"{retired}\"\n"),
+        )
+        .unwrap();
+        let capture = LogCapture::start();
 
-    let loaded = PlayerOptions::load(&path);
-    assert_eq!(loaded.surface_depth_quality, SurfaceDepthQuality::Low);
-    assert!(loaded.invert_y);
-    // Low is also the fallback, so a value nothing recognized would look the
-    // same but for its warning.
-    capture.assert_not_logged(
-        Level::Warn,
-        "unrecognized value for `surface_depth_quality`",
-    );
+        let loaded = PlayerOptions::load(&path);
+        assert_eq!(
+            loaded.surface_depth_quality,
+            SurfaceDepthQuality::On,
+            "`{retired}`"
+        );
+        assert!(loaded.invert_y);
+        // On is also the fallback, so a value nothing recognized would look the
+        // same but for its warning.
+        capture.assert_not_logged(
+            Level::Warn,
+            "unrecognized value for `surface_depth_quality`",
+        );
 
-    loaded.save(&path).unwrap();
-    let text = fs::read_to_string(&path).unwrap();
-    assert!(
-        text.contains("surface_depth_quality = \"low\""),
-        "the old name must not survive a save; got:\n{text}"
-    );
+        loaded.save(&path).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("surface_depth_quality = \"on\""),
+            "`{retired}` must not survive a save; got:\n{text}"
+        );
+    }
 }
 
 #[test]
-fn an_unknown_surface_depth_level_falls_back_to_low_for_that_field_alone() {
+fn an_unknown_surface_depth_state_falls_back_to_on_for_that_field_alone() {
     // The last three name levels of other graphics options, and none of this one.
     for name in ["extreme", "medium", "very_high", "ultra"] {
         let capture = LogCapture::start();
@@ -189,7 +200,7 @@ fn an_unknown_surface_depth_level_falls_back_to_low_for_that_field_alone() {
         ));
         assert_eq!(
             loaded.surface_depth_quality,
-            SurfaceDepthQuality::Low,
+            SurfaceDepthQuality::On,
             "`{name}`"
         );
         assert!(loaded.invert_y);
@@ -201,14 +212,14 @@ fn an_unknown_surface_depth_level_falls_back_to_low_for_that_field_alone() {
     }
 }
 
-// The range slider this option replaced wrote its own key while it was built.
-// It reached no release, so a leftover one is just another unknown key.
+// A range slider wrote its own key while this option was built. It reached no
+// release, so a leftover one is just another unknown key.
 #[test]
 fn a_leftover_surface_depth_range_key_is_harmless() {
     let loaded = from_toml(
-        "surface_depth_quality = \"high\"\nsurface_depth_range = 4.0\nfog_quality = \"low\"\n",
+        "surface_depth_quality = \"off\"\nsurface_depth_range = 4.0\nfog_quality = \"low\"\n",
     );
-    assert_eq!(loaded.surface_depth_quality, SurfaceDepthQuality::High);
+    assert_eq!(loaded.surface_depth_quality, SurfaceDepthQuality::Off);
     assert_eq!(loaded.fog_quality, FogQuality::Low);
 }
 
@@ -392,7 +403,7 @@ fn save_leaves_no_tmp_artifact_and_writes_parseable_file() {
         crouch_mode: CrouchMode::Toggle,
         shadow_quality: ShadowQuality::Low,
         fog_quality: FogQuality::High,
-        surface_depth_quality: SurfaceDepthQuality::High,
+        surface_depth_quality: SurfaceDepthQuality::On,
         reflection_quality: ReflectionQuality::Off,
         switch_cycle_dwell_ms: Some(500),
         scroll_notch_pixels: 80.0,

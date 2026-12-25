@@ -484,10 +484,10 @@ const INPUT_MODE_VALUES: &[&str] = &["pointer", "focus"];
 const CROUCH_MODE_VALUES: &[&str] = &["hold", "toggle"];
 const SPRINT_MODE_VALUES: &[&str] = &["hold", "toggle"];
 const QUALITY_VALUES: &[&str] = &["low", "medium", "high"];
-/// Surface Depth: Off draws every height map flat, and each level above it
-/// keeps the depth visible farther off. No level changes how deep it carves.
+/// Surface Depth is off/on, not a low/medium/high ladder: a shorter reach saves
+/// almost nothing, and no state changes how deep a height map carves.
 /// See `context/lib/player_options.md` §4.
-const SURFACE_DEPTH_QUALITY_VALUES: &[&str] = &["off", "low", "high"];
+const SURFACE_DEPTH_QUALITY_VALUES: &[&str] = &["off", "on"];
 /// Fluid reflections: Off removes both reflection layers, Low keeps the probe
 /// term alone, and medium and above add the screen-space layer by each tier's
 /// preset. The player picks cost only; the author owns the style.
@@ -1372,7 +1372,7 @@ const BUILTIN_ENGINE_STATE: &[EngineStateCatalogEntry<'static>] = &[
         value_type: EngineStateValueType::Enum {
             values: SURFACE_DEPTH_QUALITY_VALUES,
         },
-        default: EngineStateDefault::Enum("low"),
+        default: EngineStateDefault::Enum("on"),
         range: None,
         persist: false,
         capability: EngineStateCapability::Writable,

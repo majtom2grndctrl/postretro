@@ -179,8 +179,9 @@ fn write_state_slot_json_validates_every_option_slot() {
     assert!(write_state_slot_json(&ctx, CROUCH_MODE_SLOT, &json!("invalid")).is_err());
     assert!(write_state_slot_json(&ctx, SHADOW_QUALITY_SLOT, &json!("ultra")).is_err());
     assert!(write_state_slot_json(&ctx, FOG_QUALITY_SLOT, &json!("ultra")).is_err());
-    // The old switch's `on` loads from a settings file alone.
-    assert!(write_state_slot_json(&ctx, SURFACE_DEPTH_QUALITY_SLOT, &json!("on")).is_err());
+    // The retired level names load from a settings file alone.
+    assert!(write_state_slot_json(&ctx, SURFACE_DEPTH_QUALITY_SLOT, &json!("low")).is_err());
+    assert!(write_state_slot_json(&ctx, SURFACE_DEPTH_QUALITY_SLOT, &json!("high")).is_err());
     assert!(write_state_slot_json(&ctx, SURFACE_DEPTH_QUALITY_SLOT, &json!(2.5)).is_err());
     // The dropped probes tier is no tier.
     assert!(write_state_slot_json(&ctx, REFLECTION_QUALITY_SLOT, &json!("probes")).is_err());
@@ -303,16 +304,15 @@ fn every_remaining_option_slot_updates_its_matching_field() {
     assert_eq!(options.shadow_quality, ShadowQuality::Low);
     assert_eq!(
         options.surface_depth_quality,
-        SurfaceDepthQuality::Low,
+        SurfaceDepthQuality::On,
         "untouched slots keep their value",
     );
 
-    // Every Surface Depth level reports so the app can apply it live; the
-    // default (Low) comes last, so each write is a change.
+    // Both Surface Depth states report so the app can apply them live; the
+    // default (On) comes last, so each write is a change.
     for (value, quality) in [
         ("off", SurfaceDepthQuality::Off),
-        ("high", SurfaceDepthQuality::High),
-        ("low", SurfaceDepthQuality::Low),
+        ("on", SurfaceDepthQuality::On),
     ] {
         write(&ctx, SURFACE_DEPTH_QUALITY_SLOT, json!(value));
         let effects = bridge.update(
@@ -345,7 +345,7 @@ fn every_remaining_option_slot_updates_its_matching_field() {
         "the value must be reported so the app can apply it live",
     );
     assert_eq!(effects.surface_depth_quality, None);
-    assert_eq!(options.surface_depth_quality, SurfaceDepthQuality::Low);
+    assert_eq!(options.surface_depth_quality, SurfaceDepthQuality::On);
 
     // Rewriting the value it already holds marks the field written but
     // reports no live effect.
@@ -382,7 +382,7 @@ fn every_remaining_option_slot_updates_its_matching_field() {
         assert_eq!(effects.render_resolution, None);
         assert_eq!(effects.fog_quality, None);
         assert_eq!(options.render_resolution, RenderResolution::Half);
-        assert_eq!(options.surface_depth_quality, SurfaceDepthQuality::Low);
+        assert_eq!(options.surface_depth_quality, SurfaceDepthQuality::On);
     }
 
     write(&ctx, REFLECTION_QUALITY_SLOT, json!("high"));

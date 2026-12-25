@@ -26,8 +26,8 @@ const MAX_FORCED_RADIANCE: f32 = 64.0;
 /// Upper bound on a capture's reflection march step budget: well past the
 /// ultra preset, short of a runaway march stalling the GPU.
 const MAX_REFLECTION_MARCH_STEPS: u32 = 4096;
-/// Bounds on a capture's Surface Depth range: the player option's farthest
-/// level, and a floor below its nearest for measuring.
+/// Bounds on a capture's Surface Depth range: the reach the player's switch
+/// turns on, and a floor below the authored distances for measuring.
 const MIN_SURFACE_DEPTH_RANGE: f32 = 0.25;
 const MAX_SURFACE_DEPTH_RANGE: f32 = 10.0;
 
@@ -72,10 +72,10 @@ pub(crate) struct CaptureScene {
     /// binary times every tier. Omitted keeps the renderer's default, high.
     pub(crate) reflection_quality: Option<CaptureReflectionQuality>,
     /// Capture-only Surface Depth range: a multiplier on every material's fade
-    /// distance, 0.25 to 10. A number and not one of the player's levels, so a
-    /// measurement can fall between them. Omitted renders at 1.0, the distances
-    /// the materials author, and not at the player's default level, so frames
-    /// taken before the levels existed still compare.
+    /// distance, 0.25 to 10. A number and not the player's switch, so a
+    /// measurement can use any reach. Omitted renders at 1.0, the distances the
+    /// materials author, and not at the reach players see, so frames taken
+    /// before that reach grew still compare.
     pub(crate) surface_depth_range: Option<f32>,
     /// Capture-only fluid reflection style, `"pixel"` or `"smooth"`. Capture
     /// loads no mod manifest, so this stands in for `render.reflections.style`.

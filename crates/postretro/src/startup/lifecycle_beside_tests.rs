@@ -1242,10 +1242,10 @@ fn running_frame_tier_change_skips_beside_load() {
     } else {
         ShadowQuality::Low
     };
-    let depth = if options.surface_depth_quality == SurfaceDepthQuality::High {
-        SurfaceDepthQuality::Low
+    let depth = if options.surface_depth_quality == SurfaceDepthQuality::On {
+        SurfaceDepthQuality::Off
     } else {
-        SurfaceDepthQuality::High
+        SurfaceDepthQuality::On
     };
     let running_materials: usize = {
         let summary = app

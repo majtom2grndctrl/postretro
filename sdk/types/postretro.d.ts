@@ -2185,7 +2185,7 @@ declare module "postretro" {
       readonly sfxVolume: Ref<number>;
       readonly shadowQuality: Ref<"low" | "medium" | "high">;
       readonly sprintMode: Ref<"hold" | "toggle">;
-      readonly surfaceDepthQuality: Ref<"off" | "low" | "high">;
+      readonly surfaceDepthQuality: Ref<"off" | "on">;
       readonly swapConfirmCancel: Ref<boolean>;
       readonly uiVolume: Ref<number>;
       readonly viewFeelScale: Ref<number>;

@@ -175,19 +175,25 @@ fn sample_cell_draw_index_section() -> CellDrawIndexSection {
 }
 
 fn minimal_kinematic_geometry_section() -> KinematicGeometrySection {
-    use postretro_level_format::kinematic_geometry::{
-        KINEMATIC_GEOMETRY_VERSION, KinematicMoverRecord, KinematicWaypointRecord,
-    };
+    use postretro_level_format::kinematic_geometry::{KinematicMoverRecord, KinematicPathNode};
 
     let geometry = sample_geo_result().geometry;
     KinematicGeometrySection {
-        version: KINEMATIC_GEOMETRY_VERSION,
         movers: vec![KinematicMoverRecord {
             mover_id: 0,
             name: "lift_a".to_string(),
             tags: vec!["platform".to_string()],
             origin: [0.0, 0.0, 0.0],
-            path: "wp_a".to_string(),
+            nodes: vec![
+                KinematicPathNode {
+                    name: "wp_a".to_string(),
+                    origin: [0.0, 0.0, 0.0],
+                },
+                KinematicPathNode {
+                    name: "wp_b".to_string(),
+                    origin: [0.0, 1.0, 0.0],
+                },
+            ],
             speed: 1.0,
             wait_ms: 0.0,
             move_mode: 0,
@@ -215,18 +221,6 @@ fn minimal_kinematic_geometry_section() -> KinematicGeometrySection {
             crush_sound: None,
             crush_damage_type: None,
         }],
-        waypoints: vec![
-            KinematicWaypointRecord {
-                name: "wp_a".to_string(),
-                next: "wp_b".to_string(),
-                origin: [0.0, 0.0, 0.0],
-            },
-            KinematicWaypointRecord {
-                name: "wp_b".to_string(),
-                next: String::new(),
-                origin: [0.0, 1.0, 0.0],
-            },
-        ],
     }
 }
 
@@ -1862,7 +1856,6 @@ fn closet_reveal_compiler_loader_portal_ids_block_and_restore_interior() {
     let mut geo_result = crate::geometry::extract_geometry(&result.faces, cell_tree, exterior);
     let kinematic_geometry = crate::kinematic_geometry::encode_kinematic_geometry_section(
         &map_data.kinematic_movers,
-        &map_data.kinematic_waypoints,
         &[],
         generated_portals,
         &mut geo_result.texture_names,

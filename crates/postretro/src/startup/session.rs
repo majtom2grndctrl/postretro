@@ -24,7 +24,7 @@ use crate::startup::cli_flags::{
 };
 use crate::startup::{LevelSource, StartupTimings};
 use crate::trigger_pools::{TriggerPoolSeedPolicy, entropy_seed};
-use crate::{App, collision, kinematic_mover, runtime_movers, view_feel};
+use crate::{App, collision, kinematic_mover, view_feel};
 use postretro_foundation::{ModThemeTokens, SwitchingDescriptor};
 
 /// Dev-default boot map when no content root or map argument is supplied. Used by
@@ -232,6 +232,9 @@ pub(crate) fn build_session() -> Result<BootSession> {
         }
     }
 
+    // Ahead of the headless branch: a run that draws reads its bakes there.
+    let baked_root = baked_root_arg(&args);
+
     // Headless observability batch mode terminates the process (exit code)
     // instead of returning a `BootSession`, so `main` never drives a windowless
     // event loop. Arg detection sits OUTSIDE the feature gate: the driver body is
@@ -242,6 +245,7 @@ pub(crate) fn build_session() -> Result<BootSession> {
         crate::observability::run_headless(
             runspec_arg,
             session_boot_config.headless_trigger_pool_policy(),
+            baked_root.as_deref(),
         );
         #[cfg(not(feature = "observability"))]
         {
@@ -271,17 +275,16 @@ pub(crate) fn build_session() -> Result<BootSession> {
     let app_dirs = resolve_app_dirs(&args)?;
     let boot_options = crate::options::boot::BootOptions::load(app_dirs.settings_path());
     let windowed = args.iter().any(|arg| arg == WINDOWED_FLAG);
-    // Logged because a mismatch between this and the directory `prl-build` wrote
-    // into surfaces only as per-texture placeholder warnings; the two paths in
-    // the log are what makes that diagnosable.
-    let baked_root = baked_root_arg(&args);
-    // Logged for the same reason: a `core/` the engine cannot find costs three
+    // Logged because a `core/` the engine cannot find costs three
     // screens and a splash, and every one of those degrades to a warning. The
     // resolved root in the log is what makes the absence attributable.
     let core_root = postretro_ui::CoreRoot::from_flag(core_root_arg(&args));
     log::info!("[Engine] Content root: {}", content_root.display());
     log::info!("[Engine] Core root: {}", core_root.path().display());
     log::info!("[Engine] Player data: {}", app_dirs.describe());
+    // Logged for the same reason: a mismatch between this and the directory
+    // `prl-build` wrote into surfaces only as per-texture placeholder warnings;
+    // the two paths in the log are what makes that diagnosable.
     if let Some(baked_root) = baked_root.as_ref() {
         log::info!(
             "[Engine] Baked root: {} (materials at {})",
@@ -364,11 +367,8 @@ pub(crate) fn build_session() -> Result<BootSession> {
         life_state_eye: Default::default(),
         view_feel_followed_pawn: None,
         view_feel_descriptor: None,
-        viewmodel_motion: Default::default(),
         diagnostic_inputs: input::DiagnosticInputs::new(input::default_diagnostic_chords()),
         capture_portal_walk_next_frame: false,
-        portal_walk_scratch: Default::default(),
-        blocked_portals: Vec::new(),
         frame_rate_meter: FrameRateMeter::new(),
         cpu_timer: crate::cpu_timing::CpuFrameTimer::new(crate::cpu_timing::gate_from_env()),
         title_buffer: String::with_capacity(256),
@@ -394,24 +394,15 @@ pub(crate) fn build_session() -> Result<BootSession> {
         view_yaw_handoff: 0.0,
         drawn_glide_yaw: (None, 0.0),
         mover_yaw_carry_ground: postretro_foundation::GroundRef::Airborne,
-        kinematic_mover_render: runtime_movers::KinematicMoverRenderCollector::new(),
-        fluid_surface_render: postretro_render_cpu::fluid_surface::FluidSurfaceRenderCollector::new(
-        ),
-        fluid_eye: Default::default(),
         life_state_display: Default::default(),
         client_assist: Default::default(),
-        planar_render: Default::default(),
         trigger_bindings: crate::trigger_bindings::TriggerBindingTable::default(),
         teleporter_bindings: Default::default(),
         seam_stage: Default::default(),
         seam_bindings: Default::default(),
         seam_crossing: None,
         script_level_request_this_frame: false,
-        ghost_links: Default::default(),
         ghost_bus: Default::default(),
-        ghost_render: Default::default(),
-        mover_ghost_render: Default::default(),
-        billboard_ghost_render: Default::default(),
         player_events: Default::default(),
         trigger_pool_report: crate::trigger_pools::TriggerPoolInstallReport::default(),
         client_fire_resolutions: Vec::new(),
@@ -419,15 +410,13 @@ pub(crate) fn build_session() -> Result<BootSession> {
         active_slot_resync: Default::default(),
         observer_weapon_cues: Vec::new(),
         pending_teleport_sounds: Vec::new(),
-        status_presentation: Default::default(),
         client_predicted_shots: crate::weapon::ClientPredictedShots::new(),
         client_reload_edges: Default::default(),
         client_overheat_edge: Default::default(),
         host_spawn_points: Vec::new(),
         level_spawn_points: Vec::new(),
         spawn_poses: Default::default(),
-        script_time: 0.0,
-        anim_time: 0.0,
+        presentation: crate::scene_presentation::PresentationState::new(),
         anim_time_scale: 1.0,
         boot_state: App::initial_boot_state(),
         splash_frame: 0,

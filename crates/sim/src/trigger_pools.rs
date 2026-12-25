@@ -271,6 +271,7 @@ mod tests {
             enabled_on_spawn: false,
             on_fire: String::new(),
             on_exit: String::new(),
+            target_scope: Default::default(),
         }
     }
 

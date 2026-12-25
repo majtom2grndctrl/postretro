@@ -2,8 +2,6 @@
 //! mover passes through.
 //! See: context/lib/entity_model.md §7 (Blocking Volumes)
 
-use std::collections::HashMap;
-
 use glam::DVec3;
 use postretro_level_format::blocking_volumes::{BlockedBodies, BlockingVolumeRecord};
 
@@ -12,10 +10,10 @@ use super::player_starts::PLAYER_SPAWN_CLASSNAME;
 use super::teleporters::{TeleporterParser, region_centre};
 use crate::convex_overlap::ConvexSolid;
 use crate::geometry_utils::{AROUND, CONTACT_M};
-use crate::map_data::{LeakSeed, MapKinematicMover, MapKinematicWaypoint};
+use crate::map_data::{LeakSeed, MapKinematicMover};
 use crate::map_format::MapFormat;
-use crate::mover_pose::path_waypoints;
 use crate::mover_sweep::MoverSweep;
+use crate::name_scope::GroupTree;
 use crate::partition::Aabb;
 
 /// How far round a point to look. A point on the seam between two brushes of a
@@ -81,8 +79,8 @@ pub(super) fn warn_of_misplaced_volumes(
     records: &[BlockingVolumeRecord],
     points: &[LeakSeed],
     teleporters: &TeleporterParser,
+    groups: &GroupTree,
     movers: &[MapKinematicMover],
-    waypoints: &[MapKinematicWaypoint],
     format: MapFormat,
 ) {
     if records.is_empty() {
@@ -109,7 +107,7 @@ pub(super) fn warn_of_misplaced_volumes(
         }
     }
 
-    for (name, destination) in teleporters.classic_arrivals() {
+    for (name, destination) in teleporters.classic_arrivals(groups) {
         let arrival = DVec3::from(destination.origin.map(f64::from));
         for volume in stopping_players().filter(|volume| volume.holds_point(arrival)) {
             log::warn!(
@@ -121,15 +119,8 @@ pub(super) fn warn_of_misplaced_volumes(
         }
     }
 
-    let waypoints: HashMap<&str, &MapKinematicWaypoint> = waypoints
-        .iter()
-        .map(|waypoint| (waypoint.name.as_str(), waypoint))
-        .collect();
     for mover in movers {
-        let Ok(path) = path_waypoints(&mover.path, &waypoints) else {
-            continue;
-        };
-        let path: Vec<DVec3> = path.iter().map(|waypoint| waypoint.origin).collect();
+        let path: Vec<DVec3> = mover.nodes.iter().map(|node| node.origin).collect();
         let Some(sweep) = MoverSweep::new(&mover.brush_volumes, &path, mover.spin_axis) else {
             continue;
         };

@@ -231,7 +231,7 @@ const COMBAT_LUAU_SRC: &str = include_str!("../../../sdk/lib/combat.luau");
 const GAME_STATE_LUAU_SRC: &str = include_str!("../../../sdk/lib/game_state.luau");
 
 /// Map-member SDK fields lifted to globals after evaluating `map_entities.luau`.
-const MAP_ENTITIES_FIELDS: &[&str] = &["getMapEntities"];
+const MAP_ENTITIES_FIELDS: &[&str] = &["getMapEntities", "getMapGroups"];
 
 /// Gravity SDK fields lifted to globals after evaluating `gravity.luau`.
 const GRAVITY_FIELDS: &[&str] = &["getGravity", "setGravity"];
@@ -498,6 +498,7 @@ pub const POSTRETRO_ROOT_MODULE_EXPORTS: &[&str] = &[
     "activation",
     "glow",
     "getMapEntities",
+    "getMapGroups",
     "getGravity",
     "setGravity",
     "getGameState",
@@ -625,7 +626,7 @@ pub fn evaluate_prelude(
     }
     set_global(&globals, GLOW_SHAPES_GLOBAL, mlua::Value::Nil)?;
 
-    // Step 2: evaluate `map_entities.luau`, lift `getMapEntities`, then nil out
+    // Step 2: evaluate `map_entities.luau`, lift its fields, then nil out
     // the wrapper bridges so author scripts never see them once
     // `sandbox(true)` freezes `_G`. The captured upvalues keep working.
     let map_entities_sdk = eval_sdk_table(lua, MAP_ENTITIES_LUAU_SRC, "map_entities.luau")?;

@@ -113,7 +113,7 @@ fn sample(equipment: bool) -> Sample {
     for tick in 0..TICKS {
         let request = tick % REQUEST_INTERVAL == 0;
         if request {
-            let weapon = if (tick / REQUEST_INTERVAL) % 2 == 0 {
+            let weapon = if (tick / REQUEST_INTERVAL).is_multiple_of(2) {
                 "pistol"
             } else {
                 "rifle"

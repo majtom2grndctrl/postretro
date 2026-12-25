@@ -285,7 +285,7 @@ pub struct UiReadSnapshot {
     /// whenever no retained tree owns a `localState` scope.
     pub cell_values: tree::CellValues,
     /// Deterministic frame time in seconds, accumulated from per-frame `dt`
-    /// (`App::script_time`) - NEVER wall-clock. Stays `f64` end-to-end to match
+    /// (`PresentationState::script_time`) - NEVER wall-clock. Stays `f64` end-to-end to match
     /// the App's accumulator. The retained gameplay build threads it down so the
     /// tween runtime can ease bound display values over time. `0.0` (the default)
     /// on the splash/fresh path, where inertness is structural - that path takes

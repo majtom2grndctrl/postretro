@@ -1,0 +1,195 @@
+--!strict
+local Postretro = require("postretro")
+local Variant = require("./scripts/scripted-run/variant.luau")
+local Weapons = require("./scripts/scripted-run/weapons.luau")
+
+local M = {}
+
+local MODELS = "models/scripted-run/"
+local LIFE_STATES = { initial = "alive", states = { alive = {}, dead = { body = "corpse" } } }
+
+local function hold(animation)
+  return {
+    initial = "wait",
+    moveSpeed = 1,
+    activities = { wait = { animation = animation, motion = "hold" } },
+    transitions = {},
+  }
+end
+
+local MOVEMENT = {
+  capsule = { radius = 0.2, halfHeight = 0.8, eyeHeight = 0.5 },
+  ground = { speed = { walk = 3.0, run = 3.0, crouch = 1.0 }, accel = 30.0, stepHeight = 0.3, maxSlope = 45.0 },
+  air = { forwardSteer = 0.5, accel = 10, maxControlSpeed = 2, bunnyHop = true, jumps = 0, jumpVelocity = 5, jumpCeiling = 0.0 },
+  fall = { terminalVelocity = 40.0 },
+}
+local PLAYER_HEALTH = { max = 100, hitbox = { halfExtents = { 0.2, 1.0, 0.2 } } }
+
+local player = Postretro.defineEntity({
+  canonicalName = "player",
+  components = { movement = MOVEMENT, health = PLAYER_HEALTH, inventory = { loadout = { Weapons.rifle } } },
+})
+
+-- For captures of the player's own view.
+local viewer = Postretro.defineEntity({
+  canonicalName = "viewer",
+  components = {
+    movement = MOVEMENT,
+    health = PLAYER_HEALTH,
+    inventory = if Variant.playerArmed then { loadout = { Weapons.heldGun } } else nil,
+  },
+})
+
+-- Crosses 32 m, the most a level streams ahead of a player, in under a second.
+local runner = Postretro.defineEntity({
+  canonicalName = "runner",
+  components = {
+    movement = {
+      capsule = MOVEMENT.capsule,
+      ground = { speed = { walk = 50.0, run = 50.0, crouch = 1.0 }, accel = 600.0, stepHeight = 0.3, maxSlope = 45.0 },
+      air = MOVEMENT.air,
+      fall = MOVEMENT.fall,
+    },
+    health = PLAYER_HEALTH,
+    inventory = { loadout = { Weapons.rifle } },
+  },
+})
+
+-- Its own view never draws this body; its lights do.
+local shadowPlayer = Postretro.defineEntity({
+  canonicalName = "shadow_player",
+  components = {
+    movement = MOVEMENT,
+    health = PLAYER_HEALTH,
+    inventory = if Variant.playerArmed then { loadout = { Weapons.slab } } else nil,
+    mesh = {
+      model = MODELS .. "player-body.gltf",
+      shadowOnly = true,
+      animations = { idle = { clip = "stand", loop = true } },
+      defaultState = "idle",
+      mounts = { { item = Weapons.slab, attachments = { hand = MODELS .. "slab.gltf" } } },
+    },
+  },
+})
+
+-- A light only a spawner can add to a running level.
+local lantern = Postretro.defineEntity({
+  canonicalName = "lantern",
+  components = {
+    light = { color = { 0, 1, 0 }, intensity = 4, range = 2, is_dynamic = true },
+    health = { max = 1, hitbox = { halfExtents = { 0.1, 0.1, 0.1 } } },
+    behavior = hold("hold"),
+    lifeStates = LIFE_STATES,
+  },
+})
+
+local function actor(name, ghost, animations, behavior, model)
+  return Postretro.defineEntity({
+    canonicalName = name,
+    ghost = ghost,
+    components = {
+      health = { max = 1, hitbox = { halfExtents = { 0.3, 0.5, 0.3 }, offset = { 0, 0.5, 0 } } },
+      behavior = behavior,
+      lifeStates = LIFE_STATES,
+      mesh = { model = MODELS .. (model or "actor.gltf"), animations = animations, defaultState = "hold" },
+    },
+  })
+end
+
+local HOLD = { clip = "hold", loop = true }
+local SWING = { clip = "swing", loop = true, crossfadeMs = 0 }
+
+local fuse = actor("fuse", false, { hold = HOLD }, hold("hold"))
+local statue = actor("statue", true, { hold = HOLD }, hold("hold"))
+local swinger = actor("swinger", false, { hold = SWING }, hold("hold"))
+local mast = actor("mast", false, { hold = SWING }, hold("hold"), "mast.gltf")
+-- Half a second at rest in one state, then on to the other for good.
+local changer = actor("changer", false, { hold = HOLD, swing = SWING }, {
+  initial = "wait",
+  moveSpeed = 1,
+  activities = {
+    wait = { animation = "hold", motion = "hold" },
+    act = { animation = "swing", motion = "hold" },
+  },
+  transitions = { wait = { { to = "act", when = Postretro.brain.timeInActivityMs:ge(500) } } },
+})
+
+-- Only reactions turn its paddle, from state to state, each fade a second long.
+local function turned(clip)
+  return { clip = clip, loop = true, crossfadeMs = 1000, interrupt = "smooth" }
+end
+local turner = Postretro.defineEntity({
+  canonicalName = "turner",
+  components = {
+    mesh = {
+      model = MODELS .. "actor.gltf",
+      animations = { hold = HOLD, near = turned("right"), across = turned("left"), up = turned("hold") },
+      defaultState = "hold",
+    },
+  },
+})
+
+local guard = Postretro.defineEntity({
+  canonicalName = "guard",
+  components = {
+    health = { max = 1, hitbox = { halfExtents = { 0.3, 0.5, 0.3 }, offset = { 0, 0.5, 0 } } },
+    behavior = hold("hold"),
+    lifeStates = LIFE_STATES,
+    equipment = { { set = Weapons.redKit }, { set = Weapons.blueKit, weight = 0 } },
+    mesh = {
+      model = MODELS .. "actor.gltf",
+      animations = { hold = HOLD },
+      defaultState = "hold",
+      mounts = {
+        { item = Weapons.redGun, attachments = { hand = MODELS .. "red-weapon.gltf" } },
+        { item = Weapons.blueGun, attachments = { hand = MODELS .. "blue-weapon.gltf" } },
+      },
+    },
+  },
+})
+
+-- Forty still particles at once, gone after twelve ticks; its spin tween ends
+-- before the run does.
+local burst = Postretro.defineEntity({
+  canonicalName = "burst",
+  components = {
+    emitter = {
+      rate = 0,
+      burst = 40,
+      spread = 3.0,
+      lifetime = 0.2,
+      velocity = { 0, 0.5, 0 },
+      buoyancy = 0,
+      drag = 0,
+      size_over_lifetime = { 0.3 },
+      opacity_over_lifetime = { 1 },
+      color = { 1, 1, 1 },
+      sprite = "scripted_run_blue",
+      spin_rate = 0,
+      spin_animation = { duration = 0.3, rate_curve = { 0, 6, 2 } },
+    },
+  },
+})
+
+-- A full ghost is opaque and shows its member's own colour at 0.8, under the
+-- capture's highlight knee, so a pixel's linear value is the ghost's opacity.
+M.plainGhost = Postretro.defineGhostStyle({ name = "plain", opacity = 1, saturation = 1, tint = { 0.8, 0.8, 0.8 } })
+
+M.halfGhost = Postretro.defineGhostStyle({ name = "half", opacity = 0.5, saturation = 1 })
+
+-- Reflects at every angle and hides its bed.
+M.mirror = Postretro.defineFluid({
+  name = "mirror", viscosity = 2, viewTint = { 0, 0, 0, 0.5 }, muffle = 0, surfaceOpacity = 1, surfaceReflectivity = 50,
+})
+
+-- Clear but for its depth fog, which is red. Its surface reflects nothing.
+M.murk = Postretro.defineFluid({
+  name = "murk", viscosity = 2, viewTint = { 0, 0, 0, 0.5 }, muffle = 0, surfaceOpacity = 0, fogDistance = 1, fogColor = { 1, 0, 0 },
+})
+
+M.all = {
+  Weapons.rifle, Weapons.slab, Weapons.redGun, Weapons.blueGun, Weapons.heldGun,
+  player, shadowPlayer, viewer, runner, fuse, lantern, statue, swinger, mast, changer, turner, guard, burst,
+}
+
+return M

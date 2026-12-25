@@ -210,6 +210,7 @@ mod tests {
         // Mirrors the per-step shape `fogPulse` produces.
         let raw_reactions = vec![NamedReaction {
             name: "levelLoad".to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Sequence(vec![
                 SequenceStep {
                     id: id.into(),

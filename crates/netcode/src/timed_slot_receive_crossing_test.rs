@@ -78,6 +78,7 @@ impl CrossingFrame {
                 ]
                 .map(|(slot, value)| NamedReaction {
                     name: name.to_string(),
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                         primitive: "setState".to_string(),
                         target: None,

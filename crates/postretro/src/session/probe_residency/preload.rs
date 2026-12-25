@@ -52,11 +52,18 @@ impl ProbePreloadSummary {
 /// its pool is refused as a miss, logged once by the controller. Fails rather
 /// than leave an admitted probe not landed: a capture never renders a partial
 /// set.
+///
+/// `resident` names the probes an earlier preload of `set` landed. Those
+/// `frame` does not want leave their slots in this batch, ahead of its
+/// installs, so one view's probes never shrink the next one's; the rest stay
+/// where they are, unread. A frame that changes nothing calls no `install`.
+/// `resident` names this frame's landed probes on return.
 pub(crate) fn preload_probes(
     data: ProbeLevelData,
     records: &[ReflectionProbeRecord],
     set: LevelSetId,
     frame: ProbeDemandFrame<'_>,
+    resident: &mut PerClass<Vec<u32>>,
     install: impl FnOnce(
         ReflectionProbeDrainBatch,
     ) -> Result<ReflectionProbeDrainReport, ReflectionProbeStreamFailed>,
@@ -86,24 +93,31 @@ pub(crate) fn preload_probes(
                     .is_some_and(|tier| tier.is_mandatory())
             })
             .collect();
-        let mut installs = Vec::with_capacity(wanted.len());
-        for &probe in &wanted {
+        let held = std::mem::take(&mut resident[class]);
+        let (kept, evict): (Vec<u32>, Vec<u32>) =
+            held.into_iter().partition(|probe| wanted.contains(probe));
+        let mut installs = Vec::with_capacity(wanted.len() - kept.len());
+        for &probe in wanted.iter().filter(|probe| !kept.contains(probe)) {
             installs.push(read_install(&source, records, class, probe)?);
         }
         let plan = controller.plan_drain(class, &wanted);
         if plan.install.len() != wanted.len() || !plan.evict.is_empty() {
             bail!(
-                "[Probe streaming] capture preload planned {} of {} {class} install(s) and {} \
-                 eviction(s) into an empty pool",
+                "[Probe streaming] capture preload planned {} of {} {class} probe(s) and {} \
+                 eviction(s) over an empty pool",
                 plan.install.len(),
                 wanted.len(),
                 plan.evict.len()
             );
         }
-        if !installs.is_empty() {
+        for &probe in &kept {
+            controller.mark_landed(class, probe);
+        }
+        resident[class] = kept;
+        if !installs.is_empty() || !evict.is_empty() {
             classes.push(ReflectionProbeClassDrain {
                 class,
-                evict: Vec::new(),
+                evict,
                 installs,
             });
         }
@@ -127,6 +141,7 @@ pub(crate) fn preload_probes(
         }
         for probe in landed.iter().filter(|probe| probe.shown) {
             controller.mark_landed(probe.class, probe.probe);
+            resident[probe.class].push(probe.probe);
         }
     }
     for class in ReflectionProbeClass::ALL {

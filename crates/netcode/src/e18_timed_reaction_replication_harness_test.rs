@@ -141,6 +141,7 @@ fn primitive(
 ) -> NamedReaction {
     NamedReaction {
         name: name.to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: primitive.to_string(),
             target: None,
@@ -163,6 +164,7 @@ fn fixture_reactions() -> Vec<NamedReaction> {
     vec![
         NamedReaction {
             name: TRIGGER_EVENT.to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Sequence(vec![
                 SequenceStep {
                     id: SequenceTarget::Wait,

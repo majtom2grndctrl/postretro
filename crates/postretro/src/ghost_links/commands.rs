@@ -23,7 +23,8 @@ impl crate::App {
     /// history records reflects every step queued before this tick.
     pub(crate) fn apply_pending_ghost_link_commands(&self) {
         if let Some(session) = self.session.as_ref() {
-            self.ghost_links
+            self.presentation
+                .ghost_links
                 .apply_pending_commands(&session.scripting.script_ctx);
         }
     }

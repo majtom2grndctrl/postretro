@@ -8,10 +8,10 @@ use postretro_entities::{BlockPolicy, EntityId, KinematicMoverMode};
 
 use super::pin_test_fixtures::*;
 use super::{MoverAutoCloseTimers, find_mover_clear_point};
+use crate::collision::MovingBody;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::test_volumes::volume_box;
 use crate::collision::{CollisionCapsule, OVERLAP_TOLERANCE, SKIN_DISTANCE};
-use crate::collision::{CollisionWorld, MovingBody};
 use postretro_entities::MoverCommand;
 use postretro_foundation::GroundRef;
 use postretro_level_format::blocking_volumes::BlockedBodies;
@@ -2664,7 +2664,7 @@ fn a_platform_riders_clear_point_is_off_the_platform() {
 #[test]
 fn a_clear_point_is_never_a_volumes_own_top() {
     let (mut rig, _, rider) = arch_platform_rig(true);
-    let bare = std::mem::replace(&mut rig.world, CollisionWorld::new());
+    let bare = std::mem::take(&mut rig.world);
     // Over the ledge's near side, leaving its far side open.
     rig.world = bare.with_blocking_volumes_for_test(&[volume_box(
         BlockedBodies::NPCS,
@@ -2684,7 +2684,7 @@ fn a_clear_point_is_never_a_volumes_own_top() {
 #[test]
 fn a_volumes_own_top_is_a_clear_point_only_for_a_body_on_one() {
     let (mut rig, _, rider) = arch_platform_rig(false);
-    let bare = std::mem::replace(&mut rig.world, CollisionWorld::new());
+    let bare = std::mem::take(&mut rig.world);
     rig.world = bare.with_blocking_volumes_for_test(&[volume_box(
         BlockedBodies::NPCS,
         Vec3::new(-5.0, -1.0, 1.5),
@@ -2700,7 +2700,7 @@ fn a_volumes_own_top_is_a_clear_point_only_for_a_body_on_one() {
 
     // Drawn floor past the volume's edge, further off, wins over its top.
     let (mut rig, _, rider) = arch_platform_rig(true);
-    let bare = std::mem::replace(&mut rig.world, CollisionWorld::new());
+    let bare = std::mem::take(&mut rig.world);
     rig.world = bare.with_blocking_volumes_for_test(&[volume_box(
         BlockedBodies::NPCS,
         Vec3::new(-5.0, 0.0, 1.2),

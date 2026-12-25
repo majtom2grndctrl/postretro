@@ -374,17 +374,16 @@ fn the_frame_path_allocates_nothing() {
 fn the_frame_packs_emissive_volumes_between_the_drain_and_the_render() {
     // Whitespace is stripped from both sides so rustfmt line breaks never move
     // a needle out of reach.
-    let frame_loop: String = include_str!("../../frame_loop/mod.rs")
-        .chars()
-        .filter(|c| !c.is_whitespace())
-        .collect();
+    let stripped = |text: &str| -> String { text.chars().filter(|c| !c.is_whitespace()).collect() };
+    let frame_loop = stripped(&crate::frame_loop::source::redraw_in_execution_order());
+    let every_file = stripped(&crate::frame_loop::source::all());
     let at = |needle: &str| {
-        let needle: String = needle.chars().filter(|c| !c.is_whitespace()).collect();
-        assert_eq!(frame_loop.matches(&needle).count(), 1, "one `{needle}`");
+        let needle = stripped(needle);
+        assert_eq!(every_file.matches(&needle).count(), 1, "one `{needle}`");
         frame_loop.find(&needle).unwrap()
     };
     let drain = at("cpu_stages.scope(cpu_timing::FrameStage::ScriptDrain)");
-    let update = at("bridge.update(&mut registry, app.script_time, Some(&limiter));");
+    let update = at("bridge.update(&mut registry, state.script_time, Some(&limiter));");
     let upload = at("renderer.upload_emissive_volume_table(upload)");
     let render = at("renderer.render_frame_indirect(");
     assert!(drain < update && update < upload && upload < render);
@@ -394,8 +393,8 @@ fn the_frame_packs_emissive_volumes_between_the_drain_and_the_render() {
     );
     // The flash limiter settles once the renderer knows whether the frame
     // presented (P17), beside the ghost clamps.
-    let settle = at("session.emissive_volume_bridge.finish_presentation(presented);");
-    let ghosts = at("app.ghost_render.finish_presentation(presented);");
+    let settle = at("state.emissive_volume_bridge.finish_presentation(presented);");
+    let ghosts = at("state.ghost_render.finish_presentation(presented);");
     assert!(render < settle && render < ghosts);
 }
 

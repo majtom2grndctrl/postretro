@@ -155,7 +155,7 @@ export const cloudDeck = defineSkyLayer(({ clear, height = 300, texel = 4.5, spe
     texel,                                        // metres
     speed,                                        // metres a second
     glow,
-    visible: drivenBy(clear, { order: "skies/opening", span: 4000, facing: 17 }),
+    visible: drivenBy(clear, { order: "skies/opening", span: 4000, facing: 343 }),
   }));
 
 export const downtown = defineSkyLayer(({ power, tower }: { power: SkyControl; tower: SkyControl }) => [
@@ -184,7 +184,7 @@ import { night } from "./tokens";
 export const rooftop = defineSky({
   zenith: night.zenith,
   horizon: night.haze,
-  wind: 0,                                        // degrees, as TrenchBroom's angle
+  wind: 90,                                       // degrees, as TrenchBroom's angle
   moon: { angles: [-40, 200, 0], color: night.moon },
   cityGlow: { color: night.sodium, strength: drivenBy(power, { from: 0.14, to: 1 }) },
   layers: [
@@ -196,7 +196,7 @@ export const rooftop = defineSky({
       glow: streak(strike, { order: ["skies/bolt_a", "skies/bolt_b"], width: 0.1, color: night.bolt }),
     }),
     downtown({ power, tower }),
-    horizonLayer({ image: "skies/dust", distance: 200, arc: 90, facing: 17, visible: drivenBy(dust, { order: "skies/dust_rise" }) }),
+    horizonLayer({ image: "skies/dust", distance: 200, arc: 90, facing: 343, visible: drivenBy(dust, { order: "skies/dust_rise" }) }),
   ],
 });
 
@@ -250,7 +250,7 @@ local cloudDeck = Sky.defineSkyLayer("cloudDeck", function(props)
     texel = props.texel or 4.5,
     speed = props.speed or 8,
     glow = props.glow,
-    visible = Sky.drivenBy(props.clear, { order = "skies/opening", span = 4000, facing = 17 }),
+    visible = Sky.drivenBy(props.clear, { order = "skies/opening", span = 4000, facing = 343 }),
   })
 end)
 ```

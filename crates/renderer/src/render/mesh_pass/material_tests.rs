@@ -184,47 +184,45 @@ fn specular_is_gated_to_selected_static_records_and_glow_to_nothing() {
     }
 }
 
-// Windowed bloom runs after the viewmodel pass, so a weapon's glow and
-// highlight bloom; capture keeps bloom ahead of its early return and never
-// reaches the viewmodel.
+// Bloom runs after the first-person pass in both recorders, so a weapon's glow
+// and highlight bloom; capture records both ahead of its early return, and
+// the pass only when its caller asked for it.
 #[test]
-fn windowed_bloom_follows_the_viewmodel_and_capture_keeps_its_order() {
+fn bloom_follows_the_first_person_pass_in_windowed_and_capture_frames() {
     let source = include_str!("../renderer_render_frame.rs");
     let production = &source[..source.find("#[cfg(test)]").expect("a test module")];
+    let bloom = "self.record_bloom(encoder, &scene_color);";
+    let viewmodel = "self.record_viewmodel_pass(encoder, &scene_color, plan);";
+    assert_eq!(production.matches(bloom).count(), 2);
+    assert_eq!(production.matches(viewmodel).count(), 2);
     assert_eq!(
         production
-            .matches("self.record_bloom(encoder, &scene_color);")
+            .matches("if let Some(plan) = first_person_plan {")
             .count(),
-        2
+        2,
+        "both recorders draw the plan the caller's choice filters"
     );
-    let capture = production
-        .find("let Some(view) = swapchain_view else {")
-        .expect("the capture branch");
-    let capture_return = capture
-        + production[capture..]
-            .find("return Ok(compose_succeeded);")
-            .expect("capture returns");
-    let capture_bloom = capture
-        + production[capture..]
-            .find("self.record_bloom(")
-            .expect("capture blooms");
     assert!(
-        capture_bloom < capture_return,
-        "capture blooms before it returns"
+        production
+            .contains(".filter(|_| render_world && first_person == FirstPersonPass::Record);")
     );
-    let viewmodel = production
-        .find("label: Some(\"Skinned Viewmodel Pass\")")
-        .expect("the viewmodel pass");
+    let find = |from: usize, needle: &str| {
+        from + production[from..]
+            .find(needle)
+            .unwrap_or_else(|| panic!("`{needle}` is recorded"))
+    };
+    let capture = find(0, "let Some(view) = swapchain_view else {");
+    let capture_viewmodel = find(capture, viewmodel);
+    let capture_bloom = find(capture, bloom);
+    let capture_return = find(capture, "return Ok(compose_succeeded);");
     assert!(
-        capture_return < viewmodel,
-        "capture never reaches the viewmodel"
+        capture_viewmodel < capture_bloom && capture_bloom < capture_return,
+        "capture draws the weapon, blooms, then returns"
     );
-    let windowed_bloom = capture_return
-        + production[capture_return..]
-            .find("self.record_bloom(")
-            .unwrap();
-    let ui = production.find("RenderStage::Ui").expect("the UI pass");
-    assert!(viewmodel < windowed_bloom && windowed_bloom < ui);
+    let windowed_viewmodel = find(capture_return, viewmodel);
+    let windowed_bloom = find(capture_return, bloom);
+    let ui = find(0, "RenderStage::Ui");
+    assert!(windowed_viewmodel < windowed_bloom && windowed_bloom < ui);
     assert!(
         !production.contains("full.bloom.record("),
         "bloom records only in record_bloom"

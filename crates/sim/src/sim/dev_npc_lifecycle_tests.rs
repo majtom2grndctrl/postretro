@@ -212,6 +212,7 @@ fn trace_zombie_entries(ctx: &ScriptCtx) -> (SystemReactionRegistry, Rc<RefCell<
         states
             .map(|state| NamedReaction {
                 name: state.into(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "observe_entry".into(),
                     target: None,

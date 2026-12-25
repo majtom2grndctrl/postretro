@@ -24,6 +24,7 @@ fn primitive(
 ) -> NamedReaction {
     NamedReaction {
         name: name.to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: primitive.to_string(),
             target: None,
@@ -634,6 +635,7 @@ fn presentation_sequence_step_with_sentinel_target_rejects_without_residual() {
     data.populate_level(
         vec![NamedReaction {
             name: "bad-presentation".into(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Sequence(vec![SequenceStep {
                 id: SequenceTarget::Activators,
                 primitive: "flashScreen".into(),
@@ -741,6 +743,7 @@ fn activator_grant_commands_mutate_only_the_current_activator() {
         vec![
             NamedReaction {
                 name: "grant".into(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "grantHealth".into(),
                     target: Some("@activators".into()),
@@ -752,6 +755,7 @@ fn activator_grant_commands_mutate_only_the_current_activator() {
             },
             NamedReaction {
                 name: "grant".into(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: "grantAmmo".into(),
                     target: Some("@activators".into()),
@@ -881,6 +885,7 @@ fn activator_target_damages_each_edge_presser_once_and_leaves_bystander_untouche
     data.populate_level(
         vec![NamedReaction {
             name: "presser".into(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "applyDamage".into(),
                 target: Some("@activators".into()),
@@ -944,6 +949,7 @@ fn fired_trigger_target_disarms_only_its_plate_and_can_rearm_it() {
     data.populate_level(
         vec![NamedReaction {
             name: "shared".into(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Sequence(vec![SequenceStep {
                 id: SequenceTarget::FiredTrigger,
                 primitive: "disarmTrigger".into(),
@@ -981,6 +987,7 @@ fn fired_trigger_target_disarms_only_its_plate_and_can_rearm_it() {
     arm_data.populate_level(
         vec![NamedReaction {
             name: "shared".into(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Sequence(vec![SequenceStep {
                 id: SequenceTarget::FiredTrigger,
                 primitive: "armTrigger".into(),
@@ -1377,6 +1384,7 @@ fn pre_wait_consequential_step_binds_in_tick_and_wait_tail_goes_to_residual() {
     data.populate_level(
         vec![NamedReaction {
             name: "reveal".into(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Sequence(vec![
                 SequenceStep {
                     id: SequenceTarget::Entity(door),
@@ -1442,6 +1450,7 @@ fn trigger_bound_wait_body_keeps_wait_and_tail_and_pre_wait_fire_defers() {
         vec![
             NamedReaction {
                 name: "reveal".into(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Sequence(vec![
                     SequenceStep {
                         id: SequenceTarget::Fire,
@@ -1514,6 +1523,7 @@ fn wait_first_body_still_binds_its_enter_edge() {
     data.populate_level(
         vec![NamedReaction {
             name: "reveal".into(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Sequence(vec![
                 SequenceStep {
                     id: SequenceTarget::Wait,
@@ -1675,6 +1685,7 @@ fn bind_rejects_sentinel_targeted_set_state_without_an_in_tick_write() {
     data.populate_level(
         vec![NamedReaction {
             name: "set_sentinel_targeted".to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "setState".to_string(),
                 target: Some("@activators".to_string()),
@@ -1721,6 +1732,7 @@ fn bind_rejects_entity_targeted_sequence_set_state_without_an_in_tick_write() {
     data.populate_level(
         vec![NamedReaction {
             name: "set_sequence_tagged".to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Sequence(vec![SequenceStep {
                 id: trigger.into(),
                 primitive: "setState".to_string(),
@@ -1772,6 +1784,7 @@ fn bind_leaves_no_residual_for_a_progress_reaction() {
         vec![
             NamedReaction {
                 name: "wave_started".to_string(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Progress(ProgressDescriptor {
                     tag: "wave1".to_string(),
                     at: 1.0,
@@ -1816,6 +1829,7 @@ fn residual_hop_only_reactions_bind_and_run_the_chained_reaction() {
 
     let fire_only = NamedReaction {
         name: "relay".into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(vec![SequenceStep {
             id: SequenceTarget::Fire,
             primitive: "fire".into(),

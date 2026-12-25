@@ -2,25 +2,26 @@
 // See: context/lib/rendering_pipeline.md §7.3a · context/lib/testing_guide.md
 
 use glam::Vec3;
+use postretro_level_loader::LevelWorld;
 use postretro_render_cpu::fluid_surface::fog::FLUID_FOG_BAND;
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 use postretro_render_cpu::planar_reflection::{aabb_in_planes, planar_preset};
 use postretro_visibility::{MirrorVisibilityPath, VisibilityStage, VisibleCells};
 
-use crate::App;
+use super::prepare_planar_mirror;
 use crate::camera::RenderCamera;
 use crate::render_preparation::planar_test_fixtures::{
     MIRROR_ROOMS, PLANAR, ROOM_WATER, WATER_ROOM, camera, camera_at, cells, installed, is_height,
     main_view_from, prepare_from, world, world_with_waters,
 };
 use crate::render_preparation::{PlanarRenderPreparation, VisibleRenderPreparation};
-use crate::startup::lifecycle::tests::test_app;
+use crate::scene_presentation::PresentationState;
 
 const PLANE_A: f32 = 0.0;
 const PLANE_B: f32 = -0.9;
 
 /// Plane A at the water line and plane B below it, both over the room.
-fn two_planes() -> postretro_level_loader::LevelWorld {
+fn two_planes() -> LevelWorld {
     world_with_waters(
         WATER_ROOM,
         &[(PLANE_B, &[ROOM_WATER]), (PLANE_A, &[ROOM_WATER])],
@@ -39,7 +40,7 @@ fn switch_frame() -> RenderCamera {
 }
 
 /// A mirror that held A on frame N−1.
-fn holding_a(world: &postretro_level_loader::LevelWorld) -> PlanarRenderPreparation {
+fn holding_a(world: &LevelWorld) -> PlanarRenderPreparation {
     let mut mirror = installed(world);
     let before = before_switch();
     let main = main_view_from(world, &before);
@@ -118,27 +119,52 @@ fn planar_switch_frame_routes_new_plane_to_this_mirror() {
     );
 }
 
-fn app_with(world: postretro_level_loader::LevelWorld) -> App {
-    let mut app = test_app();
-    app.planar_render.install(&world, &[0]);
-    app.level = Some(world);
-    app
+// Two pools side by side. From left of centre the left one wins clearly. From
+// just right of centre the right one wins by less than the selection margin,
+// so a view that follows the first keeps the left.
+#[test]
+fn a_view_that_forgets_the_selection_picks_the_plane_a_first_view_would() {
+    const LEFT: f32 = 0.0;
+    const RIGHT: f32 = -0.1;
+    let world = world_with_waters(
+        WATER_ROOM,
+        &[
+            (LEFT, &[([-4.0, -4.0], [0.0, 4.0])]),
+            (RIGHT, &[([0.0, -4.0], [4.0, 4.0])]),
+        ],
+    );
+    let [first, second] = [-1.0, 0.1].map(|x| camera_at(Vec3::new(x, 2.0, 3.0)));
+    let picks = |mirror: &mut PlanarRenderPreparation, pose: &RenderCamera| {
+        let main = main_view_from(&world, pose);
+        prepare_from(mirror, &world, pose, &main, PLANAR);
+        mirror.camera().map(|mirror| mirror.h)
+    };
+
+    let mut mirror = installed(&world);
+    assert!(is_height(picks(&mut mirror, &first), LEFT));
+    assert!(is_height(picks(&mut mirror, &second), LEFT), "held");
+    mirror.forget_selection();
+    assert!(is_height(picks(&mut mirror, &second), RIGHT));
+    assert!(is_height(picks(&mut installed(&world), &second), RIGHT));
 }
 
 /// One play frame's camera walk and mirror step at `quality`'s preset.
-fn frame(app: &mut App, quality: FluidReflectionQuality) -> VisibleRenderPreparation {
+fn frame(
+    state: &mut PresentationState,
+    world: &LevelWorld,
+    quality: FluidReflectionQuality,
+) -> VisibleRenderPreparation {
     let pose = camera();
-    let world = app.level.as_ref().unwrap();
     let main = VisibleRenderPreparation::for_level(
         world,
         pose.eye_position,
         pose.view_projection,
-        &app.blocked_portals,
+        &state.blocked_portals,
         false,
-        &mut app.portal_walk_scratch,
+        &mut state.portal_walk_scratch,
         postretro_visibility::TimingGate::ON,
     );
-    app.prepare_planar_mirror_at(&pose, &main, planar_preset(quality));
+    prepare_planar_mirror(state, None, world, &pose, &main, planar_preset(quality));
     main
 }
 
@@ -149,9 +175,11 @@ fn frame(app: &mut App, quality: FluidReflectionQuality) -> VisibleRenderPrepara
 // again selects afresh.
 #[test]
 fn planar_tier_drop_frame_walks_no_mirror_and_adds_no_demand() {
-    let mut app = app_with(world(WATER_ROOM));
-    let planar = frame(&mut app, PLANAR);
-    assert!(app.planar_render.camera().is_some());
+    let world = world(WATER_ROOM);
+    let mut state = PresentationState::new();
+    state.planar_render.install(&world, &[0]);
+    let planar = frame(&mut state, &world, PLANAR);
+    assert!(state.planar_render.camera().is_some());
     assert!(
         planar
             .stats
@@ -161,7 +189,7 @@ fn planar_tier_drop_frame_walks_no_mirror_and_adds_no_demand() {
     );
     // The mirror's light reach comes tagged apart from the main view's (Task 8).
     assert!(
-        !app.planar_render.mirror_light_cell_aabbs().is_empty(),
+        !state.planar_render.mirror_light_cell_aabbs().is_empty(),
         "the mirror lights its rooms"
     );
 
@@ -171,8 +199,8 @@ fn planar_tier_drop_frame_walks_no_mirror_and_adds_no_demand() {
         FluidReflectionQuality::Low,
         FluidReflectionQuality::Off,
     ] {
-        let dropped = frame(&mut app, quality);
-        let mirror = &app.planar_render;
+        let dropped = frame(&mut state, &world, quality);
+        let mirror = &state.planar_render;
         assert!(mirror.camera().is_none(), "{quality:?}");
         assert!(mirror.held_selection().is_none(), "{quality:?}");
         assert!(
@@ -201,9 +229,9 @@ fn planar_tier_drop_frame_walks_no_mirror_and_adds_no_demand() {
         }
         assert!(mirror.mirror_light_cell_aabbs().is_empty(), "{quality:?}");
     }
-    frame(&mut app, PLANAR);
+    frame(&mut state, &world, PLANAR);
     assert!(is_height(
-        app.planar_render.camera().map(|mirror| mirror.h),
+        state.planar_render.camera().map(|mirror| mirror.h),
         0.0
     ));
 }

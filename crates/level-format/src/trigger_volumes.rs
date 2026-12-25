@@ -2,11 +2,26 @@
 
 use crate::FormatError;
 
-pub const TRIGGER_VOLUMES_VERSION: u16 = 2;
+pub const TRIGGER_VOLUMES_VERSION: u16 = 3;
+/// A trigger with every string and list empty: six lengths, two corners, the
+/// rearm time, and one byte each for activation, command, fire mode, enabled
+/// and target scope.
+const TRIGGER_MIN_ENCODED_BYTES: usize = 6 * 4 + 24 + 4 + 5;
 
 /// The largest valid `command` value: `fire`. Widening the closed vocabulary
 /// leaves the entry layout unchanged, so the section version holds.
 pub const MAX_TRIGGER_COMMAND: u8 = 4;
+
+/// Which carriers of its `target_tag` a trigger's command reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[repr(u8)]
+pub enum TargetScope {
+    #[default]
+    Map = 0,
+    /// Those inside the trigger's own map group, at any depth. The Assemblies
+    /// section (id 67) gives the group.
+    Group = 1,
+}
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TriggerVolumesSection {
@@ -28,9 +43,9 @@ pub struct TriggerVolumeRecord {
     pub fire_mode: u8,
     pub rearm_ms: f32,
     pub enabled_on_spawn: bool,
-    // Appended in v2. Do not move before the v1 fields above.
     pub on_fire: String,
     pub on_exit: String,
+    pub target_scope: TargetScope,
 }
 
 impl TriggerVolumesSection {
@@ -56,6 +71,7 @@ impl TriggerVolumesSection {
                     + trigger.on_fire.len()
                     + 4
                     + trigger.on_exit.len()
+                    + 1
             })
             .sum::<usize>()
     }
@@ -81,6 +97,7 @@ impl TriggerVolumesSection {
             out.push(u8::from(trigger.enabled_on_spawn));
             string(&mut out, &trigger.on_fire);
             string(&mut out, &trigger.on_exit);
+            out.push(trigger.target_scope as u8);
         }
         out
     }
@@ -88,16 +105,16 @@ impl TriggerVolumesSection {
     pub fn from_bytes(data: &[u8]) -> crate::Result<Self> {
         let mut o = 0;
         let version = u16_(&mut o, data, "version")?;
-        let has_event_names = match version {
-            1 => false,
-            TRIGGER_VOLUMES_VERSION => true,
-            _ => return invalid(format!("trigger volumes: unsupported version {version}")),
-        };
-        let n = count_(&mut o, data, "trigger count")?;
+        if version != TRIGGER_VOLUMES_VERSION {
+            return invalid(format!(
+                "trigger volumes: unsupported version {version} (expected {TRIGGER_VOLUMES_VERSION})"
+            ));
+        }
+        let n = entries_(&mut o, data, "trigger count", TRIGGER_MIN_ENCODED_BYTES)?;
         let mut triggers = Vec::with_capacity(n);
         for i in 0..n {
             let name = string_(&mut o, data, &format!("trigger {i} name"))?;
-            let tags_n = count_(&mut o, data, &format!("trigger {i} tag count"))?;
+            let tags_n = entries_(&mut o, data, &format!("trigger {i} tag count"), 4)?;
             let mut tags = Vec::with_capacity(tags_n);
             for j in 0..tags_n {
                 tags.push(string_(&mut o, data, &format!("trigger {i} tag {j}"))?);
@@ -149,13 +166,21 @@ impl TriggerVolumesSection {
                     ));
                 }
             };
-            let (on_fire, on_exit) = if has_event_names {
-                (
-                    string_(&mut o, data, &format!("trigger {i} on_fire"))?,
-                    string_(&mut o, data, &format!("trigger {i} on_exit"))?,
-                )
-            } else {
-                (String::new(), String::new())
+            let on_fire = string_(&mut o, data, &format!("trigger {i} on_fire"))?;
+            let on_exit = string_(&mut o, data, &format!("trigger {i} on_exit"))?;
+            let target_scope = match u8_(&mut o, data, &format!("trigger {i} target scope"))? {
+                0 => TargetScope::Map,
+                1 if target_tag.trim().is_empty() => {
+                    return invalid(format!(
+                        "trigger volumes: trigger {i} scopes a blank target tag"
+                    ));
+                }
+                1 => TargetScope::Group,
+                v => {
+                    return invalid(format!(
+                        "trigger volumes: trigger {i} has invalid target scope {v}"
+                    ));
+                }
             };
             triggers.push(TriggerVolumeRecord {
                 name,
@@ -171,6 +196,7 @@ impl TriggerVolumesSection {
                 enabled_on_spawn,
                 on_fire,
                 on_exit,
+                target_scope,
             });
         }
         if o != data.len() {
@@ -232,6 +258,18 @@ fn f32_(o: &mut usize, d: &[u8], what: &str) -> crate::Result<f32> {
 fn count_(o: &mut usize, d: &[u8], what: &str) -> crate::Result<usize> {
     Ok(u32_(o, d, what)? as usize)
 }
+/// A list's length, refused when the bytes left cannot hold that many entries:
+/// a corrupt count must not size an allocation.
+fn entries_(o: &mut usize, d: &[u8], what: &str, min_bytes: usize) -> crate::Result<usize> {
+    let n = count_(o, d, what)?;
+    let left = d.len().saturating_sub(*o);
+    if n > left / min_bytes {
+        return invalid(format!(
+            "trigger volumes: {what} {n} exceeds the {left} bytes remaining"
+        ));
+    }
+    Ok(n)
+}
 fn vec3_(o: &mut usize, d: &[u8], what: &str) -> crate::Result<[f32; 3]> {
     Ok([f32_(o, d, what)?, f32_(o, d, what)?, f32_(o, d, what)?])
 }
@@ -249,6 +287,7 @@ fn string_(o: &mut usize, d: &[u8], what: &str) -> crate::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     fn sample() -> TriggerVolumesSection {
         TriggerVolumesSection {
             triggers: vec![TriggerVolumeRecord {
@@ -265,77 +304,61 @@ mod tests {
                 enabled_on_spawn: true,
                 on_fire: "open_lift".into(),
                 on_exit: "close_lift".into(),
+                target_scope: TargetScope::Group,
             }],
         }
     }
 
-    fn v1_bytes() -> Vec<u8> {
-        let trigger = &sample().triggers[0];
-        let mut out = Vec::new();
-        out.extend_from_slice(&1_u16.to_le_bytes());
-        count(&mut out, 1);
-        string(&mut out, &trigger.name);
-        count(&mut out, trigger.tags.len());
-        for tag in &trigger.tags {
-            string(&mut out, tag);
+    fn refusal(bytes: &[u8]) -> String {
+        TriggerVolumesSection::from_bytes(bytes)
+            .unwrap_err()
+            .to_string()
+    }
+
+    #[test]
+    fn trigger_volumes_round_trip_in_either_scope() {
+        for target_scope in [TargetScope::Map, TargetScope::Group] {
+            let mut section = sample();
+            section.triggers[0].target_scope = target_scope;
+            let bytes = section.to_bytes();
+            assert_eq!(section.byte_len(), bytes.len());
+            assert_eq!(TriggerVolumesSection::from_bytes(&bytes).unwrap(), section);
         }
-        vec3(&mut out, trigger.aabb_min);
-        vec3(&mut out, trigger.aabb_max);
-        out.push(trigger.activation);
-        string(&mut out, &trigger.target_tag);
-        out.push(trigger.command);
-        string(&mut out, &trigger.command_arg);
-        out.push(trigger.fire_mode);
-        out.extend_from_slice(&trigger.rearm_ms.to_le_bytes());
-        out.push(u8::from(trigger.enabled_on_spawn));
-        out
     }
 
+    // The scope byte follows `on_exit`, so it is the record's last.
     #[test]
-    fn byte_len_matches_v2_trigger_volume_payload() {
-        let section = sample();
-        assert_eq!(section.byte_len(), section.to_bytes().len());
-        assert_eq!(
-            TriggerVolumesSection::from_bytes(&section.to_bytes()).unwrap(),
-            section
-        );
-    }
+    fn a_scope_that_means_nothing_is_refused() {
+        let mut bytes = sample().to_bytes();
+        *bytes.last_mut().unwrap() = 2;
+        assert!(refusal(&bytes).contains("invalid target scope 2"));
 
-    #[test]
-    fn v2_appends_event_names_after_the_v1_layout() {
-        let mut v2 = sample().to_bytes();
-        v2[..2].copy_from_slice(&1_u16.to_le_bytes());
-        let v1 = v1_bytes();
-        assert_eq!(&v2[..v1.len()], v1);
-    }
-
-    #[test]
-    fn v1_decode_defaults_event_names_to_empty() {
-        let mut expected = sample();
-        expected.triggers[0].on_fire.clear();
-        expected.triggers[0].on_exit.clear();
-        assert_eq!(
-            TriggerVolumesSection::from_bytes(&v1_bytes()).unwrap(),
-            expected
-        );
+        for blank in ["", " "] {
+            let mut section = sample();
+            section.triggers[0].target_tag = blank.into();
+            assert!(refusal(&section.to_bytes()).contains("blank target tag"));
+        }
     }
 
     #[test]
     fn rejects_invalid_enabled_byte() {
-        let mut bytes = v1_bytes();
-        *bytes.last_mut().unwrap() = 2;
-        assert!(TriggerVolumesSection::from_bytes(&bytes).is_err());
+        let mut section = sample();
+        section.triggers[0].on_fire.clear();
+        section.triggers[0].on_exit.clear();
+        let mut bytes = section.to_bytes();
+        // Two empty strings and the scope byte follow it.
+        let enabled = bytes.len() - 1 - 4 - 4 - 1;
+        bytes[enabled] = 2;
+        assert!(refusal(&bytes).contains("invalid enabled byte 2"));
     }
 
     #[test]
-    fn rejects_trailing_bytes_for_v1_and_v2() {
-        let mut v1 = v1_bytes();
-        v1.push(0);
-        assert!(TriggerVolumesSection::from_bytes(&v1).is_err());
-
-        let mut v2 = sample().to_bytes();
-        v2.push(0);
-        assert!(TriggerVolumesSection::from_bytes(&v2).is_err());
+    fn rejects_trailing_and_missing_bytes() {
+        let mut bytes = sample().to_bytes();
+        bytes.pop();
+        assert!(refusal(&bytes).contains("truncated trigger 0 target scope"));
+        bytes.extend([1, 0]);
+        assert!(refusal(&bytes).contains("trailing bytes"));
     }
 
     // The `fire` command (4) round-trips; anything past it fails to load.
@@ -348,14 +371,51 @@ mod tests {
         assert_eq!(TriggerVolumesSection::from_bytes(&bytes).unwrap(), section);
 
         section.triggers[0].command = 5;
-        let error = TriggerVolumesSection::from_bytes(&section.to_bytes()).unwrap_err();
-        assert!(error.to_string().contains("invalid command 5"), "{error}");
+        assert!(refusal(&section.to_bytes()).contains("invalid command 5"));
     }
 
     #[test]
-    fn rejects_unsupported_version() {
-        let mut bytes = sample().to_bytes();
-        bytes[..2].copy_from_slice(&3_u16.to_le_bytes());
-        assert!(TriggerVolumesSection::from_bytes(&bytes).is_err());
+    fn a_count_the_section_cannot_hold_is_refused_before_reserving() {
+        let mut section = sample();
+        section.triggers.truncate(1);
+        section.triggers[0].name = String::new();
+        let bytes = section.to_bytes();
+        // After the version, then after the trigger count and an empty name.
+        for (count, what) in [(2, "trigger count"), (2 + 4 + 4, "tag count")] {
+            let mut bytes = bytes.clone();
+            bytes[count..count + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+            let error = refusal(&bytes);
+            assert!(error.contains(what) && error.contains("exceeds"), "{error}");
+        }
+    }
+
+    #[test]
+    fn the_smallest_trigger_fits_its_own_bound() {
+        let mut section = sample();
+        section.triggers.truncate(1);
+        let trigger = &mut section.triggers[0];
+        trigger.tags.clear();
+        for text in [
+            &mut trigger.name,
+            &mut trigger.target_tag,
+            &mut trigger.command_arg,
+            &mut trigger.on_fire,
+            &mut trigger.on_exit,
+        ] {
+            text.clear();
+        }
+        trigger.target_scope = TargetScope::Map;
+        let bytes = section.to_bytes();
+        assert_eq!(bytes.len(), 2 + 4 + TRIGGER_MIN_ENCODED_BYTES);
+        assert_eq!(TriggerVolumesSection::from_bytes(&bytes).unwrap(), section);
+    }
+
+    #[test]
+    fn rejects_every_other_version() {
+        for version in [0_u16, 1, 2, 4] {
+            let mut bytes = sample().to_bytes();
+            bytes[..2].copy_from_slice(&version.to_le_bytes());
+            assert!(refusal(&bytes).contains(&format!("unsupported version {version}")));
+        }
     }
 }

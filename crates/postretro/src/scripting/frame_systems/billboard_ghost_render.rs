@@ -1,14 +1,15 @@
-// Billboard ghost render collector: each sprite-bodied projectile ghost at its mapped
-// position, culled at the mapped cell, with its look through the per-ghost flash clamp.
+// Billboard ghost render collector: each sprite-bodied projectile ghost at its mapped position,
+// its look through the per-ghost flash clamp once a frame, then culled at the mapped cell per view.
 // See: context/lib/rendering_pipeline.md §7.9, §7.4, §7.8 · context/lib/entity_model.md §7d
 
 use std::collections::HashMap;
 
+use glam::Vec3;
 use postretro_entities::{EntityId, EntityRegistry, Transform};
 use postretro_level_loader::LevelWorld;
 use postretro_render_cpu::flash_clamp::GhostLookClamp;
 use postretro_render_cpu::flash_limiter::LimiterFrameUniform;
-use postretro_render_cpu::ghost_instance::pack_ghost_sprite_instance;
+use postretro_render_cpu::ghost_instance::{GhostInstanceLook, pack_ghost_sprite_instance};
 use postretro_render_cpu::mesh_pass::mesh_visible;
 use postretro_visibility::VisibleCells;
 
@@ -17,13 +18,17 @@ use super::particle_render::{ParticleRenderCollector, projectile_sprite_body};
 use crate::ghost_links::GhostMember;
 
 /// One frame's read-only inputs beside the members and their looks.
-pub(crate) struct BillboardGhostFrame<'a> {
-    pub world: &'a LevelWorld,
-    pub visible: &'a VisibleCells,
+pub(crate) struct BillboardGhostJudgeFrame {
     /// The host simulation epoch the real billboards age display copies by.
     pub presentation_tick: f64,
     /// This presented frame's limiter input, or `None` for a capture.
     pub limiter: Option<LimiterFrameUniform>,
+}
+
+/// What one view culls the judged billboard ghosts against.
+pub(crate) struct BillboardGhostView<'a> {
+    pub world: &'a LevelWorld,
+    pub visible: &'a VisibleCells,
 }
 
 /// The pose a ghost member presents at, the one its real draw uses: a
@@ -64,15 +69,28 @@ struct GhostSprite {
     seen: bool,
 }
 
+/// One billboard ghost as this frame presents it, before any view culls it.
+#[derive(Debug, Clone, Copy)]
+struct JudgedSprite {
+    sprite: GhostSprite,
+    position: Vec3,
+    look: GhostInstanceLook,
+}
+
 /// Game-side billboard ghost collection: a sprite-bodied projectile's ghost
 /// (a model-bodied one draws through the skinned ghost collector). Owns no
 /// wgpu: per-collection ghost sprite bytes reach the renderer through
 /// `set_billboard_ghost_draws`, batched by the collections the real billboard
 /// pass registered. Unlit and always blended, whatever `render.ghosts` says.
+///
+/// [`Self::judge`] settles every ghost once per presented frame or tick;
+/// [`Self::collect`] culls and packs them for each drawn view.
 #[derive(Debug, Default)]
 pub(crate) struct BillboardGhostRenderCollector {
     /// Packed ghost sprites, indexed by the particle collector's collection.
     buffers: Vec<Vec<u8>>,
+    /// The last judged frame's presented ghosts, in member order.
+    judged: Vec<JudgedSprite>,
     sprites: HashMap<GhostDrawKey, GhostSprite>,
     clamp: GhostLookClamp<GhostDrawKey>,
 }
@@ -84,24 +102,23 @@ impl BillboardGhostRenderCollector {
         for buffer in &mut self.buffers {
             buffer.clear();
         }
+        self.judged.clear();
         self.sprites.clear();
         self.clamp = GhostLookClamp::default();
     }
 
-    /// Collect this frame's billboard ghosts. Collection names resolve through
-    /// `particles`, the real billboard pass's registrations, so a ghost and its
-    /// projectile draw from one sprite collection. No allocation once every
-    /// ghost's sprite and collection buffer exist.
-    pub(crate) fn collect(
+    /// Settle what each billboard ghost presents this frame. Reads no view.
+    /// Collection names resolve through `particles`, the real billboard pass's
+    /// registrations, so a ghost and its projectile draw from one sprite
+    /// collection. No allocation once every ghost's sprite exists.
+    pub(crate) fn judge(
         &mut self,
         registry: &EntityRegistry,
         members: &[GhostMember],
         particles: &mut ParticleRenderCollector,
-        frame: &BillboardGhostFrame<'_>,
+        frame: &BillboardGhostJudgeFrame,
     ) {
-        for buffer in &mut self.buffers {
-            buffer.clear();
-        }
+        self.judged.clear();
         self.clamp.begin_frame(frame.limiter.as_ref());
         for member in members {
             let key = (member.link, member.entity);
@@ -117,26 +134,44 @@ impl BillboardGhostRenderCollector {
             // included, so its history settles as any other ghost's. The
             // sprite's own opacity is judged with the link look: a fade-out
             // rides the exempt fall, a strobe is held.
-            let ghost_look = presented_body_look(&mut self.clamp, member, sprite.opacity);
-            let position = member.mapped.position;
-            if ghost_look.opacity <= 0.0 || !mesh_visible(frame.world, frame.visible, position) {
+            let look = presented_body_look(&mut self.clamp, member, sprite.opacity);
+            if look.opacity <= 0.0 {
                 continue;
             }
-            if self.buffers.len() <= sprite.collection {
-                self.buffers.resize_with(sprite.collection + 1, Vec::new);
-            }
-            pack_ghost_sprite_instance(
-                position,
-                sprite.age,
-                sprite.size,
-                sprite.rotation,
-                ghost_look,
-                &mut self.buffers[sprite.collection],
-            );
+            self.judged.push(JudgedSprite {
+                sprite,
+                position: member.mapped.position,
+                look,
+            });
         }
         self.clamp.end_frame();
         self.sprites
             .retain(|_, sprite| std::mem::take(&mut sprite.seen));
+    }
+
+    /// Pack the judged billboard ghosts `view` sees. Steps no clamp and no
+    /// fade. No allocation once every collection's buffer exists.
+    pub(crate) fn collect(&mut self, view: &BillboardGhostView<'_>) {
+        for buffer in &mut self.buffers {
+            buffer.clear();
+        }
+        for ghost in &self.judged {
+            if !mesh_visible(view.world, view.visible, ghost.position) {
+                continue;
+            }
+            let sprite = &ghost.sprite;
+            if self.buffers.len() <= sprite.collection {
+                self.buffers.resize_with(sprite.collection + 1, Vec::new);
+            }
+            pack_ghost_sprite_instance(
+                ghost.position,
+                sprite.age,
+                sprite.size,
+                sprite.rotation,
+                ghost.look,
+                &mut self.buffers[sprite.collection],
+            );
+        }
     }
 
     /// Settle this frame's look clamp once the renderer knows whether the
@@ -146,7 +181,8 @@ impl BillboardGhostRenderCollector {
         self.clamp.finish_presentation(presented);
     }
 
-    /// Each collection's packed ghost sprites this frame, by registered name.
+    /// Each collection's packed ghost sprites for the view last collected, by
+    /// registered name.
     pub(crate) fn iter_collections<'a>(
         &'a self,
         particles: &'a ParticleRenderCollector,

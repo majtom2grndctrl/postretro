@@ -124,6 +124,7 @@ mod tests {
         });
         let reaction = NamedReaction {
             name: "r".to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "setState".to_string(),
                 target: None,

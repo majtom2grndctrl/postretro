@@ -145,6 +145,7 @@ fn atmosphere_reactions() -> Vec<NamedReaction> {
     vec![
         NamedReaction {
             name: TRIGGER_EVENT.to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "applyDamage".to_string(),
                 target: Some("@activators".to_string()),
@@ -193,6 +194,7 @@ fn primitive(
 ) -> NamedReaction {
     NamedReaction {
         name: name.to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: primitive.to_string(),
             target: None,

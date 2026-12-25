@@ -20,6 +20,7 @@ The look: games that looked pixelated in the 90s, with pixels that come alive in
 | Each sky has an anchor: the centre of the bounds of the faces that wear it, stored in its record. | Layers with a `distance`, overhead heights and overhead order maps are placed from it, not from the map origin. |
 | Parallax stops at half a layer's `distance` from the anchor. An overhead sheet comes no nearer than half its distance from the anchor. | Without it a player walks through the skyline. The build warns when a sky's faces reach past that. |
 | Overhead layers take a `tilt` (owner, 2026-12-25). | It was added after the brief's reviews, so no reviewer has read it. The sheet is still one flat plane hit analytically (S1). |
+| The example's tower stands at bearing 343, not 17, and its wind is 90, not 0. | Bearings turn counter-clockwise and the tower is right of centre. Wind along bearing 0 would hold both cloud banks still, by the brief's own drift rule. |
 | New cyberpunk surface textures are part of this work (owner). | They dress the rooftop level's walls, roof and machinery. A generator in `tools/` writes them; the PNGs are committed. It makes level surfaces only: no sky image, no order map, and no facade with lit or unlit windows (S3, S13, S14). |
 
 ## Invariants
@@ -86,6 +87,7 @@ On a test map, one view filled by a single face, at 1920×1080, on the GTX 1660 
 
 - At or under 3 in both: continue.
 - Over 3 in either: stop, and report the per-layer cost and the options.
+- **Result, 2026-12-25:** 1.13 at rest and 1.16 mid-collapse. Without skipping, about 2.2. With both decks tilted 20 degrees the pass is no dearer. Later tracks keep `tools/measure_sky.py` running and stay under the gate.
 - The Mac repeats it when the owner starts an agent there. The same gate holds. Later tracks do not wait for it.
 
 ## Tracks

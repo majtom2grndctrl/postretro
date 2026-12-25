@@ -37,7 +37,12 @@ pub mod geometry;
 pub mod geometry_utils;
 pub mod map_data;
 pub mod map_format;
+/// The parser fills it, and only the binary builds the parser.
+#[allow(dead_code)]
+pub(crate) mod member_groups;
 pub(crate) mod mover_pose;
+/// Public so that the map tool can judge a reference by the build's own rule.
+pub mod name_scope;
 pub mod navmesh_bake;
 pub mod partition;
 pub mod texture_mips;

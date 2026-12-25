@@ -30,6 +30,16 @@ pub enum TriggerCommand {
     Fire,
 }
 
+/// Which carriers of its `target_tag` a trigger's command reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TriggerTargetScope {
+    #[default]
+    Map,
+    /// Those inside the trigger's own map group, at any depth.
+    Group,
+}
+
 impl TriggerCommand {
     /// This command as a mover command, when it has one.
     pub fn mover_command(&self) -> Option<MoverCommand> {
@@ -48,6 +58,8 @@ pub struct TriggerVolumeComponent {
     pub activation: TriggerActivation,
     pub target_tag: String,
     #[serde(default)]
+    pub target_scope: TriggerTargetScope,
+    #[serde(default)]
     pub on_fire: String,
     #[serde(default)]
     pub on_exit: String,
@@ -63,6 +75,7 @@ pub struct TriggerVolumeComponent {
 }
 
 impl TriggerVolumeComponent {
+    /// A trigger whose `target_tag` reaches the whole map.
     // The authored trigger contract has eight independent fields; grouping them
     // would make call sites less legible without reducing state surface.
     #[allow(clippy::too_many_arguments)]
@@ -79,6 +92,7 @@ impl TriggerVolumeComponent {
         Self {
             activation,
             target_tag,
+            target_scope: TriggerTargetScope::Map,
             on_fire,
             on_exit,
             command,

@@ -195,6 +195,7 @@ fn run_body(steps: Vec<(&str, Value)>) -> EmissiveVolumeComponent {
     register_sequenced_emissive_primitives(&mut sequenced, ctx.clone());
     let reactions = vec![NamedReaction {
         name: "levelLoad".to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(
             steps
                 .into_iter()

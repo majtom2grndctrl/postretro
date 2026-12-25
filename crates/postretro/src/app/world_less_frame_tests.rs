@@ -5,7 +5,7 @@
 // See: context/lib/rendering_pipeline.md §4 (Mover state lighting)
 
 use glam::Vec3;
-use postretro_level_loader::{KinematicGeometry, LoadedKinematicWaypoint};
+use postretro_level_loader::{KinematicGeometry, LoadedPathNode};
 
 use crate::kinematic_mover::{MoverTickStateTable, run_kinematic_mover_tick};
 use crate::render::MoverTravel;
@@ -13,40 +13,38 @@ use crate::runtime_movers::tests::{mover, single_cell_world};
 use crate::runtime_movers::{ENGINE_AUTO_CLOSE_MS, mover_entity, spawn_loaded_kinematic_movers};
 use crate::startup::lifecycle::tests::test_app;
 
-/// A level holding one 1 m door, mover 7, closed at its first waypoint and
+/// A level holding one 1 m door, mover 7, closed at its first path node and
 /// opening at 1 m/s from spawn with no endpoint wait.
 fn door_level() -> postretro_level_loader::LevelWorld {
     let mut door = mover(0);
     door.speed_mps = 1.0;
     door.wait_ms = 0.0;
-    door.path = "a0".to_string();
-    let waypoints = vec![
-        LoadedKinematicWaypoint {
+    door.nodes = vec![
+        LoadedPathNode {
             name: "a0".to_string(),
-            next: "a1".to_string(),
-            origin: Vec3::ZERO,
+            origin: door.origin,
         },
-        LoadedKinematicWaypoint {
+        LoadedPathNode {
             name: "a1".to_string(),
-            next: String::new(),
-            origin: Vec3::Y,
+            origin: door.origin + Vec3::Y,
         },
     ];
-    single_cell_world(KinematicGeometry {
-        movers: vec![door],
-        waypoints,
-    })
+    single_cell_world(KinematicGeometry { movers: vec![door] })
 }
 
 fn handed(app: &crate::App) -> Vec<MoverTravel> {
-    app.kinematic_mover_render.mover_travel().to_vec()
+    app.presentation
+        .kinematic_mover_render
+        .mover_travel()
+        .to_vec()
 }
 
 /// The hand-over a level's frame makes before its walk.
 fn hand_over(app: &mut crate::App) {
     let session = app.session.as_ref().expect("a session");
     let registry = session.scripting.script_ctx.registry.borrow();
-    app.kinematic_mover_render
+    app.presentation
+        .kinematic_mover_render
         .hand_over_mover_travel(&registry, app.level.as_ref(), None);
 }
 
@@ -128,10 +126,12 @@ fn a_hand_over_with_no_level_leaves_no_state() {
         .clone();
     spawn_loaded_kinematic_movers(&mut registry.borrow_mut(), &world, ENGINE_AUTO_CLOSE_MS)
         .expect("the door spawns");
-    app.kinematic_mover_render
+    app.presentation
+        .kinematic_mover_render
         .hand_over_mover_travel(&registry.borrow(), Some(&world), None);
     assert_eq!(handed(&app).len(), 1, "a world frame hands over the door");
-    app.kinematic_mover_render
+    app.presentation
+        .kinematic_mover_render
         .hand_over_mover_travel(&registry.borrow(), None, None);
     assert!(handed(&app).is_empty(), "no level, no state");
 }

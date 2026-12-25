@@ -4,11 +4,13 @@ The SDK's authoring engine, `bin/postretro-engine`, has three modes built for sc
 
 | Mode | Flag | What it does |
 |---|---|---|
-| Headless run | `--headless <runspec.json>` | Loads a level with no window and no GPU, plays a fixed number of game ticks with the input you script, prints the world's state as JSON, and exits. |
-| Frame capture | `--capture <scene.json>` | Renders one frame of a level offscreen from a camera you place, writes it to a PNG, and exits. It can also time repeated frames and write a measurement report. |
+| Headless run | `--headless <runspec.json>` | Loads a level with no window, plays a fixed number of game ticks with the input you script, prints the world's state as JSON, and exits. It needs no GPU, unless the runspec also asks for PNGs of the run. |
+| Frame capture | `--capture <scene.json>` | Renders one frame of a level as authored, offscreen from a camera you place, writes it to a PNG, and exits. It can also time repeated frames and write a measurement report. |
 | Live channel | `--observe-live <PORT>` | Opens a local TCP port on an ordinary windowed run, so a script can read the world's state and the engine's event stream while you play. |
 
 Use them to check your own maps: does the player spawn on the floor, does the enemy reach the player, does the new light reach the corridor, did the last rebuild change what the room looks like.
+
+To see a moment of play, such as an enemy mid-attack or a door half open, give a headless run a [`capture` section](#captures). To see the level itself, use frame capture.
 
 Only the authoring engine has these modes. The release engine, `bin/postretro-engine-release`, which every player payload carries, has none of them.
 
@@ -28,7 +30,7 @@ bin/postretro run --observe-live 7777 content/base/maps/arena.prl
 
 Bake the level first. `bin/postretro dist` bakes every level your mod declares; for one level, run `bin/prl-build` as [docs/external-projects.md](external-projects.md) shows.
 
-A headless run's player is your mod's `player` entity, so the mod has to define one. With no `player` class the run still succeeds, but the document has no `player` and stderr warns `entity_class player not registered`.
+A headless run's player is your mod's `player` entity, so the mod has to define one. With no `player` class the run still succeeds, but the document has no `player` and stderr warns `entity_class player not registered`; only a capture of the player's view, or a [`continuous`](#modes) capture run, whatever it captures, needs one.
 
 `run` prints its own launch line to stderr, so `bin/postretro run --headless spec.json > out.json` leaves `out.json` pure JSON.
 
@@ -46,13 +48,13 @@ Yaw 0 faces −z. Positive yaw turns toward −x. Positive pitch looks up.
 bin/postretro run --headless <runspec.json>
 ```
 
-A headless run needs no window and no GPU, so it runs on a build server or over SSH. It loads the level, runs your mod's start script, spawns the level's entities, then advances the game a fixed number of ticks at 60 ticks a second, feeding the player the movement, aim and fire input the runspec scripts. When the last tick ends it prints one JSON document to stdout and exits.
+A headless run opens no window. Without a `capture` section it needs no GPU either, so it runs on a build server or over SSH. It loads the level, runs your mod's start script, spawns the level's entities, then advances the game a fixed number of ticks at 60 ticks a second, feeding the player the movement, aim and fire input the runspec scripts. When the last tick ends it prints one JSON document to stdout and exits. With a `capture` section it also writes PNGs at the ticks you name: see [Captures](#captures).
 
 The same runspec on the same level and mod prints the same bytes every time. Every object's keys print in sorted order, so you can diff two runs as text.
 
 What a headless run does not do:
 
-- It draws nothing and plays no sound.
+- It plays no sound, and it draws nothing unless the runspec has a `capture` section.
 - Trigger volumes never fire. Their entities are in the dump, but nothing evaluates them.
 - It has no "use" input, so the player cannot press buttons or open doors that need use.
 - Reactions named for a gameplay event, such as a jump or a weapon firing, never run, though `events` still lists movement, weapon, NPC and death events. It lists no mover events. `levelLoad` reactions, `npcEvents` and impact policies do run.
@@ -61,11 +63,15 @@ What a headless run does not do:
 - State crossings never fire, so a reaction that waits for a store value to cross a threshold does nothing.
 - Commands that scripts send to the app never run: sounds, screen effects, opening a menu, loading a level, saving. Neither do the steps that change how factions treat each other: `setSentiment`, `adjustSentiment` and `setFriendlyFire`. `impact.target.adjustSentimentToward(...)` in an impact policy does run.
 - A script cannot respawn a player, and cannot arm or disarm a teleporter. A teleporter still moves whoever walks into it, but its `on("teleport", …)` reactions never run.
-- Level seams and ghost links do nothing: crossing a seam leads nowhere, nothing shows through a ghost link, and a script's commands to either have no effect.
+- Level seams do nothing: crossing one leads nowhere, and a script's commands to one have no effect.
 - A mover's `auto_close_ms` does nothing. A `once` mover stays open, and so does any mover a script sends to its open end with `goToPathNode`. A `ping_pong` mover running on its own turns back after its `wait_ms`, or at once if that is 0.
 - It never slows down an NPC that is out of every player's sight. In play, such an NPC with no target thinks twice a second; here it thinks on every tick, so it can act at a slightly different time.
 - There is no HUD and no menu. To check a number the HUD shows, read it from `slots` (below).
+
+Three more things stand still in a run without a `capture` section, and play in one that has it:
+
 - Animations of lights, fog volumes, emissive volumes and emitters never advance or finish, and a light on a mover does not follow it. The map's lights are entities, as in play: the dump lists them as the map or your scripts last set them.
+- Ghost links do nothing: nothing shows through one, and a script's commands to one have no effect.
 - The player's `mesh` record does not list the weapon the player holds, which play mounts on the body. An NPC's does.
 
 The document names the parts of play it skips, and the missing HUD and menus, under `out_of_frame` (below). The other limits are only listed here.
@@ -93,6 +99,7 @@ The runspec is a JSON file. Unknown keys are an error, so a typo fails loudly in
 | `ticks` | integer | required | Game ticks to run, at 60 a second. At most 72000 (20 minutes). |
 | `commands` | list | `[]` | The input timeline, below. |
 | `dump` | object | all defaults | What the output document holds, below. |
+| `capture` | object | none | PNGs to write during the run. See [Captures](#captures). |
 
 #### Commands
 
@@ -123,7 +130,7 @@ Each entry takes effect on its `tick` (counted from 0) and holds until the next 
 | `origin` | `[x, y, z]` | The world position shots start from. It is a fixed point, not an offset from the player: the engine does not move it as the player moves, so set it to the player's eye position yourself. |
 | `direction` | `[x, y, z]` | The look and shot direction; it need not be unit length. A swimmer who moves forward follows it up or down. The player turns to face its horizontal heading. Straight up or down has none, so the player keeps the heading they had, or yaw 0 if no earlier aim gave one. |
 
-Until an entry sets `aim`, the player faces yaw 0 and shoots from the world origin toward −z.
+The player starts facing the way their spawn does, and the first tick turns them to the `aim` in force. Until an entry sets one, that is yaw 0, with shots from the world origin toward −z. To keep the spawn's facing, set `aim` along it on tick 0.
 
 A command whose `tick` is at or past `ticks` never runs. The engine logs a warning for it, which you see only with `RUST_LOG=warn`.
 
@@ -179,12 +186,13 @@ A successful run prints one JSON document to stdout and nothing else. An abridge
 | `entities` | One record per component, not per entity: with no `component` filter, an entity with five components gives five records. Records are grouped by component kind, in the order of the name list above, then by entity. Each has `entity` (the id), `tags`, and `component`, whose `kind` is the component name and whose other keys are that component's state. |
 | `truncated` | Records left out by `cap`. Check it: a non-zero value means the list is short. |
 | `events` | With `dump.events` on, one entry per tick, empty lists included: `tick`, then `movement`, `ai`, `weapon` and `death`, each a list of the event names that fired that tick. |
-| `player` | The local player at the end of the run: `entity`, `position`, `facing_yaw` in radians, and `health` (`current`, `max`) when the player has health. Absent when no player spawned. |
+| `player` | The local player at the end of the run: `entity`, `position`, `facing_yaw`, and `health` (`current`, `max`) when the player has health. `facing_yaw` is the heading of the last `aim` in radians, not always the way the player faces: a run of 0 ticks never turns them to it, and a teleport on the last tick turns them away from it. The `rotation` of the player's `transform` record holds the way they face. Absent when no player spawned. |
 | `cell_visibility` | With `dump.cell_visibility` on: `component_ids`, one reachability group per cell of the level (cells in different groups can never see each other), and `coupled_pairs`, the pairs of cells that can, each with `cell_a`, `cell_b`, `distance` and `aperture`. |
 | `slots` | With `dump.slots` on: every slot in your mod's stores, and every `player.*` slot, by its full name, as it stands after the last tick. `null` means the slot holds no value, such as `player.ammo` with a weapon that uses none, or `player.weaponCooldownMs`, which only a co-op guest has. A slot kept per player shows the local player's value. |
+| `capture` | `true` when the run had a `capture` section. Absent otherwise. |
 | `out_of_frame` | What this document leaves out, so a missing thing is never mistaken for "there is none". `absent_headless` lists what does not exist in a headless run at all; `present_not_dumped` lists what exists but is not printed or not run. |
 
-The names in `present_not_dumped` that are not self-explanatory: `trigger_evaluation`, `event_reactions`, `player_events`, `state_crossings`, `reaction_waits`, `system_commands`, `player_respawns`, `teleporter_commands`, `level_seams`, `ghost_links` and `mover_auto_close` are the parts of play a headless run skips (above). `effect_animation` is the animation of lights, fog volumes, emissive volumes and emitters, which stands still. `engine_slots` is every engine slot outside `player.*`, such as `screen.flash`, `options.*` and `session.*`. The engine does not keep those up to date in a headless run, so their values would mislead.
+The names in `present_not_dumped` that are not self-explanatory: `trigger_evaluation`, `event_reactions`, `player_events`, `state_crossings`, `reaction_waits`, `system_commands`, `player_respawns`, `teleporter_commands`, `level_seams`, `ghost_links` and `mover_auto_close` are the parts of play a headless run skips (above). `effect_animation` is the animation of lights, fog volumes, emissive volumes and emitters, which stands still. A run with a `capture` section plays `ghost_links` and `effect_animation`, so its document leaves those two out of the list; everything else it lists is still skipped. `engine_slots` is every engine slot outside `player.*`, such as `screen.flash`, `options.*` and `session.*`. The engine does not keep those up to date in a headless run, so their values would mislead.
 
 The document carries no schema name or version field.
 
@@ -194,12 +202,135 @@ An entity id is a packed number, stable for one run of one level. Read ids from 
 
 A trigger pool picks some of its members each time a level loads. A headless run arms every member of every pool unless you add `--pool-seed <n>`, an unsigned integer: then the pools pick as a windowed run would, the same way for the same seed every time. A value that isn't an unsigned integer is ignored with a warning, visible with `RUST_LOG=warn`, and the run arms every member.
 
+### Captures
+
+A runspec with a `capture` section draws the run as it plays and writes a PNG at each tick you name. The simulation, the commands and the document work as in any headless run. It needs a GPU, and still opens no window.
+
+```json
+{
+  "map": "content/base/maps/arena.prl",
+  "ticks": 120,
+  "commands": [
+    { "tick": 0, "movement": { "wish_dir": [0.0, 1.0] } },
+    { "tick": 60, "aim": { "origin": [0.0, 1.6, -7.0], "direction": [-1.0, 0.0, -1.0] }, "fire": true }
+  ],
+  "dump": { "component": "health" },
+  "capture": {
+    "frames": [
+      { "tick": 0, "output": "captures/arena-start.png", "resolution": [1280, 720] },
+      { "tick": 61, "output": "captures/arena-shot.png", "resolution": [1280, 720], "viewmodel": true },
+      {
+        "tick": 120,
+        "output": "captures/arena-above.png",
+        "resolution": [1280, 720],
+        "camera": { "position": [0.0, 6.0, 4.0], "yaw_deg": 0.0, "pitch_deg": -45.0 }
+      }
+    ]
+  }
+}
+```
+
+Save it as `runs/arena-shots.json`, then run it from the project root:
+
+```bash
+mkdir captures
+bin/postretro run --headless runs/arena-shots.json > arena-shots.out.json
+```
+
+It writes three PNGs and the document: the player's view of the level as it starts, the player's view just after turning and firing, with the weapon in it, and the arena from above two seconds in.
+
+`capture` keys:
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `frames` | list | required | The captures, below. At least one, in `tick` order. Several may share a tick. |
+| `mode` | string | `"isolated"` | `"isolated"` or `"continuous"`. See [Modes](#modes). |
+| `residency` | string | `"settled"` | `"settled"` or `"streamed"`. Only with `"mode": "continuous"`; naming it in an isolated run is an error. |
+| `reflection_quality` | string | `"high"` | Reflection tier for the whole run, as in a [capture scene](#capture-scene). Planar mirrors need `"very_high"` or `"ultra"`. |
+
+`frames` entries:
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `tick` | integer | required | How many ticks have run when the picture is taken: 0 to `ticks`. |
+| `output` | string | required | Where the PNG goes. Each entry needs its own file. |
+| `resolution` | `[width, height]` | required | Image size in pixels. Each side 1–8192. |
+| `camera` | object | the player's view | A camera you place, with the same keys, units and limits as a capture scene's [`camera`](#capture-scene). |
+| `viewmodel` | bool | `false` | Draw the first-person weapon. Only in the player's view: `true` beside `camera` is an error. |
+
+Frame capture's other scene keys, such as `force_movers` or `measurement`, are errors here. Move things with commands and scripts instead.
+
+#### Which moment a capture shows
+
+A capture at tick N shows the state after N ticks have run. Tick 0 is the level as it starts, before any tick, with no particles yet. Tick `ticks` is the state the document prints. A command on tick N shows from tick N + 1, so to see where the player looks after an `aim` on tick 60, capture tick 61.
+
+#### Where a capture looks from
+
+Without `camera`, a capture looks from the player's eye, the way the player faces, pitched as the last `aim` set it (straight ahead before any), with the game's default field of view. It leaves out view bob, roll, sway and shake.
+
+At tick 0 the player faces the way their spawn does. From tick 1 they face the last `aim`, or yaw 0 before any, so the view can turn between the two. To keep the spawn's view, set `aim` along it on tick 0. A teleporter that turns the player turns the view for the tick it happens on; the next tick faces the last `aim` again.
+
+The player's view needs a player: with none, the run fails and tells you to give the capture a `camera`.
+
+With `viewmodel`, the held weapon draws where its author placed it. Lowering, raising and a reload dip move it as in play; look lag, kicks and idle drift don't. With no weapon in hand, `viewmodel` changes nothing.
+
+#### What a capture run draws and plays
+
+Each picture shows the world as play draws it: dynamic lights, particles, fog, ghosts, movers and animated characters where they are at that tick. The HUD, menus and screen effects never appear.
+
+It uses your mod's `render` look and every player option at its default, whatever options this machine has saved. The flash limiter is on, as it is for players by default.
+
+To draw play, the run also plays the three things listed above that a run without captures leaves still. Everything else on that list stays skipped: trigger volumes, a reaction's steps after a `wait`, state crossings, player events, level seams and the rest.
+
+Because lights, fog and emitters animate and settle, the held weapon hangs on the player's body, and characters' feet follow the movers they ride, a capture run's document can differ from the same runspec's document without `capture`. Compare capture runs with capture runs. Among those, the document never depends on the mode or on what, when and from where you capture.
+
+#### Modes
+
+| `mode` | `residency` | Use it to | Same PNG bytes every run |
+|---|---|---|---|
+| `isolated` | – | Check how one moment looks, or compare it before and after a change. | Yes |
+| `continuous` | `settled` | See what builds up from frame to frame in play, such as a shadow fading in as its light comes near. | Yes |
+| `continuous` | `streamed` | Look at how a level streams, or capture one too large to settle view by view. | No |
+
+**Isolated** draws nothing between captures. Each picture is the one a run with only that capture would give: lights that cast shadows show them in full, never part-faded, and all the streamed lighting and reflections the view needs are loaded first. Each capture picks its own `resolution`.
+
+**Continuous** draws every tick from the player's view, as play does, so what a picture shows depends on the ticks before it. Three rules follow:
+
+- The run needs a player for its whole length. Without one it fails and names the mode.
+- Every capture has the same `resolution`, and captures of the player's view on one tick agree on `viewmodel`.
+- A capture with a `camera` is an extra picture on its tick. It leaves the player's view of that tick alone, but it can affect later ticks, as looking there would.
+
+**Settled** loads what each new view needs before drawing it. **Streamed** loads the first view in full, as play does behind the loading screen, then streams as play does, so a later capture can show the brief fallback a player sees while data arrives. If nothing more arrives for 10 seconds while the first view loads, the run logs a warning, visible with `RUST_LOG=warn`, and goes on, as play does; what is missing draws as that same fallback. Look at streamed captures; don't diff them.
+
+"Same bytes" means on one machine with one GPU. Another GPU rounds differently, so keep reference images per machine. The document is the same every time in every mode.
+
+The runspec alone decides how the level streams. If `POSTRETRO_SH_STREAMING`, `POSTRETRO_LIGHTMAP_STREAMING`, `POSTRETRO_REFLECTION_PROBE_STREAMING` or `POSTRETRO_PLAY_DRAIN_CAP_MIB` is set, the run ignores it and logs one warning for each, visible with `RUST_LOG=warn`.
+
+#### Where the PNGs go
+
+`output` is relative to the folder you run from, like `map`, never to the runspec: `runs/arena-shots.json` above writes to `captures/` in the project root. An existing file is replaced.
+
+The run checks every output before it loads the level, and refuses to start when:
+
+- an output's folder doesn't exist or can't be written; the engine never creates one
+- an output names a folder, or something else that isn't a regular file
+- an output is the map or the runspec
+- two outputs are one file, however they are spelled; on macOS and Windows, names that differ only in case count as one file
+
 ### Exit status and errors
 
-- **0** — the run finished. stdout holds the document.
+- **0** — the run finished. stdout holds the document, and every PNG was written.
 - **1** — the run failed. stdout is empty, and stderr has one line starting `[Headless]` that names the problem.
 
 The run fails before any tick when the runspec can't be read or parsed (the message names the bad key, or the line and column), `ticks` is over 72000, a `wish_dir` part is outside −1 to 1, an `aim.origin` is not a finite number, the command ticks are out of order, `component` names no component kind, the map file doesn't exist or won't load, or the mod's start script is missing or fails.
+
+With a `capture` section, the run also fails before any tick when:
+
+- a key in it is unknown, missing or out of range, or breaks a rule above; the message names it, as in ``capture.frames[1].viewmodel cannot be true beside `camera` ``
+- an output fails its check; the message names the entry and the path
+- the machine has no GPU the engine can use; the message says `frame capture requires a GPU adapter`
+
+A capture that fails during the run ends it at that tick. The message names the entry, counted from 0, its tick and its output, stdout stays empty, and PNGs already written stay, so check the exit status before you trust a picture.
 
 When the start script or `scripts-build` is missing, the message says where it belongs: the map must sit in a mod folder that has a start script, and `bin/scripts-build` must be beside the engine.
 
@@ -240,6 +371,8 @@ A capture shows the level as authored, at the instant it loads. It runs no scrip
 - Animated lights show their state at time zero, unless the scene forces them (`force_active`).
 - Dynamic lights, billboards and particles, and anything a script spawns, don't appear.
 - The player, the viewmodel and the HUD don't appear.
+
+To see any of those but the HUD, or the level after some play, give a headless run a [`capture` section](#captures).
 
 On one machine the same scene gives the same PNG bytes every time, so you can compare a capture before and after a change. Another GPU rounds differently, so keep reference images per machine.
 

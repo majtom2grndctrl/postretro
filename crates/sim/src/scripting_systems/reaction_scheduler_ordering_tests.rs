@@ -313,6 +313,7 @@ fn each_landing_gets_its_own_independent_hop_budget() {
                 let next = (i + 1 < len).then(|| format!("{prefix}{}", i + 1));
                 NamedReaction {
                     name,
+                    unnamed: false,
                     descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                         primitive: "note".to_string(),
                         target: None,
@@ -377,6 +378,7 @@ fn self_retriggering_wait_terminates_at_max_chain_depth() {
     let target = fx.spawn_entity();
     fx.install(vec![NamedReaction {
         name: "loop".to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(vec![
             fx.note_step(target, "x"),
             SequenceStep {
@@ -572,6 +574,7 @@ fn nested_repark_bypasses_a_full_cap_without_holding_a_slot() {
     fn two_wait_body(fx: &Fixture, target: EntityId, addr: &str) -> Vec<NamedReaction> {
         vec![NamedReaction {
             name: addr.to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Sequence(vec![
                 fx.note_step(target, &format!("{addr}:1")),
                 SequenceStep {
@@ -703,6 +706,7 @@ fn resumed_fire_fanout_over_256_is_capped_while_children_inherit_depth() {
     let reactions = (0..=MAX_PENDING_REACTION_INSTANCES)
         .map(|_| NamedReaction {
             name: "fanoutChild".to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Sequence(vec![fx.wait_step(false)]),
         })
         .collect();
@@ -743,6 +747,7 @@ fn delayed_fire_of_a_system_reaction_dispatches_host_only_through_the_resumed_ta
     // read a seeded dispatch input; a plain write is a legitimate `fire` target.
     fx.install(vec![NamedReaction {
         name: "raiseAlarm".to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: "setState".to_string(),
             target: None,
@@ -827,6 +832,7 @@ fn crossing_fired_reaction_containing_a_wait_enrolls_and_lands_later() {
 
     let reactions = vec![NamedReaction {
         name: "segmentedReveal".to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(vec![
             fx.note_step(target, "pre"),
             SequenceStep {
@@ -1137,6 +1143,7 @@ fn crossing_fired_on_complete_chain_now_runs() {
     let reactions = vec![
         NamedReaction {
             name: "primWithComplete".to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: "note".to_string(),
                 target: None,
@@ -1148,6 +1155,7 @@ fn crossing_fired_on_complete_chain_now_runs() {
         },
         NamedReaction {
             name: "chainedReaction".to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Sequence(vec![fx.note_step(target, "chainedReaction")]),
         },
     ];
@@ -1222,6 +1230,7 @@ fn landing_origins_are_host_only_for_sourceless_trigger_and_player_waits() {
         });
     fx.install(vec![NamedReaction {
         name: "after".to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: "observeOrigin".to_string(),
             target: None,

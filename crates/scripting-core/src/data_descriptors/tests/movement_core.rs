@@ -718,7 +718,7 @@ fn movement_spacing_radius_is_optional_positive_and_reads_the_same_in_both_langu
         let read = |descriptor: Result<EntityTypeDescriptor, DescriptorError>| {
             descriptor.map(|descriptor| descriptor.movement.unwrap().capsule)
         };
-        let from_js = read(eval_js(&js, |ctx, v| entity_descriptor_from_js(ctx, v)));
+        let from_js = read(eval_js(&js, entity_descriptor_from_js));
         let from_lua = read(eval_lua(&lua, entity_descriptor_from_lua));
         assert_eq!(from_js, from_lua);
         from_js

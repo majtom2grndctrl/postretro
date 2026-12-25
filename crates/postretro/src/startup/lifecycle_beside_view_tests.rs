@@ -63,13 +63,17 @@ fn drawn(app: &mut App, without: Without) -> Vec<u8> {
     let App {
         renderer,
         level,
-        planar_render,
-        kinematic_mover_render: movers,
-        fluid_surface_render,
+        presentation,
         environment_volumes,
         environment_fluids,
         ..
     } = app;
+    let crate::scene_presentation::PresentationState {
+        planar_render,
+        kinematic_mover_render: movers,
+        fluid_surface_render,
+        ..
+    } = presentation;
     let (renderer, world) = (renderer.as_mut().unwrap(), level.as_ref().unwrap());
     movers.hand_over_mover_travel(&registry, Some(world), Some(renderer));
     let visible = &main.visible_cells;
@@ -114,6 +118,7 @@ fn drawn(app: &mut App, without: Without) -> Vec<u8> {
         1.0,
         crate::render::SPLASH_CLEAR_COLOR,
         true,
+        crate::render::FirstPersonPass::Omit,
     );
     result.frame.expect("the frame records")
 }

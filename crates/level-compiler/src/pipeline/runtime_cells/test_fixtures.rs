@@ -279,7 +279,6 @@ impl Cells {
         let mut texture_names = TextureNamesSection { names: Vec::new() };
         crate::kinematic_geometry::encode_kinematic_geometry_section(
             &self.map_data.kinematic_movers,
-            &self.map_data.kinematic_waypoints,
             &[],
             &self.runtime.portals,
             &mut texture_names,

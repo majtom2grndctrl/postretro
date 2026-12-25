@@ -185,6 +185,34 @@ fn a_classic_arrival_inside_a_volume_that_stops_players_is_named_once() {
     assert_quiet(&map("players", "8 -8 64"));
 }
 
+/// Both copies call their arrival `pad`; only the second's stands in the volume.
+#[test]
+fn an_arrival_is_checked_in_the_teleporters_own_copy_of_a_group() {
+    let room = |id: &str, origin: &str| {
+        [
+            entity(
+                "func_group",
+                &[
+                    ("_tb_type", "_tb_group"),
+                    ("_tb_id", id),
+                    ("_tb_name", "room"),
+                ],
+                &[],
+            ),
+            teleporter(&[("target", "pad"), ("_tb_group", id)]),
+            entity(
+                "teleport_destination",
+                &[("name", "pad"), ("origin", origin), ("_tb_group", id)],
+                &[],
+            ),
+        ]
+    };
+    let mut map = vec![volume("", &[block([-32, -32, 0], [32, 32, 64])])];
+    map.extend(room("1", "500 0 24"));
+    map.extend(room("2", "8 -8 24"));
+    assert_warns_once(&map, &["`pad` at origin \"8 -8 24\""]);
+}
+
 #[test]
 fn destinations_no_classic_teleporter_delivers_to_stay_quiet() {
     let stops_all = volume("", &[block([-32, -32, 0], [32, 32, 64])]);

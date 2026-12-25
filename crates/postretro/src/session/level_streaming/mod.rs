@@ -39,7 +39,7 @@ use postretro_visibility::{VisibilityPath, VisibleCells};
 
 pub(crate) use beside::BesideStep;
 #[cfg(test)]
-pub(crate) use drain_cap::{PLAY_DRAIN_CAP_SEED_ENV, parse_cap_mib};
+pub(crate) use drain_cap::parse_cap_mib;
 #[cfg(any(test, feature = "dev-tools"))]
 pub(crate) use drain_cap::{PlayDrainCap, PlayDrainCapSource};
 pub(crate) use hooks::{PreparedLevelStreaming, prepare_level_streaming};
@@ -52,8 +52,20 @@ pub(crate) use sessions::MAX_CONSECUTIVE_ROLLED_BACK_DRAINS;
 pub(crate) use sessions::WantedStreaming;
 
 use crate::cpu_timing::StreamingStage;
+use crate::render_preparation::{PlanarRenderPreparation, VisibleRenderPreparation};
 use crate::streaming::request::PerResource;
 use crate::streaming::shared_drain::ResourceAdmission;
+
+/// The dev-tools slider's launch seed, in decoded MiB: the slider's unit. A
+/// capture run names it in every build, to say that it is not read, so the
+/// name lives outside `drain_cap`, which a build without dev-tools keeps free
+/// of it.
+#[cfg(any(
+    test,
+    feature = "dev-tools",
+    all(feature = "capture", feature = "observability")
+))]
+pub(crate) const PLAY_DRAIN_CAP_SEED_ENV: &str = "POSTRETRO_PLAY_DRAIN_CAP_MIB";
 
 /// What every load of one frame's streaming step shares.
 #[derive(Debug, Clone, Copy)]
@@ -85,6 +97,23 @@ pub(crate) struct StreamingView<'a> {
     /// The locator's camera cell; `None` holds id-51 demand.
     pub(crate) camera_cell: Option<usize>,
     pub(crate) path: VisibilityPath,
+}
+
+impl<'a> StreamingView<'a> {
+    /// What a frame that walked `visible`, then `planar`'s mirror, streams for.
+    pub(crate) fn of(
+        planar: &'a PlanarRenderPreparation,
+        visible: &'a VisibleRenderPreparation,
+    ) -> Self {
+        let main = &visible.visible_cells;
+        Self {
+            visible_cells: planar.drawn_cells(main),
+            main_visible_cells: main,
+            sh_visible_cells: planar.sh_visible_cells(main),
+            camera_cell: Some(visible.stats.camera_cell as usize),
+            path: visible.stats.path,
+        }
+    }
 }
 
 /// One load's part of a frame's streaming step.
@@ -145,8 +174,8 @@ pub(crate) struct PreparedDrains {
 }
 
 /// One frame's streaming step, half done. The running load's SH batch goes to
-/// [`crate::session::Session::drain_sh_streaming`] next, then `beside` to
-/// [`crate::session::Session::run_beside_streaming_step`].
+/// [`SessionStreaming::drain_sh_streaming`] next, then `beside` to
+/// [`SessionStreaming::run_beside_streaming_step`].
 #[derive(Debug, Default)]
 pub(crate) struct LevelStreamingStep<'a> {
     pub(crate) sh: Option<ShLoadBatch>,

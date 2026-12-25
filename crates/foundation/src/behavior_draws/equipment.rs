@@ -99,7 +99,7 @@ mod tests {
                 != behavior_draw_unit(seed, BehaviorDrawStream::ActivityRoll, 0)
         ));
         let roundtrip: BehaviorDraws =
-            serde_json::from_value(serde_json::to_value(&draws).unwrap()).unwrap();
+            serde_json::from_value(serde_json::to_value(draws).unwrap()).unwrap();
         assert_eq!(roundtrip, draws);
         assert!(
             serde_json::from_value::<BehaviorDraws>(serde_json::json!({"counters": [0, 0, 0, 0]}))

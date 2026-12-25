@@ -11,6 +11,8 @@ mod prl;
 #[cfg(feature = "load-prl")]
 mod prl_animated_atlas;
 #[cfg(feature = "load-prl")]
+mod prl_assemblies;
+#[cfg(feature = "load-prl")]
 mod prl_blocking_volumes;
 #[cfg(feature = "load-prl")]
 mod prl_container;
@@ -66,10 +68,10 @@ mod sh_stream_tests;
 pub use drain_bounds::{DrainBounds, LightmapLeft, ProbeLeft, ShLeft};
 #[cfg(feature = "load-prl")]
 pub use lightmap_stream::{
-    LightmapBlockClass, LightmapBlockFileRanges, LightmapDrainBatch, LightmapDrainOutcome,
-    LightmapPoolReport, LightmapRefusal, LightmapStorage, LightmapStreamManifest,
-    LightmapStreamingMode, LightmapTarget, PoolReport, PreparedLightmapBlock,
-    requested_lightmap_streaming_mode,
+    LIGHTMAP_STREAMING_VAR, LightmapBlockClass, LightmapBlockFileRanges, LightmapDrainBatch,
+    LightmapDrainOutcome, LightmapPoolReport, LightmapRefusal, LightmapStorage,
+    LightmapStreamManifest, LightmapStreamingMode, LightmapTarget, PoolReport,
+    PreparedLightmapBlock, requested_lightmap_streaming_mode,
 };
 pub use load_progress::{
     LOAD_PHASE_WEIGHT_PARSE, LOAD_PHASE_WEIGHT_PREP, LOAD_PHASE_WEIGHT_SETTLING,
@@ -84,7 +86,7 @@ pub use prl::{
 #[cfg(feature = "load-prl")]
 pub use prl::{
     CellDrawIndex, FaceMeta, KinematicGeometry, LightmapMode, LoadedKinematicMover,
-    LoadedKinematicWaypoint, LoadedMemberLight, MoverLightRamp, PrlLoadError,
+    LoadedMemberLight, LoadedPathNode, MoverLightRamp, PrlLoadError,
 };
 #[cfg(feature = "load-prl")]
 pub use prl_file::PrlReadCounters;
@@ -100,8 +102,9 @@ pub use prl_loader::{
 };
 #[cfg(feature = "load-prl")]
 pub use prl_streaming::{
-    load_prl, load_prl_staged, load_prl_with_progress, load_prl_with_reflection_probe_streaming,
-    load_prl_with_sh_streaming,
+    StreamingModes, load_prl, load_prl_staged, load_prl_with_progress,
+    load_prl_with_reflection_probe_streaming, load_prl_with_sh_streaming,
+    load_prl_with_streaming_modes,
 };
 #[cfg(feature = "load-prl")]
 pub use prl_world_face_bounds::reflection_world_face_bounds;
@@ -118,8 +121,8 @@ pub use reflection_probe_stream::{
 };
 #[cfg(feature = "load-prl")]
 pub use sh_stream::{
-    PreparedShCluster, ShChunkChecker, ShChunkVerdict, ShDrainBatch, ShDrainOutcome, ShStorage,
-    ShStreamBaseMetadata, ShStreamDirectMetadata, ShStreamManifest, ShStreamSeamPortal,
-    ShStreamSourceMetadata, ShStreamSparseMetadata, ShStreamingMode, check_sh_chunk,
-    explicit_streaming_mode, requested_streaming_mode,
+    PreparedShCluster, SH_STREAMING_VAR, ShChunkChecker, ShChunkVerdict, ShDrainBatch,
+    ShDrainOutcome, ShStorage, ShStreamBaseMetadata, ShStreamDirectMetadata, ShStreamManifest,
+    ShStreamSeamPortal, ShStreamSourceMetadata, ShStreamSparseMetadata, ShStreamingMode,
+    check_sh_chunk, explicit_streaming_mode, requested_streaming_mode,
 };

@@ -60,6 +60,7 @@ fn sample_args(kind: SystemReactionKind) -> serde_json::Value {
 fn body(name: &str, kind: SystemReactionKind) -> NamedReaction {
     NamedReaction {
         name: name.into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: kind.primitive_name().into(),
             target: None,
@@ -74,6 +75,7 @@ fn body(name: &str, kind: SystemReactionKind) -> NamedReaction {
 fn step(name: &str, kind: SystemReactionKind) -> NamedReaction {
     NamedReaction {
         name: name.into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(vec![SequenceStep {
             id: SequenceTarget::System,
             primitive: kind.primitive_name().into(),

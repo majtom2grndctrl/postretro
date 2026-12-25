@@ -2414,7 +2414,7 @@ mod tests {
         let mut blast = attacks.remove("shot").unwrap();
         blast.weapon = Some("plasma".into());
         attacks.insert("blast".into(), blast);
-        let plan = plan_descriptor_refresh(&[old.clone()], &[renamed], &registry);
+        let plan = plan_descriptor_refresh(std::slice::from_ref(&old), &[renamed], &registry);
         apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
         assert_eq!(
             registry.npc_equipment(id).unwrap(),

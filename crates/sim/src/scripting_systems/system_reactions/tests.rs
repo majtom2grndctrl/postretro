@@ -48,6 +48,7 @@ fn insert_per_owner_number(ctx: &ScriptCtx, name: &str, default: f32) {
 fn set_state_reaction(name: &str, slot: &str, value: serde_json::Value) -> NamedReaction {
     NamedReaction {
         name: name.to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: "setState".to_string(),
             target: None,

@@ -146,6 +146,7 @@ mod tests {
     fn system_reaction(name: &str, primitive: &str, args: serde_json::Value) -> NamedReaction {
         NamedReaction {
             name: name.to_string(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                 primitive: primitive.to_string(),
                 target: None,

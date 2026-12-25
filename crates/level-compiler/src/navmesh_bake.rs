@@ -7,7 +7,7 @@ use postretro_level_format::navmesh::{NAVMESH_VERSION, NavMeshSection, NavPortal
 
 use crate::bake_math;
 use crate::geometry::GeometryResult;
-use crate::map_data::{BrushVolume, MapKinematicMover, MapKinematicWaypoint, NavParams};
+use crate::map_data::{BrushVolume, MapKinematicMover, NavParams};
 
 mod blocking_volumes;
 mod floor_profile;
@@ -15,7 +15,7 @@ mod hull_solid;
 mod mover_footprint;
 mod mover_gates;
 mod mover_links;
-mod mover_poses;
+pub(crate) mod mover_poses;
 mod see_through;
 mod stage;
 
@@ -33,7 +33,8 @@ use mover_poses::nav_poses;
 ///
 /// 6: the key folds the pre-atlas geometry's digest, not its postcard bytes.
 /// 7: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
-pub const NAVMESH_STAGE_VERSION: u32 = 7;
+/// 8: each mover folds its own path, not the map's waypoint table.
+pub const NAVMESH_STAGE_VERSION: u32 = 8;
 
 /// Tolerance on every `step_height` comparison. A floor delta exactly equal to
 /// `step_height` must count as a climbable step (a one-step riser is reachable),
@@ -129,11 +130,11 @@ impl WalkGrid {
 /// contract tests in other crates.
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn bake_navmesh(geo: &GeometryResult, params: &NavParams) -> Option<NavMeshSection> {
-    bake_navmesh_with_movers(geo, params, &[], &[], &[], &[])
+    bake_navmesh_with_movers(geo, params, &[], &[], &[])
 }
 
 /// Bake a navmesh from the extracted geometry's triangles plus the resolved
-/// nav parameters, with mover gates and links for `movers` along `waypoints`.
+/// nav parameters, with mover gates and links for `movers`.
 ///
 /// Two kinds of brush are solid and bury no geometry: those of `volumes` that
 /// stop NPCs (the rest change nothing), and the static ones in `see_through`.
@@ -147,7 +148,6 @@ pub fn bake_navmesh_with_movers(
     geo: &GeometryResult,
     params: &NavParams,
     movers: &[MapKinematicMover],
-    waypoints: &[MapKinematicWaypoint],
     volumes: &[BlockingVolumeRecord],
     see_through: &[&BrushVolume],
 ) -> Option<NavMeshSection> {
@@ -160,7 +160,7 @@ pub fn bake_navmesh_with_movers(
     let volume_hulls = hulls.len();
     hulls.extend(see_through::solid_hulls(see_through));
     let grid = rasterize(&triangles, &hulls, params)?;
-    let poses = nav_poses(movers, waypoints, params);
+    let poses = nav_poses(movers, params);
     let footprints = MoverFootprints::of_poses(&grid, &poses, params);
     let regions = decompose_regions(&grid, &footprints);
     if regions.is_empty() {

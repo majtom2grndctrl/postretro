@@ -1,5 +1,5 @@
-// Mover ghost render collector: each mover ghost at its link's mapped model, culled at
-// the mapped bounds, with its look through the per-ghost flash clamp.
+// Mover ghost render collector: each mover ghost at its link's mapped model, its look
+// through the per-ghost flash clamp once a frame, then culled at the mapped bounds per view.
 // See: context/lib/rendering_pipeline.md §7.9, §7.8 · context/lib/entity_model.md §7d
 
 use postretro_entities::{EntityRegistry, KinematicMoverComponent};
@@ -14,13 +14,17 @@ use super::ghost_render::{GhostDrawKey, presented_look};
 use crate::ghost_links::{GhostCategory, GhostMember};
 use crate::runtime_movers::{KinematicMoverRenderCollector, transform_matrix};
 
-/// One frame's read-only inputs beside the members and their looks.
-pub(crate) struct MoverGhostFrame<'a> {
+/// What one view culls the judged mover ghosts against.
+pub(crate) struct MoverGhostView<'a> {
     pub world: &'a LevelWorld,
     pub visible: &'a VisibleCells,
-    /// This frame's mover collector, already collected: its mover bounds and
+    /// This view's mover collector, already collected: its mover bounds and
     /// visible-cell bounds cull each ghost as the real mover culls.
     pub movers: &'a KinematicMoverRenderCollector,
+}
+
+/// One frame's read-only inputs beside the members and their looks.
+pub(crate) struct MoverGhostJudgeFrame {
     /// This presented frame's limiter input, or `None` for a capture.
     pub limiter: Option<LimiterFrameUniform>,
     /// How ghosts draw translucent (`Renderer::ghost_transparency`).
@@ -38,9 +42,14 @@ pub(crate) struct MoverGhostFrame<'a> {
 /// ghost, never deduplicated by mover id: a mover in two links draws twice.
 /// Mover ghosts never reach shadow casters, occluder bounds or SH sample
 /// regions; those stay the real mover's.
+///
+/// [`Self::judge`] settles every ghost once per presented frame or tick;
+/// [`Self::collect`] culls them for each drawn view.
 #[derive(Debug, Default)]
 pub(crate) struct MoverGhostRenderCollector {
     instances: Vec<KinematicGhostInstance>,
+    /// The last judged frame's presented ghosts, before any view culls them.
+    judged: Vec<KinematicGhostInstance>,
     clamp: GhostLookClamp<GhostDrawKey>,
 }
 
@@ -49,20 +58,20 @@ impl MoverGhostRenderCollector {
         Self::default()
     }
 
-    /// Drop the clamp's history and this frame's instances: level unload.
+    /// Drop the clamp's history and the judged ghosts: level unload.
     pub(crate) fn clear(&mut self) {
         *self = Self::new();
     }
 
-    /// Collect this frame's mover ghosts. No allocation once the instance list
-    /// has grown to the frame's ghost count.
-    pub(crate) fn collect(
+    /// Settle what each mover ghost presents this frame. Reads no view. No
+    /// allocation once the list has grown to the frame's ghost count.
+    pub(crate) fn judge(
         &mut self,
         registry: &EntityRegistry,
         members: &[GhostMember],
-        frame: &MoverGhostFrame<'_>,
+        frame: &MoverGhostJudgeFrame,
     ) {
-        self.instances.clear();
+        self.judged.clear();
         self.clamp.set_transparency(frame.transparency);
         self.clamp.begin_frame(frame.limiter.as_ref());
         for member in members {
@@ -72,27 +81,31 @@ impl MoverGhostRenderCollector {
             let Ok(mover) = registry.get_component::<KinematicMoverComponent>(member.entity) else {
                 continue;
             };
-            let ghost_look = presented_look(&mut self.clamp, member);
-            if ghost_look.opacity <= 0.0 {
+            let look = presented_look(&mut self.clamp, member);
+            if look.opacity <= 0.0 {
                 continue;
             }
-            let model = member.mapping.matrix() * transform_matrix(member.source);
-            if !frame
-                .movers
-                .visible_at(frame.world, frame.visible, mover.mover_id, model)
-            {
-                continue;
-            }
-            self.instances.push(KinematicGhostInstance {
+            self.judged.push(KinematicGhostInstance {
                 mover_id: mover.mover_id,
-                transform: model,
-                look: ghost_look,
+                transform: member.mapping.matrix() * transform_matrix(member.source),
+                look,
             });
         }
         self.clamp.end_frame();
     }
 
-    /// The mover ghost instances to hand the renderer this frame.
+    /// Collect the judged mover ghosts `view` sees. Steps no clamp and no fade.
+    pub(crate) fn collect(&mut self, view: &MoverGhostView<'_>) {
+        self.instances.clear();
+        self.instances
+            .extend(self.judged.iter().copied().filter(|ghost| {
+                view.movers
+                    .visible_at(view.world, view.visible, ghost.mover_id, ghost.transform)
+            }));
+    }
+
+    /// The mover ghost instances to hand the renderer for the view last
+    /// collected.
     pub(crate) fn instances(&self) -> &[KinematicGhostInstance] {
         &self.instances
     }

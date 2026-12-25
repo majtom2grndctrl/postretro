@@ -208,6 +208,10 @@ impl LightmapStreamState {
         self.stream.pairs = PairLandings::default();
     }
 
+    pub(super) fn landing_policy(&self) -> LandingPolicy {
+        self.stream.policy
+    }
+
     /// When this level's batches land: capture's synchronous path, and tests.
     pub(crate) fn set_landing_policy(&mut self, policy: LandingPolicy) {
         self.stream.policy = policy;

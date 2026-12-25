@@ -32,9 +32,10 @@
 //! scripts-build --prelude --sdk-root <SDK_LIB_DIR> --out <OUTPUT.js>
 //! ```
 //!
-//! The `--light-table` file is a `LightTable` JSON document. Its optional
-//! `mapMembers` array (omitted when empty) carries mover, trigger-volume and
-//! spawner identity records, which build-side `getMapEntities` answers from.
+//! The `--light-table` file is a `LightTable` JSON document. Its lights,
+//! `mapMembers` and `mapGroups` are what build-side `getMapEntities` and
+//! `getMapGroups` answer from. A script warning goes to the error output, with
+//! the evaluation's own errors.
 //! A TypeScript or JavaScript data script is evaluated after the SDK prelude,
 //! read from `--sdk-root` or else from the `sdk/lib/` the binary sits beside
 //! (`sdk_root_beside`).

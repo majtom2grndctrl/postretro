@@ -593,6 +593,8 @@ mod direct_split_tests;
 mod eviction_equivalence_tests;
 #[path = "first_compose_tests.rs"]
 mod first_compose_tests;
+#[path = "first_generation_tests.rs"]
+mod first_generation_tests;
 #[path = "growth_spread_tests.rs"]
 mod growth_spread_tests;
 #[path = "install_cost_measurement.rs"]

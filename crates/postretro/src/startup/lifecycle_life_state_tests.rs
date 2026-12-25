@@ -693,6 +693,7 @@ fn life_state_o39_actual_staged_app_reload_discards_a_parked_life_state_wait_tai
         .borrow_mut()
         .set_level_reactions(vec![NamedReaction {
             name: "park-life-state".into(),
+            unnamed: false,
             descriptor: ReactionDescriptor::Sequence(vec![
                 SequenceStep {
                     id: SequenceTarget::Wait,

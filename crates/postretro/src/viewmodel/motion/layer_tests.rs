@@ -448,10 +448,17 @@ fn active_motion_leaves_aim_eye_muzzle_and_mount_unchanged() {
             for alpha in TICK_FRAMES {
                 if advance {
                     rig.frame(alpha);
-                    app.viewmodel_motion = rig.motion;
+                    app.presentation.viewmodel_motion = rig.motion;
                     all_moving |= moving(&rig.motion) == [true; 6];
                 }
-                lowest = lowest.min(app.viewmodel_motion.offset().apply(Mat4::IDENTITY).w_axis.y);
+                lowest = lowest.min(
+                    app.presentation
+                        .viewmodel_motion
+                        .offset()
+                        .apply(Mat4::IDENTITY)
+                        .w_axis
+                        .y,
+                );
                 let aim = app.render_aim_pose(app.presented_aim_pose(alpha));
                 let (origin, direction) = aim.aim_ray();
                 let eye = crate::frame_eye::assemble_frame_eye(

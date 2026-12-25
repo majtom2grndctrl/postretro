@@ -4,6 +4,7 @@
 //! See: context/lib/boot_sequence.md §3
 
 use super::lifecycle_commit_run::CommitState;
+use super::lifecycle_install_presentation::LevelSpritePass;
 use super::lifecycle_world_cpu::WorldInstallState;
 use super::*;
 use super::{
@@ -128,6 +129,10 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         Some("classname_dispatch"),
         |handles, state| entities::dispatch_classnames(handles, state),
     ),
+    // Before the level script runs, which asks the groups for their members.
+    world("map_groups", None, |handles, state| {
+        entities::install_groups(handles, state);
+    }),
     world("data_script", None, |handles, _| {
         data_script::run_level_data_script(handles);
     }),
@@ -191,9 +196,11 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         Some("sprite_collections"),
         Presented,
         |app, state| {
-            state.count_sprites(
-                app.install_level_sprite_collections(&state.prm_cache_root, state.role.suppress),
-            );
+            state.count_sprites(app.install_level_sprite_collections(
+                &state.prm_cache_root,
+                state.role.suppress,
+                LevelSpritePass::Install,
+            ));
         },
     ),
     world("level_load", None, |handles, _| {
@@ -219,12 +226,11 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         Some("level_load_sprites"),
         Presented,
         |app, state| {
-            state.count_sprites(
-                app.install_level_load_sprite_collections(
-                    &state.prm_cache_root,
-                    state.role.suppress,
-                ),
-            );
+            state.count_sprites(app.install_level_sprite_collections(
+                &state.prm_cache_root,
+                state.role.suppress,
+                LevelSpritePass::AfterLevelLoad,
+            ));
         },
     ),
     world("link_bindings", None, |handles, state| {
@@ -300,10 +306,10 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         },
     ),
     app("level_clocks", None, World, |app, _| {
-        app.script_time = 0.0;
+        app.presentation.script_time = 0.0;
         // Level-relative like `script_time`. The scale is engine config, not
         // level state, so it stays.
-        app.anim_time = 0.0;
+        app.presentation.anim_time = 0.0;
     }),
     // After the model install: an entry only a released level held stays
     // hittable until the miss fallback ran.

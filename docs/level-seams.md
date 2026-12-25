@@ -52,15 +52,16 @@ beyond it.
 | `target` | string | **required** | The catalog id of the map this seam leads to. |
 | `activation` | `touch` or `use` | `touch` | `touch` crosses when a player walks in; `use` when a player inside presses use. |
 | `mode` | `classic` or `seamless` | `classic` | `classic` crosses behind a loading screen. `seamless` is reserved for crossing with no loading screen; until it ships, a `seamless` seam crosses exactly as a classic one. |
-| `landmark` | string | — | The `name` of a `teleport_destination` the crossing is measured from. Blank uses the seam's bounds centre at yaw 0. |
+| `landmark` | string | — | The `name` of a `teleport_destination` the crossing is measured from: the closest one with that name, looking outward from the seam's own map group (see [Copying a Group](level_design.md#copying-a-group)). Blank uses the seam's bounds centre at yaw 0. |
 | `enabled_on_spawn` | `0` or `1` | `1` | Whether the seam is on when the level starts. `0` leaves it off until a script arms it. |
 | `on_arrive` | string | blank | The name of a reaction to run for each player who arrives through this seam. |
 | `_tags` | string | blank | Space-delimited tags that scripts find the seam by, and that `occupancy.tag(tag)` counts it under. |
 
 The build fails, naming the entity, on a missing `name` or `target`, two seams
-with one `name` in a map, or a `landmark` naming no `teleport_destination`. A
-map with a seam but no `player_spawn` builds with a warning: players outside a
-seam need a start to arrive at.
+with one `name` in a map, grouped or not, or a `landmark` that names no
+`teleport_destination`, names two equally close ones, or is found only in
+another copy of the seam's map group. A map with a seam but no `player_spawn`
+builds with a warning: players outside a seam need a start to arrive at.
 
 The compiler sees one map at a time, so it cannot check the other side. At run
 time:

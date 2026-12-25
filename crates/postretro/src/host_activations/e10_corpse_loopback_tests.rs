@@ -125,6 +125,7 @@ fn reactions() -> Vec<NamedReaction> {
     .into_iter()
     .map(|(tag, fire)| NamedReaction {
         name: format!("progress-{tag}"),
+        unnamed: false,
         descriptor: ReactionDescriptor::Progress(ProgressDescriptor {
             tag: tag.into(),
             at: 1.0,
@@ -133,6 +134,7 @@ fn reactions() -> Vec<NamedReaction> {
     });
     std::iter::once(NamedReaction {
         name: "countEntry".into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Sequence(count),
     })
     .chain(progress)

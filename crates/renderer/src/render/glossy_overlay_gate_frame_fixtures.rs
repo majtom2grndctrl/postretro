@@ -27,7 +27,7 @@ use super::glossy_overlay_frame_test_fixtures::{
     FACES, FloorMaterial, GlossyFrame, PROBE_COLOUR, face_at, floor_probe, half_step,
     near_any_face, read_static_diffuse, set_floor_material, with_floor_indexed,
 };
-use super::{ClearColor, Renderer, ShSampleRegionSets};
+use super::{ClearColor, FirstPersonPass, Renderer, ShSampleRegionSets};
 
 /// The CPU edge margin, metres: pixels this close to a face edge are left out
 /// of per-face expectations.
@@ -122,6 +122,7 @@ pub(super) fn frame_seeing(
                 a: 1.0,
             },
             true,
+            FirstPersonPass::Omit,
         )
         .frame
         .expect("capture records");
@@ -203,7 +204,7 @@ pub(super) fn mover_of(
             name: "glossy-guard-mover".into(),
             tags: Vec::new(),
             origin: Vec3::ZERO,
-            path: String::new(),
+            nodes: Vec::new(),
             speed_mps: 1.0,
             wait_ms: 0.0,
             move_mode: 1,
@@ -232,7 +233,6 @@ pub(super) fn mover_of(
             crush_damage_type: None,
             light_ramp: Default::default(),
         }],
-        waypoints: Vec::new(),
     }
 }
 

@@ -44,7 +44,7 @@ enum Arm {
 }
 
 impl Bench {
-    /// `screen` on its first frame, every letter new, once the raster worker
+    /// `screen` on its first frame, every letter new to the atlases, once the raster worker
     /// has parked as it does between frames.
     fn staged_first_frame(&mut self, screen: Screen, arm: Arm) -> StagedFrame {
         let shadow = (arm != Arm::NoShadow).then_some(SHADOW);

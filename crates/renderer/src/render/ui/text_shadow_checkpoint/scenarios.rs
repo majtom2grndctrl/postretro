@@ -38,7 +38,7 @@ fn text_shadow_scenarios() {
         return;
     };
     let mut verdict = (0.0, 0.0);
-    // First frame: every letter new.
+    // First frame: every letter new to the atlases.
     let first = [
         ("first frame, 40 letters, default", Screen::Hud40, SHADOW),
         (

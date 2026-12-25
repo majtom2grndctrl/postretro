@@ -137,7 +137,7 @@ pub(super) fn resolve_sh_mandatory_bound(
 }
 
 /// The textures one dense slot of this level's streamed pool costs.
-fn dense_slot_textures(
+pub(super) fn dense_slot_textures(
     emission: FinalizedShEmissionView<'_>,
     mover_direct_records: &[MoverDirectRecord],
 ) -> ShDenseSlotTextures {

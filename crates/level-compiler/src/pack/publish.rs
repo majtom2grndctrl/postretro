@@ -83,6 +83,8 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
     // `--whole-load-sh`: write the bodies of ids 27/34/35/41/45 even though
     // id 50 carries their payload. Without id 50 they are always written.
     whole_load_sh: bool,
+    // Where to read what the seam shares price; `None` prices none.
+    asset_roots: Option<LevelAssetRoots<'_>>,
     work: &PackWork<'_>,
 ) -> anyhow::Result<PrlFootprint> {
     let texture_cache_keys_section = TextureCacheKeysSection {
@@ -165,13 +167,14 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
         // always supplies the finalized pack and therefore emits id 50.
         None => None,
     };
+    let mover_direct_records =
+        mover_probe_channel.map_or(&[][..], |channel| channel.direct_records.as_slice());
     let sh_bound = resolve_sh_mandatory_bound(ShMandatoryBoundInputs {
         directory: &cluster_bake.directory,
         cells: &cells_section,
         residency: cell_residency_set_section,
         emission: finalized_sh,
-        mover_direct_records: mover_probe_channel
-            .map_or(&[][..], |channel| channel.direct_records.as_slice()),
+        mover_direct_records,
         demand: cluster_payload
             .as_ref()
             .map(cluster_sh_payloads::ClusterPayloadSpool::storage_demand),
@@ -194,6 +197,42 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
         cell_count: cells_section.cells.len(),
         level_bound: &sh_bound.entries,
     })?;
+    let seam_share = match (&seam_windows_section, asset_roots) {
+        (Some(windows), Some(mut assets)) => resolve_seam_share(
+            SeamShareInputs {
+                windows,
+                seams,
+                emission: finalized_sh,
+                sh_pool: cluster_payload.as_ref().map(|payload| StreamedShPool {
+                    demand: payload.storage_demand(),
+                    level_bound: &sh_bound.entries,
+                    resources: &cluster_bake.directory.resources,
+                    mover_direct_records,
+                }),
+                lightmap,
+                shadowmask: shadowmask_atlas,
+                lightmap_streams: cell_residency_set_section.is_some(),
+                load: LevelLoad {
+                    geometry: Some(&geo_result.geometry),
+                    bvh: Some(&bvh_section),
+                    kinematic_geometry,
+                    texture_names: Some(&geo_result.texture_names),
+                    texture_keys: Some(&texture_cache_keys_section),
+                    entities: map_entities,
+                    sh: None,
+                    probe_depth_tiles: Some(probe_depth_tiles),
+                    billboard_scatter: billboard_direct_scatter_volume,
+                    animated_billboard_scatter: animated_billboard_direct_scatter_delta_volumes,
+                    lightmap: None,
+                    animated_lightmap: animated_light_weight_maps,
+                    sdf_atlas,
+                    reflection_probes,
+                },
+            },
+            &mut assets,
+        )?,
+        _ => Default::default(),
+    };
     log::info!(
         "[Compiler] SH cluster directory: {} clusters, {} ranges, {} active affinity cells, {} covering references, max {} adaptive nodes visited/cluster, {} bytes, <= {} bytes construction metadata, {:.3} ms",
         cluster_bake.stats.cluster_count,
@@ -271,6 +310,7 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
         BoundReports {
             sh_mandatory: sh_bound.report,
             lightmap_pool: lightmap_pool.report,
+            seam_share,
         },
     );
     footprint.chunk_memo = chunk_memo;

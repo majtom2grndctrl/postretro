@@ -51,6 +51,7 @@ pub mod lightmap;
 pub mod lightmap_pool;
 pub mod lightmap_pool_bound;
 pub mod map_entity;
+pub mod memory_target;
 pub mod model_bundle;
 pub mod mover_probe_channel;
 pub mod navmesh;

@@ -300,7 +300,17 @@ impl StagingBlocks {
 
 #[cfg(test)]
 mod tests {
+    use postretro_level_format::memory_target::SHARED_UPLOAD_BLOCK_BYTES;
+
     use super::*;
+
+    #[test]
+    fn the_shared_cost_counts_every_block_the_thread_may_hold() {
+        assert_eq!(
+            STAGING_BLOCKS as u64 * STAGING_BLOCK_BYTES,
+            SHARED_UPLOAD_BLOCK_BYTES
+        );
+    }
 
     // Regression: a machine asleep mid-wait failed a healthy load on waking.
     #[test]

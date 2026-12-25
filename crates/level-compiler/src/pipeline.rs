@@ -951,6 +951,7 @@ fn run_after_parsing(
         true,
     );
 
+    let content_root = crate::content_root_for_map(&args.input);
     let pack = FinalizedPrlPackInputs {
         output: &args.output,
         geo_result: &geo_result,
@@ -1002,6 +1003,10 @@ fn run_after_parsing(
         animated_billboard_direct_scatter_delta_volumes:
             animated_billboard_direct_scatter_delta_volumes_section.as_ref(),
         whole_load_sh: args.whole_load_sh,
+        asset_roots: pack::LevelAssetRoots {
+            materials: &prm_root,
+            content: &content_root,
+        },
         metadata: finalized_cluster_metadata,
         work: pack::PackWork {
             cache: stage_cache.as_ref(),

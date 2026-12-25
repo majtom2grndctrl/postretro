@@ -38,6 +38,7 @@ use postretro_level_format::fog_cell_masks::FogCellMasksSection;
 use postretro_level_format::fog_volumes::FogVolumesSection;
 use postretro_level_format::ghost_links::GhostLinksSection;
 use postretro_level_format::kinematic_geometry::KinematicGeometrySection;
+use postretro_level_format::level_load_cost::LevelLoad;
 use postretro_level_format::light_influence::LightInfluenceSection;
 use postretro_level_format::light_tags::LightTagsSection;
 use postretro_level_format::lightmap::LightmapSection;
@@ -123,6 +124,7 @@ use section_plan::{FinalizedSectionPlanInputs, build_finalized_section_plan};
 
 mod bound_report;
 mod lightmap_pool_bound;
+mod seam_share;
 mod seam_windows;
 mod sh_mandatory_bound;
 pub(crate) use cluster_sh_payloads::ChunkMemoCounts;
@@ -137,6 +139,8 @@ pub(crate) struct PackWork<'a> {
     pub(crate) governor: &'a crate::governor::Governor,
 }
 pub(crate) use lightmap_pool_bound::{all_resident_layers, pool_demand};
+pub(crate) use seam_share::LevelAssetRoots;
+use seam_share::{SeamShareInputs, StreamedShPool, resolve_seam_share};
 use seam_windows::{SeamWindowsInputs, seam_windows_section};
 use sh_mandatory_bound::{ShMandatoryBoundInputs, resolve_sh_mandatory_bound};
 

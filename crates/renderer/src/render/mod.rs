@@ -87,6 +87,8 @@ mod sh_streaming;
 mod sh_volume;
 mod shadow_tier;
 mod shadowmask;
+#[cfg(test)]
+mod shared_device_cost_tests;
 mod smoke;
 pub(crate) mod sorted_stage;
 mod splash_pass;

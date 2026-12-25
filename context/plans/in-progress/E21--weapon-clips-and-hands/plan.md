@@ -28,6 +28,7 @@ Plan approved (owner, 2026-12-25), with both calls settled.
 
 **Timing**
 - P29, "320 ms shells, each spanning 19 ticks" → every sixth spans 20, from the carry. Tests assert the carried series.
+- Fitted elapsed for that rule is counted from the action's start and end ticks, not from the state timer, which reads up to a tick differently for raises, lowers and chained shells.
 - P29's rule is applied alike on every peer: an action that ends within two ticks of its duration counts as finished. The record cannot tell a shell cut on its last tick from a finished one, so in that window the clip-end mark sounds.
 - The state's timer drives the clip to its end → the timer is zeroed on the tick the state ends. The evaluator keeps the last total and completes the clip from it.
 - A raise of 0 still spends one tick in `Raising` → the rule reads the latched duration, not the state.
@@ -143,8 +144,8 @@ Task 1 is the slice the brief's Path names. The integrating executor owns shared
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
 | 1 | First slice: in single player, the action layer plays the library's `reloading` clip on the dev player's body from local weapon state, under the waist split, aim bend and foot IK, with the rifle in the hand, without touching the base layer's clock or the hit-zone pose | worker | — | done — the masked layer composes under split, aim bend and foot IK on the real dev body; `anim/layer_tests.rs`, `weapon_actions/{tests,dev_body_tests}.rs`, `hit_zones_action_layer_tests.rs`. Hips stay with the legs, so a reload over crouch-walk lifts the torso 10–30° and walking sways the shoulders about 21° instead of 7°: a look for the owner to judge on screen |
-| 2 | Authored surface: `weapon.clips` and `components.arms` in both parsers, shape errors, SDK types and type tests, preload and hot-reload deferral of the arms model | worker | 1 | |
-| 3 | Clip spans, fitted clip time and the event windows, as pure functions with their property tests | worker | 1 | |
+| 2 | Authored surface: `weapon.clips` and `components.arms` in both parsers, shape errors, SDK types and type tests, preload and hot-reload deferral of the arms model | worker | 1 | done — `weapon_clips*` tests in scripting-core, netcode and the engine; generated types match |
+| 3 | Clip spans, fitted clip time and the event windows, as pure functions with their property tests | worker | 1 | done — `model/src/clip_playback/`; `clip_playback`, `clip_events` and sim `clip_time_tests` |
 | 4 | NPC `wield` rate on the host: the latched speed, the clip clock, flinch and throw | worker | 1 | |
 | 5 | Body actions complete on the local pawn: selection, link, fades with one CPU fade store, all three body samplers, asset warnings | integrating executor and worker | 2, 3 | the fade store and samplers are done (`model/src/fade_store.rs`, `anim/drawn.rs`; `the_mount_stays_in_the_drawn_hand*`, `a_body_with_no_action_draws_exactly_as_before`); the driver, selection and warnings remain |
 | 6 | Wire: the action record, the NPC scale, the accept ticks, one version step; the host's record filler; the client's NPC rate | worker | 4, 5 | |

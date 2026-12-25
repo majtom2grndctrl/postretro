@@ -10,8 +10,8 @@ pub mod clip_events;
 pub mod clip_library;
 #[cfg(test)]
 mod clip_library_test_fixtures;
-pub mod fade_store;
 pub mod clip_playback;
+pub mod fade_store;
 pub(crate) mod gltf_clips;
 pub(crate) mod gltf_extras;
 pub mod gltf_loader;

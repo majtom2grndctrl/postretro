@@ -5,7 +5,7 @@ status: approved
 read at: c611cd973
 
 ## Resume state
-- Claim: move-only commit `b95ea158a`, pushed to `origin/main` 2026-12-22 with roadmap commit `5b5939d23`. Feature branch: `claude/transparency-translucency-textures-52c79b`.
+- Claim: move-only commit `b95ea158a`, pushed to `origin/main` 2026-12-22 with roadmap commit `5b5939d23`. First stride: `claude/transparency-translucency-textures-52c79b`, merged as pull request 792. Second stride: `claude/see-through-movers`, from `c10f491f3`.
 - Owner approved the plan in chat on 2026-12-22, delegated answers and limits included.
 - Source verification: five read-only reviewers re-opened every symbol cited by Decisions, Path and `research.md` at `c611cd973`: compiler geometry, textures and classes, renderer, shots and sight, movers. The integrator re-read the split-plane walk, `BuryingBrushes`, parry's filtered cast, `SolidCells`, the NPC proposal order, the scene-alpha path and the static brush-list readers.
 - Failures reported on the unchanged base too, not this build's: renderer lib `ui_md_states_the_change_gated_text_contract`, `smooth_specular_matches_the_frozen_pre_change_function`, `sh_install_cost_run_reports_a_drain_larger_than_every_earlier_one_cold`; `postretro-cli` tests do not compile on Windows (`RefusesNewFiles`); `render-cpu/src/frame_budget.rs` fails clippy.
@@ -50,6 +50,19 @@ No false Decision premise. Claims that moved, or that Path leaves out, each with
 - `mover_surface_distance`, behind `exit_enclosing_movers`, casts the whole mesh → it must skip passed faces too, or they use up `MAX_HULL_EXITS`.
 - Pose memo keys → settled: they fold posed geometry, not class. Dropping see-through brushes before posing re-keys them, with no epoch bump. Keep every mover in the list so indices stay aligned.
 - Extraction does not know the source brush; its caller does. Number only brushes that emit a face.
+- **Second stride re-read at `c10f491f3`** by three read-only reviewers (compiler and format, runtime, renderer). No false Decision premise. The bullets from here to the navmesh one are what they found:
+- Research §11, "`mover_light_gate` reports from the same solid" → false. The gate reads `Pose.brushes`; `PosedSolid::new` zips the same list and filters again by bounds alone. → Hand both one filtered mover list: every mover kept, its see-through brushes dropped. Filtering one of the two misaligns them.
+- A mover whose every brush is see-through → `PosedMovers::resolve` lists it `not_analysed`, reason "no brush has bounds", and an unnamed one's label moves. → Its own reason, and a label that does not depend on the filter.
+- Door recognition (`partition/door_recognition.rs`) reads mover brushes and shapes cells → leave it unfiltered. A glass door still splits the cells at its doorway; it seals no portal.
+- Id 43's face entry is `geometry::FaceMeta`, shared with static Geometry → the mover record takes its own face type, or the static section's bytes move.
+- `derive_material_ranges` merges faces across materials' neighbours and across brushes → split by class and by source brush per face, in `install`, before any merge. One index range per mover feeds depth, coverage and shadows alike; each needs its own list.
+- **Cutout movers draw as cutout statics do, far fill included.** Static cutouts gained their own colour copies (`cutout_fill`) late in the first stride; `kinematic_brush.wgsl` has none, so a far gate would shimmer beside a steady fence. → A cutout copy of the mover's colour text, made as forward's is, with its pre-pass sharing the static fragment text. The opaque mover text stays byte-equal; the copies join the Mac register screen (AC 105).
+- Research §11, "a blended variant per `MoverBeautyPipelines` style and output" → per style only: glass has no highlight-free output.
+- The sorted pass binds groups 2 and 3 once → a mover glass run binds its own, and the run after it binds the pass's back.
+- Passing is two predicates, not one → a cast filters per triangle; enclosure and the walk out of a hull filter per source brush, by whether every side stops shots. `mover_surface_distance` takes the second set.
+- `point_inside_mover` serves far more of movement than `capsule_overlaps_mover` (pins, escapes, carry, agent contact) → same conclusion: only the `mover_enclosing_point` path is filtered.
+- Item drops probe static geometry alone and never rest on a mover → unchanged.
+- **Open PR 785 (map groups) also claims id 43 version 9 and `FINGERPRINT_EPOCH` 6**, and also drops versions 1 to 8. → This branch keeps the brief's numbers; whichever merges second takes the next ones, since two layouts must never share a version.
 - **The navmesh did not block at a see-through brush** (review). An opaque wall blocks routes only by burying the floor under it, and a see-through one buries none, so research's "walkable and blocking" held for the floor and not for a wall: routes ran through full-height glass and fences. The bake now reads those brushes' hulls. A map with none keeps its navmesh bytes and its key.
 - **An attack held at glass takes no attack turn** (review). The hold is counted when its turn would have come, but it starts no refresh and takes no room, so its pool fares as it would with that NPC behind a wall, and it keeps its place in line for when the shot clears. A near-path hold still spends its turn, as before the brief.
 - **The sorted stage projects from the eye** (review). From world positions, two pools that only touch rounded to an overlap some 60 m from the origin, and with a pane on their joint two draws swapped on some frames.
@@ -188,7 +201,7 @@ No row needs restatement.
 
 ## Resume here
 
-The first stride is built, merged with `main` and reviewed, with its Mac numbers taken: the AC table names each row's proof. The owner looked at it in motion on the Windows PC, approved how it looks, and gave the word to land on 2026-12-24. The second stride (tasks 12 to 17) is next.
+The first stride is built, merged with `main` and reviewed, with its Mac numbers taken: the AC table names each row's proof. The owner looked at it in motion on the Windows PC, approved how it looks, and gave the word to land on 2026-12-24. The second stride (tasks 12 to 17) is under way on `claude/see-through-movers`.
 
 - Deferred by the owner past this merge: the co-op playtest (AC 100) and what is left of the playtest checklist (AC 99).
 - The owner asked during the playtest for a longer Surface Depth range, then for named levels: Off, Low, Medium, High (default), Very High and Ultra, at 1, 1.5, 2.5, 4.5 and 7.5 times each material's fade distance. It is built, outside this brief's rows. The High default is open: far, fine texture picks up dark specks past 1, and at Very High and Ultra regular tile on a far wall turns into curved bands. The owner has yet to judge either in motion. If they bother, start the LOD fade earlier rather than shorten the range; that is a shader edit and needs the Mac register screen.

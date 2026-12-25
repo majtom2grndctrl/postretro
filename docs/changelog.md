@@ -88,8 +88,9 @@ someone holding the previous version's bundle takes.
   overloads of `getMapEntities` and `defineReaction`. Luau cannot fix a table's
   length, so the comments on `arc` and `points` now say they take exactly two
   numbers. The new solver still marks some correct code as an error, such as a
-  `defineReaction` function that returns a single step. The old solver, the
-  default in VS Code, does not.
+  `defineReaction` function that returns a single step. The old solver
+  does not. To be sure of it in VS Code, set `LuauSolverV2` to `"false"` in
+  `luau-lsp.fflags.override`.
 
 ## 0.4.0 — 2026-12-24
 

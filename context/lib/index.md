@@ -17,6 +17,7 @@
 - **Context file writing / updates** → `context_style_guide.md`
 - **Testing** → `testing_guide.md`
 - **Asserting on log output / log capture in tests** → `testing_guide.md` §3 · entry point `crates/test-log-capture`
+- **Running `prl-build` or `scripts-build` from a test without recompiling it** → entry point `crates/test-built-binary` (dev-dependency only)
 - **Rendering pipeline / lighting** → `rendering_pipeline.md`
 - **SH probe streaming / cluster residency / id-51 reach and lead L / cell-demand stage / read scheduling / streaming diagnostics and miss buckets / bounded SH pool / SH mandatory bound / whole-load SH bodies / `--whole-load-sh`** → `rendering_pipeline.md` §Cluster SH residency · ids 49/50/51, whole-load bodies: `build_pipeline.md` §PRL section IDs
 - **Probe depth visibility / Chebyshev weight and its floor / direction-aware probe visibility / probe depth tiles (id 59) / moment-texel tile reference / runtime tile-reference rewrite / probe-weight IP rules (Square Enix '372)** → `rendering_pipeline.md` §4 (Probe depth moments, Direction-aware probe visibility) · format, bake and selection: `build_pipeline.md` §PRL section IDs · IP: `context/research/gi-rtx-lite/ip-check.md` §Piece 2
@@ -74,6 +75,7 @@
 - **Damage direction indicator / player damage bearing** → `networking.md` §Presentation events vs. replicated state
 - **Impact burst / spark burst / observer impact cue / which peer spawns the burst / when an observer cue presents** → `networking.md` §Presentation events vs. replicated state
 - **Remote presentation timeline / when a remote entity first draws / opening window / emergence offset / where a remote player's projectile first draws / held-gun launch point / projectile retirement at the drawn contact / host enemy animation and removal timing / in-flight baseline resends** → `networking.md` §Time sync, §Wire/codec invariants (Snapshot envelope), §Current contract (Join baseline budget) · observer cue tick per producer: §Message family · drawn flag, presentation surface, offset storage: `entity_model.md` §5
+- **UI text cost / shaped-text reuse (run cache) / large text on whole pixels / text width across resolutions (decided, not yet built)** → `ui.md` §1 (Large text), §5 (shared shaped text)
 - **UI fonts / font weight and italics / `fontWeight` tokens / `ModManifest.fonts` / variable fonts / host-font fallback** → `ui.md` §2 (tokens), §5 (faces and sources)
 - **UI text shadows / text outline / text legibility without a panel / `textShadow` tokens** → `ui.md` §2 (tokens and the default), §5 (glyph masks, no pop-in)
 - **UI layer / HUD / widgets / theming / UI state binding / repeated rows (`forEach`)** → `ui.md`

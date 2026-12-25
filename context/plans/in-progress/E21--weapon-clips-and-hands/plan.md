@@ -4,13 +4,13 @@ mode: resumable
 status: proposed
 read at: d2d8949e
 
-Branch: `claude/lucid-dijkstra-2h3d11`, cut from the claim commit. Every symbol that Decisions and Path cite was re-read there. No Decision premise is false, and no Acceptance row needs restatement. Nothing was built or run for this plan: it rests on source reading alone. `source-notes/` holds the verdicts, anchors and traps by area, for builders; it is deleted at landing.
+Branch: `claude/lucid-dijkstra-2h3d11`, cut from the claim commit. Every symbol that Decisions and Path cite was re-read there. No Decision premise is false, and no Acceptance row needs restatement beyond row 17, by owner call 2. Nothing was built or run for this plan: it rests on source reading alone. `source-notes/` holds the verdicts, anchors and traps by area, for builders; it is deleted at landing.
 
 ## Owner calls at the skim
-Approval without comment takes both recommendations.
+Call 2 is settled. Call 1 is open.
 
-1. **A host tick on two accept messages.** The brief makes an accepted cut final, even against a shell the host began before it processed the input. The accept messages carry no host tick, so a client cannot always tell that shell from a new reload. This plan adds the tick to `InitiationAccepted` and `ServerSwitchAccepted`. It rides the wire version step this work already takes and adds no message, but the brief's Wire format section does not list it. *Without it:* the client infers the answer from its next reload press and the acked tick. That can restart a clip the player cut, when the host still holds that press in a lane.
-2. **An old mount glitch, against row 17.** Today, when one movement clip interrupts another's fade, the drawn body and its mounted gun use different poses for up to 50 ms, so the gun leaves the hand. This work gives both one fade source. *Recommended:* let it fix that case for every body, and except those frames from row 17's bit-equality. *As written:* the fix applies only while an action layer plays, and bodies without clips keep the glitch.
+1. **A host tick on two accept messages.** The brief makes an accepted cut final, even against a shell the host began before it processed the input. The accept messages carry no host tick, so a client cannot always tell that shell from a new reload. This plan adds the tick to `InitiationAccepted` and `ServerSwitchAccepted`. It rides the wire version step this work already takes and adds no message, but the brief's Wire format section does not list it. The brief's history shows a loose end, not a choice: the first draft used the acked tick, review 2 found that unsound and switched to the outcomes, and left their order against a shell under *Not verified*. *Without it:* the client infers the answer from its next reload press and the acked tick. That can restart a clip the player cut, when the host still holds that press in a lane.
+2. **An old mount glitch, against row 17** — accepted (owner, 2026-12-25). When one movement clip interrupts another's fade, the drawn body and its mounted gun use different poses for up to 50 ms, so the gun leaves the hand. One fade source fixes it for every body, and row 17 excepts that mount.
 
 ## Corrections
 
@@ -86,7 +86,7 @@ Rows are numbered in the brief's order. "Harness" is the co-op harness in `host_
 | 14 Zero halves (P5) | `a_zero_half_plays_no_clip_and_no_event` | achievable as stated |
 | 15 `fire` for every shot source | `every_shot_restarts_fire`, `charge_wait_dry_and_silent_shots_play_no_fire` | achievable as stated |
 | 16 Only `idle`, only `reload` | `idle_holds_under_every_unauthored_action`, `a_reload_only_weapon_rests_elsewhere` | achievable as stated |
-| 17 Bit-equal without clips | `without_clips_every_pose_is_bit_equal`, on poses recorded from the claim commit | achievable as stated; owner call 2 would except interrupted-fade frames |
+| 17 Bit-equal without clips | `without_clips_every_pose_is_bit_equal`, on poses recorded from the claim commit | achievable as restated by owner call 2 |
 | 18 Legs and locomotion untouched | `a_body_action_leaves_legs_and_locomotion_alone` | achievable as stated |
 | 19 Modifiers over the composed pose | `modifiers_run_over_the_composed_pose`, `hit_zones_and_muzzle_ignore_the_action_layer` | achievable as stated |
 | 20 No `upperBody` tag | `an_untagged_model_takes_the_action_on_every_joint` | achievable as stated |

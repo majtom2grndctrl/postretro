@@ -190,7 +190,7 @@ Clip time and events
 - [ ] A weapon that authors only `idle` keeps it playing in the view and on the body through a reload, a draw, a put-away and a shot, and the motion layer's dip, raise and lower play over it in the view. A weapon that authors only `reload` draws the model's rest pose, and the body its base layer, at every other moment.
 
 Layers
-- [ ] With no `clips` anywhere, no NPC swapping weapons at a switch speed other than 1, a palette that is not full, and a remote pawn's mount compared from the tick it is presented on, every drawn palette, mount transform, hit-zone pose and NPC muzzle origin is bit-equal to today's, and the replicated animation state names are unchanged.
+- [ ] With no `clips` anywhere, no NPC swapping weapons at a switch speed other than 1, a palette that is not full, and a remote pawn's mount compared from the tick it is presented on, every drawn palette, mount transform, hit-zone pose and NPC muzzle origin is bit-equal to today's, and the replicated animation state names are unchanged. A mount on a body whose fade was itself interrupted is the exception: it now follows the drawn pose (owner, 2026-12-25).
 - [ ] A body reload while running, crouched, strafing backward and airborne leaves the leg joints, the locomotion state and its replicated name exactly as without it, and the mounted weapon stays at the hand socket of the drawn pose.
 - [ ] Aim bend, the waist split and foot IK apply over the composed pose in today's order. Hit zones and an NPC's muzzle origin are unchanged while an action plays.
 - [ ] On a model with no `upperBody` tag the action covers every joint.

@@ -298,13 +298,15 @@ Entities collide against static world geometry. At level load, PRL static geomet
 
 ### Blocking Volumes
 
-*(Decided, not yet built.)* A `blocking_volume` is an invisible static wall. It keeps bodies out of a place and is unknown to everything else.
+A `blocking_volume` is an invisible static wall. It keeps bodies out of a place and is unknown to everything else.
 
-- **Who.** It stops players and NPCs, or only the kind its `blocks` key names. Every query made for a body says whose body it is, so a new movement query cannot leave a silent hole. A query for no body never meets a volume: shots, splash, strikes, sight, light, sound and foot probes.
-- **As a wall.** Moving, resizing, arriving and being pushed all obey it, and its inside counts as solid. A body can stand on its top. It never offers a ledge to vault onto, since vaults start on their own in the air.
+- **Who.** It stops players and NPCs, or only the kind its `blocks` key names. Every query made for a body says whose body it is, so a new movement query cannot leave a silent hole. A query for no body never meets a volume: shots, splash, strikes, sight and foot probes. Light and sound never see one either.
+- **As a wall.** The loader rebuilds each volume's faces into a collision mesh, one per kind of body stopped, so a cast answers as it does for a drawn wall of that shape. Moving, resizing, arriving and being pushed all obey it, and its inside counts as solid. A body can stand on its top. It never offers a ledge to vault onto, since vaults start on their own in the air.
 - **Downed and dead** (owner, 2026-12-23). It holds a downed body, which can get up again and would be stuck inside. A dead one passes once its death settles (§7c, Settling), and gibs will too. A mod that raises a corpse inside a volume leaves it stuck.
-- **Item drops** land on the player's side of anything that stops players, drawn walls and closed doors included, or stay in hand.
-- **Mover riders.** Carry is not swept, so a mover takes its rider through, as through a drawn wall. The build warns when a mover's path crosses a volume (owner, 2026-12-23).
+- **Item drops** land on the player's side of anything that stops players, drawn walls and closed doors included, or stay in hand. A ledge the player can step over is no barrier. An item never rests on a volume's top.
+- **Held enemies** drop seated at their own rest height, clear of drawn walls and of volumes that stop NPCs, or stay in hand.
+- **Mover riders.** Every mover treats a volume as a drawn wall. One that yields holds, reverses or displaces when its rider meets it; a `crush` mover carries its rider through.
+- **Mistakes warn, never fail** (owner, 2026-12-23 and 2026-12-24). The build warns of a player spawn or teleport arrival inside a volume that stops players, and of a mover whose path crosses any volume. The engine warns when it places an enemy inside one that stops NPCs. No warning covers a `level_seam` arrival or a seamless teleporter.
 - **Not world geometry.** It seals nothing, shapes no cell or portal, and plays no part in lighting or drawing.
 
 Stairs are not a use for it: the engine smooths steps itself before it asks modders to lay invisible ramps (owner, 2026-12-23).

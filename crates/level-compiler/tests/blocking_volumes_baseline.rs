@@ -3,13 +3,14 @@
 //!
 //! Opt-in: set `POSTRETRO_BLOCKING_VOLUMES_BASELINE_DIR` to a directory holding
 //! `<map>.prl` for each map in [`MAPS`], made by the `prl-build` of commit
-//! `dc8f0319`, with that commit's `scripts-build` beside it
+//! `fae7049b`, main's last without them, with that commit's `scripts-build`
+//! beside it
 //! (`cargo build -p postretro-level-compiler -p postretro-script-compiler --bins`
 //! in a worktree of it). Bake the maps of *this* checkout, by absolute path: a
 //! PRL records where its level script was read from. For each map:
 //!
 //! ```text
-//! POSTRETRO_LIGHTMAP_REACH_VERIFY=1 <dc8f0319 worktree>/target/debug/prl-build \
+//! POSTRETRO_LIGHTMAP_REACH_VERIFY=1 <fae7049b worktree>/target/debug/prl-build \
 //!     <this checkout>/content/dev/maps/<map>.map -o <dir>/<map>.prl \
 //!     --baked-root <dir>/<map>-baked --no-tui --no-cache \
 //!     --sh-probe-spacing 4 --lightmap-density 0.25
@@ -137,10 +138,10 @@ fn differences(before: &Path, after: &Path) -> Vec<String> {
 }
 
 #[test]
-#[ignore = "opt-in comparison: set POSTRETRO_BLOCKING_VOLUMES_BASELINE_DIR to PRLs from the compiler at dc8f0319; minutes of bakes"]
+#[ignore = "opt-in comparison: set POSTRETRO_BLOCKING_VOLUMES_BASELINE_DIR to PRLs from the compiler at fae7049b; minutes of bakes"]
 fn maps_without_blocking_volumes_match_the_compiler_before_them() {
     let baseline = PathBuf::from(std::env::var(BASELINE_ENV).unwrap_or_else(|_| {
-        panic!("set {BASELINE_ENV} to the dc8f0319 PRLs (see this file's header)")
+        panic!("set {BASELINE_ENV} to the fae7049b PRLs (see this file's header)")
     }));
     for map in MAPS {
         let before = baseline.join(format!("{map}.prl"));

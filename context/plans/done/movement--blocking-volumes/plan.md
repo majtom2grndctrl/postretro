@@ -5,6 +5,7 @@ status: approved
 read at: dc8f0319
 
 ## Resume state
+- Landed in PR 782, 2026-12-25. Rows 26 to 28 were still with the owner.
 - Claim: move-only commit `dc8f0319`, pushed to `origin/main` 2026-12-24. Feature branch: `claude/great-darwin-k8c1px`.
 - Source verification: four read-only agents re-opened every symbol the Decisions and Path cite, at `dc8f0319`. The integrator re-read `collision/`, `solid_cells`, the death latch, `pin.rs`, `probe_ledge`, `resolve_drop_position` and `wall_between`.
 - Throwaway probes, run 2026-12-24 and removed: item drops past walls, an agent at a dropped enemy's pose, and an agent running along and on top of one, three flush and three overlapping boxes. Everything else here is read, not run.
@@ -58,6 +59,12 @@ No false Decision premise. Claims that moved, or that the Path leaves out:
 - The enemy placement warning (24b) was wired up by two separate calls that no test covered → the level install now takes the volumes as a required handle (`WorldInstallHandles::npc_volumes`), so leaving them out does not compile.
 - Found while testing row 14, and not caused by volumes: `find_path` returns no route round the end of a plain drawn wall, for 62 to 66% (by wall thickness) of 9,000 start and goal pairs on a 12 m floor with one drawn wall at default nav settings. The repair that keeps a path a radius off portal ends gives up where erosion crowds them. `movement--slope-following` already fixes it (`nav/path/rounding.rs`), so nothing here duplicates that; the route tests use pairs today's search can join.
 
+**Merged with main at landing (2026-12-25, `fae7049b`, after 0.4.0 and `see-through-surfaces`):**
+- This brief landed second, so it folded the two navmesh passes into `navmesh_bake/hull_solid.rs`, as planned above. A hull now says whether its faces are drawn. A see-through brush blocks from a step above the floor and its top is floor; a volume blocks from the floor and its top is not. `see_through.rs` keeps the brush list and its cache key, whose version rose to 3. `a_pane_and_a_volume_that_meet_leave_no_way_between_them` pins the two together.
+- Body queries stop at every surface class. Shot and sight queries name a `StopRule` and meet no volume.
+- The level install became stages → the volumes that stop NPCs are set in the first, before anything is placed, and the warning for map-placed enemies runs after the archetype sweep.
+- Every map now carries section 64, so PRLs from `dc8f0319` no longer compare. Row 18's baseline is `fae7049b`'s compiler.
+
 **Risk settled by fixture:** the walk between two grid columns follows the drawn floor (`navmesh_bake/floor_profile.rs`), so a step is two level runs and not a slope. Both cases come out right at every riser position tried. The risk as it stood: a volume tucked inside a drawn step, or a thin one at a riser's foot. The body's sweep between two floors slopes. Started at the floor, it clips the first, which should block nothing. Started at the higher floor, it misses the second, which should block. Task 8 pins both with fixtures and must get both right. If it cannot, the miss goes to the owner, not into the code.
 
 ## Delegated answers
@@ -78,7 +85,7 @@ Rows are numbered in the brief's order. Row 24b joined later and keeps the other
 - **unit**: a `#[test]` in the owning crate.
 - **compile**: a small map through `prl-build`.
 - **sim**: headless physics, sim, AI or netcode test.
-- **baseline**: also needs PRLs from `dc8f0319`'s compiler, and fails without them.
+- **baseline**: also needs PRLs from the compiler before this work, and fails without them.
 
 No row needs restatement.
 
@@ -101,7 +108,7 @@ No row needs restatement.
 | 15 | Lift to landing | unit bake, `mover_links` | achievable as stated | pass: `a_thin_volume_between_a_lift_and_its_landing_breaks_the_link` |
 | 16 | Own top has no route; drawn floors above keep theirs | unit bake | achievable as stated | pass: `a_volumes_own_top_carries_no_route_however_low_…`, `drawn_floors_above_a_volume_keep_the_routes_they_have_without_it` |
 | 17 | Cold bakes identical; warm equals cold | compile | achievable as stated | pass: `cold_builds_agree_and_a_warm_build_after_each_edit_equals_a_cold_one` |
-| 18 | Only the new section and the navmesh change; none = today's bytes | compile, and baseline | achievable as stated | pass: `volumes_change_no_section_but_their_own_and_the_navmesh`; six maps with none match `dc8f0319`'s compiler in every section, by `blocking_volumes_baseline`, an ignored test that needs those PRLs |
+| 18 | Only the new section and the navmesh change; none = today's bytes | compile, and baseline | achievable as stated | pass: `volumes_change_no_section_but_their_own_and_the_navmesh`; six maps with none match the compiler before this work in every section, by `blocking_volumes_baseline`, an ignored test that needs PRLs from it: `dc8f0319` before the merge, `fae7049b` after |
 | 19 | Sealed only by a volume still leaks | compile | achievable as stated | pass: `a_room_sealed_only_by_a_volume_leaks` |
 | 20 | Parity by shape and by who is stopped | unit `level_content_digest_*`, compile | achievable as stated | pass: four `level_content_digest_*` tests; on compiled maps, `compiled_maps_match_for_co_op_unless_a_volume_that_stops_players_differs` |
 | 21 | Client and host agree under latency | sim, `predict_reconcile_harness_*` on `mandated_link` | achievable as stated | pass: eight scenarios in `predict_reconcile_harness_blocking_volumes.rs` |

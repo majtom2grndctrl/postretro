@@ -94,7 +94,7 @@ postretro-netcode.workspace = true
 # Debug UI (egui) — only compiled in when the `dev-tools` feature is enabled.
 # Pinned to 0.38 for the binary's `egui-winit` integration with winit 0.30.
 # Renderer-side egui/wgpu compatibility belongs to `postretro-renderer`.
-egui = { version = "0.38", optional = true }
+egui = { version = "0.38", optional = true, features = ["default_fonts"] }
 egui-winit = { version = "0.38", optional = true }
 
 [features]

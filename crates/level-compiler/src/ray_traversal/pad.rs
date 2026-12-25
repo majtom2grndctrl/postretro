@@ -134,7 +134,7 @@ pub(crate) fn assert_parents_contain_children(bvh: &Bvh<f32, 3>, primitives: &[B
 
 /// The box the traversal tests before it yields the leaf at node `leaf`:
 /// its parent's stored child box, or, for a root leaf, its primitive's own
-/// box (`bvh` 0.12 writes a root leaf's parent index as itself).
+/// box (`bvh` writes a root leaf's parent index as itself).
 pub(super) fn leaf_box(
     bvh: &Bvh<f32, 3>,
     primitives: &[BvhPrimitive],

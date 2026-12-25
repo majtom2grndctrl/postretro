@@ -338,11 +338,16 @@ impl ScriptWatcher {
             reason: format!("failed to start script watcher: {e}"),
         })?;
 
-        debouncer
-            .watch(&script_root, RecursiveMode::Recursive)
-            .map_err(|e| ScriptError::InvalidArgument {
-                reason: format!("failed to watch `{}`: {e}", script_root.display(),),
-            })?;
+        // `<mod>/scripts/` is optional (the SDK starter ships none), and
+        // watching a missing path is an error that would lose the mod-root
+        // watch below with it.
+        if script_root.is_dir() {
+            debouncer
+                .watch(&script_root, RecursiveMode::Recursive)
+                .map_err(|e| ScriptError::InvalidArgument {
+                    reason: format!("failed to watch `{}`: {e}", script_root.display(),),
+                })?;
+        }
 
         // Watch the mod root non-recursively so `start-script.{ts,js,luau}`
         // edits are observed without double-watching `<mod>/scripts/`.
@@ -581,6 +586,26 @@ mod tests {
                 .as_ref()
                 .is_some_and(|paths| paths.iter().any(|path| path == &start)),
             "editing start-script.luau at the mod root should forward its path, got {paths:?}",
+        );
+    }
+
+    #[test]
+    fn start_script_edit_forwards_when_the_mod_has_no_scripts_dir() {
+        let mod_root = temp_dir("mod_without_scripts_dir");
+        let start = mod_root.join("start-script.luau");
+        fs::write(&start, "-- initial\n").unwrap();
+
+        let watcher = ScriptWatcher::spawn(&mod_root.join("scripts"), &mod_root, None).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+
+        fs::write(&start, "-- edited\n").unwrap();
+
+        let paths = wait_for_reload_paths(&watcher, Duration::from_secs(2));
+        assert!(
+            paths
+                .as_ref()
+                .is_some_and(|paths| paths.iter().any(|path| path == &start)),
+            "a mod with only a start script should hot reload it, got {paths:?}",
         );
     }
 

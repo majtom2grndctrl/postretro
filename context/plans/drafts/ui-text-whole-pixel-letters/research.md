@@ -53,7 +53,7 @@ Between two resolutions the errors can have opposite signs. JetBrains Mono advan
 17 and 18 are the worst whole sizes from 11 to 30; 24 is the panel's title. Window sizes just either side of the threshold can differ by about 5%.
 
 ## World-anchored text
-`CacheKey` has four x bins, so a letter can never have more than four images per face and size. A drifting line reaches that today, since each letter passes through every bin. With whole advances, all letters of a left-to-right line share the origin's bin, so a frame stores one image per letter and the drift still reaches four over time.
+`CacheKey` has four x bins, so a letter can never have more than four images per face and size. A drifting line reaches that today, since each letter passes through every bin. With whole advances, all letters of a left-to-right line share the origin's bin, so a frame stores one image per letter and the drift still reaches four over time. Float rounding can split a letter over two images when the origin lands on a bin edge. That is rare and invisible, but a test must step clear of it; steps of a sixteenth do.
 
 Rounding the origin too would hold it at one. For ten digits that saves 30 images, 0.5 ms (Windows) to 1.3 ms (Mac) in total at the per-image cost above, spread over many frames. The price is damage numbers that step sideways by whole pixels, and a rule for the template's bars, icons and small text, which take the unrounded anchor.
 
@@ -75,4 +75,4 @@ Rounding the origin too would hold it at one. For ten digits that saves 30 image
 | W1 | Resize with text above the threshold at both sizes | 1440p, then 4K; the tree is otherwise clean | Every text is measured again; layout equals a fresh build at 4K |
 | W2 | Resize across the threshold, both ways | 1080p, then 4K, then 1080p | Each layout equals a fresh build at that size; the second 1080p equals the first |
 | W3 | A world-anchored template with small text, at an x position that is not whole | Drawn below the threshold | Same pixels as before the change |
-| W4 | A world-anchored line of large text that repeats a letter | Drifts sideways through every quarter-pixel step | Each frame uses one image per letter; the position is never rounded |
+| W4 | A world-anchored line of large text that repeats a letter | Drifts sideways one whole pixel, in steps of a sixteenth, on screen | Each frame uses one image per letter; the whole drift uses four |

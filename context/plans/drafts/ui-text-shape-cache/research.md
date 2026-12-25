@@ -48,4 +48,4 @@ One run of an offline program on a 4-core Linux container: release profile, engi
 | Id | Scenario | Ordering | Expected |
 |---|---|---|---|
 | C1 | An off-screen damage number changes every frame while the HUD holds still, or draws no text | layout shapes, nothing is drawn, clean-up falls due | Numbers older than the retained window are gone |
-| C2 | A text made right-to-left by letters or by an override character, holding `>>`, then an English `>>` | the right-to-left text shapes first | The English text draws unmirrored, as it does alone |
+| C2 | A text whose `>>` runs right-to-left because of its letters, an override character, or Arabic digits on both sides, then an English `>>` | the right-to-left text shapes first | The English text draws unmirrored, as it does alone |

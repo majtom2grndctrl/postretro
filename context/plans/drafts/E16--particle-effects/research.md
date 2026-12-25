@@ -1,6 +1,6 @@
 # E16--particle-effects — research
 
-Read at f39de6fdf. Source reading only; `spike.md` holds what was run. Items marked *unverified* need a check at build.
+Read at f39de6fdf; the brief's premises rechecked at 1ccedf295. Source reading only; `spike.md` holds what was run. Items marked *unverified* need a check at build.
 
 ## Today, by symbol
 
@@ -60,7 +60,7 @@ Zero baked light gives zero glow. One direction per sprite also replaces shimmer
 - Measured on the Intel Mac: 0.25–0.65 µs a cast, movers included (`spike.md` H5). A cast per particle per frame at the global budget would be tens of milliseconds, so each particle casts a few times in its life.
 - Rival, the whole path at spawn: simplest, but it puts a crowded tick's cost in one frame and misses every later mover. Staging was not prototyped (`spike.md` H5).
 - Rival, a time limit by the clock: it adapts to the machine, but one hiccup drops collisions and no run repeats.
-- Rival, a limit measured at level load: rejected by the owner, since seamless loading leaves no quiet moment.
+- Rival, a limit measured at level load: rejected by the owner, since seamless loading leaves no quiet moment. A benchmark the player starts, recommending every setting, is its own brief (owner).
 - Precedent: DarkPlaces traces rain once at spawn, and casts every step for any particle with `bounce`.
 - The trace must include drag, gravity and force volumes, or the drawn path and the traced hit disagree. The invariant is the Acceptance row, not the method.
 
@@ -119,10 +119,11 @@ The brief ships a surface declaration. `resource_management.md` §3 already hang
 | `player_options.md` §4: tiers are cost levers, never correctness switches | particle quality decides how much debris collides in a crowded frame |
 | `rendering_pipeline.md` §7.4: every sprite adds; highlight with `N = V`; shimmer walks every light per pixel | two blends; forward scatter; one direction per sprite |
 | `scripting.md` §10.1: `emitter()`, presets, `setSpinRate` | one effect definition; rate scale only |
-| `networking.md` §Ownership and identity maps: cue receivers never re-read weapon descriptors; `entity_model.md` §2: a remote shot's cue names no weapon | the cue names the weapon and damage type, and each peer reads that weapon's `impact` from its own descriptor |
+| `networking.md` §Ownership and identity maps: cue receivers never re-read weapon descriptors; `entity_model.md` §2: a remote shot's cue names no weapon | the cue names the weapon and damage type, and each peer reads that weapon's `impact` and glow from its own descriptor |
 | `networking.md`: one built-in burst | one burst per contact stands; the burst is chosen locally |
-| `resource_management.md` §1.3: its example puts `fireball_NN` frames in `explosions/`, which the loader does not find | a collection's frames carry their own folder's name, at any depth; a mod's collection beats the engine's |
+| `resource_management.md` §1.3: its example puts `fireball_NN` frames in `explosions/`, which the loader does not find | a collection's frames carry their own folder's name, at any depth, letter case ignored; a mod's collection beats the engine's |
 | `resource_management.md` §3: hooks hang off the material prefix | impact hangs off a declared surface; the material prefix keeps shading |
+| `drafts/sprite-png-retirement`: how the build finds its sprites is open | for collections, the build bakes every folder it finds |
 | `ready/E23--accessibility` I2: every luminance source passes a clamp | layer `emissive` and scripted throws exempt until the source floor |
 
 ## Pinned orderings
@@ -132,10 +133,11 @@ The brief ships a surface declaration. `resource_management.md` §3 already hang
 | P1 | A hit's policy removes the body on the hit's tick. The burst is drawn later: at the frame's drain, at a client projectile's arrival on the host, or when the observer's render tick reaches the cue. | A simulating peer reads what was hit at the contact, before the policy runs. A cue's peer reads the live body, else the one it remembers. | The body's own effect plays. The surface default never plays for a contact that named a body. |
 | P2 | A contact and the policy it fires throw one effect at one point on one tick. | Throws take their order within the tick. A reaction drains after all of a frame's ticks, and its throw takes the tick and order of the event that fired it. | Two bursts with different draws, the same on every run and at every frame rate. |
 | P3 | A bouncing piece has made every cast one particle may make, with life left, in a frame under the limit. | Its own cast count runs out before its lifetime. | It rests or ends at or before that last contact. |
-| P4 | An emitter with a burst layer goes to rate scale 0 and back, is hidden and shown, or lives through a reload. | The burst is spent before the change. | No second burst. An emitter hidden from the start holds its burst until shown. A reload that edits the effect's layers restarts nothing: a layer in the same place in the list that has thrown its burst stays spent, whatever its new delay. |
+| P4 | An emitter with a burst layer goes to rate scale 0 and back, is hidden and shown, or lives through a reload. | The burst is spent before the change. | No second burst. An emitter hidden from the start holds its burst until shown. The same holds for a status's emitter while the status lasts. A reload that edits the effect's layers restarts nothing: a layer in the same place in the list that has thrown its burst stays spent, whatever its new delay. |
 | P5 | A reload lands between an effect's throw and its particles' end, or names a sprite the level did not load. | Reload commits before the next throw. | Old particles keep the old layers. New throws take the new ones. A missing sprite never borrows another's. A mod folder added over an engine sprite in use takes over at the next level install; until then the engine's art draws. |
 | P6 | The limit is spent in a frame where a piece in flight is due its next stage and a new burst spawns. | One ranking covers both, by how noticeable each is, not by age. | A piece that loses collision passes through from there on and never regains it, so none wakes inside a wall. |
 | P7 | The host removes a body while a client's projectile is flying at it. The client still draws the body and declares the hit. | Removal comes before the declaration. | The host reads the declared id against the bodies it remembers, and its cue keeps the id. Damage is still refused. Every peer throws the body's effect. |
 | P8 | A scripted run passes the cast limit on a tick no capture draws, or on one that several draw. | Presentation advances before any view of the tick is drawn. | The ranking never reads a capture's camera. The same pieces keep collision whatever the run captures. |
 | P9 | A thrown effect's delayed or timed layer is waiting when its source despawns, a reload edits its effect, or the level unloads. | The throw comes before each. | It keeps its point, direction and layers through a despawn and a reload. An unload drops it, and none throws in the next level. |
-| P10 | An emitter is hidden, or its rate scale goes to 0, while a layer's delay or timed rate is running. | The change comes before the layer is done. | Hidden, its time stops and goes on when shown. At scale 0 its time runs on: the rate's window can pass unused, and a due burst still throws. |
+| P10 | An emitter, a status's included, is hidden, or its rate scale goes to 0, while a layer's delay or timed rate is running. | The change comes before the layer is done. | Hidden, its time stops and goes on when shown. At scale 0 its time runs on: the rate's window can pass unused, and a due burst still throws. |
+| P11 | A hit lands on the last tick of a frame longer than its particles live. | The burst is drained, then every particle steps by the frame's time. | A new particle steps only by the time since its own tick, so it is drawn near the hit. One thrown on the frame's first tick may have ended, and is not drawn. |

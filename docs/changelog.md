@@ -3,6 +3,24 @@
 What changed in each SDK release, newest first. **Upgrading** lists the steps
 someone holding the previous version's bundle takes.
 
+## 0.4.1 — 2026-12-25
+
+A security fix for 0.4.0, with nothing else changed.
+
+### Upgrading
+
+Levels compiled with 0.4.0 still load, with no need to compile them again.
+
+1. **Rebuild any game you ship.** Run `bin/postretro dist` from the new bundle
+   and give players the new payload. The fix is in the engine the payload
+   carries, so a payload built with an earlier version stays affected.
+
+### Fixed
+
+- **Security:** the JavaScript engine that runs mod scripts had memory-safety
+  bugs (RUSTSEC-2026-0709) that a hostile mod could use to corrupt the game's
+  memory. 0.4.0 and every earlier version are affected.
+
 ## 0.4.0 — 2026-12-24
 
 ### Upgrading

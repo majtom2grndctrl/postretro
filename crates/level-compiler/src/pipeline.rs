@@ -210,6 +210,7 @@ fn run_after_parsing(
         pitch_m,
     } = partition_stage::run_partitioning(
         &map_data,
+        args.format,
         args.verbose,
         args.fail_on_leak,
         &reporter,

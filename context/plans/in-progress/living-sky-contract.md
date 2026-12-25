@@ -70,6 +70,8 @@ Hard constraints. Breaking one breaks the build or the design; turn each you tou
 
 ## Where code lives
 - **`crates/sky`, new, over `level-format` alone.** Descriptors, the one validator, image checks, skip map and section assembly. Compiler and development engine both call it, so they cannot disagree. PNG decode sits behind a feature a release engine leaves off. It is its own crate because `level-format` and `foundation` have over ten dependents each.
+- **The seam between Tracks 2 and 3 is one versioned JSON document**, the brief's Boundary inventory: a mod's skies, controls, layers and failed layers. `crates/sky` owns its Rust types and reads it. Track 2 feeds it from fixtures through one function in the compiler, "this mod's skies"; Track 3 makes that function run the script evaluator, and adds nothing to the types.
+- **The seam between Tracks 2 and 5 is the decoded section.** Track 2's loader hands over checked, decoded sky data. Track 5 turns it into `render-cpu`'s `LevelSky`, installs it, and deletes the PNG source behind `sky-source`.
 - **`crates/level-format`:** the id 65 section and class 3. Bytes only.
 - **`crates/render-cpu`:** texel rules as the shader's CPU reference, GPU packing, the control limiter beside `flash_clamp`.
 - **`crates/renderer`:** the sweep, pipelines, upload and timing pair.
@@ -123,6 +125,7 @@ Each brief row a track owns has a test that fails without the work, named in its
 
 ## Open
 - Where an overhead order map with a `facing` sits: the owner decides before Track 5. Track 1 centres it overhead and turns it, as `opening.png` is painted.
+- A layer `glowStrength`: the mockup draws lit windows and signs about 2.4 times brighter than their paint, and the brief has no such number. Asked of the owner. Track 2 builds without it and keeps one place to add a per-layer number.
 - Skip-map tile size: 8 is assumed; Track 5's on/off measurement settles it.
 - Whether sky faces drop their lightmap chart: Track 2 decides, by which is smaller and safer.
 - The horizon fade and a streak's reach: tuned in Track 7 against the manual rows.

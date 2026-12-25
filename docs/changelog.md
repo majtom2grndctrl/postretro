@@ -87,7 +87,9 @@ someone holding the previous version's bundle takes.
   `setLightAnimation`, and `PlayerOwner`. Luau cannot fix a table's length, so
   the comments on `arc` and `points` now say they take exactly two numbers.
   Luau's new type solver still refuses the file: it finds the overloads of
-  `getMapEntities` and `defineReaction` too complex. Leave it off.
+  `getMapEntities` and `defineReaction` too complex. In VS Code, leave
+  `luau-lsp.fflags.enableNewSolver` off, its default. On the command line, pass
+  `--no-flags-enabled` to `luau-lsp analyze`.
 
 ## 0.4.0 — 2026-12-24
 

@@ -866,9 +866,9 @@ mod tests {
     }
 
     /// Solve `locals` (hip, knee, ankle at joints 1, 2, 3 under a root) for a
-    /// model-space `target`, then return the forward-composed hip, knee and
-    /// ankle positions.
-    fn solve_rooted_leg(skeleton: &Skeleton, mut locals: Vec<LocalTrs>, target: Vec3) -> [Vec3; 3] {
+    /// model-space `target`, then return the forward-composed knee and ankle
+    /// positions.
+    fn solve_rooted_leg(skeleton: &Skeleton, mut locals: Vec<LocalTrs>, target: Vec3) -> [Vec3; 2] {
         let (hip, hip_model_rot) = joint_model_transform(skeleton, &locals, 1);
         let (knee, knee_model_rot) = joint_model_transform(skeleton, &locals, 2);
         let ankle = model_pos(skeleton, &locals, 3);
@@ -884,11 +884,13 @@ mod tests {
         ));
         locals[1].rotation = hip_local;
         locals[2].rotation = knee_local;
-        [1, 2, 3].map(|joint| model_pos(skeleton, &locals, joint))
+        [2, 3].map(|joint| model_pos(skeleton, &locals, joint))
     }
 
     /// Bent leg with unequal segments under a turned root, with turned hip and
-    /// knee locals, so a delta applied in the wrong frame misses the target.
+    /// knee locals, so a delta applied in the wrong frame misses the target. The
+    /// knee must turn off the bend axis: turned about it alone, the hip and knee
+    /// frames give that axis the same coordinates and hide a frame mix-up.
     fn rooted_leg() -> (Skeleton, Vec<LocalTrs>) {
         let skeleton = skeleton_from_parents(&[None, Some(0), Some(1), Some(2)]);
         let mut locals = vec![
@@ -899,7 +901,7 @@ mod tests {
         ];
         locals[0].rotation = Quat::from_rotation_y(0.7);
         locals[1].rotation = Quat::from_rotation_z(0.25) * Quat::from_rotation_x(-0.2);
-        locals[2].rotation = Quat::from_rotation_x(0.3);
+        locals[2].rotation = Quat::from_rotation_z(0.4) * Quat::from_rotation_x(0.3);
         (skeleton, locals)
     }
 
@@ -923,7 +925,7 @@ mod tests {
                     let reach = clamped_reach(upper, lower, ray.length()).unwrap();
                     let expected = hip + ray.normalize() * reach;
 
-                    let [_, solved_knee, solved_ankle] =
+                    let [solved_knee, solved_ankle] =
                         solve_rooted_leg(&skeleton, locals.clone(), target);
 
                     assert!(
@@ -934,15 +936,47 @@ mod tests {
                     );
                     assert!((solved_knee.distance(hip) - upper).abs() < 1e-4);
                     assert!((solved_ankle.distance(solved_knee) - lower).abs() < 1e-4);
+                    // The minimal swing carries the bend plane with it, untwisted.
+                    let swing = Quat::from_rotation_arc(down, ray.normalize());
+                    let knee_dir = solved_knee - hip;
+                    assert!(
+                        knee_dir.dot(swing * side).abs() < 1e-3
+                            && knee_dir.dot(swing * forward) > 0.0,
+                        "lateral {lateral}, along {along}, fore {fore}: \
+                         knee {solved_knee:?} left the swung bend plane or its clip side",
+                    );
                 }
             }
+        }
+    }
+
+    // Regression: a straight leg bent about its fallback axis after swinging, so
+    // the ankle missed any target outside the fallback plane.
+    #[test]
+    fn straight_two_bone_chain_lands_ankle_on_targets_off_the_fallback_plane() {
+        let (skeleton, mut locals) = rooted_leg();
+        locals[3].translation = locals[2].rotation.inverse() * locals[2].translation * 0.75;
+        let [hip, ankle] = [1, 3].map(|joint| model_pos(&skeleton, &locals, joint));
+        let down = (ankle - hip).normalize();
+        let side = stable_straight_chain_bend_axis(down);
+
+        for lateral in [-0.8, -0.3, 0.3, 0.8] {
+            let target = hip + down * 1.4 + side * lateral;
+
+            let [_, solved_ankle] = solve_rooted_leg(&skeleton, locals.clone(), target);
+
+            assert!(
+                solved_ankle.distance(target) < 2e-3,
+                "lateral {lateral}: ankle {solved_ankle:?} is {} m from {target:?}",
+                solved_ankle.distance(target),
+            );
         }
     }
 
     #[test]
     fn two_bone_solve_keeps_knee_in_plane_for_in_plane_targets() {
         // Ankle on target, knee in the bend plane, and knee on its clip side
-        // together admit one pose, so this pins the whole in-plane result.
+        // together admit one knee and one ankle position.
         let (skeleton, locals) = rooted_leg();
         let [hip, knee, ankle] = [1, 2, 3].map(|joint| model_pos(&skeleton, &locals, joint));
         let down = (ankle - hip).normalize();
@@ -953,7 +987,7 @@ mod tests {
             for fore in [-0.4, 0.0, 0.4] {
                 let target = hip + down * along + forward * fore;
 
-                let [_, solved_knee, solved_ankle] =
+                let [solved_knee, solved_ankle] =
                     solve_rooted_leg(&skeleton, locals.clone(), target);
 
                 let label = format!("along {along}, fore {fore}");
@@ -968,7 +1002,7 @@ mod tests {
     }
 
     // Regression: raising a splayed leg's foot straight up leaves its bend
-    // plane, so the planted ankle slid off its clip position.
+    // plane, so the planted ankle missed its contact height and clip XZ.
     #[test]
     fn foot_ik_plants_splayed_leg_at_contact_height_without_sliding() {
         let (skeleton, mut locals) = single_leg();

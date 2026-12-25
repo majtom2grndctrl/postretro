@@ -27,7 +27,7 @@
 use postretro_level_format::lightmap_pool::{PerPool, PoolKind};
 
 use super::plan::PoolGrowth;
-use super::sized_growth::GrowthHold;
+use super::sized_growth::{GrowthHold, SizedGrowth};
 use super::{JournalOp, LightmapPoolModel, PoolOccupancy};
 use crate::streaming_gpu_limits::streaming_gpu_limits;
 
@@ -53,12 +53,15 @@ pub(super) struct PendingGrowth {
     copied: u32,
     /// The caller gave it up: the next held drain drops it.
     abandoned: bool,
+    /// A planned regrow (`resize`), sized to no pair: its layers become the
+    /// pool's at the swap, whatever holds the level meanwhile.
+    planned: bool,
 }
 
 /// A pool whose generation was given up: its layer limit stands at its live
 /// layers until its gate lifts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct GrowthCap {
+pub(super) struct GrowthCap {
     /// The pool's layer limit before the cap.
     max_layers: u32,
     /// Its gate before the give-up set one, for the drain's undo.
@@ -73,7 +76,7 @@ pub(super) struct GrowthSpread {
     /// What holds the level while a pool grows.
     pub(super) hold: GrowthHold,
     /// Each pool's growth sized and not begun.
-    pub(super) sized: PerPool<Option<PoolGrowth>>,
+    pub(super) sized: PerPool<Option<SizedGrowth>>,
     /// The caller lets no sized growth begin.
     pub(super) refused: bool,
     pending: PerPool<Option<PendingGrowth>>,
@@ -144,10 +147,14 @@ impl LightmapPoolModel {
         self.pools[kind].occupancy(self.live_layers(kind))
     }
 
-    /// The caller has `kind`'s next generation created, and every layer at
-    /// or past the live count zeroed: held drains copy live layers into it
-    /// from the next drain on. Not part of any drain: an abort keeps it.
+    /// The caller has `kind`'s next generation created, and every layer no
+    /// slice copies whole zeroed: a growth's at or past the live count, and
+    /// all of a shrink's, whose second table is created with it. Drains copy
+    /// into it from the next one on. Not part of any drain: an abort keeps it.
     pub fn generation_arrived(&mut self, kind: PoolKind) {
+        if self.resize.shrinks(kind) {
+            return self.shrink_arrived();
+        }
         let pending = self.growth_spread.pending[kind]
             .as_mut()
             .expect("a generation arrives for a growth asked for");
@@ -155,9 +162,12 @@ impl LightmapPoolModel {
     }
 
     /// The caller gave up building `kind`'s next generation: its jobs failed
-    /// past their retries. The next held drain drops it, and the level stops
+    /// past their retries. The next drain drops it, and the level stops
     /// holding for it. Not part of any drain: an abort keeps it.
-    pub fn abandon_growth(&mut self, kind: PoolKind) {
+    pub fn abandon_generation(&mut self, kind: PoolKind) {
+        if self.resize.shrinks(kind) {
+            return self.abandon_shrink();
+        }
         let pending = self.growth_spread.pending[kind]
             .as_mut()
             .expect("a generation given up was asked for");
@@ -170,8 +180,28 @@ impl LightmapPoolModel {
         self.growth_spread.capped[kind].is_some()
     }
 
-    /// Ask for `kind`'s next generation, and copy nothing yet.
-    pub(super) fn start_growth(&mut self, kind: PoolKind, growth: PoolGrowth) {
+    /// Whether a planned regrow of `kind` is begun and not yet live.
+    pub(super) fn regrows(&self, kind: PoolKind) -> bool {
+        self.growth_spread.pending[kind].is_some_and(|pending| pending.planned)
+    }
+
+    /// Whether the pool's layer count stays the live generation's until
+    /// `pending` swaps.
+    fn adds_layers_at_swap(&self, pending: PendingGrowth) -> bool {
+        pending.planned || self.growth_spread.hold == GrowthHold::WhilePlanning
+    }
+
+    /// Usable layers the pool's model holds while `pending` is begun.
+    fn layers_while_growing(&self, pending: PendingGrowth) -> u32 {
+        match self.adds_layers_at_swap(pending) {
+            true => pending.growth.from_layers,
+            false => pending.growth.to_layers,
+        }
+    }
+
+    /// Ask for `kind`'s next generation, and copy nothing yet. `planned`: a
+    /// regrow no pair waits on.
+    pub(super) fn start_growth(&mut self, kind: PoolKind, growth: PoolGrowth, planned: bool) {
         debug_assert!(
             self.growth_spread.pending[kind].is_none(),
             "one generation a pool asked for at a time"
@@ -181,6 +211,7 @@ impl LightmapPoolModel {
             arrived: false,
             copied: 0,
             abandoned: false,
+            planned,
         });
         self.plan.pools[kind].growth_request = Some(growth);
     }
@@ -189,7 +220,7 @@ impl LightmapPoolModel {
     pub(super) fn request_growths(&mut self) {
         for kind in PoolKind::ALL {
             if let Some(growth) = self.plan.pools[kind].growth.take() {
-                self.start_growth(kind, growth);
+                self.start_growth(kind, growth, false);
                 self.journal.push(JournalOp::BeginGrowth { kind });
             }
         }
@@ -279,16 +310,16 @@ impl LightmapPoolModel {
     }
 
     /// `kind`'s grown generation is live: every live layer is in it, and the
-    /// old one retires. Where installs ran beside the copy, the grown layers
-    /// become the pool's here, with what a held growth takes at its plan: a
-    /// fresh compaction, and room held for the targets without any, by the
-    /// next room-holding step.
+    /// old one retires. Where the pool kept its layer count through the copy,
+    /// the grown layers become the pool's here, with what a held growth takes
+    /// at its plan: a fresh compaction, and room held for the targets without
+    /// any, by the next room-holding step.
     pub(super) fn make_generation_live(&mut self, kind: PoolKind) {
         let pending = self.growth_spread.pending[kind]
             .take()
             .expect("a generation goes live once asked for");
         self.retiring[kind] = true;
-        if self.grows_unheld() {
+        if self.adds_layers_at_swap(pending) {
             let pool = &mut self.pools[kind];
             pool.layers = pending.growth.to_layers;
             pool.room.compaction_spent = false;
@@ -297,10 +328,11 @@ impl LightmapPoolModel {
         }
     }
 
-    /// A from-empty reset drops every generation not yet live, and every size
-    /// not begun: each pool's layers return to the live generation's before
-    /// the reset empties it.
+    /// A from-empty reset drops every generation not yet live, a shrink's
+    /// among them, and every size not begun: each pool's layers return to the
+    /// live generation's before the reset empties it.
     pub(super) fn drop_growths(&mut self) {
+        self.drop_shrink();
         self.drop_sized_growths();
         for kind in PoolKind::ALL {
             let Some(pending) = self.growth_spread.pending[kind].take() else {
@@ -365,8 +397,10 @@ impl LightmapPoolModel {
         }
     }
 
-    /// At each drain's start: a pool capped after a given-up generation
-    /// may grow again once its gate lifted, by its demand or a reset.
+    /// Once a drain's targets are applied: a pool capped after a given-up
+    /// generation may grow again if its gate lifted, by its demand or a reset.
+    /// Ahead of the pairs, so a chain they ask for plans past the cap: landed,
+    /// it would gate the pool at that cap for good.
     pub(super) fn lift_growth_caps(&mut self) {
         for kind in PoolKind::ALL {
             if self.growth_spread.capped[kind].is_none()
@@ -376,9 +410,17 @@ impl LightmapPoolModel {
                 continue;
             }
             if let Some(cap) = self.growth_spread.capped[kind].take() {
-                self.pools[kind].max_layers = cap.max_layers;
+                let pool = &mut self.pools[kind];
+                let limit = std::mem::replace(&mut pool.max_layers, cap.max_layers);
+                self.journal.push(JournalOp::LiftCap { kind, cap, limit });
             }
         }
+    }
+
+    /// Undo of [`JournalOp::LiftCap`]: the pool stops at `limit` layers again.
+    pub(super) fn restore_cap(&mut self, kind: PoolKind, cap: GrowthCap, limit: u32) {
+        self.pools[kind].max_layers = limit;
+        self.growth_spread.capped[kind] = Some(cap);
     }
 
     /// Undo of [`JournalOp::BeginGrowth`].
@@ -405,7 +447,7 @@ impl LightmapPoolModel {
     ) {
         self.growth_spread.pending[kind] = Some(pending);
         self.retiring[kind] = false;
-        let layers = self.layers_while_growing(pending.growth);
+        let layers = self.layers_while_growing(pending);
         let pool = &mut self.pools[kind];
         pool.layers = layers;
         pool.room.compaction_spent = compaction_spent;
@@ -420,7 +462,7 @@ impl LightmapPoolModel {
             self.pools[kind].max_layers = cap.max_layers;
             self.plan_state.gate[kind] = cap.gate;
         }
-        self.pools[kind].layers = self.layers_while_growing(pending.growth);
+        self.pools[kind].layers = self.layers_while_growing(pending);
         self.growth_spread.pending[kind] = Some(pending);
     }
 

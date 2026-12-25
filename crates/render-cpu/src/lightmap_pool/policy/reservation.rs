@@ -12,6 +12,7 @@ use postretro_level_format::lightmap_pool::PoolKind;
 
 use super::super::{Slot, packing_order_key};
 use super::gated::Gated;
+use super::next_generation::{Generation, pool_in};
 use super::{JournalOp, LightmapPoolModel};
 
 /// Which demand a repack must seat before it counts as done.
@@ -107,30 +108,31 @@ impl DemandRoom {
 }
 
 impl LightmapPoolModel {
-    /// Hold `slot`, already allocated in `kind`'s pool, for `item`.
+    /// Hold `slot`, already allocated in `kind`'s live pool, for `item`.
     pub(super) fn reserve(&mut self, kind: PoolKind, item: u32, slot: Slot) {
-        self.touch(kind.block_of(item));
-        let tried = self.pools[kind].roomless.tried_stamp(item);
-        self.pools[kind].hold_room(item, slot);
-        self.journal.push(JournalOp::Reserve {
-            kind,
-            item,
-            slot,
-            tried,
-        });
+        self.reserve_in(Generation::Live, kind, item, slot);
     }
 
-    /// Turn `item`'s reserved room into its placement, leaving the allocator
-    /// alone. False when it holds none.
+    /// Turn `item`'s reserved room into its placement, in every generation,
+    /// leaving the allocators alone. False when it holds none.
     pub(super) fn land(&mut self, kind: PoolKind, item: u32) -> bool {
         if self.pools[kind].room.slot(item).is_none() {
             return false;
         }
         self.touch(kind.block_of(item));
-        let pool = &mut self.pools[kind];
-        let slot = pool.take_room(item).expect("checked above");
-        pool.attach(item, slot);
-        self.journal.push(JournalOp::Land { kind, item, slot });
+        for generation in self.generations(kind) {
+            let pool = pool_in(&mut self.pools, &mut self.resize, generation, kind);
+            let slot = pool
+                .take_room(item)
+                .expect("every generation holds the same room");
+            pool.attach(item, slot);
+            self.journal.push(JournalOp::Land {
+                generation,
+                kind,
+                item,
+                slot,
+            });
+        }
         true
     }
 
@@ -141,18 +143,27 @@ impl LightmapPoolModel {
         }
     }
 
-    /// Give `item`'s reserved room back to its pool, if it holds any.
-    fn return_item_room(&mut self, kind: PoolKind, item: u32) {
-        let Some(slot) = self.pools[kind].room.slot(item) else {
+    /// Give `item`'s reserved room back to its pool, if it holds any, in every
+    /// generation.
+    pub(super) fn return_item_room(&mut self, kind: PoolKind, item: u32) {
+        if self.pools[kind].room.slot(item).is_none() {
             return;
-        };
+        }
         self.touch(kind.block_of(item));
-        let cancel = self.plan_state.cancel.as_deref();
-        let pool = &mut self.pools[kind];
-        pool.take_room(item);
-        pool.free_slot(slot, cancel);
-        self.journal
-            .push(JournalOp::ReturnRoom { kind, item, slot });
+        for generation in self.generations(kind) {
+            let cancel = self.plan_state.cancel.as_deref();
+            let pool = pool_in(&mut self.pools, &mut self.resize, generation, kind);
+            let slot = pool
+                .take_room(item)
+                .expect("every generation holds the same room");
+            pool.free_slot(slot, cancel);
+            self.journal.push(JournalOp::ReturnRoom {
+                generation,
+                kind,
+                item,
+                slot,
+            });
+        }
     }
 
     /// Give back every item's reserved room in `kind`'s pool. False when a

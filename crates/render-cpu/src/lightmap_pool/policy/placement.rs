@@ -164,7 +164,10 @@ impl LightmapPoolModel {
         // A growth that copies unheld takes its slice ahead of the pairs, so
         // one placed below knows whether its layer's copy was asked for.
         self.slice_growths();
+        self.drop_abandoned_shrink();
         self.apply_targets_timed(request);
+        self.lift_growth_caps();
+        self.check_sized_growths();
         self.classify_ready(request.ready, request.waiters, request.cut);
         // The budget starts at the first budgeted step: target changes and
         // sorting are the drain's fixed work.
@@ -197,6 +200,8 @@ impl LightmapPoolModel {
             }
         }
         self.count_swap_wait();
+        self.drop_unneeded_growths();
+        self.begin_asked_resize();
         self.finish();
         &self.plan
     }
@@ -465,6 +470,7 @@ impl LightmapPoolModel {
             }
         }
         self.rebuild_second_writes();
+        self.copy_shrink();
         self.plan.awaiting_swap.sort_unstable();
         for at in 0..self.touched.len() {
             let touched = self.touched[at];
@@ -539,6 +545,13 @@ impl LightmapPoolModel {
         self.plan
             .evicted
             .sort_unstable_by_key(|eviction| eviction.block);
+        let last_slice = PoolKind::ALL.iter().any(|&kind| {
+            let slice = self.plan.pools[kind].shrink_slice.as_ref();
+            slice.is_some_and(|slice| slice.swap)
+        });
+        if last_slice && !self.landing_hold.later {
+            self.swap_shrink_in_drain();
+        }
         self.plan.report = self.report(self.plan.repacked(), self.plan.grew());
     }
 }

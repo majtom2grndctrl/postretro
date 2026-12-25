@@ -25,6 +25,7 @@ use super::demand_pass::ReopenEntry;
 use super::journal::Touched;
 use super::plan::PoolPlan;
 use super::pool_state::PoolState;
+use super::shrink_layout::ShrinkLayout;
 use super::targets::Targets;
 use super::{JournalOp, LightmapPoolModel, Target};
 
@@ -49,6 +50,23 @@ impl RetiredPlanState {
 }
 
 impl PlanState {
+    /// Whether the plan offered and not landed is a shrink's layout.
+    pub(super) fn offers_shrink(&self) -> bool {
+        let ready = self.ready.as_ref();
+        ready.is_some_and(|chain| chain.shrink.is_some())
+    }
+
+    pub(super) fn take_offered(&mut self) -> Box<PlannedChain> {
+        self.counts.landed += 1;
+        self.ready.take().expect("a plan was offered")
+    }
+
+    /// The landing drain failed: its plan is offered again.
+    pub(super) fn untake_offered(&mut self, chain: Box<PlannedChain>) {
+        self.counts.landed -= 1;
+        self.ready = Some(chain);
+    }
+
     /// Hand `held`, which a dropped request may still read, to the caller's
     /// drop off the frame thread.
     pub(super) fn retire(&mut self, held: impl Any + Send + Sync) {
@@ -56,8 +74,21 @@ impl PlanState {
     }
 }
 
-/// The chain a drain asks for: the pools and pairs it read, lent and not
-/// copied. Run it on the planning worker with [`run`](Self::run).
+/// What a drain asks the planning worker to plan.
+#[derive(Debug)]
+pub(super) enum PlanWork {
+    /// Room for `pairs`, which failed their first try: a repack of each
+    /// `short` pool, then growth.
+    Chain {
+        pairs: Vec<u32>,
+        short: PerPool<bool>,
+    },
+    /// `kind`'s residents in `to_layers`, for a shrink.
+    Shrink { kind: PoolKind, to_layers: u32 },
+}
+
+/// The chain or layout a drain asks for: the pools and pairs it read, lent and
+/// not copied. Run it on the planning worker with [`run`](Self::run).
 pub struct PlanRequest {
     pub(super) id: u64,
     pub(super) demand: Arc<PoolDemand>,
@@ -66,8 +97,7 @@ pub struct PlanRequest {
     /// The changed drains since a pool's compaction was spent: the chain's
     /// head reopens it if any of their demands packs.
     pub(super) reopen_log: Arc<Vec<ReopenEntry>>,
-    pub(super) pairs: Vec<u32>,
-    pub(super) short: PerPool<bool>,
+    pub(super) work: PlanWork,
     pub(super) retiring: PerPool<bool>,
     /// The model spreads growth: a growing pool's copies stage through its
     /// live spare.
@@ -84,8 +114,7 @@ impl std::fmt::Debug for PlanRequest {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PlanRequest")
             .field("id", &self.id)
-            .field("pairs", &self.pairs.len())
-            .field("short", &self.short)
+            .field("work", &self.work)
             .finish_non_exhaustive()
     }
 }
@@ -111,6 +140,8 @@ pub struct PlannedChain {
     /// what a growth after that jam takes, never packing on the frame
     /// thread.
     pub(super) sizes: PerPool<Option<u32>>,
+    /// A shrink's layout, in place of a chain.
+    pub(super) shrink: Option<ShrinkLayout>,
 }
 
 impl std::fmt::Debug for PlannedChain {
@@ -119,11 +150,24 @@ impl std::fmt::Debug for PlannedChain {
             .field("id", &self.id)
             .field("touched", &self.touched.len())
             .field("deferred", &self.deferred)
+            .field("shrink", &self.shrink.is_some())
             .finish_non_exhaustive()
     }
 }
 
 impl PlannedChain {
+    pub(super) fn of_shrink(id: u64, layout: ShrinkLayout) -> Self {
+        Self {
+            id,
+            pools: None,
+            touched: Vec::new(),
+            plans: PerPool::default(),
+            deferred: Vec::new(),
+            sizes: PerPool::default(),
+            shrink: Some(layout),
+        }
+    }
+
     pub fn id(&self) -> u64 {
         self.id
     }
@@ -155,6 +199,15 @@ impl PlanRequest {
         self.id
     }
 
+    /// The pairs its chain is for, and the pools to repack.
+    #[cfg(test)]
+    pub(super) fn chain(&self) -> (&[u32], PerPool<bool>) {
+        match &self.work {
+            PlanWork::Chain { pairs, short } => (pairs, *short),
+            PlanWork::Shrink { .. } => panic!("the request is for a shrink"),
+        }
+    }
+
     /// The flag the frame thread sets when it drops this request.
     pub fn cancel_flag(&self) -> PlanCancel {
         PlanCancel(Arc::clone(&self.cancel))
@@ -171,7 +224,7 @@ pub(super) struct PlanState {
     pub(super) off_thread: bool,
     next_id: u64,
     /// The request this drain built, handed out once nothing can fail it.
-    pending: Option<Pending>,
+    pending: Option<PlanWork>,
     /// The request out on the worker, and its cancel flag.
     out: Option<(u64, Arc<AtomicBool>)>,
     /// Its result, offered and not yet landed.
@@ -200,12 +253,6 @@ pub(super) struct PlanState {
     pub(super) cancel: Option<Arc<AtomicBool>>,
     /// Requests asked, landed, and dropped before landing.
     pub(super) counts: PlanCounts,
-}
-
-#[derive(Debug)]
-struct Pending {
-    pairs: Vec<u32>,
-    short: PerPool<bool>,
 }
 
 #[derive(Debug)]
@@ -315,7 +362,7 @@ impl LightmapPoolModel {
         if self.standby_lent() {
             return None;
         }
-        let Pending { pairs, short } = self.plan_state.pending.take()?;
+        let work = self.plan_state.pending.take()?;
         self.plan_state.next_id += 1;
         let id = self.plan_state.next_id;
         let cancel = Arc::new(AtomicBool::new(false));
@@ -327,8 +374,7 @@ impl LightmapPoolModel {
             targets: self.targets.lend(),
             pools: self.pools.lend(),
             reopen_log: self.reopen_log.lend(),
-            pairs,
-            short,
+            work,
             retiring: self.retiring,
             spread_growth: self.growth_spread.on,
             growth_hold: self.growth_spread.hold,
@@ -389,8 +435,7 @@ impl LightmapPoolModel {
         );
     }
 
-    /// Let go of what the last drain kept for its undo, and let a pool whose
-    /// gate lifted grow again after a given-up generation.
+    /// Let go of what the last drain kept for its undo.
     pub(super) fn settle_plan_state(&mut self) {
         let state = &mut self.plan_state;
         if let Some(landed) = state.landed.take() {
@@ -398,17 +443,23 @@ impl LightmapPoolModel {
             state.retired.push(RetiredPlanState::new(landed.replaced));
             state.retired.push(RetiredPlanState::new(landed.reopen_log));
         }
-        self.lift_growth_caps();
+        self.settle_shrink();
     }
 
     /// The request drain: `pairs` failed their first try and `short` names
     /// the pools to repack, none gated. They wait, held, for the chain.
     pub(super) fn request_chain(&mut self, pairs: &[u32], short: PerPool<bool>) {
-        debug_assert!(!self.plan_out(), "one chain a level at a time");
-        self.plan_state.pending = Some(Pending {
+        self.request_plan(PlanWork::Chain {
             pairs: pairs.to_vec(),
             short,
         });
+    }
+
+    /// Ask the worker for `work`, once nothing can fail this drain. The level
+    /// is held from here to the drain that lands it.
+    pub(super) fn request_plan(&mut self, work: PlanWork) {
+        debug_assert!(!self.plan_out(), "one plan a level at a time");
+        self.plan_state.pending = Some(work);
         self.journal.push(JournalOp::RequestPlan);
     }
 
@@ -471,7 +522,7 @@ impl LightmapPoolModel {
     /// touched blocks and its plan this drain's. Returns whether its copies
     /// pass the per-drain bound, and so spread.
     pub(super) fn land_chain(&mut self) -> bool {
-        let mut chain = self.plan_state.ready.take().expect("a chain was offered");
+        let mut chain = self.plan_state.take_offered();
         let pools = chain
             .pools
             .take()
@@ -524,7 +575,6 @@ impl LightmapPoolModel {
             gate,
             chain_size,
         });
-        self.plan_state.counts.landed += 1;
         self.journal.push(JournalOp::LandPlan);
         if self.grows_unheld() {
             self.size_growths();
@@ -557,7 +607,6 @@ impl LightmapPoolModel {
         self.retiring = retiring;
         self.plan_state.gate = gate;
         self.plan_state.chain_size = chain_size;
-        self.plan_state.counts.landed -= 1;
-        self.plan_state.ready = Some(chain);
+        self.plan_state.untake_offered(chain);
     }
 }

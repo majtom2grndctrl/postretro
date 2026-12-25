@@ -20,8 +20,8 @@ pub use policy::{
     GenerationCopy, GrowthHold, GrowthSlice, LIGHTMAP_BUDGET_STEPS, LightmapBudgetLimits,
     LightmapBudgetStep, LightmapPoolModel, NotAPlannedUpload, POOL_POLICY_IDENTITY, PlanCancel,
     PlanCounts, PlanRequest, PlannedChain, PlannedEviction, PoolCopy, PoolGrowth, PoolOccupancy,
-    PoolPlan, PoolState, RESET_CLEARS_PER_DRAIN, RepackKind, RetiredPlanState, StepOrder, SwapWait,
-    TableWrite,
+    PoolPlan, PoolResize, PoolShrink, PoolState, RESET_CLEARS_PER_DRAIN, RepackKind,
+    RetiredPlanState, ShrinkSlice, StepOrder, SwapWait, TableWrite,
 };
 pub use postretro_level_format::lightmap_pool::{
     AllResidentMasks, AllResidentPool, BlockMasks, BlockPlacement, BlockPool, PerPool,

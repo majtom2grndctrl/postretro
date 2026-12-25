@@ -187,7 +187,7 @@ impl GrowthLane {
                     failures,
                     first: true,
                 } => {
-                    model.abandon_growth(kind);
+                    model.abandon_generation(kind);
                     log::warn!(
                         "[Renderer] Streamed lightmap: the {} pool's growth from {} to {} layers \
                          is abandoned after {failures} failed jobs; the pool stays at its live \

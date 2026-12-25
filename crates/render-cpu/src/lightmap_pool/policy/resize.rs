@@ -1,0 +1,201 @@
+// A pool's planned resizes: what a caller asks for, when it may begin, and what it waits behind.
+// See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool; Seam windows)
+//
+// The caller names the layer count, a bound the level's compiler wrote; the
+// model never picks one. An ask stands until its pool reaches that count or
+// the caller withdraws it. It begins in an unheld drain that leaves nothing
+// else open in either pool: no size change, repack, plan or generation still
+// retiring, and no growth a waiting pair needs, which goes first. Until then
+// it costs nothing and holds nothing.
+//
+// A regrow copies as a growth does, with no pair waiting on it. A shrink is
+// planned first (`shrink_layout`), then copies block by block (`shrink`).
+
+use postretro_level_format::lightmap_pool::{PerPool, PoolKind};
+
+use super::plan::PoolGrowth;
+use super::pool_state::PoolState;
+use super::shrink::{Kept, Shrink};
+use super::{JournalOp, LightmapPoolModel};
+
+/// A planned resize a caller asks of one pool, to this many usable layers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PoolResize {
+    Shrink(u32),
+    Regrow(u32),
+}
+
+impl PoolResize {
+    fn met_by(self, layers: u32) -> bool {
+        match self {
+            Self::Shrink(to) => layers <= to,
+            Self::Regrow(to) => layers >= to,
+        }
+    }
+}
+
+/// A shrink whose layout did not fit, or whose generation was given up: the
+/// layers it asked for, and the pool's mandatory and visible demand then, in
+/// slot texels. Each plan holds the level, so none is asked for that many
+/// layers or fewer until demand falls below it. No eviction lifts this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Misfit {
+    pub(super) layers: u32,
+    pub(super) texels: u64,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct ResizeState {
+    pub(super) asked: PerPool<Option<PoolResize>>,
+    /// The caller lets no planned resize begin.
+    pub(super) refused: bool,
+    /// Layers of each pool's first generation: the level's full bound.
+    pub(super) full: PerPool<u32>,
+    pub(super) misfit: PerPool<Option<Misfit>>,
+    /// The shrink begun and not yet swapped. One a level.
+    pub(super) shrink: Option<Box<Shrink>>,
+    /// What the drain's landing, drop or swap let go of, for its undo.
+    pub(super) kept: Option<Kept>,
+    /// The last plan's writes that are on the live table are those to the
+    /// next one: a swap since made it live. An aborted swap leaves this set:
+    /// its plan is cleared of writes, and the next drain's start reads it once.
+    pub(super) next_table_live: bool,
+}
+
+impl ResizeState {
+    pub(super) fn new(full: PerPool<u32>) -> Self {
+        Self {
+            full,
+            ..Self::default()
+        }
+    }
+
+    /// Whether `kind`'s pool has a next generation to keep in step.
+    pub(super) fn shrinks(&self, kind: PoolKind) -> bool {
+        self.shrink.as_ref().is_some_and(|open| open.kind == kind)
+    }
+
+    pub(super) fn next_of(&self, kind: PoolKind) -> Option<&PoolState> {
+        let open = self.shrink.as_ref().filter(|open| open.kind == kind)?;
+        Some(&open.next.pool)
+    }
+
+    pub(super) fn next_pool(&mut self, kind: PoolKind) -> Option<&mut PoolState> {
+        let open = self.shrink.as_mut().filter(|open| open.kind == kind)?;
+        Some(&mut open.next.pool)
+    }
+}
+
+impl LightmapPoolModel {
+    /// Ask for a planned resize of `kind`'s pool, in place of any asked
+    /// before. One already begun finishes first. Only a model that spreads
+    /// its growth resizes.
+    pub fn ask_resize(&mut self, kind: PoolKind, resize: PoolResize) {
+        assert!(self.growth_spreads(), "a resize copies beside the drains");
+        let (PoolResize::Shrink(layers) | PoolResize::Regrow(layers)) = resize;
+        assert!(layers > 0, "a pool keeps a layer");
+        self.resize.asked[kind] = Some(resize);
+    }
+
+    /// `kind`'s resize asked for and not done, begun or not.
+    pub fn asked_resize(&self, kind: PoolKind) -> Option<PoolResize> {
+        self.resize.asked[kind]
+    }
+
+    /// Take back what [`ask_resize`](Self::ask_resize) asked of `kind`, sized
+    /// or not. False, with nothing changed, when it has begun: it finishes. A
+    /// layout still out on the planning worker is let go when it lands.
+    pub fn withdraw_resize(&mut self, kind: PoolKind) -> bool {
+        let begun = match self.resize.asked[kind] {
+            Some(PoolResize::Shrink(to)) => self.shrinking(kind).is_some_and(|s| s.to_layers == to),
+            Some(PoolResize::Regrow(_)) => self.regrows(kind),
+            None => false,
+        };
+        if !begun {
+            self.resize.asked[kind] = None;
+        }
+        !begun
+    }
+
+    /// Whether a planned resize may begin, until said otherwise: permitted by
+    /// default, as [`permit_growth`](Self::permit_growth) is, and apart from
+    /// it, since a growth a pair needs goes ahead of every planned resize. A
+    /// refusal that finds a shrink's layout still out lets that layout go.
+    pub fn permit_resize(&mut self, permitted: bool) {
+        self.resize.refused = !permitted;
+    }
+
+    /// Layers of `kind`'s first generation, the level's full bound: what a
+    /// regrow after a shrink asks for.
+    pub fn full_layers(&self, kind: PoolKind) -> u32 {
+        self.resize.full[kind]
+    }
+
+    /// The end of an unheld drain's pairs: the first ask that may begin
+    /// does, or, a shrink, asks for its layout and holds the level for it.
+    pub(super) fn begin_asked_resize(&mut self) {
+        let waits = self.size_change_open()
+            || self.plan_out()
+            || self.scratch.spreading
+            || self.reset_spreading()
+            || self.retiring.any()
+            || self.repack_copies_out();
+        if waits {
+            return;
+        }
+        for kind in PoolKind::ALL {
+            let Some(ask) = self.resize.asked[kind] else {
+                continue;
+            };
+            if ask.met_by(self.pools[kind].layers) {
+                self.close_ask(kind);
+                continue;
+            }
+            if self.resize.refused {
+                continue;
+            }
+            let begins = match ask {
+                PoolResize::Shrink(layers) => self.request_shrink(kind, layers),
+                PoolResize::Regrow(layers) => self.begin_regrow(kind, layers),
+            };
+            if begins {
+                return;
+            }
+        }
+    }
+
+    /// `kind`'s ask is done with.
+    pub(super) fn close_ask(&mut self, kind: PoolKind) {
+        if let Some(ask) = self.resize.asked[kind].take() {
+            self.journal.push(JournalOp::CloseAsk { kind, ask });
+        }
+    }
+
+    /// Undo of [`JournalOp::CloseAsk`].
+    pub(super) fn reopen_ask(&mut self, kind: PoolKind, ask: PoolResize) {
+        self.resize.asked[kind] = Some(ask);
+    }
+
+    /// Ask for the generation of a regrow to `layers`, or as many as the pool
+    /// may hold. False when it holds that many.
+    fn begin_regrow(&mut self, kind: PoolKind, layers: u32) -> bool {
+        let pool = &mut self.pools[kind];
+        let growth = PoolGrowth {
+            from_layers: pool.layers,
+            to_layers: layers.min(pool.max_layers),
+        };
+        if growth.to_layers <= growth.from_layers {
+            return false;
+        }
+        pool.texture_allocations += 1;
+        self.start_growth(kind, growth, true);
+        self.journal.push(JournalOp::BeginRegrow { kind });
+        true
+    }
+
+    /// Undo of [`JournalOp::BeginRegrow`].
+    pub(super) fn unbegin_regrow(&mut self, kind: PoolKind) {
+        self.withdraw_growth(kind);
+        self.pools[kind].texture_allocations -= 1;
+    }
+}

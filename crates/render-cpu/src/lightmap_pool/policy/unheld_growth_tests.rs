@@ -435,7 +435,7 @@ fn a_repack_waits_unheld_for_the_other_pools_swap() {
 fn a_generation_given_up_drops_without_a_hold() {
     let mut rig = full_pool(8, 4, false);
     size_growth(&mut rig, &[mandatory(4)], &[4]);
-    rig.model.abandon_growth(Lightmap);
+    rig.model.abandon_generation(Lightmap);
     rig.plan(request(&[], &[], &[4]), 1);
     rig.model.abort_drain();
     assert!(
@@ -450,6 +450,84 @@ fn a_generation_given_up_drops_without_a_hold() {
         assert!(rig.model.growing(Lightmap).is_none() && !rig.model.level_held());
         assert!(rig.model.growth_abandoned(Lightmap));
     }
+}
+
+// The demand falls in the drain a pair asks again: the pool may grow past the
+// layers it stopped at in that drain, so the plan it asks for grows it. An
+// aborted drain leaves it stopped.
+#[test]
+fn a_pool_that_stopped_growing_plans_past_its_limit_once_demand_falls() {
+    let mut rig = full_pool(8, 4, false);
+    size_growth(&mut rig, &[mandatory(4), mandatory(5)], &[4]);
+    rig.model.abandon_generation(Lightmap);
+    rig.drain(request(&[], &[], &[4]), 1);
+    rig.plan(request(&[], &[5], &[4]), 1);
+    assert!(!rig.model.growth_abandoned(Lightmap));
+    rig.abort();
+    assert!(rig.model.growth_abandoned(Lightmap));
+    rig.drain(request(&[], &[5], &[4]), 1);
+    assert!(rig.model.level_held() && rig.run_chain());
+    let plan = rig.drain(DrainRequest::default(), 1);
+    assert!(plan.pools.lightmap.growth_request.is_some());
+
+    // With no worker the drain plans the growth itself.
+    let mut rig = full_pool(8, 4, false);
+    size_growth(&mut rig, &[mandatory(4), mandatory(5)], &[4]);
+    rig.model.lose_plan_worker();
+    rig.model.abandon_generation(Lightmap);
+    rig.drain(request(&[], &[], &[4]), 1);
+    assert!(rig.model.growth_abandoned(Lightmap));
+    let plan = rig.drain(request(&[], &[5], &[4]), 1);
+    assert!(plan.pools.lightmap.growth_request.is_some());
+}
+
+// A refused growth waits while demand moves: its size stands from a layer
+// under the demand it was made for to the margin over it, with no plan and no
+// hold in between. One layer less, or a texel past the margin, sizes it anew.
+#[test]
+fn a_size_stands_until_demand_leaves_what_it_covers() {
+    // Four full layers and four waiting: sized at eight for ten.
+    let sized = || {
+        let mut blocks = vec![(FULL, NONE); 16];
+        blocks.extend([((16, 16), NONE); 2]);
+        let mut rig = Rig::new(&blocks, PerPool::both(4), GrowthHold::WhilePlanning);
+        rig.model.permit_growth(false);
+        let set: Vec<LightmapTarget> = (0..4).map(mandatory).collect();
+        rig.drain(request(&set, &[], &[0, 1, 2, 3]), 1);
+        let set: Vec<LightmapTarget> = (4..8).map(mandatory).collect();
+        let plan = size_growth(&mut rig, &set, &[4]);
+        assert!(plan.pools.lightmap.growth_sized.is_some());
+        rig
+    };
+    let step = |rig: &mut Rig, set: &[LightmapTarget], remove: &[u32]| {
+        rig.drain(request(set, remove, &[4]), 1);
+        !rig.model.level_held()
+    };
+    let mut rig = sized();
+    assert!(step(&mut rig, &[mandatory(8)], &[]));
+    assert!(step(&mut rig, &[mandatory(9)], &[]), "the margin's edge");
+    assert!(step(&mut rig, &[], &[8]) && step(&mut rig, &[], &[9]));
+    assert!(step(&mut rig, &[mandatory(8), mandatory(9)], &[]));
+    assert!(!step(&mut rig, &[mandatory(16)], &[]), "past it");
+
+    let mut rig = sized();
+    assert!(step(&mut rig, &[mandatory(16)], &[7]), "under a layer less");
+    assert!(!step(&mut rig, &[], &[16]), "a whole layer less");
+}
+
+// A pair that was short leaves demand, less than a layer of it. Nothing needs
+// the growth now, so its size drops, and a resize asked for takes its turn.
+#[test]
+fn a_size_no_target_needs_drops() {
+    let blocks = [(FULL, NONE), (FULL, NONE), ((EDGE, 16), NONE)];
+    let mut rig = Rig::new(&blocks, PerPool::both(2), GrowthHold::WhilePlanning);
+    rig.model.permit_growth(false);
+    rig.drain(request(&[mandatory(0), mandatory(1)], &[], &[0, 1]), 1);
+    size_growth(&mut rig, &[mandatory(2)], &[2]);
+    rig.drain(DrainRequest::default(), 1);
+    assert!(rig.model.size_change_open(), "its pair still wants room");
+    rig.drain(request(&[], &[2], &[]), 1);
+    assert!(!rig.model.size_change_open());
 }
 
 // A reset drops a growth sized or begun, and nothing of it reaches the new

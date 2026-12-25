@@ -28,6 +28,7 @@
 use postretro_level_format::lightmap_pool::{BlockPool, PoolKind, packing_order_key};
 
 use super::drain_steps::LightmapBudgetStep;
+use super::next_generation::pool_in;
 use super::{JournalOp, LightmapPoolModel};
 
 /// Due retries one room-holding pass names and sorts at a time on a budget:
@@ -170,19 +171,20 @@ impl LightmapPoolModel {
     /// Hold room for `item` from free space, or stamp it tried, at the back
     /// of the tried queue, to wait for a free.
     fn try_room(&mut self, kind: PoolKind, item: u32) {
-        let cancel = self.plan_state.cancel.as_deref();
-        let pool = &mut self.pools[kind];
-        let (width, height) = pool.alloc_extent(item);
-        match pool.allocate_in_layers(width, height, cancel) {
-            Some(slot) => self.reserve(kind, item, slot),
-            None => pool.roomless.mark_tried(item),
+        match self.allocate_seat(kind, item) {
+            Some(seat) => self.reserve_seat(kind, item, seat),
+            None => self.mark_tried(kind, item),
         }
     }
 
-    /// Mirror `block`'s mandatory or visible standing into each pool half.
+    /// Mirror `block`'s mandatory or visible standing into each pool half, in
+    /// every generation.
     pub(super) fn set_wanted(&mut self, block: u32, wanted: bool) {
         for (kind, item) in self.halves(block) {
-            self.pools[kind].set_wanted(item, wanted);
+            for generation in self.generations(kind) {
+                pool_in(&mut self.pools, &mut self.resize, generation, kind)
+                    .set_wanted(item, wanted);
+            }
         }
     }
 

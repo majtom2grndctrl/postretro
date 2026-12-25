@@ -103,9 +103,10 @@ pub struct PoolPlan {
     /// This drain's slice of a spread growth's live layers, recorded after
     /// the drain's repack copies.
     pub growth_slice: Option<super::GrowthSlice>,
-    /// Copies of this drain's uploads into the pool's growing generation, for
-    /// each half whose layer a slice was already asked to copy. They run after
-    /// the uploads, in the job that makes them.
+    /// Copies of this drain's uploads into the pool's next generation: into a
+    /// growing one for each half whose layer a slice was already asked to
+    /// copy, into a shrink's for every half once it has arrived. They run
+    /// after the uploads, in the job that makes them.
     pub second_writes: Vec<super::GenerationCopy>,
     /// The grown generation went live: in this drain, or at a landing since
     /// the last one ([`land_slices_later`](super::LightmapPoolModel::land_slices_later)).
@@ -114,6 +115,26 @@ pub struct PoolPlan {
     /// the caller drops it off the frame thread once nothing can fail this
     /// drain.
     pub growth_dropped: bool,
+    /// A shrink whose layout fits: once nothing can fail this drain, the
+    /// caller has the generation created and zeroed, and a second block table
+    /// with no entry resident, and offers both back
+    /// ([`LightmapPoolModel::generation_arrived`]).
+    ///
+    /// [`LightmapPoolModel::generation_arrived`]: super::LightmapPoolModel::generation_arrived
+    pub shrink_request: Option<super::PoolShrink>,
+    /// The layout asked for came back, and the mandatory and visible residents
+    /// do not fit it: the pool stays as it is, and none is asked for again
+    /// until demand falls.
+    pub shrink_misfit: bool,
+    /// This drain's slice of a shrink's blocks: its own job, after the drain's.
+    pub shrink_slice: Option<super::ShrinkSlice>,
+    /// The smaller generation went live, and the second table with it: in this
+    /// drain, or at a landing since the last one.
+    pub generation_shrunk: bool,
+    /// The shrink was dropped before its swap, by a from-empty reset or its
+    /// generation given up: the caller drops the generation and the second
+    /// table off the frame thread once nothing can fail this drain.
+    pub shrink_dropped: bool,
     /// The repack this drain planned, if any. Its copies are `copies`, or,
     /// past [`repack_copies_per_drain`](crate::streaming_gpu_limits::StreamingGpuLimits::repack_copies_per_drain), their
     /// first slice, the rest recorded a slice a drain by later drains whose
@@ -146,6 +167,11 @@ impl PoolPlan {
         self.second_writes.clear();
         self.generation_live = false;
         self.growth_dropped = false;
+        self.shrink_request = None;
+        self.shrink_misfit = false;
+        self.shrink_slice = None;
+        self.generation_shrunk = false;
+        self.shrink_dropped = false;
         self.repack = None;
         self.compaction_rolled_back = false;
         self.copies.clear();
@@ -183,20 +209,28 @@ impl PoolPlan {
 ///    which copy them into its growing generation in the same job.
 /// 4. `table_writes`: only changed entries, one per block whatever moved. A
 ///    freed block's entry turns non-resident in the same batch that writes
-///    texels into its old region.
+///    texels into its old region. While a pool shrinks, `next_table_writes`
+///    go to the second table with them.
+/// 5. a `shrink_slice`, a job of its own.
 ///
 /// The outcome lists map onto `LightmapDrainOutcome`: `installed`, `refused`,
 /// `deferred` (payloads owned back), `evicted`, and each pool's `room_reserved`
 /// and `room_returned`. The renderer reports `installed` as placed, then as
 /// installed in the drain that lands it. Once nothing can fail the drain the
-/// caller sends each `growth_request` and drops each `growth_dropped`
-/// generation.
+/// caller sends each `growth_request` and `shrink_request`, and drops each
+/// `growth_dropped` and `shrink_dropped` generation.
 #[cfg_attr(test, derive(Clone))]
 #[derive(Debug, Default)]
 pub struct DrainPlan {
     pub pools: PerPool<PoolPlan>,
     pub uploads: Vec<BlockUpload>,
     pub table_writes: Vec<TableWrite>,
+    /// Entries of the second table while a pool shrinks into a generation that
+    /// has arrived: the drain's installs, at their second writes, and its
+    /// evictions. Sorted. They go to that table even should its swap land
+    /// first. The live table's writes go to the one live when the drain
+    /// planned.
+    pub next_table_writes: Vec<TableWrite>,
     /// Pairs placed, sampleable once this plan is submitted: every upload,
     /// plus any ready pair whose block was already resident (no upload).
     pub installed: Vec<u32>,
@@ -239,8 +273,20 @@ impl DrainPlan {
     /// on its upload thread.
     pub fn allocates_texture(&self) -> bool {
         PoolKind::ALL.iter().any(|&kind| {
-            self.pools[kind].growth.is_some() || self.pools[kind].growth_request.is_some()
+            let pool = &self.pools[kind];
+            pool.growth.is_some() || pool.growth_request.is_some() || pool.shrink_request.is_some()
         })
+    }
+
+    /// Every write the drain makes to the second table while a pool shrinks:
+    /// its own, then its slice's.
+    pub(super) fn next_writes(&self) -> impl Iterator<Item = &TableWrite> {
+        let slices = PoolKind::ALL
+            .into_iter()
+            .filter_map(|kind| self.pools[kind].shrink_slice.as_ref());
+        self.next_table_writes
+            .iter()
+            .chain(slices.flat_map(|slice| &slice.entries))
     }
 
     /// Whether `kind` ran a repack this drain.
@@ -294,6 +340,7 @@ impl DrainPlan {
         self.pools.mask.clear();
         self.uploads.clear();
         self.table_writes.clear();
+        self.next_table_writes.clear();
         self.installed.clear();
         self.refused.clear();
         self.deferred.clear();

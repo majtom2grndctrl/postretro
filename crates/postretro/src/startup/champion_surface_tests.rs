@@ -95,12 +95,13 @@ impl Level {
         let mut nav = crate::startup::lifecycle::install_world_gravity_and_nav(&world, &ctx);
         let products = {
             let session = app.session.as_mut().unwrap();
-            session.light_bridge.populate_from_level(
+            app.presentation.light_bridge.populate_from_level(
                 &world.lights,
                 &mut ctx.registry.borrow_mut(),
                 0,
             );
             let handles = WorldInstallHandles {
+                npc_volumes: Default::default(),
                 world: &world,
                 script_ctx: &ctx,
                 command_diagnostics: session.scripting.command_diagnostics.clone(),
@@ -109,8 +110,8 @@ impl Level {
                 content_root: &content_root,
                 active_level_tags: &[],
                 nav_graph: nav.as_ref(),
-                fog_volume_bridge: &mut session.fog_volume_bridge,
-                emissive_volume_bridge: &mut session.emissive_volume_bridge,
+                fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
+                emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
                 trigger_volume_bridge: &mut session.trigger_volume_bridge,
                 classname_dispatch: &session.classname_dispatch,
                 script_runtime: &session.scripting.script_runtime,

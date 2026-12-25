@@ -972,6 +972,10 @@ fn mod_manifest_catalog_helpers_are_covered_by_typedefs() {
             && ts.contains("defaultViewmodelMotion?: ViewmodelMotionDescriptor;")
             && ts.contains("viewmodelMotion?: ViewmodelMotionDescriptor;")
             && ts.contains("export type ViewmodelLookLagGroup = ViewmodelLookLag | false;")
+            && ts.contains("clips?: WeaponClips;")
+            && ts.contains("events?: { readonly [event: string]: ViewClipEvent };")
+            && ts.contains("events?: { readonly [event: string]: BodyClipEvent };")
+            && ts.contains("arms?: ArmsDescriptor | null;")
             && ts.contains(
                 "export function defineViewmodelMotion(desc: ViewmodelMotionDescriptor): ViewmodelMotionDescriptor;"
             )
@@ -1009,6 +1013,10 @@ fn mod_manifest_catalog_helpers_are_covered_by_typedefs() {
             && luau.contains("defaultViewmodelMotion: ViewmodelMotionDescriptor?")
             && luau.contains("viewmodelMotion: ViewmodelMotionDescriptor?")
             && luau.contains("export type ViewmodelLookLagGroup = ViewmodelLookLag | false")
+            && luau.contains("clips: WeaponClips?")
+            && luau.contains("events: { [string]: ViewClipEvent }?")
+            && luau.contains("events: { [string]: BodyClipEvent }?")
+            && luau.contains("arms: ArmsDescriptor?")
             && luau.contains(
                 "declare function defineViewmodelMotion(desc: ViewmodelMotionDescriptor): ViewmodelMotionDescriptor"
             )

@@ -1,4 +1,5 @@
 pub mod activation;
+pub mod arms;
 pub mod attack_pool_verbs;
 pub mod behavior;
 pub mod behavior_lints;
@@ -16,9 +17,11 @@ pub mod movement;
 pub mod system_reaction_names;
 pub mod view_pose;
 pub mod viewmodel_motion;
+pub mod weapon_clips;
 pub mod weapon_resource;
 
 pub use activation::*;
+pub use arms::*;
 pub use attack_pool_verbs::*;
 pub use behavior::*;
 pub use behavior_lints::*;
@@ -36,4 +39,5 @@ pub use movement::*;
 pub use system_reaction_names::*;
 pub use view_pose::*;
 pub use viewmodel_motion::*;
+pub use weapon_clips::*;
 pub use weapon_resource::*;

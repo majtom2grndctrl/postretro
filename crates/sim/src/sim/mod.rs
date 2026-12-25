@@ -1050,6 +1050,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: None,
@@ -1095,6 +1096,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {

@@ -11393,6 +11393,7 @@ fn projectile_weapon_descriptor(
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: None,
@@ -11410,6 +11411,7 @@ fn projectile_weapon_descriptor(
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 

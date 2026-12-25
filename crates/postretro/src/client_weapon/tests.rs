@@ -1696,6 +1696,7 @@ fn a_repoint_remounts_a_single_player_pawn_and_leaves_a_client_own_pawn_mount_al
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     };
     for client in [false, true] {
         let (mut registry, pawn, _) = fixture(single_shot(), false);

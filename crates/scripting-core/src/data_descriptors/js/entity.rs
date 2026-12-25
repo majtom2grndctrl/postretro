@@ -9,7 +9,7 @@ use postretro_entities::data_descriptors::mesh_owner_label;
 use rquickjs::object::Filter;
 
 /// Deserialize an entity-type descriptor from a JS object. Shape:
-/// `{ canonicalName?: string, ghost?: boolean, components?: { inventory?: { loadout?: string[] }, mesh?: MeshDescriptor, movement?: PlayerMovementDescriptor, lifeStates?: LifeStatesDescriptor, weapon?: WeaponDescriptor, weaponSpeed?: WeaponSpeedDescriptor, touchable?: TouchableDescriptor, health?: HealthDescriptor, faction?: string, tolerance?: number, behavior?: BehaviorGraphDescriptor, equipment?: EquipmentEntry[], light?: LightDescriptor, emitter?: BillboardEmitterComponent } }`.
+/// `{ canonicalName?: string, ghost?: boolean, components?: { inventory?: { loadout?: string[] }, mesh?: MeshDescriptor, movement?: PlayerMovementDescriptor, lifeStates?: LifeStatesDescriptor, weapon?: WeaponDescriptor, weaponSpeed?: WeaponSpeedDescriptor, touchable?: TouchableDescriptor, health?: HealthDescriptor, faction?: string, tolerance?: number, behavior?: BehaviorGraphDescriptor, equipment?: EquipmentEntry[], arms?: ArmsDescriptor, light?: LightDescriptor, emitter?: BillboardEmitterComponent } }`.
 /// Most component data uses the JSON bridge and serde. Life states and
 /// equipment use schema-aware raw adapters so unknown keys and empty objects
 /// reach validation.
@@ -51,6 +51,7 @@ pub fn entity_descriptor_from_js<'js>(
     let mut health = None;
     let mut behavior = None;
     let mut equipment = None;
+    let mut arms = None;
 
     if obj.contains_key("components").map_err(js_err)? {
         let components_val: JsValue = obj.get("components").map_err(js_err)?;
@@ -111,6 +112,8 @@ pub fn entity_descriptor_from_js<'js>(
                     );
                 }
             }
+            arms = super::arms::arms_from_js(&components_obj)
+                .map_err(|error| in_descriptor(canonical_name.as_deref(), error))?;
             if components_obj.contains_key("touchable").map_err(js_err)? {
                 let raw: JsValue = components_obj.get("touchable").map_err(js_err)?;
                 if !raw.is_null() && !raw.is_undefined() {
@@ -232,6 +235,7 @@ pub fn entity_descriptor_from_js<'js>(
         health,
         behavior,
         equipment,
+        arms,
     };
     descriptor.validate_across_components()?;
     Ok(descriptor)

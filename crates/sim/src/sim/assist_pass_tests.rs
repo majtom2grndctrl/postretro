@@ -104,6 +104,7 @@ fn descriptor(down: Option<Assistable>) -> EntityTypeDescriptor {
             table_revision: 0,
         }),
         equipment: None,
+        arms: None,
     }
 }
 

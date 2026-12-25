@@ -177,6 +177,7 @@ fn a_staged_weapon_mounts_edit_is_deferred_with_the_mesh_warning() {
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     };
     let old = vec![descriptor("models/rifle/exo_red.gltf")];
     let mut next = vec![descriptor("models/rifle/exo_red_v2.gltf")];

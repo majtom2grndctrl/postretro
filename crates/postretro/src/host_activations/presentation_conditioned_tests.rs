@@ -1695,6 +1695,7 @@ fn wieldable_descriptor() -> postretro_foundation::WeaponDescriptor {
         viewmodel: None,
         placement: None,
         viewmodel_motion: None,
+        clips: None,
         glow: None,
         muzzle_offset: None,
         resource: None,

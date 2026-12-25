@@ -80,6 +80,7 @@ pub(super) fn weapon(resolution: ResolutionMode) -> WeaponDescriptor {
         viewmodel: None,
         placement: None,
         viewmodel_motion: None,
+        clips: None,
         glow: None,
         muzzle_offset: Some([0.1, -0.1, -0.5]),
         resource: None,
@@ -111,6 +112,7 @@ fn bare(name: &str) -> EntityTypeDescriptor {
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 

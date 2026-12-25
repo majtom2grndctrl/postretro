@@ -77,6 +77,7 @@ pub(crate) fn weapon(primary: WeaponActivationDescriptor) -> WeaponDescriptor {
         viewmodel: None,
         placement: None,
         viewmodel_motion: None,
+        clips: None,
         glow: None,
         muzzle_offset: None,
         resource: None,
@@ -113,5 +114,6 @@ pub(crate) fn entity(name: &str, weapon: WeaponDescriptor) -> EntityTypeDescript
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }

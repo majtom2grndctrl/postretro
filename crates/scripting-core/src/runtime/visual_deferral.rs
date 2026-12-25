@@ -1,13 +1,16 @@
 // Presentation descriptor retention across staged reloads.
 // See: context/lib/resource_management.md §8.2 (Debug descriptor reload)
 
-/// Mesh and weapon-presentation descriptors are installed with the level: their
-/// models are pre-uploaded, spawner caches retain resolved descriptors, and live
-/// components carry transient animation and attachment bindings. Staged hot reload
-/// cannot update those consumers atomically, so preserve presentation paths until
-/// the next level load while still applying ordinary weapon tuning changes
-/// immediately. `behavior` and `equipment` edits are never deferred: graph and
-/// set edits reach the next spawn or `equip`; mount and gear edits ride `mesh`.
+use crate::data_descriptors::ArmsDescriptor;
+
+/// Mesh, arms and weapon-presentation descriptors are installed with the level:
+/// their models are pre-uploaded, spawner caches retain resolved descriptors, and
+/// live components carry transient animation and attachment bindings. Staged hot
+/// reload cannot update those consumers atomically, so preserve presentation paths
+/// until the next level load while still applying ordinary weapon tuning and
+/// `arms.placement` changes immediately. `behavior` and `equipment` edits are
+/// never deferred: graph and set edits reach the next spawn or `equip`; mount and
+/// gear edits ride `mesh`.
 pub(super) fn defer_visual_asset_descriptor_refreshes(
     old_descriptors: &[crate::data_descriptors::EntityTypeDescriptor],
     next_descriptors: &mut Vec<crate::data_descriptors::EntityTypeDescriptor>,
@@ -28,6 +31,14 @@ pub(super) fn defer_visual_asset_descriptor_refreshes(
                 "[Scripting] staged descriptor refresh deferred components.mesh for `{name}`; active mesh bindings and model uploads remain in use until the next level load"
             );
             next.mesh = old_mesh;
+        }
+
+        let old_arms = old_descriptor.and_then(|old| old.arms.as_ref());
+        if defer_arms_model(old_arms, &mut next.arms) {
+            deferred = true;
+            log::warn!(
+                "[Scripting] staged descriptor refresh deferred components.arms for `{name}`; the installed arms model remains in use until the next level load"
+            );
         }
 
         let old_weapon = old_descriptor.and_then(|old| old.weapon.as_ref());
@@ -106,7 +117,7 @@ pub(super) fn defer_visual_asset_descriptor_refreshes(
             .weapon
             .as_ref()
             .is_some_and(|weapon| weapon.viewmodel.is_some() || weapon.projectile.is_some());
-        if old.mesh.is_none() && !weapon_presentation_installed {
+        if old.mesh.is_none() && old.arms.is_none() && !weapon_presentation_installed {
             continue;
         }
 
@@ -117,6 +128,20 @@ pub(super) fn defer_visual_asset_descriptor_refreshes(
         next_descriptors.push(old.clone());
     }
     deferred
+}
+
+/// Keep the arms this level installed: their model where it changed, or the
+/// whole block where it came or went. An edited `placement` of the same block
+/// passes, because it names no asset. Returns whether anything waits.
+fn defer_arms_model(old: Option<&ArmsDescriptor>, next: &mut Option<ArmsDescriptor>) -> bool {
+    if old.map(|arms| &arms.model) == next.as_ref().map(|arms| &arms.model) {
+        return false;
+    }
+    match (old, next) {
+        (Some(old), Some(next)) => next.model.clone_from(&old.model),
+        (old, next) => *next = old.cloned(),
+    }
+    true
 }
 
 fn projectile_presentation_asset_paths(

@@ -56,6 +56,7 @@ fn weapon(name: &str) -> EntityTypeDescriptor {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: None,
@@ -73,6 +74,7 @@ fn weapon(name: &str) -> EntityTypeDescriptor {
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 
@@ -96,6 +98,7 @@ fn player(loadout: &[&str]) -> EntityTypeDescriptor {
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 

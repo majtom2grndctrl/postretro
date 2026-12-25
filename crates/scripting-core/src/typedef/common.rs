@@ -244,6 +244,12 @@ pub fn rust_to_ts(ty_name: &str) -> String {
         | "ViewmodelKickGroup"
         | "ViewmodelReloadDipGroup"
         | "ViewmodelIdleDriftGroup") => name.to_string(),
+        name @ ("WeaponClips" | "WeaponViewClips" | "WeaponBodyClips" | "ViewClipEntry"
+        | "ViewClipEvent" | "BodyClipEntry" | "BodyClipEvent" | "ArmsDescriptor") => {
+            name.to_string()
+        }
+        "ViewClipEvents" => "{ readonly [event: string]: ViewClipEvent }".to_string(),
+        "BodyClipEvents" => "{ readonly [event: string]: BodyClipEvent }".to_string(),
         "BobParams" => "BobParams".to_string(),
         "TiltParams" => "TiltParams".to_string(),
         "SwayParams" => "SwayParams".to_string(),
@@ -481,6 +487,12 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         | "ViewmodelKickGroup"
         | "ViewmodelReloadDipGroup"
         | "ViewmodelIdleDriftGroup") => name.to_string(),
+        name @ ("WeaponClips" | "WeaponViewClips" | "WeaponBodyClips" | "ViewClipEntry"
+        | "ViewClipEvent" | "BodyClipEntry" | "BodyClipEvent" | "ArmsDescriptor") => {
+            name.to_string()
+        }
+        "ViewClipEvents" => "{ [string]: ViewClipEvent }".to_string(),
+        "BodyClipEvents" => "{ [string]: BodyClipEvent }".to_string(),
         "BobParams" => "BobParams".to_string(),
         "TiltParams" => "TiltParams".to_string(),
         "SwayParams" => "SwayParams".to_string(),

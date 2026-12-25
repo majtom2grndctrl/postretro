@@ -44,6 +44,7 @@ fn player(assistable: Option<Assistable>) -> EntityTypeDescriptor {
             table_revision: 0,
         }),
         equipment: None,
+        arms: None,
     }
 }
 

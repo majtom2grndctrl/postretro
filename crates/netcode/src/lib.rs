@@ -3595,6 +3595,7 @@ mod tests {
                 viewmodel: None,
                 placement: Some(authored.clone()),
                 viewmodel_motion: None,
+                clips: None,
                 glow: None,
                 muzzle_offset: None,
                 resource: None,
@@ -3612,6 +3613,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         };
         let overridden = tuning_payload_for_pawn(
             &registry,
@@ -3690,6 +3692,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: None,
@@ -4137,6 +4140,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: None,
@@ -8294,6 +8298,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 

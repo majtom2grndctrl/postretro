@@ -1152,6 +1152,7 @@ fn teleport_record_survives_a_movement_descriptor_hot_reload() {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     };
     // Raised off the origin floor plane, which the reload's capsule guard checks.

@@ -47,6 +47,7 @@ pub(crate) fn weapon_viewmodel_descriptor(
             viewmodel: viewmodel.map(str::to_owned),
             placement,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: None,
@@ -64,6 +65,7 @@ pub(crate) fn weapon_viewmodel_descriptor(
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 

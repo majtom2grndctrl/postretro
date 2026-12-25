@@ -40,6 +40,7 @@ pub(super) fn wieldable_descriptor() -> WeaponDescriptor {
         viewmodel: None,
         placement: None,
         viewmodel_motion: None,
+        clips: None,
         glow: None,
         muzzle_offset: None,
         resource: None,

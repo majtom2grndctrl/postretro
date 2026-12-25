@@ -650,6 +650,7 @@ fn resolve_entity_type_finds_registered_classname() {
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     });
 
     let resolved = resolve_entity_type("grunt", &data);
@@ -672,6 +673,7 @@ fn resolve_entity_type_finds_registered_classname() {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         })
     );
 }

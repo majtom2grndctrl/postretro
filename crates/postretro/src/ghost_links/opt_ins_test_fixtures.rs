@@ -26,6 +26,7 @@ pub(crate) fn descriptor(name: &str, ghost: bool) -> EntityTypeDescriptor {
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 
@@ -70,6 +71,7 @@ pub(crate) fn projectile_weapon(name: &str, ghost: bool) -> EntityTypeDescriptor
         viewmodel: None,
         placement: None,
         viewmodel_motion: None,
+        clips: None,
         glow: None,
         muzzle_offset: None,
         resource: None,

@@ -175,6 +175,25 @@ impl Range {
     }
 }
 
+/// Open a block whose unknown keys are reported as not a `kind`, listing what
+/// it takes.
+pub(crate) fn open_listed(
+    value: RawValue,
+    path: String,
+    kind: &str,
+    allowed: &[&str],
+) -> Result<Fields, DescriptorError> {
+    let at = path.clone();
+    let unknown = |key: &str| {
+        let expected = match allowed {
+            [rest @ .., last] if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+            _ => allowed.concat(),
+        };
+        format!("`{at}.{key}` is not a {kind}; expected {expected}")
+    };
+    Fields::open(value, path, unknown, allowed)
+}
+
 /// One block's own fields, after its shape, inheritance and key set passed.
 pub(crate) struct Fields {
     path: String,
@@ -230,6 +249,23 @@ impl Fields {
     pub fn required(&mut self, key: &str, range: Range) -> Result<f32, DescriptorError> {
         self.number(key, range)?
             .map(|value| value as f32)
+            .ok_or_else(|| invalid(format!("`{}` is required", self.path_of(key))))
+    }
+
+    /// Text that names something: a string of only whitespace is refused.
+    pub fn name(&mut self, key: &str) -> Result<Option<String>, DescriptorError> {
+        match self.take(key) {
+            None => Ok(None),
+            Some((RawValue::Text(text), path)) if text.trim().is_empty() => {
+                Err(invalid(format!("`{path}` must not be empty")))
+            }
+            Some((RawValue::Text(text), _)) => Ok(Some(text)),
+            Some((_, path)) => Err(invalid(format!("`{path}` must be a string"))),
+        }
+    }
+
+    pub fn required_name(&mut self, key: &str) -> Result<String, DescriptorError> {
+        self.name(key)?
             .ok_or_else(|| invalid(format!("`{}` is required", self.path_of(key))))
     }
 

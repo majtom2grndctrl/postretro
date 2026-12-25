@@ -336,6 +336,7 @@ mod tests {
             health: Some(health),
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 

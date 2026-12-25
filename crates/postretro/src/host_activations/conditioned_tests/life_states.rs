@@ -45,6 +45,7 @@ fn entity(canonical: &str) -> EntityTypeDescriptor {
         movement: None,
         life_states: None,
         equipment: None,
+        arms: None,
     }
 }
 

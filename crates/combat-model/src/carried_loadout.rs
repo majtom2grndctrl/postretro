@@ -273,6 +273,7 @@ impl WieldableTuningPayload {
             sounds: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: self.muzzle_offset,
             block_during_reload: self.block_during_reload,

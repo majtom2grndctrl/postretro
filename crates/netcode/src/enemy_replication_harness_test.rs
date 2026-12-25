@@ -384,6 +384,7 @@ fn enemy_descriptor(class: &str) -> EntityTypeDescriptor {
         health: None,
         behavior: Some(enemy_behavior_graph()),
         equipment: None,
+        arms: None,
     }
 }
 
@@ -541,6 +542,7 @@ fn prop_descriptor(class: &str) -> EntityTypeDescriptor {
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 

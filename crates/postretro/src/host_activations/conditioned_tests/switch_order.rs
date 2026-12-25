@@ -243,6 +243,7 @@ fn touchable(canonical_name: &str) -> postretro_entities::EntityTypeDescriptor {
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 

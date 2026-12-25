@@ -69,6 +69,10 @@ pub(crate) fn mod_compatibility_digest(
 /// and `light.followGlow`. A glow is local presentation the tuning payload
 /// never carries: each peer reads it from its own content, so peers whose glows
 /// differ stay admitted.
+///
+/// Named skip: weapon `clips` and descriptor `arms`. Clips and first-person arms
+/// are local presentation the tuning payload never carries: each peer reads them
+/// from its own content, so peers whose clips or arms differ stay admitted.
 pub(crate) fn mod_compatibility_digest_from_registry(registry: &DataRegistry) -> [u8; 32] {
     mod_compatibility_digest(
         &registry.factions,
@@ -515,6 +519,7 @@ pub(crate) mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -636,6 +641,7 @@ pub(crate) mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: None,

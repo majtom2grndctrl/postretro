@@ -8847,6 +8847,7 @@ mod tests {
                 health: None,
                 behavior: None,
                 equipment: None,
+                arms: None,
             },
         ]);
         let emission = postretro_sim::emission::WeaponEmission {
@@ -12168,6 +12169,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }];
 
         let mut registry = EntityRegistry::new();

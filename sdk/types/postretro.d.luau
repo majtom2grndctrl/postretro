@@ -315,6 +315,8 @@ export type EntityTypeComponents = {
   weapon: WeaponDescriptor?,
   --- How fast this player or NPC switches and reloads whatever weapon it wields. Valid only beside `movement` or `behavior`; omit for the weapon's authored durations.
   weaponSpeed: WeaponSpeedDescriptor?,
+  --- First-person arms this player shows while the weapon in hand has a grip socket. Valid only beside `movement`.
+  arms: ArmsDescriptor?,
   --- Host-authoritative touch interaction tuning. Its presence makes a descriptor directly map-placeable and permits its weapon component to attach to that world instance.
   touchable: TouchableDescriptor?,
   --- Mesh preset: model handle plus an optional per-state animation map. A descriptor carrying this is directly map-placeable by canonicalName.
@@ -732,6 +734,82 @@ export type ViewmodelMotionDescriptor = {
   idleDrift: ViewmodelIdleDriftGroup?,
 }
 
+--- What the first-person view does when a clip reaches one of its events. Set `sound`, `emits` or both.
+export type ViewClipEvent = {
+  --- Sound key under the mod's `sounds/` directory, without its extension. It plays as this weapon's own sounds do, for its wielder alone.
+  sound: string?,
+  --- Name of a reaction to run on this player's machine alone, whatever audience its commands name. Only its `playSound`, `rumble`, `flashScreen`, `vignette` and `screenShake` steps run. Non-empty, at most 256 UTF-8 bytes.
+  emits: string?,
+}
+
+--- The clip one weapon action plays in the first-person view.
+export type ViewClipEntry = {
+  --- Name of a clip in this weapon's own `viewmodel`. Required.
+  clip: string,
+  --- Fade into this clip, in milliseconds. Finite, at least 0; 0 cuts. Omit for the default of an animation state.
+  crossfadeMs: number?,
+  --- What the clip's events do, keyed by event name.
+  events: { [string]: ViewClipEvent }?,
+}
+
+--- What the clip playing on a wielder's body does when it reaches one of its events. It takes no `emits`: those commands act on the watching player's own screen and controller.
+export type BodyClipEvent = {
+  --- Sound key under the mod's `sounds/` directory, without its extension. Every other machine plays it at the wielder. Required.
+  sound: string,
+}
+
+--- The animation state one weapon action plays on a player's body. The state's own `clip` and `crossfadeMs` apply.
+export type BodyClipEntry = {
+  --- Name of a state the wielder's `mesh.animations` declares, so weapons of one kind can share it. Required.
+  state: string,
+  --- What the clip's events do, keyed by event name.
+  events: { [string]: BodyClipEvent }?,
+}
+
+--- First-person clips by weapon action. An action with no entry keeps the motion layer's procedural stand-in.
+export type WeaponViewClips = {
+  --- Loops at its own rate while no other entry plays, charging included. It also keeps playing through an action with no entry.
+  idle: ViewClipEntry?,
+  --- Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it.
+  fire: ViewClipEntry?,
+  --- Stretches to the reload's length, so the reload ends the clip. A per-shell reload plays it once per shell.
+  reload: ViewClipEntry?,
+  --- Stretches to this weapon's raise.
+  draw: ViewClipEntry?,
+  --- Stretches to this weapon's lower.
+  putAway: ViewClipEntry?,
+}
+
+--- Body states by weapon action, played over the wielder's locomotion on player pawns only.
+export type WeaponBodyClips = {
+  --- Loops at its own rate while no other entry plays, charging included. It also keeps playing through an action with no entry.
+  idle: BodyClipEntry?,
+  --- Plays from each shot at its own rate; the next shot restarts it. Every activation and attack mode shares it.
+  fire: BodyClipEntry?,
+  --- Stretches to the reload's length, so the reload ends the clip. A per-shell reload plays it once per shell.
+  reload: BodyClipEntry?,
+  --- Stretches to this weapon's raise.
+  draw: BodyClipEntry?,
+  --- Stretches to this weapon's lower.
+  putAway: BodyClipEntry?,
+}
+
+--- Clips a weapon plays by what it is doing. The weapon's state picks the action and ends it; a clip never changes when the weapon may fire. Unknown keys are rejected.
+export type WeaponClips = {
+  --- Clips of this weapon's own `viewmodel`, for the local first-person view. Requires `viewmodel`.
+  view: WeaponViewClips?,
+  --- States of the wielder's `mesh.animations`, for its third-person body.
+  body: WeaponBodyClips?,
+}
+
+--- A player's first-person arms: one model for every weapon it holds. Unknown keys are rejected.
+export type ArmsDescriptor = {
+  --- Content-relative arms model with its clips embedded. Must be non-empty, use forward slashes, and contain neither an absolute path nor parent traversal. An edit waits for the next level load on hot reload. Required.
+  model: string,
+  --- Where the arms sit before the offsets the weapon in hand takes. Position uses metres from screen center and rotation uses degrees. Omit it to put the model's origin at the eye; no weapon or mod default placement applies. An edit applies at once on hot reload.
+  placement: WeaponPlacementDescriptor?,
+}
+
 --- One glow brightness and tint. Unknown keys reject content.
 export type GlowLevel = {
   --- Multiplies the material's `extras.emissive`: 1 is as authored, 0 is dark. Finite, at least 0. The product stops at the renderer's emissive ceiling.
@@ -1002,6 +1080,8 @@ export type WeaponDescriptor = {
   placement: WeaponPlacementDescriptor?,
   --- Optional first-person motion for this weapon, built with `defineViewmodelMotion`. Unlike `placement` each group resolves on its own: a group set here replaces the mod `defaultViewmodelMotion` group whole, an omitted one inherits it, and `false` turns it off. Presentation only; it never changes when the weapon may fire.
   viewmodelMotion: ViewmodelMotionDescriptor?,
+  --- Optional clips for what this weapon is doing: idle, fire, reload, draw and putAway, in the first-person view and on the wielder's body. Every entry is optional. Presentation only: each peer reads it from its own content.
+  clips: WeaponClips?,
   --- Optional glow of the weapon model's glowing materials, held, mounted or lying in the world: any `glow` form, including `glow.byHeat`, `glow.byCharge` and `glow.byCell`, which only a weapon takes. A weapon lying in the world shows its `mesh.glow` instead when it has one. Omit it to leave the materials as authored. Presentation only; a hot reload applies it at once.
   glow: WeaponGlow?,
   --- Optional model-local [x, y, z] offset in metres in the viewmodel's own frame. Omit it to spawn projectiles at the camera eye; when set, it moves the projectile spawn to the barrel while still converging on the crosshair. Author values come from the viewmodel rigid `muzzle` socket read.

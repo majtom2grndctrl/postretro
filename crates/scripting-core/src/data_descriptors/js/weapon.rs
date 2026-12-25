@@ -1,16 +1,18 @@
 // Weapon-only raw VM guards and descriptor lowering.
 use super::super::*;
 use super::glow::weapon_glows_from_js;
-use super::strict_block::own_field_from_js;
+use super::strict_block::{has_own_string_key_js, own_field_from_js};
 
 pub(super) fn weapon_descriptor_from_js<'js>(
     ctx: &Ctx<'js>,
     raw: JsValue<'js>,
 ) -> Result<WeaponDescriptor, DescriptorError> {
     let mut viewmodel_motion = None;
+    let mut clips = None;
     let mut glows = WeaponGlows::default();
     if let Some(weapon) = raw.as_object() {
         viewmodel_motion = weapon_motion_from_js(weapon)?;
+        clips = weapon_clips_from_js(weapon)?;
         glows = weapon_glows_from_js(weapon)?;
         validate_optional_weapon_model_paths_js(weapon)?;
         validate_optional_weapon_placement_shape_js(weapon)?;
@@ -23,6 +25,7 @@ pub(super) fn weapon_descriptor_from_js<'js>(
     // rewritten what the strict checks judge.
     if let Some(weapon) = json.as_object_mut() {
         weapon.remove(WEAPON_MOTION_KEY);
+        weapon.remove(WEAPON_CLIPS_KEY);
         weapon.remove(GLOW_KEY);
     }
     lower_weapon_attack_modes(&mut json)?;
@@ -44,6 +47,7 @@ pub(super) fn weapon_descriptor_from_js<'js>(
             reason: format!("`components.weapon` invalid: {e}"),
         })?;
     descriptor.viewmodel_motion = viewmodel_motion;
+    descriptor.clips = clips;
     glows.apply(&mut descriptor)?;
     descriptor.validate()
 }
@@ -58,6 +62,21 @@ fn weapon_motion_from_js(
         inherited_weapon_motion,
     )?;
     viewmodel_motion_from_value(value, WEAPON_MOTION_PATH)
+}
+
+fn weapon_clips_from_js(weapon: &Object<'_>) -> Result<Option<WeaponClips>, DescriptorError> {
+    let value = own_field_from_js(
+        weapon,
+        WEAPON_CLIPS_KEY,
+        CLIPS_BLOCK_DEPTH,
+        inherited_weapon_clips,
+    )?;
+    // The bridge carries only own keys, so an inherited `viewmodel` is none.
+    let viewmodel: JsValue = weapon.get("viewmodel").map_err(js_err)?;
+    let has_viewmodel = !viewmodel.is_null()
+        && !viewmodel.is_undefined()
+        && has_own_string_key_js(weapon, "viewmodel")?;
+    weapon_clips_from_value(value, has_viewmodel)
 }
 
 /// Reject unsupported VM values before the JSON bridge turns them into null

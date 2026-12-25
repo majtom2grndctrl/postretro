@@ -9,7 +9,7 @@ use super::mesh_mounts::{mounts_from_lua, reject_unknown_mesh_keys, string_map_f
 use postretro_entities::data_descriptors::mesh_owner_label;
 
 /// Mirror of [`entity_descriptor_from_js`] for Luau tables. Shape:
-/// `{ canonicalName?: string, ghost?: boolean, components?: { inventory?: { loadout?: string[] }, mesh?: MeshDescriptor, movement?: PlayerMovementDescriptor, lifeStates?: LifeStatesDescriptor, weapon?: WeaponDescriptor, weaponSpeed?: WeaponSpeedDescriptor, touchable?: TouchableDescriptor, health?: HealthDescriptor, faction?: string, tolerance?: number, behavior?: BehaviorGraphDescriptor, equipment?: EquipmentEntry[], light?: LightDescriptor, emitter?: BillboardEmitterComponent } }`.
+/// `{ canonicalName?: string, ghost?: boolean, components?: { inventory?: { loadout?: string[] }, mesh?: MeshDescriptor, movement?: PlayerMovementDescriptor, lifeStates?: LifeStatesDescriptor, weapon?: WeaponDescriptor, weaponSpeed?: WeaponSpeedDescriptor, touchable?: TouchableDescriptor, health?: HealthDescriptor, faction?: string, tolerance?: number, behavior?: BehaviorGraphDescriptor, equipment?: EquipmentEntry[], arms?: ArmsDescriptor, light?: LightDescriptor, emitter?: BillboardEmitterComponent } }`.
 ///
 /// `canonicalName` is optional; absence means the descriptor has no direct
 /// map-placement form (see `EntityTypeDescriptor`).
@@ -58,6 +58,7 @@ pub fn entity_descriptor_from_lua(
     let mut health = None;
     let mut behavior = None;
     let mut equipment = None;
+    let mut arms = None;
 
     if table.contains_key("components").map_err(lua_err)? {
         let raw: LuaValue = table.get("components").map_err(lua_err)?;
@@ -142,6 +143,8 @@ pub fn entity_descriptor_from_lua(
                     );
                 }
             }
+            arms = super::arms::arms_from_lua(&components_table)
+                .map_err(|error| in_descriptor(canonical_name.as_deref(), error))?;
             if components_table
                 .contains_key("touchable")
                 .map_err(lua_err)?
@@ -278,6 +281,7 @@ pub fn entity_descriptor_from_lua(
         health,
         behavior,
         equipment,
+        arms,
     };
     descriptor.validate_across_components()?;
     Ok(descriptor)

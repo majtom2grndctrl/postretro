@@ -96,6 +96,7 @@ fn descriptor(initial: &str, rejoin_target: Option<&str>) -> EntityTypeDescripto
             table_revision: 0,
         }),
         equipment: None,
+        arms: None,
     }
 }
 

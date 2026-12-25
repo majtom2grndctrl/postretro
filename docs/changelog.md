@@ -82,14 +82,14 @@ someone holding the previous version's bundle takes.
 
 ### Fixed
 
-- Luau editors load `postretro.d.luau`. Before, `luau-lsp` refused the whole
-  file over a reposition `arc`, patrol `points`, the `animation` of
-  `setLightAnimation`, and `PlayerOwner`. Luau cannot fix a table's length, so
-  the comments on `arc` and `points` now say they take exactly two numbers.
-  Luau's new type solver still refuses the file: it finds the overloads of
-  `getMapEntities` and `defineReaction` too complex. In VS Code, leave
-  `luau-lsp.fflags.enableNewSolver` off, its default. On the command line, pass
-  `--no-flags-enabled` to `luau-lsp analyze`.
+- Luau editors load `postretro.d.luau`, with the old type solver or the new one.
+  Before, `luau-lsp` refused the whole file over a reposition `arc`, patrol
+  `points`, the `animation` of `setLightAnimation`, `PlayerOwner`, and the
+  overloads of `getMapEntities` and `defineReaction`. Luau cannot fix a table's
+  length, so the comments on `arc` and `points` now say they take exactly two
+  numbers. The new solver still marks some correct code as an error, such as a
+  `defineReaction` function that returns a single step. The old solver, the
+  default in VS Code, does not.
 
 ## 0.4.0 — 2026-12-24
 

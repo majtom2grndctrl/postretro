@@ -251,27 +251,31 @@ export type AttackPoolEntityHandle = {
 --- (`npcs`, `players`), not members.
 export type MapEntityKind = "mover" | "trigger" | "teleporter" | "ghostLink" | "light" | "fog" | "emissive" | "emitter" | "spawner" | "trap" | "attackPool" | "seam"
 
+-- Two spellings of one shape: Luau's new solver will not take a `string` field,
+-- as in `{ tag = "door" }`, where a field is declared `string?`.
 --- Narrows a member query to instances carrying `tag`.
-export type MapEntityFilter = { tag: string? }
+export type MapEntityFilter = { tag: string? } | { tag: string }
 
+-- `Overload` is unused: a type parameter of its own keeps Luau's new solver from
+-- combining the overloads, which it otherwise finds too complex.
 --- Return the map-placed members of `kind`, optionally only those carrying
 --- `filter.tag`, in authored map order. Membership is fixed at install: an
 --- instance a runtime spawn carries never appears. Returns an empty array on
 --- no match. An unknown kind raises naming the call. Callable only inside a
 --- level's data script (module evaluation or `setupLevel`); elsewhere it
 --- raises. `"emitter"` yields the snapshot only, with no verbs.
-declare getMapEntities: ((kind: "mover", filter: MapEntityFilter?) -> {MoverEntityHandle})
-  & ((kind: "trigger", filter: MapEntityFilter?) -> {TriggerVolumeHandle})
-  & ((kind: "teleporter", filter: MapEntityFilter?) -> {TeleporterHandle})
-  & ((kind: "ghostLink", filter: MapEntityFilter?) -> {GhostLinkHandle})
-  & ((kind: "light", filter: MapEntityFilter?) -> {LightEntityHandle})
-  & ((kind: "fog", filter: MapEntityFilter?) -> {FogVolumeHandle})
-  & ((kind: "emissive", filter: MapEntityFilter?) -> {EmissiveVolumeHandle})
-  & ((kind: "emitter", filter: MapEntityFilter?) -> {EmitterEntity})
-  & ((kind: "spawner", filter: MapEntityFilter?) -> {SpawnerEntityHandle})
-  & ((kind: "trap", filter: MapEntityFilter?) -> {TrapEntityHandle})
-  & ((kind: "attackPool", filter: MapEntityFilter?) -> {AttackPoolEntityHandle})
-  & ((kind: "seam", filter: MapEntityFilter?) -> {SeamHandle})
+declare getMapEntities: (<Overload>(kind: "mover", filter: MapEntityFilter?) -> {MoverEntityHandle})
+  & (<Overload>(kind: "trigger", filter: MapEntityFilter?) -> {TriggerVolumeHandle})
+  & (<Overload>(kind: "teleporter", filter: MapEntityFilter?) -> {TeleporterHandle})
+  & (<Overload>(kind: "ghostLink", filter: MapEntityFilter?) -> {GhostLinkHandle})
+  & (<Overload>(kind: "light", filter: MapEntityFilter?) -> {LightEntityHandle})
+  & (<Overload>(kind: "fog", filter: MapEntityFilter?) -> {FogVolumeHandle})
+  & (<Overload>(kind: "emissive", filter: MapEntityFilter?) -> {EmissiveVolumeHandle})
+  & (<Overload>(kind: "emitter", filter: MapEntityFilter?) -> {EmitterEntity})
+  & (<Overload>(kind: "spawner", filter: MapEntityFilter?) -> {SpawnerEntityHandle})
+  & (<Overload>(kind: "trap", filter: MapEntityFilter?) -> {TrapEntityHandle})
+  & (<Overload>(kind: "attackPool", filter: MapEntityFilter?) -> {AttackPoolEntityHandle})
+  & (<Overload>(kind: "seam", filter: MapEntityFilter?) -> {SeamHandle})
 
 --- Level default gravity in m/s² (negative = downward; positive = upward):
 --- the gravity outside every gravity volume. Seeded from the worldspawn
@@ -1151,6 +1155,8 @@ export type LevelManifest = {
   uiTrees: {ModUiTree}?,
 }
 
+-- `Overload` is unused: a type parameter of its own keeps Luau's new solver from
+-- combining the overloads, which it otherwise finds too complex.
 --- Build a named reaction descriptor. Pure: returns a plain table, no FFI.
 --- `descriptor` accepts one body shape: `progress`, `primitive`, `sequence`,
 --- or a table of steps, which lowers to a `sequence`; nested tables flatten,
@@ -1162,20 +1168,20 @@ export type LevelManifest = {
 --- and Luau scripts must agree. The returned handle can be passed to button
 --- `onPress` or crossing `fire` entries.
 declare defineReaction: (
-  ((descriptor: ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList) -> NamedReactionDescriptor)
-  & ((name: string, descriptor: ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList) -> NamedReactionDescriptor)
-  & ((tracer: (CrossingParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<CrossingParams>)
-  & ((name: string, tracer: (CrossingParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<CrossingParams>)
-  & ((tracer: (TeleportEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<TeleportEventParams>)
-  & ((name: string, tracer: (TeleportEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<TeleportEventParams>)
-  & ((tracer: (SeamEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<SeamEventParams>)
-  & ((name: string, tracer: (SeamEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<SeamEventParams>)
-  & ((tracer: (TriggerEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<TriggerEventParams>)
-  & ((name: string, tracer: (TriggerEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<TriggerEventParams>)
-  & ((tracer: (EmitterParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<EmitterParams>)
-  & ((name: string, tracer: (EmitterParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<EmitterParams>)
-  & ((tracer: (PlayerEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<PlayerEventParams>)
-  & ((name: string, tracer: (PlayerEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<PlayerEventParams>)
+  (<Overload>(descriptor: ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList) -> NamedReactionDescriptor)
+  & (<Overload>(name: string, descriptor: ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList) -> NamedReactionDescriptor)
+  & (<Overload>(tracer: (CrossingParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<CrossingParams>)
+  & (<Overload>(name: string, tracer: (CrossingParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<CrossingParams>)
+  & (<Overload>(tracer: (TeleportEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<TeleportEventParams>)
+  & (<Overload>(name: string, tracer: (TeleportEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<TeleportEventParams>)
+  & (<Overload>(tracer: (SeamEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<SeamEventParams>)
+  & (<Overload>(name: string, tracer: (SeamEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<SeamEventParams>)
+  & (<Overload>(tracer: (TriggerEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<TriggerEventParams>)
+  & (<Overload>(name: string, tracer: (TriggerEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<TriggerEventParams>)
+  & (<Overload>(tracer: (EmitterParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<EmitterParams>)
+  & (<Overload>(name: string, tracer: (EmitterParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<EmitterParams>)
+  & (<Overload>(tracer: (PlayerEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<PlayerEventParams>)
+  & (<Overload>(name: string, tracer: (PlayerEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<PlayerEventParams>)
 )
 
 --- Define a pure impact-policy descriptor. Register it only by returning it

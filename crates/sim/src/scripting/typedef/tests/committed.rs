@@ -621,26 +621,26 @@ fn raw_world_query_is_hidden_and_get_map_entities_selects_member_handles() {
         "TypeScript must select each member handle by map kind:\n{ts}"
     );
     assert!(
-        luau.contains("((kind: \"mover\", filter: MapEntityFilter?) -> {MoverEntityHandle})")
+        luau.contains("(<Overload>(kind: \"mover\", filter: MapEntityFilter?) -> {MoverEntityHandle})")
             && luau.contains(
-                "((kind: \"trigger\", filter: MapEntityFilter?) -> {TriggerVolumeHandle})"
+                "(<Overload>(kind: \"trigger\", filter: MapEntityFilter?) -> {TriggerVolumeHandle})"
             )
             && luau.contains(
-                "((kind: \"teleporter\", filter: MapEntityFilter?) -> {TeleporterHandle})"
+                "(<Overload>(kind: \"teleporter\", filter: MapEntityFilter?) -> {TeleporterHandle})"
             )
             && luau
-                .contains("((kind: \"ghostLink\", filter: MapEntityFilter?) -> {GhostLinkHandle})")
+                .contains("(<Overload>(kind: \"ghostLink\", filter: MapEntityFilter?) -> {GhostLinkHandle})")
             && luau.contains(
-                "((kind: \"spawner\", filter: MapEntityFilter?) -> {SpawnerEntityHandle})"
+                "(<Overload>(kind: \"spawner\", filter: MapEntityFilter?) -> {SpawnerEntityHandle})"
             )
-            && luau.contains("((kind: \"trap\", filter: MapEntityFilter?) -> {TrapEntityHandle})")
+            && luau.contains("(<Overload>(kind: \"trap\", filter: MapEntityFilter?) -> {TrapEntityHandle})")
             && luau.contains(
-                "((kind: \"attackPool\", filter: MapEntityFilter?) -> {AttackPoolEntityHandle})"
+                "(<Overload>(kind: \"attackPool\", filter: MapEntityFilter?) -> {AttackPoolEntityHandle})"
             )
             && luau.contains(
-                "((kind: \"emissive\", filter: MapEntityFilter?) -> {EmissiveVolumeHandle})"
+                "(<Overload>(kind: \"emissive\", filter: MapEntityFilter?) -> {EmissiveVolumeHandle})"
             )
-            && luau.contains("((kind: \"seam\", filter: MapEntityFilter?) -> {SeamHandle})"),
+            && luau.contains("(<Overload>(kind: \"seam\", filter: MapEntityFilter?) -> {SeamHandle})"),
         "Luau must select each member handle by map kind:\n{luau}"
     );
 }
@@ -680,7 +680,7 @@ fn seam_member_event_and_token_types_are_emitted_in_both_sdk_surfaces() {
         "| ArmSeamStep | DisarmSeamStep |",
         "seamEvents: {SeamEventDescriptor}?,",
         "export type SubjectTokenTarget = \"@activators\" | \"@trigger\" | \"@teleporter\" | \"@seam\" | \"@player\"",
-        "& ((name: string, tracer: (SeamEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<SeamEventParams>)",
+        "& (<Overload>(name: string, tracer: (SeamEventParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)) -> Reaction<SeamEventParams>)",
     ] {
         assert!(luau.contains(needle), "Luau lacks `{needle}`");
     }

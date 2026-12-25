@@ -219,6 +219,41 @@ fn bad_generic_recursion(declarations: &str) -> BTreeSet<String> {
     bad
 }
 
+/// Most plain overloads one declaration may list. To resolve overloads, Luau's
+/// new solver combines every subset of them, so the cost doubles with each one;
+/// past eight it can give up, and an editor then drops the whole declaration
+/// file. An overload with a type parameter of its own is never combined.
+const MAX_PLAIN_OVERLOADS: usize = 8;
+
+/// Declarations listing more than `MAX_PLAIN_OVERLOADS` overloads that have no
+/// type parameter, as `(<Overload>(kind: "a") -> A) & ...` would.
+fn costly_overloads(declarations: &str) -> BTreeSet<String> {
+    let module = as_module(declarations);
+    let mut costly = BTreeSet::new();
+    for statement in statements(&module) {
+        // One count per open bracket: joined overloads share a nesting level.
+        // `&` precedes every overload but the first.
+        let mut joined = vec![0];
+        for (index, token) in statement.iter().enumerate() {
+            match *token {
+                "(" | "{" => joined.push(0),
+                ")" | "}" => {
+                    joined.pop();
+                }
+                "&" if statement[index + 1..].starts_with(&["(", "("]) => {
+                    let count = joined.last_mut().expect("unbalanced brackets");
+                    *count += 1;
+                    if *count >= MAX_PLAIN_OVERLOADS {
+                        costly.extend(declared_type(&statement).map(str::to_string));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    costly
+}
+
 fn full_registry_luau() -> String {
     use crate::scripting::typedef::register_all;
     use postretro_entities::ctx::ScriptCtx;
@@ -244,6 +279,11 @@ fn generated_luau_has_no_bad_generic_recursion() {
         bad_generic_recursion(&full_registry_luau()),
         BTreeSet::new()
     );
+}
+
+#[test]
+fn generated_luau_has_no_costly_overloads() {
+    assert_eq!(costly_overloads(&full_registry_luau()), BTreeSet::new());
 }
 
 /// Regression: patrol points and reposition arcs were emitted as
@@ -288,4 +328,21 @@ fn recursion_check_rejects_a_cycle_that_changes_the_arguments() {
     );
     let broken = cycle.replace("(layer: Layer)", "(layer: string)");
     assert_eq!(bad_generic_recursion(&broken), BTreeSet::new());
+}
+
+/// Regression: `getMapEntities` listed 12 plain overloads and `defineReaction` 14.
+#[test]
+fn overload_check_rejects_more_plain_overloads_than_the_solver_takes() {
+    let declare = |count: usize, generic: &str| {
+        let overloads: Vec<String> = (0..count)
+            .map(|index| format!("({generic}(kind: \"k{index}\") -> number)"))
+            .collect();
+        format!("declare pick: {}\n", overloads.join("\n  & "))
+    };
+    assert_eq!(costly_overloads(&declare(8, "")), BTreeSet::new());
+    assert_eq!(
+        costly_overloads(&declare(9, "")),
+        BTreeSet::from(["__declared_pick".to_string()])
+    );
+    assert_eq!(costly_overloads(&declare(9, "<Overload>")), BTreeSet::new());
 }

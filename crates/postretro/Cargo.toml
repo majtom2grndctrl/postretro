@@ -142,6 +142,7 @@ windows.workspace = true
 [dev-dependencies]
 postretro-ai = { workspace = true, features = ["test-support"] }
 postretro-render-cpu = { workspace = true, features = ["test-support"] }
+postretro-test-built-binary.workspace = true
 postretro-test-log-capture.workspace = true
 # The lightmap walk harness (`walk_measurement`) builds and reads pose files.
 postretro-camera-route.workspace = true

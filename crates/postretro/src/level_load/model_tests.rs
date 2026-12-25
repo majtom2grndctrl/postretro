@@ -606,7 +606,7 @@ fn predict_and_sweep_dev_map(
         suppress_host_replicated: connected_client,
         suppress_boot_pawn: connected_client,
         frontend_backdrop: false,
-        local_carried_loadout: None,
+        seat_table: None,
         spawn_checkpoint: None,
         spawn_checkpoint_seam: false,
     };
@@ -617,7 +617,6 @@ fn predict_and_sweep_dev_map(
             real.extend(models.iter().map(|model| model.handle.clone()));
             ModelLoadWarningOwner::GameSide
         },
-        |_first_player| {},
     );
     (predicted, real)
 }

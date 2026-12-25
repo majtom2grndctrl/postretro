@@ -16,7 +16,7 @@ use super::block_pool_sim::FIXED_POOL_PERCENT;
 use super::camera_walks::{WalkKind, camera_adjacency, walk_path};
 use super::cell_blocks::{CellBlocks, POOL_LAYER_EDGE};
 use crate::cell_residency_bake::portal_distance::PortalGraphInput;
-use postretro_level_loader::{LightmapBlockClass, LightmapTarget};
+use postretro_level_loader::{DrainBounds, LightmapBlockClass, LightmapTarget};
 use postretro_render_cpu::lightmap_pool::{
     DrainRequest, EvictionReason, LightmapPoolModel, PerPool, PoolKind,
 };
@@ -322,7 +322,7 @@ pub(crate) fn simulate_band_observed(
             ready: &ready,
             waiters: &[],
             cut: &[],
-            settling: false,
+            bounds: DrainBounds::Play,
         });
         for &block in &plan.installed {
             let bytes = blocks.block_bytes[block as usize];

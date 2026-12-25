@@ -209,6 +209,7 @@ fn surplus_wakes_an_idle_stream_thread() {
         },
         "surplus staging proof",
         postretro_memory::HostRow::new("surplus staging proof", "lane scratch"),
+        &Default::default(),
     );
     thread.wait_idle();
     let (started, on_start) = mpsc::channel();

@@ -9,13 +9,13 @@ use postretro_level_format::map_entity::MapEntityRecord;
 use postretro_scripting_core::data_descriptors::EntityTypeDescriptor;
 
 use crate::scripting::builtins::data_archetype::{find_descriptor, projectile_presentation_assets};
-use crate::scripting::builtins::player_spawn::first_player_spawn_order;
+use crate::scripting::builtins::player_spawn::{first_player_spawn, spawn_descriptor};
 use crate::scripting::builtins::{
     ClassnameDispatch, ENTITY_SPAWNER_CLASSNAME, PLAYER_START_CLASSNAME, PROP_MESH_CLASSNAME,
     descriptor_materializes_ai_enemy, descriptor_mesh_models, entity_spawner_archetype,
-    filter_out_client_host_replicated_placements, movement_descriptor_mesh_models,
-    player_spawn_entity_class, prop_mesh_model, suppressed_client_host_replicated_mesh_models,
-    touchable_wieldable_world_models, weapon_presentation_models,
+    filter_out_client_host_replicated_placements, movement_descriptor_mesh_models, prop_mesh_model,
+    suppressed_client_host_replicated_mesh_models, touchable_wieldable_world_models,
+    weapon_presentation_models,
 };
 use crate::scripting::map_entity::MapEntity;
 
@@ -128,11 +128,8 @@ pub(crate) fn predict_level_models(
     }
 
     if !inputs.connected_client
-        && let Some(pawn) = first_player_spawn_order(&spawn_points)
-            .into_iter()
-            .find_map(|(index, _)| {
-                find_descriptor(descriptors, player_spawn_entity_class(&spawn_points[index]))
-            })
+        && let Some(pawn) = first_player_spawn(&spawn_points, descriptors)
+            .and_then(|(index, _)| spawn_descriptor(&spawn_points[index], descriptors))
     {
         predicted.extend(descriptor_mesh_models(pawn));
     }

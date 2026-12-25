@@ -229,8 +229,18 @@ impl<K: Copy + Eq + Send + 'static, S: GrowthSpec> GrowthLane<K, S> {
         Some(self.growing.swap_remove(at).1)
     }
 
-    /// Create `key`'s next generation from `spec` on the in-play lane, its
-    /// jobs in `claim`.
+    /// Whether [`Self::advance`] would queue a job for `key` now.
+    pub(crate) fn has_next_job(&self, key: K) -> bool {
+        self.get(key).is_some_and(|growing| {
+            !growing.job_out
+                && growing.failures <= GROWTH_RETRIES
+                && !growing.whole()
+                && !(growing.generation.is_none() && self.stale_creation.contains(&key))
+        })
+    }
+
+    /// Ask for `key`'s next generation from `spec`: [`Self::advance`] creates
+    /// it on the in-play lane, its jobs in `claim`.
     pub(crate) fn request(
         &mut self,
         key: K,
@@ -272,7 +282,6 @@ impl<K: Copy + Eq + Send + 'static, S: GrowthSpec> GrowthLane<K, S> {
                 reported_abandoned: false,
             },
         ));
-        self.send_next(key);
         id
     }
 

@@ -10,11 +10,12 @@ mod camera;
 mod local_eye;
 use local_eye::{
     PresentedAimPose, apply_authoritative_mover_corrections, apply_mover_yaw_carry,
-    follow_camera_to_local_pawn, local_pawn_eye_position, local_player_ground, pawn_eye_position,
+    follow_camera_to_local_pawn, local_player_ground, pawn_eye_position,
 };
 #[cfg(test)]
 use local_eye::{
-    effective_render_yaw, mover_yaw_render_residual, world_up_yaw_delta, yaw_after_mover_carry,
+    effective_render_yaw, local_pawn_eye_position, mover_yaw_render_residual, world_up_yaw_delta,
+    yaw_after_mover_carry,
 };
 mod client_assist;
 #[cfg(test)]
@@ -266,7 +267,7 @@ fn append_tick_weapon_script_events(
 /// transport state and registry replication; level following, input latches,
 /// presentation pools, and client-local UI state remain above that boundary.
 fn client_drain_control(app: &mut App, controls: Vec<ServerControlMessage>) {
-    // A spawn-pose hint the reveal frame held moves a Running, unarmed
+    // A spawn-pose hint the commit frame held moves a Running, unarmed
     // stand-in before this drain and its snapshots.
     app.apply_held_spawn_pose_hint();
     app.client_left_in_control_drain = false;
@@ -471,9 +472,9 @@ fn client_drain_control(app: &mut App, controls: Vec<ServerControlMessage>) {
             }
         }
     }
-    // The reveal frame drains Control once, after the reveal edge, so a hint
-    // that drain brought waits for the next one.
-    app.end_reveal_frame_spawn_pose_hold();
+    // The commit frame drains Control once, after the commit, so a hint that
+    // drain brought waits for the next one.
+    app.end_commit_frame_spawn_pose_hold();
     app.client_left_in_control_drain = false;
     // Participation is read once the batch has drained: a hold then a
     // re-promotion in one update publishes `waiting`, then `playing`.
@@ -484,12 +485,28 @@ fn client_drain_control(app: &mut App, controls: Vec<ServerControlMessage>) {
 }
 
 /// Rebuild the render-only blocked-portal input from the final post-tick mover
-/// phase. It is intentionally cleared before every refill so a prior map or
-/// phase can never leave a portal latched closed.
+/// phase.
 fn rebuild_blocked_portals(
     blocked_portals: &mut Vec<bool>,
     world: Option<&postretro_level_loader::LevelWorld>,
     registry: &postretro_entities::EntityRegistry,
+) {
+    let movers = registry
+        .iter_with_kind(ComponentKind::KinematicMover)
+        .filter_map(|(_, value)| match value {
+            ComponentValue::KinematicMover(mover) => Some(mover),
+            _ => None,
+        });
+    seal_blocked_portals(blocked_portals, world, movers);
+}
+
+/// The portals `movers` seal, those docked closed. The mask is intentionally
+/// cleared before every refill so a prior map or phase can never leave a portal
+/// latched closed.
+fn seal_blocked_portals<'a>(
+    blocked_portals: &mut Vec<bool>,
+    world: Option<&postretro_level_loader::LevelWorld>,
+    movers: impl Iterator<Item = &'a postretro_entities::KinematicMoverComponent>,
 ) {
     blocked_portals.clear();
     let Some(world) = world else {
@@ -497,10 +514,7 @@ fn rebuild_blocked_portals(
     };
     blocked_portals.resize(world.portals.len(), false);
 
-    for (_, value) in registry.iter_with_kind(ComponentKind::KinematicMover) {
-        let ComponentValue::KinematicMover(mover) = value else {
-            continue;
-        };
+    for mover in movers {
         if !kinematic_mover::mover_is_docked_closed(mover) {
             continue;
         }
@@ -938,10 +952,6 @@ pub(crate) struct App {
     core_root: postretro_ui::CoreRoot,
 
     exit_result: Result<()>,
-    /// The telemetry level a load becomes once it commits: captured when it
-    /// can no longer be cancelled, because nothing else keeps its generation
-    /// past the commit. See: context/lib/development_guide.md §6.5
-    telemetry_commit_level: Option<postretro_telemetry::Level>,
 
     camera: Camera,
 
@@ -1237,22 +1247,24 @@ pub(crate) struct App {
     /// during the hold.
     boot_destination: Option<crate::startup::BootDestination>,
 
-    /// Set at the Settling → Running reveal; consumed at the bottom of the
-    /// reveal frame after `render_frame_indirect` returns. Ensures log line C
+    /// Set as a level commits; consumed by the first of its frames that
+    /// presents, after `render_frame_indirect` returns. Ensures log line C
     /// ends with `first_level_frame` covering the cost of the frame the user
     /// actually sees.
     pending_level_log: bool,
 
-    /// The level identity install published as parity, which the reveal
-    /// publishes again; `None` without an installed level or without a net
-    /// endpoint.
+    /// The level identity published as parity, which the commit edge publishes
+    /// again as revealed: the installed level's, or the one a host named while
+    /// it settles. `None` with neither, or without a net endpoint.
     published_level_identity: Option<String>,
 
-    /// The current level entry's Settling stretch; `Some` only in Settling.
-    settle: Option<crate::startup::settling::SettleState>,
+    /// The set of a commit whose stages have not all run. Until they have, the
+    /// set may be unpublished and its streaming load beside, which the level's
+    /// own release does not reach.
+    committing_set: Option<render::LevelSetId>,
 
-    /// The revealed entry's Settling record, set at the reveal edge and
-    /// logged at the end of the reveal frame, once its misses are counted.
+    /// The committed entry's settle record, set at the commit edge and logged
+    /// at the end of the commit frame, once its misses are counted.
     settle_summary: Option<crate::startup::settle_log::SettleSummary>,
 
     /// Set during `mod_init` if a mod registers a `SplashSource` override.
@@ -1834,7 +1846,7 @@ impl App {
         // the running level, then later events name no level until the
         // resumed load commits.
         if let Some(session) = self.session.as_mut() {
-            session.clear_level_streaming();
+            session.streaming.release_all();
         }
         postretro_telemetry::set_level(None);
         self.reset_boot_state_after_suspend();
@@ -2310,7 +2322,7 @@ impl App {
         // The level's streaming sessions close their partial windows here,
         // before any `run_end`.
         if let Some(session) = self.session.as_mut() {
-            session.clear_level_streaming();
+            session.streaming.release_all();
         }
         // On Apple platforms the app menu's Quit ends the process inside this
         // callback, so the run ends here too. Elsewhere the loop returns and
@@ -2590,38 +2602,8 @@ impl App {
                 if admission.keeps_live_state {
                     join_seed_state.mark_reclaimed(*client_id);
                 }
-                // Admission while a level is installed (the host Settling)
-                // names it to the seat: Relevel went out in the transport's
-                // handshake, so the hint follows. With no level installed,
-                // the next install's send covers the seat.
-                let data_registry = script_ctx.data_registry.borrow();
-                if let Some(level_identity) = self.published_level_identity.as_deref()
-                    && let Some(placements) = crate::spawn_pose::SpawnPlacements::of_level(
-                        &self.host_spawn_points,
-                        &data_registry.entities,
-                        self.nav_graph.as_ref().map(|graph| graph.agent_params()),
-                    )
-                {
-                    let placements = placements.with_arrival_world(
-                        crate::collision::moving::CombinedCollisionWorld::new(
-                            &self.collision_world,
-                            &self.kinematic_mover_colliders,
-                            &self.kinematic_mover_tick_states,
-                        ),
-                    );
-                    self.spawn_poses.resolve_and_hint(
-                        &crate::spawn_pose::NamedLevel {
-                            placements: &placements,
-                            level_identity,
-                            script_ctx: &script_ctx,
-                        },
-                        server,
-                        seats,
-                        &registry,
-                        admission.seat,
-                        *client_id,
-                    );
-                }
+                // No level is installed here. A level this host holds went out
+                // with the admission's Relevel; its commit hints the seat.
             }
             for (client_id, arrival) in
                 join_seed_state.route_poll(host_poll, |id| server.is_participating(id))
@@ -2693,8 +2675,8 @@ impl App {
                         join_seed_state.remove_client(*client_id);
                     }
                     // Only the Running poll's demotion re-resolves a seat: here
-                    // unload and suspend have cleared the level identity, and a
-                    // Settling host promotes no one.
+                    // no level is installed, and the next one's naming hints
+                    // every seat.
                     postretro_net::slots::SlotEvent::Demoted { .. } => {}
                     postretro_net::slots::SlotEvent::Participating { client_id } => {
                         if !server.is_current_participation_entry(event) {
@@ -3116,7 +3098,7 @@ impl App {
     /// seam stays passthrough during boot). Returns true only after presentation
     /// so the splash schedule advances on a visible frame; a transient surface
     /// failure requests another redraw without advancing.
-    fn paint_splash(&mut self, event_loop: &ActiveEventLoop) -> bool {
+    fn paint_splash(&mut self, event_loop: &impl crate::startup::LoopExit) -> bool {
         match self.renderer.as_mut() {
             // Splash requires only boot-ready (surface/device/queue/boot-splash).
             Some(renderer) if renderer.is_boot_ready() => match renderer.render_splash_frame() {
@@ -4217,6 +4199,7 @@ impl App {
                                                 &host_spawn_points,
                                                 &net_descriptors,
                                                 host_agent_params,
+                                                carried_loadout.as_ref(),
                                             )
                                             .and_then(|placement| {
                                                 netcode::host_handle_accept_descriptor_at_placement(
@@ -6570,24 +6553,32 @@ mod tests {
             .split_once("#[cfg(test)]\nmod tests")
             .expect("main test module marker remains present")
             .0;
-        // The gameplay frame lives in `App::redraw`; frontend,
-        // first-launch-hold, and Loading frames share the world-less
-        // presenter.
+        // The gameplay frame lives in `App::redraw` and a held level's in
+        // `startup/held_frame.rs`; frontend, first-launch-hold, and Loading
+        // frames share the world-less presenter, which drains nothing.
         let frame_loop = include_str!("frame_loop/mod.rs");
         let world_less = include_str!("app/world_less_frame.rs");
-        for source in [production, frame_loop, world_less] {
+        let held = include_str!("startup/held_frame.rs");
+        let prologue = include_str!("frame_loop/prologue.rs");
+        let streaming_step = include_str!("frame_loop/streaming_step.rs");
+        for source in [
+            production,
+            frame_loop,
+            prologue,
+            streaming_step,
+            held,
+            world_less,
+        ] {
             assert!(
                 !source.contains("compose_submitted"),
                 "SH residency follows the drain outcome, not a frame's compose signal"
             );
         }
         assert_eq!(
-            [frame_loop, world_less]
-                .iter()
-                .map(|source| source.matches("apply_sh_streaming_outcome(").count())
-                .sum::<usize>(),
-            2,
-            "gameplay and world-less paths apply the renderer's outcome"
+            [frame_loop, prologue, streaming_step, held, world_less]
+                .map(|source| source.matches("drain_sh_streaming(").count()),
+            [0, 0, 1, 1, 0],
+            "gameplay and held frames drain SH, which applies the renderer's outcome"
         );
     }
 
@@ -9786,7 +9777,7 @@ mod tests {
                 "scripts-build"
             };
             let dest = target_dir.join(name);
-            let source = ensure_scripts_build();
+            let source = postretro_test_built_binary::built_binary("scripts-build");
             if let (Ok(cs), Ok(cd)) = (source.canonicalize(), dest.canonicalize())
                 && cs == cd
             {
@@ -9810,44 +9801,6 @@ mod tests {
                 });
             true
         })
-    }
-
-    fn ensure_scripts_build() -> PathBuf {
-        fn scripts_build_binary() -> Option<PathBuf> {
-            let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-            let name = if cfg!(windows) {
-                "scripts-build.exe"
-            } else {
-                "scripts-build"
-            };
-            let mut dir: Option<&Path> = Some(manifest.as_path());
-            while let Some(d) = dir {
-                for profile in ["debug", "release"] {
-                    let candidate = d.join("target").join(profile).join(name);
-                    if candidate.is_file() {
-                        return Some(candidate);
-                    }
-                }
-                dir = d.parent();
-            }
-            None
-        }
-
-        if let Some(path) = scripts_build_binary() {
-            return path;
-        }
-        let status = std::process::Command::new(env!("CARGO"))
-            .args([
-                "build",
-                "-p",
-                "postretro-script-compiler",
-                "--bin",
-                "scripts-build",
-            ])
-            .status()
-            .expect("cargo build scripts-build");
-        assert!(status.success(), "failed to build scripts-build");
-        scripts_build_binary().expect("scripts-build should exist after build")
     }
 
     #[cfg(debug_assertions)]

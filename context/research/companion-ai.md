@@ -286,7 +286,7 @@ Ordered. Each depends on `done/E16--combat-allegiance/` (nameable player faction
 5. **Party carry**
    Outcome: an opted-in party member crosses a level change and a checkpoint with its equipment and state, arriving beside its leader.
    Depends on: 1.
-   Overlaps: Epic 25 hub non-goal "Non-player entities crossing"; `ready/E25--seamless-seam` NPC hold (needs an exemption); the saves brief's ledger sections.
+   Overlaps: Epic 25 hub non-goal "Non-player entities crossing"; `in-progress/E25--seamless-seam` NPC hold (needs an exemption); the saves brief's ledger sections.
    Kept apart from 1: its decisions belong to map transitions and saves.
 
 6. **Party ownership and co-op presentation**

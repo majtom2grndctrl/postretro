@@ -107,7 +107,7 @@ impl LeadController {
     }
 
     /// Return to scale 1 and forget the held record: at every participation
-    /// exit, at session end and on a relevel's reveal frame, so a host seat or a new
+    /// exit, at session end and on a level's commit frame, so a host seat or a new
     /// stream never inherits the previous stream's scale. The sequence cursor survives, so no snapshot from before the
     /// reset moves the scale after it; the next newer one does.
     pub fn reset(&mut self) {

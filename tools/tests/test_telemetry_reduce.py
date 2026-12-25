@@ -138,12 +138,12 @@ class SampleSummaryTests(unittest.TestCase):
             ("load_dispatch", 0.8, []),
             ("bundle_ready", 412.6, [("prl_parse", 120.3), ("upload", 182.4),
                                      ("textures", 96.0), ("sh_plan", 34.2)]),
-            ("commit_frame", 58.4, [("commit_checks", 1.2), ("set_publish", 3.1),
+            ("commit_checks", 1.2, []),
+            ("settle_hold", 210.0, []),
+            ("commit_frame", 57.2, [("set_publish", 3.1),
                                     ("classname_dispatch", 9.8), ("model_install", 22.6),
                                     ("audio_load", 17.4), ("streaming_sessions", 4.0),
-                                    ("enter_settling", 0.3)]),
-            ("settle_hold", 210.0, []),
-            ("reveal", 16.7, []),
+                                    ("enter_running", 0.3)]),
             ("first_level_frame", 15.9, []),
         ])
         self.assertEqual(load["geometry_install"], {
@@ -166,11 +166,11 @@ class SampleSummaryTests(unittest.TestCase):
         self.assertEqual(phases_of(load["phases"]), [
             ("load_dispatch", 0.5, []),
             ("bundle_ready", 288.1, [("prl_parse", 71.6), ("upload", 66.0), ("textures", 40.3)]),
-            ("commit_frame", 31.2, [("commit_checks", 0.9), ("set_publish", 1.8),
-                                    ("model_install", 14.1), ("audio_load", 11.6),
-                                    ("streaming_sessions", 2.6), ("enter_settling", 0.2)]),
+            ("commit_checks", 0.9, []),
             ("settle_hold", 96.4, []),
-            ("reveal", 16.6, []),
+            ("commit_frame", 30.3, [("set_publish", 1.8),
+                                    ("model_install", 14.1), ("audio_load", 11.6),
+                                    ("streaming_sessions", 2.6), ("enter_running", 0.2)]),
             ("first_level_frame", 16.1, []),
         ])
         self.assertEqual(load["geometry_install"]["total_ms"], 66.0)

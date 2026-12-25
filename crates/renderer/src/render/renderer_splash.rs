@@ -74,6 +74,25 @@ impl Renderer {
         }
     }
 
+    /// Give an offscreen renderer the boot splash a windowed one has, showing
+    /// `loaded`.
+    #[cfg(any(test, feature = "test-seams"))]
+    pub fn show_splash_for_test(&mut self, loaded: &postretro_ui::UiTexture) {
+        self.boot_splash = Some(splash_pass::BootSplashPass::new(
+            &self.device,
+            self.surface_config.format,
+        ));
+        self.install_splash_pixels(loaded);
+    }
+
+    /// Whether the boot splash still holds its logo.
+    #[cfg(any(test, feature = "test-seams"))]
+    pub fn holds_splash_logo(&self) -> bool {
+        self.boot_splash
+            .as_ref()
+            .is_some_and(splash_pass::BootSplashPass::holds_logo)
+    }
+
     /// Store the once-per-frame read snapshot. The App calls this just before each
     /// gameplay/frontend render call; the UI pass reads it when it records. Keeps
     /// the render signature stable. The boot splash does NOT use this.

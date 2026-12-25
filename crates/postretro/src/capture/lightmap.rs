@@ -130,6 +130,9 @@ pub(super) fn preload_capture_lightmap(
         });
     };
 
+    let set = renderer
+        .active_level_set()
+        .context("[Capture] no level set holds the lightmap pools")?;
     let mut session = LightmapStreamingSession::new(view, hints)?;
     // Capture never sets L: its view demands at the level's default lead.
     session.update_capture_demand(
@@ -141,15 +144,15 @@ pub(super) fn preload_capture_lightmap(
         ),
     );
     // Capture waits for every batch: a pair installs in the drain that asks.
-    renderer.land_lightmap_synchronously();
+    renderer.land_lightmap_synchronously(set)?;
     let summary = session
         .preload(&scene.force_missing_lightmap_blocks, |batch| {
-            let outcome = renderer.drain_lightmap_residency(batch)?;
+            let outcome = renderer.drain_lightmap_residency(set, batch)?;
             // The synchronous preload waits out a repack chain on the
             // planning worker, so the hold ends within its bounded drains.
             // No frame does: only the preload and harnesses wait.
             if outcome.held {
-                renderer.settle_lightmap_plan();
+                renderer.settle_lightmap_plan(set)?;
             }
             Ok(outcome)
         })
@@ -169,7 +172,7 @@ pub(super) fn preload_capture_lightmap(
             summary.deferred,
         );
     }
-    let counters = renderer.lightmap_stream_counters();
+    let counters = renderer.lightmap_stream_counters(set).ok();
     // The captured frame draws after this one drain: count its misses now.
     session.refresh_diagnostics(counters.as_ref());
     let live = *session.live_diagnostics();

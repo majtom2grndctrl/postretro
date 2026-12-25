@@ -9,8 +9,8 @@ use super::out_texels::OutTexels;
 use super::requests::{InstallRequest, WordRequest};
 use super::*;
 use crate::render::GpuDevice;
-use crate::render::stream_thread::{PayloadHold, StreamThread};
-use crate::render::uploads::stream_landing::{LandingPolicy, StreamLanding};
+use crate::render::stream_thread::{LaneRank, PayloadHold, StreamThread};
+use crate::render::uploads::stream_landing::{LandingBound, LandingPolicy, StreamLanding};
 use crate::render::uploads::{MarkSite, SliceBound, UploadQueue};
 
 #[cfg(test)]
@@ -150,11 +150,11 @@ impl ShStream {
 impl ShResidencyState {
     /// Open this level's lane on the renderer's stream thread, once: its
     /// staging pool moves there.
-    pub(in crate::render) fn attach_stream(&mut self, thread: &StreamThread) {
-        self.open_lane(|| Some(thread.clone()));
+    pub(in crate::render) fn attach_stream(&mut self, thread: &StreamThread, rank: &LaneRank) {
+        self.open_lane(|| Some(thread.clone()), rank);
     }
 
-    fn open_lane(&mut self, thread: impl FnOnce() -> Option<StreamThread>) {
+    fn open_lane(&mut self, thread: impl FnOnce() -> Option<StreamThread>, rank: &LaneRank) {
         if self.stream.landing.has_lane() {
             return;
         }
@@ -173,6 +173,7 @@ impl ShResidencyState {
             bound,
             SH_SLICE_LABEL,
             postretro_memory::HostRow::new("sh streaming", "stream scratch"),
+            rank,
         );
         // Nothing out yet: every request so far had nothing to build.
         let policy = self.stream.policy;
@@ -197,7 +198,10 @@ impl ShResidencyState {
     /// A state no renderer attached (unit tests) opens its own thread.
     fn ensure_lane(&mut self, device: &GpuDevice) {
         if cfg!(test) {
-            self.open_lane(|| StreamThread::spawn(device.clone()).ok());
+            self.open_lane(
+                || StreamThread::spawn(device.clone()).ok(),
+                &LaneRank::default(),
+            );
         }
     }
 
@@ -416,12 +420,12 @@ impl ShResidencyState {
     }
 
     /// The drain's landing: built slices in request order, under `bound`
-    /// (`None`: a Settling drain, unbounded), then what each landed request
+    /// (`None`: a lifted drain, unbounded), then what each landed request
     /// makes true.
     pub(super) fn land_stream(
         &mut self,
         queue: &UploadQueue,
-        bound: Option<SliceBound>,
+        bound: Option<LandingBound>,
     ) -> Result<(), ShResidencyDrainError> {
         let resume = self.meter.enter(ShDrainPhase::Submit);
         let policy = self.stream.policy;

@@ -7,6 +7,7 @@ use postretro_level_format::cluster_sh_payloads::DecodedClusterShPayload;
 
 use super::manifest::ShStreamManifest;
 use super::{PrlLoadError, stream_error};
+use crate::drain_bounds::{DrainBounds, ShLeft};
 /// Developer/test selection resolved after a valid id-49/id-50 pair is found.
 ///
 /// The app consults this only for a world that is already in
@@ -101,9 +102,13 @@ pub struct ShDrainBatch {
     /// the order they should go. Only the renderer knows what each one frees,
     /// so it walks as far as its real shortfall takes it.
     pub victims: Vec<u32>,
-    /// The drain is a Settling drain: it draws no world frame, so the
-    /// renderer lands its streamed writes with no per-drain bound.
-    pub settling: bool,
+    /// Settle-set targets placed or installed and not yet sampleable, sorted.
+    /// No frame composes an unpublished set, so there the renderer promotes
+    /// these once installed, and the first frame that draws the set composes
+    /// their rows first. It reads none of them for the published set.
+    pub settle: Vec<u32>,
+    /// What the drain may spend and land.
+    pub bounds: DrainBounds<ShLeft>,
     /// A mandatory cluster has waited on the write stream past the
     /// controller's trigger count of drains: the renderer steps its drain
     /// budget up while this holds, and back down once it does not.
@@ -165,6 +170,7 @@ impl ShDrainBatch {
         // be unique and in range, but not numerically sorted.
         validate_unique_cluster_ids(&self.evictions, cluster_count, "evictions")?;
         validate_sorted_cluster_ids(&self.mandatory, cluster_count, "mandatory")?;
+        validate_sorted_cluster_ids(&self.settle, cluster_count, "settle")?;
         validate_unique_cluster_ids(&self.victims, cluster_count, "victims")?;
         if !self.victims.is_empty() && self.mandatory.is_empty() {
             return Err(stream_error("victims name no mandatory work to admit"));
@@ -211,8 +217,10 @@ pub struct ShDrainOutcome {
     /// cluster may have left the targets since its placement.
     pub installed: Vec<u32>,
     /// Installed clusters whose promotion landed this drain: sampleable from
-    /// it, and from no earlier drain. The renderer names each once, no
-    /// earlier than one drain after the compose that covered its install.
+    /// it, and from no earlier drain. The renderer names each once per
+    /// promotion, no earlier than one drain after the compose that covered
+    /// its install, or, on an unpublished set, after `ShDrainBatch::settle`
+    /// asked for it.
     pub sampleable: Vec<u32>,
     pub dropped: Vec<u32>,
     /// Device-limit refusals release their payload and fail only this cluster.
@@ -291,57 +299,6 @@ pub struct ShDrainOutcome {
     pub growth_whole_map_refused: Vec<u32>,
 }
 
-impl ShDrainOutcome {
-    /// Names no cluster in any list. A renderer with no streaming session
-    /// returns only such an outcome. Every field is named, so a new list
-    /// cannot slip past this check.
-    pub fn names_no_cluster(&self) -> bool {
-        let Self {
-            placed,
-            installed,
-            sampleable,
-            dropped,
-            refused,
-            whole_map_refused,
-            pool_refused,
-            deferred,
-            waiting,
-            waiting_blocked,
-            charge_spent,
-            open_placement,
-            evicted,
-            evicting,
-            clearing: _,
-            pool_holds_whole_map: _,
-            pool_held: _,
-            growth_waiters,
-            growth_refused,
-            growth_whole_map_refused,
-        } = self;
-        [
-            placed,
-            installed,
-            sampleable,
-            dropped,
-            refused,
-            whole_map_refused,
-            pool_refused,
-            waiting_blocked,
-            charge_spent,
-            evicted,
-            evicting,
-            growth_waiters,
-            growth_refused,
-            growth_whole_map_refused,
-        ]
-        .iter()
-        .all(|ids| ids.is_empty())
-            && deferred.is_empty()
-            && waiting.is_empty()
-            && open_placement.is_none()
-    }
-}
-
 pub(super) fn validate_sorted_cluster_ids(
     ids: &[u32],
     cluster_count: u32,
@@ -392,67 +349,4 @@ pub(super) fn sorted_lists_intersect(left: &[u32], right: &[u32]) -> bool {
         }
     }
     false
-}
-
-#[cfg(test)]
-mod outcome_tests {
-    use super::*;
-
-    #[test]
-    fn an_outcome_naming_any_cluster_is_not_empty() {
-        assert!(ShDrainOutcome::default().names_no_cluster());
-        let flags = ShDrainOutcome {
-            clearing: true,
-            pool_holds_whole_map: true,
-            pool_held: true,
-            ..ShDrainOutcome::default()
-        };
-        assert!(flags.names_no_cluster(), "flags name no cluster");
-        let lists: [fn(&mut ShDrainOutcome) -> &mut Vec<u32>; 14] = [
-            |o| &mut o.placed,
-            |o| &mut o.installed,
-            |o| &mut o.sampleable,
-            |o| &mut o.dropped,
-            |o| &mut o.refused,
-            |o| &mut o.whole_map_refused,
-            |o| &mut o.pool_refused,
-            |o| &mut o.waiting_blocked,
-            |o| &mut o.charge_spent,
-            |o| &mut o.evicted,
-            |o| &mut o.evicting,
-            |o| &mut o.growth_waiters,
-            |o| &mut o.growth_refused,
-            |o| &mut o.growth_whole_map_refused,
-        ];
-        for (index, list) in lists.into_iter().enumerate() {
-            let mut outcome = ShDrainOutcome::default();
-            list(&mut outcome).push(3);
-            assert!(!outcome.names_no_cluster(), "list {index}");
-        }
-        let prepared = || PreparedShCluster {
-            verdict: ShChunkVerdict::default(),
-            generation: 1,
-            content_tag: [0; 32],
-            chunk: DecodedClusterShPayload {
-                cluster_id: 3,
-                bytes: Vec::new(),
-                blocks: Vec::new(),
-            },
-        };
-        let deferred = ShDrainOutcome {
-            deferred: vec![prepared()],
-            ..ShDrainOutcome::default()
-        };
-        assert!(!deferred.names_no_cluster());
-        let waiting = ShDrainOutcome {
-            waiting: vec![prepared()],
-            ..ShDrainOutcome::default()
-        };
-        assert!(!waiting.names_no_cluster());
-        let open = ShDrainOutcome {
-            open_placement: Some(3),
-            ..ShDrainOutcome::default()
-        };
-        assert!(!open.names_no_cluster());
-    }
 }

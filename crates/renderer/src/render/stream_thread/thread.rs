@@ -8,6 +8,7 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use super::commands::{Command, CommandSender, Leftovers, RunAhead, ThreadGone};
+use super::pending::{LaneRank, PendingCommands};
 use super::{BuildClock, BuiltBatch, StreamJob};
 use crate::render::uploads::{SliceBound, StagingCounts, StagingPool};
 use crate::render::{GpuBuffer, GpuDevice};
@@ -98,13 +99,15 @@ impl StreamThread {
     /// Open a lane that builds with `pool` and cuts slices at `bound`, each
     /// slice's encoder labelled `label` (trace reducers group by it). The
     /// pool moves to the thread; `counts` still reads it. `scratch_row`
-    /// reports the byte vector the lane keeps between builds.
+    /// reports the byte vector the lane keeps between builds. The thread runs
+    /// what the lane sends by `rank`, live.
     pub(crate) fn open_lane(
         &self,
         pool: StagingPool,
         bound: SliceBound,
         label: &'static str,
         scratch_row: postretro_memory::HostRow,
+        rank: &LaneRank,
     ) -> StreamLane {
         let lane = self.next_lane.fetch_add(1, Ordering::Relaxed);
         let (out, slices) = mpsc::channel();
@@ -122,6 +125,7 @@ impl StreamThread {
                 cancel: Arc::clone(&cancel),
                 scratch_row,
                 clock: clock.clone(),
+                rank: rank.clone(),
             })
             .is_ok();
         StreamLane {
@@ -216,11 +220,14 @@ impl StreamLane {
 
     /// Drop `leftovers` on the thread.
     pub(crate) fn discard(&self, leftovers: impl Send + 'static) {
-        let _ = self.commands.send(Command::Discard(Box::new(leftovers)));
+        let _ = self.commands.send(Command::Discard {
+            lane: self.id,
+            leftovers: Box::new(leftovers),
+        });
     }
 
-    /// Run `work` on the thread after every job sent before it and before
-    /// any sent after. `Err` when the thread is gone: the work drops unrun.
+    /// Run `work` on the thread after every job this lane sent before it and
+    /// before any it sends after. `Err` when the thread is gone: the work drops unrun.
     pub(crate) fn run(&self, work: Box<dyn FnOnce() + Send>) -> Result<(), ThreadGone> {
         self.commands.send(Command::Run {
             lane: Some(self.id),
@@ -294,54 +301,69 @@ fn run(
     // Dropped last, so it frees what the lanes' pools give up at the end.
     let surplus = device.surplus_staging().server();
     let mut lanes: HashMap<u64, LaneState> = HashMap::new();
+    let mut queued = PendingCommands::default();
     loop {
         surplus.free_waiting();
-        let next = commands.try_recv();
+        let mut gone = false;
+        loop {
+            match commands.try_recv() {
+                Ok(Command::Open {
+                    lane,
+                    pool,
+                    bound,
+                    label,
+                    out,
+                    cancel,
+                    scratch_row,
+                    clock,
+                    rank,
+                }) => {
+                    scratch_row.set_reserved(0);
+                    queued.open(lane, rank);
+                    lanes.insert(
+                        lane,
+                        LaneState {
+                            pool,
+                            bound,
+                            label,
+                            out,
+                            cancel,
+                            scratch: Vec::new(),
+                            scratch_row,
+                            clock,
+                        },
+                    );
+                }
+                Ok(command) => queued.push(command),
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    gone = true;
+                    break;
+                }
+            }
+        }
         // Run-ahead work goes before the next queued command, whatever it is.
         let mut ran_ahead = false;
         while let Ok((lane, work)) = ahead.try_recv() {
             run_handed_off(&lanes, Some(lane), work);
             ran_ahead = true;
         }
-        let command = match next {
-            Ok(command) => command,
+        let Some(command) = queued.pop() else {
             // Work may park for its own reasons and take a wake meant for
             // this loop, so look again after any before sleeping.
-            Err(mpsc::TryRecvError::Empty) if ran_ahead => continue,
-            Err(mpsc::TryRecvError::Empty) => {
-                #[cfg(test)]
-                parks.fetch_add(1, Ordering::AcqRel);
-                std::thread::park();
-                continue;
+            match (gone, ran_ahead) {
+                (true, _) => break,
+                (false, true) => continue,
+                (false, false) => {
+                    #[cfg(test)]
+                    parks.fetch_add(1, Ordering::AcqRel);
+                    std::thread::park();
+                    continue;
+                }
             }
-            Err(mpsc::TryRecvError::Disconnected) => break,
         };
         match command {
-            Command::Open {
-                lane,
-                pool,
-                bound,
-                label,
-                out,
-                cancel,
-                scratch_row,
-                clock,
-            } => {
-                scratch_row.set_reserved(0);
-                lanes.insert(
-                    lane,
-                    LaneState {
-                        pool,
-                        bound,
-                        label,
-                        out,
-                        cancel,
-                        scratch: Vec::new(),
-                        scratch_row,
-                        clock,
-                    },
-                );
-            }
+            Command::Open { .. } => unreachable!("a lane opens as it is taken in"),
             Command::Job { lane, ticket, job } => match lanes.get_mut(&lane) {
                 Some(state) if ticket >= state.cancel.load(Ordering::Acquire) => {
                     build(&device, state, ticket, job);
@@ -352,9 +374,10 @@ fn run(
                 Some(state) => state.pool.recycle(staging),
                 None => drop(staging),
             },
-            Command::Discard(leftovers) => drop(leftovers),
+            Command::Discard { leftovers, .. } => drop(leftovers),
             Command::Close { lane, leftovers } => {
                 drop(leftovers);
+                queued.close(lane);
                 drop(lanes.remove(&lane));
             }
             Command::Run { lane, work } => run_handed_off(&lanes, lane, work),
@@ -364,7 +387,7 @@ fn run(
     }
     // The command channels close before any lane's: a lane that finds its
     // own closed knows nothing more it sends can reach the thread.
-    drop((commands, ahead));
+    drop((commands, ahead, queued));
     drop(lanes);
 }
 

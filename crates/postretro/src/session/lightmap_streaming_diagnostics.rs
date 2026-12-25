@@ -120,6 +120,25 @@ impl Drop for LightmapStreamingLogWindow {
 }
 
 impl LightmapStreamingLogWindow {
+    /// Opens the window of a load that commits at `now_seconds`. A load that
+    /// streamed beside a running level opens it there, over what `live` already
+    /// counts, and no line or event reports those counts. One with every frame
+    /// to itself opens it at `alone_since`, its first drain, over nothing.
+    pub(crate) fn open(
+        &mut self,
+        now_seconds: f64,
+        live: &LightmapStreamingLiveDiagnostics,
+        alone_since: Option<f64>,
+    ) {
+        self.window_start = Some(alone_since.unwrap_or(now_seconds));
+        self.baseline = match alone_since {
+            Some(_) => LightmapStreamingLiveDiagnostics::default(),
+            None => *live,
+        };
+        self.last_seconds = now_seconds;
+        self.last_live = *live;
+    }
+
     /// Offers this frame's snapshot. `pools` reads the lightmap and mask
     /// pools' ledger rows after the frame's drain; it runs only when a line
     /// is due, so a frame that closes no window reads and allocates nothing.

@@ -9,13 +9,14 @@ use postretro_level_format::lightmap::LightmapBlockPayload;
 use postretro_level_loader::{LightmapBlockFileRanges, PrlLoadError};
 
 use super::*;
-use crate::lightmap_streaming::controller::LIGHTMAP_QUEUE_CAPACITY;
+use crate::lightmap_streaming::controller::MAX_LIGHTMAP_PERMITS;
 use crate::lightmap_streaming::prl_test_fixture::StreamedLightmapPrl;
 use crate::lightmap_streaming::source::{BlockSummary, ManifestBlockSource};
 use crate::lightmap_streaming::test_fixtures::{ReadLog, wait_until};
 use crate::streaming::drain_budget::DrainClass;
-use crate::streaming::issuer::{ReadIssuer, ReadRoutes};
+use crate::streaming::load::{LoadRank, StreamLoad};
 use crate::streaming::request::{ReadIdentity, ReadRanges, StreamResource};
+use crate::streaming::stream_io::StreamIo;
 
 const LIGHTMAP: u32 = SectionId::Lightmap as u32;
 const SHADOWMASK: u32 = SectionId::ShadowmaskAtlas as u32;
@@ -96,14 +97,16 @@ fn issuer_reads_exactly_the_requested_lightmap_block_ranges_from_a_streamed_mani
     targets.publish((0..manifest.block_count()).map(|block| (block, DrainClass::Visible)));
     let ledger = Arc::new(LightmapRouteLedger::default());
     let (route, completions) = lightmap_route(Arc::clone(&source), targets, Arc::clone(&ledger));
-    let decode =
-        crate::streaming::decode_pool::DecodePool::spawn(1, LIGHTMAP_QUEUE_CAPACITY).unwrap();
-    let route = route.attach(decode.queue());
-    let (issuer, handle) = ReadIssuer::spawn(
-        ReadRoutes::default().with(StreamResource::LightmapBlock, Box::new(route)),
-        LIGHTMAP_QUEUE_CAPACITY,
-    )
-    .unwrap();
+    let mut io = StreamIo::with_decode_threads(1);
+    let load = StreamLoad::new(LoadRank::Running, None);
+    let reads = io
+        .open_route(
+            &load,
+            StreamResource::LightmapBlock,
+            MAX_LIGHTMAP_PERMITS,
+            |decode| Box::new(route.attach(decode)),
+        )
+        .unwrap();
     let request = |block: u32| ReadRequest {
         resource: StreamResource::LightmapBlock,
         key: block,
@@ -119,23 +122,21 @@ fn issuer_reads_exactly_the_requested_lightmap_block_ranges_from_a_streamed_mani
     // Block 4's read is held while blocks 0, 2 and 3 queue behind it. Block 1
     // lies between 0 and 2 unrequested; 2 and 3 are adjacent.
     log.gate.hold(range(4).start);
-    issuer.submit(request(4)).unwrap();
+    reads.submit(request(4)).unwrap();
     log.wait_for_reads(1);
     for block in [0, 2, 3] {
-        issuer.submit(request(block)).unwrap();
+        reads.submit(request(block)).unwrap();
     }
     log.gate.release(range(4).start);
     let mut delivered = Vec::new();
     wait_until("four completions", || {
         while let Ok(completion) = completions.try_recv() {
             assert!(matches!(completion.result, LightmapReadResult::Decoded(_)));
-            ledger.release(completion.charged_bytes);
             delivered.push(completion.request.key);
         }
         delivered.len() == 4
     });
-    drop(issuer);
-    handle.join().unwrap();
+    drop(io);
 
     assert_eq!(
         log.spans(),

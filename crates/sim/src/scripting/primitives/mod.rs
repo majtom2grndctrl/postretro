@@ -1167,7 +1167,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .finish();
     registry
         .register_type("ThemeTokens")
-        .doc("Theme token maps supplied via `ModManifest.theme`. Four category-scoped maps: colors (linear-RGBA), fonts (registered family name), font weights (whole numbers from 1 to 1000), spacing (logical px). Each is optional; overrides merge per-token into the engine default.")
+        .doc("Theme token maps supplied via `ModManifest.theme`. Five category-scoped maps: colors (linear-RGBA), fonts (registered family name), font weights (whole numbers from 1 to 1000), spacing (logical px), text shadows. Each is optional; overrides merge per-token into the engine default.")
         .field(
             "colors?",
             "ThemeColorMap",
@@ -1187,6 +1187,11 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
             "spacing?",
             "ThemeSpacingMap",
             "Spacing tokens: token name → logical px. Optional.",
+        )
+        .field(
+            "textShadows?",
+            "ThemeTextShadowMap",
+            "Text shadow tokens: token name → shadow. Optional. `default` is the shadow of text with no filled container above it. A bad token warns and is skipped.",
         )
         .finish();
     manifest::register_sdk_type(registry);

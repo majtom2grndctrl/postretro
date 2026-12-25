@@ -37,6 +37,11 @@ someone holding the previous version's bundle takes.
   far off height maps keep their depth, as a multiple of each material's own
   fade distance. Without it a capture renders at 1, as before. See
   `docs/agent-runs.md`.
+- Text shadows. UI text that is not inside a filled container draws with a dark
+  outline and a soft shadow, so it reads over any scene. `textShadow` in a theme
+  sets that `default` and names others. The `textShadow` prop on `Text`,
+  `Button`, `Slider` and `Glyph` takes a token, a shadow of its own, or
+  `"none"`. See "Text shadows" in `docs/scripting-reference.md`.
 
 ### Changed
 
@@ -50,6 +55,9 @@ someone holding the previous version's bundle takes.
   camera moves. It starts to go at about 1.2 texels to a screen pixel and is gone
   by about 2.8, where it went from 2 to 8 before. The holes of a fence keep their
   old range. See "The player's setting" in `docs/level_design.md`.
+- UI text on no filled container now draws with a shadow, in your mod's screens
+  and the engine's own. To keep the old look, set `textShadow: "none"` on the
+  widget, or give your theme a `default` shadow whose color has zero alpha.
 - Players see a loading bar only if your loading screen draws one. The engine's
   own `loadingScreen` is now the logo alone, at the size the boot splash draws
   it. The authoring engine draws its own thin progress bar over any loading

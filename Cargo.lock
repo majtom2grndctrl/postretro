@@ -4773,6 +4773,7 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "egui-winit",
+ "etagere",
  "glam 0.33.12",
  "glyphon",
  "image",

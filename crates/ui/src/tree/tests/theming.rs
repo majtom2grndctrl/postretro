@@ -22,6 +22,7 @@ fn themed_text(color: ColorValue, font: Option<&str>) -> AnchoredTree {
             visible_when: None,
             role: None,
             mask: false,
+            text_shadow: None,
         }),
         capture_mode: CaptureMode::Passthrough,
         initial_focus: None,

@@ -1,0 +1,711 @@
+Full output of the three Mac runs of the text shadow checkpoint, 2026-12-24, at d3235ff03, then a Metal trace of the checkpoint test alone.
+cargo test --release -p postretro-renderer --lib text_shadow_ -- --ignored --nocapture --test-threads=1
+
+================ RUN 1 ================
+started 2026-12-24 07:26:38
+Now drawing from 'AC Power'
+active power settings: lowpowermode 0; gpuswitch 2
+thermal state before: Note: No thermal warning level has been recorded; Note: No performance warning level has been recorded; 2026-12-24 07:26:38 -0800 CPU Power notify; CPU_Scheduler_Limit 	= 100; CPU_Available_CPUs 	= 16; CPU_Speed_Limit 	= 100
+uptime and load: 7:26  up 9 days, 19:20, 5 users, load averages: 5.26 7.51 4.90
+before: CPU usage: 1.53% user, 1.99% sys, 96.47% idle
+screen locked: False; screen saver running: False
+GPU before (core MHz, memory MHz, utilization %, C, VRAM in use bytes): 46, 204, 3, 59, 741601280
+finished 07:27:34, exit 0
+other builds or engine processes seen during the run: none
+screen state problems during the run: none
+thermal state after: Note: No thermal warning level has been recorded; Note: No performance warning level has been recorded; 2026-12-24 07:27:34 -0800 CPU Power notify; CPU_Scheduler_Limit 	= 100; CPU_Available_CPUs 	= 16; CPU_Speed_Limit 	= 100
+
+---- Radeon clock, sampled about each second: time, core MHz, memory MHz, utilization %, C, VRAM in use bytes ----
+07:26:41, 2, 192, 0, 58, 741601280
+07:26:42, 20, 862, 3, 59, 741601280
+07:26:43, 205, 678, 3, 60, 743530496
+07:26:45, 33, 192, 2, 60, 742858752
+07:26:46, 318, 196, 12, 61, 776339456
+07:26:47, 275, 860, 10, 63, 835379200
+07:26:48, 211, 880, 7, 65, 830746624
+07:26:49, 451, 866, 6, 65, 832385024
+07:26:51, 310, 670, 7, 65, 781271040
+07:26:52, 391, 306, 8, 66, 832655360
+07:26:53, 175, 862, 8, 67, 837455872
+07:26:54, 96, 250, 9, 66, 833404928
+07:26:55, 231, 622, 11, 67, 835518464
+07:26:56, 187, 336, 11, 68, 781336576
+07:26:58, 349, 192, 11, 67, 779792384
+07:26:59, 212, 244, 36, 69, 888705024
+07:27:00, 234, 680, 11, 68, 776441856
+07:27:01, 289, 402, 9, 69, 838209536
+07:27:02, 221, 192, 13, 68, 840450048
+07:27:04, 222, 796, 8, 69, 784736256
+07:27:05, 179, 230, 7, 68, 839745536
+07:27:06, 210, 466, 8, 70, 794697728
+07:27:07, 107, 192, 7, 70, 835256320
+07:27:08, 277, 386, 7, 72, 790781952
+07:27:10, 202, 304, 9, 73, 833568768
+07:27:11, 160, 742, 7, 75, 780107776
+07:27:12, 163, 486, 6, 74, 831135744
+07:27:13, 116, 304, 5, 74, 826617856
+07:27:15, 150, 780, 8, 73, 779722752
+07:27:16, 304, 214, 9, 73, 835010560
+07:27:17, 341, 862, 9, 73, 832761856
+07:27:18, 89, 548, 10, 74, 837840896
+07:27:19, 257, 482, 9, 74, 839938048
+07:27:21, 407, 192, 9, 74, 841641984
+07:27:22, 125, 862, 10, 74, 840478720
+07:27:23, 85, 212, 9, 76, 835457024
+07:27:24, 17, 194, 8, 76, 835014656
+07:27:25, 371, 1406, 16, 81, 989646848
+07:27:27, 331, 986, 31, 82, 987267072
+07:27:28, 104, 200, 14, 80, 813953024
+07:27:29, 213, 360, 8, 80, 858947584
+07:27:30, 411, 810, 7, 81, 806526976
+07:27:32, 334, 792, 5, 80, 856903680
+07:27:33, 447, 336, 5, 81, 852430848
+
+---- stdout and stderr ----
+warning: unused import: `super::*`
+ --> crates/renderer/src/render/uploads/renderer_tests/lifecycle.rs:2:5
+  |
+2 | use super::*;
+  |     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `empty_geometry` is never used
+ --> crates/renderer/src/render/uploads/renderer_tests/lifecycle.rs:4:4
+  |
+4 | fn empty_geometry<'a>(
+  |    ^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `postretro-renderer` (lib test) generated 2 warnings (run `cargo fix --lib -p postretro-renderer --tests` to apply 1 suggestion)
+    Finished `release` profile [optimized] target(s) in 0.48s
+     Running unittests src/lib.rs (target/release/deps/postretro_renderer-3024514cb4a8a682)
+
+running 3 tests
+test render::ui::text_shadow_checkpoint::text_shadow_checkpoint ... GPU test skipped: adapter lacks Features { features_wgpu: FeaturesWGPU(0x0), features_webgpu: FeaturesWebGPU(TIMESTAMP_QUERY) }
+[UploadAdapter] AMD Radeon Pro 5300M Metal
+
+######## text_shadow_checkpoint
+  adapter: AMD Radeon Pro 5300M (Metal, DiscreteGpu), driver:
+  machine: macos x86_64, 16 cores
+  GPU time: submit until idle. NOT a timestamp: an UPPER BOUND with driver and queue time
+  40 letters never drawn before, 3840x2160, 54 px
+  samples: 60 per arm, interleaved; masks built per frame: 40 on, 0 off
+  CPU encode                             on   2.202 ms | off   2.001 ms | ADDED   0.143 ms (p10 -0.162, p90 0.533)
+    rasterizing the letters on one thread   0.628 ms (p10 0.562, p90 0.716), timed apart
+  CPU encode + finish + submit           on   2.365 ms | off   2.103 ms | ADDED   0.213 ms (p10 -0.079, p90 0.678)
+  GPU submit until idle, less empty      on   3.304 ms | off   2.777 ms | ADDED   0.588 ms (p10 -0.071, p90 1.108)
+VERDICT, 40 letters: frame-thread CPU +0.213 ms, WITHIN 1 ms; GPU +0.588 ms, WITHIN 1 ms (upper bound)
+ok
+test render::ui::text_shadow_checkpoint::text_shadow_scenarios ... GPU test skipped: adapter lacks Features { features_wgpu: FeaturesWGPU(0x0), features_webgpu: FeaturesWebGPU(TIMESTAMP_QUERY) }
+[UploadAdapter] AMD Radeon Pro 5300M Metal
+
+######## text_shadow_scenarios
+  adapter: AMD Radeon Pro 5300M (Metal, DiscreteGpu), driver:
+  machine: macos x86_64, 16 cores
+  GPU time: submit until idle. NOT a timestamp: an UPPER BOUND with driver and queue time
+== first frame, 40 letters, default: 30 samples per arm, masks built per frame 40..40
+  CPU encode+finish+submit               on   2.300 ms | off   2.082 ms | ADDED   0.209 ms (p10 -0.033, p90 0.514)
+  GPU submit until idle, less empty      on   3.217 ms | off   2.759 ms | ADDED   0.445 ms (p10 -0.059, p90 1.103)
+== first frame, 1000 letters, default: 30 samples per arm, masks built per frame 94..94
+  CPU encode+finish+submit               on  18.544 ms | off  17.673 ms | ADDED   0.644 ms (p10 -1.025, p90 2.320)
+  GPU submit until idle, less empty      on  17.708 ms | off  16.173 ms | ADDED   1.964 ms (p10 -1.695, p90 18.139)
+== first frame, 300 distinct, default: 30 samples per arm, masks built per frame 294..294
+  CPU encode+finish+submit               on  15.928 ms | off  14.614 ms | ADDED   1.457 ms (p10 -0.329, p90 4.457)
+  GPU submit until idle, less empty      on  21.120 ms | off  17.750 ms | ADDED   3.369 ms (p10 -8.569, p90 15.685)
+== first frame, 300 distinct, widest: 30 samples per arm, masks built per frame 294..294
+  CPU encode+finish+submit               on  16.820 ms | off  14.937 ms | ADDED   1.299 ms (p10 -1.470, p90 4.098)
+  GPU submit until idle, less empty      on  24.285 ms | off  15.016 ms | ADDED   9.040 ms (p10 6.608, p90 18.520)
+== settled, 40 letters: 300 samples per arm, masks built per frame 0..0
+  CPU encode+finish+submit               on   0.071 ms | off   0.070 ms | ADDED   0.002 ms (p10 -0.010, p90 0.009)
+  GPU submit until idle, less empty      on   0.307 ms | off   0.287 ms | ADDED   0.024 ms (p10 -0.012, p90 0.053)
+  text spans prepared per frame          0.00
+== settled, 1000 letters: 300 samples per arm, masks built per frame 0..0
+  CPU encode+finish+submit               on   0.083 ms | off   0.078 ms | ADDED   0.005 ms (p10 -0.008, p90 0.013)
+  GPU submit until idle, less empty      on   0.866 ms | off   0.361 ms | ADDED   0.497 ms (p10 0.436, p90 0.536)
+  text spans prepared per frame          0.00
+== damage numbers moving: 300 samples per arm, masks built per frame 0..0
+  CPU encode+finish+submit               on   0.525 ms | off   0.502 ms | ADDED   0.024 ms (p10 -0.037, p90 0.066)
+  GPU submit until idle, less empty      on   0.491 ms | off   0.425 ms | ADDED   0.059 ms (p10 -0.042, p90 0.154)
+  text spans prepared per frame          1.00
+VERDICT, 40 letters: frame-thread CPU +0.209 ms, WITHIN 1 ms; GPU +0.445 ms, WITHIN 1 ms (upper bound)
+ok
+test render::ui::text_shadow_checkpoint::text_shadow_stages ... GPU test skipped: adapter lacks Features { features_wgpu: FeaturesWGPU(0x0), features_webgpu: FeaturesWebGPU(TIMESTAMP_QUERY) }
+[UploadAdapter] AMD Radeon Pro 5300M Metal
+
+######## text_shadow_stages
+  adapter: AMD Radeon Pro 5300M (Metal, DiscreteGpu), driver:
+  machine: macos x86_64, 16 cores
+  GPU time: submit until idle. NOT a timestamp: an UPPER BOUND with driver and queue time
+  ms added over the same screen without shadows, unless a table says otherwise
+  median (p10 to p90); a first frame of letters never drawn before; the worker parks
+  between frames; time is wall time, so beside busy threads it includes preemption
+== 40 letters, idle machine: 40 samples per arm
+                                              WITH THE WORKER             WITHOUT IT
+  FRAME THREAD, TIME ADDED (limit 1 ms)        -0.080 (-1.587 to 1.315)     1.168 (-1.141 to 3.725)
+    shape                                      -0.014 (-0.176 to 0.117)    -0.004 (-0.194 to 0.207)
+    gather and hand over                        0.015 (0.012 to 0.035)      0.011 (0.007 to 0.023)
+    glyphon prepare                            -0.261 (-1.510 to 0.982)    -0.078 (-1.960 to 2.173)
+    join: letters drawn here                    0.005 (0.004 to 0.006)      0.908 (0.737 to 1.130)
+    place: atlas and instances                  0.024 (0.020 to 0.030)      0.024 (0.019 to 0.030)
+    pages: copy coverage                        0.035 (0.027 to 0.043)      0.033 (0.026 to 0.042)
+    record passes and uploads                   0.023 (0.017 to 0.029)      0.026 (0.020 to 0.033)
+    rest of encode                             -0.003 (-0.007 to 0.013)    -0.003 (-0.006 to 0.012)
+    finish                                      0.079 (0.051 to 0.117)      0.090 (0.047 to 0.119)
+    submit                                      0.015 (-0.004 to 0.035)     0.018 (-0.004 to 0.046)
+  GPU TIME ADDED (limit 1 ms)                   0.414 (-0.112 to 1.661)     0.842 (-0.257 to 2.581)
+  worker thread, busy: 1.042 ms (0.875 to 1.846)
+  letters drawn by the worker 40, by the frame thread 0; without it 40
+== 40 letters, 15 busy threads: 40 samples per arm
+                                              WITH THE WORKER             WITHOUT IT
+  FRAME THREAD, TIME ADDED (limit 1 ms)         0.235 (-0.130 to 0.762)     1.179 (0.778 to 1.670)
+    shape                                       0.000 (-0.054 to 0.042)     0.004 (-0.048 to 0.091)
+    gather and hand over                        0.014 (0.013 to 0.019)      0.010 (0.009 to 0.012)
+    glyphon prepare                             0.015 (-0.233 to 0.510)    -0.001 (-0.366 to 0.455)
+    join: letters drawn here                    0.005 (0.004 to 0.008)      0.954 (0.834 to 1.187)
+    place: atlas and instances                  0.023 (0.022 to 0.031)      0.024 (0.022 to 0.033)
+    pages: copy coverage                        0.033 (0.031 to 0.042)      0.034 (0.030 to 0.038)
+    record passes and uploads                   0.020 (0.018 to 0.030)      0.025 (0.021 to 0.031)
+    rest of encode                             -0.002 (-0.003 to -0.001)   -0.001 (-0.003 to 0.001)
+    finish                                      0.082 (0.070 to 0.101)      0.087 (0.066 to 0.122)
+    submit                                      0.017 (0.003 to 0.052)      0.019 (0.003 to 0.080)
+  GPU TIME ADDED (limit 1 ms)                   0.662 (0.210 to 1.867)      0.711 (0.212 to 1.650)
+  worker thread, busy: 1.044 ms (0.986 to 1.145)
+  letters drawn by the worker 40, by the frame thread 0; without it 40
+== 40 letters, no shadow, idle machine: 40 samples per arm
+                                              ATLAS STARTS SMALL          ATLAS STARTS LARGE
+  frame thread, whole text frame                5.372 (3.988 to 7.078)      4.000 (2.639 to 4.655)
+    glyphon prepare                             5.086 (3.770 to 6.570)      3.578 (2.365 to 4.144)
+== 300 distinct letters, idle machine: 30 samples per arm
+                                              WITH THE WORKER             WITHOUT IT
+  FRAME THREAD, TIME ADDED (limit 1 ms)         4.233 (-0.322 to 7.945)     7.323 (5.018 to 13.477)
+    shape                                       0.074 (-0.527 to 0.629)     0.017 (-0.531 to 0.562)
+    gather and hand over                        0.154 (0.088 to 0.159)      0.114 (0.073 to 0.152)
+    glyphon prepare                             0.462 (-1.313 to 2.495)    -0.359 (-2.099 to 1.113)
+    join: letters drawn here                    0.006 (0.006 to 0.012)      6.177 (5.462 to 6.413)
+    place: atlas and instances                  0.154 (0.144 to 0.165)      0.157 (0.140 to 0.188)
+    pages: copy coverage                        0.381 (0.301 to 0.530)      0.341 (0.271 to 0.484)
+    record passes and uploads                   0.227 (0.211 to 0.262)      0.231 (0.210 to 0.251)
+    rest of encode                             -0.001 (-0.006 to 0.003)    -0.001 (-0.005 to 0.011)
+    finish                                      0.281 (0.245 to 0.400)      0.263 (0.207 to 0.306)
+    submit                                      0.156 (0.125 to 5.724)      0.136 (0.102 to 5.121)
+  GPU TIME ADDED (limit 1 ms)                   5.596 (0.344 to 12.566)     6.319 (0.681 to 21.921)
+  worker thread, busy: 8.436 ms (7.054 to 9.563)
+  letters drawn by the worker 294, by the frame thread 0; without it 294
+== 300 distinct letters, 15 busy threads: 30 samples per arm
+                                              WITH THE WORKER             WITHOUT IT
+  FRAME THREAD, TIME ADDED (limit 1 ms)         4.060 (0.749 to 8.395)     11.191 (7.755 to 15.825)
+    shape                                       0.001 (-0.054 to 0.069)     0.008 (-0.062 to 0.071)
+    gather and hand over                        0.105 (0.099 to 0.120)      0.098 (0.092 to 0.106)
+    glyphon prepare                             0.345 (-1.797 to 2.346)    -0.406 (-2.179 to 2.735)
+    join: letters drawn here                    0.007 (0.006 to 0.013)      7.522 (7.209 to 7.818)
+    place: atlas and instances                  0.181 (0.172 to 0.227)      0.212 (0.189 to 0.269)
+    pages: copy coverage                        0.448 (0.341 to 0.572)      0.411 (0.328 to 0.527)
+    record passes and uploads                   0.243 (0.220 to 0.268)      0.268 (0.246 to 0.338)
+    rest of encode                             -0.002 (-0.005 to 0.001)    -0.002 (-0.004 to 0.001)
+    finish                                      0.331 (0.278 to 0.400)      0.338 (0.297 to 0.397)
+    submit                                      0.698 (0.149 to 6.401)      1.503 (0.172 to 6.522)
+  GPU TIME ADDED (limit 1 ms)                   8.648 (-5.824 to 19.527)    6.404 (1.692 to 28.278)
+  worker thread, busy: 8.440 ms (8.105 to 10.223)
+  letters drawn by the worker 294, by the frame thread 0; without it 294
+== 300 distinct letters, no shadow, idle machine: 30 samples per arm
+                                              ATLAS STARTS SMALL          ATLAS STARTS LARGE
+  frame thread, whole text frame               25.021 (22.344 to 26.940)   17.670 (16.283 to 19.620)
+    glyphon prepare                            23.749 (21.849 to 25.953)   16.916 (15.693 to 18.379)
+VERDICT, 40 letters: frame-thread CPU +-0.080 ms, WITHIN 1 ms; GPU +0.414 ms, WITHIN 1 ms (upper bound)
+ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 2009 filtered out; finished in 50.90s
+
+
+================ RUN 2 ================
+started 2026-12-24 07:29:35
+Now drawing from 'AC Power'
+active power settings: lowpowermode 0; gpuswitch 2
+thermal state before: Note: No thermal warning level has been recorded; Note: No performance warning level has been recorded; 2026-12-24 07:29:35 -0800 CPU Power notify; CPU_Scheduler_Limit 	= 100; CPU_Available_CPUs 	= 16; CPU_Speed_Limit 	= 100
+uptime and load: 7:29  up 9 days, 19:23, 5 users, load averages: 2.14 5.31 4.48
+before: CPU usage: 2.21% user, 2.32% sys, 95.45% idle
+screen locked: False; screen saver running: False
+GPU before (core MHz, memory MHz, utilization %, C, VRAM in use bytes): 4, 380, 4, 62, 751005696
+finished 07:30:30, exit 0
+other builds or engine processes seen during the run: none
+screen state problems during the run: none
+thermal state after: Note: No thermal warning level has been recorded; Note: No performance warning level has been recorded; 2026-12-24 07:30:30 -0800 CPU Power notify; CPU_Scheduler_Limit 	= 100; CPU_Available_CPUs 	= 16; CPU_Speed_Limit 	= 100
+
+---- Radeon clock, sampled about each second: time, core MHz, memory MHz, utilization %, C, VRAM in use bytes ----
+07:29:38, 6, 196, 0, 61, 751005696
+07:29:39, 156, 486, 11, 63, 789377024
+07:29:40, 169, 798, 12, 65, 786817024
+07:29:42, 202, 860, 8, 65, 844529664
+07:29:43, 271, 446, 8, 66, 844529664
+07:29:44, 315, 306, 8, 67, 842620928
+07:29:45, 214, 630, 7, 67, 840470528
+07:29:46, 216, 910, 9, 69, 852176896
+07:29:48, 146, 300, 8, 68, 786481152
+07:29:49, 114, 280, 8, 69, 841109504
+07:29:50, 107, 284, 10, 69, 841109504
+07:29:51, 421, 304, 10, 69, 840396800
+07:29:52, 212, 562, 11, 70, 844136448
+07:29:54, 368, 992, 35, 74, 901435392
+07:29:55, 194, 230, 12, 71, 842231808
+07:29:56, 219, 210, 7, 70, 784277504
+07:29:57, 198, 544, 9, 72, 790970368
+07:29:58, 59, 698, 7, 72, 843718656
+07:30:00, 91, 878, 7, 72, 785641472
+07:30:01, 271, 980, 10, 74, 848748544
+07:30:02, 219, 884, 11, 75, 791990272
+07:30:03, 183, 548, 6, 75, 791728128
+07:30:05, 228, 304, 6, 77, 847159296
+07:30:06, 107, 860, 8, 77, 849268736
+07:30:07, 131, 192, 8, 77, 794013696
+07:30:08, 148, 192, 6, 77, 842747904
+07:30:09, 195, 512, 4, 78, 800735232
+07:30:11, 313, 528, 9, 78, 850444288
+07:30:12, 73, 236, 9, 78, 843960320
+07:30:13, 244, 864, 10, 78, 845910016
+07:30:14, 332, 880, 9, 79, 788643840
+07:30:15, 219, 396, 9, 79, 841756672
+07:30:17, 190, 192, 9, 79, 845324288
+07:30:18, 154, 622, 10, 80, 804708352
+07:30:19, 184, 880, 9, 81, 847241216
+07:30:20, 129, 798, 7, 82, 848490496
+07:30:22, 297, 304, 8, 83, 845717504
+07:30:23, 62, 878, 8, 85, 844382208
+07:30:24, 27, 878, 9, 85, 841027584
+07:30:25, 152, 304, 8, 86, 840519680
+07:30:27, 428, 348, 7, 86, 840720384
+07:30:28, 458, 318, 6, 86, 842153984
+07:30:29, 212, 742, 5, 86, 839323648
+
+---- stdout and stderr ----
+warning: unused import: `super::*`
+ --> crates/renderer/src/render/uploads/renderer_tests/lifecycle.rs:2:5
+  |
+2 | use super::*;
+  |     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `empty_geometry` is never used
+ --> crates/renderer/src/render/uploads/renderer_tests/lifecycle.rs:4:4
+  |
+4 | fn empty_geometry<'a>(
+  |    ^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `postretro-renderer` (lib test) generated 2 warnings (run `cargo fix --lib -p postretro-renderer --tests` to apply 1 suggestion)
+    Finished `release` profile [optimized] target(s) in 0.42s
+     Running unittests src/lib.rs (target/release/deps/postretro_renderer-3024514cb4a8a682)
+
+running 3 tests
+test render::ui::text_shadow_checkpoint::text_shadow_checkpoint ... GPU test skipped: adapter lacks Features { features_wgpu: FeaturesWGPU(0x0), features_webgpu: FeaturesWebGPU(TIMESTAMP_QUERY) }
+[UploadAdapter] AMD Radeon Pro 5300M Metal
+
+######## text_shadow_checkpoint
+  adapter: AMD Radeon Pro 5300M (Metal, DiscreteGpu), driver:
+  machine: macos x86_64, 16 cores
+  GPU time: submit until idle. NOT a timestamp: an UPPER BOUND with driver and queue time
+  40 letters never drawn before, 3840x2160, 54 px
+  samples: 60 per arm, interleaved; masks built per frame: 40 on, 0 off
+  CPU encode                             on   2.127 ms | off   2.016 ms | ADDED   0.091 ms (p10 -0.211, p90 0.531)
+    rasterizing the letters on one thread   0.639 ms (p10 0.567, p90 0.702), timed apart
+  CPU encode + finish + submit           on   2.295 ms | off   2.097 ms | ADDED   0.172 ms (p10 -0.174, p90 0.612)
+  GPU submit until idle, less empty      on   3.308 ms | off   2.798 ms | ADDED   0.512 ms (p10 -0.227, p90 1.238)
+VERDICT, 40 letters: frame-thread CPU +0.172 ms, WITHIN 1 ms; GPU +0.512 ms, WITHIN 1 ms (upper bound)
+ok
+test render::ui::text_shadow_checkpoint::text_shadow_scenarios ... GPU test skipped: adapter lacks Features { features_wgpu: FeaturesWGPU(0x0), features_webgpu: FeaturesWebGPU(TIMESTAMP_QUERY) }
+[UploadAdapter] AMD Radeon Pro 5300M Metal
+
+######## text_shadow_scenarios
+  adapter: AMD Radeon Pro 5300M (Metal, DiscreteGpu), driver:
+  machine: macos x86_64, 16 cores
+  GPU time: submit until idle. NOT a timestamp: an UPPER BOUND with driver and queue time
+== first frame, 40 letters, default: 30 samples per arm, masks built per frame 40..40
+  CPU encode+finish+submit               on   2.312 ms | off   2.117 ms | ADDED   0.155 ms (p10 -0.142, p90 0.621)
+  GPU submit until idle, less empty      on   3.188 ms | off   2.708 ms | ADDED   0.459 ms (p10 0.112, p90 1.234)
+== first frame, 1000 letters, default: 30 samples per arm, masks built per frame 94..94
+  CPU encode+finish+submit               on  18.734 ms | off  17.904 ms | ADDED   1.025 ms (p10 -0.785, p90 3.276)
+  GPU submit until idle, less empty      on  17.972 ms | off  16.830 ms | ADDED   1.446 ms (p10 -1.154, p90 13.408)
+== first frame, 300 distinct, default: 30 samples per arm, masks built per frame 294..294
+  CPU encode+finish+submit               on  16.469 ms | off  15.247 ms | ADDED   1.414 ms (p10 -0.739, p90 3.793)
+  GPU submit until idle, less empty      on  20.126 ms | off  23.574 ms | ADDED   2.012 ms (p10 -9.305, p90 15.884)
+== first frame, 300 distinct, widest: 30 samples per arm, masks built per frame 294..294
+  CPU encode+finish+submit               on  16.984 ms | off  15.571 ms | ADDED   1.054 ms (p10 -1.061, p90 4.987)
+  GPU submit until idle, less empty      on  27.950 ms | off  24.638 ms | ADDED   5.760 ms (p10 -6.502, p90 20.483)
+== settled, 40 letters: 300 samples per arm, masks built per frame 0..0
+  CPU encode+finish+submit               on   0.072 ms | off   0.070 ms | ADDED   0.003 ms (p10 -0.011, p90 0.013)
+  GPU submit until idle, less empty      on   0.268 ms | off   0.246 ms | ADDED   0.024 ms (p10 -0.017, p90 0.066)
+  text spans prepared per frame          0.00
+== settled, 1000 letters: 300 samples per arm, masks built per frame 0..0
+  CPU encode+finish+submit               on   0.121 ms | off   0.114 ms | ADDED   0.008 ms (p10 -0.013, p90 0.020)
+  GPU submit until idle, less empty      on   0.907 ms | off   0.395 ms | ADDED   0.512 ms (p10 0.461, p90 0.558)
+  text spans prepared per frame          0.00
+== damage numbers moving: 300 samples per arm, masks built per frame 0..0
+  CPU encode+finish+submit               on   0.520 ms | off   0.505 ms | ADDED   0.022 ms (p10 -0.029, p90 0.063)
+  GPU submit until idle, less empty      on   0.563 ms | off   0.494 ms | ADDED   0.064 ms (p10 -0.071, p90 0.171)
+  text spans prepared per frame          1.00
+VERDICT, 40 letters: frame-thread CPU +0.155 ms, WITHIN 1 ms; GPU +0.459 ms, WITHIN 1 ms (upper bound)
+ok
+test render::ui::text_shadow_checkpoint::text_shadow_stages ... GPU test skipped: adapter lacks Features { features_wgpu: FeaturesWGPU(0x0), features_webgpu: FeaturesWebGPU(TIMESTAMP_QUERY) }
+[UploadAdapter] AMD Radeon Pro 5300M Metal
+
+######## text_shadow_stages
+  adapter: AMD Radeon Pro 5300M (Metal, DiscreteGpu), driver:
+  machine: macos x86_64, 16 cores
+  GPU time: submit until idle. NOT a timestamp: an UPPER BOUND with driver and queue time
+  ms added over the same screen without shadows, unless a table says otherwise
+  median (p10 to p90); a first frame of letters never drawn before; the worker parks
+  between frames; time is wall time, so beside busy threads it includes preemption
+== 40 letters, idle machine: 40 samples per arm
+                                              WITH THE WORKER             WITHOUT IT
+  FRAME THREAD, TIME ADDED (limit 1 ms)         0.198 (-1.451 to 2.222)     1.366 (-0.402 to 3.183)
+    shape                                      -0.014 (-0.167 to 0.165)    -0.006 (-0.185 to 0.181)
+    gather and hand over                        0.016 (0.012 to 0.036)      0.014 (0.008 to 0.024)
+    glyphon prepare                            -0.036 (-1.407 to 1.803)     0.119 (-1.198 to 1.856)
+    join: letters drawn here                    0.004 (0.003 to 0.006)      0.971 (0.760 to 1.133)
+    place: atlas and instances                  0.024 (0.019 to 0.030)      0.025 (0.020 to 0.030)
+    pages: copy coverage                        0.033 (0.028 to 0.044)      0.036 (0.025 to 0.043)
+    record passes and uploads                   0.023 (0.018 to 0.028)      0.026 (0.019 to 0.033)
+    rest of encode                             -0.003 (-0.006 to 0.002)    -0.002 (-0.006 to 0.000)
+    finish                                      0.086 (0.057 to 0.129)      0.088 (0.051 to 0.124)
+    submit                                      0.016 (-0.001 to 0.040)     0.018 (-0.006 to 0.039)
+  GPU TIME ADDED (limit 1 ms)                   0.362 (-0.737 to 1.794)     0.439 (-0.967 to 1.706)
+  worker thread, busy: 1.263 ms (0.872 to 1.923)
+  letters drawn by the worker 40, by the frame thread 0; without it 40
+== 40 letters, 15 busy threads: 40 samples per arm
+                                              WITH THE WORKER             WITHOUT IT
+  FRAME THREAD, TIME ADDED (limit 1 ms)         0.387 (-0.070 to 0.828)     1.021 (0.661 to 1.742)
+    shape                                       0.009 (-0.041 to 0.033)     0.004 (-0.031 to 0.055)
+    gather and hand over                        0.015 (0.014 to 0.017)      0.011 (0.009 to 0.012)
+    glyphon prepare                             0.136 (-0.338 to 0.416)    -0.021 (-0.376 to 0.493)
+    join: letters drawn here                    0.005 (0.004 to 0.006)      0.904 (0.865 to 1.063)
+    place: atlas and instances                  0.024 (0.023 to 0.031)      0.024 (0.023 to 0.026)
+    pages: copy coverage                        0.035 (0.033 to 0.041)      0.032 (0.030 to 0.038)
+    record passes and uploads                   0.025 (0.020 to 0.030)      0.025 (0.022 to 0.032)
+    rest of encode                             -0.002 (-0.008 to 0.001)    -0.002 (-0.007 to 0.015)
+    finish                                      0.095 (0.060 to 0.129)      0.079 (0.066 to 0.106)
+    submit                                      0.021 (0.003 to 0.033)      0.017 (0.008 to 0.027)
+  GPU TIME ADDED (limit 1 ms)                   0.761 (-1.019 to 3.137)     0.419 (-1.232 to 2.320)
+  worker thread, busy: 1.040 ms (1.010 to 1.152)
+  letters drawn by the worker 40, by the frame thread 0; without it 40
+== 40 letters, no shadow, idle machine: 40 samples per arm
+                                              ATLAS STARTS SMALL          ATLAS STARTS LARGE
+  frame thread, whole text frame                5.606 (4.108 to 7.071)      3.379 (2.489 to 4.524)
+    glyphon prepare                             5.315 (3.869 to 6.606)      3.050 (2.225 to 4.059)
+== 300 distinct letters, idle machine: 30 samples per arm
+                                              WITH THE WORKER             WITHOUT IT
+  FRAME THREAD, TIME ADDED (limit 1 ms)         2.816 (0.476 to 7.590)      9.027 (6.668 to 15.587)
+    shape                                       0.051 (-0.174 to 0.697)     0.083 (-0.134 to 0.718)
+    gather and hand over                        0.123 (0.084 to 0.162)      0.148 (0.085 to 0.185)
+    glyphon prepare                             0.290 (-1.138 to 2.062)     0.481 (-0.964 to 2.972)
+    join: letters drawn here                    0.006 (0.006 to 0.007)      6.285 (5.901 to 6.530)
+    place: atlas and instances                  0.155 (0.139 to 0.161)      0.165 (0.145 to 0.244)
+    pages: copy coverage                        0.325 (0.287 to 0.371)      0.319 (0.281 to 0.478)
+    record passes and uploads                   0.221 (0.214 to 0.260)      0.234 (0.221 to 0.317)
+    rest of encode                             -0.002 (-0.004 to 0.004)    -0.001 (-0.002 to 0.002)
+    finish                                      0.272 (0.238 to 0.333)      0.268 (0.224 to 0.357)
+    submit                                      0.142 (0.112 to 5.698)      0.145 (0.104 to 5.410)
+  GPU TIME ADDED (limit 1 ms)                   4.121 (-8.259 to 18.435)    3.569 (-9.151 to 12.645)
+  worker thread, busy: 8.152 ms (6.943 to 9.589)
+  letters drawn by the worker 294, by the frame thread 0; without it 294
+== 300 distinct letters, 15 busy threads: 30 samples per arm
+                                              WITH THE WORKER             WITHOUT IT
+  FRAME THREAD, TIME ADDED (limit 1 ms)         3.479 (0.562 to 9.019)     10.554 (8.389 to 16.333)
+    shape                                      -0.014 (-0.093 to 0.067)    -0.007 (-0.092 to 0.121)
+    gather and hand over                        0.104 (0.100 to 0.141)      0.100 (0.096 to 0.109)
+    glyphon prepare                             0.471 (-1.479 to 2.396)    -0.127 (-2.251 to 1.501)
+    join: letters drawn here                    0.008 (0.007 to 0.011)      7.626 (7.301 to 7.979)
+    place: atlas and instances                  0.181 (0.175 to 0.247)      0.205 (0.190 to 0.259)
+    pages: copy coverage                        0.352 (0.331 to 0.547)      0.366 (0.329 to 0.443)
+    record passes and uploads                   0.248 (0.223 to 0.316)      0.267 (0.253 to 0.328)
+    rest of encode                             -0.001 (-0.004 to 0.001)    -0.002 (-0.005 to 0.001)
+    finish                                      0.365 (0.289 to 0.398)      0.351 (0.287 to 0.441)
+    submit                                      0.372 (0.166 to 6.713)      1.514 (0.166 to 6.393)
+  GPU TIME ADDED (limit 1 ms)                   4.933 (-6.634 to 18.314)    5.691 (-11.071 to 17.469)
+  worker thread, busy: 8.373 ms (8.162 to 9.215)
+  letters drawn by the worker 294, by the frame thread 0; without it 294
+== 300 distinct letters, no shadow, idle machine: 30 samples per arm
+                                              ATLAS STARTS SMALL          ATLAS STARTS LARGE
+  frame thread, whole text frame               24.574 (22.474 to 25.918)   18.042 (15.777 to 19.671)
+    glyphon prepare                            23.727 (21.776 to 24.847)   17.302 (15.152 to 18.550)
+VERDICT, 40 letters: frame-thread CPU +0.198 ms, WITHIN 1 ms; GPU +0.362 ms, WITHIN 1 ms (upper bound)
+ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 2009 filtered out; finished in 50.63s
+
+
+================ RUN 3 ================
+started 2026-12-24 07:32:31
+Now drawing from 'AC Power'
+active power settings: lowpowermode 0; gpuswitch 2
+thermal state before: Note: No thermal warning level has been recorded; Note: No performance warning level has been recorded; 2026-12-24 07:32:31 -0800 CPU Power notify; CPU_Scheduler_Limit 	= 100; CPU_Available_CPUs 	= 16; CPU_Speed_Limit 	= 100
+uptime and load: 7:32  up 9 days, 19:26, 5 users, load averages: 3.23 5.01 4.56
+before: CPU usage: 3.39% user, 2.86% sys, 93.73% idle
+screen locked: False; screen saver running: False
+GPU before (core MHz, memory MHz, utilization %, C, VRAM in use bytes): 31, 692, 4, 66, 759107584
+finished 07:33:27, exit 0
+other builds or engine processes seen during the run: none
+screen state problems during the run: none
+thermal state after: Note: No thermal warning level has been recorded; Note: No performance warning level has been recorded; 2026-12-24 07:33:27 -0800 CPU Power notify; CPU_Scheduler_Limit 	= 100; CPU_Available_CPUs 	= 16; CPU_Speed_Limit 	= 100
+
+---- Radeon clock, sampled about each second: time, core MHz, memory MHz, utilization %, C, VRAM in use bytes ----
+07:32:35, 39, 202, 3, 66, 759107584
+07:32:36, 304, 878, 7, 67, 851521536
+07:32:37, 314, 362, 12, 68, 853159936
+07:32:38, 191, 506, 7, 69, 853716992
+07:32:39, 380, 386, 7, 70, 852881408
+07:32:41, 163, 880, 8, 71, 854974464
+07:32:42, 113, 514, 7, 72, 813260800
+07:32:43, 127, 264, 8, 71, 842842112
+07:32:44, 364, 192, 8, 71, 844939264
+07:32:45, 396, 212, 8, 72, 789086208
+07:32:47, 134, 468, 10, 72, 846135296
+07:32:48, 267, 304, 10, 72, 846131200
+07:32:49, 265, 880, 10, 74, 842838016
+07:32:50, 378, 992, 35, 77, 899100672
+07:32:51, 111, 798, 23, 75, 786886656
+07:32:53, 128, 386, 8, 75, 790360064
+07:32:54, 198, 462, 8, 75, 843821056
+07:32:55, 199, 866, 7, 75, 842268672
+07:32:56, 158, 880, 8, 75, 845066240
+07:32:57, 288, 318, 7, 76, 842420224
+07:32:59, 237, 738, 7, 77, 849154048
+07:33:00, 294, 386, 6, 78, 849756160
+07:33:01, 199, 992, 12, 80, 857329664
+07:33:02, 97, 804, 8, 81, 857604096
+07:33:04, 71, 212, 6, 81, 855138304
+07:33:05, 185, 788, 6, 80, 790224896
+07:33:06, 93, 386, 6, 80, 841117696
+07:33:07, 201, 874, 9, 81, 794292224
+07:33:09, 137, 938, 8, 81, 848408576
+07:33:10, 401, 862, 9, 80, 849600512
+07:33:11, 447, 880, 8, 81, 849068032
+07:33:12, 73, 874, 9, 81, 845565952
+07:33:13, 374, 880, 8, 82, 846540800
+07:33:15, 423, 878, 7, 82, 842809344
+07:33:16, 99, 512, 9, 83, 846802944
+07:33:17, 55, 698, 8, 84, 845418496
+07:33:18, 63, 874, 8, 85, 850497536
+07:33:20, 251, 212, 8, 86, 796512256
+07:33:21, 168, 880, 8, 87, 849956864
+07:33:22, 362, 192, 8, 87, 791478272
+07:33:23, 352, 300, 5, 87, 838303744
+07:33:24, 106, 192, 5, 87, 842801152
+07:33:26, 46, 192, 6, 86, 838430720
+
+---- stdout and stderr ----
+warning: unused import: `super::*`
+ --> crates/renderer/src/render/uploads/renderer_tests/lifecycle.rs:2:5
+  |
+2 | use super::*;
+  |     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `empty_geometry` is never used
+ --> crates/renderer/src/render/uploads/renderer_tests/lifecycle.rs:4:4
+  |
+4 | fn empty_geometry<'a>(
+  |    ^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `postretro-renderer` (lib test) generated 2 warnings (run `cargo fix --lib -p postretro-renderer --tests` to apply 1 suggestion)
+    Finished `release` profile [optimized] target(s) in 0.46s
+     Running unittests src/lib.rs (target/release/deps/postretro_renderer-3024514cb4a8a682)
+
+running 3 tests
+test render::ui::text_shadow_checkpoint::text_shadow_checkpoint ... GPU test skipped: adapter lacks Features { features_wgpu: FeaturesWGPU(0x0), features_webgpu: FeaturesWebGPU(TIMESTAMP_QUERY) }
+[UploadAdapter] AMD Radeon Pro 5300M Metal
+
+######## text_shadow_checkpoint
+  adapter: AMD Radeon Pro 5300M (Metal, DiscreteGpu), driver:
+  machine: macos x86_64, 16 cores
+  GPU time: submit until idle. NOT a timestamp: an UPPER BOUND with driver and queue time
+  40 letters never drawn before, 3840x2160, 54 px
+  samples: 60 per arm, interleaved; masks built per frame: 40 on, 0 off
+  CPU encode                             on   2.138 ms | off   2.026 ms | ADDED   0.114 ms (p10 -0.238, p90 0.536)
+    rasterizing the letters on one thread   0.642 ms (p10 0.566, p90 0.792), timed apart
+  CPU encode + finish + submit           on   2.310 ms | off   2.109 ms | ADDED   0.205 ms (p10 -0.188, p90 0.620)
+  GPU submit until idle, less empty      on   3.322 ms | off   2.827 ms | ADDED   0.587 ms (p10 0.122, p90 1.288)
+VERDICT, 40 letters: frame-thread CPU +0.205 ms, WITHIN 1 ms; GPU +0.587 ms, WITHIN 1 ms (upper bound)
+ok
+test render::ui::text_shadow_checkpoint::text_shadow_scenarios ... GPU test skipped: adapter lacks Features { features_wgpu: FeaturesWGPU(0x0), features_webgpu: FeaturesWebGPU(TIMESTAMP_QUERY) }
+[UploadAdapter] AMD Radeon Pro 5300M Metal
+
+######## text_shadow_scenarios
+  adapter: AMD Radeon Pro 5300M (Metal, DiscreteGpu), driver:
+  machine: macos x86_64, 16 cores
+  GPU time: submit until idle. NOT a timestamp: an UPPER BOUND with driver and queue time
+== first frame, 40 letters, default: 30 samples per arm, masks built per frame 40..40
+  CPU encode+finish+submit               on   2.368 ms | off   2.164 ms | ADDED   0.170 ms (p10 -0.183, p90 0.617)
+  GPU submit until idle, less empty      on   3.295 ms | off   2.766 ms | ADDED   0.563 ms (p10 -0.063, p90 1.303)
+== first frame, 1000 letters, default: 30 samples per arm, masks built per frame 94..94
+  CPU encode+finish+submit               on  18.950 ms | off  18.786 ms | ADDED   0.703 ms (p10 -1.264, p90 2.860)
+  GPU submit until idle, less empty      on  18.740 ms | off  17.307 ms | ADDED   1.423 ms (p10 -4.855, p90 15.649)
+== first frame, 300 distinct, default: 30 samples per arm, masks built per frame 294..294
+  CPU encode+finish+submit               on  16.521 ms | off  15.485 ms | ADDED   1.499 ms (p10 -1.438, p90 3.516)
+  GPU submit until idle, less empty      on  21.054 ms | off  16.767 ms | ADDED   3.737 ms (p10 -8.952, p90 17.006)
+== first frame, 300 distinct, widest: 30 samples per arm, masks built per frame 294..294
+  CPU encode+finish+submit               on  16.693 ms | off  15.501 ms | ADDED   0.529 ms (p10 -1.668, p90 4.183)
+  GPU submit until idle, less empty      on  30.333 ms | off  16.260 ms | ADDED  10.225 ms (p10 -3.161, p90 24.595)
+== settled, 40 letters: 300 samples per arm, masks built per frame 0..0
+  CPU encode+finish+submit               on   0.077 ms | off   0.075 ms | ADDED   0.002 ms (p10 -0.006, p90 0.011)
+  GPU submit until idle, less empty      on   0.313 ms | off   0.286 ms | ADDED   0.024 ms (p10 -0.020, p90 0.056)
+  text spans prepared per frame          0.00
+== settled, 1000 letters: 300 samples per arm, masks built per frame 0..0
+  CPU encode+finish+submit               on   0.097 ms | off   0.092 ms | ADDED   0.006 ms (p10 -0.011, p90 0.017)
+  GPU submit until idle, less empty      on   0.887 ms | off   0.372 ms | ADDED   0.512 ms (p10 0.465, p90 0.564)
+  text spans prepared per frame          0.00
+== damage numbers moving: 300 samples per arm, masks built per frame 0..0
+  CPU encode+finish+submit               on   0.520 ms | off   0.499 ms | ADDED   0.024 ms (p10 -0.020, p90 0.077)
+  GPU submit until idle, less empty      on   0.546 ms | off   0.488 ms | ADDED   0.061 ms (p10 -0.073, p90 0.194)
+  text spans prepared per frame          1.00
+VERDICT, 40 letters: frame-thread CPU +0.170 ms, WITHIN 1 ms; GPU +0.563 ms, WITHIN 1 ms (upper bound)
+ok
+test render::ui::text_shadow_checkpoint::text_shadow_stages ... GPU test skipped: adapter lacks Features { features_wgpu: FeaturesWGPU(0x0), features_webgpu: FeaturesWebGPU(TIMESTAMP_QUERY) }
+[UploadAdapter] AMD Radeon Pro 5300M Metal
+
+######## text_shadow_stages
+  adapter: AMD Radeon Pro 5300M (Metal, DiscreteGpu), driver:
+  machine: macos x86_64, 16 cores
+  GPU time: submit until idle. NOT a timestamp: an UPPER BOUND with driver and queue time
+  ms added over the same screen without shadows, unless a table says otherwise
+  median (p10 to p90); a first frame of letters never drawn before; the worker parks
+  between frames; time is wall time, so beside busy threads it includes preemption
+== 40 letters, idle machine: 40 samples per arm
+                                              WITH THE WORKER             WITHOUT IT
+  FRAME THREAD, TIME ADDED (limit 1 ms)         0.297 (-1.162 to 1.895)     0.892 (-0.108 to 3.355)
+    shape                                       0.008 (-0.142 to 0.176)     0.006 (-0.082 to 0.186)
+    gather and hand over                        0.017 (0.012 to 0.036)      0.011 (0.008 to 0.024)
+    glyphon prepare                             0.081 (-1.189 to 1.454)    -0.040 (-0.957 to 1.735)
+    join: letters drawn here                    0.005 (0.003 to 0.006)      0.907 (0.660 to 1.126)
+    place: atlas and instances                  0.024 (0.021 to 0.030)      0.023 (0.018 to 0.030)
+    pages: copy coverage                        0.036 (0.028 to 0.044)      0.032 (0.025 to 0.039)
+    record passes and uploads                   0.024 (0.018 to 0.028)      0.026 (0.019 to 0.031)
+    rest of encode                             -0.002 (-0.007 to 0.001)    -0.003 (-0.006 to 0.001)
+    finish                                      0.084 (0.053 to 0.127)      0.085 (0.051 to 0.127)
+    submit                                      0.016 (-0.004 to 0.036)     0.015 (-0.003 to 0.036)
+  GPU TIME ADDED (limit 1 ms)                   0.566 (-0.473 to 1.731)     0.548 (-0.161 to 6.325)
+  worker thread, busy: 1.271 ms (0.887 to 1.973)
+  letters drawn by the worker 40, by the frame thread 0; without it 40
+== 40 letters, 15 busy threads: 40 samples per arm
+                                              WITH THE WORKER             WITHOUT IT
+  FRAME THREAD, TIME ADDED (limit 1 ms)         0.371 (-0.188 to 1.095)     1.182 (0.590 to 1.585)
+    shape                                       0.001 (-0.024 to 0.063)     0.006 (-0.029 to 0.053)
+    gather and hand over                        0.015 (0.014 to 0.049)      0.010 (0.010 to 0.012)
+    glyphon prepare                             0.137 (-0.390 to 0.599)     0.006 (-0.496 to 0.378)
+    join: letters drawn here                    0.005 (0.004 to 0.006)      0.919 (0.870 to 1.027)
+    place: atlas and instances                  0.024 (0.023 to 0.036)      0.023 (0.022 to 0.026)
+    pages: copy coverage                        0.035 (0.032 to 0.039)      0.033 (0.031 to 0.043)
+    record passes and uploads                   0.024 (0.020 to 0.032)      0.027 (0.023 to 0.040)
+    rest of encode                             -0.001 (-0.006 to 0.002)    -0.001 (-0.007 to 0.014)
+    finish                                      0.091 (0.066 to 0.129)      0.081 (0.065 to 0.120)
+    submit                                      0.020 (0.008 to 0.044)      0.017 (0.008 to 0.045)
+  GPU TIME ADDED (limit 1 ms)                   0.698 (0.180 to 4.323)      0.662 (-0.900 to 5.676)
+  worker thread, busy: 1.070 ms (1.016 to 1.144)
+  letters drawn by the worker 40, by the frame thread 0; without it 40
+== 40 letters, no shadow, idle machine: 40 samples per arm
+                                              ATLAS STARTS SMALL          ATLAS STARTS LARGE
+  frame thread, whole text frame                5.430 (4.238 to 6.939)      3.306 (2.597 to 4.690)
+    glyphon prepare                             5.154 (3.998 to 6.568)      2.998 (2.309 to 4.099)
+== 300 distinct letters, idle machine: 30 samples per arm
+                                              WITH THE WORKER             WITHOUT IT
+  FRAME THREAD, TIME ADDED (limit 1 ms)         2.071 (-1.839 to 9.435)     9.974 (4.368 to 14.404)
+    shape                                      -0.039 (-0.591 to 0.680)     0.098 (-0.531 to 0.705)
+    gather and hand over                        0.101 (0.084 to 0.157)      0.148 (0.081 to 0.181)
+    glyphon prepare                            -0.276 (-2.864 to 2.643)     0.502 (-2.660 to 2.520)
+    join: letters drawn here                    0.007 (0.006 to 0.010)      6.289 (5.501 to 6.578)
+    place: atlas and instances                  0.153 (0.136 to 0.165)      0.163 (0.146 to 0.292)
+    pages: copy coverage                        0.391 (0.307 to 0.528)      0.334 (0.287 to 0.489)
+    record passes and uploads                   0.226 (0.210 to 0.347)      0.241 (0.220 to 0.263)
+    rest of encode                             -0.002 (-0.005 to 0.001)    -0.001 (-0.004 to 0.003)
+    finish                                      0.295 (0.222 to 0.356)      0.268 (0.228 to 0.312)
+    submit                                      0.164 (0.110 to 5.682)      0.154 (0.110 to 5.053)
+  GPU TIME ADDED (limit 1 ms)                   5.764 (-5.641 to 16.513)    3.030 (-7.298 to 11.368)
+  worker thread, busy: 7.403 ms (6.839 to 9.553)
+  letters drawn by the worker 294, by the frame thread 0; without it 294
+== 300 distinct letters, 15 busy threads: 30 samples per arm
+                                              WITH THE WORKER             WITHOUT IT
+  FRAME THREAD, TIME ADDED (limit 1 ms)         3.323 (0.481 to 10.524)    10.521 (8.431 to 16.364)
+    shape                                       0.001 (-0.061 to 0.096)     0.004 (-0.058 to 0.142)
+    gather and hand over                        0.105 (0.102 to 0.147)      0.099 (0.097 to 0.106)
+    glyphon prepare                             0.465 (-1.560 to 2.770)    -0.193 (-1.019 to 1.093)
+    join: letters drawn here                    0.008 (0.006 to 0.009)      7.588 (7.288 to 8.087)
+    place: atlas and instances                  0.183 (0.175 to 0.204)      0.210 (0.191 to 0.287)
+    pages: copy coverage                        0.415 (0.331 to 0.916)      0.385 (0.336 to 0.547)
+    record passes and uploads                   0.246 (0.229 to 0.301)      0.280 (0.256 to 0.370)
+    rest of encode                             -0.001 (-0.004 to 0.001)    -0.001 (-0.004 to 0.001)
+    finish                                      0.359 (0.296 to 0.405)      0.365 (0.300 to 0.448)
+    submit                                      1.117 (0.167 to 6.568)      1.564 (0.168 to 6.540)
+  GPU TIME ADDED (limit 1 ms)                   7.501 (0.782 to 23.778)     7.234 (-2.464 to 18.690)
+  worker thread, busy: 8.569 ms (8.167 to 10.249)
+  letters drawn by the worker 294, by the frame thread 0; without it 294
+== 300 distinct letters, no shadow, idle machine: 30 samples per arm
+                                              ATLAS STARTS SMALL          ATLAS STARTS LARGE
+  frame thread, whole text frame               23.631 (21.626 to 25.979)   17.536 (15.728 to 19.588)
+    glyphon prepare                            22.934 (20.933 to 24.983)   16.833 (15.165 to 18.513)
+VERDICT, 40 letters: frame-thread CPU +0.297 ms, WITHIN 1 ms; GPU +0.566 ms, WITHIN 1 ms (upper bound)
+ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 2009 filtered out; finished in 50.94s
+
+
+================ METAL TRACE, text_shadow_checkpoint alone ================
+started 2026-12-24 07:35:56, AC power, Instruments Metal System Trace (xctrace 16.0) launching the same test binary
+
+---- Radeon clock, sampled about each second: time, core MHz, memory MHz, utilization %, C, VRAM in use bytes ----
+07:35:56, 52, 812, 4, 66, 752275456
+07:35:57, 14, 806, 4, 66, 752807936
+07:35:58, 25, 722, 4, 67, 751554560
+07:35:59, 70, 610, 4, 67, 750010368
+07:36:01, 323, 382, 4, 67, 749465600
+07:36:02, 28, 610, 4, 68, 752160768
+07:36:03, 271, 880, 5, 69, 843960320
+07:36:04, 218, 844, 11, 69, 844046336
+07:36:05, 122, 792, 3, 69, 749264896
+07:36:06, 236, 700, 4, 71, 756715520
+07:36:07, 54, 272, 3, 71, 756715520
+07:36:08, 52, 808, 5, 72, 759062528
+07:36:09, 60, 478, 4, 72, 759062528
+07:36:10, 72, 192, 3, 73, 756719616
+07:36:11, 88, 402, 4, 73, 751501312
+07:36:12, 79, 220, 4, 75, 751632384
+07:36:13, 55, 190, 3, 74, 751632384
+07:36:14, 60, 488, 4, 76, 750911488
+07:36:15, 59, 192, 3, 75, 749387776
+
+---- stdout ----
+
+running 1 test
+
+test render::ui::text_shadow_checkpoint::text_shadow_checkpoint ... GPU test skipped: adapter lacks Features { features_wgpu: FeaturesWGPU(0x0), features_webgpu: FeaturesWebGPU(TIMESTAMP_QUERY) }
+[UploadAdapter] AMD Radeon Pro 5300M Metal
+
+######## text_shadow_checkpoint
+  adapter: AMD Radeon Pro 5300M (Metal, DiscreteGpu), driver:
+  machine: macos x86_64, 16 cores
+  GPU time: submit until idle. NOT a timestamp: an UPPER BOUND with driver and queue time
+  40 letters never drawn before, 3840x2160, 54 px
+  samples: 60 per arm, interleaved; masks built per frame: 40 on, 0 off
+  CPU encode                             on   2.790 ms | off   2.629 ms | ADDED   0.140 ms (p10 -0.411, p90 0.719)
+    rasterizing the letters on one thread   0.627 ms (p10 0.581, p90 0.789), timed apart
+  CPU encode + finish + submit           on   3.147 ms | off   2.824 ms | ADDED   0.334 ms (p10 -0.312, p90 0.959)
+  GPU submit until idle, less empty      on   4.207 ms | off   3.441 ms | ADDED   0.759 ms (p10 -0.212, p90 1.725)
+VERDICT, 40 letters: frame-thread CPU +0.334 ms, WITHIN 1 ms; GPU +0.759 ms, WITHIN 1 ms (upper bound)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2011 filtered out; finished in 1.40s
+
+
+---- GPU time from the trace, ms: union of each encoder's GPU intervals; 60 pairs, warm-up rounds dropped ----
+mask: the horizontal and vertical mask passes; ui: the UI pass; both: their union; ends: first start to last end
+pairs kept 60
+mask  on med 0.304 p10 0.294 p90 0.332 max 0.675 | off med 0.000 p10 0.000 p90 0.000 max 0.000 | ADDED med 0.304 p10 0.294 p90 0.332 max 0.675  over 1 ms: 0
+ui    on med 0.228 p10 0.148 p90 0.251 max 0.281 | off med 0.215 p10 0.140 p90 0.246 max 0.266 | ADDED med 0.009 p10 -0.020 p90 0.087 max 0.128  over 1 ms: 0
+both  on med 0.536 p10 0.442 p90 0.573 max 0.903 | off med 0.215 p10 0.140 p90 0.246 max 0.266 | ADDED med 0.313 p10 0.281 p90 0.412 max 0.730  over 1 ms: 0
+ends  on med 0.536 p10 0.442 p90 0.573 max 0.903 | off med 0.215 p10 0.140 p90 0.246 max 0.266 | ADDED med 0.313 p10 0.281 p90 0.412 max 0.730  over 1 ms: 0
+GPU performance state during the frames, ms: {'Minimum': 1218.1465700000003}
+other processes' GPU intervals during the frames 229 overlapping ours 13

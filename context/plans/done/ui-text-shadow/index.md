@@ -31,6 +31,7 @@ The owner requests a capability: UI text that stays legible with no panel behind
 - **A settled UI does no shadow work beyond drawing.** No mask passes and no shadow uploads, matching the gate on text (`ui.md` §5).
 - **An outline stays even while text drifts, and drifting builds nothing.** Damage numbers move for their whole life.
 - **The shadow atlas has a fixed size and never competes with letters.** When it fills, every live text keeps its shadow on that frame. If live masks alone exceed it, the letters that do not fit draw without shadows, with one warning.
+- **The letter atlas starts big enough for ordinary 4K UI text.** glyphon starts it at 256² and redraws every cached letter each time it doubles, a hitch that can land mid-fight, with or without shadows. It costs a constant 4 MB. Added by the owner during the build, 2026-12-23.
 - **The first slice is a checkpoint.** It puts a hard-coded shadow on bare HUD text before any surface exists. The build stops for the owner if, on either the Mac or the Windows box, 40 new glyphs at 4K add more than 1 ms of CPU or 1 ms of GPU time to their first frame. The limit comes before any measured run, unlike a ceiling (`testing_guide.md` §Resource bounds), because it decides whether same-frame building is affordable at all. Holding new text back until its shadow is ready is one way out, and only the owner may take it.
 - **Placement.** Style is descriptor and theme data resolved at tree build. Masks and caching are renderer policy that no mod sees. Undo cost: the prop and theme category are authored formats.
 
@@ -111,6 +112,7 @@ An object with a `color` key is a shadow; one without is a group. So `color` is 
 - [ ] A shadow at every limit at once, on the largest dev title size at 4K, draws or falls back as above and never fails device validation.
 - [ ] Shadow textures and buffers appear in the memory ledger under UI, a buffer that grew during play included.
 - [ ] The authoring docs for `textShadow` tell authors to put long passages on a filled container (grep gate).
+- [ ] The 300 distinct new glyphs of the measured screen, at the default HUD size at 4K, draw without the letter atlas growing. Text that outgrows the starting size still draws every letter, and a device with a smaller texture limit starts at that limit.
 
 ### Manual
 - [ ] Visual, owner: the dev HUD and damage numbers over bright, dark and busy scenes, still, moving and fading; the on-screen keyboard and both fallback menus. The default values are tuned here.

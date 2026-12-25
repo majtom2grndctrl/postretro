@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ui::descriptor::{
     AnchoredTree, BarMax, BindSource, ColorValue, FontWeightValue, Predicate, ScalarValue,
-    SpacingValue, TextTween, Widget,
+    SpacingValue, TextShadowValue, TextTween, Widget,
 };
 use crate::ui::style_ranges::StyleRanges;
 
@@ -223,6 +223,7 @@ fn validate_presentation_widget(widget: &Widget, path: &str) -> Result<(), Strin
             {
                 return Err(format!("{path}.fontWeight token must be nonempty"));
             }
+            validate_text_shadow(text.text_shadow.as_ref(), path)?;
             if let Some(bind) = &text.bind {
                 validate_text_tween(bind.tween.as_ref(), &format!("{path}.bind.tween"))?;
             }
@@ -288,7 +289,7 @@ fn validate_presentation_widget(widget: &Widget, path: &str) -> Result<(), Strin
             if glyph.command.is_empty() {
                 return Err(format!("{path}.command must be nonempty"));
             }
-            Ok(())
+            validate_text_shadow(glyph.text_shadow.as_ref(), path)
         }
         Widget::Button(_) => Err(format!(
             "{path}.kind `button` is interactive and is not supported in passive presentation templates"
@@ -335,6 +336,18 @@ fn validate_color(value: &ColorValue, field: &str) -> Result<(), String> {
             Err(format!("{field} token must be nonempty"))
         }
         ColorValue::Literal(_) | ColorValue::Token(_) => Ok(()),
+    }
+}
+
+fn validate_text_shadow(shadow: Option<&TextShadowValue>, path: &str) -> Result<(), String> {
+    match shadow {
+        Some(TextShadowValue::Token(token)) if token.is_empty() => {
+            Err(format!("{path}.textShadow token must be nonempty"))
+        }
+        Some(TextShadowValue::Literal(shadow)) => {
+            validate_color(&shadow.color, &format!("{path}.textShadow.color"))
+        }
+        _ => Ok(()),
     }
 }
 

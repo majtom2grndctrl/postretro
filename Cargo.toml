@@ -52,6 +52,9 @@ pollster = "1"
 # glyphon ships its own pipeline/atlas — it is NOT routed through the UI quad
 # pipeline. See context/lib/ui.md.
 glyphon = "0.12"
+# Rectangle packing for the UI text shadow atlas. Already in the tree through
+# glyphon; keep it on the version glyphon takes.
+etagere = "0.3"
 
 # Math. `bytemuck` lets glam's `Vec3`/`Mat4` derive `Pod`/`Zeroable`, so the
 # CPU-side per-model `Aabb` is the plain bound type carried by skinned meshes

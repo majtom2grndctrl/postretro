@@ -8368,6 +8368,9 @@ Text({ content: "NEW", fontWeight: 650 });
   cannot restyle a number written into a widget.
 - **`fontStyle`** — `"normal"` or `"italic"`. Absent means normal.
 
+Text that is not inside a filled container also draws a shadow. See
+*Text shadows* below.
+
 If the family has no file for the weight and style asked for, the engine draws
 the nearest one it has and logs a warning. *Registering trees, theme, and fonts*
 below says which.
@@ -8487,8 +8490,8 @@ export default defineMod({
 - **`theme`** — per-token overrides merged over the engine default: only the
   tokens you name change; everything else keeps its default. Unknown tokens
   referenced by a widget degrade visibly (unknown color → magenta, unknown font →
-  `primary`, unknown font weight → `regular`, unknown spacing → 0) with a
-  warning each time the tree is built, never a crash.
+  `primary`, unknown font weight → `regular`, unknown text shadow → `default`,
+  unknown spacing → 0) with a warning each time the tree is built, never a crash.
 - **`fonts`** — family name → its TTF/OTF files, with paths relative to the mod
   root. A theme `font` token then names the family. See *Font files* below.
 
@@ -8601,6 +8604,69 @@ Image({ asset: "hud/portrait", width: 64, height: 64, label: "Portrait" }); // e
 
 Give `width` alone or `height` alone and the other follows the image's aspect
 ratio; give both for an exact box. Sizes must be positive numbers.
+
+### Text shadows (`textShadow`)
+
+Text that is not inside a filled container draws with a dark outline and a soft
+shadow, so it stays readable over any scene. You write nothing to get this. It
+applies to `Text`, to `Button`, `Slider` and `Glyph` labels, and to text in
+presentation templates. A container counts as filled when it, or any container
+around it in the same tree, has a `fill`. Text inside one draws plain.
+
+`textShadow` changes the look for a whole theme or for one widget:
+
+```typescript
+const theme = defineTheme({
+  color: { panel: { default: [0.02, 0.03, 0.04, 0.92] } },
+  textShadow: {
+    default: { color: [0, 0, 0, 0.9], outline: 1, blur: 4, strength: 1.6 }, // the engine's values
+    hud: {
+      alert: { color: [0.2, 0, 0, 1], outline: 2, blur: 6, offset: [0, 2] }, // groups nest
+    },
+  },
+});
+const { color, textShadow } = getDesignTokens(theme);
+
+Text({ content: "OPEN SEATS 2" });                                  // not in a filled container: `default`
+VStack({ fill: color.panel.default }, [Text({ content: "AMMO" })]); // on a fill: none
+Text({ content: "LOW AMMO", textShadow: textShadow.hud.alert });    // a token, on a fill or not
+Text({ content: "NEW", textShadow: { color: [0, 0, 0, 1], outline: 1 } }); // outline only
+Text({ content: "watermark", textShadow: "none" });                 // no shadow
+```
+
+| Field | Range | When left out | What it does |
+|---|---|---|---|
+| `color` | `[r, g, b, a]` | required | Colors the outline and the blur. In a widget's own shadow it also takes a color token. |
+| `outline` | 0 to 8 | 0 | Width of the crisp edge around each letter. |
+| `blur` | 0 to 32 | 0 | How far the soft shadow spreads, as in CSS. At 0 its edge is hard. |
+| `offset` | −32 to 32 on each axis | `[0, 0]` | Moves the blur right and down. The outline stays put. |
+| `strength` | 0 to 4 | 1 | Darkens the blur. Thin letters blur to a faint shadow, so small text often wants more than 1. At 0 only the outline draws. |
+
+`outline`, `blur` and `offset` are in layout pixels and scale with the UI. The
+SDK refuses a value outside its range.
+
+- **Put long passages on a filled container.** A mission log or a page of story
+  reads better on a tinted `VStack` than as shadowed letters over the scene, and
+  the fill gives it a shape on screen.
+- **Keep wide blurs for short text.** The GPU draws every letter's shadow on
+  every frame, and a wide blur covers far more of the screen than its letter. At
+  4K on a GTX 1660 SUPER, 1,000 letters cost about 0.2 ms a frame in the default
+  style, and 3.3 ms at the widest outline and blur.
+- **Only a container's `fill` counts as a fill.** Text drawn over a `Panel`, an
+  `Image` or the tree's `background` keeps its shadow. So does text in a
+  container with a `border` and no `fill`, or a `fill` whose alpha is zero. Use
+  `"none"` where the art behind the text already makes it readable.
+- **Prefer tokens.** A theme cannot restyle a shadow written into a widget.
+- Two names are refused in a theme: a shadow called `none` at the top of
+  `textShadow`, and a shadow or group called `color` at any depth.
+- Each letter casts its own shadow. Where the outlines of two letters overlap, a
+  color with an alpha below 1 draws darker, which shows on wide outlines. Give
+  those an alpha of 1.
+- A shadow takes no room in the layout, and a scroll area cuts it at its edge.
+  When text fades, its shadow fades with it. A shadow cannot be bound to a value
+  or tweened.
+- On a `Glyph`, `textShadow` applies when the glyph draws as a text label, not
+  as art.
 
 ### Framed panels (`border`)
 

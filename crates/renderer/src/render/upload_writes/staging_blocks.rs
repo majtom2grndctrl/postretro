@@ -11,7 +11,7 @@ use crate::render::gpu_create::GpuCreate;
 use crate::render::{GpuBuffer, GpuDevice};
 
 /// One block's bytes: the most one staged copy carries.
-pub(super) const STAGING_BLOCK_BYTES: u64 = 4 * 1024 * 1024;
+pub(crate) const STAGING_BLOCK_BYTES: u64 = 4 * 1024 * 1024;
 /// Blocks in the set: the whole of it is 32 MiB, never more.
 pub(super) const STAGING_BLOCKS: usize = 8;
 

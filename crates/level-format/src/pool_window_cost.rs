@@ -58,17 +58,17 @@ impl WindowedLightmapPools {
         })
     }
 
-    fn bytes_at(&self, bound: PerPool<u32>) -> PerPool<u64> {
+    /// The layers each pool takes for a compiled `bound`: a first generation's,
+    /// and what a planned resize to that bound goes to.
+    pub fn layers_at(&self, bound: PerPool<u32>) -> PerPool<u32> {
         PerPool::from_fn(|kind: PoolKind| {
-            streamed_pool_bytes(
-                first_generation_layers(
-                    bound[kind],
-                    self.all_resident[kind],
-                    self.layer_bytes[kind],
-                ),
-                self.layer_bytes[kind],
-            )
+            first_generation_layers(bound[kind], self.all_resident[kind], self.layer_bytes[kind])
         })
+    }
+
+    fn bytes_at(&self, bound: PerPool<u32>) -> PerPool<u64> {
+        let layers = self.layers_at(bound);
+        PerPool::from_fn(|kind| streamed_pool_bytes(layers[kind], self.layer_bytes[kind]))
     }
 }
 

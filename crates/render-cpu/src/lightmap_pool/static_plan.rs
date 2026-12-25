@@ -12,7 +12,8 @@ use super::{
 use postretro_level_format::lightmap::{
     LIGHTMAP_POOL_LAYER_EDGE, LightmapBlockIndex, LightmapBlockPayload, LightmapHeader,
 };
-use postretro_level_format::lightmap_pool::{first_generation_layers, pool_layer_bytes};
+use postretro_level_format::lightmap_pool::pool_layer_bytes;
+use postretro_level_format::pool_window_cost::WindowedLightmapPools;
 use postretro_level_format::shadowmask_atlas::ShadowmaskBlockIndex;
 
 /// Every block of a level placed in the lightmap pool, and every plane placed
@@ -87,6 +88,11 @@ pub struct StreamingPoolPlan {
     /// Each pool's first generation in layers, already bounded so a pool plus
     /// its spare layer fit the device's array-layer limit.
     pub first_generation_layers: PerPool<u32>,
+    /// What sizes a planned resize to a compiled bound.
+    pub sizing: WindowedLightmapPools,
+    /// Id 58, whatever the first generation was sized from: what a pool
+    /// regrows to once its level is the one running.
+    pub whole_map_bound: PerPool<u32>,
     /// Device `maxTextureArrayLayers`, the spare layer included: the pool
     /// model defers a pair rather than grow past it.
     pub max_array_layers: u32,
@@ -110,19 +116,11 @@ impl StreamedPoolSizing {
         }
     }
 
-    /// Each pool's first generation, given the layers that hold every block
-    /// at once and what each pool's layer costs: the override where one is
-    /// set, else the bound sized as [`PoolDemand::first_generation`] sizes it.
-    fn first_generation(
-        &self,
-        all_resident: PerPool<u32>,
-        layer_bytes: PerPool<u64>,
-    ) -> PerPool<u32> {
-        PerPool::from_fn(|kind| {
-            self.first_generation_override[kind].unwrap_or_else(|| {
-                first_generation_layers(self.bound[kind], all_resident[kind], layer_bytes[kind])
-            })
-        })
+    /// Each pool's first generation: the override where one is set, else the
+    /// bound as `pools` sizes it.
+    fn first_generation(&self, pools: &WindowedLightmapPools) -> PerPool<u32> {
+        let sized = pools.layers_at(self.bound);
+        PerPool::from_fn(|kind| self.first_generation_override[kind].unwrap_or(sized[kind]))
     }
 }
 
@@ -272,17 +270,20 @@ pub fn plan_streaming_pool(
             }
         }
     }
-    let first_generation = all_resident.and_then(|all_resident| {
+    let pools = all_resident.and_then(|all_resident| {
         let layer_bytes = pool_layer_bytes(&header).ok_or_else(|| {
             format!(
                 "no pool can allocate irradiance format {}",
                 header.irradiance_format
             )
         })?;
-        Ok(sizing.first_generation(all_resident, layer_bytes))
+        Ok(WindowedLightmapPools {
+            all_resident,
+            layer_bytes,
+        })
     });
-    let first_generation = match first_generation {
-        Ok(layers) => layers,
+    let pools = match pools {
+        Ok(pools) => pools,
         Err(reason) => {
             log::error!(
                 "[Renderer] Streamed lightmap pool rejected: {reason}; degrading to the neutral \
@@ -295,8 +296,11 @@ pub fn plan_streaming_pool(
         header,
         demand,
         content_tag,
-        first_generation_layers: first_generation
+        first_generation_layers: sizing
+            .first_generation(&pools)
             .map(|layers| layers.min(max_texture_array_layers - 1)),
+        sizing: pools,
+        whole_map_bound: sizing.bound,
         max_array_layers: max_texture_array_layers,
     })
 }

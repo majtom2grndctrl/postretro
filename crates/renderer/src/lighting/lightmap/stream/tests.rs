@@ -27,7 +27,7 @@ use super::super::pool_sample_harness::{
     BoundLightmap, Probe, ProbeResult, SCALE, assert_near, direction_texel, expected_texel,
     irradiance_texel, mask_byte, resident_probe, run_probes,
 };
-use super::super::test_fixtures::{BlockFixture, FixtureTexels, block_fixture};
+use super::super::test_fixtures::{BlockFixture, FixtureTexels, block_fixture, pool_sizing};
 use super::super::{
     LightmapResources, StaticPool, StreamingPoolPlan, animated_block_table_bytes,
     bind_group_layout, block_table_bind_group_layout,
@@ -51,6 +51,12 @@ mod playback_flags;
 mod reload;
 mod repack_and_growth;
 mod reset_spread;
+mod resize_ends;
+mod resize_fixtures;
+mod resize_random;
+mod resize_rebind;
+mod resize_restore;
+mod resize_texels;
 mod spread;
 mod stream_landing;
 mod stream_slices;
@@ -108,11 +114,14 @@ fn plan(
     layers: PerPool<u32>,
     max_layers: u32,
 ) -> StreamingPoolPlan {
+    let demand = PoolDemand::of_indices(&fixture.index, fixture.shadowmask.as_ref());
     StreamingPoolPlan {
         header: fixture.index.header,
-        demand: PoolDemand::of_indices(&fixture.index, fixture.shadowmask.as_ref()),
+        sizing: pool_sizing(&fixture.index.header, &demand),
+        demand,
         content_tag: TAG,
         first_generation_layers: layers,
+        whole_map_bound: layers,
         max_array_layers: max_layers.min(ctx.device.limits().max_texture_array_layers),
     }
 }
@@ -446,7 +455,8 @@ impl TableView {
 }
 
 /// The table the GPU holds now, and the one each batch out leaves behind it,
-/// oldest first: the check of every landing of a stream with batches out.
+/// oldest first: the check of every landing of a stream with batches out. A
+/// shrink's swap brings its own table in, and nothing is out behind it.
 struct PlannedViews {
     landed: TableView,
     out: VecDeque<TableView>,
@@ -466,17 +476,43 @@ impl PlannedViews {
     /// batch planned, and every block resident in it samples its own texels.
     fn drain(&mut self, stream: &mut Stream, batch: LightmapDrainBatch) -> LightmapDrainOutcome {
         let landed = stream.state.landed_batches();
-        let asked = stream.state.counters().submissions;
+        let before = stream.state.counters();
         let outcome = stream.drain(batch);
+        let after = stream.state.counters();
+        if after.submissions > before.submissions {
+            for _ in 0..batches_asked(&stream.state) {
+                self.out.push_back(TableView::of(&stream.state));
+            }
+        }
         for _ in landed..stream.state.landed_batches() {
             self.landed = self.out.pop_front().expect("only a batch out lands");
         }
-        if stream.state.counters().submissions > asked {
-            self.out.push_back(TableView::of(&stream.state));
+        if after.shrinks != before.shrinks {
+            assert!(self.out.is_empty(), "a held level asks for nothing more");
+            self.landed = TableView::of(&stream.state);
         }
         assert_samples_view(&stream.ctx, &stream.state, &stream.fixture, &self.landed);
         outcome
     }
+}
+
+/// The batches the last drain had built: its plan's, and one a pool for a
+/// slice of its size change.
+fn batches_asked(state: &LightmapStreamState) -> usize {
+    let plan = state.model().plan();
+    let pools = || PoolKind::ALL.iter().map(|&kind| &plan.pools[kind]);
+    let records = pools().any(|pool| !pool.copies.is_empty())
+        || !plan.uploads.is_empty()
+        || !plan.table_writes.is_empty()
+        || !plan.clears.is_empty();
+    let slices = pools()
+        .map(|pool| {
+            let shrink = pool.shrink_slice.as_ref();
+            usize::from(pool.growth_slice.is_some())
+                + usize::from(shrink.is_some_and(|slice| !slice.entries.is_empty()))
+        })
+        .sum::<usize>();
+    usize::from(records) + slices
 }
 
 fn assert_samples_own_texels(ctx: &GpuCtx, state: &LightmapStreamState, fixture: &BlockFixture) {

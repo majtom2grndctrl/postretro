@@ -16,7 +16,7 @@ use postretro_level_loader::{
     ShStreamManifest,
 };
 use postretro_memory::{Family, Lifetime, MemorySnapshot};
-use postretro_render_cpu::lightmap_pool::{GrowthHold, PerPool, StreamedPoolSizing};
+use postretro_render_cpu::lightmap_pool::{GrowthHold, PerPool, PoolKind, StreamedPoolSizing};
 use postretro_render_cpu::reflection_probe_pool::ProbeInstallMode;
 use postretro_render_data::material::TextureMaterial;
 
@@ -30,10 +30,12 @@ use crate::render::renderer_textures::tests::with_one_triangle;
 use crate::render::stream_thread::without_waiting;
 use crate::render::uploads::stream_landing::LandingPolicy;
 use crate::render::{
-    LevelGeometry, LevelGeometryLightmapStreaming, LevelSetId, LevelSetMiss, MoverTravel,
-    PreviousLevelSet, ReflectionProbeDrainBatch, ReflectionProbeDrainError, Renderer, ShPoolResize,
-    ShPoolResizeEnd, ShSetDrainError, level_world_to_geometry,
+    LevelGeometry, LevelGeometryLightmapStreaming, LevelSetId, LevelSetMiss, LightmapPoolResize,
+    MoverTravel, PreviousLevelSet, ReflectionProbeDrainBatch, ReflectionProbeDrainError, Renderer,
+    ShPoolResize, ShPoolResizeEnd, ShSetDrainError, level_world_to_geometry,
 };
+
+mod lightmap_resize;
 
 const TAG: [u8; 32] = [7; 32];
 /// Wider than half a pool layer and taller than half of one, so each block
@@ -68,10 +70,15 @@ fn load_world() -> LevelWorld {
 }
 
 impl Sets {
+    /// Two lightmap blocks the pools' first layer cannot both hold.
     fn new(test: &str) -> Option<Self> {
+        Self::with_lightmap_blocks(test, 2)
+    }
+
+    fn with_lightmap_blocks(test: &str, blocks: u32) -> Option<Self> {
         let mut renderer = offscreen_renderer_or_skip(test, 16, 16)?;
-        // Two blocks the pools' first layer cannot both hold.
-        let lightmap = block_fixture(&[LAYER_BLOCK; 2], 4, &zero_texels());
+        let extents = vec![LAYER_BLOCK; blocks as usize];
+        let lightmap = block_fixture(&extents, 4, &zero_texels());
         let mut scene = Scene::mixed(128);
         (
             scene.section.water_pool_bound,
@@ -93,8 +100,8 @@ impl Sets {
                     content_tag: TAG,
                     pool_sizing: StreamedPoolSizing {
                         bound: PerPool {
-                            lightmap: 1,
-                            mask: 2,
+                            lightmap: blocks - 1,
+                            mask: 2 * (blocks - 1),
                         },
                         first_generation_override: PerPool {
                             lightmap: Some(1),
@@ -917,6 +924,21 @@ fn misses(renderer: &mut Renderer, set: LevelSetId) -> Vec<Option<LevelSetMiss>>
             .hold_lightmap_growth(set, GrowthHold::OnceBegun)
             .err(),
         renderer.permit_lightmap_growth(set, true).err(),
+        renderer
+            .ask_lightmap_pool_resize(set, PoolKind::Lightmap, LightmapPoolResize::Shrink(1))
+            .err(),
+        renderer
+            .asked_lightmap_pool_resize(set, PoolKind::Lightmap)
+            .err(),
+        renderer
+            .withdraw_lightmap_pool_resize(set, PoolKind::Lightmap)
+            .err(),
+        renderer.permit_lightmap_pool_resize(set, true).err(),
+        renderer.lightmap_pool_step(set, PoolKind::Lightmap).err(),
+        renderer
+            .take_lightmap_pool_resize_end(set, PoolKind::Lightmap)
+            .err(),
+        renderer.lightmap_whole_map_bound(set).err(),
         renderer.drop_lightmap_batches(set).err(),
         renderer.land_reflection_probes_synchronously(set).err(),
         renderer.drop_reflection_probe_batches(set).err(),

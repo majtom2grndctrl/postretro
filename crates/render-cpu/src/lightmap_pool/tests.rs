@@ -300,12 +300,12 @@ fn mask_index(blocks: usize, both: usize) -> ShadowmaskBlockIndex {
     }
 }
 
-fn first_generation(
+fn streaming_plan(
     index: &LightmapBlockIndex,
     masks: Option<&ShadowmaskBlockIndex>,
     sizing: StreamedPoolSizing,
     device_layers: u32,
-) -> PerPool<u32> {
+) -> StreamingPoolPlan {
     let plan = plan_streaming_pool(
         Some(index),
         masks,
@@ -317,7 +317,16 @@ fn first_generation(
     let StaticPool::Streaming(plan) = plan else {
         panic!("expected a streamed pool, got {plan:?}");
     };
-    plan.first_generation_layers
+    plan
+}
+
+fn first_generation(
+    index: &LightmapBlockIndex,
+    masks: Option<&ShadowmaskBlockIndex>,
+    sizing: StreamedPoolSizing,
+    device_layers: u32,
+) -> PerPool<u32> {
+    streaming_plan(index, masks, sizing, device_layers).first_generation_layers
 }
 
 // A 2048² layer holds one of these and nothing beside it.
@@ -464,6 +473,34 @@ fn a_harness_figure_sets_one_pools_first_generation() {
         sized(Some(40), None, 24),
         layers(23, 23),
         "the spare fits the device"
+    );
+}
+
+// A pool that began at another size still knows the whole map's, and what sizes
+// a resize to it is what would have sized its first generation.
+#[test]
+fn a_level_keeps_its_whole_map_bound_whatever_its_pools_began_at() {
+    let index = block_index(&[FULL_LAYER; 30]);
+    let masks = mask_index(30, 2);
+    let bound = PerPool {
+        lightmap: 16,
+        mask: 24,
+    };
+    let sizing = StreamedPoolSizing {
+        bound,
+        first_generation_override: PerPool::both(Some(3)),
+    };
+    let plan = streaming_plan(&index, Some(&masks), sizing, 2048);
+    assert_eq!(plan.first_generation_layers, PerPool::both(3));
+    assert_eq!(plan.whole_map_bound, bound);
+    assert_eq!(
+        plan.sizing.layers_at(plan.whole_map_bound),
+        first_generation(
+            &index,
+            Some(&masks),
+            StreamedPoolSizing::from_bound(bound),
+            2048
+        )
     );
 }
 

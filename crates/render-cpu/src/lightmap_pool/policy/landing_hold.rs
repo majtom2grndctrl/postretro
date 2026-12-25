@@ -102,6 +102,9 @@ impl LightmapPoolModel {
                 false => LandedGeneration::Grown,
             };
             self.make_generation_live(kind);
+            if landed == LandedGeneration::Regrown {
+                self.end_landed_regrow(kind);
+            }
             landed
         };
         self.landing_hold.live[kind] = Some(landed);

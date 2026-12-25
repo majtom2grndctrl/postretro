@@ -549,7 +549,7 @@ fn a_regrow_returns_a_shrunk_pool_to_the_levels_full_bound() {
         rig.model.set_growth_layers_per_drain(1);
         begin(&mut rig, Lightmap, 2);
         finish(&mut rig);
-        assert_eq!(rig.model.full_layers(Lightmap), 4);
+        assert_eq!(rig.model.first_layers(Lightmap), 4);
         rig.model.release_retirement(Lightmap);
         let plans = rig.model.plan_counts();
         rig.model.ask_resize(Lightmap, PoolResize::Regrow(4));

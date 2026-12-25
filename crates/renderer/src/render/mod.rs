@@ -351,13 +351,14 @@ use postretro_visibility::{CameraCullVisibility, VisibleCells};
 pub use renderer_resources::{LevelInstallError, lightmap_family_inputs};
 pub(crate) use upload_thread::{UploadContext, UploadSubmitter, UploadThread};
 pub use upload_thread::{UploadError, UploadRetirement};
+pub(crate) use upload_writes::STAGING_BLOCK_BYTES as UPLOAD_STAGING_BLOCK_BYTES;
 pub use upload_writes::UPLOAD_SUBMIT_CHUNK_BYTES;
 #[cfg(feature = "test-seams")]
 pub use upload_writes::UploadWrites;
 
 pub use crate::lighting::lightmap::{
-    LIGHTMAP_DRAIN_TIME_BUDGET, LightmapDrainPhase, LightmapResidencyDrainError,
-    LightmapStreamCounters,
+    LIGHTMAP_DRAIN_TIME_BUDGET, LightmapDrainPhase, LightmapPoolResize, LightmapPoolResizeEnd,
+    LightmapPoolStep, LightmapPoolStepCause, LightmapResidencyDrainError, LightmapStreamCounters,
 };
 use animated_direct_sh_compose::AnimatedDirectShDebugOverride;
 use billboard_direct_scatter_compose::BillboardDirectScatterComposeResources;

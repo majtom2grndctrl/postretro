@@ -11,6 +11,7 @@ pub mod clip_library;
 #[cfg(test)]
 mod clip_library_test_fixtures;
 pub mod fade_store;
+pub mod clip_playback;
 pub(crate) mod gltf_clips;
 pub(crate) mod gltf_extras;
 pub mod gltf_loader;

@@ -8644,6 +8644,10 @@ SDK refuses a value outside its range.
 - **Put long passages on a filled container.** A mission log or a page of story
   reads better on a tinted `VStack` than as shadowed letters over the scene, and
   the fill gives it a shape on screen.
+- **Keep wide blurs for short text.** The GPU draws every letter's shadow on
+  every frame, and a wide blur covers far more of the screen than its letter. At
+  4K on a GTX 1660 SUPER, 1,000 letters cost about 0.2 ms a frame in the default
+  style, and 3.3 ms at the widest outline and blur.
 - **Only a container's `fill` counts as a fill.** Text drawn over a `Panel`, an
   `Image` or the tree's `background` keeps its shadow. So does text in a
   container with a `border` and no `fill`, or a `fill` whose alpha is zero. Use

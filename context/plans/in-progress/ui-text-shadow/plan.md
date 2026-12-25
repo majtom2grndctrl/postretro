@@ -82,7 +82,7 @@ Rows are numbered in the brief's order. GPU rows run here on a software Vulkan a
 | 32 | Moving 1 px outline, wide corners | owner, in-engine | manual | outstanding: owner, in engine. Corners checked in offscreen images here |
 | 33 | Combat, before and after | engine run, CPU stage window | manual, measure and report | outstanding: Windows run |
 | 34 | Checkpoint | the task 1 test, Mac and Windows | passes on both: Windows 0.23 to 0.26 ms CPU, 0.075 ms GPU; Mac 0.17 to 0.21 ms CPU, 0.31 ms GPU traced | pass on both machines; figures at left |
-| 35 | Finished costs | the same test with the brief's three screens, Mac and Windows | manual, measure and report | measured on both machines, tables below. A last run of the landed code is outstanding |
+| 35 | Finished costs | the same test with the brief's three screens, Mac and Windows | manual, measure and report | measured on both machines, tables below; settled 1,000-letter screen on Windows, 0.19 ms GPU at the default and 3.3 ms at the widest. A last run of the landed code is outstanding |
 | 36 | Letter atlas starts large | pixel and atlas-size tests, one past the starting size, one on the pinned-atlas rig | achievable as stated | pass: `three_hundred_new_hud_letters_do_not_grow_the_atlas`, `text_that_outgrows_the_starting_size_draws_every_letter`, `a_small_texture_limit_is_the_starting_size` |
 
 ## Tasks
@@ -138,6 +138,17 @@ A temporary test, not committed, drew the finished-cost tracker screen (20 rows 
 | Masks built | none | none |
 
 Confirmed. A first run, before the machine was known to be quiet, read 0.187 and 3.316 ms. The GPU clock read about 1,950 MHz near the end of each run. The cost is in drawing; the likely cause, not measured, is overlap between wide shadow quads. No remedy built.
+
+The quad sizes bear that out. Worked out afterwards from the mask plan and the font's letter boxes, not measured:
+
+| Style on this screen | Margin around a letter | Pixels shaded | 4K screens' worth |
+|---|---|---|---|
+| Default, blur 4, outline 1 | 20 px | 5.5 M | 0.7 |
+| Blur 6, outline 2 | 32 px | 9.7 M | 1.2 |
+| Blur 16, outline 2 | 80 px | 38 M | 4.6 |
+| Widest, blur 32, outline 8 | 160 px | 124 M | 15 |
+
+The widest shades 22 times the default's pixels for 18 times its GPU time, so cost follows shaded area, at about 0.03 ms per million pixels. By that rate blur 16 costs about 1 ms here, and a 40-letter HUD line at the widest about 0.13 ms. A cheaper shader would save little; only fewer pixels would. The style is far outside what the docs advise for a passage, so the remedy is advice: `docs/scripting-reference.md` now gives the two figures.
 
 ## Review panel
 

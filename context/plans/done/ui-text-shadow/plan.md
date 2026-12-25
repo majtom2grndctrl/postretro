@@ -168,11 +168,16 @@ If `a_wide_strong_blur_falls_off_without_bands` fails on a real GPU, suspect its
 
 ## Final gate in the container
 
-At `6709c6d0e`, merged with 0.4.0, on a software Vulkan adapter:
+At `56a9bc9ea`, merged with `main` on 2026-12-25, on a software Vulkan adapter. A later merge from `main` changed only plans and docs.
 
 - Formatting, clippy, both Python reducers, both release checks and the crate graph pass.
-- Workspace without the renderer: 20,495 pass, 86 fail. One was the TrenchBroom docs test, broken on `main` by the 0.4.0 release and fixed here; it passes. The other 85 need more storage-buffer space than the adapter has, as before this change.
-- Renderer: 1,790 pass, 243 fail. All but one need that same space. The other, `a_declared_glow_scales_and_tints_the_glow_alone_on_both_targets`, came with 0.4.0 and fails on `main` alone with the same figures (1.344 against 1.358).
+- Workspace without the renderer: 20,646 pass, 126 fail. Every failure needs more storage-buffer space than the adapter has, as before this change.
+- Renderer: 1,808 pass, 261 fail, all 134 UI tests among the passes. All but two failures need that same space.
+  - `a_declared_glow_scales_and_tints_the_glow_alone_on_both_targets` came with 0.4.0 and fails on `main` alone with the same figures (1.344 against 1.358).
+  - `a_growth_behind_a_retired_generation_creates_nothing_until_its_drop` depends on timing: it passes alone and fails about one run in three beside other work. This branch does not touch that code.
+- `ui_md_states_the_change_gated_text_contract` failed on `main` once the text cost briefs put planned work in `ui.md` §5. It now checks the bullets that state the contract, not the whole section.
+
+The last Windows run predates this merge, so the renderer tests want one more run there before merging.
 
 ## Last Windows run
 

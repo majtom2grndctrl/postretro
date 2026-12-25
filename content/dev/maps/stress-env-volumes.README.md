@@ -95,7 +95,8 @@ parse and pack time.
 
 The volumes' runtime cost, measured on a windowed release build with
 dev-tools against the zero-volume baseline. The procedure targets a Mac with
-the display kept awake.
+the display kept awake. The bake and window times below predate the arena
+staircase move (2026-12-25).
 
 0. **Preconditions.** The mod manifest declares `water` and `sludge`
    (content/dev does). No other cargo build is running. Free disk is at least

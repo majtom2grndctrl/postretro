@@ -105,9 +105,15 @@ someone holding the previous version's bundle takes.
   lands on the near side of a wall, a closed door or a `blocking_volume` that
   stops players, or stays in hand when there is no room. Before, it could land
   behind a thin wall, a low wall or a closed door, out of the player's reach.
+- The first bake after moving to this version redoes some cached work, lightmaps
+  among it. It is slower once.
 
 ### Fixed
 
+- **Security:** the JavaScript engine that runs mod scripts had memory-safety
+  bugs (RUSTSEC-2026-0709) that a hostile mod could use to corrupt the game's
+  memory. 0.4.0 is affected. If you ship a game on it, rebuild your payload with
+  this version.
 - A planar mirror, such as still water at the `"very_high"` reflection tier,
   shows the shadow a character casts from a baked light on the same frame the
   main view does. Before, the reflection took it up a frame late, and a frame

@@ -2307,13 +2307,14 @@ switch speeds its clip up to match.
 
 **Fades.** An action fades in over its own `crossfadeMs`: the entry's for a
 `view` clip, the state's for a `body` one. An action with nothing after it fades
-out over the same time. A weapon that has just come to hand starts on its pose
-with no fade, so give `draw` a first frame that is out of view, and `putAway` a
-last one.
+out over the same time. In first person, a weapon that has just come to hand starts
+on its pose with no fade, so give `draw` a first frame that is out of view, and
+`putAway` a last one. A body fades between two weapons' clips like any others.
 
 **The body.** A clip moves only the joints the character's model tags
-`upperBody`, so the legs keep running under it. It plays on players only. An NPC
-plays the clips its [behavior](#componentsbehavior) names.
+`upperBody`, so the legs keep running under it. On a model that tags none it moves
+every joint. It plays on players only. An NPC plays the clips its
+[behavior](#componentsbehavior) names.
 
 **Events.** An event does nothing until an entry names it. It fires once each
 time the clip passes it, and never past the point where the clip was cut short.
@@ -2351,10 +2352,12 @@ and the first time the player wields any other.
 An edited `viewmodel`, or an edited state in `mesh.animations`, waits for the next
 level load.
 
-**Co-op.** Each machine plays clips from its own content, and a client's own
-reload clip follows the host's reload, so it starts a moment after the key. A
-client hears a teammate's reload only from `body.reload` events, so give one a
-sound.
+**Co-op.** Each machine plays clips from its own content, at the lengths the host
+gives. A client's own `fire`, `draw` and `putAway` start at the press. Its reload
+clip follows the host's reload, so it starts a moment after the key. A client hears
+a teammate's reload only from `body.reload` events, so give one a sound. The host
+hears a client's reload from those events too, or from the weapon's reload sounds
+when they have none that can play.
 
 ### First-person arms
 
@@ -7397,12 +7400,18 @@ if production outruns a consumer's bounded backlog, older samples may be dropped
 so stale feedback does not replay indefinitely. Ammo always publishes the latest
 authoritative count.
 
-On connected co-op clients, UI reads of `player.reloadProgress`,
-`player.weaponCooldownMs`, `player.heat`, and `player.cell` use display targets
-that ramp smoothly between host samples: reload progress and cell charge rise,
-while cooldown and heat fall. Existing HUD bindings need no changes. The engine
-derives the rate from agreeing host samples and holds after a bounded gap.
-Reload wraps, cancellation, and weapon switches retarget to the host's new sample.
+On connected co-op clients, UI reads of `player.weaponCooldownMs`,
+`player.heat`, and `player.cell` use display targets that ramp smoothly between
+host samples: cell charge rises, while cooldown and heat fall. Existing HUD
+bindings need no changes. The engine derives the rate from agreeing host samples
+and holds after a bounded gap. A weapon switch retargets to the host's new sample.
+
+UI reads of `player.reloadProgress` and `player.reloadActive` there follow the
+reload the host is running, on the same clock, so the meter ends with the
+first-person reload clip or dip. When the player cuts a reload, by a switch or by
+a shot that stops a shell, first person shows the cut at once. The meter runs on
+until the host's news of it arrives, about one round trip later.
+
 Bindings, visibility predicates, and a Bar's state-bound `max` read the same
 target. An authored tween eases toward that target; reduce motion shows it
 directly. Script reads and state-crossing reactions still see host samples.

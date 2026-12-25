@@ -8,14 +8,22 @@ From the workspace root. The content CLI compiles nothing, so build its helpers 
 
 ```sh
 cargo build --features dev-tools -p postretro-engine -p postretro-cli -p postretro-script-compiler -p postretro-sim -p postretro-level-compiler --bin postretro-engine --bin postretro --bin scripts-build --bin gen-script-types --bin prl-build
-for map in vault-test npc-equipment-test coop-presentation-test; do cargo run -p postretro-level-compiler -- content/dev/maps/$map.map -o content/dev/maps/$map.prl --fail-on-leak --no-tui; done
+cargo run -p postretro-level-compiler -- content/dev/maps/vault-test.map -o content/dev/maps/vault-test.prl --fail-on-leak --no-tui
+cargo run -p postretro-level-compiler -- content/dev/maps/npc-equipment-test.map -o content/dev/maps/npc-equipment-test.prl --fail-on-leak --no-tui
+cargo run -p postretro-level-compiler -- content/dev/maps/coop-presentation-test.map -o content/dev/maps/coop-presentation-test.prl --fail-on-leak --no-tui
 cargo run -p postretro-cli -- bake-model-textures content/dev/models/cyberpunk_weapons/rifle/view.gltf
 cargo run -p postretro-cli -- bake-model-textures content/dev/models/exo_red/arms.gltf
 ```
 
 Weapons: `1` shotgun, `2` pistol, `3` rifle, `4` plasma, `5` rockets. `R` reloads, left mouse fires, `C` crouches, `Shift` held sprints, `Space` jumps, `E` uses.
 
-Read the log at every start. Any line starting `[Weapon clips]` is a failure: the dev content should produce none.
+The game logs only errors unless `RUST_LOG` says otherwise, so set it once in each terminal you play from. In PowerShell, write `$env:RUST_LOG = 'info'` instead.
+
+```sh
+export RUST_LOG=info
+```
+
+Read the log at every start. Any line with `[Weapon clips]` in it is a failure: the dev content should produce none.
 
 ## A. First person (rows 62 and 63)
 
@@ -59,11 +67,10 @@ Watch the left elbow through each reload. **Fails if** an elbow flips from one s
 cargo run -p postretro-cli -- run --install-root . content/dev/maps/npc-equipment-test.prl --windowed
 ```
 
-Three NPCs face you. The left and right ones are ordinary. The middle one, further back, switches at twice the speed. It and the one on your left start with a plasma rifle in hand and a rifle on their back, and draw the rifle as the level starts. The two guns look alike, so watch the back.
+Three NPCs face you. The left and right ones are ordinary. The middle one, further back, switches at twice the speed. It and the one on your left start with a plasma rifle in hand and a rifle on their back. They draw the rifle when they notice you, about a second after the level starts, and only while you are more than 12 m away, so stay where you start. The two guns look alike, so watch the back.
 
-1. Watch those two as the level appears. If you miss it, restart the level.
-2. The middle one has the rifle in hand after about half a second, the other after a full second. The back empties at the same moment as the hand changes.
-3. To repeat it without a restart, kill the one on your right. Behind you are three switches. Facing them, use the right-hand one to disarm the other two. Lead them to the far end of the room, run back, use the left-hand switch, and turn round. They draw only from more than 12 m away.
+1. Watch those two as the level appears. To see it again, restart the level.
+2. Both start the motion together. The middle one has the rifle in hand half a second into it, the other after a full second. The back empties at the same moment as the hand changes.
 
 **Fails if** both draw at the same rate, a hand is empty or holds two guns on any frame, or the middle one changes guns while its arm is somewhere else in the motion than the ordinary one's.
 
@@ -89,10 +96,11 @@ On the host:
 cargo run -p postretro-cli -- run --install-root . content/dev/maps/coop-presentation-test.prl --windowed --app-name e21-host --host 27015
 ```
 
-On the client, with the host's IPv4 address, or `127.0.0.1` on one machine:
+On the client, with the host's IPv4 address, or `127.0.0.1` on one machine. In PowerShell, write `$env:POSTRETRO_NET_LAG = '75,30,2'` for the first line.
 
 ```sh
-POSTRETRO_NET_LAG=75,30,2 cargo run -p postretro-cli -- run --install-root . content/dev/maps/coop-presentation-test.prl --windowed --app-name e21-client --connect 127.0.0.1:27015
+export POSTRETRO_NET_LAG=75,30,2
+cargo run -p postretro-cli -- run --install-root . content/dev/maps/coop-presentation-test.prl --windowed --app-name e21-client --connect 127.0.0.1:27015
 ```
 
 Check the client's log for `lag proxy seeded from POSTRETRO_NET_LAG`. Alt+Shift+` opens the Diagnostics panel, whose Network tab shows the measured round trip.
@@ -102,6 +110,9 @@ Check the client's log for `lag proxy seeded from POSTRETRO_NET_LAG`. Alt+Shift+
 3. **Your own late reload, on the client.** Press `R`. The clip starts a moment after the key and ends with the rounds in. Fire, draw and put-away start at once. **Fails if** the clip starts and jumps back, or a sound plays twice.
 4. **A shell cut late, on the client.** Reload the shotgun and fire midway. **Fails if** the reload starts again after the shot.
 5. **A late joiner.** Close the client. Start it again, and have the host fire a rocket and reload, a two and a half second reload, over and over while it joins. The client's first sight of the host is a body part-way through the reload. **Fails if** the reload starts from its beginning, or old sounds play all at once.
+6. **The reload meter after a cut, on the client.** Cut a reload with a switch. The view shows the cut at once, while the HUD meter runs on until the host's news arrives, about one round trip. Decide whether that reads as lag or as a fault.
+7. **Your own body, on the client.** Look at your shadow while you reload and switch. The body follows the host's record, so it trails first person by about a round trip. Decide whether it distracts.
+8. **The gun changing hands, on the watching screen.** As the partner switches, the model in the hand may change one tick after the action does. **Fails if** you can see a wrong or missing gun at normal speed.
 
 The body has no draw or put-away clips yet, so the rifle's borrow the reload at a fast rate. They show that the action plays and when; do not judge their motion.
 

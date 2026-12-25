@@ -118,7 +118,7 @@ export const equipmentSurfaceGrunt = defineEntity<EntityTypeDescriptor>({
         "*": [{ to: "idle", when: brain.hasTarget.not() }, { to: "idle", when: brain.targetDied }],
         idle: [
           { to: "kite", when: carries(equipmentSurfacePlasma).and(brain.hasTarget).and(brain.targetDistance.lt(6)) },
-          { to: "drawRifle", when: carries(equipmentSurfaceRifle).and(wields(equipmentSurfaceRifle).not()).and(brain.targetDistance.gt(12)) },
+          { to: "drawRifle", when: brain.hasTarget.and(carries(equipmentSurfaceRifle)).and(wields(equipmentSurfaceRifle).not()).and(brain.targetDistance.gt(12)) },
           { to: "snipe", when: brain.hasTarget.and(brain.targetDistance.gt(12)) },
           { to: "shoot", when: brain.hasTarget },
           { to: "bolt", when: brain.hasTarget },

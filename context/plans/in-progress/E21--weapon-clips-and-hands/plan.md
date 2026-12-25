@@ -155,6 +155,6 @@ Task 1 is the slice the brief's Path names. The integrating executor owns shared
 | 10 | Owning client's view and own body: prediction against the record, refusals, the shared reload clock | integrating executor and worker | 7, 8 | done — `weapon_actions/{client.rs,host_reload/}`, the own pawn in `netcode/client/pawn_weapons.rs`; owner tests in `conditioned_tests/watched/` with the names above |
 | 11 | Arms and hand IK: masks, palm and grip frames, the arm solve, release spans, the arms instance | worker | 8 | done — `model/hand_ik.rs`, `frame_systems/viewmodel_arms.rs`, `weapon_actions/arms.rs`; `hand_ik`, `viewmodel_arms` and `arms` tests |
 | 12 | Lifecycle and hot reload across peers and views | worker | 9, 10, 11 | done — five holes fixed; `weapon_actions/{hot_reload,lifecycle,app}_tests.rs`, `watched/hot_reload_tests.rs`. `no_store_outlives_its_level` walks every store |
-| 13 | Dev content (rifle, shotgun, player, NPC in both languages), docs, changelog, measurements, a manual test script | worker | 12 | content, docs, changelog and `manual-tests.md` written; measurements and a check of the docs' co-op text remain |
+| 13 | Dev content (rifle, shotgun, player, NPC in both languages), docs, changelog, measurements, a manual test script | worker | 12 | done; `measurements.md` holds row 60's figures |
 
 Tasks 2, 3 and 4 may run at once in worktrees. So may 9, 10 and 11.

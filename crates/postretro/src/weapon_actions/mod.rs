@@ -211,6 +211,8 @@ mod machine_tests;
 #[cfg(test)]
 mod peers_tests;
 #[cfg(test)]
+mod sampling_cost_measurement;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod unlayered_tests;

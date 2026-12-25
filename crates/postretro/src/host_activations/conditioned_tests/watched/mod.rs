@@ -47,6 +47,7 @@ mod host_seat;
 mod owner;
 mod watcher;
 
+mod bandwidth_measurement;
 mod host_seat_tests;
 mod hot_reload_tests;
 mod late_join_tests;

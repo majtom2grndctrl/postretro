@@ -483,12 +483,14 @@ pub fn capsule_overlaps_mover(
         || point_inside_mover(mover, poses, position)
 }
 
-/// Whether `point` lies inside any mover's closed hull at its current pose.
-/// Contact queries see only triangles, so a shape wholly inside a hull reports
-/// none. Uses the generalized winding number (summed signed solid angles,
-/// Van Oosterom–Strackee): about ±1 inside a closed mesh of either winding, 0
-/// outside, and free of the edge and vertex degeneracies of ray parity. A point
-/// on a surface is undefined, so callers ask only after contact came back clear.
+/// Whether `point` lies inside any mover's closed hull at its current pose,
+/// whatever the hull wears: a body is inside a gate that shots pass. Shots ask
+/// [`super::shot_queries::mover_enclosing_point`] instead. Contact queries see
+/// only triangles, so a shape wholly inside a hull reports none. Uses the
+/// generalized winding number (summed signed solid angles, Van Oosterom–Strackee):
+/// about ±1 inside a closed mesh of either winding, 0 outside, and free of the
+/// edge and vertex degeneracies of ray parity. A point on a surface is
+/// undefined, so callers ask only after contact came back clear.
 /// Movers whose bounding sphere cannot reach the point are skipped;
 /// allocation-free.
 pub(crate) fn point_inside_mover(
@@ -514,13 +516,24 @@ pub(super) fn point_inside_posed_mover(
     mover_pose: &Pose,
     point: Vec3,
 ) -> bool {
+    triangles_enclose_point(mover, mover_pose, mover.local_mesh.indices(), point)
+}
+
+/// Whether `triangles`, closed brushes of `mover`'s own mesh, enclose `point`,
+/// by the winding number [`point_inside_mover`] describes.
+pub(super) fn triangles_enclose_point<'a>(
+    mover: &MoverCollider,
+    mover_pose: &Pose,
+    triangles: impl IntoIterator<Item = &'a [u32; 3]>,
+    point: Vec3,
+) -> bool {
     if !mover_bound_may_reach_segment(mover, mover_pose, point, Vec3::ZERO, 0.0) {
         return false;
     }
     let local = mover_pose.inverse_transform_point(point).as_dvec3();
     let vertices = mover.local_mesh.vertices();
     let mut solid_angle = 0.0_f64;
-    for triangle in mover.local_mesh.indices() {
+    for triangle in triangles {
         let [a, b, c] = triangle.map(|index| vertices[index as usize].as_dvec3() - local);
         let (la, lb, lc) = (a.length(), b.length(), c.length());
         let numerator = a.dot(b.cross(c));

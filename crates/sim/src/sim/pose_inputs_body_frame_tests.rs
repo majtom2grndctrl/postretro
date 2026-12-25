@@ -337,6 +337,48 @@ fn foot_over_a_grate_plants_on_the_grate_not_the_floor_beneath() {
     }
 }
 
+#[test]
+fn foot_over_a_see_through_lift_plants_on_the_lift_not_the_floor_beneath() {
+    use crate::collision::test_movers::{DoorPoses, surfaced_door_slab};
+    use crate::collision::test_surfaces::{SurfacedLevel, TextureSurface, fence, glass};
+
+    const LIFT: u32 = 1;
+    const DECK: f32 = 0.1;
+    let floor = SurfacedLevel::default()
+        .with_box(
+            Vec3::new(-20.0, -1.1, -20.0),
+            Vec3::new(20.0, -1.0, 20.0),
+            TextureSurface::Opaque,
+        )
+        .build();
+    let model_to_world = Mat4::from_translation(MODEL_ORIGIN);
+    // The lift rides one metre over the floor, and lower and higher mid-travel.
+    for top in [0.0, -0.1, 0.15] {
+        let poses =
+            DoorPoses::default().place(LIFT, Vec3::new(0.0, top - DECK, 0.0), Quat::IDENTITY);
+        for surface in [fence(), glass()] {
+            let lift = surfaced_door_slab(LIFT, 1.0, DECK, 1.0, surface);
+            let probe = super::probe_foot(
+                0,
+                &[Mat4::from_translation(FOOT_L)],
+                &model_to_world,
+                &model_to_world.inverse(),
+                FOOT_PLANTING_REACH,
+                FOOT_PENETRATION_ALLOWANCE,
+                &floor,
+                &[lift],
+                &poses,
+            );
+            assert!(probe.hit, "{surface:?} at {top}: the foot finds the lift");
+            assert!(
+                (probe.contact_height + MODEL_ORIGIN.y - top).abs() < EPS,
+                "{surface:?} at {top}: contact {}",
+                probe.contact_height
+            );
+        }
+    }
+}
+
 // Acceptance (body-space seams): on a slope whose normal is not vertical, the
 // probe's model-space normal is the world normal in the drawn body's frame.
 #[test]

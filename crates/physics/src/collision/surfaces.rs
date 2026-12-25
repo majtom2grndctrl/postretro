@@ -128,7 +128,22 @@ impl TrianglePasses {
         mesh: &'a TriMesh,
         rule: StopRule,
     ) -> Option<StoppingMesh<'a>> {
-        let passed_bit = rule.passed_bit();
+        self.mesh_less(mesh, rule.passed_bit())
+    }
+
+    /// The brushes of a mover's `mesh` whose every side stops shots, whole, or
+    /// `None` when that is all of them. A brush with any side shots pass is
+    /// left out entirely, its stopping sides too: a shot can be inside one
+    /// without having met it.
+    pub(super) fn shot_stopping_brushes<'a>(
+        &'a self,
+        mesh: &'a TriMesh,
+    ) -> Option<StoppingMesh<'a>> {
+        self.mesh_less(mesh, BRUSH_PASSES_SHOTS)
+    }
+
+    /// `mesh` less the triangles holding `passed_bit`, or `None` when none do.
+    fn mesh_less<'a>(&'a self, mesh: &'a TriMesh, passed_bit: u8) -> Option<StoppingMesh<'a>> {
         (self.somewhere & passed_bit != 0).then_some(StoppingMesh {
             mesh,
             passes: self,
@@ -260,9 +275,9 @@ impl SurfaceTable {
     }
 }
 
-/// A collision trimesh less the triangles one rule passes. They are rejected
-/// inside the traversal: casting again from past a passed face would stick on
-/// it at a radius, or skip a stopping face flush behind it.
+/// A collision trimesh less the triangles holding one pass bit. They are
+/// rejected inside the traversal: casting again from past a passed face would
+/// stick on it at a radius, or skip a stopping face flush behind it.
 ///
 /// Every collision mesh is built without `FIX_INTERNAL_EDGES`, so its
 /// triangles carry no normal constraints to forward.
@@ -273,9 +288,22 @@ pub(super) struct StoppingMesh<'a> {
 }
 
 impl StoppingMesh<'_> {
+    fn stops(&self, triangle: usize) -> bool {
+        self.passes.bits_of(triangle) & self.passed_bit == 0
+    }
+
     fn stopping_triangle(&self, triangle: u32) -> Option<Triangle> {
-        (self.passes.bits_of(triangle as usize) & self.passed_bit == 0)
+        self.stops(triangle as usize)
             .then(|| self.mesh.triangle(triangle))
+    }
+
+    /// The corner indices of each triangle left.
+    pub(super) fn indices(&self) -> impl Iterator<Item = &[u32; 3]> {
+        self.mesh
+            .indices()
+            .iter()
+            .enumerate()
+            .filter_map(move |(triangle, corners)| self.stops(triangle).then_some(corners))
     }
 
     /// `parry3d::query::RayCast::cast_ray_and_get_normal` of the mesh at

@@ -4,7 +4,8 @@
 use super::*;
 use crate::collision::MovingBody;
 use crate::collision::moving::CombinedCollisionWorld;
-use crate::collision::test_movers::{DoorPoses, door_slab};
+use crate::collision::test_movers::{DoorPoses, surfaced_door_slab};
+use crate::collision::test_surfaces::{TextureSurface, fence, glass};
 use glam::Quat;
 
 const DOOR: u32 = 3;
@@ -36,9 +37,19 @@ fn fixture() -> HitIngestFixture {
     fixture
 }
 
-/// Resolve the client's shot with movers at `predicted` poses and declare it.
+/// Resolve the client's shot with an opaque door at its `predicted` pose and
+/// declare it.
 fn client_declaration(fixture: &HitIngestFixture, predicted: &DoorPoses) -> wire::HitDeclaration {
-    let movers = [door_slab(DOOR, 0.25, 3.0, 2.0)];
+    client_declaration_past(fixture, predicted, TextureSurface::Opaque)
+}
+
+/// [`client_declaration`], the door wearing `surface`.
+fn client_declaration_past(
+    fixture: &HitIngestFixture,
+    predicted: &DoorPoses,
+    surface: TextureSurface,
+) -> wire::HitDeclaration {
+    let movers = [surfaced_door_slab(DOOR, 0.25, 3.0, 2.0, surface)];
     let static_world = CollisionWorld::new();
     let world = CombinedCollisionWorld::new(&static_world, &movers, predicted, MovingBody::Nobody);
     let mut weapon = fixture
@@ -120,4 +131,44 @@ fn client_hitscan_through_an_open_door_is_accepted_even_where_the_host_has_it_cl
 
     assert!(result.hit_accepted);
     assert!(fixture.target_health().current < health_before);
+}
+
+#[test]
+fn client_hitscan_declares_the_target_past_a_gate_and_a_world_contact_at_a_glass_door() {
+    // Part-way up, the door still stands across the shot.
+    let rising = DoorPoses::default().place(DOOR, Vec3::new(2.0, -0.5, 0.0), Quat::IDENTITY);
+    for predicted in [closed_door(), rising] {
+        let mut fixture = fixture();
+        let gated = client_declaration_past(&fixture, &predicted, fence());
+        let [record] = gated.records.as_slice() else {
+            panic!("one pellet, one record: {:?}", gated.records);
+        };
+        assert_eq!(record.target, fixture.target_net.0);
+
+        let glazed = client_declaration_past(&fixture, &predicted, glass());
+        let [record] = glazed.records.as_slice() else {
+            panic!("one pellet, one record: {:?}", glazed.records);
+        };
+        assert_eq!(record.target, PRESENTATION_CONTACT_TARGET);
+        assert!((Vec3::from_array(record.point) - Vec3::new(1.75, 0.5, 0.0)).length() < 1.0e-4);
+
+        assert!(fixture.ingest(7, &gated), "the hit past the gate lands");
+    }
+}
+
+// Validation reads static geometry alone, so it refuses no hit for a door,
+// whatever the door wears: a client that sees the glass door still open is
+// believed.
+#[test]
+fn a_hit_declared_through_a_door_the_host_has_closed_is_accepted_whatever_it_wears() {
+    for surface in [glass(), fence(), TextureSurface::Opaque] {
+        let mut fixture = fixture();
+        fixture.movers = vec![surfaced_door_slab(DOOR, 0.25, 3.0, 2.0, surface)];
+        fixture.poses = closed_door();
+        let before = fixture.target_health().current;
+        let declaration = client_declaration_past(&fixture, &open_door(), surface);
+
+        assert!(fixture.ingest(7, &declaration), "{surface:?}");
+        assert!(fixture.target_health().current < before, "{surface:?}");
+    }
 }

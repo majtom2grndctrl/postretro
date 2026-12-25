@@ -22,6 +22,9 @@ use crate::collision::test_surfaces::TextureSurface;
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::weapon::tests::{assert_vec3_approx, projectile_weapon_component, wall_world};
 
+#[path = "mover_enclosure_tick_tests.rs"]
+mod enclosure;
+
 const DOOR: u32 = 3;
 /// Forward of the eye by more than the near door's distance.
 const MUZZLE: Vec3 = Vec3::new(0.5, 0.0, -0.8);

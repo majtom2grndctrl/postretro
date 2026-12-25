@@ -7,7 +7,7 @@ use postretro_level_format::surface_class::{SeeThroughRules, SurfaceRule, Textur
 use super::*;
 use crate::collision::shot_queries::{cast_sphere_exact_combined, line_of_sight_combined};
 use crate::collision::test_movers::{
-    DoorPoses, door_slab, door_slab_triangles, surfaced_door_slab,
+    DoorPoses, door_slab, door_slab_triangles, surfaced_door_slab, trimmed_door_slab,
 };
 use crate::collision::test_surfaces::{
     SurfacedLevel, blind_glass, fence, glass, shot_through_glass, stopping_fence,
@@ -162,8 +162,17 @@ fn a_gate_stops_only_the_queries_its_surface_names_wherever_it_stands() {
 }
 
 #[test]
-fn a_body_meets_a_cutout_gate_as_it_meets_a_solid_one() {
-    let gated = gate(fence());
+fn a_body_meets_a_see_through_door_as_it_meets_a_solid_one() {
+    for door in [
+        gate(fence()),
+        gate(glass()),
+        [trimmed_door_slab(GATE, 0.1, 3.0, 2.0, fence())],
+    ] {
+        assert_a_body_meets_it_as_a_solid_door(door);
+    }
+}
+
+fn assert_a_body_meets_it_as_a_solid_door(gated: [MoverCollider; 1]) {
     let solid = [door_slab(GATE, 0.1, 3.0, 2.0)];
     let body = CollisionCapsule::new(0.4, 0.8).parry();
     for (pose, poses) in gate_poses() {

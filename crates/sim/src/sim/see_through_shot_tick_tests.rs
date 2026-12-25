@@ -208,8 +208,7 @@ fn a_mover_between_two_fences_stops_shots_and_sight() {
 }
 
 /// Fly one rocket at a door wearing `surface`, 3.5 m ahead and rising by
-/// `rise` a step; the contacts, and whether the target behind was hurt. No
-/// step begins inside the door.
+/// `rise` a step; the contacts, and whether the target behind was hurt.
 fn fly_at_a_door(surface: TextureSurface, rise: f32, radius: f32) -> (Vec<Vec3>, bool) {
     let mut rig = walled(&SurfacedLevel::default());
     rig.dress_door(surface);
@@ -253,24 +252,30 @@ fn projectile_passes_a_cutout_gate_and_stops_at_a_glass_door_still_or_rising() {
 #[test]
 fn client_predicted_projectile_passes_a_cutout_gate_and_stops_at_a_glass_door() {
     for (surface, stops_at) in [(fence(), WALL), (glass(), 3.5)] {
-        let mut rig = walled(&SurfacedLevel::default());
-        rig.dress_door(surface);
-        rig.close_door_at(-3.55);
-        let impacts = predicted_impacts(&rig);
-        let [impact] = impacts.as_slice() else {
-            panic!("{surface:?}: one impact: {impacts:?}");
-        };
-        let expected = Vec3::new(0.0, 0.0, 0.1 - stops_at);
-        assert!(impact.distance(expected) < EPS, "{surface:?}: {impact}");
+        for rise in [0.0, 0.05] {
+            let mut rig = walled(&SurfacedLevel::default());
+            rig.dress_door(surface);
+            rig.close_door_at(-3.55);
+            let impacts = predicted_impacts_past_a_rising_door(&mut rig, rise);
+            let what = format!("{surface:?}, rising {rise}");
+            let [impact] = impacts.as_slice() else {
+                panic!("{what}: one impact: {impacts:?}");
+            };
+            let expected = Vec3::new(0.0, 0.0, 0.1 - stops_at);
+            assert!(impact.distance(expected) < EPS, "{what}: {impact}");
+        }
     }
 }
 
 #[test]
-fn splash_reaches_past_a_cutout_gate_and_not_past_a_glass_door() {
-    for (surface, passes) in [
-        (fence(), true),
-        (glass(), false),
-        (TextureSurface::Opaque, false),
+fn splash_reaches_past_a_cutout_gate_and_not_past_a_glass_door_still_or_rising() {
+    for (surface, passes, rise) in [
+        (fence(), true, 0.0),
+        (glass(), false, 0.0),
+        (TextureSurface::Opaque, false, 0.0),
+        (fence(), true, 0.05),
+        (glass(), false, 0.05),
+        (TextureSurface::Opaque, false, 0.05),
     ] {
         let mut rig = Rig::new(
             SurfacedLevel::default()
@@ -283,10 +288,11 @@ fn splash_reaches_past_a_cutout_gate_and_not_past_a_glass_door() {
         let behind = rig.target(Vec3::new(2.0, 0.0, -5.5));
         rig.rocket(Vec3::ZERO, Vec3::NEG_Z, 0.1, Some(3.0));
         for _ in 0..FLIGHT_STEPS {
+            rig.raise_door(rise);
             rig.step();
         }
         let hurt = [open, behind].map(|target| rig.health(target) < 20.0);
-        assert_eq!(hurt, [true, passes], "{surface:?}");
+        assert_eq!(hurt, [true, passes], "{surface:?}, rising {rise}");
     }
 }
 
@@ -339,6 +345,24 @@ fn projectile_whose_muzzle_is_through_glass_stops_at_the_glass() {
 
 /// Fly one client-predicted rocket; the impact points it declares.
 fn predicted_impacts(rig: &Rig) -> Vec<Vec3> {
+    predict_rocket(rig);
+    (0..FLIGHT_STEPS)
+        .flat_map(|_| predicted_step(rig))
+        .collect()
+}
+
+/// [`predicted_impacts`], lifting the door by `rise` before each step.
+fn predicted_impacts_past_a_rising_door(rig: &mut Rig, rise: f32) -> Vec<Vec3> {
+    predict_rocket(rig);
+    let mut impacts = Vec::new();
+    for _ in 0..FLIGHT_STEPS {
+        rig.raise_door(rise);
+        impacts.extend(predicted_step(rig));
+    }
+    impacts
+}
+
+fn predict_rocket(rig: &Rig) {
     let rocket = rig.rocket(Vec3::ZERO, Vec3::NEG_Z, 0.1, None);
     rig.edit_rocket(rocket, |component| {
         component.predicted_shot_id = Some(postretro_foundation::ShotId::from_parts(
@@ -348,23 +372,24 @@ fn predicted_impacts(rig: &Rig) -> Vec<Vec3> {
             0,
         ));
     });
+}
+
+fn predicted_step(rig: &Rig) -> Vec<Vec3> {
     let mut impacts = Vec::new();
-    for _ in 0..FLIGHT_STEPS {
-        advance_predicted(
-            rig.registry(),
-            LiveFriendlyFire::engine_defaults(),
-            &rig.world(),
-            &HitZoneStore::new(),
-            0.0,
-            STEP,
-            &mut |resolution| {
-                if let PredictedProjectileResolution::Impact { impact, .. } = resolution {
-                    assert_eq!(impact.target, None);
-                    impacts.push(impact.point);
-                }
-            },
-        );
-    }
+    advance_predicted(
+        rig.registry(),
+        LiveFriendlyFire::engine_defaults(),
+        &rig.world(),
+        &HitZoneStore::new(),
+        0.0,
+        STEP,
+        &mut |resolution| {
+            if let PredictedProjectileResolution::Impact { impact, .. } = resolution {
+                assert_eq!(impact.target, None);
+                impacts.push(impact.point);
+            }
+        },
+    );
     impacts
 }
 

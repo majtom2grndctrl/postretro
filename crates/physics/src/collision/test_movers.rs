@@ -9,9 +9,11 @@ use postretro_level_format::kinematic_geometry::KinematicFaceMeta;
 use postretro_level_format::surface_class::TextureSurface;
 
 use super::moving::{MoverCollider, MoverPose, MoverPoseSource};
+use super::test_surfaces::{fence, glass};
 
 /// A closed box door, local to its origin: `half_thickness` along X, `height`
-/// up from the origin, `half_width` along Z.
+/// up from the origin, `half_width` along Z. Its sides come two triangles
+/// each, facing -Z, +Z, down, up, -X and +X.
 pub fn door_slab_triangles(
     half_thickness: f32,
     height: f32,
@@ -65,14 +67,100 @@ pub fn surfaced_door_slab(
     half_width: f32,
     surface: TextureSurface,
 ) -> MoverCollider {
-    // Each side of the slab is one fan of two triangles.
-    let side = KinematicFaceMeta {
-        leaf_index: 0,
-        texture_index: 0,
-        source_brush: 0,
+    let brush = slab_brush(half_thickness, height, half_width, [surface; 6]);
+    boxed_mover(mover_id, &[brush])
+}
+
+/// [`door_slab`] as one brush wearing `broad` on its two large faces and
+/// opaque on the four edges between them: a gate as mappers texture one.
+pub fn trimmed_door_slab(
+    mover_id: u32,
+    half_thickness: f32,
+    height: f32,
+    half_width: f32,
+    broad: TextureSurface,
+) -> MoverCollider {
+    let brush = slab_brush(half_thickness, height, half_width, trimmed(broad));
+    boxed_mover(mover_id, &[brush])
+}
+
+/// The sides of a [`door_slab_triangles`] box wearing `broad` across X and
+/// opaque edges.
+pub fn trimmed(broad: TextureSurface) -> [TextureSurface; 6] {
+    const EDGE: TextureSurface = TextureSurface::Opaque;
+    [EDGE, EDGE, EDGE, EDGE, broad, broad]
+}
+
+/// How far an opaque post of [`panelled_door`] reaches along Z to each side,
+/// and how far its panels do beyond that.
+pub const POST_REACH: f32 = 0.5;
+pub const PANEL_REACH: f32 = 2.0;
+
+/// A door of three brushes side by side along Z: an opaque post about the
+/// origin, a cutout panel on its +Z side and a glass one on its -Z side.
+pub fn panelled_door(mover_id: u32, half_thickness: f32, height: f32) -> MoverCollider {
+    let brush = |z0, z1, surface| BoxBrush {
+        min: Vec3::new(-half_thickness, 0.0, z0),
+        max: Vec3::new(half_thickness, height, z1),
+        sides: [surface; 6],
     };
-    door_slab(mover_id, half_thickness, height, half_width)
-        .with_face_surfaces(&[side; 6], |_| surface)
+    boxed_mover(
+        mover_id,
+        &[
+            brush(-POST_REACH, POST_REACH, TextureSurface::Opaque),
+            brush(POST_REACH, PANEL_REACH, fence()),
+            brush(-PANEL_REACH, -POST_REACH, glass()),
+        ],
+    )
+}
+
+/// One box brush of a [`boxed_mover`], local to the mover's origin.
+#[derive(Debug, Clone, Copy)]
+pub struct BoxBrush {
+    pub min: Vec3,
+    pub max: Vec3,
+    /// What each side wears, in [`door_slab_triangles`]'s order.
+    pub sides: [TextureSurface; 6],
+}
+
+fn slab_brush(
+    half_thickness: f32,
+    height: f32,
+    half_width: f32,
+    sides: [TextureSurface; 6],
+) -> BoxBrush {
+    BoxBrush {
+        min: Vec3::new(-half_thickness, 0.0, -half_width),
+        max: Vec3::new(half_thickness, height, half_width),
+        sides,
+    }
+}
+
+/// A mover of box brushes, each a source brush of its own.
+pub fn boxed_mover(mover_id: u32, brushes: &[BoxBrush]) -> MoverCollider {
+    let mut vertices = Vec::new();
+    let mut triangles = Vec::new();
+    let mut faces = Vec::new();
+    let mut surfaces = Vec::new();
+    for (source_brush, brush) in (0u32..).zip(brushes) {
+        let half = (brush.max - brush.min) * 0.5;
+        let foot = Vec3::new(brush.min.x + half.x, brush.min.y, brush.min.z + half.z);
+        let (corners, sides) = door_slab_triangles(half.x, brush.max.y - brush.min.y, half.z);
+        let base = vertices.len() as u32;
+        vertices.extend(corners.into_iter().map(|corner| foot + corner));
+        triangles.extend(sides.into_iter().map(|side| side.map(|index| index + base)));
+        for surface in brush.sides {
+            faces.push(KinematicFaceMeta {
+                leaf_index: 0,
+                texture_index: surfaces.len() as u32,
+                source_brush,
+            });
+            surfaces.push(surface);
+        }
+    }
+    MoverCollider::from_local_triangles(mover_id, &vertices, &triangles)
+        .expect("box brushes are a valid mesh")
+        .with_face_surfaces(&faces, |texture| surfaces[texture as usize])
 }
 
 /// A pose source holding one still transform per mover.

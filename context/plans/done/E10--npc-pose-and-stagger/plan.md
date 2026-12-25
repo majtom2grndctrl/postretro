@@ -1,7 +1,7 @@
 # E10--npc-pose-and-stagger — plan of record
 
 mode: resumable
-status: approved
+status: done (landed 2026-12-25; owner checks 41–45 outstanding, row 25 waits for `E16--melee`)
 read at: 90ff0306
 branch: claude/trusting-wright-ivmlhj
 
@@ -22,6 +22,8 @@ Every source symbol Decisions and Path cite was re-read at `90ff0306`. No Decisi
 - An enemy whose model never loads fires no shot, where it fired from the eye before. NM-27 asks for this. Its contact strikes still land.
 - Stale text the Path does not list: the reference behavior in `sdk/behaviors/reference/entities.ts` and its Luau twin name a flinch activity `stagger`. Row 44 reserves that word, so it becomes `flinch`. `context/lib/entity_model.md` §7c, `context/lib/scripting.md` and `tools/README.md` also describe the old state.
 - `limitator.ts` says `playAnim` "never recovers" → false once task 2 lands. Fixed in task 5.
+- Landing merged `see-through-surfaces` and `movement--blocking-volumes` from main → glass holds are proposed in `compute/attack.rs` and recorded in `apply`. A flinching or staggered enemy proposes no attack, so it counts no glass hold either.
+- `closet-reveal` champion fights from the doorway, short of the room → **owner ruling, 2026-12-25: leave its placement alone in this build.**
 
 ## Delegated answers
 

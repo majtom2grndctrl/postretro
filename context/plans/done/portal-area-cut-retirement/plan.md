@@ -95,4 +95,4 @@ Three rounds, one read-only reviewer each (the diff was under the 2,500-line Rus
 
 Format, clippy with warnings denied, the workspace tests, both release-profile checks, the crate graph and both reducer suites pass. The renderer's tests ran one at a time and with no GPU, so its GPU-gated tests skipped.
 
-The gate above ran before `main` was merged in at `1ccedf295` (Rust 1.101, see-through surfaces, map groups). After the merge only the tests of what it touched ran; the full preflight runs again at landing.
+That ran on the finished build. At landing, 2026-12-25, `main` was merged in at `70b90b1ee` (Rust 1.101, see-through surfaces, map groups) and the whole gate ran again: 23,565 tests pass, none fail, 212 are ignored. All 89 dev maps partition as they did before the merge, and none of the 18 maps `main` added draws a door warning. `main` then moved to `144f68efc`, UI and renderer code only. Every check ran once more on that merge but the compiler's own tests, whose crates it does not touch.

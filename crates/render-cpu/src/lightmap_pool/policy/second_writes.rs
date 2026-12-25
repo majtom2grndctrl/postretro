@@ -5,7 +5,9 @@
 // them when it lands. Jobs land in the order drains asked for them. So a pair
 // uploaded before its layer's slice was asked for is in the live layer that
 // slice reads, and the slice carries it over. A pair uploaded after needs its
-// own copy, or the swap would leave its rect as an earlier tenant had it. The
+// own copy, or the swap would leave its rect as an earlier tenant had it. A
+// shrink gives each block a new address and copies it alone, so every pair
+// uploaded once the generation exists makes its own copy, to that address. The
 // pair's job makes that copy itself, after its upload, from the live pool: its
 // bytes are staged once.
 
@@ -16,12 +18,12 @@ use super::{LightmapPoolModel, placement_of};
 
 /// A rect copied from a pool's live generation into the one replacing it, at
 /// its slot-aligned extent, so every edge stays BC-aligned and divides by the
-/// direction texel scale. A growth keeps the address.
+/// direction texel scale. A growth keeps the address; a shrink gives a new one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GenerationCopy {
     /// In the generation live when the drain planned.
     pub src: BlockPlacement,
-    /// In the generation growing then. The swap may land first: the copy
+    /// In the generation replacing it then. The swap may land first: the copy
     /// still writes that generation.
     pub dst: BlockPlacement,
     pub width: u32,
@@ -30,10 +32,22 @@ pub struct GenerationCopy {
 
 impl LightmapPoolModel {
     /// The second writes of the drain's uploads: each half whose live layer a
-    /// slice, this drain's included, has already been asked to copy.
+    /// growth's slice, this drain's included, has already been asked to copy,
+    /// and each half in a pool shrinking into a generation that has arrived.
     pub(super) fn rebuild_second_writes(&mut self) {
         for kind in PoolKind::ALL {
             self.plan.pools[kind].second_writes.clear();
+        }
+        if let Some(open) = self.resize.shrink.as_ref().filter(|open| open.arrived) {
+            let kind = open.kind;
+            for at in 0..self.plan.uploads.len() {
+                for (half, item) in self.halves(self.plan.uploads[at].block) {
+                    if half == kind {
+                        let copy = self.generation_copy(kind, item);
+                        self.plan.pools[kind].second_writes.extend(copy);
+                    }
+                }
+            }
         }
         if !self.growth_pending() {
             return;

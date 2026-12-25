@@ -6,14 +6,18 @@
 // pool's layer count stays the live generation's, and nothing places past it,
 // until the swap adds the grown layers. A sized growth begins in the first
 // drain its caller permits and no repack is out in. Until it does, the level
-// installs what fits, and a pair that asks again reuses the size: only a
-// changed mandatory or visible demand drops it, for the next ask to size anew.
+// installs what fits, and a pair that asks again reuses the size. The size
+// covers more demand than it was asked for, by the pool margin. So it stands
+// while the mandatory and visible demand stays within that, or falls less than
+// a layer, and only a demand outside drops it, for the next ask to size anew:
+// each sizing holds the level, and a camera on the move changes demand in
+// every drain. It also drops once every item in demand has room without it.
 //
 // A repack moves blocks inside a pool that a growth copies layer by layer, so
 // a level never runs both, in either pool. A pair that would need a repack
 // while a size change is open waits for its swap (`swap_wait`).
 
-use postretro_level_format::lightmap_pool::{PerPool, PoolKind};
+use postretro_level_format::lightmap_pool::{LIGHTMAP_POOL_MARGIN, PerPool, PoolKind};
 
 use super::plan::PoolGrowth;
 use super::{JournalOp, LightmapPoolModel};
@@ -29,8 +33,19 @@ pub enum GrowthHold {
     WhilePlanning,
 }
 
+/// A growth sized and not begun, and the pool's mandatory and visible demand,
+/// in slot texels, over which its size stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct SizedGrowth {
+    pub(super) growth: PoolGrowth,
+    /// Below this a repack may serve what waits: a layer under the demand
+    /// sized for, as a pool stopped at the device limit tries again.
+    from_texels: u64,
+    to_texels: u64,
+}
+
 impl LightmapPoolModel {
-    /// Hold the level through a spread growth as `hold` says from now on.
+    /// Hold the level through a spread resize as `hold` says from now on.
     /// Not while one is open.
     pub fn hold_growth(&mut self, hold: GrowthHold) {
         assert!(
@@ -53,28 +68,21 @@ impl LightmapPoolModel {
     /// [`DrainPlan::awaiting_swap`](super::DrainPlan::awaiting_swap) says
     /// whether a pair of the last drain still needs it.
     pub fn sized_growths(&self) -> PerPool<Option<PoolGrowth>> {
-        self.growth_spread.sized
+        PerPool::from_fn(|kind| self.growth_spread.sized[kind].map(|sized| sized.growth))
     }
 
     /// Whether a pool's size change is sized or begun, and not yet swapped.
     /// While it is, the level asks for no chain and runs no repack.
     pub fn size_change_open(&self) -> bool {
         self.growth_pending()
+            || self.resize.shrink.is_some()
             || self.growth_spread.sized.lightmap.is_some()
             || self.growth_spread.sized.mask.is_some()
     }
 
-    /// Whether growths copy with the level unheld.
+    /// Whether resizes copy with the level unheld.
     pub(super) fn grows_unheld(&self) -> bool {
         self.growth_spread.on && self.growth_spread.hold == GrowthHold::WhilePlanning
-    }
-
-    /// Usable layers `kind`'s model holds while `growth` is begun.
-    pub(super) fn layers_while_growing(&self, growth: PoolGrowth) -> u32 {
-        match self.growth_spread.hold {
-            GrowthHold::ThroughSwap => growth.to_layers,
-            GrowthHold::WhilePlanning => growth.from_layers,
-        }
     }
 
     /// Take back the layers each planned growth added, and every seat of
@@ -91,10 +99,7 @@ impl LightmapPoolModel {
             pool.layers = growth.from_layers;
             // The texture is allocated when the growth begins.
             pool.texture_allocations -= 1;
-            self.journal.push(JournalOp::ShelveLayers {
-                kind,
-                layers: growth.to_layers,
-            });
+            self.journal.push(JournalOp::ShelveLayers { kind });
         }
         for &block in pairs {
             if self.cancelled_before_step() {
@@ -130,7 +135,19 @@ impl LightmapPoolModel {
             };
             plan.growth_sized = Some(growth);
             debug_assert_eq!(self.pools[kind].layers, growth.from_layers);
-            self.growth_spread.sized[kind] = Some(growth);
+            let texels = self.plan_state.demand_texels[kind];
+            let pool = &self.pools[kind];
+            let layer = u64::from(pool.edge()) * u64::from(pool.edge());
+            let margin = LIGHTMAP_POOL_MARGIN;
+            let to_texels = match growth.to_layers >= pool.all_resident_layers {
+                true => u64::MAX,
+                false => texels * u64::from(margin.numerator) / u64::from(margin.denominator),
+            };
+            self.growth_spread.sized[kind] = Some(SizedGrowth {
+                growth,
+                from_texels: (texels + 1).saturating_sub(layer),
+                to_texels,
+            });
             self.journal.push(JournalOp::SizeGrowth { kind });
         }
     }
@@ -155,44 +172,64 @@ impl LightmapPoolModel {
     /// Ask for the generation of every sized growth, if the caller permits it
     /// and the level's last repack copy has landed.
     pub(super) fn begin_sized_growths(&mut self) {
+        if self.growth_spread.refused || self.repack_copies_out() {
+            return;
+        }
+        for kind in PoolKind::ALL {
+            let Some(sized) = self.growth_spread.sized[kind].take() else {
+                continue;
+            };
+            self.start_growth(kind, sized.growth, false);
+            self.pools[kind].texture_allocations += 1;
+            self.journal.push(JournalOp::BeginSized { kind, sized });
+        }
+    }
+
+    /// Whether a repack has a copy to record or to land: no generation is
+    /// asked for behind it. Where slices land in their own drain, a slice
+    /// this drain recorded is down before anything a later one asks for.
+    pub(super) fn repack_copies_out(&self) -> bool {
         let repacks = PoolKind::ALL.iter().any(|&kind| {
             let plan = &self.plan.pools[kind];
             plan.repack.is_some() || !plan.copies.is_empty()
         });
-        // Where slices land in their own drain, a slice this drain recorded
-        // is down before anything a later one asks for.
-        let repack_out = self.scratch.spread_due
+        self.scratch.spread_due
             || self.repack_spreading()
             || self.landing_hold.slices_out()
-            || (self.landing_hold.later && repacks);
-        if self.growth_spread.refused || repack_out {
-            return;
-        }
-        for kind in PoolKind::ALL {
-            let Some(growth) = self.growth_spread.sized[kind].take() else {
-                continue;
-            };
-            self.start_growth(kind, growth);
-            self.pools[kind].texture_allocations += 1;
-            self.journal.push(JournalOp::BeginSized { kind, growth });
+            || (self.landing_hold.later && repacks)
+    }
+
+    /// The drain's targets are applied: every sized growth drops once one of
+    /// them no longer fits its pool's demand. Both, since one plan sized both,
+    /// and while one waits no ask sizes the other anew.
+    pub(super) fn check_sized_growths(&mut self) {
+        let outgrown = PoolKind::ALL.iter().any(|&kind| {
+            let texels = self.plan_state.demand_texels[kind];
+            self.growth_spread.sized[kind]
+                .is_some_and(|sized| texels < sized.from_texels || texels > sized.to_texels)
+        });
+        if outgrown {
+            self.drop_sized_growths();
         }
     }
 
-    /// The mandatory or visible demand changed, or a reset emptied it: no
-    /// sized growth fits it any longer.
+    /// The drain's pairs and room are settled: a size no mandatory or visible
+    /// item is short of room for drops, so it holds back no repack or resize.
+    pub(super) fn drop_unneeded_growths(&mut self) {
+        if PoolKind::ALL
+            .iter()
+            .all(|&kind| self.pools[kind].roomless.is_empty())
+        {
+            self.drop_sized_growths();
+        }
+    }
+
     pub(super) fn drop_sized_growths(&mut self) {
         for kind in PoolKind::ALL {
-            if let Some(growth) = self.growth_spread.sized[kind].take() {
-                self.journal.push(JournalOp::DropSized { kind, growth });
+            if let Some(sized) = self.growth_spread.sized[kind].take() {
+                self.journal.push(JournalOp::DropSized { kind, sized });
             }
         }
-    }
-
-    /// Undo of [`JournalOp::ShelveLayers`].
-    pub(super) fn unshelve_layers(&mut self, kind: PoolKind, layers: u32) {
-        let pool = &mut self.pools[kind];
-        pool.layers = layers;
-        pool.texture_allocations += 1;
     }
 
     /// Undo of [`JournalOp::SizeGrowth`].
@@ -202,14 +239,14 @@ impl LightmapPoolModel {
     }
 
     /// Undo of [`JournalOp::DropSized`].
-    pub(super) fn restore_sized(&mut self, kind: PoolKind, growth: PoolGrowth) {
-        self.growth_spread.sized[kind] = Some(growth);
+    pub(super) fn restore_sized(&mut self, kind: PoolKind, sized: SizedGrowth) {
+        self.growth_spread.sized[kind] = Some(sized);
     }
 
     /// Undo of [`JournalOp::BeginSized`]: sized again, and asked for by none.
-    pub(super) fn unbegin_sized(&mut self, kind: PoolKind, growth: PoolGrowth) {
+    pub(super) fn unbegin_sized(&mut self, kind: PoolKind, sized: SizedGrowth) {
         self.withdraw_growth(kind);
         self.pools[kind].texture_allocations -= 1;
-        self.growth_spread.sized[kind] = Some(growth);
+        self.growth_spread.sized[kind] = Some(sized);
     }
 }

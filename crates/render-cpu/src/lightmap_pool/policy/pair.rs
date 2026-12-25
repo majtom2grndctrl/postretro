@@ -9,6 +9,7 @@ use postretro_level_format::lightmap_pool::{PerPool, PoolKind};
 use postretro_level_loader::LightmapRefusal;
 
 use super::drain_steps::LightmapBudgetStep;
+use super::next_generation::{Generation, pool_in};
 use super::plan::{EvictionReason, PoolGrowth, RepackKind};
 use super::{JournalOp, LightmapPoolModel};
 
@@ -25,11 +26,8 @@ impl LightmapPoolModel {
             {
                 continue;
             }
-            let cancel = self.plan_state.cancel.as_deref();
-            let pool = &mut self.pools[kind];
-            let (width, height) = pool.alloc_extent(item);
-            match pool.allocate_in_layers(width, height, cancel) {
-                Some(slot) => self.place(kind, item, slot),
+            match self.allocate_seat(kind, item) {
+                Some(seat) => self.place_seat(kind, item, seat),
                 None => short[kind] = true,
             }
         }
@@ -79,7 +77,7 @@ impl LightmapPoolModel {
             let JournalOp::Free { kind, item, .. } = self.journal[at] else {
                 continue;
             };
-            // A victim's frees sit together, one per half.
+            // A victim's frees sit together, one per half and generation.
             let victim = kind.block_of(item);
             let mut first = at;
             while first > checkpoint
@@ -101,22 +99,35 @@ impl LightmapPoolModel {
     fn reinstate_whole(&mut self, victim: u32, run: std::ops::Range<usize>) {
         let cancel = self.plan_state.cancel.as_deref();
         let rects_free = self.journal[run.clone()].iter().all(|op| match *op {
-            JournalOp::Free { kind, slot, .. } => {
-                self.pools[kind].allocator.can_restore_checked(slot, cancel)
-            }
+            JournalOp::Free {
+                generation: Generation::Live,
+                kind,
+                slot,
+                ..
+            } => self.pools[kind].allocator.can_restore_checked(slot, cancel),
+            JournalOp::Free { kind, slot, .. } => self
+                .resize
+                .next_of(kind)
+                .is_some_and(|next| next.allocator.can_restore_checked(slot, cancel)),
             _ => false,
         });
         if !rects_free {
             return;
         }
         for at in run {
-            let JournalOp::Free { kind, item, slot } = self.journal[at] else {
+            let JournalOp::Free {
+                generation,
+                kind,
+                item,
+                slot,
+            } = self.journal[at]
+            else {
                 continue;
             };
             // A rect free on its own can still lose to the victim's other
             // plane on a shared shelf; the victim then stays out whole.
             let cancel = self.plan_state.cancel.as_deref();
-            if self.pools[kind]
+            if pool_in(&mut self.pools, &mut self.resize, generation, kind)
                 .allocator
                 .restore_checked(slot, cancel)
                 .is_err()
@@ -126,7 +137,7 @@ impl LightmapPoolModel {
                 }
                 return;
             }
-            self.place(kind, item, slot);
+            self.place_in(generation, kind, item, slot);
         }
         #[cfg(test)]
         self.scratch.victims.push(victim);
@@ -391,11 +402,8 @@ impl LightmapPoolModel {
     fn seat_band(&mut self, block: u32) -> PerPool<bool> {
         let mut short = PerPool::default();
         for (kind, item) in self.halves(block) {
-            let cancel = self.plan_state.cancel.as_deref();
-            let pool = &mut self.pools[kind];
-            let (width, height) = pool.alloc_extent(item);
-            match pool.allocate_in_layers(width, height, cancel) {
-                Some(slot) => self.place(kind, item, slot),
+            match self.allocate_seat(kind, item) {
+                Some(seat) => self.place_seat(kind, item, seat),
                 None => short[kind] = true,
             }
         }

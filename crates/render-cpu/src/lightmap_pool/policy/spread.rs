@@ -234,13 +234,13 @@ impl LightmapPoolModel {
     ///
     /// A growth that holds through its swap ([`GrowthHold`](super::GrowthHold))
     /// holds it too, from the drain that asks for the generation to the drain
-    /// that swaps it in. Where slices land later
+    /// that swaps it in, and so does a shrink. Where slices land later
     /// ([`land_slices_later`](Self::land_slices_later)), each hold lasts to
     /// the drain that lands its last one.
     pub fn level_held(&self) -> bool {
         self.repack_spreading()
             || self.plan_out()
-            || (self.growth_pending() && !self.grows_unheld())
+            || ((self.growth_pending() || self.resize.shrink.is_some()) && !self.grows_unheld())
             || self.landing_hold.slices_out()
     }
 
@@ -248,8 +248,9 @@ impl LightmapPoolModel {
     /// offered, or the next slice of a spread applies, then the next slice
     /// of each arrived generation's layers, and nothing else. A growth that
     /// copies unheld takes no slice here: it begins once the hold's last copy
-    /// has landed. The request carries nothing: a target or a pair reaching a
-    /// held level breaks the drain contract, which the caller checks first
+    /// has landed; a shrink takes its slice in either. The request carries
+    /// nothing: a target or a pair reaching a held level breaks the drain
+    /// contract, which the caller checks first
     /// ([`level_held`](Self::level_held)). Walks only the slices.
     pub(super) fn plan_held_drain(&mut self, request: DrainRequest<'_>) {
         debug_assert!(
@@ -267,8 +268,12 @@ impl LightmapPoolModel {
         self.open_budget(request.bounds);
         // A drain that lands nothing and has no generation to slice applies
         // only a spread's slice: it makes no room.
-        let makes_no_room = !self.plan_offered() && !self.growth_pending();
-        if self.plan_offered() {
+        let makes_no_room = !self.plan_offered() && !self.size_change_open();
+        self.drop_abandoned_shrink();
+        if self.plan_state.offers_shrink() {
+            self.land_shrink();
+            self.scratch.holding = true;
+        } else if self.plan_offered() {
             // The worker's chain lands; past the bound, its copies spread
             // from this drain.
             let spreads = self.land_chain();

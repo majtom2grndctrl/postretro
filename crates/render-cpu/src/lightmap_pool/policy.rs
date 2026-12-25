@@ -11,6 +11,7 @@ mod growth;
 mod growth_spread;
 mod journal;
 mod landing_hold;
+mod next_generation;
 mod pair;
 mod parked;
 mod placement;
@@ -19,9 +20,13 @@ mod pool_state;
 mod repack;
 mod reservation;
 mod reset_spread;
+mod resize;
 mod roomless;
 mod second_writes;
 mod shared;
+mod shrink;
+mod shrink_copy;
+mod shrink_layout;
 mod sized_growth;
 mod spread;
 mod swap_wait;
@@ -56,8 +61,11 @@ pub use plan::{
 pub use pool_state::{PoolOccupancy, PoolState};
 use repack::RepackEntry;
 pub use reset_spread::RESET_CLEARS_PER_DRAIN;
+pub use resize::PoolResize;
 pub use second_writes::GenerationCopy;
 use shared::Shared;
+pub use shrink::PoolShrink;
+pub use shrink_copy::ShrinkSlice;
 pub use sized_growth::GrowthHold;
 pub use swap_wait::SwapWait;
 use targets::Targets;
@@ -226,6 +234,8 @@ pub struct LightmapPoolModel {
     /// Each pool's generation asked for and not yet live, when growth
     /// spreads across drains.
     growth_spread: growth_spread::GrowthSpread,
+    /// The planned resizes asked for, and the shrink begun.
+    resize: resize::ResizeState,
     /// Slices planned and not landed, when the caller lands them later.
     landing_hold: landing_hold::LandingHold,
     /// The level's wait for a size change's swap, and as it stood at the
@@ -338,6 +348,7 @@ impl LightmapPoolModel {
         pools: Shared<PerPool<PoolState>>,
     ) -> Self {
         let count = demand.block_count();
+        let full = PerPool::from_fn(|kind| pools[kind].layers);
         Self {
             demand,
             targets,
@@ -348,6 +359,7 @@ impl LightmapPoolModel {
             retiring: PerPool::default(),
             plan_state: worker_plan::PlanState::default(),
             growth_spread: growth_spread::GrowthSpread::default(),
+            resize: resize::ResizeState::new(full),
             landing_hold: landing_hold::LandingHold::default(),
             swap_wait: SwapWait::default(),
             swap_wait_at_start: SwapWait::default(),
@@ -448,9 +460,17 @@ impl LightmapPoolModel {
 
     /// Every address of a resident block.
     pub fn addresses(&self, block: u32) -> Option<BlockAddresses> {
-        let pools = &self.pools;
-        let lightmap = pools.lightmap.slot(block).map(placement_of)?;
-        let plane = |plane| pools.mask.slot(mask_item(block, plane)).map(placement_of);
+        self.addresses_in(block, |kind, item| self.pools[kind].slot(item))
+    }
+
+    /// `block`'s addresses as `slot` places its halves.
+    fn addresses_in(
+        &self,
+        block: u32,
+        slot: impl Fn(PoolKind, u32) -> Option<Slot>,
+    ) -> Option<BlockAddresses> {
+        let lightmap = slot(PoolKind::Lightmap, block).map(placement_of)?;
+        let plane = |plane| slot(PoolKind::Mask, mask_item(block, plane)).map(placement_of);
         let masks = match self.demand.has_mask_pool() {
             true => MaskAddresses::Planes([plane(0), plane(1)]),
             false => MaskAddresses::NoPool,
@@ -610,6 +630,7 @@ impl LightmapPoolModel {
             s.demand.capacity(),
             p.uploads.capacity(),
             p.table_writes.capacity(),
+            p.next_table_writes.capacity(),
             p.installed.capacity(),
             p.refused.capacity(),
             p.deferred.capacity(),
@@ -642,6 +663,8 @@ mod pair_tests;
 mod parked_checks;
 #[cfg(test)]
 mod per_pool_tests;
+#[cfg(test)]
+mod shrink_tests;
 #[cfg(test)]
 mod unheld_growth_fixtures;
 #[cfg(test)]

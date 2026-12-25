@@ -3,6 +3,7 @@
 
 use postretro_level_format::lightmap_pool::{PerPool, PoolKind, mask_item};
 
+use super::next_generation::{Generation, pool_in};
 use super::plan::{EvictionReason, NotAPlannedUpload};
 use super::worker_chain::refused_by_cancel;
 use super::{LightmapPoolModel, Slot, Target, placement_of};
@@ -27,7 +28,8 @@ pub(super) fn halves_of(kind: PoolKind) -> std::ops::Range<usize> {
     }
 }
 
-/// The exact inverse of each mutation, replayed newest-first.
+/// The exact inverse of each mutation, replayed newest-first. A change to an
+/// item names the pool generation it was made in.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum JournalOp {
     Target {
@@ -37,12 +39,14 @@ pub(super) enum JournalOp {
     /// `tried` holds the item's stamp when it waited in the roomless tried
     /// queue, which its undo returns it to.
     Place {
+        generation: Generation,
         kind: PoolKind,
         item: u32,
         slot: Slot,
         tried: Option<u64>,
     },
     Free {
+        generation: Generation,
         kind: PoolKind,
         item: u32,
         slot: Slot,
@@ -53,17 +57,20 @@ pub(super) enum JournalOp {
     },
     /// `tried`, as for `Place`.
     Reserve {
+        generation: Generation,
         kind: PoolKind,
         item: u32,
         slot: Slot,
         tried: Option<u64>,
     },
     ReturnRoom {
+        generation: Generation,
         kind: PoolKind,
         item: u32,
         slot: Slot,
     },
     Land {
+        generation: Generation,
         kind: PoolKind,
         item: u32,
         slot: Slot,
@@ -143,25 +150,57 @@ pub(super) enum JournalOp {
         pending: super::growth_spread::PendingGrowth,
         compaction_spent: bool,
     },
-    /// The layers a growth planned in `kind`, up to `layers`, were taken back.
+    /// The layers a growth planned in `kind` were taken back, and the texture
+    /// it counted.
     ShelveLayers {
         kind: PoolKind,
-        layers: u32,
+    },
+    /// `kind`'s layer limit, `limit` while its growth was given up, was
+    /// lifted.
+    LiftCap {
+        kind: PoolKind,
+        cap: super::growth_spread::GrowthCap,
+        limit: u32,
     },
     /// `kind`'s growth was sized and not begun.
     SizeGrowth {
         kind: PoolKind,
     },
-    /// `kind`'s sized growth was dropped, its demand changed.
+    /// `kind`'s sized growth was dropped, its demand outside what the size
+    /// covers.
     DropSized {
         kind: PoolKind,
-        growth: super::PoolGrowth,
+        sized: super::sized_growth::SizedGrowth,
     },
     /// `kind`'s sized growth asked for its generation.
     BeginSized {
         kind: PoolKind,
-        growth: super::PoolGrowth,
+        sized: super::sized_growth::SizedGrowth,
     },
+    /// A planned regrow asked for `kind`'s generation.
+    BeginRegrow {
+        kind: PoolKind,
+    },
+    /// `kind`'s resize was asked for and is done with.
+    CloseAsk {
+        kind: PoolKind,
+        ask: super::PoolResize,
+    },
+    /// The drain landed a shrink's layout: it began, did not fit, or no
+    /// longer stood.
+    LandShrink,
+    /// The drain dropped a shrink before its swap.
+    DropShrink,
+    /// Installs joined a shrink's queue, which held `previous` blocks.
+    QueueShrinkCopies {
+        previous: usize,
+    },
+    /// A slice took a shrink's queue from `previous` blocks.
+    ShrinkSlice {
+        previous: usize,
+    },
+    /// The slice's swap made the smaller generation live.
+    SwapShrink,
     /// A from-empty reset dropped `kind`'s generation before its swap.
     DropGrowth {
         kind: PoolKind,
@@ -228,12 +267,21 @@ impl LightmapPoolModel {
             .iter()
             .position(|upload| upload.block == block)
             .ok_or(NotAPlannedUpload)?;
+        // The swap stays the drain's last step.
+        let swapped = matches!(self.journal.last(), Some(JournalOp::SwapShrink));
+        if swapped {
+            self.rollback_to(self.journal.len() - 1);
+        }
         self.plan.uploads.remove(at);
         self.plan.installed.retain(|&installed| installed != block);
         self.release(block, EvictionReason::Pressure);
         self.plan.failed.push(block);
         self.rebuild_second_writes();
         self.rebuild_table_writes();
+        self.rebuild_next_table_writes();
+        if swapped {
+            self.swap_shrink_in_drain();
+        }
         self.plan.report = self.report(self.plan.repacked(), self.plan.grew());
         Ok(())
     }
@@ -302,7 +350,6 @@ impl LightmapPoolModel {
             self.scratch.demand_changed = true;
             self.set_wanted(block, never_refused(target));
             self.log_demand_flip(block);
-            self.drop_sized_growths();
         }
         if !never_refused(target) {
             self.return_room(block);
@@ -318,21 +365,22 @@ impl LightmapPoolModel {
     fn mirror_band_lead(&mut self, block: u32, from: Option<Target>, to: Option<Target>) {
         let lead = |t: Option<Target>| t.filter(|t| t.is_band()).map(|t| t.lead);
         if lead(from) != lead(to) {
-            self.pools.lightmap.set_band_lead(block, lead(to));
+            for generation in self.generations(PoolKind::Lightmap) {
+                pool_in(
+                    &mut self.pools,
+                    &mut self.resize,
+                    generation,
+                    PoolKind::Lightmap,
+                )
+                .set_band_lead(block, lead(to));
+            }
         }
     }
 
-    /// Record `slot` (already allocated in `kind`'s pool) as `item`'s placement.
+    /// Record `slot` (already allocated in `kind`'s live pool) as `item`'s
+    /// placement.
     pub(super) fn place(&mut self, kind: PoolKind, item: u32, slot: Slot) {
-        self.touch(kind.block_of(item));
-        let tried = self.pools[kind].roomless.tried_stamp(item);
-        self.pools[kind].attach(item, slot);
-        self.journal.push(JournalOp::Place {
-            kind,
-            item,
-            slot,
-            tried,
-        });
+        self.place_in(Generation::Live, kind, item, slot);
     }
 
     /// Free whichever halves of `block` are placed: a block leaves both pools.
@@ -344,16 +392,28 @@ impl LightmapPoolModel {
         }
     }
 
-    /// Free one half. Only a repack does this on its own, and it either seats
-    /// the half again or drops the whole block.
+    /// Free one half, in every generation. Only a repack does this on its own,
+    /// and it either seats the half again or drops the whole block.
     pub(super) fn release_item(&mut self, kind: PoolKind, item: u32, reason: EvictionReason) {
         let block = kind.block_of(item);
         self.touch(block);
         self.touched[self.touch_index[block as usize] as usize].reason = Some(reason);
-        let slot = self.pools[kind].detach(item);
-        let cancel = self.plan_state.cancel.as_deref();
-        self.pools[kind].free_slot(slot, cancel);
-        self.journal.push(JournalOp::Free { kind, item, slot });
+        for generation in self.generations(kind) {
+            let cancel = self.plan_state.cancel.as_deref();
+            let pool = pool_in(&mut self.pools, &mut self.resize, generation, kind);
+            // A victim put back part-way holds no seat in the next generation.
+            if generation == Generation::Next && pool.slot(item).is_none() {
+                continue;
+            }
+            let slot = pool.detach(item);
+            pool.free_slot(slot, cancel);
+            self.journal.push(JournalOp::Free {
+                generation,
+                kind,
+                item,
+                slot,
+            });
+        }
     }
 
     /// The one-drain reset the spread replaced, kept as its reference: free
@@ -427,12 +487,13 @@ impl LightmapPoolModel {
                 }
             }
             JournalOp::Place {
+                generation,
                 kind,
                 item,
                 slot,
                 tried,
             } => {
-                let pool = &mut self.pools[kind];
+                let pool = pool_in(&mut self.pools, &mut self.resize, generation, kind);
                 let placed = pool.detach(item);
                 debug_assert_eq!(placed, slot, "undo frees the slot it placed");
                 // Back to the queue it came from, stamped as it was, before
@@ -442,8 +503,13 @@ impl LightmapPoolModel {
                 }
                 pool.free_slot(slot, cancel);
             }
-            JournalOp::Free { kind, item, slot } => {
-                let pool = &mut self.pools[kind];
+            JournalOp::Free {
+                generation,
+                kind,
+                item,
+                slot,
+            } => {
+                let pool = pool_in(&mut self.pools, &mut self.resize, generation, kind);
                 if pool.allocator.restore_checked(slot, cancel).is_ok() {
                     pool.attach(item, slot);
                 } else {
@@ -464,12 +530,13 @@ impl LightmapPoolModel {
                 self.plan.pools[kind].growth = None;
             }
             JournalOp::Reserve {
+                generation,
                 kind,
                 item,
                 slot,
                 tried,
             } => {
-                let pool = &mut self.pools[kind];
+                let pool = pool_in(&mut self.pools, &mut self.resize, generation, kind);
                 pool.take_room(item);
                 // Back to the tried queue, as a place's undo does.
                 if let Some(stamp) = tried {
@@ -477,8 +544,13 @@ impl LightmapPoolModel {
                 }
                 pool.free_slot(slot, cancel);
             }
-            JournalOp::ReturnRoom { kind, item, slot } => {
-                let pool = &mut self.pools[kind];
+            JournalOp::ReturnRoom {
+                generation,
+                kind,
+                item,
+                slot,
+            } => {
+                let pool = pool_in(&mut self.pools, &mut self.resize, generation, kind);
                 if pool.allocator.restore_checked(slot, cancel).is_ok() {
                     pool.hold_room(item, slot);
                 } else {
@@ -488,8 +560,13 @@ impl LightmapPoolModel {
                     );
                 }
             }
-            JournalOp::Land { kind, item, slot } => {
-                let pool = &mut self.pools[kind];
+            JournalOp::Land {
+                generation,
+                kind,
+                item,
+                slot,
+            } => {
+                let pool = pool_in(&mut self.pools, &mut self.resize, generation, kind);
                 let placed = pool.detach(item);
                 debug_assert_eq!(placed, slot, "undo unlands the slot it landed");
                 pool.hold_room(item, slot);
@@ -530,10 +607,21 @@ impl LightmapPoolModel {
                 pending,
                 compaction_spent,
             } => self.unswap_generation(kind, pending, compaction_spent),
-            JournalOp::ShelveLayers { kind, layers } => self.unshelve_layers(kind, layers),
+            JournalOp::ShelveLayers { kind } => {
+                // The growth's own undo, later in this walk, sets the layers.
+                self.pools[kind].texture_allocations += 1;
+            }
+            JournalOp::LiftCap { kind, cap, limit } => self.restore_cap(kind, cap, limit),
             JournalOp::SizeGrowth { kind } => self.unsize_growth(kind),
-            JournalOp::DropSized { kind, growth } => self.restore_sized(kind, growth),
-            JournalOp::BeginSized { kind, growth } => self.unbegin_sized(kind, growth),
+            JournalOp::DropSized { kind, sized } => self.restore_sized(kind, sized),
+            JournalOp::BeginSized { kind, sized } => self.unbegin_sized(kind, sized),
+            JournalOp::BeginRegrow { kind } => self.unbegin_regrow(kind),
+            JournalOp::CloseAsk { kind, ask } => self.reopen_ask(kind, ask),
+            JournalOp::LandShrink => self.unland_shrink(),
+            JournalOp::DropShrink => self.undrop_shrink(),
+            JournalOp::QueueShrinkCopies { previous } => self.unqueue_shrink_copies(previous),
+            JournalOp::ShrinkSlice { previous } => self.rewind_shrink(previous),
+            JournalOp::SwapShrink => self.unswap_shrink(),
             JournalOp::DropGrowth { kind, pending } => self.undrop_growth(kind, pending),
             JournalOp::ClearOld { block, undo } => self.unclear_old(block, undo),
             JournalOp::SeatAsRoom { kind, item, slot } => {

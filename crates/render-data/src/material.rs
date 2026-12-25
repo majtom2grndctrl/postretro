@@ -19,20 +19,69 @@ pub enum Material {
 }
 
 /// One world texture as the renderer binds it: the material its name's prefix
-/// derives, and the glow strength the level baked for it (PRL Emissive, id 60;
-/// `resource_management.md` §4.5). Strength never derives from the name: the
-/// bake and the runtime read one baked number.
+/// derives, the glow strength the level baked for it (PRL Emissive, id 60;
+/// `resource_management.md` §4.5) and whether the level baked it cutout or
+/// translucent (id 64, §4.8; never both). No baked value derives from the name:
+/// the bake and the runtime read one record.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TextureMaterial {
     pub material: Material,
     pub emissive_strength: f32,
+    pub cutout: bool,
+    pub translucent: bool,
 }
+
+/// The fade distance of a cutout texture, in metres: none any view reaches, so
+/// only the screen-space LOD fade flattens it. Finite, and small enough that the
+/// player's range multiplier leaves it finite, because the shader divides by a
+/// fraction of it.
+pub const SURFACE_DEPTH_CUTOUT_FADE_METERS: f32 = 1.0e6;
 
 impl TextureMaterial {
     /// The default material, glowing nothing: a texture past the level's table.
     pub const DEFAULT: Self = Self {
         material: Material::Default,
         emissive_strength: 0.0,
+        cutout: false,
+        translucent: false,
+    };
+
+    /// Surface Depth tuning: the prefix's, with two exceptions the level's class
+    /// decides.
+    ///
+    /// Translucent `glass` carves. A pane drawn solid is flat by intent; drawn
+    /// see-through, its height map is cracks and etching, and they are cut one
+    /// texel deep.
+    ///
+    /// A cutout never fades by distance. Fading an opaque or blended carve moves
+    /// shading by a texel or so. Fading a hole's walls uncovers what is behind
+    /// them, a whole hole at a time, and how far off that shows varies with the
+    /// gap, the depth and the slant. The LOD fade waits until the texels
+    /// themselves are small on screen, whatever those are.
+    pub fn surface_depth(self) -> SurfaceDepth {
+        let depth = if self.material == Material::Glass && self.translucent {
+            Self::TRANSLUCENT_GLASS_DEPTH
+        } else {
+            self.material.surface_depth()
+        };
+        if !depth.is_enabled() || !self.cutout {
+            return depth;
+        }
+        SurfaceDepth {
+            fade_distance_meters: SURFACE_DEPTH_CUTOUT_FADE_METERS,
+            ..depth
+        }
+    }
+
+    const TRANSLUCENT_GLASS_DEPTH: SurfaceDepth = SurfaceDepth {
+        depth_meters: if surface_depth_is_texel_relative() {
+            1.0
+        } else {
+            0.005
+        },
+        quantize_levels: 1,
+        max_steps: 32,
+        fade_distance_meters: 10.0,
     };
 }
 
@@ -216,7 +265,7 @@ impl Material {
     /// out to sit well below that, so a direct re-expression carved far deeper
     /// than the meters table ever did.
     ///
-    /// Concrete's 6 is what the since-retired `Low` quality tier was
+    /// Concrete's 6 is what a since-retired quality tier was
     /// *effectively* producing and what read best: that tier never reduced
     /// depth, it capped the budget at 8 steps, and
     /// a carve `N` texels deep needs `N * tan(theta)` texels of travel — so past
@@ -665,6 +714,68 @@ mod tests {
     fn glass_is_deliberately_flat() {
         assert_eq!(Material::Glass.surface_depth(), SurfaceDepth::FLAT);
         assert!(!Material::Glass.surface_depth().is_enabled());
+    }
+
+    #[test]
+    fn glass_carves_one_texel_only_where_it_is_translucent() {
+        let texture = |material, translucent| TextureMaterial {
+            material,
+            translucent,
+            ..TextureMaterial::DEFAULT
+        };
+        assert_eq!(
+            texture(Material::Glass, false).surface_depth(),
+            SurfaceDepth::FLAT
+        );
+        assert_eq!(
+            texture(Material::Glass, true).surface_depth(),
+            SurfaceDepth {
+                depth_meters: 1.0,
+                quantize_levels: 1,
+                max_steps: 32,
+                fade_distance_meters: 10.0,
+            }
+        );
+        assert_eq!(
+            TextureMaterial {
+                material: Material::Glass,
+                cutout: true,
+                ..TextureMaterial::DEFAULT
+            }
+            .surface_depth(),
+            SurfaceDepth::FLAT
+        );
+    }
+
+    // A cutout keeps its prefix's carve and never fades it by distance; an
+    // opaque or translucent texture keeps its prefix's fade distance too.
+    #[test]
+    fn only_a_cutout_texture_drops_its_distance_fade() {
+        for material in [
+            Material::Metal,
+            Material::Concrete,
+            Material::Grate,
+            Material::Wood,
+            Material::Default,
+        ] {
+            let carve = |cutout, translucent| {
+                TextureMaterial {
+                    material,
+                    emissive_strength: 0.0,
+                    cutout,
+                    translucent,
+                }
+                .surface_depth()
+            };
+            let authored = material.surface_depth();
+            assert_eq!(carve(false, false), authored, "{material:?}");
+            assert_eq!(carve(false, true), authored, "{material:?}");
+            let unfaded = SurfaceDepth {
+                fade_distance_meters: SURFACE_DEPTH_CUTOUT_FADE_METERS,
+                ..authored
+            };
+            assert_eq!(carve(true, false), unfaded, "{material:?}");
+        }
     }
 
     /// Both tables, not just the active one. The inactive table is invisible to

@@ -10755,6 +10755,12 @@ mod tests {
             ("optionsWindowed", "options.windowMode", "windowed"),
             ("optionsBorderless", "options.windowMode", "borderless"),
             ("optionsExclusive", "options.windowMode", "exclusive"),
+            (
+                "optionsSurfaceDepthOff",
+                "options.surfaceDepthQuality",
+                "off",
+            ),
+            ("optionsSurfaceDepthOn", "options.surfaceDepthQuality", "on"),
             ("optionsReflectionOff", "options.reflectionQuality", "off"),
             ("optionsReflectionLow", "options.reflectionQuality", "low"),
             (

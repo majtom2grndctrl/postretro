@@ -23,8 +23,8 @@ fn frontend_surface_depth_uploads_flush_before_the_next_manifest_commit() {
         renderer.set_presentation_templates(vec![]);
         renderer.set_bloom_render_profile(renderer.bloom_render_profile());
         let before = renderer.queue.counts();
-        renderer.set_surface_depth_quality(quality);
-        assert_eq!(renderer.surface_depth_quality(), quality);
+        renderer.set_surface_depth(quality);
+        assert_eq!(renderer.surface_depth().quality, quality);
         assert_eq!(
             renderer.queue.counts().writes - before.writes,
             renderer.level().gpu_textures.len() as u64,

@@ -36,10 +36,11 @@ use super::receivers::{
 use super::report_memory::{CaptureMemoryReport, CaptureShStreaming};
 use super::scene::CaptureScene;
 use super::setup::{
-    apply_scene_reflection, apply_scene_specular, capture_camera, capture_level_geometry,
-    capture_mover_probe_channel, capture_static_lights_and_shadow_selection,
-    derive_texture_materials, install_capture_animated_promotion_bridge,
-    install_forced_active_animation_descriptors, resolve_forced_promotion_rows_from_metadata,
+    apply_scene_reflection, apply_scene_specular, apply_scene_surface_depth, capture_camera,
+    capture_level_geometry, capture_mover_probe_channel,
+    capture_static_lights_and_shadow_selection, derive_texture_materials,
+    install_capture_animated_promotion_bridge, install_forced_active_animation_descriptors,
+    resolve_forced_promotion_rows_from_metadata,
 };
 
 /// Portal-walk capture controls diagnostics only; capture has no diagnostic
@@ -171,6 +172,7 @@ impl PreparedCapture {
         // Before the fluid install sizes a reflection target from the tier.
         apply_scene_reflection(&mut renderer, scene);
         apply_scene_specular(&mut renderer, scene);
+        apply_scene_surface_depth(&mut renderer, scene);
         if let Some(mode) = scene.ghost_transparency {
             renderer.set_ghost_transparency(mode.renderer());
         }

@@ -306,6 +306,42 @@ fn opaque_ui_pixel_reaches_the_target_untonemapped() {
     );
 }
 
+// Opaque passes store their diffuse's alpha in scene colour, so a cutout's bar
+// edge leaves 0.5 there and an additive sprite more than 1. The presented
+// frame, and a capture's PNG, stay opaque and keep their colour.
+#[test]
+fn resolved_frame_is_opaque_whatever_alpha_the_scene_holds() {
+    const SURFACE: Extent = Extent::new(8, 4);
+    const F16_TWO: u16 = 0x4000;
+    let Some(ctx) = try_init_gpu() else {
+        return;
+    };
+    let mut fixture = Fixture::new(ctx, SURFACE, 2);
+    fixture.write_scene(|x, _| {
+        let alpha = [F16_ZERO, 0x3800, F16_ONE, F16_TWO][x as usize];
+        [0x3400, 0x3400, 0x3400, alpha]
+    });
+    // Premultiplied linear white at 50% coverage, over the half-alpha scene.
+    let half_white = linear_to_srgb(128.0 / 255.0);
+    fixture.write_ui(&[((3, 3), [half_white, half_white, half_white, 128])]);
+    let out = fixture.resolve(&no_effects());
+
+    let scene = linear_to_srgb(0.25);
+    for y in 0..SURFACE.height {
+        for x in 0..SURFACE.width {
+            assert_eq!(out.at(x, y)[3], 255, "pixel ({x},{y}) is opaque");
+            if (x, y) != (3, 3) {
+                assert_rgb_near(
+                    out.at(x, y),
+                    [scene; 3],
+                    1,
+                    "scene alpha leaves its colour alone",
+                );
+            }
+        }
+    }
+}
+
 // AC: each covers-HUD switch defaults off. With all switches off, effect
 // strength leaves opaque UI pixels unchanged and translucent UI pixels change
 // only through the scene beneath them.

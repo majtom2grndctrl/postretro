@@ -2488,7 +2488,7 @@ export type BrainInputs = {
   targetReachable: RuntimeGuardNode,
   --- Successful attack fires since the currently-evaluated activity was entered. It is scope-relative and a fire becomes visible on the next tick's guard refresh (number).
   attacksFiredInActivity: RuntimeGuardNode,
-  --- `true` when the selected target is clear on the enemy's shared, debounced sightline, which static geometry and movers at their current pose block (a closed door hides the target); false with no target. This is the eye's line-of-sight verdict, which perception and the engine fire gate share, before the gate's range, cooldown, and facing requirements. The fire gate also tests the gun's near path, so `targetVisible` can read true while every shot is held (see `attacksHeldInActivity`) (boolean).
+  --- `true` when the selected target is clear on the enemy's shared, debounced sightline, which movers at their current pose and static surfaces that stop sight block (a closed door hides the target, glass does not); false with no target. This is the eye's line-of-sight verdict, which perception and the engine fire gate share, before the gate's range, cooldown, and facing requirements. The fire gate also tests the gun's near path and whether the sightline passes shots, so `targetVisible` can read true through glass while every attack is held (see `attacksHeldInActivity`) (boolean).
   targetVisible: RuntimeGuardNode,
   --- Milliseconds since this enemy last took damage. A fresh never-hit brain reads `1e9`; a landed hit resets it to zero and later AI ticks monotonically age it back to that sentinel (number).
   timeSinceDamageMs: RuntimeGuardNode,
@@ -2512,7 +2512,7 @@ export type BrainInputs = {
   damageInActivity: RuntimeGuardNode,
   --- Highest awareness of any candidate, 0 to 1; 1 once it has a target. A guard on a decide reads the value that decide's acquisition check produced (number).
   awareness: RuntimeGuardNode,
-  --- Shots the gun's near-path test held since the currently-evaluated activity was entered: a clip moment that whiffed on a blocked near path, a burst shot skipped on one, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance count nothing. Host-only (number).
+  --- Attacks held since the currently-evaluated activity was entered, a gun's by a blocked near path, and a gun's or a contact strike's at any distance by a surface on the sightline that passes sight and stops shots, such as glass: a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a landed contact strike ends that attack's hold. Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only (number).
   attacksHeldInActivity: RuntimeGuardNode,
 }
 

@@ -2285,7 +2285,13 @@ fn valid_hitscan_world_contact(
         return None;
     }
     let short_of_surface = point + (eye - point).normalize_or_zero() * WORLD_CONTACT_LOS_PULLBACK;
-    collision::line_of_sight(eye, short_of_surface, collision_world).then_some(point)
+    collision::line_of_sight(
+        eye,
+        short_of_surface,
+        collision_world,
+        collision::StopRule::Shots,
+    )
+    .then_some(point)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2759,7 +2765,7 @@ fn apply_valid_hit_record(
         let Some(eye) = attacker_eye(registry, shot.pawn) else {
             return false;
         };
-        if !collision::line_of_sight(eye, point, collision_world) {
+        if !collision::line_of_sight(eye, point, collision_world, collision::StopRule::Shots) {
             return false;
         }
         eye
@@ -3086,6 +3092,7 @@ mod tests {
     mod allegiance_shot_tests;
     mod life_state_projectile_tests;
     mod mover_shot_tests;
+    mod see_through_shot_tests;
     mod splash_march_scale_tests;
     mod splash_march_tests;
     use super::tuning_resend::tuning_control_if_changed;

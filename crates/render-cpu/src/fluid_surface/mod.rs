@@ -17,6 +17,7 @@ mod ear_index;
 pub mod fog;
 pub mod grid;
 pub mod motion;
+mod planes;
 pub mod prepared;
 pub mod reflection;
 pub mod reflection_hemisphere;
@@ -36,6 +37,7 @@ pub use drift::{
     FluidFaceDriftMap, UV_TOLERANCE_TEXELS as DRIFT_UV_TOLERANCE_TEXELS, fill_drift_rates,
 };
 pub use grid::{FLUID_GRID_VERTEX_CAP, FluidGridLattice, FluidGridPlanes};
+pub use planes::FluidSurfacePlane;
 pub use slots::{
     FLUID_FOG_COLOR_SCALE, FluidParamsRow, FluidShaderVariant, FluidSurfaceLook, FluidSurfaceSlots,
     slot_window,
@@ -108,6 +110,9 @@ pub struct FluidSurfaceMesh {
     pub vertices: Vec<FluidSurfaceVertex>,
     pub indices: Vec<u32>,
     pub volumes: Vec<FluidSurfaceVolume>,
+    /// Every volume's surface by plane, in slot order: what the sorted stage
+    /// draws. The reflection passes read `volumes`.
+    pub planes: Vec<FluidSurfacePlane>,
     /// One entry per surface face of every volume, in record order (volume,
     /// then face), `None` for a face that draws nothing. A drift slice in the
     /// same order turns into per-vertex rates ([`fill_drift_rates`]).
@@ -403,6 +408,7 @@ fn pack_fluid_surfaces_within(
         faces.sort_by_key(|(material, _, _)| *material);
 
         let mut ranges: Vec<FluidMaterialRange> = Vec::new();
+        let mut planes = planes::PlaneGroups::default();
         let mut bounds_min = Vec3::splat(f32::INFINITY);
         let mut bounds_max = Vec3::splat(f32::NEG_INFINITY);
         for &(material, normal, face_index) in &faces {
@@ -452,6 +458,15 @@ fn pack_fluid_surfaces_within(
             }
             vertex_ranges[face_index] = Some((base, mesh.vertices.len() as u32 - base));
             let index_count = mesh.indices.len() as u32 - index_start;
+            planes.add(
+                normal,
+                face.vertices.iter().map(|v| v.position.into()).collect(),
+                FluidMaterialRange {
+                    material_index: material,
+                    index_start,
+                    index_count,
+                },
+            );
             match ranges.last_mut() {
                 Some(last) if last.material_index == material => last.index_count += index_count,
                 _ => ranges.push(FluidMaterialRange {
@@ -461,6 +476,7 @@ fn pack_fluid_surfaces_within(
                 }),
             }
         }
+        mesh.planes.extend(planes.finish(mesh.volumes.len() as u32));
         mesh.volumes.push(FluidSurfaceVolume {
             volume_index: volume_index as u32,
             bounds_min,

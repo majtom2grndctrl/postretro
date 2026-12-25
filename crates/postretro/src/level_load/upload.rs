@@ -19,8 +19,7 @@ use crate::render::{
     ModelCacheHandle,
 };
 use crate::startup::render_profile::{
-    renderer_reflection_quality, renderer_spot_shadow_map_resolution,
-    renderer_surface_depth_quality,
+    renderer_reflection_quality, renderer_spot_shadow_map_resolution, renderer_surface_depth_tier,
 };
 
 /// The parts every set build submits beside its models: textures, geometry
@@ -34,7 +33,7 @@ const FIXED_UPLOAD_PARTS: u64 = 3;
 pub(crate) fn level_build_snapshot(tiers: LevelTiers) -> LevelBuildSnapshotInputs {
     LevelBuildSnapshotInputs {
         spot_shadow_map_resolution: renderer_spot_shadow_map_resolution(tiers.shadow_quality),
-        surface_depth_quality: renderer_surface_depth_quality(tiers.surface_depth_quality),
+        surface_depth: renderer_surface_depth_tier(tiers.surface_depth_quality),
         reflection_quality: renderer_reflection_quality(tiers.reflection_quality),
     }
 }
@@ -215,6 +214,7 @@ impl UploadSlot {
             &[],
             &Default::default(),
             std::path::Path::new("upload-test-no-prm-root"),
+            &[],
         );
         self.submit(|builder| builder.textures(empty, Vec::new()));
     }

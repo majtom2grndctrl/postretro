@@ -7,6 +7,7 @@ use postretro_level_format::SectionId;
 use postretro_level_format::area_glow::AreaGlowSection;
 use postretro_level_format::emissive::EmissiveSection;
 use postretro_level_format::geometry::{GEOMETRY_CONTAINER_VERSION, GeometrySection, NO_TEXTURE};
+use postretro_level_format::surface_class::SurfaceClassSection;
 use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
 use postretro_level_format::texture_names::TextureNamesSection;
 use postretro_render_data::geometry::WorldVertex;
@@ -98,6 +99,15 @@ pub(super) fn decode_geometry(container: &PrlContainer) -> Result<GeometryDecode
         }
         None => AreaGlowSection::default(),
     };
+    // Required: a level compiled before it was partitioned as if nothing were
+    // see-through, so reading it as all opaque would hide that it is stale.
+    let surface_class_data = read_section(SectionId::SurfaceClass)?
+        .ok_or_else(|| stale_section("SurfaceClass", SectionId::SurfaceClass))?;
+    let surface_classes = SurfaceClassSection::from_bytes(&surface_class_data)
+        .map_err(|err| section_validation_from_error("SurfaceClass", err))?;
+    surface_classes
+        .validate_against_level(texture_names.len())
+        .map_err(|err| section_validation_from_error("SurfaceClass", err))?;
 
     let mut warned_prefixes = HashSet::new();
     let vertices: Vec<WorldVertex> = geom
@@ -156,6 +166,7 @@ pub(super) fn decode_geometry(container: &PrlContainer) -> Result<GeometryDecode
         texture_cache_keys,
         emissive,
         area_glow,
+        surface_classes,
     })
 }
 

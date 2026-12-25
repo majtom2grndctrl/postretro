@@ -203,20 +203,8 @@ impl MoverPoses {
             .iter()
             .map(|waypoint| (waypoint.name.as_str(), waypoint))
             .collect();
-        let base_labels: Vec<String> = movers.iter().map(base_label).collect();
-        let mut label_uses: HashMap<&str, usize> = HashMap::new();
-        for label in &base_labels {
-            *label_uses.entry(label.as_str()).or_default() += 1;
-        }
         let mut poses = Self::default();
-        for (mover, base) in movers.iter().zip(&base_labels) {
-            // Two movers sharing a name, or unnamed ones sharing a centre,
-            // are told apart by id.
-            let label = if label_uses[base.as_str()] > 1 {
-                format!("{base} (id {})", mover.mover_id)
-            } else {
-                base.clone()
-            };
+        for (mover, label) in movers.iter().zip(mover_labels(movers)) {
             // A spin axis admits scripted spin even at zero authored speed.
             let spins = mover.spin_axis != [0.0; 3];
             let path = path_waypoints(&mover.path, &by_name);
@@ -388,9 +376,31 @@ fn brush_sweeps(brushes: &[BrushVolume], path: &[&MapKinematicWaypoint]) -> Vec<
     sweeps
 }
 
+/// What reports and warnings call each mover, in `movers`' order.
+pub(crate) fn mover_labels(movers: &[MapKinematicMover]) -> Vec<String> {
+    let base_labels: Vec<String> = movers.iter().map(base_label).collect();
+    let mut label_uses: HashMap<&str, usize> = HashMap::new();
+    for label in &base_labels {
+        *label_uses.entry(label.as_str()).or_default() += 1;
+    }
+    movers
+        .iter()
+        .zip(&base_labels)
+        .map(|(mover, base)| {
+            // Two movers sharing a name, or unnamed ones sharing a centre,
+            // are told apart by id.
+            if label_uses[base.as_str()] > 1 {
+                format!("{base} (id {})", mover.mover_id)
+            } else {
+                base.clone()
+            }
+        })
+        .collect()
+}
+
 /// The mover's name, or for an unnamed mover the centre of its authored
-/// brushes' bounds. [`MoverPoses::resolve`] appends the id when another
-/// mover's label is the same.
+/// brushes' bounds. [`mover_labels`] appends the id when another mover's label
+/// is the same.
 fn base_label(mover: &MapKinematicMover) -> String {
     let name = mover.name.trim();
     if !name.is_empty() {

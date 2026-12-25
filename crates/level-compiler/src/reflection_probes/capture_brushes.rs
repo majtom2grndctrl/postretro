@@ -8,6 +8,10 @@ use crate::map_data::BrushVolume;
 pub(crate) struct CaptureBrushes<'a> {
     /// `MapData::brush_volumes`: convex hulls before CSG.
     pub volumes: &'a [BrushVolume],
+    /// Which of `volumes` are see-through, index-aligned: a capture ray
+    /// passes every face such a brush has, so its hull is no solid a contact
+    /// may read.
+    pub see_through: &'a [bool],
     /// Post-cut face → brush index into `volumes`, index-aligned with the
     /// geometry's faces; `None` for a face no brush owns.
     pub face_brushes: &'a [Option<u32>],

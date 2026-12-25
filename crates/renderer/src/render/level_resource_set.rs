@@ -17,6 +17,7 @@ use super::*;
 use crate::render::{GpuBuffer, GpuDevice};
 pub use lookup::LevelSetMiss;
 pub(in crate::render) use lookup::StreamingLevelSet;
+use postretro_level_format::surface_class::{SurfaceClass, TextureSurface};
 use postretro_render_cpu::render_extent::Extent;
 
 /// One build's key, minted by the renderer per [`Renderer::build_level_set`]
@@ -215,6 +216,16 @@ pub(in crate::render) struct LevelResourceSet {
     pub(in crate::render) gpu_textures: Vec<GpuMaterial>,
     /// Per-texture material properties derived from texture names.
     pub(in crate::render) stored_texture_materials: Vec<TextureMaterial>,
+    /// Per-texture see-through class and rules (id 64), by material bucket.
+    pub(in crate::render) texture_surfaces: Vec<TextureSurface>,
+    /// Whether any of them is a cutout: false spares the pre-pass its look
+    /// for one.
+    pub(in crate::render) has_cutout_texture: bool,
+    /// Whether any of them is translucent: false spares the opaque sweeps
+    /// their look for glass.
+    pub(in crate::render) has_translucent_texture: bool,
+    /// The faces those textures are on. Only the sorted stage draws them.
+    pub(in crate::render) panes: sorted_stage::LevelPanes,
 
     // --- World geometry and cull ---
     pub(in crate::render) vertex_buffer: GpuBuffer,
@@ -417,11 +428,45 @@ impl LevelResourceSet {
     }
 
     /// Whether material bucket `bucket` is glossy: its material passes the
-    /// glossy opt-in over its uploaded specular slot.
+    /// glossy opt-in over its uploaded specular slot. A translucent texture
+    /// never is: it writes no depth for the overlay to redraw at.
     pub(in crate::render) fn bucket_is_glossy(&self, bucket: u32) -> bool {
         self.loaded_textures
             .get(bucket as usize)
             .is_some_and(|texture| texture.reflects)
+            && !self.bucket_is_translucent(bucket)
+    }
+
+    /// Whether material bucket `bucket`'s texture is a cutout, whose faces the
+    /// pre-pass alpha-tests.
+    pub(in crate::render) fn bucket_is_cutout(&self, bucket: u32) -> bool {
+        self.bucket_class(bucket) == SurfaceClass::Cutout
+    }
+
+    /// Whether material bucket `bucket` is a cutout with relief, so its faces
+    /// take the cutout copies of forward, the glossy overlay and the floor march
+    /// ([`super::cutout_fill::CutoutFillPipelines`]). They fade its march as the
+    /// pre-pass does, whether or not its walls can close a hole; the shared
+    /// forms fade it as a solid's.
+    pub(in crate::render) fn bucket_is_carved_cutout(&self, bucket: u32) -> bool {
+        self.bucket_is_cutout(bucket)
+            && self
+                .gpu_textures
+                .get(bucket as usize)
+                .is_some_and(|material| material.can_march)
+    }
+
+    /// Whether material bucket `bucket`'s texture is translucent. Its faces
+    /// are the level's `panes`: no pass that draws or reads the opaque world
+    /// holds them.
+    pub(in crate::render) fn bucket_is_translucent(&self, bucket: u32) -> bool {
+        self.bucket_class(bucket) == SurfaceClass::Translucent
+    }
+
+    fn bucket_class(&self, bucket: u32) -> SurfaceClass {
+        self.texture_surfaces
+            .get(bucket as usize)
+            .map_or(SurfaceClass::Opaque, |surface| surface.class())
     }
 
     /// The glossy overlay form of material bucket `bucket`'s world
@@ -438,7 +483,7 @@ impl LevelResourceSet {
             .loaded_textures
             .get(index)
             .unwrap_or(&self.loaded_textures[0]);
-        GlossyOverlayForm::of(material.uniform_plan.can_march(), texture.normal_mapped)
+        GlossyOverlayForm::of(material.can_march, texture.normal_mapped)
     }
 
     /// The world materials this set holds, taken out for a geometry
@@ -573,6 +618,7 @@ impl Renderer {
             kinematic_geometry: None,
             cells: &[],
             texture_materials: &[],
+            texture_surfaces: &[],
         };
         self.install_level_geometry(&geometry, Default::default())
             .expect("level resources install");

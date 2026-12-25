@@ -130,6 +130,16 @@ pub struct EntityInfo {
     pub origin: Option<DVec3>,
 }
 
+/// Where a brush stands in the source file, written by the source-format
+/// adapter. Shared stages hand it back to the adapter and read nothing in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BrushSource {
+    /// The entity's position among the source file's entities.
+    pub entity: usize,
+    /// The brush's position among that entity's brushes.
+    pub brush: usize,
+}
+
 /// One point the leak test starts from: a point entity the build keeps,
 /// written by the source-format adapter. Shared stages test `point`, print
 /// `source_label` verbatim, and hand `entity` and `authored` back to the
@@ -818,9 +828,17 @@ pub struct MapData {
     // `map_data` without the pipeline.
     #[allow(dead_code)]
     pub(crate) brush_capture_override: Vec<ReflectionCapture>,
+    /// One entry per retained [`Self::brush_volumes`] item: the brush's place
+    /// in the source map, `None` when the adapter cannot say. The leak report
+    /// names see-through brushes by it.
+    // Read by the `prl-build` target only; the library target compiles
+    // `map_data` without the pipeline.
+    #[allow(dead_code)]
+    pub(crate) brush_sources: Vec<Option<BrushSource>>,
     /// One entry per retained [`Self::brush_volumes`] item: how an author
     /// finds the brush in the source map, its entity and its position among
-    /// that entity's brushes. Read by the Build Summary's cost lines.
+    /// that entity's brushes. Read by the Build Summary's cost lines and the
+    /// leak warning.
     // Read by the `prl-build` target only; the library target compiles
     // `map_data` without the pipeline.
     #[allow(dead_code)]

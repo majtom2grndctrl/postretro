@@ -85,34 +85,65 @@ fn site_violations(sites: &[Site]) -> Vec<String> {
                     "draw_indirect_subset",
                 )
             }
-            // Bucket subsets over the same indirect buffer: forward's two
-            // sweeps on a glossy level, the glossy overlay and the floor
-            // layer's march.
+            // Bucket subsets over the same indirect buffer: the depth
+            // pre-pass's sweeps with a cutout or a pane in view, forward's two
+            // on a glossy level and its one with a pane in view, the glossy
+            // overlay and the floor layer's march, cutouts apart. Each of the
+            // last three also draws the cutouts with relief through its own
+            // cutout copy, `filled…` (`render/cutout_fill.rs`).
             ("method", "draw_indirect_subset") => {
                 let whole = matches!(
                     site.index_binding.as_deref(),
-                    Some("self.level().index_buffer.slice(..)" | "index_buffer.slice(..)")
+                    Some(
+                        "self.level().index_buffer.slice(..)"
+                            | "level.index_buffer.slice(..)"
+                            | "index_buffer.slice(..)"
+                    )
+                );
+                let depth = is_owner(
+                    site,
+                    "render/renderer_shadow_passes.rs",
+                    "Renderer",
+                    "record_depth_and_sdf_passes",
+                ) && matches!(
+                    site.pipeline.as_deref(),
+                    Some("&full.depth_prepass_pipeline" | "&full.cutout_depth_pipeline")
                 );
                 let forward = site.path == "render/renderer_forward_frame.rs"
                     && matches!(
                         site.pipeline.as_deref(),
-                        Some("&forms.masked" | "&forms.written")
+                        Some(
+                            "&forms.masked"
+                                | "&forms.written"
+                                | "&self.full().pipeline"
+                                | "filled_masked"
+                                | "filled_written"
+                                | "filled"
+                        )
                     );
                 let overlay = is_owner(
                     site,
                     "render/glossy_overlay.rs",
                     "GlossyOverlayPass",
                     "record",
-                ) && site.pipeline.as_deref()
-                    == Some("self.pipelines.get(style,drawn,floor_layer)");
+                ) && matches!(
+                    site.pipeline.as_deref(),
+                    Some("self.pipelines.get(style,drawn,floor_layer)" | "filled")
+                );
                 let march = is_owner(
                     site,
                     "render/glossy_floor/march.rs",
                     "GlossyFloorPass",
                     "record_march",
-                ) && site.pipeline.as_deref()
-                    == Some("self.march.for_style(style,drawn)");
-                whole && (forward || overlay || march)
+                ) && matches!(
+                    site.pipeline.as_deref(),
+                    Some(
+                        "self.march.for_style(style,drawn)"
+                            | "self.march.cut_for_style(style)"
+                            | "filled"
+                    )
+                );
+                whole && (depth || forward || overlay || march)
             }
             ("method", "indirect_buffer") => {
                 is_owner(
@@ -424,7 +455,7 @@ fn indirect_contract_production_consumers_keep_guarded_ownership() {
         ("path", "INDIRECT", 1),
         ("call", "ComputeCullPipeline::new", 1),
         ("method", "draw_indirect", 2),
-        ("method", "draw_indirect_subset", 4),
+        ("method", "draw_indirect_subset", 13),
         ("call", "Instance::new", 2),
         ("call", "renderer_instance_flags_from_env", 2),
         ("literal", "WGPU_VALIDATION_INDIRECT_CALL", 1),
@@ -470,10 +501,20 @@ fn indirect_contract_compiled_pipeline_sources_ban_index_builtins() {
     // These are the runtime constants, including every concat! module. The
     // no-cube variant is compiled by the runtime transform and is checked too.
     let forward_no_cube = crate::render::strip_point_shadow_cube(crate::render::SHADER_SOURCE);
+    let [glass, glass_no_cube] =
+        [true, false].map(crate::render::sorted_stage::pipeline::glass_shader_source);
+    let cutout_depth = crate::render::cutout_depth::cutout_depth_shader_source();
+    let [cutout, cutout_no_cube] =
+        [true, false].map(crate::render::cutout_fill::cutout_forward_source);
     for source in [
         crate::render::SHADER_SOURCE,
         forward_no_cube.as_str(),
+        glass.as_str(),
+        glass_no_cube.as_str(),
         crate::render::DEPTH_PREPASS_SHADER_SOURCE,
+        cutout_depth.as_str(),
+        cutout.as_str(),
+        cutout_no_cube.as_str(),
         crate::render::SPOT_SHADOW_SHADER_SOURCE,
     ] {
         let source = compact(source);

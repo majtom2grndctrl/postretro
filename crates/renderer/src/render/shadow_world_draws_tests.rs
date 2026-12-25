@@ -4,7 +4,9 @@ use crate::render::dynamic_depth_cache::DynamicDepthCache;
 use glam::Vec3;
 use postretro_level_format::cell_draw_index::Span;
 use postretro_level_loader::{CellDrawIndex, FalloffModel, LightType, MapLight, ShadowType};
-use postretro_render_data::geometry::{BVH_NODE_FLAG_LEAF, BvhLeaf, BvhNode};
+use postretro_render_data::geometry::{
+    BVH_NODE_FLAG_LEAF, BVH_NODE_FLAG_NO_SHADOW, BvhLeaf, BvhNode,
+};
 use postretro_sim::alloc_probe::AllocSnapshot;
 use postretro_visibility::VisibleCells;
 
@@ -129,6 +131,43 @@ fn cube_faces_each_draw_exactly_cells_owning_a_leaf_in_their_face_frustum() {
     covered.dedup();
     // Every in-range cell is reached by some face; the far cell by none.
     assert_eq!(covered, (0..8).collect::<Vec<_>>());
+}
+
+// A see-through brush's face passes dynamic light: no spot and no cube face
+// draws it, and every other face draws as before.
+#[test]
+fn a_leaf_without_shadow_is_in_no_lights_draw_ranges() {
+    const GRATE: u32 = 5;
+    let opaque = axes();
+    let mut tree = axes();
+    // Node 0 is the root; leaf slot `s` is node `s + 1`.
+    tree.nodes[GRATE as usize + 1].flags |= BVH_NODE_FLAG_NO_SHADOW;
+    let ranges_of = |tree: &BvhTree| {
+        let mut draws = ShadowWorldDraws::install(Some(tree), index_count(tree));
+        let mut drawn: Vec<Vec<u32>> = cube(Vec3::ZERO)
+            .iter()
+            .enumerate()
+            .map(|(face, matrix)| {
+                cells_of(draws.ranges(ShadowRegion::CubeFace(face as u32), matrix))
+            })
+            .collect();
+        let toward_grate = spot(Vec3::ZERO, Vec3::NEG_Z);
+        drawn.push(cells_of(draws.ranges(ShadowRegion::Spot(0), &toward_grate)));
+        drawn
+    };
+    let before = ranges_of(&opaque);
+    assert_eq!(before.last(), Some(&vec![GRATE]), "an opaque face casts");
+    let without: Vec<Vec<u32>> = before
+        .iter()
+        .map(|cells| {
+            cells
+                .iter()
+                .copied()
+                .filter(|&cell| cell != GRATE)
+                .collect()
+        })
+        .collect();
+    assert_eq!(ranges_of(&tree), without);
 }
 
 #[test]

@@ -18,6 +18,7 @@ use postretro_foundation::{
 
 #[cfg(test)]
 use crate::collision::CollisionWorld;
+use crate::collision::StopRule;
 use crate::collision::moving::{CombinedCollisionWorld, cast_ray_combined};
 use crate::collision::shot_queries::cast_sphere_exact_combined;
 #[cfg(test)]
@@ -41,6 +42,8 @@ mod mode_shot_tests;
 #[cfg(test)]
 mod mover_shot_tests;
 pub mod pawn_gate;
+#[cfg(test)]
+mod see_through_shot_tests;
 mod shot;
 #[cfg(test)]
 mod stat_seam_gate_tests;
@@ -1114,6 +1117,7 @@ fn resolve_muzzle_launch_origin(
                     muzzle_segment.z / muzzle_segment_length,
                 ),
                 muzzle_segment_length,
+                StopRule::Shots,
             )
             .is_some()
         } else {
@@ -1223,6 +1227,7 @@ fn resolve_world_hit(
         origin,
         direction,
         range,
+        StopRule::Shots,
     )
     .map(|hit| WorldHit {
         toi: hit.time_of_impact,

@@ -40,6 +40,8 @@ struct Waiter {
     /// False while the requester holds a turn sharing a token with this
     /// request: it waits in line but cannot be granted yet.
     grantable: bool,
+    /// An attack that will be held rather than start: see [`Arbiter::probe`].
+    probe: bool,
     tag: usize,
 }
 
@@ -89,11 +91,36 @@ impl Arbiter {
             key,
             draws,
             grantable,
+            probe: false,
             tag,
         });
     }
 
-    /// Grant this tick's requests and return the granted tags.
+    /// Ask when an attack that is held rather than started has its turn. It
+    /// takes nothing and reserves nothing, so every other request fares as if it
+    /// were not there. Its tag comes back when a request in its place would be
+    /// granted. One drawing more than a single unit also gets it back once no
+    /// earlier waiter heads its tokens: later requests could keep the room it
+    /// waits for full for good.
+    pub(crate) fn probe(
+        &mut self,
+        group: GroupKey,
+        key: WaitKey,
+        draws: ResolvedDraws,
+        tag: usize,
+    ) {
+        self.waiters.push(Waiter {
+            group,
+            key,
+            draws,
+            grantable: true,
+            probe: true,
+            tag,
+        });
+    }
+
+    /// Grant this tick's requests and return the granted tags, probes that
+    /// reached their turn included.
     ///
     /// Per pool and target, longest wait first (slot index breaks ties). A
     /// request fits a token when held plus refreshing counts, plus the
@@ -159,6 +186,21 @@ impl Arbiter {
                         let counted = count.saturating_add(reservations[token].amount);
                         counted == 0 || counted.saturating_add(draw.cost) <= limit
                     });
+                if waiter.probe {
+                    let drawn = waiter.draws.as_slice();
+                    let heads_its_tokens = || {
+                        drawn.iter().all(|draw| {
+                            reservations
+                                .get(draw.token.0 as usize)
+                                .is_none_or(|reservation| !reservation.taken)
+                        })
+                    };
+                    let one_unit = matches!(drawn, [draw] if draw.cost <= 1);
+                    if fits || (!one_unit && heads_its_tokens()) {
+                        granted.push(waiter.tag);
+                    }
+                    continue;
+                }
                 if fits {
                     for draw in waiter.draws.as_slice() {
                         if let Some(count) = counts.get_mut(draw.token.0 as usize) {

@@ -118,7 +118,7 @@ pub(crate) fn collect_trigger_overlay_labels(
 pub(crate) fn paint_trigger_overlay_labels(ctx: &egui::Context, labels: &[TriggerOverlayLabel]) {
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
-        egui::Id::new("trigger_overlay_labels"),
+        egui::Id::unique("trigger_overlay_labels"),
     ));
     let font_id = egui::FontId::monospace(12.0);
     let shadow_color = egui::Color32::from_black_alpha(190);

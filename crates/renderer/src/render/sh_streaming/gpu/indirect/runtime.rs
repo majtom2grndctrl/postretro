@@ -462,27 +462,6 @@ fn checked_indirect_sparse_backing_bytes(buffers: [u64; 4]) -> Result<u64, ShRes
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn retired_sparse_backing_uses_only_the_four_storage_buffers() {
-        assert_eq!(
-            checked_indirect_sparse_backing_bytes([8, 12, 16, 20]),
-            Ok(56)
-        );
-    }
-
-    #[test]
-    fn retired_sparse_backing_rejects_overflow() {
-        assert_eq!(
-            checked_indirect_sparse_backing_bytes([u64::MAX, 1, 0, 0]),
-            Err(ShResidencyDrainError::SlotOverflow)
-        );
-    }
-}
-
 /// The buffers an id-27 row's writes target, taken when an install is sent.
 #[derive(Clone)]
 pub(in crate::render::sh_streaming) struct IndirectSparseTargets {
@@ -603,4 +582,25 @@ fn stage_indirect_row_metadata(
     stage_buffer_writes(uploads, &targets.compaction_metadata, &staged_offsets)?;
     uploads.end_record();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retired_sparse_backing_uses_only_the_four_storage_buffers() {
+        assert_eq!(
+            checked_indirect_sparse_backing_bytes([8, 12, 16, 20]),
+            Ok(56)
+        );
+    }
+
+    #[test]
+    fn retired_sparse_backing_rejects_overflow() {
+        assert_eq!(
+            checked_indirect_sparse_backing_bytes([u64::MAX, 1, 0, 0]),
+            Err(ShResidencyDrainError::SlotOverflow)
+        );
+    }
 }

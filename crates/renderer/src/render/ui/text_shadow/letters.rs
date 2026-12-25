@@ -46,13 +46,7 @@ impl TextShadows {
             self.spans_walked += 1;
         }
         let first = self.letters.len();
-        for (((text, buffer), clip), &depth) in span
-            .texts
-            .iter()
-            .zip(buffers)
-            .zip(span.clips)
-            .zip(span.depths)
-        {
+        for ((text, buffer), clip) in span.texts.iter().zip(buffers).zip(span.clips) {
             let Some(shadow) = faded_shadow(text) else {
                 continue;
             };
@@ -82,7 +76,7 @@ impl TextShadows {
                         ],
                         shadow,
                         bounds,
-                        depth,
+                        depth: span.depth,
                     });
                 }
             }

@@ -1,4 +1,4 @@
-// Reflection probes past the old level cap, heavy: the glossy routine fixture has a usable id 51, so the per-cell fit at the production ceilings and reflection distance keeps all 532 probes, and its id 54 is byte-identical at one worker and at four.
+// Reflection probes past the old level cap, heavy: the glossy routine fixture has a usable id 51, so the per-cell fit at the production ceilings and reflection distance keeps all 537 probes, and its id 54 is byte-identical at one worker and at four.
 // In process through the production pipeline, the stage's output tapped before pack writes it. `#[ignore]`d; run on demand with
 // `nice -n 10 cargo test -p postretro-level-compiler --bin prl-build -j 6 -- --ignored jobs_determinism_over_cap --nocapture`
 // See: context/lib/build_pipeline.md §Compiler pipeline step 14 · resource_management.md §5
@@ -13,14 +13,14 @@ use super::placement_memo::PLACEMENT_STAGE;
 use super::section_tap::{TappedSection, arm_section_tap, take_section_tap};
 use crate::cache::{ProbePart, StageCache};
 
-/// The glossy routine fixture: placement derives 532 world probes, which the
+/// The glossy routine fixture: placement derives 537 world probes, which the
 /// old level cap cut to 256.
 const MAP: &str = "stress-warren-mini-glossy";
 /// Every probe placement derives: at 24 m no camera cell's world fit set
 /// passes the world-face ceiling, so the fit drops none (plan, Census).
-const PLACED: usize = 532;
-/// The fixture's worst world fit set at 24 m and maximum lead (cell 20).
-const WORLD_BOUND: u32 = 88;
+const PLACED: usize = 537;
+/// The fixture's worst world fit set at 24 m and maximum lead.
+const WORLD_BOUND: u32 = 95;
 /// The first build's workers: it bakes every stage cold, and the owner's
 /// machine runs heavy work at six.
 const WARMING_WORKERS: usize = 6;

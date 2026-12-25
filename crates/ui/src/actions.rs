@@ -109,6 +109,38 @@ pub fn tree_offers_accessibility(tree: &crate::descriptor::AnchoredTree) -> bool
     visit(&tree.root)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DisplayModeAction {
+    Next,
+    Previous,
+    Apply,
+    Keep,
+    Revert,
+}
+
+impl DisplayModeAction {
+    pub fn op(self) -> &'static str {
+        match self {
+            Self::Next => "next",
+            Self::Previous => "previous",
+            Self::Apply => "apply",
+            Self::Keep => "keep",
+            Self::Revert => "revert",
+        }
+    }
+}
+
+pub fn parse_display_mode_action(action: &str) -> Option<DisplayModeAction> {
+    match action {
+        "ui.displayMode.next" => Some(DisplayModeAction::Next),
+        "ui.displayMode.previous" => Some(DisplayModeAction::Previous),
+        "ui.displayMode.apply" => Some(DisplayModeAction::Apply),
+        "ui.displayMode.keep" => Some(DisplayModeAction::Keep),
+        "ui.displayMode.revert" => Some(DisplayModeAction::Revert),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,37 +213,5 @@ mod tests {
         ] {
             assert_eq!(parse_accessibility_field_action(other), None, "{other}");
         }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DisplayModeAction {
-    Next,
-    Previous,
-    Apply,
-    Keep,
-    Revert,
-}
-
-impl DisplayModeAction {
-    pub fn op(self) -> &'static str {
-        match self {
-            Self::Next => "next",
-            Self::Previous => "previous",
-            Self::Apply => "apply",
-            Self::Keep => "keep",
-            Self::Revert => "revert",
-        }
-    }
-}
-
-pub fn parse_display_mode_action(action: &str) -> Option<DisplayModeAction> {
-    match action {
-        "ui.displayMode.next" => Some(DisplayModeAction::Next),
-        "ui.displayMode.previous" => Some(DisplayModeAction::Previous),
-        "ui.displayMode.apply" => Some(DisplayModeAction::Apply),
-        "ui.displayMode.keep" => Some(DisplayModeAction::Keep),
-        "ui.displayMode.revert" => Some(DisplayModeAction::Revert),
-        _ => None,
     }
 }

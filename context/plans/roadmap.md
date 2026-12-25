@@ -64,7 +64,7 @@ The movement state machine, cross-cutting policies (momentum, input forgiveness)
 - [x] **movement--blocking-volumes** — an invisible brush that stops players, NPCs or both, for keeping them out of places without a drawn wall. Owner request 2026-12-23. Done (`plans/done/movement--blocking-volumes`).
 - [ ] **movement--eye-easing** — ease the simulated eye over steps and through crouching and standing up, so the view stops jolting with no work from the mapper and shots still land on the crosshair; each player class sets its own feel; the owner prefers this to invisible stair ramps (2026-12-23). Builds on slope-following. Ready: `ready/movement--eye-easing/`.
 - [ ] **Feet on steps** — planted feet reach the treads. Foot planting ignores ground more than 0.15 m below the animated foot, so on stairs one foot hangs. Needs hip lowering and a way to tell a planted foot from a swinging one, for every rigged character. Split from eye easing (owner, 2026-12-23). Not drafted; findings in `done/movement--blocking-volumes/research.md`.
-- [ ] **Stress-map stairways** — `emit_arena` in `tools/gen_stress_map.py` buries the arena staircase's upper steps in the mezzanine slab. Move the stairs clear, regenerate the maps, and re-record the performance baselines that move. Its own branch, once the blocking-volumes PR is open (owner, 2026-12-23). Check first that the committed `stress-warren-mini` and `stress-warren-showcase` still match the generator.
+- [ ] **Stress-map stairways** — the arena staircase now stands clear of the mezzanine slab, in `tools/gen_stress_map.py` and in all seven committed maps that carry it. Left: re-record the performance baselines that move, on the owner's machines.
 - [ ] **Player cover** — immersive-sim cover for the player (stick to a wall, lean or peek over half cover, cover prompts), reading the same baked `cover_spot` data enemies use (`drafts/E10--enemy-cover/`). Not drafted.
 - Grapple is explicitly deferred — constraint physics, renderer rope, and aiming make it its own future draft (the one place a scoped Rapier solver may earn a place; see `movement.md` §1).
 
@@ -142,10 +142,10 @@ Organized as milestones along dependency seams. Shipped: the impact-policy subst
 
 ### Hit Effects
 
-Owner request 2026-12-21: blood flies off a body, and chips and dust fly out of a wall. Items build in order; the first two share a brief, since blood needs both. Cosmetic and local to each peer. Not yet drafted.
+Owner request 2026-12-21: blood flies off a body, and chips and dust fly out of a wall. Items build in order; the first two share a brief, since blood needs both. Cosmetic and local to each peer. Ready: `ready/E16--particle-effects/`, which builds after `in-progress/see-through-surfaces`. The rest are not yet drafted.
 
-- [ ] **Effects by what was hit** — the struck surface's material or the struck character picks the burst: blood from a body, sparks from metal, dust and chips from concrete. Today every contact throws the same built-in burst. The engine ships defaults; mods author their own. Open: how each peer learns what was hit.
-- [ ] **Cut-out sprites** — an alpha-tested sprite that writes depth, so dark blood and dust cover what is behind them. Today's sprites are additive and only brighten; sparks and glow stay additive. Cut-out sprites need no sort, so the particle pool can still reorder freely. Open: how they draw against water and see-through glass.
+- [ ] **Effects by what was hit** — the struck surface's material or the struck character picks the burst: blood from a body, sparks from metal, dust and chips from concrete. The damage type refines it, and a weapon may add or replace. Today every contact throws the same built-in burst. One named, layered effect also serves emitters, trails, statuses and scripts. The engine ships defaults; mods author their own.
+- [ ] **Cut-out sprites** — an alpha-tested sprite that writes depth, so dark blood and dust cover what is behind them. Today's sprites are additive and only brighten; sparks and glow stay additive. Cut-out sprites need no sort, so the particle pool can still reorder freely. They draw with the opaque scene, so water and glass cover them.
 - [ ] **3D chips** — small solid blocks tumble off a struck surface, with a cap sized for hordes. Chosen over height maps on sprites: a sprite always faces the camera, so parallax has almost nothing to show. Rigid-body debris belongs to Destruction (Future).
 - [ ] **Surface decals** — blood spatter and bullet marks that stay on world surfaces, picked the same way as the burst.
 

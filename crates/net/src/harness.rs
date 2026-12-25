@@ -145,7 +145,7 @@ impl ScriptedDrop {
 /// The renet channel id a connection-level datagram carries, or `None` for an
 /// ack-only or unparseable one.
 ///
-/// Couples to the pinned renet `=2.0.0` packet layout (`Packet::to_bytes`):
+/// Couples to the pinned renet `=2.0.1` packet layout (`Packet::to_bytes`):
 /// byte 0 is the packet type (0 SmallReliable, 1 SmallUnreliable,
 /// 2 ReliableSlice, 3 UnreliableSlice, 4 Ack), then a QUIC-varint sequence,
 /// then the channel id byte. A renet upgrade must re-check it; the
@@ -187,7 +187,7 @@ pub enum RenetDatagram {
     Ack,
 }
 
-/// Parse one connection-level datagram. Couples to the pinned renet `=2.0.0`
+/// Parse one connection-level datagram. Couples to the pinned renet `=2.0.1`
 /// layout as [`renet_packet_channel`] does (`Packet::to_bytes`: type byte,
 /// QUIC-varint sequence, channel byte, then a big-endian `u16` message count
 /// with varint-length messages, or a slice header). `None` for anything that

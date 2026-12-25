@@ -90,8 +90,8 @@ impl DeltaCsrPlan {
 }
 
 /// Build the production delta CSR plans without materializing base or delta SH
-/// payloads. The working-set gate calls this before the base-SH ray bake so a
-/// zero-budget diagnostic remains a cheap, current-policy projection.
+/// payloads. The working-set gate calls this before the base-SH ray bake, so a
+/// refusal over the budget remains a cheap, current-policy projection.
 pub(super) fn plan_delta_bakes(inputs: DeltaBakePlanInputs<'_, '_>) -> PlannedDeltaBakes {
     let entity_shadow_lights_started = Instant::now();
     let entity_shadow_lights = if inputs.static_baked_lights.is_empty() {

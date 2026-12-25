@@ -2,11 +2,15 @@
 // looks move on by the frame's time, and what the renderer keeps uploads.
 // See: context/lib/rendering_pipeline.md §1 · context/lib/entity_model.md
 
+use postretro_ai::AiRuntime;
+use postretro_entities::EntityId;
+use postretro_foundation::ActivationToken;
 use postretro_render_cpu::flash_limiter::LimiterFrameUniform;
 
 use super::judge_ghosts::{self, GhostJudging};
 use super::{PresentationCpu, PresentationState, PresentationWorld};
 use crate::cpu_timing::{EmissiveStage, ParticleStage};
+use crate::model_glow::{FrameShots, GlowStage};
 use crate::render::Renderer;
 use crate::scripting_systems;
 
@@ -23,6 +27,16 @@ pub(crate) struct FrameStep {
     pub(crate) presentation_tick: f64,
 }
 
+/// What model glows read of the simulation beyond the registry.
+#[derive(Clone, Copy)]
+pub(crate) struct GlowInputs<'a> {
+    pub(crate) ai: &'a AiRuntime,
+    /// The local activation whose charge the HUD has already cleared.
+    pub(crate) suppressed: Option<(EntityId, ActivationToken)>,
+    /// The shots this frame or tick sounds.
+    pub(crate) shots: FrameShots<'a>,
+}
+
 /// Moves presentation on by one frame or tick and uploads what changed. Runs
 /// once per presented frame or tick however many views draw it, on the clocks
 /// the host has set.
@@ -31,19 +45,20 @@ pub(crate) fn advance(
     renderer: &mut Renderer,
     world: PresentationWorld<'_>,
     step: FrameStep,
+    glow: GlowInputs<'_>,
     cpu: &PresentationCpu,
 ) {
     emit_particles(state, world, step, cpu);
     step_particles(state, world, step.frame_dt, cpu);
-    update_lights(state, renderer, world, step.alpha);
-    update_fog(state, renderer, world);
     // One limiter input for every flash clamp of the frame.
     let limiter = scripting_systems::ghost_render::ghost_limiter_frame(
         &world.script_ctx.slot_table.borrow(),
         state.ghost_links.presented_elapsed(),
     );
+    resolve_model_glows(state, renderer, world, glow, limiter);
+    update_lights(state, renderer, world, step.alpha);
+    update_fog(state, renderer, world);
     update_emissive_volumes(state, renderer, world, limiter, cpu);
-    resolve_animation_stamps(state, world);
     judge_ghosts::judge_ghosts(
         state,
         world,
@@ -133,6 +148,42 @@ fn step_particles(
     }
     cpu.particle
         .add_count(ParticleStage::Live, state.particle_pool.len() as u64);
+}
+
+/// Model glows, before the light bridge, so a light that follows a glow packs
+/// the strength its body draws this frame. Resolves this frame's animation
+/// entry stamps first, every same-tick switch having landed: each pose and glow
+/// below reads them.
+fn resolve_model_glows(
+    state: &mut PresentationState,
+    renderer: &Renderer,
+    world: PresentationWorld<'_>,
+    glow: GlowInputs<'_>,
+    limiter: LimiterFrameUniform,
+) {
+    if world.level.is_none() {
+        return;
+    }
+    let GlowInputs {
+        ai,
+        suppressed,
+        shots,
+    } = glow;
+    GlowStage {
+        endpoint: world.net_endpoint,
+        ai,
+        suppressed,
+        shots,
+        anim_time: state.anim_time,
+        limiter: &limiter,
+        source_of: &|model| renderer.skinned_model_glow_source(model),
+    }
+    .run(
+        &mut world.script_ctx.registry.borrow_mut(),
+        &world.script_ctx.data_registry.borrow(),
+        &mut state.model_glow,
+        &mut state.light_bridge,
+    );
 }
 
 /// Light bridge — between Game Logic and Render. Uploads
@@ -253,17 +304,4 @@ fn update_emissive_volumes(
     }
     cpu.emissive
         .add_count(EmissiveStage::Uploaded, uploaded_entries);
-}
-
-/// Fills every pending animation entry stamp from this frame's post-advance
-/// animation clock before anything samples poses. Every same-tick switch has
-/// landed by now, so the last target's stamp is concrete. See mesh.rs.
-fn resolve_animation_stamps(state: &PresentationState, world: PresentationWorld<'_>) {
-    if world.level.is_none() {
-        return;
-    }
-    postretro_entities::components::mesh::resolve_pending_animation_stamps(
-        &mut world.script_ctx.registry.borrow_mut(),
-        state.anim_time,
-    );
 }

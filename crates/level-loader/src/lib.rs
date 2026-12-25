@@ -2,12 +2,16 @@
 //! See: context/lib/build_pipeline.md §PRL Compilation
 
 #[cfg(feature = "load-prl")]
+mod drain_bounds;
+#[cfg(feature = "load-prl")]
 mod lightmap_stream;
 mod load_progress;
 mod portal_planes;
 mod prl;
 #[cfg(feature = "load-prl")]
 mod prl_animated_atlas;
+#[cfg(feature = "load-prl")]
+mod prl_blocking_volumes;
 #[cfg(feature = "load-prl")]
 mod prl_container;
 #[cfg(feature = "load-prl")]
@@ -58,6 +62,8 @@ mod sh_stream_codec_tests;
 #[cfg(all(test, feature = "load-prl"))]
 mod sh_stream_tests;
 
+#[cfg(feature = "load-prl")]
+pub use drain_bounds::{DrainBounds, LightmapLeft, ProbeLeft, ShLeft};
 #[cfg(feature = "load-prl")]
 pub use lightmap_stream::{
     LIGHTMAP_STREAMING_VAR, LightmapBlockClass, LightmapBlockFileRanges, LightmapDrainBatch,

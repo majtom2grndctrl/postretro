@@ -43,7 +43,7 @@ use postretro_level_format::sdf_atlas::{BRICK_SLOT_EMPTY, BRICK_SLOT_INTERIOR, S
 
 use crate::bake_math;
 use crate::cache::CacheKey;
-use crate::digest::{SurfaceDigests, fold};
+use crate::digest::{SurfaceDigests, fold, fold_see_through};
 use crate::geometry::GeometryResult;
 use crate::partition::{BspChild, BspTree, find_leaf_for_point};
 
@@ -131,14 +131,16 @@ pub(crate) fn solidity_bytes(tree: &BspTree) -> Vec<u8> {
 
 /// Whole-section cache key over what the bake reads: every vertex position,
 /// referenced or not (the world AABB spans them all), the index buffer in
-/// order, both as `surface`'s digests, the BSP solidity the voxel sign comes
-/// from, and `config`. Lightmap UVs and block ids, texture UVs, normals,
+/// order and which faces are see-through (they are left out), all as
+/// `surface`'s digests, the BSP solidity the voxel sign comes from, and
+/// `config`. Lightmap UVs and block ids, texture UVs, normals,
 /// tangents, face metadata and texture names never reach the bake, so atlas
 /// preparation rewriting them leaves the key alone.
 pub(crate) fn cache_key(surface: &SurfaceDigests, tree: &BspTree, config: &SdfConfig) -> CacheKey {
     let mut hasher = blake3::Hasher::new();
     fold(&mut hasher, "positions", surface.positions);
     fold(&mut hasher, "indices", surface.indices);
+    fold_see_through(&mut hasher, surface.see_through);
     let solidity = solidity_bytes(tree);
     hasher.update(&(solidity.len() as u64).to_le_bytes());
     hasher.update(&solidity);
@@ -427,15 +429,23 @@ pub fn log_stats(section: &SdfAtlasSection) {
     );
 }
 
+/// Every triangle the field measures to, in index-buffer order: all but a
+/// see-through brush's, which cast no shadow and occlude nothing.
 fn collect_triangles(geo: &GeometryResult) -> Vec<Triangle> {
     let g = &geo.geometry;
+    let mut skipped = vec![false; g.indices.len() / 3];
+    for (face, range) in geo.face_index_ranges.iter().enumerate() {
+        if geo.is_see_through(face) {
+            let first = range.index_offset as usize / 3;
+            skipped[first..first + range.index_count as usize / 3].fill(true);
+        }
+    }
     let mut tris = Vec::with_capacity(g.indices.len() / 3);
-    let mut i = 0;
-    while i + 3 <= g.indices.len() {
-        let i0 = g.indices[i] as usize;
-        let i1 = g.indices[i + 1] as usize;
-        let i2 = g.indices[i + 2] as usize;
-        i += 3;
+    for (corners, skipped) in g.indices.as_chunks::<3>().0.iter().zip(skipped) {
+        if skipped {
+            continue;
+        }
+        let [i0, i1, i2] = corners.map(|index| index as usize);
         let a = Vec3::from(g.vertices[i0].position);
         let b = Vec3::from(g.vertices[i1].position);
         let c = Vec3::from(g.vertices[i2].position);
@@ -695,6 +705,7 @@ mod tests {
             texture_names,
             face_index_ranges,
             face_ids: Vec::new(),
+            see_through: Vec::new(),
         };
 
         // Minimal BSP: root node splitting on the YZ plane (normal = +X).
@@ -742,6 +753,7 @@ mod tests {
             texture_names: TextureNamesSection { names: vec![] },
             face_index_ranges: vec![],
             face_ids: Vec::new(),
+            see_through: Vec::new(),
         };
         let tree = BspTree {
             nodes: vec![],
@@ -828,6 +840,52 @@ mod tests {
         let reference = bake(&geo, &tree);
         assert_ne!(bake(&phantom_moved, &tree), reference);
         assert_ne!(bake(&geo, &solid_tree), reference);
+    }
+
+    /// [`wall_scene`] with one more face, a quad across the open space at
+    /// x = 1.5, inside the bounds the phantom vertices already span.
+    fn wall_scene_with_pane() -> (GeometryResult, BspTree) {
+        let (mut geo, tree) = wall_scene();
+        let section = &mut geo.geometry;
+        let base = section.vertices.len() as u32;
+        for corner in 0..4 {
+            let mut vertex = section.vertices[corner].clone();
+            vertex.position[0] = 1.5;
+            section.vertices.push(vertex);
+        }
+        let index_offset = section.indices.len() as u32;
+        section
+            .indices
+            .extend([0, 1, 2, 0, 2, 3].map(|corner| base + corner));
+        section.faces.push(FaceMeta {
+            leaf_index: 1,
+            texture_index: 0,
+        });
+        geo.face_index_ranges.push(FaceIndexRange {
+            index_offset,
+            index_count: 6,
+        });
+        (geo, tree)
+    }
+
+    // The runtime traces the field for shadows, so a pane in it would cast one.
+    #[test]
+    fn a_see_through_face_leaves_the_field_the_scene_without_it_bakes() {
+        let config = SdfConfig::default();
+        let bake = |geometry: &GeometryResult, tree: &BspTree| {
+            bake_sdf_atlas(&SdfBakeCtx { geometry, tree }, &config).to_bytes()
+        };
+        let (deleted, tree) = wall_scene();
+        let (opaque, _) = wall_scene_with_pane();
+        let (mut pane, _) = wall_scene_with_pane();
+        pane.see_through = vec![false, true];
+        assert_eq!(bake(&pane, &tree), bake(&deleted, &tree));
+        assert_ne!(bake(&opaque, &tree), bake(&deleted, &tree));
+        assert_ne!(
+            cache_key_of(&pane, &tree, &config).as_filename(),
+            cache_key_of(&opaque, &tree, &config).as_filename(),
+            "a flipped class re-bakes over unchanged geometry"
+        );
     }
 
     #[test]
@@ -1078,6 +1136,7 @@ mod tests {
             texture_names,
             face_index_ranges,
             face_ids: Vec::new(),
+            see_through: Vec::new(),
         };
 
         // Minimal BSP: split on the XZ plane (normal = +Y). y >= 0 → empty,

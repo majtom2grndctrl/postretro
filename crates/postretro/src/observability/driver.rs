@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, anyhow, bail};
 use postretro_level_loader::{LevelWorld, PrlLoadError};
 
-use crate::collision::CollisionWorld;
+use crate::level_load::LevelCollision;
 use crate::scene_presentation::PresentationState;
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::scripting_systems::mesh_anim::MeshClipTables;
@@ -23,8 +23,7 @@ use crate::scripting_systems::trigger_volume_bridge::TriggerVolumeBridge;
 use crate::session::{HeadlessSession, require_headless_mod_manifest};
 use crate::startup::StartupTimings;
 use crate::startup::lifecycle::{
-    WorldInstallHandles, bind_installed_first_player, install_world_cpu,
-    install_world_gravity_and_nav, level_light_seed, populate_level_lights,
+    WorldInstallHandles, install_world_cpu, install_world_gravity_and_nav, populate_level_lights,
 };
 use crate::trigger_pools::TriggerPoolSeedPolicy;
 use postretro_scripting_core::reaction_dispatch::ProgressTracker;
@@ -161,8 +160,11 @@ fn run_headless_inner(
     }
     let nav_graph = install_world_gravity_and_nav(&world, &script_ctx);
 
-    let mut collision_world =
-        CollisionWorld::from_level(&world).context("static collision mesh rejected")?;
+    let LevelCollision {
+        static_world: mut collision_world,
+        movers: mover_colliders,
+        ..
+    } = LevelCollision::from_level(&world).context("static collision mesh rejected")?;
     // Built from the level's records exactly as the windowed install builds them,
     // resolving fluid names against the drained manifest's declarations.
     let environment_fluids = postretro_combat_model::FluidMovementTable::from_registry(
@@ -233,7 +235,8 @@ fn run_headless_inner(
     populate_level_lights(
         &mut presentation.light_bridge,
         &mut script_ctx.registry.borrow_mut(),
-        level_light_seed(&world, scripted_samples),
+        &world,
+        scripted_samples,
     );
     // Trigger volumes are populated for parity with the windowed install, but the
     // tick loop passes no `TriggerTickContext`, so the trigger system never
@@ -256,6 +259,7 @@ fn run_headless_inner(
         // The registry keeps the pawn's seat; nothing reads the table after it.
         let mut seats = crate::netcode::SeatTable::local_only();
         let handles = WorldInstallHandles {
+            npc_volumes: collision_world.npc_volumes(),
             world: &world,
             script_ctx: &script_ctx,
             command_diagnostics: session.scripting.command_diagnostics.clone(),
@@ -285,32 +289,21 @@ fn run_headless_inner(
             suppress_host_replicated: false,
             suppress_boot_pawn: false,
             frontend_backdrop: false,
-            local_carried_loadout: None,
+            seat_table: Some(&mut seats),
             spawn_checkpoint: None,
             spawn_checkpoint_seam: false,
         };
-        install_world_cpu(
-            handles,
-            &mut timings,
-            |models, clip_tables| {
-                #[cfg(feature = "capture")]
-                if let Some(run) = capture_run.as_mut() {
-                    return run.upload_models(models, clip_tables);
-                }
-                for model in models {
-                    crate::startup::lifecycle::model_clip_entry(&model.result)
-                        .insert_into(clip_tables, &model.handle);
-                }
-                crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
-            },
-            |first_player| {
-                bind_installed_first_player(
-                    &mut seats,
-                    &mut script_ctx.registry.borrow_mut(),
-                    first_player,
-                )
-            },
-        )
+        install_world_cpu(handles, &mut timings, |models, clip_tables| {
+            #[cfg(feature = "capture")]
+            if let Some(run) = capture_run.as_mut() {
+                return run.upload_models(models, clip_tables);
+            }
+            for model in models {
+                crate::startup::lifecycle::model_clip_entry(&model.result)
+                    .insert_into(clip_tables, &model.handle);
+            }
+            crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
+        })
     };
 
     crate::runtime_teleporters::bind_loaded_teleporters(
@@ -323,7 +316,6 @@ fn run_headless_inner(
         &presentation.light_bridge,
         &mut script_ctx.registry.borrow_mut(),
     );
-    let mover_colliders = products.mover_colliders;
     let mut mover_tick_states = products.mover_tick_states;
     let mut nav_graph = nav_graph;
     if let Some(graph) = nav_graph.as_mut() {
@@ -358,7 +350,7 @@ fn run_headless_inner(
     );
 
     // Stamp the installed level's states before a tick changes one, as a windowed
-    // reveal that draws before its first tick does. A switch out of an unstamped
+    // commit frame that draws before its first tick does. A switch out of an unstamped
     // state cuts where it should fade.
     postretro_entities::components::mesh::resolve_pending_animation_stamps(
         &mut registry.borrow_mut(),
@@ -373,11 +365,12 @@ fn run_headless_inner(
         hit_zone_store: &hit_zone_store,
         environment_volumes: &environment_volumes,
         environment_fluids: &environment_fluids,
+        net_endpoint: None,
     };
     #[cfg(feature = "capture")]
     if let Some(run) = capture_run.as_mut() {
         run.install_presentation(&content_root, &mut presentation, &world, presentation_world);
-        run.present_installed_level(&mut presentation, presentation_world)?;
+        run.present_installed_level(ticks.ai_runtime(), &mut presentation, presentation_world)?;
     }
 
     for tick in 0..runspec.ticks {

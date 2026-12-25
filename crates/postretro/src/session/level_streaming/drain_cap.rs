@@ -7,9 +7,9 @@
 #[cfg(any(test, feature = "dev-tools"))]
 use std::num::NonZeroU64;
 
-use super::LevelStreaming;
 #[cfg(any(test, feature = "dev-tools"))]
 use super::PLAY_DRAIN_CAP_SEED_ENV;
+use super::SessionStreaming;
 use crate::streaming::drain_budget::{
     DrainBytesOverflow, MAX_INSTALL_DECODED_BYTES_PER_DRAIN,
     SETTLING_INSTALL_DECODED_BYTES_PER_DRAIN,
@@ -63,22 +63,22 @@ pub(crate) struct PlayDrainCap {
     pub(crate) decoded_bytes_per_drain: u64,
 }
 
-impl LevelStreaming {
+impl SessionStreaming {
     /// The session's streaming owner at launch: the production play cap, or
     /// in a dev-tools build the slider's launch seed. A build without
     /// dev-tools never reads the seed.
     pub(crate) fn at_launch() -> Self {
         #[cfg_attr(not(feature = "dev-tools"), allow(unused_mut))]
-        let mut level = Self::default();
+        let mut streaming = Self::default();
         #[cfg(feature = "dev-tools")]
-        level.seed_play_drain_cap_from_environment();
-        level
+        streaming.seed_play_drain_cap_from_environment();
+        streaming
     }
 
     /// Admits the drain's offered items once, against the settling budget
-    /// while Settling and the play cap otherwise.
-    pub(super) fn admit_offered(&mut self, settling: bool) -> Result<(), DrainBytesOverflow> {
-        let budget = if settling {
+    /// when its one load settles alone and the play cap otherwise.
+    pub(super) fn admit_offered(&mut self, settles_alone: bool) -> Result<(), DrainBytesOverflow> {
+        let budget = if settles_alone {
             SETTLING_INSTALL_DECODED_BYTES_PER_DRAIN
         } else {
             self.play_drain_cap()
@@ -230,7 +230,7 @@ pub(crate) fn parse_cap_mib(
 
 /// The dev-tools Streaming tab's view of the override.
 #[cfg(feature = "dev-tools")]
-impl LevelStreaming {
+impl SessionStreaming {
     pub(crate) fn drain_cap_lever(&self) -> crate::render::debug_ui::StreamingDrainCapLever {
         crate::render::debug_ui::StreamingDrainCapLever {
             cap_bytes: self.play_drain_cap_override().map(NonZeroU64::get),

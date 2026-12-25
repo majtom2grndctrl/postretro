@@ -24,9 +24,9 @@ use crate::scripting_systems::hit_zones::ModelLoadWarningOwner;
 use crate::scripting_systems::mesh_anim::MeshClipTables;
 use crate::startup::StartupTimings;
 use crate::startup::lifecycle::{
-    ParsedSweepModel, install_level_ghost_links, install_level_into_renderer,
-    install_level_sprites, start_installed_presentation_animations, upload_level_fog_masks,
-    upload_parsed_models,
+    LevelSpriteInputs, LevelSpritePass, ParsedSweepModel, install_level_ghost_links,
+    install_level_into_renderer, install_level_sprites, start_installed_presentation_animations,
+    upload_level_fog_masks, upload_parsed_models,
 };
 use crate::startup::worker::resolve_prm_root;
 
@@ -74,7 +74,7 @@ impl CaptureRun {
         let prm_cache_root = resolve_prm_root(inputs.content_root, inputs.baked_root);
         let residency = install_level_into_renderer(&mut renderer, world, &prm_cache_root, timings)
             .context("the renderer refused the capture run's level")
-            .and_then(|()| RunResidency::open(*mode, world, &renderer));
+            .and_then(|()| RunResidency::open(*mode, world, &mut renderer));
         let residency = or_raised(residency, &renderer)?;
         Ok(Self {
             mode: *mode,
@@ -140,14 +140,18 @@ impl CaptureRun {
             &mut presentation.emitter_bridge,
         );
         upload_level_fog_masks(&mut self.renderer, level);
+        // `levelLoad` has fired, so one pass finds everything play's two do.
         install_level_sprites(
             &mut self.renderer,
             &mut presentation.particle_render,
-            Some(level),
-            script_ctx,
-            content_root,
-            &self.prm_cache_root,
-            false,
+            LevelSpriteInputs {
+                map_entities: &level.map_entities,
+                script_ctx,
+                content_root,
+                prm_cache_root: &self.prm_cache_root,
+                suppress: false,
+            },
+            LevelSpritePass::Install,
         );
     }
 }

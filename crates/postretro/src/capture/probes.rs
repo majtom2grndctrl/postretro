@@ -72,7 +72,7 @@ pub(crate) fn preload_capture_probes(
         &visible_render.visible_cells,
     );
     // Capture waits for every batch: a probe draws from the drain that asks.
-    renderer.land_reflection_probes_synchronously();
+    renderer.land_reflection_probes_synchronously(set)?;
     let summary = preload_probes(
         data,
         &view.section.probes,

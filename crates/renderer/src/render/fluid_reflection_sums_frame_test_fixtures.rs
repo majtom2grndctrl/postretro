@@ -17,7 +17,6 @@ use postretro_level_format::reflection_probes::{
     reflection_probe_zero_distances,
 };
 use postretro_level_format::sh_volume::{AnimationDescriptor, OctahedralShVolumeSection};
-use postretro_level_loader::ShDrainBatch;
 use postretro_render_cpu::fluid_surface::FluidGridLattice;
 use postretro_render_cpu::fluid_surface::prepared::prepare_fluid_surfaces;
 use postretro_render_cpu::fluid_surface::reflection::{
@@ -36,7 +35,7 @@ use super::level_build::{GeometryExtras, GeometryRest, PendingLevelSet};
 use super::level_resource_set::LevelSetId;
 use super::renderer_render_frame::FrameScene;
 use super::{
-    ClearColor, FirstPersonPass, LevelGeometry, LevelGeometryShStorage, Renderer, ShLanding,
+    ClearColor, FirstPersonPass, LevelGeometry, LevelGeometryShStorage, Renderer,
     ShSampleRegionSets,
 };
 
@@ -349,6 +348,7 @@ fn with_sh_level<R>(
         kinematic_geometry: None,
         cells: &[],
         texture_materials: &[],
+        texture_surfaces: &[],
     })
 }
 
@@ -381,10 +381,7 @@ pub(super) fn frame_at(renderer: &mut Renderer, view: View, time: f32) -> Vec<u8
             WHITE,
             true,
             FirstPersonPass::Omit,
-            ShLanding::Whole,
-            ShDrainBatch::default(),
         )
-        .expect("capture drains")
         .frame
         .expect("capture records");
     let error = pollster::block_on(scope.pop());

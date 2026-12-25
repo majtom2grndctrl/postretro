@@ -14,7 +14,7 @@ pub(crate) use mover_guard::GlossyMoverGuard;
 pub(crate) use pipeline::glossy_overlay_blend_state;
 pub(crate) use pipeline::{
     glossy_overlay_inputs_layout_entries, glossy_overlay_probe_layout_entries,
-    glossy_primitive_state, glossy_vertex_buffers,
+    glossy_primitive_state, glossy_vertex_buffers, overlay_pipeline,
 };
 
 use crate::render::GpuDevice;
@@ -23,11 +23,11 @@ use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQual
 use postretro_render_cpu::fluid_surface::reflection_style::FluidReflectionStyle;
 use postretro_render_cpu::frame_uniforms::LightTermMask;
 
+use super::cutout_fill::CutoutFillPipelines;
 use super::forward_pipelines::ForwardStaticDiffusePipelines;
 use super::glossy_floor::GlossyFloorPass;
 use super::kinematic_brush::KinematicBrushPass;
 use crate::compute_cull::{ComputeCullPipeline, SetTextureFn};
-use pipeline::overlay_pipeline;
 
 /// The overlay's shader: its own bindings and entries, the glossy surface
 /// (the camera and world-material groups and the world vertex), its shading
@@ -138,7 +138,7 @@ impl GlossyOverlayForm {
     /// The overlay entry drawing this form in `style` on a frame that runs
     /// the floor layer: the probe term's entry with the floor layer
     /// composited on up-facing faces.
-    fn floor_entry(self, style: FluidReflectionStyle) -> &'static str {
+    pub(crate) fn floor_entry(self, style: FluidReflectionStyle) -> &'static str {
         match (style, self) {
             (FluidReflectionStyle::Pixel, Self::March) => "fs_pixel_floor",
             (FluidReflectionStyle::Smooth, Self::March) => "fs_smooth_floor",
@@ -232,7 +232,6 @@ pub(crate) struct GlossyOverlayPass {
     pipelines: GlossyOverlayPipelines,
     guard: GlossyMoverGuard,
     floor: GlossyFloorPass,
-    #[cfg(test)]
     pipeline_layout: wgpu::PipelineLayout,
     level_layout: GlossyLevelLayout,
     forward: ForwardStaticDiffusePipelines,
@@ -305,13 +304,17 @@ impl GlossyOverlayPass {
             pipelines,
             guard,
             floor,
-            #[cfg(test)]
             pipeline_layout,
             level_layout,
             forward,
             #[cfg(test)]
             recorded: std::cell::Cell::new(0),
         }
+    }
+
+    /// The overlay's layout, for its cutout copy ([`CutoutFillPipelines`]).
+    pub(crate) fn pipeline_layout(&self) -> &wgpu::PipelineLayout {
+        &self.pipeline_layout
     }
 
     /// What a level build binds from the pass, cloned for any thread.
@@ -347,7 +350,8 @@ impl GlossyOverlayPass {
     /// (`floor_layer`). The caller opens the pass (scene colour loaded, depth
     /// read-only) and binds group 0; `glossy` names the glossy buckets,
     /// `form` each bucket's [`GlossyOverlayForm`], which picks its pipeline,
-    /// and `bind_material` binds a bucket's world material at
+    /// `carved` the cutouts drawn through `cutout_fill`'s instead, and
+    /// `bind_material` binds a bucket's world material at
     /// [`GLOSSY_OVERLAY_MATERIAL_GROUP`].
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn record<'a>(
@@ -361,6 +365,8 @@ impl GlossyOverlayPass {
         cull: &'a ComputeCullPipeline,
         glossy: &dyn Fn(u32) -> bool,
         form: &dyn Fn(u32) -> GlossyOverlayForm,
+        cutout_fill: &CutoutFillPipelines,
+        carved: &dyn Fn(u32) -> bool,
         bind_material: &SetTextureFn<'a>,
     ) {
         let (Some(probe_group), Some(inputs_group)) = (state.probe_group(), state.inputs_group())
@@ -377,6 +383,15 @@ impl GlossyOverlayPass {
         // One sweep per form. The blend is additive and a pixel takes one
         // glossy face's fragment, so the split changes no sum: only the order
         // two overlapping coplanar faces of different materials add in.
+        let filled = cutout_fill.overlay(style, floor_layer);
+        let carved = |bucket: u32| filled.is_some() && glossy(bucket) && carved(bucket);
+        if let Some(filled) = filled
+            && cull.draws_bucket(carved)
+        {
+            pass.set_pipeline(filled);
+            cull.draw_indirect_subset(pass, Some(bind_material), &carved);
+        }
+        let glossy = |bucket: u32| glossy(bucket) && !carved(bucket);
         for drawn in GlossyOverlayForm::ALL {
             let keep = |bucket: u32| glossy(bucket) && form(bucket) == drawn;
             if !cull.draws_bucket(keep) {

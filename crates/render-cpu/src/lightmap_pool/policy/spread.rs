@@ -76,6 +76,14 @@ impl LightmapPoolModel {
         self.copies_per_drain = copies;
     }
 
+    /// The copies this drain may record: its own count, or what the running
+    /// level's drain left of it, none perhaps.
+    pub(super) fn repack_copies_this_drain(&self) -> usize {
+        self.left.map_or(self.copies_per_drain, |left| {
+            left.repack_copies.min(self.copies_per_drain)
+        })
+    }
+
     /// Copies applied, copies in all, and whether a reset abandoned it: the
     /// spread the last drain left, ended or not.
     #[cfg(test)]
@@ -105,7 +113,7 @@ impl LightmapPoolModel {
                 None => 0,
             })
             .sum();
-        copies > self.copies_per_drain
+        copies > self.repack_copies_this_drain()
     }
 
     /// Turn the drain's repack copies, every one recorded, into a spread:
@@ -147,7 +155,10 @@ impl LightmapPoolModel {
         let spread = self.spread.take().expect("a repack is spreading");
         debug_assert!(!spread.ended(), "a slice of an ended spread");
         let previous = spread.applied;
-        let to = spread.steps.len().min(previous + self.copies_per_drain);
+        let to = spread
+            .steps
+            .len()
+            .min(previous.saturating_add(self.repack_copies_this_drain()));
         for step in &spread.steps[previous..to] {
             if let Some(home) = step.home {
                 self.touch(step.kind.block_of(step.item));
@@ -251,7 +262,7 @@ impl LightmapPoolModel {
         // Its only budgeted step is clearing: a held drain places no pairs
         // and runs no room holding, the other steps the budget stops.
         // Lifted while settling.
-        self.open_budget(request.settling);
+        self.open_budget(request.bounds);
         // A drain that lands nothing and has no generation to slice applies
         // only a spread's slice: it makes no room.
         let makes_no_room = !self.plan_offered() && !self.growth_pending();

@@ -388,6 +388,7 @@ fn player_app() -> (App, EntityId) {
         scale_with_speed: true,
         playback_rate: None,
         clip_index: Some(0),
+        glow: None,
     };
     let animation = MeshAnimation::new(HashMap::from([("idle".into(), idle)]), "idle".into());
     let body = MeshComponent::animated("body".into(), animation).with_body_frame(BodyFrame::View);
@@ -420,6 +421,7 @@ fn drawn_body(
         inputs.mesh_clip_tables,
         Vec3::ZERO,
         inputs.hit_zone_store,
+        &presentation.model_glow,
     );
     let body = presentation
         .mesh_render

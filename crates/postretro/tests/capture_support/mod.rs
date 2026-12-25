@@ -52,11 +52,7 @@ pub(super) fn compile_dev_map_with(
 
 /// A launch of this checkout's `prl-build`, its own arguments still to come.
 pub(super) fn prl_build() -> Command {
-    let mut cargo = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
-    cargo
-        .args(["run", "--quiet", "-p", "postretro-level-compiler"])
-        .args(["--bin", "prl-build", "--"]);
-    cargo
+    Command::new(postretro_test_built_binary::built_binary("prl-build"))
 }
 
 /// [`compile_dev_map_with`] through a prebuilt `prl-build` at `compiler`, e.g.

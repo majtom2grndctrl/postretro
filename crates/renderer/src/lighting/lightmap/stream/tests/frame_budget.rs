@@ -103,7 +103,7 @@ fn a_cut_pair_comes_back_owned_with_its_mark_and_a_band_cut_drops() {
     );
     let count = ready.len();
     let batch = LightmapDrainBatch {
-        settling: true,
+        bounds: postretro_level_loader::DrainBounds::Lifted,
         ..stream.delta(vec![], vec![], ready)
     };
     let outcome = stream.drain(batch);

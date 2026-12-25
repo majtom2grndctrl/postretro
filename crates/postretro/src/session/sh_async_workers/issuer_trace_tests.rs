@@ -246,11 +246,11 @@ fn wait_until(
 ) {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        while let Some(completion) = workers.try_completion().unwrap() {
+        while let Some(completion) = workers.try_completion() {
             completions.push(completion);
         }
         if done(source.reads.lock().unwrap().len(), completions.len()) {
-            while let Some(completion) = workers.try_completion().unwrap() {
+            while let Some(completion) = workers.try_completion() {
                 completions.push(completion);
             }
             return;
@@ -268,7 +268,7 @@ fn run_schedule() -> String {
         released: Mutex::new(0),
         gate: Condvar::new(),
     });
-    let mut workers = ShAsyncWorkers::with_source(source.clone(), 2).unwrap();
+    let workers = ShAsyncWorkers::with_source(source.clone(), 2).unwrap();
     // Dropped before `workers`, so a failed assertion releases a held read
     // instead of hanging the join in `ShAsyncWorkers::drop`.
     let _release_on_unwind = ReleaseAllOnDrop(Arc::clone(&source));
@@ -365,7 +365,6 @@ fn run_schedule() -> String {
     }
     assert!(held.is_none(), "the schedule ends with the issuer idle");
     assert_eq!(completions.len(), submitted);
-    workers.stop();
 
     // Attribute each prepared chunk to the read whose index tags its bytes.
     let mut members: BTreeMap<usize, Vec<u32>> = BTreeMap::new();

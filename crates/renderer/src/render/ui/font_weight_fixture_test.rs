@@ -13,7 +13,7 @@ use postretro_ui::theme::UiTheme;
 use postretro_ui::tree::{ImageSizes, UiTree};
 
 use super::UiText;
-use super::text_prepare_gate_test::Rig;
+use super::text_test_fixtures::Rig;
 use crate::render::gpu_test_harness::{Readback, try_init_gpu};
 
 const SIZE: [u32; 2] = [1280, 720];

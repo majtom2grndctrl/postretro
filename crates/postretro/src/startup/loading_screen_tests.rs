@@ -1,4 +1,4 @@
-// Loading-screen tree choice, slot lifecycle, and the bar over the whole load's progress.
+// Loading-screen tree choice, slot lifecycle, the whole load's progress, and the developer bar.
 // See: context/lib/boot_sequence.md §1 · context/lib/ui.md §1
 
 use std::collections::HashSet;
@@ -229,63 +229,15 @@ fn loading_slots_are_set_at_begin_and_reset_at_end() {
     );
 }
 
-/// Install hands the level to Settling with the loading screen still active;
-/// the reveal and the failure route end it. These need an event loop to run,
-/// so the routes are pinned in source. Every entry (boot map, catalog load,
-/// restart, backdrop, relevel) installs through `finish_level_payload`, so
-/// none reaches Running without Settling.
+/// The failure route ends the loading screen before a failed boot load exits.
+/// It needs an event loop to run, so the route is pinned in source.
 #[test]
-fn loading_screen_ends_at_reveal_and_on_failure() {
+fn loading_screen_ends_before_a_failed_boot_load_exits() {
     use crate::startup::lifecycle::lifecycle_test_fixtures::method_source;
-    let success =
-        method_source(include_str!("lifecycle_finish.rs"), "finish_level_payload").unwrap();
-    let installed = success.find("self.install_level_payload(").unwrap();
-    let settling = success
-        .find("self.enter_installed_level_settling();")
-        .unwrap();
-    assert!(installed < settling);
-    // A level load's commit ends the same way, after its install stages.
-    let commit = method_source(include_str!("lifecycle_commit.rs"), "commit_level_bundle").unwrap();
-    let committed = commit.find("self.install_level_world_stages(").unwrap();
-    let commit_settling = commit
-        .find("self.enter_installed_level_settling();")
-        .unwrap();
-    assert!(committed < commit_settling);
-    let tail = method_source(
-        include_str!("lifecycle_finish.rs"),
-        "enter_installed_level_settling",
-    )
-    .unwrap();
-    assert!(tail.contains("self.enter_settling("));
-    for source in [success, commit, tail] {
-        assert!(
-            !source.contains("self.end_loading_screen();"),
-            "the loading tree stays active through Settling"
-        );
-        assert!(
-            !source.contains("BootState::Running"),
-            "install never enters Running directly"
-        );
-    }
-
-    let settling_source = include_str!("settling.rs")
-        .split("#[cfg(test)]")
-        .next()
-        .unwrap();
-    let reveal = settling_source.split("fn reveal_level(").nth(1).unwrap();
-    let ended = reveal.find("self.end_loading_screen();").unwrap();
-    let running = reveal
-        .find("self.boot_state = BootState::Running;")
-        .unwrap();
-    assert!(ended < running);
-
     let failure = method_source(include_str!("lifecycle.rs"), "finish_level_failure").unwrap();
     let ended = failure.find("self.end_loading_screen();").unwrap();
     let boot_exit = failure.find("if was_boot_load {").unwrap();
-    assert!(
-        ended < boot_exit,
-        "a failed boot load resets before it exits"
-    );
+    assert!(ended < boot_exit);
 }
 
 #[test]
@@ -300,7 +252,7 @@ fn loading_progress_follows_the_whole_load_counter_and_never_falls() {
     let half_parse = (LOAD_PHASE_WEIGHT_PARSE * 0.5) as f32;
     assert_eq!(slot(&app, PROGRESS_SLOT), SlotValue::Number(half_parse));
     // The parse finishing moves the bar to the parse's share and no further:
-    // prep, upload and Settling remain (pin P15).
+    // prep, upload and the settle remain (pin P15).
     progress.phase(LoadPhase::Parse).finish();
     app.advance_loading_screen(0.016);
     let SlotValue::Number(after_parse) = slot(&app, PROGRESS_SLOT) else {
@@ -479,36 +431,91 @@ fn staged_loading_fields_commit_only_with_a_committed_generation() {
     assert!(mod_pool(&app).is_empty());
 }
 
+/// The fallback draws the splash logo and no bar. The renderer's splash pass
+/// tests check the logo's rect against the splash's own.
 #[test]
-fn engine_loading_screen_tree_centers_the_logo_and_binds_the_bar() {
+fn engine_loading_screen_tree_draws_only_the_splash_logo() {
     let tree = fallback_tree();
-    let Widget::VStack(stack) = &tree.root else {
-        panic!("the fallback root is a vstack");
-    };
-    let [Widget::Image(logo), Widget::Bar(bar)] = stack.children.as_slice() else {
-        panic!("the fallback is the logo over a bar");
+    let Widget::Image(logo) = &tree.root else {
+        panic!("the fallback is the logo alone, so it binds no progress");
     };
     assert_eq!(logo.asset, crate::app::ui_images::SPLASH_LOGO_IMAGE);
+    assert_eq!(tree.background, None);
+}
+
+/// Give the app the loading screen a developer or a player build starts with.
+fn use_build(app: &mut App, developer: bool) {
+    app.session.as_mut().unwrap().loading_screen =
+        LoadingScreenState::new(&workspace_core_root(), developer);
+}
+
+#[test]
+fn developer_bar_gate_follows_the_build_flags() {
     assert_eq!(
-        logo.width,
-        Some(489.0),
-        "the splash's logo width on the reference canvas"
+        draws_developer_bar(),
+        cfg!(debug_assertions) || cfg!(feature = "dev-tools")
     );
-    assert_eq!(logo.height, None, "the height follows the art's aspect");
+}
+
+#[test]
+fn player_build_draws_only_the_chosen_tree_and_a_developer_build_adds_the_bar_on_top() {
+    for developer in [false, true] {
+        let mut app = test_app();
+        use_build(&mut app, developer);
+        register(&mut app, LOADING_SCREEN_NAME, ScopeTier::Engine);
+        register(&mut app, "modLoading", ScopeTier::Mod);
+        for (pool, chosen, tier) in [
+            (&[][..], LOADING_SCREEN_NAME, ScopeTier::Engine),
+            (&["modLoading"][..], "modLoading", ScopeTier::Mod),
+        ] {
+            app.begin_loading_screen(&entry("Entryway", pool));
+            let snapshot = app.loading_screen_snapshot().expect("the tree resolves");
+            let drawn: Vec<_> = snapshot
+                .trees
+                .iter()
+                .map(|layer| (layer.name.as_str(), layer.tier))
+                .collect();
+            let mut expected = vec![(chosen, tier)];
+            if developer {
+                expected.push((DEVELOPER_BAR_NAME, ScopeTier::Engine));
+            }
+            assert_eq!(drawn, expected, "developer build: {developer}");
+        }
+    }
+}
+
+#[test]
+fn a_mod_tree_under_the_developer_bars_name_never_replaces_the_bar() {
+    let mut app = test_app();
+    use_build(&mut app, true);
+    register(&mut app, LOADING_SCREEN_NAME, ScopeTier::Engine);
+    // Unregistered, the name is no loading candidate.
+    app.begin_loading_screen(&entry("Entryway", &[DEVELOPER_BAR_NAME]));
+    assert_eq!(active_tree(&app).as_deref(), Some(LOADING_SCREEN_NAME));
+
+    register(&mut app, DEVELOPER_BAR_NAME, ScopeTier::Mod);
+    let snapshot = app.loading_screen_snapshot().expect("the tree resolves");
+    let bar = snapshot.trees.last().unwrap();
+    assert_eq!(bar.tier, ScopeTier::Engine);
+    assert!(matches!(bar.descriptor.root, Widget::Bar(_)));
+}
+
+#[test]
+fn developer_bar_binds_load_progress_and_takes_no_input() {
+    let state = LoadingScreenState::new(&workspace_core_root(), true);
+    let tree = state.developer_bar.expect("the bar's asset loads");
+    let Widget::Bar(bar) = &tree.root else {
+        panic!("the developer bar is one bar");
+    };
     assert!(matches!(
         &bar.bind.source,
-        postretro_ui::descriptor::BindSource::Slot { slot, .. } if slot == PROGRESS_SLOT
+        postretro_ui::descriptor::BindSource::Slot { slot } if slot == PROGRESS_SLOT
     ));
     assert_eq!(bar.max, BarMax::Literal(1.0));
-    // The stack is centered and shifted down by half of what sits under the
-    // logo, so the logo's center lands where the splash centers it.
-    let gap = match stack.gap {
-        postretro_ui::descriptor::SpacingValue::Literal(gap) => gap,
-        ref other => panic!("literal gap expected, got {other:?}"),
-    };
-    let below_logo = gap + bar.height.expect("the bar authors its height");
-    assert_eq!(tree.anchor, postretro_ui::layout::Anchor::Center);
-    assert_eq!(tree.offset, [0.0, below_logo / 2.0]);
+    assert_eq!(
+        tree.capture_mode,
+        postretro_ui::descriptor::CaptureMode::Passthrough
+    );
 }
 
 #[test]
@@ -618,7 +625,7 @@ fn dev_mod_declares_per_map_screenshot_trees_plain_pool_and_images() {
 }
 
 /// Renders a Loading frame offscreen through the real snapshot and the
-/// windowed UI + resolve passes. Self-skips without a GPU adapter. With
+/// windowed UI + resolve passes, with and without the developer bar. Self-skips without a GPU adapter. With
 /// `POSTRETRO_LOADING_CAPTURE_DIR` set, writes the frames there as PNGs.
 #[test]
 fn loading_frames_render_the_tree_over_the_splash_or_its_background() {
@@ -697,6 +704,7 @@ fn loading_frames_render_the_tree_over_the_splash_or_its_background() {
     );
 
     let mut app = test_app();
+    use_build(&mut app, true);
     register(&mut app, LOADING_SCREEN_NAME, ScopeTier::Engine);
     app.session
         .as_mut()
@@ -720,19 +728,35 @@ fn loading_frames_render_the_tree_over_the_splash_or_its_background() {
         progress.phase(LoadPhase::Parse).begin(100);
         progress.phase(LoadPhase::Parse).advance(60);
         // Two frames a second apart, so the bar's tween settles.
-        let mut pixels = Vec::new();
-        for dt in [0.016, 1.0] {
-            app.advance_loading_screen(dt);
-            let snapshot = app.loading_screen_snapshot().expect("a tree resolves");
+        let mut render = |snapshot: postretro_ui::UiReadSnapshot| {
             let time = snapshot.time_seconds;
             renderer.set_ui_snapshot(snapshot);
-            pixels = renderer
+            let pixels = renderer
                 .capture_world_less_frame(&mut font_system, crate::render::SPLASH_CLEAR_COLOR, time)
                 .expect("the world-less frame renders");
-        }
+            image::RgbaImage::from_raw(SIZE[0], SIZE[1], pixels).unwrap()
+        };
+        app.advance_loading_screen(0.016);
+        render(app.loading_screen_snapshot().expect("a tree resolves"));
+        app.advance_loading_screen(1.0);
+        let snapshot = app.loading_screen_snapshot().expect("a tree resolves");
+        let mut player_snapshot = snapshot.clone();
+        player_snapshot.trees.pop();
+        let developer_image = render(snapshot);
+        let image = render(player_snapshot);
         app.end_loading_screen();
 
-        let image = image::RgbaImage::from_raw(SIZE[0], SIZE[1], pixels).unwrap();
+        // The developer bar redraws the window's bottom edge and nothing else,
+        // filled as far as the load has come.
+        let bar_top = SIZE[1] - 4;
+        for (x, y, pixel) in developer_image.enumerate_pixels() {
+            let changed = pixel != image.get_pixel(x, y);
+            assert_eq!(changed, y >= bar_top, "{label}: ({x}, {y})");
+        }
+        let filled = (progress.fraction() * SIZE[0] as f32) as u32;
+        let fill = developer_image.get_pixel(0, bar_top);
+        assert_eq!(developer_image.get_pixel(filled - 2, bar_top), fill);
+        assert_ne!(developer_image.get_pixel(filled + 2, bar_top), fill);
         // The engine fallback shows the splash background, sRGB 8-bit
         // (28, 33, 39), within rounding. The dev tree's full-window background
         // covers it with the screenshot, within filtering.
@@ -759,9 +783,11 @@ fn loading_frames_render_the_tree_over_the_splash_or_its_background() {
         assert!(drawn > 1000, "{label}: the loading tree draws ({drawn} px)");
         if let Some(dir) = &out_dir {
             std::fs::create_dir_all(dir).unwrap();
-            image
-                .save(dir.join(format!("loading-{label}.png")))
-                .unwrap();
+            for (build, image) in [("player", &image), ("developer", &developer_image)] {
+                image
+                    .save(dir.join(format!("loading-{label}-{build}.png")))
+                    .unwrap();
+            }
         }
     }
 }
@@ -791,7 +817,7 @@ fn dev_mod_defers_every_loading_screenshot_and_loads_no_image_eagerly() {
     }
 }
 
-/// Reveal, failure, abandon (unload during Settling, which a network relevel
+/// Commit, failure, abandon (unload of a held load, which a network relevel
 /// takes too) and suspend all end the loading screen through the one path
 /// that releases its images. These need an event loop to run, so the routes
 /// are pinned in source.
@@ -808,7 +834,11 @@ fn every_loading_screen_end_path_goes_through_the_releasing_end() {
         &rest[..rest.find("\n    }\n").unwrap_or(rest.len())]
     }
     for (file, source, function) in [
-        ("settling.rs", include_str!("settling.rs"), "reveal_level"),
+        (
+            "commit_edge.rs",
+            include_str!("commit_edge.rs"),
+            "enter_running",
+        ),
         (
             "lifecycle.rs",
             include_str!("lifecycle.rs"),
@@ -845,7 +875,7 @@ fn every_loading_screen_end_path_goes_through_the_releasing_end() {
 
 /// The real renderer: a loading-only image is not uploaded at mod init,
 /// arrives from the decode worker while its tree shows, and is gone when the
-/// load ends, by reveal-style end and by suspend. Self-skips without a GPU
+/// load ends, by commit-style end and by suspend. Self-skips without a GPU
 /// adapter.
 #[test]
 fn loading_only_images_upload_while_the_tree_shows_and_release_when_it_ends() {

@@ -101,17 +101,20 @@ impl DoorSplitter {
 /// closet shallower than the floor still seals the closet off.
 /// A lift car docked in a room touches only the floor and is no door.
 /// Movers are never part of `space` or `static_brushes`, so a door is never
-/// a blocking surface for its wall's classification.
+/// a blocking surface for its wall's classification. A static brush
+/// `see_through` flags frames no door: it seals nothing.
 pub fn recognize_doors(
     movers: &[MapKinematicMover],
     static_brushes: &[BrushVolume],
+    see_through: &[bool],
     space: &OpenSpace<'_>,
 ) -> Vec<DoorSplitter> {
     movers
         .iter()
         .enumerate()
         .filter_map(|(mover_index, mover)| {
-            let normal = door_broad_normal(&mover.brush_volumes, static_brushes, space)?;
+            let normal =
+                door_broad_normal(&mover.brush_volumes, static_brushes, see_through, space)?;
             Some(DoorSplitter::new(mover_index, &mover.brush_volumes, normal))
         })
         .collect()
@@ -165,6 +168,7 @@ impl DoorSplitter {
 fn door_broad_normal(
     brushes: &[BrushVolume],
     static_brushes: &[BrushVolume],
+    see_through: &[bool],
     space: &OpenSpace<'_>,
 ) -> Option<DVec3> {
     if brushes.is_empty() {
@@ -177,7 +181,7 @@ fn door_broad_normal(
             .total_cmp(&frame.extents[b])
             .then(a.cmp(&b))
     });
-    let mut near = NearbySolid::around(brushes, static_brushes);
+    let mut near = NearbySolid::around(brushes, static_brushes, see_through);
     normal_axes
         .into_iter()
         .find(|&normal_axis| {
@@ -272,9 +276,13 @@ struct NearbySolid<'a> {
 }
 
 impl<'a> NearbySolid<'a> {
-    /// Static brushes whose bounds come within the contact epsilon of the
-    /// mover's.
-    fn around(mover: &[BrushVolume], static_brushes: &'a [BrushVolume]) -> Self {
+    /// Solid static brushes whose bounds come within the contact epsilon of
+    /// the mover's.
+    fn around(
+        mover: &[BrushVolume],
+        static_brushes: &'a [BrushVolume],
+        see_through: &[bool],
+    ) -> Self {
         let mut bounds = Aabb::empty();
         for brush in mover {
             bounds.expand_aabb(&brush.aabb);
@@ -282,6 +290,9 @@ impl<'a> NearbySolid<'a> {
         let pad = REGION_CLASSIFICATION_EPSILON;
         let brushes: Vec<&BrushVolume> = static_brushes
             .iter()
+            .zip(see_through)
+            .filter(|&(_, &see_through)| !see_through)
+            .map(|(brush, _)| brush)
             .filter(|brush| {
                 (0..3).all(|axis| {
                     brush.aabb.min[axis] <= bounds.max[axis] + pad

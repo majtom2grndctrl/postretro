@@ -164,7 +164,7 @@ fn frame(
         &mut state.portal_walk_scratch,
         postretro_visibility::TimingGate::ON,
     );
-    prepare_planar_mirror(state, world, &pose, &main, planar_preset(quality));
+    prepare_planar_mirror(state, None, world, &pose, &main, planar_preset(quality));
     main
 }
 

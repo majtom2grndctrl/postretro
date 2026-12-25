@@ -5,9 +5,11 @@
 use std::time::Instant;
 
 use crate::session::level_streaming::settle::SettleReport;
-use crate::startup::settling::{SETTLE_TIMEOUT, SettleRelease, settle_decision, unsettled_units};
+use crate::startup::settle_decision::{
+    SETTLE_TIMEOUT, SettleRelease, settle_decision, unsettled_units,
+};
 
-/// Play reveals a level its timeout after entry, settled or not, because a
+/// Play commits a level its timeout after entry, settled or not, because a
 /// player is waiting. Nobody waits here and a capture machine can be slow, so
 /// the timeout runs from the last progress instead: it ends only a hold that
 /// has stopped getting anywhere.
@@ -26,7 +28,7 @@ impl EntryHold {
 
     /// Whether the run goes on to its first view, by what a frame completed
     /// at `now` reported. A hold that ends with something missing warns, as
-    /// play's reveal does, and goes on as play does.
+    /// play's commit does, and goes on as play does.
     pub(super) fn is_over(&mut self, report: SettleReport, now: Instant) -> bool {
         if let Some(unsettled) = unsettled_units(report)
             && self

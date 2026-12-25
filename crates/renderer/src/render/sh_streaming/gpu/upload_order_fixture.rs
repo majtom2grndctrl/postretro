@@ -14,6 +14,7 @@ use crate::render::sh_streaming::install_tests::SyntheticMap;
 use crate::render::sh_streaming::{ShDrainBatch, ShResidencyState};
 use crate::render::sh_volume::ShVolumeSections;
 use crate::render::uploads::UploadQueue;
+use postretro_render_cpu::frame_uniforms::LightTermMask;
 use wgpu::util::DeviceExt;
 
 /// f16 bit patterns a prepared cluster's payloads carry: every atlas texel's
@@ -444,15 +445,58 @@ impl UploadOrderSh {
         queue: &UploadQueue,
         expect_rows: bool,
     ) {
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let before = queue.counts();
+        self.record_compose(device, queue, &mut encoder, self.compose_mask(), true)
+            .into_iter()
+            .collect::<Result<Vec<()>, _>>()
+            .expect("real streamed compose dispatch");
+        if self.state.direct_compose_required {
+            assert!(!expect_rows || self.state.snapshot().static_direct_compose.rows_composed > 0);
+            assert!(
+                !expect_rows || self.state.snapshot().animated_direct_compose.rows_composed > 0
+            );
+        }
+        assert!(!expect_rows || self.state.snapshot().indirect_compose.rows_composed > 0);
+        assert!(
+            !expect_rows || queue.counts().writes > before.writes,
+            "streamed compose grid stages its actual writer"
+        );
+        assert_eq!(queue.counts().direct_writes, before.direct_writes);
+        queue.submit([encoder.finish()]);
+        queue.assert_empty("streamed compose frame exit");
+        if expect_rows {
+            assert_eq!(queue.counts().batches, before.batches + 1);
+        }
+    }
+
+    /// The mask [`Self::compose_frame`] composes under.
+    fn compose_mask(&self) -> LightTermMask {
+        let mut mask = LightTermMask::ALL;
+        if self.state.direct_compose_required {
+            mask.set_enabled(LightTermMask::SPECULAR, false);
+        }
+        mask
+    }
+
+    /// Plan one frame's compose under `mask` and record both dispatches, the
+    /// indirect one first, as a frame does: what each came to. `gated` samples
+    /// every row, and otherwise the frame's gates pass none.
+    fn record_compose(
+        &mut self,
+        device: &GpuDevice,
+        queue: &UploadQueue,
+        encoder: &mut wgpu::CommandEncoder,
+        mask: LightTermMask,
+        gated: bool,
+    ) -> [Result<(), ShResidencyDrainError>; 2] {
         use crate::render::animated_direct_sh_compose::AnimatedDirectShDebugOverride;
         use crate::render::direct_sh_compose::DirectShDebugOverride;
         use crate::render::{ShSampleRegion, ShSampleRegionSets};
-        use postretro_render_cpu::frame_uniforms::LightTermMask;
-        let mut mask = LightTermMask::ALL;
+        use postretro_visibility::VisibleCells;
         let mut promotion = DirectShDebugOverride::default();
         let mut animated = AnimatedDirectShDebugOverride::default();
         if self.state.direct_compose_required {
-            mask.set_enabled(LightTermMask::SPECULAR, false);
             promotion = DirectShDebugOverride {
                 enabled: true,
                 selection_index: 0,
@@ -467,18 +511,27 @@ impl UploadOrderSh {
             glam::Vec3::ZERO,
             glam::Vec3::splat(8.0),
         )];
+        let region_sets = if gated {
+            ShSampleRegionSets {
+                visible_cells: &VisibleCells::DrawAll,
+                fog_cells: &[],
+                movers: &regions,
+            }
+        } else {
+            ShSampleRegionSets {
+                visible_cells: &VisibleCells::Culled(Vec::new()),
+                fog_cells: &[],
+                movers: &[],
+            }
+        };
         self.state
             .prepare_compose_frame(
-                ShSampleRegionSets {
-                    visible_cells: &postretro_visibility::VisibleCells::DrawAll,
-                    fog_cells: &[],
-                    movers: &regions,
-                },
+                region_sets,
                 None,
                 false,
                 false,
                 true,
-                true,
+                gated,
                 false,
                 animated.active(),
                 mask,
@@ -505,42 +558,22 @@ impl UploadOrderSh {
                 resource: uniform.as_entire_binding(),
             }],
         });
-        let mut encoder = device.create_command_encoder(&Default::default());
-        let before = queue.counts();
-        self.state
-            .dispatch_indirect_compose(queue, &mut encoder, &binding, false, mask, None)
-            .expect("real streamed compose dispatch");
-        if self.state.direct_compose_required {
-            self.state
-                .dispatch_direct_compose(
-                    queue,
-                    &mut encoder,
-                    &binding,
-                    true,
-                    mask,
-                    promotion,
-                    animated,
-                    &[],
-                    None,
-                    None,
-                )
-                .expect("real streamed promotion and animated compose dispatch");
-            assert!(!expect_rows || self.state.snapshot().static_direct_compose.rows_composed > 0);
-            assert!(
-                !expect_rows || self.state.snapshot().animated_direct_compose.rows_composed > 0
-            );
-        }
-        assert!(!expect_rows || self.state.snapshot().indirect_compose.rows_composed > 0);
-        assert!(
-            !expect_rows || queue.counts().writes > before.writes,
-            "streamed compose grid stages its actual writer"
+        let indirect = self
+            .state
+            .dispatch_indirect_compose(queue, encoder, &binding, false, mask, None);
+        let direct = self.state.dispatch_direct_compose(
+            queue,
+            encoder,
+            &binding,
+            true,
+            mask,
+            promotion,
+            animated,
+            &[],
+            None,
+            None,
         );
-        assert_eq!(queue.counts().direct_writes, before.direct_writes);
-        queue.submit([encoder.finish()]);
-        queue.assert_empty("streamed compose frame exit");
-        if expect_rows {
-            assert_eq!(queue.counts().batches, before.batches + 1);
-        }
+        [indirect, direct]
     }
 
     pub(crate) fn growth_events(&self) -> u64 {
@@ -558,6 +591,8 @@ mod depth_tile_texel_tests;
 mod direct_split_tests;
 #[path = "eviction_equivalence_tests.rs"]
 mod eviction_equivalence_tests;
+#[path = "first_compose_tests.rs"]
+mod first_compose_tests;
 #[path = "first_generation_tests.rs"]
 mod first_generation_tests;
 #[path = "growth_spread_tests.rs"]

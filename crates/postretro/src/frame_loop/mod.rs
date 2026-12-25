@@ -14,15 +14,15 @@ mod input_stage;
 pub(crate) mod named_drains;
 mod net_view;
 mod posed_frame;
+mod prologue;
 mod render_prep;
 mod script_drain;
 mod sounds;
 #[cfg(test)]
 pub(crate) mod source;
+mod streaming_step;
 mod submit;
 mod visibility;
-
-pub(crate) use render_prep::{StreamingView, stream_level};
 
 use std::time::Instant;
 
@@ -31,7 +31,8 @@ use winit::event_loop::ActiveEventLoop;
 use crate::netcode::frame_order;
 use crate::scene_presentation::FrameView;
 use crate::startup::BootState;
-use crate::{App, cpu_timing, netcode};
+use crate::{App, cpu_timing};
+use prologue::{BootDispatch, RedrawClock};
 
 /// The frame's clocks, fixed before its Input stage reads them.
 #[derive(Clone, Copy)]
@@ -58,80 +59,30 @@ struct FrameTimes {
 /// self type's module, which would put this body back in the crate-root CGU
 /// and recompile it on every main.rs edit.
 pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
-    // Fixed-timestep loop: accumulate wall-clock time, tick at
-    // constant rate, interpolate for rendering.
+    // Fixed timestep: accumulate time, tick at a constant rate, interpolate.
     // See: context/lib/rendering_pipeline.md §1
-    let now = Instant::now();
-    // Lead control: a client's tick rate follows the host's input-playout
-    // record within ±5%; single player and the host seat stay at exactly 1.
-    // A reveal frame restarts it at 1. See: context/lib/networking.md
-    // §Host input command queue (Lead control).
-    let time_scale = netcode::client_time_scale(
-        app.session.as_mut().and_then(|s| s.net_endpoint.as_mut()),
-        app.boot_state == BootState::Settling,
-    );
-    app.frame_timing.set_time_scale(time_scale);
-    let frame_result = app.frame_timing.begin_frame(now);
-    let tick_dt = app.frame_timing.tick_dt();
-    let frame_dt = frame_result.frame_dt;
-
-    // CPU stage timing: frontend and early-returned frames never
-    // commit. See: context/lib/rendering_pipeline.md §12
-    app.cpu_timer.begin_frame(now);
+    let clock = prologue::begin_frame_clock(app);
     let cpu_stages = app.cpu_timer.stages();
     let stage_scope = cpu_stages.scope(cpu_timing::FrameStage::Housekeeping);
-    // OS preference replies land ahead of the Input stage, so a
-    // player write later this frame wins over them.
-    app.poll_os_preferences();
-    app.poll_window_mode_readback();
-    // Every boot state, Booting and Splash included: retired stages (level
-    // loads, and the upload threads of suspended renderers) join here once
-    // finished, never on suspend or on any other frame path.
-    app.poll_stage_retirements();
-
-    #[cfg(feature = "observe-live")]
-    app.drain_observe_live_requests();
-
-    // Seat holds measure elapsed rendered time rather than fixed
-    // simulation time: Frontend, Loading and Settling keep polling a
-    // host even though none runs the simulation loop. Advance exactly
-    // here, once per frame, because a Splash/install frame can drain the
-    // transport more than once.
-    app.advance_seat_hold_clock(frame_dt);
-    // An ended host delivers its closing causes in every boot state.
-    app.pump_closing_host_transport(std::time::Duration::from_secs_f32(frame_dt.max(0.0)));
-
-    // Drain changed paths every frame so the watcher channel does
-    // not back up even when the summary is empty. ScriptRuntime
-    // checks them against the active dependency set before queuing
-    // the serialized staged build.
-    //
-    // Guarded behind the per-boot signal "the splash logo frame has
-    // presented this boot cycle" (`splash_frame >= 2`: frame 0 = black,
-    // frame 1 = logo) — so reload draining never runs before the splash
-    // logo paints, and a suspend→resume re-blocks it until the resumed
-    // logo repaints (suspend resets `splash_frame` to 0). Past the logo
-    // also guarantees the script runtime exists: the watcher starts in
-    // the deferred mod init on the logo frame, and the runtime is
-    // session-lifetime. See: context/lib/boot_sequence.md §1.
-    if crate::startup::boot_allows_reload_drain(app.splash_frame >= 2) {
-        app.drain_script_reload_requests();
-    }
-
-    // A Settling redraw that reaches the Running path below is the reveal
-    // frame: its release was decided on the previous frame.
-    let reveal_frame = app.boot_state == BootState::Settling;
-    if !app.drive_boot_state_for_redraw(event_loop, frame_dt) {
-        app.service_window_modes();
+    let BootDispatch::Continue {
+        clock,
+        commit_frame,
+    } = prologue::run_boot_dispatch(app, event_loop, clock)
+    else {
         return;
-    }
+    };
+    let RedrawClock {
+        now,
+        frame_result,
+        tick_dt,
+    } = clock;
+    let frame_dt = frame_result.frame_dt;
 
     // Advance the timed-reaction scheduler's monotonic frame counter
     // after the boot/install boundary but before any same-frame UI
-    // dispatch or gameplay ticks. A `levelLoad` wait enrolled at install,
-    // held through Settling, therefore advances on the reveal redraw's
-    // first tick. A UI wait enrolled below stamps the new counter and
-    // remains protected from this redraw's ticks.
+    // dispatch or gameplay ticks. A `levelLoad` wait this redraw's commit
+    // enrolled advances on the level's first tick. A UI wait enrolled below
+    // stamps the new counter and stays protected from this redraw's ticks.
     // Distinct from `frame_timing.begin_frame`.
     if let Some(session) = app.session.as_ref() {
         session.scripting.scheduler.begin_frame();
@@ -180,7 +131,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     let input_stage::GameplayInput {
         snapshot: gameplay_snapshot,
         look_turn,
-    } = input_stage::gameplay_input(app, &times, routing, reveal_frame);
+    } = input_stage::gameplay_input(app, &times, routing, commit_frame);
 
     // The script tranche lives on `Session` (built post-first-pixel).
     // Clone the `ScriptCtx` handle once for this Game-logic phase (cheap
@@ -280,7 +231,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     let visible_render = visibility::run(app, &script_ctx, &eye.camera, &times);
     drop(stage_scope);
     // Handed over to `Render` when a renderer draws the frame.
-    let prep_scope = cpu_stages.scope(cpu_timing::FrameStage::RenderPrep);
+    let mut prep_scope = Some(cpu_stages.scope(cpu_timing::FrameStage::RenderPrep));
     if app.renderer.is_some() {
         let view = FrameView {
             eye: &eye,
@@ -288,20 +239,25 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
         };
         #[cfg(feature = "dev-tools")]
         dev_panels::record_spatial_diagnostics(app, view);
-        let sh_drain_batch = match render_prep::run(app, &script_ctx, view, &times) {
-            Ok(batch) => batch,
-            Err(err) => {
-                app.exit_result = Err(err);
-                event_loop.exit();
-                return;
-            }
-        };
+        let prepared = render_prep::run(
+            app,
+            &script_ctx,
+            view,
+            &outcome,
+            &times,
+            &cpu_stages,
+            &mut prep_scope,
+        );
+        if let Err(err) = prepared {
+            app.exit_result = Err(err);
+            event_loop.exit();
+            return;
+        }
         #[cfg(feature = "dev-tools")]
         let debug_ui_frame = dev_panels::run(app, &script_ctx, view);
         submit::publish_ui(app, &script_ctx, &times);
         let inputs = submit::SubmitInputs {
             view,
-            sh_drain_batch,
             #[cfg(feature = "dev-tools")]
             debug_ui_frame,
         };
@@ -319,7 +275,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
         app,
         visible_render,
         eye.camera.eye_position,
-        reveal_frame,
+        commit_frame,
         now,
     );
     drop(stage_scope);

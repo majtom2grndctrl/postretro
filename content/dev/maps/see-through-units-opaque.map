@@ -1,0 +1,689 @@
+// Game: Generic
+// Format: Standard
+// see-through-units-opaque: two hundred sorted units in view from
+// 64 256 128 along +x: 128 pane faces and the 72 planes of twelve
+// water blocks, hung in one sealed room.
+// The opaque twin: every fence and pane wears an opaque texture.
+// Written by tools/gen_see_through_maps.py; edit that, not this.
+// entity 0
+{
+"classname" "worldspawn"
+"wad" ""
+"_lightmap_density" "0.05"
+// units floor
+{
+( -16 0 0 ) ( -16 1 0 ) ( -16 0 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 784 0 0 ) ( 784 0 1 ) ( 784 1 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+// units ceiling
+{
+( -16 0 0 ) ( -16 1 0 ) ( -16 0 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 784 0 0 ) ( 784 0 1 ) ( 784 1 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 256 ) ( 1 0 256 ) ( 0 1 256 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 272 ) ( 0 1 272 ) ( 1 0 272 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+}
+// units south wall
+{
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 768 0 0 ) ( 768 0 1 ) ( 768 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// units north wall
+{
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 768 0 0 ) ( 768 0 1 ) ( 768 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 512 0 ) ( 0 512 1 ) ( 1 512 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// units west wall
+{
+( -16 0 0 ) ( -16 1 0 ) ( -16 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// units east wall
+{
+( 768 0 0 ) ( 768 1 0 ) ( 768 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 784 0 0 ) ( 784 0 1 ) ( 784 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 256 ) ( 0 1 256 ) ( 1 0 256 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+// pane, layer 1 column 1 row 2
+{
+( 256 0 0 ) ( 256 1 0 ) ( 256 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 260 0 0 ) ( 260 0 1 ) ( 260 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 72 0 ) ( 0 72 1 ) ( 1 72 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 152 0 ) ( 1 152 0 ) ( 0 152 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 104 ) ( 1 0 104 ) ( 0 1 104 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 152 ) ( 0 1 152 ) ( 1 0 152 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 1 column 1 row 3
+{
+( 256 0 0 ) ( 256 1 0 ) ( 256 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 260 0 0 ) ( 260 0 1 ) ( 260 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 72 0 ) ( 0 72 1 ) ( 1 72 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 152 0 ) ( 1 152 0 ) ( 0 152 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 168 ) ( 1 0 168 ) ( 0 1 168 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 216 ) ( 0 1 216 ) ( 1 0 216 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 1 column 2 row 1
+{
+( 256 0 0 ) ( 256 1 0 ) ( 256 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 260 0 0 ) ( 260 0 1 ) ( 260 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 168 0 ) ( 0 168 1 ) ( 1 168 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 248 0 ) ( 1 248 0 ) ( 0 248 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 40 ) ( 1 0 40 ) ( 0 1 40 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 88 ) ( 0 1 88 ) ( 1 0 88 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 1 column 2 row 3
+{
+( 256 0 0 ) ( 256 1 0 ) ( 256 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 260 0 0 ) ( 260 0 1 ) ( 260 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 168 0 ) ( 0 168 1 ) ( 1 168 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 248 0 ) ( 1 248 0 ) ( 0 248 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 168 ) ( 1 0 168 ) ( 0 1 168 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 216 ) ( 0 1 216 ) ( 1 0 216 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 1 column 3 row 1
+{
+( 256 0 0 ) ( 256 1 0 ) ( 256 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 260 0 0 ) ( 260 0 1 ) ( 260 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 264 0 ) ( 0 264 1 ) ( 1 264 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 344 0 ) ( 1 344 0 ) ( 0 344 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 40 ) ( 1 0 40 ) ( 0 1 40 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 88 ) ( 0 1 88 ) ( 1 0 88 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 1 column 3 row 2
+{
+( 256 0 0 ) ( 256 1 0 ) ( 256 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 260 0 0 ) ( 260 0 1 ) ( 260 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 264 0 ) ( 0 264 1 ) ( 1 264 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 344 0 ) ( 1 344 0 ) ( 0 344 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 104 ) ( 1 0 104 ) ( 0 1 104 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 152 ) ( 0 1 152 ) ( 1 0 152 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 1 column 4 row 1
+{
+( 256 0 0 ) ( 256 1 0 ) ( 256 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 260 0 0 ) ( 260 0 1 ) ( 260 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 360 0 ) ( 0 360 1 ) ( 1 360 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 440 0 ) ( 1 440 0 ) ( 0 440 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 40 ) ( 1 0 40 ) ( 0 1 40 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 88 ) ( 0 1 88 ) ( 1 0 88 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 1 column 4 row 2
+{
+( 256 0 0 ) ( 256 1 0 ) ( 256 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 260 0 0 ) ( 260 0 1 ) ( 260 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 360 0 ) ( 0 360 1 ) ( 1 360 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 440 0 ) ( 1 440 0 ) ( 0 440 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 104 ) ( 1 0 104 ) ( 0 1 104 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 152 ) ( 0 1 152 ) ( 1 0 152 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 1 column 4 row 3
+{
+( 256 0 0 ) ( 256 1 0 ) ( 256 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 260 0 0 ) ( 260 0 1 ) ( 260 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 360 0 ) ( 0 360 1 ) ( 1 360 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 440 0 ) ( 1 440 0 ) ( 0 440 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 168 ) ( 1 0 168 ) ( 0 1 168 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 216 ) ( 0 1 216 ) ( 1 0 216 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 2 column 1 row 1
+{
+( 336 0 0 ) ( 336 1 0 ) ( 336 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 340 0 0 ) ( 340 0 1 ) ( 340 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 72 0 ) ( 0 72 1 ) ( 1 72 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 152 0 ) ( 1 152 0 ) ( 0 152 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 40 ) ( 1 0 40 ) ( 0 1 40 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 88 ) ( 0 1 88 ) ( 1 0 88 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 2 column 1 row 2
+{
+( 336 0 0 ) ( 336 1 0 ) ( 336 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 340 0 0 ) ( 340 0 1 ) ( 340 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 72 0 ) ( 0 72 1 ) ( 1 72 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 152 0 ) ( 1 152 0 ) ( 0 152 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 104 ) ( 1 0 104 ) ( 0 1 104 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 152 ) ( 0 1 152 ) ( 1 0 152 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 2 column 1 row 3
+{
+( 336 0 0 ) ( 336 1 0 ) ( 336 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 340 0 0 ) ( 340 0 1 ) ( 340 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 72 0 ) ( 0 72 1 ) ( 1 72 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 152 0 ) ( 1 152 0 ) ( 0 152 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 168 ) ( 1 0 168 ) ( 0 1 168 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 216 ) ( 0 1 216 ) ( 1 0 216 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 2 column 2 row 2
+{
+( 336 0 0 ) ( 336 1 0 ) ( 336 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 340 0 0 ) ( 340 0 1 ) ( 340 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 168 0 ) ( 0 168 1 ) ( 1 168 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 248 0 ) ( 1 248 0 ) ( 0 248 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 104 ) ( 1 0 104 ) ( 0 1 104 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 152 ) ( 0 1 152 ) ( 1 0 152 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 2 column 2 row 3
+{
+( 336 0 0 ) ( 336 1 0 ) ( 336 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 340 0 0 ) ( 340 0 1 ) ( 340 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 168 0 ) ( 0 168 1 ) ( 1 168 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 248 0 ) ( 1 248 0 ) ( 0 248 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 168 ) ( 1 0 168 ) ( 0 1 168 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 216 ) ( 0 1 216 ) ( 1 0 216 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 2 column 3 row 1
+{
+( 336 0 0 ) ( 336 1 0 ) ( 336 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 340 0 0 ) ( 340 0 1 ) ( 340 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 264 0 ) ( 0 264 1 ) ( 1 264 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 344 0 ) ( 1 344 0 ) ( 0 344 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 40 ) ( 1 0 40 ) ( 0 1 40 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 88 ) ( 0 1 88 ) ( 1 0 88 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 2 column 3 row 3
+{
+( 336 0 0 ) ( 336 1 0 ) ( 336 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 340 0 0 ) ( 340 0 1 ) ( 340 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 264 0 ) ( 0 264 1 ) ( 1 264 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 344 0 ) ( 1 344 0 ) ( 0 344 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 168 ) ( 1 0 168 ) ( 0 1 168 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 216 ) ( 0 1 216 ) ( 1 0 216 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 2 column 4 row 1
+{
+( 336 0 0 ) ( 336 1 0 ) ( 336 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 340 0 0 ) ( 340 0 1 ) ( 340 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 360 0 ) ( 0 360 1 ) ( 1 360 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 440 0 ) ( 1 440 0 ) ( 0 440 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 40 ) ( 1 0 40 ) ( 0 1 40 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 88 ) ( 0 1 88 ) ( 1 0 88 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 2 column 4 row 2
+{
+( 336 0 0 ) ( 336 1 0 ) ( 336 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 340 0 0 ) ( 340 0 1 ) ( 340 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 360 0 ) ( 0 360 1 ) ( 1 360 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 440 0 ) ( 1 440 0 ) ( 0 440 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 104 ) ( 1 0 104 ) ( 0 1 104 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 152 ) ( 0 1 152 ) ( 1 0 152 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 3 column 1 row 1
+{
+( 416 0 0 ) ( 416 1 0 ) ( 416 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 420 0 0 ) ( 420 0 1 ) ( 420 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 72 0 ) ( 0 72 1 ) ( 1 72 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 152 0 ) ( 1 152 0 ) ( 0 152 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 40 ) ( 1 0 40 ) ( 0 1 40 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 88 ) ( 0 1 88 ) ( 1 0 88 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 3 column 1 row 2
+{
+( 416 0 0 ) ( 416 1 0 ) ( 416 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 420 0 0 ) ( 420 0 1 ) ( 420 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 72 0 ) ( 0 72 1 ) ( 1 72 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 152 0 ) ( 1 152 0 ) ( 0 152 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 104 ) ( 1 0 104 ) ( 0 1 104 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 152 ) ( 0 1 152 ) ( 1 0 152 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 3 column 1 row 3
+{
+( 416 0 0 ) ( 416 1 0 ) ( 416 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 420 0 0 ) ( 420 0 1 ) ( 420 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 72 0 ) ( 0 72 1 ) ( 1 72 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 152 0 ) ( 1 152 0 ) ( 0 152 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 168 ) ( 1 0 168 ) ( 0 1 168 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 216 ) ( 0 1 216 ) ( 1 0 216 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 3 column 2 row 1
+{
+( 416 0 0 ) ( 416 1 0 ) ( 416 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 420 0 0 ) ( 420 0 1 ) ( 420 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 168 0 ) ( 0 168 1 ) ( 1 168 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 248 0 ) ( 1 248 0 ) ( 0 248 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 40 ) ( 1 0 40 ) ( 0 1 40 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 88 ) ( 0 1 88 ) ( 1 0 88 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 3 column 2 row 2
+{
+( 416 0 0 ) ( 416 1 0 ) ( 416 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 420 0 0 ) ( 420 0 1 ) ( 420 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 168 0 ) ( 0 168 1 ) ( 1 168 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 248 0 ) ( 1 248 0 ) ( 0 248 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 104 ) ( 1 0 104 ) ( 0 1 104 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 152 ) ( 0 1 152 ) ( 1 0 152 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 3 column 2 row 3
+{
+( 416 0 0 ) ( 416 1 0 ) ( 416 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 420 0 0 ) ( 420 0 1 ) ( 420 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 168 0 ) ( 0 168 1 ) ( 1 168 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 248 0 ) ( 1 248 0 ) ( 0 248 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 168 ) ( 1 0 168 ) ( 0 1 168 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 216 ) ( 0 1 216 ) ( 1 0 216 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 3 column 3 row 1
+{
+( 416 0 0 ) ( 416 1 0 ) ( 416 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 420 0 0 ) ( 420 0 1 ) ( 420 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 264 0 ) ( 0 264 1 ) ( 1 264 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 344 0 ) ( 1 344 0 ) ( 0 344 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 40 ) ( 1 0 40 ) ( 0 1 40 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 88 ) ( 0 1 88 ) ( 1 0 88 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 3 column 3 row 2
+{
+( 416 0 0 ) ( 416 1 0 ) ( 416 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 420 0 0 ) ( 420 0 1 ) ( 420 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 264 0 ) ( 0 264 1 ) ( 1 264 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 344 0 ) ( 1 344 0 ) ( 0 344 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 104 ) ( 1 0 104 ) ( 0 1 104 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 152 ) ( 0 1 152 ) ( 1 0 152 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 3 column 3 row 3
+{
+( 416 0 0 ) ( 416 1 0 ) ( 416 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 420 0 0 ) ( 420 0 1 ) ( 420 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 264 0 ) ( 0 264 1 ) ( 1 264 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 344 0 ) ( 1 344 0 ) ( 0 344 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 168 ) ( 1 0 168 ) ( 0 1 168 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 216 ) ( 0 1 216 ) ( 1 0 216 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 3 column 4 row 1
+{
+( 416 0 0 ) ( 416 1 0 ) ( 416 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 420 0 0 ) ( 420 0 1 ) ( 420 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 360 0 ) ( 0 360 1 ) ( 1 360 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 440 0 ) ( 1 440 0 ) ( 0 440 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 40 ) ( 1 0 40 ) ( 0 1 40 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 88 ) ( 0 1 88 ) ( 1 0 88 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 3 column 4 row 2
+{
+( 416 0 0 ) ( 416 1 0 ) ( 416 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 420 0 0 ) ( 420 0 1 ) ( 420 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 360 0 ) ( 0 360 1 ) ( 1 360 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 440 0 ) ( 1 440 0 ) ( 0 440 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 104 ) ( 1 0 104 ) ( 0 1 104 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 152 ) ( 0 1 152 ) ( 1 0 152 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 3 column 4 row 3
+{
+( 416 0 0 ) ( 416 1 0 ) ( 416 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 420 0 0 ) ( 420 0 1 ) ( 420 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 360 0 ) ( 0 360 1 ) ( 1 360 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 440 0 ) ( 1 440 0 ) ( 0 440 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 168 ) ( 1 0 168 ) ( 0 1 168 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 216 ) ( 0 1 216 ) ( 1 0 216 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 4 column 1 row 1
+{
+( 496 0 0 ) ( 496 1 0 ) ( 496 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 500 0 0 ) ( 500 0 1 ) ( 500 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 72 0 ) ( 0 72 1 ) ( 1 72 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 152 0 ) ( 1 152 0 ) ( 0 152 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 40 ) ( 1 0 40 ) ( 0 1 40 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 88 ) ( 0 1 88 ) ( 1 0 88 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 4 column 1 row 2
+{
+( 496 0 0 ) ( 496 1 0 ) ( 496 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 500 0 0 ) ( 500 0 1 ) ( 500 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 72 0 ) ( 0 72 1 ) ( 1 72 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 152 0 ) ( 1 152 0 ) ( 0 152 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 104 ) ( 1 0 104 ) ( 0 1 104 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 152 ) ( 0 1 152 ) ( 1 0 152 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 4 column 2 row 1
+{
+( 496 0 0 ) ( 496 1 0 ) ( 496 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 500 0 0 ) ( 500 0 1 ) ( 500 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 168 0 ) ( 0 168 1 ) ( 1 168 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 248 0 ) ( 1 248 0 ) ( 0 248 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 40 ) ( 1 0 40 ) ( 0 1 40 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 88 ) ( 0 1 88 ) ( 1 0 88 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 4 column 2 row 2
+{
+( 496 0 0 ) ( 496 1 0 ) ( 496 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 500 0 0 ) ( 500 0 1 ) ( 500 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 168 0 ) ( 0 168 1 ) ( 1 168 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 248 0 ) ( 1 248 0 ) ( 0 248 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 104 ) ( 1 0 104 ) ( 0 1 104 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 152 ) ( 0 1 152 ) ( 1 0 152 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 4 column 2 row 3
+{
+( 496 0 0 ) ( 496 1 0 ) ( 496 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 500 0 0 ) ( 500 0 1 ) ( 500 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 168 0 ) ( 0 168 1 ) ( 1 168 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 248 0 ) ( 1 248 0 ) ( 0 248 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 168 ) ( 1 0 168 ) ( 0 1 168 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 216 ) ( 0 1 216 ) ( 1 0 216 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 4 column 3 row 2
+{
+( 496 0 0 ) ( 496 1 0 ) ( 496 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 500 0 0 ) ( 500 0 1 ) ( 500 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 264 0 ) ( 0 264 1 ) ( 1 264 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 344 0 ) ( 1 344 0 ) ( 0 344 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 104 ) ( 1 0 104 ) ( 0 1 104 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 152 ) ( 0 1 152 ) ( 1 0 152 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 4 column 3 row 3
+{
+( 496 0 0 ) ( 496 1 0 ) ( 496 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 500 0 0 ) ( 500 0 1 ) ( 500 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 264 0 ) ( 0 264 1 ) ( 1 264 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 344 0 ) ( 1 344 0 ) ( 0 344 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 168 ) ( 1 0 168 ) ( 0 1 168 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 216 ) ( 0 1 216 ) ( 1 0 216 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 4 column 4 row 1
+{
+( 496 0 0 ) ( 496 1 0 ) ( 496 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 500 0 0 ) ( 500 0 1 ) ( 500 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 360 0 ) ( 0 360 1 ) ( 1 360 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 440 0 ) ( 1 440 0 ) ( 0 440 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 40 ) ( 1 0 40 ) ( 0 1 40 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 88 ) ( 0 1 88 ) ( 1 0 88 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 4 column 4 row 3
+{
+( 496 0 0 ) ( 496 1 0 ) ( 496 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 500 0 0 ) ( 500 0 1 ) ( 500 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 360 0 ) ( 0 360 1 ) ( 1 360 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 440 0 ) ( 1 440 0 ) ( 0 440 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 168 ) ( 1 0 168 ) ( 0 1 168 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 216 ) ( 0 1 216 ) ( 1 0 216 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 5 column 1 row 1
+{
+( 576 0 0 ) ( 576 1 0 ) ( 576 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 580 0 0 ) ( 580 0 1 ) ( 580 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 72 0 ) ( 0 72 1 ) ( 1 72 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 152 0 ) ( 1 152 0 ) ( 0 152 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 40 ) ( 1 0 40 ) ( 0 1 40 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 88 ) ( 0 1 88 ) ( 1 0 88 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 5 column 1 row 3
+{
+( 576 0 0 ) ( 576 1 0 ) ( 576 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 580 0 0 ) ( 580 0 1 ) ( 580 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 72 0 ) ( 0 72 1 ) ( 1 72 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 152 0 ) ( 1 152 0 ) ( 0 152 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 168 ) ( 1 0 168 ) ( 0 1 168 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 216 ) ( 0 1 216 ) ( 1 0 216 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 5 column 2 row 1
+{
+( 576 0 0 ) ( 576 1 0 ) ( 576 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 580 0 0 ) ( 580 0 1 ) ( 580 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 168 0 ) ( 0 168 1 ) ( 1 168 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 248 0 ) ( 1 248 0 ) ( 0 248 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 40 ) ( 1 0 40 ) ( 0 1 40 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 88 ) ( 0 1 88 ) ( 1 0 88 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 5 column 2 row 2
+{
+( 576 0 0 ) ( 576 1 0 ) ( 576 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 580 0 0 ) ( 580 0 1 ) ( 580 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 168 0 ) ( 0 168 1 ) ( 1 168 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 248 0 ) ( 1 248 0 ) ( 0 248 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 104 ) ( 1 0 104 ) ( 0 1 104 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 152 ) ( 0 1 152 ) ( 1 0 152 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 5 column 3 row 1
+{
+( 576 0 0 ) ( 576 1 0 ) ( 576 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 580 0 0 ) ( 580 0 1 ) ( 580 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 264 0 ) ( 0 264 1 ) ( 1 264 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 344 0 ) ( 1 344 0 ) ( 0 344 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 40 ) ( 1 0 40 ) ( 0 1 40 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 88 ) ( 0 1 88 ) ( 1 0 88 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 5 column 3 row 2
+{
+( 576 0 0 ) ( 576 1 0 ) ( 576 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 580 0 0 ) ( 580 0 1 ) ( 580 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 264 0 ) ( 0 264 1 ) ( 1 264 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 344 0 ) ( 1 344 0 ) ( 0 344 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 104 ) ( 1 0 104 ) ( 0 1 104 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 152 ) ( 0 1 152 ) ( 1 0 152 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 5 column 3 row 3
+{
+( 576 0 0 ) ( 576 1 0 ) ( 576 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 580 0 0 ) ( 580 0 1 ) ( 580 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 264 0 ) ( 0 264 1 ) ( 1 264 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 344 0 ) ( 1 344 0 ) ( 0 344 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 168 ) ( 1 0 168 ) ( 0 1 168 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 216 ) ( 0 1 216 ) ( 1 0 216 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 5 column 4 row 2
+{
+( 576 0 0 ) ( 576 1 0 ) ( 576 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 580 0 0 ) ( 580 0 1 ) ( 580 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 360 0 ) ( 0 360 1 ) ( 1 360 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 440 0 ) ( 1 440 0 ) ( 0 440 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 104 ) ( 1 0 104 ) ( 0 1 104 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 152 ) ( 0 1 152 ) ( 1 0 152 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+// pane, layer 5 column 4 row 3
+{
+( 576 0 0 ) ( 576 1 0 ) ( 576 0 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 580 0 0 ) ( 580 0 1 ) ( 580 1 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 360 0 ) ( 0 360 1 ) ( 1 360 0 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 440 0 ) ( 1 440 0 ) ( 0 440 1 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 168 ) ( 1 0 168 ) ( 0 1 168 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+( 0 0 216 ) ( 0 1 216 ) ( 1 0 216 ) DebugTextures/debug_wall_blue 0 0 0 4 4
+}
+}
+// entity 1
+{
+"classname" "player_spawn"
+"origin" "64 256 24"
+"angles" "0 0 0"
+}
+// entity 2
+{
+"classname" "light"
+"origin" "128 256 232"
+"light" "400"
+"_color" "255 255 255"
+"_falloff_range" "900"
+}
+// entity 3
+{
+"classname" "light"
+"origin" "640 256 232"
+"light" "400"
+"_color" "255 255 255"
+"_falloff_range" "900"
+}
+// entity 4
+{
+"classname" "fluid_volume"
+"fluid" "water"
+// water, layer 1 column 1 row 1
+{
+( 256 0 0 ) ( 256 1 0 ) ( 256 0 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 280 0 0 ) ( 280 0 1 ) ( 280 1 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 72 0 ) ( 0 72 1 ) ( 1 72 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 152 0 ) ( 1 152 0 ) ( 0 152 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 40 ) ( 1 0 40 ) ( 0 1 40 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 88 ) ( 0 1 88 ) ( 1 0 88 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+}
+}
+// entity 5
+{
+"classname" "fluid_volume"
+"fluid" "water"
+// water, layer 1 column 2 row 2
+{
+( 256 0 0 ) ( 256 1 0 ) ( 256 0 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 280 0 0 ) ( 280 0 1 ) ( 280 1 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 168 0 ) ( 0 168 1 ) ( 1 168 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 248 0 ) ( 1 248 0 ) ( 0 248 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 104 ) ( 1 0 104 ) ( 0 1 104 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 152 ) ( 0 1 152 ) ( 1 0 152 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+}
+}
+// entity 6
+{
+"classname" "fluid_volume"
+"fluid" "water"
+// water, layer 1 column 3 row 3
+{
+( 256 0 0 ) ( 256 1 0 ) ( 256 0 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 280 0 0 ) ( 280 0 1 ) ( 280 1 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 264 0 ) ( 0 264 1 ) ( 1 264 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 344 0 ) ( 1 344 0 ) ( 0 344 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 168 ) ( 1 0 168 ) ( 0 1 168 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 216 ) ( 0 1 216 ) ( 1 0 216 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+}
+}
+// entity 7
+{
+"classname" "fluid_volume"
+"fluid" "water"
+// water, layer 2 column 2 row 1
+{
+( 336 0 0 ) ( 336 1 0 ) ( 336 0 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 360 0 0 ) ( 360 0 1 ) ( 360 1 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 168 0 ) ( 0 168 1 ) ( 1 168 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 248 0 ) ( 1 248 0 ) ( 0 248 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 40 ) ( 1 0 40 ) ( 0 1 40 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 88 ) ( 0 1 88 ) ( 1 0 88 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+}
+}
+// entity 8
+{
+"classname" "fluid_volume"
+"fluid" "water"
+// water, layer 2 column 3 row 2
+{
+( 336 0 0 ) ( 336 1 0 ) ( 336 0 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 360 0 0 ) ( 360 0 1 ) ( 360 1 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 264 0 ) ( 0 264 1 ) ( 1 264 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 344 0 ) ( 1 344 0 ) ( 0 344 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 104 ) ( 1 0 104 ) ( 0 1 104 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 152 ) ( 0 1 152 ) ( 1 0 152 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+}
+}
+// entity 9
+{
+"classname" "fluid_volume"
+"fluid" "water"
+// water, layer 2 column 4 row 3
+{
+( 336 0 0 ) ( 336 1 0 ) ( 336 0 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 360 0 0 ) ( 360 0 1 ) ( 360 1 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 360 0 ) ( 0 360 1 ) ( 1 360 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 440 0 ) ( 1 440 0 ) ( 0 440 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 168 ) ( 1 0 168 ) ( 0 1 168 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 216 ) ( 0 1 216 ) ( 1 0 216 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+}
+}
+// entity 10
+{
+"classname" "fluid_volume"
+"fluid" "water"
+// water, layer 4 column 1 row 3
+{
+( 496 0 0 ) ( 496 1 0 ) ( 496 0 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 520 0 0 ) ( 520 0 1 ) ( 520 1 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 72 0 ) ( 0 72 1 ) ( 1 72 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 152 0 ) ( 1 152 0 ) ( 0 152 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 168 ) ( 1 0 168 ) ( 0 1 168 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 216 ) ( 0 1 216 ) ( 1 0 216 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+}
+}
+// entity 11
+{
+"classname" "fluid_volume"
+"fluid" "water"
+// water, layer 4 column 3 row 1
+{
+( 496 0 0 ) ( 496 1 0 ) ( 496 0 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 520 0 0 ) ( 520 0 1 ) ( 520 1 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 264 0 ) ( 0 264 1 ) ( 1 264 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 344 0 ) ( 1 344 0 ) ( 0 344 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 40 ) ( 1 0 40 ) ( 0 1 40 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 88 ) ( 0 1 88 ) ( 1 0 88 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+}
+}
+// entity 12
+{
+"classname" "fluid_volume"
+"fluid" "water"
+// water, layer 4 column 4 row 2
+{
+( 496 0 0 ) ( 496 1 0 ) ( 496 0 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 520 0 0 ) ( 520 0 1 ) ( 520 1 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 360 0 ) ( 0 360 1 ) ( 1 360 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 440 0 ) ( 1 440 0 ) ( 0 440 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 104 ) ( 1 0 104 ) ( 0 1 104 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 152 ) ( 0 1 152 ) ( 1 0 152 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+}
+}
+// entity 13
+{
+"classname" "fluid_volume"
+"fluid" "water"
+// water, layer 5 column 1 row 2
+{
+( 576 0 0 ) ( 576 1 0 ) ( 576 0 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 600 0 0 ) ( 600 0 1 ) ( 600 1 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 72 0 ) ( 0 72 1 ) ( 1 72 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 152 0 ) ( 1 152 0 ) ( 0 152 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 104 ) ( 1 0 104 ) ( 0 1 104 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 152 ) ( 0 1 152 ) ( 1 0 152 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+}
+}
+// entity 14
+{
+"classname" "fluid_volume"
+"fluid" "water"
+// water, layer 5 column 2 row 3
+{
+( 576 0 0 ) ( 576 1 0 ) ( 576 0 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 600 0 0 ) ( 600 0 1 ) ( 600 1 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 168 0 ) ( 0 168 1 ) ( 1 168 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 248 0 ) ( 1 248 0 ) ( 0 248 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 168 ) ( 1 0 168 ) ( 0 1 168 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 216 ) ( 0 1 216 ) ( 1 0 216 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+}
+}
+// entity 15
+{
+"classname" "fluid_volume"
+"fluid" "water"
+// water, layer 5 column 4 row 1
+{
+( 576 0 0 ) ( 576 1 0 ) ( 576 0 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 600 0 0 ) ( 600 0 1 ) ( 600 1 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 360 0 ) ( 0 360 1 ) ( 1 360 0 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 440 0 ) ( 1 440 0 ) ( 0 440 1 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 40 ) ( 1 0 40 ) ( 0 1 40 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+( 0 0 88 ) ( 0 1 88 ) ( 1 0 88 ) DebugTextures/debug_floor_blue 0 0 0 1 1
+}
+}

@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use anyhow::{Result, ensure};
 use glam::Vec3;
+use postretro_level_format::glow_texels::{is_glow_texel, mean_glow_color};
 use postretro_level_format::prm::{PrmFormat, PrmSlot};
 
 use crate::geometry::GeometryResult;
@@ -45,11 +46,6 @@ impl MaterialStats {
     }
 }
 
-/// A glow texel: any non-zero `_e` RGB channel. Black is zero glow.
-fn is_glow_texel(rgba: &[u8]) -> bool {
-    rgba[..3].iter().any(|&channel| channel != 0)
-}
-
 /// A texture's `_e` facts the Emissive section (id 60) bakes: whether it has an
 /// `_e` slot, which sets its default strength, and the linear mean of its
 /// glow texels at full resolution, which stands in for its texels in the
@@ -66,27 +62,9 @@ impl EmissiveGlow {
         let Some(emissive) = emissive else {
             return Ok(Self::default());
         };
-        let mut sum = [0.0_f64; 3];
-        let mut count = 0_u64;
-        for texel in mip_zero(emissive)?.as_chunks::<4>().0 {
-            if !is_glow_texel(texel) {
-                continue;
-            }
-            for channel in 0..3 {
-                sum[channel] += f64::from(lut[usize::from(texel[channel])]);
-            }
-            count += 1;
-        }
-        let mean_color = if count == 0 {
-            [0.0; 3]
-        } else {
-            // A mean of values in [0, 1] stays there; the clamp only absorbs
-            // f64 → f32 rounding, which the loader's range check would refuse.
-            sum.map(|value| ((value / count as f64) as f32).clamp(0.0, 1.0))
-        };
         Ok(Self {
             has_emissive: true,
-            mean_color,
+            mean_color: mean_glow_color(mip_zero(emissive)?, lut),
         })
     }
 }
@@ -559,6 +537,7 @@ mod tests {
             },
             face_index_ranges: Vec::new(),
             face_ids: Vec::new(),
+            see_through: Vec::new(),
         }
     }
 

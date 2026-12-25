@@ -55,6 +55,7 @@ fn floor_faces(polygons: &[&[[f32; 2]]]) -> GeometryResult {
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges,
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     }
 }
 
@@ -202,6 +203,37 @@ fn cut_face_becomes_ordered_sub_faces_at_its_slot_covering_it_exactly() {
         (total - 81.0).abs() < 1.0e-3,
         "sub-faces cover the parent: {total}"
     );
+}
+
+// A cut pane whose pieces lost the flag would block the light the whole pane
+// lets through.
+#[test]
+fn sub_faces_of_a_see_through_face_are_all_see_through() {
+    let cut = |see_through: Vec<bool>| {
+        let mut geometry = floor_faces(&[
+            &square(-5.0, -5.0, 1.0),
+            &square(0.0, 0.0, 9.0),
+            &square(20.0, 20.0, 1.0),
+        ]);
+        geometry.see_through = see_through;
+        let mut charts = plan_charts(&geometry, 0.1, &[]).unwrap();
+        let cuts = plan_face_cuts(&charts, 64);
+        let remap = apply_face_cuts(&mut geometry, &mut charts, &cuts).face_remap;
+        let flagged: Vec<usize> = (0..geometry.face_index_ranges.len())
+            .filter(|&face| geometry.is_see_through(face))
+            .collect();
+        (flagged, remap, geometry.see_through.len())
+    };
+    let (flagged, remap, _) = cut(vec![false, true, false]);
+    assert!(remap[1].len() > 1, "the pane is cut");
+    assert_eq!(flagged, remap[1].clone().collect::<Vec<_>>());
+
+    let (flagged, remap, _) = cut(vec![true, false, true]);
+    assert_eq!(flagged, [remap[0].start, remap[2].start]);
+
+    let (flagged, _, flags) = cut(Vec::new());
+    assert!(flagged.is_empty());
+    assert_eq!(flags, 0, "opaque geometry stays unflagged through a cut");
 }
 
 // A non-rectangular face cut on both axes: a window its triangle misses

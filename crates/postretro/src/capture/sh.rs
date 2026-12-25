@@ -24,10 +24,11 @@ pub(crate) fn require_capture_sh_mode(world: &LevelWorld) -> Result<()> {
 }
 
 /// The session a capture streams `world`'s SH through; `None` where its SH
-/// does not stream. `hints` is the level's id 49.
+/// does not stream. Its drains land what they ask. `hints` is the level's id
+/// 49.
 pub(crate) fn open_capture_sh(
     world: &LevelWorld,
-    renderer: &Renderer,
+    renderer: &mut Renderer,
     hints: Option<&Arc<ClusterHints>>,
 ) -> Result<Option<ShStreamingSession>> {
     world
@@ -37,7 +38,12 @@ pub(crate) fn open_capture_sh(
             let hints = hints
                 .cloned()
                 .context("[Capture] a streamed SH level carries no id 49")?;
-            ShStreamingSession::for_capture(manifest, renderer, hints)
+            let set = renderer
+                .active_level_set()
+                .context("[Capture] no level set holds the SH pools")?;
+            // Capture waits for every batch: a drain lands what it asks.
+            renderer.land_sh_synchronously(set)?;
+            ShStreamingSession::for_capture(manifest, renderer, set, hints)
         })
         .transpose()
 }
@@ -65,7 +71,7 @@ pub(crate) fn preload_capture_sh(
             view.planar.drawn_cells(main_cells),
         )
     });
-    // Like Settling, the preload waits on its whole view and presents nothing:
+    // Like a held level entry, the preload waits on its whole view and presents nothing:
     // full demand on any path, and no miss counted.
     streaming.set_full_demand(true);
     streaming.update_targets(

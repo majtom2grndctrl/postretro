@@ -148,7 +148,8 @@ impl CoverageReport {
 /// Prove that `geometry`'s faces close within τ: along every edge line, each
 /// directed edge stretch matched one-for-one by an edge running the other
 /// way, each within τ of the other's face. `geometry` is the set the
-/// lightmap walk's BVH holds (after the oversize-face cut);
+/// lightmap walk's BVH is built from (after the oversize-face cut), and like
+/// that BVH the proof leaves a see-through brush's faces out;
 /// `face_brushes` is its face → brush table. Parallel work runs under
 /// `governor`, one permit per batch of items, so the caller must hold none.
 pub(crate) fn prove_coverage(

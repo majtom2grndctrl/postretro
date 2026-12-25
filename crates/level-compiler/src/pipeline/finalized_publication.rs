@@ -12,6 +12,7 @@ use postretro_level_format::animated_direct_sh_delta_volumes::AnimatedDirectShDe
 use postretro_level_format::animated_light_chunks::AnimatedLightChunksSection;
 use postretro_level_format::animated_light_weight_maps::AnimatedLightWeightMapsSection;
 use postretro_level_format::billboard_direct_scatter_volume::BillboardDirectScatterVolumeSection;
+use postretro_level_format::blocking_volumes::BlockingVolumeRecord;
 use postretro_level_format::bsp::BspLeavesSection;
 use postretro_level_format::bvh::BvhSection;
 use postretro_level_format::cell_draw_index::CellDrawIndexSection;
@@ -44,6 +45,7 @@ use postretro_level_format::sdf_atlas::SdfAtlasSection;
 use postretro_level_format::seams::SeamsSection;
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 use postretro_level_format::shadowmask_atlas::ShadowmaskAtlasSection;
+use postretro_level_format::surface_class::SurfaceClassSection;
 use postretro_level_format::teleporters::TeleportersSection;
 use postretro_level_format::trigger_volumes::TriggerVolumesSection;
 
@@ -163,6 +165,8 @@ pub(super) struct FinalizedPrlPackInputs<'a> {
     pub(super) emissive: &'a EmissiveSection,
     /// AreaGlow (id 62): written only when the map has an area light.
     pub(super) area_glow: Option<&'a postretro_level_format::area_glow::AreaGlowSection>,
+    /// SurfaceClass (id 64): written for every map.
+    pub(super) surface_classes: &'a SurfaceClassSection,
     pub(super) sdf_atlas: Option<&'a SdfAtlasSection>,
     pub(super) navmesh: Option<&'a NavMeshSection>,
     pub(super) kinematic_geometry: Option<&'a KinematicGeometrySection>,
@@ -173,6 +177,8 @@ pub(super) struct FinalizedPrlPackInputs<'a> {
     pub(super) ghost_links: &'a GhostLinksSection,
     /// Seams (id 61); written only when the map has a seam.
     pub(super) seams: &'a SeamsSection,
+    /// BlockingVolumes (id 66); written only when the map has a volume.
+    pub(super) blocking_volumes: &'a [BlockingVolumeRecord],
     /// MoverProbeChannel (id 57); written only when it has an entry.
     pub(super) mover_probe_channel: Option<&'a MoverProbeChannelSection>,
     pub(super) push_forces: Option<&'a PushForcesSection>,
@@ -230,6 +236,7 @@ pub(super) fn write_finalized_prl(
         fog_cell_masks,
         emissive,
         area_glow,
+        surface_classes,
         sdf_atlas,
         navmesh,
         kinematic_geometry,
@@ -238,6 +245,7 @@ pub(super) fn write_finalized_prl(
         teleporters,
         ghost_links,
         seams,
+        blocking_volumes,
         mover_probe_channel,
         push_forces,
         reflection_probes,
@@ -288,6 +296,7 @@ pub(super) fn write_finalized_prl(
         fog_cell_masks,
         emissive,
         area_glow,
+        surface_classes,
         sdf_atlas,
         navmesh,
         kinematic_geometry,
@@ -296,6 +305,7 @@ pub(super) fn write_finalized_prl(
         teleporters,
         ghost_links,
         seams,
+        blocking_volumes,
         mover_probe_channel,
         push_forces,
         reflection_probes,

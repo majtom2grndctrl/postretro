@@ -152,6 +152,13 @@ pub(crate) fn world_with_waters(locator_cell: u32, volumes: &[(f32, &[WaterRect]
         true,
     )
     .expect("planar fixture world is valid");
+    fill_with_water(&mut world, volumes);
+    world
+}
+
+/// `world`'s water becomes one volume per `(height, faces)` entry, every face
+/// bound to one probe.
+pub(crate) fn fill_with_water(world: &mut LevelWorld, volumes: &[(f32, &[WaterRect])]) {
     world.environment_volumes.volumes = volumes
         .iter()
         .map(|&(h, faces)| water_volume(h, faces))
@@ -159,7 +166,6 @@ pub(crate) fn world_with_waters(locator_cell: u32, volumes: &[(f32, &[WaterRect]
     world.reflection_probes = Some(probes_binding_every_face(
         &world.environment_volumes.volumes,
     ));
-    world
 }
 
 /// One water volume with an up-facing face at height `h` over each rect.
@@ -325,4 +331,38 @@ pub(crate) fn cells(visible: &VisibleCells) -> &[u32] {
         VisibleCells::Culled(cells) => cells,
         VisibleCells::DrawAll => panic!("the fixture culls explicit cells"),
     }
+}
+
+/// The installed level's visibility from `camera`, in the play frame's order:
+/// its sealed portals, the camera walk, then the planar mirror at `preset`.
+pub(crate) fn play_frame_walk(
+    app: &mut crate::App,
+    camera: &RenderCamera,
+    preset: Option<postretro_render_cpu::planar_reflection::PlanarPreset>,
+) -> VisibleRenderPreparation {
+    let session = app.session.as_ref().expect("a session");
+    let world = app.level.as_ref().expect("an installed level");
+    crate::scene_presentation::rebuild_blocked_portals(
+        &mut app.presentation.blocked_portals,
+        Some(world),
+        &session.scripting.script_ctx.registry.borrow(),
+    );
+    let main = VisibleRenderPreparation::for_level(
+        world,
+        camera.eye_position,
+        camera.view_projection,
+        &app.presentation.blocked_portals,
+        false,
+        &mut app.presentation.portal_walk_scratch,
+        app.cpu_timer.gate(),
+    );
+    crate::scene_presentation::prepare_planar_mirror(
+        &mut app.presentation,
+        app.renderer.as_ref(),
+        world,
+        camera,
+        &main,
+        preset,
+    );
+    main
 }

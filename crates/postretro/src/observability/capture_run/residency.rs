@@ -7,21 +7,25 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
-use postretro_level_loader::{LevelWorld, ShDrainBatch, ShStreamingMode};
+use postretro_level_loader::{LevelWorld, ShStreamingMode};
+use postretro_renderer::LevelSetId;
 use postretro_stage_timing::{StageFrame, TimingGate};
 
 use super::entry_hold::EntryHold;
 use super::section::{CaptureMode, CaptureResidency};
 use crate::capture::{
-    CaptureFrameInputs, CaptureView, open_capture_sh, preload_capture_probes, preload_capture_sh,
-    preload_view_lightmap, submit_frame, take_sh_drain_batch,
+    CaptureFrameInputs, CaptureView, drain_capture_sh, open_capture_sh, preload_capture_probes,
+    preload_capture_sh, preload_view_lightmap, submit_frame,
 };
 use crate::cpu_timing::StreamingStage;
-use crate::frame_loop::{StreamingView, stream_level};
 use crate::probe_streaming::tables::PerClass;
-use crate::render::{Renderer, ShLanding};
+use crate::render::{FrameScene, Renderer};
 use crate::scene_presentation::BeforeDraws;
-use crate::session::level_streaming::LevelStreaming;
+use crate::session::level_streaming::settle::SettleReport;
+use crate::session::level_streaming::{
+    LevelFrame, SessionStreaming, StreamingFrame, StreamingLevelParts, StreamingView,
+    decode_streaming_level_data, prepare_level_streaming,
+};
 use crate::session::lightmap_residency::{LightmapLevelView, LightmapStreamingSession};
 use crate::session::sh_residency::ShStreamingSession;
 use crate::streaming::cluster_hints::{ClusterHints, decode_level_hints};
@@ -38,7 +42,11 @@ pub(super) enum RunResidency {
 
 impl RunResidency {
     /// For a run in `mode` over `level`, whose resources `renderer` holds.
-    pub(super) fn open(mode: CaptureMode, level: &LevelWorld, renderer: &Renderer) -> Result<Self> {
+    pub(super) fn open(
+        mode: CaptureMode,
+        level: &LevelWorld,
+        renderer: &mut Renderer,
+    ) -> Result<Self> {
         Ok(match mode {
             CaptureMode::Isolated => Self::Alone(SettledViews::new(level)?),
             CaptureMode::Continuous {
@@ -53,7 +61,12 @@ impl RunResidency {
             }
             CaptureMode::Continuous {
                 residency: CaptureResidency::Streamed,
-            } => Self::Streamed(Box::new(StreamedViews::new())),
+            } => {
+                let set = renderer
+                    .active_level_set()
+                    .context("[Capture] no level set holds the run's level")?;
+                Self::Streamed(Box::new(StreamedViews::new(set)))
+            }
         })
     }
 
@@ -82,33 +95,40 @@ impl RunResidency {
         }
     }
 
-    /// The streaming step between a view's billboards and its scene. Answers
-    /// SH's drain for the view's frame.
+    /// The streaming step between a view's billboards and its scene, SH's drain
+    /// included.
     pub(super) fn before_draws(
         &mut self,
         level: &LevelWorld,
         renderer: &mut Renderer,
         scene: BeforeDraws<'_>,
-    ) -> Result<ShDrainBatch> {
+    ) -> Result<()> {
         match self {
-            Self::Alone(views) | Self::Kept(views) => take_sh_drain_batch(views.sh.as_mut()),
+            Self::Alone(views) | Self::Kept(views) => drain_capture_sh(renderer, views.sh.as_mut()),
             Self::Streamed(views) => views.stream(level, renderer, scene, false),
         }
     }
 
-    /// How the view's frame lands the SH it drains.
-    pub(super) fn sh_landing(&self) -> ShLanding {
+    /// Takes back the SH clusters a frame could not compose and so sampled
+    /// none of, until a later drain lands them again.
+    pub(super) fn withdraw(&mut self, clusters: &[u32]) -> Result<()> {
+        if clusters.is_empty() {
+            return Ok(());
+        }
         match self {
-            Self::Alone(_) | Self::Kept(_) => ShLanding::Whole,
-            Self::Streamed(_) => ShLanding::AsPlay,
+            Self::Alone(views) | Self::Kept(views) => views
+                .sh
+                .as_mut()
+                .context("[Capture] a frame withdrew SH that no session streams")?
+                .withdraw_sampleable(clusters),
+            Self::Streamed(views) => views.streaming.withdraw_sampled_sh(clusters),
         }
     }
 
-    /// The session the view's frame reports its SH drain to.
-    pub(super) fn sh_mut(&mut self) -> Option<&mut ShStreamingSession> {
-        match self {
-            Self::Alone(views) | Self::Kept(views) => views.sh.as_mut(),
-            Self::Streamed(views) => views.sh.as_mut(),
+    /// The streaming clock, which only a streamed run keeps.
+    pub(super) fn advance_clock(&mut self, elapsed: f32) {
+        if let Self::Streamed(views) = self {
+            views.streaming.advance_clock(elapsed);
         }
     }
 }
@@ -136,7 +156,7 @@ impl SettledViews {
     }
 
     /// Opens the lightmap's and SH's sessions, in place of any before.
-    fn open_sessions(&mut self, level: &LevelWorld, renderer: &Renderer) -> Result<()> {
+    fn open_sessions(&mut self, level: &LevelWorld, renderer: &mut Renderer) -> Result<()> {
         self.lightmap = LightmapLevelView::of(level)
             .map(|view| LightmapStreamingSession::new(view, self.hints.as_deref()))
             .transpose()?;
@@ -181,24 +201,25 @@ impl SettledViews {
 
 /// Play's own streaming, at the drain cap play ships with.
 pub(super) struct StreamedViews {
-    level: LevelStreaming,
-    sh: Option<ShStreamingSession>,
+    streaming: SessionStreaming,
+    /// The level's resources in the renderer.
+    set: LevelSetId,
     /// The level has settled for the first view.
     entered: bool,
 }
 
 impl StreamedViews {
-    fn new() -> Self {
+    fn new(set: LevelSetId) -> Self {
         Self {
-            level: LevelStreaming::with_sh_mode(ShStreamingMode::Async),
-            sh: None,
+            streaming: SessionStreaming::with_sh_mode(ShStreamingMode::Async),
+            set,
             entered: false,
         }
     }
 
     /// Holds the level at its entry as play does: streams for `view`, over
-    /// frames nobody reads, until all it settles on is resident or the hold
-    /// gives up on the rest.
+    /// empty frames nobody reads, until all it settles on is resident or the
+    /// hold gives up on the rest. Then the level runs.
     fn enter_once(
         &mut self,
         level: &LevelWorld,
@@ -209,6 +230,12 @@ impl StreamedViews {
         if self.entered {
             return Ok(());
         }
+        let data = decode_streaming_level_data(StreamingLevelParts::of(level), || {
+            Ok(ShStreamingMode::Async)
+        })?;
+        let prepared = prepare_level_streaming(level, data, renderer, self.set)?;
+        self.streaming
+            .install_prepared_level_streaming(level, prepared);
         let scene = BeforeDraws {
             planar: view.planar,
             visible: view.visible,
@@ -218,24 +245,24 @@ impl StreamedViews {
             time_seconds: script_time as f32,
             ..CaptureFrameInputs::default()
         };
-        let mut hold = EntryHold::new(Instant::now());
+        let mut now = Instant::now();
+        let mut hold = EntryHold::new(now);
         loop {
-            let sh_drain_batch = self.stream(level, renderer, scene, true)?;
-            // As play asks: after the step, before the frame that lands SH.
-            let report = self.level.settle_report(self.sh.as_ref());
-            submit_frame(
-                renderer,
-                self.sh.as_mut(),
-                sh_drain_batch,
-                view,
-                inputs,
-                ShLanding::AsPlay,
-            )?;
-            if hold.is_over(report, Instant::now()) {
+            self.stream(level, renderer, scene, true)?;
+            submit_frame(renderer, view, inputs, FrameScene::Empty).frame?;
+            let frame_start = std::mem::replace(&mut now, Instant::now());
+            if hold.is_over(self.settle_report(), now) {
+                self.streaming.promote(self.set);
                 self.entered = true;
                 return Ok(());
             }
+            self.streaming
+                .advance_clock((now - frame_start).as_secs_f32());
         }
+    }
+
+    fn settle_report(&self) -> SettleReport {
+        SettleReport::of(self.streaming.load(self.set))
     }
 
     fn stream(
@@ -244,97 +271,26 @@ impl StreamedViews {
         renderer: &mut Renderer,
         scene: BeforeDraws<'_>,
         settling: bool,
-    ) -> Result<ShDrainBatch> {
+    ) -> Result<()> {
         let cpu = StageFrame::<StreamingStage>::new(TimingGate::OFF);
-        let step = stream_level(
-            &mut self.level,
-            &mut self.sh,
-            Some(level),
-            renderer,
-            StreamingView {
-                scene,
-                settling,
-                cpu: &cpu,
-            },
-        )?;
-        Ok(step.sh_batch)
-    }
-}
-
-impl Drop for StreamedViews {
-    /// Stops the read threads in the order a level unload does.
-    fn drop(&mut self) {
-        self.level.clear(&mut self.sh);
+        let frame = StreamingFrame {
+            scene_time: scene.script_time,
+            cpu: &cpu,
+        };
+        let filled = LevelFrame {
+            set: self.set,
+            level,
+            view: StreamingView::of(scene.planar, scene.visible),
+            settling,
+        };
+        // Its one load is never beside another, so no second step follows.
+        let step = self
+            .streaming
+            .run_level_streaming_step(renderer, frame, &[filled])?;
+        self.streaming.drain_sh_streaming(renderer, step.sh)
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use std::path::Path;
-
-    use super::*;
-    use crate::session::level_streaming::PlayDrainCapSource;
-
-    // A developer's launch can seed another cap from the environment, or move
-    // it later. That reader never runs in a test whose environment sets
-    // nothing, so what shows a capture run never reaches it is the source.
-    #[test]
-    fn streamed_views_drain_under_the_production_cap() {
-        let cap = StreamedViews::new().level.play_drain_cap_in_force();
-        assert_eq!(cap.source, PlayDrainCapSource::Production);
-
-        let crate_src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let owner =
-            std::fs::read_to_string(crate_src.join("session/level_streaming/mod.rs")).unwrap();
-        let (_, constructor) = owner
-            .split_once("fn with_sh_mode(")
-            .expect("a capture run's streaming owner");
-        let (constructor, _) = constructor.split_once("\n    }\n").unwrap();
-        let mut sources = vec![("with_sh_mode".to_owned(), constructor.to_owned())];
-        for entry in std::fs::read_dir(crate_src.join("observability/capture_run")).unwrap() {
-            let path = entry.unwrap().path();
-            let source = std::fs::read_to_string(&path).unwrap();
-            let production = source.split("#[cfg(test)]\nmod tests {").next().unwrap();
-            sources.push((path.display().to_string(), production.to_owned()));
-        }
-        assert!(sources.len() > 1);
-        for (name, source) in sources {
-            for reader in [
-                "at_launch",
-                "seed_play_drain_cap",
-                "play_drain_cap_override",
-            ] {
-                assert!(!source.contains(reader), "{name} reaches `{reader}`");
-            }
-        }
-    }
-
-    // Growth an earlier view caused must not decide where this one's blocks sit.
-    #[test]
-    fn a_view_of_its_own_empties_the_pools_before_its_sessions_open() {
-        let source = include_str!("residency.rs");
-        let (_, alone) = source.split_once("Self::Alone(views) => {").unwrap();
-        let (alone, _) = alone.split_once("Self::Kept(views) =>").unwrap();
-        let restore = alone.find(".restore_streamed_pools()").expect("restores");
-        let open = alone.find(".open_sessions(").expect("opens sessions");
-        assert!(restore < open);
-    }
-
-    // Only a streamed run's bytes may depend on when a batch happens to land.
-    #[test]
-    fn residency_lands_sh_whole_unless_it_streams() {
-        let settled = || SettledViews {
-            hints: None,
-            lightmap: None,
-            sh: None,
-            probes: PerClass::default(),
-        };
-        let streamed = RunResidency::Streamed(Box::new(StreamedViews::new()));
-        assert_eq!(
-            RunResidency::Alone(settled()).sh_landing(),
-            ShLanding::Whole
-        );
-        assert_eq!(RunResidency::Kept(settled()).sh_landing(), ShLanding::Whole);
-        assert_eq!(streamed.sh_landing(), ShLanding::AsPlay);
-    }
-}
+#[path = "residency_tests.rs"]
+mod tests;

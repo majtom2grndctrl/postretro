@@ -3,7 +3,6 @@
 //! See: context/lib/testing_guide.md
 
 use std::fs;
-#[cfg(unix)]
 use std::path::{Path, PathBuf};
 
 use glam::DVec3;
@@ -110,6 +109,14 @@ pub(crate) fn map(entities: &[String]) -> String {
 
 pub(crate) fn parse(text: &str) -> Document {
     Document::parse(text.to_string()).expect("the fixture is a valid map")
+}
+
+/// `relative`, its parts split by `/`, under `root` in the host's own
+/// separators: the path a directory walk of `root` reports.
+pub(crate) fn host_path(root: &Path, relative: &str) -> PathBuf {
+    relative
+        .split('/')
+        .fold(root.to_path_buf(), |path, part| path.join(part))
 }
 
 /// Mark the file at `path` read-only.

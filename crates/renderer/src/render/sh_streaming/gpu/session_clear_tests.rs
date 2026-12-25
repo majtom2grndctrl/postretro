@@ -105,7 +105,7 @@ fn read_cleared(f: &UploadOrderSh, device: &GpuDevice, queue: &UploadQueue) -> C
     }
 }
 
-fn reset_batch(f: &UploadOrderSh, ready: &[u32], settling: bool) -> ShDrainBatch {
+fn reset_batch(f: &UploadOrderSh, ready: &[u32], lifted: bool) -> ShDrainBatch {
     let generation = f.state.generation + 1;
     ShDrainBatch {
         generation,
@@ -119,7 +119,11 @@ fn reset_batch(f: &UploadOrderSh, ready: &[u32], settling: bool) -> ShDrainBatch
                 prepared
             })
             .collect(),
-        settling,
+        bounds: if lifted {
+            postretro_level_loader::DrainBounds::Lifted
+        } else {
+            postretro_level_loader::DrainBounds::Play
+        },
         ..ShDrainBatch::default()
     }
 }
@@ -317,28 +321,32 @@ fn a_capture_renderers_first_drain_asks_no_clear() {
     };
     assert_eq!(state(&renderer), (true, None), "created clean at load");
 
-    renderer.set_capture_sh_landing(crate::render::ShLanding::Whole);
+    let set = renderer.active_level_set().unwrap();
+    renderer.land_sh_synchronously(set).unwrap();
     let count = manifest.cluster_count();
     let outcome = renderer
-        .drain_sh_residency(ShDrainBatch {
-            generation: 1,
-            content_tag: manifest.content_tag(),
-            target_reset: Some(vec![(1u64 << count) - 1]),
-            // Every cluster is in view, so each may grow the pool.
-            mandatory: (0..count).collect(),
-            ready: (0..count)
-                .map(|cluster_id| {
-                    let chunk = manifest.read_and_decode_cluster(cluster_id).unwrap();
-                    postretro_level_loader::PreparedShCluster {
-                        verdict: renderer.check_sh_chunk(&chunk),
-                        generation: 1,
-                        content_tag: manifest.content_tag(),
-                        chunk,
-                    }
-                })
-                .collect(),
-            ..ShDrainBatch::default()
-        })
+        .drain_sh_residency(
+            set,
+            ShDrainBatch {
+                generation: 1,
+                content_tag: manifest.content_tag(),
+                target_reset: Some(vec![(1u64 << count) - 1]),
+                // Every cluster is in view, so each may grow the pool.
+                mandatory: (0..count).collect(),
+                ready: (0..count)
+                    .map(|cluster_id| {
+                        let chunk = manifest.read_and_decode_cluster(cluster_id).unwrap();
+                        postretro_level_loader::PreparedShCluster {
+                            verdict: renderer.check_sh_chunk(set, &chunk),
+                            generation: 1,
+                            content_tag: manifest.content_tag(),
+                            chunk,
+                        }
+                    })
+                    .collect(),
+                ..ShDrainBatch::default()
+            },
+        )
         .expect("capture's first drain");
     assert!(!outcome.clearing, "no clear");
     assert_eq!(outcome.placed.len(), count as usize, "every cluster places");

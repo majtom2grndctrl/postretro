@@ -9,6 +9,7 @@ mod ghosts;
 mod lightmap;
 #[cfg(all(test, feature = "observe-live", feature = "dev-tools"))]
 mod memory_readers_tests;
+mod model_glow;
 #[cfg(test)]
 mod mover_frame_tests;
 mod planar;
@@ -24,6 +25,8 @@ mod report;
 mod report_memory;
 mod report_residency;
 mod scene;
+#[cfg(test)]
+mod see_through_frame_tests;
 mod setup;
 mod sh;
 #[cfg(test)]
@@ -36,7 +39,7 @@ pub(crate) use driver::run_capture;
 // capture.
 #[cfg(feature = "observability")]
 pub(crate) use frame::{
-    CaptureFrameInputs, CaptureView, read_back_frame, submit_frame, take_sh_drain_batch,
+    CaptureFrameInputs, CaptureView, drain_capture_sh, read_back_frame, submit_frame,
 };
 #[cfg(feature = "observability")]
 pub(crate) use lightmap::preload_view_lightmap;

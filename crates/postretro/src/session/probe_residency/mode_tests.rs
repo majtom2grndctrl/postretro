@@ -50,7 +50,7 @@ fn all_resident_within_the_ceilings_loads_whole_without_a_session_or_a_warning()
 
 // `all-resident` on a level one probe past the water ceiling warns
 // once, naming the class's count, streams both pools, and settles exactly as
-// stream mode: the settle set holds the reveal until it is resident.
+// stream mode: the settle set holds the entry until it is resident.
 #[test]
 fn all_resident_past_the_water_ceiling_warns_with_its_count_and_settles_as_stream_mode() {
     let count = WATER_PROBE_CEILING as u32 + 1;

@@ -402,6 +402,7 @@ mod tests {
             lightmap_pool_layers: None,
             mask_pool_layers: None,
             reflection_quality: None,
+            surface_depth_range: None,
             reflection_style: None,
             specular_style: None,
             reflection_march: None,
@@ -409,6 +410,7 @@ mod tests {
             ghost_styles: None,
             ghost_transparency: None,
             force_movers: None,
+            model_glow: None,
             measurement: Some(CaptureMeasurement {
                 report: "capture.json".into(),
                 warmup_frames: 2,

@@ -25,7 +25,10 @@ use crate::App;
 use crate::camera::{HFOV, RenderCamera};
 use crate::frame_eye::{self, FrameEyeInputs, ViewFeelDriver, ViewFeelTracking};
 use crate::playback::Playback;
+use crate::playback::lifecycle::HeldView;
+use crate::playback::lifecycle_tests::held_view;
 use crate::startup::lifecycle::tests::{level_world, test_app};
+use crate::startup::settle_test_fixtures::{hold_level, load};
 use crate::startup::{LevelRequest, LevelSource};
 use crate::view_feel::ViewFeelState;
 
@@ -377,12 +380,12 @@ fn recording_holds_the_pre_feel_view_while_view_feel_moves_the_camera() {
 
 #[test]
 fn recording_skips_unpresented_and_world_less_frames_and_writes_only_at_the_end() {
-    // AC 46: no pose for a frame that drew no world or a Settling frame (it
+    // AC 46: no pose for a frame that drew no world or a held frame (it
     // takes no eye), no file until the write, and a header naming the
     // recorded origin and the level's bake.
     let mut run = recording();
     let start = Instant::now();
-    // Settling: frames present with no eye offered.
+    // Held: frames present with no eye offered.
     run.app.playback.note_any_present();
     run.app.playback.note_presented(true);
     end_frame(&mut run.app);
@@ -570,6 +573,11 @@ fn recorded_route_replays_frame_locked_bit_equal_with_no_roll_at_its_fov() {
     .collect();
     let mut app = test_app();
     app.playback = Playback::from_args(&args, Instant::now()).unwrap();
+    hold_level(&mut app, load(), level_world("route", 1), start);
+    assert!(
+        matches!(held_view(&mut app), HeldView::Hold(_)),
+        "the level takes the route"
+    );
     install(&mut app, FIRST_LEVEL);
     assert!(
         app.playback.captures_gameplay(),
@@ -803,7 +811,11 @@ fn a_recording_frame_within_capacity_allocates_nothing() {
 
 const MAIN: &str = include_str!("../main.rs");
 const BOOT_STATE: &str = include_str!("../startup/lifecycle_boot_state.rs");
-const SETTLING: &str = include_str!("../startup/settling.rs");
+const HELD_FRAME_SOURCES: [&str; 3] = [
+    include_str!("../startup/held_frame.rs"),
+    include_str!("../startup/settle_hold.rs"),
+    include_str!("../startup/commit_edge.rs"),
+];
 const SESSION_ENTRY: &str = include_str!("../startup/session_entry.rs");
 
 fn at(haystack: &str, needle: &str, from: usize) -> usize {
@@ -833,8 +845,10 @@ fn frame_loop_records_the_eye_inputs_before_view_feel_and_after_the_aim() {
     let end = at(redraw, "app.playback_end_frame(event_loop);", presented);
     assert!(aim < inputs && record < eye && eye < presented && presented < end);
     assert!(
-        !SETTLING.contains("playback_record_eye"),
-        "a Settling frame offers no eye"
+        HELD_FRAME_SOURCES
+            .iter()
+            .all(|source| !source.contains("playback_record_eye")),
+        "a held frame offers no eye"
     );
 }
 

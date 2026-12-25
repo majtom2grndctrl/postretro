@@ -343,6 +343,12 @@ impl<'a> TickLoop<'a> {
         tick_events
     }
 
+    /// What the enemies carry from tick to tick.
+    #[cfg(feature = "capture")]
+    pub(super) fn ai_runtime(&self) -> &postretro_ai::AiRuntime {
+        &self.ai_runtime
+    }
+
     /// `tick` as the frame that draws it reads it, once [`Self::run_tick`] has
     /// answered `events`.
     #[cfg(feature = "capture")]
@@ -351,7 +357,9 @@ impl<'a> TickLoop<'a> {
             tick,
             dt: TICK_DT,
             aim_pitch: camera_aim_at(self.inputs.commands, tick).0,
+            ai_runtime: &self.ai_runtime,
             weapon_events: &events.weapon,
+            ai_events: &events.ai,
             movement_events: &events.movement,
             repointed_pawns: &events.repointed_pawns,
             collision_world: self.inputs.collision_world,

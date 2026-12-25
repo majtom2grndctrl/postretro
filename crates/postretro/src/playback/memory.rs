@@ -19,8 +19,8 @@ const NO_RENDERER: &str = "no renderer existed to read the ledger";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum MemorySpan {
-    /// Everything before the run's first world frame after Settling: boot,
-    /// load and Settling. Its peaks are never a route peak.
+    /// Everything before the run's first world frame: boot, load and
+    /// settle. Its peaks are never a route peak.
     BeforeFirstRow,
     /// One playback window, beside the `playback_window` of the same index.
     Window,
@@ -47,7 +47,7 @@ pub(crate) struct PlaybackMemoryWindowEvent {
     pub(crate) unix_ms: u64,
     /// Followed-pawn changes the frames saw since the previous memory
     /// window, each naming what changed (`teleport`, `life_state`, ...).
-    /// Before the first row: a change since the run armed (Settling's),
+    /// Before the first row: a change since the run armed (its settle's),
     /// which names no row and is never a mid-run change.
     pub(crate) life_states: Vec<LifeStateEntry>,
     /// Every memory reader's one shape; `null` only with no renderer, and
@@ -88,7 +88,7 @@ impl PlaybackMemory {
         }
         let renderer = renderer?;
         let mandatory = session
-            .and_then(|session| session.sh_streaming.as_ref())
+            .and_then(|session| session.streaming.running()?.sh())
             .map(ShStreamingSession::mandatory_targets);
         Some(renderer.memory_snapshot_with(MemoryReads {
             sh_mandatory_clusters: mandatory.as_deref(),
@@ -96,14 +96,13 @@ impl PlaybackMemory {
         }))
     }
 
-    /// The run's first world frame after Settling has not yet closed the
-    /// span before it.
+    /// The run's first world frame has not yet closed the span before it.
     pub(crate) fn needs_baseline(&self) -> bool {
         !self.baseline_taken
     }
 
     /// Closes the span before the first row: its peaks are load and
-    /// Settling's, reported apart from every window.
+    /// settle's, reported apart from every window.
     pub(crate) fn close_before_first_row(
         &mut self,
         snapshot: Option<MemorySnapshot>,

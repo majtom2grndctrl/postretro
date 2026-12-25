@@ -28,14 +28,21 @@ fn two_cluster_pools(device: &GpuDevice, raw: &wgpu::Queue) -> UploadOrderSh {
 }
 
 /// A new session that must hold `clusters`, from its reset until they are
-/// placed and composed.
-fn session(f: &mut UploadOrderSh, device: &GpuDevice, queue: &UploadQueue, clusters: &[u32]) {
+/// placed. `settle` names those that may turn sampleable before a compose.
+fn preload(
+    f: &mut UploadOrderSh,
+    device: &GpuDevice,
+    queue: &UploadQueue,
+    clusters: &[u32],
+    settle: &[u32],
+) {
     let generation = f.state.generation + 1;
     let mut batch = ShDrainBatch {
         generation,
         content_tag: f.state.content_tag,
         target_reset: Some(vec![(1u64 << CLUSTERS) - 1]),
         mandatory: clusters.to_vec(),
+        settle: settle.to_vec(),
         ready: clusters
             .iter()
             .map(|&cluster| {
@@ -44,7 +51,7 @@ fn session(f: &mut UploadOrderSh, device: &GpuDevice, queue: &UploadQueue, clust
                 ready
             })
             .collect(),
-        settling: true,
+        bounds: postretro_level_loader::DrainBounds::Lifted,
         ..ShDrainBatch::default()
     };
     // A clear of what the pools held may take the first drain.
@@ -61,13 +68,19 @@ fn session(f: &mut UploadOrderSh, device: &GpuDevice, queue: &UploadQueue, clust
             generation,
             content_tag: f.state.content_tag,
             mandatory: clusters.to_vec(),
+            settle: settle.to_vec(),
             ready: outcome.waiting,
-            settling: true,
+            bounds: postretro_level_loader::DrainBounds::Lifted,
             ..ShDrainBatch::default()
         };
     }
     let installed: Vec<u32> = f.state.installed.keys().copied().collect();
     assert_eq!(installed, clusters, "the whole set placed");
+}
+
+/// [`preload`], then a compose and the drain that promotes what it covered.
+fn session(f: &mut UploadOrderSh, device: &GpuDevice, queue: &UploadQueue, clusters: &[u32]) {
+    preload(f, device, queue, clusters, &[]);
     f.compose(device, queue);
     f.drain_batch(device, queue, ShDrainBatch::default(), &[])
         .expect("the promotions' drain succeeds");
@@ -135,6 +148,42 @@ fn a_session_after_a_restore_places_what_it_would_over_the_levels_load() {
         assert_eq!(after.shape != load.shape, grows, "{:?}", after.shape);
         assert_eq!(after, placed(&fresh, &device, &queue), "clusters {later:?}");
     }
+}
+
+// Settled clusters owe their first compose to the frame that draws them. A
+// restore before that frame leaves the next session nothing to pay.
+#[test]
+fn a_restore_before_the_first_compose_leaves_the_next_session_nothing_owed() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH restore with rows owed") else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    let all = [0, 1, 2, 3, 4];
+    let mut used = two_cluster_pools(&device, &raw);
+    preload(&mut used, &device, &queue, &all, &all);
+    let batch = ShDrainBatch {
+        settle: all.to_vec(),
+        ..ShDrainBatch::default()
+    };
+    used.drain_batch(&device, &queue, batch, &[])
+        .expect("the settled promotions' drain succeeds");
+    assert!(!used.state.owed_rows().is_empty(), "control: rows are owed");
+
+    restore(&mut used, &device);
+    let mut fresh = two_cluster_pools(&device, &raw);
+    for f in [&mut used, &mut fresh] {
+        preload(f, &device, &queue, &[3, 4], &[]);
+    }
+    assert!(used.state.owed_rows().is_empty());
+    for f in [&mut used, &mut fresh] {
+        f.compose(&device, &queue);
+        f.drain_batch(&device, &queue, ShDrainBatch::default(), &[])
+            .expect("the promotions' drain succeeds");
+    }
+    assert_eq!(
+        placed(&used, &device, &queue),
+        placed(&fresh, &device, &queue)
+    );
 }
 
 // Without growth, the clear a new session opens with is the whole of it.

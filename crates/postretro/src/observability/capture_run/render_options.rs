@@ -10,7 +10,7 @@ use crate::render::Renderer;
 use crate::startup::render_profile::{
     renderer_bloom_profile, renderer_fog_step_size, renderer_ghost_transparency,
     renderer_reflection_quality, renderer_reflection_style, renderer_specular_style,
-    renderer_spot_shadow_map_resolution, renderer_surface_depth_quality,
+    renderer_spot_shadow_map_resolution, renderer_surface_depth_tier,
 };
 
 /// Readies `renderer` before a level installs into it, which sizes shadow maps
@@ -21,9 +21,7 @@ pub(super) fn apply(renderer: &mut Renderer, capture: &CaptureSection, profile: 
         ShadowQuality::default(),
     ));
     renderer.set_fog_step_size(renderer_fog_step_size(FogQuality::default()));
-    renderer.set_surface_depth_quality(renderer_surface_depth_quality(
-        SurfaceDepthQuality::default(),
-    ));
+    renderer.set_surface_depth(renderer_surface_depth_tier(SurfaceDepthQuality::default()));
     let reflection_quality = capture.reflection_quality.map_or(
         renderer_reflection_quality(ReflectionQuality::default()),
         |quality| quality.renderer(),

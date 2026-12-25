@@ -38,6 +38,7 @@ fn drain(renderer: &mut Renderer, classes: Vec<ReflectionProbeClassDrain>) {
     let batch = ReflectionProbeDrainBatch {
         set: renderer.active_level_set().expect("a level is active"),
         mode: ProbeInstallMode::Play { scene_time: 0.0 },
+        bounds: postretro_level_loader::DrainBounds::Play,
         classes,
     };
     let outcome = renderer

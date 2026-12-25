@@ -5,16 +5,18 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
+use postretro_ai::AiRuntime;
 use postretro_entities::ScriptCtx;
 
-use super::advance::{ViewmodelStep, step_viewmodel_motion};
+use super::advance::{ViewmodelStep, glow_inputs, step_viewmodel_motion};
 use super::list::CaptureList;
 use super::residency::RunResidency;
 use super::section::CaptureMode;
 use super::settle::SimulatedTick;
+use crate::model_glow::FrameShots;
 use crate::render::Renderer;
 use crate::scene_presentation::{
-    PresentationCpu, PresentationState, PresentationWorld, finish_presentation,
+    GlowInputs, PresentationCpu, PresentationState, PresentationWorld, finish_presentation,
 };
 use crate::sim::PresentedMoverPoses;
 
@@ -46,6 +48,7 @@ impl CaptureRun {
     /// capture asks for tick 0, so asking changes nothing later.
     pub(crate) fn present_installed_level(
         &mut self,
+        ai_runtime: &AiRuntime,
         presentation: &mut PresentationState,
         world: PresentationWorld<'_>,
     ) -> Result<()> {
@@ -53,7 +56,8 @@ impl CaptureRun {
             .context("the capture run's renderer refused the level's models or sprites")?;
         Self::present_statuses(0.0, presentation, world.script_ctx);
         step_viewmodel_motion(ViewmodelStep::default(), presentation, world.script_ctx);
-        self.present(0, 0.0, presentation, world)
+        let glow = glow_inputs(ai_runtime, FrameShots::default());
+        self.present(0, 0.0, glow, presentation, world)
     }
 
     /// Puts the script clock where `tick`'s frame reads it, before the tick
@@ -87,17 +91,25 @@ impl CaptureRun {
             movement_events: simulated.movement_events,
         };
         step_viewmodel_motion(step, presentation, world.script_ctx);
-        self.present(simulated.tick + 1, simulated.dt, presentation, world)
+        let shots = FrameShots {
+            weapon: simulated.weapon_events,
+            ai: simulated.ai_events,
+            observed: &[],
+        };
+        let glow = glow_inputs(simulated.ai_runtime, shots);
+        self.present(simulated.tick + 1, simulated.dt, glow, presentation, world)
     }
 
     fn present(
         &mut self,
         completed_ticks: u32,
         elapsed: f32,
+        glow: GlowInputs<'_>,
         presentation: &mut PresentationState,
         world: PresentationWorld<'_>,
     ) -> Result<()> {
-        self.advance_presentation(elapsed, presentation, world);
+        self.advance_presentation(elapsed, glow, presentation, world);
+        self.residency.advance_clock(elapsed);
         self.or_raised(Ok(()))
             .with_context(|| format!("presenting the state at tick {completed_ticks} failed"))?;
         match self.mode {

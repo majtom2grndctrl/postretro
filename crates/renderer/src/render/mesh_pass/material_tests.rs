@@ -164,9 +164,11 @@ fn specular_is_gated_to_selected_static_records_and_glow_to_nothing() {
     assert_eq!(loop_body.matches("world_pos,n,").count(), 4);
     // Glow: strength × texel, gated only on its strength, added after the mask.
     let material = squashed(wgsl_fn(MATERIAL_WGSL, "skinned_material"));
-    assert!(material.contains(
-        "ifmaterial.emissive_strength>0.0{emissive=sample_post_retro(emissive_texture,\
-         aniso_sampler,in.uv,ddx,ddy).rgb*material.emissive_strength;}"
+    let emissive = squashed(wgsl_fn(MATERIAL_WGSL, "skinned_emissive"));
+    assert!(emissive.contains("varstrength=material.emissive_strength;"));
+    assert!(emissive.contains(
+        "if!(strength>0.0){returnvec3<f32>(0.0);}letglow=sample_post_retro(emissive_texture,\
+         aniso_sampler,in.uv,ddx,ddy).rgb*strength;"
     ));
     let compose = squashed(wgsl_fn(MATERIAL_WGSL, "skinned_compose"));
     assert!(compose.contains("letunhighlighted=base_color.rgb*lighting+m.emissive;"));
@@ -315,7 +317,7 @@ fn the_viewmodel_uniform_is_the_main_frame_with_its_own_view_projection() {
 
 // The near-camera dissolve is one snippet with one CPU twin: same band, same
 // keep share, same comparison. The viewmodel's skip lane feeds a depth past
-// the band, and nothing else in the pass reads the lane.
+// the band, and only the glow shares the lane.
 #[test]
 fn near_dissolve_matches_its_cpu_twin_and_the_viewmodel_skips_it() {
     use postretro_render_cpu::near_dissolve::{
@@ -347,7 +349,42 @@ fn near_dissolve_matches_its_cpu_twin_and_the_viewmodel_skips_it() {
     assert_eq!(near_dissolve_keep_share(skipped), 1.0);
     assert!(squashed(wgsl_fn(MESH_WGSL, "vs_main")).contains(
         "out.dissolve_depth=select(out.clip_position.w,DISSOLVE_DEPTH_SKIPPED,\
-         instance.base_and_pad.z!=0u,);"
+         (instance.base_and_pad.z&DISSOLVE_SKIPPED_BIT)!=0u,);"
     ));
-    assert_eq!(MESH_WGSL.matches("base_and_pad.z").count(), 1);
+    // The lane is read here and handed whole to the glow decode, no more.
+    assert_eq!(MESH_WGSL.matches("instance.base_and_pad.z").count(), 2);
+    assert!(squashed(wgsl_fn(MESH_WGSL, "vs_main")).contains("out.glow=instance.base_and_pad.zw;"));
+}
+
+// The glow decode's constants are twins of the CPU packing's: read them back
+// from packed lanes, one full channel at a time, and match the shader's text.
+#[test]
+fn the_glow_decode_declares_the_cpu_packings_constants() {
+    let lanes = |color| {
+        let level = postretro_entities::GlowLevel {
+            strength: 0.0,
+            color,
+        };
+        crate::render::skinned_material_frame_test::presented(level).pack()
+    };
+    let declares = |line: String| {
+        assert!(MATERIAL_WGSL.contains(&line), "declares `{line}`");
+    };
+    let [black, declared] = lanes([0.0; 3]);
+    assert_eq!(black, 0);
+    declares(format!("const GLOW_DECLARED: u32 = {declared:#x}u;"));
+
+    let full = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|color| lanes(color)[0]);
+    let [r, g, b] = full.map(u32::trailing_zeros);
+    declares(format!(
+        "const GLOW_CHANNEL_SHIFTS: vec3<u32> = vec3<u32>({r}u, {g}u, {b}u);"
+    ));
+    for lane in full {
+        let most = lane >> lane.trailing_zeros();
+        declares(format!("const GLOW_CHANNEL_MAX: u32 = {most:#x}u;"));
+    }
+    declares(format!(
+        "const GLOW_STRENGTH_CEILING: f32 = {:.1};",
+        postretro_level_format::emissive::EMISSIVE_VALUE_CEILING
+    ));
 }

@@ -103,6 +103,30 @@ output is committed; edit the modules, not the output. Run with
 against a fresh run, runs with
 `python3 -m unittest discover -s tools/tests -p test_gen_scripted_run_fixtures.py`.
 
+### `gen_see_through_fixtures.py`
+
+Generates the see-through fixture textures in `content/dev/textures/test/`, RGBA bar lattices whose holes are
+alpha 0: `metal_fence_cutout`, `grate_deep_cutout` with a height map, and `light_lattice_cutout` with a glow; and
+glass at partial alpha: `glass_tank`, `glass_amber`, `glass_shots_pass`, and `glass_cracked` with a height map. The
+`see-through-*` dev maps wear them. Standard library only, no randomness.
+Its test checks every texel. Run with `python3 tools/gen_see_through_fixtures.py`; its tests run with
+`python3 -m unittest discover -s tools/tests -p test_gen_see_through_fixtures.py`.
+
+### `gen_see_through_maps.py`
+
+Generates the `see-through-playtest` dev map, `see-through-floors` with the same features one to a floor, the
+`see-through-perf` and `see-through-units` measurement maps with an opaque-textured twin of each, and the capture
+scenes of those four in `content/dev/maps/test-fixtures/`. Standard library
+only, no randomness. Its test reads the maps back and checks that opaque brushes seal them, nothing overlaps and the walk
+is walkable. Run with `python3 tools/gen_see_through_maps.py`; its tests run with
+`python3 -m unittest discover -s tools/tests -p test_gen_see_through_maps.py`.
+
+### `measure_see_through.py`
+
+Compiles and captures one measurement map and its opaque twin, and prints the GPU and CPU figures side by side:
+`python3 tools/measure_see_through.py perf` or `units`. `content/dev/maps/see-through-perf.README.md` says what each
+figure holds. Its tests run with `python3 -m unittest discover -s tools/tests -p test_measure_see_through.py`.
+
 ### `gen_dev_glyphs.py`
 
 Generates the dev mod's placeholder input glyph art: one PNG per input name for
@@ -132,6 +156,37 @@ Then bake the atlas into the runtime `.prm` cache:
 ```sh
 postretro bake-model-textures <out.gltf>
 ```
+
+### `build_dev_viewmodels.py`
+
+Rebuilds the first-person rifle and shared Exo Red arms from the two dev
+`model.gltf` files. From the checkout root with Blender 5.3, run
+
+```sh
+blender -b --factory-startup --python-exit-code 1 -P tools/build_dev_viewmodels.py
+```
+
+The outputs are `cyberpunk_weapons/rifle/view.gltf` and `exo_red/arms.gltf`
+under `content/dev/models/`, each with its own binary buffer. Both reuse the
+textures and licences in their source directories. Keep the rifle placement
+from `reference-rifle.ts` and set the arms' `positionFromCenter.up` to
+`-0.25`. The fire clip cycles the slide, leaving the kick to the motion layer.
+The left grip rides the magazine. The reload marks `mag_out` and `mag_in`
+match `weapons/rifle_mag_out` and `weapons/rifle_mag_in`.
+
+### `mutant_stagger.py`
+
+After rebuilding `mixamo_brute`, or to retune the poses, run
+`blender -b --factory-startup --python-exit-code 1 -P tools/mutant_stagger.py`
+from the checkout root. The script adds the following clips to the library
+shared by the mutant and cannon brute. Both models keep their existing rigs.
+
+| Clip | Seconds | Playback |
+| --- | ---: | --- |
+| `knocked_back` | 0.8 | Once, from idle to the seated pose |
+| `sit_dazed` | 1.2 | Loop while the marker lasts |
+| `get_up` | 1.1 | Once, from the seated pose back to idle |
+| `reveal_hold` | 1.8 | Loop in a low guard until the reveal |
 
 ### `mixamo_to_gltf.py`
 
@@ -315,8 +370,8 @@ The generator's tests run with the standard library:
 script still runs but falls back to a flat/neutral normal map instead of the
 Sobel-filtered one.
 
-`blender_model_rebake.py`, `prop_to_gltf.py`, `mixamo_to_gltf.py`, and
-`extract_cyberpunk_weapons.py` import `bpy` (and `mathutils`), Blender's own
+`blender_model_rebake.py`, `prop_to_gltf.py`, `mixamo_to_gltf.py`,
+`extract_cyberpunk_weapons.py`, `mutant_stagger.py` and `build_dev_viewmodels.py` import Blender's
 Python API. They run **inside Blender's bundled Python interpreter** (`blender
 --background --python tools/<script>.py -- ...`), not a standalone
 interpreter — nothing from `requirements.txt` needs to be pip-installed for

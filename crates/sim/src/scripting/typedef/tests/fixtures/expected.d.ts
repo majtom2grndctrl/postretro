@@ -52,6 +52,8 @@ declare module "postretro" {
     scaleWithSpeed?: boolean;
     /** Fixed playback speed for an enemy state the stride rule does not scale: one outside the rate-scaled set, or one with `scaleWithSpeed: false`. Optional; must be finite and > 0; defaults to 1. Not bounded by the stride clamp. Clip moments such as `hit` land at clip time divided by this rate. A stride-scaled state ignores it. */
     playbackRate?: number;
+    /** Optional glow shown while this state is current, in place of `mesh.glow`. Built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Omit it to keep the mesh's own; a `_left`, `_right` or `_backward` variant that omits it takes its base state's. A hot reload applies it at the next level load. */
+    glow?: Glow;
   };
 
   /** Authored mesh component preset attached to `EntityTypeDescriptor.components.mesh`. A descriptor carrying `components.mesh` is directly map-placeable via `canonicalName`. `model` is the model handle; `animations` declares the per-entity logical animation-state map (state name → clip + loop + crossfade + interrupt). When `animations` is present it must be non-empty and `defaultState` must name a declared state; omit both for a stateless mesh. Unknown keys are rejected. */
@@ -72,6 +74,8 @@ declare module "postretro" {
     defaultState?: string;
     /** Optional locomotion calibration block. Carries the `speedScale` rate-scaling toggle; omit for the default (rate-scaled) behavior. */
     locomotion?: LocomotionDescriptor;
+    /** Optional glow of the model's glowing materials, built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. An animation state's own `glow` replaces it while that state is current. Omit it to leave the materials as authored. Edits defer to the next level load. */
+    glow?: Glow;
   };
 
   /** One rig-specific weapon or gear mount. `item` is the weapon or gear the entry mounts. `attachments` is the socket-name to model map drawn while the weapon is wielded (or the gear is worn); `holstered` is the map drawn while the weapon is carried but not wielded. Each supplied map is nonempty and contains portable content-relative model paths. NPCs draw base attachments, carried holsters, the wielded hand, then worn gear (later wins a shared socket). Players draw active attachments only and ignore holstered. `muzzleSocket` names a socket on the character's own body model that this weapon's shots leave from, for a weapon built into the body; the entry mounts nothing and excludes both maps. A built-in weapon is always ready and never wielded or holstered. Gear requires attachments; its holstered map warns and is ignored. Shot origin reads the weapon table even if gear hides the gun. Unknown keys reject. */
@@ -350,7 +354,7 @@ declare module "postretro" {
 
   /** Valid values: `hitscan`, `projectile`. */
   export type ResolutionMode =
-    /** Resolve instantly against the world collision ray: static geometry and movers at their current pose. */
+    /** Resolve instantly against the world collision ray: static surfaces that stop shots, and movers at their current pose. */
     | "hitscan"
     /** Launch a straight-line projectile that resolves contact on a later simulation pass. Without `splash`, contact applies one direct hit; with `splash`, contact anchors radial damage and applies no separate direct hit. */
     | "projectile";
@@ -435,8 +439,8 @@ declare module "postretro" {
     falloffRange: number;
     /** How the light attenuates with distance. Optional; defaults to `Linear`. `Linear` — bounded attenuation in `[0, 1]`, the default and least likely to bloom. `InverseDistance` — `1/d` falloff. `InverseSquared` — physically-accurate `1/d²` falloff; unbounded near the source so it blooms easily, use with care on fast or close projectiles. */
     falloffModel?: FalloffKind;
-    /** When true, pulse the light in step with a model material using emissiveFlicker. The light is steady by default. */
-    flicker?: boolean;
+    /** When true, `intensity` is multiplied each frame by the strength the body's `glow` shows, so the light dims and brightens with it. Defaults to false, a steady light. Requires a `model` body that declares `glow`. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model or trail. */
+    followGlow?: boolean;
   };
 
   /** A transient point light spawned at a projectile impact. It always fades over `fadeMs`, casts no entity shadows, and never changes damage or hit detection. */
@@ -475,6 +479,8 @@ declare module "postretro" {
   export type ProjectileModelBodyVisual = {
     /** The glTF model to draw, as a non-empty path relative to the mod's content, such as `models/projectiles/rocket.gltf`. Use forward slashes and do not use `..` to go up folders. Author the front of the model along local `+Z`; the engine turns that front toward the firing aim. */
     model: string;
+    /** Optional glow of the model's glowing materials, built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Omit it to leave them as authored. Set `light.followGlow` to make the projectile's light follow it. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model or trail. */
+    glow?: Glow;
   };
 
   /** Required projectile body. Set `kind` to exactly one of the two values below; that choice decides which other keys are allowed. */
@@ -727,6 +733,145 @@ declare module "postretro" {
     idleDrift?: ViewmodelIdleDriftGroup;
   };
 
+  /** One glow brightness and tint. Unknown keys reject content. */
+  export type GlowLevel = {
+    /** Multiplies the material's `extras.emissive`: 1 is as authored, 0 is dark. Finite, at least 0. The product stops at the renderer's emissive ceiling. */
+    strength: number;
+    /** Linear `[r, g, b]` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged. */
+    color?: readonly [number, number, number];
+  };
+
+  /** A `glow.pulse` value. Build it with `glow.pulse`, which samples the shape. */
+  export type PulseGlow = {
+    /** Lowest strength, multiplying the material's `extras.emissive`. Finite, at least 0. */
+    min: number;
+    /** Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0. */
+    max: number;
+    /** Milliseconds one full rise and fall takes. Finite, above 0. */
+    periodMs: number;
+    /** The sampled shape. Written by the builder; the engine rejects a glow without it. */
+    samples: ReadonlyArray<number>;
+    /** Linear `[r, g, b]` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged. */
+    color?: readonly [number, number, number];
+  };
+
+  /** A `glow.flicker` value. Build it with `glow.flicker`, which samples the shape. */
+  export type FlickerGlow = {
+    /** Lowest strength, multiplying the material's `extras.emissive`. Finite, at least 0. */
+    min: number;
+    /** Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0. */
+    max: number;
+    /** Runs of the 8-step pattern per second. Finite, above 0. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts can be softened at any `rate`. */
+    rate: number;
+    /** The sampled shape. Written by the builder; the engine rejects a glow without it. */
+    samples: ReadonlyArray<number>;
+    /** Linear `[r, g, b]` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged. */
+    color?: readonly [number, number, number];
+  };
+
+  /** `glow.curve` options: authored strengths spread evenly over a period. Unknown keys reject content. */
+  export type CurveGlow = {
+    /** Milliseconds from the first strength to the last. Finite, above 0. */
+    periodMs: number;
+    /** At least one strength, each multiplying the material's `extras.emissive`: finite, at least 0. They blend linearly, first at the start of the period and last at its end, so repeat the first value at the end for a seamless loop. */
+    strength: ReadonlyArray<number>;
+    /** How many periods to play before holding the last strength. A whole number of at least 1; omit it to loop forever. */
+    playCount?: number;
+    /** Linear `[r, g, b]` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged. */
+    color?: readonly [number, number, number];
+  };
+
+  /** What a model's glowing materials do, built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Legal on `mesh.glow`, an animation state's `glow`, a projectile `model` body's `glow` and `weapon.glow`. Strengths multiply each material's glTF `extras.emissive`, so a model with no such material shows nothing. Presentation only: each player sees their own mod's glow, and it never changes gameplay. */
+  export type Glow =
+    /** One unchanging strength. */
+    | ({ kind: "steady" } & GlowLevel)
+    /** A smooth looping swell. */
+    | ({ kind: "pulse" } & PulseGlow)
+    /** An irregular looping stutter. */
+    | ({ kind: "flicker" } & FlickerGlow)
+    /** Authored strengths over a period. */
+    | ({ kind: "curve" } & CurveGlow);
+
+  /** Heat a weapon shows but does not run on: each shot adds to it, and it cools when the shots stop. It never overheats or stops a shot, and nothing else can read it. Unknown keys reject content. */
+  export type VisualHeat = {
+    /** Heat each shot adds: every shot of a burst, and one for a shot of many pellets. Heat stops at `hotAt`, so a value above it reaches full in one shot. Finite, above 0. */
+    heatPerShot: number;
+    /** The heat that shows `hot`, and the most the weapon holds. Finite, above 0. */
+    hotAt: number;
+    /** Heat lost each second while cooling, in hand or put away. Finite, above 0. */
+    coolPerSecond: number;
+    /** Milliseconds after the last shot before cooling starts. Defaults to 0. Finite, at least 0. */
+    coolDelayMs?: number;
+    /** How the glow follows heat from `cold` to `hot`, warming and cooling alike. `easeOut` gains most of its brightness from the first shots, `easeIn` from the last. Defaults to `linear`. */
+    easing?: PresentationEasing;
+  };
+
+  /** `glow.byHeat` options for a weapon with a `heat` resource, whose heat the glow follows. Unknown keys reject content. */
+  export type ResourceHeatGlow = {
+    /** The glow at no heat. */
+    cold: GlowLevel;
+    /** The glow once heat reaches the resource's `overheatAt`. Strength and colour blend between `cold` and this on the way. */
+    hot: GlowLevel;
+    /** Any `Glow`, shown in place of both levels while the overheat lock holds. Omit it to keep following heat as the weapon cools. */
+    overheated?: Glow;
+  };
+
+  /** `glow.byHeat` options for a weapon without a `heat` resource, such as one that spends ammo. Unknown keys reject content. */
+  export type VisualHeatGlow = {
+    /** The glow at no heat. */
+    cold: GlowLevel;
+    /** The glow once heat reaches `visualHeat.hotAt`. Strength and colour blend between `cold` and this on the way. */
+    hot: GlowLevel;
+    /** The heat the weapon shows as it fires. */
+    visualHeat: VisualHeat;
+  };
+
+  /** `glow.byHeat` options: the weapon's `heat` resource drives the glow, or `visualHeat` does on a weapon without one. `overheated` and `visualHeat` never sit together, since visual heat never overheats. */
+  export type HeatGlow = (ResourceHeatGlow & { visualHeat?: never }) | (VisualHeatGlow & { overheated?: never });
+
+  /** `glow.byCharge` options. A `primary` or `secondary` of the weapon, or of one of its `modes`, needs `charge`. Unknown keys reject content. */
+  export type ChargeGlow = {
+    /** The glow with no charge held: one level, or any weapon glow but `glow.byCharge`, which goes on following its own state while the charge builds on it. */
+    idle: GlowLevel | UnchargedGlow;
+    /** The glow at full charge. As the charge grows, strength and colour blend to this from what `idle` shows at that moment. */
+    full: GlowLevel;
+  };
+
+  /** `glow.byCell` options. The weapon needs a `cell` resource. Unknown keys reject content. */
+  export type CellGlow = {
+    /** The glow with an empty cell. */
+    empty: GlowLevel;
+    /** The glow with a full cell. Strength and colour blend between `empty` and this as the cell fills. */
+    full: GlowLevel;
+  };
+
+  /** A glow that follows the weapon's own state, so it is legal only on `weapon.glow`. */
+  export type WeaponStateGlow =
+    /** Follows heat. */
+    | ({ kind: "byHeat" } & HeatGlow)
+    /** Follows the held charge. */
+    | ({ kind: "byCharge" } & ChargeGlow)
+    /** Follows the cell. */
+    | ({ kind: "byCell" } & CellGlow);
+
+  /** Any weapon glow but `glow.byCharge`, which can build on one of these. */
+  export type UnchargedGlow =
+    /** One unchanging strength. */
+    | ({ kind: "steady" } & GlowLevel)
+    /** A smooth looping swell. */
+    | ({ kind: "pulse" } & PulseGlow)
+    /** An irregular looping stutter. */
+    | ({ kind: "flicker" } & FlickerGlow)
+    /** Authored strengths over a period. */
+    | ({ kind: "curve" } & CurveGlow)
+    /** Follows heat. */
+    | ({ kind: "byHeat" } & HeatGlow)
+    /** Follows the cell. */
+    | ({ kind: "byCell" } & CellGlow);
+
+  /** What a weapon model's glowing materials do: any `Glow`, or one that follows the weapon's heat, charge or cell. */
+  export type WeaponGlow = Glow | WeaponStateGlow;
+
   /** Optional charge timing, valid only with trigger `press`. Release before minMs cancels without firing or spending; full charge does not auto-fire. */
   export type ActivationCharge = {
     /** Minimum held duration in milliseconds. Finite and >= 0; must be <= fullMs. */
@@ -858,6 +1003,8 @@ declare module "postretro" {
     placement?: WeaponPlacementDescriptor;
     /** Optional first-person motion for this weapon, built with `defineViewmodelMotion`. Unlike `placement` each group resolves on its own: a group set here replaces the mod `defaultViewmodelMotion` group whole, an omitted one inherits it, and `false` turns it off. Presentation only; it never changes when the weapon may fire. */
     viewmodelMotion?: ViewmodelMotionDescriptor;
+    /** Optional glow of the weapon model's glowing materials, held, mounted or lying in the world: any `glow` form, including `glow.byHeat`, `glow.byCharge` and `glow.byCell`, which only a weapon takes. A weapon lying in the world shows its `mesh.glow` instead when it has one. Omit it to leave the materials as authored. Presentation only; a hot reload applies it at once. */
+    glow?: WeaponGlow;
     /** Optional model-local [x, y, z] offset in metres in the viewmodel's own frame. Omit it to spawn projectiles at the camera eye; when set, it moves the projectile spawn to the barrel while still converging on the crosshair. Author values come from the viewmodel rigid `muzzle` socket read. */
     muzzleOffset?: readonly [number, number, number];
     /** Optional weapon resource tuning. Omit to preserve unlimited-fire behavior. */
@@ -965,7 +1112,7 @@ declare module "postretro" {
     | "hold"
     /** Touch neither destination nor steering — terminal presentation. */
     | "freeze"
-    /** Engaged: circle the target at standoff in one direction as a continuous orbit, reversing when the way ahead is unreachable, occupied or out of sight. Faces the target by default. Takes no parameters. */
+    /** Engaged: circle the target at standoff in one direction as a continuous orbit, reversing when the way ahead is unreachable, occupied, out of sight or behind glass. Faces the target by default. Takes no parameters. */
     | "strafe"
     /** Engaged: claim a combat slot at least one slot spacing from the slot held at entry, within the activity's `reposition` bounds, and hold on arrival or when none qualifies. Never backs straight off. Faces the target by default. */
     | "reposition"
@@ -1533,7 +1680,7 @@ declare module "postretro" {
     runSlots: number;
   };
 
-  /** Theme token maps supplied via `ModManifest.theme`. Four category-scoped maps: colors (linear-RGBA), fonts (registered family name), font weights (whole numbers from 1 to 1000), spacing (logical px). Each is optional; overrides merge per-token into the engine default. */
+  /** Theme token maps supplied via `ModManifest.theme`. Five category-scoped maps: colors (linear-RGBA), fonts (registered family name), font weights (whole numbers from 1 to 1000), spacing (logical px), text shadows. Each is optional; overrides merge per-token into the engine default. */
   export type ThemeTokens = {
     /** Color tokens: token name → linear-RGBA `[r, g, b, a]`. Optional. */
     colors?: { readonly [token: string]: readonly [number, number, number, number] };
@@ -1543,6 +1690,8 @@ declare module "postretro" {
     fontWeights?: { readonly [token: string]: number };
     /** Spacing tokens: token name → logical px. Optional. */
     spacing?: { readonly [token: string]: number };
+    /** Text shadow tokens: token name → shadow. Optional. `default` is the shadow of text with no filled container above it. A bad token warns and is skipped. */
+    textShadows?: { readonly [token: string]: { readonly color: readonly [number, number, number, number]; readonly outline?: number; readonly blur?: number; readonly offset?: readonly [number, number]; readonly strength?: number } };
   };
 
   /** Mod-wide NPC corpse retention. A map's worldspawn corpse_budget overrides this value. */
@@ -2007,7 +2156,7 @@ declare module "postretro" {
     presentationTemplates?: ReadonlyArray<PresentationTemplate>;
     /** Fact-driven passive overlays: one descriptor, or an array with at most one per source kind (`damagedEnemies`, `assistableTeammates`). A repeated kind keeps the first and warns; a malformed descriptor is skipped with a warning. The declaration is host-local: in single player it is local, and in co-op the host selects damaged enemies for every machine while assistable-teammate markers are derived on each machine. */
     presentationOverlays?: PresentationOverlays;
-    /** Theme token overrides (colors/fonts/fontWeights/spacing). Optional; merged per-token into the engine default. */
+    /** Theme token overrides (colors/fonts/fontWeights/spacing/textShadows). Optional; merged per-token into the engine default. */
     theme?: ThemeTokens;
     /** Font files: family name → its files. Optional; changing them requires an engine restart. A family is one path, a map from weight to path, or `{ normal, italic }` with either form on each side; `normal` is required, and style keys never mix with weight keys. These keys name the font, whatever the file says about itself. A bad key inside a family warns and is skipped; a family with no usable upright file warns and is skipped alone. */
     fonts?: { readonly [family: string]: FontFamily };
@@ -2894,6 +3043,51 @@ declare module "postretro" {
   /** Pure weapon-action builders; no callbacks or gameplay execution. */
   export const activation: Activation;
 
+  /** `glow.pulse` options. The engine rejects unknown keys. */
+  export type PulseGlowOptions = Readonly<{
+    /** Lowest strength, multiplying the material's `extras.emissive`. Finite, at least 0. */
+    min: number;
+    /** Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0. */
+    max: number;
+    /** Milliseconds one full rise and fall takes. Finite, above 0. */
+    periodMs: number;
+    /** Linear `[r, g, b]` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged. */
+    color?: readonly [number, number, number];
+  }>;
+
+  /** `glow.flicker` options. The engine rejects unknown keys. */
+  export type FlickerGlowOptions = Readonly<{
+    /** Lowest strength, multiplying the material's `extras.emissive`. Finite, at least 0. */
+    min: number;
+    /** Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0. */
+    max: number;
+    /** Runs of the 8-step pattern per second. Finite, above 0. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts can be softened at any `rate`. */
+    rate: number;
+    /** Linear `[r, g, b]` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged. */
+    color?: readonly [number, number, number];
+  }>;
+
+  /** Builders for what a model's glowing materials do. */
+  export type GlowBuilders = Readonly<{
+    /** Hold one strength. Strength 0 keeps the material dark; declaring no glow leaves it as authored. Legal wherever a glow is. */
+    steady(options: GlowLevel): Glow;
+    /** Swell smoothly between `min` and `max`, looping. Legal wherever a glow is. */
+    pulse(options: PulseGlowOptions): Glow;
+    /** Stutter irregularly between `min` and `max`, looping. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts can be softened at any `rate`. Legal wherever a glow is. */
+    flicker(options: FlickerGlowOptions): Glow;
+    /** Run through authored strengths, blending between neighbours. Legal wherever a glow is. */
+    curve(options: CurveGlow): Glow;
+    /** Follow the weapon's heat from `cold` to `hot`. Legal only on `weapon.glow`, and only with a `heat` resource, or with `visualHeat` on a weapon without one. */
+    byHeat(options: HeatGlow): UnchargedGlow;
+    /** Follow the held charge from `idle`, a level or any other weapon glow, to `full`. Legal only on `weapon.glow`, and only when a lane of the weapon or of one of its modes has `charge`. */
+    byCharge(options: ChargeGlow): WeaponGlow;
+    /** Follow the weapon's cell from `empty` to `full`. Legal only on `weapon.glow`, and only with a `cell` resource. */
+    byCell(options: CellGlow): UnchargedGlow;
+  }>;
+
+  /** Builders for what a model's glowing materials do. Each returns plain data; none runs per frame. */
+  export const glow: GlowBuilders;
+
   /** Opaque closed impact effect. Construct through TargetHandle, SourceHandle, `set`, or `update`. */
   export interface Effect { readonly [effectBrand]: true; }
   export type GatedEffect = { when?: BoolRef; do: readonly Effect[] };
@@ -3473,7 +3667,7 @@ declare module "postretro" {
     restoreOnReturn?: boolean;
     background?: TreeBackground;
   };
-  /** Motion easing used by passive world-anchored presentation templates. */
+  /** A cubic easing curve: how a passive world-anchored presentation template rises, or how a glow follows visual heat. */
   export type PresentationEasing = "linear" | "easeIn" | "easeOut" | "easeInOut";
   /** VM-free passive template resolved by the impact and renderer registries. `motion.rise` and `spawnScatter.radius` are device pixels, not world metres. */
   export type PresentationTemplate = {
@@ -3709,7 +3903,7 @@ declare module "postretro" {
     readonly targetReachable: RuntimeGuardNode;
     /** Successful attack fires since the currently-evaluated activity was entered. It is scope-relative and a fire becomes visible on the next tick's guard refresh (number). */
     readonly attacksFiredInActivity: RuntimeGuardNode;
-    /** `true` when the selected target is clear on the enemy's shared, debounced sightline, which static geometry and movers at their current pose block (a closed door hides the target); false with no target. This is the eye's line-of-sight verdict, which perception and the engine fire gate share, before the gate's range, cooldown, and facing requirements. The fire gate also tests the gun's near path, so `targetVisible` can read true while every shot is held (see `attacksHeldInActivity`) (boolean). */
+    /** `true` when the selected target is clear on the enemy's shared, debounced sightline, which movers at their current pose and static surfaces that stop sight block (a closed door hides the target, glass does not); false with no target. This is the eye's line-of-sight verdict, which perception and the engine fire gate share, before the gate's range, cooldown, and facing requirements. The fire gate also tests the gun's near path and whether the sightline passes shots, so `targetVisible` can read true through glass while every attack is held (see `attacksHeldInActivity`) (boolean). */
     readonly targetVisible: RuntimeGuardNode;
     /** Milliseconds since this enemy last took damage. A fresh never-hit brain reads `1e9`; a landed hit resets it to zero and later AI ticks monotonically age it back to that sentinel (number). */
     readonly timeSinceDamageMs: RuntimeGuardNode;
@@ -3733,7 +3927,7 @@ declare module "postretro" {
     readonly damageInActivity: RuntimeGuardNode;
     /** Highest awareness of any candidate, 0 to 1; 1 once it has a target. A guard on a decide reads the value that decide's acquisition check produced (number). */
     readonly awareness: RuntimeGuardNode;
-    /** Shots the gun's near-path test held since the currently-evaluated activity was entered: a clip moment that whiffed on a blocked near path, a burst shot skipped on one, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance count nothing. Host-only (number). */
+    /** Attacks held since the currently-evaluated activity was entered, a gun's by a blocked near path, and a gun's or a contact strike's at any distance by a surface on the sightline that passes sight and stops shots, such as glass: a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a landed contact strike ends that attack's hold. Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only (number). */
     readonly attacksHeldInActivity: RuntimeGuardNode;
   }
 
@@ -3863,7 +4057,7 @@ declare module "postretro/ui" {
   export type ThemeColorValue = readonly [number, number, number, number];
   const themeTokenBrand: unique symbol;
   /** Runtime-authenticated SDK token record. Widget factories unwrap only records produced by `getDesignTokens(theme)`, not hand-built lookalikes. */
-  export type ThemeToken<Category extends "color" | "font" | "fontWeight" | "spacing"> = Readonly<{
+  export type ThemeToken<Category extends "color" | "font" | "fontWeight" | "spacing" | "textShadow"> = Readonly<{
     __postretroToken: Category;
     token: string;
     readonly [themeTokenBrand]: Category;
@@ -3872,7 +4066,23 @@ declare module "postretro/ui" {
   export type FontToken = ThemeToken<"font">;
   export type FontWeightToken = ThemeToken<"fontWeight">;
   export type SpacingToken = ThemeToken<"spacing">;
+  export type TextShadowToken = ThemeToken<"textShadow">;
   export type ThemeTokenTree<Leaf> = { readonly [key: string]: Leaf | ThemeTokenTree<Leaf> };
+  /** A theme's text shadow: a crisp outline, a blurred shadow, or both. Lengths are logical px. */
+  export type ThemeTextShadow = {
+    /** Tints the outline and the blurred shadow. Linear RGBA. */
+    readonly color: ThemeColorValue;
+    /** Width of the crisp outline, 0 to 8. Omitted means 0. */
+    readonly outline?: number;
+    /** Radius of the blurred shadow, 0 to 32, as in CSS. Omitted means 0. */
+    readonly blur?: number;
+    /** Moves the blurred shadow by `[x, y]`, each -32 to 32. The outline stays put. */
+    readonly offset?: readonly [number, number];
+    /** Multiplies the blurred shadow's darkness, 0 to 4. Omitted means 1. */
+    readonly strength?: number;
+  };
+  /** Nested text shadows. An object with a `color` is a shadow and one without is a group, so no token or group may be named `color`. A shadow's field names are checked when `defineTheme` builds the theme, not by this type. */
+  export type ThemeTextShadowTree = { readonly [key: string]: ThemeTextShadow | ThemeTextShadowTree } & { readonly color?: never };
   /** Nested singular token groups accepted by `defineTheme`. */
   export type ThemeDefinition = {
     readonly color?: ThemeTokenTree<ThemeColorValue>;
@@ -3880,9 +4090,12 @@ declare module "postretro/ui" {
     /** Font weight tokens: whole numbers from 1 to 1000. `regular` (engine default 400) draws all text that names no weight; `strong` (700) is the shared name for emphasis. */
     readonly fontWeight?: ThemeTokenTree<number>;
     readonly spacing?: ThemeTokenTree<number>;
+    /** Text shadow tokens. `default` is the shadow of text with no filled container above it; a theme that omits it keeps the engine's (black at 0.9, `outline` 1, `blur` 4, `strength` 1.6). No token may be named `none`. */
+    readonly textShadow?: ThemeTextShadowTree & { readonly none?: ThemeTextShadowTree };
     readonly colors?: never;
     readonly fonts?: never;
     readonly fontWeights?: never;
+    readonly textShadows?: never;
     readonly tokens?: never;
   };
   export type JoinThemePath<Prefix extends string, Key extends string> = Prefix extends "" ? Key : `${Prefix}.${Key}`;
@@ -3903,6 +4116,7 @@ declare module "postretro/ui" {
     readonly font: DesignTokenGroup<T["font"], string, FontToken>;
     readonly fontWeight: DesignTokenGroup<T["fontWeight"], number, FontWeightToken>;
     readonly spacing: DesignTokenGroup<T["spacing"], number, SpacingToken>;
+    readonly textShadow: DesignTokenGroup<T["textShadow"], ThemeTextShadow, TextShadowToken>;
   };
   const definedThemeBrand: unique symbol;
   /** Manifest-compatible flat theme maps returned from `defineTheme`. */
@@ -3912,6 +4126,8 @@ declare module "postretro/ui" {
     /** Present only when the theme declares a `fontWeight` group. */
     readonly fontWeights?: FlatTokenMap<T["fontWeight"], number, number>;
     readonly spacing: FlatTokenMap<T["spacing"], number, number>;
+    /** Present only when the theme declares a `textShadow` group. */
+    readonly textShadows?: FlatTokenMap<T["textShadow"], ThemeTextShadow, ThemeTextShadow>;
     readonly [definedThemeBrand]: T;
   };
   export function defineTheme<const T extends ThemeDefinition>(theme: T): DefinedTheme<T>;
@@ -3919,6 +4135,10 @@ declare module "postretro/ui" {
 
   export type LocalizedText = string;
   export type WidgetColor = [number, number, number, number] | ColorToken;
+  /** A widget's own text shadow. The fields are those of `ThemeTextShadow`, and `color` also takes a color token, so a `ThemeTextShadow` fits here too. */
+  export type TextShadow = { readonly color: ThemeColorValue | ColorToken; readonly outline?: number; readonly blur?: number; readonly offset?: readonly [number, number]; readonly strength?: number };
+  /** The shadow of a widget's text: a `textShadow` token from `getDesignTokens(theme)`, a shadow object, or `"none"`. Prefer a token: a theme cannot restyle an object. Omitted, text with no filled container above it draws the theme's `default` shadow, and text on a fill draws none. */
+  export type TextShadowProp = TextShadowToken | TextShadow | "none";
   export type WidgetSpacing = number | SpacingToken;
   export type WidgetAlign = "start" | "center" | "end" | "stretch";
   export type WidgetEasing = "linear" | "easeIn" | "easeOut" | "easeInOut";
@@ -4032,6 +4252,7 @@ declare module "postretro/ui" {
     fontWeight?: FontWeightToken | number;
     /** Upright (`"normal"`, the default) or italic. A family with no italic file draws its upright file slanted. */
     fontStyle?: "normal" | "italic";
+    textShadow?: TextShadowProp;
     bind?: TextBindProp;
     styleRanges?: StyleRangesProp;
     id?: string;
@@ -4054,19 +4275,19 @@ declare module "postretro/ui" {
   export type SpacerProps = { flexGrow?: number; id?: string; visibleWhen?: Predicate; role?: WidgetRole };
   /** Build a spacer widget descriptor. */
   export function Spacer(props?: SpacerProps): WidgetDescriptor;
-  /** Props for `Glyph`. `command` is a command ID. */
-  export type GlyphProps = { command: CommandId; id?: string; visibleWhen?: Predicate };
+  /** Props for `Glyph`. `command` is a command ID. `textShadow` applies when the glyph draws as a text label, not as art. */
+  export type GlyphProps = { command: CommandId; id?: string; visibleWhen?: Predicate; textShadow?: TextShadowProp };
   /** The glyph for a command on the player's current device: the mod's art for the input bound to it, else that input's label, else nothing when it is unbound there or irrelevant. Follows rebinding and the confirm/cancel swap. */
   export function Glyph(props: GlyphProps): WidgetDescriptor;
   /** One `Button.valueText` case: `text` shows while every predicate in `when` holds. An absent or empty `when` always holds. */
   export type ValueTextCase = { when?: Predicate[]; text: LocalizedText };
   /** Props for `Button`. `id` is required for focus/activation. `onPress` accepts a `defineReaction` handle, bare reaction name, or reserved `ui.*` action. Exactly one of `label` or `labelledBy` is required. `valueText` makes the visible text follow state: the first case whose predicates all hold, else `label`. */
-  export type ButtonProps = { id: string; onPress: ReactionHandleRef | string; repeatOnHold?: RepeatPolicyProp; focusNeighbors?: FocusNeighborsProp; selected?: Predicate; checked?: Predicate; bind?: Predicate; styleRanges?: StyleRangesProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole; valueText?: ValueTextCase[] } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
+  export type ButtonProps = { id: string; onPress: ReactionHandleRef | string; repeatOnHold?: RepeatPolicyProp; focusNeighbors?: FocusNeighborsProp; selected?: Predicate; checked?: Predicate; bind?: Predicate; styleRanges?: StyleRangesProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole; valueText?: ValueTextCase[]; textShadow?: TextShadowProp } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
   /** Build an interactive button descriptor. Pure; activation is resolved by the app at runtime. */
   export function Button(props: ButtonProps): WidgetDescriptor;
-  /** Props for `Slider`. `bind` is writable numeric state, or a local cell to display. `min`, `max`, and `step` are finite numbers. Exactly one of `label` or `labelledBy` is required. */
   export type SliderValueDisplay = { min: number; max: number; suffix?: string; decimalPlaces?: number };
-  export type SliderProps = { id: string; bind: SliderBindProp; min: number; max: number; step: number; valueDisplay?: SliderValueDisplay; capturesNav?: string[]; focusNeighbors?: FocusNeighborsProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
+  /** Props for `Slider`. `bind` is writable numeric state, or a local cell to display. `min`, `max`, and `step` are finite numbers. Exactly one of `label` or `labelledBy` is required. `textShadow` covers the label and the value text. */
+  export type SliderProps = { id: string; bind: SliderBindProp; min: number; max: number; step: number; valueDisplay?: SliderValueDisplay; capturesNav?: string[]; focusNeighbors?: FocusNeighborsProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole; textShadow?: TextShadowProp } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
   /** Build an interactive slider descriptor. Pressing or dragging the track with the left mouse button sets the value; list nav wires in `capturesNav` so keyboard and gamepad can step it too. Values land on `min` plus whole steps, or on `max`. A slider bound to a local cell displays it, but input cannot change it. */
   export function Slider(props: SliderProps): WidgetDescriptor;
   /** Linear retained-UI exit fade for a `Bar` with `visibleWhen`. */

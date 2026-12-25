@@ -59,6 +59,9 @@ mod status_tick_tests;
 // Callers hand the CPU timing gate to the tick as a value.
 pub use postretro_stage_timing::TimingGate;
 mod descriptor_health;
+mod drop_placement;
+#[cfg(test)]
+mod drop_placement_tests;
 pub mod frame_timing;
 mod mesh_bindings;
 mod npc_equipment;
@@ -69,6 +72,10 @@ pub use tick_start::{
     PendingTickStart, RespawnTurn, StartedTick, begin_tick, finish_tick_start,
     simulate_tick_scheduled, simulate_tick_with_presentation_aim,
 };
+#[cfg(test)]
+mod blocking_volume_cost_tests;
+#[cfg(test)]
+mod blocking_volume_shot_tests;
 mod mover_blast;
 #[cfg(test)]
 mod mover_shot_tick_tests;
@@ -82,6 +89,8 @@ mod projectile_stage;
 mod remote_presence_tests;
 #[cfg(test)]
 mod scheduled_tick_tests;
+#[cfg(test)]
+mod see_through_shot_tick_tests;
 pub mod splash;
 pub mod touch;
 #[cfg(test)]
@@ -101,7 +110,7 @@ use crate::ai_host::{AiTickInputs, AiTickResult, SimAiHost};
 use crate::collision::moving::{
     CombinedCollisionWorld, MoverCollider, MoverPoseSource, cast_ray_combined,
 };
-use crate::collision::{COS_WALKABLE, CollisionWorld, cast_ray};
+use crate::collision::{COS_WALKABLE, CollisionWorld, StopRule, cast_ray};
 use crate::kinematic_mover::{self, MoverTickStateTable};
 use crate::movement::MovementInput;
 use crate::nav::NavGraph;
@@ -1050,6 +1059,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -1094,6 +1104,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {
                 ammo_type: "bullets.light".to_string(),
@@ -1243,6 +1254,7 @@ mod tests {
                     scale_with_speed: true,
                     playback_rate: None,
                     clip_index: Some(clip_index),
+                    glow: None,
                 },
             );
         }
@@ -1448,6 +1460,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(clip_index),
+            glow: None,
         };
         let states = HashMap::from([
             ("stand".to_string(), state("stand", 0)),
@@ -1500,6 +1513,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index,
+            glow: None,
         };
         let set_states = |registry: &mut EntityRegistry, states: Vec<(&str, AnimationState)>| {
             let states = states
@@ -1609,6 +1623,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(clip_index),
+            glow: None,
         };
         let states = HashMap::from([
             ("idle".to_string(), state("idle", 0, None)),
@@ -1716,6 +1731,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(clip_index),
+            glow: None,
         };
         let states = HashMap::from([
             ("idle".to_string(), state("idle", 0, true, None)),

@@ -3,14 +3,13 @@
 // See: context/lib/rendering_pipeline.md §1, §7.3a
 
 use anyhow::Result;
-use postretro_entities::{DataRegistry, EntityId, EntityRegistry};
+use postretro_entities::EntityRegistry;
 use postretro_level_loader::LevelWorld;
 
 use super::{FrameView, PresentationCpu, PresentationState, PresentationWorld, scene_draws};
 use crate::cpu_timing::ParticleStage;
 use crate::render::Renderer;
 use crate::render_preparation::{PlanarRenderPreparation, VisibleRenderPreparation};
-use crate::viewmodel::asset::DrawnViewmodel;
 
 /// The view to collect, with the timing and lens the eye does not carry.
 #[derive(Clone, Copy)]
@@ -23,6 +22,9 @@ pub(crate) struct CollectInputs<'a> {
     pub(crate) presentation_tick: f64,
     /// The committed scene aspect the first-person model projects at.
     pub(crate) viewmodel_aspect: f32,
+    /// Whether to pose the first-person weapon, shown or not. A view that
+    /// never shows it spends no mesh budget on it.
+    pub(crate) poses_viewmodel: bool,
 }
 
 /// What the host's streaming step reads of the view, between the billboards
@@ -39,32 +41,27 @@ pub(crate) struct BeforeDraws<'a> {
 /// no clock, fade or flash clamp, so a frame may draw any number of views.
 ///
 /// `before_draws` runs while no draw collection is live, so what it makes
-/// resident is there for this view to sample; its error ends the collection,
-/// and its answer comes back. `viewmodel` names the first-person model of the
-/// followed pawn, or none. The renderer copies what it is handed; the
-/// billboards alone stay in `particle_render` until the render call.
-pub(crate) fn collect<T>(
+/// resident is there for this view to sample; its error ends the collection.
+/// The renderer copies what it is handed; the billboards alone stay in
+/// `particle_render` until the render call.
+pub(crate) fn collect(
     state: &mut PresentationState,
     renderer: &mut Renderer,
     world: PresentationWorld<'_>,
     inputs: CollectInputs<'_>,
     cpu: &PresentationCpu,
-    before_draws: impl FnOnce(&mut Renderer, BeforeDraws<'_>) -> Result<T>,
-    viewmodel: impl for<'d> FnOnce(
-        &EntityRegistry,
-        EntityId,
-        &'d DataRegistry,
-    ) -> Option<DrawnViewmodel<'d>>,
-) -> Result<T> {
+    before_draws: impl FnOnce(&mut Renderer, BeforeDraws<'_>) -> Result<()>,
+) -> Result<()> {
     let CollectInputs {
         view,
         alpha,
         presentation_tick,
         viewmodel_aspect,
+        poses_viewmodel,
     } = inputs;
     update_view_uniforms(state, renderer, view, viewmodel_aspect);
     collect_billboards(state, renderer, world, view, presentation_tick, cpu);
-    let answer = before_draws(
+    before_draws(
         renderer,
         BeforeDraws {
             planar: &state.planar_render,
@@ -72,8 +69,8 @@ pub(crate) fn collect<T>(
             script_time: state.script_time,
         },
     )?;
-    scene_draws::collect_scene(state, renderer, world, view, alpha, viewmodel);
-    Ok(answer)
+    scene_draws::collect_scene(state, renderer, world, view, alpha, poses_viewmodel);
+    Ok(())
 }
 
 /// Uploads the view's camera, planar mirror and viewmodel projection uniforms.

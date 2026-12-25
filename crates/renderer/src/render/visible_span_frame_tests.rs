@@ -1,10 +1,11 @@
 //! Adapter-backed proofs through the production offscreen scene recorder.
 //! See: context/lib/rendering_pipeline.md (§5, §7.1–7.3).
 
-use super::{ClearColor, Renderer, ShLanding, ShSampleRegionSets};
+use super::{ClearColor, Renderer, ShSampleRegionSets};
 use crate::indirect_draw_plan::IndirectDrawCommand;
 use glam::{Mat4, Vec3};
-use postretro_level_loader::{MapLight, ShDrainBatch};
+use postretro_level_format::surface_class::{SurfaceClass, TextureSurface};
+use postretro_level_loader::MapLight;
 use postretro_render_data::geometry::BucketRange;
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 
@@ -62,27 +63,27 @@ fn drawn_slots(commands: &[IndirectDrawCommand]) -> Vec<u32> {
         .collect()
 }
 
-fn frame(
-    renderer: &mut Renderer,
-    cells: VisibleCells,
-    path: VisibilityPath,
-    fog: &[u32],
-    expected: &[BucketRange],
-    candidate: bool,
-) -> Vec<IndirectDrawCommand> {
-    let before = renderer.level().compute_cull.as_ref().unwrap().range_builds;
-    let dispatches_before = candidate_dispatches(renderer);
+/// The material buckets `commands` binds, in order.
+fn binds(commands: &[IndirectDrawCommand]) -> Vec<u32> {
+    commands
+        .iter()
+        .filter_map(|command| match command {
+            IndirectDrawCommand::BindMaterial(bucket) => Some(*bucket),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Record one production frame that sees `cells`.
+fn record(renderer: &mut Renderer, cells: &VisibleCells, path: VisibilityPath, fog: &[u32]) {
     renderer
         .capture_measurement_frame_indirect(
-            CameraCullVisibility {
-                cells: &cells,
-                path,
-            },
+            CameraCullVisibility { cells, path },
             &[],
             &[],
             fog,
             ShSampleRegionSets {
-                visible_cells: &cells,
+                visible_cells: cells,
                 fog_cells: fog,
                 movers: &[],
             },
@@ -94,12 +95,22 @@ fn frame(
             1.0,
             CLEAR,
             true,
-            ShLanding::Whole,
-            ShDrainBatch::default(),
         )
-        .unwrap()
         .frame
         .unwrap();
+}
+
+fn frame(
+    renderer: &mut Renderer,
+    cells: VisibleCells,
+    path: VisibilityPath,
+    fog: &[u32],
+    expected: &[BucketRange],
+    candidate: bool,
+) -> Vec<IndirectDrawCommand> {
+    let before = renderer.level().compute_cull.as_ref().unwrap().range_builds;
+    let dispatches_before = candidate_dispatches(renderer);
+    record(renderer, &cells, path, fog);
     let cull = renderer.level().compute_cull.as_ref().unwrap();
     assert_eq!(
         cull.range_builds,
@@ -128,17 +139,11 @@ fn frame(
         .flat_map(|r| r.first_leaf..r.first_leaf + r.leaf_count)
         .collect();
     assert_eq!(drawn_slots(&trace[0]), expected_slots);
-    let binds: Vec<_> = trace[1]
-        .iter()
-        .filter_map(|c| match c {
-            IndirectDrawCommand::BindMaterial(bucket) => Some(*bucket),
-            _ => None,
-        })
-        .collect();
     let mut expected_binds: Vec<_> = expected.iter().map(|r| r.material_bucket_id).collect();
     expected_binds.dedup();
     assert_eq!(
-        binds, expected_binds,
+        binds(&trace[1]),
+        expected_binds,
         "one material bind per occupied forward bucket"
     );
     assert_eq!(
@@ -453,4 +458,40 @@ fn headless_level_reinstall_and_occupied_shadow_preserve_current_camera_ranges()
         assert_eq!(entry.ranges, vec![0..index_count], "{:?}", entry.region);
     }
     eprintln!("[VisibleSpanFrameProof] reinstall and occupied shadow: 5 adapter frames executed");
+}
+
+#[test]
+fn headless_cutout_buckets_move_to_a_second_material_bound_depth_sweep() {
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let mut world = World::new(false);
+    world.surfaces = vec![
+        TextureSurface::Opaque,
+        TextureSurface::with_default_rules(SurfaceClass::Cutout),
+    ];
+    world.install(&mut renderer, true);
+    // Cell 0 draws bucket 0 alone, so the pre-pass stays one unbound sweep
+    // although the level has a cutout.
+    frame(
+        &mut renderer,
+        VisibleCells::Culled(vec![0]),
+        PORTAL,
+        &[],
+        &ranges(&[(0, 0, 1), (0, 3, 1)]),
+        true,
+    );
+
+    record(&mut renderer, &VisibleCells::Culled(vec![1]), PORTAL, &[]);
+    let cull = renderer.level().compute_cull.as_ref().unwrap();
+    assert_eq!(cull.camera_ranges(), ranges(&[(0, 1, 1), (1, 5, 1)]));
+    let trace = cull.draw_trace.borrow();
+    let [opaque, cutout, forward] = trace.as_slice() else {
+        panic!("two depth sweeps, then forward: {trace:?}");
+    };
+    assert_eq!(drawn_slots(opaque), [1]);
+    assert!(binds(opaque).is_empty(), "the opaque sweep binds nothing");
+    assert_eq!(drawn_slots(cutout), [5]);
+    assert_eq!(binds(cutout), [1]);
+    assert_eq!(drawn_slots(forward), [1, 5]);
 }

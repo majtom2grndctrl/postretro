@@ -16,7 +16,7 @@ pub(super) fn report(
     app: &mut App,
     visible_render: VisibleRenderPreparation,
     render_eye_position: Vec3,
-    reveal_frame: bool,
+    commit_frame: bool,
     now: Instant,
 ) {
     let VisibleRenderPreparation {
@@ -24,7 +24,7 @@ pub(super) fn report(
         stats,
         ..
     } = visible_render;
-    if reveal_frame {
+    if commit_frame {
         // The frame's lightmap drain has counted its visible misses.
         app.log_settle_summary();
     }

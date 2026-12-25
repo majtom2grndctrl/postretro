@@ -99,6 +99,34 @@ fn production_files(dir: &str) -> Vec<(String, String)> {
     files
 }
 
+/// The app's production files, each path relative to its `src/`.
+fn engine_files() -> Vec<(String, String)> {
+    let root =
+        std::path::PathBuf::from(format!("{}/../postretro/src/", env!("CARGO_MANIFEST_DIR")));
+    let mut files = Vec::new();
+    let mut stack = vec![root.clone()];
+    while let Some(path) = stack.pop() {
+        if path.is_dir() {
+            stack.extend(
+                std::fs::read_dir(&path)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().path()),
+            );
+            continue;
+        }
+        let relative = path
+            .strip_prefix(&root)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        if relative.ends_with(".rs") && !relative.contains("test") {
+            files.push((relative, std::fs::read_to_string(&path).unwrap()));
+        }
+    }
+    assert!(files.iter().any(|(path, _)| path == "capture/prepared.rs"));
+    files
+}
+
 /// AC 24: the code that builds a request names no wgpu type, and the stream
 /// thread's module never submits and imports nothing from SH streaming.
 #[test]
@@ -383,7 +411,7 @@ fn lightmap_and_probe_streaming_record_nothing_and_stage_only_in_their_jobs() {
         ("../lighting/lightmap/stream.rs", "impl Drop for"),
         ("../lighting/lightmap/stream/execute.rs", "fn record_drain("),
         ("../lighting/lightmap/stream/landing.rs", "fn request_plan("),
-        ("reflection_probe_streaming.rs", "fn stale("),
+        ("reflection_probe_streaming.rs", "fn streamed_probes("),
         ("reflection_probe_streaming/landing.rs", "fn apply_landed("),
     ] {
         assert!(
@@ -438,7 +466,7 @@ fn lightmap_and_probe_streaming_record_nothing_and_stage_only_in_their_jobs() {
 /// Rulings 2, 5, 8 and AC 45 (P58): production lands Bounded and never
 /// waits, a growth included: no growth flush lands what is out, and a
 /// growth's size and generation are waited for only under a model test's
-/// fixed count. Only a capture frame sets another landing, and says which.
+/// fixed count. Only capture sets another landing, for a set it settles.
 #[test]
 fn production_lands_bounded_and_never_waits() {
     assert_eq!(LandingPolicy::BUILD_DEFAULT, LandingPolicy::Synchronous);
@@ -472,9 +500,6 @@ fn production_lands_bounded_and_never_waits() {
                 if line.contains("set_landing_policy(") && !line.contains("fn set_landing_policy") {
                     setters.push(path.clone());
                 }
-                if line.contains("set_capture_sh_landing(") && !line.contains("fn set_capture") {
-                    setters.push(format!("{path} (capture)"));
-                }
                 if line.contains("limits_off =") {
                     unlimited.push(path.clone());
                 }
@@ -487,25 +512,21 @@ fn production_lands_bounded_and_never_waits() {
     setters.sort();
     assert_eq!(
         setters,
-        [
-            "renderer_capture.rs (capture)",
-            "renderer_capture.rs (capture)",
-            "sh_streaming.rs"
-        ],
-        "only a capture frame names how its SH lands"
+        ["sh_streaming/renderer_drain.rs"],
+        "one entry sets the landing"
     );
-    assert_eq!(unlimited, ["sh_streaming.rs"], "one place lifts the limits");
-    let setter = production("sh_streaming.rs");
-    let setter = setter
-        .split("fn set_capture_landing(")
-        .nth(1)
-        .and_then(|rest| rest.split("\n    }\n").next())
-        .expect("the capture setter");
-    assert!(
-        setter.contains("ShLanding::Whole => LandingPolicy::Synchronous")
-            && setter.contains("ShLanding::AsPlay => LandingPolicy::BUILD_DEFAULT"),
-        "a capture frame lands as play by the policy play is created with: {setter}"
+    assert_eq!(
+        unlimited,
+        ["sh_streaming/renderer_drain.rs"],
+        "one entry lifts the limits"
     );
+    for (path, text) in engine_files() {
+        assert!(
+            path.starts_with("capture/")
+                || !without_test_items(&text).contains("land_sh_synchronously("),
+            "{path}: only capture lands synchronously"
+        );
+    }
     assert!(
         flushes.is_empty(),
         "no production flush lands what is out: {flushes:?}"

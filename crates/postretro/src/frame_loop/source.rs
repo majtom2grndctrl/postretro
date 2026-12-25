@@ -25,9 +25,11 @@ const FILES: &[(&str, &str)] = files![
     "named_drains.rs",
     "net_view.rs",
     "posed_frame.rs",
+    "prologue.rs",
     "render_prep.rs",
     "script_drain.rs",
     "sounds.rs",
+    "streaming_step.rs",
     "submit.rs",
     "visibility.rs",
     "../scene_presentation/advance.rs",
@@ -211,6 +213,8 @@ fn redraw_in_execution_order_splices_each_free_function_once() {
             free_functions(source).map(move |(name, _)| (module.to_owned(), name.to_owned()))
         })
         .collect();
+    // A redraw reads its clock in one of two ways, its own or a commit's.
+    declared.push(("prologue".to_owned(), "clock_at".to_owned()));
     declared.sort();
     assert_eq!(spliced, declared);
 }

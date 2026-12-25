@@ -88,6 +88,7 @@ fn fresh_install_and_staged_reload_keep_callers_of_surviving_same_address_bodies
             session.scripting.scheduler.clone(),
         );
         let handles = WorldInstallHandles {
+            npc_volumes: Default::default(),
             command_diagnostics: Default::default(),
             mover_auto_close_ms: crate::runtime_movers::ENGINE_AUTO_CLOSE_MS,
             spawn_context: session.scripting.spawn_context.clone(),
@@ -117,16 +118,13 @@ fn fresh_install_and_staged_reload_keep_callers_of_surviving_same_address_bodies
             suppress_host_replicated: false,
             suppress_boot_pawn: false,
             frontend_backdrop: false,
-            local_carried_loadout: None,
+            seat_table: None,
             spawn_checkpoint: None,
             spawn_checkpoint_seam: false,
         };
-        let _ = install_world_cpu(
-            handles,
-            &mut StartupTimings::new(),
-            |_, _| crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide,
-            |_| {},
-        );
+        let _ = install_world_cpu(handles, &mut StartupTimings::new(), |_, _| {
+            crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
+        });
     }
     capture.assert_logged_once(log::Level::Error, "`setState` has invalid audience");
     assert_eq!(ctx.system_commands.take().iter().filter(|command| {

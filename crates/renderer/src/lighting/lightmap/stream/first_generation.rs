@@ -13,7 +13,8 @@ impl LightmapStreamState {
     }
 
     /// The state the level's install built. It refuses every generation this
-    /// one accepted, and its peaks go on from this one's.
+    /// one accepted, lands its batches when this one did, and its peaks go on
+    /// from this one's.
     pub(crate) fn rebuilt(&mut self, device: &GpuDevice, writes: &dyn QueueWrites) -> Self {
         let plan = StreamingPoolPlan {
             header: self.header,
@@ -24,6 +25,7 @@ impl LightmapStreamState {
         };
         let mut rebuilt = Self::new(device, writes, &plan, self.generation_high_water());
         rebuilt.warm_staging(device);
+        rebuilt.set_landing_policy(self.landing_policy());
         rebuilt.high_water = std::mem::take(&mut self.high_water);
         rebuilt
     }

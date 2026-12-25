@@ -7,8 +7,12 @@ pub mod splash;
 #[cfg(test)]
 mod font_weight_fixture_test;
 #[cfg(test)]
+mod text_shadow_fixture_test;
+#[cfg(test)]
 mod ui_lifecycle_render_test;
 
+#[cfg(feature = "dev-tools")]
+pub(crate) mod blocking_volume_diagnostics;
 #[cfg(feature = "dev-tools")]
 pub(crate) mod nav_diagnostics;
 
@@ -26,7 +30,7 @@ pub use postretro_renderer::{
     BvhOverlayDepthMode, BvhOverlayState, CachedModel, CameraCullDiagnostics, CameraCullPath,
     CaptureAdapterIdentity, CaptureGpuTimingPass, CaptureGpuTimingState, CaptureGpuTimingWindow,
     CapturePromotionPin, CapturePromotionRow, CellOverlayState, ClearColor, DEFAULT_AMBIENT_FLOOR,
-    DEFAULT_DYNAMIC_DIRECT_SCALE, DEFAULT_INDIRECT_SCALE, FirstPersonPass, FrameScene,
+    DEFAULT_DYNAMIC_DIRECT_SCALE, DEFAULT_INDIRECT_SCALE, FirstPersonPass, FrameResult, FrameScene,
     KinematicMoverInstance, LevelBuildError, LevelBuildEvent, LevelBuildPart,
     LevelBuildSnapshotInputs, LevelGeometry, LevelGeometryParts, LevelGeometryRangeError,
     LevelInstallError, LevelSetBuilder, LevelSetBuilderProbe, LevelSetId, LightTermMask,
@@ -34,7 +38,7 @@ pub use postretro_renderer::{
     ModelCacheOffer, ModelContentKey, ModelEntryIdentity, MoverOccluderAabb, MoverTravel,
     PendingLevelSet, PortalOverlayState, PresentHandle, ReflectionProbePoolOccupancy,
     ReflectionProbeResidencyReport, Renderer, ResidencyAllocation, ResidencyAllocationShape,
-    ResidencyAllocationState, ResidencySource, SPLASH_CLEAR_COLOR, SdfShadowMode, ShLanding,
+    ResidencyAllocationState, ResidencySource, SPLASH_CLEAR_COLOR, SdfShadowMode,
     ShResidencyReport, ShSampleRegion, ShSampleRegionSets, ShStreamingLifecycleSummary,
     SpatialCellSetDiagnostics, SpatialDiagnostics, SpriteCollectionRegistration,
     StreamingReachLever, WorldWireframeMode, level_world_to_geometry, lightmap_family_inputs,
@@ -44,6 +48,7 @@ pub use postretro_renderer::{
 #[cfg(feature = "dev-tools")]
 #[allow(unused_imports)]
 pub use postretro_renderer::{
-    AgentDiagnosticsRow, DeltaVolumeMeta, DoorOccluderDiagnosticsRow, FrameTimingSnapshot,
-    MarkerMode, ShDiagnosticsState, TriggerDiagnosticsRow,
+    AgentDiagnosticsRow, BLOCKS_EVERYONE_COLOR, BLOCKS_NPCS_COLOR, BLOCKS_PLAYERS_COLOR,
+    DeltaVolumeMeta, DoorOccluderDiagnosticsRow, FrameTimingSnapshot, MarkerMode,
+    ShDiagnosticsState, TriggerDiagnosticsRow,
 };

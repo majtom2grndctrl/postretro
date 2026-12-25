@@ -11,7 +11,9 @@ use postretro_render_cpu::fluid_surface::reflection_style::FluidReflectionStyle;
 use postretro_render_cpu::frame_uniforms::SpecularStyle;
 use postretro_render_cpu::ghost_transparency::GhostTransparency;
 use postretro_render_cpu::render_extent::RenderResolutionPolicy;
-use postretro_render_cpu::surface_depth::SurfaceDepthQuality as RendererSurfaceDepthQuality;
+use postretro_render_cpu::surface_depth::{
+    SurfaceDepthQuality as RendererSurfaceDepthQuality, SurfaceDepthTier,
+};
 
 use crate::App;
 use crate::options::{
@@ -39,20 +41,29 @@ pub(crate) const fn renderer_fog_step_size(quality: FogQuality) -> f32 {
     }
 }
 
-/// Translate the persisted Surface Depth state into the renderer's own
-/// vocabulary. The `match` is exhaustive with no `_` arm on purpose: a new
-/// state must fail to compile here rather than silently degrade.
+/// How far Surface Depth reaches while it is on, as a multiple of every
+/// material's own fade distance: at the usual 10 m, 100 m.
+const SURFACE_DEPTH_RANGE: f32 = 10.0;
+
+/// The renderer's Surface Depth tier for the player's switch. The `match` is
+/// exhaustive with no `_` arm on purpose: a new state must fail to compile here
+/// rather than silently pick a reach.
 ///
-/// The two enums are separate because `PlayerOptions` is a serde TOML type and
-/// `postretro-render-cpu` carries no serde dependency — the same split the
-/// bloom profile already uses. This chokepoint is the only place they meet, so
-/// option storage and the UI never own renderer vocabulary.
-pub(crate) const fn renderer_surface_depth_quality(
-    quality: SurfaceDepthQuality,
-) -> RendererSurfaceDepthQuality {
+/// The option and the renderer's tier are separate types because
+/// `PlayerOptions` is a serde TOML type and `postretro-render-cpu` carries no
+/// serde dependency — the same split the bloom profile already uses. This
+/// chokepoint is the only place they meet, so option storage and the UI never
+/// own renderer vocabulary.
+pub(crate) const fn renderer_surface_depth_tier(quality: SurfaceDepthQuality) -> SurfaceDepthTier {
     match quality {
-        SurfaceDepthQuality::Off => RendererSurfaceDepthQuality::Off,
-        SurfaceDepthQuality::On => RendererSurfaceDepthQuality::On,
+        SurfaceDepthQuality::Off => SurfaceDepthTier {
+            quality: RendererSurfaceDepthQuality::Off,
+            range: 1.0,
+        },
+        SurfaceDepthQuality::On => SurfaceDepthTier {
+            quality: RendererSurfaceDepthQuality::On,
+            range: SURFACE_DEPTH_RANGE,
+        },
     }
 }
 
@@ -176,7 +187,7 @@ impl App {
     /// re-applies the state from `PlayerOptions` once a renderer exists.
     pub(crate) fn apply_player_surface_depth_quality(&mut self, quality: SurfaceDepthQuality) {
         if let Some(renderer) = self.renderer.as_mut() {
-            renderer.set_surface_depth_quality(renderer_surface_depth_quality(quality));
+            renderer.set_surface_depth(renderer_surface_depth_tier(quality));
         }
     }
 

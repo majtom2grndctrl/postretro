@@ -12,10 +12,13 @@ use std::time::{Duration, Instant};
 use postretro_level_format::prm::{PrmReadError, PrmSlot};
 use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
 use postretro_render_cpu::loaded_texture::{slot_levels, specular_slot_reflects_in};
-use postretro_render_cpu::surface_depth::{SurfaceReliefLevels, surface_relief_from_surface_map};
+use postretro_render_cpu::surface_depth::{
+    CutoutHoles, SurfaceReliefLevels, surface_relief_from_surface_map,
+};
 use postretro_render_cpu::texture_prep::{
     PreparedTexture, PreparedWorldTextures, prepare_world_textures,
 };
+use postretro_render_data::material::TextureMaterial;
 
 use crate::render::specular_surface_map_bytes_per_texel;
 
@@ -59,6 +62,9 @@ pub struct LoadedTexture {
     /// that is not a surface map. The uniform build picks the base
     /// mip's band and quantizes it with the material's level count.
     pub surface_relief: SurfaceReliefLevels,
+    /// A cutout's holes, measured by texture prep from the diffuse and specular
+    /// bytes uploaded here. [`CutoutHoles::NONE`] for any other texture.
+    pub cutout_holes: CutoutHoles,
     /// Whether the material reflects its room: the glossy opt-in over the
     /// specular slot's uploaded mip 0, the bytes the compiler judged
     /// (`specular_slot_reflects`). Its bucket is then a glossy bucket.
@@ -90,14 +96,21 @@ pub struct TextureLoadTiming {
 /// ([`prepare_world_textures`]) then the GPU pass ([`upload_prepared_textures`])
 /// on this thread. Returns one `LoadedTexture` per entry, parallel to
 /// `texture_names`, with the time spent reading, parsing and uploading them.
+/// `texture_materials` runs parallel to them and says which are cutouts.
 pub fn load_textures(
     device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
     texture_names: &[String],
     texture_cache_keys: &TextureCacheKeysSection,
     prm_cache_root: &Path,
+    texture_materials: &[TextureMaterial],
 ) -> (Vec<LoadedTexture>, TextureLoadTiming) {
-    let prepared = prepare_world_textures(texture_names, texture_cache_keys, prm_cache_root);
+    let prepared = prepare_world_textures(
+        texture_names,
+        texture_cache_keys,
+        prm_cache_root,
+        texture_materials,
+    );
     upload_prepared_textures(device, queue, &prepared)
 }
 
@@ -119,12 +132,14 @@ pub fn upload_prepared_textures(
     let out = prepared
         .entries
         .iter()
-        .map(|entry| {
+        .enumerate()
+        .map(|(idx, entry)| {
             if matches!(entry, PreparedTexture::Placeholder) {
                 return placeholder_loaded_texture(device, queue);
             }
             let create_started = Instant::now();
-            let texture = upload_prepared_texture(device, queue, entry);
+            let mut texture = upload_prepared_texture(device, queue, entry);
+            texture.cutout_holes = prepared.cutout_holes[idx];
             timing.create_write += create_started.elapsed();
             texture
         })
@@ -196,6 +211,7 @@ pub(super) fn upload_prepared_texture(
             &slots[1],
             plan.consume[1] && plan.reads_surface_map,
         ),
+        cutout_holes: CutoutHoles::NONE,
         reflects: specular_slot_reflects_in(&slots[1], plan.consume[1] && plan.reads_surface_map),
         normal_mapped: plan.consume[2] && slots[2].is_ok(),
     }
@@ -399,6 +415,8 @@ mod tests {
             postretro_render_data::material::TextureMaterial {
                 material,
                 emissive_strength: 2.0,
+                cutout: false,
+                translucent: false,
             },
             format,
             mip_count,
@@ -731,6 +749,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let material = postretro_render_data::material::TextureMaterial {
             material: postretro_render_data::material::Material::Concrete,
             emissive_strength: 2.0,
+            cutout: false,
+            translucent: false,
         };
 
         // (case, channels stored, `_h`, has-depth, expected wgpu format);
@@ -773,7 +793,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 &loaded,
                 &sampler,
                 material,
-                SurfaceDepthQuality::On,
+                SurfaceDepthQuality::On.into(),
                 case,
             );
             assert_eq!(

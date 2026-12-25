@@ -412,6 +412,7 @@ fn installed_with_reactions(
     let content = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev");
     install_world_cpu(
         WorldInstallHandles {
+            npc_volumes: Default::default(),
             world,
             script_ctx: &ctx,
             command_diagnostics: Default::default(),
@@ -441,7 +442,7 @@ fn installed_with_reactions(
             suppress_host_replicated: client,
             suppress_boot_pawn: true,
             frontend_backdrop: false,
-            local_carried_loadout: None,
+            seat_table: None,
             spawn_checkpoint: None,
             spawn_checkpoint_seam: false,
         },
@@ -465,7 +466,6 @@ fn installed_with_reactions(
             }
             scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
         },
-        |_| {},
     );
     crate::startup::lifecycle::start_installed_presentation_animations(
         &ctx.registry.borrow(),

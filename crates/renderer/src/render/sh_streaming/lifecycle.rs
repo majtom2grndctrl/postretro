@@ -1,6 +1,8 @@
 //! Target-generation transitions and the atomic drain boundary.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency).
 
+use postretro_level_loader::DrainBounds;
+
 use super::drain_limits::{DrainBudget, LimitedStep};
 use super::placement_split::PlacementStep;
 use super::pool_admission::{Admit, Departures};
@@ -15,7 +17,7 @@ impl ShResidencyState {
         queue: &crate::render::uploads::UploadQueue,
         sh: &mut crate::render::sh_volume::ShVolumeResources,
         selection_weights: &wgpu::Buffer,
-        batch: ShDrainBatch,
+        mut batch: ShDrainBatch,
     ) -> Result<ShDrainOutcome, ShResidencyDrainError> {
         // Every byte of SH streaming work this drain does on the frame thread
         // counts here (tests); the stream thread counts its own.
@@ -26,6 +28,7 @@ impl ShResidencyState {
         // retirement, promotion, eviction, or installation can mutate state.
         self.validate_batch_contract(&batch)?;
         self.apply_targets(&batch, Some(&mut sh.mover_channel))?;
+        self.settle_before_compose(std::mem::take(&mut batch.settle));
         self.meter.enter(ShDrainPhase::Other);
         // A growth's retired generation, dropped once its work is done: the
         // growth's work.
@@ -39,11 +42,11 @@ impl ShResidencyState {
             self.meter.enter(ShDrainPhase::Other);
         }
         // Promotion, eviction and placement share one budget, and landing has
-        // a bound; a Settling drain and capture's synchronous path have
+        // a bound; a lifted drain and capture's synchronous path have
         // neither. A play drain's both follow the waiting budget.
         let in_force = self.budget_in_force(&batch);
         // What the stream thread built since the last drain lands first, in
-        // request order: a Settling drain draws no world, so it lands all.
+        // request order: a lifted drain draws no world, so it lands all.
         self.land_stream(queue, in_force.as_ref().map(|limits| limits.1))?;
         // The growth's frame-thread work: a swap its last slice made due, a
         // size back, a generation's arrival and the next slice.
@@ -56,6 +59,9 @@ impl ShResidencyState {
         }
         self.budget = match &in_force {
             None => DrainBudget::unlimited(),
+            Some((limits, _)) if matches!(batch.bounds, DrainBounds::Left(_)) => {
+                DrainBudget::leftover(limits)
+            }
             Some((limits, _)) => DrainBudget::play(limits),
         };
         // A replacement clear's next records go first, under the same limits.
@@ -518,6 +524,7 @@ impl ShResidencyState {
             self.open_placement = None;
             self.open_undos.clear();
             self.promotion_cursor = None;
+            self.hold_uncomposed_over_clear();
             let resume = self.meter.pin(ShDrainPhase::Targets);
             let begun = self.begin_session_clear(mover_channel);
             self.meter.unpin(resume);

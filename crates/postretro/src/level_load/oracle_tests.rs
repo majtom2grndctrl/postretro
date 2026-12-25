@@ -108,18 +108,27 @@ fn assert_prep_matches_oracle(
         .unwrap_or_else(|error| panic!("{label}: the monolithic parse failed: {error}"));
 
     // Textures: the oracle's CPU pass and material table.
+    let materials = level_texture_materials(
+        &world.texture_names,
+        &world.emissive,
+        &world.surface_classes,
+    );
+    assert_eq!(gpu.texture_materials, materials, "{label}: materials");
     let oracle_textures = prepare_world_textures(
         &world.texture_names,
         &world.texture_cache_keys,
         prm_cache_root,
+        &materials,
     );
     assert_eq!(
         texture_summary(&gpu.textures.entries),
         texture_summary(&oracle_textures.entries),
         "{label}: prepared textures"
     );
-    let materials = level_texture_materials(&world.texture_names, &world.emissive);
-    assert_eq!(gpu.texture_materials, materials, "{label}: materials");
+    assert_eq!(
+        gpu.textures.cutout_holes, oracle_textures.cutout_holes,
+        "{label}: cutout holes"
+    );
     let dims = diffuse_dims(&oracle_textures);
     assert_eq!(gpu.diffuse_dims, dims, "{label}: diffuse dims");
 
@@ -196,7 +205,7 @@ fn assert_prep_matches_oracle(
     // Collision: the install's pre-mutation build.
     let oracle_collision = CollisionWorld::from_level(&world).expect("the oracle collision");
     assert_eq!(
-        collision_summary(&prepared.collision),
+        collision_summary(&prepared.collision.static_world),
         collision_summary(&oracle_collision),
         "{label}: collision"
     );

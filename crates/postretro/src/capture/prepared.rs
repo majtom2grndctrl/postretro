@@ -25,6 +25,7 @@ use super::frame::{CaptureFrameInputs, CaptureView, render_readback, submit_with
 use super::lightmap::{
     CaptureLightmapResidency, preload_capture_lightmap, validate_lightmap_overrides,
 };
+use super::model_glow::resolve_capture_glows;
 use super::planar::{CapturePlanar, CapturePlanarReport};
 use super::probes::{CaptureProbeResidency, preload_capture_probes};
 use super::receivers::{
@@ -34,10 +35,11 @@ use super::receivers::{
 use super::report_memory::{CaptureMemoryReport, CaptureShStreaming};
 use super::scene::CaptureScene;
 use super::setup::{
-    apply_scene_reflection, apply_scene_specular, capture_camera, capture_level_geometry,
-    capture_mover_probe_channel, capture_static_lights_and_shadow_selection,
-    derive_texture_materials, install_capture_animated_promotion_bridge,
-    install_forced_active_animation_descriptors, resolve_forced_promotion_rows_from_metadata,
+    apply_scene_reflection, apply_scene_specular, apply_scene_surface_depth, capture_camera,
+    capture_level_geometry, capture_mover_probe_channel,
+    capture_static_lights_and_shadow_selection, derive_texture_materials,
+    install_capture_animated_promotion_bridge, install_forced_active_animation_descriptors,
+    resolve_forced_promotion_rows_from_metadata,
 };
 use super::sh::{open_capture_sh, preload_capture_sh, require_capture_sh_mode};
 
@@ -164,6 +166,7 @@ impl PreparedCapture {
         // Before the fluid install sizes a reflection target from the tier.
         apply_scene_reflection(&mut renderer, scene);
         apply_scene_specular(&mut renderer, scene);
+        apply_scene_surface_depth(&mut renderer, scene);
         if let Some(mode) = scene.ghost_transparency {
             renderer.set_ghost_transparency(mode.renderer());
         }
@@ -270,7 +273,7 @@ impl PreparedCapture {
         } else {
             CaptureProbeResidency::default()
         };
-        let sh_streaming = open_capture_sh(&world, &renderer, hints.as_ref())?;
+        let sh_streaming = open_capture_sh(&world, &mut renderer, hints.as_ref())?;
 
         // Selected-static promotion needs no bridge: its forward record is
         // appended by the renderer from the selection itself.
@@ -302,6 +305,9 @@ impl PreparedCapture {
         }
         let mut ghost_collector = GhostRenderCollector::new();
         let mut mover_ghost_collector = MoverGhostRenderCollector::new();
+        let glows = resolve_capture_glows(&mut registry, scene.model_glow.as_ref(), &|model| {
+            renderer.skinned_model_glow_source(model)
+        })?;
         collect_capture_receiver_draws_with_mirror(
             &registry,
             &world,
@@ -316,6 +322,7 @@ impl PreparedCapture {
             &mut ghost_links,
             &mut ghost_collector,
             &mut mover_ghost_collector,
+            &glows,
         );
         renderer.set_kinematic_mover_draws(
             mover_collector.instances(),

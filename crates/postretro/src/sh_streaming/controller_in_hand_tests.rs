@@ -228,3 +228,29 @@ fn a_mandatory_cluster_whose_room_is_being_made_keeps_riding() {
     assert_eq!(ids(&batch), [0], "0 first in today's order");
     assert!(c.states[1].cap_held);
 }
+
+/// The drain that at last carries a cluster the cap held back past the trigger
+/// still names its wait: that hand-off's own offer never hides it, so the
+/// raised budget is there to place it.
+#[test]
+fn the_drain_that_takes_a_long_held_mandatory_cluster_names_its_wait() {
+    use super::waits::SH_WAIT_BUDGET_TRIGGER_DRAINS as TRIGGER;
+    let mut c = independent(2);
+    view(&mut c, &[0], 0.0);
+    ready_all(&mut c, &[20 * MIB, 0]);
+    let (batch, _) = hand_off_within_cap(&mut c);
+    assert_eq!(ids(&batch), [0]);
+    reply_placed(&mut c, &batch, &[]);
+    view(&mut c, &[0, 1], 0.1);
+    ready_all(&mut c, &[0, 16 * MIB]);
+    for drain in 0..=TRIGGER + 1 {
+        let (batch, _) = hand_off_within_cap(&mut c);
+        assert!(batch.ready.is_empty() && c.states[1].cap_held);
+        // 0 lands in the last of them and returns its room.
+        let landed: &[u32] = if drain > TRIGGER { &[0] } else { &[] };
+        reply_placed(&mut c, &batch, landed);
+    }
+    let (batch, _) = hand_off_within_cap(&mut c);
+    assert_eq!(ids(&batch), [1]);
+    assert!(batch.mandatory_wait_past_trigger);
+}

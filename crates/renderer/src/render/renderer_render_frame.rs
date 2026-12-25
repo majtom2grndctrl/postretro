@@ -4,19 +4,19 @@
 
 use super::cpu_stages::RenderStage;
 use super::*;
-use postretro_level_loader::{ShDrainBatch, ShDrainOutcome};
 
-/// One frame entry's renderer-owned SH admission outcome and its subsequent
-/// scene result. The outcome remains available when a later surface or scene
-/// failure occurs, so the application can release or retain loader permits
-/// exactly once before it propagates that failure.
+/// One frame entry's scene result.
 #[derive(Debug)]
-pub struct ShDrainFrameResult<T> {
-    pub outcome: ShDrainOutcome,
+pub struct FrameResult<T> {
     /// True only after all streamed compose encodes succeeded and their
     /// command buffer was submitted. Promotion does not read it: the drain
     /// that lands a promotion names the cluster sampleable in its outcome.
     pub compose_submitted: bool,
+    /// Clusters of the published set that a drain named sampleable ahead of
+    /// their first compose, and this frame's compose failed: this frame
+    /// already samples none of them. The controller takes each back until a
+    /// later drain names it again.
+    pub sh_withdrawn: Vec<u32>,
     pub frame: std::result::Result<T, anyhow::Error>,
     /// Time spent in the surface texture request, when CPU timing is on and a
     /// request was made. The binary moves it out of render work into wait.
@@ -29,20 +29,13 @@ pub enum FrameScene {
     /// The level: every world pass, plus streamed SH compose for this frame's
     /// sample regions.
     World,
-    /// No world draw, but streamed SH compose for the sample regions, so a
-    /// held level's clusters become sampleable before it is first shown.
-    ComposeOnly,
-    /// Neither: a clear and the UI (frontend, first-launch hold, Loading).
+    /// No level: a clear and the UI (frontend, first-launch hold, Loading).
     Empty,
 }
 
 impl FrameScene {
     pub fn draws_world(self) -> bool {
         self == Self::World
-    }
-
-    pub fn composes_sh(self) -> bool {
-        self != Self::Empty
     }
 }
 
@@ -71,6 +64,9 @@ pub(super) fn mesh_frame_plans_for_passes(
 }
 
 impl Renderer {
+    /// Record and submit one windowed frame of the published level. Drain its
+    /// streamed resources first: the frame samples what they made resident,
+    /// and hands nothing of theirs back.
     #[allow(clippy::too_many_arguments)]
     pub fn render_frame_indirect(
         &mut self,
@@ -86,8 +82,7 @@ impl Renderer {
         now_seconds: f64,
         clear_color: ClearColor,
         scene: FrameScene,
-        sh_drain_batch: ShDrainBatch,
-    ) -> std::result::Result<ShDrainFrameResult<Option<PresentHandle>>, ShResidencyDrainError> {
+    ) -> FrameResult<Option<PresentHandle>> {
         // The binary commits after its option writes and before building the
         // camera, so this is always a no-op on gameplay and frontend frames. A
         // change here means an extent was recorded after the camera was built.
@@ -96,18 +91,14 @@ impl Renderer {
                 "[Renderer] render extents changed after the camera was built; this frame's projection uses the previous aspect"
             );
         }
-        // This is the sole loader→renderer admission point for a windowed
-        // frame. It precedes surface acquisition so even a skipped frame
-        // returns the ownership outcome to the session controller.
-        self.cpu_frame.clear();
+        self.begin_cpu_frame();
         // A splash acquire leaves its time behind; only this frame's counts.
         self.last_acquire_nanos = None;
         let cpu = std::rc::Rc::clone(&self.cpu_frame);
-        let drain_scope = cpu.scope(RenderStage::ShDrain);
-        let outcome = self.drain_sh_residency(sh_drain_batch)?;
-        drop(drain_scope);
         let mut compose_submitted = false;
         let frame = (|| -> Result<Option<PresentHandle>> {
+            // Before the surface request, so a skipped frame wrote them too.
+            self.write_mover_depth_tiles()?;
             let Some(handle) = self.acquire_present_handle("gameplay frame")? else {
                 self.prepare_streamed_sh_compose(
                     sh_sample_regions,
@@ -161,12 +152,12 @@ impl Renderer {
         if frame.is_ok() {
             self.queue.complete_frame();
         }
-        Ok(ShDrainFrameResult {
-            outcome,
+        FrameResult {
             compose_submitted,
+            sh_withdrawn: std::mem::take(&mut self.sh_withdrawn),
             frame,
             acquire_nanos: self.last_acquire_nanos.take(),
-        })
+        }
     }
 
     /// Record the world-scene passes shared by windowed gameplay and offscreen
@@ -336,44 +327,15 @@ impl Renderer {
                     true,
                 )?;
             }
-            compose_succeeded &= self.record_pre_scene_compute(
-                encoder,
-                cam_vis,
-                view_proj,
-                true,
-                true,
-                frame_light_term_mask,
-            );
+            compose_succeeded &=
+                self.record_pre_scene_compute(encoder, cam_vis, view_proj, frame_light_term_mask);
             let direct_scope = cpu.scope(RenderStage::DirectShCompose);
             compose_succeeded &= self.record_direct_sh_pre_scene_compute(encoder);
             drop(direct_scope);
-        } else {
-            let _pre_scene_scope = cpu.scope(RenderStage::PreScene);
-            let composes_sh = scene.composes_sh();
-            if composes_sh {
-                // No light slots run without the world, so no baked light is
-                // promoted: the held view composes its full baked direct SH.
-                let _prep_scope = cpu.scope(RenderStage::ShComposePrep);
-                self.prepare_streamed_sh_compose(
-                    sh_sample_regions,
-                    None,
-                    false,
-                    fog_reachable.is_empty(),
-                    true,
-                )?;
-            }
-            compose_succeeded &= self.record_pre_scene_compute(
-                encoder,
-                cam_vis,
-                view_proj,
-                false,
-                composes_sh,
-                frame_light_term_mask,
-            );
-            if composes_sh {
-                let _direct_scope = cpu.scope(RenderStage::DirectShCompose);
-                compose_succeeded &= self.record_direct_sh_pre_scene_compute(encoder);
-            }
+            // The passes above committed their bookkeeping as they encoded, so
+            // nothing past here may leave the encoder unsubmitted but an error,
+            // which ends the app.
+            self.finish_streamed_sh_compose(compose_succeeded)?;
         }
 
         // --- Skinned-mesh pose/upload HOIST ----------------------------------
@@ -672,11 +634,12 @@ impl Renderer {
         // nothing at lower tiers or with no selected plane.
         self.record_planar_reflection_pass(encoder, render_world, world_mesh_frame_plan);
 
-        // Fluid surfaces: translucent, after every opaque pass and before
-        // billboards, so smoke above the water draws over it undimmed (and
-        // smoke below it does too, the accepted draw-order limit). Gated on
-        // its own visible draws, never on the smoke pass's particle gate.
-        if render_world && self.full().fluid_surface.has_draws(self.fluid_surfaces()) {
+        // Glass and fluid surfaces, sorted as one: translucent, after every
+        // opaque pass and before billboards, so smoke in front of a pane or
+        // above the water draws over it undimmed (and smoke behind either does
+        // too, the accepted draw-order limit). Gated on its own units in view,
+        // never on the smoke pass's particle gate.
+        if render_world && self.sort_see_through_units(visible, view_proj) {
             let _fluid_scope = cpu.scope(RenderStage::FluidSurface);
             self.record_fluid_surface_passes(
                 encoder,
@@ -958,7 +921,7 @@ impl Renderer {
 
         #[cfg(feature = "dev-tools")]
         if swapchain_view.is_some()
-            && (render_world || scene.composes_sh())
+            && render_world
             && compose_succeeded
             && let Some(streaming) = full
                 .level
@@ -1037,28 +1000,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn drain_outcome_survives_a_later_frame_failure() {
-        let result: ShDrainFrameResult<()> = ShDrainFrameResult {
-            outcome: ShDrainOutcome {
-                placed: vec![4],
-                dropped: vec![9],
-                refused: vec![12],
-                ..ShDrainOutcome::default()
-            },
-            compose_submitted: false,
-            frame: Err(anyhow::anyhow!("surface acquisition failed")),
-            acquire_nanos: None,
-        };
-
-        assert_eq!(result.outcome.placed, vec![4]);
-        assert_eq!(result.outcome.dropped, vec![9]);
-        assert_eq!(result.outcome.refused, vec![12]);
-        assert!(!result.compose_submitted);
-        assert!(result.frame.is_err());
-    }
-
-    #[test]
-    fn windowed_entry_drains_once_before_surface_or_scene_work() {
+    fn windowed_entry_writes_the_mover_depth_tiles_once_before_surface_or_scene_work() {
         let source = include_str!("renderer_render_frame.rs");
         let entry = source
             .find("pub fn render_frame_indirect(")
@@ -1068,9 +1010,9 @@ mod tests {
             .map(|offset| entry + offset)
             .expect("windowed renderer entry must end before scene helper");
         let body = &source[entry..end];
-        let drain = body
-            .find("self.drain_sh_residency(sh_drain_batch)")
-            .expect("windowed entry must accept its drain batch");
+        let write = body
+            .find("self.write_mover_depth_tiles()?")
+            .expect("windowed entry must write the mover depth tiles");
         let acquire = body
             .find("self.acquire_present_handle")
             .expect("windowed entry must acquire its surface");
@@ -1079,15 +1021,15 @@ mod tests {
             .expect("windowed entry must record scene passes");
 
         assert_eq!(
-            body.matches("self.drain_sh_residency(sh_drain_batch)")
-                .count(),
+            body.matches("write_mover_depth_tiles(").count(),
             1,
-            "the loader batch has exactly one renderer admission point"
+            "the mover depth tiles are written once a frame"
         );
         assert!(
-            drain < acquire && acquire < scene,
-            "draining must precede surface acquisition and scene composition"
+            write < acquire && acquire < scene,
+            "the write must precede surface acquisition and scene composition"
         );
+        assert!(!body.contains("drain_sh_residency("), "no frame drains");
     }
 
     // Regression: resolving timestamp queries no pass wrote that frame
@@ -1137,6 +1079,19 @@ mod tests {
         let labels = include_str!("renderer_init_resources.rs");
         let line = "pass_labels[TIMING_PAIR_RESOLVE] = \"resolve\"";
         assert!(labels.contains(line), "missing timing label `{line}`");
+    }
+
+    #[test]
+    fn the_ui_and_its_shadow_masks_own_labeled_timing_pairs() {
+        const { assert!(TIMING_PAIR_UI < TIMING_PAIR_COUNT) }
+        const { assert!(TIMING_PAIR_UI_SHADOW_MASKS < TIMING_PAIR_COUNT) }
+        let labels = include_str!("renderer_init_resources.rs");
+        for line in [
+            "pass_labels[TIMING_PAIR_UI] = \"ui\"",
+            "pass_labels[TIMING_PAIR_UI_SHADOW_MASKS] = \"ui_shadow_masks\"",
+        ] {
+            assert!(labels.contains(line), "missing timing label `{line}`");
+        }
     }
 
     #[test]

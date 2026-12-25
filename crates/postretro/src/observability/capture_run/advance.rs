@@ -2,12 +2,16 @@
 // simulated, whether or not a capture draws it.
 // See: context/lib/rendering_pipeline.md §1 · context/lib/entity_model.md
 
+use postretro_ai::AiRuntime;
 use postretro_entities::{MovementEmission, ScriptCtx, WeaponEmission};
 
 use super::CaptureRun;
 use crate::followed_player_pawn;
 use crate::life_state_eye::LookTurn;
-use crate::scene_presentation::{FrameStep, PresentationState, PresentationWorld, advance};
+use crate::model_glow::FrameShots;
+use crate::scene_presentation::{
+    FrameStep, GlowInputs, PresentationState, PresentationWorld, advance,
+};
 use crate::sound_events::ReloadReading;
 use crate::viewmodel::motion::{FrameClock, FrameInputs};
 
@@ -40,6 +44,7 @@ impl CaptureRun {
     pub(super) fn advance_presentation(
         &mut self,
         elapsed: f32,
+        glow: GlowInputs<'_>,
         presentation: &mut PresentationState,
         world: PresentationWorld<'_>,
     ) {
@@ -54,7 +59,24 @@ impl CaptureRun {
             alpha: TICK_END,
             presentation_tick: PRESENTATION_TICK,
         };
-        advance(presentation, &mut self.renderer, world, step, &self.cpu);
+        advance(
+            presentation,
+            &mut self.renderer,
+            world,
+            step,
+            glow,
+            &self.cpu,
+        );
+    }
+}
+
+/// What `shots` and their holders glow by. Nothing predicts a charge here, so
+/// none is suppressed.
+pub(super) fn glow_inputs<'a>(ai: &'a AiRuntime, shots: FrameShots<'a>) -> GlowInputs<'a> {
+    GlowInputs {
+        ai,
+        suppressed: None,
+        shots,
     }
 }
 

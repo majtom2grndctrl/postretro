@@ -3,6 +3,21 @@
 
 use super::super::*;
 
+/// The name of one theme token in `field`. Any key but a string is warned about
+/// and gives `None`: a list has no names, and QuickJS refuses one whole.
+pub(crate) fn theme_token_name_from_lua(key: LuaValue, field: &str) -> Option<String> {
+    let got = match key {
+        LuaValue::String(name) => return Some(name.to_string_lossy()),
+        LuaValue::Integer(number) => number.to_string(),
+        LuaValue::Number(number) => number.to_string(),
+        other => format!("a {}", other.type_name()),
+    };
+    log::warn!(
+        "[Scripting] theme `{field}` must be a map keyed by token name, got the key {got}; skipping that entry"
+    );
+    None
+}
+
 /// Read a table-valued field as a `String → String` map. Absent → empty.
 /// A non-table field is logged and degraded to empty. Malformed tokens are
 /// logged and skipped (per-token degraded) so a single bad entry does not

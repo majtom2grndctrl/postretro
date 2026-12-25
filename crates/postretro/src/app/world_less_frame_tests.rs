@@ -1,16 +1,14 @@
-// Mover travel on world-less frames: a held (Settling) frame hands the
-// renderer the post-tick phase's state, so a restarted level's first
-// presented frame carries its re-seeded t′; a frame with no level hands over
-// none, so no stale state survives into a Loading or Frontend frame.
+// Mover travel handed to the renderer: a level's frame carries the registry's
+// post-tick state, so a restarted level's first frame carries its re-seeded t′;
+// a frame with no level hands over none, so no stale state survives into a
+// Loading or Frontend frame.
 // See: context/lib/rendering_pipeline.md §4 (Mover state lighting)
 
 use glam::Vec3;
 use postretro_level_loader::{KinematicGeometry, LoadedKinematicWaypoint};
 
-use crate::app::world_less_frame::HeldLevelView;
 use crate::kinematic_mover::{MoverTickStateTable, run_kinematic_mover_tick};
 use crate::render::MoverTravel;
-use crate::render_preparation::planar_test_fixtures::camera;
 use crate::runtime_movers::tests::{mover, single_cell_world};
 use crate::runtime_movers::{ENGINE_AUTO_CLOSE_MS, mover_entity, spawn_loaded_kinematic_movers};
 use crate::startup::lifecycle::tests::test_app;
@@ -47,12 +45,21 @@ fn handed(app: &crate::App) -> Vec<MoverTravel> {
         .to_vec()
 }
 
-/// App half: the first held frame after a restart that re-seeds
-/// the door hands over its seeded t′, never the pre-restart value. The
-/// renderer half (install resets the state table; the first hand-over writes
-/// live tiles at that t′) is `mover_depth_tiles_tests`'s relevel row.
+/// The hand-over a level's frame makes before its walk.
+fn hand_over(app: &mut crate::App) {
+    let session = app.session.as_ref().expect("a session");
+    let registry = session.scripting.script_ctx.registry.borrow();
+    app.presentation
+        .kinematic_mover_render
+        .hand_over_mover_travel(&registry, app.level.as_ref(), None);
+}
+
+/// App half: the first frame after a restart that re-seeds the door hands over
+/// its seeded t′, never the pre-restart value. The renderer half (install
+/// resets the state table; the first hand-over writes live tiles at that t′) is
+/// `mover_depth_tiles_tests`'s relevel row.
 #[test]
-fn a_held_frame_after_a_restart_hands_over_the_reseeded_mover_state() {
+fn a_frame_after_a_restart_hands_over_the_reseeded_mover_state() {
     let mut app = test_app();
     let world = door_level();
     let registry = app
@@ -66,10 +73,8 @@ fn a_held_frame_after_a_restart_hands_over_the_reseeded_mover_state() {
     spawn_loaded_kinematic_movers(&mut registry.borrow_mut(), &world, ENGINE_AUTO_CLOSE_MS)
         .expect("the door spawns");
     app.level = Some(world);
-    let view = HeldLevelView { camera: camera() };
 
-    app.held_level_visibility(&view, None)
-        .expect("a held frame");
+    hand_over(&mut app);
     assert_eq!(
         handed(&app),
         vec![MoverTravel {
@@ -82,8 +87,7 @@ fn a_held_frame_after_a_restart_hands_over_the_reseeded_mover_state() {
     for _ in 0..2 {
         run_kinematic_mover_tick(&mut registry.borrow_mut(), &mut table, 0.25);
     }
-    app.held_level_visibility(&view, None)
-        .expect("a held frame");
+    hand_over(&mut app);
     assert_eq!(
         handed(&app),
         vec![MoverTravel {
@@ -101,15 +105,14 @@ fn a_held_frame_after_a_restart_hands_over_the_reseeded_mover_state() {
         spawn_loaded_kinematic_movers(&mut registry, world, ENGINE_AUTO_CLOSE_MS)
             .expect("the door respawns");
     }
-    app.held_level_visibility(&view, None)
-        .expect("a held frame");
+    hand_over(&mut app);
     assert_eq!(
         handed(&app),
         vec![MoverTravel {
             mover_id: 7,
             t: 0.0
         }],
-        "the restart's first held frame hands over the seeded state"
+        "the restart's first frame hands over the seeded state"
     );
 }
 

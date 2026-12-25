@@ -17,6 +17,8 @@ use super::topology::PlannerTopology;
 use crate::streaming::cluster_hints::ClusterHints;
 use crate::streaming::drain_budget::DrainClass;
 
+#[path = "beside.rs"]
+mod beside;
 #[path = "classes.rs"]
 mod classes;
 #[path = "drain.rs"]
@@ -48,6 +50,7 @@ mod targeting_reference;
 mod waits;
 
 use classes::{TargetClass, TargetDirective};
+pub(crate) use drain::OfferedShDrain;
 use failure::{FailureCause, FailureState};
 pub(crate) use report::{ShResidencyControllerSnapshot, ShResidencyCounters, ShStreamFacts};
 pub(crate) use target_index::WorkerTargets;
@@ -319,6 +322,10 @@ pub(crate) struct ShResidencyController {
     paused_waits: BTreeMap<u32, in_hand::PausedWait>,
     stream_facts: ShStreamFacts,
     in_drain: BTreeMap<u32, u64>,
+    /// Ready clusters admitted by a drain that did not run, in admission
+    /// order: charged once already, they ride the next drain that runs, and
+    /// nothing is offered before it.
+    parked: Vec<u32>,
     /// How many departures this drain's hand-off named, `None` when it
     /// named none: each is the departure order's member at the hand-off.
     departures_requested: Option<usize>,
@@ -343,6 +350,8 @@ pub(crate) struct ShResidencyController {
     ready_row: postretro_memory::HostRow,
     /// Each drawn cluster's open miss episode, by the bucket it counts in.
     open_misses: BTreeMap<u32, misses::MissCause>,
+    /// Clusters this frame's drain made sampleable, after its misses counted.
+    sampleable_this_frame: Vec<u32>,
     /// Clusters this frame draws that its targets do not name: a mirror's, on
     /// a path whose `visible` leaves them out. No capacity victim comes from
     /// here, for the frame still draws them.
@@ -354,6 +363,8 @@ pub(crate) struct ShResidencyController {
     /// every path demands what it draws, and no frame is presented, so no
     /// visible miss is counted.
     full_demand: bool,
+    /// The level streams beside the running one (`beside.rs`).
+    beside: bool,
     hold: hold::HoldState,
     counters: ShResidencyCounters,
     /// The latest target update's drawn, not-Sampleable clusters by cause,
@@ -438,6 +449,7 @@ impl ShResidencyController {
             paused_waits: BTreeMap::new(),
             stream_facts: ShStreamFacts::default(),
             in_drain: BTreeMap::new(),
+            parked: Vec::new(),
             departures_requested: None,
             victims_requested: false,
             pool_holds_whole_map: false,
@@ -447,9 +459,11 @@ impl ShResidencyController {
             cpu: CpuPhaseLedger::default(),
             ready_row: postretro_memory::HostRow::new("sh streaming", "ready payloads"),
             open_misses: BTreeMap::new(),
+            sampleable_this_frame: Vec::new(),
             drawn_outside_targets: BTreeSet::new(),
             demand_updated: false,
             full_demand: false,
+            beside: false,
             hold: hold::HoldState::default(),
             counters: ShResidencyCounters::default(),
             #[cfg(test)]
@@ -512,7 +526,7 @@ impl ShResidencyController {
     /// While true (Settling, capture's preload), every path demands what it
     /// draws as Visible, so no frame holds and a level never starts dark.
     /// Target updates count no visible miss and leave the per-episode record
-    /// alone, so the reveal frame counts fresh.
+    /// alone, so the commit frame counts fresh.
     pub(crate) fn set_full_demand(&mut self, full_demand: bool) {
         self.full_demand = full_demand;
     }
@@ -522,7 +536,7 @@ impl ShResidencyController {
     /// first update: the controller has not been asked for a view yet. A
     /// failed target stays unsettled; the settle timeout bounds it.
     /// A replacement clear the renderer has not finished counts as one more:
-    /// Settling draws its first frame with the clear complete, even with no
+    /// A settled level draws its first frame with the clear complete, even with no
     /// settle target.
     pub(crate) fn unsettled_targets(&self) -> Option<usize> {
         self.demand_updated.then(|| {
@@ -664,6 +678,14 @@ mod in_hand_tests;
 #[cfg(test)]
 #[path = "controller_in_hand_mix_tests.rs"]
 mod in_hand_mix_tests;
+
+#[cfg(test)]
+#[path = "controller_beside_tests.rs"]
+mod beside_tests;
+
+#[cfg(test)]
+#[path = "controller_first_compose_tests.rs"]
+mod first_compose_tests;
 
 #[cfg(test)]
 #[path = "controller_limit_tests.rs"]

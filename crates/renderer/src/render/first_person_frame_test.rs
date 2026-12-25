@@ -3,7 +3,6 @@
 //! See: context/lib/rendering_pipeline.md §7.8, §9
 
 use glam::{Mat4, UVec2, Vec3};
-use postretro_level_loader::ShDrainBatch;
 use postretro_render_cpu::mesh_instances::{MeshInstanceInput, MeshPresentation};
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 
@@ -12,7 +11,7 @@ use super::ghost_depth_frame_test::install_skinned_model;
 use super::glossy_floor_frame_test_fixtures::{GLOSSY_BROAD_TINTED, install_room};
 use super::glossy_overlay_frame_test_fixtures::renderer;
 use super::glossy_overlay_guard_frame_test::{CHARACTER, character_at, character_quads};
-use super::{ClearColor, FirstPersonPass, Renderer, ShLanding, ShSampleRegionSets};
+use super::{ClearColor, FirstPersonPass, Renderer, ShSampleRegionSets};
 
 const EYE: Vec3 = Vec3::new(0.0, 1.0, 2.0);
 
@@ -70,10 +69,7 @@ fn frame(
             },
             true,
             first_person,
-            ShLanding::Whole,
-            ShDrainBatch::default(),
         )
-        .expect("capture drains")
         .frame
         .expect("capture records");
     let error = pollster::block_on(scope.pop());

@@ -1,6 +1,7 @@
 //! Two-phase authoritative tick start keeps respawn ahead of command admission.
 //! Existing headless callers use the compatibility wrapper below.
 use super::*;
+use crate::collision::MovingBody;
 
 pub struct PendingTickStart {
     arrivals: Vec<super::respawn::Arrival>,
@@ -53,7 +54,7 @@ pub fn finish_tick_start(
     mut facing: impl FnMut(EntityId) -> Option<f32>,
 ) -> (StartedTick, Vec<RespawnTurn>) {
     let mut turns = Vec::with_capacity(pending.arrivals.len());
-    let combined = CombinedCollisionWorld::static_only(collision);
+    let combined = CombinedCollisionWorld::static_only(collision, MovingBody::Player);
     for arrival in pending.arrivals {
         let Ok(mut movement) = registry
             .get_component::<PlayerMovementComponent>(arrival.pawn)

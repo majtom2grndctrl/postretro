@@ -87,6 +87,7 @@ fn excluded(room: &CaptureFixture) -> Vec<u32> {
         classify_probes_within_boxes(
             &ExclusionScene {
                 brush_volumes: inputs.brush_volumes,
+                see_through_brushes: inputs.see_through_brushes,
                 capture_override: inputs.capture_override,
                 face_brush: inputs.face_brushes,
                 geometry: inputs.geometry,

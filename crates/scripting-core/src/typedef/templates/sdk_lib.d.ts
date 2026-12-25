@@ -589,6 +589,51 @@
   /** Pure weapon-action builders; no callbacks or gameplay execution. */
   export const activation: Activation;
 
+  /** `glow.pulse` options. The engine rejects unknown keys. */
+  export type PulseGlowOptions = Readonly<{
+    /** Lowest strength, multiplying the material's `extras.emissive`. Finite, at least 0. */
+    min: number;
+    /** Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0. */
+    max: number;
+    /** Milliseconds one full rise and fall takes. Finite, above 0. */
+    periodMs: number;
+    /** Linear `[r, g, b]` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged. */
+    color?: readonly [number, number, number];
+  }>;
+
+  /** `glow.flicker` options. The engine rejects unknown keys. */
+  export type FlickerGlowOptions = Readonly<{
+    /** Lowest strength, multiplying the material's `extras.emissive`. Finite, at least 0. */
+    min: number;
+    /** Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0. */
+    max: number;
+    /** Runs of the 8-step pattern per second. Finite, above 0. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts can be softened at any `rate`. */
+    rate: number;
+    /** Linear `[r, g, b]` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged. */
+    color?: readonly [number, number, number];
+  }>;
+
+  /** Builders for what a model's glowing materials do. */
+  export type GlowBuilders = Readonly<{
+    /** Hold one strength. Strength 0 keeps the material dark; declaring no glow leaves it as authored. Legal wherever a glow is. */
+    steady(options: GlowLevel): Glow;
+    /** Swell smoothly between `min` and `max`, looping. Legal wherever a glow is. */
+    pulse(options: PulseGlowOptions): Glow;
+    /** Stutter irregularly between `min` and `max`, looping. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts can be softened at any `rate`. Legal wherever a glow is. */
+    flicker(options: FlickerGlowOptions): Glow;
+    /** Run through authored strengths, blending between neighbours. Legal wherever a glow is. */
+    curve(options: CurveGlow): Glow;
+    /** Follow the weapon's heat from `cold` to `hot`. Legal only on `weapon.glow`, and only with a `heat` resource, or with `visualHeat` on a weapon without one. */
+    byHeat(options: HeatGlow): UnchargedGlow;
+    /** Follow the held charge from `idle`, a level or any other weapon glow, to `full`. Legal only on `weapon.glow`, and only when a lane of the weapon or of one of its modes has `charge`. */
+    byCharge(options: ChargeGlow): WeaponGlow;
+    /** Follow the weapon's cell from `empty` to `full`. Legal only on `weapon.glow`, and only with a `cell` resource. */
+    byCell(options: CellGlow): UnchargedGlow;
+  }>;
+
+  /** Builders for what a model's glowing materials do. Each returns plain data; none runs per frame. */
+  export const glow: GlowBuilders;
+
   /** Opaque closed impact effect. Construct through TargetHandle, SourceHandle, `set`, or `update`. */
   export interface Effect { readonly [effectBrand]: true; }
   export type GatedEffect = { when?: BoolRef; do: readonly Effect[] };
@@ -1136,7 +1181,8 @@
 
   // -------------------------------------------------------------------------
   // UI theme helpers. `defineTheme` accepts nested singular token groups and
-  // returns the runtime wire shape (flat colors/fonts/fontWeights/spacing maps).
+  // returns the runtime wire shape (flat colors/fonts/fontWeights/spacing/
+  // textShadows maps).
   // `getDesignTokens` exposes a nested token-name tree for authoring sites
   // without changing descriptor wire data.
 
@@ -1144,7 +1190,7 @@
   export type ThemeColorValue = readonly [number, number, number, number];
   const themeTokenBrand: unique symbol;
   /** Runtime-authenticated SDK token record. Widget factories unwrap only records produced by `getDesignTokens(theme)`, not hand-built lookalikes. */
-  export type ThemeToken<Category extends "color" | "font" | "fontWeight" | "spacing"> = Readonly<{
+  export type ThemeToken<Category extends "color" | "font" | "fontWeight" | "spacing" | "textShadow"> = Readonly<{
     __postretroToken: Category;
     token: string;
     readonly [themeTokenBrand]: Category;
@@ -1153,18 +1199,37 @@
   export type FontToken = ThemeToken<"font">;
   export type FontWeightToken = ThemeToken<"fontWeight">;
   export type SpacingToken = ThemeToken<"spacing">;
+  export type TextShadowToken = ThemeToken<"textShadow">;
   /** Nested authored token tree for one theme category. Leaf values are category-specific token definitions; object keys become dot-joined token names. */
   export type ThemeTokenTree<Leaf> = { readonly [key: string]: Leaf | ThemeTokenTree<Leaf> };
-  /** Nested theme authoring input. Use singular `color`, `font`, `fontWeight`, and `spacing`; plural `colors` / `fonts` / `fontWeights` input is unsupported. */
+  /** A theme's text shadow: a crisp outline, a blurred shadow, or both. Lengths are logical px. */
+  export type ThemeTextShadow = {
+    /** Tints the outline and the blurred shadow. Linear RGBA. */
+    readonly color: ThemeColorValue;
+    /** Width of the crisp outline, 0 to 8. Omitted means 0. */
+    readonly outline?: number;
+    /** Radius of the blurred shadow, 0 to 32, as in CSS. Omitted means 0. */
+    readonly blur?: number;
+    /** Moves the blurred shadow by `[x, y]`, each -32 to 32. The outline stays put. */
+    readonly offset?: readonly [number, number];
+    /** Multiplies the blurred shadow's darkness, 0 to 4. Omitted means 1. */
+    readonly strength?: number;
+  };
+  /** Nested text shadows. An object with a `color` is a shadow and one without is a group, so no token or group may be named `color`. A shadow's field names are checked when `defineTheme` builds the theme, not by this type. */
+  export type ThemeTextShadowTree = { readonly [key: string]: ThemeTextShadow | ThemeTextShadowTree } & { readonly color?: never };
+  /** Nested theme authoring input. Use singular `color`, `font`, `fontWeight`, `spacing`, and `textShadow`; plural `colors` / `fonts` / `fontWeights` / `textShadows` input is unsupported. */
   export type ThemeDefinition = {
     readonly color?: ThemeTokenTree<ThemeColorValue>;
     readonly font?: ThemeTokenTree<string>;
     /** Font weight tokens: whole numbers from 1 to 1000. `regular` (engine default 400) draws all text that names no weight; `strong` (700) is the shared name for emphasis. */
     readonly fontWeight?: ThemeTokenTree<number>;
     readonly spacing?: ThemeTokenTree<number>;
+    /** Text shadow tokens. `default` is the shadow of text with no filled container above it; a theme that omits it keeps the engine's (black at 0.9, `outline` 1, `blur` 4, `strength` 1.6). No token may be named `none`. */
+    readonly textShadow?: ThemeTextShadowTree & { readonly none?: ThemeTextShadowTree };
     readonly colors?: never;
     readonly fonts?: never;
     readonly fontWeights?: never;
+    readonly textShadows?: never;
     readonly tokens?: never;
   };
   type ThemeJoinPath<Prefix extends string, Key extends string> = Prefix extends "" ? Key : `${Prefix}.${Key}`;
@@ -1186,6 +1251,7 @@
     readonly font: ThemeDesignTokenGroup<T["font"], string, FontToken>;
     readonly fontWeight: ThemeDesignTokenGroup<T["fontWeight"], number, FontWeightToken>;
     readonly spacing: ThemeDesignTokenGroup<T["spacing"], number, SpacingToken>;
+    readonly textShadow: ThemeDesignTokenGroup<T["textShadow"], ThemeTextShadow, TextShadowToken>;
   };
   const definedThemeBrand: unique symbol;
   /** A theme returned by `defineTheme`: enumerable flat manifest maps plus SDK metadata for `getDesignTokens`. Pass this object directly as `ModManifest.theme`. */
@@ -1195,6 +1261,8 @@
     /** Present only when the theme declares a `fontWeight` group. */
     readonly fontWeights?: ThemeFlatTokenMap<T["fontWeight"], number, number>;
     readonly spacing: ThemeFlatTokenMap<T["spacing"], number, number>;
+    /** Present only when the theme declares a `textShadow` group. */
+    readonly textShadows?: ThemeFlatTokenMap<T["textShadow"], ThemeTextShadow, ThemeTextShadow>;
     readonly [definedThemeBrand]: T;
   };
   /** Define a custom theme from nested singular groups while preserving the runtime theme shape. */
@@ -1211,6 +1279,11 @@
 
   /** A widget color slot: either an inline linear-RGBA tuple `[r, g, b, a]` or a branded color token from `getDesignTokens(theme)`. */
   export type WidgetColor = [number, number, number, number] | ColorToken;
+
+  /** A widget's own text shadow. The fields are those of `ThemeTextShadow`, and `color` also takes a color token, so a `ThemeTextShadow` fits here too. */
+  export type TextShadow = { readonly color: ThemeColorValue | ColorToken; readonly outline?: number; readonly blur?: number; readonly offset?: readonly [number, number]; readonly strength?: number };
+  /** The shadow of a widget's text: a `textShadow` token from `getDesignTokens(theme)`, a shadow object, or `"none"`. Prefer a token: a theme cannot restyle an object. Omitted, text with no filled container above it draws the theme's `default` shadow, and text on a fill draws none. */
+  export type TextShadowProp = TextShadowToken | TextShadow | "none";
 
   /** A numeric state bind descriptor shared by low-level `slider`/`bar` wire shapes: a dotted slot name plus an optional number tween. Most authors should call `bindState(ref, options)` instead of constructing this manually. */
   export type SliderBind = { slot: string; tween?: { durationMs: number; easing: "linear" | "easeIn" | "easeOut" | "easeInOut"; from?: number } };
@@ -1291,6 +1364,7 @@
     fontWeight?: FontWeightToken | number;
     /** Upright (`"normal"`, the default) or italic. A family with no italic file draws its upright file slanted. */
     fontStyle?: "normal" | "italic";
+    textShadow?: TextShadowProp;
     bind?: TextBindProp;
     styleRanges?: StyleRangesProp;
     id?: string;
@@ -1316,21 +1390,21 @@
   export type SpacerProps = { flexGrow?: number; id?: string; visibleWhen?: Predicate; role?: WidgetRole };
   /** A `spacer` leaf claiming a proportional share of leftover space. */
   export function Spacer(props?: SpacerProps): WidgetDescriptor;
-  /** Props for `Glyph`. `command` is a command ID. */
-  export type GlyphProps = { command: CommandId; id?: string; visibleWhen?: Predicate };
+  /** Props for `Glyph`. `command` is a command ID. `textShadow` applies when the glyph draws as a text label, not as art. */
+  export type GlyphProps = { command: CommandId; id?: string; visibleWhen?: Predicate; textShadow?: TextShadowProp };
   /** The glyph for a command on the player's current device: the mod's art for the input bound to it, else that input's label, else nothing when it is unbound there or irrelevant. Follows rebinding and the confirm/cancel swap. */
   export function Glyph(props: GlyphProps): WidgetDescriptor;
 
   /** One `Button.valueText` case: `text` shows while every predicate in `when` holds. An absent or empty `when` always holds. */
   export type ValueTextCase = { when?: Predicate[]; text: LocalizedText };
   /** Props for `Button`. `onPress` is a reaction handle or a bare name string. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `selected`/`checked` are reactive predicates; `bind`+`styleRanges` drive the highlight; `disabled` makes it non-interactive. `valueText` makes the visible text follow state: the first case whose predicates all hold, else `label`. */
-  export type ButtonProps = { id: string; onPress: ReactionHandleRef | string; repeatOnHold?: RepeatPolicyProp; focusNeighbors?: FocusNeighborsProp; selected?: Predicate; checked?: Predicate; bind?: Predicate; styleRanges?: StyleRangesProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole; valueText?: ValueTextCase[] } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
+  export type ButtonProps = { id: string; onPress: ReactionHandleRef | string; repeatOnHold?: RepeatPolicyProp; focusNeighbors?: FocusNeighborsProp; selected?: Predicate; checked?: Predicate; bind?: Predicate; styleRanges?: StyleRangesProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole; valueText?: ValueTextCase[]; textShadow?: TextShadowProp } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
   /** An interactive `button`. `id` is required. `onPress` accepts a `defineReaction` handle (its `.name` is read) or a bare reaction-name string, emitting the unchanged `onPress: string` wire form. Exactly one of `label` / `labelledBy` is required. */
   export function Button(props: ButtonProps): WidgetDescriptor;
 
-  /** Props for `Slider`. `bind` is a `SliderBindProp` (numeric slot); required. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `disabled` makes it non-interactive. */
   export type SliderValueDisplay = { min: number; max: number; suffix?: string; decimalPlaces?: number };
-  export type SliderProps = { id: string; bind: SliderBindProp; min: number; max: number; step: number; valueDisplay?: SliderValueDisplay; capturesNav?: string[]; focusNeighbors?: FocusNeighborsProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
+  /** Props for `Slider`. `bind` is a `SliderBindProp` (numeric slot); required. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `disabled` makes it non-interactive. `textShadow` covers the label and the value text. */
+  export type SliderProps = { id: string; bind: SliderBindProp; min: number; max: number; step: number; valueDisplay?: SliderValueDisplay; capturesNav?: string[]; focusNeighbors?: FocusNeighborsProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole; textShadow?: TextShadowProp } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
   /** An interactive `slider`. Pressing or dragging the track with the left mouse button sets the value; list nav wires in `capturesNav` so keyboard and gamepad can step it too. Values land on `min` plus whole steps, or on `max`. A slider bound to a local cell displays it, but input cannot change it. Exactly one of `label` / `labelledBy` is required. */
   export function Slider(props: SliderProps): WidgetDescriptor;
 
@@ -1614,7 +1688,7 @@
     readonly targetReachable: RuntimeGuardNode;
     /** Successful attack fires since the currently-evaluated activity was entered. It is scope-relative and a fire becomes visible on the next tick's guard refresh (number). */
     readonly attacksFiredInActivity: RuntimeGuardNode;
-    /** `true` when the selected target is clear on the enemy's shared, debounced sightline, which static geometry and movers at their current pose block (a closed door hides the target); false with no target. This is the eye's line-of-sight verdict, which perception and the engine fire gate share, before the gate's range, cooldown, and facing requirements. The fire gate also tests the gun's near path, so `targetVisible` can read true while every shot is held (see `attacksHeldInActivity`) (boolean). */
+    /** `true` when the selected target is clear on the enemy's shared, debounced sightline, which movers at their current pose and static surfaces that stop sight block (a closed door hides the target, glass does not); false with no target. This is the eye's line-of-sight verdict, which perception and the engine fire gate share, before the gate's range, cooldown, and facing requirements. The fire gate also tests the gun's near path and whether the sightline passes shots, so `targetVisible` can read true through glass while every attack is held (see `attacksHeldInActivity`) (boolean). */
     readonly targetVisible: RuntimeGuardNode;
     /** Milliseconds since this enemy last took damage. A fresh never-hit brain reads `1e9`; a landed hit resets it to zero and later AI ticks monotonically age it back to that sentinel (number). */
     readonly timeSinceDamageMs: RuntimeGuardNode;
@@ -1638,7 +1712,7 @@
     readonly damageInActivity: RuntimeGuardNode;
     /** Highest awareness of any candidate, 0 to 1; 1 once it has a target. A guard on a decide reads the value that decide's acquisition check produced (number). */
     readonly awareness: RuntimeGuardNode;
-    /** Shots the gun's near-path test held since the currently-evaluated activity was entered: a clip moment that whiffed on a blocked near path, a burst shot skipped on one, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance count nothing. Host-only (number). */
+    /** Attacks held since the currently-evaluated activity was entered, a gun's by a blocked near path, and a gun's or a contact strike's at any distance by a surface on the sightline that passes sight and stops shots, such as glass: a clip moment that whiffed on either, a burst shot skipped on a blocked near path, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). A launched shot or a landed contact strike ends that attack's hold. Visible on the next tick's guard refresh. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance that leaves the sightline clear count nothing. Host-only (number). */
     readonly attacksHeldInActivity: RuntimeGuardNode;
   }
 

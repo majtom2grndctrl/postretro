@@ -569,6 +569,7 @@ fn strolling_mesh() -> MeshComponent {
         scale_with_speed: true,
         playback_rate: None,
         clip_index: None,
+        glow: None,
     };
     MeshComponent::animated(
         "stroller".to_string(),
@@ -671,6 +672,7 @@ fn policy_mesh(initial: &str, edit: impl Fn(&str, &mut AnimationState)) -> MeshC
             scale_with_speed: true,
             playback_rate: None,
             clip_index: None,
+            glow: None,
         };
         edit(clip, &mut state);
         state

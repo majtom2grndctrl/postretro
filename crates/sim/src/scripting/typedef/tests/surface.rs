@@ -377,7 +377,7 @@ fn typescript_ui_module_declaration_is_generated() {
             && ui_module.contains("export function endSession(): SystemReactionStep;")
             && ui_module.contains("export function getGameState(): GameStateRefs;")
             && ui_module.contains(
-                "export type ThemeToken<Category extends \"color\" | \"font\" | \"fontWeight\" | \"spacing\">"
+                "export type ThemeToken<Category extends \"color\" | \"font\" | \"fontWeight\" | \"spacing\" | \"textShadow\">"
             )
             && ui_module.contains("export type ColorToken = ThemeToken<\"color\">;")
             && ui_module.contains("export type FontToken = ThemeToken<\"font\">;")

@@ -17,6 +17,7 @@ export type { LocalizedText } from "./ui/text";
 export type {
   WidgetColor,
   WidgetSpacing,
+  TextShadowProp,
   WidgetAlign,
   WidgetEasing,
   ScalarStateValue,
@@ -107,10 +108,13 @@ export type {
 } from "./ui/state";
 export { bindState, stateEquals, stateCompare, createLocalState, ui, Switch, forEach } from "./ui/state";
 
+export type { TextShadow, ThemeTextShadow } from "./ui/text_shadow";
+
 export type {
   ThemeColorValue,
   ThemeDefinition,
   ThemeTokenTree,
+  ThemeTextShadowTree,
   DesignTokens,
   DefinedTheme,
 } from "./ui/theme";

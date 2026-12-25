@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::render::uploads::UploadQueue;
+use crate::render::uploads::stream_landing::LandingPolicy;
 
 /// None shares a shelf with another. The first two outgrow one layer of
 /// either pool, blocks 2 and 3 fit it, and blocks 1, 2 and 3 outgrow it again.
@@ -121,6 +122,23 @@ fn a_session_after_a_restore_places_what_it_would_over_a_fresh_install() {
         assert_eq!(placed.0 != one_layer, grows, "{:?}", placed.0);
         assert_eq!(placed, level.placed(&fresh), "blocks {later:?}");
     }
+}
+
+// Capture asks for synchronous landing once a level, not once a session.
+#[test]
+fn restored_pools_land_as_the_ones_they_replace_did() {
+    let Some(level) = Level::new("restored_pools_land_as_the_ones_they_replace_did") else {
+        return;
+    };
+    let mut resources = level.installed();
+    level.preload(&mut resources, 5, &[2, 3]);
+    // Not what a fresh state is built with here.
+    assert_ne!(LandingPolicy::BUILD_DEFAULT, LandingPolicy::Bounded);
+    let stream = resources.stream_state_mut().expect("a streamed level");
+    stream.set_landing_policy(LandingPolicy::Bounded);
+    assert!(level.restore(&mut resources));
+    let stream = resources.stream_state().expect("a streamed level");
+    assert_eq!(stream.landing_policy(), LandingPolicy::Bounded);
 }
 
 // The run's first view finds the pools as the load left them, and pays nothing.

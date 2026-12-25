@@ -22,15 +22,16 @@ use postretro_entities::ScriptCtx;
 use postretro_level_loader::LevelWorld;
 use postretro_stage_timing::{StageFrame, TimingGate};
 
-pub(crate) use advance::{FrameStep, advance};
+pub(crate) use advance::{FrameStep, GlowInputs, advance};
 pub(crate) use collect::{BeforeDraws, CollectInputs, collect};
 pub(crate) use state::PresentationState;
-pub(crate) use view::{ViewWalk, prepare_view, prepare_view_at};
+pub(crate) use view::{prepare_mirror, prepare_view, seal_blocked_portals};
 #[cfg(test)]
 pub(crate) use view::{prepare_planar_mirror, rebuild_blocked_portals};
 
 use crate::cpu_timing::{EmissiveStage, ParticleStage};
 use crate::frame_eye::FrameEye;
+use crate::netcode::NetEndpoint;
 use crate::render_preparation::VisibleRenderPreparation;
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::scripting_systems::mesh_anim::MeshClipTables;
@@ -44,6 +45,9 @@ pub(crate) struct PresentationWorld<'a> {
     pub(crate) hit_zone_store: &'a HitZoneStore,
     pub(crate) environment_volumes: &'a EnvironmentVolumes,
     pub(crate) environment_fluids: &'a FluidMovementTable,
+    /// Where a session's weapons and their tuning come from; `None` without a
+    /// session of more than one machine.
+    pub(crate) net_endpoint: Option<&'a NetEndpoint>,
 }
 
 /// One view the frame draws from: its eye and what that eye sees.
@@ -73,11 +77,12 @@ impl PresentationCpu {
 
 /// Tells the flash clamps [`advance`] stepped whether the frame was shown. A frame
 /// whose surface acquire failed never consumes its presented time: the ghost
-/// look clamps and the emissive volume clamps, run before rendering, return to
+/// look, emissive volume and model glow clamps, run before rendering, return to
 /// where they began and carry its time forward, as the resolve's limiter does.
 pub(crate) fn finish_presentation(state: &mut PresentationState, presented: bool) {
     state.ghost_render.finish_presentation(presented);
     state.mover_ghost_render.finish_presentation(presented);
     state.billboard_ghost_render.finish_presentation(presented);
     state.emissive_volume_bridge.finish_presentation(presented);
+    state.model_glow.finish_presentation(presented);
 }

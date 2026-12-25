@@ -276,8 +276,8 @@ pub enum HoldingCause {
         expected: [u8; 32],
         received: [u8; 32],
     },
-    /// Content parity holds, but the host has not yet revealed its installed
-    /// level (it is still settling). Carries the host's level identity.
+    /// Content parity holds, but the host has not yet revealed the level it
+    /// named (it is still settling). Carries the host's level identity.
     HostNotRevealed {
         identity: String,
     },
@@ -391,12 +391,12 @@ pub enum ServerControlMessage {
     /// Opaque engine-serialized tuning. Net is a registry-blind courier and must
     /// never decode, compare, or validate this descriptor payload.
     Tuning(Vec<u8>),
-    /// Host-selected map catalog id and the host install it names. The engine
-    /// resolves the id against the local catalog and follows through its
-    /// normal queued level-load path. `level_life` is the host's install
-    /// generation: it advances at every catalog install, a same-map restart
+    /// Host-selected map catalog id and the host level life it names. The
+    /// engine resolves the id against the local catalog and follows through its
+    /// normal queued level-load path. `level_life` advances each time the host
+    /// names a catalog level, installed yet or not, a same-map restart
     /// included, so a client can tell a restart of its active map from a
-    /// duplicate of the install it already follows.
+    /// duplicate of the level it already follows.
     Relevel {
         catalog_id: String,
         level_life: u64,
@@ -453,8 +453,8 @@ pub struct SpawnPoseHint {
     pub level_identity: String,
     /// The host level life on a catalog level; `None` on an uncatalogued one.
     pub level_life: Option<u64>,
-    /// The pawn's eye at spawn: its standing position plus its descriptor's
-    /// eye height.
+    /// The pawn's eye at spawn, in the capsule it spawns with: crouched where
+    /// its life state crouches it.
     pub eye: [f32; 3],
     /// Radians, engine convention (YXZ; a `player_spawn`'s `angles.y`).
     pub yaw: f32,

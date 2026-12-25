@@ -36,98 +36,94 @@ pub(crate) fn upload_level_fog_masks(
     renderer.install_fog_cell_masks_for_level(world.fog_cell_masks.clone());
 }
 
-/// Register sprite collections for every distinct emitter `sprite` in the
-/// registry — map-spawned and descriptor-spawned alike — plus descriptor
-/// projectile bodies/trails, suppressed descriptor emitters, resolved
-/// spawner emitters and the weapon impact collection. Deferred presentation
-/// must have its assets ready before gameplay; uploads stay renderer-owned.
-/// `suppress` is a connected client's: its host-replicated placements never
-/// spawned, so their sprites come from the map records.
+/// Which collections a sprite pass registers.
+#[derive(Clone, Copy)]
+pub(crate) enum LevelSpritePass {
+    /// Every collection the level holds.
+    Install,
+    /// Those `levelLoad` brought in: what the pass before had no candidate for.
+    AfterLevelLoad,
+}
+
+/// What a sprite pass finds a level's collections in.
+pub(crate) struct LevelSpriteInputs<'a> {
+    pub(crate) map_entities: &'a [postretro_level_format::map_entity::MapEntityRecord],
+    pub(crate) script_ctx: &'a postretro_entities::ScriptCtx,
+    pub(crate) content_root: &'a Path,
+    pub(crate) prm_cache_root: &'a Path,
+    /// A connected client's: its host-replicated placements never spawned, so
+    /// their sprites come from the map records.
+    pub(crate) suppress: bool,
+}
+
+/// Sprite collections for every distinct emitter `sprite` in the registry,
+/// map-spawned and descriptor-spawned alike, plus descriptor projectile
+/// bodies and trails, suppressed descriptor emitters, resolved spawner
+/// emitters and the weapon impact collection. Deferred presentation must
+/// have its assets ready before gameplay; uploads stay renderer-owned.
 pub(crate) fn install_level_sprites(
     renderer: &mut render::Renderer,
     particle_render: &mut crate::scripting_systems::particle_render::ParticleRenderCollector,
-    world: Option<&postretro_level_loader::LevelWorld>,
-    script_ctx: &postretro_entities::ScriptCtx,
-    content_root: &Path,
-    prm_cache_root: &Path,
-    suppress: bool,
+    inputs: LevelSpriteInputs<'_>,
+    pass: LevelSpritePass,
 ) {
-    let map_billboard_collections = world
-        .map(|world| {
-            lifecycle_sprite_collections::map_billboard_sprite_collections(&world.map_entities)
-        })
-        .unwrap_or_default();
-    let registry = script_ctx.registry.borrow();
-    let sprite_candidates = {
+    let LevelSpriteInputs {
+        map_entities,
+        script_ctx,
+        content_root,
+        prm_cache_root,
+        suppress,
+    } = inputs;
+    let candidates = {
         let data_registry = script_ctx.data_registry.borrow();
         let projectile_sprites =
             crate::scripting::builtins::data_archetype::projectile_presentation_assets(
                 &data_registry.entities,
             )
             .1;
-        let suppressed_placements = world
-            .filter(|_| suppress)
-            .map_or(&[][..], |world| world.map_entities.as_slice());
         lifecycle_sprite_collections::discover_sprite_collection_candidates(
-            &registry,
+            &script_ctx.registry.borrow(),
             projectile_sprites,
-            suppressed_placements,
+            if suppress { map_entities } else { &[] },
             &data_registry.entities,
         )
     };
-    lifecycle_sprite_collections::install_sprite_collections(
-        renderer,
-        particle_render,
-        &content_root.join("textures"),
+    let sources = lifecycle_sprite_collections::SpriteSources {
+        texture_root: &content_root.join("textures"),
         prm_cache_root,
-        sprite_candidates,
-        &map_billboard_collections,
-    );
+        map_billboard_collections: &lifecycle_sprite_collections::map_billboard_sprite_collections(
+            map_entities,
+        ),
+    };
+    let register = match pass {
+        LevelSpritePass::Install => lifecycle_sprite_collections::install_sprite_collections,
+        LevelSpritePass::AfterLevelLoad => {
+            lifecycle_sprite_collections::install_new_sprite_collections
+        }
+    };
+    register(renderer, particle_render, &sources, candidates);
 }
 
 impl App {
-    /// Camera at the stand-in (a connected client's matching spawn-pose hint,
-    /// else the first spawn), the `--start-pose` probe, then the presented
-    /// pose.
+    /// Place the camera at the pose the installed level's entry resolves to
+    /// ([`EntryPose`](crate::startup::entry_pose::EntryPose)), spending the
+    /// one-shots it took: a connected client's hint naming this install, and
+    /// `--start-pose`, which also moves the local pawn.
     pub(super) fn install_level_camera_pose(&mut self, first_spawn: Option<(Vec3, Vec3)>) {
-        // A connected client's hint naming this install is the eye, yaw and
-        // pitch its pawn spawns with, so it replaces the first spawn. Else
-        // teleport the camera to the first player spawn (or the geometry
-        // center when the map has none). Independent of spawn success.
-        if let Some(hint) = self.take_install_spawn_pose_hint() {
-            self.camera.position = hint.position;
-            self.camera.yaw = hint.yaw;
-            self.camera.pitch = hint.pitch;
-        } else if let Some((pos, angles)) = first_spawn {
-            self.camera.position = pos;
-            // angles is engine-convention radians (YXZ): x=pitch, y=yaw.
-            self.camera.yaw = angles.y;
-            self.camera.pitch = angles.x;
-        } else if let Some(world) = self.level.as_ref() {
-            // Fallback when no player_spawn: center on level geometry.
-            self.camera.position = world.spawn_position();
+        let entry = self.installed_entry_pose(first_spawn);
+        if entry.hint.is_some() {
+            self.spend_install_spawn_pose_hint();
         }
-        // `--start-pose` moves the local pawn (or, pawnless, the fly camera)
-        // to a checked-in measurement probe instead of the map spawn, on the
-        // session's first gameplay install only. A frontend backdrop install
-        // (menu on the stack) leaves the pose for the map the player picks.
-        let start_pose = if self.frontend_menu_is_present() {
-            None
-        } else {
-            self.session_boot_config.take_start_pose()
-        };
         // Whether the start pose moved the local pawn: what a camera route's
         // record says held it, since a pawnless session places the camera only.
-        let start_pose_moved_pawn = if let Some(pose) = start_pose {
+        let start_pose_moved_pawn = if let Some(pose) = entry.start_pose {
+            let _ = self.session_boot_config.take_start_pose();
             let moved = self.session.as_ref().is_some_and(|session| {
                 crate::startup::start_pose::place_local_pawn(
                     &mut session.scripting.script_ctx.registry.borrow_mut(),
                     pose,
                 )
             });
-            self.camera.position = pose.position;
-            self.camera.yaw = pose.yaw;
-            self.camera.pitch = pose.pitch;
             log::info!(
                 "[Startup] start pose {:?} yaw {:.1}° pitch {:.1}° ({})",
                 pose.position,
@@ -141,20 +137,15 @@ impl App {
         };
         #[cfg(not(feature = "dev-tools"))]
         let _ = start_pose_moved_pawn;
-        // Put the camera at the followed local pawn's eye (the point every tick
-        // moves it to), else leave it where the start pose placed it, then move
-        // it to the presented pose: that spawn pose, or the menu pose when the
-        // frontend menu is up. Both interpolation endpoints hold it, so a frame
-        // before the first tick renders from the pose Settling made resident,
-        // and the first tick blends from it rather than from the pawn's origin
-        // or the previous level's pose.
-        self.camera.position = self.followed_pawn_eye().unwrap_or(self.camera.position);
-        self.place_camera_at_presented_pose();
+        // Both interpolation endpoints hold the pose too, so a frame before the
+        // first tick renders from the pose the settle made resident, and the
+        // first tick blends from it rather than from the pawn's origin or the
+        // previous level's pose.
+        self.hold_camera_at(entry.resolve());
         // A camera route checks its bake against the session's first
         // gameplay level and arms; the pawn and its camera stay as placed.
         #[cfg(feature = "dev-tools")]
         self.playback_level_installed(start_pose_moved_pawn);
-        self.level_timings.record("camera_pose");
     }
 
     /// The renderer half of the fog bridge: pixel scale and per-cell masks,
@@ -166,31 +157,38 @@ impl App {
         {
             upload_level_fog_masks(renderer, world);
         }
-        self.level_timings.record("fog_masks");
     }
 
-    /// Sprite collections for every distinct emitter `sprite`, after
-    /// `levelLoad`. Returns the GPU objects registration created on this
+    /// The level's sprite collections ([`install_level_sprites`]). The pass
+    /// after `levelLoad` also settles the fallback collection over what the
+    /// level now holds. Returns the GPU objects registration created on this
     /// thread: a named, counted exception at a load's commit.
     pub(super) fn install_level_sprite_collections(
         &mut self,
-        script_ctx: &postretro_entities::ScriptCtx,
         prm_cache_root: &Path,
         suppress: bool,
+        pass: LevelSpritePass,
     ) -> postretro_renderer::GpuCreationCounts {
         let before = postretro_renderer::gpu_creation_counts();
-        if let Some(renderer) = self.renderer.as_mut() {
-            install_level_sprites(
-                renderer,
-                &mut self.presentation.particle_render,
-                self.level.as_ref(),
-                script_ctx,
-                &self.content_root,
+        let (Some(renderer), Some(session)) = (self.renderer.as_mut(), self.session.as_ref())
+        else {
+            return Default::default();
+        };
+        install_level_sprites(
+            renderer,
+            &mut self.presentation.particle_render,
+            LevelSpriteInputs {
+                map_entities: self
+                    .level
+                    .as_ref()
+                    .map_or(&[][..], |world| world.map_entities.as_slice()),
+                script_ctx: &session.scripting.script_ctx,
+                content_root: &self.content_root,
                 prm_cache_root,
                 suppress,
-            );
-        }
-        self.level_timings.record("sprite_collections");
+            },
+            pass,
+        );
         postretro_renderer::gpu_creation_counts().since(before)
     }
 
@@ -224,6 +222,5 @@ impl App {
             }
             session.refresh_descriptor_sounds();
         }
-        self.level_timings.record("audio_load");
     }
 }

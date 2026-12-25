@@ -13,7 +13,7 @@ use postretro_level_format::geometry::Vertex;
 use postretro_level_format::reflection_probes::{
     ReflectionProbeFluidBinding, ReflectionProbeWorldBinding, ReflectionProbesSection,
 };
-use postretro_level_loader::{CellDrawIndex, KinematicGeometry, ShDrainBatch};
+use postretro_level_loader::{CellDrawIndex, KinematicGeometry};
 use postretro_render_cpu::glossy_reflection::{glossy_composite, glossy_fresnel, glossy_texel};
 use postretro_render_cpu::planar_reflection::MirrorCamera;
 use postretro_render_cpu::sh_compose::f16_bits_to_f32;
@@ -27,7 +27,7 @@ use super::glossy_overlay_frame_test_fixtures::{
     FACES, FloorMaterial, GlossyFrame, PROBE_COLOUR, face_at, floor_probe, half_step,
     near_any_face, read_static_diffuse, set_floor_material, with_floor_indexed,
 };
-use super::{ClearColor, FirstPersonPass, Renderer, ShLanding, ShSampleRegionSets};
+use super::{ClearColor, FirstPersonPass, Renderer, ShSampleRegionSets};
 
 /// The CPU edge margin, metres: pixels this close to a face edge are left out
 /// of per-face expectations.
@@ -123,10 +123,7 @@ pub(super) fn frame_seeing(
             },
             true,
             FirstPersonPass::Omit,
-            ShLanding::Whole,
-            ShDrainBatch::default(),
         )
-        .expect("capture drains")
         .frame
         .expect("capture records");
     let error = pollster::block_on(scope.pop());

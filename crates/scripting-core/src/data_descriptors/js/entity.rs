@@ -3,6 +3,7 @@
 
 use super::super::*;
 use super::equipment::equipment_from_js;
+use super::glow::glow_from_js;
 use super::mesh_mounts::{mounts_from_js, reject_unknown_mesh_keys, string_map_from_js};
 use postretro_entities::data_descriptors::mesh_owner_label;
 use rquickjs::object::Filter;
@@ -446,6 +447,7 @@ pub fn mesh_descriptor_from_js<'js>(
             shadow_bias_scale,
             shadow_only,
             mounts,
+            glow: glow_from_js(obj, "components.mesh")?,
         },
         owner,
     )
@@ -490,5 +492,6 @@ pub fn raw_animation_state_from_js<'js>(
         max_playback_rate,
         scale_with_speed,
         playback_rate,
+        glow: glow_from_js(obj, &format!("components.mesh.animations.{name}"))?,
     })
 }

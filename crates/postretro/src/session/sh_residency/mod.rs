@@ -12,16 +12,18 @@ use anyhow::{Context, Result, bail};
 use postretro_level_loader::ShDrainBatch;
 use postretro_level_loader::{ShChunkChecker, ShDrainOutcome, ShStreamManifest, ShStreamingMode};
 use postretro_memory::{HighWaterRead, Pool};
-use postretro_renderer::{MemoryReads, Renderer, ShResidencySnapshot, ShStreamingLiveDiagnostics};
+use postretro_renderer::{
+    LevelSetId, MemoryReads, Renderer, ShResidencySnapshot, ShStreamingLiveDiagnostics,
+};
 use postretro_visibility::VisibleCells;
 
-use super::sh_async_workers::{ShAsyncWorkers, ShWorkerRetirement, ShWorkerStats};
+use super::sh_async_workers::{ShAsyncWorkers, ShWorkerStats};
 use super::sh_streaming_diagnostics::{ShStreamingLogWindow, assemble_live_diagnostics};
 use crate::sh_streaming::controller::{ShLevelTopology, ShResidencyController, SyncReadResult};
 use crate::streaming::cell_demand::DemandFrame;
 use crate::streaming::cluster_hints::ClusterHints;
-use crate::streaming::decode_pool::DecodeQueue;
-use crate::streaming::issuer::ReadRoute;
+use crate::streaming::load::StreamLoad;
+use crate::streaming::stream_io::StreamIo;
 
 #[cfg(feature = "capture")]
 mod capture_summary;
@@ -30,12 +32,23 @@ mod corrupt_chunk_tests;
 #[cfg(test)]
 mod device_limit_tests;
 mod frame_drain;
-mod session_hooks;
+pub(in crate::session) use frame_drain::PendingShDrain;
 #[cfg(test)]
 mod tests;
 
 #[cfg(test)]
 pub(in crate::session) use crate::sh_streaming::sync_manifest_test_fixture;
+
+/// `set`'s content checks for its SH chunks. Fails when the set is gone or
+/// streams no SH: a streamed level's session has nothing to fill.
+fn streamed_chunk_checker(
+    renderer: &Renderer,
+    set: LevelSetId,
+) -> Result<Option<Arc<dyn ShChunkChecker>>> {
+    renderer
+        .sh_chunk_checker(set)
+        .context("[SH streaming] renderer has no residency snapshot for a streamed level")
+}
 
 /// Controller state whose lifetime belongs to one loaded session, never to the
 /// renderer. A distinct loaded manifest replaces this object before any new
@@ -48,14 +61,18 @@ pub(crate) struct ShStreamingSession {
     manifest: Arc<ShStreamManifest>,
     mode: ShStreamingMode,
     controller: ShResidencyController,
-    workers: Option<ShAsyncWorkers>,
     /// The renderer's content checks for this level's chunks, run wherever
     /// a chunk is decoded: the workers, or the sync-proof read.
     checker: Option<Arc<dyn ShChunkChecker>>,
+    /// After every other handle on the manifest: dropping the workers retires
+    /// their route, and the manifest itself then drops off the frame thread.
+    workers: Option<ShAsyncWorkers>,
     /// Monotonic render time of the latest target update; paces the log.
     monotonic_seconds: f64,
     live: ShStreamingLiveDiagnostics,
     log_window: ShStreamingLogWindow,
+    /// The level streams beside the running one, so no log window is open.
+    beside: bool,
     /// Read counters for the sync-proof path, which reads on the frame thread
     /// without workers. Capture runs in that mode, so its report needs them.
     sync_stats: ShWorkerStats,
@@ -73,23 +90,23 @@ impl ShStreamingSession {
     pub(crate) fn from_renderer(
         manifest: Arc<ShStreamManifest>,
         renderer: &Renderer,
+        set: LevelSetId,
         hints: Arc<ClusterHints>,
     ) -> Result<Self> {
-        Self::from_renderer_with_mode(manifest, renderer, ShStreamingMode::SyncProof, hints)
+        Self::from_renderer_with_mode(manifest, renderer, set, ShStreamingMode::SyncProof, hints)
     }
 
     pub(in crate::session) fn from_renderer_with_mode(
         manifest: Arc<ShStreamManifest>,
         renderer: &Renderer,
+        set: LevelSetId,
         mode: ShStreamingMode,
         hints: Arc<ClusterHints>,
     ) -> Result<Self> {
-        renderer.sh_residency_snapshot().with_context(
-            || "[SH streaming] renderer has no residency snapshot for a streamed level",
-        )?;
+        let checker = streamed_chunk_checker(renderer, set)?;
         let mut session = Self::from_manifest(manifest.clone(), hints)?;
         session.mode = mode;
-        session.checker = renderer.sh_chunk_checker();
+        session.checker = checker;
         Ok(session)
     }
 
@@ -101,27 +118,26 @@ impl ShStreamingSession {
     pub(crate) fn for_capture(
         manifest: Arc<ShStreamManifest>,
         renderer: &Renderer,
+        set: LevelSetId,
         hints: Arc<ClusterHints>,
     ) -> Result<Self> {
-        Self::from_renderer(manifest, renderer, hints)
+        Self::from_renderer(manifest, renderer, set, hints)
     }
 
     /// As [`Self::from_renderer_with_mode`], over the planner topology the
     /// level's load already derived and checked for `manifest`
-    /// (`level_streaming::decode_streaming_level_data`) and the residency
-    /// snapshot of the renderer set that holds the level, which need not be
-    /// published yet, with that set's content checker. What can still fail
-    /// is not level data: the snapshot's absence, and the generation clock.
-    pub(in crate::session) fn from_snapshot_with_topology(
+    /// (`level_streaming::decode_streaming_level_data`). `set` is the renderer
+    /// set that holds the level, which need not be published yet. What can
+    /// still fail is not level data: a set that streams no SH, and the
+    /// generation clock.
+    pub(in crate::session) fn with_topology(
         manifest: Arc<ShStreamManifest>,
-        snapshot: Option<ShResidencySnapshot>,
-        checker: Option<Arc<dyn ShChunkChecker>>,
+        renderer: &Renderer,
+        set: LevelSetId,
         mode: ShStreamingMode,
         topology: ShLevelTopology,
     ) -> Result<Self> {
-        snapshot.with_context(
-            || "[SH streaming] renderer has no residency snapshot for a streamed level",
-        )?;
+        let checker = streamed_chunk_checker(renderer, set)?;
         let controller = ShResidencyController::with_topology(manifest.clone(), topology)?;
         let mut session = Self::over_controller(manifest, controller);
         session.mode = mode;
@@ -147,11 +163,29 @@ impl ShStreamingSession {
             monotonic_seconds: 0.0,
             live: ShStreamingLiveDiagnostics::default(),
             log_window: ShStreamingLogWindow::default(),
+            beside: false,
             sync_stats: ShWorkerStats::default(),
             #[cfg(feature = "capture")]
             sync_evicts: false,
             device_limit_warned: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// The session's level streams beside the running one from here on: it
+    /// closes no log window, and its controller's waits and misses count
+    /// nothing.
+    pub(in crate::session) fn stream_beside(&mut self) {
+        self.beside = true;
+        self.controller.stream_beside();
+    }
+
+    /// The level is the running one from `now_seconds` on streaming's clock:
+    /// its log window opens, over its whole settle if no other load streamed
+    /// `alone_since` its first drain, and its waits count from zero.
+    pub(in crate::session) fn promote(&mut self, now_seconds: f64, alone_since: Option<f64>) {
+        self.beside = false;
+        self.controller.promote();
+        self.log_window.open(now_seconds, &self.live, alone_since);
     }
 
     pub(in crate::session) fn is_for(
@@ -167,42 +201,32 @@ impl ShStreamingSession {
         Arc::ptr_eq(&self.manifest, manifest)
     }
 
-    /// Starts SH-only workers with their own issuer. Production shares one
-    /// level-scope issuer instead ([`Self::prepare_async_workers`]).
+    /// Starts workers with their own issuer and pool. Production shares the
+    /// session's instead ([`Self::open_reads`]).
     #[cfg(test)]
     fn start_async_workers(&mut self) -> Result<()> {
         if self.mode == ShStreamingMode::Async && self.workers.is_none() {
-            self.workers = Some(ShAsyncWorkers::new(self.manifest.clone())?);
-            self.controller.republish_worker_targets();
+            self.attach_workers(ShAsyncWorkers::new(self.manifest.clone())?);
         }
         Ok(())
     }
 
-    /// Whether this async session still needs its workers and route.
-    pub(in crate::session) fn wants_async_workers(&self) -> bool {
-        self.mode == ShStreamingMode::Async && self.workers.is_none()
-    }
-
-    /// SH's workers and issuer route for the level-scope issuer, decoding on
-    /// the level's pool through `decode`, when this async session has no
-    /// workers yet. The workers join the session once the owner has spawned
-    /// the issuer ([`Self::attach_workers`]).
-    pub(in crate::session) fn prepare_async_workers(
-        &self,
-        decode: &DecodeQueue,
-    ) -> Result<Option<(ShAsyncWorkers, Box<dyn ReadRoute>)>> {
-        if !self.wants_async_workers() {
-            return Ok(None);
+    /// Registers this session's route for `load`, if it streams async and has
+    /// none yet.
+    pub(in crate::session) fn open_reads(
+        &mut self,
+        io: &mut StreamIo,
+        load: &Arc<StreamLoad>,
+    ) -> std::io::Result<()> {
+        if self.mode == ShStreamingMode::Async && self.workers.is_none() {
+            let manifest = self.manifest.clone();
+            let workers = ShAsyncWorkers::open(manifest, self.checker.clone(), io, load)?;
+            self.attach_workers(workers);
         }
-        Ok(Some(ShAsyncWorkers::prepare(
-            self.manifest.clone(),
-            self.checker.clone(),
-            decode.clone(),
-        )))
+        Ok(())
     }
 
-    pub(in crate::session) fn attach_workers(&mut self, workers: ShAsyncWorkers) {
-        debug_assert!(self.workers.is_none(), "one worker set per SH session");
+    fn attach_workers(&mut self, workers: ShAsyncWorkers) {
         self.workers = Some(workers);
         // A new table: its first publish sends every target, once.
         self.controller.republish_worker_targets();
@@ -213,10 +237,6 @@ impl ShStreamingSession {
     #[cfg(test)]
     pub(crate) fn generation(&self) -> u64 {
         self.controller.generation()
-    }
-
-    pub(in crate::session) fn begin_worker_retirement(&mut self) -> Option<ShWorkerRetirement> {
-        self.workers.as_mut().map(ShAsyncWorkers::begin_retirement)
     }
 
     /// Updates the controller from one real visibility result and the
@@ -291,12 +311,27 @@ impl ShStreamingSession {
         &mut self,
         outcome: ShDrainOutcome,
         renderer: &Renderer,
+        set: LevelSetId,
     ) -> Result<()> {
         self.apply_controller_outcome(outcome)?;
-        let snapshot = renderer.sh_residency_snapshot().with_context(
-            || "[SH streaming] renderer lost its residency snapshot before outcome accounting",
+        let snapshot = renderer.sh_residency_snapshot(set).context(
+            "[SH streaming] renderer lost its residency snapshot before outcome accounting",
         )?;
         self.refresh_diagnostics(Some(&snapshot), Some(renderer))
+    }
+
+    /// The renderer took none of the last batch: its `ready` clusters give
+    /// back their permits and bytes, and are read again while targeted.
+    pub(in crate::session) fn take_back_ready(&mut self, ready: Vec<u32>) -> Result<()> {
+        self.apply_controller_outcome(ShDrainOutcome {
+            dropped: ready,
+            ..ShDrainOutcome::default()
+        })
+    }
+
+    /// The frame just recorded took these clusters back from sampling.
+    pub(crate) fn withdraw_sampleable(&mut self, withdrawn: &[u32]) -> Result<()> {
+        Ok(self.controller.withdraw_sampleable(withdrawn)?)
     }
 
     /// Warn only after the controller has validated and applied the complete
@@ -317,7 +352,7 @@ impl ShStreamingSession {
     /// closes reads its pool figures from `pools`, the renderer whose drain
     /// just ran: the SH pools' ledger rows, high-water peeked, mandatory
     /// priced at the controller's mandatory targets.
-    fn refresh_diagnostics(
+    pub(in crate::session) fn refresh_diagnostics(
         &mut self,
         snapshot: Option<&ShResidencySnapshot>,
         pools: Option<&Renderer>,
@@ -329,6 +364,9 @@ impl ShStreamingSession {
             worker.as_ref(),
             snapshot,
         );
+        if self.beside {
+            return Ok(());
+        }
         let controller = &self.controller;
         self.log_window
             .observe(self.monotonic_seconds, &self.live, || {
@@ -400,10 +438,10 @@ impl ShStreamingSession {
         self.controller.stream_facts()
     }
 
-    /// The controller, read by the walk measurement's completion gate and
-    /// report.
+    /// The controller, read by tests and by the walk measurement's completion
+    /// gate and report.
     #[cfg(test)]
-    pub(in crate::session) fn controller(&self) -> &ShResidencyController {
+    pub(crate) fn controller(&self) -> &ShResidencyController {
         &self.controller
     }
 
@@ -473,13 +511,6 @@ impl Drop for ShStreamingSession {
         // Every path that ends a session ends its telemetry window: unload,
         // replacement within a level, a world-less clear, the run's end.
         self.log_window.finish(self.monotonic_seconds, &self.live);
-        // Stopping cancels the workers' handle on the level-scope issuer,
-        // whose thread the level owner joins, and joins the decode threads
-        // while this session still retains the manifest and its file.
-        // Cancellation never bypasses completion identity.
-        if let Some(mut workers) = self.workers.take() {
-            workers.stop();
-        }
     }
 }
 

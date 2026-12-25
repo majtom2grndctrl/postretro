@@ -7,6 +7,7 @@ use postretro_entities::ScriptCtx;
 use postretro_visibility::CameraCullVisibility;
 
 use crate::scene_presentation::FrameView;
+use crate::session::level_streaming::LevelStreaming;
 use crate::{
     App, agent_diagnostics, door_occluder_diagnostics, drawable_visible_cell_mask,
     mover_diagnostics, netcode, render, trigger_diagnostics,
@@ -188,27 +189,25 @@ fn run_debug_ui(app: &mut App, overlays: &Overlays) -> DebugUiFrame {
             let cpu_timing_panel = app.cpu_timer.debug_panel();
             let panel_state = &mut debug_ui.panel_state;
             let sh_state = &mut debug_ui.sh_diagnostics_state;
-            let sh_streaming_live = session
-                .sh_streaming
-                .as_ref()
+            // The tab shows the level the player is in.
+            let running = session.streaming.running();
+            let sh_streaming_live = running
+                .and_then(LevelStreaming::sh)
                 .map(|streaming| streaming.live_diagnostics());
-            let lightmap_streaming = session
-                .level_streaming
-                .lightmap()
+            let lightmap_streaming = running
+                .and_then(LevelStreaming::lightmap)
                 .map(|streaming| *streaming.live_diagnostics());
             // The tab edits a copy of the lead; a change is written
             // back after the UI runs.
-            let reach_before =
-                session
-                    .level_streaming
-                    .cell_demand()
-                    .map(|stage| render::StreamingReachLever {
-                        lead_metres: stage.lead_metres(),
-                        max_lead_metres: stage.max_lead_metres(),
-                    });
+            let reach_before = running.and_then(LevelStreaming::cell_demand).map(|stage| {
+                render::StreamingReachLever {
+                    lead_metres: stage.lead_metres(),
+                    max_lead_metres: stage.max_lead_metres(),
+                }
+            });
             let mut reach = reach_before;
             // The play drain cap travels the same way.
-            let drain_cap_before = session.level_streaming.drain_cap_lever();
+            let drain_cap_before = session.streaming.drain_cap_lever();
             let mut drain_cap = drain_cap_before;
             let network_lag_before = session
                 .net_endpoint
@@ -239,9 +238,8 @@ fn run_debug_ui(app: &mut App, overlays: &Overlays) -> DebugUiFrame {
                         &overlays.door_occluders.blocked_portal_ids,
                         sh_streaming_live,
                         &|| {
-                            session
-                                .sh_streaming
-                                .as_ref()
+                            running
+                                .and_then(LevelStreaming::sh)
                                 .map(|sh| sh.mandatory_targets())
                         },
                         lightmap_streaming.as_ref().map(|diagnostics| {
@@ -255,12 +253,15 @@ fn run_debug_ui(app: &mut App, overlays: &Overlays) -> DebugUiFrame {
             });
             if let Some(after) = reach
                 && reach_before != Some(after)
-                && let Some(stage) = session.level_streaming.cell_demand_mut()
+                && let Some(stage) = session
+                    .streaming
+                    .running_mut()
+                    .and_then(LevelStreaming::cell_demand_mut)
             {
                 stage.set_lead_metres(after.lead_metres);
             }
             if drain_cap != drain_cap_before {
-                session.level_streaming.apply_drain_cap_lever(&drain_cap);
+                session.streaming.apply_drain_cap_lever(&drain_cap);
                 app.playback
                     .note_change(crate::playback::ChangeKind::DrainCap);
             }
@@ -317,6 +318,11 @@ fn emit_debug_lines(
         renderer.emit_bvh_overlay_diagnostics(bvh_visible_cell_mask.as_deref());
         renderer.emit_cell_overlay_diagnostics(world, visible_cells);
         renderer.emit_portal_overlay_diagnostics(world);
+        render::blocking_volume_diagnostics::emit(
+            renderer,
+            &world.blocking_volumes,
+            &mut app.blocking_volume_outlines,
+        );
         if session
             .debug_ui
             .as_ref()

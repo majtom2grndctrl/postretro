@@ -40,14 +40,14 @@ fn initialize(file_name: &str, source: &[u8]) -> ModManifestResult {
     runtime.mod_manifest().expect("mod init commits").clone()
 }
 
-fn typescript_fixture() -> ModManifestResult {
-    let entry = dev_content().join("scripts/font-weight-fixture.ts");
+pub(super) fn typescript_fixture(name: &str) -> ModManifestResult {
+    let entry = dev_content().join(format!("scripts/{name}.ts"));
     let bundled = postretro_script_compiler::bundle_entry(&entry).expect("the fixture bundles");
     initialize("start-script.js", bundled.as_bytes())
 }
 
-fn luau_fixture() -> ModManifestResult {
-    let source = std::fs::read(dev_content().join("scripts/font-weight-fixture.luau"))
+pub(super) fn luau_fixture(name: &str) -> ModManifestResult {
+    let source = std::fs::read(dev_content().join(format!("scripts/{name}.luau")))
         .expect("the Luau fixture reads");
     initialize("start-script.luau", &source)
 }
@@ -73,8 +73,8 @@ fn chakra(files: &[(u16, &str)]) -> FontFiles {
 #[test]
 fn fixture_declares_the_same_theme_fonts_and_tree_in_both_runtimes() {
     let capture = LogCapture::start();
-    let typescript = typescript_fixture();
-    let luau = luau_fixture();
+    let typescript = typescript_fixture("font-weight-fixture");
+    let luau = luau_fixture("font-weight-fixture");
     capture.assert_nothing_above(log::Level::Info);
 
     let upright = chakra(&[(400, "Regular"), (700, "Bold")]);

@@ -5,7 +5,6 @@
 use std::time::Instant;
 
 use postretro_entities::ScriptCtx;
-use postretro_level_loader::ShDrainBatch;
 use postretro_stage_timing::{StageFrame, StageScope};
 use postretro_visibility::CameraCullVisibility;
 
@@ -19,7 +18,6 @@ use crate::{App, cpu_timing, frontend_root_is_pushed, render};
 /// What render prep hands the render call beyond renderer state.
 pub(super) struct SubmitInputs<'a> {
     pub(super) view: FrameView<'a>,
-    pub(super) sh_drain_batch: ShDrainBatch,
     #[cfg(feature = "dev-tools")]
     pub(super) debug_ui_frame: DebugUiFrame,
 }
@@ -94,11 +92,10 @@ pub(super) fn render_and_present(
     app: &mut App,
     inputs: SubmitInputs<'_>,
     cpu_stages: &StageFrame<cpu_timing::FrameStage>,
-    prep_scope: StageScope<'_, cpu_timing::FrameStage>,
+    prep_scope: Option<StageScope<'_, cpu_timing::FrameStage>>,
 ) -> anyhow::Result<()> {
     let SubmitInputs {
         view,
-        sh_drain_batch,
         #[cfg(feature = "dev-tools")]
         debug_ui_frame,
     } = inputs;
@@ -119,7 +116,7 @@ pub(super) fn render_and_present(
 
     drop(prep_scope);
     let render_scope = cpu_stages.scope(cpu_timing::FrameStage::Render);
-    let sh_frame_result = renderer.render_frame_indirect(
+    let rendered = renderer.render_frame_indirect(
         &mut session.font_system,
         CameraCullVisibility {
             cells: visible_cells,
@@ -147,18 +144,19 @@ pub(super) fn render_and_present(
             a: 1.0,
         },
         render::FrameScene::World,
-        sh_drain_batch,
-    )?;
+    );
     // The surface request is where a vsync block lands: wait, not render.
-    if let Some(acquire) = sh_frame_result.acquire_nanos {
+    if let Some(acquire) = rendered.acquire_nanos {
         app.cpu_timer.add_wait_within(
             cpu_timing::FrameStage::Render,
             cpu_timing::WaitSource::Acquire,
             acquire,
         );
     }
-    session.apply_sh_streaming_outcome(sh_frame_result.outcome, renderer)?;
-    let present_handle = sh_frame_result.frame?;
+    let withdrawn = session
+        .streaming
+        .withdraw_sampled_sh(&rendered.sh_withdrawn);
+    let present_handle = rendered.frame.and_then(|frame| withdrawn.map(|()| frame))?;
     let presented = present_handle.is_some();
     #[cfg(feature = "dev-tools")]
     app.playback.note_presented(presented);
@@ -200,7 +198,7 @@ pub(super) fn render_and_present(
             );
         }
         if app.pending_level_log {
-            // Reveal frame just presented — close out
+            // The level's first frame just presented — close out
             // log line C with the present-cost of the frame
             // the user is about to see.
             app.level_timings.log_level_line();

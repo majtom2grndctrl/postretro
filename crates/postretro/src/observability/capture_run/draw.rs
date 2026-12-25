@@ -17,12 +17,11 @@ use crate::capture::{
 };
 use crate::fluid_presentation::{FluidEye, advance_fluid_eye};
 use crate::frame_eye::FrameEye;
-use crate::render::FirstPersonPass;
+use crate::render::{FirstPersonPass, FrameScene};
 use crate::render_preparation::VisibleRenderPreparation;
 use crate::scene_presentation::{
     CollectInputs, FrameView, PresentationState, PresentationWorld, collect, prepare_view,
 };
-use crate::viewmodel::asset::host_viewmodel;
 
 /// One view to draw, and what it shows beside the world.
 pub(super) struct DrawnView<'a> {
@@ -146,7 +145,7 @@ impl CaptureRun {
         }
         self.renderer.set_fluid_fog_weight(drawn.fog_weight);
 
-        let sh_drain_batch = collect(
+        collect(
             presentation,
             &mut self.renderer,
             world,
@@ -158,16 +157,10 @@ impl CaptureRun {
                 alpha: TICK_END,
                 presentation_tick: PRESENTATION_TICK,
                 viewmodel_aspect: width as f32 / height as f32,
+                poses_viewmodel: drawn.poses_viewmodel,
             },
             &self.cpu,
             |renderer, scene| self.residency.before_draws(level, renderer, scene),
-            |registry, local_pawn, descriptors| {
-                if drawn.poses_viewmodel {
-                    host_viewmodel(registry, local_pawn, descriptors)
-                } else {
-                    None
-                }
-            },
         )?;
         let particle_collections: Vec<(&str, &[u8])> =
             presentation.particle_render.iter_collections().collect();
@@ -177,30 +170,17 @@ impl CaptureRun {
             time_seconds: presentation.script_time as f32,
             ..CaptureFrameInputs::default()
         };
-        let sh_landing = self.residency.sh_landing();
-        let sh = self.residency.sh_mut();
-        let rgba = if drawn.read_back {
-            Some(read_back_frame(
-                &mut self.renderer,
-                sh,
-                sh_drain_batch,
-                view,
-                inputs,
-                drawn.first_person,
-                sh_landing,
-            )?)
+        // A withdrawn cluster streams in again, whether or not its frame failed.
+        let (rgba, withdrawn) = if drawn.read_back {
+            let rendered = read_back_frame(&mut self.renderer, view, inputs, drawn.first_person);
+            (rendered.frame.map(Some), rendered.sh_withdrawn)
         } else {
             // The GPU timing it answers is a measurement's.
-            submit_frame(
-                &mut self.renderer,
-                sh,
-                sh_drain_batch,
-                view,
-                inputs,
-                sh_landing,
-            )?;
-            None
+            let rendered = submit_frame(&mut self.renderer, view, inputs, FrameScene::World);
+            (rendered.frame.map(|_| None), rendered.sh_withdrawn)
         };
+        let withdrawn = self.residency.withdraw(&withdrawn);
+        let rgba = rgba.and_then(|rgba| withdrawn.map(|()| rgba))?;
         if let VisibleCells::Culled(cells) = visible.visible_cells {
             presentation.portal_walk_scratch.recycle_cells(cells);
         }

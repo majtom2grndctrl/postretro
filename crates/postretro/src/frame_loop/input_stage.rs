@@ -146,7 +146,7 @@ pub(super) fn gameplay_input(
     app: &mut App,
     times: &FrameTimes,
     routing: UiRouting,
-    reveal_frame: bool,
+    commit_frame: bool,
 ) -> GameplayInput {
     let FrameTimes {
         frame_dt, ticks, ..
@@ -194,7 +194,7 @@ pub(super) fn gameplay_input(
 
     let ui_captures_gameplay = {
         let session = app.session.as_ref().expect("running session installed");
-        // A playing camera route suspends gameplay input as Settling does:
+        // A playing camera route suspends gameplay input as a held level does:
         // the sim ticks on neutral input, so nothing moves the pawn.
         gameplay_capture_gate_for_frame(
             ui_captured_gameplay_at_frame_start || playback_holds_input,
@@ -206,12 +206,12 @@ pub(super) fn gameplay_input(
     // mouse_axes and look state belongs to the render-rate path.
     // Capturing UI still drains raw input to prevent stale deltas from
     // replaying later, but the consumed look is neutral so player aim
-    // cannot move while a modal owns input. The reveal frame's look is
-    // neutral too, so it presents the settled orientation even under a
+    // cannot move while a modal owns input. The commit frame's look is
+    // neutral too, so it presents the held orientation even under a
     // stick held through the hold.
     let session = app.session.as_mut().expect("running session installed");
     let drained_look = session.input_system.drain_look_inputs();
-    let look = if ui_captures_gameplay || reveal_frame {
+    let look = if ui_captures_gameplay || commit_frame {
         input::LookInputs::default()
     } else {
         drained_look

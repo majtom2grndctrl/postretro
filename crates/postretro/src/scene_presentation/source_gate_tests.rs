@@ -14,6 +14,9 @@ const CALLS: &[&str] = &[
     "tick_batched(",
     ".collect_views_at_tick(",
     ".set_planar_particle_draws(",
+    // Model glows.
+    "GlowStage{",
+    "model_glow.finish_presentation(",
     // Lights, fog and emissive volumes.
     "light_bridge.update(",
     ".upload_light_bridge_snapshot(",
@@ -164,11 +167,15 @@ fn code_only(source: &str) -> String {
     out
 }
 
-/// Whether `name`, a path from the crate's `src`, holds only tests or their
-/// fixtures.
+/// Whether `name`, a path from the crate's `src`, holds only tests, their
+/// fixtures or a test-run measurement.
 fn is_test_file(name: &str) -> bool {
     name.trim_end_matches(".rs").split('/').any(|part| {
-        part.ends_with("tests") || part.contains("fixture") || part.contains("test_support")
+        ["tests", "_cost_measurement"]
+            .iter()
+            .any(|end| part.ends_with(end))
+            || part.contains("fixture")
+            || part.contains("test_support")
     })
 }
 

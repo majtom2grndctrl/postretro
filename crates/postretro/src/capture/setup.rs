@@ -12,6 +12,7 @@ use postretro_entities::ComponentKind;
 use postretro_entities::EntityRegistry;
 use postretro_entities::components::light::{FalloffKind, LightComponent, LightKind};
 use postretro_level_format::mover_probe_channel::{MoverLightNamespace, MoverProbeChannelSection};
+use postretro_render_cpu::surface_depth::{SurfaceDepthQuality, SurfaceDepthTier};
 
 use super::scene::{CaptureScene, ForcedAnimLight, ForcedPromotion};
 use super::view::CameraPose;
@@ -452,6 +453,7 @@ pub(super) fn forced_active_animation_descriptor(
         follow_transform: false,
         carrier: None,
         animation: None,
+        follow_glow: false,
     };
     crate::scripting_systems::light_bridge::pack_animation_descriptor(
         &component, 0, 0, radiance, true, None,
@@ -506,11 +508,16 @@ pub(super) fn capture_static_lights_and_shadow_selection(
 }
 
 /// The capture's texture table: the same derivation a level load runs, so a
-/// capture binds the baked glow strength (id 60) the game binds.
+/// capture binds the baked glow strength (id 60) and class (id 64) the game
+/// binds.
 pub(super) fn derive_texture_materials(
     world: &postretro_level_loader::LevelWorld,
 ) -> Vec<postretro_render_data::material::TextureMaterial> {
-    crate::level_load::level_texture_materials(&world.texture_names, &world.emissive)
+    crate::level_load::level_texture_materials(
+        &world.texture_names,
+        &world.emissive,
+        &world.surface_classes,
+    )
 }
 
 /// The static capture camera's view-projection; see [`capture_camera`].
@@ -574,6 +581,23 @@ pub(super) fn apply_scene_specular(renderer: &mut Renderer, scene: &CaptureScene
         renderer.set_specular_style(style.renderer());
     }
     log::info!("[Capture] Specular style: {:?}", renderer.specular_style());
+}
+
+/// The scene file's own Surface Depth range, never a player's setting. Absent
+/// keeps the offscreen renderer's 1.0, the materials' authored distances, so a
+/// scene that names no range renders the frame it did before the key existed.
+/// Applied before the textures install, so every material packs at it.
+pub(super) fn apply_scene_surface_depth(renderer: &mut Renderer, scene: &CaptureScene) {
+    if let Some(range) = scene.surface_depth_range {
+        renderer.set_surface_depth(SurfaceDepthTier {
+            quality: SurfaceDepthQuality::On,
+            range,
+        });
+    }
+    log::info!(
+        "[Capture] Surface Depth range: {}",
+        renderer.surface_depth().range
+    );
 }
 
 /// The scene file's own reflection settings, never player options or a mod

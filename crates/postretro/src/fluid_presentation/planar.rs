@@ -16,7 +16,7 @@ impl App {
     /// install. Resets selection history, and hands the renderer the
     /// candidate verdict its planar target lifetime follows.
     pub(crate) fn install_planar_candidates(&mut self, world: &LevelWorld) {
-        let reflecting = self.planar_reflecting_volumes(world);
+        let reflecting = self.installed_reflecting_volumes(world);
         self.presentation.planar_render.install(world, &reflecting);
         self.sync_planar_candidate();
     }
@@ -27,7 +27,7 @@ impl App {
     /// the last candidate releases the renderer's planar target.
     pub(crate) fn reinstall_planar_candidates(&mut self) {
         if let Some(world) = self.level.as_ref() {
-            let reflecting = self.planar_reflecting_volumes(world);
+            let reflecting = self.installed_reflecting_volumes(world);
             self.presentation.planar_render.install(world, &reflecting);
             self.sync_planar_candidate();
         }
@@ -42,24 +42,30 @@ impl App {
         }
     }
 
-    /// The active fluid table's reflecting volumes of `world`.
-    pub(crate) fn planar_reflecting_volumes(&self, world: &LevelWorld) -> Vec<u32> {
+    /// [`Self::planar_reflecting_volumes`] of the installed volumes.
+    pub(crate) fn installed_reflecting_volumes(&self, world: &LevelWorld) -> Vec<u32> {
+        self.planar_reflecting_volumes(world, &self.environment_volumes, &self.environment_fluids)
+    }
+
+    /// [`reflecting_volumes`] by the session's fluid declarations.
+    pub(crate) fn planar_reflecting_volumes(
+        &self,
+        world: &LevelWorld,
+        volumes: &EnvironmentVolumes,
+        fluids: &FluidMovementTable,
+    ) -> Vec<u32> {
         let Some(session) = self.session.as_ref() else {
             return Vec::new();
         };
         let local = session.scripting.script_ctx.data_registry.borrow();
-        reflecting_volumes(
-            world,
-            &self.environment_volumes,
-            &self.environment_fluids,
-            &local.fluids,
-        )
+        reflecting_volumes(world, volumes, fluids, &local.fluids)
     }
 }
 
-/// The volumes of `world` a plane may be selected from: their fluid's local
-/// look reflects (reflectivity above zero) and the volume has a probe-bound
-/// face, the reflecting gate planar keeps.
+/// The volumes of `world`, as `volumes` resolved them against `fluids`, a
+/// plane may be selected from: their fluid's `local` look reflects
+/// (reflectivity above zero) and the volume has a probe-bound face, the
+/// reflecting gate planar keeps.
 pub(crate) fn reflecting_volumes(
     world: &LevelWorld,
     volumes: &EnvironmentVolumes,

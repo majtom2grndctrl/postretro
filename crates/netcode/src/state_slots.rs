@@ -1002,6 +1002,13 @@ impl ClientStateApply {
         &self.weapon_projection
     }
 
+    /// Hold `projection` as last committed, without a snapshot. For other
+    /// crates' tests.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_weapon_projection_for_test(&mut self, projection: ReplicatedWeaponProjection) {
+        self.weapon_projection = projection;
+    }
+
     /// Validate and atomically replace the client overlay from one host sparse-set
     /// record. Every record carries a complete desired set, including an empty set,
     /// so omission of a former pair on a host delta clears it locally. Nothing borrows

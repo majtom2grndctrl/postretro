@@ -819,6 +819,7 @@ pub fn drain_theme_lua(table: &Table, scope: &str) -> Result<ModThemeTokens, Des
         fonts: string_map_from_lua(&theme_table, "fonts")?,
         font_weights: font_weight_tokens_from_lua(&theme_table)?,
         spacing: f32_map_from_lua(&theme_table, "spacing")?,
+        text_shadows: text_shadow_tokens_from_lua(&theme_table)?,
     })
 }
 

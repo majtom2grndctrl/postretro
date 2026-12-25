@@ -3,7 +3,8 @@
 //! and visual source-producer checks remain separate P15 proofs.
 use crate::startup::lifecycle::tests::{install_capture_world, level_world, script_ctx, test_app};
 use postretro_entities::{
-    NamedReaction, ReactionDescriptor, ScriptCtx, ScriptError, SequenceTarget,
+    EntityTypeDescriptor, NamedReaction, ReactionDescriptor, ScriptCtx, ScriptError,
+    SequenceTarget, SlotRecord, SlotValue,
 };
 use postretro_level_format::{
     data_script::DataScriptSection, emissive::EmissiveVolumeRecord, fog_volumes::FogVolumeRecord,
@@ -15,7 +16,7 @@ use postretro_level_loader::{
 use postretro_scripting_core::{
     primitive_adapters::StoreSchemaJson,
     primitives_registry::{ContextScope, PrimitiveRegistry},
-    runtime::{ScriptRuntime, ScriptRuntimeConfig},
+    runtime::{ModManifestResult, ScriptRuntime, ScriptRuntimeConfig},
 };
 use serde_json::Value;
 use std::{
@@ -23,6 +24,7 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
     rc::Rc,
+    sync::OnceLock,
 };
 
 fn content() -> PathBuf {
@@ -262,39 +264,31 @@ fn registries(app: &mut crate::App, ctx: &ScriptCtx) {
         .set_role(crate::scripting_systems::reaction_scheduler::SchedulerRole::Host);
 }
 
-/// Real dev mod initialization and production registrars for CPU install tests.
-/// Callers may add observation primitives before building the runtime.
-pub(crate) fn initialize_dev_mod(
-    app: &mut crate::App,
-    primitives: &PrimitiveRegistry,
-) -> postretro_scripting_core::runtime::ModManifestResult {
-    let ctx = script_ctx(app);
-    let mut runtime = ScriptRuntime::new(
-        primitives,
-        &ScriptRuntimeConfig {
-            skip_identity_enforcement: true,
-            ..Default::default()
-        },
-        &ctx,
-    )
-    .unwrap();
-    let mod_root = tempfile::tempdir().unwrap();
-    let bundled = postretro_script_compiler::bundle_entry(&content().join("start-script.ts"))
-        .expect("production dev registry bundles");
-    std::fs::write(mod_root.path().join("start-script.js"), bundled).unwrap();
-    runtime
-        .run_mod_init(mod_root.path())
-        .expect("production dev registry initializes");
-    let mut manifest = runtime.mod_manifest().unwrap().clone();
-    manifest.resolve_entity_faction_indices().unwrap();
+/// The dev mod's bundled start script, built once per test process: no test
+/// edits the dev content it reads.
+fn dev_mod_bundle() -> &'static str {
+    static BUNDLE: OnceLock<String> = OnceLock::new();
+    BUNDLE.get_or_init(|| {
+        postretro_script_compiler::bundle_entry(&content().join("start-script.ts"))
+            .expect("production dev registry bundles")
+    })
+}
+
+/// Commit an evaluated dev manifest to `ctx`.
+fn commit_dev_manifest(
+    ctx: &ScriptCtx,
+    manifest: &ModManifestResult,
+    impact_policy: &mut crate::impact_policy::ImpactPolicyRuntime,
+    occupancy_families: &mut crate::session::occupancy_families::OccupancyFamilies,
+) {
     // As the session drain does: the vocabulary commits before anything that
     // references it installs.
     postretro_scripting_core::defense_vocabulary::commit_defense_vocabulary(
-        &ctx,
+        ctx,
         manifest.defense.clone(),
     );
     postretro_scripting_core::attack_budget_vocabulary::commit_attack_budgets(
-        &ctx,
+        ctx,
         manifest.attack_budgets.clone(),
     );
     {
@@ -310,25 +304,159 @@ pub(crate) fn initialize_dev_mod(
         registry.set_default_npc_life_states(data.default_npc_life_states.clone());
         registry.set_mod_corpse_budget(data.corpse_budget);
     }
-    app.session
-        .as_mut()
-        .unwrap()
-        .scripting
-        .impact_policy_runtime
-        .replace_global_events(manifest.events.clone());
-    postretro_sim::sim::defense_parameters::DefenseParameters::install(&ctx);
-    postretro_sim::sim::weapon_speeds::WeaponSpeeds::install(&ctx);
+    impact_policy.replace_global_events(manifest.events.clone());
+    postretro_sim::sim::defense_parameters::DefenseParameters::install(ctx);
+    postretro_sim::sim::weapon_speeds::WeaponSpeeds::install(ctx);
     // As first mod init does: the mod's `occupancy` references declare their
     // families before any level binds crossings or accumulators against them.
     let references = crate::session::occupancy_families::mod_scope_references(
-        &ctx,
+        ctx,
         manifest.ui_trees.iter().map(|registered| &registered.tree),
     );
-    app.session
-        .as_mut()
-        .unwrap()
-        .occupancy_families
-        .commit_mod(&references, &mut ctx.slot_table.borrow_mut());
+    occupancy_families.commit_mod(&references, &mut ctx.slot_table.borrow_mut());
+}
+
+/// A script context of its own holding the dev mod, for tests that drive no
+/// app. The manifest is evaluated once per test process; each call commits it
+/// to a fresh context.
+pub(crate) fn dev_mod_ctx() -> (ScriptCtx, Vec<EntityTypeDescriptor>) {
+    static MANIFEST: OnceLock<ModManifestResult> = OnceLock::new();
+    let manifest = MANIFEST.get_or_init(|| initialized_dev_mod().1);
+    let ctx = ScriptCtx::new();
+    postretro_sim::scripting_systems::system_reactions::SystemStateSink::install(
+        &ctx,
+        Default::default(),
+    );
+    let stores = ctx
+        .slot_table
+        .borrow()
+        .plan_reconcile(&manifest.store_declarations)
+        .expect("the evaluated stores reconcile with a fresh table");
+    ctx.slot_table.borrow_mut().apply_reconcile_plan(stores);
+    commit_dev_manifest(
+        &ctx,
+        manifest,
+        &mut crate::impact_policy::ImpactPolicyRuntime::new(ctx.clone()),
+        &mut Default::default(),
+    );
+    (ctx, manifest.entities.clone())
+}
+
+/// The dev mod initialized through a test app of its own.
+fn initialized_dev_mod() -> (ScriptCtx, ModManifestResult) {
+    let mut app = test_app();
+    let ctx = script_ctx(&app);
+    let mut primitives = PrimitiveRegistry::new();
+    crate::scripting::primitives::register_all(&mut primitives, ctx.clone());
+    let manifest = initialize_dev_mod(&mut app, &primitives);
+    (ctx, manifest)
+}
+
+#[test]
+fn dev_mod_ctx_holds_what_a_full_dev_mod_init_commits() {
+    let (full, manifest) = initialized_dev_mod();
+    let (ctx, entities) = dev_mod_ctx();
+    assert!(!entities.is_empty());
+    assert!(entities == manifest.entities, "descriptors differ");
+
+    let slots = |ctx: &ScriptCtx| -> BTreeMap<String, SlotRecord> {
+        let table = ctx.slot_table.borrow();
+        table
+            .iter()
+            .map(|(name, record)| (name.to_owned(), record.clone()))
+            .collect()
+    };
+    assert!(slots(&full).len() > slots(&ScriptCtx::new()).len());
+    assert_eq!(slots(&ctx), slots(&full));
+    // Namespaces and run-scoped names: a table holding other ones refuses the
+    // plan or adds to it.
+    for ctx in [&ctx, &full] {
+        let plan = ctx
+            .slot_table
+            .borrow()
+            .plan_reconcile(&manifest.store_declarations)
+            .unwrap();
+        assert_eq!(plan.added_namespace_count(), 0);
+    }
+
+    let (data, full_data) = (ctx.data_registry.borrow(), full.data_registry.borrow());
+    assert!(
+        data.entities == full_data.entities,
+        "stamped entities differ"
+    );
+    assert_eq!(data.life_state_names, full_data.life_state_names);
+    assert_eq!(
+        data.life_state_table_revision,
+        full_data.life_state_table_revision
+    );
+    assert_eq!(data.defense, full_data.defense);
+    assert_eq!(data.attack_budgets, full_data.attack_budgets);
+    assert_eq!(
+        data.default_npc_life_states,
+        full_data.default_npc_life_states
+    );
+    assert_eq!(data.corpse_budget, full_data.corpse_budget);
+    assert_eq!(data.npc_events, full_data.npc_events);
+    assert_eq!(data.global_reactions, full_data.global_reactions);
+    assert_eq!(data.global_crossings, full_data.global_crossings);
+    assert_eq!(data.global_player_events, full_data.global_player_events);
+}
+
+#[test]
+fn dev_mod_ctx_shares_no_state_between_calls() {
+    let (first, _) = dev_mod_ctx();
+    let name = {
+        let mut table = first.slot_table.borrow_mut();
+        let name = table.iter().next().unwrap().0.to_owned();
+        let record = table.get_mut(&name).unwrap();
+        record.write_value(Some(SlotValue::String("written by the first".into())));
+        name
+    };
+    first.data_registry.borrow_mut().entities.clear();
+
+    let (second, _) = dev_mod_ctx();
+    let fresh = initialized_dev_mod().0;
+    assert_eq!(
+        second.slot_table.borrow().get(&name),
+        fresh.slot_table.borrow().get(&name)
+    );
+    assert_ne!(
+        second.slot_table.borrow().get(&name),
+        first.slot_table.borrow().get(&name)
+    );
+    assert!(!second.data_registry.borrow().entities.is_empty());
+}
+
+/// Real dev mod initialization and production registrars for CPU install tests.
+/// Callers may add observation primitives before building the runtime.
+pub(crate) fn initialize_dev_mod(
+    app: &mut crate::App,
+    primitives: &PrimitiveRegistry,
+) -> ModManifestResult {
+    let ctx = script_ctx(app);
+    let mut runtime = ScriptRuntime::new(
+        primitives,
+        &ScriptRuntimeConfig {
+            skip_identity_enforcement: true,
+            ..Default::default()
+        },
+        &ctx,
+    )
+    .unwrap();
+    let mod_root = tempfile::tempdir().unwrap();
+    std::fs::write(mod_root.path().join("start-script.js"), dev_mod_bundle()).unwrap();
+    runtime
+        .run_mod_init(mod_root.path())
+        .expect("production dev registry initializes");
+    let mut manifest = runtime.mod_manifest().unwrap().clone();
+    manifest.resolve_entity_faction_indices().unwrap();
+    let session = app.session.as_mut().unwrap();
+    commit_dev_manifest(
+        &ctx,
+        &manifest,
+        &mut session.scripting.impact_policy_runtime,
+        &mut session.occupancy_families,
+    );
     app.session.as_mut().unwrap().scripting.script_runtime = runtime;
     registries(app, &ctx);
     manifest
@@ -572,6 +700,7 @@ fn assert_fixture_targets_hittable(app: &crate::App) {
                 &[],
                 &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
                     &collision,
+                    postretro_physics::collision::MovingBody::Nobody,
                 ),
                 &registry,
                 store,

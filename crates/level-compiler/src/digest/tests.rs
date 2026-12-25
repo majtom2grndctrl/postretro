@@ -299,6 +299,46 @@ fn geometry_components_digest_as_blake3_of_their_postcard_bytes() {
     let surface = SurfaceDigests::of(&geometry, GeometryState::PreCut).unwrap();
     assert_eq!(surface.positions, digests.positions);
     assert_eq!(surface.indices, digests.indices);
+    assert_eq!(
+        (surface.see_through, digests.see_through),
+        (None, None),
+        "an opaque map folds no see-through component"
+    );
+}
+
+/// Flag face `face` of an opaque geometry as a see-through brush's.
+fn flag_face(geometry: &mut crate::geometry::GeometryResult, face: usize) {
+    assert!(geometry.see_through.is_empty());
+    geometry.see_through = vec![false; geometry.face_index_ranges.len()];
+    geometry.see_through[face] = true;
+}
+
+// With every vertex, index and range held still, the class alone changes what
+// light a face blocks: every view a bake key reads misses, and tells which
+// face flipped. A map with no see-through face folds as it did before.
+#[test]
+fn a_flipped_class_misses_every_view_of_unchanged_geometry() {
+    let opaque = crate::fixture_pipeline::load_fixture("test_animated_weight_maps_mixed").geometry;
+    assert!(opaque.see_through.is_empty(), "the fixture is opaque");
+    let views = |geometry: &crate::geometry::GeometryResult| {
+        let digests = GeometryDigests::of(geometry, GeometryState::PreAtlas).unwrap();
+        let surface = SurfaceDigests::of(geometry, GeometryState::PreCut).unwrap();
+        assert_eq!(surface.see_through, digests.see_through);
+        [
+            digests.whole(),
+            digests.stable_faces.unwrap(),
+            digests.see_through.unwrap_or(digests.positions),
+        ]
+    };
+    let (mut first, mut second) = (opaque.clone(), opaque.clone());
+    flag_face(&mut first, 0);
+    flag_face(&mut second, 1);
+    let [opaque, first, second] = [&opaque, &first, &second].map(views);
+    for view in 0..opaque.len() {
+        assert_ne!(opaque[view], first[view], "view {view}");
+        assert_ne!(opaque[view], second[view], "view {view}");
+        assert_ne!(first[view], second[view], "view {view}");
+    }
 }
 
 // The mover world key's stable-faces view keys content, not numbering: a
@@ -346,7 +386,7 @@ fn whole_geometry_digest_misses_on_any_component_edit() {
     let reference = whole(&base);
     assert_eq!(reference, whole(&base.clone()), "an unchanged copy hits");
     type Edit = fn(&mut crate::geometry::GeometryResult);
-    let edits: [(&str, Edit); 15] = [
+    let edits: [(&str, Edit); 16] = [
         ("position", |g| g.geometry.vertices[0].position[1] += 0.5),
         ("uv", |g| g.geometry.vertices[0].uv[0] += 0.5),
         ("normal", |g| g.geometry.vertices[0].normal_oct[0] ^= 1),
@@ -367,6 +407,7 @@ fn whole_geometry_digest_misses_on_any_component_edit() {
         ("face ranges", |g| g.face_index_ranges[0].index_count ^= 1),
         ("face variant", |g| g.face_ids[0].variant ^= 1),
         ("face geometry id", |g| g.face_ids[0].geometry ^= 1),
+        ("see-through face", |g| flag_face(g, 0)),
         ("vertex count", |g| {
             let last = g.geometry.vertices.last().unwrap().clone();
             g.geometry.vertices.push(last);

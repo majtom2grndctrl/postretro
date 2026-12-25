@@ -15,6 +15,7 @@ use postretro_render_cpu::render_extent::Extent;
 use super::{GlossyFloorPass, GlossyFloorTargets};
 use crate::compute_cull::{ComputeCullPipeline, SetTextureFn};
 use crate::render::DEPTH_FORMAT;
+use crate::render::cutout_fill::CutoutFillPipelines;
 use crate::render::glossy_overlay::{
     GLOSSY_STYLES, GlossyOverlayForm, glossy_primitive_state, glossy_vertex_buffers, style_index,
 };
@@ -176,6 +177,9 @@ pub(crate) fn glossy_floor_depth_stencil_state() -> wgpu::DepthStencilState {
 pub(crate) struct GlossyFloorMarchPipelines {
     /// Indexed `[style][form]`, as the overlay's.
     pipelines: [[wgpu::RenderPipeline; 3]; 2],
+    /// Indexed `[style]`: cutout materials of every form, whose holes write
+    /// neither layer nor depth.
+    cut: [wgpu::RenderPipeline; 2],
 }
 
 impl GlossyFloorMarchPipelines {
@@ -189,6 +193,8 @@ impl GlossyFloorMarchPipelines {
                 GlossyOverlayForm::ALL
                     .map(|form| march_pipeline(device, layout, &shader, form.entry(style)))
             }),
+            cut: GLOSSY_STYLES
+                .map(|style| march_pipeline(device, layout, &shader, cut_entry(style))),
         }
     }
 
@@ -200,12 +206,25 @@ impl GlossyFloorMarchPipelines {
         &self.pipelines[style_index(style)][form.index()]
     }
 
+    fn cut_for_style(&self, style: FluidReflectionStyle) -> &wgpu::RenderPipeline {
+        &self.cut[style_index(style)]
+    }
+
     /// `pipeline` in every style's and form's place: a test-only variant.
     #[cfg(test)]
     pub(crate) fn every(pipeline: wgpu::RenderPipeline) -> Self {
         Self {
             pipelines: GLOSSY_STYLES.map(|_| GlossyOverlayForm::ALL.map(|_| pipeline.clone())),
+            cut: GLOSSY_STYLES.map(|_| pipeline.clone()),
         }
+    }
+}
+
+/// The fragment entry marching a cutout material in `style`.
+pub(crate) fn cut_entry(style: FluidReflectionStyle) -> &'static str {
+    match style {
+        FluidReflectionStyle::Pixel => "fs_pixel_cut",
+        FluidReflectionStyle::Smooth => "fs_smooth_cut",
     }
 }
 
@@ -265,8 +284,10 @@ impl GlossyFloorPass {
     /// pass over the floor layer's target and depth, both cleared, and binds
     /// group 0; this binds 2 and 3, the world vertex and probe streams, and
     /// each bucket's world material through `bind_material`. `glossy` names
-    /// the glossy buckets, `form` each bucket's [`GlossyOverlayForm`]; the
-    /// vertex stage drops every face but a probe-bound, up-facing one.
+    /// the glossy buckets, `form` each bucket's [`GlossyOverlayForm`],
+    /// `cutout` the buckets to alpha-test, and `carved` those of them drawn
+    /// through `cutout_fill`'s pipelines; the vertex stage drops every face
+    /// but a probe-bound, up-facing one.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn record_march<'a>(
         &'a self,
@@ -279,6 +300,9 @@ impl GlossyFloorPass {
         cull: &'a ComputeCullPipeline,
         glossy: &dyn Fn(u32) -> bool,
         form: &dyn Fn(u32) -> GlossyOverlayForm,
+        cutout: &dyn Fn(u32) -> bool,
+        cutout_fill: &CutoutFillPipelines,
+        carved: &dyn Fn(u32) -> bool,
         bind_material: &SetTextureFn<'a>,
     ) {
         #[cfg(test)]
@@ -288,8 +312,23 @@ impl GlossyFloorPass {
         pass.set_vertex_buffer(0, vertex_buffer.slice(..));
         pass.set_vertex_buffer(1, world_probes.slice(..));
         pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-        // One sweep per form, as the overlay's; the march's depth keeps the
-        // nearest floor at a texel whatever the order.
+        // Cutouts apart, so the floor under a grate's holes keeps its own
+        // layer; then one sweep per form, as the overlay's. The march's depth
+        // keeps the nearest floor at a texel whatever the order.
+        let filled = cutout_fill.floor_march(style);
+        let carved = |bucket: u32| filled.is_some() && glossy(bucket) && carved(bucket);
+        if let Some(filled) = filled
+            && cull.draws_bucket(carved)
+        {
+            pass.set_pipeline(filled);
+            cull.draw_indirect_subset(pass, Some(bind_material), &carved);
+        }
+        let cut = |bucket: u32| glossy(bucket) && cutout(bucket) && !carved(bucket);
+        if cull.draws_bucket(cut) {
+            pass.set_pipeline(self.march.cut_for_style(style));
+            cull.draw_indirect_subset(pass, Some(bind_material), &cut);
+        }
+        let glossy = |bucket: u32| glossy(bucket) && !cutout(bucket);
         for drawn in GlossyOverlayForm::ALL {
             let keep = |bucket: u32| glossy(bucket) && form(bucket) == drawn;
             if !cull.draws_bucket(keep) {

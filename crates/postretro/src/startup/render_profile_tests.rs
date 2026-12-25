@@ -21,6 +21,20 @@ fn capture_rust_sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>
     }
 }
 
+/// The main-thread install's renderer stage with the free step it runs spliced
+/// in at its call.
+fn renderer_stage_source() -> String {
+    use crate::startup::lifecycle::lifecycle_test_fixtures::{free_function_source, method_source};
+    let source = include_str!("lifecycle_install.rs");
+    let stage = method_source(source, "install_level_renderer_stage")
+        .expect("the main-thread install's renderer stage exists");
+    let step = free_function_source(source, "install_level_into_renderer")
+        .expect("the renderer step both installs share exists");
+    let call = "install_level_into_renderer(";
+    assert_eq!(stage.matches(call).count(), 1);
+    stage.replace(call, &format!("{step}\n{call}"))
+}
+
 fn authored(resolution: ModBloomResolution, pixelated: bool) -> ModRenderProfile {
     ModRenderProfile {
         bloom: ModBloomProfile {
@@ -244,7 +258,7 @@ fn a_capture_run_draws_the_mod_profile_over_default_player_options() {
     for call in [
         "renderer_spot_shadow_map_resolution(ShadowQuality::default(),)",
         "renderer_fog_step_size(FogQuality::default())",
-        "renderer_surface_depth_quality(SurfaceDepthQuality::default(),)",
+        "renderer_surface_depth_tier(SurfaceDepthQuality::default())",
         "capture.reflection_quality.map_or(\
          renderer_reflection_quality(ReflectionQuality::default()),\
          |quality|quality.renderer(),)",
@@ -290,6 +304,30 @@ fn a_capture_run_draws_the_mod_profile_over_default_player_options() {
     }
 }
 
+// The switch reaches the renderer before full init builds its placeholder
+// material, before each install packs its textures, and live from the
+// options bridge.
+#[test]
+fn the_surface_depth_tier_is_applied_before_full_init_and_each_texture_install() {
+    let full_init = include_str!("splash_lifecycle.rs")
+        .split("fn finish_renderer_full_init(")
+        .nth(1)
+        .expect("finish_renderer_full_init exists");
+    let install = renderer_stage_source();
+    let options_menu = include_str!("../app/options_menu.rs");
+    let applied = |source: &str, before: &str| {
+        let apply = source.find("self.apply_player_surface_depth_quality(");
+        let build = source.find(before).expect("the build step exists");
+        apply.is_some_and(|apply| apply < build)
+    };
+    assert!(applied(full_init, ".ensure_full_ready()"));
+    assert!(applied(&install, "renderer.install_textures("));
+    assert!(
+        options_menu.contains("self.apply_player_surface_depth_quality(quality);"),
+        "an accepted menu change applies live"
+    );
+}
+
 // The kept tier reaches the renderer before anything sizes a reflection
 // target from it: before full init builds, before each level's fluid
 // install, and live from the options bridge. Frame capture reads no
@@ -313,9 +351,7 @@ fn the_reflection_tier_is_applied_before_full_init_and_each_fluid_install() {
         .expect("full init calls ensure_full_ready");
     assert!(apply < full_ready, "applied before full init builds");
 
-    // The sequencer with every stage it calls spliced in at its call.
-    let install =
-        crate::startup::lifecycle::lifecycle_test_fixtures::install_level_payload_source();
+    let install = renderer_stage_source();
     let apply = install
         .find("self.apply_player_reflection_quality(reflection_quality);")
         .expect("level install re-applies the kept reflection tier");
@@ -334,7 +370,7 @@ fn the_reflection_tier_is_applied_before_full_init_and_each_fluid_install() {
     // A level load's commit applies no tier: its set was built at the
     // dispatch snapshot's, and a change on the commit frame applies
     // after the commit (pin P17).
-    let commit = crate::startup::lifecycle::lifecycle_test_fixtures::commit_level_bundle_source();
+    let commit = crate::startup::lifecycle::lifecycle_test_fixtures::commit_stage_source();
     assert!(commit.contains("renderer.publish_level_set("));
     for tier in [
         "apply_player_reflection_quality",
@@ -441,39 +477,20 @@ fn fog_quality_maps_to_ray_march_step_size() {
     }
 }
 
+// The reach the owner chose, and the feature ships on.
 #[test]
-fn every_surface_depth_state_maps_to_its_renderer_state() {
-    for (persisted, expected) in [
-        (SurfaceDepthQuality::Off, RendererSurfaceDepthQuality::Off),
-        (SurfaceDepthQuality::On, RendererSurfaceDepthQuality::On),
-    ] {
-        assert_eq!(renderer_surface_depth_quality(persisted), expected);
-    }
-    // Drift guard in both directions: `renderer_surface_depth_quality`'s
-    // match is exhaustive over the persisted side, but a new *renderer*
-    // variant is a compile error nowhere on its own — so walk the
-    // renderer's own `ALL` and map each one back to the persisted enum
-    // through an exhaustive match (no `_` arm). A variant added to either
-    // enum without a matching update on the other fails to compile here.
-    for renderer_state in RendererSurfaceDepthQuality::ALL {
-        let persisted = match renderer_state {
-            RendererSurfaceDepthQuality::Off => SurfaceDepthQuality::Off,
-            RendererSurfaceDepthQuality::On => SurfaceDepthQuality::On,
-        };
-        assert_eq!(renderer_surface_depth_quality(persisted), renderer_state);
-    }
-}
-
-#[test]
-fn surface_depth_defaults_to_the_full_effect() {
-    // The feature ships on; the setting is an escape hatch, not an opt-in.
+fn every_surface_depth_state_maps_to_its_reach() {
+    assert_eq!(SurfaceDepthQuality::default(), SurfaceDepthQuality::On);
     assert_eq!(
-        renderer_surface_depth_quality(SurfaceDepthQuality::default()),
-        RendererSurfaceDepthQuality::On,
+        renderer_surface_depth_tier(SurfaceDepthQuality::Off).quality,
+        RendererSurfaceDepthQuality::Off
     );
     assert_eq!(
-        RendererSurfaceDepthQuality::default(),
-        RendererSurfaceDepthQuality::On,
+        renderer_surface_depth_tier(SurfaceDepthQuality::On),
+        SurfaceDepthTier {
+            quality: RendererSurfaceDepthQuality::On,
+            range: 10.0,
+        }
     );
 }
 

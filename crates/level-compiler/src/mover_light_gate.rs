@@ -38,7 +38,7 @@ pub(crate) use placement::even_knots;
 pub(crate) use placement::{KnotCounts, MAX_POSES};
 #[cfg(test)]
 pub(crate) use pose::Terminus;
-pub(crate) use pose::{AnalysedMover, MoverPoses, Pose};
+pub(crate) use pose::{AnalysedMover, MoverPoses, Pose, mover_labels};
 pub(crate) use probes::{ProbeScene, gate_probes, reached_probes};
 pub(crate) use report::{log_mid_pose_only, log_rows, log_side_counts};
 pub(crate) use rows::MoverTexels;

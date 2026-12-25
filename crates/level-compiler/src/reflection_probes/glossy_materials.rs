@@ -6,6 +6,7 @@ use std::path::Path;
 
 use postretro_level_format::glossy_opt_in::specular_slot_reflects;
 use postretro_level_format::prm::{PrmFile, PrmFormat, PrmReadError, cache_filename_for_key};
+use postretro_level_format::surface_class::{SurfaceClass, SurfaceClassSection};
 use rayon::prelude::*;
 
 use crate::geometry::GeometryResult;
@@ -25,9 +26,13 @@ pub(crate) struct GlossyMaterials {
 impl GlossyMaterials {
     /// Reads the specular slot of every material a face of `geometry` uses,
     /// once each, from its `.prm` under `prm_root` (`texture_keys` names the
-    /// sidecar; an absent or zero key means the material has no slots).
+    /// sidecar; an absent or zero key means the material has no slots). A
+    /// translucent texture of `surface_classes` reflects nothing whatever its
+    /// specular map holds, and its slot is not read: the runtime never draws
+    /// it glossy, so a probe for it would serve no pixel.
     pub(crate) fn read(
         geometry: &GeometryResult,
+        surface_classes: &SurfaceClassSection,
         texture_keys: &HashMap<String, [u8; 32]>,
         prm_root: &Path,
         governor: &Governor,
@@ -43,8 +48,12 @@ impl GlossyMaterials {
         let verdicts: Vec<Option<Result<bool, String>>> = names
             .par_iter()
             .zip(&used)
-            .map(|(name, &used)| {
+            .enumerate()
+            .map(|(index, (name, &used))| {
                 used.then(|| {
+                    if surface_classes.texture(index).class() == SurfaceClass::Translucent {
+                        return Ok(false);
+                    }
                     let _permit = governor.enter();
                     match texture_keys.get(name) {
                         Some(key) if *key != [0u8; 32] => read_verdict(key, prm_root),

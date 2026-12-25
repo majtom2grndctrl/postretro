@@ -61,7 +61,8 @@ fn real_map_streamed_scene_stages_every_indirect_promotion_and_animated_writer()
             lighting,
         )
         .expect("level resources install");
-    assert!(renderer.sh_residency_snapshot().is_some());
+    let set = renderer.active_level_set().unwrap();
+    assert!(renderer.sh_residency_snapshot(set).is_ok());
 
     // The actual loader reads each encoded chunk positionally and validates
     // its complete payload. Deferred owner/retirement admissions are retried
@@ -83,7 +84,7 @@ fn real_map_streamed_scene_stages_every_indirect_promotion_and_animated_writer()
         })
         .collect();
     for prepared in &mut ready {
-        prepared.verdict = renderer.check_sh_chunk(&prepared.chunk);
+        prepared.verdict = renderer.check_sh_chunk(set, &prepared.chunk);
     }
     let mut installed = 0usize;
     let mut reset = Some(targets);
@@ -91,13 +92,16 @@ fn real_map_streamed_scene_stages_every_indirect_promotion_and_animated_writer()
     let mut font = postretro_ui::text::build_font_system();
     for round in 0..cluster_count.saturating_mul(4) + 8 {
         let outcome = renderer
-            .drain_sh_residency(ShDrainBatch {
-                generation: 1,
-                content_tag: manifest.content_tag(),
-                target_reset: reset.take(),
-                ready,
-                ..Default::default()
-            })
+            .drain_sh_residency(
+                set,
+                ShDrainBatch {
+                    generation: 1,
+                    content_tag: manifest.content_tag(),
+                    target_reset: reset.take(),
+                    ready,
+                    ..Default::default()
+                },
+            )
             .expect("real campaign SH drain");
         assert!(
             outcome.dropped.is_empty(),
@@ -129,27 +133,33 @@ fn real_map_streamed_scene_stages_every_indirect_promotion_and_animated_writer()
             "campaign preload stalled: {installed} installed, {} deferred, {} sampleable",
             ready.len(),
             renderer
-                .sh_residency_snapshot()
+                .sh_residency_snapshot(set)
                 .unwrap()
                 .sampleable_clusters,
         );
     }
     // Publish the last admitted owners after their scene compose completed.
     renderer
-        .drain_sh_residency(ShDrainBatch {
-            generation: 1,
-            content_tag: manifest.content_tag(),
-            ..Default::default()
-        })
+        .drain_sh_residency(
+            set,
+            ShDrainBatch {
+                generation: 1,
+                content_tag: manifest.content_tag(),
+                ..Default::default()
+            },
+        )
         .expect("publish the final composed campaign clusters");
     assert_eq!(installed, cluster_count as usize);
     assert_eq!(
-        renderer.sh_residency_snapshot().unwrap().installed_clusters,
+        renderer
+            .sh_residency_snapshot(set)
+            .unwrap()
+            .installed_clusters,
         cluster_count as usize
     );
     assert_eq!(
         renderer
-            .sh_residency_snapshot()
+            .sh_residency_snapshot(set)
             .unwrap()
             .sampleable_clusters,
         cluster_count as usize
@@ -195,7 +205,7 @@ fn real_map_streamed_scene_stages_every_indirect_promotion_and_animated_writer()
             static_direct_compose,
             animated_direct_compose,
             ..
-        } = renderer.sh_residency_snapshot().unwrap();
+        } = renderer.sh_residency_snapshot(set).unwrap();
         for (pass, diagnostics) in [
             ("indirect", indirect_compose),
             ("static promotion", static_direct_compose),

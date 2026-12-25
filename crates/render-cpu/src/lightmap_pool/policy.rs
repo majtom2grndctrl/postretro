@@ -31,7 +31,9 @@ mod worker_plan;
 use postretro_level_format::lightmap_pool::{
     BlockMasks, PerPool, PlanePresence, PoolDemand, PoolKind, mask_item,
 };
-use postretro_level_loader::{LightmapBlockClass, LightmapPoolReport, LightmapTarget};
+use postretro_level_loader::{
+    DrainBounds, LightmapBlockClass, LightmapLeft, LightmapPoolReport, LightmapTarget,
+};
 
 use super::block_table_bytes;
 use super::{BlockAddresses, BlockPlacement, BlockTableEntry, MaskAddresses, Slot};
@@ -74,9 +76,9 @@ pub struct DrainRequest<'a> {
     /// oldest cut first: they place, on the budget, ahead of newly admitted
     /// pairs.
     pub cut: &'a [u32],
-    /// A Settling drain, or capture's synchronous path: no time budget and
-    /// no ceiling.
-    pub settling: bool,
+    /// What the drain may spend: its time budget, its ceilings and its
+    /// GPU-sized counts.
+    pub bounds: DrainBounds<LightmapLeft>,
 }
 
 impl DrainRequest<'_> {
@@ -248,6 +250,9 @@ pub struct LightmapPoolModel {
     /// [`StreamingGpuLimits::repack_copies_per_drain`](crate::streaming_gpu_limits::StreamingGpuLimits::repack_copies_per_drain)
     /// outside tests.
     copies_per_drain: usize,
+    /// What the drain runs on beside another level's: its counts and time in
+    /// place of the model's own, where they are less.
+    left: Option<LightmapLeft>,
     journal: Vec<JournalOp>,
     drain: u64,
     touch_stamp: Vec<u64>,
@@ -347,6 +352,7 @@ impl LightmapPoolModel {
             whole_room_walk: false,
             copies_per_drain: crate::streaming_gpu_limits::streaming_gpu_limits()
                 .repack_copies_per_drain,
+            left: None,
             journal: Vec::new(),
             drain: 0,
             touch_stamp: vec![0; count],

@@ -158,12 +158,19 @@ fn candidate_gate_brightness(
 }
 
 impl Renderer {
-    /// The next light-slot update is a level's reveal frame: lights promoted
+    /// The next light-slot update is a level's first drawn frame: lights promoted
     /// on it start at full weight instead of crossfading in.
     pub fn start_next_promotions_whole(&mut self) {
         if let Some(level) = self.full.as_mut().and_then(|full| full.level.as_mut()) {
             level.promotions_start_whole = true;
         }
+    }
+
+    /// Whether [`Self::start_next_promotions_whole`] still waits for a
+    /// light-slot update.
+    #[cfg(any(test, feature = "test-seams"))]
+    pub fn next_promotions_start_whole(&self) -> bool {
+        self.level().promotions_start_whole
     }
 
     // Animated lifecycle, cache validation, and tail packing stay with the
@@ -2117,9 +2124,9 @@ fn step_toward(value: f32, target: f32, step: f32) -> f32 {
     .clamp(0.0, 1.0)
 }
 
-/// The step the promote/demote lifecycle advances by this frame. A reveal
-/// frame steps a whole promotion, so a light promoted on it starts at full
-/// weight; later promotions crossfade over [`PROMOTE_SECONDS`].
+/// The step the promote/demote lifecycle advances by this frame. A level's
+/// first drawn frame steps a whole promotion, so a light promoted on it starts
+/// at full weight; later promotions crossfade over [`PROMOTE_SECONDS`].
 fn promotion_frame_dt(elapsed: Option<f32>, start_whole: bool) -> f32 {
     let frame_dt = elapsed.unwrap_or(1.0 / 60.0);
     if start_whole {
@@ -2857,15 +2864,15 @@ mod tests {
     }
 
     #[test]
-    fn reveal_frame_promotion_starts_whole_later_promotion_ramps() {
+    fn first_drawn_frame_promotion_starts_whole_later_promotion_ramps() {
         let promoted = Some((PromotedShadowPoolKind::Spot, 0, 1.0, true));
-        let mut reveal = PromotedBakedLightState::default();
+        let mut first = PromotedBakedLightState::default();
         advance_promoted_baked_state(
-            &mut reveal,
+            &mut first,
             promoted,
             promotion_frame_dt(Some(1.0 / 60.0), true),
         );
-        assert_eq!(reveal.weight, 1.0, "a reveal-frame promotion starts whole");
+        assert_eq!(first.weight, 1.0, "a first-frame promotion starts whole");
 
         let mut later = PromotedBakedLightState::default();
         let frame = promotion_frame_dt(Some(1.0 / 60.0), false);
@@ -3518,6 +3525,7 @@ mod tests {
             dynamic_shadow_visible: false,
             mirror: postretro_render_cpu::mesh_instances::MirrorReach::Hidden,
             ghost_look: None,
+            glow: None,
             skips_near_dissolve: false,
         };
         let planned_outside = PlannedInstance {

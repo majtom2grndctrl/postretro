@@ -104,6 +104,7 @@ fn spawn_pawn(registry: &mut EntityRegistry, at: Vec3) -> EntityId {
         socket: "hand".to_string(),
         model: "models/gun.gltf".to_string(),
         binding: AttachmentBinding::Rigid(Mat4::from_translation(SOCKET)),
+        weapon: None,
     }];
     registry.set_component(id, mesh).unwrap();
     id
@@ -491,6 +492,7 @@ fn aiming_pawn(registry: &mut EntityRegistry, aim_pitch: f32) -> EntityId {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(0),
+            glow: None,
         },
     );
     let mut mesh = MeshComponent::animated(
@@ -511,6 +513,7 @@ fn aiming_pawn(registry: &mut EntityRegistry, aim_pitch: f32) -> EntityId {
         socket: "hand".to_string(),
         model: "models/gun.gltf".to_string(),
         binding: AttachmentBinding::Skinned(1),
+        weapon: None,
     }];
     registry.set_component(id, mesh).unwrap();
     resolve_pending_animation_stamps(registry, 0.0);

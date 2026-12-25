@@ -2,7 +2,7 @@
 // surfaces, each culled against the view's visible cells.
 // See: context/lib/rendering_pipeline.md §1
 
-use postretro_entities::{DataRegistry, EntityId, EntityRegistry};
+use postretro_entities::EntityRegistry;
 use postretro_level_loader::LevelWorld;
 use postretro_visibility::VisibleCells;
 
@@ -10,7 +10,7 @@ use super::{FrameView, PresentationState, PresentationWorld};
 use crate::followed_player_pawn;
 use crate::render::Renderer;
 use crate::render_preparation::PlanarRenderPreparation;
-use crate::viewmodel::asset::DrawnViewmodel;
+use crate::viewmodel::asset::drawn_viewmodel;
 use crate::viewmodel::transform::viewmodel_world_transform;
 
 /// Collects every draw of the scene `view` sees at the render sub-tick
@@ -21,11 +21,7 @@ pub(super) fn collect_scene(
     world: PresentationWorld<'_>,
     view: FrameView<'_>,
     alpha: f32,
-    viewmodel: impl for<'d> FnOnce(
-        &EntityRegistry,
-        EntityId,
-        &'d DataRegistry,
-    ) -> Option<DrawnViewmodel<'d>>,
+    poses_viewmodel: bool,
 ) {
     let Some(level) = world.level else {
         renderer.set_fluid_surface_draws(&[]);
@@ -38,8 +34,9 @@ pub(super) fn collect_scene(
         registry: &registry,
         view,
         alpha,
+        poses_viewmodel,
     };
-    collect_meshes(state, renderer, scene, viewmodel);
+    collect_meshes(state, renderer, scene);
 
     collect_ghosts(state, renderer, scene);
     collect_movers(state, renderer, scene);
@@ -55,6 +52,7 @@ struct SceneInputs<'a> {
     registry: &'a EntityRegistry,
     view: FrameView<'a>,
     alpha: f32,
+    poses_viewmodel: bool,
 }
 
 /// Mesh render — emits per-instance inputs (model handle +
@@ -67,16 +65,7 @@ struct SceneInputs<'a> {
 /// inputs via `set_mesh_draws`. Runs before
 /// `render_frame_indirect`, while the visible cells are still live
 /// (they are reclaimed into scratch after).
-fn collect_meshes(
-    state: &mut PresentationState,
-    renderer: &mut Renderer,
-    scene: SceneInputs<'_>,
-    viewmodel: impl for<'d> FnOnce(
-        &EntityRegistry,
-        EntityId,
-        &'d DataRegistry,
-    ) -> Option<DrawnViewmodel<'d>>,
-) {
+fn collect_meshes(state: &mut PresentationState, renderer: &mut Renderer, scene: SceneInputs<'_>) {
     // Same frame alpha the player camera reads from
     // `frame_timing` — interpolate each mesh between its
     // previous- and current-tick transforms.
@@ -93,14 +82,21 @@ fn collect_meshes(
         // animation time-slicing distance bucket.
         scene.view.eye.camera.eye_position,
         scene.world.hit_zone_store,
+        &state.model_glow,
     );
 
     // The first-person model is not an entity attachment. A connected
     // client resolves its local asset by inventory or replicated
     // archetype, but always takes effective placement from host tuning.
     let descriptors = scene.world.script_ctx.data_registry.borrow();
-    if let Some(local_pawn) = followed_player_pawn(scene.registry)
-        && let Some(viewmodel) = viewmodel(scene.registry, local_pawn, &descriptors)
+    if scene.poses_viewmodel
+        && let Some(local_pawn) = followed_player_pawn(scene.registry)
+        && let Some(viewmodel) = drawn_viewmodel(
+            scene.registry,
+            local_pawn,
+            &descriptors,
+            scene.world.net_endpoint,
+        )
     {
         state.mesh_render.collect_viewmodel(
             viewmodel.model,
@@ -110,6 +106,7 @@ fn collect_meshes(
                 state.viewmodel_motion.offset(),
             ),
             viewmodel.seed.to_raw(),
+            state.model_glow.first_person(),
         );
     }
     renderer.set_mesh_draws(state.mesh_render.instances());

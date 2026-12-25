@@ -339,6 +339,7 @@ fn enemy_descriptor(class: &str) -> EntityTypeDescriptor {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: None,
+            glow: None,
         },
     );
     states.insert(
@@ -353,6 +354,7 @@ fn enemy_descriptor(class: &str) -> EntityTypeDescriptor {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: None,
+            glow: None,
         },
     );
     EntityTypeDescriptor {
@@ -377,6 +379,7 @@ fn enemy_descriptor(class: &str) -> EntityTypeDescriptor {
             default_state: Some("idle".to_string()),
             locomotion: None,
             mounts: None,
+            glow: None,
         }),
         health: None,
         behavior: Some(enemy_behavior_graph()),
@@ -508,6 +511,7 @@ fn prop_descriptor(class: &str) -> EntityTypeDescriptor {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: None,
+            glow: None,
         },
     );
     EntityTypeDescriptor {
@@ -532,6 +536,7 @@ fn prop_descriptor(class: &str) -> EntityTypeDescriptor {
             default_state: Some("idle".to_string()),
             locomotion: None,
             mounts: None,
+            glow: None,
         }),
         health: None,
         behavior: None,

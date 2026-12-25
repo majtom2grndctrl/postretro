@@ -14,6 +14,9 @@ mod area_lights_surface_tests;
 #[cfg(test)]
 mod assist_rebind_tests;
 pub(crate) mod audio_profile;
+#[cfg(test)]
+mod blocking_volumes_surface_tests;
+mod bundle_pose;
 pub(crate) mod camera_route_flags;
 #[cfg(test)]
 mod camera_route_gate_tests;
@@ -26,6 +29,7 @@ pub(crate) mod cli_flags;
 mod cli_flags_tests;
 #[cfg(test)]
 mod closet_reveal_surface_tests;
+mod commit_edge;
 #[cfg(test)]
 mod coop_activation_tests;
 pub(crate) mod data_script_staleness;
@@ -33,6 +37,7 @@ pub(crate) mod data_script_staleness;
 mod e16_content_tests;
 #[cfg(test)]
 mod emissive_volumes_surface_tests;
+mod entry_pose;
 pub(crate) mod environment_install;
 pub(crate) mod first_launch_hold;
 #[cfg(test)]
@@ -41,6 +46,7 @@ mod fluids_swim_surface_tests;
 mod ghost_links_surface_tests;
 #[cfg(test)]
 mod grant_layer_surface_tests;
+mod held_frame;
 #[cfg(test)]
 mod layer_lifecycle_surface_tests;
 pub(crate) mod level_loads;
@@ -69,8 +75,11 @@ pub(crate) mod save_verbs;
 mod script_impact_surface_tests;
 mod seam_level_change;
 pub(crate) mod session;
+pub(crate) mod settle_decision;
+pub(crate) mod settle_hold;
 pub(crate) mod settle_log;
-pub(crate) mod settling;
+#[cfg(test)]
+pub(crate) mod settle_test_fixtures;
 pub(crate) mod splash_lifecycle;
 pub(crate) mod staged_manifest_lifecycle;
 pub(crate) mod start_pose;
@@ -115,17 +124,15 @@ impl LoopExit for winit::event_loop::ActiveEventLoop {
 
 /// `Booting` = before `App::resumed()` (no window, no renderer).
 /// `Splash` = first paint, then deferred `mod_init` and boot load request.
-/// `Loading` = a level load in flight (queued or staged); the main thread keeps
-/// painting the loading screen while it polls the load's stages.
+/// `Loading` = a level load in flight: the main thread keeps painting the
+/// loading screen while it polls the load's stages, then while the load's
+/// checked bundle settles, unpublished, until its first frame's streamed
+/// resources are resident or a timeout ends the wait. No level is installed.
 /// `Frontend` = renderer + UI loop with no level installed.
 /// `FirstLaunchHold` = world-less frames showing only the accessibility panel,
 /// before any level loads on a profile that has never closed it. Drains no
 /// level requests; ends when the panel closes.
-/// `Settling` = a level is installed but held behind the loading tree until
-/// its first frame's streamed resources are resident (or a timeout). The sim
-/// does not tick, no world frame is presented, no level sound starts. Counts
-/// as installed for request draining, parity, hot reload and observe-live.
-/// `Running` = steady-state level loop.
+/// `Running` = steady-state level loop, from the frame that commits the level.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum BootState {
     Booting,
@@ -133,19 +140,15 @@ pub(crate) enum BootState {
     Loading,
     Frontend,
     FirstLaunchHold,
-    Settling,
     Running,
 }
 
 impl BootState {
-    /// Splash frames draw no UI, and Loading and Settling frames draw a
-    /// display-only loading tree, so UI input that reaches them is dropped
-    /// rather than delivered to the first frame that takes input.
+    /// Splash frames draw no UI and Loading frames draw a display-only loading
+    /// tree, so UI input that reaches them is dropped rather than delivered to
+    /// the first frame that takes input.
     pub(crate) fn drops_ui_input(&self) -> bool {
-        matches!(
-            self,
-            Self::Booting | Self::Splash | Self::Loading | Self::Settling
-        )
+        matches!(self, Self::Booting | Self::Splash | Self::Loading)
     }
 }
 
@@ -449,7 +452,7 @@ impl StartupTimings {
         self.contained.push((self.entries.len() - 1, marks));
     }
 
-    /// Close a level load's log line C on the reveal frame, after its present:
+    /// Close a level load's log line C on its first frame, after its present:
     /// record `first_level_frame` and log the line.
     pub(crate) fn log_level_line(&mut self) {
         self.record("first_level_frame");

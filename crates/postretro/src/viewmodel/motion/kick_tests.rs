@@ -31,8 +31,11 @@ fn near(left: ViewmodelMotionPose, right: ViewmodelMotionPose, within: f32) -> b
 }
 
 /// Shots the layer counts for `pawn` in what the sim emitted since last frame.
+/// A glow that warms with each shot counts the same ones.
 fn shots(rig: &Rig, pawn: EntityId) -> u32 {
-    shots_by(pawn, &rig.weapon_events)
+    let shots = shots_by(pawn, &rig.weapon_events);
+    assert_eq!(crate::model_glow::shots_of(pawn, &rig.weapon_events), shots);
+    shots
 }
 
 #[test]

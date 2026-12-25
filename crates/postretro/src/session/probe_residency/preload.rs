@@ -5,7 +5,7 @@
 
 use anyhow::{Context, Result, bail};
 use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbeRecord};
-use postretro_level_loader::ReflectionProbeStreamSource;
+use postretro_level_loader::{DrainBounds, ReflectionProbeStreamSource};
 use postretro_render_cpu::reflection_probe_pool::ProbeInstallMode;
 use postretro_renderer::{
     LevelSetId, ReflectionProbeClassDrain, ReflectionProbeDrainBatch, ReflectionProbeDrainReport,
@@ -126,6 +126,7 @@ pub(crate) fn preload_probes(
         let ReflectionProbeDrainReport { outcome, landed } = install(ReflectionProbeDrainBatch {
             set,
             mode: ProbeInstallMode::Settled,
+            bounds: DrainBounds::Lifted,
             classes,
         })
         .map_err(|error| anyhow::anyhow!("[Probe streaming] capture preload: {error}"))?;

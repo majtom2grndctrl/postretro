@@ -310,7 +310,7 @@ pub(crate) struct RowDrain {
     /// The waiting budget the SH drain ran under: its time budget for
     /// promotion, eviction and placement, whether that was raised above the
     /// base, and its landing bound in staged bytes. `null` for a drain that
-    /// ran unlimited (Settling, capture) and when the level's SH does not
+    /// ran unlimited (a settle, capture) and when the level's SH does not
     /// stream.
     pub(crate) sh_budget_ns: Option<u64>,
     pub(crate) sh_budget_raised: Option<bool>,

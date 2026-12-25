@@ -2,14 +2,10 @@
 //! See: context/lib/rendering_pipeline.md §7.1 steps 6–8.
 
 use super::shadow_world_draws::ShadowRegion;
-use super::{
-    ClearColor, LevelGeometry, LevelGeometryShStorage, Renderer, ShLanding, ShSampleRegionSets,
-};
+use super::{ClearColor, LevelGeometry, LevelGeometryShStorage, Renderer, ShSampleRegionSets};
 use glam::{Mat4, Vec3};
 use postretro_level_format::cell_draw_index::{CellDrawIndexSection, Span};
-use postretro_level_loader::{
-    CellData, FalloffModel, LightType, MapLight, ShDrainBatch, ShadowType,
-};
+use postretro_level_loader::{CellData, FalloffModel, LightType, MapLight, ShadowType};
 use postretro_render_data::geometry::{BVH_NODE_FLAG_LEAF, BvhLeaf, BvhNode, BvhTree, WorldVertex};
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 use std::ops::Range;
@@ -207,6 +203,7 @@ impl World {
                     kinematic_geometry: None,
                     cells: &self.cells,
                     texture_materials: &[],
+                    texture_surfaces: &[],
                 },
                 Default::default(),
             )
@@ -250,10 +247,7 @@ fn frame(
                 a: 1.0,
             },
             true,
-            ShLanding::Whole,
-            ShDrainBatch::default(),
         )
-        .unwrap()
         .frame
         .unwrap();
     let full = renderer.full();

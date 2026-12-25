@@ -21,12 +21,17 @@ pub fn install_ui_theme_token_validator(lua: &mlua::Lua) {
         .set_name("theme.luau")
         .eval()
         .expect("theme.luau must evaluate to a module table");
-    let unwrap: mlua::Value = theme
-        .get("__unwrapThemeToken")
-        .expect("theme.luau must expose internal token validator");
-    lua.globals()
-        .set("__postretroUnwrapThemeToken", unwrap)
-        .expect("install temporary token validator");
+    for (exported, global) in [
+        ("__unwrapThemeToken", "__postretroUnwrapThemeToken"),
+        ("__readTextShadowProp", "__postretroReadTextShadowProp"),
+    ] {
+        let validator: mlua::Value = theme
+            .get(exported)
+            .expect("theme.luau must expose its internal validators");
+        lua.globals()
+            .set(global, validator)
+            .expect("install temporary validator");
+    }
 }
 
 /// Float equality within a relative tolerance (testing_guide §3).
@@ -44,6 +49,39 @@ where
     let lua = mlua::Lua::new();
     let value: LuaValue = lua.load(src).eval().unwrap();
     f(value)
+}
+
+/// Evaluate a function body against the TypeScript SDK prelude; `Err` carries
+/// the thrown message.
+pub fn sdk_js(body: &str) -> Result<serde_json::Value, String> {
+    let runtime = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&runtime).unwrap();
+    context.with(|ctx| {
+        crate::quickjs::evaluate_prelude(&ctx).unwrap();
+        match ctx.eval::<JsValue, _>(format!("(() => {{ {body} }})()")) {
+            Ok(value) => Ok(conv::js_to_json(&ctx, value).expect("result converts")),
+            Err(_) => Err(ctx
+                .catch()
+                .as_object()
+                .and_then(|error| error.get::<_, String>("message").ok())
+                .expect("the SDK throws an Error")),
+        }
+    })
+}
+
+/// The Luau twin of [`sdk_js`], with the same names in scope.
+pub fn sdk_lua(body: &str) -> Result<serde_json::Value, String> {
+    let lua = crate::luau::build_lua_state(&[], None, Some(&std::env::temp_dir())).unwrap();
+    let source = format!(
+        "local UI = require(\"postretro/ui\")
+         local Text, Button, Slider, Glyph = UI.Text, UI.Button, UI.Slider, UI.Glyph
+         local defineTheme, getDesignTokens = UI.defineTheme, UI.getDesignTokens
+         {body}"
+    );
+    lua.load(source)
+        .eval::<LuaValue>()
+        .map(|value| conv::lua_to_json(value).expect("result converts"))
+        .map_err(|error| error.to_string())
 }
 
 pub const JS_PLAYER_MOVEMENT: &str = r#"({

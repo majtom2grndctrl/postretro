@@ -204,8 +204,9 @@ impl StreamingGpuPools {
 
 impl GenerationSpec {
     /// Create the generation: on the upload thread in play, on the caller's
-    /// for a restore and in tests. Every size was checked when the plan was made; a failure
-    /// here is the device's, and the growth's creation failure.
+    /// for a restore and in tests. Every size was checked when the plan was
+    /// made; a failure here is the device's, and the growth's creation
+    /// failure.
     pub(in crate::render::sh_streaming) fn create(
         &self,
         device: &GpuDevice,

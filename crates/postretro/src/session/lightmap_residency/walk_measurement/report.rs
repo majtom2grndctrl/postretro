@@ -10,6 +10,7 @@ use super::busy_stats::BusyStats;
 use super::mirror::MirrorStats;
 use super::pool_mirror::{PoolRun, PoolStats};
 use super::sh_walk::ShRunStats;
+use super::size_change_report::RegionRun;
 use super::trip_record::{GateSplit, RunRecord, SplitTotals};
 use super::{Levers, Walk};
 use crate::lightmap_streaming::route::LightmapDecodeStats;
@@ -123,6 +124,13 @@ pub(super) struct RunReport {
     pub(super) lightmap_decode: LightmapDecodeStats,
     /// Late items by cause and drain admissions, the spawn step apart.
     pub(super) tallies: BudgetTallies,
+    /// The seam region the pools were resized at, when one was named.
+    pub(super) region: Option<RegionRun>,
+    /// After the spawn step, in block-frames after each frame's last drain:
+    /// drawn blocks waiting for a pool's swap, and camera-set blocks missing,
+    /// drawn or not.
+    pub(super) awaiting_swap: u64,
+    pub(super) mandatory_missing: u64,
 }
 
 /// Drawn blocks still non-resident after the frame's last drain, by cause

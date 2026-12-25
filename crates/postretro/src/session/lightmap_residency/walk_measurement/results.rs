@@ -42,6 +42,8 @@
 //   `largest_drains`: the five largest by decoded bytes admitted, each with
 //   `bytes`, `sh_bytes`, `lightmap_bytes` and `items`. Completed mode counts
 //   both of a frame's drains.
+//
+// `size_change_report` lists the keys of a walk that resizes its pools.
 
 use std::io::Write;
 
@@ -50,6 +52,7 @@ use serde_json::{Value, json};
 use super::levers::{Levers, order_name};
 use super::modes::{ReadsMode, WalkModes};
 use super::report::{RunReport, max_and_p95};
+use super::size_change_report;
 use crate::streaming::latency_histogram::LatencyHistogram;
 use postretro_camera_route::{Walk, WalkKind};
 
@@ -197,6 +200,7 @@ pub(super) fn result_line(keys: &RunKeys<'_>, report: &RunReport) -> Value {
         decode_part,
         budget_part,
         tallies_part,
+        size_change_report::json(&keys.levers, report),
     ] {
         if let Value::Object(fields) = part {
             line.extend(fields);
@@ -277,6 +281,7 @@ pub(super) fn print_instruments(keys: &RunKeys<'_>, report: &RunReport) {
         (None, _) => println!("   SH off"),
     }
     report.tallies.print(report.sh.as_ref());
+    size_change_report::print(report);
     let line = result_line(keys, report);
     println!("walk-result {line}");
     if let Ok(path) = std::env::var(RESULTS_OUT_ENV) {
@@ -293,8 +298,8 @@ pub(super) fn print_instruments(keys: &RunKeys<'_>, report: &RunReport) {
 mod tests {
     use super::super::cores::Cores;
     use super::super::levers::{
-        DEFAULT_LEVERS, parse_drain_cap, parse_in_hand_cap, parse_price_scale, parse_slice_count,
-        parse_step_order,
+        DEFAULT_LEVERS, SizeChangeLevers, WalkGrowth, WalkRegion, parse_drain_cap,
+        parse_in_hand_cap, parse_price_scale, parse_slice_count, parse_step_order,
     };
     use super::super::modes::Projection;
     use super::*;
@@ -383,5 +388,32 @@ mod tests {
             ..DEFAULT_LEVERS
         };
         assert_eq!(line_with(sliced)["slice_count"], json!(224));
+    }
+
+    // A resized walk's line names its levers; an unset one's are null.
+    #[test]
+    fn result_line_carries_the_size_change_levers_and_null_when_unset() {
+        let unset = line_with(DEFAULT_LEVERS);
+        for key in ["growth", "region", "creation_frames", "window_layers"] {
+            assert_eq!(unset[key], Value::Null, "{key}");
+        }
+        assert_eq!(unset["shrinks"]["asked"], json!(0));
+        assert_eq!(unset["hold_kinds"]["repack"]["holds"], json!(0));
+        let resized = Levers {
+            size_changes: SizeChangeLevers {
+                growth: Some(WalkGrowth::Unheld),
+                region: Some(WalkRegion {
+                    cell: 7,
+                    metres: 24.0,
+                    at_bound: true,
+                }),
+                creation_frames: Some(6),
+            },
+            ..DEFAULT_LEVERS
+        };
+        let line = line_with(resized);
+        assert_eq!(line["growth"], json!("unheld"));
+        assert_eq!(line["region"], json!("7:24:bound"));
+        assert_eq!(line["creation_frames"], json!(6));
     }
 }

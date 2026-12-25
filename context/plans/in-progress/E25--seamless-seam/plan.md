@@ -84,13 +84,13 @@ In order on the feature branch, one commit or more each, this file updated in th
 | 2 | Splits with no behaviour change, each its own commit: `level_build.rs` (1,366), `sh_streaming/growth.rs` (795), `memory/src/ledger.rs` (867), `pack.rs` (854) | builder | 1 | done: four commits, moves only, checked by comparing every line. The largest file left is 476 lines. Memory 48, renderer 2,051 and pack 162 tests pass |
 | 3 | Lightmap model: unheld growth with both pools written, the sized-and-waiting state, the size-change guard against repacks (P67, P74, P103, P104, P106, P108) | builder | 2 | done: `sized_growth.rs`, `second_writes.rs`, `swap_wait.rs`; one test per pin and 512 random cases under each hold. The renderer still passes today's hold (`GrowthHold::ThroughSwap`) until Task 6. A growth needs no slice skip for P104, since its slices read the live pool in order at equal addresses; the shrink will. Found and fixed apart: a compaction that seated one plane of a two-plane mask block crashed |
 | 4 | Lightmap model: the shrink. Second allocator and slots, packing into a smaller pool, the demand gate, aborts (P105, P107) | builder | 3 | done: `resize.rs` (the ask), `shrink_layout.rs`, `shrink.rs`, `shrink_copy.rs`, `next_generation.rs`; 30 new tests, and random sequences of shrink, regrow, growth and repack that check who owns every texel in both pools. Landing a layout evicts every left-out band block in one drain, unbounded: Task 5 measures it |
-| 5 | Walk harness learns sliced growth, a region switch, and a shrink-and-regrow walk. **Report late block-frames before any GPU work on the shrink** | builder | 4 | |
+| 5 | Walk harness learns sliced growth, a region switch, and a shrink-and-regrow walk. **Report late block-frames before any GPU work on the shrink** | builder | 4 | **stopped at the gate, 2026-12-25: not clearly better by the rule set before the runs.** Figures below; the owner decides |
 | 6 | Lightmap renderer: unheld growth, second writes, the unheld wait count, capture's preload waiting for the swap; GPU read-back | builder | 3, 5 | |
 | 7 | Lightmap renderer: shrink job, second block table and its swap, full-bound size kept for the regrow; GPU read-back | builder | 4, 6 | |
-| 8 | SH sizing and whole-load pricing move into `level-format`; the renderer and the Build Summary call them. Pool sizes unchanged, pinned by test | builder | 2 | |
+| 8 | SH sizing and whole-load pricing move into `level-format`; the renderer and the Build Summary call them. Pool sizes unchanged, pinned by test | builder | 2 | done on `e25-cp2-pricing`: old and new sizing agree on the 9 pinned bounds and 11,000 random ones |
 | 9 | SH shrink and planned regrow: capped placement, clearing the tail, the copy down, the node-word rule and its live-move test, warnings where a growth is granted (P6–P9, P23) | builder | 8 | |
-| 10 | Id 63: codec, registry, loader and its refusals. Compiler: brushes to cells, regions, windows and their bounds, `level_seam_prefetch` with its errors, FGD, editor gates | builder | 8 | |
-| 11 | Build Summary window lines, share and warning; author docs | builder | 10 | |
+| 10 | Id 63: codec, registry, loader and its refusals. Compiler: brushes to cells, regions, windows and their bounds, `level_seam_prefetch` with its errors, FGD, editor gates | builder | 8 | done on `e25-cp2-pricing`: two maps with no seamless seam compile byte for byte as before; level compiler 4,201 tests pass |
+| 11 | Build Summary window lines, share and warning; author docs | builder | 10 | done on `e25-cp2-pricing`: the two maps share 597 MiB, which leaves each side 725.5 MiB. Row 13's shrink-role comparison lands with Tasks 7 and 9 |
 | 12 | Ledger answers, retiring lightmap rows, per-step peak read. B's geometry job parked until released; cancelling a parked build frees everything | builder | 2 | |
 | 13 | Fit guard and arbiter in the renderer, need growth first, P75's entry, shared zeroing bound; the need that releases B with one warning | builder | 7, 9, 12 | |
 | 14 | Resize policy: eye membership, A's moves, B's allocation and growth, release, a need raising the window size, the mirror's optional class | builder | 10, 13 | |
@@ -101,6 +101,21 @@ In order on the feature branch, one commit or more each, this file updated in th
 | 19 | `context/lib` text for what is now built, this file's results, push and pull request, on "land the plane" | executor | 18 | |
 
 **The gate at Task 5.** The shrink is the one mechanism nothing has proved. Task 5 walks the same route three ways: no resize, a shrink and regrow with installs held as growth holds today, and the same unheld. If unheld is not clearly better than held, the work stops there and the owner sees the figures before the GPU half is built. Tasks 8, 10, 11 and 12 do not depend on it.
+
+**The gate's result (2026-12-25).** Late block-frames are outside the stream wait, on the far-point route. Held keeps today's hold to the swap; unheld is Task 3 and 4's model. Hypotheses, logs and scripts: `target/baseline-cp2/walk-gate/`.
+
+| Walk | Pool sizing | No resize | Held | Unheld |
+|---|---|---|---|---|
+| Small map, 16 m lead, 6 regions | as shipped, less the 96 MiB floor | 0 | 0, 0, 0, 0, 1, 66 | the same six |
+| Small map, 16 m lead, 12 regions | tighter: no margin | 0 each | 680 summed | 675 summed: 5 better, 2 ties, 5 worse |
+| Small map, no lead, 6 regions chosen first | tighter: no margin | 21 | median 516 | median 508.5: 4 better, 2 worse |
+| Small map, no lead, all 12 regions | tighter: no margin | 21 each | 8,991 summed | 6,273 summed: 9 better, 3 worse |
+| Hallway, 16 m lead, 1 region | as shipped, less the floor | 11 | 10 | 10 |
+| Hallway, longest pause, drains | as above | 5 | 28; 42 when creating a pool takes 10 frames | 5; 5 |
+
+- With the floor, no window on the small map would shrink. The walks move at 8 m/s, below the 11 to 15 m/s of sustained play.
+- Held's pause grows with the pool and with creation time; unheld's does not.
+- Landing a shrink's layout takes about 0.6 µs a left-out block, 279 µs at worst (485 blocks). It needs a per-drain bound whichever way the gate goes.
 
 ## Risks
 - **Deadlock to design out:** B's allocation waits for room that A's shrink makes on the upload thread. Nothing of B's may wait inside a job on that thread.

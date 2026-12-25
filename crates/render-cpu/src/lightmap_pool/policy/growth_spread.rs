@@ -181,7 +181,7 @@ impl LightmapPoolModel {
     }
 
     /// Whether a planned regrow of `kind` is begun and not yet live.
-    pub(super) fn regrows(&self, kind: PoolKind) -> bool {
+    pub fn regrows(&self, kind: PoolKind) -> bool {
         self.growth_spread.pending[kind].is_some_and(|pending| pending.planned)
     }
 

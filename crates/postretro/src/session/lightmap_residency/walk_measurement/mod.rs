@@ -47,6 +47,8 @@
 // default levers, then the pools at the bound with no margin, then the lead
 // sweep). A run with no size passed takes each pool's first generation from
 // the level's id 58, as the runtime does.
+// `POSTRETRO_LIGHTMAP_WALK_LEADS` replaces every run with one per lead at the
+// default pools (`0,16`).
 // `POSTRETRO_LIGHTMAP_WALK_POOL_LAYERS` replaces every run with one per entry
 // at the default lead: comma-separated `LIGHTMAP/MASK` layer counts (`levers`),
 // either left out to size that pool from id 58 (`34/15,30,/15`), or `bound` for
@@ -65,6 +67,14 @@
 // replaces the lightmap controller's in-hand pair byte total in every walk run
 // (not the bake-gap replay, as above); the band cap is half of it, as in
 // production. The label and `walk-result` line (`in_hand_cap_mib`, null when unset) carry it. It has no dev-tools slider.
+// Pool size changes (`levers::size_changes`, `seam_region`):
+// `POSTRETRO_LIGHTMAP_WALK_GROWTH` = `held` | `unheld` | `refused` spreads
+// growth across drains, as the engine does with `held`; unset, a pool grows
+// inside one drain. `POSTRETRO_LIGHTMAP_WALK_REGION=CELL:METRES[:bound]`
+// shrinks the pools to that region's window as the eye enters it and regrows
+// them as it leaves (`seam_region`'s survey test lists candidates).
+// `POSTRETRO_LIGHTMAP_WALK_CREATION_FRAMES` sets how long a new generation
+// takes. `size_change_report` lists the result keys.
 // `POSTRETRO_LIGHTMAP_WALK_SLICE_COUNT` (a positive whole count; zero,
 // non-numbers and overflow refused by name) pins the target units a play
 // drain's slice carries in every walk run (not the bake-gap replay), in place
@@ -171,16 +181,19 @@ mod pool_sizing_tests;
 mod repeat_tests;
 mod report;
 mod results;
+mod rig;
 #[cfg(test)]
 mod route_file_tests;
+mod seam_region;
 mod sh_walk;
+mod size_change_report;
+#[cfg(test)]
+mod size_change_walk_tests;
 #[cfg(test)]
 mod tests;
 mod trip_record;
 mod world_poses;
 
-use std::ops::Range;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use postretro_level_format::SectionId;
@@ -188,27 +201,24 @@ use postretro_level_loader::{LevelWorld, PrlReadCounters};
 use postretro_visibility::{TimingGate, VisibilityPath, VisibleCells};
 
 use super::{LightmapLevelView, LightmapPreloadSummary, LightmapStreamingSession};
-use crate::render::LevelSetId;
 use crate::render_preparation::VisibleRenderPreparation;
-use crate::session::level_streaming::SessionStreaming;
-use crate::session::level_streaming::test_fixture::RunningLoad;
-use crate::streaming::cell_demand::CellDemand;
 use crate::streaming::cell_demand::LEAD_UNITS_PER_METRE;
-use crate::streaming::cluster_hints::decode_level_hints;
-use crate::streaming::issuer_busy::IssuerBusyLog;
-use baked_set::{cell_block_ranges, mandatory_blocks, mandatory_cells, mandatory_set_sizes};
+use baked_set::{mandatory_blocks, mandatory_cells, mandatory_set_sizes};
 use busy_stats::BusyStats;
-use frame_driver::{FrameDriver, FrameInput};
-use levers::{DEFAULT_LEVERS, EnvLevers, Levers, POOL_LAYERS_ENV, parse_pool_layers};
+use frame_driver::FrameInput;
+use levers::{
+    DEFAULT_LEVERS, EnvLevers, LEADS_ENV, Levers, POOL_LAYERS_ENV, parse_leads, parse_pool_layers,
+};
 use mirror::{MirrorStats, WalkMirror};
 use modes::{ReadsMode, WalkModes, render_camera};
-use pool_mirror::{PoolMirror, pool_sizing};
+use pool_mirror::pool_sizing;
 use postretro_camera_route::{
     ExactRoute, FRAME_SECONDS, MAX_DWELL_FRAMES, RUN_SPEED, WALK_SEED, Walk, WalkKind,
     bake_identity, bake_token, pose_fingerprint,
 };
 use report::{RunReport, print_run, print_split};
 use results::{RunKeys, ShStatus, print_instruments};
+use rig::Rig;
 use sh_walk::ShRunStats;
 use trip_record::{FrameRecord, RunRecord};
 
@@ -233,100 +243,9 @@ fn run_label(walk: &Walk, levers: Levers, modes: &WalkModes) -> String {
         levers.drain_cap_label(),
         levers.in_hand_cap_label(),
         levers.slice_count_label(),
-        levers.drain_budget_label(),
+        levers.drain_budget_label() + &levers.size_changes.label(),
         modes.label()
     )
-}
-
-/// One run's streaming state before its first frame: the level's lightmap
-/// session at its levers inside the level's streaming load, driven over a fresh pool
-/// mirror. The walks and the world-pose replay (`world_poses`) share it.
-struct Rig<'w> {
-    view: LightmapLevelView<'w>,
-    /// Each cell's blocks: what a drawn cell draws.
-    cell_blocks: Vec<Range<u32>>,
-    /// The lead L in fixed point.
-    lead: u32,
-    driver: FrameDriver,
-    /// The issuer's busy time on this run's reads.
-    issuer_busy: Arc<IssuerBusyLog>,
-}
-
-impl<'w> Rig<'w> {
-    fn new(world: &'w LevelWorld, levers: Levers, reads: ReadsMode) -> Self {
-        let view = LightmapLevelView::of(world).expect("the PRL streams its lightmap");
-        let cell_blocks = cell_block_ranges(
-            view.manifest
-                .lightmap_index()
-                .records
-                .iter()
-                .map(|record| record.cell_id),
-            world.cells.len(),
-        );
-
-        let hints = decode_level_hints(world.cluster_directory()).expect("id-49 hints");
-        let mut session =
-            LightmapStreamingSession::new(view, hints.as_deref()).expect("lightmap session");
-        // L is the level's: set on the stage, which every frame hands the
-        // lightmap demand.
-        let mut stage = CellDemand::new(view.residency_set.max_lead);
-        stage.set_lead_metres(levers.lead_metres);
-        let lead = stage.lead();
-        session.controller.set_lead(lead);
-        if let Some(cap) = levers.in_hand_cap {
-            cap.apply(&mut session.controller);
-        }
-        if let Some(slices) = levers.slice_count {
-            slices.apply(&mut session.controller);
-        }
-        let mirror = PoolMirror::new(
-            view.manifest,
-            pool_sizing(world, levers.pool_layers),
-            reads.retire_clock(),
-        )
-        .land_after(pool_mirror::BATCH_LANDING_DRAINS);
-        let mirror = plan_at(mirror, levers);
-        let issuer_busy = Arc::new(IssuerBusyLog::default());
-        let mut streaming = SessionStreaming::default();
-        streaming.install_issuer_busy_log(Arc::clone(&issuer_busy));
-        if let Some(cap) = levers.drain_cap {
-            cap.apply(&mut streaming);
-        }
-        let mut level = RunningLoad::over(streaming, LevelSetId::for_test(1));
-        level.install_cell_demand(stage);
-        level.install_lightmap(session);
-        let driver = FrameDriver::new(level, mirror, reads, cell_blocks.clone());
-        Self {
-            view,
-            cell_blocks,
-            lead,
-            driver,
-            issuer_busy,
-        }
-    }
-
-    /// A synchronous preload approximating a settled entry: the spawn cell's
-    /// mandatory set, read and installed in one drain before the first frame.
-    fn preload(&mut self, spawn_cell: u32) -> LightmapPreloadSummary {
-        let (session, mirror) = self.driver.session_and_mirror();
-        session.update_camera_set(self.view.residency_set, spawn_cell);
-        let summary = session
-            .preload(&[], |batch| Ok(mirror.drain(batch)))
-            .expect("settled-entry preload");
-        assert_eq!(summary.deferred, 0, "a fresh pool never defers a preload");
-        assert!(session.settled(), "spawn set resident after preload");
-        mirror.begin_play();
-        summary
-    }
-}
-
-/// `mirror` planning its drains at `levers`: on their drain budget's priced
-/// clock, else lifted, in their step order, else production's.
-fn plan_at(mirror: PoolMirror, levers: Levers) -> PoolMirror {
-    mirror
-        .budget(levers.drain_limits())
-        .price_target_units(levers.target_unit_ns())
-        .step_order(levers.step_order.unwrap_or_default())
 }
 
 /// One run of `walk` at `levers`. `planar` is this run's own freshly
@@ -489,6 +408,12 @@ fn run(
             // Drawn blocks outside M(c, L) that are still not resident after
             // this frame's drain: the frame samples them SH-only.
             let mut outside_missing = 0u32;
+            if step > 0 {
+                // Swapped above: `mandatory_prev` holds this cell's set.
+                let missing = |&&block: &&u32| !driver.mirror().landed(block);
+                report.mandatory_missing += mandatory_prev.iter().filter(missing).count() as u64;
+                report.awaiting_swap += u64::from(outcome.awaiting_swap);
+            }
             if let (VisibilityPath::PrlPortal { .. }, VisibleCells::Culled(cells)) =
                 (main.stats.path, drawn)
             {
@@ -609,7 +534,13 @@ fn run(
         sh.workers = driver.sh_worker_stats();
     }
     report.lightmap_decode = driver.session().ledger().decode_stats();
+    report.region = driver.region().map(|switch| switch.run());
     let (counters, physical_reads, mirror) = driver.finish();
+    assert_eq!(
+        mirror.stats.size_changes.holds_begun(),
+        counters.holds,
+        "each hold the controller heard of has a cause"
+    );
     report.counters = Some(counters);
     report.physical_reads = physical_reads;
     report.wall = started.elapsed();
@@ -706,6 +637,20 @@ fn lightmap_residency_walks_from_prl() {
             .into_iter()
             .map(|pool_layers| Levers {
                 pool_layers,
+                ..default
+            })
+            .collect();
+    }
+    if let Ok(leads) = std::env::var(LEADS_ENV) {
+        assert!(
+            std::env::var(POOL_LAYERS_ENV).is_err(),
+            "{LEADS_ENV} and {POOL_LAYERS_ENV} each replace the runs: set one"
+        );
+        configs = parse_leads(&leads)
+            .unwrap_or_else(|why| panic!("{why}"))
+            .into_iter()
+            .map(|lead_metres| Levers {
+                lead_metres,
                 ..default
             })
             .collect();

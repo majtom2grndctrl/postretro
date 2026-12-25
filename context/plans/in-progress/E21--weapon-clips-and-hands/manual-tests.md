@@ -1,6 +1,6 @@
 # E21 weapon clips and hands: manual tests
 
-What only a person can judge, in one sitting of about an hour: rows 61–65 and two looks. Parts A to C need one machine. Part D needs two, or one machine running two processes. Write the result in the table at the end.
+What only a person can judge, in one sitting of about an hour: rows 61–65, row 51 on a real GPU, and two looks. Parts A to C need one machine. Part D needs two, or one machine running two processes. Write the result in the table at the end.
 
 ## Prepare
 
@@ -86,6 +86,14 @@ cargo run -p xtask -- sdk-check
 
 Read "Weapon clips" and "First-person arms" in `docs/scripting-reference.md`, and "Weapon viewmodels and arms" in `docs/character-animation.md`. **Fails if** the check fails, a link or path leads nowhere, or you could not give a weapon of your own a reload from those pages alone.
 
+**Captures (51).** The container this was built in has no GPU. This draws a capture taken mid-reload and compares two runs byte for byte:
+
+```sh
+POSTRETRO_REQUIRE_GPU=1 cargo test -p postretro-engine --features capture,observability --test scripted_run_view
+```
+
+In PowerShell, set `$env:POSTRETRO_REQUIRE_GPU = '1'` first. **Fails if** any test fails.
+
 ## D. Co-op (row 61)
 
 Both machines need this same build and content. The host runs clean; only the client is impaired, since conditioning both doubles it. `75,30,2` is a 75 ms delay each way, up to 30 ms of jitter and 2% loss, about 180 ms of round trip. The lag setting works only in a `dev-tools` build, as above.
@@ -125,5 +133,6 @@ The body has no draw or put-away clips yet, so the rifle's borrow the reload at 
 | 63 grips and elbow | | | |
 | 64 NPC draw | | | |
 | 65 docs | | | |
+| 51 captures | | | |
 | Look: torso and sway | | | |
 | Look: left wrist | | | |

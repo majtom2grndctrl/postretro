@@ -183,6 +183,17 @@ impl MeshRenderCollector {
         self.viewmodel.clear();
     }
 
+    /// Close a frame's collections: see
+    /// [`scene_presentation::end_collection`](crate::scene_presentation::end_collection).
+    pub(crate) fn end_collection(&mut self) {
+        self.viewmodel.end_collection();
+    }
+
+    /// Forget what the first-person hands fade from, with the poses they fade with.
+    pub(crate) fn forget_fades(&mut self) {
+        self.viewmodel.forget_fades();
+    }
+
     /// Walk `ComponentKind::Mesh` entities, cull each against the frame's
     /// visible set, and emit the survivors' draw inputs (handle, interpolated
     /// transform, resolved sample params).

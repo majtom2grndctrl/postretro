@@ -109,6 +109,7 @@ impl Rig {
         let weapon = self.collector.collect(draw, &self.store, &mut self.fades);
         let arms = self.collector.collect_arms(draw, &self.store);
         self.fades.end_collection();
+        self.collector.end_collection();
         (weapon, arms)
     }
 
@@ -410,6 +411,43 @@ fn a_release_span_at_a_clips_end_has_the_hand_back_there() {
         assert!(apart(away.palms[LEFT], rig.held()[LEFT]) < CLOSE);
         assert!(apart(away.palms[RIGHT], rig.held()[RIGHT]) < CLOSE);
     }
+}
+
+/// Two shots in a reload, the second interrupting the first one's fade out of it: the
+/// second starts from a hand which only the first one's frames could place.
+fn two_shots(rig: &Rig) -> [ActionLayer; 2] {
+    let away = ActionLayer::playing(rig.clip("reload", 0.7));
+    let fire = Some(rig.clip("fire", 0.0));
+    let first = ActionLayer::interrupting(1, away.blend().unwrap(), fire, 0.2);
+    let second = ActionLayer::interrupting(2, first.blend().unwrap(), fire, 0.2);
+    [first, second]
+}
+
+#[test]
+fn a_view_without_the_weapon_leaves_the_hands_fade_alone() {
+    let mut rig = Rig::new();
+    let [first, second] = two_shots(&rig);
+    rig.draw(first);
+    let before = rig.draw(second);
+    assert!(apart(before.palms[LEFT], before.grips[LEFT].unwrap()) > 0.05);
+    // A picture from another eye, in the frame that then draws the player's own view.
+    rig.collector.begin_frame();
+    let after = rig.draw(second);
+    assert!(apart(before.palms[LEFT], after.palms[LEFT]) < CLOSE);
+}
+
+#[test]
+fn a_hand_whose_fades_are_forgotten_is_where_a_fresh_one_would_be() {
+    let mut rig = Rig::new();
+    let [first, second] = two_shots(&rig);
+    rig.draw(first);
+    rig.fades.clear();
+    rig.collector.forget_fades();
+    let forgotten = rig.draw(second);
+    let mut fresh = Rig::new();
+    let fresh = fresh.draw(second);
+    assert_eq!(forgotten.arms.pose_inputs, fresh.arms.pose_inputs);
+    assert_eq!(forgotten.palms, fresh.palms);
 }
 
 /// The new weapon is another entity, on the first frame of its own pose.

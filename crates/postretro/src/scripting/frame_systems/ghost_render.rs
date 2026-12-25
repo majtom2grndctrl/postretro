@@ -131,8 +131,8 @@ pub(crate) struct GhostView<'a> {
 /// never the real entity's. A live ghost samples the same pose as its real
 /// draw, but a fading ghost must keep showing its last in-volume pose while
 /// the real entity moves on; a shared key would serve it the live pose. The
-/// captured fades, keyed by entity and tag, are shared safely: a ghost repeats
-/// the real draw's idempotent capture and samples the same fade.
+/// captured fades, keyed by entity and tag, are shared safely: the first
+/// of a ghost and its real draw to come captures, and the other samples the same fade.
 #[derive(Debug, Default)]
 pub(crate) struct GhostRenderCollector {
     instances: Vec<MeshInstanceInput>,

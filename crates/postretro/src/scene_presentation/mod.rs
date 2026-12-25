@@ -83,6 +83,14 @@ impl PresentationCpu {
 /// draw it, so a body one of them misses keeps its pose.
 pub(crate) fn end_collection(state: &mut PresentationState) {
     state.fade_poses.end_collection();
+    state.mesh_render.end_collection();
+}
+
+/// Forgets every pose captured for a fade, and how far each first-person hand was on
+/// its grip in it. A fade that needs one uses its fallback clip instead.
+pub(crate) fn forget_fades(state: &mut PresentationState) {
+    state.fade_poses.clear();
+    state.mesh_render.forget_fades();
 }
 
 /// Tells the flash clamps [`advance`] stepped whether the frame was shown. A frame

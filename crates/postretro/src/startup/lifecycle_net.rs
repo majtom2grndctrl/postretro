@@ -138,7 +138,7 @@ impl App {
         self.presentation.fog_volume_bridge.clear();
         self.presentation.emissive_volume_bridge.clear();
         self.presentation.model_glow.clear();
-        self.presentation.fade_poses.clear();
+        crate::scene_presentation::forget_fades(&mut self.presentation);
         self.presentation.mesh_render.clear();
         self.presentation.weapon_actions.clear_level();
         self.presentation.kinematic_mover_render.clear();

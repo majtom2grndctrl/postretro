@@ -147,6 +147,7 @@ fn react_to_deaths(app: &mut App, reactions: Vec<(&str, ReactionDescriptor)>) {
         .into_iter()
         .map(|(tag, descriptor)| NamedReaction {
             name: named(tag),
+            unnamed: false,
             descriptor,
         })
         .collect();

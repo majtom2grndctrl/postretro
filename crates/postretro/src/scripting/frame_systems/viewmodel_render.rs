@@ -77,15 +77,24 @@ impl ViewmodelCollector {
     /// Forget the level's models.
     pub(super) fn clear(&mut self) {
         self.models.clear();
-        self.grip_weights = GripWeights::default();
+        self.forget_fades();
         self.begin_frame();
+    }
+
+    /// Forget what the hands fade from. Goes with clearing the pose store.
+    pub(super) fn forget_fades(&mut self) {
+        self.grip_weights = GripWeights::default();
     }
 
     /// Draw nothing until a weapon is collected.
     pub(super) fn begin_frame(&mut self) {
         self.drawn = None;
         self.joints.clear();
-        self.grip_weights.begin_frame();
+    }
+
+    /// Close a frame's collections, however many views they were for.
+    pub(super) fn end_collection(&mut self) {
+        self.grip_weights.end_collection();
     }
 
     pub(super) fn posed(&self) -> Option<PosedViewmodel<'_>> {

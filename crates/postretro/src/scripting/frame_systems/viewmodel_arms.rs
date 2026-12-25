@@ -134,7 +134,7 @@ pub(super) fn arms_instance(
 #[derive(Debug, Default)]
 pub(super) struct GripWeights {
     interrupted: Option<Interrupted>,
-    /// Whether anything drew since the frame began.
+    /// Whether anything drew since the last [`end_collection`](Self::end_collection).
     drew: bool,
 }
 
@@ -146,8 +146,9 @@ struct Interrupted {
 }
 
 impl GripWeights {
-    /// Forget what the last frame did not read.
-    pub(super) fn begin_frame(&mut self) {
+    /// Forget what nothing read since the last call. Called with the pose store's own
+    /// `end_collection`, so a hand's weight and the pose under it go together.
+    pub(super) fn end_collection(&mut self) {
         if !std::mem::take(&mut self.drew) {
             self.interrupted = None;
         }

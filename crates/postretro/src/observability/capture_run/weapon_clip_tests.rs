@@ -227,7 +227,7 @@ fn a_capture_runs_tick_moves_every_clip_ahead_of_what_draws_it() {
         "fn present(",
         &[
             "CaptureMode::Isolated",
-            "fade_poses.clear()",
+            "forget_fades(",
             "self.advance_presentation(",
             "self.draw_isolated(",
             "self.draw_continuous(",

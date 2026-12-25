@@ -1,10 +1,10 @@
 # E21--weapon-clips-and-hands — plan of record
 
 mode: resumable
-status: approved
+status: done
 read at: d2d8949e
 
-Branch: `claude/lucid-dijkstra-2h3d11`, cut from the claim commit. Every symbol that Decisions and Path cite was re-read there. No Decision premise is false, and no Acceptance row needs restatement beyond row 17, by owner call 2. Nothing was built or run for this plan: it rests on source reading alone. `source-notes/` holds the verdicts, anchors and traps by area, for builders; it is deleted at landing.
+Branch: `claude/lucid-dijkstra-2h3d11`, cut from the claim commit. Every symbol that Decisions and Path cite was re-read there. No Decision premise is false, and no Acceptance row needs restatement beyond row 17, by owner call 2. Nothing was built or run for this plan: it rests on source reading alone.
 
 ## Owner calls at the skim
 Plan approved (owner, 2026-12-25), with both calls settled.

@@ -1,8 +1,8 @@
 # E16--melee: research
 
-Read at 99c4208b8, and again at 7a1b43d7b for the facts marked **[timings]**, once `done/E16--stat-driven-weapon-timings` was merged. `ready/E21--weapon-clips-and-hands` is a design with no code, and `in-progress/see-through-surfaces` was read as a plan only. Facts are named by symbol or doc section. Nothing here was run: no build, test or engine session.
+Read at 99c4208b8, and again at 7a1b43d7b for the facts marked **[timings]**, once `done/E16--stat-driven-weapon-timings` was merged. `done/E21--weapon-clips-and-hands` was a design with no code at that read, and `in-progress/see-through-surfaces` was read as a plan only. Facts are named by symbol or doc section. Nothing here was run: no build, test or engine session.
 
-Labels used below: **[timings]** rests on the stat-driven timings work, **[clips]** on the unbuilt clips brief, **[surfaces]** on the see-through plan.
+Labels used below: **[timings]** rests on the stat-driven timings work, **[clips]** on the clips brief, unbuilt at that read, **[surfaces]** on the see-through plan.
 
 ## Verified facts
 

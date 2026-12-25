@@ -27,6 +27,10 @@ use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
 
+// The engine reaches these from here: it keeps the `playback::` spelling for its
+// dev-only camera-route playback.
+pub use clip_playback::{ClipEventCursor, ClipTime, elapsed_over_ticks_ms, ran_out};
+
 /// One authored animation clip's lookup metadata.
 ///
 /// The glTF loader computes this CPU-only record while it owns clip names and

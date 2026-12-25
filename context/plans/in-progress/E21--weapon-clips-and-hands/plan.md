@@ -87,7 +87,7 @@ Rows are numbered in the brief's order. "Harness" is the co-op harness in `host_
 | 14 Zero halves (P5) | `a_zero_half_plays_no_clip_and_no_event` | achievable as stated |
 | 15 `fire` for every shot source | `every_shot_restarts_fire`, `charge_wait_dry_and_silent_shots_play_no_fire` | achievable as stated |
 | 16 Only `idle`, only `reload` | `idle_holds_under_every_unauthored_action`, `a_reload_only_weapon_rests_elsewhere` | achievable as stated |
-| 17 Bit-equal without clips | `without_clips_every_pose_is_bit_equal`, on poses recorded from the claim commit | achievable as restated by owner call 2 |
+| 17 Bit-equal without clips | `without_clips_every_pose_is_bit_equal`, against the claim commit's samplers restated in the test on pose kernels unchanged since it | achievable as restated by owner call 2 |
 | 18 Legs and locomotion untouched | `a_body_action_leaves_legs_and_locomotion_alone` | achievable as stated |
 | 19 Modifiers over the composed pose | `modifiers_run_over_the_composed_pose`, `hit_zones_and_muzzle_ignore_the_action_layer` | achievable as stated |
 | 20 No `upperBody` tag | `an_untagged_model_takes_the_action_on_every_joint` | achievable as stated |
@@ -147,7 +147,7 @@ Task 1 is the slice the brief's Path names. The integrating executor owns shared
 | 2 | Authored surface: `weapon.clips` and `components.arms` in both parsers, shape errors, SDK types and type tests, preload and hot-reload deferral of the arms model | worker | 1 | done — `weapon_clips*` tests in scripting-core, netcode and the engine; generated types match |
 | 3 | Clip spans, fitted clip time and the event windows, as pure functions with their property tests | worker | 1 | done — `model/src/clip_playback/`; `clip_playback`, `clip_events` and sim `clip_time_tests` |
 | 4 | NPC `wield` rate on the host: the latched speed, the clip clock, flinch and throw | worker | 1 | done — `MeshAnimation::rate_scale`, `sim/wield_pace.rs`; ai `speeds` tests, entities `rate_scale` tests |
-| 5 | Body actions complete on the local pawn: selection, link, fades with one CPU fade store, all three body samplers, asset warnings | integrating executor and worker | 2, 3 | the fade store and samplers are done (`model/src/fade_store.rs`, `anim/drawn.rs`; `the_mount_stays_in_the_drawn_hand*`, `a_body_with_no_action_draws_exactly_as_before`); the driver, selection and warnings remain |
+| 5 | Body actions complete on the local pawn: selection, link, fades with one CPU fade store, all three body samplers, asset warnings | integrating executor and worker | 2, 3 | done — fade store and samplers (`model/src/fade_store.rs`, `anim/drawn.rs`; `the_mount_stays_in_the_drawn_hand*`, `a_body_with_no_action_draws_exactly_as_before`); the driver is `postretro/src/weapon_actions/` (`track/`, `clip_links.rs`, `local.rs`), 52 tests with the names above |
 | 6 | Wire: the action record, the NPC scale, the accept ticks, one version step; the host's record filler; the client's NPC rate | worker | 4, 5 | |
 | 7 | Other pawns: mount changes on the presented tick, records and cues on an observer and the host seat, late join, body event sounds, reload keys on the host; the harness gains a render clock, cues and a mid-run joiner | integrating executor and worker | 6 | |
 | 8 | Skinned viewmodel: view entries, fades, first in the palette, motion-layer handover, view event sounds and reload keys | worker | 5 | |

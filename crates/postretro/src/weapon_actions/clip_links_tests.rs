@@ -1,0 +1,176 @@
+// What a weapon's body entries resolve to, and the warning each authoring error in
+// them gets.
+// See: context/lib/entity_model.md §Components (Weapon clips)
+
+use WeaponClipAction as Action;
+use log::Level;
+use postretro_foundation::{BodyClipEvent, WeaponClips};
+use postretro_model::ModelHandle;
+use postretro_test_log_capture::LogCapture;
+
+use super::super::machine_test_fixtures::{
+    BODY, PLAYER, body_clips, body_model, player_descriptor, weapon,
+};
+use super::*;
+
+fn models() -> HitZoneStore {
+    let mut models = HitZoneStore::new();
+    models.insert_for_test(ModelHandle::from(BODY), body_model(1.0));
+    models
+}
+
+fn content(entities: Vec<EntityTypeDescriptor>) -> DataRegistry {
+    let mut content = DataRegistry::default();
+    content.replace_entity_types(entities);
+    content
+}
+
+fn edit_clips(content: &mut DataRegistry, weapon: &str, edit: impl FnOnce(&mut WeaponClips)) {
+    let mut entities = content.entities.clone();
+    let named =
+        |entity: &&mut EntityTypeDescriptor| entity.canonical_name.as_deref() == Some(weapon);
+    let entity = entities.iter_mut().find(named).unwrap();
+    edit(entity.weapon.as_mut().unwrap().clips.as_mut().unwrap());
+    content.replace_entity_types(entities);
+}
+
+/// Three errors on one weapon: a state the body lacks, one whose clip its model
+/// lacks, and an event its clip lacks. The rest of the weapon plays.
+fn faulty(name: &str) -> EntityTypeDescriptor {
+    let mut faulty = weapon(name, &[Action::Idle, Action::Fire, Action::Reload], |_| {});
+    let clips = faulty.weapon.as_mut().unwrap().clips.as_mut().unwrap();
+    clips.body.idle.as_mut().unwrap().state = "no_state".to_owned();
+    clips.body.fire.as_mut().unwrap().state = "no_clip".to_owned();
+    let sound = "unheard".to_owned();
+    let reload = clips.body.reload.as_mut().unwrap();
+    let unheard = BodyClipEvent { sound };
+    reload.events.insert("no_event".to_owned(), unheard);
+    faulty
+}
+
+/// A player whose `no_clip` state names a clip its model lacks.
+fn player(loadout: &[&str]) -> EntityTypeDescriptor {
+    let mut player = player_descriptor(loadout);
+    let states = &mut player.mesh.as_mut().unwrap().animations;
+    let mut unresolved = states["rifle_fire"].clone();
+    unresolved.clip = "missing".to_owned();
+    states.insert("no_clip".to_owned(), unresolved);
+    player
+}
+
+const ERRORS: [&str; 3] = [
+    "clips.body.idle on entity `player`: it declares no animation state `no_state`",
+    "clips.body.fire on entity `player`: state `no_clip`: the model has no clip `missing`",
+    "clips.body.reload on entity `player`: state `rifle_reload`: clip `rifle_reload` has no \
+     event `no_event`",
+];
+
+#[track_caller]
+fn assert_warned(logs: &LogCapture, weapon: &str, times: usize) {
+    for error in ERRORS {
+        let error = format!("`{weapon}` {error}");
+        let records = logs.records();
+        let warned = records
+            .iter()
+            .filter(|record| record.level == Level::Warn && record.message.contains(&error));
+        assert_eq!(warned.count(), times, "{error}");
+    }
+}
+
+#[test]
+fn each_clip_asset_error_warns_once_and_degrades() {
+    let models = models();
+    let entities = vec![faulty("started"), faulty("found"), player(&["started"])];
+    let mut content = content(entities);
+    let mut links = ClipLinks::default();
+    let logs = LogCapture::start();
+
+    // A starting weapon warns at load, any other when first wielded.
+    links.check_loadouts(&content, &models);
+    assert_warned(&logs, "started", 1);
+    assert_warned(&logs, "found", 0);
+    let (wielder, found) = links.body(&content, &models, PLAYER, "found");
+    assert_warned(&logs, "found", 1);
+
+    // The entries that name nothing are absent, and the event does nothing.
+    let entry = |links: &ClipLinks, action| links.body_entry(wielder, found, action).is_some();
+    assert!(!entry(&links, Action::Idle));
+    assert!(!entry(&links, Action::Fire));
+    let reload = links.body_entry(wielder, found, Action::Reload).unwrap();
+    let events: Vec<_> = reload
+        .events
+        .iter()
+        .map(|event| event.name.as_str())
+        .collect();
+    assert_eq!(events, ["start", "early", "late", "end"]);
+
+    // Nothing repeats within the level, whoever asks and whatever else reloads.
+    links.body(&content, &models, PLAYER, "found");
+    links.body(&content, &models, PLAYER, "started");
+    edit_clips(&mut content, "started", |clips| clips.body.draw = None);
+    links.check_loadouts(&content, &models);
+    assert_warned(&logs, "started", 1);
+    assert_warned(&logs, "found", 1);
+
+    // A reload that brings an error warns then, and one that mends it plays at once.
+    edit_clips(&mut content, "found", |clips| {
+        *clips = body_clips(&[Action::Idle]);
+        clips.body.idle.as_mut().unwrap().state = "gone".to_owned();
+    });
+    links.sync(&content, &models);
+    logs.assert_logged_once(Level::Warn, "declares no animation state `gone`");
+    assert!(!entry(&links, Action::Reload));
+    edit_clips(&mut content, "found", |clips| {
+        *clips = body_clips(&[Action::Idle])
+    });
+    links.sync(&content, &models);
+    assert!(entry(&links, Action::Idle));
+
+    // The next level warns afresh.
+    links.clear_level();
+    links.check_loadouts(&content, &models);
+    assert_warned(&logs, "started", 2);
+}
+
+#[test]
+fn a_body_whose_model_is_missing_plays_nothing_and_says_so() {
+    let content = content(vec![
+        weapon("rifle", &[Action::Reload], |_| {}),
+        player_descriptor(&["rifle"]),
+    ]);
+    let mut links = ClipLinks::default();
+    let logs = LogCapture::start();
+    let (wielder, rifle) = links.body(&content, &HitZoneStore::new(), PLAYER, "rifle");
+    assert!(links.body_entry(wielder, rifle, Action::Reload).is_none());
+    logs.assert_logged_once(Level::Warn, "the model has no clip `rifle_reload`");
+}
+
+#[test]
+fn an_entry_takes_its_clip_and_fade_from_the_wielders_state() {
+    let mut content = content(vec![
+        weapon("rifle", &[Action::Reload], |_| {}),
+        weapon("bare", &[], |weapon| weapon.clips = None),
+        player_descriptor(&["rifle", "bare"]),
+    ]);
+    let mut entities = content.entities.clone();
+    let states = &mut entities[2].mesh.as_mut().unwrap().animations;
+    states.get_mut("rifle_reload").unwrap().crossfade_ms = 70.0;
+    content.replace_entity_types(entities);
+    let mut links = ClipLinks::default();
+    let logs = LogCapture::start();
+    links.check_loadouts(&content, &models());
+
+    let (wielder, rifle) = links.body(&content, &models(), PLAYER, "rifle");
+    let reload = links.body_entry(wielder, rifle, Action::Reload).unwrap();
+    let model = body_model(1.0);
+    assert_eq!(model.clips[reload.clip_index].name, "rifle_reload");
+    assert_eq!((reload.length, reload.crossfade_ms), (1.0, 70.0));
+    assert_eq!(
+        links.body_sound(wielder, rifle, Action::Reload, "early"),
+        Some("reload_early")
+    );
+    assert!(links.body_entry(wielder, rifle, Action::Idle).is_none());
+    let (_, bare) = links.body(&content, &models(), PLAYER, "bare");
+    assert!(links.body_entry(wielder, bare, Action::Reload).is_none());
+    logs.assert_not_logged(Level::Warn, "[Weapon clips]");
+}

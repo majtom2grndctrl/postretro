@@ -13,7 +13,7 @@ use postretro_entities::{
 };
 use postretro_foundation::{
     BehaviorActivityDescriptor, BehaviorGraphEnvelope, BehaviorLayerDescriptor, FluidRegistry,
-    PlayerMovementComponent, WeaponSounds,
+    PlayerMovementComponent, WeaponClipAction, WeaponClips, WeaponSounds,
 };
 
 use super::anchors::AnchorScene;
@@ -248,6 +248,34 @@ pub(crate) fn ai_sounds(
     requests
 }
 
+/// Name each sound a weapon's clip events play, in both views.
+fn name_clip_sounds(clips: &WeaponClips, owner: &str, name: &mut impl FnMut(&str, String)) {
+    for action in WeaponClipAction::ALL {
+        let origin = |view: &str, event: &str| {
+            let action = action.key();
+            format!("`{owner}` weapon.clips.{view}.{action}.events.{event}.sound")
+        };
+        for (event, played) in clips
+            .view
+            .get(action)
+            .iter()
+            .flat_map(|entry| &entry.events)
+        {
+            if let Some(sound) = &played.sound {
+                name(sound, origin("view", event));
+            }
+        }
+        for (event, played) in clips
+            .body
+            .get(action)
+            .iter()
+            .flat_map(|entry| &entry.events)
+        {
+            name(&played.sound, origin("body", event));
+        }
+    }
+}
+
 /// Warn once for each sound key a descriptor, a mover, or a `playSound`
 /// reaction names that `is_loaded` does not know. The level still loads; the
 /// play-time drop remains the backstop. Returns the unknown keys, sorted.
@@ -272,6 +300,13 @@ pub(crate) fn warn_unknown_sound_keys(
             for (field, key) in sounds.keys() {
                 name(key, format!("`{owner}` weapon.sounds.{field}"));
             }
+        }
+        if let Some(clips) = descriptor
+            .weapon
+            .as_ref()
+            .and_then(|weapon| weapon.clips.as_ref())
+        {
+            name_clip_sounds(clips, owner, &mut name);
         }
         if let Some(weapon) = &descriptor.weapon {
             // The weapon's own lanes, then each mode's overrides.
@@ -1290,7 +1325,24 @@ mod tests {
         let mut sounds = shotgun_sounds();
         sounds.impact = Some("sfx/missing_hit".to_string());
         sounds.mode_select = Some("sfx/missing_select".to_string());
-        ctx.data_registry.borrow_mut().entities = vec![weapon_descriptor("shotgun", sounds)];
+        let mut shotgun = weapon_descriptor("shotgun", sounds);
+        shotgun.weapon.as_mut().unwrap().clips = Some(
+            serde_json::from_value(serde_json::json!({
+                "view": { "reload": {
+                    "clip": "reload",
+                    "events": {
+                        "mag_in": { "sound": "sfx/missing_mag" },
+                        "bolt": { "sound": "sfx/click" },
+                    },
+                } },
+                "body": { "draw": {
+                    "state": "draw",
+                    "events": { "grab": { "sound": "sfx/missing_grab" } },
+                } },
+            }))
+            .expect("the clips parse"),
+        );
+        ctx.data_registry.borrow_mut().entities = vec![shotgun];
         ctx.data_registry.borrow_mut().fluids = fluid_registry(vec![fluid(
             "water",
             Some("sfx/missing_splash"),
@@ -1347,7 +1399,9 @@ mod tests {
             unknown,
             [
                 "sfx/door_creak",
+                "sfx/missing_grab",
                 "sfx/missing_hit",
+                "sfx/missing_mag",
                 "sfx/missing_select",
                 "sfx/missing_splash"
             ]
@@ -1361,6 +1415,17 @@ mod tests {
             log::Level::Warn,
             "unknown sound key `sfx/missing_splash` (named by fluid `water` enterSound)",
         );
+        for (key, origin) in [
+            ("sfx/missing_mag", "view.reload.events.mag_in"),
+            ("sfx/missing_grab", "body.draw.events.grab"),
+        ] {
+            capture.assert_logged_once(
+                log::Level::Warn,
+                &format!(
+                    "unknown sound key `{key}` (named by `shotgun` weapon.clips.{origin}.sound)"
+                ),
+            );
+        }
         capture.assert_logged_once(log::Level::Warn, "unknown sound key `sfx/door_creak`");
         for key in known {
             capture.assert_not_logged(log::Level::Warn, &format!("`{key}`"));

@@ -2,6 +2,7 @@
 //! that a reinstall carries no residue.
 //! See: context/lib/boot_sequence.md §4
 
+use super::lifecycle_install_presentation::LevelSounds;
 use super::lifecycle_test_fixtures::*;
 use super::*;
 
@@ -9,7 +10,7 @@ use std::collections::BTreeMap;
 
 use postretro_entities::{NamedReaction, PrimitiveDescriptor, ReactionDescriptor};
 use postretro_entities::{SlotOwnership, SlotRecord, SlotSchema, SlotType, SlotValue, Transform};
-use postretro_foundation::ModMapEntry;
+use postretro_foundation::{ModMapEntry, WeaponClipAction};
 use postretro_model::anim::{ActionLayerMask, Loop, PosedModel};
 use postretro_model::fade_store::FadeOwner;
 use postretro_model::pose_modifier::PoseModifierStack;
@@ -17,6 +18,9 @@ use postretro_model::sample_params::{
     ActionCapture, ActionSample, ActionSource, ClipSample, FadeCaptures, MeshSampleParams,
 };
 use postretro_model::skeleton::Skeleton;
+use postretro_test_log_capture::LogCapture;
+
+use crate::weapon_actions::machine_test_fixtures::{player_descriptor, weapon};
 
 const FIXTURE_MAP_B: &str = "fixture_map_b_combat_lab";
 
@@ -337,6 +341,43 @@ fn unload_level_drops_the_captured_fade_poses() {
     app.unload_level();
 
     assert!(app.session.as_ref().unwrap().fade_poses.is_empty());
+}
+
+/// The warnings a modder reads about a weapon's clips come with the level, and with
+/// the reload that brings the mistake.
+#[test]
+fn weapon_clips_are_checked_at_install_on_reload_and_afresh_after_unload() {
+    let mut app = test_app();
+    app.boot_state = BootState::Running;
+    app.level = Some(level_world("raw_dev_level", 1));
+    let install = |app: &mut App, state: &str| {
+        let mut rifle = weapon("rifle", &[WeaponClipAction::Reload], |_| {});
+        let clips = rifle.weapon.as_mut().unwrap().clips.as_mut().unwrap();
+        clips.body.reload.as_mut().unwrap().state = state.to_owned();
+        let ctx = script_ctx(app);
+        let mut content = ctx.data_registry.borrow_mut();
+        content.replace_entity_types(vec![rifle, player_descriptor(&["rifle"])]);
+    };
+    let warned = |logs: &LogCapture, state: &str| {
+        let unknown = format!("declares no animation state `{state}`");
+        let records = logs.records();
+        let naming = records.iter().filter(|log| log.message.contains(&unknown));
+        naming.count()
+    };
+    install(&mut app, "first");
+    let logs = LogCapture::start();
+
+    app.install_level_sounds(LevelSounds::Decoded(None));
+    assert_eq!(warned(&logs, "first"), 1);
+    app.rebuild_reactions_after_staged_commit();
+    assert_eq!(warned(&logs, "first"), 1, "nothing new to say");
+    install(&mut app, "second");
+    app.rebuild_reactions_after_staged_commit();
+    assert_eq!(warned(&logs, "second"), 1);
+
+    app.unload_level();
+    app.install_level_sounds(LevelSounds::Decoded(None));
+    assert_eq!(warned(&logs, "second"), 2, "another level");
 }
 
 // Regression: unload left the streaming sessions alive, so the level's

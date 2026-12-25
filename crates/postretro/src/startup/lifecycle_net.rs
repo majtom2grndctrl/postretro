@@ -285,6 +285,7 @@ impl App {
             session.hit_zone_store.clear();
             session.mesh_render.clear();
             session.fade_poses.clear();
+            session.weapon_actions.clear_level();
             session.emitter_bridge.clear();
             session.particle_pool.clear();
             session.impact_particle_requests.clear();

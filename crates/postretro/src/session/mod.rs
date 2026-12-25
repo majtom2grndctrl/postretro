@@ -240,6 +240,9 @@ pub(crate) struct Session {
     /// level unload.
     pub(crate) fade_poses: postretro_model::fade_store::FadePoseStore,
     pub(crate) model_glow: crate::model_glow::ModelGlow,
+    /// What the local weapon plays on its wielder's drawn body, and the clips every
+    /// weapon resolves to here. Cleared on level unload.
+    pub(crate) weapon_actions: crate::weapon_actions::WeaponActions,
 
     /// Game-side per-model animation clip tables (name → glTF index + per-index
     /// duration). Cleared on level unload. See: context/lib/scripting.md §10.3.
@@ -531,6 +534,17 @@ impl Session {
         }
     }
 
+    /// Resolve the weapon clips every player class starts with, warning once a level
+    /// about each one its models cannot play. Runs beside
+    /// [`refresh_descriptor_sounds`](Self::refresh_descriptor_sounds), after the
+    /// level's models are bound.
+    pub(crate) fn check_weapon_clips(&mut self) {
+        self.weapon_actions.check_loadouts(
+            &self.scripting.script_ctx.data_registry.borrow(),
+            &self.hit_zone_store,
+        );
+    }
+
     /// Build ALL session-lifetime state AFTER the first visible frame,
     /// synchronously and whole-or-nothing. Runs entirely within the single
     /// install redraw — no `await`, no yield. This is the sole session
@@ -799,6 +813,7 @@ impl Session {
             particle_render: scripting_systems::particle_render::ParticleRenderCollector::new(),
             mesh_render: scripting_systems::mesh_render::MeshRenderCollector::new(),
             fade_poses: Default::default(),
+            weapon_actions: Default::default(),
             model_glow: crate::model_glow::ModelGlow::default(),
             mesh_clip_tables: scripting_systems::mesh_anim::MeshClipTables::new(),
             hit_zone_store: scripting_systems::hit_zones::HitZoneStore::new(),

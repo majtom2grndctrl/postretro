@@ -44,6 +44,8 @@ export const referenceRifleEntity = defineEntity({
       }),
       // Authored from the viewmodel's rigid `muzzle` socket.
       muzzleOffset: [0.0, 0.3, -0.9],
+      // The state is the player's own; see `animations` in `player.ts`.
+      clips: { body: { reload: { state: "rifle_reload" } } },
       resource: {
         kind: "ammo",
         type: "bullets.rifle",

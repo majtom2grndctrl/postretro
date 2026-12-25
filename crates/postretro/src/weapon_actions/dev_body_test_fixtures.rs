@@ -12,7 +12,8 @@ use postretro_entities::components::mesh::{
 };
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
-use postretro_entities::{EntityId, EntityRegistry, PoseInputs, Transform};
+use postretro_entities::provenance::DescriptorSpawnPath;
+use postretro_entities::{AmmoReserve, EntityId, EntityRegistry, PoseInputs, ScriptCtx, Transform};
 use postretro_foundation::{MovementState, PlayerMovementComponent, WeaponDescriptor};
 use postretro_model::fade_store::FadePoseStore;
 use postretro_model::gltf_loader::{LoadedModel, SocketBinding, load_model};
@@ -21,7 +22,8 @@ use postretro_render_cpu::mesh_instances::MeshInstanceInput;
 use postretro_scripting_core::primitives_registry::PrimitiveRegistry;
 use postretro_visibility::VisibleCells;
 
-use super::present_weapon_actions;
+use super::machine_test_fixtures::{MachineRig, provenance};
+use super::{TickOutcome, WeaponActions};
 use crate::coop_fixture_tests::initialize_dev_mod;
 use crate::model_glow::ModelGlow;
 use crate::scripting::builtins::net_descriptor::materialize_net_mesh_presentation;
@@ -32,6 +34,7 @@ use crate::startup::lifecycle::tests::{script_ctx, test_app};
 use crate::viewmodel::motion::FrameClock;
 
 const GUN: &str = "models/cyberpunk_weapons/rifle/exo_red.gltf";
+const REFERENCE_RIFLE: &str = "reference_rifle";
 pub(super) const TICK: f32 = 1.0 / 60.0;
 
 /// A frame showing the latest tick itself, so a timer reads as its tick left it.
@@ -53,6 +56,9 @@ pub(super) enum Move {
 }
 
 pub(super) struct DevBody {
+    /// The dev mod's content.
+    pub(super) ctx: ScriptCtx,
+    pub(super) actions: WeaponActions,
     pub(super) registry: EntityRegistry,
     pub(super) store: HitZoneStore,
     pub(super) tables: MeshClipTables,
@@ -71,7 +77,8 @@ impl DevBody {
         let mut primitives = PrimitiveRegistry::new();
         crate::scripting::primitives::register_all(&mut primitives, ctx.clone());
         initialize_dev_mod(&mut app, &primitives);
-        let entities = &ctx.data_registry.borrow().entities;
+        let data = ctx.data_registry.borrow();
+        let entities = &data.entities;
         let named = |name: &str| {
             entities
                 .iter()
@@ -104,11 +111,14 @@ impl DevBody {
         let mut registry = EntityRegistry::new();
         let rifle = spawn_weapon(
             &mut registry,
-            named("reference_rifle").weapon.as_ref().unwrap(),
+            named(REFERENCE_RIFLE).weapon.as_ref().unwrap(),
         );
         let pawn = registry.spawn(Transform::default());
         let movement = PlayerMovementComponent::from_descriptor(player.movement.as_ref().unwrap());
         registry.set_component(pawn, movement).unwrap();
+        registry
+            .set_component(pawn, provenance("player", DescriptorSpawnPath::PlayerSpawn))
+            .unwrap();
         let mut inventory = Inventory::default();
         inventory.wieldables[0] = Some(rifle);
         registry.set_component(pawn, inventory).unwrap();
@@ -128,7 +138,10 @@ impl DevBody {
         registry.set_component(pawn, mesh).unwrap();
         crate::resolve_mesh_entity_bindings(&mut registry, &tables, &store);
         resolve_pending_animation_stamps(&mut registry, 0.0);
+        drop(data);
         Self {
+            ctx,
+            actions: WeaponActions::default(),
             registry,
             store,
             tables,
@@ -137,6 +150,17 @@ impl DevBody {
             pawn,
             rifle,
         }
+    }
+
+    /// Change the reference rifle's archetype, as a reload of the mod would.
+    pub(super) fn edit_rifle(&self, edit: impl FnOnce(&mut WeaponDescriptor)) {
+        let mut content = self.ctx.data_registry.borrow_mut();
+        let mut entities = content.entities.clone();
+        let rifle = entities
+            .iter_mut()
+            .find(|entity| entity.canonical_name.as_deref() == Some(REFERENCE_RIFLE));
+        edit(rifle.unwrap().weapon.as_mut().unwrap());
+        content.replace_entity_types(entities);
     }
 
     pub(super) fn joint(&self, socket: &str) -> usize {
@@ -165,14 +189,42 @@ impl DevBody {
         self.registry.set_component(self.rifle, weapon).unwrap();
     }
 
+    /// The ticks since the last frame, in which nothing but the weapon's own timer
+    /// spoke, then the frame.
     pub(super) fn present(&mut self, connected_client: bool, clock: FrameClock) {
-        present_weapon_actions(
+        let content = self.ctx.data_registry.borrow();
+        let pawn = Some(self.pawn);
+        for _ in (0..clock.ticks).filter(|_| !connected_client) {
+            self.actions.observe_tick(
+                &self.registry,
+                &content,
+                &self.store,
+                pawn,
+                clock.tick_dt,
+                TickOutcome {
+                    weapon_events: &[],
+                    reloads: &[],
+                },
+            );
+        }
+        self.actions.present(
             &mut self.registry,
+            &content,
             &self.store,
-            Some(self.pawn),
+            pawn,
             connected_client,
             clock,
         );
+    }
+
+    /// The same pawn and content on the real weapon machine, with rounds to spare.
+    pub(super) fn into_machine(mut self) -> MachineRig {
+        self.registry.mark_local_player_pawn(self.pawn).unwrap();
+        let mut reserve = AmmoReserve::new();
+        reserve.credit("bullets.rifle", 100);
+        self.registry.set_component(self.pawn, reserve).unwrap();
+        *self.ctx.registry.borrow_mut() = self.registry;
+        MachineRig::over(self.ctx, self.store, self.pawn)
     }
 
     pub(super) fn pose(&mut self, inputs: Option<PoseInputs>) {
@@ -267,6 +319,12 @@ fn spawn_weapon(registry: &mut EntityRegistry, weapon: &WeaponDescriptor) -> Ent
     let id = registry.spawn(Transform::default());
     registry
         .set_component(id, WeaponComponent::from_descriptor(weapon))
+        .unwrap();
+    registry
+        .set_component(
+            id,
+            provenance(REFERENCE_RIFLE, DescriptorSpawnPath::DefaultWeapon),
+        )
         .unwrap();
     id
 }

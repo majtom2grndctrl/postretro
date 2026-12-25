@@ -213,6 +213,7 @@ impl App {
         // event, and a newly unknown key warns once.
         if let Some(session) = self.session.as_mut() {
             session.refresh_descriptor_sounds();
+            session.check_weapon_clips();
         }
     }
 

@@ -196,6 +196,7 @@ impl App {
                 }
             }
             session.refresh_descriptor_sounds();
+            session.check_weapon_clips();
         }
     }
 }

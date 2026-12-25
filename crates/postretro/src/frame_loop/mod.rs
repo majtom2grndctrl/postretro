@@ -1187,6 +1187,22 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 }
             }));
             pending_ai_events.extend(tick_events.ai);
+            // Each tick, ahead of the drain that takes its weapon events: a state that
+            // begins and ends inside one frame leaves no trace after it.
+            if let Some(session) = app.session.as_mut() {
+                let registry = script_ctx.registry.borrow();
+                session.weapon_actions.observe_tick(
+                    &registry,
+                    &script_ctx.data_registry.borrow(),
+                    &session.hit_zone_store,
+                    followed_player_pawn(&registry),
+                    tick_dt,
+                    crate::weapon_actions::TickOutcome {
+                        weapon_events: &tick_events.weapon,
+                        reloads: &tick_events.reload_deliveries,
+                    },
+                );
+            }
             append_tick_weapon_script_events(
                 &mut pending_weapon_script_events,
                 tick_events.weapon,
@@ -1903,14 +1919,14 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     {
         let mut registry = script_ctx.registry.borrow_mut();
         let pawn = followed_player_pawn(&registry);
-        crate::weapon_actions::present_weapon_actions(
+        let connected_client = app.is_connected_client();
+        let session = app.session.as_mut().expect("running session installed");
+        session.weapon_actions.present(
             &mut registry,
-            &app.session
-                .as_ref()
-                .expect("running session installed")
-                .hit_zone_store,
+            &script_ctx.data_registry.borrow(),
+            &session.hit_zone_store,
             pawn,
-            app.is_connected_client(),
+            connected_client,
             FrameClock {
                 tick_dt,
                 ticks,

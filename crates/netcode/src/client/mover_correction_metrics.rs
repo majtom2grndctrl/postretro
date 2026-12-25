@@ -49,5 +49,5 @@ fn rotation_angle(before: Transform, corrected: Transform) -> f32 {
 fn in_ticks(error: f32, speed: f32, tick_dt: f32) -> Option<f32> {
     let per_tick = speed * tick_dt;
     (speed.is_finite() && speed > STILL_SPEED && tick_dt.is_finite() && tick_dt > 0.0)
-        .then(|| error / per_tick)
+        .then_some(error / per_tick)
 }

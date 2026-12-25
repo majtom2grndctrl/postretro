@@ -239,7 +239,8 @@ fn the_dev_rifle_warms_and_fades_within_the_flash_limit() {
             }
             shown
         };
-        let (asked, shown): (Vec<(f64, f32)>, Vec<(f64, f32)>) = (series(false), series(true));
+        type Series = Vec<(f64, f32)>;
+        let (asked, shown): (Series, Series) = (series(false), series(true));
         let gap = |from: f64, to: f64| {
             asked
                 .iter()

@@ -153,7 +153,8 @@ fn a_clients_glow_returns_when_the_host_restores_what_holds_it() {
         edit(weapon.projectile.as_mut().unwrap());
         edit(weapon.modes[0].projectile.as_mut().unwrap());
     };
-    let drops: [(&str, &dyn Fn(&mut WeaponDescriptor)); 4] = [
+    type Edit<'a> = &'a dyn Fn(&mut WeaponDescriptor);
+    let drops: [(&str, Edit<'_>); 4] = [
         ("projectile", &|weapon| {
             weapon.resolution = ResolutionMode::Hitscan;
             weapon.projectile = None;
@@ -211,7 +212,6 @@ fn a_state_driven_glow_never_costs_a_client_the_hosts_row() {
     assert!(weapon.heat.is_none() && weapon.range == 99.0);
 
     // Nor does the resource that visual heat stands in for.
-    let mut local = local;
     let resource = local.resource.take();
     local.glow = Some(
         UnchargedGlow::ByVisualHeat {

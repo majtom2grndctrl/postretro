@@ -26,13 +26,11 @@ impl Default for CombatSpec {
 impl CombatSpec {
     fn source(self) -> String {
         let projectile = "{speed:20,radius:0.1,lifetimeMs:1000,visual:{body:{kind:'sprite',sprite:'fx/bolt.png'}}}";
-        let base = format!(
-            "damage:0.01,range:100,resolution:'hitscan',lowerMs:200,raiseMs:100,primary:{{trigger:'press',recoveryMs:0,steps:[{{kind:'shot'}}]}},modes:[bolt]"
-        );
+        let base = "damage:0.01,range:100,resolution:'hitscan',lowerMs:200,raiseMs:100,primary:{trigger:'press',recoveryMs:0,steps:[{kind:'shot'}]},modes:[bolt]";
         let pistol_weapon = if self.visual {
             format!("{base},projectile:{projectile},resolution:'projectile'")
         } else {
-            base.clone()
+            base.to_string()
         };
         let equipment = if self.equipment {
             if self.extra_set {

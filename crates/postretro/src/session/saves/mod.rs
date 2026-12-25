@@ -145,6 +145,13 @@ impl SaveSlots {
             .filter(|pose| Some(pose.catalog_id.as_str()) == catalog_id)
     }
 
+    /// The seam pose [`Self::take_continue_seam_pose`] would take, unspent.
+    pub(crate) fn continue_seam_pose(&self, catalog_id: Option<&str>) -> Option<&ContinueSeamPose> {
+        self.continue_seam_pose
+            .as_ref()
+            .filter(|pose| Some(pose.catalog_id.as_str()) == catalog_id)
+    }
+
     pub(crate) fn set_continue_seam_pose(&mut self, pose: Option<ContinueSeamPose>) {
         self.continue_seam_pose = pose;
     }

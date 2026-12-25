@@ -18,6 +18,15 @@ someone holding the previous version's bundle takes.
 - UI text on no filled container now draws with a shadow, in your mod's screens
   and the engine's own. To keep the old look, set `textShadow: "none"` on the
   widget, or give your theme a `default` shadow whose color has zero alpha.
+- Players see a loading bar only if your loading screen draws one. The engine's
+  own `loadingScreen` is now the logo alone, at the size the boot splash draws
+  it. The authoring engine draws its own thin progress bar over any loading
+  screen, along the bottom of the window; a player payload never does.
+  `loading.progress` is unchanged. See "Loading screens" in
+  `docs/scripting-reference.md`.
+- `levelLoad` reactions run on the frame that first shows the level. Before,
+  they ran while the loading screen was still up. A loading tree no longer sees
+  what they write, and a load cancelled before that frame never runs them.
 
 ## 0.4.0 — 2026-12-24
 

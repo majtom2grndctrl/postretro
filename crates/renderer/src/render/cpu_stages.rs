@@ -3,12 +3,13 @@
 
 use postretro_stage_timing::{StageKind, StageSet};
 
-/// CPU spent by the renderer while recording a frame. Roots sit under the
-/// binary's render stage; `render_record` holds one substage per pass. Surface
-/// acquire is not a stage here: the binary counts it as wait.
+/// CPU spent by the renderer on a frame. Roots sit under the binary's render
+/// stage; `render_record` holds one substage per pass. Surface acquire is not a
+/// stage here: the binary counts it as wait.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RenderStage {
-    /// Loader→renderer SH residency admission.
+    /// Loader→renderer SH residency admission. Its drains run before the frame
+    /// entry, which folds their time in as it begins.
     ShDrain,
     /// Every scene, overlay, UI and resolve pass the frame records.
     Record,

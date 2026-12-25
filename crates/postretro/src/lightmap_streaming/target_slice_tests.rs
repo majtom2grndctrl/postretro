@@ -9,6 +9,7 @@ use postretro_level_loader::{LightmapBlockClass, LightmapDrainBatch, LightmapDra
 use super::target_slice_fixtures::*;
 use super::*;
 use crate::lightmap_streaming::test_fixtures::*;
+use crate::streaming::load::LoadRank;
 
 use LightmapBlockClass::{Band, Mandatory, Visible};
 
@@ -273,7 +274,11 @@ fn a_pair_waits_with_the_controller_for_the_slice_that_carries_its_change() {
     slices.rig.complete_all();
     let mut admitted: BTreeMap<u32, usize> = BTreeMap::new();
     let mut note_admitted = |rig: &Rig| {
-        for block in rig.drain.admitted_keys(StreamResource::LightmapBlock) {
+        for block in rig
+            .drain
+            .share(LoadRank::Running)
+            .admitted_keys(StreamResource::LightmapBlock)
+        {
             *admitted.entry(block).or_default() += 1;
         }
     };
@@ -412,6 +417,7 @@ fn a_waiter_rides_the_batch_that_carries_its_blocks_change() {
     // batch's only admitted pairs, and the waiters ride uncharged.
     let admitted: Vec<u32> = rig
         .drain
+        .share(LoadRank::Running)
         .admitted_keys(StreamResource::LightmapBlock)
         .collect();
     assert_eq!(admitted, (380..390).collect::<Vec<_>>());
@@ -499,6 +505,7 @@ fn a_cut_pair_rides_the_batch_that_carries_its_blocks_change() {
     assert_eq!(batch.cut, cut, "the cut pairs ride with their change");
     let admitted: Vec<u32> = rig
         .drain
+        .share(LoadRank::Running)
         .admitted_keys(StreamResource::LightmapBlock)
         .collect();
     assert!(

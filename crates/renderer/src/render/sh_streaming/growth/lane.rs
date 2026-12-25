@@ -162,7 +162,9 @@ impl GenerationLane {
             #[cfg(test)]
             ledger: Arc::clone(&self.ledger),
         };
-        self.lane.request((), spec, claim, device, queue)
+        let id = self.lane.request((), spec, claim, device, queue);
+        self.lane.advance(());
+        id
     }
 
     /// Take the upload thread's replies, hand over a generation that is

@@ -109,7 +109,7 @@ impl ShResidencyController {
             self.visible_clusters(target_cells)?
         };
         let mut outside = BTreeSet::new();
-        if !self.full_demand {
+        if !self.full_demand && !self.beside {
             if std::ptr::eq(target_cells, drawn_cells) {
                 self.record_visible_misses(&clusters)?;
             } else {

@@ -49,6 +49,9 @@ macro_rules! pool_suites {
             mod hold_tests {
                 include!("hold_tests.rs");
             }
+            mod leftover_tests {
+                include!("leftover_tests.rs");
+            }
             mod parked_test_fixtures {
                 include!("parked_test_fixtures.rs");
             }

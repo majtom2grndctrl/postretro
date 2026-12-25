@@ -21,7 +21,7 @@ use crate::lightmap_streaming::source::LightmapBlockSource;
 use crate::lightmap_streaming::test_fixtures::{
     BlockSpec, PORTAL, TestBlockSource, corridor_blocks, corridor_set,
 };
-use crate::session::level_streaming::LevelStreaming;
+use crate::session::level_streaming::test_fixture::RunningLoad;
 use crate::streaming::cell_demand::CellDemand;
 
 /// Two placement units a drain: every drain that admits three or more pairs
@@ -64,7 +64,7 @@ fn corridor_walk(limits: Option<BudgetLimits<LIGHTMAP_BUDGET_STEPS>>) -> Vec<Dra
     )
     .land_after(super::pool_mirror::BATCH_LANDING_DRAINS);
     mirror.set_budget(limits);
-    let mut level = LevelStreaming::default();
+    let mut level = RunningLoad::default();
     level.install_cell_demand(CellDemand::new(set.max_lead));
     level.install_lightmap(session);
     let mut driver = FrameDriver::new(

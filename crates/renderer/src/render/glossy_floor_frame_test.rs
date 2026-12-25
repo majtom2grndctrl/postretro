@@ -758,7 +758,9 @@ fn glossy_targets_exist_only_on_the_published_set_and_build_once_at_its_publish(
     let id = build_room_off_main(&mut renderer);
     let built = renderer
         .level_set(id)
-        .and_then(|set| set.glossy.as_ref())
+        .unwrap()
+        .glossy
+        .as_ref()
         .expect("the built set's glossy state");
     assert!(built.static_diffuse_view().is_none() && built.floor().is_none());
     assert_eq!(

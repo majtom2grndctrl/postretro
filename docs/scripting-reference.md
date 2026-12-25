@@ -8711,9 +8711,17 @@ VStack(
 
 ### Loading screens
 
-While a level loads, the engine shows a UI tree: the load's level name, a
-progress bar, whatever art you like. A loading screen is an ordinary tree you
-register in `uiTrees`; the manifest says which ones to show.
+While a level loads, the engine shows a UI tree: the load's level name, whatever
+art you like, a progress bar if you want your players to see one. A loading
+screen is an ordinary tree you register in `uiTrees`; the manifest says which
+ones to show.
+
+You do not need a bar to see how a load is going while you build your game. The
+SDK's authoring engine, which `bin/postretro run` starts, draws a thin progress
+bar of its own along the bottom of the window, over every loading screen, yours
+included. A player payload's engine never draws it, so your players see only
+what your loading screen draws. The example below includes a bar for players;
+leave the `Bar` out if you do not want one.
 
 ```typescript
 import { Bar, Image, Text, Tree, VStack, bindState, defineUiTree, getGameState } from "postretro/ui";
@@ -8754,7 +8762,7 @@ export default defineMod({
 1. the map's catalog entry `loadingTree`, if it names any registered tree;
 2. otherwise the mod-wide `loading.tree`;
 3. otherwise the tree registered as `loadingScreen` — the engine's fallback (the
-   PostRetro logo over a bar), or your own tree if you register one under that
+   PostRetro logo), or your own tree if you register one under that
    name.
 
 `tree` and `loadingTree` take one tree name or an array. With an array, each load

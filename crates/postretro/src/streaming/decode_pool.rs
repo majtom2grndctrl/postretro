@@ -1,21 +1,23 @@
-//! The level's one decode pool: SH chunks and lightmap pairs decode here, off the issuer.
+//! The one decode pool: every load's SH chunks and lightmap pairs decode here, off the issuer.
 //! See: context/lib/rendering_pipeline.md §4 (one issuer, one budget)
 
-// The pool spawns and retires with the level's read issuer. Routes hand it
-// jobs from the issuer thread; the issuer itself only reads. A thread takes
-// the queued job of best rank, read live from the job's key at every pickup.
+// Routes hand the pool jobs from the issuer thread; the issuer itself only
+// reads. A thread takes the queued job of best rank, read live from the
+// job's key and its load at every pickup.
 // A job whose key has left its targets goes first: it releases its charge
 // and completes cancelled without decoding, so it costs almost nothing and
-// its resource gets the item's permit back sooner.
-// Decodes follow in class order (Visible, then Pinned, then Lead, then the
-// optional classes), SH before lightmap at equal class as the drain admits,
-// then oldest first. A mandatory decode is therefore taken before every
-// queued optional decode, and waits only for decodes already running and
-// for more urgent mandatory work. A job whose key turns mandatory while it
-// waits is lifted past every optional job, and one whose key is demoted
-// loses its precedence. Each job owns whatever it is charged against and
-// releases it whether it runs, panics, is discarded at retirement, or finds
-// the pool retiring.
+// its resource gets the item's permit back sooner. A stopped route's job
+// goes with it, and is only discarded.
+// Decodes follow, mandatory before optional and, within a tier, the running
+// load before one settling beside it. Within a load and tier they go in
+// class order (Visible, then Pinned, then Lead, then the optional classes),
+// SH before lightmap at equal class as the drain admits, then oldest first.
+// A mandatory decode is therefore taken before every queued optional decode
+// of any load, and waits only for decodes already running and for more
+// urgent mandatory work. A job whose key turns mandatory while it waits is
+// lifted past every optional job, and one whose key is demoted loses its
+// precedence. Each job owns whatever it is charged against and releases it
+// whether it runs, panics, is discarded, or finds its route stopped.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,7 +26,9 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use super::drain_budget::DrainClass;
-use super::request::StreamResource;
+use super::load::LoadOrder;
+use super::read_route::{RouteKey, panic_message};
+use super::request::{ReadTier, StreamResource};
 use super::target_set::TargetSet;
 
 /// Pool thread names: `stream-decode-0`, `stream-decode-1`, ….
@@ -35,8 +39,8 @@ pub(crate) fn decode_pool_size(available_parallelism: usize) -> usize {
     (available_parallelism / 2).clamp(1, 3)
 }
 
-/// A queued job's place in the pool's pickup order. Equal ranks go oldest
-/// first.
+/// A queued job's place among its own load's jobs of its tier. Equal ranks go
+/// oldest first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum DecodeRank {
     /// The job's key has left its targets: its run releases its charge and
@@ -72,26 +76,43 @@ pub(crate) trait DecodeJob: Send {
     /// The job's rank, read again at every pickup while it is queued:
     /// usually [`DecodeRank::live`] over its resource's target set.
     fn rank(&self) -> DecodeRank;
-    /// Decodes and delivers to the resource. `retiring` is set once the pool
-    /// retires: a job that finds it set releases what it holds instead of
-    /// delivering. `queue_wait` is the time from submission to this call.
-    fn run(&mut self, retiring: &AtomicBool, queue_wait: Duration);
-    /// The pool retired before this job ran: release what it holds.
+    /// Decodes and delivers to the resource. A job that finds its route
+    /// stopped releases what it holds instead of delivering. `queue_wait` is
+    /// the time from submission to this call.
+    fn run(&mut self, route: &RouteKey, queue_wait: Duration);
+    /// Its route stopped, or the pool closed, before this job ran: release
+    /// what it holds.
     fn discard(self: Box<Self>);
-    /// `run` panicked: release what the job still holds and, unless the pool
-    /// is retiring or the job already delivered, complete its item as failed,
+    /// `run` panicked: release what the job still holds and, unless its route
+    /// stopped or the job already delivered, complete its item as failed,
     /// so its resource frees the item and nothing waits on it. Must not
     /// panic. If it panics anyway, the job drops mid-unwind: a job that holds
     /// a charge returns it from `Drop`, but its item never completes and its
     /// resource never frees it.
-    fn panicked(self: Box<Self>, retiring: &AtomicBool);
+    fn panicked(self: Box<Self>, route: &RouteKey);
 }
 
-/// A queued job, its submission order, and when it was submitted.
+/// A queued job, its route's key, its submission order, and when it was
+/// submitted.
 struct Queued {
+    route: Arc<RouteKey>,
     order: u64,
     submitted_at: Instant,
     job: Box<dyn DecodeJob>,
+}
+
+impl Queued {
+    /// Departed and stopped jobs first, oldest first; then decodes by tier,
+    /// load, rank and age.
+    fn precedence(&self) -> (Option<(ReadTier, LoadOrder, DecodeRank)>, u64) {
+        let decode = match self.job.rank() {
+            rank @ DecodeRank::Decode { class, .. } if !self.route.is_stopped() => {
+                Some((class.tier(), self.route.load().order(), rank))
+            }
+            _ => None,
+        };
+        (decode, self.order)
+    }
 }
 
 #[derive(Default)]
@@ -102,8 +123,9 @@ struct Queues {
 }
 
 impl Queues {
-    fn push(&mut self, job: Box<dyn DecodeJob>) {
+    fn push(&mut self, route: Arc<RouteKey>, job: Box<dyn DecodeJob>) {
         self.jobs.push(Queued {
+            route,
             order: self.submitted,
             submitted_at: Instant::now(),
             job,
@@ -111,15 +133,14 @@ impl Queues {
         self.submitted += 1;
     }
 
-    /// The job of best live rank, oldest first at equal rank. Ranks are read
-    /// at every pickup; the queue holds at most every permit's job, so the
-    /// scan is short.
+    /// The job that goes first now. Precedence is read at every pickup; the
+    /// queue holds at most every permit's job, so the scan is short.
     fn pop(&mut self) -> Option<Queued> {
         let best = self
             .jobs
             .iter()
             .enumerate()
-            .min_by_key(|(_, queued)| (queued.job.rank(), queued.order))
+            .min_by_key(|(_, queued)| queued.precedence())
             .map(|(index, _)| index)?;
         // Submission order travels with each job, so the swap loses nothing.
         Some(self.jobs.swap_remove(best))
@@ -129,7 +150,6 @@ impl Queues {
 struct PoolShared {
     queues: Mutex<Queues>,
     ready: Condvar,
-    retiring: AtomicBool,
     /// A job has panicked; only the first is logged.
     panic_logged: AtomicBool,
 }
@@ -144,7 +164,6 @@ impl PoolShared {
     /// Stops new submissions, wakes every thread, and discards every queued
     /// job outside the lock.
     fn close(&self) {
-        self.retiring.store(true, Ordering::Release);
         let mut queued = {
             let mut queues = self.lock();
             queues.closed = true;
@@ -158,9 +177,9 @@ impl PoolShared {
     }
 }
 
-/// A route's handle for submitting jobs. Cloned per route; never blocks.
-#[derive(Clone)]
+/// One route's handle for submitting jobs; never blocks.
 pub(crate) struct DecodeQueue {
+    route: Arc<RouteKey>,
     shared: Arc<PoolShared>,
 }
 
@@ -171,23 +190,39 @@ impl std::fmt::Debug for DecodeQueue {
 }
 
 impl DecodeQueue {
-    /// Queues `job` behind every queued job of its rank. False once the pool
-    /// has retired; the job is then discarded here.
+    /// Queues `job` behind its load's queued jobs of its rank. False once the
+    /// route has stopped or the pool has closed; the job is then discarded
+    /// here.
     pub(crate) fn submit(&self, job: Box<dyn DecodeJob>) -> bool {
         let mut queues = self.shared.lock();
-        if queues.closed {
+        if queues.closed || self.route.is_stopped() {
             drop(queues);
             job.discard();
             return false;
         }
-        queues.push(job);
+        queues.push(Arc::clone(&self.route), job);
         drop(queues);
         self.shared.ready.notify_one();
         true
     }
+
+    /// Discards the route's queued jobs now, oldest first, rather than at
+    /// the next pickup.
+    pub(crate) fn discard_queued(&self) {
+        let mut queued: Vec<Queued> = self
+            .shared
+            .lock()
+            .jobs
+            .extract_if(.., |queued| Arc::ptr_eq(&queued.route, &self.route))
+            .collect();
+        queued.sort_unstable_by_key(|queued| queued.order);
+        for queued in queued {
+            queued.job.discard();
+        }
+    }
 }
 
-/// The pool's threads. Dropping it retires and joins them.
+/// The pool's threads. Dropping it discards every queued job and joins them.
 pub(crate) struct DecodePool {
     shared: Arc<PoolShared>,
     handles: Vec<JoinHandle<()>>,
@@ -202,20 +237,14 @@ impl std::fmt::Debug for DecodePool {
 }
 
 impl DecodePool {
-    /// Spawns `threads` (at least one) decode threads. `queue_capacity`
-    /// covers every job the routed resources can have outstanding (one per
-    /// permit: a job is a delivered read), so steady streaming never grows
-    /// the queue. On a spawn failure the threads already
-    /// spawned retire before the error returns.
-    pub(crate) fn spawn(threads: usize, queue_capacity: usize) -> std::io::Result<Self> {
+    /// Spawns `threads` (at least one) decode threads. The queue holds at
+    /// most one job per live permit, since a job is a delivered read, and
+    /// grows only on the issuer thread. On a spawn failure the threads
+    /// already spawned stop before the error returns.
+    pub(crate) fn spawn(threads: usize) -> std::io::Result<Self> {
         let shared = Arc::new(PoolShared {
-            queues: Mutex::new(Queues {
-                jobs: Vec::with_capacity(queue_capacity),
-                submitted: 0,
-                closed: false,
-            }),
+            queues: Mutex::default(),
             ready: Condvar::new(),
-            retiring: AtomicBool::new(false),
             panic_logged: AtomicBool::new(false),
         });
         let mut pool = Self {
@@ -232,18 +261,12 @@ impl DecodePool {
         Ok(pool)
     }
 
-    pub(crate) fn queue(&self) -> DecodeQueue {
+    /// The queue for `route`'s jobs.
+    pub(crate) fn queue(&self, route: Arc<RouteKey>) -> DecodeQueue {
         DecodeQueue {
+            route,
             shared: Arc::clone(&self.shared),
         }
-    }
-
-    /// Retires the pool without waiting: no new job is accepted, every queued
-    /// job is discarded, and a running job releases rather than delivers.
-    /// Returns the threads for the caller to join once they have finished.
-    pub(crate) fn begin_retirement(mut self) -> Vec<JoinHandle<()>> {
-        self.shared.close();
-        std::mem::take(&mut self.handles)
     }
 }
 
@@ -273,7 +296,11 @@ fn decode_loop(shared: &PoolShared) {
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
             }
         };
-        run_job(shared, queued);
+        if queued.route.is_stopped() {
+            queued.job.discard();
+        } else {
+            run_job(shared, queued);
+        }
     }
 }
 
@@ -281,31 +308,27 @@ fn decode_loop(shared: &PoolShared) {
 /// thread down with its charge, its item and every job queued behind it.
 fn run_job(shared: &PoolShared, queued: Queued) {
     let Queued {
+        route,
         submitted_at,
         mut job,
         ..
     } = queued;
     let queue_wait = submitted_at.elapsed();
-    let Err(panic) = catch_unwind(AssertUnwindSafe(|| job.run(&shared.retiring, queue_wait)))
-    else {
+    let Err(panic) = catch_unwind(AssertUnwindSafe(|| job.run(&route, queue_wait))) else {
         return;
     };
     if !shared.panic_logged.swap(true, Ordering::AcqRel) {
-        let message = panic
-            .downcast_ref::<&str>()
-            .copied()
-            .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
-            .unwrap_or("non-string panic payload");
         log::error!(
-            "[Streaming] a decode job panicked: {message}; its item fails and the pool \
-             keeps running (later panics are not logged)"
+            "[Streaming] a decode job panicked: {}; its item fails and the pool keeps \
+             running (later panics are not logged)",
+            panic_message(panic.as_ref()),
         );
     }
     // `panicked` completes the item without panicking. One that panics
     // anyway leaves its thread running; the job drops during that unwind and
     // its `Drop` returns any charge it still holds, but its item gets no
     // completion.
-    let _ = catch_unwind(AssertUnwindSafe(|| job.panicked(&shared.retiring)));
+    let _ = catch_unwind(AssertUnwindSafe(|| job.panicked(&route)));
 }
 
 #[cfg(test)]

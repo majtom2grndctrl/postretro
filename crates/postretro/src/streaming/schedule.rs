@@ -1,8 +1,9 @@
-//! Pure read scheduling for the shared issuer: tier, offset order, coalescing.
-//! See: context/lib/rendering_pipeline.md §"Cluster SH residency"
+//! Pure read scheduling for the shared issuer: tier, load, offset order, coalescing.
+//! See: context/lib/rendering_pipeline.md §4 (one issuer, one budget)
 
 use std::ops::Range;
 
+use super::load::LoadOrder;
 use super::request::{ReadTier, StreamResource};
 
 /// Largest run of unrequested bytes one SH read may cover and discard.
@@ -11,10 +12,14 @@ pub(crate) const COALESCE_MAX_GAP_BYTES: u64 = 256 * 1024;
 /// read alone.
 pub(crate) const COALESCE_MAX_SPAN_BYTES: u64 = 16 * 1024 * 1024;
 
-/// One unread range as the planner sees it: its resource, tier, and absolute
-/// file range. A multi-range request contributes one slot per unread range.
+/// One unread range as the planner sees it: its load, route, resource, tier,
+/// and absolute file range. A multi-range request contributes one slot per
+/// unread range.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RangeSlot {
+    pub(crate) load: LoadOrder,
+    /// The registered route's id: a read serves one route.
+    pub(crate) route: u64,
     pub(crate) resource: StreamResource,
     pub(crate) tier: ReadTier,
     pub(crate) range: Range<u64>,
@@ -52,24 +57,24 @@ const fn max_gap_bytes(resource: StreamResource) -> u64 {
     }
 }
 
-/// Plans the next physical read. The mandatory tier, across every resource,
-/// is served first whenever it has any pending range, so optional work never
-/// delays it. Within the chosen tier the lowest offset starts the read, and
-/// the ranges that follow it in offset order merge while they belong to the
-/// same resource and the resource's gap cap and the span cap hold. Offset
-/// ties keep slot order.
+/// Plans the next physical read. The mandatory tier, across every load and
+/// resource, is served first whenever it has any pending range, so optional
+/// work never delays it; within a tier the first load in [`LoadOrder`] is
+/// served alone, since the offsets of two files do not compare. Within that
+/// load's tier the lowest offset starts the read, and the ranges that follow
+/// it in offset order merge while they belong to the same route and the
+/// resource's gap cap and the span cap hold. Offset ties keep slot order.
 pub(crate) fn plan_next_read(slots: &[RangeSlot]) -> Option<ReadPlan> {
-    let tier = if slots.iter().any(|slot| slot.tier == ReadTier::Mandatory) {
-        ReadTier::Mandatory
-    } else {
-        ReadTier::Optional
-    };
+    let precedence = |slot: &RangeSlot| (slot.tier, slot.load);
+    let first_served = slots.iter().map(precedence).min()?;
     let mut in_tier: Vec<usize> = (0..slots.len())
-        .filter(|&index| slots[index].tier == tier)
+        .filter(|&index| precedence(&slots[index]) == first_served)
         .collect();
     in_tier.sort_by_key(|&index| (slots[index].range.start, slots[index].range.end));
     let (&first, rest) = in_tier.split_first()?;
-    let resource = slots[first].resource;
+    let RangeSlot {
+        route, resource, ..
+    } = slots[first];
     let max_gap = max_gap_bytes(resource);
     let mut span = slots[first].range.clone();
     let mut members = vec![first];
@@ -77,9 +82,7 @@ pub(crate) fn plan_next_read(slots: &[RangeSlot]) -> Option<ReadPlan> {
         let slot = &slots[index];
         let gap = slot.range.start.saturating_sub(span.end);
         let merged_end = span.end.max(slot.range.end);
-        if slot.resource != resource
-            || gap > max_gap
-            || merged_end - span.start > COALESCE_MAX_SPAN_BYTES
+        if slot.route != route || gap > max_gap || merged_end - span.start > COALESCE_MAX_SPAN_BYTES
         {
             break;
         }
@@ -118,17 +121,32 @@ fn range_len(range: &Range<u64>) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::streaming::load::{LoadRank, StreamLoad};
+    use std::sync::LazyLock;
 
-    fn slot(mandatory: bool, start: u64, len: u64) -> RangeSlot {
+    static RUNNING: LazyLock<LoadOrder> =
+        LazyLock::new(|| StreamLoad::new(LoadRank::Running, None).order());
+
+    fn slot_at(resource: StreamResource, tier: ReadTier, start: u64, len: u64) -> RangeSlot {
         RangeSlot {
-            resource: StreamResource::Sh,
-            tier: if mandatory {
-                ReadTier::Mandatory
-            } else {
-                ReadTier::Optional
-            },
+            load: *RUNNING,
+            route: resource.index() as u64,
+            resource,
+            tier,
             range: start..start + len,
         }
+    }
+
+    fn tier(mandatory: bool) -> ReadTier {
+        if mandatory {
+            ReadTier::Mandatory
+        } else {
+            ReadTier::Optional
+        }
+    }
+
+    fn slot(mandatory: bool, start: u64, len: u64) -> RangeSlot {
+        slot_at(StreamResource::Sh, tier(mandatory), start, len)
     }
 
     /// Drains `slots` through the planner the way the issuer does, returning
@@ -196,8 +214,7 @@ mod tests {
 
     #[test]
     fn coalescing_stops_at_a_range_of_another_resource() {
-        let mut lightmap = slot(true, 10, 10);
-        lightmap.resource = StreamResource::LightmapBlock;
+        let lightmap = slot_at(StreamResource::LightmapBlock, ReadTier::Mandatory, 10, 10);
         let slots = [slot(true, 0, 10), lightmap, slot(true, 20, 10)];
         let plan = plan_next_read(&slots).unwrap();
         assert_eq!(plan.resource, StreamResource::Sh);
@@ -214,15 +231,7 @@ mod tests {
     // byte-contiguous, never with another resource's.
     #[test]
     fn a_mandatory_probe_read_issues_before_optional_reads_of_every_resource() {
-        let at = |resource, mandatory, start: u64, len: u64| RangeSlot {
-            resource,
-            tier: if mandatory {
-                ReadTier::Mandatory
-            } else {
-                ReadTier::Optional
-            },
-            range: start..start + len,
-        };
+        let at = |resource, mandatory, start, len| slot_at(resource, tier(mandatory), start, len);
         use StreamResource::{LightmapBlock as Lm, ReflectionProbe as Pr, Sh};
         let slots = [
             at(Sh, false, 0, 10),
@@ -264,10 +273,13 @@ mod tests {
     // starts a new read, while an adjacent range joins it.
     #[test]
     fn lightmap_ranges_merge_only_when_byte_contiguous() {
-        let lightmap = |start: u64, len: u64| RangeSlot {
-            resource: StreamResource::LightmapBlock,
-            tier: ReadTier::Mandatory,
-            range: start..start + len,
+        let lightmap = |start, len| {
+            slot_at(
+                StreamResource::LightmapBlock,
+                ReadTier::Mandatory,
+                start,
+                len,
+            )
         };
         let slots = [lightmap(0, 100), lightmap(100, 50), lightmap(151, 10)];
         let plan = plan_next_read(&slots).unwrap();
@@ -319,5 +331,44 @@ mod tests {
         let span = 7..10;
         let parts = split_span(&span, bytes, std::slice::from_ref(&span));
         assert_eq!(parts[0].as_ptr(), pointer, "no copy for a single chunk");
+    }
+
+    fn of_load(load: LoadOrder, route: u64, tier: ReadTier, start: u64) -> RangeSlot {
+        RangeSlot {
+            load,
+            route,
+            ..slot_at(StreamResource::Sh, tier, start, 10)
+        }
+    }
+
+    // Tier goes before load, and load before offset.
+    #[test]
+    fn each_tier_serves_the_running_load_before_the_one_beside_it() {
+        use ReadTier::{Mandatory, Optional};
+        // The older load is the one beside, so only rank can order them.
+        let beside = StreamLoad::new(LoadRank::Beside, None).order();
+        let running = StreamLoad::new(LoadRank::Running, None).order();
+        let far = COALESCE_MAX_GAP_BYTES * 4;
+        let slots = [
+            of_load(beside, 1, Optional, 0),
+            of_load(running, 2, Optional, 6 * far),
+            of_load(beside, 1, Mandatory, far),
+            of_load(running, 2, Mandatory, 7 * far),
+        ];
+        assert_eq!(drain_order(&slots), [[3], [2], [1], [0]]);
+    }
+
+    #[test]
+    fn byte_contiguous_and_equal_ranges_of_two_loads_never_merge() {
+        let first = StreamLoad::new(LoadRank::Running, None).order();
+        let second = StreamLoad::new(LoadRank::Running, None).order();
+        let tier = ReadTier::Mandatory;
+        let slots = [
+            of_load(second, 2, tier, 0),
+            of_load(first, 1, tier, 0),
+            of_load(first, 1, tier, 10),
+            of_load(second, 2, tier, 10),
+        ];
+        assert_eq!(drain_order(&slots), [[1, 2], [0, 3]]);
     }
 }

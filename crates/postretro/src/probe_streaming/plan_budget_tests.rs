@@ -6,13 +6,14 @@
 
 use std::time::Duration;
 
+use postretro_level_loader::{DrainBounds, ProbeLeft};
 use postretro_render_cpu::frame_budget::{BudgetClock, BudgetLimits, ScriptedClock};
 use postretro_render_cpu::streaming_gpu_limits::streaming_gpu_limits;
+use postretro_render_cpu::streaming_ledger::PROBE_DRAIN_SHARE;
 
 use super::MAX_PROBE_STREAM_PERMITS;
 use super::plan_budget::{
-    PROBE_CPU_SHARE, PROBE_DRAIN_WORK_OUTSIDE_PLAN, PROBE_PLAN_TIME_BUDGET, ProbePlanBudget,
-    ProbePlanStep, probe_plan_limits,
+    PROBE_PLAN_TIME_BUDGET, ProbePlanBudget, ProbePlanStep, probe_plan_budget, probe_plan_limits,
 };
 use super::test_fixtures::*;
 
@@ -46,14 +47,48 @@ fn priced(time_ns: u64) -> ProbePlanBudget {
     })
 }
 
+// A plan on another load's leftover: with no time it takes nothing, not even
+// the first departure or install, and every ready probe keeps for a later
+// plan; with time it plans, within the installs left.
+#[test]
+fn a_leftover_plan_takes_no_probe_on_a_spent_clock_and_no_install_past_the_count_left() {
+    let play = BudgetLimits {
+        clock: BudgetClock::Scripted(ScriptedClock::new(0)),
+        ..probe_plan_limits()
+    };
+    let left = |time, installs| {
+        let bounds = DrainBounds::Left(ProbeLeft {
+            time,
+            lands: true,
+            installs,
+        });
+        probe_plan_budget(&play, &bounds)
+    };
+    // Two probes past their hysteresis, and two ready in the cell now drawn.
+    let probes = [0, 0, 1, 1].map(|cell| water(&[cell]));
+    let fixture = Fixture::new(2, probes.into());
+    let set = fixture.residency_set();
+    let mut controller = fixture.controller();
+    step(&mut controller, &set, &view(0, &[0]), 0.0);
+    controller.plan_drain(WATER, &[0, 1]);
+    step(&mut controller, &set, &view(1, &[1]), 1.0);
+    step(&mut controller, &set, &view(1, &[1]), 3.0);
+    let plan = controller.plan_drain_on(WATER, &[2, 3], &mut left(Duration::ZERO, 8));
+    assert_eq!((plan.evict, plan.install), (vec![], vec![]));
+    assert_eq!(plan.cut, [2, 3]);
+    let plan = controller.plan_drain_on(WATER, &[2, 3], &mut left(PROBE_PLAN_TIME_BUDGET, 1));
+    assert_eq!(plan.evict, [0, 1], "time enough for both departures");
+    assert_eq!((plan.install, plan.cut), (vec![2], vec![3]));
+}
+
 // The budget follows from the probes' share less the drain's work outside
 // the plan (plan.md, *Figures for part 2*).
 #[test]
 fn the_plan_budget_is_the_probe_share_less_the_drains_other_work() {
-    assert_eq!(PROBE_CPU_SHARE, Duration::from_micros(1_300));
+    assert_eq!(PROBE_DRAIN_SHARE.cpu, Duration::from_micros(1_300));
     assert_eq!(
-        PROBE_PLAN_TIME_BUDGET,
-        PROBE_CPU_SHARE - PROBE_DRAIN_WORK_OUTSIDE_PLAN
+        PROBE_DRAIN_SHARE.fixed_allowance(),
+        Duration::from_micros(820)
     );
     assert_eq!(PROBE_PLAN_TIME_BUDGET, Duration::from_micros(480));
     let limits = probe_plan_limits();

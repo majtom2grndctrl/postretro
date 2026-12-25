@@ -31,6 +31,10 @@ impl App {
 mod tests {
     const MAIN: &str = include_str!("../main.rs");
     const FRAME_LOOP: &str = include_str!("../frame_loop/mod.rs");
+    const FRAME_LOOP_PARTS: [&str; 2] = [
+        include_str!("../frame_loop/prologue.rs"),
+        include_str!("../frame_loop/streaming_step.rs"),
+    ];
     const OPTIONS: &str = "self.update_player_options(frame_dt, options_menu_was_open);";
     const COMMIT: &str = "self.commit_render_extents();";
     const FRONTEND_FN: &str = "fn run_frontend_ui_logic(";
@@ -184,5 +188,11 @@ mod tests {
             !MAIN.contains("renderer.resize(") && !FRAME_LOOP.contains("renderer.resize("),
             "nothing rebuilds via renderer.resize"
         );
+        for part in FRAME_LOOP_PARTS {
+            assert!(
+                !part.contains("renderer.resize("),
+                "nothing rebuilds via renderer.resize"
+            );
+        }
     }
 }

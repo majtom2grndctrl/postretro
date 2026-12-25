@@ -3450,32 +3450,23 @@ fn the_frames_one_descriptor_flush_precedes_the_fluid_pass() {
         assert!(flush < record, "capture must flush before recording");
     }
 
-    // The app: script light writes, then the flush, then the frame.
-    for (file, source, writes) in [
-        (
-            "frame_loop/mod.rs",
-            include_str!("../../../postretro/src/frame_loop/mod.rs"),
-            Some("renderer.upload_light_bridge_snapshot("),
-        ),
-        (
-            "app/world_less_frame.rs",
-            include_str!("../../../postretro/src/app/world_less_frame.rs"),
-            None,
-        ),
-    ] {
-        let code = code_only(source);
-        let flush = code
-            .find("renderer.update_per_frame_uniforms(")
-            .unwrap_or_else(|| panic!("{file} flushes"));
-        let draw = code
-            .find("renderer.render_frame_indirect(")
-            .unwrap_or_else(|| panic!("{file} renders"));
-        assert!(flush < draw, "{file}: the flush precedes the frame");
-        if let Some(writes) = writes {
-            let at = code.find(writes).expect("light bridge upload");
-            assert!(at < flush, "{file}: script writes precede the flush");
-        }
-    }
+    // The app's play frame: script light writes, then the flush, then the
+    // frame.
+    let play = code_only(include_str!("../../../postretro/src/frame_loop/mod.rs"));
+    let [writes, flush, draw] = [
+        "renderer.upload_light_bridge_snapshot(",
+        "renderer.update_per_frame_uniforms(",
+        "renderer.render_frame_indirect(",
+    ]
+    .map(|call| play.find(call).unwrap_or_else(|| panic!("calls {call}")));
+    assert!(writes < flush && flush < draw, "writes, flush, then frame");
+
+    // Its world-less frame draws no fluid and flushes nothing.
+    let world_less = code_only(include_str!(
+        "../../../postretro/src/app/world_less_frame.rs"
+    ));
+    assert!(world_less.contains("render::FrameScene::Empty,"));
+    assert!(!world_less.contains("FrameScene::World"));
 }
 
 /// The frame's fluid pass block: from its gate to the end of its draws.

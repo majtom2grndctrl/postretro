@@ -1,12 +1,14 @@
 // Mover depth live tiles, per frame: bring every live tile a moved mover
 // covers to this frame's t′ and point its probe's reference at it, on the
-// upload batch that precedes the frame's draws. Runs once per frame at the
-// SH drain, the renderer's one pre-compose boundary, so direct and bounce
-// compose and the live tiles all read the same t′.
+// upload batch that precedes the frame's draws. Every frame entry runs it
+// once on the published level, after that level's SH drain and before
+// anything records, so direct and bounce compose and the live tiles all read
+// the same t′.
 // See: context/lib/rendering_pipeline.md §4 (Direction-aware probe
 // visibility, Mover state lighting)
 
 use super::Renderer;
+use super::cpu_stages::RenderStage;
 use super::level_resource_set::LevelResourceSet;
 use super::mover_travel::MoverTravel;
 use super::sh_depth_tile_rewrite::DepthTexels;
@@ -18,8 +20,11 @@ use crate::render::GpuDevice;
 impl Renderer {
     /// Write this frame's live tiles and reference moves on the published
     /// level. Nothing without a level: a hand-over before install is dropped
-    /// by the state table, and install resets it.
+    /// by the state table, and install resets it. Its CPU counts with the
+    /// level's SH drain.
     pub(super) fn write_mover_depth_tiles(&mut self) -> Result<(), ShResidencyDrainError> {
+        let cpu = std::rc::Rc::clone(&self.cpu_frame);
+        let _scope = cpu.scope(RenderStage::ShDrain);
         let Self {
             device,
             queue,
@@ -32,7 +37,14 @@ impl Renderer {
         let Some(level) = full.level.as_mut() else {
             return Ok(());
         };
-        level.write_mover_depth_tiles(device, queue, full.mover_travel.states())
+        if let Some(state) = level.sh_streaming.as_mut() {
+            state.meter.reopen_for_mover_depth(cpu.gate().is_enabled());
+        }
+        let written = level.write_mover_depth_tiles(device, queue, full.mover_travel.states());
+        if let Some(state) = level.sh_streaming.as_mut() {
+            state.meter.close();
+        }
+        written
     }
 }
 

@@ -565,23 +565,20 @@ fn acquire_failures_flush_each_frame_and_preserve_a_real_diff_gated_setter() {
         renderer.update_per_frame_uniforms(Mat4::IDENTITY, Vec3::ZERO, 1.0);
         renderer.set_probe_occlusion_enabled(enabled);
         renderer.inject_acquire_failure_for_test();
-        let result = renderer
-            .render_frame_indirect(
-                &mut font,
-                camera(),
-                &[],
-                &[],
-                &[],
-                regions(),
-                None,
-                Mat4::IDENTITY,
-                &[],
-                1.0,
-                CLEAR,
-                FrameScene::World,
-                ShDrainBatch::default(),
-            )
-            .unwrap();
+        let result = renderer.render_frame_indirect(
+            &mut font,
+            camera(),
+            &[],
+            &[],
+            &[],
+            regions(),
+            None,
+            Mat4::IDENTITY,
+            &[],
+            1.0,
+            CLEAR,
+            FrameScene::World,
+        );
         assert!(result.frame.unwrap().is_none());
         assert_submit(&renderer, before, 1);
     }
@@ -614,31 +611,7 @@ fn capture_warmup_sample_and_png_submit_their_own_staged_writes() {
     };
     for time in [1.25, 2.5] {
         let before = renderer.queue.counts();
-        let result = renderer
-            .capture_measurement_frame_indirect(
-                camera(),
-                &[],
-                &[],
-                &[],
-                regions(),
-                None,
-                Mat4::IDENTITY,
-                Vec3::ZERO,
-                &[],
-                &[],
-                time,
-                CLEAR,
-                false,
-                ShDrainBatch::default(),
-            )
-            .unwrap();
-        result.frame.unwrap();
-        assert_submit(&renderer, before, 1);
-        assert_eq!(&read_frame_uniforms(&renderer)[84..88], &time.to_ne_bytes());
-    }
-    let before = renderer.queue.counts();
-    let result = renderer
-        .capture_frame_indirect(
+        let result = renderer.capture_measurement_frame_indirect(
             camera(),
             &[],
             &[],
@@ -649,12 +622,30 @@ fn capture_warmup_sample_and_png_submit_their_own_staged_writes() {
             Vec3::ZERO,
             &[],
             &[],
-            3.75,
+            time,
             CLEAR,
             false,
-            ShDrainBatch::default(),
-        )
-        .unwrap();
+        );
+        result.frame.unwrap();
+        assert_submit(&renderer, before, 1);
+        assert_eq!(&read_frame_uniforms(&renderer)[84..88], &time.to_ne_bytes());
+    }
+    let before = renderer.queue.counts();
+    let result = renderer.capture_frame_indirect(
+        camera(),
+        &[],
+        &[],
+        &[],
+        regions(),
+        None,
+        Mat4::IDENTITY,
+        Vec3::ZERO,
+        &[],
+        &[],
+        3.75,
+        CLEAR,
+        false,
+    );
     assert_eq!(result.frame.unwrap().len(), 64 * 64 * 4);
     assert_submit(&renderer, before, 2); // Scene carries one batch; PNG readback carries none.
     assert_eq!(

@@ -12,6 +12,9 @@ use std::time::{Duration, Instant};
 use super::drain_limits::{DrainCeilings, DrainLimits};
 use super::*;
 use crate::render::uploads::SliceBound;
+use crate::render::uploads::stream_landing::{LandedSlices, LandingBound};
+use postretro_level_loader::{DrainBounds, ShLeft};
+use postretro_render_cpu::streaming_ledger::{DrainSpend, STREAMING_DRAINS_CPU_CEILING};
 
 /// How far one drain's budget rises above the previous drain's while a
 /// mandatory cluster waits past the trigger, and falls back once none does:
@@ -37,11 +40,6 @@ pub(super) const SH_LANDING_GPU_CAP: SliceBound = SliceBound {
     bytes: 4 * 1024 * 1024,
     copies: 2_048,
 };
-
-/// The frame-thread CPU every streaming drain together gets in any frame:
-/// lightmap, probe and SH (§4, Streaming frame bounds: Shares). Not
-/// provisional: the owner's.
-pub(super) const STREAMING_DRAINS_CPU_CEILING: Duration = Duration::from_millis(4);
 
 /// How the waiting budget moves. Tests set their own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -208,6 +206,8 @@ pub(in crate::render) struct FixedWorkClock {
     /// When the running budgeted segment began.
     budgeted_since: Option<Instant>,
     budgeted: Duration,
+    /// The closed drain's fixed work, where a reopening goes on from.
+    carried: Duration,
     last_fixed: Duration,
 }
 
@@ -216,6 +216,13 @@ impl FixedWorkClock {
         self.opened = Some(now);
         self.budgeted_since = None;
         self.budgeted = Duration::ZERO;
+        self.carried = Duration::ZERO;
+    }
+
+    /// Count the time from `now` into the last closed drain's fixed work.
+    pub(super) fn reopen(&mut self, now: Instant) {
+        self.open(now);
+        self.carried = self.last_fixed;
     }
 
     /// The running phase changed: `budgeted` is whether the new one is.
@@ -240,12 +247,21 @@ impl FixedWorkClock {
         }
         self.last_fixed = now
             .saturating_duration_since(opened)
-            .saturating_sub(self.budgeted);
+            .saturating_sub(self.budgeted)
+            .saturating_add(self.carried);
     }
 
     /// The last closed drain's fixed work; zero before the first.
     pub(super) fn last_fixed(&self) -> Duration {
         self.last_fixed
+    }
+
+    /// The drain just closed: its whole time, and its budgeted steps'.
+    pub(super) fn last_spend(&self) -> DrainSpend {
+        DrainSpend {
+            total: self.last_fixed.saturating_add(self.budgeted),
+            budgeted: self.budgeted,
+        }
     }
 
     /// A closed clock whose last drain's fixed work was `fixed` (tests
@@ -261,26 +277,32 @@ impl FixedWorkClock {
 
 impl ShResidencyState {
     /// What this drain runs under: its limits and its landing bound. `None`
-    /// for a Settling drain and capture's synchronous path, which run
+    /// for a lifted drain and capture's synchronous path, which run
     /// unlimited and leave the next play drain to step from base. A play
     /// drain's time budget follows the waiting budget, and its counted
-    /// ceilings and landing bound scale with it. Takes the earlier
-    /// drains' time, so a frame where none ran reads none.
+    /// ceilings and landing bound scale with it. A drain beside the running
+    /// level's never raises: it gets the time and the landing bound's rest
+    /// that level left, under the base ceilings, and leaves the waiting
+    /// budget at base. Takes the earlier drains' time, so a frame where none
+    /// ran reads none.
     pub(super) fn budget_in_force(
         &mut self,
         batch: &ShDrainBatch,
-    ) -> Option<(DrainLimits, SliceBound)> {
+    ) -> Option<(DrainLimits, LandingBound)> {
         let earlier_spend = std::mem::take(&mut self.earlier_spend);
-        if batch.settling || self.limits_off {
+        if batch.bounds.lifted() || self.limits_off {
             self.waiting_budget.unlimited_drain();
             self.meter.set_budget(None);
             return None;
         }
         let base_landing = self.landing_bound();
+        if let DrainBounds::Left(left) = batch.bounds {
+            return Some(self.leftover_in_force(left, base_landing));
+        }
         // No time budget (tests that limit by count alone): nothing scales.
         let Some(base) = self.limits.time else {
             self.meter.set_budget(None);
-            return Some((self.limits.clone(), base_landing));
+            return Some((self.limits.clone(), base_landing.into()));
         };
         let inputs = WaitingInputs {
             waiting: batch.mandatory_wait_past_trigger,
@@ -304,7 +326,33 @@ impl ShResidencyState {
             time: Some(time),
             clock: self.limits.clock.clone(),
         };
-        Some((limits, landing))
+        Some((limits, landing.into()))
+    }
+
+    fn leftover_in_force(
+        &mut self,
+        left: ShLeft,
+        bound: SliceBound,
+    ) -> (DrainLimits, LandingBound) {
+        let time = self
+            .limits
+            .time
+            .map_or(left.time, |base| base.min(left.time));
+        self.meter.set_budget(Some(ShBudgetInForce {
+            time_ns: u64::try_from(time.as_nanos()).unwrap_or(u64::MAX),
+            raised: false,
+            landing_bytes: bound.bytes.saturating_sub(left.landed_bytes),
+        }));
+        let limits = DrainLimits {
+            time: Some(time),
+            ..self.limits.clone()
+        };
+        let landed = LandedSlices {
+            slices: u64::from(left.landed_bytes > 0 || left.landed_copies > 0),
+            bytes: left.landed_bytes,
+            copies: left.landed_copies,
+        };
+        (limits, LandingBound { bound, landed })
     }
 
     /// The frame-thread time of the streaming drains before this one, for the

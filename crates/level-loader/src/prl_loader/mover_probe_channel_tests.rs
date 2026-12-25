@@ -1007,7 +1007,6 @@ fn ramps_reach_only_the_movers_the_section_names() {
                 ..LoadedKinematicMover::from(sample_kinematic_section().movers[0].clone())
             })
             .collect(),
-        waypoints: Vec::new(),
     };
     apply_light_ramps(&section, &mut geometry);
     let ramps: Vec<_> = geometry

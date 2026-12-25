@@ -203,6 +203,7 @@ fn presentation_budget_fresh_stress_map_cpu_install_and_host_capture_measurement
             .reactions
             .push(NamedReaction {
                 name: "budget.capture".into(),
+                unnamed: false,
                 descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
                     primitive: primitive.into(),
                     target: None,

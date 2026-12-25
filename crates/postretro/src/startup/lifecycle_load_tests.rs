@@ -3045,6 +3045,7 @@ fn commit_path_has_no_blocking_wait() {
     for name in [
         "begin_level_load_stages",
         "try_take",
+        "release_set_build",
         "poll_prep",
         "poll_prep_with_verdict",
         "keep_prep_outcome",

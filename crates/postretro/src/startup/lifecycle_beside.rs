@@ -16,6 +16,7 @@ use postretro_level_loader::LevelLoadProgress;
 use super::lifecycle_bundle_ready::BundlePoll;
 use super::*;
 use crate::level_load::LevelCommitReport;
+use crate::startup::level_loads::SetBuild;
 
 /// What one Running frame's poll found of a load beside the running level.
 // The frame loop ignores it; only tests read it, a test-only seam until hub
@@ -42,6 +43,8 @@ impl App {
     /// load credits its own counter, which nothing reads into
     /// `loading.progress`. A load beside the level already in flight is
     /// superseded: cancelled, its stages retiring, reporting nothing.
+    /// With [`SetBuild::Parked`] its set build makes no pool until
+    /// [`Self::release_beside_level_build`].
     /// Returns false, starting nothing, unless a level is Running.
     // A test-only seam until hub U3 adds a production verb that starts one.
     #[cfg_attr(not(test), allow(dead_code))]
@@ -49,6 +52,7 @@ impl App {
         &mut self,
         map_path: PathBuf,
         content_root: PathBuf,
+        set_build: SetBuild,
     ) -> bool {
         if self.boot_state != BootState::Running {
             log::warn!(
@@ -72,9 +76,22 @@ impl App {
         }
         self.level_timings = StartupTimings::new();
         self.level_loads
-            .start_beside(load, Arc::new(LevelLoadProgress::new()));
+            .start_beside(load, set_build, Arc::new(LevelLoadProgress::new()));
         self.try_dispatch_level_load();
         true
+    }
+
+    /// Let a parked load beside the running level build its geometry, then
+    /// finish. Does nothing with no such load, a cancelled one included, or
+    /// for one that is not parked. Never waits.
+    // A test-only seam until hub U3 adds a production verb that parks one.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn release_beside_level_build(&mut self) {
+        if let Some(active) = self.level_loads.active_mut()
+            && active.is_beside()
+        {
+            active.release_set_build();
+        }
     }
 
     /// Every Running frame, before its input and game logic: poll a load

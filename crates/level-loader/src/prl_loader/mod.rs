@@ -167,6 +167,13 @@ pub(crate) fn load_prl_from_container(
             .cell_residency_set
             .as_ref()
             .is_some_and(|set| set.is_usable(spatial.cells.len())),
+        crate::prl_seam_windows::SeamWindowLevel {
+            cell_count: spatial.cells.len(),
+            mandatory_bound: cluster_directory::mandatory_bound(
+                parsed_cluster_directory.as_ref(),
+                streaming,
+            ),
+        },
     )?;
     let mover_probe_channel = mover_probe_channel::read_mover_probe_channel(
         &container,
@@ -439,6 +446,7 @@ fn assemble_world(
         teleporters,
         ghost_links,
         seams,
+        seam_windows,
         environment_volumes,
         environment_push_forces,
         reflection_probes,
@@ -526,6 +534,7 @@ fn assemble_world(
         teleporters,
         ghost_links,
         seams,
+        seam_windows,
         fog_volumes,
         fog_pixel_scale,
         environment_volumes,
@@ -544,6 +553,9 @@ fn assemble_world(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod seam_windows_tests;
 
 #[cfg(test)]
 pub(crate) mod staged_tests;

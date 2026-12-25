@@ -5,15 +5,16 @@
 //! See: context/lib/rendering_pipeline.md §3 (Per-load sets, Stream by key),
 //! §12 (Memory Accounting)
 
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbesSection};
 use postretro_level_loader::{
     LevelWorld, LightmapBlockClass, LightmapDrainBatch, LightmapTarget, PreparedLightmapBlock,
-    PreparedShCluster, ReflectionProbeStreamingMode, ShDrainBatch, ShStreamManifest,
+    PreparedShCluster, ReflectionProbeStreamingMode, ShDrainBatch, ShDrainOutcome,
+    ShStreamManifest,
 };
-use postretro_memory::{Family, MemorySnapshot};
+use postretro_memory::{Family, Lifetime, MemorySnapshot};
 use postretro_render_cpu::lightmap_pool::{PerPool, StreamedPoolSizing};
 use postretro_render_cpu::reflection_probe_pool::ProbeInstallMode;
 use postretro_render_data::material::TextureMaterial;
@@ -181,6 +182,18 @@ impl Sets {
     fn grow_sh_in_play(&mut self, set: LevelSetId) {
         self.land_in_later_drains(Resource::Sh, set);
         let before = self.renderer.sh_residency_snapshot(set).unwrap();
+        self.drain_sh_growth_until(set, |_, outcome| outcome.installed == [1]);
+        let after = self.renderer.sh_residency_snapshot(set).unwrap();
+        assert!(after.dense_slot_capacity > before.dense_slot_capacity);
+    }
+
+    /// [`Self::grow_sh_in_play`]'s drains, up to the one `done` ends at. They
+    /// never wait on the upload thread.
+    fn drain_sh_growth_until(
+        &mut self,
+        set: LevelSetId,
+        mut done: impl FnMut(&Self, &ShDrainOutcome) -> bool,
+    ) {
         let mut batch = ShDrainBatch {
             target_add: vec![1],
             ..self.sh_batch(set, &[1])
@@ -188,12 +201,12 @@ impl Sets {
         let mut waiting = false;
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
-            assert!(Instant::now() < deadline, "the growth never landed");
+            assert!(Instant::now() < deadline, "the growth never got there");
             let outcome = self
                 .renderer
                 .drain_sh_residency(set, batch)
                 .expect("SH drains");
-            if outcome.installed == [1] {
+            if done(self, &outcome) {
                 break;
             }
             let back = !outcome.waiting.is_empty() || !outcome.deferred.is_empty();
@@ -207,8 +220,21 @@ impl Sets {
             };
             self.settled_ledger();
         }
-        let after = self.renderer.sh_residency_snapshot(set).unwrap();
-        assert!(after.dense_slot_capacity > before.dense_slot_capacity);
+    }
+
+    /// What `set` and replaced generations hold on the ledger, settled.
+    fn settled_bytes(&self, set: LevelSetId) -> (u64, u64) {
+        self.settled_ledger();
+        let ledger = self.renderer.device.ledger();
+        (
+            ledger.lifetime_bytes(set.lifetime()),
+            ledger.lifetime_bytes(Lifetime::Retiring),
+        )
+    }
+
+    /// How much of `set`'s work is queued or running on other threads.
+    fn open_work(&self, set: LevelSetId) -> usize {
+        self.renderer.device.level_work().open(set.lifetime())
     }
 
     /// The lightmap's drain on `set`, `ready` in view and offered. Returns the
@@ -486,10 +512,12 @@ fn released_lanes(test: &str, resource: Resource) {
     for set in [unpublished, published] {
         assert!(sets.drain(resource, set, false, &[0]).is_empty());
     }
-    let ((), waited) = without_waiting(park, || {
+    let (open, waited) = without_waiting(park, || {
         sets.renderer.release_level_set(unpublished);
+        sets.open_work(unpublished)
     });
     assert!(!waited, "{resource:?}: the release waits on no thread");
+    assert!(open > 0, "{resource:?}: its lane could still build");
 
     let ledger = sets.settled_ledger();
     let work = sets.renderer.full().stream_thread.take_work();
@@ -502,6 +530,7 @@ fn released_lanes(test: &str, resource: Resource) {
         0,
         "{resource:?}: nothing of the released set is left"
     );
+    assert_eq!(sets.open_work(unpublished), 0, "{resource:?}");
     let mut landed = Vec::new();
     for _ in 0..8 {
         landed.extend(sets.drain(resource, published, false, &[]));
@@ -526,6 +555,61 @@ fn releasing_an_unpublished_set_drops_its_lightmap_batch_and_the_published_ones_
 fn releasing_an_unpublished_set_drops_its_probe_batch_and_the_published_ones_lands() {
     let test = "releasing_an_unpublished_set_drops_its_probe_batch_and_the_published_ones_lands";
     released_lanes(test, Resource::Probes);
+}
+
+// A creation queued when its level goes has made nothing yet, so the ledger
+// alone reads that level as gone while its job still waits to run.
+#[test]
+fn a_released_level_has_not_left_while_its_growth_waits_on_the_upload_thread() {
+    let test = "a_released_level_has_not_left_while_its_growth_waits_on_the_upload_thread";
+    let Some(mut sets) = Sets::new(test) else {
+        return;
+    };
+    let set = sets.unpublished;
+    let wait_until = |what: &str, done: &mut dyn FnMut() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !done() {
+            assert!(Instant::now() < deadline, "{what}: never happened");
+        }
+    };
+    // The first cluster grows the fixture's pool. What that replaced goes
+    // before the thread is held, so it cannot stand in for the job below.
+    assert_eq!(sets.drain_sh(set, true, &[0]), [0]);
+    sets.land_in_later_drains(Resource::Sh, set);
+    wait_until("the first growth's end", &mut || {
+        sets.drain_sh(set, false, &[]);
+        sets.settled_bytes(set).1 == 0
+    });
+
+    let (reached, held) = mpsc::channel();
+    let (resume, resumed) = mpsc::channel::<()>();
+    sets.renderer.full().upload_thread.submit_then(
+        move |_| {
+            let _ = reached.send(());
+            let _ = resumed.recv();
+            Ok(())
+        },
+        |_| {},
+    );
+    held.recv().expect("the upload thread reaches the hold");
+    let idle = sets.open_work(set);
+    sets.drain_sh_growth_until(set, |sets, _| sets.open_work(set) > idle);
+
+    sets.settled_ledger();
+    assert!(sets.renderer.release_level_set(set));
+    wait_until("the released level's bytes leaving", &mut || {
+        sets.settled_bytes(set) == (0, 0)
+    });
+    assert_eq!(sets.open_work(set), 1, "its creation, still queued");
+    assert!(!sets.renderer.level_set_has_left(set));
+
+    resume.send(()).expect("the held job waits");
+    wait_until("the released level's end", &mut || {
+        sets.settled_ledger();
+        sets.renderer.level_set_has_left(set)
+    });
+    assert_eq!(sets.open_work(set), 0);
+    assert_eq!(sets.settled_bytes(set), (0, 0));
 }
 
 /// The batch out on an unpublished set as it publishes lands on it after.

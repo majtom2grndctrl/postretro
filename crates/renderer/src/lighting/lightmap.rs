@@ -362,10 +362,14 @@ impl LightmapResources {
         self.stream.as_ref().map(LightmapStreamState::drain_work)
     }
 
-    /// Drop the streamed pools' batches out: no later drain lands any.
-    pub(crate) fn drop_stream_batches(&mut self) {
-        if let Some(stream) = self.stream.as_mut() {
-            stream.drop_batches();
+    /// Drop the streamed pools' batches out, and what they replaced: no later
+    /// drain lands or releases any. A generation a refused drain swapped in
+    /// binds here, so nothing still reads the one that goes.
+    pub(crate) fn drop_stream_batches(&mut self, device: &GpuDevice) {
+        if let Some(stream) = self.stream.as_mut()
+            && stream.drop_batches().pool_replaced
+        {
+            self.bind_replaced_pools(device);
         }
     }
 
@@ -434,22 +438,31 @@ impl LightmapResources {
             },
         ) = stream.drain(device, queue, batch)?;
         if pool_replaced {
-            let [irradiance_row, direction_row, shadowmask_row] = &mut self.residency;
-            refresh_row(irradiance_row, stream.irradiance());
-            refresh_row(direction_row, stream.direction());
-            if let Some(shadowmask) = stream.shadowmask() {
-                refresh_row(shadowmask_row, shadowmask);
-            }
-            // With no mask pool texture the install's placeholder stays bound.
-            let shadowmask = stream
-                .shadowmask()
-                .or(self.streamed_shadowmask_placeholder.as_ref())
-                .expect("a streamed pool without a mask texture keeps its placeholder");
-            self.bind_group =
-                self.group4
-                    .bind(device, stream.irradiance(), stream.direction(), shadowmask);
+            self.bind_replaced_pools(device);
         }
         Ok((outcome, meter_changed))
+    }
+
+    /// Rebind group 4 over both pools' live textures, their static meter rows
+    /// following.
+    fn bind_replaced_pools(&mut self, device: &GpuDevice) {
+        let Some(stream) = self.stream.as_ref() else {
+            return;
+        };
+        let [irradiance_row, direction_row, shadowmask_row] = &mut self.residency;
+        refresh_row(irradiance_row, stream.irradiance());
+        refresh_row(direction_row, stream.direction());
+        if let Some(shadowmask) = stream.shadowmask() {
+            refresh_row(shadowmask_row, shadowmask);
+        }
+        // With no mask pool texture the install's placeholder stays bound.
+        let shadowmask = stream
+            .shadowmask()
+            .or(self.streamed_shadowmask_placeholder.as_ref())
+            .expect("a streamed pool without a mask texture keeps its placeholder");
+        self.bind_group =
+            self.group4
+                .bind(device, stream.irradiance(), stream.direction(), shadowmask);
     }
 
     #[cfg(test)]

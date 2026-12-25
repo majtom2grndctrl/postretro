@@ -146,6 +146,9 @@ mod seam_level_change_tests;
 #[cfg(test)]
 #[path = "seam_test_fixtures.rs"]
 mod seam_test_fixtures;
+#[cfg(test)]
+#[path = "seam_window_crossing_tests.rs"]
+mod seam_window_crossing_tests;
 #[path = "session_entry.rs"]
 pub(crate) mod session_entry;
 #[cfg(test)]

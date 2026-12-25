@@ -1097,6 +1097,7 @@ inside. Tick it again to bring them back.
 | Volume | every class ending in `_volume`: fog, fluid, gravity, push, trigger, emissive, reflection, SH protection, and the two streaming volumes |
 | Teleporter | `trigger_teleport` |
 | Seam | `level_seam` |
+| Seam prefetch | `level_seam_prefetch` |
 | Ghost link | `ghost_link` |
 | Lightmap scale region | `lightmap_scale_region` |
 | Streaming priority region | `stream_priority_region` |

@@ -185,6 +185,7 @@ pub fn pack_and_write_portals_with_billboard_scatter(
         &TeleportersSection::default(),
         &GhostLinksSection::default(),
         &SeamsSection::default(),
+        &[],
         None,
         None,
         None,
@@ -198,6 +199,8 @@ pub fn pack_and_write_portals_with_billboard_scatter(
         BlockCodec::default(),
         // No id 50 here, so the bodies are always written; the flag is moot.
         false,
+        // No seam window to price.
+        None,
         &PackWork {
             cache: None,
             governor: &crate::governor::Governor::new(1, false),

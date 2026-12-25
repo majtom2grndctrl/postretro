@@ -10,6 +10,28 @@ function setupLevel(_ctx: any): LevelManifest
   local options = state.options
   local accessibility = state.accessibility
 
+  -- Typed locals: the checker types an inline list by its first row, and only
+  -- the last row here omits `when`.
+  local reduceMotionText: {ValueTextCase} = {
+    {
+      when = {
+        UI.stateEquals(accessibility.reduceMotionFollowsSystem, true),
+        UI.stateEquals(accessibility.reduceMotion, true),
+      },
+      text = "SYSTEM (ON)",
+    },
+    {
+      when = { UI.stateEquals(accessibility.reduceMotionFollowsSystem, true) },
+      text = "SYSTEM (OFF)",
+    },
+    { when = { UI.stateEquals(accessibility.reduceMotion, true) }, text = "ON" },
+    { text = "OFF" },
+  }
+  local flashLimiterText: {ValueTextCase} = {
+    { when = { UI.stateEquals(accessibility.flashLimiter, true) }, text = "LIMITER ON" },
+    { text = "LIMITER OFF" },
+  }
+
   local surface = UI.defineUiTree({
     name = "accessibilitySurfaceFixture",
     tree = UI.Tree({
@@ -34,31 +56,14 @@ function setupLevel(_ctx: any): LevelManifest
         id = "reduceMotion",
         labelledBy = "reduceMotionLabel",
         onPress = UI.accessibilityAction("reduceMotion", "cycle"),
-        valueText = {
-          {
-            when = {
-              UI.stateEquals(accessibility.reduceMotionFollowsSystem, true),
-              UI.stateEquals(accessibility.reduceMotion, true),
-            },
-            text = "SYSTEM (ON)",
-          },
-          {
-            when = { UI.stateEquals(accessibility.reduceMotionFollowsSystem, true) },
-            text = "SYSTEM (OFF)",
-          },
-          { when = { UI.stateEquals(accessibility.reduceMotion, true) }, text = "ON" },
-          { text = "OFF" },
-        },
+        valueText = reduceMotionText,
       }),
       UI.Text({ id = "flashLimiterLabel", content = "FLASH LIMITER" }),
       UI.Button({
         id = "flashLimiter",
         labelledBy = "flashLimiterLabel",
         onPress = UI.accessibilityAction("flashLimiter", "cycle"),
-        valueText = {
-          { when = { UI.stateEquals(accessibility.flashLimiter, true) }, text = "LIMITER ON" },
-          { text = "LIMITER OFF" },
-        },
+        valueText = flashLimiterText,
       }),
       UI.Button({
         id = "shakeDown",

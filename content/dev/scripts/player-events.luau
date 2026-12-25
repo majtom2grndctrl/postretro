@@ -25,7 +25,7 @@ local read = Postretro.read
 
 -- One body per beat: the host's writes, then the presentation, which plays on
 -- that player's machine.
-local levelUp = Postretro.defineReaction("leveling.levelUp", function(on)
+local levelUp = Postretro.defineReaction("leveling.levelUp", function(on: PlayerEventParams): ReactionStepList
   return {
     on.player:addSlot(leveling.level, 1),
     Postretro.updateState(leveling.lastLevelUpXp, read(progression.xp:byPlayer(on.player))),
@@ -39,7 +39,7 @@ local levelUp = Postretro.defineReaction("leveling.levelUp", function(on)
     on.player:grantLayer(Defenses.shield),
   }
 end)
-local scald = Postretro.defineReaction("heat.scald", function(on)
+local scald = Postretro.defineReaction("heat.scald", function(on: PlayerEventParams): ReactionStepList
   return { on.player:damage(5), UI.playSound("fixtures/bite") }
 end)
 local cooled = Postretro.defineReaction("heat.cooled", UI.playSound("movers/door_close"))

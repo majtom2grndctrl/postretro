@@ -36,8 +36,8 @@ local waveDeath = enemyDeath:override({ tag = "e10-wave" }, function(impact)
   }
 end)
 
-local function spawnSteps(tag)
-  local steps = {}
+local function spawnSteps(tag: string): {SequenceStep}
+  local steps: {SequenceStep} = {}
   for _, spawner in ipairs(Postretro.getMapEntities("spawner", { tag = tag })) do
     for _, step in ipairs(spawner:fire()) do table.insert(steps, step) end
   end
@@ -46,9 +46,11 @@ end
 
 function setupLevel(_ctx)
   local spawnWave = Postretro.defineReaction("e10.spawnWave", { sequence = spawnSteps("e10-wave-spawner") })
-  local benchmark = spawnSteps("e10-wave-spawner")
-  table.insert(benchmark, Postretro.wait(1000))
-  table.insert(benchmark, wave:damage(36, { type = corrosive }))
+  local benchmark: ReactionStepList = {
+    spawnSteps("e10-wave-spawner"),
+    Postretro.wait(1000),
+    wave:damage(36, { type = corrosive }),
+  }
   local benchmarkWave = Postretro.defineReaction("e10.benchmarkWave", benchmark)
   local spawnStory = Postretro.defineReaction("e10.spawnStory", { sequence = spawnSteps("e10-story-spawner") })
   local storyClear = Postretro.defineReaction("e10.storyClear", {

@@ -77,6 +77,21 @@ local drawRifle = carriesRifle["and"](carriesRifle, wieldsRifle["not"](wieldsRif
 drawRifle = drawRifle["and"](drawRifle, P.brain.targetDistance:gt(12))
 local farTarget = P.brain.hasTarget["and"](P.brain.hasTarget, P.brain.targetDistance:gt(12))
 
+-- Lists whose rows differ in which optional fields they fill are typed locals:
+-- the checker types an inline list by its first row.
+local gruntMounts: {MountDescriptor} = {
+  {
+    item = M.equipmentSurfaceRifle,
+    attachments = { hand_r = "models/ar_4/limitator.gltf" },
+    holstered = { spine_upper = "models/ar_4/limitator_back.gltf" },
+  },
+  { item = M.equipmentSurfacePlasma, attachments = { hand_r = "models/ar_4/limitator.gltf" } },
+  { item = M.visor, attachments = { head = "models/visor/limitator.gltf" } },
+}
+local gruntEquipment: {EquipmentEntry} = {
+  { set = M.rifleKit, weight = 3 }, { set = M.plasmaKit }, { set = M.disarmedKit, weight = 0 },
+}
+
 M.equipmentSurfaceGrunt = P.defineEntity({
   canonicalName = "equipment_surface_grunt",
   components = {
@@ -87,15 +102,7 @@ M.equipmentSurfaceGrunt = P.defineEntity({
     },
     mesh = {
       model = "models/limitator/model.gltf",
-      mounts = {
-        {
-          item = M.equipmentSurfaceRifle,
-          attachments = { hand_r = "models/ar_4/limitator.gltf" },
-          holstered = { spine_upper = "models/ar_4/limitator_back.gltf" },
-        },
-        { item = M.equipmentSurfacePlasma, attachments = { hand_r = "models/ar_4/limitator.gltf" } },
-        { item = M.visor, attachments = { head = "models/visor/limitator.gltf" } },
-      },
+      mounts = gruntMounts,
       animations = {
         idle = { clip = "idle", loop = true },
         walk = { clip = "walk_forward", loop = true, travelSpeed = 1.5 },
@@ -104,7 +111,7 @@ M.equipmentSurfaceGrunt = P.defineEntity({
       },
       defaultState = "idle",
     },
-    equipment = { { set = M.rifleKit, weight = 3 }, { set = M.plasmaKit }, { set = M.disarmedKit, weight = 0 } },
+    equipment = gruntEquipment,
     behavior = {
       initial = "idle", moveSpeed = 3,
       candidateFilter = P.candidate.died["not"](P.candidate.died),
@@ -158,5 +165,6 @@ M.equipmentSurfaceReactions = {
     P.npcs({ tag = "squad_b" }):wield(M.equipmentSurfaceRifle),
   }),
 }
-M.equipmentSurfaceEntities = { M.equipmentSurfaceRifle, M.equipmentSurfacePlasma, M.equipmentSurfaceGrunt }
+local entities: {EntityTypeDescriptor} = { M.equipmentSurfaceRifle, M.equipmentSurfacePlasma, M.equipmentSurfaceGrunt }
+M.equipmentSurfaceEntities = entities
 return M

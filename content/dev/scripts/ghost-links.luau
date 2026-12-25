@@ -10,13 +10,24 @@ local UI = require("postretro/ui")
 
 -- Nested tables of steps flatten at any depth; mapping over members still needs
 -- a loop.
-local function map(members, build)
-  local out = {}
+local function map<T>(members: {T}, build: (T) -> ReactionStepList): ReactionStepList
+  local out: ReactionStepList = {}
   for _, member in ipairs(members) do table.insert(out, build(member)) end
   return out
 end
-local function bind(out, members, event, reactions)
-  for _, member in ipairs(members) do table.insert(out, member:on(event, reactions)) end
+local function bindEnter(
+  out: {VolumeTriggerEventDescriptor},
+  members: {TriggerVolumeHandle},
+  reactions: {Reaction<any>}
+)
+  for _, member in ipairs(members) do table.insert(out, member:on("enter", reactions)) end
+end
+local function bindTeleport(
+  out: {TeleportEventDescriptor},
+  members: {TeleporterHandle},
+  reactions: {Reaction<any>}
+)
+  for _, member in ipairs(members) do table.insert(out, member:on("teleport", reactions)) end
 end
 
 function setupLevel(_ctx)
@@ -125,18 +136,18 @@ function setupLevel(_ctx)
     Postretro.npcs({ tag = "final_wave" }):update({ aggro = true }),
   })
 
-  local triggerEvents = {}
-  bind(triggerEvents, Postretro.getMapEntities("trigger", { tag = "echo_plate" }), "enter", { reveal })
-  bind(triggerEvents, Postretro.getMapEntities("trigger", { tag = "vault_button" }), "enter", { open, rise })
-  bind(triggerEvents, Postretro.getMapEntities("trigger", { tag = "barrier_approach" }), "enter", { northCloset })
-  bind(triggerEvents, splitPads, "enter", { splitArm })
-  bind(triggerEvents, swapPads, "enter", { flip, fight })
-  bind(triggerEvents, returnPads, "enter", { returnArm })
-  local teleportEvents = {}
-  bind(teleportEvents, split, "teleport", { splitSettle })
-  bind(teleportEvents, splitToB, "teleport", { splitLanded })
-  bind(teleportEvents, swap, "teleport", { flipSettle })
-  bind(teleportEvents, returnGate, "teleport", { returnSettle })
+  local triggerEvents: {VolumeTriggerEventDescriptor} = {}
+  bindEnter(triggerEvents, Postretro.getMapEntities("trigger", { tag = "echo_plate" }), { reveal })
+  bindEnter(triggerEvents, Postretro.getMapEntities("trigger", { tag = "vault_button" }), { open, rise })
+  bindEnter(triggerEvents, Postretro.getMapEntities("trigger", { tag = "barrier_approach" }), { northCloset })
+  bindEnter(triggerEvents, splitPads, { splitArm })
+  bindEnter(triggerEvents, swapPads, { flip, fight })
+  bindEnter(triggerEvents, returnPads, { returnArm })
+  local teleportEvents: {TeleportEventDescriptor} = {}
+  bindTeleport(teleportEvents, split, { splitSettle })
+  bindTeleport(teleportEvents, splitToB, { splitLanded })
+  bindTeleport(teleportEvents, swap, { flipSettle })
+  bindTeleport(teleportEvents, returnGate, { returnSettle })
   return {
     reactions = {
       reveal, fight, open, northCloset, northTimer, splitArm, splitSettle,

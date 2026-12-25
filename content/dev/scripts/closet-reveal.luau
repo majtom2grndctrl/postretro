@@ -18,8 +18,8 @@ end)
 
 -- Nested tables of steps flatten at any depth; mapping over members still
 -- needs a loop.
-local function map(members, build)
-  local out = {}
+local function map<T>(members: {T}, build: (T, number) -> ReactionStepList): ReactionStepList
+  local out: ReactionStepList = {}
   for i, member in ipairs(members) do table.insert(out, build(member, i)) end
   return out
 end
@@ -44,7 +44,7 @@ function setupLevel(_ctx)
   -- One authored beat: raise the alarm now, hold, then open, release and
   -- rouse the closet, and resupply every seat-bound player. Stepping off the
   -- plate during the hold cancels the rest.
-  local reveal = Postretro.defineReaction("closet.timedReveal", {
+  local beat: ReactionStepList = {
     Postretro.updateState(closetStore.alarm, 1), -- a system step: the replicated alarm write
     Postretro.wait(800, { interruptible = true }),
     map(door, function(m) return m:start() end),
@@ -52,7 +52,8 @@ function setupLevel(_ctx)
     closet:update({ aggro = true }), -- whoever exists when this step runs
     closet:damage(5),
     Postretro.players():grantAmmo("shells.buck", 8), -- resolved when this step runs
-  })
+  }
+  local reveal = Postretro.defineReaction("closet.timedReveal", beat)
 
   local triggerEvents = {}
   for _, t in plate do

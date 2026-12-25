@@ -21,9 +21,28 @@ local rifleBurst = defineAttackMode("rifleBurst", {
   },
 })
 local rifleLong = defineAttackMode("rifleLong", { label = "LONG" })
+-- The enemy shot both weapons fire, less its light and trail.
+local enemyShot: ProjectileDescriptor = {
+  speed = 20,
+  radius = 0.15,
+  lifetimeMs = 2000,
+  visual = {
+    body = { kind = "sprite", sprite = "projectiles/plasma_blue_diamond.png", size = 0.55, emissive = 2.5 },
+  },
+}
 local rifle = defineEntity({
   canonicalName = "squad_rifle",
-  components = { weapon = { modes = { rifleBurst, rifleLong }, defaultMode = rifleBurst } },
+  components = {
+    weapon = {
+      damage = 10,
+      range = 20,
+      primary = { trigger = "hold", recoveryMs = 750, steps = { activation.shot() } },
+      resolution = "projectile",
+      projectile = enemyShot,
+      modes = { rifleBurst, rifleLong },
+      defaultMode = rifleBurst,
+    },
+  },
 })
 local cannonBurstShot = activation.shot({ scale = { damage = 8 / 14 } })
 local cannonBurst = defineAttackMode("cannonBurst", {
@@ -42,7 +61,17 @@ local cannonBurst = defineAttackMode("cannonBurst", {
 local cannonShotMode = defineAttackMode("cannonShot", { label = "SHOT" })
 local armCannon = defineEntity({
   canonicalName = "arm_cannon",
-  components = { weapon = { modes = { cannonBurst, cannonShotMode }, defaultMode = cannonBurst } },
+  components = {
+    weapon = {
+      damage = 14,
+      range = 20,
+      primary = { trigger = "press", recoveryMs = 1500, steps = { activation.shot() } },
+      resolution = "projectile",
+      projectile = enemyShot,
+      modes = { cannonBurst, cannonShotMode },
+      defaultMode = cannonBurst,
+    },
+  },
 })
 
 local aim = defineStance("aim", { animation = "idle_aiming", holdMs = 500 })

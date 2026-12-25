@@ -25,7 +25,7 @@ local read = Postretro.read
 
 -- One body per beat: the host's writes, then the presentation, which plays on
 -- that player's machine.
-local levelUp = Postretro.defineReaction("leveling.levelUp", function(on)
+local levelUp = Postretro.defineReaction("leveling.levelUp", function(on: PlayerEventParams): ReactionStepList
   return {
     on.player:addSlot(leveling.level, 1),
     Postretro.updateState(leveling.lastLevelUpXp, read(progression.xp:byPlayer(on.player))),
@@ -39,7 +39,7 @@ local levelUp = Postretro.defineReaction("leveling.levelUp", function(on)
     on.player:grantLayer(Defenses.shield),
   }
 end)
-local scald = Postretro.defineReaction("heat.scald", function(on)
+local scald = Postretro.defineReaction("heat.scald", function(on: PlayerEventParams): ReactionStepList
   return { on.player:damage(5), UI.playSound("fixtures/bite") }
 end)
 local cooled = Postretro.defineReaction("heat.cooled", UI.playSound("movers/door_close"))
@@ -75,7 +75,7 @@ local click = Postretro.defineReaction("coop.plate.click", function(on)
   return UI.playSound("fixtures/land", { audience = on.activators })
 end)
 
-local function append(out, values)
+local function append<T>(out: {T}, values: {T})
   for _, value in ipairs(values) do table.insert(out, value) end
 end
 local function raw(name, primitive, tag, args)
@@ -87,7 +87,8 @@ function setupLevel(_ctx)
   local lights = Postretro.getMapEntities("light", { tag = "coop_prl_light" })
   local fogs = Postretro.getMapEntities("fog", { tag = "coop_fog" })
   local doors = Postretro.getMapEntities("mover", { tag = "coop_door" })
-  local lightFade, fogFade, doorStart, deathPulse = {}, {}, {}, {}
+  local lightFade: {SequenceStep}, deathPulse: {SequenceStep} = {}, {}
+  local fogFade: {SequenceStep}, doorStart: {SequenceStep} = {}, {}
   for _, light in ipairs(lights) do
     append(lightFade, light:fade({ from = 1, to = 0.2, periodMs = 5000 }))
     append(deathPulse, light:pulse({ min = 0.15, max = 1, periodMs = 1500 }))
@@ -122,7 +123,7 @@ function setupLevel(_ctx)
   local recover = Postretro.defineReaction("coop.life.recover", {
     sequence = { Postretro.players():grantHealth(100000), Postretro.players():setLifeState("alive") },
   })
-  local reactions = { down, recover }
+  local reactions: {NamedReactionDescriptor} = { down, recover }
   append(reactions, events.reactions)
   append(reactions, { alarm, flash, shake, click })
   append(reactions, atmosphere)

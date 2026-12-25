@@ -32,8 +32,19 @@ local function commands(members, action)
   for _, member in ipairs(members) do append(out, member[action](member)) end
   return out
 end
-local function bind(out, members, event, reactions)
-  for _, member in ipairs(members) do table.insert(out, member:on(event, reactions)) end
+local function bindEnter(
+  out: {VolumeTriggerEventDescriptor},
+  members: {TriggerVolumeHandle},
+  reactions: {Reaction<any>}
+)
+  for _, member in ipairs(members) do table.insert(out, member:on("enter", reactions)) end
+end
+local function bindTeleport(
+  out: {TeleportEventDescriptor},
+  members: {TeleporterHandle},
+  reactions: {Reaction<any>}
+)
+  for _, member in ipairs(members) do table.insert(out, member:on("teleport", reactions)) end
 end
 
 function setupLevel(_ctx)
@@ -42,8 +53,8 @@ function setupLevel(_ctx)
   local stress = Postretro.getMapEntities("teleporter", { tag = "stress_route" })
   if #stress > 0 then
     local arm = Postretro.defineReaction("stress.arm", { sequence = commands(stress, "arm") })
-    local triggerEvents = {}
-    bind(triggerEvents, Postretro.getMapEntities("trigger", { tag = "stress_button" }), "enter", { arm })
+    local triggerEvents: {VolumeTriggerEventDescriptor} = {}
+    bindEnter(triggerEvents, Postretro.getMapEntities("trigger", { tag = "stress_button" }), { arm })
     return { reactions = { arm }, triggerEvents = triggerEvents }
   end
   -- Every gate arm and disarm below also sets the lamp, so it tracks the armed state.
@@ -88,14 +99,14 @@ function setupLevel(_ctx)
     append(steps, lamp(false))
     return { sequence = steps }
   end)
-  local triggerEvents = {}
-  bind(triggerEvents, button, "enter", { open })
-  bind(triggerEvents, plate, "enter", { shut, reveal })
-  bind(triggerEvents, Postretro.getMapEntities("trigger", { tag = "era_button" }), "enter", { timeShift })
-  bind(triggerEvents, Postretro.getMapEntities("trigger", { tag = "era_plate" }), "enter", { timeShift })
-  bind(triggerEvents, Postretro.getMapEntities("trigger", { tag = "era_reset" }), "enter", { reset })
-  local teleportEvents = {}
-  bind(teleportEvents, gate, "teleport", { oneWay })
+  local triggerEvents: {VolumeTriggerEventDescriptor} = {}
+  bindEnter(triggerEvents, button, { open })
+  bindEnter(triggerEvents, plate, { shut, reveal })
+  bindEnter(triggerEvents, Postretro.getMapEntities("trigger", { tag = "era_button" }), { timeShift })
+  bindEnter(triggerEvents, Postretro.getMapEntities("trigger", { tag = "era_plate" }), { timeShift })
+  bindEnter(triggerEvents, Postretro.getMapEntities("trigger", { tag = "era_reset" }), { reset })
+  local teleportEvents: {TeleportEventDescriptor} = {}
+  bindTeleport(teleportEvents, gate, { oneWay })
   return {
     reactions = { lampAtLoad, open, shut, cleared, reveal, timeShift, reset, oneWay },
     events = { closetDeath },

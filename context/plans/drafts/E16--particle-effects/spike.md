@@ -1,6 +1,6 @@
 # E16--particle-effects — performance spike
 
-Runs while the brief is a draft (owner, 2026-12-25). It tests what the brief assumes about cost before anyone builds on it. The agent running it chooses how to test each hypothesis, changes any test below that has a cheaper form, and reports. `context/lib/experimental_spikes.md` governs.
+Ran while the brief was a draft (owner, 2026-12-25), to test what the brief assumes about cost. The tests below are as planned; §Findings says what ran. `context/lib/experimental_spikes.md` governs.
 
 **Out of scope:** shipping code. Prototypes stay on a throwaway branch and never merge. A slow result is a finding, not a failure.
 
@@ -10,7 +10,7 @@ In order. Each names the result that would refute it and what the brief does the
 
 **H1. The recorded 60 ms is shimmer, not the billboard pass.** `done/perf-particle-sim-cost/research.md` §GPU priority: 27 ms with no emitters, 82–89 ms with any live, at any count. Every fixture emitter uses `smoke_puff`, whose normal map selects a per-pixel walk of every static light.
 - Cheapest test: the same pose with `smoke_puff_isotropic`.
-- The record's other suspect, the scatter compose pass, does not depend on live sprites in today's source (`research.md` §Light direction from the list, brightness from the bake).
+- The record's other suspect, the scatter compose pass, runs with or without live sprites in today's source (`record_direct_sh_pre_scene_compute`).
 - Refuted if most of the cost stays. Then find its pass before anything else: the brief's lighting would not cure it.
 
 **H2. A single hit pays that cost today or would pay it after.** Fights throw bursts in most frames.
@@ -19,7 +19,7 @@ In order. Each names the result that would refute it and what the brief does the
 
 **H3. One light direction per sprite, found in the vertex stage, is cheap at 10,000 sprites.** It includes each animated light's live brightness.
 - Cheapest test: a prototype that swaps the per-pixel walk for a per-sprite one, on the H1 pose. Report whether live brightness fits the vertex stage's bindings.
-- Refuted if it costs a visible share of the frame. Then try fewer lights per sprite, then cost the baked direction (`research.md` §Hit mapping, Baked glow direction).
+- Refuted if it costs a visible share of the frame. Then try fewer lights per sprite, then cost the baked direction (`research.md`, Baked glow direction).
 
 **H4. Solid sprites cost no more than airborne ones of the same coverage.** Alpha testing can defeat early depth rejection; writing depth can win it back.
 - Cheapest test: the same overlapping sprites through both draws, close to the camera. Snap to the pixel grid in both.
@@ -64,7 +64,7 @@ Run 2026-12-25. The 60 ms no longer appears. H3 and H4 hold. H5 holds for one sh
 - Shimmer is still dear per covered pixel, and grows with resolution. With 64 one-metre puffs at 1.0–1.6 m, the pass takes 1.4 ms at third and 2.7 ms at half. Without shimmer it takes 0.36 ms at third; with one direction per sprite, 0.56 ms at half. Two lights reached those sprites; the map's most crowded cell lists 11.
 - Overdraw is what remains: 2,000 one-metre puffs in the same place take 7.1 ms at third without shimmer.
 
-**For the brief.** One direction per sprite is still worth having, for close smoke and not for the recorded pose. `research.md` calls shimmer the main suspect in the 60 ms, and `index.md` lists that diagnosis under scope; both can now say it does not reproduce.
+**For the brief.** One direction per sprite is still worth having, for close smoke and not for the recorded pose.
 
 ### H2. A single hit
 
@@ -115,13 +115,8 @@ Median of 200 repeats on the CPU, release build, movers included. Each piece is 
 - Slow repeats matter: at 1,000 casts the 95th percentile is 0.83–0.84 ms on the stress map.
 - Contacts were random points in the level and only 1–8% of casts hit. A real fight against walls may differ.
 
-**What changes in the brief** (owner, 2026-12-25). These replace "traced at spawn ... none per frame" in the collision Decision:
+**What changes in the brief** (owner, 2026-12-25): the collision Decision (`index.md` §Decisions, Motion and collision). Tracing one of four casts at spawn takes four blasts in one tick from 896 casts to 224.
 
-- **A player option, particle quality, sets the collision casts allowed per rendered frame.** It joins the graphics tiers in `player_options.md` §4. Per frame, not per tick: a machine that falls behind runs several ticks in a frame, and a per-tick limit would multiply there.
-- **Paths are traced in stages ahead of the particle.** The first stretch is traced at spawn, the rest shortly before it is needed. Tracing one of four casts at spawn takes four blasts in one tick from 896 casts to 224.
-- **Past the limit, the least noticeable particles lose collision first.** Near, visible and solid pieces keep it longest. The burst itself always appears.
-- **No timing at level load.** It would weigh on seamless loading and measure a machine busy streaming. A benchmark the player starts from the options menu, recommending every setting, is its own brief.
-
-Starting limits for the build to check: low 200 casts, medium 400, high 750 (the default). At the stress map's measured cost those are about 0.13, 0.26 and 0.5 ms on this Mac.
+The starting limits in `index.md` §Open questions cost about 0.13, 0.26 and 0.5 ms here, at the stress map's rate.
 
 Untested: staged tracing was not prototyped. It keeps a little state per particle, and later stretches meet movers where they are by then, not where they were at spawn.

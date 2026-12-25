@@ -5,14 +5,14 @@ Brief · resumable · Epic 16 · reads: `context/lib/entity_model.md` §1, §8 �
 **Sequence:** builds after `in-progress/see-through-surfaces` (passed surfaces draw no impact), on `done/E20--scripted-run-capture` (one presentation step). `ready/E20--scripted-run-video` and `ready/E16--melee` meet this one: whichever lands later converts its particle poses or impact contacts. `research.md` holds derivation and surface rivals; `spike.md`, measured costs.
 
 ## Problem
-Requested capability (owner, 2026-12-25): billboard emitters assume smoke, and mods need gore, impacts, debris and energy from the same system. Today every sprite adds light, so dark blood cannot be drawn. An authored `color` never reaches the GPU. Every contact throws one built-in burst whose sprite art does not exist. Particles pass through walls, and no script can fire a burst at a point. Highlights reflect light back at the camera, where airborne matter should glow with light passing through it. When this is done, a mod names an effect once, builds it from layers, and uses it for impacts, deaths, statuses, trails and map emitters. A bullet draws blood from a body and chips from concrete, on every peer. Solid pieces cover what is behind them and land on the world. Smoke glows when the light is behind it. All of it reads as pixel art that moves like nothing in the 90s could.
+Requested capability (owner, 2026-12-25): billboard emitters assume smoke, and mods need gore, impacts, debris and energy from the same system. Today every sprite adds light, so dark blood cannot be drawn. An authored `color` never reaches the GPU. Every contact throws one built-in burst whose sprite art does not exist. Particles pass through walls, and no script can fire a burst at a point. Highlights reflect light back at the camera, where airborne matter should glow with light passing through it. When this is done, a mod names an effect once, builds it from layers, and uses it for impacts, deaths, statuses, trails and map emitters. A bullet draws blood from a body and chips from concrete, on every peer. Solid pieces cover what is behind them and land on the world. Smoke glows when the light is behind it. All of it reads as pixel art in smooth motion.
 
 ## Decisions
 Placement: simulation, collision, lighting, the pixel look and budgets are engine mechanism. Which effects exist, and what throws them, is mod content over engine defaults.
 
 **Effects**
 - **One named definition** (owner). An effect is a list of layers, registered in the manifest and referenced by handle, or by name from a map. It replaces the emitter component's fields, the trail's fields, the status emitter and the built-in impact burst, with no alias. `emitter()` and its presets go. Every consumer converts in the same change, dev maps included.
-- **Effects resolve on each machine by name**, as fluids' presentation and ghost styles do. They enter no digest.
+- **Effects and surfaces resolve on each machine by name**, as fluids' presentation and ghost styles do. They enter no digest.
 - **A bad effect is dropped, not fatal.** A malformed layer drops its whole effect with a warning naming the key path; the rest of the manifest stands, as for ghost styles. A name this machine lacks, dropped or never listed, warns once and draws nothing.
 - **Engine defaults ship** (owner): sparks, dust, chips and blood, with placeholder sprites under the engine's own content, and surfaces that throw them. A mod redirects one through `impact` or `surfaces` and leaves the rest. Their registered names carry the `postretro.` prefix, which mods are refused, so a mod's own `blood` replaces nothing by accident.
 - **A running emitter changes by rate alone** (owner). `setEmitterRate` takes a scale over the authored rates. Billboard `setSpinRate` and spin tweens go: each particle draws its spin at spawn, which ends the one live value in `entity_model.md` §8.
@@ -39,9 +39,8 @@ Placement: simulation, collision, lighting, the pixel look and budgets are engin
 **Motion and collision**
 - **Random ranges, per-burst seed.** Any numeric spawn field takes one value or a `[min, max]` pair. A burst's draws depend on its effect, point, tick and order within the tick, never on frame rate. So captures repeat, and two throws at one hit differ (owner).
 - **Collision is per layer: die, stick or bounce; omitted, a particle passes through.** Its path is traced in stages, each shortly before the particle flies it, against the world and the movers' poses at that moment (owner). A mover that crosses a stretch already traced is missed.
-- **A player option, particle quality, limits the collision casts in a rendered frame** (owner): low, medium or high, high by default. The limit is per frame, not per tick, since a machine that falls behind runs several ticks in one frame. It joins the graphics tiers of `player_options.md` §4 and diverges from "never correctness switches" there: at a crowded moment a lower tier lets more debris pass through walls. Particles are cosmetic, and each peer may differ.
-- **Past the limit, the least noticeable particles lose collision first** (owner). Near, visible and solid pieces keep it longest. The burst itself always appears.
-- **No timing at level load sets the limit** (owner). It would weigh on seamless loading and measure a machine busy streaming.
+- **A player option, particle quality, limits the collision casts in a rendered frame** (owner): low, medium or high, high by default. The limit is per frame, not per tick, since a machine that falls behind runs several ticks in one frame. It joins the graphics tiers of `player_options.md` §4 and is an exception to two rules there: tiers are never correctness switches, and a path that restores a known defect gets no option. At a crowded moment a lower tier lets more debris pass through walls. Particles are cosmetic, and each peer may differ.
+- **Past the limit, the least noticeable particles lose collision first** (owner). Near, visible and solid pieces keep it longest. The burst itself always appears: losing collision never removes a particle.
 - **Nothing sticks to a mover.** A piece that meets one ends there, since the mover may leave it hanging.
 - **A landing knows its point, normal and surface.** The stains brief reads it; this one draws no mark.
 - **Budgets split by kind**, inside the existing global budget, so blood cannot starve sparks. At the solid budget, the longest-settled piece leaves for each new one. This diverges from `entity_model.md` §8, "live particles are never evicted", for settled solid pieces only. Otherwise new spawns drop, as today.
@@ -50,10 +49,10 @@ Placement: simulation, collision, lighting, the pixel look and budgets are engin
 - **The target picks** (owner). A body throws its descriptor's effect, else the body default. A world surface or mover throws its declared surface's effect, else the surface default. `false` throws nothing.
 - **A surface is declared once, and every response to a hit joins it** (owner). It names the textures it covers and holds an `impact` block; bodies and the mod defaults take the same block, and a weapon's wraps each entry in `add` or `replace`. This brief builds only `particles`; stains, marks and impact sounds join later.
 - **What a hit throws reads two things: what was hit, and the damage type that hit it** (owner). The damage type is the one the shot already carries, a mode's override included. An `impact` block names a response for any hit and, under `byDamageType`, one for each type that differs. A type with no row takes the block's any-hit response, so an author writes only the pairs that matter. A row naming an unregistered type warns and is dropped.
-- **A texture belongs to the surface whose entry starts its name**, collection folder dropped, letter case ignored. The longest entry wins, and a mod's beats the engine's at equal length. This diverges from the material prefix, which ends at the first underscore and misses numbered variants; shading keeps the material prefix. Surfaces resolve per peer and enter no digest, as effects do.
+- **A texture belongs to the surface whose entry starts its name**, collection folder dropped, letter case ignored. The longest entry wins, and a mod's beats the engine's at equal length. This diverges from the material prefix, which ends at the first underscore and misses numbered variants; shading keeps the material prefix.
 - **The weapon may add an effect or replace the target's** (owner), for weapon-made contacts only. `add` is what the shot brings to every target. `replace` beats a damage-type row too.
 - **One burst per contact on every peer, spawned locally, stays** (`networking.md`). Each peer reads what was hit from its own data: the contact's entity or the cue's target for a body, its own collision geometry at the contact for a surface.
-- **The weapon cue names the weapon and the damage type** (owner), frozen at the shot as sounds are. Each peer reads that weapon's own descriptor. Stains, marks and impact sounds will read the same two facts. No peer reads the shooter's current weapon (`entity_model.md` §1).
+- **The weapon cue names the weapon and the damage type** (owner), frozen at the shot as sounds are. Each peer reads that weapon's own descriptor. No peer reads the shooter's current weapon (`entity_model.md` §1).
 - **A peer remembers what a body was after the body is gone** (owner), for as long as a contact may still name it. Network ids are never reused. A named body the peer never knew throws the body default; a contact that names no body and meets no surface throws the surface default.
 - **A burst knows its shot's direction**, so a layer can spray along the shot, back off the surface or bounce off it. An observer derives it from the shot it draws. A contact with no direction uses the surface normal.
 - **Impact policies and reactions can throw an effect.** A policy throws at the hit's point, else the target's centre; that is how a gib bursts, whatever killed it. A reaction throws at its event's emitter. Both follow presentation's existing delivery rules. A reaction takes an `audience`; a policy's throw goes to every peer.
@@ -64,12 +63,11 @@ Placement: simulation, collision, lighting, the pixel look and budgets are engin
 
 **Not doing**
 - Stains, bullet marks and 3D chips: the next brief (owner).
-- The GPU cost once recorded with any emitter live: it no longer appears (`spike.md` H1).
-- A benchmark the player starts, recommending every setting: its own brief (owner).
+- Timing the machine to set the cast limit (owner): at level load it would weigh on seamless loading, and a benchmark the player starts, recommending every setting, is its own brief.
 - Sub-emitters and dripping trails, turbulence, soft particles, attaching to a model socket.
 - Lights inside an effect: projectile impact lights and light components exist.
 - A player gore setting: its own brief. A mod turns gore off with `false`.
-- Smoothly blended dark smoke: it needs a sort. Stippled dark smoke is a solid layer.
+- Smoothly blended dark smoke: it needs a sort.
 - Bursts scaled by damage, or by hit zone: no cue carries either, and an impact policy can already gate on damage.
 - Projectile bodies: they stay on their own sprite path.
 - Bursts for splash victims, mover crush and status ticks: the blast's own contact bursts, and a policy covers the rest.
@@ -185,7 +183,7 @@ Effects
 - [ ] An emitter's burst layers throw once, when it is first drawn, or when its status attaches. A rate change, hiding and showing, or a reload never throws them again (pin P4).
 - [ ] After a reload edits an effect or a surface, the next burst and the next emitted particle use the edit; live particles finish as they were. An effect moved to a sprite this level never loaded draws nothing and warns once, until the next level install (pin P5).
 - [ ] A sprite folder that only a registered effect names is baked by the build and draws its own art in play. No map need mention it.
-- [ ] A client whose effects and surfaces differ from the host's still joins. A thrown name it lacks draws nothing there and warns once.
+- [ ] A client whose effects and surfaces differ from the host's still joins. A thrown name it lacks draws nothing there and warns once. Its own weapons' and bodies' impact blocks decide what it throws, never the host's.
 - [ ] Turning an emitter's entity turns its next particles and none already live.
 
 Draw and light
@@ -196,6 +194,8 @@ Draw and light
 - [ ] An airborne sprite between eye and light is brighter than with the light behind the eye, for a baked and for a runtime light. At bias 0 the two match.
 - [ ] A sprite behind a wall from every static light gets no glow and no glint from them.
 - [ ] As one of two animated lights goes dark, the glow turns toward the other.
+- [ ] An airborne sprite under a directional light brightens as the eye looks up the light's own direction, wherever its entity stands.
+- [ ] An SDF-shadowed light beside a baked one neither brightens a sprite nor turns its glow or glint.
 - [ ] A layer that inherits half its source's velocity leaves a moving emitter at half that speed beyond its own; the default inherits none.
 - [ ] A lit solid sprite with a normal map shows a highlight that shifts as the eye moves. The same sprite without the map shows none, and neither does an airborne sprite with one.
 - [ ] On both kinds, changing `color` alone changes the drawn colour, colour over life changes it as the particle ages, and `glow` lights a sprite that no light reaches.
@@ -208,27 +208,31 @@ Pixel look
 - [ ] As its opacity falls at a held size, a particle covers fewer whole pixels and regains none. Each pixel left draws as strongly as at full opacity, on both kinds.
 
 Motion
-- [ ] One run at two frame rates throws bursts with the same particle count, velocities and lifetimes. One effect thrown twice at one point on one tick throws two different bursts, and the run repeats both exactly (pin P2).
-- [ ] A colliding particle never draws beyond a static wall, at 20 and at 240 frames a second, dragged and falling. Die, stick and bounce each end or continue it at the wall; an uncolliding one passes through. A piece that outlives its last allowed cast stops or ends inside the room; it never leaves through the next wall (pin P3).
-- [ ] A piece that lands on a closed door ends there. One thrown past an open door does not.
+- [ ] One run at two frame rates throws bursts with the same particle count, velocities and lifetimes, from contacts, a policy and a reaction alike. One effect thrown twice at one point on one tick throws two different bursts, and the run repeats both exactly (pin P2).
+- [ ] A particle that keeps its collision never draws beyond a static wall, at 20 and at 240 frames a second, dragged and falling. Die, stick and bounce each end or continue it at the wall; an uncolliding one passes through. It holds too across one stalled frame of half a second, with a landing or a bounce inside it, while casts stay under the limit. A piece that outlives the casts one particle may make stops or ends inside the room; it never leaves through the next wall (pin P3).
+- [ ] A piece that lands on a closed door ends there, and so does one whose untraced stretch a closing door crosses. One thrown past an open door does not.
+- [ ] A landing on a wall reports its point, the wall's normal and the wall's declared surface.
 - [ ] With the solid budget full of settled pieces, a new burst lands whole and the longest-settled pieces leave. Sparks thrown in that frame all draw. With it full of pieces still in flight, the new ones drop and none in flight vanishes.
 - [ ] Spawning, stepping, landing and expiry allocate nothing per particle once warm.
-- [ ] Casts in one rendered frame never pass the chosen tier's limit, however many ticks or bursts it holds. A lower tier casts less, and changing the tier in play applies without a reload. The tier survives a restart.
-- [ ] A crowded frame past the limit still draws every particle of every burst. Those that lose collision are farther, hidden or airborne beside those that keep it, and none regains it (pin P6).
-- [ ] A door that closes across a stretch not yet traced stops the piece.
+- [ ] Casts in one rendered frame never pass the chosen tier's limit, however many ticks or bursts it holds. In a crowded frame a lower tier casts less, and changing the tier in play applies without a reload. The tier survives a restart.
+- [ ] While the particle budget has room, a crowded frame past the limit still draws every particle of every burst, a stalled frame's many ticks of shotgun fire included. Those that lose collision in a frame are farther, hidden or airborne beside those that keep it in that frame, and none regains it (pin P6).
+- [ ] In a scripted run past the limit, a capture's bytes stay the same when another capture or a placed camera joins the run, with a player and without one (pin P8).
 
 Hits, on the host, on the firing client and on an observing client alike
 - [ ] A hitscan and a projectile each throw the body's effect from a body, the declared effect from a declared surface, and the surface default from an unclaimed texture, exactly once per contact.
 - [ ] Of two entries that start one texture's name, the longer wins, in either declaration order. A mod entry equal to an engine one wins. A name that only contains an entry does not match. Letter case and the collection folder change nothing, and one entry covers every numbered variant.
-- [ ] Installing a level reports each texture with its surface and lists those no surface claims. Adding one entry moves a texture from the second list to the first.
+- [ ] Installing a level reports, in the log and as a typed event, each texture with its surface and lists those no surface claims. Adding one entry moves a texture from the second list to the first.
 - [ ] A mod effect named with the `postretro.` prefix is refused with a warning, and one named `blood` leaves the engine's blood in place.
 - [ ] A malformed surface is dropped alone with a warning; its textures throw as if it were never declared.
 - [ ] A hit on a moving mover throws its face's effect on the firing peer. An observer that cannot resolve the face throws the surface default, never none.
 - [ ] `add` throws both effects, `replace` only the weapon's, and `false` on a body throws none unless the weapon adds one.
 - [ ] The shot that kills and removes a body throws that body's own effect on every peer: its shooter's, the host's and an observer's, hitscan and projectile, enemy and plain prop (pin P1).
 - [ ] A contact that names a body the peer has removed throws that body's effect. One that names a body the peer never knew throws the body default. One that names none and meets no surface throws the surface default. Each throws once.
-- [ ] Two damage types on one surface throw their own rows, and a third with no row throws the any-hit effect. The same holds for a body and for the mod defaults. A shot from a mode that overrides the damage type throws by the mode's type.
-- [ ] A weapon switched away before its shot lands still throws its own `add` and its own damage type's row.
+- [ ] A client's projectile that hits a body the host has already removed throws that body's effect on the client, the host and an observer (pin P7).
+- [ ] What a peer remembers of removed bodies stays bounded through a long run of spawns and kills, and is empty after a level unload, a demotion or a leave.
+- [ ] A reaction's throw lands at its event's emitter, once on each machine its audience names and on no other.
+- [ ] Two damage types on one surface throw their own rows, and a third with no row throws the any-hit effect. The same holds for a body and for the mod defaults. A shot from a mode that overrides the damage type throws by the mode's type. A weapon's `replace` beats the type's row and its `add` joins it. A type row of `false` throws none while other types still throw. A body or surface with an any-hit effect and no row for the type throws that effect, never the mod default's row. A row naming an unregistered type warns and is dropped, and the rest of its block stands.
+- [ ] A weapon switched away before its shot lands still throws its own `add` and its own damage type's row. An enemy's and a trap's shot do the same, on the host and on an observer.
 - [ ] Two contacts on one tick throw two bursts, and a layer aimed along the shot leaves along it on every peer. One aimed to reflect leaves as the shot would bounce, one aimed along the normal leaves the surface, and with no shot direction all three use the normal.
 - [ ] A policy that throws and despawns on one hit throws at the hit's point, once per peer, whichever step it lists first. On script damage it throws at the body's centre.
 
@@ -244,7 +248,7 @@ Hits, on the host, on the firing client and on an observing client alike
 - **First slice:** one solid layer thrown by one hitscan at a concrete wall, chosen by a declared surface and landing with `stick`. It tests the riskiest pair: draw order against water and fog, and a staged trace that agrees with frame-stepped motion through drag and gravity volumes.
 - **Seams:** `spawn_impact_effect_at` and `spawn_impact_effects_for_contacts` are the one chokepoint for bursts; `ImpactParticleRequest` is what must grow. `ParticlePool::spawn_impact` and its permanent blocks retire into ordinary parameter blocks. `ServerPresentationPayload::Command` carries a policy's throw.
 - **Surface lookup:** `research.md` §What each peer knows about a contact. A projectile contact's point is its sphere's centre, one radius off the surface.
-- **Renderer:** `SmokePass::record_draws` uploads from offset 0 and may reallocate, so a second call in a frame overwrites the first. The spike's direction per sprite with live brightness takes the vertex stage to its limit of eight storage buffers. Anything more it reads must be a uniform, a texture or a vertex attribute. The planar pass attaches depth read-only for sprites. A cut value per mip would hold solid coverage without touching the baked chain airborne sprites share.
+- **Renderer:** `SmokePass::record_draws` uploads from offset 0 and may reallocate, so a second call in a frame overwrites the first. One direction per sprite with live brightness leaves the vertex stage no spare storage buffer (`spike.md` H3). The planar pass attaches depth read-only for sprites. A cut value per mip would hold solid coverage without touching the baked chain airborne sprites share.
 - **Capture fixture:** Scripted-run capture's determinism fixture carries a spin tween; swap it for a rate change.
 - **Split first,** behaviour-preserving, own commit: `render/smoke.rs`, `particle_render.rs`, `emitter_bridge.rs`.
 
@@ -281,6 +285,15 @@ Hits, on the host, on the firing client and on an observing client alike
 - No PRL section changes. Existing maps recompile for the new emitter keys.
 
 ## Open questions
+From the second review. Each carries the proposed answer; all owner, all **blocks build**:
+- **O1.** Where does a client learn its own shot's damage type? The host's tuning leaves it out, and the shooter gets no cue for its own shot, so *What a hit throws* is false there. Proposed: from its own copy of the weapon and mode, as for sounds and glow. No wire change.
+- **O2.** Does a weapon that names no damage type use the row for the mod's default type? Proposed: yes, as damage does (`entity_model.md` §2, Defense layers and damage types).
+- **O3.** Does `stretch` stay? No Decision or row covers it. Proposed: keep, so sparks draw as streaks: along the travel, on the same pixel grid, at stepped angles.
+- **O4.** A reaction throws at a shotgun blast's `impact` event. Once, or at each contact? Proposed: each.
+- **O5.** Does the texture report repeat after a reload that changes a surface or an impact default? Proposed: yes.
+- **O6.** Corrections to blocks only the owner may change. The example's `plasma` names a `shield` layer it never registers, so it fails load: use `{ health: 1.5 }`. The inventory's body and mod-default blocks gain `byDamageType`, and its *Layer extras* row folds into *Layer fields*. *Not doing* names enemy contact attacks, which have no contact point until `ready/E16--melee`.
+
+Settled at build:
 - Default pixels per metre, scatter bias, rotation steps and frame rate — **delegated**: tuned against the dev level's textures, then shown to the owner in the manual reads.
 - The split of the global budget between kinds, casts per colliding particle, and how far ahead a stage traces — **delegated**: set from the stress map and reported.
 - Each tier's cast limit — **delegated**: starts at 200, 400 and 750 (`spike.md` H5), re-measured once staged tracing exists, and reported.

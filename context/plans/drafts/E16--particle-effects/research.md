@@ -50,10 +50,12 @@ Baked scatter (PRL 47/48) is RGB with no direction. The chunk light list has pos
 
 Zero baked light gives zero glow. One direction per sprite also replaces shimmer's fragment loop. That is worth having for close smoke, where shimmer costs several times more per covered pixel, and not for the old 60 ms record, which no longer reproduces (`spike.md` H1, H3).
 
+**Baked glow direction** (fallback): bake a direction beside the scatter colour. It honours walls and bake-only lights and needs no light walk at runtime. Its memory, bake time and animated deltas are not costed. Taken up only if the first lighting read rejects the light list; the spike found the light list cheap enough.
+
 ## Collision cost
 
 - Measured on the Intel Mac: 0.25–0.65 µs a cast, movers included (`spike.md` H5). A cast per particle per frame at the global budget would be tens of milliseconds, so each particle casts a few times in its life.
-- Rival, the whole path at spawn: simplest, but it puts a crowded tick's cost in one frame and misses every later mover. Staging cuts that spike to about a quarter. It was not prototyped.
+- Rival, the whole path at spawn: simplest, but it puts a crowded tick's cost in one frame and misses every later mover. Staging was not prototyped (`spike.md` H5).
 - Rival, a time limit by the clock: it adapts to the machine, but one hiccup drops collisions and no run repeats.
 - Rival, a limit measured at level load: rejected by the owner, since seamless loading leaves no quiet moment.
 - Precedent: DarkPlaces traces rain once at spawn, and casts every step for any particle with `bounce`.
@@ -87,8 +89,6 @@ The brief ships a surface declaration. `resource_management.md` §3 already hang
 - Rival: a separate `impactKind` on each weapon and attack. It parts look from damage at the price of one more thing to declare and keep in step.
 - Rival: a full table of surface by type. It grows with every surface and every weapon. Rows for the exceptions, over a default on each side, do not.
 
-**Baked glow direction** (fallback): bake a direction beside the scatter colour. It honours walls and bake-only lights and needs no light walk at runtime. Its memory, bake time and animated deltas are not costed. Taken up only if the first lighting read rejects the light list; the spike found no cost against it.
-
 **Particles-only map:** `impactParticles: { surfaces: { metal: … }, surface, body }`. Smaller, but stains, marks and impact sounds would each repeat the list of textures.
 
 **`materials.toml` key per texture:** only prl-build reads that file, so it needs a baked section and a recompile to try an effect. The declaration hot-reloads.
@@ -109,9 +109,11 @@ The brief ships a surface declaration. `resource_management.md` §3 already hang
 
 | Id | Scenario | Ordering | Expected |
 |---|---|---|---|
-| P1 | A hit's policy removes the body on the hit's tick. The burst is drawn later: at the frame's drain, at a client projectile's arrival on the host, or when the observer's render tick reaches the cue. | What was hit is read while the body still exists: at the contact on a simulating peer, on arrival for a cue. | The body's own effect plays. The surface default never plays for a contact that named a body. |
-| P2 | A contact and the policy it fires throw one effect at one point on one tick. | Throws take their order within the tick. | Two bursts with different draws, the same on every run and at every frame rate. |
-| P3 | A bouncing piece uses its last cast with life left. | The bound is reached before the lifetime ends. | It rests or ends at or before that last contact. |
+| P1 | A hit's policy removes the body on the hit's tick. The burst is drawn later: at the frame's drain, at a client projectile's arrival on the host, or when the observer's render tick reaches the cue. | A simulating peer reads what was hit at the contact, before the policy runs. A cue's peer reads the live body, else the one it remembers. | The body's own effect plays. The surface default never plays for a contact that named a body. |
+| P2 | A contact and the policy it fires throw one effect at one point on one tick. | Throws take their order within the tick. A reaction drains after all of a frame's ticks, and its throw takes the tick and order of the event that fired it. | Two bursts with different draws, the same on every run and at every frame rate. |
+| P3 | A bouncing piece has made every cast one particle may make, with life left, in a frame under the limit. | Its own cast count runs out before its lifetime. | It rests or ends at or before that last contact. |
 | P4 | An emitter with a burst layer goes to rate scale 0 and back, is hidden and shown, or lives through a reload. | The burst is spent before the change. | No second burst. An emitter hidden from the start holds its burst until shown. |
 | P5 | A reload lands between an effect's throw and its particles' end, or names a sprite the level did not load. | Reload commits before the next throw. | Old particles keep the old layers. New throws take the new ones. A missing sprite never borrows another's. |
 | P6 | The limit is spent in a frame where a piece in flight is due its next stage and a new burst spawns. | One ranking covers both, by how noticeable each is, not by age. | A piece that loses collision passes through from there on and never regains it, so none wakes inside a wall. |
+| P7 | The host removes a body while a client's projectile is flying at it. The client still draws the body and declares the hit. | Removal comes before the declaration. | The host reads the declared id against the bodies it remembers, and its cue keeps the id. Damage is still refused. Every peer throws the body's effect. |
+| P8 | A scripted run passes the cast limit on a tick no capture draws, or on one that several draw. | Presentation advances before any view of the tick is drawn. | The ranking never reads a capture's camera. The same pieces keep collision whatever the run captures. |

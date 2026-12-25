@@ -1,12 +1,12 @@
 # ui-text-whole-pixel-letters — research
 
-Read at 90ff03062, and dd80b3734 for the shadow branch. Library source: cosmic-text 0.19.0, glyphon 0.12.0 and taffy 0.14.0, the versions in `Cargo.lock`.
+Read at 61e1e2484. Library source: cosmic-text 0.19.0, glyphon 0.12.0 and taffy 0.14.0, the versions in `Cargo.lock`.
 
 ## Why one letter is stored several times
 - `CacheKey` holds an x bin of a quarter pixel. `LayoutGlyph::physical` truncates y, so y has one bin.
 - glyphon rasterizes and uploads one image per key, with one `write_texture` call each.
 - `project_rect` rounds the origin of every tree text. `push_translated_text` adds an unrounded world anchor.
-- `gather_span` calls `physical` on the same buffers and origins glyphon draws from, so shadows follow any rounding done before it. `MaskKey` already ignores the x bin.
+- `gather_span` calls `physical` on the same buffers and origins glyphon draws from, and places each shadow at the letter's own x bin, so shadows follow. `MaskKey` already ignores the bin.
 
 ## Cost per new letter
 From the shadow branch's recorded runs, shadows off, 4K:
@@ -20,7 +20,7 @@ From the shadow branch's recorded runs, shadows off, 4K:
 On the Mac most of the cost is not rasterizing. The upload per letter is the likely cause, not confirmed. Either way it scales with stored images. Dividing the 1,000-letter frame by its 349 images, less about 1 ms of shaping, gives estimates of about 3 ms (Windows) and 6 ms (Mac) at 94 images.
 
 ## Stored images
-One run of an offline program on a Linux container, release profile, engine Inter, 4K sizes:
+Runs of an offline program on a Linux container, release profile, 4K sizes. The benchmark is in Inter; the panel uses both engine fonts, as it does in the engine:
 
 | Screen | Letters | Images now | Snapped | Rasterizing, now / snapped |
 |---|---|---|---|---|
@@ -50,10 +50,12 @@ Between two resolutions the errors can have opposite signs. JetBrains Mono advan
 | 18 | 10.80 | 11.00 | 10.67 | 3.1% | 17 logical px |
 | 24 | 14.67 | 14.50 | 14.33 | 2.3% | 17 logical px |
 
-These are the worst sizes from 11 to 30. Window sizes just either side of the threshold can differ by about 5%.
+17 and 18 are the worst whole sizes from 11 to 30; 24 is the panel's title. Window sizes just either side of the threshold can differ by about 5%.
 
 ## World-anchored text
-`CacheKey` has four x bins, and whole advances leave every letter of a left-to-right line in the origin's bin. A drifting line therefore stores up to four images per letter. For ten digits that is 30 more than with a rounded origin, 0.5 ms (Windows) to 1.3 ms (Mac) at the per-image cost above. `append_translated` gives quads, images, borders and rings the unrounded anchor on both axes, while text truncates y, so a template's text already steps against its bars vertically.
+`CacheKey` has four x bins, so a letter can never have more than four images per face and size. A drifting line reaches that today, since each letter passes through every bin. With whole advances, all letters of a left-to-right line share the origin's bin, so a frame stores one image per letter and the drift still reaches four over time.
+
+Rounding the origin too would hold it at one. For ten digits that saves 30 images, 0.5 ms (Windows) to 1.3 ms (Mac) in total at the per-image cost above, spread over many frames. The price is damage numbers that step sideways by whole pixels, and a rule for the template's bars, icons and small text, which take the unrounded anchor.
 
 ## Resize
 `Cache::get` compares known dimensions, available space, parent size and axis. `logical_canvas_size` is 1280×720 at every 16:9 resolution. So a resize at one aspect calls `compute_layout_with_measure`, and clean nodes answer from the cache without measuring.
@@ -72,4 +74,5 @@ These are the worst sizes from 11 to 30. Window sizes just either side of the th
 |---|---|---|---|
 | W1 | Resize with text above the threshold at both sizes | 1440p, then 4K; the tree is otherwise clean | Every text is measured again; layout equals a fresh build at 4K |
 | W2 | Resize across the threshold, both ways | 1080p, then 4K, then 1080p | Each layout equals a fresh build at that size; the second 1080p equals the first |
-| W3 | A template with only small text, at an x position that is not whole | Drawn below the threshold, no large text in the template | The position is not rounded; same pixels as before the change |
+| W3 | A world-anchored template with small text, at an x position that is not whole | Drawn below the threshold | Same pixels as before the change |
+| W4 | A world-anchored line of large text that repeats a letter | Drifts sideways through every quarter-pixel step | Each frame uses one image per letter; the position is never rounded |

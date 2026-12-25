@@ -37,6 +37,43 @@ pub(super) enum PlaceUndo {
 pub(super) struct PoolPlacement {
     pub(super) dense_slots: u32,
     pub(super) sparse: SparseCapacities,
+    /// Where the demand's own new ranges end: below a shrink's cap or not,
+    /// whatever else lies above it.
+    placed: PoolCap,
+}
+
+/// Where a shrink lets a new range end: the sizes its pools go to. Nothing
+/// places past it from the drain the shrink begins until its swap.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct PoolCap {
+    pub(super) dense_slots: u32,
+    /// Entries and f16 tiles by family.
+    pub(super) sparse: SparseCapacities,
+}
+
+impl PoolCap {
+    /// `section_id`'s cap; a family it does not name has no room.
+    pub(super) fn row_cap(&self, section_id: u32) -> (u32, u32) {
+        self.sparse.get(&section_id).copied().unwrap_or((0, 0))
+    }
+
+    /// A row's entries and tiles in `section_id` end by the cap.
+    pub(super) fn holds_row(
+        &self,
+        section_id: u32,
+        (entries, tiles): (PoolRange, PoolRange),
+    ) -> bool {
+        let cap = self.row_cap(section_id);
+        entries.end() <= cap.0 && tiles.end() <= cap.1
+    }
+
+    fn contains(&self, placed: &Self) -> bool {
+        placed.dense_slots <= self.dense_slots
+            && placed.sparse.iter().all(|(&section_id, ends)| {
+                let cap = self.row_cap(section_id);
+                ends.0 <= cap.0 && ends.1 <= cap.1
+            })
+    }
 }
 
 impl PoolDemand {
@@ -189,9 +226,11 @@ pub(super) fn place_on(
     demand: &PoolDemand,
     undo: &mut Vec<PlaceUndo>,
 ) -> Result<PoolPlacement, ShResidencyDrainError> {
+    let mut placed = PoolCap::default();
     for &(node, tiles) in &demand.nodes {
         if !mirrors.node_slots.contains(node) {
-            let (_, step) = mirrors.dense_slots.allocate_undoable(tiles)?;
+            let (range, step) = mirrors.dense_slots.allocate_undoable(tiles)?;
+            placed.dense_slots = placed.dense_slots.max(range.end());
             undo.push(PlaceUndo::Dense(step));
         }
     }
@@ -208,12 +247,14 @@ pub(super) fn place_on(
                 reason: "sparse source disappeared during placement",
             },
         )?;
-        let (_, step) = pool.entries.allocate_undoable(row.entries)?;
+        let (entries, step) = pool.entries.allocate_undoable(row.entries)?;
         undo.push(PlaceUndo::Entries(row.section_id, step));
-        let (_, step) = pool
+        let (tiles, step) = pool
             .tiles
             .allocate_undoable(reserved_tile_f16(row.tile_f16)?)?;
         undo.push(PlaceUndo::Tiles(row.section_id, step));
+        let ends = placed.sparse.entry(row.section_id).or_insert((0, 0));
+        *ends = (ends.0.max(entries.end()), ends.1.max(tiles.end()));
     }
     Ok(PoolPlacement {
         dense_slots: mirrors.dense_slots.capacity,
@@ -222,6 +263,7 @@ pub(super) fn place_on(
             .iter()
             .map(|(&section_id, pool)| (section_id, (pool.entries.capacity, pool.tiles.capacity)))
             .collect(),
+        placed,
     })
 }
 
@@ -299,8 +341,9 @@ impl ShResidencyState {
         placed
     }
 
-    /// Whether the pools as allocated now hold `placement`. A state with no
-    /// GPU pools has no physical capacity to run out of.
+    /// Whether the pools as allocated now hold `placement`, its new ranges
+    /// inside a shrink's cap while one is open. A state with no GPU pools has
+    /// no physical capacity to run out of.
     pub(super) fn holds(&self, placement: &PoolPlacement) -> bool {
         let Some(gpu) = self.gpu.as_ref() else {
             return true;
@@ -313,12 +356,20 @@ impl ShResidencyState {
                     entries <= gpu.sparse_entry_capacity(section_id)
                         && tiles <= gpu.sparse_tile_f16_capacity(section_id)
                 })
+            && self
+                .growth
+                .cap()
+                .is_none_or(|cap| cap.contains(&placement.placed))
     }
 
-    /// Refuse a staged install whose provisional ranges ran past the pools.
+    /// Refuse a staged install whose provisional ranges ran past the pools,
+    /// or past the cap of a shrink that began while it was open.
     /// `FirstFitRanges::capacity` is only an address high-water and may exceed
     /// the GPU shape after fragmentation, so no upload may address it unchecked.
-    pub(super) fn check_pool_room(&self) -> Result<(), ShResidencyDrainError> {
+    pub(super) fn check_pool_room(
+        &self,
+        journal: &InstallJournal,
+    ) -> Result<(), ShResidencyDrainError> {
         let Some(gpu) = self.gpu.as_ref() else {
             return Ok(());
         };
@@ -326,7 +377,8 @@ impl ShResidencyState {
             && self.sparse_pools.iter().all(|(&section_id, pool)| {
                 pool.entries.capacity <= gpu.sparse_entry_capacity(section_id)
                     && pool.tiles.capacity <= gpu.sparse_tile_f16_capacity(section_id)
-            });
+            })
+            && self.growth.cap().is_none_or(|cap| journal.ends_within(cap));
         if room {
             Ok(())
         } else {

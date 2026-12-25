@@ -55,6 +55,10 @@ pub(super) enum LandingNote {
     /// and sparse rows it copies, counted where it lands. The last makes the
     /// growth's swap due in the drain it lands.
     GrowthSlice { last: bool, slots: u64, rows: u64 },
+    /// One drain's moves of a shrink (`growth/clearing.rs`): its texels are
+    /// [`OutTexels`]' under `serial`, and the affinity rows of the nodes it
+    /// moved compose again from here.
+    Move { serial: u64, rows: Vec<u32> },
     /// A batch a test packed by hand.
     #[cfg(test)]
     Packed,
@@ -518,6 +522,12 @@ impl ShResidencyState {
                 LandingNote::GrowthSlice { last, slots, rows } => {
                     self.meter.count_growth_copies(slots, rows);
                     self.growth.slice_landed(last);
+                }
+                LandingNote::Move { serial, rows } => {
+                    self.stream
+                        .out_texels
+                        .landed(serial, &mut self.pending_depth_tile_texels);
+                    self.land_move(rows);
                 }
                 #[cfg(test)]
                 LandingNote::Packed => {}

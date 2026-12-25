@@ -433,6 +433,7 @@ fn coalesced_row_union_drops_a_row_after_its_last_contributor() {
         content_tag: [0; 32],
         base_metadata: one_l0_brick(),
         source_metadata: Default::default(),
+        pool_map: None,
         cluster_count: 0,
         grid_dimensions: [4, 4, 4],
         generation: 0,

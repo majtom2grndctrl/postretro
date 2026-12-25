@@ -49,6 +49,8 @@ pub(crate) struct InitialPool {
     pub(crate) sparse_capacities: SparseCapacities,
     pub(crate) whole_map: WholeMapCap,
     pub(crate) pool_bytes: u64,
+    /// What a later resize sizes the level's pools against.
+    pub(crate) map: ShPoolMap,
 }
 
 /// Plans the first and only intended pool generation, without creating GPU
@@ -89,6 +91,7 @@ pub(crate) fn plan_initial_pool(
                 .collect(),
         },
         pool_bytes: plan.bytes()?,
+        map,
     })
 }
 

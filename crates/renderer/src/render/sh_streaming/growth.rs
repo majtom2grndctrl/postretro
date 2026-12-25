@@ -4,18 +4,23 @@
 //! spread into slices on the write stream, then swapped in. No drain waits
 //! on either thread, but capture's synchronous path, which grows whole
 //! (`gpu/growth/whole.rs`).
+//!
+//! A planned resize, a shrink or a regrow a caller asks for, takes the same
+//! road from its generation on (`growth/resize.rs`).
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool)
 
 use std::collections::BTreeSet;
 
 use super::PreparedShCluster;
 
+mod clearing;
 mod counters;
 mod drain;
 mod lane;
 #[cfg(test)]
 pub(super) mod ledger;
 mod phase;
+mod resize;
 mod retirement;
 mod sizing;
 mod spread_walk;
@@ -26,8 +31,12 @@ use counters::SliceWalk;
 pub(super) use lane::{GenerationLane, LaneEvent};
 pub(super) use phase::GrowthRefusal;
 use phase::{OpenGrowth, Phase};
+use resize::ResizeState;
+pub use resize::{ShPoolResize, ShPoolResizeEnd, ShPoolStep, ShPoolStepKind, ShPoolStepStage};
+pub(super) use resize::{warn_dense_outgrown, warn_sparse_outgrown};
 use retirement::PendingRetirement;
 pub(super) use sizing::GrowthSize;
+use spread_walk::SliceBounds;
 pub(super) use spread_walk::SpreadCursor;
 
 /// A slice's copy commands stop at the base landing bound's copies
@@ -81,6 +90,8 @@ pub(super) struct ShGrowth {
     released: Vec<u32>,
     /// A swap ran this drain: the growth closes at its end.
     swapped: bool,
+    /// The planned resizes a caller asks for (`growth/resize.rs`).
+    resize: ResizeState,
     pub(super) counters: GrowthCounters,
     /// Clusters a test makes run short at the fit, mandatory and their
     /// victims spent, so they ask a growth wherever the drain stands.
@@ -118,6 +129,7 @@ impl Default for ShGrowth {
             refusals: Vec::new(),
             released: Vec::new(),
             swapped: false,
+            resize: ResizeState::default(),
             counters: GrowthCounters::default(),
             #[cfg(test)]
             short: BTreeSet::new(),
@@ -277,13 +289,14 @@ impl ShGrowth {
         Some(self.refusals.swap_remove(at).1)
     }
 
-    /// A growth is open, its swap is due, or its retirement waits to be
-    /// armed: the drain has growth work.
+    /// A size change is open or asked for, its swap is due, or its old
+    /// generation has yet to drop: the drain has growth work.
     pub(super) fn has_work(&self) -> bool {
         self.open.is_some()
             || self.swap_due
             || !self.retirements.is_empty()
             || !self.refusals.is_empty()
+            || self.resize.has_work()
             || self.lane.has_out()
     }
 

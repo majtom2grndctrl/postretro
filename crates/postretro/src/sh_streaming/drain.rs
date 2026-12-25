@@ -156,10 +156,11 @@ impl ShResidencyController {
         }
         self.departures_requested = (!batch.evictions.is_empty()).then_some(batch.evictions.len());
         // Everything here allocates, so it runs only when mandatory work is
-        // waiting: an idle drain names no capacity policy at all.
-        if self.mandatory_work_ready() {
+        // waiting, or a shrink wants room: an idle drain names no capacity
+        // policy at all.
+        if self.mandatory_work_ready() || self.renderer_wants_victims {
             batch.mandatory = self.mandatory_targets();
-            if evicts {
+            if evicts && !batch.mandatory.is_empty() {
                 batch.victims = self.capacity_victims();
                 self.victims_requested = !batch.victims.is_empty();
             }

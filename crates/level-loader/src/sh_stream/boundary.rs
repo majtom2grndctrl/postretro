@@ -94,13 +94,15 @@ pub struct ShDrainBatch {
     pub target_remove: Vec<u32>,
     pub evictions: Vec<u32>,
     pub ready: Vec<PreparedShCluster>,
-    /// Every mandatory target, sorted, on a drain with mandatory work ready;
-    /// empty otherwise. A ready item named here may evict and grow, and an
-    /// unnamed one may do neither. Growth sizes to the whole list.
+    /// Every mandatory target, sorted, on a drain with mandatory work ready
+    /// or after an outcome's `victims_wanted`; empty otherwise. A ready item
+    /// named here may evict and grow, and an unnamed one may do neither.
+    /// Growth sizes to the whole list.
     pub mandatory: Vec<u32>,
-    /// Optional residents the renderer may evict to admit mandatory work, in
-    /// the order they should go. Only the renderer knows what each one frees,
-    /// so it walks as far as its real shortfall takes it.
+    /// Optional residents the renderer may evict to admit mandatory work, or
+    /// to clear a shrinking pool, in the order they should go. Only the
+    /// renderer knows what each one frees, so it walks as far as its real
+    /// shortfall takes it.
     pub victims: Vec<u32>,
     /// Settle-set targets placed or installed and not yet sampleable, sorted.
     /// No frame composes an unpublished set, so there the renderer promotes
@@ -297,6 +299,11 @@ pub struct ShDrainOutcome {
     /// As `growth_refused`, a growth past the whole map: failed as
     /// `whole_map_refused` is.
     pub growth_whole_map_refused: Vec<u32>,
+    /// A shrink moves what demand holds below the pool's new size and found
+    /// no room there: the next hand-off names `mandatory` and `victims`
+    /// whether or not mandatory work is ready, and the renderer evicts of
+    /// them until the rest fits.
+    pub victims_wanted: bool,
 }
 
 pub(super) fn validate_sorted_cluster_ids(

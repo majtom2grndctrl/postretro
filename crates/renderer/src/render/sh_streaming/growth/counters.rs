@@ -18,6 +18,9 @@ pub(in crate::render::sh_streaming) struct GrowthCounters {
     pub(in crate::render::sh_streaming) records_walked: u64,
     /// The most records one drain's slice walked.
     pub(in crate::render::sh_streaming) max_walked_per_drain: u64,
+    /// Live nodes and rows shrinks moved below their new size.
+    pub(in crate::render::sh_streaming) nodes_moved: u64,
+    pub(in crate::render::sh_streaming) rows_moved: u64,
 }
 
 /// One slice's walk, as a test reads it.

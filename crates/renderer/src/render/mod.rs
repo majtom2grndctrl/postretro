@@ -425,8 +425,8 @@ pub use sh_residency::{
 pub use sh_sample_regions::{ShSampleRegion, ShSampleRegionSets};
 pub use sh_streaming::{
     ShBudgetInForce, ShComposePassDiagnostics, ShDrainCounters, ShDrainPhase, ShLimitedStep,
-    ShMissBuckets, ShResidencyDrainError, ShResidencySnapshot, ShSetDrainError,
-    ShStreamingLiveDiagnostics,
+    ShMissBuckets, ShPoolResize, ShPoolResizeEnd, ShPoolStep, ShPoolStepKind, ShPoolStepStage,
+    ShResidencyDrainError, ShResidencySnapshot, ShSetDrainError, ShStreamingLiveDiagnostics,
 };
 use sh_volume::{ShVolumeResources, ShVolumeSections};
 use smoke::SmokePass;

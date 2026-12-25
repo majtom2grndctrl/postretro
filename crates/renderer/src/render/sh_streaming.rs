@@ -11,7 +11,7 @@ use postretro_level_format::SectionId;
 #[cfg(test)]
 use postretro_level_format::cluster_directory::{ClusterDirectorySection, ClusterResourceDomain};
 use postretro_level_format::cluster_sh_payloads::DecodedClusterShPayload;
-use postretro_level_format::sh_pool_size::{AtlasShape, ShPoolBound};
+use postretro_level_format::sh_pool_size::{AtlasShape, ShPoolBound, ShPoolMap};
 use postretro_level_loader::{PreparedShCluster, ShDrainBatch, ShDrainOutcome, ShStreamManifest};
 use postretro_render_cpu::frame_uniforms::LightTermMask;
 use postretro_render_cpu::sh_depth_tiles::ProbeDepthTileReferences;
@@ -89,6 +89,7 @@ mod probe_diagnostics;
 #[cfg(feature = "dev-tools")]
 mod probe_readback;
 mod renderer_drain;
+mod renderer_resize;
 mod requests;
 mod row_bitset;
 mod row_ref_counts;
@@ -139,6 +140,7 @@ use gpu::StreamingGpuPools;
 #[cfg(test)]
 pub(in crate::render) use gpu::write_nine_cluster_prl;
 use gpu::{buffer_with_zeroes, checked_cell_count, u32_bytes};
+pub use growth::{ShPoolResize, ShPoolResizeEnd, ShPoolStep, ShPoolStepKind, ShPoolStepStage};
 use held::Held;
 use install::InstallGpu;
 use install_journal::InstallJournal;
@@ -396,6 +398,8 @@ pub(super) struct ShResidencyState {
     /// The stored bound and whole-map figure that size the pool generation.
     pool_bound: ShPoolBound,
     whole_dense_slots: u32,
+    /// What a resize sizes the pools against, once they exist.
+    pool_map: Option<ShPoolMap>,
     /// A refusal at the whole-map cap warns once per loaded level.
     whole_map_refusal_warned: bool,
     /// The plan's sparse compose layouts, shared with the GPU pools so pool

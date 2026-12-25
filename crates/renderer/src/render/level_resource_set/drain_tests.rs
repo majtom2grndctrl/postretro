@@ -9,6 +9,7 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbesSection};
+use postretro_level_format::sh_pool_size::ShPoolBound;
 use postretro_level_loader::{
     LevelWorld, LightmapBlockClass, LightmapDrainBatch, LightmapTarget, PreparedLightmapBlock,
     PreparedShCluster, ReflectionProbeStreamingMode, ShDrainBatch, ShDrainOutcome,
@@ -30,8 +31,8 @@ use crate::render::stream_thread::without_waiting;
 use crate::render::uploads::stream_landing::LandingPolicy;
 use crate::render::{
     LevelGeometry, LevelGeometryLightmapStreaming, LevelSetId, LevelSetMiss, MoverTravel,
-    PreviousLevelSet, ReflectionProbeDrainBatch, ReflectionProbeDrainError, Renderer,
-    ShSetDrainError, level_world_to_geometry,
+    PreviousLevelSet, ReflectionProbeDrainBatch, ReflectionProbeDrainError, Renderer, ShPoolResize,
+    ShPoolResizeEnd, ShSetDrainError, level_world_to_geometry,
 };
 
 const TAG: [u8; 32] = [7; 32];
@@ -759,8 +760,81 @@ fn a_probe_drains_staging_stands_on_the_drained_sets_rows() {
     assert!(staging(&sets.settled_ledger()) > before);
 }
 
+/// Every planned-resize entry point's answer for `set`.
+fn resize_misses(renderer: &mut Renderer, set: LevelSetId) -> Vec<Option<LevelSetMiss>> {
+    let missed = |result: Result<(), ShSetDrainError>| match result {
+        Err(ShSetDrainError::Missed { miss, .. }) => Some(miss),
+        _ => None,
+    };
+    let bound = ShPoolBound::default();
+    vec![
+        missed(renderer.ask_sh_pool_resize(set, ShPoolResize::Shrink(bound.clone()))),
+        missed(renderer.expect_sh_pool_growth_within(set, Some(bound))),
+        renderer.asked_sh_pool_resize(set).err(),
+        renderer.withdraw_sh_pool_resize(set).err(),
+        renderer.permit_sh_pool_resize(set, true).err(),
+        renderer.permit_sh_pool_growth(set, true).err(),
+        renderer.sh_pool_step(set).err(),
+        renderer.sh_pool_held(set).err(),
+        renderer.take_sh_pool_resize_end(set).err(),
+    ]
+}
+
+/// A planned resize costs its set's own ledger rows what it said before it
+/// began, at its peak and once it is done, and the published set's nothing.
+#[test]
+fn a_planned_sh_resize_moves_its_sets_ledger_rows_by_what_it_said() {
+    let test = "a_planned_sh_resize_moves_its_sets_ledger_rows_by_what_it_said";
+    let Some(mut sets) = Sets::new(test) else {
+        return;
+    };
+    let (published, set) = (sets.published, sets.unpublished);
+    for set in [published, set] {
+        assert_eq!(sets.drain_sh(set, true, &[0]), [0]);
+    }
+    sets.land_in_later_drains(Resource::Sh, set);
+    let rows = |sets: &Sets, set| set_bytes(&sets.settled_ledger(), Some(Family::Sh), set);
+    let others = rows(&sets, published);
+    let whole = {
+        let level = sets.renderer.level_set(set).unwrap();
+        level.sh_streaming.as_ref().unwrap().whole_bound()
+    };
+    // What the one resident cluster takes: nothing past it is to move.
+    let one = sets.renderer.sh_pool_held(set).unwrap();
+    assert!(one.dense_slots > 0 && one.dense_slots < whole.dense_slots);
+    for resize in [ShPoolResize::Regrow(whole), ShPoolResize::Shrink(one)] {
+        let grows = matches!(resize, ShPoolResize::Regrow(_));
+        let before = rows(&sets, set);
+        sets.renderer.ask_sh_pool_resize(set, resize).unwrap();
+        let said = sets.renderer.sh_pool_step(set).unwrap().unwrap();
+        assert_eq!(said.added_bytes > said.freed_bytes, grows);
+        let mut peak = before;
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while sets.renderer.take_sh_pool_resize_end(set).unwrap() != Some(ShPoolResizeEnd::Done) {
+            let step = sets.renderer.sh_pool_step(set).unwrap();
+            assert!(
+                Instant::now() < deadline,
+                "the resize never ended: {step:?}"
+            );
+            sets.drain_sh(set, false, &[]);
+            peak = peak.max(rows(&sets, set));
+        }
+        if grows {
+            assert_eq!(peak, before + said.added_bytes);
+        } else {
+            assert!(peak <= before + said.added_bytes);
+        }
+        assert_eq!(
+            rows(&sets, set),
+            before + said.added_bytes - said.freed_bytes
+        );
+        assert_eq!(rows(&sets, published), others);
+    }
+}
+
 /// Every per-set entry point's answer for `set`.
 fn misses(renderer: &mut Renderer, set: LevelSetId) -> Vec<Option<LevelSetMiss>> {
+    let resizes = resize_misses(renderer, set);
     let sh = match renderer.drain_sh_residency(set, ShDrainBatch::default()) {
         Err(ShSetDrainError::Missed { miss, .. }) => Some(miss),
         _ => None,
@@ -783,7 +857,7 @@ fn misses(renderer: &mut Renderer, set: LevelSetId) -> Vec<Option<LevelSetMiss>>
         Err(ReflectionProbeDrainError::NotStreaming) => Some(LevelSetMiss::NotStreaming(set)),
         _ => None,
     };
-    vec![
+    let others = vec![
         sh,
         lightmap,
         probes,
@@ -796,7 +870,8 @@ fn misses(renderer: &mut Renderer, set: LevelSetId) -> Vec<Option<LevelSetMiss>>
         renderer.drop_lightmap_batches(set).err(),
         renderer.land_reflection_probes_synchronously(set).err(),
         renderer.drop_reflection_probe_batches(set).err(),
-    ]
+    ];
+    resizes.into_iter().chain(others).collect()
 }
 
 #[test]

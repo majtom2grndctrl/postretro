@@ -51,28 +51,55 @@ struct Walked {
     done: bool,
 }
 
+/// What one drain's slice of a resize copies and walks at most, a record
+/// larger than it alone.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct SliceBounds {
+    pub(super) slots: u32,
+    pub(super) row_bytes: u64,
+    /// Node ordinals and rows, live or not.
+    pub(super) walk: u32,
+    pub(super) copies: u32,
+}
+
 impl ShResidencyState {
+    /// The bounds of a slice sent now.
+    pub(super) fn slice_bounds(&self) -> SliceBounds {
+        #[cfg(test)]
+        let (slots, row_bytes, walk) = self.growth.slice_bound;
+        #[cfg(not(test))]
+        let (slots, row_bytes, walk) = (
+            super::GROWTH_SLICE_SLOTS,
+            super::GROWTH_SLICE_ROW_BYTES,
+            super::GROWTH_SLICE_WALK,
+        );
+        #[cfg(test)]
+        let copies = self
+            .growth
+            .slice_copies
+            .unwrap_or(self.landing_bound().copies);
+        #[cfg(not(test))]
+        let copies = self.landing_bound().copies;
+        SliceBounds {
+            slots,
+            row_bytes,
+            walk,
+            copies,
+        }
+    }
+
     /// Walk the cursor under the slice bound: whole records only, the first
     /// taken whatever its size. Slots, row bytes and the walk are bounded,
     /// and so are copy commands, at the base landing bound's, so one slice
     /// lands in about one drain. Returns the slice and whether it is the
     /// last.
     fn walk_spread(&self, cursor: &mut SpreadCursor) -> Walked {
-        #[cfg(test)]
-        let (slot_bound, row_bound, walk_bound) = self.growth.slice_bound;
-        #[cfg(not(test))]
-        let (slot_bound, row_bound, walk_bound) = (
-            super::GROWTH_SLICE_SLOTS,
-            super::GROWTH_SLICE_ROW_BYTES,
-            super::GROWTH_SLICE_WALK,
-        );
-        #[cfg(test)]
-        let copy_bound = self
-            .growth
-            .slice_copies
-            .unwrap_or(self.landing_bound().copies);
-        #[cfg(not(test))]
-        let copy_bound = self.landing_bound().copies;
+        let SliceBounds {
+            slots: slot_bound,
+            row_bytes: row_bound,
+            walk: walk_bound,
+            copies: copy_bound,
+        } = self.slice_bounds();
         // Each node copies its regions once per dense atlas pair; no pools,
         // no copies (model tests).
         let (shape, pairs) = self.gpu.as_ref().map_or((None, 0), |pools| {

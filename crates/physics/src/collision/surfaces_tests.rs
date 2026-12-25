@@ -4,7 +4,9 @@
 use super::OverlapSurface::{Texture, Untextured};
 use super::*;
 use crate::collision::moving::CombinedCollisionWorld;
-use crate::collision::shot_queries::{cast_sphere_exact_combined, line_of_sight_combined};
+use crate::collision::shot_queries::{
+    cast_sphere_exact_combined, contact_is_sky, line_of_sight_combined,
+};
 use crate::collision::test_surfaces::{SeeThroughRules, SurfacedLevel, fence, glass};
 use crate::collision::{
     CollisionCapsule, CollisionWorld, MovingBody, cast_ray, cast_ray_parry, cast_sphere_exact,
@@ -107,6 +109,7 @@ fn each_query_stops_only_at_the_surfaces_its_rule_names() {
     let translucent = |shots, sight| with_rules(TextureSurface::Translucent, shots, sight);
     for (surface, shots, sight) in [
         (TextureSurface::Opaque, Stop, Stop),
+        (TextureSurface::Sky, Stop, Stop),
         (fence(), Pass, Pass),
         (glass(), Stop, Pass),
         (cutout(Stop, Pass), Stop, Pass),
@@ -206,8 +209,12 @@ fn a_level_nothing_passes_keeps_the_plain_mesh_query() {
         .build();
     let filters =
         |world: &CollisionWorld, rule| world.surfaces.stopping_mesh(&world.mesh, rule).is_some();
+    let sky = SurfacedLevel::default()
+        .with_pane(Vec3::X, 3.0, 0.1, TextureSurface::Sky)
+        .build();
     for rule in [StopRule::EveryClass, StopRule::Shots, StopRule::Sight] {
         assert!(!filters(&opaque, rule), "{rule:?}");
+        assert!(!filters(&sky, rule), "{rule:?}, sky");
         assert_eq!(filters(&glazed, rule), rule == StopRule::Sight, "{rule:?}");
     }
 }
@@ -304,4 +311,76 @@ fn casts_past_see_through_surfaces_do_not_allocate() {
     let allocs = snapshot.allocs_since();
     assert_eq!(found, 64);
     assert_eq!(allocs, 0, "filtered casts allocated {allocs} times");
+}
+
+/// Where a shot of `radius` from `origin` along `dir` ends, and whether that is
+/// sky.
+fn ends_on_sky(world: &CollisionWorld, origin: Vec3, radius: f32, dir: Vec3) -> bool {
+    let hit = cast_sphere_exact(world, origin, radius, dir, RANGE, StopRule::Shots)
+        .expect("the shot ends on something");
+    let point = origin + dir * hit.time_of_impact;
+    contact_is_sky(world, point, radius, hit.normal)
+}
+
+#[test]
+fn a_shot_ends_on_sky_only_where_sky_is_what_stopped_it() {
+    let level = |near, far| {
+        SurfacedLevel::default()
+            .with_pane(Vec3::X, 3.0, 0.1, near)
+            .with_pane(Vec3::X, 6.0, 0.1, far)
+            .build()
+    };
+    let (sky, wall) = (TextureSurface::Sky, TextureSurface::Opaque);
+    // Square on, and aslant.
+    let shots = [
+        (Vec3::ZERO, Vec3::X),
+        (
+            Vec3::new(0.0, -0.3, -2.0),
+            Vec3::new(1.0, 0.1, 0.5).normalize(),
+        ),
+    ];
+    for radius in [0.0, 0.1, 0.5] {
+        for (origin, dir) in shots {
+            for (near, far, on_sky) in [
+                (sky, wall, true),
+                (wall, sky, false),
+                (glass(), sky, false),
+                (fence(), sky, true),
+                (fence(), wall, false),
+            ] {
+                assert_eq!(
+                    ends_on_sky(&level(near, far), origin, radius, dir),
+                    on_sky,
+                    "{near:?} before {far:?}, radius {radius}, along {dir}"
+                );
+            }
+        }
+    }
+    assert!(!contact_is_sky(
+        &level(wall, wall),
+        Vec3::X * 3.0,
+        0.0,
+        Vec3::NEG_X
+    ));
+}
+
+#[test]
+fn a_shot_into_the_seam_between_sky_and_brick_ends_on_the_brick() {
+    let world = SurfacedLevel::default()
+        .with_box(
+            Vec3::new(3.0, -5.0, -5.0),
+            Vec3::new(3.1, 5.0, 0.0),
+            TextureSurface::Opaque,
+        )
+        .with_box(
+            Vec3::new(3.0, -5.0, 0.0),
+            Vec3::new(3.1, 5.0, 5.0),
+            TextureSurface::Sky,
+        )
+        .build();
+    for (z, on_sky) in [(-1.0, false), (0.0, false), (1.0, true)] {
+        let origin = Vec3::Z * z;
+        assert_eq!(ends_on_sky(&world, origin, 0.0, Vec3::X), on_sky, "z {z}");
+        assert_eq!(ends_on_sky(&world, origin, 0.1, Vec3::X), on_sky, "z {z}");
+    }
 }

@@ -15,7 +15,9 @@ use super::moving::{
     mover_bound_may_reach_segment, mover_shape_hit, point_inside_posed_mover, static_shape_hit,
     transform_pose,
 };
-use super::{StopRule, cast_sphere_exact_parry, inclusive_query_limit, within_limit};
+use super::{
+    CollisionWorld, StopRule, cast_sphere_exact_parry, inclusive_query_limit, within_limit,
+};
 
 /// Whether the exact segment from `eye` to `aim` is clear of the static
 /// surfaces `rule` names and of every mover at its pose. Damage paths ask for
@@ -101,6 +103,43 @@ pub fn cast_sphere_exact_combined(
         choose_nearest(&mut nearest, hit);
     }
     nearest
+}
+
+/// How far off a contact the sky query starts, along its normal.
+const SKY_PROBE: f32 = 1.0e-2;
+/// How far past a contact the sky query looks: a contact carries float error
+/// from its flight, and one a client declared carries its own.
+const SKY_REACH: f32 = 1.0e-3;
+
+/// Whether a shot of `radius`, 0 for a hitscan ray, that ended at `point`
+/// against a surface facing `normal` ended on a sky face. Such a shot stops
+/// there and leaves no impact on any peer. One that meets sky and brick at
+/// their shared edge ended on the brick.
+pub fn contact_is_sky(world: &CollisionWorld, point: Vec3, radius: f32, normal: Vec3) -> bool {
+    let Some(rest) = world.surfaces.shot_mesh_without_sky(&world.mesh) else {
+        return false;
+    };
+    let Some(normal) = normal.try_normalize() else {
+        return false;
+    };
+    let (origin, dir, reach) = (point + normal * SKY_PROBE, -normal, SKY_PROBE + SKY_REACH);
+    if radius > 0.0 {
+        let options = ShapeCastOptions {
+            max_time_of_impact: reach,
+            target_distance: 0.0,
+            stop_at_penetration: false,
+            ..Default::default()
+        };
+        cast_sphere_exact_parry(world, origin, radius, dir, reach, StopRule::Shots).is_some()
+            && rest
+                .cast_ball(origin, &Ball::new(radius), dir, options)
+                .is_none()
+    } else {
+        super::cast_ray_parry(world, origin, dir, reach, StopRule::Shots).is_some()
+            && rest
+                .cast_ray(&parry3d::query::Ray::new(origin, dir), reach)
+                .is_none()
+    }
 }
 
 /// The first mover, in collider order, whose posed hull strictly encloses

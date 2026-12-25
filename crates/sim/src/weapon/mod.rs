@@ -938,6 +938,17 @@ fn fire_hitscan(
                 );
                 let mut impact = match nearest {
                     Some(NearestHit::Entity(entity)) => impact_from_entity(entity, damage),
+                    // A shot into the sky stops there and leaves no impact.
+                    Some(NearestHit::World(world))
+                        if crate::collision::shot_queries::contact_is_sky(
+                            collision_world.static_world,
+                            world.point,
+                            0.0,
+                            world.normal,
+                        ) =>
+                    {
+                        continue;
+                    }
                     Some(NearestHit::World(world)) => WeaponImpact {
                         point: world.point,
                         normal: world.normal,

@@ -44,6 +44,7 @@ mod sh_base_stage;
 mod sh_delta_stages;
 mod sh_gates_stage;
 mod sh_working_set_gates;
+mod sky_stage;
 mod stage_costs;
 mod stage_registry;
 mod stage_units;
@@ -283,6 +284,13 @@ fn run_after_parsing(
         &alpha_lights_ns,
         args.verbose,
         &reporter,
+        &mut timings,
+    );
+    let mut level_skies = sky_stage::run_sky_stage(
+        args,
+        &geo_result,
+        &surface_classes,
+        stage_cache.as_ref(),
         &mut timings,
     );
     // Geometry state 0, pre-atlas, is final here. A keyed build digests it in
@@ -812,7 +820,10 @@ fn run_after_parsing(
 
     // TextureNames is complete here: fluid-only names are appended, and a
     // name no brush side wears is opaque.
-    let surface_class_section = surface_classes.section(&geo_result.texture_names.names);
+    let mut surface_class_section = surface_classes.section(&geo_result.texture_names.names);
+    let sky_lines = level_skies.lines().to_vec();
+    let sky_section =
+        level_skies.settle(&geo_result.texture_names.names, &mut surface_class_section);
 
     let (emissive_section, area_glow_section) =
         emissive_stage::resolve_membership(emissive_stage::MembershipInputs {
@@ -974,6 +985,7 @@ fn run_after_parsing(
         emissive: &emissive_section,
         area_glow: area_glow_section.as_ref(),
         surface_classes: &surface_class_section,
+        sky: sky_section,
         sdf_atlas: sdf_atlas_section.as_ref(),
         navmesh: navmesh_section.as_ref(),
         kinematic_geometry: kinematic_geometry_section.as_ref(),
@@ -1009,6 +1021,7 @@ fn run_after_parsing(
         stage_cache: &stage_cache,
         brush_sources: &brush_sources,
         surface_classes: &surface_classes,
+        sky_lines,
         mover_light_summary: &mover_light_summary,
         probe_depth_tiles: &probe_depth_tiles,
         mover_depth_reservation: &mover_depth_reservation,

@@ -4583,6 +4583,7 @@ dependencies = [
  "postretro-render-cpu",
  "postretro-render-data",
  "postretro-sim",
+ "postretro-sky",
  "postretro-telemetry",
  "postretro-test-built-binary",
  "postretro-test-log-capture",
@@ -4750,6 +4751,7 @@ dependencies = [
  "postretro-lighting",
  "postretro-model",
  "postretro-render-data",
+ "postretro-sky",
  "postretro-test-log-capture",
  "postretro-visibility",
  "proptest",
@@ -4883,6 +4885,17 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "postretro-sky"
+version = "0.4.0"
+dependencies = [
+ "libm",
+ "png",
+ "postretro-level-format",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

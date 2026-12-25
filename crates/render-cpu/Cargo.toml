@@ -28,6 +28,7 @@ postretro-level-format = { workspace = true, features = ["gltf-resolve"] }
 postretro-level-loader.workspace = true
 postretro-model.workspace = true
 postretro-render-data.workspace = true
+postretro-sky.workspace = true
 postretro-visibility.workspace = true
 
 [dev-dependencies]

@@ -1,0 +1,332 @@
+//! A room under a sky face through the real compiler: what the level carries,
+//! what it keeps from a level with no sky, what the build says, and what the
+//! loader hands back.
+//!
+//! The byte-identity test is opt-in: set `POSTRETRO_SKY_BASELINE_PRL_BUILD` to
+//! the `prl-build` from before skies (engine source `ae61b8162` or older).
+//!
+//! See: context/lib/build_pipeline.md §Compiler pipeline
+
+mod coloured_bounce_support;
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+use coloured_bounce_support::fixtures::{
+    Appearance, box_brush, box_brush_sides, mover_entity, room_map, without_fluid,
+};
+use coloured_bounce_support::{Bake, Fixture, Run, cache_tally, current_compiler, write_png};
+use postretro_level_format::SectionId;
+use postretro_level_format::sky::{SkyImage, SkySection};
+use postretro_level_format::surface_class::{SurfaceClassSection, TextureSurface};
+use postretro_level_loader::{decode_skies, load_prl};
+
+const BASELINE_ENV: &str = "POSTRETRO_SKY_BASELINE_PRL_BUILD";
+
+const ROOF: &str = "bounce/roof";
+const WALL: &str = "bounce/white";
+const FENCE: &str = "bounce/fence";
+
+const SKY_TOML: &str = "[\"bounce/roof\"]\nsky = \"rooftop\"\n";
+const MISSING: &str = "sky = \"rooftop\" names no sky the mod lists";
+const MIXED: &str =
+    "wears the sky texture 'bounce/roof' and the see-through texture 'bounce/fence'";
+
+/// One sky of one overhead layer and one ring, the ring shared with a second
+/// sky no face wears.
+const SKIES: &str = r#"{
+  "version": 1,
+  "skies": [
+    {
+      "name": "rooftop",
+      "zenith": [0.01, 0.02, 0.03], "horizon": [0.1, 0.04, 0.02], "wind": 90,
+      "moon": { "angles": [-40, 200, 0], "color": [0.1, 0.16, 0.17] },
+      "cityGlow": { "color": [0.62, 0.2, 0.075], "strength": 1 },
+      "layers": [
+        { "kind": "overhead", "image": "skies/clouds", "height": 300, "texel": 4.5, "speed": 8 },
+        { "kind": "horizon", "image": "skies/city", "arc": 180,
+          "visible": { "bind": "drivenBy", "order": "skies/city_order",
+                       "control": { "kind": "skyControl", "name": "tower", "start": 1 } } }
+      ]
+    },
+    { "name": "unworn", "layers": "not a list" }
+  ]
+}"#;
+
+/// The room, lit by one point light, under `ceiling`.
+fn room(ceiling: &str) -> String {
+    let brick = box_brush([-144, -144, 128], [144, 144, 144], WALL);
+    let room = without_fluid(room_map(Appearance::RedWall, true, false));
+    assert!(room.contains(&brick));
+    room.replacen(&brick, ceiling, 1)
+}
+
+/// One ceiling brush whose underside is the sky and whose other sides are
+/// `others`.
+fn sky_ceiling(others: &str) -> String {
+    let sides = [others, others, others, others, ROOF, others];
+    box_brush_sides([-144, -144, 128], [144, 144, 144], sides)
+}
+
+/// `map` over a holed roof texture and a holed fence, with the sky's images.
+fn fixture(map: &str) -> Fixture {
+    let mut fixture = Fixture::new(map, true);
+    fixture.reach_verify = false;
+    let holed = |texel| [40, 60, 90, if texel == 37 { 0 } else { 255 }];
+    write_png(&fixture.texture("roof"), holed);
+    write_png(&fixture.texture("fence"), holed);
+    let skies = fixture.root().join("textures/skies");
+    std::fs::create_dir_all(&skies).unwrap();
+    write_png(&skies.join("clouds.png"), |texel| {
+        [texel as u8, 20, 30, 128]
+    });
+    write_png(&skies.join("city.png"), |texel| {
+        [7, texel as u8, 9, if texel < 64 { 0 } else { 255 }]
+    });
+    write_png(&skies.join("city_order.png"), |texel| [texel as u8; 4]);
+    write(&fixture, "materials.toml", SKY_TOML);
+    write(&fixture, "skies.json", SKIES);
+    fixture
+}
+
+fn write(fixture: &Fixture, name: &str, text: &str) {
+    std::fs::write(fixture.root().join(name), text).unwrap();
+}
+
+fn run(fixture: &Fixture, label: &str, flags: &[&str]) -> Run {
+    let mut all = vec!["--jobs", "2", "--soft-shadow-samples", "4"];
+    all.extend(flags);
+    fixture.run(&current_compiler(), label, "info", &all)
+}
+
+/// A build that a leak would fail.
+fn sealed(fixture: &Fixture, label: &str) -> Bake {
+    run(fixture, label, &["--no-cache", "--fail-on-leak"]).into_bake()
+}
+
+fn warned(log: &str, warning: &str) -> usize {
+    log.lines()
+        .filter(|line| line.starts_with("[WARN") && line.contains(warning))
+        .count()
+}
+
+fn surface(bake: &Bake, name: &str) -> TextureSurface {
+    let table = SurfaceClassSection::from_bytes(bake.section(SectionId::SurfaceClass)).unwrap();
+    let index = bake.names().iter().position(|held| held == name);
+    table.texture(index.unwrap_or_else(|| panic!("no texture `{name}`")))
+}
+
+fn sky(bake: &Bake) -> Option<SkySection> {
+    let bytes = bake.sections.get(&(SectionId::Sky as u32))?;
+    Some(SkySection::from_bytes(bytes.clone()).expect("a sound section"))
+}
+
+/// The sections the two bakes disagree on.
+fn unlike(a: &Bake, b: &Bake) -> BTreeSet<u32> {
+    let ids = a.sections.keys().chain(b.sections.keys()).copied();
+    ids.filter(|id| a.sections.get(id) != b.sections.get(id))
+        .collect()
+}
+
+fn ids(ids: &[SectionId]) -> BTreeSet<u32> {
+    ids.iter().map(|&id| id as u32).collect()
+}
+
+fn decoded(section: &SkySection) -> Vec<SkyImage> {
+    let mut images = Vec::new();
+    decode_skies(section, |_, image| images.push(image));
+    images
+}
+
+/// The RGBA texels of one of the fixture's skies' PNGs.
+fn authored(fixture: &Fixture, name: &str) -> Vec<u8> {
+    let path = fixture.root().join(format!("textures/skies/{name}.png"));
+    image::open(path).unwrap().to_rgba8().into_raw()
+}
+
+#[test]
+fn a_room_under_a_sky_face_is_the_room_under_a_wall_with_a_sky() {
+    let fixture = fixture(&room(&sky_ceiling(WALL)));
+    let under_sky = sealed(&fixture, "sky");
+    assert_eq!(warned(&under_sky.log, "sky"), 0, "{}", under_sky.log);
+    assert_eq!(surface(&under_sky, ROOF), TextureSurface::Sky);
+    assert_eq!(surface(&under_sky, WALL), TextureSurface::Opaque);
+
+    // The loader reads the section back equal, and its images texel for texel.
+    let section = sky(&under_sky).expect("the level carries its sky");
+    let world = load_prl(under_sky.prl.to_str().unwrap()).expect("the level loads");
+    assert_eq!(world.sky.as_ref(), Some(&section));
+    assert_eq!(section.skies.len(), 1, "the unworn sky is not in the level");
+    let rooftop = &section.skies[0];
+    // The ceiling's underside, 128 units up and centred on the origin.
+    for (axis, middle) in [(0, 0.0), (1, 128.0 * 0.0254), (2, 0.0)] {
+        let off = (rooftop.anchor[axis] - middle).abs();
+        assert!(off < 1.0e-3, "{:?}", rooftop.anchor);
+    }
+    let images = decoded(&section);
+    let of = |index: u16| &images[usize::from(index)];
+    let [clouds, city] = rooftop.layers.as_slice() else {
+        panic!("two layers: {:?}", rooftop.layers);
+    };
+    assert_eq!(of(clouds.colour).bytes, authored(&fixture, "clouds"));
+    assert_eq!(of(city.colour).bytes, authored(&fixture, "city"));
+
+    for line in [
+        "Skies: 1 sky(s), 3 image(s) of ",
+        "rooftop: 2 layer(s), 1 control(s), images 2304 bytes decoded and ",
+        "; 0 layer(s) dropped; 1 face(s)",
+    ] {
+        assert!(under_sky.log.contains(line), "{line}\n{}", under_sky.log);
+    }
+
+    // With its sky missing the texture is a wall: one warning, no section, and
+    // every other byte as it was.
+    write(&fixture, "skies.json", r#"{ "version": 1, "skies": [] }"#);
+    let without = sealed(&fixture, "missing");
+    assert_eq!(warned(&without.log, MISSING), 1, "{}", without.log);
+    assert_eq!(surface(&without, ROOF), TextureSurface::Opaque);
+    assert_eq!(
+        unlike(&under_sky, &without),
+        ids(&[SectionId::Sky, SectionId::SurfaceClass])
+    );
+    assert!(under_sky.sidecars == without.sidecars);
+
+    // That wall is the one an author gets by asking for an opaque texture, so
+    // the PNG's clear texel makes no hole.
+    write(
+        &fixture,
+        "materials.toml",
+        "[\"bounce/roof\"]\nsurface = \"opaque\"\n",
+    );
+    let opaque = sealed(&fixture, "opaque");
+    assert_eq!(unlike(&without, &opaque), BTreeSet::new());
+    assert!(without.sidecars == opaque.sidecars);
+}
+
+#[test]
+fn a_raw_and_a_zstd_build_hold_the_same_sky() {
+    let fixture = fixture(&room(&sky_ceiling(WALL)));
+    let [raw, zstd] = ["raw", "zstd"].map(|codec| {
+        let bake = run(&fixture, codec, &["--no-cache", "--section-codec", codec]).into_bake();
+        sky(&bake).expect("a sky")
+    });
+    assert_ne!(raw.images, zstd.images, "stored apart");
+    assert_eq!(decoded(&raw), decoded(&zstd));
+    let records = |section: &SkySection| {
+        (
+            section.controls.clone(),
+            section.skies.clone(),
+            section.textures.clone(),
+        )
+    };
+    assert_eq!(records(&raw), records(&zstd));
+}
+
+#[test]
+fn a_sky_and_a_fence_on_one_brush_seal_nothing_until_split() {
+    let fixture = fixture(&room(&sky_ceiling(FENCE)));
+    let mixed = run(&fixture, "mixed", &["--no-cache"]).into_bake();
+    assert_eq!(warned(&mixed.log, MIXED), 1, "{}", mixed.log);
+    assert!(
+        warned(&mixed.log, "leak") > 0,
+        "it seals nothing: {}",
+        mixed.log
+    );
+    assert_eq!(surface(&mixed, ROOF), TextureSurface::Sky);
+    assert!(surface(&mixed, FENCE).is_see_through());
+    assert!(sky(&mixed).is_some());
+
+    let split = format!(
+        "{}\n{}",
+        box_brush_sides(
+            [-144, -144, 128],
+            [144, 144, 136],
+            [WALL, WALL, WALL, WALL, ROOF, WALL]
+        ),
+        box_brush([-144, -144, 136], [144, 144, 144], FENCE),
+    );
+    std::fs::write(&fixture.map, room(&split)).unwrap();
+    let split = sealed(&fixture, "split");
+    assert_eq!(warned(&split.log, MIXED), 0, "{}", split.log);
+    assert_eq!(surface(&split, ROOF), TextureSurface::Sky);
+}
+
+#[test]
+fn a_sky_on_a_mover_or_beside_another_key_warns_and_builds() {
+    let map = format!(
+        "{}{}",
+        without_fluid(room_map(Appearance::RedWall, true, false)),
+        mover_entity(ROOF)
+    );
+    let fixture = fixture(&map);
+    write(
+        &fixture,
+        "materials.toml",
+        "[\"bounce/roof\"]\nsky = \"rooftop\"\nsurface = \"translucent\"\n",
+    );
+    let bake = sealed(&fixture, "mover");
+    for warning in [
+        "kinematic_mover 'lift' wears sky texture(s) 'bounce/roof'",
+        "sky wins over surface, which it ignores",
+    ] {
+        assert_eq!(warned(&bake.log, warning), 1, "{warning}\n{}", bake.log);
+    }
+    assert!(sky(&bake).is_none(), "no drawn static face wears it");
+    assert_eq!(surface(&bake, ROOF), TextureSurface::Opaque);
+}
+
+#[test]
+fn a_warm_build_serves_the_sky_and_an_edit_rebuilds_it_alone() {
+    let fixture = fixture(&room(&sky_ceiling(WALL)));
+    let cache = fixture.root().join("cache").to_string_lossy().into_owned();
+    let cached = |fixture: &Fixture| run(fixture, "cached", &["--cache-dir", &cache]).into_bake();
+    let tally = |bake: &Bake| cache_tally(&bake.log);
+    cached(&fixture);
+    let warm = cached(&fixture);
+    assert_eq!(tally(&warm).get("sky"), Some(&(1, 0)), "{}", warm.log);
+
+    write(
+        &fixture,
+        "skies.json",
+        &SKIES.replace("\"wind\": 90", "\"wind\": 45"),
+    );
+    let turned = cached(&fixture);
+    assert_eq!(unlike(&warm, &turned), ids(&[SectionId::Sky]));
+    let mut expected = tally(&warm);
+    expected.insert("sky".into(), (0, 1));
+    assert_eq!(tally(&turned), expected, "no other stage bakes again");
+}
+
+/// The level with no sky, by the compiler before skies and by this one, cold
+/// and then warm over the older one's cache.
+#[test]
+#[ignore = "opt-in comparison: set POSTRETRO_SKY_BASELINE_PRL_BUILD to the prl-build from before skies"]
+fn a_level_with_no_sky_bakes_as_before_and_hits_every_older_cache_entry() {
+    let before = PathBuf::from(std::env::var(BASELINE_ENV).expect(BASELINE_ENV));
+    let mut fixture = Fixture::new(&room_map(Appearance::RedWall, true, true), true);
+    fixture.reach_verify = false;
+    let cache = fixture.root().join("cache").to_string_lossy().into_owned();
+    let flags = ["--soft-shadow-samples", "4", "--cache-dir", &cache];
+    let bake = |compiler: &PathBuf, label: &str| fixture.bake(compiler, label, "info", &flags);
+    let old = bake(&before, "before");
+    let old_warm = bake(&before, "before");
+    let new_warm = bake(&current_compiler(), "after");
+    let cold = ["--soft-shadow-samples", "4", "--no-cache"];
+    let new_cold = fixture.bake(&current_compiler(), "cold", "info", &cold);
+
+    for new in [&new_warm, &new_cold] {
+        assert_eq!(unlike(&old, new), ids(&[SectionId::SurfaceClass]));
+        assert!(old.sidecars == new.sidecars);
+        // Only the version word differs.
+        let table = SectionId::SurfaceClass;
+        assert_eq!(old.section(table)[2..], new.section(table)[2..]);
+        assert!(!new.log.contains("Skies:"), "{}", new.log);
+    }
+    println!(
+        "{} sections, {} sidecars; {:?}",
+        old.sections.len(),
+        old.sidecars.len(),
+        cache_tally(&new_warm.log)
+    );
+    assert_eq!(cache_tally(&new_warm.log), cache_tally(&old_warm.log));
+}

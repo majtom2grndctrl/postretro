@@ -1,46 +1,46 @@
-// Which 8 by 8 tiles of a layer's image can show nothing, and which let nothing through.
-// See: context/plans/in-progress/living-sky/index.md (Draw)
-//      context/plans/in-progress/living-sky/ip-check.md (Rule S10)
+// Reads a layer's images into its skip map, and packs the classes for the GPU.
+// See: context/lib/resource_management.md §4.8
 
-//! A tile says only whether it can show. It never says when, or what it is.
+//! `postretro_sky::skip` holds the rule. This says which of a layer's images
+//! it reads.
+
+pub use postretro_level_format::sky::{
+    SKIP_EMPTY as EMPTY, SKIP_MIXED as MIXED, SKIP_SOLID as SOLID,
+};
+use postretro_sky::skip::SkipMap;
 
 use super::description::{HelperRule, Layer, LayerKind, SkyImage};
-use super::images::BLOCK;
-use super::texel::OUTSIDE;
-
-pub const MIXED: u8 = 0;
-/// Neither paint nor glow can show.
-pub const EMPTY: u8 = 1;
-/// Nothing on the image can thin it.
-pub const SOLID: u8 = 2;
 
 /// Classes a packed word holds, two bits each.
 const PER_WORD: usize = 16;
 
 /// The class of every tile of `layer`'s colour image, row by row.
 pub fn skip_map(layer: &Layer, images: &[SkyImage]) -> Vec<u8> {
-    let image = &images[usize::from(layer.colour)];
-    let facts = LayerFacts::new(layer, images);
-    let mut classes = Vec::new();
-    for tile_y in 0..image.height.div_ceil(BLOCK) {
-        for tile_x in 0..image.width.div_ceil(BLOCK) {
-            let (mut paints, mut glows, mut solid) = (false, false, true);
-            for y in tile_y * BLOCK..((tile_y + 1) * BLOCK).min(image.height) {
-                for x in tile_x * BLOCK..((tile_x + 1) * BLOCK).min(image.width) {
-                    let alpha = image.texel(x, y)[3];
-                    paints |= alpha > 0;
-                    glows |= facts.can_glow(x, y);
-                    solid &= alpha == u8::MAX && !facts.can_thin(x, y);
-                }
+    let image = |index: u16| &images[usize::from(index)];
+    let mut map = SkipMap::new(image(layer.colour));
+    if let Some(glow) = layer.glow_image {
+        map.glow(image(glow));
+    }
+    // An overhead layer's maps are fixed in the sky, not on its image.
+    if matches!(layer.kind, LayerKind::Overhead { .. }) {
+        return map.classes();
+    }
+    for helper in &layer.glow {
+        if layer.glow_image.is_none() && matches!(helper.rule, HelperRule::Streak { .. }) {
+            for order in &helper.orders {
+                map.streak(image(order.image));
             }
-            classes.push(match (paints || glows, solid) {
-                (false, _) => EMPTY,
-                (true, true) => SOLID,
-                (true, false) => MIXED,
-            });
         }
     }
-    classes
+    for helper in &layer.visible {
+        if helper.orders.is_empty() {
+            map.hides_all();
+        }
+        for order in &helper.orders {
+            map.hides(image(order.image));
+        }
+    }
+    map.classes()
 }
 
 /// Classes packed for the GPU, first in the low bits.
@@ -60,87 +60,9 @@ pub fn class_at(words: &[u32], tile: u32) -> u8 {
     ((words[tile as usize / PER_WORD] >> (tile as usize % PER_WORD * 2)) & 3) as u8
 }
 
-struct LayerFacts<'a> {
-    size: [u32; 2],
-    glow: Option<&'a SkyImage>,
-    /// A streak with no glow image under it: its own maps say where it lights.
-    /// Only a horizon layer's lie on the image.
-    streaks: Vec<&'a SkyImage>,
-    /// Maps that can hide a horizon layer's texels, and whether a helper with
-    /// no map hides them all.
-    hides: Vec<&'a SkyImage>,
-    hides_all: bool,
-}
-
-impl<'a> LayerFacts<'a> {
-    fn new(layer: &Layer, images: &'a [SkyImage]) -> Self {
-        let colour = &images[usize::from(layer.colour)];
-        let on_image = matches!(layer.kind, LayerKind::Horizon { .. });
-        let glow = layer.glow_image.map(|image| &images[usize::from(image)]);
-        let mut facts = Self {
-            size: [colour.width, colour.height],
-            glow,
-            streaks: Vec::new(),
-            hides: Vec::new(),
-            hides_all: false,
-        };
-        if !on_image {
-            return facts;
-        }
-        if glow.is_none() {
-            facts.streaks = layer
-                .glow
-                .iter()
-                .filter(|helper| matches!(helper.rule, HelperRule::Streak { .. }))
-                .flat_map(|helper| &helper.orders)
-                .map(|order| &images[usize::from(order.image)])
-                .collect();
-        }
-        for helper in &layer.visible {
-            facts.hides_all |= helper.orders.is_empty();
-            facts.hides.extend(
-                helper
-                    .orders
-                    .iter()
-                    .map(|order| &images[usize::from(order.image)]),
-            );
-        }
-        facts
-    }
-
-    fn can_glow(&self, x: u32, y: u32) -> bool {
-        match self.glow {
-            Some(image) => {
-                let [x, y] = self.on(image, x, y);
-                image.texel(x, y)[..3].iter().any(|&channel| channel > 0)
-            }
-            None => self.painted(&self.streaks, x, y),
-        }
-    }
-
-    fn can_thin(&self, x: u32, y: u32) -> bool {
-        self.hides_all || self.painted(&self.hides, x, y)
-    }
-
-    fn painted(&self, orders: &[&SkyImage], x: u32, y: u32) -> bool {
-        orders.iter().any(|order| {
-            let [x, y] = self.on(order, x, y);
-            order.texel(x, y)[0] != OUTSIDE
-        })
-    }
-
-    /// The texel of `image` under the middle of the layer's texel.
-    fn on(&self, image: &SkyImage, x: u32, y: u32) -> [u32; 2] {
-        let under = |at: u32, of: u32, size: u32| (2 * at + 1) * size / (2 * of);
-        [
-            under(x, self.size[0], image.width),
-            under(y, self.size[1], image.height),
-        ]
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use super::super::description::{Helper, Transition};
     use super::super::test_fixtures as fixtures;
     use super::*;
 
@@ -174,6 +96,25 @@ mod tests {
         };
         let classes = skip_map(&sky.skies[0].layers[0], &sky.images);
         assert_eq!(classes[5], SOLID, "that control is fixed in the sky");
+    }
+
+    #[test]
+    fn a_bare_streak_shows_where_its_map_is_painted_and_a_mapless_helper_thins_every_tile() {
+        let mut sky = fixtures::skyline();
+        let layer = &mut sky.skies[0].layers[0];
+        layer.glow_image = None;
+        layer.glow = vec![Helper {
+            rule: HelperRule::Streak {
+                control: 0,
+                width: 0.1,
+                colour: glam::Vec3::ONE,
+            },
+            orders: vec![fixtures::order(2)],
+        }];
+        layer.visible = vec![fixtures::driven(0, Transition::Fade, None)];
+        let classes = skip_map(&sky.skies[0].layers[0], &sky.images);
+        assert_eq!(classes[..4], [EMPTY, MIXED, EMPTY, EMPTY]);
+        assert_eq!(classes[4..], [MIXED; 4]);
     }
 
     #[test]

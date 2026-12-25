@@ -5649,8 +5649,8 @@ impl App {
                     },
                 );
             },
-            |registry, shot_id, point| {
-                projectile_presentations.note_contact(registry, shot_id, point, tick_dt)
+            |registry, shot_id, contact| {
+                projectile_presentations.note_contact(registry, shot_id, contact, tick_dt)
             },
             |impact| remote_impacts.push(impact),
         );

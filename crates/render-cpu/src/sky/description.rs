@@ -2,6 +2,7 @@
 // See: context/plans/in-progress/living-sky/index.md (Scripting surface, Wire format)
 
 use glam::Vec3;
+pub use postretro_level_format::sky::{SkyImage, SkyImageFormat};
 
 /// Layers one sky may hold.
 pub const MAX_LAYERS: usize = 16;
@@ -176,42 +177,4 @@ pub struct OrderMap {
     /// Metres the map's width covers; `None` is one repeat of the image.
     pub span: Option<f32>,
     pub facing: f32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SkyImageFormat {
-    /// RGBA8, sRGB: a layer's paint, or its glow.
-    Colour,
-    /// RG8: a normal's image right and image down.
-    Normal,
-    /// R8: 0 first, 254 last, [`super::texel::OUTSIDE`] outside the effect.
-    Order,
-}
-
-impl SkyImageFormat {
-    pub const fn texel_bytes(self) -> usize {
-        match self {
-            Self::Colour => 4,
-            Self::Normal => 2,
-            Self::Order => 1,
-        }
-    }
-}
-
-/// Tightly packed texels, row 0 at the top.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SkyImage {
-    pub format: SkyImageFormat,
-    pub width: u32,
-    pub height: u32,
-    pub bytes: Vec<u8>,
-}
-
-impl SkyImage {
-    /// The texel at `x`, `y`, both inside the image.
-    pub fn texel(&self, x: u32, y: u32) -> &[u8] {
-        let size = self.format.texel_bytes();
-        let at = (y as usize * self.width as usize + x as usize) * size;
-        &self.bytes[at..at + size]
-    }
 }

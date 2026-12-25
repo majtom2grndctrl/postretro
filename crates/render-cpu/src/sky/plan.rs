@@ -3,6 +3,7 @@
 
 use bytemuck::Zeroable;
 use glam::{Mat2, Vec2, Vec4};
+use postretro_sky::streak::streak_start;
 
 use super::description::{
     HelperRule, Layer, LayerKind, LevelSky, MAX_LAYERS, OrderMap, Sky, SkyImage,
@@ -13,7 +14,6 @@ use super::frame::{
 use super::images::{BLOCK, NO_IMAGE, PackedImages};
 use super::place::MapPlace;
 use super::skip;
-use super::texel::OUTSIDE;
 
 /// An overhead sheet seen this edge-on has faded out, and this square-on is
 /// whole: the sine of the angle between the sheet and the eye's ray.
@@ -206,47 +206,14 @@ fn place_map(order: &OrderMap, kind: LayerKind, colour: &SkyImage, image: &SkyIm
         turn,
         shift: place.middle - turn * middle,
         map: [0; 3],
-        light: Some(place.on_sheet(darkest(image)) / height),
+        light: Some(place.on_sheet(Vec2::from(streak_start(image))) / height),
     }
-}
-
-/// The middle of the texel painted darkest: where a streak starts. Of several,
-/// the one nearest their middle.
-fn darkest(order: &SkyImage) -> Vec2 {
-    let texels = || (0..order.height).flat_map(|y| (0..order.width).map(move |x| (x, y)));
-    let first = order.bytes.iter().copied().min().unwrap_or(OUTSIDE);
-    let starts: Vec<Vec2> = texels()
-        .filter(|&(x, y)| order.texel(x, y)[0] == first)
-        .map(|(x, y)| Vec2::new(x as f32 + 0.5, y as f32 + 0.5))
-        .collect();
-    let middle = starts.iter().sum::<Vec2>() / starts.len().max(1) as f32;
-    starts
-        .into_iter()
-        .min_by(|a, b| {
-            a.distance_squared(middle)
-                .total_cmp(&b.distance_squared(middle))
-        })
-        .unwrap_or(middle)
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::description::SkyImageFormat;
     use super::*;
-
-    #[test]
-    fn a_streak_starts_at_its_darkest_texel() {
-        let mut bytes = vec![OUTSIDE; 64];
-        bytes[3 * 8 + 5] = 0;
-        bytes[3 * 8 + 6] = 40;
-        let order = SkyImage {
-            format: SkyImageFormat::Order,
-            width: 8,
-            height: 8,
-            bytes,
-        };
-        assert!((darkest(&order) - Vec2::new(5.5, 3.5)).length() < 1.0e-6);
-    }
 
     #[test]
     fn an_overhead_map_takes_cells_back_to_where_it_lays_them() {

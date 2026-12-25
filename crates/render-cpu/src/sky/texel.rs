@@ -9,11 +9,9 @@ use glam::Vec3;
 
 use super::description::Transition;
 
-/// An order map's value for a texel its effect does not touch.
-pub const OUTSIDE: u8 = 255;
-/// The last painted value. Beyond an overhead map's span, and with no map, a
-/// texel reads as this.
-pub const LAST: u8 = 254;
+/// Beyond an overhead map's span, and with no map, a texel reads as `LAST`.
+pub use postretro_level_format::sky::{ORDER_LAST as LAST, ORDER_OUTSIDE as OUTSIDE};
+
 /// The stretch of a control's travel a transition takes past a texel's place.
 pub const STRETCH: f32 = 1.0 / 12.0;
 /// How far apart light tones are, on a gamma 2 scale from 0 to 1.

@@ -536,3 +536,71 @@ fn a_diffuse_that_does_not_decode_is_never_remembered() {
             .is_empty()
     );
 }
+
+#[test]
+fn a_sky_key_wins_over_the_textures_alpha_and_over_its_other_keys() {
+    let root = tempfile::tempdir().unwrap();
+    paint(root.path(), "test/wall", 255);
+    paint(root.path(), "sky/roof", 0);
+    paint(root.path(), "sky/glass", 0);
+    let map = map_of(&["sky/roof", "textures/Sky/ROOF", "sky/glass"]);
+    let logs = LogCapture::start();
+    let classes = classes_of(
+        &map,
+        root.path(),
+        "[\"sky/roof\"]\nsky = \"rooftop\"\n\
+         [\"sky/glass\"]\nsurface = \"translucent\"\nshots = \"pass\"\nsight = \"pass\"\n\
+         sky = \"rooftop\"\n",
+    );
+
+    for name in ["sky/roof", "textures/Sky/ROOF", "sky/glass"] {
+        assert_eq!(classes.surface(name), TextureSurface::Opaque, "{name}");
+    }
+    assert_eq!(classes.see_through_brushes(&map.brush_volumes), [false; 3]);
+    let named: Vec<_> = classes.skies().keys().map(String::as_str).collect();
+    assert_eq!(named, ["sky/glass", "sky/roof"]);
+    logs.assert_logged_once(
+        Level::Warn,
+        "mod/materials.toml:7: [\"sky/glass\"] sky wins over surface, shots, sight, which it \
+         ignores",
+    );
+    assert_eq!(warnings(&logs), 1);
+}
+
+#[test]
+fn a_brush_of_sky_and_glass_seals_nothing_and_warns_once_naming_both() {
+    let root = tempfile::tempdir().unwrap();
+    paint(root.path(), "test/wall", 0);
+    paint(root.path(), "sky/roof", 0);
+    paint(root.path(), "test/brick", 255);
+    // Each brush's other five sides wear the holed `test/wall`.
+    let mixed = map_of(&["sky/roof", "test/brick"]);
+    let toml = "[\"sky/roof\"]\nsky = \"rooftop\"\n";
+    let classes = classes_of(&mixed, root.path(), toml);
+    assert_eq!(classes.see_through_brushes(&mixed.brush_volumes), [true; 2]);
+    let logs = LogCapture::start();
+    classes.warn_see_through_skies(&mixed.brush_volumes, &mixed.brush_source_labels);
+    logs.assert_logged_once(
+        Level::Warn,
+        "wears the sky texture 'sky/roof' and the see-through texture 'test/wall'",
+    );
+    assert_eq!(warnings(&logs), 1, "none for the brush with no sky side");
+}
+
+#[test]
+fn a_mover_wearing_a_sky_texture_warns_that_it_draws_its_png() {
+    let root = tempfile::tempdir().unwrap();
+    paint(root.path(), "test/wall", 255);
+    paint(root.path(), "sky/roof", 0);
+    let mut map = map_of(&["test/wall"]);
+    map.kinematic_movers = vec![mover(map_of(&["sky/roof"]).brush_volumes)];
+    let toml = "[\"sky/roof\"]\nsky = \"rooftop\"\n";
+    let classes = classes_of(&map, root.path(), toml);
+    let logs = LogCapture::start();
+    classes.warn_opaque_movers(&map.kinematic_movers);
+    logs.assert_logged_once(
+        Level::Warn,
+        "kinematic_mover 'gate' wears sky texture(s) 'sky/roof', but a mover cannot show a sky",
+    );
+    assert_eq!(warnings(&logs), 1);
+}

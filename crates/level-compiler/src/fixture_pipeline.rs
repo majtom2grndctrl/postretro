@@ -22,7 +22,7 @@ use bvh::bvh::Bvh;
 
 use crate::bvh_build::{BvhPrimitive, build_bvh};
 use crate::geometry::{GeometryResult, extract_geometry_with_brushes};
-use crate::map_data::{Face, MapKinematicMover, MapKinematicWaypoint, MapLight};
+use crate::map_data::{Face, MapKinematicMover, MapLight};
 use crate::map_format::MapFormat;
 use crate::materials_toml::MaterialsToml;
 use crate::parse;
@@ -85,7 +85,6 @@ pub struct FixturePipeline {
     /// The map's movers without their see-through brushes, as the light gate
     /// and the probe channel read them.
     pub kinematic_movers: Vec<MapKinematicMover>,
-    pub kinematic_waypoints: Vec<MapKinematicWaypoint>,
 }
 
 impl FixturePipeline {
@@ -106,10 +105,7 @@ impl FixturePipeline {
         &self,
         probe_spacing: f32,
     ) -> crate::mover_light_gate::MoverPoses {
-        let mut poses = crate::mover_light_gate::MoverPoses::resolve(
-            &self.kinematic_movers,
-            &self.kinematic_waypoints,
-        );
+        let mut poses = crate::mover_light_gate::MoverPoses::resolve(&self.kinematic_movers);
         poses
             .place_poses(
                 &self.kinematic_movers,
@@ -193,6 +189,5 @@ pub fn load_map(path: &Path) -> FixturePipeline {
         kinematic_movers: classes
             .light_blocking_movers(&map_data.kinematic_movers)
             .into_owned(),
-        kinematic_waypoints: map_data.kinematic_waypoints,
     }
 }

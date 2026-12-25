@@ -24,6 +24,13 @@ fn face(texture_index: u32, source_brush: u32) -> KinematicFaceMeta {
     }
 }
 
+fn node(name: &str, origin: [f32; 3]) -> KinematicPathNode {
+    KinematicPathNode {
+        name: name.to_string(),
+        origin,
+    }
+}
+
 /// One mover of two brushes: two faces of the first, one of the second.
 fn sample_section() -> KinematicGeometrySection {
     KinematicGeometrySection {
@@ -32,7 +39,7 @@ fn sample_section() -> KinematicGeometrySection {
             name: "lift_a".to_string(),
             tags: vec!["platform".to_string(), "arena".to_string()],
             origin: [1.0, 2.0, 3.0],
-            path: "wp_a".to_string(),
+            nodes: vec![node("wp_a", [1.0, 2.0, 3.0]), node("wp_b", [1.0, 3.0, 3.0])],
             speed: 2.5,
             wait_ms: 125.0,
             move_mode: MOVE_MODE_PING_PONG,
@@ -67,18 +74,6 @@ fn sample_section() -> KinematicGeometrySection {
             crush_sound: Some("sfx/lift_crush".to_string()),
             crush_damage_type: Some("ballistic".to_string()),
         }],
-        waypoints: vec![
-            KinematicWaypointRecord {
-                name: "wp_a".to_string(),
-                next: "wp_b".to_string(),
-                origin: [1.0, 2.0, 3.0],
-            },
-            KinematicWaypointRecord {
-                name: "wp_b".to_string(),
-                next: String::new(),
-                origin: [1.0, 3.0, 3.0],
-            },
-        ],
     }
 }
 
@@ -110,19 +105,177 @@ fn round_trips_a_mix_of_present_and_absent_mover_sounds() {
 }
 
 #[test]
-fn empty_section_round_trips_with_version_and_zero_counts() {
+fn rejects_invalid_mover_sound_presence_byte() {
+    let mut section = sample_section();
+    let mover = &mut section.movers[0];
+    mover.open_sound = None;
+    mover.close_sound = None;
+    mover.blocked_sound = None;
+    mover.crush_sound = None;
+    mover.crush_damage_type = None;
+    let mut bytes = section.to_bytes();
+    let open_sound_presence = bytes.len() - 5; // four absent sounds and the absent damage type
+    bytes[open_sound_presence] = 2;
+
+    let error = KinematicGeometrySection::from_bytes(&bytes)
+        .expect_err("an invalid mover sound presence byte must reject");
+
+    assert!(error.to_string().contains("open_sound"));
+}
+
+#[test]
+fn byte_len_matches_the_encoded_length() {
+    let section = sample_section();
+    assert_eq!(section.byte_len(), section.to_bytes().len());
+    let mut bare = section;
+    bare.movers[0].auto_close_ms = None;
+    bare.movers[0].crush_sound = None;
+    assert_eq!(bare.byte_len(), bare.to_bytes().len());
+}
+
+#[test]
+fn empty_section_is_a_version_and_a_zero_count() {
     let section = KinematicGeometrySection::default();
     let bytes = section.to_bytes();
-    assert_eq!(bytes, vec![9, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(bytes, vec![10, 0, 0, 0, 0, 0]);
     assert_eq!(
         KinematicGeometrySection::from_bytes(&bytes).unwrap(),
         section
     );
 }
 
-// Regression: a scalar with no presence marker read an authored zero as absent.
 #[test]
-fn an_authored_zero_auto_close_round_trips_as_present() {
+fn path_nodes_take_the_place_of_the_path_name_in_the_mover_record() {
+    let mut section = sample_section();
+    section.movers[0].name = String::new();
+    section.movers[0].tags.clear();
+    let bytes = section.to_bytes();
+    // Version, mover count, id, name length, tag count, origin.
+    let nodes = 2 + 4 + 4 + 4 + 4 + 12;
+    let mut expected = 2u32.to_le_bytes().to_vec();
+    for (name, origin) in [(b"wp_a", [1.0f32, 2.0, 3.0]), (b"wp_b", [1.0, 3.0, 3.0])] {
+        expected.extend_from_slice(&4u32.to_le_bytes());
+        expected.extend_from_slice(name);
+        for component in origin {
+            expected.extend_from_slice(&component.to_le_bytes());
+        }
+    }
+    assert_eq!(&bytes[nodes..nodes + expected.len()], expected);
+}
+
+/// Decode the sample with `nodes` as its only mover's path.
+fn decode_with_nodes(nodes: Vec<KinematicPathNode>) -> crate::Result<KinematicGeometrySection> {
+    let mut section = sample_section();
+    section.movers[0].nodes = nodes;
+    KinematicGeometrySection::from_bytes(&section.to_bytes())
+}
+
+#[test]
+fn rejects_a_malformed_node_list() {
+    let start = || node("a", [1.0, 2.0, 3.0]);
+    for (nodes, reason) in [
+        (vec![], "has no path nodes"),
+        (vec![start(), node(" ", [2.0; 3])], "blank name"),
+        (vec![start(), node("a", [2.0; 3])], "repeats path node name"),
+        (
+            vec![start(), node("b", [f32::NAN, 0.0, 0.0])],
+            "origin is non-finite",
+        ),
+        (
+            vec![start(), node("b", [1.0, 2.0, 3.0])],
+            "zero-length segment",
+        ),
+        (
+            vec![
+                start(),
+                node("b", [1.0 + KINEMATIC_WAYPOINT_MIN_SEGMENT_LENGTH, 2.0, 3.0]),
+            ],
+            "zero-length segment",
+        ),
+        (
+            vec![node("a", [0.0; 3]), node("b", [2.0; 3])],
+            "is not its first path node",
+        ),
+    ] {
+        let error = decode_with_nodes(nodes).expect_err(reason).to_string();
+        assert!(error.contains(reason), "{error}");
+    }
+}
+
+#[test]
+fn a_one_node_path_needs_spin() {
+    let mut section = sample_section();
+    section.movers[0].nodes.truncate(1);
+    KinematicGeometrySection::from_bytes(&section.to_bytes()).expect("a spinner may stay put");
+
+    section.movers[0].spin_speed_deg_s = 0.0;
+    let error = KinematicGeometrySection::from_bytes(&section.to_bytes())
+        .expect_err("a mover with nowhere to go must reject")
+        .to_string();
+    assert!(error.contains("at least 2 required"), "{error}");
+}
+
+#[test]
+fn rejects_an_oversized_node_count_before_reserving() {
+    let mut section = sample_section();
+    section.movers[0].name = String::new();
+    section.movers[0].tags.clear();
+    let mut bytes = section.to_bytes();
+    let count = 2 + 4 + 4 + 4 + 4 + 12;
+    bytes[count..count + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+
+    let error = KinematicGeometrySection::from_bytes(&bytes)
+        .expect_err("a node count past the payload must reject")
+        .to_string();
+    assert!(error.contains("path node count"), "{error}");
+}
+
+#[test]
+fn rejects_oversized_tag_and_mesh_counts_before_reserving() {
+    let mut section = sample_section();
+    let mover = &mut section.movers[0];
+    mover.name = String::new();
+    mover.tags.clear();
+    let nodes: usize = mover
+        .nodes
+        .iter()
+        .map(|node| 4 + node.name.len() + 12)
+        .sum();
+    let tags = 2 + 4 + 4 + 4;
+    // Tags, origin, nodes, speed, wait, mode, start.
+    let vertices = tags + 4 + 12 + 4 + nodes + 4 + 4 + 1 + 1;
+    let indices = vertices + 4 + mover.vertices.len() * VERTEX_ENCODED_BYTES;
+    let faces = indices + 4 + mover.indices.len() * 4;
+    let bytes = section.to_bytes();
+    for (count, what) in [
+        (tags, "tag count"),
+        (vertices, "vertex count"),
+        (indices, "index count"),
+        (faces, "face_meta count"),
+    ] {
+        let mut bytes = bytes.clone();
+        bytes[count..count + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        let error = KinematicGeometrySection::from_bytes(&bytes)
+            .expect_err("a count past the payload must reject")
+            .to_string();
+        assert!(error.contains(&format!("{what} {}", u32::MAX)), "{error}");
+    }
+}
+
+#[test]
+fn rejects_invalid_utf8() {
+    let mut bytes = sample_section().to_bytes();
+    let name_payload = 2 + 4 + 4 + 4;
+    bytes[name_payload] = 0xff;
+    let error = KinematicGeometrySection::from_bytes(&bytes)
+        .expect_err("a name that is not UTF-8 must reject")
+        .to_string();
+    assert!(error.contains("invalid UTF-8"), "{error}");
+}
+
+// Zero disables auto-close; absence inherits the mod default.
+#[test]
+fn explicit_zero_auto_close_round_trips_as_present() {
     let mut section = sample_section();
     section.movers[0].auto_close_ms = Some(0.0);
 
@@ -140,8 +293,9 @@ fn refuses_every_other_version_and_names_a_recompile() {
             .expect_err("one version loads")
             .to_string();
         assert!(
-            error.contains(&format!("unsupported version {version} (expected 9)"))
-                && error.contains("recompile the .prl"),
+            error.contains(&format!(
+                "unsupported version {version} (expected {KINEMATIC_GEOMETRY_VERSION})"
+            )) && error.contains("recompile the .prl"),
             "{error}"
         );
     }
@@ -207,22 +361,6 @@ fn face_ranges_follow_each_fan_and_leave_the_rest_to_no_face() {
     assert_eq!(ranges(&quad_then_triangle, 1), [(0, 6)]);
     assert_eq!(ranges(&quad_then_triangle, 3), [(0, 6), (6, 9)]);
     assert!(ranges(&[], 1).is_empty());
-}
-
-#[test]
-fn rejects_invalid_utf8() {
-    let mut bytes = KinematicGeometrySection {
-        movers: Vec::new(),
-        waypoints: vec![KinematicWaypointRecord {
-            name: "a".to_string(),
-            next: String::new(),
-            origin: [0.0, 0.0, 0.0],
-        }],
-    }
-    .to_bytes();
-    let name_payload = 2 + 4 + 4 + 4;
-    bytes[name_payload] = 0xff;
-    assert!(KinematicGeometrySection::from_bytes(&bytes).is_err());
 }
 
 #[test]
@@ -400,7 +538,11 @@ fn find_first_move_mode_and_bool_offset(bytes: &[u8]) -> (usize, usize) {
         skip_string(bytes, &mut offset);
     }
     offset += 12; // origin
-    skip_string(bytes, &mut offset); // path
+    let node_count = read_u32_for_test(bytes, &mut offset);
+    for _ in 0..node_count {
+        skip_string(bytes, &mut offset);
+        offset += 12; // node origin
+    }
     offset += 4; // speed
     offset += 4; // wait
     (offset, offset + 1)

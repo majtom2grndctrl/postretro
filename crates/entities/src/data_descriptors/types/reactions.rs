@@ -211,6 +211,9 @@ impl PrimitiveDescriptor {
 #[derive(Debug, Clone, PartialEq)]
 pub struct NamedReaction {
     pub name: String,
+    /// The script gave no name, so `name` is the one the SDK derived from the
+    /// body. Composition keeps one of each set of equal unnamed reactions.
+    pub unnamed: bool,
     pub descriptor: ReactionDescriptor,
 }
 

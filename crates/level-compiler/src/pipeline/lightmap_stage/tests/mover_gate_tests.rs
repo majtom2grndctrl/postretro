@@ -83,7 +83,7 @@ pub(super) fn bake_in(
 }
 
 pub(super) fn poses_of(fx: &FixturePipeline) -> MoverPoses {
-    MoverPoses::resolve(&fx.kinematic_movers, &fx.kinematic_waypoints)
+    MoverPoses::resolve(&fx.kinematic_movers)
 }
 
 /// Every static row, as text.
@@ -116,14 +116,15 @@ pub(super) fn report(
         .collect()
 }
 
-/// Move the last waypoint named `waypoint` by `offset`, engine metres.
-fn move_last_waypoint(fx: &mut FixturePipeline, waypoint: &str, offset: DVec3) {
-    let at = fx
-        .kinematic_waypoints
-        .iter()
-        .position(|w| w.name == waypoint)
-        .expect("the fixture names the waypoint");
-    fx.kinematic_waypoints[at].origin += offset;
+/// Move the path node named `node` by `offset`, engine metres.
+fn move_path_node(fx: &mut FixturePipeline, node: &str, offset: DVec3) {
+    let node = fx
+        .kinematic_movers
+        .iter_mut()
+        .flat_map(|mover| &mut mover.nodes)
+        .find(|candidate| candidate.name == node)
+        .expect("the fixture names the node");
+    node.origin += offset;
 }
 
 // The static gate's rows and report never depend on the light window.
@@ -190,7 +191,7 @@ fn mover_gate_memo_serves_unchanged_lights_and_a_moved_mover_regates_from_cached
     cache.clear_test_accesses();
 
     // Slide the east plate's far end 2 m further; the west plate stays.
-    move_last_waypoint(&mut fx, "east_b", DVec3::new(2.0, 0.0, 0.0));
+    move_path_node(&mut fx, "east_b", DVec3::new(2.0, 0.0, 0.0));
     let moved = poses_of(&fx);
     let reference = bake(&fx, &fx.lights, &moved, 3, None);
     let logs = LogCapture::start();
@@ -242,7 +243,7 @@ fn a_shadowmask_and_gate_miss_over_a_reused_lightmap_read_each_partition_once() 
     bake(&fx, &fx.lights, &poses, 3, Some(&cache));
     cache.clear_test_accesses();
 
-    move_last_waypoint(&mut fx, "west_b", DVec3::new(0.0, 0.0, -1.0));
+    move_path_node(&mut fx, "west_b", DVec3::new(0.0, 0.0, -1.0));
     let moved = poses_of(&fx);
     // An SDF-shadow light ahead of the rest shifts every spec index and no
     // layer key.
@@ -334,7 +335,7 @@ fn a_gate_miss_rebakes_a_partition_whose_layer_entry_is_gone() {
     assert!(evict_layers(&fx, &dir) > 0, "the cold bake stored layers");
     cache.clear_test_accesses();
 
-    move_last_waypoint(&mut fx, "east_b", DVec3::new(2.0, 0.0, 0.0));
+    move_path_node(&mut fx, "east_b", DVec3::new(2.0, 0.0, 0.0));
     let moved = poses_of(&fx);
     let reference = bake(&fx, &fx.lights, &moved, 3, None);
     let logs = LogCapture::start();

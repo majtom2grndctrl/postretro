@@ -12,6 +12,7 @@ use postretro_level_format::animated_direct_sh_delta_volumes::AnimatedDirectShDe
 use postretro_level_format::animated_light_chunks::AnimatedLightChunksSection;
 use postretro_level_format::animated_light_weight_maps::AnimatedLightWeightMapsSection;
 use postretro_level_format::area_glow::AreaGlowSection;
+use postretro_level_format::assemblies::AssembliesSection;
 use postretro_level_format::billboard_direct_scatter_volume::BillboardDirectScatterVolumeSection;
 use postretro_level_format::blocking_volumes::BlockingVolumeRecord;
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
@@ -277,6 +278,7 @@ pub struct EntitiesHandOut {
     pub ghost_links: GhostLinksSection,
     pub seams: SeamsSection,
     pub blocking_volumes: Vec<BlockingVolumeRecord>,
+    pub assemblies: AssembliesSection,
     pub environment_volumes: EnvironmentVolumesSection,
     pub environment_push_forces: Vec<f32>,
     pub reflection_probes: Option<ReflectionProbesSection>,
@@ -432,6 +434,7 @@ pub(crate) fn load_prl_staged_from_container(
             .cell_residency_set
             .as_ref()
             .is_some_and(|set| set.is_usable(spatial.cells.len())),
+        geometry.emissive.volumes.len(),
     )?;
     // Id 57 settles each mover's light ramp, so it decodes before hand-out 4;
     // the section itself rides hand-out 5 with the rest of the lighting.
@@ -634,6 +637,7 @@ pub fn assemble(hand_outs: CompleteHandOuts) -> LevelWorld {
         ghost_links,
         seams,
         blocking_volumes,
+        assemblies,
         environment_volumes,
         environment_push_forces,
         reflection_probes,
@@ -743,6 +747,7 @@ pub fn assemble(hand_outs: CompleteHandOuts) -> LevelWorld {
         ghost_links,
         seams,
         blocking_volumes,
+        assemblies,
         fog_volumes,
         fog_pixel_scale,
         environment_volumes,

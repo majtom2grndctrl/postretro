@@ -207,6 +207,7 @@ pub(crate) fn player_event(
 pub(crate) fn on_player(name: &str, primitive: &str, args: serde_json::Value) -> NamedReaction {
     NamedReaction {
         name: name.to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: primitive.to_string(),
             target: Some("@player".to_string()),
@@ -221,6 +222,7 @@ pub(crate) fn on_player(name: &str, primitive: &str, args: serde_json::Value) ->
 pub(crate) fn play_sound(name: &str, sound: &str) -> NamedReaction {
     NamedReaction {
         name: name.to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: "playSound".to_string(),
             target: None,

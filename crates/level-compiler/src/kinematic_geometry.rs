@@ -4,14 +4,14 @@
 use std::collections::HashMap;
 
 use postretro_level_format::kinematic_geometry::{
-    KinematicGeometrySection, KinematicMoverRecord, KinematicWaypointRecord, MemberLight,
+    KinematicGeometrySection, KinematicMoverRecord, KinematicPathNode, MemberLight,
 };
 use postretro_level_format::texture_names::TextureNamesSection;
 
 use crate::geometry::extract_kinematic_mover_geometry;
 use crate::geometry_utils::clip_winding_to_half_spaces;
 use crate::light_namespaces::AlphaLightsNs;
-use crate::map_data::{BrushVolume, CarriedLightLink, MapKinematicMover, MapKinematicWaypoint};
+use crate::map_data::{BrushVolume, CarriedLightLink, MapKinematicMover};
 use crate::partition::Aabb;
 use crate::portals::{PORTAL_EPSILON, Portal};
 use crate::surface_classes::SurfaceClasses;
@@ -35,7 +35,6 @@ const ON_FACE_EPSILON_M: f64 = 1.0e-5;
 pub(crate) fn encode_kinematic_geometry_section(
     movers: &[MapKinematicMover],
     surface_classes: &SurfaceClasses,
-    waypoints: &[MapKinematicWaypoint],
     carried_lights_by_mover: &[Vec<MemberLight>],
     generated_portals: &[Portal],
     texture_names: &mut TextureNamesSection,
@@ -69,7 +68,14 @@ pub(crate) fn encode_kinematic_geometry_section(
                     mover.origin.y as f32,
                     mover.origin.z as f32,
                 ],
-                path: mover.path.clone(),
+                nodes: mover
+                    .nodes
+                    .iter()
+                    .map(|node| KinematicPathNode {
+                        name: node.name.clone(),
+                        origin: node.origin.as_vec3().to_array(),
+                    })
+                    .collect(),
                 speed: mover.speed,
                 wait_ms: mover.wait_ms,
                 spin_axis: mover.spin_axis,
@@ -103,22 +109,8 @@ pub(crate) fn encode_kinematic_geometry_section(
         })
         .collect();
 
-    let waypoint_records = waypoints
-        .iter()
-        .map(|waypoint| KinematicWaypointRecord {
-            name: waypoint.name.clone(),
-            next: waypoint.next.clone(),
-            origin: [
-                waypoint.origin.x as f32,
-                waypoint.origin.y as f32,
-                waypoint.origin.z as f32,
-            ],
-        })
-        .collect();
-
     Some(KinematicGeometrySection {
         movers: mover_records,
-        waypoints: waypoint_records,
     })
 }
 
@@ -391,7 +383,7 @@ mod tests {
     use super::*;
     use crate::map_data::{
         BrushPlane, BrushSide, CarriedLightLink, FalloffModel, KinematicMoveMode, LightType,
-        MapLight, ShadowType, TextureProjection,
+        MapLight, MapPathNode, ShadowType, TextureProjection,
     };
     use crate::partition::Aabb;
 
@@ -435,7 +427,16 @@ mod tests {
             tags: Vec::new(),
             origin: DVec3::ZERO,
             authored_origin: None,
-            path: "closed".to_string(),
+            nodes: vec![
+                MapPathNode {
+                    name: "closed".to_string(),
+                    origin: DVec3::ZERO,
+                },
+                MapPathNode {
+                    name: "open".to_string(),
+                    origin: DVec3::Y * 3.0,
+                },
+            ],
             speed: 1.0,
             wait_ms: 0.0,
             spin_axis: [0.0; 3],
@@ -815,7 +816,6 @@ mod tests {
             &SurfaceClasses::default(),
             &[],
             &[],
-            &[],
             &mut textures,
         )
         .expect("mover must produce a kinematic section");
@@ -845,7 +845,6 @@ mod tests {
             std::slice::from_ref(&door),
             &SurfaceClasses::default(),
             &[],
-            &[],
             &portals,
             &mut first_textures,
         )
@@ -854,7 +853,6 @@ mod tests {
         let second = encode_kinematic_geometry_section(
             &[door],
             &SurfaceClasses::default(),
-            &[],
             &[],
             &portals,
             &mut second_textures,

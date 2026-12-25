@@ -134,22 +134,21 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// Recaptured for SurfaceClass (id 64), a new section every map carries.
 /// Every fixture, cache and worker combination, the corrupt-high row
 /// included, repacked without id 64 reproduced the previous pins.
-/// Recaptured for KinematicGeometry (id 43) version 9, which names each mover
-/// face's source brush. Every fixture, cache and worker combination, the
-/// corrupt-high row included, packed with id 43 in version 8's layout
-/// reproduced the previous pins.
+/// Recaptured on `E22--group-scoped-names` for KinematicGeometry (id 43) v9,
+/// whose movers carry their own path nodes: a section A/B of all five rows
+/// against 780cb3bbc moved id 43 alone.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "10f5a5b786435e23c9b02746d1cd27be59d01dafcf2c5a0b14bd20552959fcd7",
-        ("closet", "high") => "e14d6ffbdc5d5166018540c37f843e115dea8ca7494be4476055008926246727",
+        ("closet", "low") => "7e4d7a952ed073cdae668576e2631a78a70dec5afb4770638b41fc363fd10f2f",
+        ("closet", "high") => "84a737f432044e86ade95a0c8583a614018f471343104aaf05cc5bbde2fcf4da",
         ("closet-two-doors", "low") => {
-            "e168cafdd599402c7ffd01b5dda7f3d70a685dd2c155aeb31dc9a44ca858ff8c"
+            "8fcf98c2ea63d29a7cac81aeebf3f5f098cfc3370198418f2ec614eb8bd5c2f8"
         }
         ("closet-two-doors", "high") => {
-            "d3029954e7c5e558bdf1a0cc95bbe5c4e1d4d856c01a2795563aeb007112174d"
+            "ecb09dae14a3e49fc88ebea8ffc29d18c5973bbd1ad206e3d37d75b450e81e11"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "75f9c028ee238427ef32993f90dd0869ee5d757ef31df6f8732b03255482efb3"
+            "ef9e07d5dead3d98503bcab6a77f2510ec43daa697f9a0ceca4fe304fb9f5ea9"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

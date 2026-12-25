@@ -1418,7 +1418,7 @@ fn beside_load_logs_its_own_line_c() {
 // sleep.
 #[test]
 fn beside_path_has_no_blocking_wait() {
-    let frame_loop = include_str!("../frame_loop/mod.rs");
+    let frame_loop = crate::frame_loop::source::file("mod.rs");
     let redraw = function_source(frame_loop, "redraw");
     let frontend = redraw
         .find("app.render_frontend_frame(event_loop, now);")

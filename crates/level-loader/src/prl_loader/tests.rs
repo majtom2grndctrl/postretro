@@ -27,8 +27,8 @@ use postretro_level_format::direct_sh_volume::DirectShVolumeSection;
 use postretro_level_format::entity_shadow_lights::EntityShadowLightsSection;
 use postretro_level_format::geometry::Vertex as PrlVertex;
 use postretro_level_format::kinematic_geometry::{
-    KINEMATIC_WAYPOINT_MIN_SEGMENT_LENGTH, KinematicFaceMeta, KinematicGeometrySection,
-    KinematicMoverRecord, KinematicWaypointRecord, MemberLight,
+    KinematicFaceMeta, KinematicGeometrySection, KinematicMoverRecord, KinematicPathNode,
+    MemberLight,
 };
 use postretro_level_format::lightmap::IRRADIANCE_FORMAT_RGBA16F;
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
@@ -911,7 +911,16 @@ pub(super) fn sample_kinematic_section() -> KinematicGeometrySection {
             name: "lift".to_string(),
             tags: vec!["platform".to_string()],
             origin: [1.0, 2.0, 3.0],
-            path: "a".to_string(),
+            nodes: vec![
+                KinematicPathNode {
+                    name: "a".to_string(),
+                    origin: [1.0, 2.0, 3.0],
+                },
+                KinematicPathNode {
+                    name: "b".to_string(),
+                    origin: [3.0, 2.0, 3.0],
+                },
+            ],
             speed: 2.0,
             wait_ms: 125.0,
             move_mode: 1,
@@ -947,18 +956,6 @@ pub(super) fn sample_kinematic_section() -> KinematicGeometrySection {
             crush_sound: None,
             crush_damage_type: None,
         }],
-        waypoints: vec![
-            KinematicWaypointRecord {
-                name: "a".to_string(),
-                next: "b".to_string(),
-                origin: [1.0, 2.0, 3.0],
-            },
-            KinematicWaypointRecord {
-                name: "b".to_string(),
-                next: String::new(),
-                origin: [3.0, 2.0, 3.0],
-            },
-        ],
     }
 }
 
@@ -1055,8 +1052,8 @@ fn kinematic_geometry_drops_carried_light_with_unrepresentable_authored_position
         alpha_light_index: 0,
         local_offset: [3.0e38, 0.0, 0.0],
     }];
-    section.waypoints[0].origin = [3.0e38, 0.0, 0.0];
-    section.waypoints[1].origin = [3.0e38, 1.0, 0.0];
+    section.movers[0].nodes[0].origin = [3.0e38, 0.0, 0.0];
+    section.movers[0].nodes[1].origin = [3.0e38, 1.0, 0.0];
     let decoded = KinematicGeometrySection::from_bytes(&section.to_bytes())
         .expect("finite wire components should decode");
     let mut geometry = convert_kinematic_geometry_section(decoded).unwrap();
@@ -1142,42 +1139,17 @@ fn kinematic_geometry_rejects_empty_mover_geometry() {
 }
 
 #[test]
-fn kinematic_geometry_rejects_zero_length_waypoint_segments() {
-    let mut section = sample_kinematic_section();
-    section.waypoints[1].origin = section.waypoints[0].origin;
-
-    let err = convert_kinematic_geometry_section(section).unwrap_err();
-
-    assert_kinematic_validation_message(err, "zero-length segment");
-}
-
-#[test]
-fn kinematic_geometry_rejects_near_zero_waypoint_segments() {
-    let mut section = sample_kinematic_section();
-    section.waypoints[1].origin = [
-        section.waypoints[0].origin[0] + KINEMATIC_WAYPOINT_MIN_SEGMENT_LENGTH * 0.5,
-        section.waypoints[0].origin[1],
-        section.waypoints[0].origin[2],
-    ];
-
-    let err = convert_kinematic_geometry_section(section).unwrap_err();
-
-    assert_kinematic_validation_message(err, "zero-length segment");
-}
-
-#[test]
 fn kinematic_geometry_accepts_single_waypoint_pure_rotator() {
     let mut section = sample_kinematic_section();
     section.movers[0].spin_axis = [0.0, 1.0, 0.0];
     section.movers[0].spin_speed_deg_s = 90.0;
-    section.waypoints.truncate(1);
-    section.waypoints[0].next.clear();
+    section.movers[0].nodes.truncate(1);
 
     let geometry = convert_kinematic_geometry_section(section)
         .expect("a rotating mover can use a single waypoint");
 
     assert_eq!(geometry.movers.len(), 1);
-    assert_eq!(geometry.waypoints.len(), 1);
+    assert_eq!(geometry.movers[0].nodes.len(), 1);
 }
 
 #[test]
@@ -1186,8 +1158,7 @@ fn kinematic_geometry_rejects_single_waypoint_nonzero_spin_with_zero_axis() {
         let mut section = sample_kinematic_section();
         section.movers[0].spin_axis = spin_axis;
         section.movers[0].spin_speed_deg_s = 90.0;
-        section.waypoints.truncate(1);
-        section.waypoints[0].next.clear();
+        section.movers[0].nodes.truncate(1);
 
         let err = convert_kinematic_geometry_section(section).unwrap_err();
 
@@ -1201,8 +1172,7 @@ fn kinematic_geometry_rejects_nonzero_spin_speed_that_underflows_in_radians() {
     let mut section = sample_kinematic_section();
     section.movers[0].spin_axis = [0.0, 1.0, 0.0];
     section.movers[0].spin_speed_deg_s = f32::from_bits(1);
-    section.waypoints.truncate(1);
-    section.waypoints[0].next.clear();
+    section.movers[0].nodes.truncate(1);
 
     let err = convert_kinematic_geometry_section(section).unwrap_err();
 
@@ -1218,27 +1188,6 @@ fn kinematic_geometry_rejects_positive_spin_accel_that_underflows_in_radians() {
     let err = convert_kinematic_geometry_section(section).unwrap_err();
 
     assert_kinematic_validation_message(err, "conversion to radians/sec²");
-}
-
-#[test]
-fn kinematic_geometry_rejects_single_waypoint_without_spin() {
-    let mut section = sample_kinematic_section();
-    section.waypoints.truncate(1);
-    section.waypoints[0].next.clear();
-
-    let err = convert_kinematic_geometry_section(section).unwrap_err();
-
-    assert_kinematic_validation_message(err, "at least 2 required");
-}
-
-#[test]
-fn kinematic_geometry_rejects_mover_origin_that_differs_from_first_waypoint() {
-    let mut section = sample_kinematic_section();
-    section.movers[0].origin[0] += KINEMATIC_WAYPOINT_MIN_SEGMENT_LENGTH * 2.0;
-
-    let err = convert_kinematic_geometry_section(section).unwrap_err();
-
-    assert_kinematic_validation_message(err, "must match first waypoint");
 }
 
 #[test]

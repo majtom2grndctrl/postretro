@@ -59,7 +59,7 @@ fn mover(brush_volumes: Vec<BrushVolume>) -> MapKinematicMover {
         tags: Vec::new(),
         origin: glam::DVec3::ZERO,
         authored_origin: None,
-        path: "closed".to_string(),
+        nodes: Vec::new(),
         speed: 1.0,
         wait_ms: 0.0,
         spin_axis: [0.0; 3],

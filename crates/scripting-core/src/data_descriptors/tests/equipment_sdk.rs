@@ -90,22 +90,20 @@ fn actor(extra: &str) -> String {
 
 #[test]
 fn npc_equipment_sdk_twins_lower_named_bundles_gear_mounts_events_weights_and_layers() {
-    let source = format!(
-        r#"
-      const kit = defineEquipment("kit", {{ weapons: [rifle], wield: rifle, gear: [visor], layers: [{{ layer: armor, capacity: 40 }}] }});
-      const entity = defineEntity({{ canonicalName: "grunt", components: {{
-        health: {{ max: 100, layers: [{{ layer: armor, capacity: 0 }}] }},
-        equipment: [{{ set: kit, weight: 3 }}, {{ set: defineEquipment("disarmed"), weight: 0 }}],
-        mesh: {{ model: "guard.gltf", mounts: [{{ item: rifle, attachments: {{ hand: "gun.gltf" }}, holstered: {{ back: "sling.gltf" }} }}, {{ item: visor, attachments: {{ head: "visor.gltf" }} }}] }},
-        behavior: {{ initial: "idle", moveSpeed: 3, activities: {{
-          idle: {{ animation: "idle", motion: "hold" }}, draw: {{ animation: "draw", action: {{ wield: rifle, at: "drawn" }} }}
-        }}, transitions: {{ idle: [{{ to: "draw", when: carries(rifle) }}] }} }}
-      }} }});
+    let source = r#"
+      const kit = defineEquipment("kit", { weapons: [rifle], wield: rifle, gear: [visor], layers: [{ layer: armor, capacity: 40 }] });
+      const entity = defineEntity({ canonicalName: "grunt", components: {
+        health: { max: 100, layers: [{ layer: armor, capacity: 0 }] },
+        equipment: [{ set: kit, weight: 3 }, { set: defineEquipment("disarmed"), weight: 0 }],
+        mesh: { model: "guard.gltf", mounts: [{ item: rifle, attachments: { hand: "gun.gltf" }, holstered: { back: "sling.gltf" } }, { item: visor, attachments: { head: "visor.gltf" } }] },
+        behavior: { initial: "idle", moveSpeed: 3, activities: {
+          idle: { animation: "idle", motion: "hold" }, draw: { animation: "draw", action: { wield: rifle, at: "drawn" } }
+        }, transitions: { idle: [{ to: "draw", when: carries(rifle) }] } }
+      } });
       return entity;
-    "#
-    );
-    let js = js_entity(&source).unwrap();
-    let lua = lua_entity(&lua_spelling(&source)).unwrap();
+    "#;
+    let js = js_entity(source).unwrap();
+    let lua = lua_entity(&lua_spelling(source)).unwrap();
     assert_eq!(js, lua);
     let entries = js.equipment.unwrap();
     assert_eq!(entries[0].set.name, "kit");
@@ -171,13 +169,11 @@ fn npc_equipment_sdk_rejects_bare_strings_and_wrong_kinds_on_every_new_reference
                 "{expression}: JS {js}; Lua {lua}"
             );
         }
-        let source = actor(&format!(
-            r#"equipment: [{{set: defineEquipment("kit", {{weapons: [rifle]}})}}],"#
-        ))
-        .replace(
-            r#"motion: "hold""#,
-            &format!(r#"motion: "hold", action: {{wield: {value}}}"#),
-        );
+        let source = actor(r#"equipment: [{set: defineEquipment("kit", {weapons: [rifle]})}],"#)
+            .replace(
+                r#"motion: "hold""#,
+                &format!(r#"motion: "hold", action: {{wield: {value}}}"#),
+            );
         for error in [
             js_entity(&source).unwrap_err(),
             lua_entity(&lua_spelling(&source)).unwrap_err(),
@@ -252,9 +248,9 @@ fn npc_equipment_sdk_preserves_closed_raw_option_fields_and_nonfinite_vm_values(
         ("NaN", "0/0"),
         ("Infinity", "math.huge"),
     ] {
-        let source = actor(&format!(
-            r#"equipment: [{{set: defineEquipment("kit", {{layers: [{{layer: armor, capacity: VALUE}}]}})}}],"#
-        ));
+        let source = actor(
+            r#"equipment: [{set: defineEquipment("kit", {layers: [{layer: armor, capacity: VALUE}]})}],"#,
+        );
         for error in [
             js_entity(&source.replace("VALUE", js_value)).unwrap_err(),
             lua_entity(&lua_spelling(&source).replace("VALUE", lua_value)).unwrap_err(),

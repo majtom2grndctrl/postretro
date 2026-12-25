@@ -22,7 +22,7 @@ fn mover(mover_id: u32, faces: &[(u32, u32)]) -> LoadedKinematicMover {
         name: format!("mover-{mover_id}"),
         tags: Vec::new(),
         origin: Vec3::ZERO,
-        path: String::new(),
+        nodes: Vec::new(),
         speed_mps: 1.0,
         wait_ms: 0.0,
         move_mode: 1,

@@ -18,6 +18,8 @@ use postretro_level_format::animated_light_weight_maps::AnimatedLightWeightMapsS
 #[cfg(feature = "load-prl")]
 use postretro_level_format::area_glow::AreaGlowSection;
 #[cfg(feature = "load-prl")]
+use postretro_level_format::assemblies::AssembliesSection;
+#[cfg(feature = "load-prl")]
 use postretro_level_format::billboard_direct_scatter_volume::BillboardDirectScatterVolumeSection;
 #[cfg(feature = "load-prl")]
 use postretro_level_format::blocking_volumes::BlockingVolumeRecord;
@@ -51,7 +53,7 @@ use postretro_level_format::geometry::Vertex as PrlVertex;
 use postretro_level_format::ghost_links::GhostLinksSection;
 #[cfg(feature = "load-prl")]
 use postretro_level_format::kinematic_geometry::{
-    KinematicMoverRecord, KinematicWaypointRecord, MemberLight,
+    KinematicMoverRecord, KinematicPathNode, MemberLight,
 };
 #[cfg(feature = "load-prl")]
 use postretro_level_format::lightmap::LightmapBlockIndex;
@@ -287,6 +289,7 @@ pub(crate) fn named_section_ids(section_ids: &[u32]) -> String {
         .join(", ")
 }
 
+#[cfg(feature = "load-prl")]
 fn sh_bodies_omitted_message(section_ids: &[u32], streamable: bool) -> String {
     let sections = named_section_ids(section_ids);
     if streamable {
@@ -529,7 +532,6 @@ pub type CellDrawIndex = CellDrawIndexSection;
 #[derive(Debug, Clone, Default)]
 pub struct KinematicGeometry {
     pub movers: Vec<LoadedKinematicMover>,
-    pub waypoints: Vec<LoadedKinematicWaypoint>,
 }
 
 #[cfg(feature = "load-prl")]
@@ -539,7 +541,8 @@ pub struct LoadedKinematicMover {
     pub name: String,
     pub tags: Vec<String>,
     pub origin: Vec3,
-    pub path: String,
+    /// The path in travel order, at least one node, the first at `origin`.
+    pub nodes: Vec<LoadedPathNode>,
     pub speed_mps: f32,
     pub wait_ms: f32,
     pub move_mode: u8,
@@ -621,9 +624,8 @@ impl From<MemberLight> for LoadedMemberLight {
 
 #[cfg(feature = "load-prl")]
 #[derive(Debug, Clone, PartialEq)]
-pub struct LoadedKinematicWaypoint {
+pub struct LoadedPathNode {
     pub name: String,
-    pub next: String,
     pub origin: Vec3,
 }
 
@@ -635,7 +637,7 @@ impl From<KinematicMoverRecord> for LoadedKinematicMover {
             name: record.name,
             tags: record.tags,
             origin: Vec3::from(record.origin),
-            path: record.path,
+            nodes: record.nodes.into_iter().map(Into::into).collect(),
             speed_mps: record.speed,
             wait_ms: record.wait_ms,
             move_mode: record.move_mode,
@@ -668,11 +670,10 @@ impl From<KinematicMoverRecord> for LoadedKinematicMover {
 }
 
 #[cfg(feature = "load-prl")]
-impl From<KinematicWaypointRecord> for LoadedKinematicWaypoint {
-    fn from(record: KinematicWaypointRecord) -> Self {
+impl From<KinematicPathNode> for LoadedPathNode {
+    fn from(record: KinematicPathNode) -> Self {
         Self {
             name: record.name,
-            next: record.next,
             origin: Vec3::from(record.origin),
         }
     }
@@ -873,6 +874,10 @@ pub struct LevelWorld {
     /// order. Empty when absent.
     #[cfg(feature = "load-prl")]
     pub blocking_volumes: Vec<BlockingVolumeRecord>,
+    /// The map's groups, and the one around each entity a script can ask for
+    /// (id 67). Empty when absent.
+    #[cfg(feature = "load-prl")]
+    pub assemblies: AssembliesSection,
     /// Empty when section absent or no `fog_volume` brushes authored.
     #[cfg(feature = "load-prl")]
     pub fog_volumes: Vec<FogVolumeRecord>,
@@ -1076,6 +1081,8 @@ impl LevelWorld {
             #[cfg(feature = "load-prl")]
             blocking_volumes: Vec::new(),
             #[cfg(feature = "load-prl")]
+            assemblies: AssembliesSection::default(),
+            #[cfg(feature = "load-prl")]
             fog_volumes: Vec::new(),
             #[cfg(feature = "load-prl")]
             fog_pixel_scale: 4,
@@ -1085,7 +1092,9 @@ impl LevelWorld {
             environment_push_forces: Vec::new(),
             #[cfg(feature = "load-prl")]
             reflection_probes: None,
+            #[cfg(feature = "load-prl")]
             reflection_probe_streaming: Default::default(),
+            #[cfg(feature = "load-prl")]
             reflection_probe_stream: None,
             #[cfg(feature = "load-prl")]
             fog_cell_masks: None,
@@ -2275,6 +2284,8 @@ mod tests {
             seams: SeamsSection::default(),
             #[cfg(feature = "load-prl")]
             blocking_volumes: Vec::new(),
+            #[cfg(feature = "load-prl")]
+            assemblies: AssembliesSection::default(),
             fog_volumes: Vec::new(),
             fog_pixel_scale: 4,
             environment_volumes: EnvironmentVolumesSection::default(),
@@ -2397,6 +2408,8 @@ mod tests {
             seams: SeamsSection::default(),
             #[cfg(feature = "load-prl")]
             blocking_volumes: Vec::new(),
+            #[cfg(feature = "load-prl")]
+            assemblies: AssembliesSection::default(),
             fog_volumes: Vec::new(),
             fog_pixel_scale: 4,
             environment_volumes: EnvironmentVolumesSection::default(),
@@ -2473,6 +2486,8 @@ mod tests {
             seams: SeamsSection::default(),
             #[cfg(feature = "load-prl")]
             blocking_volumes: Vec::new(),
+            #[cfg(feature = "load-prl")]
+            assemblies: AssembliesSection::default(),
             fog_volumes: Vec::new(),
             fog_pixel_scale: 4,
             environment_volumes: EnvironmentVolumesSection::default(),
@@ -6600,8 +6615,7 @@ mod tests {
     fn sample_kinematic_section()
     -> postretro_level_format::kinematic_geometry::KinematicGeometrySection {
         use postretro_level_format::kinematic_geometry::{
-            KinematicFaceMeta, KinematicGeometrySection, KinematicMoverRecord,
-            KinematicWaypointRecord,
+            KinematicFaceMeta, KinematicGeometrySection, KinematicMoverRecord, KinematicPathNode,
         };
 
         KinematicGeometrySection {
@@ -6610,7 +6624,16 @@ mod tests {
                 name: "lift".to_string(),
                 tags: vec!["platform".to_string()],
                 origin: [1.0, 2.0, 3.0],
-                path: "a".to_string(),
+                nodes: vec![
+                    KinematicPathNode {
+                        name: "a".to_string(),
+                        origin: [1.0, 2.0, 3.0],
+                    },
+                    KinematicPathNode {
+                        name: "b".to_string(),
+                        origin: [3.0, 2.0, 3.0],
+                    },
+                ],
                 speed: 2.0,
                 wait_ms: 125.0,
                 move_mode: 1,
@@ -6642,18 +6665,6 @@ mod tests {
                 crush_sound: None,
                 crush_damage_type: None,
             }],
-            waypoints: vec![
-                KinematicWaypointRecord {
-                    name: "a".to_string(),
-                    next: "b".to_string(),
-                    origin: [1.0, 2.0, 3.0],
-                },
-                KinematicWaypointRecord {
-                    name: "b".to_string(),
-                    next: String::new(),
-                    origin: [3.0, 2.0, 3.0],
-                },
-            ],
         }
     }
 
@@ -6727,7 +6738,6 @@ mod tests {
         let world = load_prl(tmp.to_str().unwrap()).expect("should load without movers");
 
         assert!(world.kinematic_geometry.movers.is_empty());
-        assert!(world.kinematic_geometry.waypoints.is_empty());
         std::fs::remove_file(&tmp).ok();
     }
 
@@ -6740,12 +6750,11 @@ mod tests {
         let world = load_prl(tmp.to_str().unwrap()).expect("empty mover section should load");
 
         assert!(world.kinematic_geometry.movers.is_empty());
-        assert!(world.kinematic_geometry.waypoints.is_empty());
         std::fs::remove_file(&tmp).ok();
     }
 
     #[test]
-    fn load_prl_reads_kinematic_geometry_mover_and_waypoints() {
+    fn load_prl_reads_kinematic_geometry_mover_and_its_path() {
         let tmp = write_prl_fixture(
             minimal_sections_with_kinematic(Some(sample_kinematic_section())),
             "postretro_test_kinematic_one_mover.prl",
@@ -6753,16 +6762,26 @@ mod tests {
         let world = load_prl(tmp.to_str().unwrap()).expect("kinematic mover should load");
 
         assert_eq!(world.kinematic_geometry.movers.len(), 1);
-        assert_eq!(world.kinematic_geometry.waypoints.len(), 2);
         let mover = &world.kinematic_geometry.movers[0];
         assert_eq!(mover.mover_id, 7);
         assert_eq!(mover.name, "lift");
         assert_eq!(mover.tags, vec!["platform".to_string()]);
         assert_eq!(mover.origin, Vec3::new(1.0, 2.0, 3.0));
-        assert_eq!(mover.path, "a");
+        assert_eq!(
+            mover.nodes,
+            vec![
+                LoadedPathNode {
+                    name: "a".to_string(),
+                    origin: Vec3::new(1.0, 2.0, 3.0),
+                },
+                LoadedPathNode {
+                    name: "b".to_string(),
+                    origin: Vec3::new(3.0, 2.0, 3.0),
+                },
+            ]
+        );
         assert_eq!(mover.vertices.len(), 3);
         assert_eq!(mover.indices, vec![0, 1, 2]);
-        assert_eq!(world.kinematic_geometry.waypoints[0].next, "b");
         std::fs::remove_file(&tmp).ok();
     }
 
@@ -6804,37 +6823,15 @@ mod tests {
     }
 
     #[test]
-    fn load_prl_rejects_invalid_kinematic_waypoint_chains() {
-        let mut unknown = sample_kinematic_section();
-        unknown.waypoints[0].next = "missing".to_string();
-        let tmp = write_prl_fixture(
-            minimal_sections_with_kinematic(Some(unknown)),
-            "postretro_test_kinematic_unknown_next.prl",
-        );
-        let err = load_prl(tmp.to_str().unwrap()).unwrap_err().to_string();
-        assert!(err.contains("KinematicGeometry"));
-        assert!(err.contains("unknown waypoint"));
-        std::fs::remove_file(&tmp).ok();
-
-        let mut cycle = sample_kinematic_section();
-        cycle.waypoints[1].next = "a".to_string();
-        let tmp = write_prl_fixture(
-            minimal_sections_with_kinematic(Some(cycle)),
-            "postretro_test_kinematic_cycle.prl",
-        );
-        let err = load_prl(tmp.to_str().unwrap()).unwrap_err().to_string();
-        assert!(err.contains("cycles"));
-        std::fs::remove_file(&tmp).ok();
-
+    fn load_prl_rejects_a_mover_with_a_malformed_path() {
         let mut short = sample_kinematic_section();
-        short.waypoints.truncate(1);
-        short.waypoints[0].next.clear();
+        short.movers[0].nodes.truncate(1);
         let tmp = write_prl_fixture(
             minimal_sections_with_kinematic(Some(short)),
             "postretro_test_kinematic_short.prl",
         );
         let err = load_prl(tmp.to_str().unwrap()).unwrap_err().to_string();
-        assert!(err.contains("at least 2 required"));
+        assert!(err.contains("at least 2 required"), "{err}");
         std::fs::remove_file(&tmp).ok();
     }
 

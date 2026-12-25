@@ -26,7 +26,7 @@ use crate::lightmap_layer::{
 use crate::lightmap_reach::test_fixtures::point_light;
 use crate::map_data::{
     BrushPlane, BrushVolume, CarriedLightLink, KinematicMoveMode, LightType, MapKinematicMover,
-    MapKinematicWaypoint, MapLight,
+    MapLight, MapPathNode,
 };
 use crate::partition::Aabb;
 use crate::ray_traversal::RAY_EPSILON;
@@ -58,16 +58,16 @@ fn posed(min: DVec3, max: DVec3) -> PosedBrush {
 pub(super) fn mover(
     mover_id: u32,
     name: &str,
-    path: &str,
+    nodes: Vec<MapPathNode>,
     brushes: Vec<BrushVolume>,
 ) -> MapKinematicMover {
     MapKinematicMover {
         mover_id,
         name: name.to_string(),
         tags: Vec::new(),
-        origin: DVec3::ZERO,
+        origin: nodes[0].origin,
         authored_origin: None,
-        path: path.to_string(),
+        nodes,
         speed: 1.0,
         wait_ms: 0.0,
         spin_axis: [0.0; 3],
@@ -97,37 +97,33 @@ pub(super) fn mover(
     }
 }
 
-pub(super) fn waypoint(name: &str, next: &str, origin: DVec3) -> MapKinematicWaypoint {
-    MapKinematicWaypoint {
+pub(super) fn node(name: &str, origin: DVec3) -> MapPathNode {
+    MapPathNode {
         name: name.to_string(),
-        next: next.to_string(),
         origin,
     }
 }
 
-/// A 1 m door slab at waypoint `a`, sliding 3 m along +x to `b`.
-fn sliding_door() -> (Vec<MapKinematicMover>, Vec<MapKinematicWaypoint>) {
-    (
-        vec![mover(
-            0,
-            "door",
-            "a",
-            vec![box_brush(
-                DVec3::new(0.0, 0.0, 0.0),
-                DVec3::new(1.0, 2.0, 0.25),
-            )],
-        )],
+/// A 1 m door slab at node `a`, sliding 3 m along +x to `b`.
+fn sliding_door() -> Vec<MapKinematicMover> {
+    vec![mover(
+        0,
+        "door",
         vec![
-            waypoint("a", "b", DVec3::new(0.5, 1.0, 0.125)),
-            waypoint("b", "", DVec3::new(3.5, 1.0, 0.125)),
+            node("a", DVec3::new(0.5, 1.0, 0.125)),
+            node("b", DVec3::new(3.5, 1.0, 0.125)),
         ],
-    )
+        vec![box_brush(
+            DVec3::new(0.0, 0.0, 0.0),
+            DVec3::new(1.0, 2.0, 0.25),
+        )],
+    )]
 }
 
 #[test]
-fn last_terminus_poses_the_authored_brushes_moved_by_the_waypoint_offset() {
-    let (movers, waypoints) = sliding_door();
-    let poses = MoverPoses::resolve(&movers, &waypoints);
+fn last_terminus_poses_the_authored_brushes_moved_by_the_node_offset() {
+    let movers = sliding_door();
+    let poses = MoverPoses::resolve(&movers);
     assert!(poses.not_analysed.is_empty());
     let door = &poses.analysed[0];
     let first = door.pose(Terminus::First);
@@ -144,20 +140,18 @@ fn last_terminus_poses_the_authored_brushes_moved_by_the_waypoint_offset() {
 }
 
 #[test]
-fn termini_are_the_first_and_last_waypoints_of_a_three_waypoint_chain() {
+fn termini_are_the_first_and_last_nodes_of_a_three_node_path() {
     let movers = vec![mover(
         0,
         "lift",
-        "bottom",
+        vec![
+            node("bottom", DVec3::ZERO),
+            node("middle", DVec3::new(9.0, 2.0, 0.0)),
+            node("top", DVec3::new(0.0, 5.0, 0.0)),
+        ],
         vec![box_brush(DVec3::ZERO, DVec3::ONE)],
     )];
-    // Listed out of chain order: the walk follows `next`, not the list.
-    let waypoints = vec![
-        waypoint("top", "", DVec3::new(0.0, 5.0, 0.0)),
-        waypoint("bottom", "middle", DVec3::ZERO),
-        waypoint("middle", "top", DVec3::new(9.0, 2.0, 0.0)),
-    ];
-    let poses = MoverPoses::resolve(&movers, &waypoints);
+    let poses = MoverPoses::resolve(&movers);
     let lift = &poses.analysed[0];
     assert_eq!(lift.pose(Terminus::First).name, "bottom");
     assert_eq!(lift.pose(Terminus::Last).name, "top");
@@ -166,7 +160,7 @@ fn termini_are_the_first_and_last_waypoints_of_a_three_waypoint_chain() {
         DVec3::new(0.0, 5.0, 0.0)
     );
 
-    // A light the middle waypoint alone would bury meets neither terminus.
+    // A light the middle node alone would bury meets neither terminus.
     let at_middle = point_light(DVec3::new(9.5, 2.5, 0.5), 0.2);
     assert!(light_candidates(&at_middle, &poses).is_empty());
 }
@@ -220,28 +214,25 @@ fn segment_test_counts_touching_and_flush_contact() {
 }
 
 /// Two 1 m pillars with a 1 m doorway between them, x 1..2, as one mover.
-fn hollow_mover() -> (Vec<MapKinematicMover>, Vec<MapKinematicWaypoint>) {
-    (
-        vec![mover(
-            0,
-            "",
-            "a",
-            vec![
-                box_brush(DVec3::ZERO, DVec3::new(1.0, 2.0, 1.0)),
-                box_brush(DVec3::new(2.0, 0.0, 0.0), DVec3::new(3.0, 2.0, 1.0)),
-            ],
-        )],
+fn hollow_mover() -> Vec<MapKinematicMover> {
+    vec![mover(
+        0,
+        "",
         vec![
-            waypoint("a", "b", DVec3::ZERO),
-            waypoint("b", "", DVec3::new(0.0, 0.0, 10.0)),
+            node("a", DVec3::ZERO),
+            node("b", DVec3::new(0.0, 0.0, 10.0)),
         ],
-    )
+        vec![
+            box_brush(DVec3::ZERO, DVec3::new(1.0, 2.0, 1.0)),
+            box_brush(DVec3::new(2.0, 0.0, 0.0), DVec3::new(3.0, 2.0, 1.0)),
+        ],
+    )]
 }
 
 #[test]
 fn a_segment_through_a_hollow_movers_doorway_touches_no_brush() {
-    let (movers, waypoints) = hollow_mover();
-    let poses = MoverPoses::resolve(&movers, &waypoints);
+    let movers = hollow_mover();
+    let poses = MoverPoses::resolve(&movers);
     let pose = poses.analysed[0].pose(Terminus::First);
     // Its hull would block this segment; its brushes do not.
     let (start, end) = (DVec3::new(1.5, 1.0, -2.0), DVec3::new(1.5, 1.0, 3.0));
@@ -262,8 +253,8 @@ fn a_segment_through_a_hollow_movers_doorway_touches_no_brush() {
 
 #[test]
 fn a_light_inside_a_posed_brush_is_flagged_and_one_in_a_doorway_is_not() {
-    let (movers, waypoints) = hollow_mover();
-    let poses = MoverPoses::resolve(&movers, &waypoints);
+    let movers = hollow_mover();
+    let poses = MoverPoses::resolve(&movers);
 
     let buried = point_light(DVec3::new(0.5, 1.0, 0.5), 2.0);
     assert_eq!(
@@ -333,20 +324,13 @@ fn a_point_past_a_thin_wedges_tip_does_not_touch_it() {
 #[test]
 fn movers_sharing_a_name_are_labelled_with_their_ids() {
     let brush = || vec![box_brush(DVec3::ZERO, DVec3::ONE)];
+    let path = || vec![node("a", DVec3::ZERO), node("b", DVec3::X)];
     let movers = vec![
-        mover(0, "door", "a", brush()),
-        mover(1, "door", "c", brush()),
-        mover(2, "gate", "e", brush()),
+        mover(0, "door", path(), brush()),
+        mover(1, "door", path(), brush()),
+        mover(2, "gate", path(), brush()),
     ];
-    let waypoints = vec![
-        waypoint("a", "b", DVec3::ZERO),
-        waypoint("b", "", DVec3::X),
-        waypoint("c", "d", DVec3::ZERO),
-        waypoint("d", "", DVec3::X),
-        waypoint("e", "f", DVec3::ZERO),
-        waypoint("f", "", DVec3::X),
-    ];
-    let poses = MoverPoses::resolve(&movers, &waypoints);
+    let poses = MoverPoses::resolve(&movers);
     let labels: Vec<&str> = poses
         .analysed
         .iter()
@@ -365,20 +349,13 @@ fn movers_sharing_a_name_are_labelled_with_their_ids() {
 #[test]
 fn unnamed_movers_sharing_a_centre_are_labelled_with_their_ids() {
     let brush = |min: DVec3| vec![box_brush(min, min + DVec3::ONE)];
+    let path = |end: DVec3| vec![node("a", DVec3::ZERO), node("b", end)];
     let movers = vec![
-        mover(0, "", "a", brush(DVec3::ZERO)),
-        mover(1, "", "c", brush(DVec3::ZERO)),
-        mover(2, "", "e", brush(DVec3::splat(2.0))),
+        mover(0, "", path(DVec3::X), brush(DVec3::ZERO)),
+        mover(1, "", path(DVec3::Y), brush(DVec3::ZERO)),
+        mover(2, "", path(DVec3::X), brush(DVec3::splat(2.0))),
     ];
-    let waypoints = vec![
-        waypoint("a", "b", DVec3::ZERO),
-        waypoint("b", "", DVec3::X),
-        waypoint("c", "d", DVec3::ZERO),
-        waypoint("d", "", DVec3::Y),
-        waypoint("e", "f", DVec3::ZERO),
-        waypoint("f", "", DVec3::X),
-    ];
-    let poses = MoverPoses::resolve(&movers, &waypoints);
+    let poses = MoverPoses::resolve(&movers);
     let labels: Vec<&str> = poses
         .analysed
         .iter()
@@ -396,25 +373,27 @@ fn unnamed_movers_sharing_a_centre_are_labelled_with_their_ids() {
 
 #[test]
 fn a_mover_with_a_spin_axis_is_not_analysed_and_a_zero_axis_is() {
-    let (mut movers, mut waypoints) = sliding_door();
+    let mut movers = sliding_door();
     // A spin axis with zero speed: scripts may still spin it.
     let mut idle_spinner = mover(
         1,
         "fan",
-        "fan_hub",
+        vec![node("fan_hub", DVec3::ZERO), node("fan_end", DVec3::X)],
         vec![box_brush(DVec3::ZERO, DVec3::ONE)],
     );
     idle_spinner.spin_axis = [0.0, 1.0, 0.0];
-    waypoints.push(waypoint("fan_hub", "fan_end", DVec3::ZERO));
-    waypoints.push(waypoint("fan_end", "", DVec3::X));
-    // A one-waypoint spinner.
-    let mut spinner = mover(2, "", "spin_hub", vec![box_brush(DVec3::ZERO, DVec3::ONE)]);
+    // A one-node spinner.
+    let mut spinner = mover(
+        2,
+        "",
+        vec![node("spin_hub", DVec3::new(5.0, 0.0, 0.0))],
+        vec![box_brush(DVec3::ZERO, DVec3::ONE)],
+    );
     spinner.spin_axis = [0.0, 0.0, 1.0];
     spinner.spin_speed_deg_s = 90.0;
-    waypoints.push(waypoint("spin_hub", "", DVec3::new(5.0, 0.0, 0.0)));
     movers.extend([idle_spinner, spinner]);
 
-    let poses = MoverPoses::resolve(&movers, &waypoints);
+    let poses = MoverPoses::resolve(&movers);
     assert_eq!(
         poses
             .analysed
@@ -437,15 +416,14 @@ fn a_mover_with_a_spin_axis_is_not_analysed_and_a_zero_axis_is() {
 }
 
 #[test]
-fn a_one_waypoint_path_without_spin_is_not_analysed() {
+fn a_one_node_path_without_spin_is_not_analysed() {
     let movers = vec![mover(
         0,
         "stub",
-        "only",
+        vec![node("only", DVec3::ZERO)],
         vec![box_brush(DVec3::ZERO, DVec3::ONE)],
     )];
-    let waypoints = vec![waypoint("only", "", DVec3::ZERO)];
-    let poses = MoverPoses::resolve(&movers, &waypoints);
+    let poses = MoverPoses::resolve(&movers);
     assert!(poses.analysed.is_empty());
     assert_eq!(poses.not_analysed[0].reason, ONE_WAYPOINT_REASON);
 }
@@ -466,19 +444,18 @@ fn carried_by(source_light_index: usize, mover_id: u32) -> CarriedLightLink {
 }
 
 #[test]
-fn side_count_reaches_the_swept_bounds_at_every_waypoint_not_only_the_termini() {
+fn side_count_reaches_the_swept_bounds_at_every_node_not_only_the_termini() {
     let movers = vec![mover(
         0,
         "lift",
-        "bottom",
+        vec![
+            node("bottom", DVec3::ZERO),
+            node("middle", DVec3::new(9.0, 0.0, 0.0)),
+            node("top", DVec3::new(0.0, 5.0, 0.0)),
+        ],
         vec![box_brush(DVec3::ZERO, DVec3::ONE)],
     )];
-    let waypoints = vec![
-        waypoint("bottom", "middle", DVec3::ZERO),
-        waypoint("middle", "top", DVec3::new(9.0, 0.0, 0.0)),
-        waypoint("top", "", DVec3::new(0.0, 5.0, 0.0)),
-    ];
-    let poses = MoverPoses::resolve(&movers, &waypoints);
+    let poses = MoverPoses::resolve(&movers);
     assert_eq!(poses.analysed[0].swept.max, DVec3::new(10.0, 6.0, 1.0));
 
     let lights = vec![
@@ -511,16 +488,16 @@ fn contains(bounds: &Aabb, point: DVec3) -> bool {
 
 #[test]
 fn a_spinners_swept_bounds_hold_its_brushes_at_any_rotation_and_reach_its_side_count() {
-    // An off-centre block on a spinner whose pivot, its first waypoint, is
+    // An off-centre block on a spinner whose pivot, its first node, is
     // the origin; it spins about y and travels 5 m along x.
     let (min, max) = (DVec3::new(1.0, 0.0, 0.0), DVec3::new(3.0, 1.0, 1.0));
-    let mut spinner = mover(0, "fan", "hub", vec![box_brush(min, max)]);
-    spinner.spin_axis = [0.0, 1.0, 0.0];
-    let waypoints = vec![
-        waypoint("hub", "end", DVec3::ZERO),
-        waypoint("end", "", DVec3::new(5.0, 0.0, 0.0)),
+    let path = vec![
+        node("hub", DVec3::ZERO),
+        node("end", DVec3::new(5.0, 0.0, 0.0)),
     ];
-    let poses = MoverPoses::resolve(&[spinner], &waypoints);
+    let mut spinner = mover(0, "fan", path, vec![box_brush(min, max)]);
+    spinner.spin_axis = [0.0, 1.0, 0.0];
+    let poses = MoverPoses::resolve(&[spinner]);
     assert!(poses.analysed.is_empty());
     assert_eq!(poses.not_analysed[0].reason, SPIN_REASON);
     let swept = &poses.not_analysed[0].swept;
@@ -566,18 +543,15 @@ fn a_spinners_swept_bounds_hold_its_brushes_at_any_rotation_and_reach_its_side_c
 
 #[test]
 fn a_mover_without_brushes_is_not_analysed_and_gets_no_side_count() {
-    let (mut movers, mut waypoints) = sliding_door();
-    // A two-waypoint mover and a spinner, neither with a brush: the first is
+    let mut movers = sliding_door();
+    // A two-node mover and a spinner, neither with a brush: the first is
     // not analysed for want of bounds, so the probe channel never poses it.
-    movers.push(mover(1, "empty", "e_a", Vec::new()));
-    waypoints.push(waypoint("e_a", "e_b", DVec3::ZERO));
-    waypoints.push(waypoint("e_b", "", DVec3::X));
-    let mut spinner = mover(2, "empty_fan", "f_a", Vec::new());
+    let path = |a: &str, b: &str| vec![node(a, DVec3::ZERO), node(b, DVec3::X)];
+    movers.push(mover(1, "empty", path("e_a", "e_b"), Vec::new()));
+    let mut spinner = mover(2, "empty_fan", path("f_a", "f_b"), Vec::new());
     spinner.spin_axis = [0.0, 1.0, 0.0];
-    waypoints.push(waypoint("f_a", "f_b", DVec3::ZERO));
-    waypoints.push(waypoint("f_b", "", DVec3::X));
     movers.push(spinner);
-    let poses = MoverPoses::resolve(&movers, &waypoints);
+    let poses = MoverPoses::resolve(&movers);
     assert_eq!(poses.analysed.len(), 1);
     let reasons: Vec<(u32, &str)> = poses
         .not_analysed
@@ -601,8 +575,8 @@ fn a_mover_without_brushes_is_not_analysed_and_gets_no_side_count() {
 
 #[test]
 fn a_mover_whose_brushes_all_lack_bounds_is_not_analysed() {
-    let (mut movers, mut waypoints) = sliding_door();
-    // A two-waypoint mover with brushes, every one's bounds invalid: one
+    let mut movers = sliding_door();
+    // A two-node mover with brushes, every one's bounds invalid: one
     // inverted (empty), one non-finite. It has brushes but no bounds, so it
     // is not analysed, as a mover with no brush is not.
     let mut inverted = box_brush(DVec3::ZERO, DVec3::ONE);
@@ -613,10 +587,9 @@ fn a_mover_whose_brushes_all_lack_bounds_is_not_analysed() {
     let mut non_finite = box_brush(DVec3::ZERO, DVec3::ONE);
     non_finite.aabb.max.y = f64::NAN;
     assert!(!inverted.aabb.is_valid() && !non_finite.aabb.is_valid());
-    movers.push(mover(1, "boundless", "b_a", vec![inverted, non_finite]));
-    waypoints.push(waypoint("b_a", "b_b", DVec3::ZERO));
-    waypoints.push(waypoint("b_b", "", DVec3::X));
-    let poses = MoverPoses::resolve(&movers, &waypoints);
+    let path = vec![node("b_a", DVec3::ZERO), node("b_b", DVec3::X)];
+    movers.push(mover(1, "boundless", path, vec![inverted, non_finite]));
+    let poses = MoverPoses::resolve(&movers);
     let analysed: Vec<u32> = poses.analysed.iter().map(|mover| mover.mover_id).collect();
     assert_eq!(analysed, [0], "only the door is analysed");
     let reasons: Vec<(u32, &str)> = poses
@@ -630,20 +603,17 @@ fn a_mover_whose_brushes_all_lack_bounds_is_not_analysed() {
 #[test]
 fn a_mover_that_loses_its_see_through_brushes_keeps_its_label_and_says_why() {
     let slab = |x: f64| box_brush(DVec3::X * x, DVec3::X * x + DVec3::ONE);
-    let mut fan = mover(3, "", "a", vec![slab(9.0)]);
+    let path = || vec![node("a", DVec3::ZERO), node("b", DVec3::Y * 3.0)];
+    let mut fan = mover(3, "", path(), vec![slab(9.0)]);
     fan.spin_axis = [0.0, 1.0, 0.0];
     let authored = [
         // One name for three movers, so each label carries its id.
-        mover(0, "door", "a", vec![slab(0.0), slab(4.0)]),
-        mover(1, "door", "a", vec![slab(0.0)]),
-        mover(2, "door", "a", Vec::new()),
+        mover(0, "door", path(), vec![slab(0.0), slab(4.0)]),
+        mover(1, "door", path(), vec![slab(0.0)]),
+        mover(2, "door", path(), Vec::new()),
         fan,
-        mover(4, "", "a", vec![slab(0.0), slab(4.0)]),
-        mover(5, "", "a", vec![slab(20.0)]),
-    ];
-    let waypoints = [
-        waypoint("a", "b", DVec3::ZERO),
-        waypoint("b", "", DVec3::Y * 3.0),
+        mover(4, "", path(), vec![slab(0.0), slab(4.0)]),
+        mover(5, "", path(), vec![slab(20.0)]),
     ];
     // The door's first brush, both glass doors and the fan are see-through,
     // and so is the last brush of mover 4.
@@ -654,7 +624,7 @@ fn a_mover_that_loses_its_see_through_brushes_keeps_its_label_and_says_why() {
         blocking[glass].brush_volumes.clear();
     }
 
-    let poses = MoverPoses::resolve_blocking(&authored, &blocking, &waypoints);
+    let poses = MoverPoses::resolve_blocking(&authored, &blocking);
     let analysed: Vec<u32> = poses.analysed.iter().map(|mover| mover.mover_id).collect();
     assert_eq!(analysed, [0, 4]);
     for mover in &poses.analysed {
@@ -679,7 +649,7 @@ fn a_mover_that_loses_its_see_through_brushes_keeps_its_label_and_says_why() {
     let swept: Vec<u32> = poses.swept().iter().map(|&(mover, _)| mover).collect();
     assert_eq!(swept, [0, 4], "a mover that blocks no light covers nothing");
 
-    let opaque = MoverPoses::resolve(&authored, &waypoints);
+    let opaque = MoverPoses::resolve(&authored);
     for mover in &authored {
         assert_eq!(poses.label(mover.mover_id), opaque.label(mover.mover_id));
     }
@@ -691,19 +661,20 @@ fn a_mover_that_loses_its_see_through_brushes_keeps_its_label_and_says_why() {
 
 #[test]
 fn side_count_splits_lights_this_mover_carries_from_the_rest() {
-    let (mut movers, mut waypoints) = sliding_door();
+    let mut movers = sliding_door();
     movers.push(mover(
         1,
         "cage",
-        "cage_a",
+        vec![
+            node("cage_a", DVec3::new(0.5, 3.5, 0.5)),
+            node("cage_b", DVec3::new(0.5, 3.5, 4.5)),
+        ],
         vec![box_brush(
             DVec3::new(0.0, 3.0, 0.0),
             DVec3::new(1.0, 4.0, 1.0),
         )],
     ));
-    waypoints.push(waypoint("cage_a", "cage_b", DVec3::new(0.5, 3.5, 0.5)));
-    waypoints.push(waypoint("cage_b", "", DVec3::new(0.5, 3.5, 4.5)));
-    let poses = MoverPoses::resolve(&movers, &waypoints);
+    let poses = MoverPoses::resolve(&movers);
 
     // Light 0 rides the door, light 1 the cage; both reach both movers.
     let lights = vec![
@@ -730,22 +701,21 @@ fn side_count_splits_lights_this_mover_carries_from_the_rest() {
 
 /// A 9 m plate 1 m above a line of probes at x −4 to 4, y 0, under a light
 /// 3 m above the middle probe. The plate covers every probe at its first
-/// waypoint and leaves for 100 m up at its last.
+/// node and leaves for 100 m up at its last.
 fn plate_over_probes() -> MoverPoses {
     let movers = vec![mover(
         0,
         "plate",
-        "low",
+        vec![
+            node("low", DVec3::new(0.0, 1.05, 0.0)),
+            node("high", DVec3::new(0.0, 101.05, 0.0)),
+        ],
         vec![box_brush(
             DVec3::new(-4.5, 1.0, -0.5),
             DVec3::new(4.5, 1.1, 0.5),
         )],
     )];
-    let waypoints = vec![
-        waypoint("low", "high", DVec3::new(0.0, 1.05, 0.0)),
-        waypoint("high", "", DVec3::new(0.0, 101.05, 0.0)),
-    ];
-    MoverPoses::resolve(&movers, &waypoints)
+    MoverPoses::resolve(&movers)
 }
 
 const PROBE_LIGHT: DVec3 = DVec3::new(0.0, 3.0, 0.0);
@@ -1040,7 +1010,7 @@ use postretro_test_log_capture::LogCapture;
 /// Texture names no mover side matches: the pose costs read none.
 const NO_TEXTURES: TextureNamesSection = TextureNamesSection { names: Vec::new() };
 
-/// A 1 m cube on a path of `points`, waypoints `w0`, `w1`, ….
+/// A 1 m cube on a path of `points`, nodes `w0`, `w1`, ….
 fn cube_on_path(points: &[DVec3], light_poses: Option<u32>) -> MoverPoses {
     let (mut poses, cube) = unplaced_cube_on_path(points, light_poses);
     poses
@@ -1058,21 +1028,14 @@ fn unplaced_cube_on_path(
     points: &[DVec3],
     light_poses: Option<u32>,
 ) -> (MoverPoses, MapKinematicMover) {
-    let mut cube = mover(0, "lift", "w0", vec![box_brush(DVec3::ZERO, DVec3::ONE)]);
-    cube.light_poses = light_poses;
-    let waypoints: Vec<MapKinematicWaypoint> = points
+    let path = points
         .iter()
         .enumerate()
-        .map(|(index, &origin)| {
-            let next = if index + 1 < points.len() {
-                format!("w{}", index + 1)
-            } else {
-                String::new()
-            };
-            waypoint(&format!("w{index}"), &next, origin)
-        })
+        .map(|(index, &origin)| node(&format!("w{index}"), origin))
         .collect();
-    let poses = MoverPoses::resolve(std::slice::from_ref(&cube), &waypoints);
+    let mut cube = mover(0, "lift", path, vec![box_brush(DVec3::ZERO, DVec3::ONE)]);
+    cube.light_poses = light_poses;
+    let poses = MoverPoses::resolve(std::slice::from_ref(&cube));
     (poses, cube)
 }
 
@@ -1105,7 +1068,7 @@ fn automatic_pose_count_is_one_per_probe_spacing_plus_one_capped_at_sixteen() {
 #[test]
 fn mid_poses_sit_at_even_arc_length_by_the_runtimes_rule_and_termini_are_unchanged() {
     // Unequal segments with a degenerate one between: 1 m along +x, a
-    // repeated waypoint, then 3 m along +y. Four metres want five poses.
+    // repeated node, then 3 m along +y. Four metres want five poses.
     let points = [
         DVec3::new(2.0, 0.0, 0.0),
         DVec3::new(3.0, 0.0, 0.0),
@@ -1292,21 +1255,24 @@ fn an_authored_count_whose_poses_alone_pass_the_budget_fails_by_name_before_the_
         .expect("an automatic count is not refused here");
 }
 
+fn three_metre_path() -> Vec<MapPathNode> {
+    vec![
+        node("w0", DVec3::ZERO),
+        node("w1", DVec3::new(3.0, 0.0, 0.0)),
+    ]
+}
+
 /// A sided 1 m cube, `light_poses` `count`, on a 3 m path, resolved to its
 /// termini.
 fn unplaced_sided_cube(count: u32) -> (MoverPoses, MapKinematicMover) {
     let mut cube = mover(
         0,
         "lift",
-        "w0",
+        three_metre_path(),
         vec![sided_box_brush(DVec3::ZERO, DVec3::ONE)],
     );
     cube.light_poses = Some(count);
-    let waypoints = [
-        waypoint("w0", "w1", DVec3::ZERO),
-        waypoint("w1", "", DVec3::new(3.0, 0.0, 0.0)),
-    ];
-    let poses = MoverPoses::resolve(std::slice::from_ref(&cube), &waypoints);
+    let poses = MoverPoses::resolve(std::slice::from_ref(&cube));
     (poses, cube)
 }
 
@@ -1384,18 +1350,14 @@ fn authored_counts_that_each_fit_alone_but_not_together_fail_naming_every_mover(
             let mut cube = mover(
                 id as u32,
                 name,
-                "w0",
+                three_metre_path(),
                 vec![box_brush(DVec3::ZERO, DVec3::ONE)],
             );
             cube.light_poses = Some(count);
             cube
         })
         .collect();
-    let waypoints = [
-        waypoint("w0", "w1", DVec3::ZERO),
-        waypoint("w1", "", DVec3::new(3.0, 0.0, 0.0)),
-    ];
-    let poses = MoverPoses::resolve(&movers, &waypoints);
+    let poses = MoverPoses::resolve(&movers);
     assert_eq!(poses.analysed.len(), 3);
     let each = pose_held_bytes(
         &movers[0],
@@ -1441,18 +1403,29 @@ fn authored_counts_that_each_fit_alone_but_not_together_fail_naming_every_mover(
 
 #[test]
 fn the_largest_authored_pose_cost_is_named_first() {
-    let waypoints = [
-        waypoint("w0", "w1", DVec3::ZERO),
-        waypoint("w1", "", DVec3::new(3.0, 0.0, 0.0)),
-    ];
-    let mut small = mover(0, "small", "w0", vec![box_brush(DVec3::ZERO, DVec3::ONE)]);
+    let mut small = mover(
+        0,
+        "small",
+        three_metre_path(),
+        vec![box_brush(DVec3::ZERO, DVec3::ONE)],
+    );
     small.light_poses = Some(10);
-    let mut large = mover(1, "large", "w0", vec![box_brush(DVec3::ZERO, DVec3::ONE)]);
+    let mut large = mover(
+        1,
+        "large",
+        three_metre_path(),
+        vec![box_brush(DVec3::ZERO, DVec3::ONE)],
+    );
     large.light_poses = Some(1000);
     // An automatic mover contributes nothing and is not named.
-    let automatic = mover(2, "auto", "w0", vec![box_brush(DVec3::ZERO, DVec3::ONE)]);
+    let automatic = mover(
+        2,
+        "auto",
+        three_metre_path(),
+        vec![box_brush(DVec3::ZERO, DVec3::ONE)],
+    );
     let movers = [small, large, automatic];
-    let poses = MoverPoses::resolve(&movers, &waypoints);
+    let poses = MoverPoses::resolve(&movers);
     let error = poses
         .admit_pose_counts(&movers, &NO_TEXTURES, 0)
         .expect_err("any authored count passes a zero budget")
@@ -1527,17 +1500,16 @@ fn a_mover_between_an_area_light_and_what_it_lights_is_gated() {
     let movers = vec![mover(
         0,
         "door",
-        "shut",
+        vec![
+            node("shut", DVec3::new(0.0, 1.0, 0.65)),
+            node("open", DVec3::new(5.0, 1.0, 0.65)),
+        ],
         vec![box_brush(
             DVec3::new(-1.0, 0.0, 0.6),
             DVec3::new(1.0, 2.0, 0.7),
         )],
     )];
-    let waypoints = vec![
-        waypoint("shut", "open", DVec3::new(0.0, 1.0, 0.65)),
-        waypoint("open", "", DVec3::new(5.0, 1.0, 0.65)),
-    ];
-    let door = MoverPoses::resolve(&movers, &waypoints);
+    let door = MoverPoses::resolve(&movers);
     let floor: Vec<Vec3> = [-0.2, 0.0, 0.2].map(|x| Vec3::new(x, 0.0, 1.5)).to_vec();
     assert_eq!(gated_texels(&door, &pillar, &floor), [3, 0]);
     let world_min = DVec3::new(-0.4, 1.0, 1.5);
@@ -1573,7 +1545,7 @@ fn a_mover_between_an_area_light_and_what_it_lights_is_gated() {
     assert_eq!(probes[0].movers[0].gated, [5, 0]);
 
     // A 2 × 2 m panel flush in a ceiling 3 m up over the probe line, the
-    // plate between at its first waypoint and 100 m up at its last.
+    // plate between at its first node and 100 m up at its last.
     let panel = area_light(
         vec![ceiling_panel([-1.0, 1.0], [-1.0, 1.0], 3.0)],
         1.0,
@@ -1586,4 +1558,20 @@ fn a_mover_between_an_area_light_and_what_it_lights_is_gated() {
     assert_eq!(gated_probes(panel.clone(), &probe_line(), &ceiling), [9, 0]);
     let floor: Vec<Vec3> = [-1.0, 0.0, 1.0].map(|x| Vec3::new(x, 0.0, 0.0)).to_vec();
     assert_eq!(gated_texels(&plate_over_probes(), &panel, &floor), [3, 0]);
+}
+
+#[test]
+fn copies_of_a_door_are_posed_at_their_own_termini_however_they_are_turned() {
+    let (map, opens) = crate::parse::map_text_test_fixtures::three_sliding_doors();
+    let poses = MoverPoses::resolve(&map.kinematic_movers);
+    assert_eq!(poses.analysed.len(), 3);
+    for (door, expected) in poses.analysed.iter().zip(opens) {
+        let [closed, open] = [Terminus::First, Terminus::Last].map(|end| door.pose(end));
+        let slid = open.bounds.min - closed.bounds.min;
+        assert!(
+            (slid - expected).length() < 1.0e-6,
+            "{}: {slid}",
+            door.label
+        );
+    }
 }

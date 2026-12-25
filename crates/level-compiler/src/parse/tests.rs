@@ -4,6 +4,8 @@ use std::path::PathBuf;
 use log::Level;
 use postretro_test_log_capture::LogCapture;
 
+use crate::mover_light_gate::MAX_POSES;
+
 // -- Coordinate transform (axis swizzle only) --
 // These tests verify the swizzle in isolation; they do not include the unit
 // scale because `quake_to_engine` is a direction-vector transform used for
@@ -69,7 +71,7 @@ fn test_map_path() -> PathBuf {
         .join("content/dev/maps/campaign-test.map")
 }
 
-fn parse_inline_map(map_text: &str) -> anyhow::Result<MapData> {
+pub(super) fn parse_inline_map(map_text: &str) -> anyhow::Result<MapData> {
     static NEXT_INLINE_MAP_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let id = NEXT_INLINE_MAP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let path = std::env::temp_dir().join(format!(
@@ -1714,7 +1716,13 @@ fn dynamic_light_carrier_unrepresentable_local_offset_warns_and_stays_unbound() 
     assert!(!(derived_offset.x as f32).is_finite());
 
     let capture = LogCapture::start();
-    let links = resolve_carried_light_links(&mut map_data.lights, &map_data.kinematic_movers);
+    let links = resolve_carried_light_links(
+        &mut map_data.lights,
+        &[None],
+        &map_data.kinematic_movers,
+        &[None],
+        &crate::name_scope::GroupTree::default(),
+    );
 
     capture.assert_logged_once(
         Level::Warn,
@@ -1776,7 +1784,7 @@ fn dynamic_light_carrier_duplicate_movers_warns_and_leaves_light_unbound() {
     );
     capture.assert_logged_once(
         Level::Warn,
-        "carrier `lift_a` matches duplicate kinematic_movers `lift_a` (id 0), `lift_a` (id 1)",
+        "carrier `lift_a` is ambiguous; these kinematic_movers are equally close: `lift_a` (id 0) in no group, `lift_a` (id 1) in no group",
     );
     assert!(
         map_data.carried_light_links.is_empty(),
@@ -2788,7 +2796,6 @@ fn kinematic_mover_with_two_waypoints_emits_kinematic_section() {
     let section = crate::kinematic_geometry::encode_kinematic_geometry_section(
         &map_data.kinematic_movers,
         &Default::default(),
-        &map_data.kinematic_waypoints,
         &[],
         &[],
         &mut texture_names,
@@ -2796,8 +2803,12 @@ fn kinematic_mover_with_two_waypoints_emits_kinematic_section() {
     .expect("movers should emit kinematic geometry");
 
     assert_eq!(section.movers.len(), 1);
-    assert_eq!(section.waypoints.len(), 2);
-    assert_eq!(section.movers[0].path, "wp_a");
+    let nodes: Vec<&str> = section.movers[0]
+        .nodes
+        .iter()
+        .map(|node| node.name.as_str())
+        .collect();
+    assert_eq!(nodes, ["wp_a", "wp_b"]);
     assert_eq!(section.movers[0].tags, ["platform", "arena"]);
     assert!(!section.movers[0].vertices.is_empty());
     assert!(
@@ -2822,7 +2833,6 @@ fn kinematic_mover_spin_properties_encode_in_engine_space() {
     let section = crate::kinematic_geometry::encode_kinematic_geometry_section(
         &map_data.kinematic_movers,
         &Default::default(),
-        &map_data.kinematic_waypoints,
         &[],
         &[],
         &mut texture_names,
@@ -2859,7 +2869,6 @@ fn kinematic_mover_blocking_properties_parse_and_reach_the_prl_record() {
     let section = crate::kinematic_geometry::encode_kinematic_geometry_section(
         &map_data.kinematic_movers,
         &Default::default(),
-        &map_data.kinematic_waypoints,
         &[],
         &[],
         &mut texture_names,
@@ -2902,7 +2911,6 @@ fn kinematic_mover_sound_keys_parse_trimmed_and_blank_reads_as_absent() {
     let section = crate::kinematic_geometry::encode_kinematic_geometry_section(
         &map_data.kinematic_movers,
         &Default::default(),
-        &map_data.kinematic_waypoints,
         &[],
         &[],
         &mut texture_names,
@@ -3270,19 +3278,6 @@ fn kinematic_mover_waypoint_cycle_rejects() {
 }
 
 #[test]
-fn duplicate_kinematic_waypoint_names_reject() {
-    let map_text = kinematic_test_map("wp_b").replace("\"name\" \"wp_b\"", "\"name\" \"wp_a\"");
-    let err = parse_inline_map(&map_text)
-        .expect_err("duplicate waypoint names must reject before PRL emission");
-
-    assert!(
-        err.to_string()
-            .contains("duplicate kinematic_waypoint name"),
-        "diagnostic should name duplicate waypoint names, got: {err}"
-    );
-}
-
-#[test]
 fn non_finite_kinematic_waypoint_origin_rejects() {
     let map_text =
         kinematic_test_map("wp_b").replace("\"origin\" \"0 0 64\"", "\"origin\" \"0 nan 64\"");
@@ -3319,6 +3314,17 @@ fn near_zero_kinematic_path_segment_rejects() {
         err.to_string().contains("zero-length segment"),
         "diagnostic should name near-zero path segment, got: {err}"
     );
+}
+
+// Far from the origin the level file's `f32` steps are coarser than the map's
+// text, so two points that differ there can be one in the level.
+#[test]
+fn waypoints_that_are_one_point_once_stored_reject() {
+    let map_text = kinematic_test_map("wp_b")
+        .replacen("\"origin\" \"0 0 0\"", "\"origin\" \"0 0 4096\"", 2)
+        .replace("\"origin\" \"0 0 64\"", "\"origin\" \"0 0 4096.00002\"");
+    let err = parse_inline_map(&map_text).expect_err("a stored segment of no length must reject");
+    assert!(err.to_string().contains("zero-length segment"), "{err}");
 }
 
 #[test]

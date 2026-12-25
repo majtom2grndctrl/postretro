@@ -23,7 +23,9 @@ use super::gpu_test_harness::offscreen_renderer_or_skip;
 use super::see_through_frame_test_fixtures::{
     GREEN, RED, Unit, dump, glass, install_scene, room, show, units,
 };
-use super::{ClearColor, Renderer, ShSampleRegionSets, SpriteCollectionRegistration};
+use super::{
+    ClearColor, FirstPersonPass, Renderer, ShSampleRegionSets, SpriteCollectionRegistration,
+};
 
 /// Every surface shows its texture's colour.
 pub(super) fn glass_renderer() -> Option<Renderer> {
@@ -470,6 +472,7 @@ fn frame_with_puffs(renderer: &mut Renderer, view: View, puffs: &[u8]) -> SceneT
                 a: 1.0,
             },
             true,
+            FirstPersonPass::Omit,
         )
         .frame
         .expect("capture records");

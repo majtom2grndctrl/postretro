@@ -9,9 +9,8 @@ use glam::{DVec3, Vec3};
 
 use super::placement::KnotCounts;
 use super::segment::{segment_may_touch_box, segment_touches_brush};
-use crate::map_data::{BrushVolume, MapKinematicMover, MapKinematicWaypoint};
+use crate::map_data::{BrushVolume, MapKinematicMover, MapPathNode};
 pub(crate) use crate::mover_pose::PosedBrush;
-use crate::mover_pose::{BROKEN_PATH_REASON, path_waypoints};
 use crate::mover_probe_channel::enclosure_inset;
 use crate::partition::Aabb;
 
@@ -170,9 +169,9 @@ pub(crate) struct NotAnalysedMover {
     pub(crate) label: String,
     pub(crate) reason: &'static str,
     /// What the side count reads: the bounds its brushes sweep over every
-    /// waypoint at any rotation about the spin pivot; invalid for a broken
-    /// path or a mover with no brush that blocks light, which gets no side
-    /// count ([`MoverPoses::swept`]).
+    /// waypoint at any rotation about the spin pivot; invalid for a mover
+    /// with no brush that blocks light, which gets no side count
+    /// ([`MoverPoses::swept`]).
     pub(crate) swept: Aabb,
 }
 
@@ -195,11 +194,8 @@ pub(crate) const SEE_THROUGH_REASON: &str =
 impl MoverPoses {
     /// [`Self::resolve_blocking`] for movers whose every brush blocks light.
     #[cfg(test)]
-    pub(crate) fn resolve(
-        movers: &[MapKinematicMover],
-        waypoints: &[MapKinematicWaypoint],
-    ) -> Self {
-        Self::resolve_blocking(movers, movers, waypoints)
+    pub(crate) fn resolve(movers: &[MapKinematicMover]) -> Self {
+        Self::resolve_blocking(movers, movers)
     }
 
     /// Pose each mover at its path's first and last waypoint: its brushes that
@@ -217,23 +213,15 @@ impl MoverPoses {
     pub(crate) fn resolve_blocking(
         authored: &[MapKinematicMover],
         blocking: &[MapKinematicMover],
-        waypoints: &[MapKinematicWaypoint],
     ) -> Self {
         debug_assert_eq!(authored.len(), blocking.len());
-        let by_name: HashMap<&str, &MapKinematicWaypoint> = waypoints
-            .iter()
-            .map(|waypoint| (waypoint.name.as_str(), waypoint))
-            .collect();
         let mut poses = Self::default();
         for ((authored, mover), label) in authored.iter().zip(blocking).zip(mover_labels(authored))
         {
             // A spin axis admits scripted spin even at zero authored speed.
             let spins = mover.spin_axis != [0.0; 3];
-            let path = path_waypoints(&mover.path, &by_name);
-            let swept = path.as_ref().map_or_else(
-                |_| Aabb::empty(),
-                |path| swept_bounds(&mover.brush_volumes, path, spins),
-            );
+            let path = mover.nodes.as_slice();
+            let swept = swept_bounds(&mover.brush_volumes, path, spins);
             // A mover with no bounded brush poses empty: it gates nothing,
             // and analysing it would only cost the probe channel two posed
             // bakes.
@@ -243,24 +231,27 @@ impl MoverPoses {
                     .iter()
                     .any(|brush| brush.aabb.is_valid())
             };
-            let reason = match &path {
-                _ if spins => Some(SPIN_REASON),
-                Err(reason) => Some(*reason),
-                Ok(path) if path.len() < 2 => Some(ONE_WAYPOINT_REASON),
-                Ok(_) if !bounded(authored) => Some(NO_BOUNDS_REASON),
-                Ok(_) if !bounded(mover) => Some(SEE_THROUGH_REASON),
-                Ok(_) => None,
+            let reason = if spins {
+                Some(SPIN_REASON)
+            } else if path.len() < 2 {
+                Some(ONE_WAYPOINT_REASON)
+            } else if !bounded(authored) {
+                Some(NO_BOUNDS_REASON)
+            } else if !bounded(mover) {
+                Some(SEE_THROUGH_REASON)
+            } else {
+                None
             };
-            let (Ok(path), None) = (path, reason) else {
+            if let Some(reason) = reason {
                 poses.not_analysed.push(NotAnalysedMover {
                     mover_id: mover.mover_id,
                     label,
-                    reason: reason.unwrap_or(BROKEN_PATH_REASON),
+                    reason,
                     swept,
                 });
                 continue;
-            };
-            let (first, last) = (path[0], path[path.len() - 1]);
+            }
+            let (first, last) = (&path[0], &path[path.len() - 1]);
             poses.analysed.push(AnalysedMover {
                 mover_id: mover.mover_id,
                 label,
@@ -271,7 +262,7 @@ impl MoverPoses {
                 knots: vec![0.0, 1.0],
                 knot_counts: KnotCounts::TERMINI,
                 swept,
-                brush_sweeps: brush_sweeps(&mover.brush_volumes, &path),
+                brush_sweeps: brush_sweeps(&mover.brush_volumes, path),
                 path: path.iter().map(|waypoint| waypoint.origin).collect(),
             });
         }
@@ -329,7 +320,7 @@ impl MoverPoses {
 /// pivot. The pivot is the mover's origin, the first waypoint, where its
 /// geometry's local frame is rooted; the radius is the farthest brush-bounds
 /// corner from it, which encloses every brush at every rotation.
-fn swept_bounds(brushes: &[BrushVolume], path: &[&MapKinematicWaypoint], spins: bool) -> Aabb {
+fn swept_bounds(brushes: &[BrushVolume], path: &[MapPathNode], spins: bool) -> Aabb {
     let Some(first) = path.first() else {
         return Aabb::empty();
     };
@@ -377,7 +368,7 @@ fn swept_bounds(brushes: &[BrushVolume], path: &[&MapKinematicWaypoint], spins: 
 /// at both segment ends ([`AnalysedMover::brush_sweeps`]). A path with no
 /// segment sweeps nothing past the first pose, so each brush gets its own
 /// bounds there.
-fn brush_sweeps(brushes: &[BrushVolume], path: &[&MapKinematicWaypoint]) -> Vec<Aabb> {
+fn brush_sweeps(brushes: &[BrushVolume], path: &[MapPathNode]) -> Vec<Aabb> {
     let Some(first) = path.first() else {
         return Vec::new();
     };

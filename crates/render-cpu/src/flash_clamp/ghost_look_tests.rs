@@ -1384,7 +1384,7 @@ fn between_attack(
         |opacity: f32, tint: f32, background: f32| background + opacity * (tint - background);
     let opacity_for = |target: f32, tint: f32, background: f32| {
         let reach = tint - background;
-        (reach.abs() >= 1e-6).then(|| (target - background) / reach)
+        (reach.abs() >= 1e-6).then_some((target - background) / reach)
     };
     let crossing_level = level(grey);
     let (lighter, darker) = (level(grey + dim_by), level(grey - dim_by));

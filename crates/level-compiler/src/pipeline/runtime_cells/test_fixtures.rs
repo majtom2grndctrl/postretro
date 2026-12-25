@@ -280,7 +280,6 @@ impl Cells {
         crate::kinematic_geometry::encode_kinematic_geometry_section(
             &self.map_data.kinematic_movers,
             &Default::default(),
-            &self.map_data.kinematic_waypoints,
             &[],
             &self.runtime.portals,
             &mut texture_names,

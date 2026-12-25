@@ -213,6 +213,7 @@ fn same_tick_conditions_evaluate_before_any_fire_applies() {
     let second = world.spawn_player(Some(Seat(2)), 45.0);
     let heal_everyone = NamedReaction {
         name: "medic".to_string(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: "grantHealth".to_string(),
             target: None,

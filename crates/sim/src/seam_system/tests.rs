@@ -74,6 +74,7 @@ fn primitive(
 ) -> NamedReaction {
     NamedReaction {
         name: name.into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: primitive.into(),
             target: target.map(str::to_owned),

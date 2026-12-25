@@ -188,9 +188,10 @@ by a debug staged reload, so it cannot vary per level, per material, or from a
 reaction. It selects only the bloom *style*: whether bloom runs at all remains
 controlled by the `POSTRETRO_BLOOM` diagnostic override and the dev-tools
 toggle. None of it is a player option: the reflection and highlight styles are
-the mod's look, and players cannot change them. A capture run loads no
+the mod's look, and players cannot change them. A `--capture` frame loads no
 manifest, so it draws the defaults, pixel-style reflections and highlights,
-unless its scene sets `reflection_style` or `specular_style`.
+unless its scene sets `reflection_style` or `specular_style`. A `--headless`
+run that captures loads the manifest and draws this profile.
 
 ---
 
@@ -4933,6 +4934,16 @@ A body of no shape above, such as a misspelled key (`{ sequnce: [...] }`) or an
 empty TypeScript object `{}`, does not raise. The level load skips that one
 reaction with a warning, and the script's other reactions install.
 
+### Named and unnamed reactions
+
+`defineReaction(name, body)` names a reaction. `defineReaction(body)` leaves it unnamed: use that when only the handle it returns refers to it.
+
+- **Named reactions that share a name all run** when that name fires, and the level load warns.
+- **Unnamed reactions with the same body are one reaction.** Each time it fires it runs once, however many times you define or return it: in a loop or not, in the level script or the mod manifest. Nothing warns. Two with different bodies are two reactions.
+- To have two reactions with the same body both run, name them.
+- A state crossing or an NPC event runs every entry of its `fire` list, so a list that repeats a handle runs it once per entry. List it once.
+- The same body in TypeScript and in Luau makes two unnamed reactions. Name a reaction that scripts in both languages must agree on.
+
 ### System steps
 
 A system reaction (`playSound`, `flashScreen`, `updateState`, `setGhostAudio`,
@@ -5019,7 +5030,7 @@ A `wait` changes when a step happens, never who sees or hears it.
 
 A script reaches an entity in one of three ways, chosen by whether the set can change while the level runs:
 
-- **Map members** — entities placed in the map: movers, triggers, teleporters, level seams, ghost links, lights, fog volumes, emissive volumes, emitters, spawners, projectile traps, attack pools. The set is fixed when the level loads, so `getMapEntities` hands you an array to inspect, sort and address one by one.
+- **Map members** — entities placed in the map: movers, triggers, teleporters, level seams, ghost links, lights, fog volumes, emissive volumes, emitters, spawners, projectile traps, attack pools. The set is fixed when the level loads, so `getMapEntities` hands you an array to inspect, sort and address one by one. To take only those inside one map group, such as one copy of a trap, ask [getMapGroups](#getmapgroups) for that map group first.
 - **Groups** — NPCs and players, which come and go. `npcs()` and `players()` are opaque handles the engine resolves each time a command takes effect, so an NPC a spawner releases mid-level is included.
 - **Subject tokens** — the entity an event is about: `on.activators` and `on.trigger` inside a trigger-event reaction, `on.activators` and `on.teleporter` inside a teleport-event reaction, `on.activators` and `on.seam` inside a seam `arrive` reaction.
 
@@ -5087,6 +5098,86 @@ Postretro.getMapEntities("light", { tag = "hallway_wave" })
 - Call it in a level's data script, during module evaluation or in `setupLevel`. In a mod start script it raises an error naming the call, because no level exists yet.
 - An unknown kind is an error. NPCs and players are not members; use `npcs()` and `players()`.
 - Member methods return step arrays. List them in an array body or a `sequence` as they are; nested arrays flatten, so no spread is needed (see [Reaction bodies](#reaction-bodies)).
+
+### getMapGroups
+
+`getMapGroups(name)` returns every **map group** with that name: each group you made in TrenchBroom and named so, in map order, groups inside other groups included. A map group is always called that here, because "group" on its own means `npcs()` and `players()`.
+
+Each one is a `MapGroupHandle` with an `id` and its own `getMapEntities(kind, filter?)`. That takes what the global [getMapEntities](#getmapentities) takes, and returns only the members inside that map group, at any depth. It never reaches outside it.
+
+Use it to wire copies. Here any number of map groups named `dart_trap` each hold a pressure plate, its launchers and a warning lamp. One loop wires them all, and a copy you add later needs no change to the script:
+
+```typescript
+import { defineReaction, getMapGroups } from "postretro";
+
+export function setupLevel() {
+  const traps = getMapGroups("dart_trap").map((trap) => {
+    const plates = trap.getMapEntities("trigger", { tag: "plate" });
+    const launchers = trap.getMapEntities("trap", { tag: "launcher" });
+    const lamps = trap.getMapEntities("light", { tag: "warning" });
+    const spring = defineReaction([
+      lamps.map((lamp) => lamp.fade({ from: 0, to: 1, periodMs: 800 })),
+      launchers.map((launcher) => launcher.fire()),
+    ]);
+    return { spring, steps: plates.map((plate) => plate.on("enter", [spring])) };
+  });
+  return {
+    reactions: traps.map((t) => t.spring),
+    triggerEvents: traps.flatMap((t) => t.steps),
+  };
+}
+```
+
+```lua
+local Postretro = require("postretro")
+
+function setupLevel(_ctx)
+  local reactions, triggerEvents = {}, {}
+  for _, trap in ipairs(Postretro.getMapGroups("dart_trap")) do
+    local steps = {}
+    for _, lamp in ipairs(trap:getMapEntities("light", { tag = "warning" })) do
+      table.insert(steps, lamp:fade({ from = 0, to = 1, periodMs = 800 }))
+    end
+    for _, launcher in ipairs(trap:getMapEntities("trap", { tag = "launcher" })) do
+      table.insert(steps, launcher:fire())
+    end
+    local spring = Postretro.defineReaction(steps) -- nested tables flatten
+    table.insert(reactions, spring)
+    for _, plate in ipairs(trap:getMapEntities("trigger", { tag = "plate" })) do
+      table.insert(triggerEvents, plate:on("enter", { spring }))
+    end
+  end
+  return { reactions = reactions, triggerEvents = triggerEvents }
+end
+```
+
+- **The name** is the one the group has in TrenchBroom. `Unnamed`, TrenchBroom's name for a new group, counts as no name, so `getMapGroups("Unnamed")` finds nothing. A placed prefab is found by the prefab's own name: `getMapGroups("dart_trap")` finds a group named `prefab:dart_trap@a1b2c3d4e`, whatever its version.
+- **A map group that holds nothing scripts reach is not returned,** such as one with only brushes, waypoints, props, enemies, player starts, bake-only lights or lights buried in solid.
+- **Fog, emissive volumes and emitters read as empty while the map builds.** The build runs the script to learn which lights it animates, and does not know these three kinds yet. Choose lights by something else: a group picked because it holds fog is skipped at build, and its baked light does not animate in the level.
+- **No match returns an empty array,** and `prl-build` warns with the name. The warning says whether no map group has the name, or one has it but holds nothing scripts reach. Renaming a group in TrenchBroom breaks a script that uses its old name, so look for this warning.
+- **Call it where you call `getMapEntities`:** in a level's data script, during module evaluation or in `setupLevel`. In a mod start script it raises an error.
+- **Lights a prop carries are not in the result.** Put a map light beside a lit prop, in the same map group.
+
+For what else keeps a copy to its own parts, see [Copying a Group](level_design.md#copying-a-group).
+
+**A reaction all the copies share.** `spring` above differs from copy to copy, because its steps name that copy's lamp and launchers. A reaction in the loop that names no member is the same in every copy. Left [unnamed](#named-and-unnamed-reactions), it counts as one reaction, so a sound defined alone in the loop plays once for each press, not once for each copy. Give it a name and every copy's runs on each press.
+
+If a shared reaction waits, bind it straight to each copy's trigger, and return it in `reactions` with the others:
+
+```typescript
+// wait is from "postretro", playSound from "postretro/ui".
+const alarm = defineReaction([wait(800), playSound("sfx/test_tone")]);
+// One wait for each plate: two plates pressed close together both sound.
+plates.map((plate) => plate.on("enter", [spring, alarm]));
+```
+
+```lua
+-- UI is require("postretro/ui").
+local alarm = Postretro.defineReaction({ Postretro.wait(800), UI.playSound("sfx/test_tone") })
+table.insert(triggerEvents, plate:on("enter", { spring, alarm }))
+```
+
+Do not reach it with `fire(alarm)` from each copy's `spring`. A wait reached through `fire` runs for one press at a time, so what follows it is dropped for a second plate pressed during the first one's wait.
 
 ### npcs and players
 

@@ -166,7 +166,7 @@ mod tests {
             name: "lift".to_string(),
             tags: Vec::new(),
             origin: Vec3::ZERO,
-            path: "a".to_string(),
+            nodes: Vec::new(),
             speed_mps: 1.0,
             wait_ms: 0.0,
             move_mode: 0,

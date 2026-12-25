@@ -17,8 +17,8 @@ fn crossing_slab(ramp: (f32, f32)) -> (MapKinematicMover, PosedMovers, MoverPose
     );
     slab.light_poses = Some(3);
     (slab.light_ramp_start, slab.light_ramp_end) = ramp;
-    let waypoints = waypoints(0, DVec3::new(20.0, 0.0, 0.0));
-    let mut poses = MoverPoses::resolve(std::slice::from_ref(&slab), &waypoints);
+    slab.nodes = path(0, DVec3::new(20.0, 0.0, 0.0));
+    let mut poses = MoverPoses::resolve(std::slice::from_ref(&slab));
     poses
         .place_poses(
             std::slice::from_ref(&slab),

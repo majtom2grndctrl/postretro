@@ -1,5 +1,5 @@
-// KinematicGeometry PRL section (ID 43): origin-relative brush mover geometry
-// plus waypoint path records.
+// KinematicGeometry PRL section (ID 43): origin-relative brush mover geometry,
+// each mover with its own resolved path nodes.
 // See: context/lib/build_pipeline.md §PRL section IDs (KinematicGeometry, id 43).
 
 use std::collections::HashSet;
@@ -9,9 +9,11 @@ use crate::FormatError;
 use crate::geometry::Vertex;
 use glam::Vec3;
 
-pub const KINEMATIC_GEOMETRY_VERSION: u16 = 9;
+pub const KINEMATIC_GEOMETRY_VERSION: u16 = 10;
+/// Two nodes in a row must stand farther apart than this, and a mover's first
+/// node no farther than this from the mover's origin.
 pub const KINEMATIC_WAYPOINT_MIN_SEGMENT_LENGTH: f32 = f32::EPSILON;
-const KINEMATIC_WAYPOINT_MIN_ENCODED_BYTES: usize = 4 + 4 + 12;
+const PATH_NODE_MIN_ENCODED_BYTES: usize = 4 + 12;
 const VERTEX_ENCODED_BYTES: usize = 36;
 const FACE_ENCODED_BYTES: usize = 4 + 4 + 4;
 const MOVE_MODE_ONCE: u8 = 0;
@@ -20,7 +22,6 @@ const MOVE_MODE_PING_PONG: u8 = 1;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct KinematicGeometrySection {
     pub movers: Vec<KinematicMoverRecord>,
-    pub waypoints: Vec<KinematicWaypointRecord>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -29,7 +30,9 @@ pub struct KinematicMoverRecord {
     pub name: String,
     pub tags: Vec<String>,
     pub origin: [f32; 3],
-    pub path: String,
+    /// The path in travel order; node 0 is the mover's origin. A node's index
+    /// is the runtime's `segment_index`.
+    pub nodes: Vec<KinematicPathNode>,
     pub speed: f32,
     pub wait_ms: f32,
     pub move_mode: u8,
@@ -90,23 +93,17 @@ pub struct MemberLight {
     pub local_offset: [f32; 3],
 }
 
+/// One stop on a mover's path. The name is unique within its mover's path;
+/// `go_to_path_node` finds the stop by it.
 #[derive(Debug, Clone, PartialEq)]
-pub struct KinematicWaypointRecord {
+pub struct KinematicPathNode {
     pub name: String,
-    pub next: String,
     pub origin: [f32; 3],
 }
 
 impl KinematicGeometrySection {
     pub fn byte_len(&self) -> usize {
-        2 + 4
-            + self.movers.iter().map(mover_byte_len).sum::<usize>()
-            + 4
-            + self
-                .waypoints
-                .iter()
-                .map(|waypoint| 4 + waypoint.name.len() + 4 + waypoint.next.len() + 12)
-                .sum::<usize>()
+        2 + 4 + self.movers.iter().map(mover_byte_len).sum::<usize>()
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -115,12 +112,6 @@ impl KinematicGeometrySection {
         write_count(&mut buf, self.movers.len());
         for mover in &self.movers {
             write_mover(&mut buf, mover);
-        }
-        write_count(&mut buf, self.waypoints.len());
-        for waypoint in &self.waypoints {
-            write_string(&mut buf, &waypoint.name);
-            write_string(&mut buf, &waypoint.next);
-            write_vec3(&mut buf, waypoint.origin);
         }
         buf
     }
@@ -141,36 +132,6 @@ impl KinematicGeometrySection {
         }
         validate_unique_mover_ids(&movers)?;
 
-        let waypoint_count = read_count(data, &mut offset, "waypoint count")?;
-        let waypoint_bytes_remaining = data.len().saturating_sub(offset);
-        if waypoint_count > waypoint_bytes_remaining / KINEMATIC_WAYPOINT_MIN_ENCODED_BYTES {
-            return invalid_data(format!(
-                "kinematic geometry: waypoint count {waypoint_count} exceeds the {waypoint_bytes_remaining} bytes remaining"
-            ));
-        }
-        let mut waypoints = Vec::new();
-        waypoints.try_reserve_exact(waypoint_count).map_err(|_| {
-            FormatError::Io(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                format!("kinematic geometry: cannot reserve {waypoint_count} waypoints"),
-            ))
-        })?;
-        for waypoint_idx in 0..waypoint_count {
-            let name = read_string(data, &mut offset, &format!("waypoint {waypoint_idx} name"))?;
-            let next = read_string(data, &mut offset, &format!("waypoint {waypoint_idx} next"))?;
-            let origin = read_vec3(
-                data,
-                &mut offset,
-                &format!("waypoint {waypoint_idx} origin"),
-            )?;
-            if !origin.iter().all(|component| component.is_finite()) {
-                return invalid_data(format!(
-                    "kinematic geometry: waypoint {waypoint_idx} origin is non-finite: {origin:?}"
-                ));
-            }
-            waypoints.push(KinematicWaypointRecord { name, next, origin });
-        }
-
         if offset != data.len() {
             return invalid_data(format!(
                 "kinematic geometry: trailing bytes: expected {offset}, got {}",
@@ -178,7 +139,7 @@ impl KinematicGeometrySection {
             ));
         }
 
-        Ok(Self { movers, waypoints })
+        Ok(Self { movers })
     }
 }
 
@@ -212,7 +173,12 @@ fn mover_byte_len(mover: &KinematicMoverRecord) -> usize {
         + 4
         + mover.tags.iter().map(|tag| string_len(tag)).sum::<usize>()
         + 12
-        + string_len(&mover.path)
+        + 4
+        + mover
+            .nodes
+            .iter()
+            .map(|node| string_len(&node.name) + 12)
+            .sum::<usize>()
         + 4
         + 4
         + 1
@@ -268,7 +234,11 @@ fn write_mover(buf: &mut Vec<u8>, mover: &KinematicMoverRecord) {
         write_string(buf, tag);
     }
     write_vec3(buf, mover.origin);
-    write_string(buf, &mover.path);
+    write_count(buf, mover.nodes.len());
+    for node in &mover.nodes {
+        write_string(buf, &node.name);
+        write_vec3(buf, node.origin);
+    }
     buf.extend_from_slice(&mover.speed.to_le_bytes());
     buf.extend_from_slice(&mover.wait_ms.to_le_bytes());
     buf.push(mover.move_mode);
@@ -334,7 +304,7 @@ fn read_mover(
         )?);
     }
     let origin = read_vec3(data, offset, &format!("mover {mover_idx} origin"))?;
-    let path = read_string(data, offset, &format!("mover {mover_idx} path"))?;
+    let nodes = read_path_nodes(data, offset, mover_idx)?;
     let speed = read_f32(data, offset, &format!("mover {mover_idx} speed"))?;
     let wait_ms = read_f32(data, offset, &format!("mover {mover_idx} wait_ms"))?;
     let move_mode = read_u8(data, offset, &format!("mover {mover_idx} move_mode"))?;
@@ -550,7 +520,7 @@ fn read_mover(
         name,
         tags,
         origin,
-        path,
+        nodes,
         speed,
         wait_ms,
         move_mode,
@@ -579,7 +549,86 @@ fn read_mover(
         crush_damage_type,
     };
     validate_mover_geometry(mover_idx, &mover)?;
+    validate_path_nodes(mover_idx, &mover)?;
     Ok(mover)
+}
+
+fn read_path_nodes(
+    data: &[u8],
+    offset: &mut usize,
+    mover_idx: usize,
+) -> crate::Result<Vec<KinematicPathNode>> {
+    let count = read_bounded_count(
+        data,
+        offset,
+        &format!("mover {mover_idx} path node count"),
+        PATH_NODE_MIN_ENCODED_BYTES,
+    )?;
+    (0..count)
+        .map(|node_idx| {
+            let ctx = format!("mover {mover_idx} path node {node_idx}");
+            Ok(KinematicPathNode {
+                name: read_string(data, offset, &format!("{ctx} name"))?,
+                origin: read_vec3(data, offset, &format!("{ctx} origin"))?,
+            })
+        })
+        .collect()
+}
+
+/// A mover that never spins needs two nodes to travel between. A name repeated
+/// in one path would make `go_to_path_node` ambiguous.
+fn validate_path_nodes(mover_idx: usize, mover: &KinematicMoverRecord) -> crate::Result<()> {
+    let Some(first) = mover.nodes.first() else {
+        return invalid_data(format!(
+            "kinematic geometry: mover {mover_idx} has no path nodes"
+        ));
+    };
+    if mover.nodes.len() < 2 && mover.spin_speed_deg_s == 0.0 {
+        return invalid_data(format!(
+            "kinematic geometry: mover {mover_idx} has one path node and no spin; at least 2 required"
+        ));
+    }
+    let mut names = HashSet::new();
+    let mut previous: Option<&KinematicPathNode> = None;
+    for (node_idx, node) in mover.nodes.iter().enumerate() {
+        if node.name.trim().is_empty() {
+            return invalid_data(format!(
+                "kinematic geometry: mover {mover_idx} path node {node_idx} has a blank name"
+            ));
+        }
+        if !names.insert(node.name.as_str()) {
+            return invalid_data(format!(
+                "kinematic geometry: mover {mover_idx} repeats path node name `{}`",
+                node.name
+            ));
+        }
+        if !node.origin.iter().all(|component| component.is_finite()) {
+            return invalid_data(format!(
+                "kinematic geometry: mover {mover_idx} path node `{}` origin is non-finite: {:?}",
+                node.name, node.origin
+            ));
+        }
+        if let Some(previous) = previous
+            && node_distance(previous.origin, node.origin) <= KINEMATIC_WAYPOINT_MIN_SEGMENT_LENGTH
+        {
+            return invalid_data(format!(
+                "kinematic geometry: mover {mover_idx} path has a zero-length segment ending at node `{}`",
+                node.name
+            ));
+        }
+        previous = Some(node);
+    }
+    if node_distance(mover.origin, first.origin) > KINEMATIC_WAYPOINT_MIN_SEGMENT_LENGTH {
+        return invalid_data(format!(
+            "kinematic geometry: mover {mover_idx} origin {:?} is not its first path node `{}` at {:?}",
+            mover.origin, first.name, first.origin
+        ));
+    }
+    Ok(())
+}
+
+fn node_distance(from: [f32; 3], to: [f32; 3]) -> f32 {
+    Vec3::from_array(from).distance(Vec3::from_array(to))
 }
 
 fn write_vertex(buf: &mut Vec<u8>, vertex: &Vertex) {

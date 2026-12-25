@@ -4,7 +4,7 @@
 //!
 //! See: context/lib/testing_guide.md
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 /// The Agent surface block, as words after `postretro map`. `maps/e1m1.map`

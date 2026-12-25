@@ -264,12 +264,14 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 2
 
-# Cargo's default drops debug info from a crate that only build scripts and
-# proc macros use. Which crates those are depends on the targets selected, so a
-# narrower command recompiled everything above them. A set value keeps one
-# artifact for every command; `crates/test-built-binary` depends on that.
+# Cargo shares a crate between build-time use (build scripts, proc macros) and
+# run-time use when both profiles agree, and then compiles it differently
+# depending on the targets selected: a narrower command recompiled everything
+# above it. Any `debug` value unlike `[profile.dev]`'s keeps the two apart, so
+# every command finds the same artifacts; `crates/test-built-binary` depends on
+# that.
 [profile.dev.build-override]
-debug = "line-tables-only"
+debug = false
 
 # Slow alternate for stepping through workspace code in a debugger.
 [profile.dev-debug]

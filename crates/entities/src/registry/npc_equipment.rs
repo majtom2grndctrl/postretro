@@ -7,10 +7,12 @@ use super::{EntityId, EntityRegistry, RegistryError};
 
 mod requests;
 mod switching;
+mod wield_pace;
 pub use requests::{NpcEquipmentRequest, NpcEquipmentRequestKind};
 pub use switching::{
     NpcEquipmentSwitch, NpcEquipmentSwitchPhase, NpcWeaponOperation, NpcWieldSource,
 };
+pub use wield_pace::NpcWieldPace;
 
 /// The items and capacity overrides an instance currently carries. Weapons
 /// keep set order, or sorted attack-weapon order without `equipment`.
@@ -43,6 +45,7 @@ pub struct NpcCarriedEquipment {
     spawn: NpcEquipmentSpawn,
     revision: u64,
     switch: Option<NpcEquipmentSwitch>,
+    wield_pace: Option<NpcWieldPace>,
     operations: Vec<NpcWeaponOperation>,
     script_applied_tick: Option<u64>,
     life_revision: u64,
@@ -142,6 +145,7 @@ impl EntityRegistry {
                 spawn,
                 revision,
                 switch: None,
+                wield_pace: None,
                 operations: Vec::new(),
                 script_applied_tick: None,
                 life_revision,

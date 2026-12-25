@@ -2082,6 +2082,7 @@ mod tests {
             previous_state: Some("idle".into()),
             previous_entered_at: Some(10.0),
             rate: 1.0,
+            rate_scale: 1.0,
             rebase_time: Some(42.0),
             rebase_elapsed: 0.0,
             previous_rate: 1.0,

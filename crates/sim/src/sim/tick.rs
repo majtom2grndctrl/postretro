@@ -637,6 +637,7 @@ where
         let substage = cpu.scope(SimStage::SteerPose);
         update_player_animation_locomotion(&mut registry, hit_zone_store, anim_time);
         update_brain_animation_playback_rates(&mut registry, hit_zone_store, anim_time);
+        update_wield_rate_scales(&mut registry, anim_time);
         update_presentation_pose_inputs(
             &mut registry,
             collision_world,

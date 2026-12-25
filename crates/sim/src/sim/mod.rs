@@ -631,6 +631,8 @@ pub use pose_inputs::*;
 mod rider_feet;
 pub use rider_feet::{PresentedMoverPoses, RiderFeet, update_rider_foot_probes};
 pub use tick::*;
+mod wield_pace;
+pub use wield_pace::update_wield_rate_scales;
 
 mod host_movement;
 mod movement_overlap;

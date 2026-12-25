@@ -91,7 +91,7 @@ pub(super) fn begin_tick(brain: &mut BrainComponent, source: &ClipSource<'_>, ti
         .ok()
         .and_then(|mesh| mesh.animation.as_ref());
     if let Some(stagger) = brain.clip_clock.stagger.as_mut() {
-        let rate = mesh.map_or(1.0, |animation| f64::from(animation.rate));
+        let rate = mesh.map_or(1.0, |animation| f64::from(animation.drawn_rate()));
         let dt = f64::from(tick_dt.max(0.0));
         stagger.elapsed += dt * rate;
         stagger.game_elapsed += dt;
@@ -134,7 +134,7 @@ pub(super) fn begin_tick(brain: &mut BrainComponent, source: &ClipSource<'_>, ti
     }
     let rate = mesh
         .filter(|animation| animation.current_state == state)
-        .map_or(1.0, |animation| f64::from(animation.rate));
+        .map_or(1.0, |animation| f64::from(animation.drawn_rate()));
     let clock = &mut brain.clip_clock;
     // A restart after the last tick's check keeps its window opening below
     // the start, so a moment exactly there is reached now.
@@ -356,7 +356,7 @@ pub(super) fn seconds_to_moment(brain: &BrainComponent, source: &ClipSource<'_>)
         .ok()
         .and_then(|mesh| mesh.animation.as_ref())
         .filter(|animation| animation.current_state == state)
-        .map_or(1.0, |animation| f64::from(animation.rate));
+        .map_or(1.0, |animation| f64::from(animation.drawn_rate()));
     if rate <= 0.0 {
         return None;
     }

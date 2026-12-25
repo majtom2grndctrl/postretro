@@ -102,6 +102,9 @@ pub(super) struct TextShadows {
     pub(super) probe: Probe,
     #[cfg(test)]
     spans_walked: usize,
+    /// Every pen position a shadow was placed at since the last look.
+    #[cfg(test)]
+    placed_pens: Vec<[f32; 2]>,
 }
 
 impl TextShadows {
@@ -129,6 +132,8 @@ impl TextShadows {
             probe: Probe::default(),
             #[cfg(test)]
             spans_walked: 0,
+            #[cfg(test)]
+            placed_pens: Vec::new(),
         }
     }
 
@@ -222,6 +227,8 @@ impl TextShadows {
             let Some(mask) = self.atlas.mask(letter.mask) else {
                 continue;
             };
+            #[cfg(test)]
+            self.placed_pens.push(letter.pen);
             self.instances.extend(ShadowInstance::new(
                 &mask,
                 letter.pen,
@@ -309,6 +316,10 @@ impl TextShadows {
     pub(super) fn origins_for_test(&self, shadows: &SpanShadows) -> Vec<Option<[u32; 2]>> {
         let origin = |&id| self.atlas.mask(id).map(|mask| mask.origin);
         shadows.held.iter().map(origin).collect()
+    }
+
+    pub(super) fn take_placed_pens_for_test(&mut self) -> Vec<[f32; 2]> {
+        std::mem::take(&mut self.placed_pens)
     }
 
     /// Spans whose letters were walked since the pass was made.

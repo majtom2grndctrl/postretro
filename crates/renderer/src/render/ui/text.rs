@@ -15,7 +15,9 @@ pub(super) use self::shape::text_bounds;
 use super::text_shadow::{SpanShadows, Stage, TextShadows};
 use crate::render::uploads::UploadQueue;
 use crate::render::{GpuBuffer, GpuDevice};
-#[cfg(any(debug_assertions, test))]
+#[cfg(test)]
+use glyphon::cosmic_text::PhysicalGlyph;
+#[cfg(debug_assertions)]
 use std::collections::HashSet;
 
 use glyphon::{
@@ -66,6 +68,8 @@ pub(crate) struct UiTextRenderer {
     /// Empty the shaped-run cache before each text shapes.
     #[cfg(test)]
     shape_texts_alone: bool,
+    #[cfg(test)]
+    shape_unsnapped: bool,
     /// Debug-only guard: counts UI encodes since the last submitted UI command
     /// buffer. A second encode could prepare a span another encode drew from
     /// before either executes. Release builds carry no guard cost (the field and
@@ -194,6 +198,8 @@ impl UiTextRenderer {
             encodes_since_reclaim: 0,
             #[cfg(test)]
             shape_texts_alone: false,
+            #[cfg(test)]
+            shape_unsnapped: false,
             #[cfg(debug_assertions)]
             encode_count: 0,
         }
@@ -575,6 +581,11 @@ impl UiTextRenderer {
         self.shape_texts_alone = true;
     }
 
+    /// From here on no text is snapped, whatever its size.
+    pub(super) fn shape_unsnapped_for_test(&mut self) {
+        self.shape_unsnapped = true;
+    }
+
     /// Start over with the letter atlas as glyphon makes it. For a pass that
     /// has drawn nothing.
     pub(super) fn start_letter_atlas_small_for_test(
@@ -600,16 +611,17 @@ impl UiTextRenderer {
             .expect("the placeholder fits");
     }
 
-    /// The letter images the last encode drew from, by the keys glyphon stores
-    /// them under: the same layout runs through the same `physical` call.
-    pub(super) fn stored_letters_for_test(&self) -> HashSet<glyphon::CacheKey> {
+    /// The letters the last encode drew, where glyphon drew them and by the
+    /// keys it stores their images under: the same layout runs through the same
+    /// `physical` call.
+    pub(super) fn drawn_letters_for_test(&self) -> Vec<PhysicalGlyph> {
         let drawn = self.slots.iter().flatten().filter(|slot| slot.drawn);
         drawn
             .flat_map(|slot| slot.key.texts().iter().zip(&slot.buffers))
             .flat_map(|(text, buffer)| {
                 let origin = (text.position[0], text.position[1]);
                 let glyphs = buffer.layout_runs().flat_map(|run| run.glyphs);
-                glyphs.map(move |glyph| glyph.physical(origin, 1.0).cache_key)
+                glyphs.map(move |glyph| glyph.physical(origin, 1.0))
             })
             .collect()
     }

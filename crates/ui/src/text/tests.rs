@@ -106,7 +106,7 @@ struct Shaped {
 }
 
 fn shape(fonts: &mut FontSystem, face: FaceRequest<'_>, content: &str) -> Shaped {
-    let mut buffer = TextBuffer::new(fonts.cosmic_mut(), Metrics::new(32.0, 40.0));
+    let mut buffer = TextBuffer::new(fonts.cosmic_mut(), Metrics::new(24.0, 30.0));
     buffer.set_size(None, None);
     buffer.set_text(
         content,
@@ -130,7 +130,7 @@ fn shape(fonts: &mut FontSystem, face: FaceRequest<'_>, content: &str) -> Shaped
         slanted: run.glyphs[0]
             .cache_key_flags
             .contains(cosmic_text::CacheKeyFlags::FAKE_ITALIC),
-        width: run.line_w,
+        width: run.glyphs.iter().map(|glyph| glyph.w).sum(),
     }
 }
 
@@ -176,7 +176,7 @@ fn a_missing_weight_draws_and_measures_from_its_own_family() {
     let bold = request("Titles", 700, FontStyle::Normal);
     assert_eq!(drawn_file(&mut fonts, bold), REGULAR);
     let shaped = shape(&mut fonts, bold, "Reactor core");
-    let (measured, _) = measure_run(&mut fonts, "Reactor core", 32.0, bold);
+    let (measured, _) = measure_run(&mut fonts, "Reactor core", 24.0, bold, 1.0);
     assert_eq!(measured, shaped.width);
 }
 
@@ -202,7 +202,7 @@ fn four_files_each_draw_their_own_weight_and_style_without_a_warning() {
         assert_eq!(drawn_file(&mut fonts, face), file);
         let shaped = shape(&mut fonts, face, "Reactor core");
         assert!(!shaped.slanted, "{file} is drawn as the file has it");
-        let (measured, _) = measure_run(&mut fonts, "Reactor core", 32.0, face);
+        let (measured, _) = measure_run(&mut fonts, "Reactor core", 24.0, face, 1.0);
         assert_eq!(measured, shaped.width, "{file} measures what it draws");
     }
     capture.assert_nothing_above(log::Level::Info);
@@ -296,7 +296,7 @@ fn a_substitution_warns_once_per_request_until_the_next_theme_install() {
                 ("Titles", 400, FontStyle::Normal),
                 (UI_FONT_FAMILY, 650, FontStyle::Normal),
             ] {
-                measure_run(fonts, "Wave", 16.0, request(name, value, style));
+                measure_run(fonts, "Wave", 16.0, request(name, value, style), 1.0);
             }
         }
     };
@@ -547,14 +547,20 @@ fn a_character_the_family_lacks_falls_back_alone() {
 fn weight_400_keeps_the_widths_of_the_static_engine_fonts() {
     let mut fonts = build_embedded_font_system();
     for (family, content, expected) in STATIC_CUT_WIDTHS {
-        let (width, _) = measure_run(&mut fonts, content, 32.0, FaceRequest::regular(family));
-        assert!(
-            (width - expected).abs() < 0.01,
-            "{family} {content:?}: {width}, was {expected}",
-        );
+        // Below the threshold for snapped text at every scale here.
+        for (size, scale) in [(16.0, 1.0), (16.0, 1.5), (10.0, 3.0)] {
+            let face = FaceRequest::regular(family);
+            let (width, _) = measure_run(&mut fonts, content, size, face, scale);
+            let expected = expected * size / 32.0;
+            assert!(
+                (width - expected).abs() < 0.01,
+                "{family} {content:?} at {size} by {scale}: {width}, was {expected}",
+            );
+        }
     }
 }
 
+/// Taken at 32 px, before large text was snapped.
 const STATIC_CUT_WIDTHS: [(&str, &str, f32); 4] = [
     (UI_FONT_FAMILY, "HP 100 / AMMO 9999", 328.875),
     (
@@ -571,11 +577,19 @@ const STATIC_CUT_WIDTHS: [(&str, &str, f32); 4] = [
 ];
 
 #[test]
+fn a_window_with_no_area_measures_text_at_its_logical_size() {
+    let mut fonts = build_embedded_font_system();
+    let face = FaceRequest::regular(UI_FONT_FAMILY);
+    let mut measure = |scale| measure_run(&mut fonts, "Reactor core", 24.0, face, scale);
+    assert_eq!(measure(0.0), measure(1.0));
+}
+
+#[test]
 fn bold_proportional_text_is_wider_than_regular() {
     let mut fonts = build_embedded_font_system();
     let mut width = |value| {
         let face = request(UI_FONT_FAMILY, value, FontStyle::Normal);
-        measure_run(&mut fonts, "Reactor core breach", 24.0, face).0
+        measure_run(&mut fonts, "Reactor core breach", 24.0, face, 1.0).0
     };
     assert!(width(700) > width(400) + 1.0);
 }

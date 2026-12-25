@@ -24,7 +24,9 @@ use super::node_context::ValueText;
 use super::predicate::{evaluate_predicate, resolve_value_text};
 use super::scroll::{Placement, ScrollInput, ScrollViews};
 use super::text_shadow::{ShadowScope, UnknownShadowTokens};
-use super::widget_meta::{harvest_image_nodes, harvest_visibility, layout_leaf};
+use super::widget_meta::{
+    harvest_image_nodes, harvest_visibility, layout_leaf, mark_text_nodes_dirty, text_is_stale,
+};
 use super::{CellValues, ImageSizes};
 
 pub use super::node_context::{NodeContext, VisibilityState};
@@ -43,7 +45,7 @@ pub struct UiTree {
     /// tree is otherwise unchanged (resize re-resolves the scale and the logical
     /// canvas the root lays out in and anchors against — an aspect change at
     /// the same scale still changes the canvas), since taffy's dirty state only
-    /// tracks the tree.
+    /// tracks the tree. A change of scale also dirties every text.
     last_viewport: Option<[u32; 2]>,
     /// Number of times `compute_layout_with_measure` actually ran. The gate
     /// skips the compute on an unchanged frame, so this stops incrementing when
@@ -211,6 +213,12 @@ impl UiTree {
         }
     }
 
+    fn mark_text_nodes_dirty(&mut self) {
+        let mut nodes = Vec::new();
+        self.collect_node_ids(self.root, &mut nodes);
+        mark_text_nodes_dirty(&mut self.taffy, &nodes);
+    }
+
     fn refresh_background_size(&mut self, image_sizes: &ImageSizes) {
         if let Some(background) = self.background.as_mut() {
             background.refresh_size(image_sizes);
@@ -239,9 +247,8 @@ impl UiTree {
     /// returned `Vec<UiText>` (device-positioned, device-scaled font size).
     ///
     /// Text nodes are sized through `font_system`: the measure closure shapes
-    /// each text node's `content` at its `font_size` and returns the real
-    /// shaped-run extent (logical-reference px), so layout reflects actual glyph
-    /// metrics. Only the CPU `FontSystem` is threaded in, and the tree holds no
+    /// each text node's `content` at its device size and returns the drawn
+    /// extent in logical-reference px, so a box fits its letters. Only the CPU `FontSystem` is threaded in, and the tree holds no
     /// GPU or renderer-owned font state of its own.
     ///
     /// Image nodes are sized through `image_sizes`: the measure closure looks up
@@ -297,7 +304,11 @@ impl UiTree {
         // empty after a rebuild) or a viewport change. taffy caches computed
         // layout internally and only recomputes dirtied subtrees; this gate
         // decides whether to call compute *at all* for the no-change frame.
+        let scale = device_scale(device_size);
         let viewport_changed = self.last_viewport != Some(device_size);
+        if text_is_stale(self.last_viewport, scale) {
+            self.mark_text_nodes_dirty();
+        }
         let structural_change = self
             .taffy
             .dirty(self.root)
@@ -320,7 +331,7 @@ impl UiTree {
                     self.root,
                     canvas_available_space(device_size),
                     |inputs, _node_id, node_context, style| {
-                        layout_leaf(inputs, style, node_context, font_system, image_sizes)
+                        layout_leaf(inputs, style, node_context, font_system, image_sizes, scale)
                     },
                 )
                 .expect("taffy layout must succeed for a well-formed UI tree");
@@ -417,7 +428,11 @@ impl UiTree {
             appearance_changed,
         } = self.resolve_bindings(slot_values, cell_values, clock);
 
+        let scale = device_scale(device_size);
         let viewport_changed = self.last_viewport != Some(device_size);
+        if text_is_stale(self.last_viewport, scale) {
+            self.mark_text_nodes_dirty();
+        }
         let image_sizes_changed = self.last_image_sizes_generation != Some(image_sizes_generation);
         if image_sizes_changed {
             self.mark_image_nodes_dirty();
@@ -444,7 +459,7 @@ impl UiTree {
                     self.root,
                     canvas_available_space(device_size),
                     |inputs, _node_id, node_context, style| {
-                        layout_leaf(inputs, style, node_context, font_system, image_sizes)
+                        layout_leaf(inputs, style, node_context, font_system, image_sizes, scale)
                     },
                 )
                 .expect("taffy layout must succeed for a well-formed UI tree");

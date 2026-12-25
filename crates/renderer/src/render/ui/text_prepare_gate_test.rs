@@ -60,6 +60,8 @@ fn identical_frames_prepare_nothing_and_match_pixels() {
         t("HP 100", 8.0, 8.0),
         Item::Panel([8.0, 60.0, 80.0, 8.0], [0.2, 0.8, 0.2, 1.0]),
         t("AMMO 12", 8.0, 90.0),
+        // Large enough to be snapped.
+        Item::Text(text("WAVE 7", [8.0, 130.0], 40.0)),
     ])];
 
     let first = rig.frame(&layers);

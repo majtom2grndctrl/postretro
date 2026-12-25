@@ -2,11 +2,10 @@
 // each text draws in.
 // See: context/lib/ui.md §5
 
-use glyphon::cosmic_text::Hinting;
-use glyphon::{Buffer as TextBuffer, Metrics, Shaping, TextBounds};
+use glyphon::{Buffer as TextBuffer, TextBounds};
 
 use postretro_ui::UiText;
-use postretro_ui::text::{FontSystem, LINE_HEIGHT_FACTOR, text_is_snapped};
+use postretro_ui::text::FontSystem;
 
 use super::{SpanState, TextSpan, UiTextRenderer, slot_state};
 use crate::render::GpuDevice;
@@ -53,6 +52,12 @@ impl UiTextRenderer {
                     #[cfg(test)]
                     {
                         slot.shapes += 1;
+                        if self.shape_unsnapped {
+                            for buffer in &mut slot.buffers {
+                                buffer.set_hinting(glyphon::cosmic_text::Hinting::Disabled);
+                                buffer.shape_until_scroll(font_system.cosmic_mut(), false);
+                            }
+                        }
                         if self.shape_texts_alone {
                             slot.buffers.clear();
                             for t in span.texts {
@@ -84,29 +89,11 @@ pub(in crate::render::ui) fn shape_span(
     buffers.extend(texts.iter().map(|t| shape_text(font_system, t, viewport)));
 }
 
-/// Shape one text in its own face at its device-pixel font size. A word layout
-/// measured, or an earlier frame drew, comes from the font system's run cache.
-/// Add nothing to the attributes that tells one text from another: they are
-/// part of the cache's key.
+/// Shape one text in its own face at its device-pixel font size, as layout
+/// measured it. glyphon needs a finite layout box, so the UI layer bounds it.
 fn shape_text(font_system: &mut FontSystem, t: &UiText, viewport: [u32; 2]) -> TextBuffer {
-    let metrics = Metrics::new(t.font_size, t.font_size * LINE_HEIGHT_FACTOR);
-    let mut buffer = TextBuffer::new(font_system.cosmic_mut(), metrics);
-    if text_is_snapped(t.font_size) {
-        // Rounds each letter's advance to a whole pixel.
-        buffer.set_hinting(Hinting::Enabled);
-    }
-    // Bound the layout box to the UI layer (surface extent): glyphon needs a finite
-    // layout size to resolve the run (an unbounded box has nothing to lay
-    // glyphs against).
-    buffer.set_size(Some(viewport[0] as f32), Some(viewport[1] as f32));
-    buffer.set_text(
-        &t.content,
-        &font_system.attrs(t.face(), &t.content),
-        Shaping::Advanced,
-        None,
-    );
-    buffer.shape_until_scroll(font_system.cosmic_mut(), false);
-    buffer
+    let bounds = Some(viewport.map(|side| side as f32));
+    postretro_ui::text::shape_text(font_system, &t.content, t.font_size, t.face(), bounds)
 }
 
 /// glyphon bounds for one text run: its scroll viewport cut to the layer, or
@@ -136,12 +123,15 @@ pub(in crate::render::ui) fn text_bounds(clip: Option<[f32; 4]>, viewport: [u32;
 mod tests {
     use super::*;
     use postretro_ui::descriptor::{FontStyle, FontWeight};
-    use postretro_ui::text::FaceRequest;
+    use postretro_ui::text::{FaceRequest, measure_run};
 
-    /// Layout reserves what the renderer shapes, across the engine's variable
-    /// families and one file standing in for every weight and style.
+    /// Layout reserves the advances the renderer draws, across the engine's
+    /// variable families and one file standing in for every weight and style.
+    /// Measured at 1080p, 1440p and 4K, with the threshold for snapped text
+    /// between the first two.
     #[test]
-    fn a_shaped_line_is_as_wide_as_the_layout_measured_it() {
+    fn layout_measures_a_line_as_wide_as_its_drawn_letters() {
+        const LOGICAL_SIZE: f32 = 17.0;
         let mut fonts = postretro_ui::text::build_embedded_font_system();
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../content/dev/fonts/chakra-petch");
@@ -153,18 +143,35 @@ mod tests {
         for family in ["Inter", "JetBrains Mono", "Titles"] {
             for value in [1.0, 100.0, 400.0, 650.0, 700.0, 900.0, 1000.0] {
                 for style in [FontStyle::Normal, FontStyle::Italic] {
-                    let weight = FontWeight::try_from(value).expect("a valid weight");
-                    let face = FaceRequest {
-                        family,
-                        weight,
-                        style,
-                    };
-                    let text = UiText::new("Reactor core", [0.0; 2], 24.0, [255; 4], face);
-                    let measured =
-                        postretro_ui::text::measure_run(&mut fonts, &text.content, 24.0, face).0;
-                    shape_span(&mut fonts, &mut buffers, &[text], [1280, 720]);
-                    let shaped = buffers[0].layout_runs().next().expect("one line").line_w;
-                    assert_eq!(shaped, measured, "{family} {value} {style:?}");
+                    for (viewport, snapped) in [
+                        ([1920, 1080], false),
+                        ([2560, 1440], true),
+                        ([3840, 2160], true),
+                    ] {
+                        let face = FaceRequest {
+                            family,
+                            weight: FontWeight::try_from(value).expect("a valid weight"),
+                            style,
+                        };
+                        let what = format!("{family} {value} {style:?} on {viewport:?}");
+                        let scale = postretro_ui::layout::device_scale(viewport);
+                        let text = "Reactor core breach, deck 11";
+                        let (width, _) = measure_run(&mut fonts, text, LOGICAL_SIZE, face, scale);
+
+                        let size = LOGICAL_SIZE * scale;
+                        let text = UiText::new(text, [0.0; 2], size, [255; 4], face);
+                        shape_span(&mut fonts, &mut buffers, &[text], viewport);
+                        let line = buffers[0].layout_runs().next().expect("one line");
+                        let advances = line.glyphs.iter().map(|glyph| glyph.w);
+                        let whole = advances.clone().all(|advance| advance.fract() == 0.0);
+                        assert_eq!(whole, snapped, "{what}");
+                        let drawn: f32 = advances.sum();
+                        let measured = width * scale;
+                        assert!(
+                            (measured - drawn).abs() < 0.01,
+                            "{what}: measured {measured}, drew {drawn}",
+                        );
+                    }
                 }
             }
         }

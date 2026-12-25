@@ -21,6 +21,7 @@ mod predicate_compare;
 mod ring;
 mod scroll;
 mod slider;
+mod snapped_text;
 mod style_ranges;
 mod text_shadow;
 mod theming;

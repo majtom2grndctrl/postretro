@@ -131,7 +131,7 @@ fn passes(ms: u32) -> u32 {
 fn a_wield_swaps_at_its_mark_over_the_latched_speed() {
     // `drawn` sits at 100 ms of clip time, six ticks after the entry tick at
     // speed 1. The lower's own timer never matches it.
-    for (speed, swap, raise_ms) in [(1.0, 7, 300), (4.0, 3, 75), (0.5, 13, 600)] {
+    for (speed, swap, raise_ms) in [(1.0, 7, 300), (4.0, 3, 75), (10.0, 2, 30), (0.5, 13, 600)] {
         let mut run = hasty_run(&[("drawn", 0.1)], speed);
         let mut drawn = Vec::new();
         let ticks = run.switch_ticks(|run, tick| {

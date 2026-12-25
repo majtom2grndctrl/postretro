@@ -28,8 +28,9 @@ use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
 
-// The engine reaches these from here: it keeps the `playback::` spelling for its
-// dev-only camera-route playback.
+// The engine imports these from the crate root. A `clip_playback::` path contains
+// `playback::`, which its source check allows only in code gated with the dev-only
+// camera-route module of that name.
 pub use clip_playback::{ClipEventCursor, ClipTime, elapsed_over_ticks_ms, ran_out};
 
 /// One authored animation clip's lookup metadata.

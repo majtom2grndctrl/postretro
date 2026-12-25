@@ -144,7 +144,7 @@ fn resolve_layered_locals(
 ///
 /// Callers take this path only while an action plays; without one the unlayered
 /// samplers run. Reuses the blend scratch, so steady state allocates nothing.
-pub fn sample_layered(
+pub(super) fn sample_layered(
     base: &BasePose<'_>,
     action: &ActionPose<'_>,
     mask: &ActionLayerMask,
@@ -162,7 +162,7 @@ pub fn sample_layered(
 
 /// [`sample_layered`] composed to each joint's model-space world transform
 /// (PRE-inverse-bind), for placing what is mounted on the drawn body.
-pub fn sample_layered_world(
+pub(super) fn sample_layered_world(
     base: &BasePose<'_>,
     action: &ActionPose<'_>,
     mask: &ActionLayerMask,

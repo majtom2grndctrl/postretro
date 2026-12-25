@@ -153,16 +153,11 @@ pub fn ran_out(total_ms: u32, elapsed_ms: f64, tick_dt: f32) -> bool {
     left_ms <= 0.0 || left_ms < (RAN_OUT_WITHIN_TICKS - WHOLE_TICK_SLACK) * tick_ms(tick_dt)
 }
 
-/// Milliseconds in `ticks` fixed ticks. A presented tick may be fractional.
+/// Milliseconds in `ticks` fixed ticks. A presented tick may be fractional, and one
+/// before an action began gives a negative time, which the clip times above read as
+/// its start.
 pub fn elapsed_over_ticks_ms(ticks: f64, tick_dt: f32) -> f64 {
     ticks * tick_ms(tick_dt)
-}
-
-/// The elapsed time a frame shows, where the latest tick left `elapsed_ms`. A timer
-/// keeps no previous-tick copy, so the frame shows it `1 − alpha` of a tick behind.
-/// Negative on a state's first tick; the clip times above read that as its start.
-pub fn presented_elapsed_ms(elapsed_ms: f64, tick_dt: f32, alpha: f32) -> f64 {
-    elapsed_ms - (1.0 - f64::from(alpha.clamp(0.0, 1.0))) * tick_ms(tick_dt)
 }
 
 /// The weapon countdown's own conversion, so the end of one tick and the start of

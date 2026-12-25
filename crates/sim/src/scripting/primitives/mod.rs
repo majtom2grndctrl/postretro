@@ -583,13 +583,13 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .finish();
     registry
         .register_type("WeaponSounds")
-        .doc("Sound keys for a weapon's events. Every field is optional; an absent one plays nothing. Unknown keys are rejected. Fire, dry fire, overheat and reload play at the firing pawn; impact plays once per shot per tick, at the contact nearest the listener. An unknown sound key warns once when the level installs.")
+        .doc("Sound keys for a weapon's events. Every field is optional; an absent one plays nothing. Unknown keys are rejected. Fire, dry fire, overheat and reload play at the firing pawn; impact plays once per shot per tick, at the contact nearest the listener. Sounds on the events of `clips.view.reload` replace the three reload sounds for the wielding player, and sounds on those of `clips.body.reload` replace them where the host hears a client reload. An unknown sound key warns once when the level installs.")
         .field("fire?", "String", "Played on `activate`.")
         .field("dryFire?", "String", "Played on `dry_fire`.")
         .field("impact?", "String", "Played on `impact`, hitscan and projectile alike.")
-        .field("reloadStart?", "String", "Played on `reload_started`.")
-        .field("reloadShell?", "String", "Played on `reload_shell_loaded`, per shell of a per-shell reload.")
-        .field("reloadComplete?", "String", "Played on `reload_completed`.")
+        .field("reloadStart?", "String", "Played on `reload_started`, unless the reload's clip has its own sounds.")
+        .field("reloadShell?", "String", "Played on `reload_shell_loaded`, per shell of a per-shell reload, unless the reload's clip has its own sounds.")
+        .field("reloadComplete?", "String", "Played on `reload_completed`, unless the reload's clip has its own sounds.")
         .field("overheat?", "String", "Played on `overheat`, once when a heat weapon's shot overheats it. Pulls during the lockout are silent.")
         .field("modeSelect?", "String", "Played for the wielding player only, at its pawn, once per selection that changes this weapon's attack mode.")
         .finish();

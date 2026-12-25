@@ -36,8 +36,12 @@ pub(super) fn defer_visual_asset_descriptor_refreshes(
         let old_arms = old_descriptor.and_then(|old| old.arms.as_ref());
         if defer_arms_model(old_arms, &mut next.arms) {
             deferred = true;
+            let meanwhile = match old_arms {
+                Some(_) => "the installed arms model remains in use",
+                None => "no arms are drawn",
+            };
             log::warn!(
-                "[Scripting] staged descriptor refresh deferred components.arms for `{name}`; the installed arms model remains in use until the next level load"
+                "[Scripting] staged descriptor refresh deferred components.arms for `{name}`; {meanwhile} until the next level load"
             );
         }
 

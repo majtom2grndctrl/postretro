@@ -9,7 +9,9 @@ use postretro_foundation::data_descriptors::{
 };
 
 use super::DescriptorError;
-use super::strict_block::{Fields, Range, RawValue, inherited_key, invalid, open_listed};
+use super::strict_block::{
+    Fields, Range, RawValue, inherited_key, invalid, open_listed_or_empty as open,
+};
 
 const WEAPON: &str = "components.weapon";
 pub(crate) const WEAPON_CLIPS_KEY: &str = "clips";
@@ -34,7 +36,7 @@ pub(crate) fn weapon_clips_from_value(
         return Ok(None);
     };
     let path = format!("{WEAPON}.{WEAPON_CLIPS_KEY}");
-    let mut clips = open_listed(value, path, "clips view", &["view", "body"])?;
+    let mut clips = open(value, path, "clips view", &["view", "body"])?;
     let view = clips.take("view");
     if let Some((_, path)) = &view
         && !has_viewmodel
@@ -58,7 +60,7 @@ fn clip_set<T>(
         return Ok(WeaponClipSet::default());
     };
     let actions = WeaponClipAction::ALL.map(WeaponClipAction::key);
-    let mut set = open_listed(value, path, "weapon action", &actions)?;
+    let mut set = open(value, path, "weapon action", &actions)?;
     WeaponClipSet::try_from_entries(|action| {
         set.take(action.key())
             .map(|(value, path)| entry(value, path))
@@ -68,7 +70,7 @@ fn clip_set<T>(
 
 fn view_entry(value: RawValue, path: String) -> Result<ViewClipEntry, DescriptorError> {
     let allowed = ["clip", "crossfadeMs", "events"];
-    let mut entry = open_listed(value, path, "view clip field", &allowed)?;
+    let mut entry = open(value, path, "view clip field", &allowed)?;
     Ok(ViewClipEntry {
         clip: entry.required_name("clip")?,
         crossfade_ms: entry
@@ -79,7 +81,7 @@ fn view_entry(value: RawValue, path: String) -> Result<ViewClipEntry, Descriptor
 }
 
 fn body_entry(value: RawValue, path: String) -> Result<BodyClipEntry, DescriptorError> {
-    let mut entry = open_listed(value, path, "body clip field", &["state", "events"])?;
+    let mut entry = open(value, path, "body clip field", &["state", "events"])?;
     Ok(BodyClipEntry {
         state: entry.required_name("state")?,
         events: events(&mut entry, body_event)?,
@@ -95,7 +97,7 @@ fn events<T>(
     let Some((value, path)) = entry.take("events") else {
         return Ok(BTreeMap::new());
     };
-    let RawValue::Block(block) = value else {
+    let RawValue::Block(block) = value.empty_list_as_block() else {
         return Err(invalid(format!("`{path}` must be an object")));
     };
     block.refuse_inherited(&path)?;
@@ -114,7 +116,7 @@ fn events<T>(
 
 fn view_event(value: RawValue, path: String) -> Result<ViewClipEvent, DescriptorError> {
     let allowed = ["sound", "emits"];
-    let mut event = open_listed(value, path.clone(), "view event field", &allowed)?;
+    let mut event = open(value, path.clone(), "view event field", &allowed)?;
     let sound = event.name("sound")?;
     if let Some(key) = &sound {
         validate_sound_key(&event.path_of("sound"), key)?;
@@ -134,7 +136,7 @@ fn view_event(value: RawValue, path: String) -> Result<ViewClipEvent, Descriptor
 }
 
 fn body_event(value: RawValue, path: String) -> Result<BodyClipEvent, DescriptorError> {
-    let mut event = open_listed(value, path, "body event field", &["sound"])?;
+    let mut event = open(value, path, "body event field", &["sound"])?;
     let sound = event.required_name("sound")?;
     validate_sound_key(&event.path_of("sound"), &sound)?;
     Ok(BodyClipEvent { sound })

@@ -14,6 +14,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use postretro_entities::{EntityId, EntityRegistry, EntityTypeDescriptor};
+use postretro_foundation::TICK_DURATION;
 use postretro_model::elapsed_over_ticks_ms;
 use postretro_net::wire::{WireWeaponAction, WireWeaponActionKind};
 
@@ -25,8 +26,6 @@ mod host;
 mod tests;
 
 pub use host::{HostPawnWeapons, host_present_pawn_weapons, host_record_pawn_weapons};
-
-const SECONDS_PER_TICK: f32 = 1.0 / 60.0;
 
 /// States kept per pawn. The interpolation delay holds a handful; past the bound the
 /// oldest goes, and a later one still says all there is to know.
@@ -41,9 +40,9 @@ const HISTORY_TICKS: f64 = 120.0;
 pub struct PawnWeaponState {
     /// The tick it takes hold on.
     pub tick: u32,
-    /// The last tick this peer knows the state before still held on. An
-    /// [`action`](Self::action) no newer than this one was running under that state,
-    /// and only shows again.
+    /// The last tick this peer knows the state before still held on, however late its
+    /// news. An [`action`](Self::action) no newer than this one was running under that
+    /// state, and only shows again.
     pub changed_after: u32,
     /// The stamp of the news that brought it.
     pub stamp: u32,
@@ -95,8 +94,8 @@ pub struct PawnWeaponTimeline {
 
 impl PawnWeaponTimeline {
     /// Note what news stamped `stamp` says of the pawn. `changed_after` is the last
-    /// tick whose news would have named any earlier change. Copies the name only of
-    /// a weapon newly in hand.
+    /// tick this peer knows the pawn was still as last heard on. Copies the name only
+    /// of a weapon newly in hand.
     pub fn observe(
         &mut self,
         stamp: u32,
@@ -181,7 +180,7 @@ impl PawnWeaponTimeline {
         let action = self.in_hand()?.action?;
         (action.kind == WireWeaponActionKind::Reload).then(|| {
             let ticks = (self.tick - f64::from(action.start_tick)).max(0.0);
-            let elapsed_ms = elapsed_over_ticks_ms(ticks, SECONDS_PER_TICK);
+            let elapsed_ms = elapsed_over_ticks_ms(ticks, TICK_DURATION.as_secs_f32());
             let total_ms = f64::from(action.duration_ms.max(1));
             PresentedReload {
                 start_tick: action.start_tick,
@@ -194,6 +193,12 @@ impl PawnWeaponTimeline {
     /// The oldest state kept.
     pub(crate) fn first(&self) -> Option<&PawnWeaponState> {
         self.states.front()
+    }
+
+    /// The newest state heard of, drawn or not.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn newest(&self) -> Option<&PawnWeaponState> {
+        self.states.back()
     }
 
     /// The weapon a shot on `tick` left, or `None` where the news this peer holds

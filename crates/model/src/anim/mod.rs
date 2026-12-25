@@ -30,7 +30,7 @@ pub use drawn::{
 };
 pub(crate) use drawn::{resolve_action, resolve_base, resolve_clip, resolve_fade_source};
 pub(crate) use layer::resolve_composed_locals;
-pub use layer::{ActionLayerMask, ActionPose, BasePose, sample_layered, sample_layered_world};
+pub use layer::{ActionLayerMask, ActionPose, BasePose};
 pub use types::{BlendSource, LocalTrs, Loop};
 
 #[cfg(test)]

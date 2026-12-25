@@ -14,6 +14,7 @@ use crate::data_descriptors::{ArmsDescriptor, EntityTypeDescriptor, WeaponClips}
 use crate::staged_manifest::build_staged_manifest;
 
 const ARMS_DEFERRAL_WARNING: &str = "[Scripting] staged descriptor refresh deferred components.arms for `player`; the installed arms model remains in use until the next level load";
+const NEW_ARMS_DEFERRAL_WARNING: &str = "[Scripting] staged descriptor refresh deferred components.arms for `player`; no arms are drawn until the next level load";
 
 const RIFLE: &str = r#"damage: 1, range: 10, resolution: "hitscan", viewmodel: "models/rifle/view.gltf",
     primary: { trigger: "press", recoveryMs: 100, steps: [{ kind: "shot" }] },"#;
@@ -231,7 +232,8 @@ fn arms_placement_applies_and_model_waits() {
     capture.clear();
     reloads.commit(&[raised(old, 0.0)]);
     assert_eq!(reloads.arms(), None);
-    capture.assert_logged_once(Level::Warn, ARMS_DEFERRAL_WARNING);
+    capture.assert_logged_once(Level::Warn, NEW_ARMS_DEFERRAL_WARNING);
+    capture.assert_not_logged(Level::Warn, ARMS_DEFERRAL_WARNING);
     reloads.load_level();
     assert_eq!(reloads.arms(), Some((old.to_string(), 0.0)));
 

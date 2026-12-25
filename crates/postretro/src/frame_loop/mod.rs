@@ -1264,7 +1264,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 &mut app.pending_teleport_sounds,
             );
             app.host_advance_fixed_sim_tick(&mut host_snapshot_due);
-            // Stamp link state with the post-increment tick, as snapshots do.
+            // Link history is stamped with the post-increment tick.
             app.record_ghost_link_history();
             // Unconditional per-tick registration sweeps, not gated on "did a spawn
             // happen this tick": they catch runtime enemies and component-driven

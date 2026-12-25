@@ -62,7 +62,7 @@ pub enum FadeSource {
     Snapshot {
         /// Entry-stamp tag identifying which capture this fade expects.
         tag: SnapshotTag,
-        /// Fallback clip leg if the snapshot store misses (capture frame culled).
+        /// Fallback clip leg if the fade store misses (capture frame culled).
         fallback: ClipSample,
     },
 }

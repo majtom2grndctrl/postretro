@@ -486,12 +486,16 @@ impl Received {
             .observer
             .replication;
         for ((seen, peer), owned) in self.0.iter_mut().zip([owner, observer]).zip([true, false]) {
-            let Some(observed) = peer.observed_weapon_action(network) else {
+            let mut entities = peer.entity_network_ids().into_iter();
+            let pawn = entities.find_map(|(entity, id)| (id == network).then_some(entity));
+            let mut pawns = peer.presented_pawn_weapons();
+            let Some(heard) = pawns.find(|shown| Some(shown.pawn) == pawn) else {
                 continue;
             };
-            assert_eq!(observed.owned, owned);
-            if seen.last().copied().flatten() != observed.action {
-                seen.push(observed.action);
+            assert_eq!(heard.own, owned);
+            let action = heard.timeline.newest().unwrap().action;
+            if seen.last().copied().flatten() != action {
+                seen.push(action);
             }
         }
     }

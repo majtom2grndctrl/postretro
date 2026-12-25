@@ -93,6 +93,8 @@ fn encoded(clips: Option<serde_json::Value>, arms: Option<ArmsDescriptor>) -> Ve
 #[test]
 fn tuning_payload_carries_no_clips() {
     let bare = encoded(None, None);
+    let payload: serde_json::Value = serde_json::from_slice(&bare).unwrap();
+    assert_eq!(payload["epoch"], 22, "clips and arms opened no new epoch");
     let clips = serde_json::json!({
         "view": { "reload": {
             "clip": "reload", "crossfadeMs": 40.0,

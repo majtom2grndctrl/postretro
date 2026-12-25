@@ -1283,8 +1283,10 @@ pub struct ClientSwitchDeclaration {
 pub struct ServerSwitchAccepted {
     pub declaration_id: u32,
     pub slot: u8,
-    /// The host tick the switch was applied on; see
-    /// [`ActivationOutcome::InitiationAccepted`].
+    /// The host tick the press was applied on, in the unit of
+    /// [`RawSnapshotMessage::server_tick`]. The target comes into the hand later, once
+    /// the lower is over. A [`WireWeaponAction`] of the weapon left, not of the one in
+    /// `slot`, starting before this tick is what the switch cut.
     pub host_tick: u32,
 }
 

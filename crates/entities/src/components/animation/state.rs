@@ -184,9 +184,9 @@ pub enum InterruptedOutgoing {
         rebase_elapsed: f64,
     },
     /// The interrupted fade was itself a `"smooth"` snapshot fade: the prior
-    /// snapshot, referenced by its store tag (the renderer's `SnapshotTag` — an
+    /// snapshot, referenced by its fade store tag (the model crate's `SnapshotTag` — an
     /// `entered_at` bit pattern; kept as a plain `u64` here so this component
-    /// stays free of any renderer dependency). The capture blends against that
+    /// stays free of any model dependency). The capture blends against that
     /// stored pose (a store hit), or degrades to the carried incoming fallback if
     /// its capture frame was culled.
     Snapshot { tag: u64 },

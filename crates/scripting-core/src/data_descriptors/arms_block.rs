@@ -7,7 +7,7 @@ use postretro_foundation::data_descriptors::{
 };
 
 use super::DescriptorError;
-use super::strict_block::{Range, RawValue, inherited_key, invalid, open_listed};
+use super::strict_block::{Range, RawValue, inherited_key, invalid, open_listed_or_empty as open};
 
 const COMPONENTS: &str = "components";
 pub(crate) const ARMS_KEY: &str = "arms";
@@ -25,7 +25,7 @@ pub(crate) fn inherited_arms() -> DescriptorError {
 /// them is a cross-component check.
 pub(crate) fn arms_from_value(value: RawValue) -> Result<ArmsDescriptor, DescriptorError> {
     let path = format!("{COMPONENTS}.{ARMS_KEY}");
-    let mut arms = open_listed(value, path, "player arms field", &["model", "placement"])?;
+    let mut arms = open(value, path, "player arms field", &["model", "placement"])?;
     let model = arms.required_name("model")?;
     if !is_portable_content_relative_asset_path(&model) {
         return Err(invalid(format!(
@@ -44,12 +44,12 @@ pub(crate) fn arms_from_value(value: RawValue) -> Result<ArmsDescriptor, Descrip
 /// is named at its own path here.
 fn placement(value: RawValue, path: String) -> Result<WeaponPlacementDescriptor, DescriptorError> {
     let allowed = ["positionFromCenter", "rotation"];
-    let mut placement = open_listed(value, path, "placement field", &allowed)?;
+    let mut placement = open(value, path, "placement field", &allowed)?;
     let offset = match placement.take("positionFromCenter") {
         None => PlacementOffset::default(),
         Some((value, path)) => {
             let allowed = ["right", "up", "forward"];
-            let mut offset = open_listed(value, path, "position field", &allowed)?;
+            let mut offset = open(value, path, "position field", &allowed)?;
             PlacementOffset {
                 right: offset.channel("right", Range::finite())?,
                 up: offset.channel("up", Range::finite())?,
@@ -61,7 +61,7 @@ fn placement(value: RawValue, path: String) -> Result<WeaponPlacementDescriptor,
         None => PlacementRotation::default(),
         Some((value, path)) => {
             let allowed = ["yaw", "pitch", "roll"];
-            let mut rotation = open_listed(value, path, "rotation field", &allowed)?;
+            let mut rotation = open(value, path, "rotation field", &allowed)?;
             PlacementRotation {
                 yaw: rotation.channel("yaw", Range::finite())?,
                 pitch: rotation.channel("pitch", Range::finite())?,

@@ -3,9 +3,7 @@
 
 use postretro_foundation::TICK_DURATION;
 use postretro_model::clip_events::ClipEvent;
-use postretro_model::clip_playback::{
-    ClipEventCursor, ClipTime, elapsed_over_ticks_ms, presented_elapsed_ms, ran_out,
-};
+use postretro_model::clip_playback::{ClipEventCursor, ClipTime, elapsed_over_ticks_ms, ran_out};
 use proptest::prelude::*;
 
 use super::*;
@@ -63,14 +61,21 @@ proptest! {
         for (step, total_ms) in totals_ms.into_iter().enumerate() {
             let mut countdown = Countdown::begin(total_ms, carry_ms);
             let mut ticks_run = 0;
+            // As the engine times it: in ticks from the one it begins on, which had
+            // already left this much on the timer besides itself.
+            let mut lead_ms = 0.0;
             let mut last = 0.0f32;
             carry_ms = loop {
                 ticks_run += 1;
                 if let Some(over_ms) = countdown.advance(tick_dt) {
                     break over_ms;
                 }
+                if ticks_run == 1 {
+                    lead_ms = countdown.elapsed_ms() - tick_ms(tick_dt);
+                }
                 for alpha in [0.0, frame_alpha, 1.0] {
-                    let shown_ms = presented_elapsed_ms(countdown.elapsed_ms(), tick_dt, alpha);
+                    let ticks = f64::from(ticks_run - 1) + f64::from(alpha);
+                    let shown_ms = elapsed_over_ticks_ms(ticks, tick_dt) + lead_ms;
                     let shown = ClipTime::fitted(length, total_ms, shown_ms).unwrap();
                     prop_assert!(!shown.is_finished(), "the state still runs: {shown:?}");
                     prop_assert!(shown.seconds() >= last, "{last} s, then {shown:?}");

@@ -119,7 +119,6 @@ mod rider_history_tests;
 #[cfg(test)]
 mod teleporter_tests;
 mod teleporters;
-mod weapon_actions;
 use assist_retention::RemoteAssistRetention;
 pub use assist_retention::{AssistPairEntry, AssistProgressSample, RemoteAssistFacts};
 use bindings::{ClientBindings, RegionBinding, is_presentation_payload};
@@ -129,7 +128,6 @@ use near_bodies::TakenUpSpace;
 use postretro_entities::presentation_binding::PresentationBindingResolver;
 use postretro_entities::presentation_binding::{PresentationBindingKey, PresentationBindingKind};
 use presentation_gate::{GateVerdict, PresentationGate};
-pub use weapon_actions::ObservedWeaponAction;
 
 #[cfg(test)]
 pub(crate) struct NoPresentationBindings;
@@ -477,8 +475,6 @@ pub struct ClientReplication {
     /// is presentation state only: it detects shared-visible equip changes without
     /// deriving a weapon from owner-private data or mutating gameplay components.
     active_weapon_archetypes: HashMap<NetworkId, Option<String>>,
-    /// Timed action of that weapon, per replicated movement pawn.
-    observed_weapon_actions: weapon_actions::ObservedWeaponActions,
     /// Every pawn's weapon and what it does, held until the tick the pawn is drawn
     /// at reaches each change ([`Self::present_pawn_weapons`]).
     pawn_weapons: pawn_weapons::PawnWeapons,
@@ -869,7 +865,6 @@ impl ClientReplication {
         self.reverse_map.clear();
         self.baselines.clear();
         self.active_weapon_archetypes.clear();
-        self.observed_weapon_actions.clear();
         self.pawn_weapons.clear();
         self.npc_equipment.clear();
         self.remote_entity_classes.clear();
@@ -937,7 +932,6 @@ impl ClientReplication {
         self.reverse_map.clear();
         self.baselines.clear();
         self.active_weapon_archetypes.clear();
-        self.observed_weapon_actions.clear();
         self.pawn_weapons.clear();
         self.npc_equipment.clear();
         self.remote_entity_classes.clear();
@@ -1502,8 +1496,7 @@ impl ClientReplication {
         if self.latest_sequence == Some(snapshot.sequence) {
             return ApplyOutcome::default();
         }
-        // What an accepted snapshot leaves unsaid had not changed by its tick.
-        let last_heard = self.acked_server_tick;
+        let last_accepted = self.acked_server_tick;
         let accepted_newest_snapshot = self
             .latest_sequence
             .is_none_or(|latest| snapshot.sequence > latest);
@@ -1558,7 +1551,7 @@ impl ClientReplication {
                     presentation_binding,
                     rays_pass,
                     takes_up_space,
-                    weapon_action,
+                    weapon_action: _,
                 } => {
                     let nid = NetworkId(*network_id);
                     if self.bindings.is_presentation_rejected(nid) {
@@ -1629,23 +1622,8 @@ impl ClientReplication {
                             components,
                             &mut outcome,
                         );
-                        self.observed_weapon_actions.observe(
-                            nid,
-                            components,
-                            ObservedWeaponAction {
-                                action: *weapon_action,
-                                server_tick: snapshot.server_tick,
-                                owned: *local_player,
-                            },
-                        );
-                        self.pawn_weapons.observe(
-                            nid,
-                            components,
-                            active_weapon_archetype.as_deref(),
-                            *weapon_action,
-                            snapshot.server_tick,
-                            last_heard,
-                        );
+                        self.pawn_weapons
+                            .observe(record, snapshot.server_tick, last_accepted);
                         self.maybe_surface_npc_equipment(
                             NetworkId(*network_id),
                             snapshot.server_tick,
@@ -1673,6 +1651,8 @@ impl ClientReplication {
                             *local_player,
                             assist_facts.as_ref(),
                         );
+                    } else {
+                        self.pawn_weapons.miss(nid, last_accepted);
                     }
                 }
                 EntityRecord::Delta {
@@ -1690,7 +1670,7 @@ impl ClientReplication {
                     presentation_binding,
                     rays_pass,
                     takes_up_space,
-                    weapon_action,
+                    weapon_action: _,
                 } => {
                     let nid = NetworkId(*network_id);
                     if self.bindings.is_presentation_rejected(nid) {
@@ -1748,6 +1728,7 @@ impl ClientReplication {
                         &mut outcome,
                     );
                     if disposition == DeltaApply::Rejected {
+                        self.pawn_weapons.miss(nid, last_accepted);
                         continue;
                     }
                     if disposition == DeltaApply::Applied {
@@ -1777,23 +1758,8 @@ impl ClientReplication {
                         components,
                         &mut outcome,
                     );
-                    self.observed_weapon_actions.observe(
-                        nid,
-                        components,
-                        ObservedWeaponAction {
-                            action: *weapon_action,
-                            server_tick: snapshot.server_tick,
-                            owned: *local_player,
-                        },
-                    );
-                    self.pawn_weapons.observe(
-                        nid,
-                        components,
-                        active_weapon_archetype.as_deref(),
-                        *weapon_action,
-                        snapshot.server_tick,
-                        last_heard,
-                    );
+                    self.pawn_weapons
+                        .observe(record, snapshot.server_tick, last_accepted);
                     self.maybe_surface_npc_equipment(
                         nid,
                         snapshot.server_tick,
@@ -2400,7 +2366,6 @@ impl ClientReplication {
             .heading_yaws
             .remove(&network_id);
         self.active_weapon_archetypes.remove(&network_id);
-        self.observed_weapon_actions.forget(network_id);
         self.pawn_weapons.forget(network_id);
         self.npc_equipment.remove(&network_id);
         self.remote_entity_classes.remove(&network_id);
@@ -2425,7 +2390,6 @@ impl ClientReplication {
                 self.bindings.forget_presentation_identity(network_id);
                 self.remote_presentation_complete.remove(&network_id);
                 self.active_weapon_archetypes.remove(&network_id);
-                self.observed_weapon_actions.forget(network_id);
                 self.pawn_weapons.forget(network_id);
                 self.npc_equipment.remove(&network_id);
             }
@@ -2438,7 +2402,6 @@ impl ClientReplication {
             self.bindings.forget_presentation_identity(previous_network);
             self.remote_presentation_complete.remove(&previous_network);
             self.active_weapon_archetypes.remove(&previous_network);
-            self.observed_weapon_actions.forget(previous_network);
             self.pawn_weapons.forget(previous_network);
             self.npc_equipment.remove(&previous_network);
             self.remote_entity_classes.remove(&previous_network);
@@ -2453,7 +2416,6 @@ impl ClientReplication {
         let entity_id = self.map.remove(&network_id)?;
         self.reverse_map.remove(&entity_id);
         self.active_weapon_archetypes.remove(&network_id);
-        self.observed_weapon_actions.forget(network_id);
         self.pawn_weapons.forget(network_id);
         self.npc_equipment.remove(&network_id);
         self.remote_entity_classes.remove(&network_id);

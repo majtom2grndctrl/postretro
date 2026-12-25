@@ -43,7 +43,7 @@ fn register_entries(registry: &mut PrimitiveRegistry) {
     registry
         .register_type("ViewClipEvent")
         .doc("What the first-person view does when a clip reaches one of its events. Set `sound`, `emits` or both.")
-        .field("sound?", "String", "Sound key under the mod's `sounds/` directory, without its extension. It plays as this weapon's own sounds do, for its wielder alone.")
+        .field("sound?", "String", "Sound key under the mod's `sounds/` directory, without its extension. It plays as this weapon's own sounds do, for its wielder alone. In a `reload` entry it replaces the weapon's `reloadStart`, `reloadShell` and `reloadComplete` for the wielder; elsewhere it adds to the weapon's sounds.")
         .field("emits?", "String", "Name of a reaction to run on this player's machine alone, whatever audience its commands name. Only its `playSound`, `rumble`, `flashScreen`, `vignette` and `screenShake` steps run. Non-empty, at most 256 UTF-8 bytes.")
         .finish();
     registry
@@ -56,7 +56,7 @@ fn register_entries(registry: &mut PrimitiveRegistry) {
     registry
         .register_type("BodyClipEvent")
         .doc("What the clip playing on a wielder's body does when it reaches one of its events. It takes no `emits`: those commands act on the watching player's own screen and controller.")
-        .field("sound", "String", "Sound key under the mod's `sounds/` directory, without its extension. Every other machine plays it at the wielder. Required.")
+        .field("sound", "String", "Sound key under the mod's `sounds/` directory, without its extension. Every other machine plays it at the wielder. In a `reload` entry it replaces the weapon's `reloadStart`, `reloadShell` and `reloadComplete` where the host hears a client reload. Required.")
         .finish();
     registry
         .register_type("BodyClipEntry")

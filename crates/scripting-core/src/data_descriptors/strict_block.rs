@@ -194,6 +194,17 @@ pub(crate) fn open_listed(
     Fields::open(value, path, unknown, allowed)
 }
 
+/// [`open_listed`], taking an empty JS array as the empty block that the same
+/// Luau spelling, `{}`, reads as.
+pub(crate) fn open_listed_or_empty(
+    value: RawValue,
+    path: String,
+    kind: &str,
+    allowed: &[&str],
+) -> Result<Fields, DescriptorError> {
+    open_listed(value.empty_list_as_block(), path, kind, allowed)
+}
+
 /// One block's own fields, after its shape, inheritance and key set passed.
 pub(crate) struct Fields {
     path: String,

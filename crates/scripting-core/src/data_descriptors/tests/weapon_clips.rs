@@ -18,10 +18,11 @@ const MOVEMENT: &str = "movement: { \
 type Parsed = Result<EntityTypeDescriptor, DescriptorError>;
 
 /// The Luau spelling of a JS literal that uses only plain keys, numbers,
-/// strings, booleans and `null`.
+/// strings, booleans, `null` and `[]`.
 fn to_lua(js: &str) -> String {
     js.replace(": ", " = ")
         .replace("null", "nil")
+        .replace("[]", "{}")
         .replace("Infinity", "math.huge")
         .replace("NaN", "(0/0)")
 }
@@ -190,6 +191,16 @@ fn clips_and_arms_parsers_accept_and_refuse_alike() {
             ..Default::default()
         }
     );
+    // An empty JS array holds what an empty Luau table does, at every level.
+    for js in ["[]", "{ view: [], body: [] }"] {
+        assert_eq!(same_clips(js), Some(WeaponClips::default()), "{js}");
+    }
+    let silent = same_clips(
+        "{ view: { idle: { clip: 'a', events: [] } }, body: { idle: { state: 's', events: [] } } }",
+    )
+    .unwrap();
+    assert_eq!(silent.view.idle, Some(view("a")));
+    assert_eq!(silent.body.idle, Some(body("s")));
     // Body clips play on the wielder, so they need no viewmodel.
     let bare = "{ body: { fire: { state: 'rifle_fire' } } }";
     let bare = same_descriptor(bare, weapon_pair("", bare, &to_lua(bare)));
@@ -224,6 +235,10 @@ fn clips_and_arms_parsers_accept_and_refuse_alike() {
         ),
         (
             "{ model: 'models/arms.gltf', placement: { positionFromCenter: {}, rotation: null } }",
+            Default::default(),
+        ),
+        (
+            "{ model: 'models/arms.gltf', placement: [] }",
             Default::default(),
         ),
     ] {
@@ -376,6 +391,10 @@ fn clips_refusals_name_descriptor_and_key_path() {
             "`components.weapon.clips.body.idle.state` is required",
         ),
         (
+            "{ body: { idle: [] } }",
+            "`components.weapon.clips.body.idle.state` is required",
+        ),
+        (
             "{ body: { idle: { state: '' } } }",
             "`components.weapon.clips.body.idle.state` must not be empty",
         ),
@@ -438,6 +457,7 @@ fn clips_refusals_name_descriptor_and_key_path() {
             "`components.arms.plaecment` is not a player arms field; expected model or placement",
         ),
         ("{ placement: {} }", "`components.arms.model` is required"),
+        ("[]", "`components.arms.model` is required"),
         ("{ model: '' }", "`components.arms.model` must not be empty"),
         (
             "{ model: '../arms.gltf' }",

@@ -736,7 +736,7 @@ export type ViewmodelMotionDescriptor = {
 
 --- What the first-person view does when a clip reaches one of its events. Set `sound`, `emits` or both.
 export type ViewClipEvent = {
-  --- Sound key under the mod's `sounds/` directory, without its extension. It plays as this weapon's own sounds do, for its wielder alone.
+  --- Sound key under the mod's `sounds/` directory, without its extension. It plays as this weapon's own sounds do, for its wielder alone. In a `reload` entry it replaces the weapon's `reloadStart`, `reloadShell` and `reloadComplete` for the wielder; elsewhere it adds to the weapon's sounds.
   sound: string?,
   --- Name of a reaction to run on this player's machine alone, whatever audience its commands name. Only its `playSound`, `rumble`, `flashScreen`, `vignette` and `screenShake` steps run. Non-empty, at most 256 UTF-8 bytes.
   emits: string?,
@@ -754,7 +754,7 @@ export type ViewClipEntry = {
 
 --- What the clip playing on a wielder's body does when it reaches one of its events. It takes no `emits`: those commands act on the watching player's own screen and controller.
 export type BodyClipEvent = {
-  --- Sound key under the mod's `sounds/` directory, without its extension. Every other machine plays it at the wielder. Required.
+  --- Sound key under the mod's `sounds/` directory, without its extension. Every other machine plays it at the wielder. In a `reload` entry it replaces the weapon's `reloadStart`, `reloadShell` and `reloadComplete` where the host hears a client reload. Required.
   sound: string,
 }
 
@@ -1105,7 +1105,7 @@ export type WeaponDescriptor = {
 --- A weapon's or attack mode's alt-fire: an activation, or a route from `attackMode.cycle()` or `attackMode.select(mode)`.
 export type WeaponSecondary = WeaponActivationDescriptor | AttackModeRoute
 
---- Sound keys for a weapon's events. Every field is optional; an absent one plays nothing. Unknown keys are rejected. Fire, dry fire, overheat and reload play at the firing pawn; impact plays once per shot per tick, at the contact nearest the listener. An unknown sound key warns once when the level installs.
+--- Sound keys for a weapon's events. Every field is optional; an absent one plays nothing. Unknown keys are rejected. Fire, dry fire, overheat and reload play at the firing pawn; impact plays once per shot per tick, at the contact nearest the listener. Sounds on the events of `clips.view.reload` replace the three reload sounds for the wielding player, and sounds on those of `clips.body.reload` replace them where the host hears a client reload. An unknown sound key warns once when the level installs.
 export type WeaponSounds = {
   --- Played on `activate`.
   fire: string?,
@@ -1113,11 +1113,11 @@ export type WeaponSounds = {
   dryFire: string?,
   --- Played on `impact`, hitscan and projectile alike.
   impact: string?,
-  --- Played on `reload_started`.
+  --- Played on `reload_started`, unless the reload's clip has its own sounds.
   reloadStart: string?,
-  --- Played on `reload_shell_loaded`, per shell of a per-shell reload.
+  --- Played on `reload_shell_loaded`, per shell of a per-shell reload, unless the reload's clip has its own sounds.
   reloadShell: string?,
-  --- Played on `reload_completed`.
+  --- Played on `reload_completed`, unless the reload's clip has its own sounds.
   reloadComplete: string?,
   --- Played on `overheat`, once when a heat weapon's shot overheats it. Pulls during the lockout are silent.
   overheat: string?,

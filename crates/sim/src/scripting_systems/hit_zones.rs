@@ -1741,7 +1741,7 @@ fn exact_capture_source<'a>(
 ) -> Option<BlendSource<'a>> {
     match *source {
         FadeSource::Clip(leg) => clip_blend_source(clips, &leg),
-        // A chained smooth interrupt needs the previous snapshot store entry.
+        // A chained smooth interrupt needs the entity's previous fade store entry.
         // Hit zones do not read the draw's fade store, so do not pose a
         // fallback clip capsule that the renderer is not drawing.
         FadeSource::Snapshot { .. } => None,
@@ -3139,7 +3139,7 @@ mod tests {
         let mut anim = MeshAnimation::new(states, "A".into());
 
         // A->B was halfway through when C smoothly interrupted at t=1.1.
-        // Renderer captures S = blend(A@1.1, B@1.1, 0.5) = x=5, then C fades
+        // The fade store holds S = blend(A@1.1, B@1.1, 0.5) = x=5, then C fades
         // from S. The snapshot fallback clip is B at x=10.
         let t2 = 1.1_f64;
         anim.current_state = "C".into();

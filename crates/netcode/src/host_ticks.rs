@@ -11,7 +11,9 @@
 // | Snapshot stamp: `server_tick`, and so a client's render and state ticks | `C + 2` |
 //
 // Everything a peer compares with a presented tick is in the stamp unit. A host
-// seat converts what it presents; a client uses its own as it is.
+// seat converts what it presents. A client draws remote bodies at a stamp already,
+// but its meter clock reads as the host's counter does, so what it draws of its own
+// pawn on that clock is converted the same way.
 
 /// The stamp of the snapshot that first carries the state of the fixed tick
 /// running while the host's counter reads `in_tick_counter`.

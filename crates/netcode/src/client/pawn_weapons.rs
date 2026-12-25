@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 
 use postretro_entities::{EntityRegistry, EntityTypeDescriptor};
-use postretro_net::wire::{ComponentPayload, NetworkId, WireWeaponAction};
+use postretro_net::wire::{ComponentPayload, EntityRecord, NetworkId};
 
 use super::ClientReplication;
 use crate::descriptor_class::decode_replicated_descriptor_class;
@@ -22,30 +22,64 @@ use crate::state_slots::HOLD_CAP_TICKS;
 use crate::weapon_mounts::DEFAULT_WIELDER_CLASS;
 
 #[derive(Debug, Default)]
-pub(super) struct PawnWeapons(HashMap<NetworkId, PawnWeaponTimeline>);
+pub(super) struct PawnWeapons(HashMap<NetworkId, HeardPawn>);
+
+#[derive(Debug, Default)]
+struct HeardPawn {
+    timeline: PawnWeaponTimeline,
+    /// The last tick the pawn is known to have stood as last heard, while a snapshot
+    /// that leaves it out may be hiding a change. `None` once such a snapshot means
+    /// the pawn has not changed.
+    ///
+    /// The host leaves a pawn out when this client has acked its newest state, but
+    /// also when that state went out once behind an unacked first baseline, and was
+    /// lost. Only a delta shows that the baseline's ack is through.
+    unsure_after: Option<u32>,
+}
 
 impl PawnWeapons {
-    /// Note a record for `network_id`. Only one that carries movement state speaks
-    /// for the weapon and what it does.
-    pub(super) fn observe(
-        &mut self,
-        network_id: NetworkId,
-        components: &[ComponentPayload],
-        weapon: Option<&str>,
-        action: Option<WireWeaponAction>,
-        server_tick: u32,
-        changed_after: u32,
-    ) {
-        if components
+    /// Note an applied record from a snapshot stamped `server_tick`, `last_accepted`
+    /// being the stamp of the snapshot accepted before it. Only a record that carries
+    /// movement state speaks for the weapon and what it does.
+    pub(super) fn observe(&mut self, record: &EntityRecord, server_tick: u32, last_accepted: u32) {
+        let (EntityRecord::FullBaseline {
+            network_id,
+            components,
+            active_weapon_archetype,
+            weapon_action,
+            ..
+        }
+        | EntityRecord::Delta {
+            network_id,
+            components,
+            active_weapon_archetype,
+            weapon_action,
+            ..
+        }) = record
+        else {
+            return;
+        };
+        if !components
             .iter()
             .any(|payload| matches!(payload, ComponentPayload::PlayerMovementState(_)))
         {
-            self.0.entry(network_id).or_default().observe(
-                server_tick,
-                changed_after,
-                weapon,
-                action,
-            );
+            return;
+        }
+        let pawn = self.0.entry(NetworkId(*network_id)).or_default();
+        pawn.timeline.observe(
+            server_tick,
+            pawn.unsure_after.unwrap_or(last_accepted),
+            active_weapon_archetype.as_deref(),
+            *weapon_action,
+        );
+        let delta = matches!(record, EntityRecord::Delta { .. });
+        pawn.unsure_after = (!delta).then_some(server_tick);
+    }
+
+    /// Note a record this client refused: whatever it said of the pawn goes unheard.
+    pub(super) fn miss(&mut self, network_id: NetworkId, last_accepted: u32) {
+        if let Some(pawn) = self.0.get_mut(&network_id) {
+            pawn.unsure_after.get_or_insert(last_accepted);
         }
     }
 
@@ -60,7 +94,7 @@ impl PawnWeapons {
     /// The weapon drawn in the pawn's hand, or the first heard of when none is drawn
     /// yet. `None` for a pawn no news has come of.
     pub(super) fn drawn(&self, network_id: NetworkId) -> Option<Option<String>> {
-        let timeline = self.0.get(&network_id)?;
+        let timeline = &self.0.get(&network_id)?.timeline;
         let state = timeline.in_hand().or_else(|| timeline.first())?;
         Some(state.weapon.as_deref().map(str::to_owned))
     }
@@ -83,7 +117,7 @@ impl ClientReplication {
         let render_tick = self.presented_tick();
         let newest = f64::from(self.latest_server_tick().unwrap_or(0));
         let mut changed = Vec::new();
-        for (&network_id, timeline) in &mut self.pawn_weapons.0 {
+        for (&network_id, HeardPawn { timeline, .. }) in &mut self.pawn_weapons.0 {
             let tick = if self.local_pawn == Some(network_id) {
                 // The clock counts the host's ticks as its counter does. Like the
                 // meters it holds through an outage.
@@ -130,7 +164,11 @@ impl ClientReplication {
             pawn: self.entity_for_network_id(network_id)?,
             class,
             own,
-            timeline: self.pawn_weapons.0.get(&network_id)?,
+            timeline: &self.pawn_weapons.0.get(&network_id)?.timeline,
         })
     }
 }
+
+#[cfg(test)]
+#[path = "pawn_weapons_tests.rs"]
+mod tests;

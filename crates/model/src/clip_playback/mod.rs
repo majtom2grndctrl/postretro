@@ -18,4 +18,4 @@ mod test_fixtures;
 mod time;
 
 pub use cursor::ClipEventCursor;
-pub use time::{ClipTime, elapsed_over_ticks_ms, presented_elapsed_ms, ran_out};
+pub use time::{ClipTime, elapsed_over_ticks_ms, ran_out};

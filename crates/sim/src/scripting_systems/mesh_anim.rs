@@ -290,9 +290,10 @@ fn fade_from_source(anim: &MeshAnimation, anim_time: f64, phase: f32) -> Option<
 /// Emit the one-time snapshot-capture instruction for a `"smooth"` interrupt
 /// frame, or `None` when no capture is due. A capture is due when the entered
 /// state recorded a snapshot fade source (`FadeSourceKind::Snapshot`) and a fade
-/// is active. The pass evaluates the in-flight blended pose `S` into the store,
-/// tagged by the entered (NEW) stamp — idempotent on re-emission, a fresh entry
-/// that supersedes the prior one.
+/// is active. The frame's draw collection evaluates the in-flight blended pose `S`
+/// into the [`FadePoseStore`](postretro_model::fade_store::FadePoseStore), tagged by
+/// the entered (NEW) stamp — idempotent on re-emission, a fresh entry that supersedes
+/// the prior one.
 ///
 /// `S` is the exact pose the entity showed at the interrupt instant `t2`
 /// (= `entered_at`), namely `blend(OUT@t2, IN@t2, w_interrupted)`, where the

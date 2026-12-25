@@ -162,7 +162,10 @@ carry goes in the glTF's `extras`, which Blender writes from custom properties:
   points toward the fingertips, and +Y out of the back of the hand. The hand is
   placed so the two frames meet, position and turn alike.
 - **Put a grip on the joint that moves it.** With `grip_l` under the magazine's
-  joint, the left hand carries the magazine through the reload.
+  joint, the left hand carries the magazine through the reload. On a skinned
+  viewmodel the tagged node must itself be a joint of the skin, so add a bone for
+  the grip. Any other node warns `[Model] socket … on non-joint node …`, and the
+  hand has no grip to hold.
 - **Move the weapon on a joint below the root.** The engine takes out a clip's
   net sideways and forward travel on the root joint, as it does for a walking
   character.

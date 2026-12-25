@@ -293,7 +293,7 @@ mod snapshot_regression_harness_test;
 
 pub use client::{
     AssistPairEntry, AssistProgressSample, ClientPresentationInputs, ClientReplication,
-    GhostLinkUpdate, MoverCorrection, ObservedWeaponAction, RemoteAssistFacts,
+    GhostLinkUpdate, MoverCorrection, RemoteAssistFacts,
 };
 pub use client_spawn_pose_hint::ClientSpawnPoseHint;
 #[cfg(test)]

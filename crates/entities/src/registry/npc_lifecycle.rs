@@ -10,8 +10,9 @@ use super::{ComponentKind, EntityId, EntityRegistry};
 use crate::{
     LifeStatesDescriptor, NpcBody, NpcLifeStateProfile,
     components::{
+        brain::note_brain_recovered,
         deferred_effect::DeferredEffectComponent,
-        health::{HealthComponent, is_depleted},
+        health::{HealthComponent, is_depleted, is_quiescent},
     },
     provenance::DescriptorProvenance,
 };
@@ -155,6 +156,18 @@ impl EntityRegistry {
             self.npc_lifecycle.declared.remove(&id);
             return;
         }
+        // A reload can turn a body's state into a living one.
+        let was_quiescent = is_quiescent(self, id);
+        self.seat_npc_life_state(id, block, old_name);
+        note_brain_recovered(self, id, was_quiescent);
+    }
+
+    fn seat_npc_life_state(
+        &mut self,
+        id: EntityId,
+        block: Option<&LifeStatesDescriptor>,
+        old_name: Option<&str>,
+    ) {
         let old_body = self.npc_body(id);
         let Some(block) = block
             .or(self.npc_lifecycle.default_states.as_ref())
@@ -198,6 +211,7 @@ impl EntityRegistry {
     /// Apply a policy write against the descriptor table currently bound to
     /// the actor. An immediate write may still reach a staged removal.
     pub fn enter_npc_life_state(&mut self, id: EntityId, name: &str) -> bool {
+        let was_quiescent = is_quiescent(self, id);
         let Some(life) = self.npc_lifecycle.declared.get_mut(&id) else {
             log::warn!("[LifeState] NPC target {id:?} does not declare state `{name}`; skipping");
             return false;
@@ -222,6 +236,7 @@ impl EntityRegistry {
             state: name.to_owned(),
             tags,
         });
+        note_brain_recovered(self, id, was_quiescent);
         true
     }
 
@@ -474,6 +489,25 @@ mod tests {
         assert!(!equipment.switching());
         assert_eq!(equipment.items().wielded_weapon.as_deref(), Some("rifle"));
         assert!(registry.take_npc_weapon_operations(id).is_empty());
+    }
+
+    #[test]
+    fn a_reload_that_makes_a_downed_state_living_hands_the_brain_its_mesh_back() {
+        let (mut registry, id) = switching_npc(true);
+        assert!(registry.enter_npc_life_state(id, "down"));
+        let owes_redraw = |registry: &EntityRegistry| {
+            let brain = registry.get_component::<BrainComponent>(id).unwrap();
+            brain.clip_clock.redraw
+        };
+        registry.bind_npc_life_states(id, Some(&life_states()), Some("down"));
+        assert!(!owes_redraw(&registry), "still down");
+
+        let mut living = life_states();
+        let states = Arc::make_mut(&mut living.npc_states);
+        states.get_mut("down").unwrap().body = NpcBody::Living;
+        registry.bind_npc_life_states(id, Some(&living), Some("down"));
+        assert_eq!(registry.npc_body(id), NpcBody::Living);
+        assert!(owes_redraw(&registry), "the brain runs again");
     }
 
     // Regression: a corpse left before its death sweep lost its switch and weapons.

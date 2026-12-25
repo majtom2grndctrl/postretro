@@ -11,7 +11,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use glam::{Mat4, Quat};
-use postretro_entities::components::brain::Interruption;
 use postretro_entities::data_descriptors::{MeshDescriptor, MountDescriptor};
 use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
 use postretro_foundation::BRAIN_ATTACKS_HELD_IN_ACTIVITY_INPUT;
@@ -606,8 +605,12 @@ fn magazine(scene: &Scene, enemy: EntityId) -> u32 {
     scene.runtime.weapons.weapon(enemy, RIFLE).unwrap().magazine
 }
 
-fn interruption(scene: &Scene, enemy: EntityId) -> Interruption {
-    scene.brain(enemy).clip_clock.interruption
+fn flinching(scene: &Scene, enemy: EntityId) -> bool {
+    scene.brain(enemy).clip_clock.flinch.is_some()
+}
+
+fn switch_failed(scene: &Scene, enemy: EntityId) -> bool {
+    scene.brain(enemy).clip_clock.own_switch_failed
 }
 
 /// The first tick whose path ends in `leaf`, given each tick's path.
@@ -1143,11 +1146,11 @@ fn a_closed_door_at_the_gun_holds_the_shot_counting_once_until_it_opens() {
         );
     }
 
-    // NM-29: a reaction over the hold, then the brain's own stride drawing
-    // over the reaction, in the same activity, the door closed throughout.
+    // NM-29: a reaction over the hold, a stride starting under it, then the
+    // redraw at its end, in the same activity, the door closed throughout.
     let mut scene = gunner_scene(single_rifle());
     let enemy = spawn_gunner(&mut scene, 0, &graph, "fire");
-    for tick in 0..30 {
+    for tick in 0..50 {
         match tick {
             5 => scene.switch(enemy, "hit_reaction"),
             15 => scene.set_agent(enemy, |agent| agent.velocity = Vec3::new(1.0, 0.0, 0.0)),
@@ -1155,21 +1158,14 @@ fn a_closed_door_at_the_gun_holds_the_shot_counting_once_until_it_opens() {
         }
         let result = tick_full(&mut scene, &world, &movers, &closed_door(), DT, |_| {});
         assert!(result.projectile_spawns.is_empty(), "tick {tick}: held");
-        if tick == 10 {
-            assert_eq!(
-                interruption(&scene, enemy),
-                Interruption::Foreign,
-                "fixture"
-            );
-        }
-        if tick == 15 {
-            assert_eq!(
-                interruption(&scene, enemy),
-                Interruption::None,
-                "fixture: the stride's own draw lands over the reaction"
+        if (5..=15).contains(&tick) {
+            assert!(
+                flinching(&scene, enemy),
+                "fixture: the stride draws nothing over the reaction"
             );
         }
     }
+    assert!(!flinching(&scene, enemy), "fixture: the reaction ended");
     assert_eq!(
         held(&scene, enemy, 0),
         1,
@@ -1387,9 +1383,14 @@ fn a_burst_whose_last_shots_are_skipped_starts_the_next_on_the_unobstructed_tick
         "a blocked last shot restarts the cooldown: {blocked:?}, {clear:?}"
     );
     assert_eq!(blocked.fired_first, 1, "the first fired, the rest skipped");
+    let mut shoot = None;
     let unaimed = second_burst(|scene, enemy, tick| {
         if tick == ticks[2] {
-            scene.switch(enemy, "hit_reaction");
+            shoot = set_clip_index(scene, enemy, "shoot", None);
+            seed_failed_switch(scene, enemy);
+        } else if tick == 40 {
+            // Resting: the next burst's state can be drawn again.
+            set_clip_index(scene, enemy, "shoot", shoot);
         }
         false
     });
@@ -1660,7 +1661,7 @@ fn spawn_striker(scene: &mut Scene) -> EntityId {
 struct ReactionRun {
     shots: Vec<Shot>,
     paths: Vec<String>,
-    interruptions: Vec<Interruption>,
+    flinches: Vec<bool>,
     magazines: Vec<u32>,
     held: u32,
 }
@@ -1681,11 +1682,11 @@ fn reaction_run(
     let mut run = ReactionRun {
         shots: Vec::new(),
         paths: Vec::new(),
-        interruptions: Vec::new(),
+        flinches: Vec::new(),
         magazines: Vec::new(),
         held: 0,
     };
-    for tick in 0..50 {
+    for tick in 0..60 {
         if tick == at {
             match striker {
                 Some(striker) => scene.enter(striker, "strike"),
@@ -1700,23 +1701,23 @@ fn reaction_run(
         });
         run.shots.extend(record(&scene, enemy, tick, &result));
         run.paths.push(scene.state(enemy));
-        run.interruptions.push(interruption(&scene, enemy));
+        run.flinches.push(flinching(&scene, enemy));
         run.magazines.push(magazine(&scene, enemy));
     }
     run.held = held(&scene, enemy, 0);
     run
 }
 
-// A1, A6 (NM-2, NM-5, NM-13, NM-16), A8 (NM-26), A13, B4 (not aiming): a
-// reaction drawn in an activity with no flinch route, by script or by an
-// earlier NPC's contact hit after this NPC's fire decision. The enemy is not
-// aiming: the attack, ready from about tick 9, launches nothing from the eye
-// or the muzzle while the reaction stays drawn, its activation never starting
-// (nothing spent, no held count). The record holds until the brain's own
-// draw: `again`'s entry, onto the state the reaction kept the clock on, fires
-// the whole burst from the muzzle posed at the start that entry draws.
+// A1, A6 (NM-2, NM-5, NM-13), A8 (NM-26), A13, B4 (not aiming): a reaction
+// drawn in an activity with no flinch route, by script or by an earlier NPC's
+// contact hit after this NPC's fire decision. The enemy flinches: the attack,
+// ready from about tick 9, launches nothing from the eye or the muzzle until
+// the reaction has played out, its activation never starting (nothing spent, no
+// held count), and the row into `again`, an attack, waits it out too. The tick
+// after the redraw fires the whole burst from the muzzle posed on the redrawn
+// clip.
 #[test]
-fn a_reaction_without_a_flinch_route_silences_the_gunner_until_its_own_draw() {
+fn a_reaction_without_a_flinch_route_silences_the_gunner_until_its_redraw() {
     // Unreacted, the volley first fires once its cooldown runs out.
     let ready = reaction_run(false, false, usize::MAX, |_, _, _| {}).shots[0].tick;
     assert!(
@@ -1728,85 +1729,70 @@ fn a_reaction_without_a_flinch_route_silences_the_gunner_until_its_own_draw() {
         ("a contact hit's reaction on the decision tick", true, ready),
     ] {
         let run = reaction_run(false, contact, at, |_, _, _| {});
-        let entry = first(&run.paths, "again");
+        let redraw = at
+            + run.flinches[at..]
+                .iter()
+                .position(|flinch| !flinch)
+                .unwrap();
+        assert!(
+            redraw > at && redraw <= at + (0.45 / DT) as usize + 1,
+            "{label}: the reaction plays out: {run:?}"
+        );
         let ticks = ticks_of(&run.shots);
         assert_eq!(
             ticks.first().copied(),
-            Some(entry),
-            "{label}: nothing launches before the own draw lands, then it fires: {run:?}"
+            Some(redraw + 1),
+            "{label}: nothing launches through the redraw, then it fires: {run:?}"
         );
         assert_eq!(ticks.len(), 3, "{label}: the whole burst: {run:?}");
         assert!(
-            run.magazines[..entry].iter().all(|&left| left == 30),
+            run.magazines[..=redraw].iter().all(|&left| left == 30),
             "{label}: no activation started under the reaction: {run:?}"
         );
         assert!(
-            run.interruptions[at..entry]
-                .iter()
-                .all(|&record| record == Interruption::Foreign),
-            "{label}: the record holds until the own draw: {run:?}"
+            first(&run.paths, "again") > redraw,
+            "{label}: a row into an attack waits: {run:?}"
         );
         assert!(
-            run.interruptions[entry..]
-                .iter()
-                .all(|&record| record == Interruption::None),
-            "{label}: and clears on it: {run:?}"
+            !run.flinches[redraw..].iter().any(|&flinch| flinch),
+            "{label}: and it is over: {run:?}"
         );
         assert_from_muzzle(&run.shots[0], label);
         assert_eq!(run.held, 0, "{label}: not aiming counts nothing held");
     }
 
-    // NM-26: posed where the entry's switch starts the clip, not at the clip
-    // time the clock kept under the reaction. The gunner stands still, so the
-    // pose before the entry tick is its pose on it.
-    let entry = first(&reaction_run(false, false, 3, |_, _, _| {}).paths, "again");
+    // The redraw starts the clip over, so the shot is posed one tick past that
+    // start, not at the clip time the clock kept under the reaction.
+    let run = reaction_run(false, false, 3, |_, _, _| {});
+    let fires = run.shots[0].tick;
     let mut expected = None;
     let run = reaction_run(false, false, 3, |scene, enemy, tick| {
-        if tick == entry {
-            let clock = scene.brain(enemy).clip_clock.clone();
+        let clock = scene.brain(enemy).clip_clock.clone();
+        if tick == fires {
             let start = crate::clip_clock::start_time(&clock, enemy);
-            expected = Some((
-                posed(scene, enemy, "shoot", start, gunner_mount()).unwrap(),
-                posed(
-                    scene,
-                    enemy,
-                    "shoot",
-                    clock.time + f64::from(DT),
-                    gunner_mount(),
-                )
-                .unwrap(),
-            ));
+            assert!((clock.time - start).abs() < 1.0e-9, "restarted: {clock:?}");
+            expected = posed(scene, enemy, "shoot", start + f64::from(DT), gunner_mount());
         }
     });
-    let (start, kept) = expected.unwrap();
+    let expected = expected.unwrap();
     assert!(
-        run.shots[0].origin.distance(start) < 1.0e-4,
-        "at the entry's clip start: {:?}, {start}",
-        run.shots[0]
-    );
-    assert!(
-        run.shots[0].origin.distance(kept) > 1.0e-3,
-        "not at the clock's kept time: {:?}, {kept}",
+        run.shots[0].origin.distance(expected) < 1.0e-4,
+        "posed on the redrawn clip: {:?}, {expected}",
         run.shots[0]
     );
 
-    // A13: the record survives a save and restore, so a restored enemy fires
+    // A13: the flinch survives a save and restore, so a restored enemy fires
     // on the tick an unsaved run does.
-    let unsaved = ticks_of(&reaction_run(false, false, 3, |_, _, _| {}).shots);
     let restored = reaction_run(false, false, 3, |scene, enemy, tick| {
         if tick == 6 {
-            assert_eq!(interruption(scene, enemy), Interruption::Foreign, "fixture");
+            assert!(flinching(scene, enemy), "fixture");
             save_and_restore(scene, enemy);
-            assert_eq!(
-                interruption(scene, enemy),
-                Interruption::Foreign,
-                "the record round-trips with the brain"
-            );
+            assert!(flinching(scene, enemy), "it round-trips with the brain");
         }
     });
     assert_eq!(
         ticks_of(&restored.shots),
-        unsaved,
+        ticks_of(&run.shots),
         "restored fires on the unsaved tick"
     );
 }
@@ -1830,7 +1816,7 @@ fn a_reaction_under_a_flinch_route_plays_out_as_today() {
 
 /// A burst in `fire` reached by an earlier NPC's contact hit on `at`, the
 /// gunner's stride starting that tick when `stride`.
-fn contact_burst(route: bool, stride: bool, at: usize) -> (Vec<Shot>, u32, Vec<Interruption>) {
+fn contact_burst(route: bool, stride: bool, at: usize) -> (Vec<Shot>, u32, Vec<bool>) {
     let mut fire = firing("shoot");
     if route {
         fire.flinch_to = Some("rest".to_string());
@@ -1854,64 +1840,39 @@ fn contact_burst(route: bool, stride: bool, at: usize) -> (Vec<Shot>, u32, Vec<I
             }
         });
         shots.extend(record(&scene, enemy, tick, &result));
-        records.push(interruption(&scene, enemy));
+        records.push(flinching(&scene, enemy));
     }
     (shots, magazine(&scene, enemy), records)
 }
 
 // A4 (NM-6), A5 (NM-28): an earlier NPC's contact hit runs a reaction on the
-// gunner in the same apply, after its compute, on a due burst shot's tick.
-// With no own draw the gunner is not aiming: the shot is skipped and spends,
-// and with no flinch route the rest skip too; with one, the next tick's flinch
-// cancels them unspent. Its own stride starting that tick draws over the
-// reaction with no flinch route: aiming, the shot leaves the muzzle; with a
-// route the stride does not draw, and the shot is skipped as before.
+// gunner in the same apply, after its compute, on a due burst shot's tick. The
+// flinch holds from that moment: the due shot and the rest cancel unspent, with
+// or without a flinch route, and a stride starting that tick draws nothing over
+// it.
 #[test]
-fn an_earlier_npcs_contact_reaction_mid_burst_skips_unless_an_own_draw_lands() {
+fn an_earlier_npcs_contact_reaction_mid_burst_cancels_the_rest_unspent() {
     let ticks = burst_ticks();
     let at = ticks[1];
-    let (shots, left, records) = contact_burst(false, false, at);
-    assert_eq!(ticks_of(&shots), vec![ticks[0]], "no route: the rest skip");
-    assert_eq!(left, 27, "each skipped shot spends");
-    assert_eq!(records[at], Interruption::Foreign);
-
-    let (shots, left, _) = contact_burst(true, false, at);
-    assert_eq!(
-        ticks_of(&shots),
-        vec![ticks[0]],
-        "a route: skipped, then cancelled"
-    );
-    assert_eq!(
-        left, 28,
-        "the skipped shot spent, the cancelled one did not"
-    );
-
-    let (shots, left, records) = contact_burst(false, true, at);
-    assert_eq!(ticks_of(&shots), ticks, "the stride's own draw: aiming");
-    assert_from_muzzle(&shots[1], "the stride tick");
-    assert_eq!(left, 27);
-    assert_eq!(
-        records[at],
-        Interruption::None,
-        "no record remains after apply"
-    );
-
-    let (shots, left, _) = contact_burst(true, true, at);
-    assert_eq!(
-        ticks_of(&shots),
-        vec![ticks[0]],
-        "a route keeps the reaction drawn over the stride"
-    );
-    assert_eq!(left, 28);
+    for route in [false, true] {
+        for stride in [false, true] {
+            let label = format!("route {route}, stride {stride}");
+            let (shots, left, flinches) = contact_burst(route, stride, at);
+            assert_eq!(ticks_of(&shots), vec![ticks[0]], "{label}");
+            assert_eq!(left, 29, "{label}: the cancelled shots spend nothing");
+            assert!(flinches[at], "{label}: the flinch starts that tick");
+        }
+    }
 }
 
-// A5 (NM-28, entry) and A7 (NM-16): a reaction drawn on the tick the brain's
-// own activity entry lands, by script before the AI or by an earlier NPC's
-// contact hit in its apply: the gunner is aiming, its clip moment reached on
-// the entry tick fires from the muzzle posed on the entered state, and no
-// record remains.
+// A5 (NM-28, entry): a reaction an earlier NPC's contact hit draws on the tick
+// the brain's own activity entry lands, in its apply: the gunner is aiming, its
+// clip moment reached on the entry tick fires from the muzzle posed on the
+// entered state, and it does not flinch. One a script draws ahead of that
+// tick's AI flinches it first: the row into the attack waits, and the entry
+// fires the same way on the first decide after the redraw.
 #[test]
-fn a_reaction_on_an_entry_tick_is_drawn_over_and_the_entry_fires() {
+fn a_reaction_in_the_entrys_apply_is_drawn_over_and_one_before_it_holds_the_entry() {
     let graph = volley_graph(
         "rest",
         vec![("rest", resting()), ("fire", firing_at_kick("strike"))],
@@ -1930,7 +1891,9 @@ fn a_reaction_on_an_entry_tick_is_drawn_over_and_the_entry_fires() {
         let striker = contact.then(|| spawn_striker(&mut scene));
         let enemy = spawn_gunner(&mut scene, 0, &graph, "rest");
         let mut shots = Vec::new();
-        for tick in 0..20 {
+        let mut flinches = Vec::new();
+        let mut paths = Vec::new();
+        for tick in 0..45 {
             if tick == entry {
                 match striker {
                     Some(striker) => scene.enter(striker, "strike"),
@@ -1943,17 +1906,19 @@ fn a_reaction_on_an_entry_tick_is_drawn_over_and_the_entry_fires() {
                 }
             });
             shots.extend(record(&scene, enemy, tick, &result));
-            if tick == entry {
-                assert_eq!(
-                    interruption(&scene, enemy),
-                    Interruption::None,
-                    "contact {contact}"
-                );
-            }
+            flinches.push(flinching(&scene, enemy));
+            paths.push(scene.state(enemy));
         }
+        assert_eq!(flinches[entry], !contact, "contact {contact}");
+        let fires = match flinches.iter().rposition(|&flinch| flinch) {
+            // The redraw is the tick after the last one that flinched.
+            Some(last) => last + 2,
+            None => entry,
+        };
+        assert_eq!(first(&paths, "fire"), fires, "contact {contact}: {paths:?}");
         assert_eq!(
             ticks_of(&shots),
-            vec![entry],
+            vec![fires],
             "contact {contact}: the entry fires"
         );
         assert_from_muzzle(&shots[0], "the entry tick");
@@ -1970,10 +1935,10 @@ fn a_reaction_on_an_entry_tick_is_drawn_over_and_the_entry_fires() {
 // A2 (NM-25), A3 (NM-31): a held gunner dropped while its tracked state is its
 // mesh's default. Before the fresh mesh is redrawn a due shot launches nothing
 // and counts nothing held; the tick after the redraw it fires from the muzzle.
-// Given a reaction before the redraw (no flinch route), the redraw is dropped
-// and nothing launches until the brain's next own draw, whose tick fires.
+// Given a reaction before the redraw (no flinch route), that redraw is dropped
+// for the flinch's own, and nothing launches until the tick after it.
 #[test]
-fn a_dropped_gunner_fires_only_once_redrawn_or_after_a_reactions_own_draw() {
+fn a_dropped_gunner_fires_only_once_redrawn_or_after_a_reactions_redraw() {
     let graph = volley_graph(
         "fire",
         vec![("fire", firing("idle")), ("again", firing("idle"))],
@@ -1987,10 +1952,10 @@ fn a_dropped_gunner_fires_only_once_redrawn_or_after_a_reactions_own_draw() {
         set_enemy_position(&mut scene.reg, scene.pawn, Vec3::new(20.0, 1.0, PLAYER.z));
         let mut holder = None;
         let mut shots = Vec::new();
-        let mut paths = Vec::new();
         let mut drawn = Vec::new();
+        let mut flinches = Vec::new();
         let open = CollisionWorld::new();
-        for tick in 0..40 {
+        for tick in 0..60 {
             match tick {
                 2 => holder = Some(pick_up(&mut scene, enemy)),
                 DROP => {
@@ -2008,7 +1973,7 @@ fn a_dropped_gunner_fires_only_once_redrawn_or_after_a_reactions_own_draw() {
             }
             let result = tick_in(&mut scene, &open);
             shots.extend(record(&scene, enemy, tick, &result));
-            paths.push(scene.state(enemy));
+            flinches.push(flinching(&scene, enemy));
             if scene.reg.get_component::<MeshComponent>(enemy).is_ok() {
                 drawn.push((tick, mesh_state(&scene, enemy)));
             }
@@ -2029,11 +1994,12 @@ fn a_dropped_gunner_fires_only_once_redrawn_or_after_a_reactions_own_draw() {
                 "no launch on the drop or the redraw tick; the next fires: {shots:?}"
             );
         } else {
-            let again = first(&paths, "again");
+            let last = flinches.iter().rposition(|&flinch| flinch).unwrap();
+            assert!(last > DROP + 1, "fixture: it plays: {flinches:?}");
             assert_eq!(
-                ticks_of(&shots),
-                vec![again],
-                "silent until the own draw of `again`: {shots:?}, {paths:?}"
+                ticks_of(&shots).first().copied(),
+                Some(last + 2),
+                "silent through the redraw: {shots:?}, {flinches:?}"
             );
         }
         assert_from_muzzle(&shots[0], "after the drop");
@@ -2134,12 +2100,12 @@ fn a_knocked_back_gunner_fires_until_its_airborne_clip_shows_and_after_landing()
     }
 }
 
-// X2, A11: no pose launches from the eye with no new warning. An activity that
-// draws no animation, so the clip clock tracks none; a drawn state whose clip
-// does not resolve on the model; an own switch that fails with an unknown
-// state, which only apply's own warning reports.
+// X2, A11: no pose launches from the eye with no new warning: an activity that
+// draws no animation, so the clip clock tracks none, and a drawn state whose
+// clip does not resolve on the model. An own switch that fails with an unknown
+// state launches nothing, and only apply's own warning reports it.
 #[test]
-fn a_gunner_with_no_pose_to_read_fires_from_the_eye_without_a_new_warning() {
+fn a_gunner_with_no_pose_fires_from_the_eye_and_one_whose_switch_failed_not_at_all() {
     let mut no_animation = firing("aim");
     no_animation.animation = None;
     for (label, activity, warnings) in [
@@ -2158,10 +2124,14 @@ fn a_gunner_with_no_pose_to_read_fires_from_the_eye_without_a_new_warning() {
         let enemy = spawn_gunner(&mut scene, 0, &graph, "fire");
         let open = CollisionWorld::new();
         let shots = run(&mut scene, enemy, 3, |_, _| &open);
-        let [shot] = shots.as_slice() else {
-            panic!("{label}: one shot: {shots:?}");
-        };
-        assert_from_eye(shot, label);
+        if warnings == 0 {
+            let [shot] = shots.as_slice() else {
+                panic!("{label}: one shot: {shots:?}");
+            };
+            assert_from_eye(shot, label);
+        } else {
+            assert!(shots.is_empty(), "{label}: {shots:?}");
+        }
         let warned: Vec<_> = capture
             .records()
             .into_iter()
@@ -2178,7 +2148,7 @@ fn a_gunner_with_no_pose_to_read_fires_from_the_eye_without_a_new_warning() {
 }
 
 // A12 (NM-32): a reaction drawn, then the brain's own switch fails (an entry
-// onto an undeclared state), the mesh keeping the reaction: still not aiming,
+// onto an undeclared state, once the reaction has played out): not aiming,
 // nothing launches from the eye or the muzzle until a later own draw lands.
 #[test]
 fn a_failed_own_switch_under_a_reaction_stays_silent_until_an_own_draw() {
@@ -2199,22 +2169,19 @@ fn a_failed_own_switch_under_a_reaction_stays_silent_until_an_own_draw() {
     let open = CollisionWorld::new();
     let mut paths = Vec::new();
     let mut records = Vec::new();
-    let shots = run(&mut scene, enemy, 40, |scene, tick| {
+    let shots = run(&mut scene, enemy, 80, |scene, tick| {
         if tick == 2 {
             scene.switch(enemy, "hit_reaction");
         }
         paths.push(scene.state(enemy));
-        records.push(interruption(scene, enemy));
+        records.push(switch_failed(scene, enemy));
         &open
     });
     // `paths[t]` is the path before tick t: the tick that entered is one less.
     let broken = first(&paths, "broken") - 1;
     let fire = first(&paths, "fire") - 1;
-    assert_eq!(
-        records[broken + 1],
-        Interruption::Foreign,
-        "the failed switch keeps the reaction's record"
-    );
+    assert!(records[broken + 1], "the entry's own switch failed");
+    assert!(!records[fire + 1], "and the next one landed");
     assert_eq!(
         ticks_of(&shots),
         vec![fire],
@@ -2339,10 +2306,31 @@ fn volley_cooldown(scene: &Scene, enemy: EntityId) -> f32 {
         .unwrap_or(0.0)
 }
 
-fn seed_interruption(scene: &mut Scene, enemy: EntityId, record: Interruption) {
+/// The enemy's last own draw failed, on a state its mesh cannot draw.
+fn seed_failed_switch(scene: &mut Scene, enemy: EntityId) {
     let mut brain = scene.brain(enemy);
-    brain.clip_clock.interruption = record;
+    let tracked = brain.clip_clock.state.clone().unwrap();
+    set_clip_index(scene, enemy, &tracked, None);
+    brain.clip_clock.own_switch_failed = true;
     scene.reg.set_component(enemy, brain).unwrap();
+}
+
+/// Set the clip index `enemy`'s mesh resolved for `state`, returning the last.
+fn set_clip_index(
+    scene: &mut Scene,
+    enemy: EntityId,
+    state: &str,
+    index: Option<usize>,
+) -> Option<usize> {
+    let mut mesh = scene
+        .reg
+        .get_component::<MeshComponent>(enemy)
+        .unwrap()
+        .clone();
+    let states = &mut mesh.animation.as_mut().unwrap().states;
+    let last = std::mem::replace(&mut states.get_mut(state).unwrap().clip_index, index);
+    scene.reg.set_component(enemy, mesh).unwrap();
+    last
 }
 
 // Regression: a charged weapon's first shot, reached on its release tick after
@@ -2364,16 +2352,16 @@ fn a_charged_first_shot_that_cannot_launch_leaves_the_attack_unstarted() {
     let graph = volley_graph("fire", vec![("fire", firing("shoot"))], vec![]);
     let low = cover(LOW_LIP);
     let open = CollisionWorld::new();
-    for (label, reaction) in [("near cover", false), ("not aiming", true)] {
+    for (label, unaimed) in [("near cover", false), ("not aiming", true)] {
         let mut scene = gunner_scene(charged());
         let enemy = spawn_gunner(&mut scene, 0, &graph, "fire");
         let mut cooldowns = Vec::new();
         let shots = run(&mut scene, enemy, 60, |scene, tick| {
-            if reaction && tick == 1 {
-                scene.switch(enemy, "hit_reaction");
+            if unaimed && tick == 1 {
+                seed_failed_switch(scene, enemy);
             }
             cooldowns.push(volley_cooldown(scene, enemy));
-            if reaction { &open } else { &low }
+            if unaimed { &open } else { &low }
         });
         assert!(shots.is_empty(), "{label}: nothing launches: {shots:?}");
         assert_eq!(magazine(&scene, enemy), 30, "{label}: nothing spent");
@@ -2383,10 +2371,10 @@ fn a_charged_first_shot_that_cannot_launch_leaves_the_attack_unstarted() {
         );
         assert_eq!(
             held(&scene, enemy, 0),
-            u32::from(!reaction),
+            u32::from(!unaimed),
             "{label}: a hold counts once, not aiming counts nothing"
         );
-        if !reaction {
+        if !unaimed {
             // It proposes again: once the path clears, the charge fires.
             let shots = run(&mut scene, enemy, 15, |_, _| &open);
             let [shot] = shots.as_slice() else {
@@ -2495,12 +2483,11 @@ fn a_dropped_gunner_with_a_failed_switch_record_fires_nothing_until_redrawn() {
     let mut holder = None;
     let shots = run(&mut scene, enemy, 20, |scene, tick| {
         match tick {
-            2 => seed_interruption(scene, enemy, Interruption::FailedOwnSwitch),
+            2 => seed_failed_switch(scene, enemy),
             3 => holder = Some(pick_up(scene, enemy)),
             DROP => {
-                assert_eq!(
-                    interruption(scene, enemy),
-                    Interruption::FailedOwnSwitch,
+                assert!(
+                    switch_failed(scene, enemy),
                     "fixture: the record rides out the hold"
                 );
                 drop_from(scene, enemy, holder.take().unwrap());
@@ -2521,9 +2508,10 @@ fn a_dropped_gunner_with_a_failed_switch_record_fires_nothing_until_redrawn() {
 
 // Regression: an entry landing on the tick a dropped gunner's redraw was
 // pending, its fresh mesh already showing the tracked state's name, posed the
-// shot at the clock's held time rather than where the redraw starts the clip.
+// shot at the clock's held time rather than on the clip the redraw starts. The
+// redraw's tick fires nothing, entry or not.
 #[test]
-fn an_entry_on_a_pending_redraw_poses_the_shot_at_the_clips_start() {
+fn an_entry_on_a_pending_redraw_fires_the_tick_after_on_the_redrawn_clip() {
     const DROP: usize = 10;
     let graph = volley_graph(
         "fire",
@@ -2556,7 +2544,7 @@ fn an_entry_on_a_pending_redraw_poses_the_shot_at_the_clips_start() {
                 assert!(clock.redraw, "fixture: the redraw is pending");
                 let start = crate::clip_clock::start_time(&clock, enemy);
                 expected = Some((
-                    posed(scene, enemy, "shoot", start, gunner_mount()).unwrap(),
+                    posed(scene, enemy, "shoot", start + f64::from(DT), gunner_mount()).unwrap(),
                     posed(scene, enemy, "shoot", clock.time, gunner_mount()).unwrap(),
                 ));
             }
@@ -2565,9 +2553,9 @@ fn an_entry_on_a_pending_redraw_poses_the_shot_at_the_clips_start() {
         &open
     });
     let [shot] = shots.as_slice() else {
-        panic!("one shot, on the entry tick: {shots:?}");
+        panic!("one shot, after the redraw: {shots:?}");
     };
-    assert_eq!(shot.tick, DROP + 1, "the entry's own draw makes it aiming");
+    assert_eq!(shot.tick, DROP + 2, "nothing fires on the redraw's tick");
     let (start, held_time) = expected.unwrap();
     assert!(
         start.distance(held_time) > 1.0e-3,
@@ -2575,7 +2563,7 @@ fn an_entry_on_a_pending_redraw_poses_the_shot_at_the_clips_start() {
     );
     assert!(
         shot.origin.distance(start) < 1.0e-4,
-        "posed at the clip's start, {start}, not the held time, {held_time}: {shot:?}"
+        "posed on the restarted clip, {start}, not the held time, {held_time}: {shot:?}"
     );
 }
 
@@ -2657,8 +2645,9 @@ fn a_contact_strike_leaves_a_hold_running_and_a_launched_shot_ends_it() {
 
 // Regression: on the tick an own switch failed with no record yet, the launch
 // read the failing state's pose and fired from a muzzle the mesh did not draw.
+// It fires nothing, on that tick or after it.
 #[test]
-fn the_tick_an_own_switch_fails_fires_from_the_eye_or_not_at_all_under_a_reaction() {
+fn an_own_switch_that_fails_fires_nothing_with_or_without_a_reaction() {
     let graph = volley_graph(
         "rest",
         vec![("rest", resting()), ("fire", firing("pending"))],
@@ -2676,30 +2665,21 @@ fn the_tick_an_own_switch_fails_fires_from_the_eye_or_not_at_all_under_a_reactio
         let open = CollisionWorld::new();
         let mut paths = Vec::new();
         let mut records = Vec::new();
-        let shots = run(&mut scene, enemy, 20, |scene, tick| {
+        let shots = run(&mut scene, enemy, 60, |scene, tick| {
             if reaction && tick == 2 {
                 scene.switch(enemy, "hit_reaction");
             }
             paths.push(scene.state(enemy));
-            records.push(interruption(scene, enemy));
+            records.push(switch_failed(scene, enemy));
             &open
         });
         // `paths[t]` is the path before tick t: the tick that entered is one less.
         let entry = first(&paths, "fire") - 1;
-        if reaction {
-            assert!(
-                shots.is_empty(),
-                "under a reaction nothing launches: {shots:?}"
-            );
-            assert_eq!(records[entry + 1], Interruption::Foreign);
-        } else {
-            let [shot] = shots.as_slice() else {
-                panic!("one shot on the failing tick: {shots:?}");
-            };
-            assert_eq!(shot.tick, entry, "the failing switch's own tick");
-            assert_from_eye(shot, "a failed own switch");
-            assert_eq!(records[entry + 1], Interruption::FailedOwnSwitch);
-        }
+        assert!(shots.is_empty(), "reaction {reaction}: {shots:?}");
+        assert!(
+            !records[entry] && records[entry + 1..].iter().all(|&failed| failed),
+            "reaction {reaction}: the record holds from the entry on"
+        );
     }
 }
 
@@ -3354,6 +3334,9 @@ fn two_attacks_withheld_on_one_tick_both_count_and_neither_spends() {
         "the snipe never started"
     );
 }
+
+#[path = "flinch_attack_tests.rs"]
+mod flinch_attack;
 
 #[path = "stagger_entry_tests.rs"]
 mod stagger_entry;

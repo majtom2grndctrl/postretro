@@ -115,6 +115,9 @@ pub(crate) fn arbitrate_attack_turns(
         }
         let switch_action = crate::npc_equipment::wield_action(&outcome.brain).is_some();
         let mark = path_mark(&outcome.brain);
+        // A flinching enemy asks for nothing until its flinch ends, whether
+        // the request stood from its last decide or its mark makes it now.
+        let flinching = outcome.brain.clip_clock.flinch.is_some();
         let programs_entry = programs.get(outcome.id);
         // The execution in flight, by name, resolved against the current
         // graph: `None` inside `Some` when the name no longer resolves.
@@ -216,7 +219,7 @@ pub(crate) fn arbitrate_attack_turns(
         }
 
         let request = target
-            .filter(|_| !spent_release && !switch_action)
+            .filter(|_| !spent_release && !switch_action && !flinching)
             .and_then(|target| {
                 next_request(
                     turns,

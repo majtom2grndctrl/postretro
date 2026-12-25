@@ -10,7 +10,7 @@ use crate::{
     launch,
     weapon_controller::AiWeaponControllers,
 };
-use postretro_entities::components::brain::{BrainComponent, Interruption};
+use postretro_entities::components::brain::BrainComponent;
 use postretro_entities::{EntityRegistry, NpcWieldSource};
 use postretro_foundation::ActionVerb;
 
@@ -58,7 +58,7 @@ pub(crate) fn apply_switches<H: AiHost + ?Sized>(
                         .is_some_and(|entry| entry <= source.depth)
                     || outcome.attack_cut == AttackCut::Flinch
                     || thrown
-                    || outcome.brain.clip_clock.interruption != Interruption::None
+                    || outcome.brain.clip_clock.own_switch_failed
             });
         if invalidated {
             // Retire the old entry before a new request can own this switch.

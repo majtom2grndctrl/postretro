@@ -137,9 +137,23 @@ impl ReloadSession {
         self.receive();
         id
     }
+    /// Bind the rig's clips to every spawned mesh, as the host does once a
+    /// level's models load. An enemy whose own animation switches fail is not
+    /// aiming, so it would never shoot.
+    fn bind_rig(&mut self) {
+        let clips = ["idle", "draw"].map(|name| postretro_model::ClipMetadata {
+            name: name.into(),
+            duration: 1.0,
+        });
+        let net = &mut self.sim.net;
+        net.tables
+            .insert_with_bounds(ModelHandle::from(EXO_RIG), &clips, Default::default());
+        postretro_sim::sim::resolve_mesh_entity_bindings(&mut net.host, &net.tables, &net.store);
+    }
     /// Always active with identity-zero decides, facing the pawn, `gun` set,
     /// then the pawn turns hostile.
     fn arm(&mut self, id: EntityId) {
+        self.bind_rig();
         let mut brain = self
             .sim
             .net
@@ -460,19 +474,7 @@ fn npc_equipment_staged_missing_hand_waits_until_later_wield_then_swaps_on_start
             .net
             .store
             .insert_for_test(ModelHandle::from(EXO_RIG), model);
-        s.sim.net.tables.insert_with_bounds(
-            ModelHandle::from(EXO_RIG),
-            &[postretro_model::ClipMetadata {
-                name: "draw".into(),
-                duration: 1.0,
-            }],
-            Default::default(),
-        );
-        postretro_sim::sim::resolve_mesh_entity_bindings(
-            &mut s.sim.net.host,
-            &s.sim.net.tables,
-            &s.sim.net.store,
-        );
+        s.bind_rig();
 
         s.reload_combat(CombatSpec {
             pistol: false,

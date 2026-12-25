@@ -5,9 +5,7 @@
 
 use std::sync::Arc;
 
-use postretro_entities::components::brain::{
-    BrainComponent, ClipClock, ClipFacts, Interruption, TravelVariant,
-};
+use postretro_entities::components::brain::{BrainComponent, ClipClock, ClipFacts, TravelVariant};
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::{EntityId, EntityRegistry};
 use postretro_foundation::ActionVerb;
@@ -21,8 +19,7 @@ mod flinch;
 mod release;
 mod warnings;
 mod wield;
-use flinch::start_flinch;
-pub(super) use flinch::{flinch_due, routes_flinches};
+pub(crate) use flinch::{flinch_due, flinch_ends_in_redraw, note_foreign_switch, settle_entry};
 use release::{
     release_gate, release_passes, resolve_on_passes, resolve_release, whiff_unreached_passes,
 };
@@ -69,24 +66,21 @@ impl Moment {
 
 /// The top of an enemy's compute tick, before any guard reads the clock.
 ///
-/// A switch of the mesh that the brain's own apply did not make closes the
-/// pending moment (an impact effect, a reaction), even one switched off and
-/// back since the last AI tick. The check precedes transitions, so an entry
-/// this tick opens its latch afresh after it: a projectile flinch landing
-/// before the AI stage never cancels the swing the enemy is only now
-/// starting.
+/// A switch of the mesh that the brain's own apply did not make is a flinch,
+/// even one switched off and back since the last AI tick. The check precedes
+/// transitions, so an entry this tick opens its moment afresh after it and
+/// draws over the reaction: a projectile's impact effect landing before the AI
+/// stage never cancels the swing the enemy is only now starting.
 ///
 /// Then the clock advances by `dt` at the rate the previous tick's pose stage
 /// set, when the mesh plays the tracked state: the pose stage runs after the
 /// AI, so that rate is the one presentation drew the last tick at. The rate is
 /// runtime-only on the mesh, so the first tick after a restore advances at 1.
 /// A clock tracking nothing binds to the drawn state instead, without
-/// advancing. While a dropped enemy's redraw is pending the clock holds; a
-/// foreign switch drops the redraw, so the flinch stays on screen.
+/// advancing. While the brain owes the mesh a redraw the clock holds.
 ///
-/// A flinch already playing over a release or recover advances first
-/// ([`flinch::advance`]). A foreign switch then starts one, or moves a playing
-/// one's end to the new reaction's (see [`start_flinch`]).
+/// A flinch already playing advances first ([`flinch::advance`]), so a new
+/// reaction landing on the tick it reaches its cap finds it over.
 pub(super) fn begin_tick(brain: &mut BrainComponent, source: &ClipSource<'_>, tick_dt: f32) {
     let mesh = source
         .registry
@@ -94,39 +88,15 @@ pub(super) fn begin_tick(brain: &mut BrainComponent, source: &ClipSource<'_>, ti
         .ok()
         .and_then(|mesh| mesh.animation.as_ref());
     flinch::advance(&mut brain.clip_clock, mesh, tick_dt);
-    if let Some(animation) = mesh {
-        let switches = animation.switches.get();
-        let foreign = match brain.clip_clock.mesh_switches {
-            Some(seen) if switches >= seen => switches != seen,
-            // Defensive: a count below the one seen is a mesh replaced without
-            // the drop's hand-off (`note_replaced_mesh`), which counts from
-            // zero, so only the switches it made since are foreign.
-            Some(_) => switches != 0,
-            // A fresh brain, or one saved before the count was kept: bind.
-            None => false,
-        };
-        if foreign {
-            brain.clip_clock.moment_open = false;
-            // Until the brain's own next draw, the enemy is not aiming under
-            // the switch (`npc_launch::classify`).
-            brain.clip_clock.interruption = Interruption::Foreign;
-            // A flinch on a dropped enemy's fresh mesh wins over its pending
-            // redraw: apply leaves the flinch on screen. The brain's own
-            // switch back onto the tracked state later still restarts the
-            // clock (`redrawn`).
-            brain.clip_clock.redraw = false;
-            start_flinch(brain, source, &animation.current_state);
-        }
-        brain.clip_clock.mesh_switches = Some(switches);
-    }
+    note_foreign_switch(&mut brain.clip_clock, source);
 
     let Some(state) = brain.clip_clock.state.as_deref() else {
         let presented = brain.presented_travel_variant;
         sync_drawn_state(brain, source, presented);
         return;
     };
-    // A dropped enemy's fresh mesh does not draw the tracked clip yet, and the
-    // clock is the pre-pickup one: it holds until the redraw restarts it.
+    // The mesh does not draw the tracked clip yet, and the clock is from before
+    // the drop or the recovery: it holds until the redraw restarts it.
     if brain.clip_clock.redraw {
         return;
     }
@@ -164,8 +134,8 @@ pub(super) fn begin_tick(brain: &mut BrainComponent, source: &ClipSource<'_>, ti
 /// `brain.animationDone`: the drawn non-looping clip reached its duration on
 /// an earlier tick, so a moment on its last tick fires before an exit on it.
 /// Always false on a loop; true when the clip did not resolve, or the path
-/// draws no state. False while a dropped enemy's redraw is pending: the
-/// redrawn clip has not started.
+/// draws no state. False through a flinch and while a redraw is pending: the
+/// clip the redraw starts over has not begun.
 pub(super) fn animation_done(clock: &ClipClock, source: &ClipSource<'_>) -> bool {
     let Some(state) = clock.state.as_deref() else {
         return true;
@@ -179,7 +149,9 @@ pub(super) fn animation_done(clock: &ClipClock, source: &ClipSource<'_>) -> bool
     };
     !looping
         && duration.is_none_or(|duration| {
-            !clock.redraw && f64::from(duration) <= clock.previous_time + CLIP_TIME_SLACK
+            !clock.redraw
+                && clock.flinch.is_none()
+                && f64::from(duration) <= clock.previous_time + CLIP_TIME_SLACK
         })
 }
 
@@ -310,8 +282,8 @@ pub(super) fn settle(
         return moment;
     };
     if clock.redraw {
-        // The clock holds the pre-pickup clip time until the redraw restarts
-        // it, so no moment is reached on it and the latch stays as it is.
+        // The clock holds its old clip time until the redraw restarts it, so
+        // no moment is reached on it and the latch stays as it is.
         return Moment::Pending;
     }
     clock.moment_timed = true;
@@ -337,8 +309,8 @@ pub(super) fn settle(
 /// Game seconds from now until the path's clip moment, read after [`settle`]:
 /// it falls on the first later tick whose clip time, advancing at the drawn
 /// rate, reaches it (the window [`reached`] tests). `None` once this entry's
-/// moment is spent, while a dropped enemy's redraw is pending, or when the
-/// drawn clip cannot time it. A `leap` arrives by it.
+/// moment is spent, while a redraw is pending, or when the drawn clip cannot
+/// time it. A `leap` arrives by it.
 pub(super) fn seconds_to_moment(brain: &BrainComponent, source: &ClipSource<'_>) -> Option<f32> {
     let clock = &brain.clip_clock;
     if !clock.moment_open || clock.redraw {
@@ -369,9 +341,9 @@ pub(super) fn seconds_to_moment(brain: &BrainComponent, source: &ClipSource<'_>)
     Some(((pass - now) / rate).max(0.0) as f32)
 }
 
-/// The brain's own switch drew the tracked state again after the mesh had left
-/// it (an impact effect, a reaction, the launch's airborne clip, a dropped
-/// enemy's fresh mesh). The drawn clip starts over, so clip time does too, as
+/// The brain's own draw put the tracked state on the mesh from its clip's start
+/// (over a flinch, the launch's airborne clip or a fresh mesh, or where an
+/// earlier draw had failed). The drawn clip starts over, so clip time does too, as
 /// on a change of state. The latch is untouched: a restart reopens no moment.
 ///
 /// Apply draws after this tick's moment check, so the next tick's window opens
@@ -437,6 +409,36 @@ fn sync_drawn_state(brain: &mut BrainComponent, source: &ClipSource<'_>, wanted:
     let facts = clip_facts(source, &name);
     clock.state = Some(name);
     restart(clock, source.id, facts);
+}
+
+/// Whether the mesh's clip indices have yet to fill: a fresh or newly spawned
+/// mesh declares its states before its model binds, and draws none of them. A
+/// mesh that resolved some but not others is bound; what it lacks it never
+/// draws.
+pub(crate) fn awaits_clips(registry: &EntityRegistry, id: EntityId) -> bool {
+    registry
+        .get_component::<MeshComponent>(id)
+        .ok()
+        .and_then(|mesh| mesh.animation.as_ref())
+        .is_some_and(|animation| {
+            animation
+                .states
+                .values()
+                .all(|state| state.clip_index.is_none())
+        })
+}
+
+/// Whether the enemy starts no attack this tick whatever its gates read: a
+/// flinch plays, its last tick included, or apply is about to redraw the
+/// brain's state. A redraw still waiting on its mesh's clips holds nothing
+/// here, since a mesh whose model never binds would never strike again.
+pub(super) fn holds_attacks(
+    brain: &BrainComponent,
+    registry: &EntityRegistry,
+    id: EntityId,
+) -> bool {
+    let clock = &brain.clip_clock;
+    clock.flinch.is_some() || (clock.redraw && !awaits_clips(registry, id))
 }
 
 /// The clip time the tracked state's clip starts at when drawn afresh: the

@@ -45,7 +45,8 @@ pub use awareness::{
     AWARENESS_FULL_EPSILON, AWARENESS_METER_CAPACITY, AwarenessCheck, AwarenessMeter,
     AwarenessMeters,
 };
-pub use clip_clock::{ClipClock, ClipFacts, Flinch, Interruption, note_replaced_mesh};
+pub(crate) use clip_clock::note_brain_recovered;
+pub use clip_clock::{ClipClock, ClipFacts, Flinch, note_replaced_mesh};
 
 /// Maximum number of distinct damagers remembered by one brain. Entries age to
 /// the shared damage-recency sentinel and remain until this bounded ledger must
@@ -1114,12 +1115,13 @@ impl BrainComponent {
         // A pose move announces nothing of its own, but keeps an entry this
         // pass already owes (a reseat earlier in the tick).
         let emit_event = self.entry_event_pending || (emit_event && !pose_move);
-        // Every entry leaves the activity a release gate or a flinch belonged
-        // to: the entered one starts its own.
+        // Every entry leaves the activity a release gate belonged to: the
+        // entered one starts its own. A flinch belongs to the mesh, not the
+        // activity: only an entry that draws over it ends it, which the AI
+        // tick decides once the path has settled.
         self.clip_clock.release_elapsed = 0.0;
         self.clip_clock.release_resolved = false;
         self.clip_clock.release_moments = 0;
-        self.clip_clock.flinch = None;
         self.entry_pending = false;
         self.entry_event_pending = false;
         self.active_activity_path_len = depth;

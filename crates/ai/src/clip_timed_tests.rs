@@ -24,6 +24,9 @@ mod release_exit;
 #[path = "stance_lowering_tests.rs"]
 mod stance_lowering;
 
+#[path = "flinch_tests.rs"]
+mod flinch;
+
 use super::*;
 use crate::alloc_probe::AllocSnapshot;
 use crate::attack_turns::{AttackBudgets, BudgetTable, TokenBudget, attack_index};
@@ -391,9 +394,11 @@ fn fire10_an_impact_switch_cancels_the_moment_even_once_restored() {
 
 // Fire 11.
 #[test]
-fn fire11_switches_before_the_entry_or_after_the_moment_compute_keep_the_swing() {
-    // An impact switch before AI on the entry tick (6) cancels only the
-    // entry being left: the entry's own switch draws over it.
+fn fire11_a_switch_before_the_entry_or_after_the_swing_keeps_it_and_one_before_the_strike_does_not()
+{
+    // An impact switch before AI on the entry tick (6) holds the row into the
+    // jab until its 0.4 s reaction has played out and redrawn (tick 30); the
+    // swing entered on the next tick is whole.
     let mut scene = Scene::new(vec![one_shot("attack_jab", 1.0, &[("hit", 0.5)])]);
     let graph = jab_graph(hit_jab(), vec![]);
     let mut graph = graph;
@@ -403,17 +408,18 @@ fn fire11_switches_before_the_entry_or_after_the_moment_compute_keep_the_swing()
         .insert("stalk".to_string(), vec![edge("jab", after_ms(99.0))]);
     let enemy = scene.spawn(0, &graph, "stalk");
     let mut states = Vec::new();
-    let hits = scene.hits_with(45, |scene, tick| {
+    let hits = scene.hits_with(75, |scene, tick| {
         if tick == 6 {
             scene.switch(enemy, "hit_reaction");
         }
         states.push(scene.state(enemy));
     });
-    assert_eq!(states[6], "stalk", "fixture: the jab is entered on tick 6");
-    assert_eq!(hits, vec![36], "the entry's moment still fires");
+    assert_eq!(states[31], "stalk", "the jab waits out the reaction");
+    assert_eq!(states[32], "jab", "and is entered on tick 31");
+    assert_eq!(hits, vec![61], "the entry's moment still fires");
 
     // An earlier slot's contact hit switches the enemy after its compute on
-    // the moment tick.
+    // the moment tick, before its own strike: only the earlier swing lands.
     let mut scene = Scene::new(vec![one_shot("attack_jab", 1.0, &[("hit", 0.5)])]);
     let striker = clip_graph(
         "wait",
@@ -444,8 +450,8 @@ fn fire11_switches_before_the_entry_or_after_the_moment_compute_keep_the_swing()
     let hit_ticks: Vec<_> = lost.iter().filter(|(_, lost)| *lost > 0.0).collect();
     assert_eq!(
         hit_ticks,
-        vec![&(30, 2.0 * JAB_DAMAGE)],
-        "both swings land on tick 30: the jabber's fire stands"
+        vec![&(30, JAB_DAMAGE)],
+        "the striker's hit lands on tick 30, and the jabber's never does"
     );
 
     // A hitscan in the weapon stage, after the AI stage of the moment tick.
@@ -887,7 +893,7 @@ fn end2_an_entered_one_shot_reads_not_done_and_fires_its_own_moment() {
 fn end3_a_cancelled_moment_still_reaches_clip_end() {
     let (mut scene, enemy) = jab_scene(0.5, hit_jab(), vec![edge("stalk", guard_done())]);
     let mut after = Vec::new();
-    let hits = scene.hits_with(80, |scene, tick| {
+    let hits = scene.hits_with(110, |scene, tick| {
         if tick == 10 {
             scene.switch(enemy, "hit_reaction");
         }
@@ -895,10 +901,11 @@ fn end3_a_cancelled_moment_still_reaches_clip_end() {
     });
     after.push(scene.state(enemy));
     assert!(hits.is_empty(), "the impact cancelled the moment");
-    assert_eq!(after[61], "jab");
+    // The 0.4 s reaction ends on tick 34, where the redraw starts the jab over.
+    assert_eq!(after[95], "jab");
     assert_eq!(
-        after[62], "stalk",
-        "clip time ran on for the path's state: done the tick after its 1 s"
+        after[96], "stalk",
+        "done the tick after its 1 s, counted from the redraw"
     );
 }
 
@@ -1347,9 +1354,10 @@ fn a_restore_after_a_flinch_keeps_the_moment_cancelled() {
     );
 }
 
-// An earlier slot's contact hit plays an impact clip, and the enemy's own
-// travel-variant switch draws over it in the same batch: the swing under way
-// was still flinched. Regression: the own switch's count masked the foreign one.
+// An earlier slot's contact hit plays an impact clip on the tick the enemy's
+// own travel variant changes: the swing under way is flinched, and the variant
+// draws nothing over the reaction. Regression: the own switch's count masked
+// the foreign one.
 #[test]
 fn a_foreign_switch_under_the_enemys_own_switch_cancels_the_moment() {
     let run = |flinch: bool| {
@@ -1385,8 +1393,12 @@ fn a_foreign_switch_under_the_enemys_own_switch_cancels_the_moment() {
             if tick == 10 {
                 assert_eq!(
                     mesh_state(&scene, jabber),
-                    "strike_right",
-                    "fixture: the jabber's own variant switch drew last"
+                    if flinch {
+                        "hit_reaction"
+                    } else {
+                        "strike_right"
+                    },
+                    "flinch {flinch}: the drawn clip"
                 );
             }
         }
@@ -1402,9 +1414,8 @@ fn a_foreign_switch_under_the_enemys_own_switch_cancels_the_moment() {
 
 /// The tick `play`, on the one-second one-shot `attack_jab`, leaves on
 /// `animationDone`. An impact clip takes the mesh off it on tick 10; with
-/// `redraw`, stepping off on tick 20 makes the enemy's own switch draw it
-/// again.
-fn redrawn_leave_tick(redraw: bool) -> Option<usize> {
+/// `stride`, the enemy steps off on tick 20, under the reaction.
+fn redrawn_leave_tick(stride: bool) -> Option<usize> {
     let mut scene = Scene::new(vec![one_shot("attack_jab", 1.0, &[])]);
     let graph = clip_graph(
         "play",
@@ -1420,34 +1431,36 @@ fn redrawn_leave_tick(redraw: bool) -> Option<usize> {
         if tick == 10 {
             scene.switch(enemy, "hit_reaction");
         }
-        if redraw && tick == 20 {
-            // The locomotion edge re-requests the activity's clip.
+        if stride && tick == 20 {
+            // The locomotion edge would re-request the activity's clip.
             scene.set_agent(enemy, |agent| agent.velocity = Vec3::new(0.0, 0.0, 2.0));
         }
         scene.tick();
-        if tick == 20 {
-            let drawn = if redraw { "attack_jab" } else { "hit_reaction" };
-            assert_eq!(mesh_state(&scene, enemy), drawn, "fixture: the drawn clip");
+        if (10..95).contains(&tick) {
+            let drawn = if tick < 34 {
+                "hit_reaction"
+            } else {
+                "attack_jab"
+            };
+            assert_eq!(mesh_state(&scene, enemy), drawn, "tick {tick}");
         }
         scene.state(enemy) == "done"
     })
 }
 
 // Clip time is the time since the drawn clip began playing, and the enemy's
-// own switch back onto it starts it over. Regression: clip time ran on from the
-// state's first start while the drawn clip restarted at 0.
+// own switch back onto it, at the reaction's end, starts it over. Regression:
+// clip time ran on from the state's first start while the drawn clip restarted
+// at 0.
 #[test]
 fn the_enemys_own_switch_back_onto_its_clip_restarts_clip_time() {
-    assert_eq!(
-        redrawn_leave_tick(false),
-        Some(61),
-        "off its clip, clip time runs on from the state's start"
-    );
-    assert_eq!(
-        redrawn_leave_tick(true),
-        Some(81),
-        "done one second after the redraw on tick 20"
-    );
+    for stride in [false, true] {
+        assert_eq!(
+            redrawn_leave_tick(stride),
+            Some(95),
+            "stride {stride}: done one second after the redraw on tick 34"
+        );
+    }
 }
 
 /// `strike` on `state` firing `hit_jab()` with no motion of its own: its

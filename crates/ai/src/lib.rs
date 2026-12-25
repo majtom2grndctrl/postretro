@@ -262,6 +262,12 @@ pub(crate) struct EnemyOutcome {
     /// What cuts the attack in progress this tick: a flinch that played as
     /// the tick began, even one a transition then left, or a staggered path.
     attack_cut: attack_cut::AttackCut,
+    /// The flinch reached its end with no route to take: apply redraws the
+    /// brain's own state over the reaction.
+    flinch_ends: bool,
+    /// This tick's entry ended a flinch: the entry's own draw starts its clip
+    /// over, whichever state the reaction left on the mesh.
+    entry_over_flinch: bool,
 }
 
 /// An activity the brain entered this tick: its authored `on_enter` address,

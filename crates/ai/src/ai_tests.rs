@@ -3946,24 +3946,33 @@ fn same_batch_recovered_actor_waits_for_fresh_ai_evaluation_before_firing() {
             .contains_key("attack"),
     );
 
-    let next_tick = run_ai_tick_with_navigation_and_impact(
-        &mut registry,
-        &mut runtime,
-        0.016,
-        AiTickInputs {
-            mover_nav: crate::nav::MoverNav::none(),
-            nav_graph: None,
-            collision_world: Some(&CollisionWorld::new()),
-            descriptors: &descriptors,
-            descriptor_generation: 1,
-            factions: &FactionRegistry::default(),
-            faction_sentiment: &RefCell::new(FactionSentimentState::default()),
-            clips: None,
-            schedule: Default::default(),
-            cpu: None,
-        },
-        |registry| policies.evaluate_pending_in_registry(registry),
-    );
+    let mut tick = |registry: &mut EntityRegistry| {
+        run_ai_tick_with_navigation_and_impact(
+            registry,
+            &mut runtime,
+            0.016,
+            AiTickInputs {
+                mover_nav: crate::nav::MoverNav::none(),
+                nav_graph: None,
+                collision_world: Some(&CollisionWorld::new()),
+                descriptors: &descriptors,
+                descriptor_generation: 1,
+                factions: &FactionRegistry::default(),
+                faction_sentiment: &RefCell::new(FactionSentimentState::default()),
+                clips: None,
+                schedule: Default::default(),
+                cpu: None,
+            },
+            |registry| policies.evaluate_pending_in_registry(registry),
+        )
+    };
+
+    // Its first run back redraws the state it was revived in and fires nothing.
+    let redraw_tick = tick(&mut registry);
+    assert!(redraw_tick.events.is_empty());
+    assert!(redraw_tick.projectile_spawns.is_empty());
+
+    let next_tick = tick(&mut registry);
 
     assert_eq!(
         event_addresses(&next_tick.events),
@@ -5449,13 +5458,15 @@ fn elapsed_health_recovery_reactivates_downed_brain() {
     );
 
     let events = run_ai_tick(&mut reg, &mut warned, 0.016);
-    assert_eq!(events, vec![ENEMY_ATTACK_EVENT]);
-    assert_eq!(player_hp(&reg, pawn), 92.0);
+    assert!(events.is_empty(), "the first run back only redraws");
     assert_eq!(
         enemy_animation(&reg, enemy),
         "attack",
         "the resumed Attack brain must replace the recovery idle pose",
     );
+    let events = run_ai_tick(&mut reg, &mut warned, 0.016);
+    assert_eq!(events, vec![ENEMY_ATTACK_EVENT]);
+    assert_eq!(player_hp(&reg, pawn), 92.0);
 }
 
 #[test]

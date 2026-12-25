@@ -868,7 +868,8 @@ fn a_flinch_before_the_moment_cancels_it_plays_out_and_enters_the_ending_rest() 
 }
 
 // S21 / P46: a switch landing before the AI pass on the tick the release is
-// entered does not cancel it; one on the next tick does.
+// due does not cancel it: the hold plays the flinch out and then releases. One
+// on the tick after the entry cancels it.
 #[test]
 fn a_flinch_before_the_ai_on_the_releases_entry_tick_does_not_cancel_it() {
     let strike = Strike::default();
@@ -885,14 +886,16 @@ fn a_flinch_before_the_ai_on_the_releases_entry_tick_does_not_cancel_it() {
         &strike,
         vec![strike_clip()],
         HOLD,
-        60,
+        90,
         flinch_at(entry, "hit_reaction"),
     );
-    assert_eq!(first_in(&log, RELEASE), Some(entry));
+    // The hold redraws when the reaction ends, and releases on the next decide.
+    let released = entry + ticks(0.4) + 1;
+    assert_eq!(first_in(&log, RELEASE), Some(released));
     assert_eq!(
         hit_ticks(&log),
-        vec![entry + MOMENT],
-        "the entry draws over the flinch, and its moment fires"
+        vec![released + MOMENT],
+        "the release plays whole, and its moment fires"
     );
     assert!(never_in(&log, COIL), "no flinch route taken");
 

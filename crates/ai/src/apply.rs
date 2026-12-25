@@ -4,12 +4,14 @@
 
 mod commit;
 mod draw;
+mod late_switch;
 mod steer;
 
 use commit::{commit_attack_fire, commit_skipped_shot, commit_withheld_start, end_held_hold};
 #[cfg(test)]
 pub(super) use draw::should_switch_animation;
-use draw::{interruption_since_compute, make_own_draw, plan_own_draw};
+use draw::{entry_draws, make_own_draw, plan_own_draw};
+use late_switch::{flinch_since_compute, recovered_since_compute};
 
 use super::attack_turns;
 use super::clip_clock;
@@ -115,6 +117,7 @@ where
         // let that actor's stale outcome produce any observable work.
         if invalidated_entities.contains(&outcome.id)
             || host.is_quiescent(registry, outcome.id)
+            || recovered_since_compute(registry, &outcome)
             || registry
                 .get_component::<BrainComponent>(outcome.id)
                 .is_err()
@@ -158,6 +161,11 @@ where
             LocomotionIntent::STOPPED
         };
 
+        // A reaction an earlier outcome's strike played on this enemy is a
+        // flinch from here on, before the enemy moves or strikes.
+        let entry_draws = entry_draws(&outcome, locomotion_intent.moving);
+        flinch_since_compute(registry, launch_inputs.store, &mut outcome, entry_draws);
+
         steer::write_steering(
             registry,
             &outcome,
@@ -190,9 +198,6 @@ where
         // same gate and chokepoint.
         let mut weapon_request = None;
         // A fresh unmarked grant holds only if its attack starts this tick.
-        let granted_attack = outcome
-            .fresh_unmarked_grant
-            .and_then(|attack| attack_turns::attack_name(&outcome.brain.graph, attack));
         let mut grant_started = false;
         if let (Some(pending), Some(target)) = (outcome.attack.take(), outcome.target)
             && !invalidated_entities.contains(&target.entity)
@@ -262,6 +267,12 @@ where
         if registry.is_inventory_owned(outcome.id) {
             continue;
         }
+        // The enemy's own strike can turn on it: stop it, or play a reaction.
+        if host.is_quiescent(registry, outcome.id) || recovered_since_compute(registry, &outcome) {
+            weapons.cancel_actor(outcome.id);
+            continue;
+        }
+        flinch_since_compute(registry, launch_inputs.store, &mut outcome, entry_draws);
 
         // Existing executions advance even after the activity's first-fire
         // latch closes. Apply rechecks the selected target before the shared
@@ -285,8 +296,6 @@ where
         // The brain's own draw is planned before the launch, which reads
         // whether it lands; apply makes it below.
         let draw = plan_own_draw(registry, &outcome, locomotion_intent.moving);
-        // A switch since compute is recorded now, before the launch.
-        let interruption = interruption_since_compute(registry, &outcome);
         // Only an NPC with a shot to start or a burst in flight poses a
         // muzzle: the rest of the tick's aiming NPCs pay nothing here.
         let active_weapon = weapons.active_weapon(outcome.id);
@@ -296,7 +305,6 @@ where
             let aim = npc_launch::classify(
                 mesh,
                 &outcome.brain.clip_clock,
-                interruption,
                 outcome.brain.launch.airborne_presented,
                 draw.own_draw,
                 clip_clock::start_time(&outcome.brain.clip_clock, outcome.id),
@@ -349,6 +357,9 @@ where
             host,
         );
         let fire = advance.fired;
+        let granted_attack = outcome
+            .fresh_unmarked_grant
+            .and_then(|attack| attack_turns::attack_name(&outcome.brain.graph, attack));
         grant_started |= granted_attack.is_some_and(|granted| {
             fire.as_ref()
                 .is_some_and(|fire| fire.attack_name == granted)
@@ -395,7 +406,7 @@ where
             continue;
         }
 
-        let drawn = make_own_draw(registry, &outcome, draw, interruption, warned);
+        let drawn = make_own_draw(registry, &outcome, draw, warned);
         // Fold the animation latches into whatever the component NOW holds. The
         // damage chokepoint and `on_impact` ran since the publish above, and
         // either can mutate this entity's brain (`apply_update_npc_state_to_brain`

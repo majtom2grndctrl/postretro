@@ -86,6 +86,7 @@ pub(super) fn evaluate(
         } else {
             false
         };
+        clip_clock::settle_entry(brain, clip_source);
         (transitioned, None, SteeringIntent::Clear, None)
     } else {
         // On a decide tick, facts refresh and the guard set runs: with no
@@ -185,6 +186,9 @@ pub(super) fn evaluate(
                 })
                 .unwrap_or_default();
             let transitioned = pass.transitioned;
+            // An entry draws over a flinch, so the entered activity moves and
+            // acts from this tick.
+            clip_clock::settle_entry(brain, clip_source);
             // The entered path's selectors read the clip `settle` is about to
             // restart, not its predecessor's; a path back onto the tracked
             // state reads the clock's own value, which a reseat's rows did not.
@@ -242,9 +246,8 @@ pub(super) fn evaluate(
         let (steering, off_mesh) =
             leap::steer(brain, resolved, target, position, steering, nav_graph);
         leap_spot_off_mesh = off_mesh;
-        // A flinch over a release or recover plants the enemy for the
-        // rest of the activity, whatever its motion: a flinching charge
-        // stops where it was hit.
+        // A flinch plants the enemy until it ends, whatever its motion: a
+        // flinching charge stops where it was hit.
         let (resolved, steering) = if brain.clip_clock.flinch.is_some() {
             (
                 resolved.map(|motion| ResolvedMotion {

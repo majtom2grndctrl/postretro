@@ -1,11 +1,11 @@
 // Where an NPC's projectile shot leaves, and whether it may leave at all:
-// the interim aiming rule, the fired weapon's posed muzzle, and the near-path
+// the aiming rule, the fired weapon's posed muzzle, and the near-path
 // gate that holds a shot cover close to the gun would catch.
 // See: context/lib/entity_model.md §2 (Weapon vocabulary, Weapon mounts) · §7c
 
 use glam::{Mat4, Vec3};
 
-use postretro_entities::components::brain::{ClipClock, Interruption};
+use postretro_entities::components::brain::ClipClock;
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::{EntityId, EntityRegistry, EntityTypeDescriptor, Transform};
@@ -26,9 +26,7 @@ pub(crate) const NEAR_PATH_DISTANCE_M: f32 = 2.0;
 /// Below this a path leg has no length to test.
 const DEGENERATE_LEG_M: f32 = 1e-4;
 
-/// What an enemy's pose allows at its launch: the interim classification,
-/// read from explicit state only, until the brain owns every drawn state
-/// (`entity_model.md` §7c).
+/// What an enemy's pose allows at its launch (`entity_model.md` §7c).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Aim {
     /// The shot leaves the muzzle posed on the tracked state at `time`.
@@ -42,66 +40,56 @@ pub(crate) enum Aim {
 /// The brain's own draw that lands at this tick's apply, after the launch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OwnDraw {
-    /// No own draw, or one that does not make the tick aiming (a redraw, an
-    /// airborne clip starting or ending).
+    /// No own draw, or the airborne clip starting over a pose the launch can
+    /// still read.
     None,
     /// An activity entry, or a stride or travel-variant change, whose state
-    /// the mesh can draw: the enemy is aiming on this tick.
-    Aiming,
-    /// Such a draw onto a state the mesh cannot draw: the switch fails and
-    /// the mesh keeps what it shows, so there is no pose to read.
+    /// the mesh can draw: the enemy is aiming on this tick. `restarts` when the
+    /// tracked state's clip starts over with the draw.
+    Aiming { restarts: bool },
+    /// The brain's state goes back on a mesh that showed something else, or
+    /// waits to: the enemy is not aiming through this tick.
+    Redraws,
+    /// A draw onto a state the mesh cannot draw: the switch fails and the mesh
+    /// keeps what it shows.
     Fails,
 }
 
-/// The interim aiming rule at the launch (`entity_model.md` §7c):
-/// - no animation block: no pose;
-/// - the airborne clip drawn at the launch: not aiming, through the landing tick;
-/// - the brain's own draw landing this tick (an entry, a stride or
-///   travel-variant change): aiming, posed where that draw starts the clip;
-/// - a switch the brain did not make still drawn, or a pending redraw: not
-///   aiming, even when this tick's own switch fails;
-/// - a failed own switch, this tick or earlier, or a tracked state of none:
-///   no pose;
-/// - otherwise aiming on the tracked state at the clock's time.
+/// The aiming rule at the launch (`entity_model.md` §7c). A mesh with no
+/// animation block has no pose to wait for, so the shot leaves the eye.
+/// Otherwise the enemy aims only while the mesh draws what the brain drew:
+/// - not during a flinch, while the airborne clip shows, or through the tick of
+///   a redraw;
+/// - not after the brain's own switch failed, this tick or earlier, until one
+///   succeeds;
+/// - on the tick of its own draw on an entry, a stride or a travel variant, it
+///   aims from where that draw starts the clip;
+/// - an activity that draws nothing has no pose: the shot leaves the eye.
 pub(crate) fn classify(
     mesh: Option<&MeshComponent>,
     clock: &ClipClock,
-    interruption: Interruption,
     airborne_drawn: bool,
     own_draw: OwnDraw,
     start_time: f64,
 ) -> Aim {
-    let Some(animation) = mesh.and_then(|mesh| mesh.animation.as_ref()) else {
+    if mesh.and_then(|mesh| mesh.animation.as_ref()).is_none() {
         return Aim::NoPose;
+    }
+    if clock.flinch.is_some() || clock.redraw || airborne_drawn {
+        return Aim::NotAiming;
+    }
+    let time = match own_draw {
+        OwnDraw::Redraws | OwnDraw::Fails => return Aim::NotAiming,
+        OwnDraw::None if clock.own_switch_failed => return Aim::NotAiming,
+        // The draw starts the clip over where the mesh showed another state:
+        // pose where it starts, so the shot leaves the drawn gun, not the time
+        // the clock kept meanwhile.
+        OwnDraw::Aiming { restarts: true } => start_time,
+        OwnDraw::Aiming { restarts: false } | OwnDraw::None => clock.time,
     };
-    if airborne_drawn {
-        return Aim::NotAiming;
-    }
-    if own_draw == OwnDraw::Aiming {
-        // The draw starts the tracked state's clip over when the mesh shows
-        // another state (a reaction over a state the entry shares) or a fresh
-        // mesh awaits its redraw: pose where it starts, so the shot leaves the
-        // drawn gun, not the time the clock kept meanwhile.
-        let restarts = clock.redraw
-            || clock
-                .state
-                .as_deref()
-                .is_some_and(|state| animation.current_state != state);
-        return match clock.state {
-            None => Aim::NoPose,
-            Some(_) if restarts => Aim::Aiming { time: start_time },
-            Some(_) => Aim::Aiming { time: clock.time },
-        };
-    }
-    if interruption == Interruption::Foreign || clock.redraw {
-        return Aim::NotAiming;
-    }
-    if own_draw == OwnDraw::Fails || interruption == Interruption::FailedOwnSwitch {
-        return Aim::NoPose;
-    }
     match clock.state {
+        Some(_) => Aim::Aiming { time },
         None => Aim::NoPose,
-        Some(_) => Aim::Aiming { time: clock.time },
     }
 }
 

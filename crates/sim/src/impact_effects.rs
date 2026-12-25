@@ -1,7 +1,6 @@
 // Command-buffer effects applied to live recipients resolved from impact target tokens.
 // See: context/lib/scripting.md §11 · context/lib/entity_model.md §5.
 
-use postretro_entities::components::brain::BrainComponent;
 use postretro_entities::components::grant::{grant_ammo, grant_health, grant_layer};
 use postretro_entities::components::health::{
     HealthComponent, PendingKillCredit, set_health_absolute,
@@ -212,17 +211,7 @@ fn set_npc_life_state(
             },
         );
     } else {
-        apply_npc_life_state(registry, target, name);
-    }
-}
-
-fn apply_npc_life_state(registry: &mut EntityRegistry, target: EntityId, name: &str) {
-    let old_body = registry.npc_body(target);
-    if registry.enter_npc_life_state(target, name)
-        && old_body != postretro_entities::NpcBody::Living
-        && !postretro_entities::components::health::is_quiescent(registry, target)
-    {
-        resume_recovered_brain_presentation(registry, target);
+        let _ = registry.enter_npc_life_state(target, name);
     }
 }
 
@@ -288,26 +277,6 @@ fn play_animation_inner(
     switch_animation_state(registry, target, state)
 }
 
-/// Restore a downed brain's baseline presentation when its delayed health
-/// recovery lands. The normal AI tick owns the later idle/walk/attack choice;
-/// this only prevents a revived enemy from remaining frozen in its death pose
-/// until that tick observes movement.
-fn resume_recovered_brain_presentation(registry: &mut EntityRegistry, target: EntityId) {
-    let Ok(mut brain) = registry.get_component::<BrainComponent>(target).cloned() else {
-        return;
-    };
-    let rest = postretro_foundation::rest_animation(&brain.graph).map(str::to_string);
-    // The deferred period preserves the last locomotion velocity and graph
-    // state. Invalidate the animation latch so the following AI tick reselects
-    // the state-appropriate rest, travel, or action clip instead of leaving this
-    // one-tick baseline pose in place indefinitely.
-    brain.locomotion_moving = !brain.locomotion_moving;
-    let _ = registry.set_component(target, brain);
-    if let Some(rest) = rest {
-        let _ = play_animation(registry, target, &rest);
-    }
-}
-
 /// Advance active deferred-effect queues after the weapon and enemy-melee
 /// damage chokepoints. The caller supplies fixed-tick seconds; script-facing
 /// milliseconds are stored as integer microseconds.
@@ -354,22 +323,10 @@ fn tick_deferred_effects_inner(registry: &mut EntityRegistry, tick_dt: f32) {
                     if registry.refuses_stateless_revive(target, value) {
                         continue;
                     }
-                    let was_downed = registry
-                        .get_component::<HealthComponent>(target)
-                        .is_ok_and(|health| health.current <= 0.0);
                     set_health_absolute(registry, target, value);
-                    let recovered = registry
-                        .get_component::<HealthComponent>(target)
-                        .is_ok_and(|health| health.current.is_finite() && health.current > 0.0);
-                    if was_downed
-                        && recovered
-                        && registry.npc_body(target) == postretro_entities::NpcBody::Living
-                    {
-                        resume_recovered_brain_presentation(registry, target);
-                    }
                 }
                 DeferredEffectKind::SetNpcLifeState(name) => {
-                    apply_npc_life_state(registry, target, &name);
+                    let _ = registry.enter_npc_life_state(target, &name);
                 }
                 DeferredEffectKind::Despawn => {
                     pending.clear();

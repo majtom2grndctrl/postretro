@@ -64,7 +64,7 @@ pub(super) fn propose(
     let later_pass = strike_limit > 1 && leaf_strikes.is_some_and(|strikes| strikes > 0);
     if let Some(firing_leaf_depth) = brain.active_depth().checked_sub(1)
         && moment.allows_proposal()
-        && brain.clip_clock.flinch.is_none()
+        && !clip_clock::holds_attacks(brain, registry, id)
         && let (Some(target), Some(distance)) = (target, selected_distance)
         && brain
             .activity_attack_count(firing_leaf_depth)

@@ -211,6 +211,9 @@ pub(super) fn evaluate(
         // route itself on a reaction already played out, can leave the
         // flinched activity this tick and clear its flinch.
         let flinched = brain.clip_clock.flinch.is_some();
+        // A path seated before this tick's rows run (a reseat) has already
+        // drawn over it.
+        clip_clock::settle_entry(&mut brain, &clip_source);
         let mut animation_done = clip_clock::animation_done(&brain.clip_clock, &clip_source);
         // A path seated before this tick's rows run (a reseat) evaluates them
         // against the clip it is about to restart, not its predecessor's.
@@ -323,6 +326,10 @@ pub(super) fn evaluate(
             },
         );
         let motion = resolved.map(|motion| motion.verb);
+        // The rows that could take a flinch route have run. The flinch stands
+        // through the rest of this tick, so nothing proposes on its last one,
+        // and apply ends it.
+        let flinch_ends = clip_clock::flinch_ends_in_redraw(&brain, decide);
 
         // The acquired id is the cross-tick retention marker. Keep it while the
         // active path remains capable of engagement, even when an in-range move
@@ -417,8 +424,8 @@ pub(super) fn evaluate(
         });
 
         // A clip-timed attack proposes only on its moment's tick, its one
-        // chance per entry: a gate failing there is a whiff. A flinch over a
-        // release or recover fires nothing further that entry.
+        // chance per entry: a gate failing there is a whiff. A moment a flinch
+        // closed is spent for the entry.
         let entry_depth = brain.take_entry_pending();
         let moment = clip_clock::settle(
             &mut brain,
@@ -525,6 +532,8 @@ pub(super) fn evaluate(
             queued_attack,
             fresh_unmarked_grant: None,
             attack_cut: AttackCut::read(&brain, flinched),
+            flinch_ends,
+            entry_over_flinch: flinched && brain.clip_clock.flinch.is_none(),
             brain,
         });
     }

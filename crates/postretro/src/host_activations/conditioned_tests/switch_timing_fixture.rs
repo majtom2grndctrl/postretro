@@ -11,7 +11,7 @@ pub(in crate::host_activations::conditioned_tests) const OBSERVER: u64 = 8;
 /// Each slot's authored lower and raise, in loadout order.
 pub(in crate::host_activations::conditioned_tests) type SlotTimings = [sim::EquipDurations; 4];
 
-const SLOT_NAMES: [&str; 4] = [
+pub(in crate::host_activations::conditioned_tests) const SLOT_NAMES: [&str; 4] = [
     "switch-origin",
     "switch-target",
     "switch-third",
@@ -97,6 +97,47 @@ pub(in crate::host_activations::conditioned_tests) struct Observer {
     pub(in crate::host_activations::conditioned_tests) selections: Vec<(u32, String)>,
     /// Every Control message the second client received, in order.
     pub(in crate::host_activations::conditioned_tests) control: Vec<wire::ServerControlMessage>,
+}
+
+impl Observer {
+    /// A second client with no pawn of its own, connecting now. Its handshake runs
+    /// over `link`, so it enters participation some exchanges later.
+    pub(in crate::host_activations::conditioned_tests) fn connect(
+        server: &mut NetServer,
+        client_id: u64,
+        link: LinkConfig,
+        slots: Rc<RefCell<postretro_entities::SlotTable>>,
+    ) -> Self {
+        let address = server.local_addr()[0];
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let mut client = NetClient::new(
+            socket,
+            address,
+            client_id,
+            Duration::from_secs(1),
+            Some([0x5a; 32]),
+            None,
+        )
+        .unwrap();
+        client.set_mod_identity("test.mod".into(), "1.0.0".into());
+        client.set_mod_digest(Some([0x5a; 32]));
+        client.set_level_parity(Some(("test-level".into(), [0x5a; 32])));
+        postretro_net::harness::reveal_both(server, &mut client, "test-level");
+        server.add_relay_connection(client_id, None);
+        client.set_connected();
+        Self {
+            client,
+            up: PacketConditioner::new(link),
+            down: PacketConditioner::new(link),
+            registry: EntityRegistry::new(),
+            slots,
+            replication: Default::default(),
+            state: Default::default(),
+            prediction: Default::default(),
+            selections: Vec::new(),
+            control: Vec::new(),
+        }
+    }
 }
 
 impl Fixture {
@@ -267,23 +308,7 @@ impl Fixture {
         link: LinkConfig,
         slots: Rc<RefCell<postretro_entities::SlotTable>>,
     ) {
-        let address = self.server.local_addr()[0];
-        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let mut client = NetClient::new(
-            socket,
-            address,
-            OBSERVER,
-            Duration::from_secs(1),
-            Some([0x5a; 32]),
-            None,
-        )
-        .unwrap();
-        client.set_mod_identity("test.mod".into(), "1.0.0".into());
-        client.set_mod_digest(Some([0x5a; 32]));
-        client.set_level_parity(Some(("test-level".into(), [0x5a; 32])));
-        postretro_net::harness::reveal_both(&mut self.server, &mut client, "test-level");
-        self.server.add_relay_connection(OBSERVER, None);
-        client.set_connected();
+        let observer = Observer::connect(&mut self.server, OBSERVER, link, slots);
         self.switch_receive = Some(SwitchReceive {
             latch: Default::default(),
             hold_declarations: false,
@@ -292,18 +317,7 @@ impl Fixture {
             resolutions: Vec::new(),
             raw_outcomes: Vec::new(),
             owner_slots: Vec::new(),
-            observer: Observer {
-                client,
-                up: PacketConditioner::new(link),
-                down: PacketConditioner::new(link),
-                registry: EntityRegistry::new(),
-                slots,
-                replication: Default::default(),
-                state: Default::default(),
-                prediction: Default::default(),
-                selections: Vec::new(),
-                control: Vec::new(),
-            },
+            observer,
         });
     }
 
@@ -449,24 +463,34 @@ impl Fixture {
     }
 
     pub(in crate::host_activations::conditioned_tests) fn receive_switch_observer(&mut self) {
-        let network = wire::NetworkId(self.pawn_network());
-        let Some(switch) = self.switch_receive.as_mut() else {
+        let Some(mut switch) = self.switch_receive.take() else {
             return;
         };
-        let observer = &mut switch.observer;
+        self.exchange_with(OBSERVER, &mut switch.observer);
+        self.switch_receive = Some(switch);
+    }
+
+    /// Carry `observer`'s packets both ways for one tick and apply what arrived, as
+    /// a client's receive step does.
+    pub(in crate::host_activations::conditioned_tests) fn exchange_with(
+        &mut self,
+        client_id: u64,
+        observer: &mut Observer,
+    ) {
+        let network = wire::NetworkId(self.pawn_network());
         observer
             .client
             .update_connections(Duration::from_millis(17));
         observer.up.enqueue_all(observer.client.packets_to_send());
-        let downlink = self.server.packets_to_send(OBSERVER);
+        let downlink = self.server.packets_to_send(client_id);
         if let Some(tap) = self.downlink_tap.as_mut() {
-            tap.extend(downlink.iter().map(|packet| (OBSERVER, packet.to_vec())));
+            tap.extend(downlink.iter().map(|packet| (client_id, packet.to_vec())));
         }
         observer.down.enqueue_all(downlink);
         observer.up.advance(17);
         observer.down.advance(17);
         for packet in observer.up.take_ready() {
-            self.server.process_packet_from(&packet, OBSERVER);
+            self.server.process_packet_from(&packet, client_id);
         }
         for packet in observer.down.take_ready() {
             observer.client.process_packet(&packet);
@@ -480,7 +504,7 @@ impl Fixture {
             &self.owners,
             &mut self.pending,
             &mut self.open,
-            OBSERVER,
+            client_id,
             self.tick,
             u64::from(self.tick) * 16_667,
         );

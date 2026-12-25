@@ -274,7 +274,7 @@ impl Fixture {
             fire_cues: Vec::new(),
             declarations: Vec::new(),
         });
-        fixture.publish_receive_snapshots();
+        fixture.publish_snapshot(fixture.tick, true);
         // Finish the initial FullBaseline's real ACK round trip before any
         // simulation can ingest another candidate baseline for this pawn.
         for _ in 0..8 {
@@ -579,7 +579,16 @@ impl Fixture {
         }
     }
 
+    /// Publish the running tick, on the stamp and the cadence production gives it.
     pub(super) fn publish_receive_snapshots(&mut self) {
+        let mut completed = self.tick;
+        let mut due = false;
+        netcode::complete_host_fixed_tick(&mut completed, &mut due);
+        self.publish_snapshot(completed, due);
+    }
+
+    /// Publish the state `completed` ticks left, to whom one is `due`.
+    pub(super) fn publish_snapshot(&mut self, completed: u32, due: bool) {
         let Some(receive) = self.receive.as_mut() else {
             return;
         };
@@ -601,10 +610,10 @@ impl Fixture {
             &self.weapon_owners,
             &mut self.queues,
             None,
-            self.tick,
+            netcode::stamp_of_completed_ticks(completed),
             f64::from(self.tick) * f64::from(DT),
             0,
-            self.tick.is_multiple_of(2),
+            due,
             &mut receive.last_snapshot_tick,
             &Default::default(),
             &Default::default(),
@@ -670,7 +679,7 @@ fn receive_shipped_rifle_secondary_keeps_three_declared_rounds_across_snapshots(
             fixture.step(tick, command);
             // A render-only frame can receive/reconcile without producing an
             // input command or advancing the weapon's fixed-tick cursor.
-            if offset == 0 || offset == 6 {
+            if offset == 1 || offset == 7 {
                 let applies = fixture.receive.as_ref().unwrap().local_applies;
                 let cursor = fixture.local_cursor();
                 let shots = fixture.snapshots.len();
@@ -866,7 +875,7 @@ fn receive_shipped_plasma_secondary_keeps_charge_hud_and_original_release_across
             assert!(fixture.authorized.is_empty());
             assert!(fixture.receive.as_ref().unwrap().declarations.is_empty());
             near(fixture.host_cell(), 100.0);
-            if offset == 2 || offset == 122 {
+            if offset == 1 || offset == 121 {
                 let applies = fixture.receive.as_ref().unwrap().local_applies;
                 let cursor = fixture.local_cursor();
                 let charging_before = charging;

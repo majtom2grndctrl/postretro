@@ -623,6 +623,7 @@ fn two_player_classes_on_different_rigs_each_mount_their_own_bake_for_one_weapon
     let mut changed = synchronize_weapon_owner_attachments(
         &mut registry,
         &mut weapon_owners,
+        &Default::default(),
         &descriptors,
         &store,
     );
@@ -655,7 +656,13 @@ fn two_switches_in_one_host_tick_leave_only_the_final_entry_mounted() {
         Some(0),
     );
     weapon_owners.mark_attachment_dirty(pawn);
-    synchronize_weapon_owner_attachments(&mut registry, &mut weapon_owners, &descriptors, &store);
+    synchronize_weapon_owner_attachments(
+        &mut registry,
+        &mut weapon_owners,
+        &Default::default(),
+        &descriptors,
+        &store,
+    );
 
     select(&mut registry, pawn, Some(1));
     weapon_owners.mark_attachment_dirty(pawn);
@@ -667,6 +674,7 @@ fn two_switches_in_one_host_tick_leave_only_the_final_entry_mounted() {
         synchronize_weapon_owner_attachments(
             &mut registry,
             &mut weapon_owners,
+            &Default::default(),
             &descriptors,
             &store
         ),
@@ -680,6 +688,7 @@ fn two_switches_in_one_host_tick_leave_only_the_final_entry_mounted() {
         synchronize_weapon_owner_attachments(
             &mut registry,
             &mut weapon_owners,
+            &Default::default(),
             &descriptors,
             &store
         )

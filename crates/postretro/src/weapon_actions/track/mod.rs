@@ -11,7 +11,8 @@
 //! later than the evaluated time waits for it.
 //!
 //! **What shows.** The running fitted action if the weapon has a clip for it, else
-//! `fire` until its clip ends, else `idle`, else nothing.
+//! `fire` until its clip ends, else `idle`, else nothing. A fitted action a clock has
+//! stepped back to before the start of does not show until its start comes round.
 //!
 //! **Events** depend on the facts and the evaluated times alone, never on how many
 //! evaluations there were or on whether anything was drawn. An action pays what it
@@ -56,7 +57,7 @@ impl From<FittedAction> for WeaponClipAction {
 }
 
 /// Which events an action owes when it is already under way as its fact takes hold.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Arrival {
     /// All of them, those it has passed included: news that came late to someone
     /// already watching. An action that begins as it takes hold is this too.
@@ -64,6 +65,9 @@ pub(crate) enum Arrival {
     /// Only those still ahead: a body first seen mid-action, or an action a refused
     /// cut uncovers.
     SkipsPassed,
+    /// Only those after this time, which may be ahead of the evaluated one: a body
+    /// first seen in news of a tick that is not drawn yet.
+    SkipsThrough(f64),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -90,6 +94,12 @@ pub(crate) enum ActionFact {
     /// The running fitted action ended. The track tells one that ran out from one
     /// cut short.
     End,
+    /// [`End`](Self::End) learned out of its time: the action really ended at this
+    /// tick, before or after the one the fact takes hold on.
+    EndedAt(f64),
+    /// The running fitted action's timer stood still for this many ticks, so all of
+    /// it comes that much later.
+    Paused(f64),
     /// A shot left the weapon. Shows nothing while a fitted action runs, so a shot
     /// that ends one is pushed after its [`End`](Self::End).
     Shot,
@@ -130,6 +140,8 @@ pub(crate) struct ActionTrack {
     shown_since: f64,
     /// The latest time evaluated.
     evaluated: Option<f64>,
+    /// The time being evaluated.
+    now: f64,
     layer: FadingLayer,
     /// Names playbacks and interrupted fades. It survives a reset, so a pose
     /// captured before one never answers for a fade after it.
@@ -148,6 +160,7 @@ impl ActionTrack {
             shown: None,
             shown_since: 0.0,
             evaluated: None,
+            now: 0.0,
             layer: FadingLayer::new(fades),
             last_id: 0,
         }
@@ -191,8 +204,9 @@ impl ActionTrack {
             entry: &entry,
             fired: &mut fired,
         };
+        self.now = now;
         if let Some(evaluated) = self.evaluated {
-            self.settle(evaluated, &mut replay);
+            self.settle(evaluated.min(now), &mut replay);
         }
         while let Some(&(at, fact)) = self.facts.front().filter(|(at, _)| *at <= now) {
             self.facts.pop_front();
@@ -202,7 +216,8 @@ impl ActionTrack {
         self.let_fire_run_out(now, &mut replay);
 
         let mut shown = None;
-        let playing = [&mut self.fitted, &mut self.fire, &mut self.idle];
+        let fitted = self.fitted.as_mut().filter(|fitted| fitted.start <= now);
+        let playing = [fitted, self.fire.as_mut(), self.idle.as_mut()];
         for playback in playing.into_iter().flatten() {
             let clip = replay.advance(playback, now);
             shown = shown.or(clip.map(|clip| Shown {
@@ -222,14 +237,14 @@ impl ActionTrack {
     fn apply(&mut self, at: f64, fact: ActionFact, replay: &mut Replay<'_, '_>) {
         match fact {
             ActionFact::Weapon(weapon) => {
-                self.end_fitted(at, replay);
+                self.end_fitted(at, at, replay);
                 self.cut_fire(at, replay);
                 self.cut_idle(at, replay);
                 self.weapon = weapon;
                 self.hand += 1;
             }
             ActionFact::Begin(begin) => {
-                self.end_fitted(at, replay);
+                self.end_fitted(at, at, replay);
                 self.cut_fire(at, replay);
                 if begin.total_ms > 0 {
                     let pace = Pace::Fitted {
@@ -237,15 +252,28 @@ impl ActionTrack {
                         lead_ms: begin.lead_ms,
                     };
                     self.fitted = self.start(begin.action.into(), begin.start, pace);
-                    if let Some(fitted) = &mut self.fitted
-                        && begin.arrival == Arrival::SkipsPassed
-                    {
-                        fitted.paid_through = Some(at);
+                    if let Some(fitted) = &mut self.fitted {
+                        fitted.paid_through = match begin.arrival {
+                            Arrival::PaysPassed => None,
+                            Arrival::SkipsPassed => Some(at),
+                            Arrival::SkipsThrough(through) => Some(through),
+                        };
                     }
                 }
             }
-            ActionFact::End => self.end_fitted(at, replay),
-            ActionFact::Shot if self.fitted.is_some() => {}
+            ActionFact::End => self.end_fitted(at, at, replay),
+            ActionFact::EndedAt(ended) => self.end_fitted(at, ended, replay),
+            ActionFact::Paused(ticks) => {
+                if let Some(fitted) = &mut self.fitted {
+                    let ran_to = at - ticks;
+                    if ran_to > fitted.start {
+                        replay.advance(fitted, ran_to);
+                    }
+                    fitted.start += ticks;
+                    fitted.paid_through = fitted.paid_through.map(|paid| paid + ticks);
+                }
+            }
+            ActionFact::Shot if self.started_fitted().is_some() => {}
             ActionFact::Shot => {
                 self.cut_fire(at, replay);
                 self.fire = self.start(WeaponClipAction::Fire, at, Pace::Once);
@@ -267,13 +295,23 @@ impl ActionTrack {
         })
     }
 
+    /// The running fitted action, unless the clock is back before its start.
+    fn started_fitted(&self) -> Option<&Playback> {
+        self.fitted
+            .as_ref()
+            .filter(|fitted| fitted.start <= self.now)
+    }
+
     /// Match what shows to what runs, as of `at`.
     fn settle(&mut self, at: f64, replay: &mut Replay<'_, '_>) {
         self.fire.take_if(|fire| replay.entry(fire).is_none());
         self.idle.take_if(|idle| replay.entry(idle).is_none());
+        if self.started_fitted().is_some() {
+            // Only a shot from before a start the clock stepped back over is left.
+            self.cut_fire(at, replay);
+        }
         let acting = self
-            .fitted
-            .as_ref()
+            .started_fitted()
             .filter(|fitted| replay.entry(fitted).is_some())
             .or(self.fire.as_ref())
             .map(|playback| playback.id);
@@ -304,15 +342,18 @@ impl ActionTrack {
         }
     }
 
-    /// End the running fitted action, paying to its clip's end if it ran out.
-    fn end_fitted(&mut self, at: f64, replay: &mut Replay<'_, '_>) {
+    /// End the running fitted action, which `ended` on that tick and is told of at
+    /// `at`, paying to its clip's end if it ran out.
+    fn end_fitted(&mut self, at: f64, ended: f64, replay: &mut Replay<'_, '_>) {
         let Some(mut fitted) = self.fitted.take() else {
             return;
         };
-        let left_at = if fitted.ran_out_by(at, replay.tick_dt) {
+        let left_at = if fitted.ran_out_by(ended, replay.tick_dt) {
             replay.finish(&mut fitted)
         } else {
-            replay.cut(&mut fitted, at)
+            // Told late, it leaves from the pose it was last drawn in.
+            let drawn_to = self.evaluated.map_or(ended, |drawn| drawn.max(ended));
+            replay.cut(&mut fitted, drawn_to.min(at))
         };
         self.layer.left_at(fitted.id, left_at);
     }

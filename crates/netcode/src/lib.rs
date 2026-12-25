@@ -144,8 +144,13 @@ mod snapshot_apply;
 mod splash_march;
 pub use splash_march::{MarchRelease, host_step_splash_marches};
 pub use tuning_resend::{SentTuning, host_resend_changed_tuning, host_send_tuning_if_changed};
+mod pawn_weapons;
 #[cfg(test)]
 mod teleport_tests;
+pub use pawn_weapons::{
+    HostPawnWeapons, PawnWeaponState, PawnWeaponTimeline, PresentedPawnWeapon,
+    host_present_pawn_weapons, host_record_pawn_weapons,
+};
 mod weapon_action_records;
 pub use weapon_action_records::host_record_weapon_actions;
 pub mod weapon_cues;
@@ -1999,6 +2004,21 @@ pub fn client_present_due_npc_equipment(
         hit_zone_store,
         mesh_clip_tables,
     );
+}
+
+/// Move every remote pawn's weapon to the tick just sampled and mount what it then
+/// holds, so a switch draws with the pose it belongs to. Call once a frame after
+/// [`client_sample_interpolation`], which records that tick, and ahead of whatever
+/// follows [`ClientReplication::presented_pawn_weapons`].
+/// See: context/lib/networking.md §Host-side remote-pawn presentation
+pub fn client_present_pawn_weapons(
+    registry: &mut EntityRegistry,
+    replication: &mut ClientReplication,
+    descriptors: &[EntityTypeDescriptor],
+    hit_zone_store: &crate::scripting_systems::hit_zones::HitZoneStore,
+    mesh_clip_tables: &crate::scripting_systems::mesh_anim::MeshClipTables,
+) {
+    replication.present_pawn_weapons(registry, descriptors, hit_zone_store, mesh_clip_tables);
 }
 
 /// Sample every remote at a caller-chosen render tick, as

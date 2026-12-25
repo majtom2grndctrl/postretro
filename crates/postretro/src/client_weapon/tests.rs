@@ -1562,6 +1562,7 @@ mod impact_burst {
                 0,
             ),
             kind: crate::netcode::weapon_cues::WeaponCueKind::Impact,
+            tick: 0,
             sound: None,
             additional_sound: None,
             alias: None,

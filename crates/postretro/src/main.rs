@@ -56,6 +56,7 @@ pub(crate) use postretro_sim::frame_timing;
 use postretro_sim::{impact_effects, impact_policy};
 mod client_weapon;
 mod input;
+mod pawn_weapons;
 mod sim_intents;
 mod weapon_observers;
 // Level-load stages on the engine load pool: prep from the staged parse.
@@ -3857,6 +3858,7 @@ impl App {
                 join_seeds: join_seed_state,
                 missing_identity_warned: _,
                 client_pawn_presentation,
+                client_pawn_weapons: _,
                 projectile_presentations: _,
             }) => {
                 // Drive the listen server (accept handshakes, drain the socket).
@@ -4868,6 +4870,7 @@ impl App {
             join_seeds: _,
             missing_identity_warned: _,
             client_pawn_presentation: _,
+            client_pawn_weapons,
             projectile_presentations,
         }) = session.net_endpoint.as_mut()
         else {
@@ -4887,6 +4890,7 @@ impl App {
                 let changed_pawns = netcode::synchronize_weapon_owner_attachments(
                     &mut registry,
                     weapon_owners,
+                    client_pawn_weapons,
                     &descriptors.entities,
                     hit_zone_store,
                 );
@@ -5064,14 +5068,24 @@ impl App {
                 alpha,
             );
             // An NPC's hand swap or equip queued with its snapshot tick draws
-            // on the frame the render tick just sampled reaches it.
+            // on the frame the render tick just sampled reaches it. So does
+            // another pawn's weapon.
+            let descriptors = script_ctx.data_registry.borrow();
             netcode::client_present_due_npc_equipment(
                 &mut registry,
                 replication,
-                &script_ctx.data_registry.borrow().entities,
+                &descriptors.entities,
                 &session.hit_zone_store,
                 &session.mesh_clip_tables,
             );
+            netcode::client_present_pawn_weapons(
+                &mut registry,
+                replication,
+                &descriptors.entities,
+                &session.hit_zone_store,
+                &session.mesh_clip_tables,
+            );
+            drop(descriptors);
             presentation
         };
         self.remote_player_presentation = presentation;
@@ -5246,6 +5260,7 @@ impl App {
         };
         let Some(netcode::NetEndpoint::Host {
             client_pawn_presentation,
+            client_pawn_weapons,
             owners,
             allocator,
             tick,
@@ -5270,6 +5285,13 @@ impl App {
             replicable,
             current_tick,
             tick_dt,
+        );
+        netcode::host_record_pawn_weapons(
+            &registry,
+            owners,
+            replicable,
+            client_pawn_weapons,
+            current_tick,
         );
         netcode::host_record_client_pawn_poses(
             client_pawn_presentation,

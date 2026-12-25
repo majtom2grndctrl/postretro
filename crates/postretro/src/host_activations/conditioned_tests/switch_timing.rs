@@ -5,7 +5,9 @@ use super::*;
 
 #[path = "switch_timing_fixture.rs"]
 mod fixture;
-pub(super) use fixture::SwitchReceive;
+pub(super) use fixture::{
+    Observer, SLOT_NAMES, SlotTimings, SwitchReceive, SwitchSetup, switch_descriptors,
+};
 
 #[test]
 fn conditioned_mid_lower_drop_settles_owner_and_observer_on_the_target() {
@@ -179,7 +181,7 @@ fn delayed_switch_declaration_keeps_input_flowing_and_settles_once() {
     }
 }
 
-fn selecting(slot: usize) -> sim::SimCommand {
+pub(super) fn selecting(slot: usize) -> sim::SimCommand {
     let mut command = neutral();
     command.select_slot = Some(slot);
     command
@@ -946,5 +948,5 @@ mod presentation;
 #[path = "switch_timing_reload_dip.rs"]
 mod reload_dip;
 
-#[path = "switch_timing_weapon_actions.rs"]
-mod weapon_actions;
+#[path = "switch_timing_weapon_actions_tests.rs"]
+pub(super) mod weapon_actions;

@@ -40,12 +40,12 @@ use crate::weapon::FireButtonState;
 pub(super) const TICK: f32 = 1.0 / 60.0;
 pub(super) const TICK_MS: f32 = 1000.0 / 60.0;
 pub(super) const PLAYER: &str = "player";
-pub(super) const BODY: &str = "models/body.glb";
+pub(crate) const BODY: &str = "models/body.glb";
 const ROUNDS: &str = "rounds";
 const MAGAZINE: u32 = 8;
 
 /// The body's states: each names the action it is for, and its clip.
-pub(super) const STATES: [(&str, WeaponClipAction); 5] = [
+pub(crate) const STATES: [(&str, WeaponClipAction); 5] = [
     ("rifle_idle", WeaponClipAction::Idle),
     ("rifle_fire", WeaponClipAction::Fire),
     ("rifle_reload", WeaponClipAction::Reload),
@@ -64,7 +64,7 @@ pub(super) fn state_of(action: WeaponClipAction) -> &'static str {
 
 /// A clip for each state, after one that no weapon plays. Each is a second long but
 /// `fire`, which is `fire_s`.
-pub(super) fn body_model(fire_s: f32) -> ModelHitZones {
+pub(crate) fn body_model(fire_s: f32) -> ModelHitZones {
     let clip = |name: &str| AnimationClip {
         name: name.to_owned(),
         duration: if name == "rifle_fire" { fire_s } else { 1.0 },
@@ -135,7 +135,7 @@ pub(crate) fn player_descriptor(loadout: &[&str]) -> EntityTypeDescriptor {
 }
 
 /// `actions` played on the body, each hearing every mark.
-pub(super) fn body_clips(actions: &[WeaponClipAction]) -> WeaponClips {
+pub(crate) fn body_clips(actions: &[WeaponClipAction]) -> WeaponClips {
     let entry = |action: WeaponClipAction| {
         actions.contains(&action).then(|| BodyClipEntry {
             state: state_of(action).to_owned(),

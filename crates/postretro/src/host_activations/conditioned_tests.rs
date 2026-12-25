@@ -411,6 +411,10 @@ struct Fixture {
     /// Opt-in composition coverage: ordinary tests intentionally leave snapshot
     /// receive outside their transport/activation seam.
     receive: Option<receive_alternate::SnapshotReceive>,
+    /// The last host tick's weapon emissions.
+    weapon_events: Vec<postretro_entities::WeaponEmission>,
+    /// Opt-in: publish each host tick's weapon cues to every client but the shooter.
+    weapon_cues: Option<netcode::HostProjectilePresentations>,
     switch_receive: Option<switch_timing::SwitchReceive>,
     /// Client ticks the host's copy of the pawn starts vaulting with fire
     /// blocked, set at each resolution as its movement would have left it.
@@ -535,6 +539,8 @@ impl Fixture {
             touch: Default::default(),
             descriptors: Vec::new(),
             receive: None,
+            weapon_events: Vec::new(),
+            weapon_cues: None,
             switch_receive: None,
             vault_ticks: None,
             host_pose: None,
@@ -1223,6 +1229,16 @@ impl Fixture {
             |_| {},
             sim::TimingGate::OFF,
         );
+        if let Some(presentations) = &self.weapon_cues {
+            netcode::weapon_cues::publish_host_tick_cues(
+                &mut self.server,
+                &mut self.allocator,
+                &self.owners,
+                presentations,
+                self.tick,
+                &events,
+            );
+        }
         let facing = self
             .host
             .borrow()
@@ -1236,6 +1252,8 @@ impl Fixture {
                 .iter()
                 .map(|delivery| (self.tick, delivery.weapon(), delivery.outcome)),
         );
+        self.weapon_events = events.weapon;
+        self.weapon_events.extend(events.reload);
         for progress in events.remote_activation_progress {
             record_activation_progress(&mut self.allocator, &mut self.queues, &progress, |fact| {
                 match fact {
@@ -3773,6 +3791,8 @@ mod switch_order;
 mod switch_timing;
 // A suspension cancel latched on a zero-tick frame rides the next ticked command.
 mod zero_tick_cancel;
+// The shooter's pawn as every other peer draws and hears it.
+mod watched;
 
 // --- Vault fire gate on the host's remote path ---------------------------------
 

@@ -27,24 +27,28 @@ impl ClientReplication {
         if self.remote_presentation_complete.contains(&network_id) {
             return;
         }
-        let cached_weapon = self.active_weapon_archetypes.get(&network_id).cloned();
+        // The weapon drawn, not a newer one still waiting for its tick.
+        let drawn_weapon = self.remote_pawn_weapons.drawn(network_id);
         let cached_equipment = self.npc_equipment.get(&network_id).cloned();
         outcome.remote_entities.push(RemoteEntityMaterialize {
             network_id,
             entity_id,
             entity_class: class.to_string(),
             initial_animation_state: first_mesh_animation_state(components),
-            active_weapon_archetype: cached_weapon.clone().flatten(),
+            active_weapon_archetype: drawn_weapon.clone().flatten(),
             // A recovered mesh has no attachment regardless of whether identity
             // changed. Reapply even cached `None` so binding resolution observes the
             // newly materialized (initially unarmed) presentation surface.
-            weapon_attachment_changed: cached_weapon.is_some(),
+            weapon_attachment_changed: drawn_weapon.is_some(),
             npc_equipment: cached_equipment.clone().flatten(),
             npc_equipment_changed: cached_equipment.is_some(),
         });
     }
 
-    /// Compare shared-visible active-weapon identity after a record has applied.
+    /// Compare shared-visible active-weapon identity after a record has applied. The
+    /// local pawn takes every change at once. A remote one takes only its first
+    /// here, with its presentation; a later one draws on its tick
+    /// ([`Self::present_pawn_weapons`]).
     /// The wire validator already guarantees a non-`None` value only rides a
     /// movement record; the component check below also makes the unarmed `None`
     /// initial population unambiguous without tracking transform-only entities.
@@ -74,7 +78,7 @@ impl ClientReplication {
                     false
                 } else {
                     entry.insert(active_weapon_archetype.clone());
-                    true
+                    local_player
                 }
             }
         };

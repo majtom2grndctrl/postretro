@@ -1301,6 +1301,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // No-op for single-player and the host.
     app.net_sample_remote_interpolation(frame_dt, frame_anim_time, frame_result.alpha);
     app.release_observer_weapon_cues();
+    app.present_other_pawn_weapons(frame_result.alpha, tick_dt);
     app.update_repointed_weapon_attachments(&script_ctx, &repointed_pawns);
     // Connected clients skip the authoritative `simulate_tick`, so
     // generate renderer-facing pose inputs here from the freshly
@@ -1367,7 +1368,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             .filter_map(sound_events::MoverEdge::sound_request)
             .map(Into::into)
             .collect();
-        if let Some(session) = app.session.as_ref() {
+        if let Some(session) = app.session.as_mut() {
             let table = &session.scripting.descriptor_sounds;
             // Swim edges resolve their fluid by name in this machine's own
             // manifest, through the active (host, on a client) table.
@@ -1390,6 +1391,18 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 );
             }
             for emission in &pending_weapon_script_events {
+                if let Some(netcode::NetEndpoint::Host { owners, .. }) = &session.net_endpoint
+                    && crate::pawn_weapons::body_sounds_reload(
+                        emission,
+                        owners,
+                        &mut session.weapon_actions,
+                        &registry,
+                        &session.scripting.script_ctx.data_registry.borrow(),
+                        &session.hit_zone_store,
+                    )
+                {
+                    continue;
+                }
                 if let Some(request) =
                     sound_events::weapon_emission_sound(table, emission, &mut scene)
                 {
@@ -1404,6 +1417,10 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                     });
                 }
             }
+            requests.extend(
+                crate::pawn_weapons::body_sounds(&mut session.weapon_actions, &mut scene)
+                    .map(Into::into),
+            );
         }
         for cue in &app.observer_weapon_cues {
             let shot_owner = (cue.kind == netcode::weapon_cues::WeaponCueKind::Impact)

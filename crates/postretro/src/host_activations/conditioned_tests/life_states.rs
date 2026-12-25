@@ -240,7 +240,10 @@ impl LifeFixture {
             residuals.is_empty(),
             "setLifeState is an in-tick player command"
         );
-        self.fixture.publish_receive_snapshots();
+        // The ticks the fixture itself leaves unpublished, with their events' effects.
+        let completed = self.fixture.tick;
+        let due = !completed.is_multiple_of(2);
+        self.fixture.publish_snapshot(completed, due);
     }
 
     fn zero_shooter(&mut self, local_too: bool) {

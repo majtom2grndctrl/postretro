@@ -1,0 +1,370 @@
+// The bodies of the pawns other machines play: each one's weapon clips, drawn at the
+// tick this machine presents the pawn at, and what their events sound.
+// See: context/lib/entity_model.md §7b · context/lib/networking.md §Presentation
+// events vs. replicated state
+
+//! A pawn's [`PawnWeaponTimeline`] says which weapon it holds and what fitted action
+//! runs. Its shots come apart from that: on a client as cues, whose clip starts with
+//! the sound, and on the host seat from the tick that fired them, held here until
+//! that tick is drawn. Both are told in host ticks, in the snapshot stamp's unit.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use postretro_entities::components::mesh::ActionLayer;
+use postretro_entities::{ComponentKind, ComponentValue, DataRegistry, EntityId, EntityRegistry};
+use postretro_model::{elapsed_over_ticks_ms, ran_out};
+use postretro_net::wire::{WireWeaponAction, WireWeaponActionKind};
+
+use super::clip_links::{ClipLinks, WielderKey};
+use super::track::{
+    ActionFact, ActionTrack, Arrival, FadePolicy, FittedAction, FittedBegin, WeaponKey,
+};
+use super::{DEFAULT_WIELDER, WeaponActions, archetype};
+use crate::netcode::{PawnWeaponState, PawnWeaponTimeline, PresentedPawnWeapon};
+use crate::scripting_systems::hit_zones::HitZoneStore;
+
+/// A sound one of a pawn's body events plays, at the pawn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BodySound {
+    pub(crate) pawn: EntityId,
+    pub(crate) sound: String,
+}
+
+/// A shot that left a pawn's weapon on a host tick.
+#[derive(Debug, Clone, Copy)]
+struct Shot {
+    pawn: EntityId,
+    tick: u32,
+    /// Shows once that tick is drawn, not on the next frame whatever it draws.
+    waits: bool,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct PeerBodies {
+    bodies: HashMap<EntityId, PeerBody>,
+    /// Shots no frame has shown yet.
+    shots: Vec<Shot>,
+    /// What this frame's events sound, until the audio step takes it.
+    sounds: Vec<BodySound>,
+}
+
+#[derive(Debug)]
+struct PeerBody {
+    track: ActionTrack,
+    /// The class the body's clips resolve for.
+    wielder: Option<WielderKey>,
+    weapon: Option<Arc<str>>,
+    /// The fitted action pushed to the track and not ended since.
+    running: Option<WireWeaponAction>,
+    /// The latest shot of the weapon in hand. An action begun before it is over,
+    /// whatever news of it still comes.
+    last_shot: Option<u32>,
+    /// The tick last drawn.
+    now: Option<f64>,
+    layer: ActionLayer,
+    /// Whether this frame presented the pawn.
+    present: bool,
+}
+
+impl WeaponActions {
+    /// A shot of `pawn`'s sounds this frame. Its clip starts now too, early or late
+    /// as the sound is. `tick` is the host tick it was fired on.
+    pub(crate) fn hear_shot(&mut self, pawn: EntityId, tick: u32) {
+        self.peers.shots.push(Shot {
+            pawn,
+            tick,
+            waits: false,
+        });
+    }
+
+    /// `pawn` fired on host tick `tick`. Its clip waits until the pawn is drawn there.
+    pub(crate) fn hold_shot(&mut self, pawn: EntityId, tick: u32) {
+        self.peers.shots.push(Shot {
+            pawn,
+            tick,
+            waits: true,
+        });
+    }
+
+    /// Move every other machine's pawn to the tick it presents at this frame. Call
+    /// once a frame, after its weapon timelines moved there and its cues were heard,
+    /// and before the frame's sounds are gathered. Whether a body is drawn plays no
+    /// part. `pawns` leaves out one this machine plays itself.
+    pub(crate) fn advance_peers<'a>(
+        &mut self,
+        pawns: impl Iterator<Item = PresentedPawnWeapon<'a>>,
+        content: &DataRegistry,
+        models: &HitZoneStore,
+        tick_dt: f32,
+    ) {
+        self.links.sync(content, models);
+        self.peers
+            .advance(pawns, &mut self.links, content, models, tick_dt);
+    }
+
+    /// The sounds the last [`advance_peers`](Self::advance_peers) passed, in order.
+    pub(crate) fn drain_body_sounds(&mut self) -> impl Iterator<Item = BodySound> {
+        self.peers.sounds.drain(..)
+    }
+
+    /// Whether `pawn`'s body sounds the reload of `weapon` itself, by an event its
+    /// clip has, so the weapon's own reload sounds stay silent there.
+    pub(crate) fn body_sounds_reload(
+        &mut self,
+        registry: &EntityRegistry,
+        content: &DataRegistry,
+        models: &HitZoneStore,
+        pawn: EntityId,
+        weapon: &str,
+    ) -> bool {
+        let wielder = archetype(registry, pawn).unwrap_or(DEFAULT_WIELDER);
+        let (wielder, weapon) = self.links.body(content, models, wielder, weapon);
+        self.links.reload_sounds_on_body(wielder, weapon)
+    }
+}
+
+impl PeerBodies {
+    pub(super) fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    fn advance<'a>(
+        &mut self,
+        pawns: impl Iterator<Item = PresentedPawnWeapon<'a>>,
+        links: &mut ClipLinks,
+        content: &DataRegistry,
+        models: &HitZoneStore,
+        tick_dt: f32,
+    ) {
+        self.sounds.clear();
+        // Cues come in the order they arrived, which a lossy link can change.
+        self.shots.sort_by_key(|shot| shot.tick);
+        for body in self.bodies.values_mut() {
+            body.present = false;
+        }
+        for presented in pawns {
+            let pawn = presented.pawn;
+            let body = self.bodies.entry(pawn).or_insert_with(PeerBody::new);
+            let now = presented.timeline.tick();
+            let shots = self
+                .shots
+                .iter()
+                .filter(|shot| shot.pawn == pawn && !shot.waits_at(now))
+                .map(|shot| shot.tick);
+            body.follow(presented.timeline, shots, tick_dt, |weapon| {
+                links.body(content, models, presented.class, weapon)
+            });
+            let wielder = body.wielder;
+            let entries = &*links;
+            let sounds = &mut self.sounds;
+            body.layer = body.track.evaluate(
+                now,
+                tick_dt,
+                |weapon, action| entries.body_entry(wielder?, weapon, action),
+                |fired| {
+                    let sound = wielder.and_then(|wielder| {
+                        entries.body_sound(wielder, fired.weapon, fired.action, fired.event)
+                    });
+                    sounds.extend(sound.map(|sound| BodySound {
+                        pawn,
+                        sound: sound.to_owned(),
+                    }));
+                },
+            );
+        }
+        self.bodies.retain(|_, body| body.present);
+        let bodies = &self.bodies;
+        self.shots.retain(|shot| {
+            let body = bodies.get(&shot.pawn);
+            body.and_then(|body| body.now)
+                .is_some_and(|now| shot.waits_at(now))
+        });
+    }
+
+    /// Put every pawn's clips on its body.
+    pub(super) fn write_layers(&self, registry: &mut EntityRegistry) {
+        for (&pawn, body) in &self.bodies {
+            if let Ok(ComponentValue::Mesh(mesh)) =
+                registry.get_component_value_mut(pawn, ComponentKind::Mesh)
+                && let Some(animation) = &mut mesh.animation
+            {
+                animation.action = body.layer;
+            }
+        }
+    }
+}
+
+impl Shot {
+    fn waits_at(&self, now: f64) -> bool {
+        self.waits && f64::from(self.tick) > now
+    }
+}
+
+impl PeerBody {
+    fn new() -> Self {
+        Self {
+            track: ActionTrack::new(FadePolicy::EveryChange),
+            wielder: None,
+            weapon: None,
+            running: None,
+            last_shot: None,
+            now: None,
+            layer: ActionLayer::default(),
+            present: true,
+        }
+    }
+
+    /// Tell the track what the pawn did since the last frame, in the order of the
+    /// host's ticks. `key_of` is asked once for each weapon taken in hand.
+    fn follow(
+        &mut self,
+        timeline: &PawnWeaponTimeline,
+        shots: impl Iterator<Item = u32>,
+        tick_dt: f32,
+        mut key_of: impl FnMut(&str) -> (WielderKey, WeaponKey),
+    ) {
+        let now = timeline.tick();
+        let first_sight = timeline.reached().any(|state| state.first_sight);
+        let mut frame = Frame {
+            now,
+            before: self.now.replace(now).filter(|_| !first_sight),
+            told_through: f64::NEG_INFINITY,
+            tick_dt,
+        };
+        self.present = true;
+        let mut shots = shots.peekable();
+        for state in timeline.reached() {
+            // On one tick, what the weapon does shows over its shot.
+            while let Some(shot) = shots.next_if(|&shot| shot < state.tick) {
+                self.shoot(shot, timeline, &mut frame);
+            }
+            self.enter(state, &mut frame, &mut key_of);
+        }
+        for shot in shots {
+            self.shoot(shot, timeline, &mut frame);
+        }
+    }
+
+    fn enter(
+        &mut self,
+        state: &PawnWeaponState,
+        frame: &mut Frame,
+        key_of: &mut impl FnMut(&str) -> (WielderKey, WeaponKey),
+    ) {
+        let at = frame.tell_at(match frame.before {
+            Some(_) => f64::from(state.tick),
+            None => frame.now,
+        });
+        if state.first_sight {
+            self.track.reset();
+        }
+        if state.first_sight || self.weapon != state.weapon {
+            let weapon = state.weapon.as_deref().map(|weapon| {
+                let (wielder, weapon) = key_of(weapon);
+                self.wielder = Some(wielder);
+                weapon
+            });
+            self.track.push(at, ActionFact::Weapon(weapon));
+            self.weapon = state.weapon.clone();
+            self.running = None;
+            self.last_shot = None;
+        }
+        // The shot that ended it can present ahead of news that it began.
+        let action = state
+            .action
+            .filter(|action| self.last_shot.is_none_or(|shot| action.start_tick >= shot));
+        if action == self.running {
+            return;
+        }
+        let was = std::mem::replace(&mut self.running, action);
+        let Some(action) = action else {
+            self.track.push(at, ActionFact::End);
+            return;
+        };
+        if let Some(ticks) = was.and_then(|was| stood_still(&was, &action, state, frame.tick_dt)) {
+            self.track.push(at, ActionFact::Paused(ticks));
+            return;
+        }
+        let arrival = if frame.before.is_none() {
+            Arrival::SkipsThrough(frame.now.max(f64::from(state.stamp)))
+        } else if state.begins_its_action() {
+            Arrival::PaysPassed
+        } else {
+            Arrival::SkipsPassed
+        };
+        self.track.push(
+            at,
+            ActionFact::Begin(FittedBegin {
+                action: match action.kind {
+                    WireWeaponActionKind::PutAway => FittedAction::PutAway,
+                    WireWeaponActionKind::Draw => FittedAction::Draw,
+                    WireWeaponActionKind::Reload => FittedAction::Reload,
+                },
+                start: f64::from(action.start_tick),
+                total_ms: action.duration_ms,
+                lead_ms: 0.0,
+                arrival,
+            }),
+        );
+    }
+
+    /// Show a shot fired on `tick`, unless another weapon than the one drawn fired
+    /// it, or no news says which did.
+    fn shoot(&mut self, tick: u32, timeline: &PawnWeaponTimeline, frame: &mut Frame) {
+        let fired = timeline.weapon_that_fired(tick);
+        if fired.is_none() || fired != self.weapon.as_deref() {
+            return;
+        }
+        let shot = f64::from(tick);
+        let drawn_now = frame
+            .before
+            .is_some_and(|before| before < shot && shot <= frame.now);
+        let at = frame.tell_at(if drawn_now { shot } else { frame.now });
+        if self
+            .running
+            .take_if(|running| running.start_tick < tick)
+            .is_some()
+        {
+            self.track.push(at, ActionFact::EndedAt(shot));
+        }
+        self.last_shot = self.last_shot.max(Some(tick));
+        self.track.push(at, ActionFact::Shot);
+    }
+}
+
+/// One frame's step of one pawn.
+struct Frame {
+    now: f64,
+    /// The tick drawn the frame before; `None` on the frame that first shows the pawn.
+    before: Option<f64>,
+    /// The time of the last fact told, which no later one may come before.
+    told_through: f64,
+    tick_dt: f32,
+}
+
+impl Frame {
+    fn tell_at(&mut self, at: f64) -> f64 {
+        self.told_through = self.told_through.max(at);
+        self.told_through
+    }
+}
+
+/// How many ticks later all of `was` comes as `now`, if that is what `state` says: a
+/// timer that stood still is told of as one begun later. An action that begins where
+/// the last one ran out is another.
+fn stood_still(
+    was: &WireWeaponAction,
+    now: &WireWeaponAction,
+    state: &PawnWeaponState,
+    tick_dt: f32,
+) -> Option<f64> {
+    let ticks = now.start_tick.checked_sub(was.start_tick)?;
+    let unheard = state.stamp.saturating_sub(state.changed_after);
+    let elapsed_ms = elapsed_over_ticks_ms(f64::from(ticks), tick_dt);
+    (was.kind == now.kind
+        && was.duration_ms == now.duration_ms
+        && ticks <= unheard
+        && !ran_out(was.duration_ms, elapsed_ms, tick_dt))
+    .then_some(f64::from(ticks))
+}

@@ -136,6 +136,9 @@ pub enum NetEndpoint {
         /// the pawn smoothly (see `netcode::host_presentation`). Registry-blind of the
         /// wire: it holds engine `Transform`s, not wire mirrors.
         client_pawn_presentation: RemoteInterpolationBuffer,
+        /// Each connected client's weapon and what it does, on the same delayed tick
+        /// as its pawn's pose.
+        client_pawn_weapons: HostPawnWeapons,
     },
     /// Client plus the Phase 2 client replication state (the `NetworkId -> EntityId`
     /// map, per-entity baseline table, pending-repair set, sequence tracking). The
@@ -599,6 +602,7 @@ impl NetEndpoint {
                     join_seeds: HostJoinSeeds::default(),
                     missing_identity_warned: false,
                     client_pawn_presentation: RemoteInterpolationBuffer::default(),
+                    client_pawn_weapons: HostPawnWeapons::default(),
                 }))
             }
             NetRole::Connect { addr } => {
@@ -891,6 +895,7 @@ impl NetEndpoint {
             state_slots,
             last_sent_tuning,
             client_pawn_presentation,
+            client_pawn_weapons,
             ..
         } = self
         else {
@@ -918,6 +923,7 @@ impl NetEndpoint {
         // The old level's client-pawn EntityIds/NetworkIds are retired; drop their
         // buffered presentation history so a reloaded pawn starts from a fresh buffer.
         *client_pawn_presentation = RemoteInterpolationBuffer::default();
+        *client_pawn_weapons = HostPawnWeapons::default();
     }
 
     pub fn reset_state_slot_schema(&mut self) {

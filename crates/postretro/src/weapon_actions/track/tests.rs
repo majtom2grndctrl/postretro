@@ -564,6 +564,59 @@ fn a_clock_that_steps_back_moves_the_clip_and_fires_nothing_twice() {
     assert_eq!(rig.fired_by(21.0), [""; 0]);
 }
 
+/// Drawn first in news of a later tick, a body keeps what that tick passed to itself,
+/// and shows no action the clock has gone back to before.
+#[test]
+fn a_clock_behind_the_first_news_waits_for_the_start_and_repeats_nothing() {
+    let mut rig = Rig::body();
+    let joined = FittedBegin {
+        arrival: Arrival::SkipsThrough(22.0),
+        ..from_tick(18.0, FittedAction::Reload, 200)
+    };
+    rig.track.push(0.0, ActionFact::Begin(joined));
+    assert_shows(rig.shown(22.0), Action::Reload, 0.2);
+    assert_shows(rig.shown(16.0), Action::Idle, 0.0);
+    assert_shows(rig.shown(17.0), Action::Idle, 0.01);
+    let (layer, fired) = rig.at(19.0);
+    let clip = layer.blend().unwrap().to().unwrap();
+    assert_shows(Some((clip.clip_index, clip.time)), Action::Reload, 0.05);
+    assert_eq!(fired, [""; 0], "it began before the news");
+    assert_eq!(rig.fired_by(29.0), ["reload.middle"]);
+}
+
+#[test]
+fn a_timer_that_stood_still_moves_the_rest_of_its_action_later() {
+    let mut rig = Rig::body().without(&[Action::Idle]);
+    rig.begin(10.0, FittedAction::Reload, 200);
+    assert_eq!(rig.fired_by(20.0), ["reload.start", "reload.middle"]);
+    rig.track.push(21.0, ActionFact::Paused(4.0));
+    let (layer, fired) = rig.at(22.0);
+    let clip = layer.blend().unwrap().to().unwrap();
+    assert_shows(Some((clip.clip_index, clip.time)), Action::Reload, 0.4);
+    assert_eq!(fired, [""; 0]);
+    assert_eq!(rig.fired_by(25.0), [""; 0], "the middle has sounded");
+    rig.end(34.0);
+    assert_eq!(rig.fired_by(34.0), ["reload.end"]);
+}
+
+/// A shot can present ahead of the tick it was fired on, and so ahead of the end of
+/// the action it follows; or long after.
+#[test]
+fn an_end_told_out_of_its_time_is_judged_by_its_own_tick() {
+    for (ended, told, expected) in [
+        (30.0, 24.0, vec!["reload.end"]),
+        (26.0, 21.0, vec![]),
+        (16.0, 24.0, vec![]),
+    ] {
+        let mut rig = Rig::body().without(&[Action::Idle]);
+        rig.begin(10.0, FittedAction::Reload, 200);
+        let passed = ["reload.start", "reload.middle"];
+        assert_eq!(rig.fired_by(20.5), passed);
+        rig.track.push(told, ActionFact::EndedAt(ended));
+        assert_eq!(rig.fired_by(told + 20.0), expected, "ended on {ended}");
+    }
+}
+
 #[test]
 fn a_replaced_clip_goes_on_at_the_same_progress() {
     let replace = |rig: &mut Rig, action| {

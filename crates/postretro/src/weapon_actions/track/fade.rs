@@ -146,7 +146,7 @@ impl FadingLayer {
             fade_ms: shown.map_or(0.0, |shown| shown.fade_ms),
             blend: layer.blend(),
             hand,
-            at: last.map_or(now, |last| last.at.max(now)),
+            at: now,
         });
         layer
     }

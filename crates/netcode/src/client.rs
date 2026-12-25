@@ -99,6 +99,7 @@ mod mover_history;
 mod near_bodies;
 #[cfg(test)]
 mod near_bodies_tests;
+mod pawn_weapons;
 mod presentation_gate;
 #[cfg(test)]
 mod presentation_tests;
@@ -478,6 +479,9 @@ pub struct ClientReplication {
     active_weapon_archetypes: HashMap<NetworkId, Option<String>>,
     /// Timed action of that weapon, per replicated movement pawn.
     observed_weapon_actions: weapon_actions::ObservedWeaponActions,
+    /// Every other pawn's weapon and what it does, held until the render tick
+    /// reaches each change ([`Self::present_pawn_weapons`]).
+    remote_pawn_weapons: pawn_weapons::RemotePawnWeapons,
     /// Authoritative identities, including explicit absence for NPCs without an
     /// `equipment` block.
     npc_equipment: HashMap<NetworkId, Option<postretro_net::wire::WireNpcEquipment>>,
@@ -866,6 +870,7 @@ impl ClientReplication {
         self.baselines.clear();
         self.active_weapon_archetypes.clear();
         self.observed_weapon_actions.clear();
+        self.remote_pawn_weapons.clear();
         self.npc_equipment.clear();
         self.remote_entity_classes.clear();
         self.projectile_presentations.clear();
@@ -933,6 +938,7 @@ impl ClientReplication {
         self.baselines.clear();
         self.active_weapon_archetypes.clear();
         self.observed_weapon_actions.clear();
+        self.remote_pawn_weapons.clear();
         self.npc_equipment.clear();
         self.remote_entity_classes.clear();
         self.projectile_presentations.clear();
@@ -1496,6 +1502,8 @@ impl ClientReplication {
         if self.latest_sequence == Some(snapshot.sequence) {
             return ApplyOutcome::default();
         }
+        // What an accepted snapshot leaves unsaid had not changed by its tick.
+        let last_heard = self.acked_server_tick;
         let accepted_newest_snapshot = self
             .latest_sequence
             .is_none_or(|latest| snapshot.sequence > latest);
@@ -1630,6 +1638,16 @@ impl ClientReplication {
                                 owned: *local_player,
                             },
                         );
+                        if !*local_player {
+                            self.remote_pawn_weapons.observe(
+                                nid,
+                                components,
+                                active_weapon_archetype.as_deref(),
+                                *weapon_action,
+                                snapshot.server_tick,
+                                last_heard,
+                            );
+                        }
                         self.maybe_surface_npc_equipment(
                             NetworkId(*network_id),
                             snapshot.server_tick,
@@ -1770,6 +1788,16 @@ impl ClientReplication {
                             owned: *local_player,
                         },
                     );
+                    if !*local_player {
+                        self.remote_pawn_weapons.observe(
+                            nid,
+                            components,
+                            active_weapon_archetype.as_deref(),
+                            *weapon_action,
+                            snapshot.server_tick,
+                            last_heard,
+                        );
+                    }
                     self.maybe_surface_npc_equipment(
                         nid,
                         snapshot.server_tick,
@@ -2233,6 +2261,7 @@ impl ClientReplication {
         // A record that mapped gated (non-local) and arms later is the local
         // pawn: prediction draws it, so it is never held undrawn.
         self.presentation_gate.forget(network_id);
+        self.remote_pawn_weapons.forget(network_id);
         let _ = registry.set_drawn(entity_id, true);
         if entity_class.is_some() || self.local_pawn_entity_class.is_none() {
             self.local_pawn_entity_class = entity_class.clone();
@@ -2377,6 +2406,7 @@ impl ClientReplication {
             .remove(&network_id);
         self.active_weapon_archetypes.remove(&network_id);
         self.observed_weapon_actions.forget(network_id);
+        self.remote_pawn_weapons.forget(network_id);
         self.npc_equipment.remove(&network_id);
         self.remote_entity_classes.remove(&network_id);
         self.drop_projectile_presentation(network_id);
@@ -2401,6 +2431,7 @@ impl ClientReplication {
                 self.remote_presentation_complete.remove(&network_id);
                 self.active_weapon_archetypes.remove(&network_id);
                 self.observed_weapon_actions.forget(network_id);
+                self.remote_pawn_weapons.forget(network_id);
                 self.npc_equipment.remove(&network_id);
             }
         }
@@ -2413,6 +2444,7 @@ impl ClientReplication {
             self.remote_presentation_complete.remove(&previous_network);
             self.active_weapon_archetypes.remove(&previous_network);
             self.observed_weapon_actions.forget(previous_network);
+            self.remote_pawn_weapons.forget(previous_network);
             self.npc_equipment.remove(&previous_network);
             self.remote_entity_classes.remove(&previous_network);
             self.drop_projectile_presentation(previous_network);
@@ -2427,6 +2459,7 @@ impl ClientReplication {
         self.reverse_map.remove(&entity_id);
         self.active_weapon_archetypes.remove(&network_id);
         self.observed_weapon_actions.forget(network_id);
+        self.remote_pawn_weapons.forget(network_id);
         self.npc_equipment.remove(&network_id);
         self.remote_entity_classes.remove(&network_id);
         self.drop_projectile_presentation(network_id);
@@ -7832,19 +7865,18 @@ mod tests {
         };
         *active_weapon_archetype = None;
         let unequipped = client.apply_snapshot(&mut registry, &snapshot(1, 11, vec![remote_delta]));
+        assert!(
+            unequipped
+                .remote_entities
+                .iter()
+                .all(|remote| remote.active_weapon_archetype.is_some()),
+            "a later remote change waits for the tick drawn: {:?}",
+            unequipped.remote_entities
+        );
         assert_eq!(
-            unequipped.remote_entities,
-            vec![RemoteEntityMaterialize {
-                network_id: NetworkId(7),
-                entity_id: remote_id,
-                entity_class: "player".to_string(),
-                initial_animation_state: None,
-                active_weapon_archetype: None,
-                weapon_attachment_changed: true,
-                npc_equipment: None,
-                npc_equipment_changed: false,
-            }],
-            "a change to None explicitly clears the remote hand attachment"
+            client.active_weapon_archetypes.get(&NetworkId(7)),
+            Some(&None),
+            "what the snapshot said is known on receipt"
         );
 
         let mut local_baseline =

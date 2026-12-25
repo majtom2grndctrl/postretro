@@ -161,39 +161,47 @@ fn mounted_models<'a>(
 
 /// The canonical class an authoritative pawn wields as: its descriptor
 /// provenance, or the default player class for a pawn without one.
-fn pawn_wielder_class(registry: &EntityRegistry, pawn: EntityId) -> String {
+pub(crate) fn pawn_wielder_class(registry: &EntityRegistry, pawn: EntityId) -> &str {
     registry
         .get_component::<DescriptorProvenance>(pawn)
-        .map(|provenance| provenance.canonical_name.clone())
-        .unwrap_or_else(|_| DEFAULT_WIELDER_CLASS.to_string())
+        .map_or(DEFAULT_WIELDER_CLASS, |provenance| {
+            &provenance.canonical_name
+        })
 }
 
 /// The canonical archetype of an inventory weapon instance.
-fn weapon_archetype(registry: &EntityRegistry, weapon: Option<EntityId>) -> Option<String> {
-    weapon.and_then(|weapon| {
-        registry
-            .get_component::<DescriptorProvenance>(weapon)
-            .ok()
-            .map(|provenance| provenance.canonical_name.clone())
-    })
+pub(crate) fn weapon_archetype(
+    registry: &EntityRegistry,
+    weapon: Option<EntityId>,
+) -> Option<&str> {
+    let provenance = registry
+        .get_component::<DescriptorProvenance>(weapon?)
+        .ok()?;
+    Some(&provenance.canonical_name)
 }
 
 /// Synchronize dirty pawn inventory changes into third-person presentation
 /// attachments immediately before snapshot production. `WeaponOwners` is only the
 /// dirty attachment queue; each drain resolves the active instance from live pawn
 /// inventory, so two switches in one tick mount only the final weapon.
+///
+/// A client's pawn that `client_pawns` follows is left to
+/// [`crate::host_present_pawn_weapons`], which mounts each change with the pose it
+/// belongs to. One that has yet to run a tick mounts here, so it never draws unarmed.
 pub fn synchronize_weapon_owner_attachments(
     registry: &mut EntityRegistry,
     weapon_owners: &mut WeaponOwners,
+    client_pawns: &crate::HostPawnWeapons,
     descriptors: &[EntityTypeDescriptor],
     hit_zone_store: &HitZoneStore,
 ) -> Vec<EntityId> {
     weapon_owners
         .take_attachment_changes(registry)
         .into_iter()
+        .filter(|(pawn, _)| !client_pawns.follows(*pawn))
         .filter_map(|(pawn, weapon)| {
-            let active_weapon_archetype = weapon_archetype(registry, weapon);
-            let wielder_class = pawn_wielder_class(registry, pawn);
+            let active_weapon_archetype = weapon_archetype(registry, weapon).map(str::to_owned);
+            let wielder_class = pawn_wielder_class(registry, pawn).to_owned();
             update_weapon_mount_attachments(
                 registry,
                 pawn,
@@ -218,9 +226,9 @@ pub fn synchronize_weapon_attachment_for_pawn(
     descriptors: &[EntityTypeDescriptor],
     hit_zone_store: &HitZoneStore,
 ) -> bool {
-    let wielder_class = pawn_wielder_class(registry, pawn);
+    let wielder_class = pawn_wielder_class(registry, pawn).to_owned();
     let active_weapon_archetype =
-        weapon_archetype(registry, active_wieldable_for_pawn(registry, pawn));
+        weapon_archetype(registry, active_wieldable_for_pawn(registry, pawn)).map(str::to_owned);
     update_weapon_mount_attachments(
         registry,
         pawn,

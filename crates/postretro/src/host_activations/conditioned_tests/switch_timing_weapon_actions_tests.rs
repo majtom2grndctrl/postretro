@@ -39,14 +39,20 @@ fn reload(start_tick: u32, duration_ms: u32) -> Option<WireWeaponAction> {
     ))
 }
 
-fn reloading(pressed: bool) -> sim::SimCommand {
+pub(in crate::host_activations::conditioned_tests) fn reloading(pressed: bool) -> sim::SimCommand {
     let mut command = neutral();
     command.reload = pressed;
     command
 }
 
 /// Leave the host's weapon in `slot` `missing` rounds short, reloading in `ms`.
-fn short_weapon(fixture: &Fixture, slot: usize, style: ReloadStyle, ms: u32, missing: u32) {
+pub(in crate::host_activations::conditioned_tests) fn short_weapon(
+    fixture: &Fixture,
+    slot: usize,
+    style: ReloadStyle,
+    ms: u32,
+    missing: u32,
+) {
     let weapon = fixture.host_weapon(slot);
     let mut registry = fixture.host.borrow_mut();
     let Ok(ComponentValue::Weapon(weapon)) =
@@ -135,7 +141,11 @@ fn accepts(fixture: &Fixture) -> &netcode::ClientAccepts {
 }
 
 /// Declare a resync onto `slot`, which the client then already holds.
-fn resync(fixture: &mut Fixture, slot: usize, tick: u32) {
+pub(in crate::host_activations::conditioned_tests) fn resync(
+    fixture: &mut Fixture,
+    slot: usize,
+    tick: u32,
+) {
     {
         let mut registry = fixture.local.borrow_mut();
         let mut inventory = registry

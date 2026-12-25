@@ -130,7 +130,6 @@ impl ClipLinks {
 
     /// The sound key a body event of `action` plays. The local body is silent to its
     /// own player, so only another pawn's asks.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn body_sound(
         &self,
         wielder: WielderKey,
@@ -140,6 +139,13 @@ impl ClipLinks {
     ) -> Option<&str> {
         let clip = self.body_clip(wielder, weapon, action)?;
         clip.sounds.get(event).map(String::as_str)
+    }
+
+    /// Whether a body event of `weapon`'s reload sounds here, and so stands in for the
+    /// weapon's own reload sounds. An event its clip lacks does not.
+    pub(super) fn reload_sounds_on_body(&self, wielder: WielderKey, weapon: WeaponKey) -> bool {
+        self.body_clip(wielder, weapon, WeaponClipAction::Reload)
+            .is_some_and(|clip| !clip.events.is_empty())
     }
 
     /// Forget every resolved clip and every warning given: the models go with the

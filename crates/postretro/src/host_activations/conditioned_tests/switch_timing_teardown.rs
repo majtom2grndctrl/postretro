@@ -142,7 +142,10 @@ impl Fixture {
         }
     }
 
-    pub(super) fn reset_host_level_through_endpoint(&mut self) {
+    pub(in crate::host_activations::conditioned_tests) fn reset_host_level_through_endpoint(
+        &mut self,
+        pawn_weapons: &mut netcode::HostPawnWeapons,
+    ) {
         let mut endpoint =
             netcode::NetEndpoint::from_role(&netcode::NetRole::Host { port: 0 }, None)
                 .unwrap()
@@ -166,6 +169,7 @@ impl Fixture {
                     state_slots,
                     last_sent_tuning,
                     last_emitted_snapshot_tick,
+                    client_pawn_weapons,
                     ..
                 } = &mut endpoint
                 {
@@ -187,6 +191,7 @@ impl Fixture {
                         &mut self.switch_receive.as_mut().unwrap().last_tuning,
                     );
                     std::mem::swap(last_emitted_snapshot_tick, &mut receive.last_snapshot_tick);
+                    std::mem::swap(client_pawn_weapons, pawn_weapons);
                 }
             };
         }
@@ -253,7 +258,7 @@ fn conditioned_parked_lower_is_discarded_at_demotion_level_reset_and_disconnect(
             fixture.server.set_level_parity(None);
         }
         if boundary == "level" {
-            fixture.reset_host_level_through_endpoint();
+            fixture.reset_host_level_through_endpoint(&mut Default::default());
         }
         fixture.idle(111, 70);
         assert!(

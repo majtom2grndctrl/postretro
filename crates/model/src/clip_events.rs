@@ -26,7 +26,7 @@ impl ClipEvent {
         let end = self.end?;
         (self.time..=end)
             .contains(&time)
-            .then(|| (time - self.time) / (end - self.time))
+            .then_some((time - self.time) / (end - self.time))
     }
 }
 

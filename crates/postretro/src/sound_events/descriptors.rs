@@ -88,6 +88,14 @@ impl WeaponCue {
     }
 }
 
+/// Whether a weapon event address plays one of its weapon's reload sounds.
+pub(crate) fn is_reload_sound(address: &str) -> bool {
+    matches!(
+        WeaponCue::for_address(address),
+        Some(WeaponCue::ReloadStart | WeaponCue::ReloadShell | WeaponCue::ReloadComplete)
+    )
+}
+
 pub(crate) fn frozen_sound(
     sound: &str,
     emitter: &postretro_entities::Emitter,

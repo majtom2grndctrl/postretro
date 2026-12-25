@@ -1,5 +1,5 @@
-// Weapon actions on the wielder's drawn body: the local weapon's clips, played on
-// the action layer over the body's locomotion.
+// Weapon actions on the wielder's drawn body: each weapon's clips, played on the
+// action layer over the body's locomotion.
 // See: context/lib/entity_model.md §7b
 
 use postretro_entities::components::mesh::ActionLayer;
@@ -12,10 +12,12 @@ use crate::viewmodel::motion::FrameClock;
 
 use clip_links::{ClipLinks, WielderKey};
 use local::LocalWeapon;
+use peers::PeerBodies;
 use track::{ActionTrack, FadePolicy, FiredEvent};
 
 mod clip_links;
 mod local;
+mod peers;
 mod track;
 
 pub(crate) use local::TickOutcome;
@@ -31,6 +33,8 @@ pub(crate) struct WeaponActions {
     local_body: ActionTrack,
     /// The class the local body's clips resolve for.
     local_wielder: Option<WielderKey>,
+    /// The bodies of the pawns other machines play.
+    peers: PeerBodies,
 }
 
 impl Default for WeaponActions {
@@ -40,6 +44,7 @@ impl Default for WeaponActions {
             local: LocalWeapon::default(),
             local_body: ActionTrack::new(FadePolicy::EveryChange),
             local_wielder: None,
+            peers: PeerBodies::default(),
         }
     }
 }
@@ -86,9 +91,10 @@ impl WeaponActions {
     /// Write every player body's action layer for this frame, after its ticks and
     /// before anything samples a drawn body.
     ///
-    /// Only the local pawn's body plays one, and only where this peer runs its
-    /// weapon. Every other player body is cleared, so one that stops being local
-    /// cannot keep a clip. No other mesh is touched: an NPC's own graph plays its
+    /// The local pawn's body plays one only where this peer runs its weapon. Another
+    /// machine's pawn plays what [`advance_peers`](Self::advance_peers) last found.
+    /// Every other player body is cleared, so one that stops being either cannot
+    /// keep a clip. No other mesh is touched: an NPC's own graph plays its
     /// weapon clips.
     pub(crate) fn present(
         &mut self,
@@ -124,6 +130,7 @@ impl WeaponActions {
                 }
             },
         );
+        self.peers.write_layers(registry);
     }
 
     /// Move the local body to the frame `clock` presents, however it is then drawn.
@@ -146,6 +153,7 @@ impl WeaponActions {
         self.local.reset();
         self.local_body.reset();
         self.local_wielder = None;
+        self.peers.clear();
         self.links.clear_level();
     }
 }
@@ -166,6 +174,8 @@ mod dev_body_tests;
 pub(crate) mod machine_test_fixtures;
 #[cfg(test)]
 mod machine_tests;
+#[cfg(test)]
+mod peers_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

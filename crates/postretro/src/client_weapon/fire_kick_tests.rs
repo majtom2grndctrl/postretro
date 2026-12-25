@@ -132,6 +132,7 @@ fn a_remote_players_shot_on_a_client_kicks_nothing() {
     app.observer_weapon_cues = vec![ObserverWeaponCueDelivery {
         shot_id: postretro_foundation::ShotId::from_parts(9, 40, ActivationLane::Primary, 0),
         kind: WeaponCueKind::Activate,
+        tick: 0,
         sound: None,
         additional_sound: None,
         alias: None,

@@ -54,6 +54,10 @@ impl Run {
         })
     }
 
+    fn set(&self) -> crate::render::LevelSetId {
+        self.renderer.active_level_set().expect("a published set")
+    }
+
     fn ready(&self) -> Vec<PreparedShCluster> {
         let mut ready: Vec<_> = (0..self.manifest.cluster_count())
             .map(|cluster_id| PreparedShCluster {
@@ -66,8 +70,9 @@ impl Run {
                     .expect("real positional SH chunk"),
             })
             .collect();
+        let set = self.set();
         for prepared in &mut ready {
-            prepared.verdict = self.renderer.check_sh_chunk(&prepared.chunk);
+            prepared.verdict = self.renderer.check_sh_chunk(set, &prepared.chunk);
         }
         ready
     }
@@ -86,7 +91,12 @@ impl Run {
                 ..Default::default()
             });
             next.ready = std::mem::take(&mut ready);
-            let outcome = self.renderer.drain_sh_residency(next).expect("SH drain");
+            let set = self.set();
+            let outcome = self
+                .renderer
+                .drain_sh_residency(set, next)
+                .expect("SH drain");
+            self.renderer.write_mover_depth_tiles().unwrap();
             assert!(outcome.dropped.is_empty(), "no targeted chunk drops");
             installed += outcome.installed.len();
             ready = outcome.deferred;
@@ -136,15 +146,19 @@ impl Run {
 
     fn evict_all(&mut self) {
         let count = self.manifest.cluster_count();
+        let set = self.set();
         let outcome = self
             .renderer
-            .drain_sh_residency(ShDrainBatch {
-                generation: 1,
-                content_tag: self.manifest.content_tag(),
-                target_remove: (0..count).collect(),
-                evictions: (0..count).collect(),
-                ..Default::default()
-            })
+            .drain_sh_residency(
+                set,
+                ShDrainBatch {
+                    generation: 1,
+                    content_tag: self.manifest.content_tag(),
+                    target_remove: (0..count).collect(),
+                    evictions: (0..count).collect(),
+                    ..Default::default()
+                },
+            )
             .expect("eviction drain");
         assert_eq!(outcome.evicted.len(), count as usize);
     }
@@ -160,7 +174,7 @@ impl Run {
 
     fn logical_occupancy(&self) -> u64 {
         self.renderer
-            .sh_residency_snapshot()
+            .sh_residency_snapshot(self.set())
             .unwrap()
             .logical_occupancy_bytes
     }

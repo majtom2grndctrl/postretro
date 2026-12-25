@@ -5,6 +5,7 @@ use glam::Vec3;
 use crate::App;
 use crate::camera::Camera;
 use crate::frame_timing::InterpolableState;
+use crate::session::level_streaming::LevelStreaming;
 use crate::startup::{BootState, LevelSource};
 use crate::trigger_bindings::TriggerBindingTable;
 use crate::trigger_pools::TriggerPoolInstallReport;
@@ -168,9 +169,9 @@ impl App {
     /// | level-scope UI trees (`modal_stack` `ScopeTier::Level`) | |
     /// | session player counts and rows (read 0 / absent), the host's recorded seat statuses, the level's `occupancy` references (every remaining family reads 0) | the mod's `occupancy` references |
     /// | progress tracker, death-event carryover, world presentation intake/pool/fact tracking, active wieldable, client weapon prediction state, camera pose | |
-    /// | streaming sessions (SH and lightmap), the level's read issuer and workers | |
+    /// | the level's streaming load: its SH, lightmap and probe sessions, routes and manifests | the streaming threads (read issuer, decode pool) and the play drain cap override; a load beside the level |
     /// | level parity, published level identity, this peer's reveal | |
-    /// | settle state and its timer, the active loading screen, undispatched system commands | |
+    /// | the active loading screen, undispatched system commands | |
     /// | respawn requests and placements, carried life-state names (held seats too) | the bound assist pair table (built from the descriptor set, not level state; rebound at install) |
     /// | assist progress, latches, row-6 records, last-pass pair values, stored per-pawn life states | |
     pub(crate) fn unload_level(&mut self) {
@@ -210,10 +211,16 @@ impl App {
         if let Some(renderer) = self.renderer.as_mut() {
             renderer.release_level_resources();
         }
-        // Streaming state is level-scoped: the manifests, the retained file,
-        // the issuer and SH's workers go now, not at the next install.
+        // The level's streaming load ends with it: its sessions, manifests and
+        // retained file go now, not at the next install. A load beside it, and
+        // the threads both read through, stay.
+        if let Some(session) = self.session.as_mut()
+            && let Some(set) = session.streaming.running().map(LevelStreaming::set)
+        {
+            session.streaming.release(set);
+        }
+        self.release_committing_set();
         if let Some(session) = self.session.as_mut() {
-            session.clear_level_streaming();
             crate::respawn_placements::clear_for_level_unload(&session.scripting.script_ctx);
             // Assist progress is level-scoped; the bound pair table survives
             // until the next install rebinds it.
@@ -340,9 +347,6 @@ impl App {
         self.level_stopped_by_session_end = false;
 
         self.pending_level_log = false;
-        // An unload during Settling abandons the settle: no reveal edge fires,
-        // and the held level's loading screen ends with it.
-        self.settle = None;
         self.end_loading_screen();
         self.discard_level_system_commands();
         self.camera = Camera::new(Vec3::ZERO, 0.0, 0.0);
@@ -362,9 +366,9 @@ impl App {
         crate::startup::timing_events::emit_unload(unload_time);
     }
 
-    /// Forget the installed level on a still-live endpoint. Both unload and
-    /// platform suspend reach this helper so neither leaves peers participating
-    /// against a torn-down world.
+    /// Forget the level named on a still-live endpoint. Unload and platform
+    /// suspend reach this helper so neither leaves peers participating against
+    /// a torn-down world, and a cancelled load so none can join on its level.
     pub(crate) fn clear_net_level_parity(&mut self) {
         self.published_level_identity = None;
         let Some(session) = self.session.as_mut() else {
@@ -385,11 +389,9 @@ impl App {
     /// Drop system commands the outgoing level queued and never dispatched.
     /// Install's `levelLoad` store writes (`setState`, `addSlot`, text edits)
     /// already landed at install; its queued commands (presentation, UI trees,
-    /// level verbs, sentiment, the ghost bus) wait through Settling for the
-    /// reveal frame. An unload or suspend before reveal abandons those, so none
-    /// plays a sound or acts in the next level or the frontend. A Running
-    /// level's queue is normally empty here, since the frame loop dispatches
-    /// it every frame. That ordering is not checked: a command queued after
+    /// level verbs, sentiment, the ghost bus) dispatch later on the commit
+    /// frame. The queue is normally empty here, since the frame loop
+    /// dispatches it every frame. That ordering is not checked: a command queued after
     /// the last dispatch is dropped with the rest, never replayed into the
     /// next level.
     pub(crate) fn discard_pending_system_commands(&mut self) {
@@ -445,24 +447,37 @@ impl App {
     /// so its reveal never promotes. With the published identity, it names
     /// the install a reveal declares and a spawn-pose hint must match.
     pub(crate) fn followed_level_life(&self) -> Option<u64> {
-        if !self.active_level_host_named {
+        self.relevel_life_of(
+            self.active_level_host_named,
+            self.active_level_source.as_ref(),
+        )
+    }
+
+    /// [`Self::followed_level_life`] of any level: one loaded from `source`,
+    /// `host_named` or not, installed or only loaded.
+    pub(in crate::startup) fn relevel_life_of(
+        &self,
+        host_named: bool,
+        source: Option<&LevelSource>,
+    ) -> Option<u64> {
+        if !host_named {
             return None;
         }
-        match (&self.active_level_source, &self.last_relevel) {
-            (Some(LevelSource::Catalog(active)), Some((id, life))) if active == id => Some(*life),
+        match (source, &self.last_relevel) {
+            (Some(LevelSource::Catalog(level)), Some((id, life))) if level == id => Some(*life),
             _ => None,
         }
     }
 
-    /// The reveal edge's net half: publish that this peer has revealed the
+    /// The commit edge's net half: publish that this peer has revealed the
     /// installed level. A host records its own reveal, which may promote
     /// revealed, parity-matched clients; the world poll later this frame
     /// consumes that promotion and spawns their pawns. A client declares
     /// its reveal to the host, naming the host level life it followed when
-    /// the host's relevel loaded the installed map. A timed-out reveal
+    /// the host's relevel loaded the installed map. A timed-out settle
     /// publishes the same.
     pub(crate) fn publish_net_reveal(&mut self) {
-        // The identity install published as parity, so the two match by
+        // The identity published as parity, so the two match by
         // construction.
         let Some(identity) = self.published_level_identity.clone() else {
             return;

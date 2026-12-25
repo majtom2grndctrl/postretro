@@ -196,7 +196,7 @@ fn assert_prep_matches_oracle(
     // Collision: the install's pre-mutation build.
     let oracle_collision = CollisionWorld::from_level(&world).expect("the oracle collision");
     assert_eq!(
-        collision_summary(&prepared.collision),
+        collision_summary(&prepared.collision.static_world),
         collision_summary(&oracle_collision),
         "{label}: collision"
     );

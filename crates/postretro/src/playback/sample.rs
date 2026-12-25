@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use crate::App;
 use crate::options::WindowMode;
+use crate::session::level_streaming::LevelStreaming;
 
 use super::record::{
     AdapterReport, CapReport, DisplayModeReport, RowDrain, RowFill, RunContext, WindowModeReport,
@@ -16,7 +17,7 @@ use super::record::{
 /// exists.
 pub(super) fn cap_report(session: Option<&crate::session::Session>) -> CapReport {
     session.map_or(CapReport::PRODUCTION, |session| {
-        session.level_streaming.play_drain_cap_in_force().into()
+        session.streaming.play_drain_cap_in_force().into()
     })
 }
 
@@ -102,16 +103,14 @@ impl App {
             .as_ref()
             .map(|renderer| renderer.playback_drain_counters())
             .unwrap_or_default();
-        let late = self.session.as_ref().map_or((None, None), |session| {
+        let load = self.running_level_streaming();
+        let late = load.map_or((None, None), |load| {
             (
-                session.last_frame_lightmap_misses(),
-                session.last_frame_sh_misses(),
+                load.last_frame_lightmap_misses(),
+                load.last_frame_sh_misses(),
             )
         });
-        let sh_stream = self
-            .session
-            .as_ref()
-            .and_then(crate::session::Session::last_frame_sh_stream_facts);
+        let sh_stream = load.and_then(LevelStreaming::last_frame_sh_stream_facts);
         let drain = RowDrain::new(active.admission, active.drain_before, after, late)
             .with_sh_stream(sh_stream)
             .with_probe_plan(active.probe_plan_before, self.probe_plan_counters());
@@ -122,9 +121,7 @@ impl App {
     fn probe_plan_counters(
         &self,
     ) -> Option<crate::probe_streaming::plan_budget::ProbePlanCounters> {
-        self.session
-            .as_ref()
-            .and_then(|session| session.level_streaming.probe_plan_counters())
+        self.running_level_streaming()?.probe_plan_counters()
     }
 
     /// Puts every landed GPU sample on its row. Never blocks.

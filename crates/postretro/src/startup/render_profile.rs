@@ -511,9 +511,11 @@ mod tests {
             .expect("full init calls ensure_full_ready");
         assert!(apply < full_ready, "applied before full init builds");
 
-        // The sequencer with every stage it calls spliced in at its call.
-        let install =
-            crate::startup::lifecycle::lifecycle_test_fixtures::install_level_payload_source();
+        let install = crate::startup::lifecycle::lifecycle_test_fixtures::method_source(
+            include_str!("lifecycle_install.rs"),
+            "install_level_renderer_stage",
+        )
+        .expect("the main-thread install's renderer stage exists");
         let apply = install
             .find("self.apply_player_reflection_quality(reflection_quality);")
             .expect("level install re-applies the kept reflection tier");
@@ -532,8 +534,7 @@ mod tests {
         // A level load's commit applies no tier: its set was built at the
         // dispatch snapshot's, and a change on the commit frame applies
         // after the commit (pin P17).
-        let commit =
-            crate::startup::lifecycle::lifecycle_test_fixtures::commit_level_bundle_source();
+        let commit = crate::startup::lifecycle::lifecycle_test_fixtures::commit_stage_source();
         assert!(commit.contains("renderer.publish_level_set("));
         for tier in [
             "apply_player_reflection_quality",

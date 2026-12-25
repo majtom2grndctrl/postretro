@@ -16,6 +16,9 @@ mod sample;
 mod stall;
 mod window;
 
+#[cfg(test)]
+pub(crate) use lifecycle::tests as lifecycle_tests;
+
 use std::time::{Duration, Instant};
 
 use glam::Vec3;
@@ -54,7 +57,7 @@ pub(crate) struct RouteView {
 }
 
 impl RouteView {
-    /// The held view a Settling frame streams from: this pose with no
+    /// The view a held frame streams from: this pose with no
     /// view-feel offset, at the window's aspect.
     fn held_view(self, aspect: f32) -> HeldLevelView {
         HeldLevelView {
@@ -110,9 +113,6 @@ struct ActivePlayback {
     memory: PlaybackMemory,
     marks: Marks,
     life: LifeWatch,
-    /// Why the installed level refused the route, until a Settling frame
-    /// stops the run before any world frame.
-    refusal: Option<String>,
     /// The current world frame presented.
     presented: bool,
     /// The current world frame ran the level streaming step.
@@ -227,7 +227,6 @@ impl Playback {
             life: LifeWatch::default(),
             args,
             file,
-            refusal: None,
             presented: false,
             streamed: false,
             last_frame_start: None,
@@ -304,7 +303,7 @@ impl Playback {
         }
     }
 
-    /// A splash, loading, Settling, frontend or first-launch panel frame
+    /// A splash, loading, frontend or first-launch panel frame
     /// presented.
     pub(crate) fn note_any_present(&mut self) {
         if let Some(stall) = self.stall.as_mut() {

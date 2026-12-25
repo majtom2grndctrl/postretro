@@ -1,0 +1,165 @@
+//! World-install stages that run the level's data script, compose its set with
+//! the mod's, and bind its triggers.
+//! See: context/lib/boot_sequence.md §3
+
+use super::lifecycle_world_cpu::WorldInstallState;
+use super::*;
+use postretro_scripting_core::data_descriptors::LevelManifest;
+use postretro_scripting_core::occupancy_references::FamilyReferences;
+
+/// Data script runs once at level open. Errors surface as an empty manifest so
+/// the level still loads; even levels without one compose against mod-global
+/// reactions/crossings. Composed before progress/crossing subscriber rebuild;
+/// progress membership itself is captured after the placement sweeps.
+pub(super) fn run_level_data_script(handles: &mut WorldInstallHandles<'_>) {
+    let script_ctx = handles.script_ctx;
+    let world = handles.world;
+    let mut manifest = if let Some(data_script) = &world.data_script {
+        handles
+            .script_runtime
+            .run_data_script(data_script, handles.content_root)
+    } else {
+        LevelManifest::default()
+    };
+    let mut level_references = FamilyReferences::default();
+    if world.data_script.is_some() {
+        manifest.reactions =
+            validate_sequence_primitives(manifest.reactions, handles.sequence_registry);
+        for crossing in &manifest.crossings {
+            level_references.note_crossing(crossing);
+        }
+        for reaction in &manifest.reactions {
+            level_references.note_reaction(&reaction.descriptor);
+        }
+        for registered in &manifest.ui_trees {
+            level_references.note_ui_tree(&registered.tree);
+        }
+    }
+    // The level's `occupancy` references join the mod's before anything
+    // binds them: the UI bind warning, crossings and accumulators below.
+    // Every family reads 0 until the first authoritative tick writes it.
+    handles.occupancy_families.install_level(
+        &level_references,
+        &occupancy_volume_tags(&script_ctx.registry.borrow()),
+        &mut script_ctx.slot_table.borrow_mut(),
+    );
+    if world.data_script.is_some() {
+        // Register level-scope UI trees before the data-script VM context drops
+        // and before the manifest is consumed by the data registry.
+        postretro_scripting_core::ui::bind_diagnostics::warn_unknown_slot_binds(
+            manifest.ui_trees.iter().map(|registered| &registered.tree),
+            &script_ctx.slot_table.borrow(),
+        );
+        handles.modal_stack.register_script_trees(
+            std::mem::take(&mut manifest.ui_trees),
+            postretro_ui::modal_stack::ScopeTier::Level,
+        );
+    }
+    handles.impact_policy_runtime.replace_level_events(
+        std::mem::take(&mut manifest.events),
+        handles.active_level_tags,
+    );
+    {
+        let mut data_registry = script_ctx.data_registry.borrow_mut();
+        // Retained before `populate_level_with_trigger_events` recomposes
+        // the active set, so the level's player events join this
+        // composition.
+        data_registry.set_level_player_events(std::mem::take(&mut manifest.player_events));
+        data_registry.level_npc_events = std::mem::take(&mut manifest.npc_events);
+        data_registry.set_level_teleport_events(std::mem::take(&mut manifest.teleport_events));
+        data_registry.set_level_seam_events(std::mem::take(&mut manifest.seam_events));
+        data_registry.populate_level_with_trigger_events(
+            manifest.reactions,
+            manifest.crossings,
+            manifest.trigger_events,
+            manifest.trigger_pools,
+            handles.active_level_tags,
+        );
+    }
+    // E18 validation — Pass A (V1, V4a, V6), then Pass B's rejection rows
+    // (V2, V3, V4b). Both run BEFORE every consumer of the composed
+    // reaction set: the subscriber/accumulator rebuilds below and
+    // `build_trigger_bindings` all read the post-validation `DataRegistry`,
+    // so a rejected reaction is an inert `Sequence(vec![])` before anything
+    // binds or subscribes to it. Dropping after the binder would be a no-op
+    // for trigger-bound content — the binder copies bodies into owned
+    // commands/steps the drain never re-reads. Matches the staged-commit
+    // order in `poll_staged_manifest_results`, so install and hot reload
+    // agree on what the subscriber rebuild observes for a dropped body.
+    // V4b reads sentinel-scoped targets directly from the composed
+    // descriptors and runtime-IR inputs from the session's
+    // `SystemReactionIrBindings`, rebuilt here, before `levelLoad` fires:
+    // its store writes apply at dispatch and must meet this install's
+    // table, not the previous one.
+    postretro_sim::npc_lifecycle::warn_unknown_event_states(script_ctx);
+    crate::startup::reaction_validation::validate_reaction_bodies_pass_a(script_ctx);
+    handles
+        .system_reaction_ir_bindings
+        .borrow_mut()
+        .rebuild(&script_ctx.data_registry.borrow(), script_ctx);
+    crate::startup::reaction_validation::validate_trigger_coupled_pass_b(
+        script_ctx,
+        &handles.system_reaction_ir_bindings.borrow(),
+    );
+    // CROSSING-CHANNEL INSTALL ORDER (E18): the detector must capture this
+    // level's local slot defaults before any connected-client network baseline is
+    // applied. A late join then observes the host's persistent state as one real
+    // crossing instead of silently arming at the already-replicated value.
+    // Network baseline application begins only after world install returns.
+    // At install this drops the previous level's progress state only; see
+    // `capture_progress_membership` before the `levelLoad` fire.
+    rebuild_reaction_subscribers(
+        handles.progress_tracker,
+        handles.crossing_detector,
+        script_ctx,
+        SubscriberRebuild::LevelInstall,
+    );
+    handles.slot_accumulator_bindings.rebuild(script_ctx);
+}
+
+/// Bind after the subscriber rebuild: `populate_level` has committed the final
+/// composed reaction set, so tick dispatch never re-matches a name later.
+pub(super) fn bind_level_triggers(
+    handles: &WorldInstallHandles<'_>,
+    state: &mut WorldInstallState,
+) {
+    let script_ctx = handles.script_ctx;
+    let mut trigger_bindings = build_trigger_bindings(
+        script_ctx,
+        handles.command_diagnostics.clone(),
+        handles.spawn_context.clone(),
+    );
+    {
+        let registry = script_ctx.registry.borrow();
+        let data_registry = script_ctx.data_registry.borrow();
+        trigger_bindings.install_manifest_events(&registry, &data_registry, script_ctx);
+    }
+    // E18 V5 — derive the paired Exit edge for every surviving
+    // interruptible-wait reaction. Runs AFTER `install_manifest_events` so a
+    // manifest-bound Enter binding derives its edge too and the insert lands in
+    // the final table (O36). The rejection rows already ran before the binder,
+    // so a dropped body derives nothing here.
+    crate::startup::reaction_validation::derive_interruptible_wait_exit_edges(
+        script_ctx,
+        &mut trigger_bindings,
+    );
+    state.trigger_bindings = trigger_bindings;
+}
+
+/// Every tag an occupancy volume in the installed level carries: trigger
+/// volumes (a `switch` is one at the component layer) and level seams, which
+/// count by their own inside test.
+fn occupancy_volume_tags(
+    registry: &postretro_entities::EntityRegistry,
+) -> std::collections::BTreeSet<String> {
+    [
+        postretro_entities::ComponentKind::TriggerVolume,
+        postretro_entities::ComponentKind::Seam,
+    ]
+    .into_iter()
+    .flat_map(|kind| registry.iter_with_kind(kind).map(|(id, _)| id))
+    .filter_map(|id| registry.get_tags(id).ok())
+    .flatten()
+    .cloned()
+    .collect()
+}

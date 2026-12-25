@@ -1,6 +1,7 @@
 // A lightmap pool's next generation, through the renderer's shared growth lane (`render/growth_lane.rs`): its textures created on the upload thread's in-play lane, the layers no slice copies zeroed a bounded count a job, held there until its swap, and dropped off the frame thread whenever it leaves.
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool)
 
+use postretro_level_loader::{DrainBounds, LightmapLeft};
 use postretro_memory::Claim;
 use postretro_render_cpu::lightmap_pool::{
     GrowthSlice, LightmapPoolModel, PerPool, PoolGrowth, PoolKind,
@@ -91,6 +92,10 @@ pub(super) struct GrowthLane {
     lane: growth_lane::GrowthLane<PoolKind, LightmapGrowth>,
     /// Each pool's growth in flight, as the model asked it.
     growths: PerPool<Option<PoolGrowth>>,
+    /// Layers the drain's jobs zero, and those it may ask for still: a load
+    /// beside the running level gets what that level's drain left.
+    asked: PerPool<u32>,
+    left: PerPool<u32>,
     #[cfg(test)]
     pub(super) ledger: std::sync::Arc<std::sync::Mutex<GrowthLedger>>,
 }
@@ -113,6 +118,8 @@ impl GrowthLane {
         Self {
             lane: growth_lane::GrowthLane::new("Streamed lightmap"),
             growths: PerPool::default(),
+            asked: PerPool::default(),
+            left: PerPool::default(),
             #[cfg(test)]
             ledger: Default::default(),
         }
@@ -129,7 +136,8 @@ impl GrowthLane {
     }
 
     /// Once nothing can fail the drain that asked for it: create `kind`'s
-    /// next generation on the in-play lane. Its jobs read in `claim`.
+    /// next generation on the in-play lane, or in a later drain's poll with
+    /// this frame's layers spent. Its jobs read in `claim`.
     pub(super) fn request(
         &mut self,
         kind: PoolKind,
@@ -148,17 +156,25 @@ impl GrowthLane {
             ledger: std::sync::Arc::clone(&self.ledger),
         };
         self.lane.request(kind, spec, claim, device, queue);
+        self.advance(kind);
     }
 
     /// Before a drain plans: take the upload thread's replies, offer each
     /// generation the model once it is whole, and queue its next job. A
-    /// growth whose jobs failed past their retries is given up instead.
-    /// Never waits.
+    /// growth whose jobs failed past their retries is given up instead. A
+    /// job zeroes a whole slice of layers, so one goes only where `bounds`
+    /// leave a slice. Never waits.
     pub(super) fn poll(
         &mut self,
         model: &mut LightmapPoolModel,
         counters: &mut LightmapStreamCounters,
+        bounds: DrainBounds<LightmapLeft>,
     ) {
+        self.asked = PerPool::default();
+        self.left = match bounds {
+            DrainBounds::Left(left) => left.growth_layers,
+            DrainBounds::Play | DrainBounds::Lifted => PerPool::both(u32::MAX),
+        };
         let received = self.lane.receive_all();
         self.count(received, counters);
         for kind in PoolKind::ALL {
@@ -166,7 +182,7 @@ impl GrowthLane {
                 continue;
             };
             debug_assert_eq!(model.growing(kind), Some(growth));
-            match self.lane.advance(kind) {
+            match self.advance(kind) {
                 Advance::Abandoned {
                     failures,
                     first: true,
@@ -186,6 +202,25 @@ impl GrowthLane {
                 _ => {}
             }
         }
+    }
+
+    /// [`growth_lane::GrowthLane::advance`] within the layers left, counting
+    /// the ones its job takes.
+    fn advance(&mut self, kind: PoolKind) -> Advance {
+        let slice = streaming_gpu_limits().growth_layers_per_drain;
+        if !self.lane.has_next_job(kind) {
+            return self.lane.advance(kind);
+        }
+        if self.left[kind] < self.asked[kind].saturating_add(slice) {
+            return Advance::Pending;
+        }
+        self.asked[kind] += slice;
+        self.lane.advance(kind)
+    }
+
+    /// Layers the drain's jobs zero in `kind`'s next generation.
+    pub(super) fn layers_asked(&self, kind: PoolKind) -> u32 {
+        self.asked[kind]
     }
 
     /// Wait for every job out to report: only the synchronous preload and

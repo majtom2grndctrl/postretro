@@ -5,7 +5,7 @@
 
 > **Read this when:** designing page residency, page addressing or a budget two levels share.
 > **Key invariant:** the resize rules in `context/lib/rendering_pipeline.md` §4 (IP constraints) already bind these pools. The rules proposed below add to them once the owner adopts them.
-> **Related:** `context/plans/ready/E25--seamless-seam/ip-recheck.md` (*the E25 re-check*), source of R1–R4.
+> **Related:** `context/plans/in-progress/E25--seamless-seam/ip-recheck.md` (*the E25 re-check*), source of R1–R4.
 
 **Coverage is thin.** Claim 1 was read, through a fetch summariser, for US7746352, US8907969 and US9024959 only. The rest rest on abstracts or search excerpts. No assignee or class search was run. Applications under 18 months old are not visible.
 

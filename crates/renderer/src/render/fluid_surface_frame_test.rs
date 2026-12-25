@@ -15,7 +15,6 @@ use postretro_level_format::reflection_probes::{
     ReflectionProbesSection,
 };
 use postretro_level_format::sh_volume::AnimationDescriptor;
-use postretro_level_loader::ShDrainBatch;
 use postretro_render_cpu::fluid_surface::reflection::{
     FLUID_REFLECTION_ALL_TERMS, FLUID_REFLECTION_NO_PROBE, FluidReflectionFragment,
     FluidReflectionLights, REFLECTION_SCREEN_MISS, reflection_box_hit, reflection_fragment,
@@ -150,9 +149,7 @@ pub(super) fn capture_through(renderer: &mut Renderer, view_proj: Mat4, camera: 
             1.0,
             WHITE,
             true,
-            ShDrainBatch::default(),
         )
-        .unwrap()
         .frame
         .unwrap()
 }

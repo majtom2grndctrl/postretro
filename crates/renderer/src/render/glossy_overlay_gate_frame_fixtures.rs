@@ -13,7 +13,7 @@ use postretro_level_format::geometry::Vertex;
 use postretro_level_format::reflection_probes::{
     ReflectionProbeFluidBinding, ReflectionProbeWorldBinding, ReflectionProbesSection,
 };
-use postretro_level_loader::{CellDrawIndex, KinematicGeometry, ShDrainBatch};
+use postretro_level_loader::{CellDrawIndex, KinematicGeometry};
 use postretro_render_cpu::glossy_reflection::{glossy_composite, glossy_fresnel, glossy_texel};
 use postretro_render_cpu::planar_reflection::MirrorCamera;
 use postretro_render_cpu::sh_compose::f16_bits_to_f32;
@@ -122,9 +122,7 @@ pub(super) fn frame_seeing(
                 a: 1.0,
             },
             true,
-            ShDrainBatch::default(),
         )
-        .expect("capture drains")
         .frame
         .expect("capture records");
     let error = pollster::block_on(scope.pop());

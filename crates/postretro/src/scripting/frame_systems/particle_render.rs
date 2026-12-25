@@ -173,6 +173,19 @@ impl ParticleRenderCollector {
         index
     }
 
+    /// Whether `collection` is registered for the loaded level.
+    pub(crate) fn is_registered(&self, collection: &str) -> bool {
+        self.sprite_to_collection.contains_key(collection)
+    }
+
+    /// Make a registered collection the one an unregistered id falls back to,
+    /// in place of the first registered.
+    pub(crate) fn set_default_collection(&mut self, collection: &str) {
+        if let Some(&index) = self.sprite_to_collection.get(collection) {
+            self.default_collection = Some(index);
+        }
+    }
+
     /// Resolve once when minting a parameter block, outside the particle hot loop.
     /// Projectile bodies also use this path because they retain string components.
     pub(crate) fn resolve_collection(&mut self, collection: &str) -> Option<usize> {

@@ -6,6 +6,7 @@
 
 mod drops;
 mod lanes;
+mod leftover;
 
 use std::sync::mpsc;
 
@@ -115,7 +116,7 @@ impl Rig {
         let queue = UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
         let thread = StreamThread::spawn(ctx.device.clone()).expect("spawn the stream thread");
         let mut pools = build_pools(&ctx, &section);
-        pools.attach_stream(&ctx.device, &thread);
+        pools.attach_stream(&ctx.device, &thread, &Default::default());
         Some(Self {
             ctx,
             queue,
@@ -149,14 +150,29 @@ impl Rig {
         }
     }
 
+    /// A drain as a level alone makes it: lifted while it settles.
     fn try_drain(
         &mut self,
         mode: ProbeInstallMode,
         classes: Vec<ReflectionProbeClassDrain>,
     ) -> Result<ReflectionProbeDrainReport, ReflectionProbeStreamFailed> {
+        let bounds = match mode {
+            ProbeInstallMode::Settled => DrainBounds::Lifted,
+            ProbeInstallMode::Play { .. } => DrainBounds::Play,
+        };
+        self.drain_within(mode, bounds, classes)
+    }
+
+    fn drain_within(
+        &mut self,
+        mode: ProbeInstallMode,
+        bounds: DrainBounds<ProbeLeft>,
+        classes: Vec<ReflectionProbeClassDrain>,
+    ) -> Result<ReflectionProbeDrainReport, ReflectionProbeStreamFailed> {
         let batch = ReflectionProbeDrainBatch {
             set: LevelSetId::for_test(1),
             mode,
+            bounds,
             classes,
         };
         self.pools.drain(&self.ctx.device, &self.queue, batch)

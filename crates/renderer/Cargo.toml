@@ -51,9 +51,9 @@ dev-tools = [
 # preset override a capture scene sets. Adds no dependencies.
 capture = []
 # Fault-injection seams for the app's binary-owned tests (a provoked wgpu
-# validation error, on the main thread or in a level build). Adds no
-# dependencies; production callers never enable it.
-test-seams = []
+# validation error, on the main thread or in a level build; a scripted
+# streaming ledger). Adds no dependencies; production callers never enable it.
+test-seams = ["postretro-render-cpu/test-support"]
 
 [dev-dependencies]
 blake3.workspace = true

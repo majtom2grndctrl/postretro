@@ -12,7 +12,7 @@ use postretro_render_cpu::lightmap_pool::{
 
 use super::modes::ReadsMode;
 use crate::lightmap_streaming::controller::LightmapResidencyController;
-use crate::session::level_streaming::LevelStreaming;
+use crate::session::level_streaming::SessionStreaming;
 use postretro_renderer::LIGHTMAP_DRAIN_TIME_BUDGET;
 
 /// The runs to make, in place of the default sweep: see [`parse_pool_layers`].
@@ -411,9 +411,9 @@ pub(crate) struct WalkDrainCap {
 }
 
 impl WalkDrainCap {
-    /// Sets `level`'s play cap override, the seam the dev-tools slider sets.
-    pub(crate) fn apply(self, level: &mut LevelStreaming) {
-        level.set_play_drain_cap_override(Some(self.bytes));
+    /// Sets `streaming`'s play cap override, the seam the dev-tools slider sets.
+    pub(crate) fn apply(self, streaming: &mut SessionStreaming) {
+        streaming.set_play_drain_cap_override(Some(self.bytes));
     }
 }
 

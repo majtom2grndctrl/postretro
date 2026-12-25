@@ -1,7 +1,9 @@
 //! Lightmap controller preload for capture and tests: synchronous pair reads.
 //! See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
-use postretro_level_loader::{LightmapBlockClass, LightmapDrainBatch, PreparedLightmapBlock};
+use postretro_level_loader::{
+    DrainBounds, LightmapBlockClass, LightmapDrainBatch, PreparedLightmapBlock,
+};
 
 use super::*;
 
@@ -95,8 +97,7 @@ impl LightmapResidencyController {
         // The renderer installs every pair before a first frame, so it hears
         // every target in this one batch.
         let mut batch = self.build_batch_sliced(ready, usize::MAX)?;
-        // A settling drain: the renderer's frame budget is lifted.
-        batch.settling = true;
+        batch.bounds = DrainBounds::Lifted;
         Ok((batch, reads))
     }
 
@@ -125,7 +126,7 @@ impl LightmapResidencyController {
         // Capture's synchronous path lifts the target slice count, as
         // Settling does: every unit and every waiter goes.
         let mut batch = self.build_batch_sliced(std::iter::empty(), usize::MAX)?;
-        batch.settling = true;
+        batch.bounds = DrainBounds::Lifted;
         Ok(Some(batch))
     }
 }

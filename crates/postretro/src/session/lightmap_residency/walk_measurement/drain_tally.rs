@@ -4,7 +4,8 @@
 use serde_json::{Value, json};
 
 use super::report::{max_and_p95, mib};
-use crate::streaming::drain_budget::DrainItem;
+use crate::streaming::drain_budget::{DrainItem, LoadItem};
+use crate::streaming::load::LoadRank;
 use crate::streaming::request::StreamResource;
 use crate::streaming::shared_drain::SharedDrain;
 
@@ -19,14 +20,25 @@ const LARGEST_DRAINS: usize = 5;
 /// holds a resource its left-behind part holds the other of, wherever inside
 /// the class the cut falls. A drain with no items, with everything admitted,
 /// with one resource only, or cut at a class boundary counts nothing.
-pub(super) fn same_class_cut(items: &[DrainItem], admitted: usize) -> bool {
+pub(super) fn same_class_cut(items: &[LoadItem], admitted: usize) -> bool {
     let Some(first_left) = items.get(admitted) else {
         return false;
     };
-    let class = first_left.rank.class();
+    let class = first_left.item.rank.class();
     let in_class = |item: &&DrainItem| item.rank.class() == class;
-    let admitted_side = resources(items[..admitted].iter().rev().take_while(in_class));
-    let left_side = resources(items[admitted..].iter().take_while(in_class));
+    let admitted_side = resources(
+        items[..admitted]
+            .iter()
+            .rev()
+            .map(|item| &item.item)
+            .take_while(in_class),
+    );
+    let left_side = resources(
+        items[admitted..]
+            .iter()
+            .map(|item| &item.item)
+            .take_while(in_class),
+    );
     (admitted_side.sh && left_side.lightmap) || (admitted_side.lightmap && left_side.sh)
 }
 
@@ -62,8 +74,9 @@ pub(super) struct DrainSample {
 impl DrainSample {
     /// Reads `drain` after its admission.
     pub(super) fn of(drain: &SharedDrain) -> Self {
-        let sh = drain.admission(StreamResource::Sh);
-        let lightmap = drain.admission(StreamResource::LightmapBlock);
+        let share = drain.share(LoadRank::Running);
+        let sh = share.admission(StreamResource::Sh);
+        let lightmap = share.admission(StreamResource::LightmapBlock);
         let (items, admitted) = drain.ordered_items();
         Self {
             sh_bytes: sh.bytes,
@@ -196,7 +209,14 @@ mod tests {
     }
 
     /// Admits `items` at the production play cap and reports the cut.
-    fn cut(mut items: Vec<DrainItem>) -> (usize, bool) {
+    fn cut(items: Vec<DrainItem>) -> (usize, bool) {
+        let mut items: Vec<LoadItem> = items
+            .into_iter()
+            .map(|item| LoadItem {
+                load: LoadRank::Running,
+                item,
+            })
+            .collect();
         let admitted = admit_drain(&mut items, MAX_INSTALL_DECODED_BYTES_PER_DRAIN)
             .unwrap()
             .admitted;
@@ -273,7 +293,9 @@ mod tests {
         let mut drain = SharedDrain::default();
         drain.begin();
         for cluster_id in 0..3 {
-            drain.offer(sh(DrainClass::Visible, cluster_id, 3 * MIB));
+            drain
+                .offers(LoadRank::Running)
+                .offer(sh(DrainClass::Visible, cluster_id, 3 * MIB));
         }
         drain.admit().unwrap();
         let sample = DrainSample::of(&drain);
@@ -285,9 +307,15 @@ mod tests {
     fn a_drain_sample_splits_admitted_bytes_by_resource() {
         let mut drain = SharedDrain::default();
         drain.begin();
-        drain.offer(pair(DrainClass::Visible, 7, 2 * MIB));
-        drain.offer(sh(DrainClass::Visible, 0, 3 * MIB));
-        drain.offer(sh(DrainClass::Visible, 1, 4 * MIB));
+        drain
+            .offers(LoadRank::Running)
+            .offer(pair(DrainClass::Visible, 7, 2 * MIB));
+        drain
+            .offers(LoadRank::Running)
+            .offer(sh(DrainClass::Visible, 0, 3 * MIB));
+        drain
+            .offers(LoadRank::Running)
+            .offer(sh(DrainClass::Visible, 1, 4 * MIB));
         drain.admit().unwrap();
         assert_eq!(
             DrainSample::of(&drain),

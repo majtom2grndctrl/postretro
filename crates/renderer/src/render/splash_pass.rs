@@ -282,6 +282,11 @@ impl BootSplashPass {
         self.logo = None;
     }
 
+    #[cfg(any(test, feature = "test-seams"))]
+    pub fn holds_logo(&self) -> bool {
+        self.logo.is_some()
+    }
+
     /// Record one splash frame into `view`: clear to `SPLASH_CLEAR_COLOR` (the
     /// splash art's background color), then draw the logo quad when one is
     /// installed. Pure GPU encode — the surface acquire/present stays in the
@@ -448,6 +453,48 @@ mod tests {
     fn logo_rect_degenerate_viewport_is_zero() {
         assert_eq!(logo_rect([100, 100], [0, 720]), [0.0, 0.0, 0.0, 0.0]);
         assert_eq!(logo_rect([0, 0], [1280, 720]), [0.0, 0.0, 0.0, 0.0]);
+    }
+
+    // Regression: the fallback loading tree kept the logo's old width after the
+    // splash resized it, so the logo shrank at the hand-off.
+    #[test]
+    fn fallback_loading_tree_draws_the_logo_where_the_splash_does() {
+        const LOGO: [u32; 2] = [2028, 582];
+        let core_root = postretro_ui::CoreRoot::at(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .join("core"),
+        );
+        let descriptor = postretro_ui::tree_asset::load_named_tree(
+            &core_root.ui_asset_path("loadingScreen.json"),
+        )
+        .expect("the fallback loading tree loads");
+        let mut font_system = postretro_ui::text::build_embedded_font_system();
+        let image_sizes = std::collections::HashMap::from([(
+            "engine/splashLogo".to_string(),
+            LOGO.map(|edge| edge as f32),
+        )]);
+        for viewport in [[1280, 720], [1920, 1080], [2560, 1080], [1024, 768]] {
+            let draw = postretro_ui::tree::UiTree::from_descriptor(
+                &descriptor,
+                &postretro_ui::theme::UiTheme::engine_default(),
+            )
+            .build_draw_data(
+                viewport,
+                &mut font_system,
+                &image_sizes,
+                &std::collections::HashMap::new(),
+            );
+            let [(_, logo)] = draw.images.as_slice() else {
+                panic!("the tree draws the logo and no other image");
+            };
+            // The UI pass snaps each edge to a whole pixel; the splash does not.
+            let edges = |[x, y, w, h]: [f32; 4]| [x, y, x + w, y + h];
+            let splash = edges(logo_rect(LOGO, viewport));
+            for (ui, splash) in edges(logo.instances[0].rect).into_iter().zip(splash) {
+                assert!((ui - splash).abs() <= 1.0, "{viewport:?}: {ui} vs {splash}");
+            }
+        }
     }
 
     #[test]

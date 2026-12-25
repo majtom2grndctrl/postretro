@@ -47,12 +47,8 @@ const ENGINE_WIRE_PATHS: &[&str] = &[
     "src/network_diagnostics.rs",
 ];
 
-/// The level install file that publishes the level's parity (its identity
-/// and world digest), and the one function in it that does. The rest of the
-/// file installs the level's renderer resources, probes included, by name,
-/// so only the publishing function is scanned.
-const PARITY_FILE: &str = "src/startup/lifecycle_install.rs";
-const PARITY_FUNCTION: &str = "fn install_level_identity(";
+/// The one file that publishes a level's parity: its identity and world digest.
+const PARITY_FILE: &str = "src/startup/lifecycle_level_name.rs";
 
 /// The crates that hold slot pools and fades, which no wire crate may depend
 /// on.
@@ -108,26 +104,24 @@ fn no_probe_residency_slot_or_fade_state_reaches_snapshot_wire_or_digest_code() 
             "{expected} is scanned"
         );
     }
-    let mut scanned: Vec<(String, usize, String)> = Vec::new();
+    let mut scanned: Vec<(String, String)> = Vec::new();
     for (path, shown) in files.iter().zip(&shown) {
         let source = std::fs::read_to_string(path).expect("a source file reads");
-        scanned.push((shown.clone(), 0, source));
+        scanned.push((shown.clone(), source));
     }
-    let (parity_start, parity) = parity_publication(
-        &std::fs::read_to_string(engine.join(PARITY_FILE)).expect("the install file reads"),
-    );
+    let parity = std::fs::read_to_string(engine.join(PARITY_FILE)).expect("the naming file reads");
     assert!(
         parity.contains("set_level_parity(Some(") && parity.contains("level_content_digest"),
-        "the scanned function publishes the parity digest"
+        "the scanned file publishes the parity digest"
     );
-    scanned.push((format!("postretro/{PARITY_FILE}"), parity_start, parity));
-    for (shown, first_line, source) in &scanned {
+    scanned.push((format!("postretro/{PARITY_FILE}"), parity));
+    for (shown, source) in &scanned {
         for (line_number, line) in source.lines().enumerate() {
             for name in RESIDENCY_NAMES {
                 assert!(
                     !line.contains(name),
                     "{shown}:{}: `{name}` reaches wire or digest code",
-                    first_line + line_number + 1
+                    line_number + 1
                 );
             }
         }
@@ -147,24 +141,6 @@ fn no_probe_residency_slot_or_fade_state_reaches_snapshot_wire_or_digest_code() 
             );
         }
     }
-}
-
-/// The parity-publishing method of `source` and its first line's index:
-/// from its signature to the closing brace at its impl's method indent.
-fn parity_publication(source: &str) -> (usize, String) {
-    let lines: Vec<&str> = source.lines().collect();
-    let start = lines
-        .iter()
-        .position(|line| line.contains(PARITY_FUNCTION))
-        .expect("the install file defines the parity-publishing function");
-    let indent = lines[start].len() - lines[start].trim_start().len();
-    let closing = format!("{}}}", " ".repeat(indent));
-    let end = start
-        + lines[start..]
-            .iter()
-            .position(|line| *line == closing)
-            .expect("the function closes");
-    (start, lines[start..=end].join("\n"))
 }
 
 // One level, at one pose, has the same world digest whether its

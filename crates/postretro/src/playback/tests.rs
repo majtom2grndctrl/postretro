@@ -1,5 +1,5 @@
 // Playback's App-facing seams: launch loading, the route's frame eye, and the
-// held view Settling streams from.
+// view its held level streams from.
 // See: context/lib/rendering_pipeline.md §11, §12
 
 use std::time::Instant;
@@ -139,8 +139,8 @@ fn route_frame_eye_is_the_pose_at_the_file_fov_with_no_view_feel() {
 }
 
 #[test]
-fn settling_held_view_is_the_route_frame_camera() {
-    // The held view Settling streams from is the reveal frame's camera.
+fn held_view_is_the_route_frame_camera() {
+    // The view a held level streams from is the commit frame's camera.
     let view = RouteView {
         eye: Vec3::new(-3.0, 2.0, 8.0),
         yaw: -0.7,
@@ -185,11 +185,11 @@ fn playback_from_args_loads_the_route_and_refuses_a_bad_file() {
         let active = playback.active.as_ref().expect("a named route is active");
         assert_eq!(active.args.hold, args::DEFAULT_HOLD_FRAMES);
         assert_eq!(active.hfov, 100.0_f32.to_radians());
-        assert_eq!(active.run.phase(), Phase::AwaitingInstall);
+        assert_eq!(active.run.phase(), Phase::AwaitingLevel);
     }
     assert!(
         !playback.captures_gameplay(),
-        "nothing is suspended before the route's level installs"
+        "nothing is suspended before the route's level arms it"
     );
     let active = playback.active.as_mut().unwrap();
     active.run.arm();

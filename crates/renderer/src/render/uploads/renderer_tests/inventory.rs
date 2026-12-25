@@ -149,11 +149,10 @@ fn real_map_steady_state_stages_binary_prewrites_and_window_only_writers() {
             Mat4::from_translation(receiver_position)
         },
         shadow_bias_scale: 1.0,
-        phase_seed: u32::from(is_viewmodel),
+        fade_owner: postretro_model::fade_store::FadeOwner::Entity(u32::from(is_viewmodel)),
         palette_cache_key: MeshPaletteCacheKey::Entity(u32::from(is_viewmodel)),
         sample: postretro_model::sample_params::MeshSampleParams::rest(),
         pose_inputs: None,
-        capture: None,
         resample: true,
         forward_visible: true,
         dynamic_shadow_visible: true,
@@ -406,7 +405,7 @@ fn real_map_steady_state_stages_binary_prewrites_and_window_only_writers() {
                 &[],
                 frame as f64 + 1.0,
                 CLEAR,
-                FrameScene::World,
+                FrameScene::World(&Default::default()),
             )
             .unwrap();
         assert!(

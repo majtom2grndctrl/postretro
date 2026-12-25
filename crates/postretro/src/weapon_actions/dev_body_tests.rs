@@ -2,10 +2,27 @@
 // the locomotion state and the gun in the hand.
 // See: context/lib/entity_model.md §7b · context/lib/rendering_pipeline.md §9
 
+use std::collections::HashSet;
+
+use glam::Mat4;
+use postretro_entities::PoseInputs;
+use postretro_entities::components::mesh::{ActionBlend, ActionClip, ActionLayer};
 use postretro_entities::components::wieldable_state::WieldableState;
-use postretro_model::anim::sample_clip_looped_modified;
+use postretro_model::BonePaletteEntry;
+use postretro_model::anim::{
+    ActionLayerMask, BlendSource, PosedModel, resolve_drawn_pose, sample_blended_modified,
+    sample_clip_looped_modified, sample_drawn_world,
+};
+use postretro_model::fade_store::{FadeLayer, FadeOwner, FadePoseStore};
+use postretro_model::sample_params::{
+    ActionCapture, ActionSample, ActionSource, ClipSample, FadeCaptures, FadeSource,
+    MeshSampleParams,
+};
+use postretro_render_cpu::mesh_instances::MeshInstanceInput;
+use postretro_renderer::sample_palette_for_test;
 
 use super::dev_body_test_fixtures::{AT_TICK, DevBody, Move, TICK, aiming_on_a_step};
+use crate::alloc_probe::AllocSnapshot;
 
 const RELOAD_MS: u32 = 1500;
 /// Long enough for every crossfade to finish.
@@ -45,7 +62,7 @@ fn a_body_action_leaves_legs_and_locomotion_alone() {
         assert_eq!(was.current_state, state);
         assert_eq!(is, was, "{how:?}");
         assert_eq!(is.switches.get(), was.switches.get(), "{how:?}");
-        assert!(is.action.clip.is_some());
+        assert!(is.action.blend().is_some());
 
         for inputs in [None, Some(aiming_on_a_step())] {
             plain.pose(inputs);
@@ -68,64 +85,295 @@ fn a_body_action_leaves_legs_and_locomotion_alone() {
     }
 }
 
+/// Draw one frame, and check its gun hangs from the hand the renderer's palette
+/// draws.
+fn draw_gun_in_hand(body: &mut DevBody, now: f64, case: &str) -> Vec<MeshInstanceInput> {
+    let drawn = body.draw(now);
+    assert_eq!(drawn.len(), 2, "{case}: the body, then its gun");
+    let hand = drawn_hand(body, &drawn[0]);
+    assert!(
+        drawn[1].transform.abs_diff_eq(hand, 1.0e-4),
+        "{case}: gun {} in hand {hand}",
+        drawn[1].transform
+    );
+    drawn
+}
+
+fn drawn_hand(body: &DevBody, drawn: &MeshInstanceInput) -> Mat4 {
+    drawn.transform * body.drawn_joints(drawn)[body.joint("hand_r")]
+}
+
 #[test]
 fn the_mount_stays_in_the_drawn_hand() {
     for how in [Move::Stand, Move::Run, Move::CrouchWalk, Move::Fall] {
         let mut body = DevBody::new();
         let now = move_for(&mut body, how, true);
         body.pose(Some(aiming_on_a_step()));
-        let hand = body.joint("hand_r");
 
-        let drawn = body.draw(now);
-        assert_eq!(drawn.len(), 2, "the body, then its gun");
+        let drawn = draw_gun_in_hand(&mut body, now, &format!("{how:?}"));
         assert!(drawn[0].sample.action.is_some());
-        let hand_world = drawn[0].transform * body.drawn_joints(&drawn[0])[hand];
-        assert!(
-            drawn[1].transform.abs_diff_eq(hand_world, 1.0e-4),
-            "{how:?}: gun {} in hand {hand_world}",
-            drawn[1].transform
-        );
 
         // It followed the reload there, not the base pose.
         let mut base = drawn[0].clone();
         base.sample.action = None;
-        let base_hand = base.transform * body.drawn_joints(&base)[hand];
-        assert!(!drawn[1].transform.abs_diff_eq(base_hand, 1.0e-2));
+        assert!(
+            !drawn[1]
+                .transform
+                .abs_diff_eq(drawn_hand(&body, &base), 1.0e-2)
+        );
     }
 }
 
-/// With no action the draw is today's: the unlayered samplers' output to the bit.
+/// Few enough that the dev player's 50 ms crossfades are still running.
+const CUT_TICKS: usize = 2;
+
+/// Each move cuts into the crossfade of the one before, so the body draws out of
+/// one captured pose after another.
+#[test]
+fn the_mount_stays_in_the_drawn_hand_through_interrupted_locomotion() {
+    let mut body = DevBody::new();
+    let mut now = move_for(&mut body, Move::Stand, false);
+    body.pose(Some(aiming_on_a_step()));
+    let mut snapshots = HashSet::new();
+    let mut off_fallback = 0.0_f32;
+    for how in [Move::Run, Move::CrouchWalk, Move::StrafeBack, Move::Run] {
+        for _ in 0..CUT_TICKS {
+            now += f64::from(TICK);
+            body.walk(how, now);
+            let drawn = draw_gun_in_hand(&mut body, now, &format!("into {how:?}"));
+            if let Some(FadeSource::Snapshot { tag, .. }) = drawn[0].sample.fade.map(|f| f.from) {
+                snapshots.insert(tag);
+                let captured = std::mem::take(&mut body.fades);
+                let fallback = drawn_hand(&body, &drawn[0]);
+                body.fades = captured;
+                let apart = drawn[1].transform.w_axis - fallback.w_axis;
+                off_fallback = off_fallback.max(apart.length());
+            }
+        }
+    }
+    assert_eq!(snapshots.len(), 3, "every cut after the first captures");
+    assert!(
+        off_fallback > 0.02,
+        "without the captures the hand is elsewhere: {off_fallback} m"
+    );
+}
+
+/// An action fading in, out and into another, then one cut by the next down a chain
+/// that ends in no action, over a walk whose own crossfades are cut meanwhile.
+#[test]
+fn the_mount_stays_in_the_drawn_hand_through_every_action_fade() {
+    const FADE_STEPS: usize = 36;
+    const STEP: f64 = 1.0 / 240.0;
+    let mut body = DevBody::new();
+    let mut now = move_for(&mut body, Move::Run, false);
+    body.pose(Some(aiming_on_a_step()));
+    let named = |name: &str, time: f32| {
+        let clips = &body.model.clips;
+        let clip_index = clips.iter().position(|clip| clip.name == name);
+        ActionClip {
+            clip_index: clip_index.unwrap_or_else(|| panic!("the dev clips have `{name}`")),
+            time,
+            looping: false,
+        }
+    };
+    let (reload, other) = (named("reloading", 0.9), named("death_from_the_front", 0.6));
+
+    // Uninterrupted: in, and out again.
+    for step in 0..=FADE_STEPS {
+        let weight = step as f32 / FADE_STEPS as f32;
+        for (layer, case) in [
+            (ActionLayer::fading(None, Some(reload), weight), "in"),
+            (ActionLayer::fading(Some(reload), None, weight), "out"),
+            (
+                ActionLayer::fading(Some(reload), Some(other), weight),
+                "over",
+            ),
+        ] {
+            body.act(layer);
+            draw_gun_in_hand(&mut body, now, &format!("{case} at {weight}"));
+        }
+    }
+    assert!(body.fades.is_empty(), "nothing was cut, nothing captured");
+
+    // Each cut halfway through the one before.
+    let mut drawn_blend: Option<ActionBlend> = None;
+    let mut last_gun: Option<Mat4> = None;
+    let mut furthest = 0.0_f32;
+    let mut most_fades = 0;
+    for (tag, to) in [Some(reload), Some(other), Some(reload), None]
+        .into_iter()
+        .enumerate()
+    {
+        let previous = drawn_blend;
+        let steps = if to.is_some() { 18 } else { FADE_STEPS };
+        for step in 0..=steps {
+            match step {
+                0 => body.walk(Move::CrouchWalk, now),
+                6 => body.walk(Move::Run, now),
+                _ => {}
+            }
+            let weight = step as f32 / FADE_STEPS as f32;
+            let layer = match previous {
+                None => ActionLayer::fading(None, to, weight),
+                Some(previous) => ActionLayer::interrupting(tag as u64, previous, to, weight),
+            };
+            body.act(layer);
+            let drawn = draw_gun_in_hand(&mut body, now, &format!("cut {tag} at {weight}"));
+            let gun = drawn[1].transform;
+            if let Some(last) = last_gun.replace(gun) {
+                furthest = furthest.max((gun.w_axis - last.w_axis).length());
+            }
+            most_fades = most_fades.max(body.fades.len());
+            drawn_blend = layer.blend();
+            now += STEP;
+        }
+    }
+    assert!(furthest < 0.06, "the gun jumped {furthest} m");
+    assert_eq!(most_fades, 2, "both layers blend out of captures at once");
+    assert_eq!(drawn_blend, None);
+    assert!(body.fades.is_empty(), "the last fade ended");
+}
+
+fn bits(palette: &[BonePaletteEntry]) -> Vec<u32> {
+    let floats = palette.iter().flat_map(|entry| entry.matrix).flatten();
+    floats.map(f32::to_bits).collect()
+}
+
+/// With no action the draw is the unlayered samplers' output to the bit, whatever
+/// the locomotion is doing.
 #[test]
 fn a_body_with_no_action_draws_exactly_as_before() {
     let mut body = DevBody::new();
-    let now = move_for(&mut body, Move::Run, false);
     let inputs = aiming_on_a_step();
-    body.pose(Some(inputs));
-    let drawn = body.draw(now);
-    let sample = drawn[0].sample;
-    assert_eq!(sample.action, None);
+    let mut now = move_for(&mut body, Move::Stand, false);
+    let mut seen = Vec::new();
+    // Standing, into a run, and cut into a crouch.
+    for how in [Move::Stand, Move::Run, Move::CrouchWalk] {
+        for _ in 0..CUT_TICKS {
+            now += f64::from(TICK);
+            body.walk(how, now);
+            body.pose(Some(inputs));
+            let drawn = body.draw(now);
+            let sample = drawn[0].sample;
+            assert_eq!(sample.action, None);
 
+            let (kind, direct) = unlayered(&body, &sample, &inputs);
+            let drawn = |sample: &MeshSampleParams| {
+                let owner = drawn[0].fade_owner;
+                sample_palette_for_test(&body.model, sample, Some(&inputs), owner, &body.fades)
+            };
+            assert_eq!(bits(&drawn(&sample)), bits(&direct), "{kind}");
+            seen.push(kind);
+
+            // An action naming a clip the model lacks is no action either.
+            let mut lacking = sample;
+            lacking.action = Some(ActionSample {
+                from: ActionSource::Base,
+                to: ActionSource::Clip(ClipSample {
+                    clip_index: body.model.clips.len(),
+                    ..sample.primary
+                }),
+                weight: 0.5,
+            });
+            assert_eq!(bits(&drawn(&lacking)), bits(&direct), "{kind}");
+        }
+    }
+    seen.dedup();
+    assert_eq!(seen, ["single clip", "clip fade", "snapshot fade"]);
+}
+
+/// What `sample` names, sampled with nothing between it and the clips.
+fn unlayered(
+    body: &DevBody,
+    sample: &MeshSampleParams,
+    inputs: &PoseInputs,
+) -> (&'static str, Vec<BonePaletteEntry>) {
     let model = &body.model;
-    let mut direct = Vec::new();
-    sample_clip_looped_modified(
-        &model.clips[sample.primary.clip_index],
+    let clip = |leg: ClipSample| BlendSource::Clip {
+        clip: &model.clips[leg.clip_index],
+        time: leg.time,
+        loop_policy: leg.loop_policy,
+    };
+    let mut palette = Vec::new();
+    let Some(fade) = sample.fade else {
+        sample_clip_looped_modified(
+            &model.clips[sample.primary.clip_index],
+            &model.skeleton,
+            sample.primary.time,
+            sample.primary.loop_policy,
+            &model.pose_stack,
+            Some(inputs),
+            &mut palette,
+        );
+        return ("single clip", palette);
+    };
+    let (kind, from) = match fade.from {
+        FadeSource::Clip(leg) => ("clip fade", clip(leg)),
+        FadeSource::Snapshot { tag, .. } => {
+            let key = FadeOwner::Entity(body.pawn.to_raw()).layer(FadeLayer::Base);
+            let pose = body.fades.matching(key, tag).expect("the cut was captured");
+            ("snapshot fade", BlendSource::Snapshot(pose))
+        }
+    };
+    sample_blended_modified(
+        &from,
+        &clip(sample.primary),
+        fade.weight,
         &model.skeleton,
-        sample.primary.time,
-        sample.primary.loop_policy,
         &model.pose_stack,
-        Some(&inputs),
-        &mut direct,
+        Some(inputs),
+        &mut palette,
     );
-    let palette = postretro_renderer::sample_palette_for_test(model, &sample, Some(&inputs));
-    assert_eq!(palette, direct);
+    (kind, palette)
+}
 
-    // An action naming a clip the model lacks is no action either.
-    let mut reload = sample;
-    body.weapon_state(WieldableState::Reloading, RELOAD_MS, 600);
-    body.present(false, AT_TICK);
-    reload.action = body.draw(now)[0].sample.action;
-    let action = reload.action.as_mut().expect("the reload is drawn");
-    action.clip.clip_index = body.model.clips.len();
-    let palette = postretro_renderer::sample_palette_for_test(&body.model, &reload, Some(&inputs));
-    assert_eq!(palette, direct);
+/// Bodies go on fading for many frames after the one that captures.
+#[test]
+fn a_frame_of_held_fades_allocates_nothing() {
+    let mut body = DevBody::new();
+    let now = move_for(&mut body, Move::Run, false);
+    let clip = |clip_index| ActionClip {
+        clip_index,
+        time: 0.3,
+        looping: false,
+    };
+    let owner = FadeOwner::Entity(body.pawn.to_raw());
+    let cut = ActionLayer::fading(None, Some(clip(0)), 0.5);
+    body.act(ActionLayer::interrupting(
+        1,
+        cut.blend().unwrap(),
+        Some(clip(1)),
+        0.5,
+    ));
+    let sample = body.draw(now)[0].sample;
+    assert_eq!(body.fades.len(), 1);
+
+    let mask = ActionLayerMask::from_upper_body(body.model.pose_masks.upper_body);
+    let model = PosedModel {
+        skeleton: &body.model.skeleton,
+        clips: &body.model.clips,
+        pose_stack: &body.model.pose_stack,
+        action_mask: &mask,
+    };
+    let captures = FadeCaptures {
+        base: None,
+        action: Some(ActionCapture {
+            tag: 1,
+            previous: sample.action.expect("plays"),
+        }),
+    };
+    let mut world = Vec::new();
+    let mut frame = |fades: &mut FadePoseStore| {
+        fades.collect(owner, &sample, &captures, Some(model));
+        fades.end_collection();
+        let pose = resolve_drawn_pose(&sample, owner, model.clips, fades);
+        sample_drawn_world(model, &pose, None, &mut world);
+    };
+    frame(&mut body.fades);
+    let probe = AllocSnapshot::arm();
+    for _ in 0..8 {
+        frame(&mut body.fades);
+    }
+    assert_eq!(probe.allocs_since(), 0);
+    assert_eq!(body.fades.len(), 1);
 }

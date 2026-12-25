@@ -91,7 +91,7 @@ fn spawn_body(registry: &mut EntityRegistry, action: Option<ActionClip>) -> Enti
     ]);
     let mut animation = MeshAnimation::new(states, "idle".into());
     animation.entered_at = Some(0.0);
-    animation.action = ActionLayer { clip: action };
+    animation.action = action.map_or_else(ActionLayer::default, ActionLayer::playing);
     let id = registry.spawn(Transform::default());
     registry
         .set_component(id, MeshComponent::animated("body".into(), animation))
@@ -122,7 +122,7 @@ fn hit_zones_and_muzzle_ignore_the_action_layer() {
         Some(ActionClip {
             clip_index: 1,
             time: 0.5,
-            weight: 1.0,
+            looping: false,
         }),
     );
     let mesh = registry.get_component::<MeshComponent>(body).unwrap();

@@ -113,7 +113,7 @@ fn drawn(app: &mut App, without: Without) -> Vec<u8> {
         &[],
         1.0,
         crate::render::SPLASH_CLEAR_COLOR,
-        true,
+        crate::render::FrameScene::World(&Default::default()),
     );
     result.frame.expect("the frame records")
 }

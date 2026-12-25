@@ -2466,6 +2466,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 // animation time-slicing distance bucket.
                 render_eye_position,
                 &session.hit_zone_store,
+                &mut session.fade_poses,
                 &session.model_glow,
             );
 
@@ -2505,6 +2506,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             app.ghost_render.collect(
                 &registry,
                 ghost_links.members(),
+                &mut session.fade_poses,
                 &crate::scripting_systems::ghost_render::GhostDrawFrame {
                     world,
                     visible: &visible_cells,
@@ -2522,6 +2524,8 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 },
             );
             renderer.set_ghost_mesh_draws(app.ghost_render.instances());
+            // Every skinned body is collected: drop the poses none fades out of.
+            session.fade_poses.end_collection();
 
             // Movers collect over main ∪ mirror cells, so a mirror-only
             // mover also records in the main mover pass: off screen, it
@@ -2944,7 +2948,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 b: 0.08,
                 a: 1.0,
             },
-            render::FrameScene::World,
+            render::FrameScene::World(&session.fade_poses),
         );
         // The surface request is where a vsync block lands: wait, not render.
         if let Some(acquire) = rendered.acquire_nanos {

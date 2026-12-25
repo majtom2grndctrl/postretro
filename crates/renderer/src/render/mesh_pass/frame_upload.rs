@@ -1,15 +1,14 @@
 // Skinned-mesh per-frame uploads: instance SSBO, bone palette and viewmodel camera.
 // See: context/lib/rendering_pipeline.md §9
 
-use std::collections::HashMap;
-
 use postretro_model::BonePaletteEntry;
-use postretro_model::sample_params::{FadeSource, SnapshotTag};
+use postretro_model::anim::PosedModel;
+use postretro_model::fade_store::FadePoseStore;
 use postretro_render_cpu::ghost_instance::GhostInstanceLook;
 use postretro_render_cpu::mesh_instances::{MAX_PALETTE_ENTRIES, MeshFramePlan};
 use postretro_render_cpu::model_glow::PresentedGlow;
 
-use super::pose::{InstancePoseSample, sample_instance};
+use super::pose::sample_instance;
 use super::{BONE_PALETTE_ENTRY_SIZE, INSTANCE_ENTRY_SIZE, LevelModels, MeshPass};
 use crate::render::UNIFORM_SIZE;
 
@@ -74,21 +73,16 @@ impl MeshPass {
     /// one-frame pose lag between an entity and its shadow.
     ///
     /// For each planned instance: pack its SSBO entry (model matrix + palette
-    /// base), evaluate any one-time snapshot-capture instruction into the
-    /// per-entity snapshot store, then sample its pose into the palette at that
-    /// base per the instance's resolved [`MeshSampleParams`] — a single clip
+    /// base), then sample its pose into the palette at that base per the
+    /// instance's resolved [`MeshSampleParams`] — a single clip
     /// ([`postretro_model::anim::sample_clip_looped`]), a clip→clip blend, or a
-    /// snapshot→clip blend. All sample times arrive in the params (the collector
-    /// computed them from the animation clock), so the pass holds no render-clock
-    /// of its own. The optional pose-sampling measurement uses an `Instant`, not
-    /// the render clock.
+    /// snapshot→clip blend, under any action layer. All sample times arrive in the
+    /// params (the collector computed them from the animation clock), so the pass
+    /// holds no render-clock of its own. The optional pose-sampling measurement uses
+    /// an `Instant`, not the render clock.
     ///
-    /// Snapshot-store lifecycle: a capture installs/refreshes an entry (idempotent
-    /// by tag), then frame-end retention keeps only entries for entities with an
-    /// active matching snapshot fade in the current plan. A snapshot fade whose
-    /// store entry is missing (its capture frame was culled / budget-dropped)
-    /// degrades to the fallback clip — a discontinuity no one saw because the
-    /// entity was not drawn at the interrupt instant.
+    /// `fades` holds the poses the draw collectors captured, read here only. An
+    /// interrupted fade it holds nothing for draws its fallback.
     ///
     /// Cull is the caller's job — see [`postretro_render_cpu::mesh_pass::mesh_model_visible`];
     /// the plan already holds only surviving, in-budget instances.
@@ -97,30 +91,21 @@ impl MeshPass {
         queue: &crate::render::uploads::UploadQueue,
         models: &LevelModels,
         plans: &[&MeshFramePlan],
+        fades: &FadePoseStore,
         scratch: &mut Vec<BonePaletteEntry>,
         cpu: &postretro_stage_timing::StageFrame<crate::render::cpu_stages::RenderStage>,
     ) {
         if plans.iter().all(|plan| plan.groups.is_empty()) {
-            self.snapshot_store
-                .retain_active_snapshot_fades(&HashMap::new());
             self.palette_cache.end_frame();
             return;
         }
 
-        // Disjoint field borrows: the capture step mutates `snapshot_store` +
-        // `capture_scratch` while reading the level's models; the sample step
-        // reads `snapshot_store`. Destructuring lets the borrow checker see they
-        // are distinct fields (a `self.method` call would borrow all of `self`).
         let Self {
-            snapshot_store,
             palette_cache,
-            capture_scratch,
             instance_buffer,
             palette_buffer,
             ..
         } = self;
-
-        let mut active_snapshot_fades: HashMap<u32, SnapshotTag> = HashMap::new();
 
         for plan in plans {
             for group in &plan.groups {
@@ -129,7 +114,12 @@ impl MeshPass {
                     continue;
                 };
                 let model = &entry.uploaded;
-                let resolve_clip = |idx: usize| entry.clips.get(idx);
+                let posed = PosedModel {
+                    skeleton: &model.skeleton,
+                    clips: &entry.clips,
+                    pose_stack: &model.pose_stack,
+                    action_mask: &model.action_mask,
+                };
 
                 for (i, inst) in group.instances.iter().enumerate() {
                     let instance_index = group.instance_offset as usize + i;
@@ -147,28 +137,6 @@ impl MeshPass {
                         &entry,
                     );
 
-                    // Evaluate the one-time `"smooth"` capture (if any) into the store
-                    // BEFORE sampling, so this frame's snapshot fade resolves against
-                    // it. Idempotent by tag — a re-emission evaluates nothing.
-                    if let Some(capture) = &inst.capture {
-                        snapshot_store.apply_capture(
-                            capture,
-                            &model.skeleton,
-                            resolve_clip,
-                            capture_scratch,
-                        );
-                    }
-
-                    // Retention mark: the capture above just installed the matching
-                    // entry on a capture frame, so this frame's snapshot fade can
-                    // sample it below and keep it at frame end. Missing/stale tags are
-                    // left unmarked and will fall back during sampling, then evict.
-                    if let Some(FadeSource::Snapshot { tag, .. }) = inst.sample.fade.map(|f| f.from)
-                        && snapshot_store.matching(inst.phase_seed, tag).is_some()
-                    {
-                        active_snapshot_fades.insert(inst.phase_seed, tag);
-                    }
-
                     // Time-slicing decision. Sample when the collector asked
                     // for a resample OR the cache misses (a re-entering instance with
                     // no cached run must sample, never show a stale pose). Otherwise
@@ -178,22 +146,17 @@ impl MeshPass {
                         // the cache with the freshly sampled run.
                         let sample_scope =
                             cpu.scope(crate::render::cpu_stages::RenderStage::MeshPoseSampling);
-                        let sampled = sample_instance(
-                            InstancePoseSample {
-                                params: &inst.sample,
-                                pose_inputs: inst.pose_inputs.as_ref(),
-                                seed: inst.phase_seed,
-                            },
-                            &model.skeleton,
-                            &model.pose_stack,
-                            &model.action_mask,
-                            snapshot_store,
-                            &resolve_clip,
+                        sample_instance(
+                            posed,
+                            &inst.sample,
+                            inst.pose_inputs.as_ref(),
+                            inst.fade_owner,
+                            fades,
                             scratch,
                         );
                         drop(sample_scope);
                         cpu.add_count(crate::render::cpu_stages::RenderStage::MeshPoseSamples, 1);
-                        if sampled && !scratch.is_empty() {
+                        if !scratch.is_empty() {
                             queue.write_buffer(
                                 palette_buffer,
                                 inst.palette_base as u64 * BONE_PALETTE_ENTRY_SIZE as u64,
@@ -224,10 +187,6 @@ impl MeshPass {
         // this frame's planned instances (bounded by MAX_INSTANCES / the palette
         // budget) and a culled-out entity's stale run does not linger.
         palette_cache.end_frame();
-
-        // Evict snapshots after sampling, not before: a capture frame's snapshot
-        // fade must resolve against the capture that landed earlier in this pass.
-        snapshot_store.retain_active_snapshot_fades(&active_snapshot_fades);
     }
 
     /// Upload the tight view-projection used exclusively by the viewmodel pass.

@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use anyhow::{Context, Result, bail};
 use glam::Vec3;
 use postretro_entities::{ComponentKind, ComponentValue, EntityRegistry};
+use postretro_model::fade_store::FadePoseStore;
 use postretro_visibility::VisibleCells;
 
 use crate::model_glow::ModelGlow;
@@ -91,6 +92,7 @@ pub(super) fn collect_capture_receiver_draws(
         ghost_links,
         ghost_collector,
         mover_ghost_collector,
+        &mut FadePoseStore::default(),
         &ModelGlow::default(),
     );
 }
@@ -123,6 +125,7 @@ pub(super) fn collect_capture_receiver_draws_with_mirror(
     ghost_links: &mut crate::ghost_links::GhostLinks,
     ghost_collector: &mut GhostRenderCollector,
     mover_ghost_collector: &mut MoverGhostRenderCollector,
+    fades: &mut FadePoseStore,
     glows: &ModelGlow,
 ) {
     let visible_cells = views.main;
@@ -140,6 +143,7 @@ pub(super) fn collect_capture_receiver_draws_with_mirror(
         &clip_tables,
         eye,
         &hit_zones,
+        fades,
         glows,
     );
 
@@ -147,6 +151,7 @@ pub(super) fn collect_capture_receiver_draws_with_mirror(
     ghost_collector.collect(
         registry,
         ghost_links.members(),
+        fades,
         &GhostDrawFrame {
             world,
             visible: visible_cells,
@@ -160,6 +165,7 @@ pub(super) fn collect_capture_receiver_draws_with_mirror(
             transparency: Default::default(),
         },
     );
+    fades.end_collection();
     mover_ghost_collector.collect(
         registry,
         ghost_links.members(),

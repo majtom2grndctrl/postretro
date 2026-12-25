@@ -2,7 +2,10 @@
 // See: context/lib/rendering_pipeline.md §9
 
 mod blend;
+#[cfg(test)]
+pub(crate) mod body_test_fixtures;
 mod compose;
+mod drawn;
 mod layer;
 mod track;
 mod types;
@@ -22,6 +25,11 @@ use track::{sample_local_pose, sample_local_trs};
 use types::resolve_time;
 
 pub use blend::capture_blend;
+pub use drawn::{
+    DrawnPose, PosedModel, resolve_drawn_pose, sample_drawn_palette, sample_drawn_world,
+};
+pub(crate) use drawn::{resolve_action, resolve_base, resolve_clip, resolve_fade_source};
+pub(crate) use layer::resolve_composed_locals;
 pub use layer::{ActionLayerMask, ActionPose, BasePose, sample_layered, sample_layered_world};
 pub use types::{BlendSource, LocalTrs, Loop};
 

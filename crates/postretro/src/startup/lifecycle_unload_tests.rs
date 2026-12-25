@@ -10,6 +10,13 @@ use std::collections::BTreeMap;
 use postretro_entities::{NamedReaction, PrimitiveDescriptor, ReactionDescriptor};
 use postretro_entities::{SlotOwnership, SlotRecord, SlotSchema, SlotType, SlotValue, Transform};
 use postretro_foundation::ModMapEntry;
+use postretro_model::anim::{ActionLayerMask, Loop, PosedModel};
+use postretro_model::fade_store::FadeOwner;
+use postretro_model::pose_modifier::PoseModifierStack;
+use postretro_model::sample_params::{
+    ActionCapture, ActionSample, ActionSource, ClipSample, FadeCaptures, MeshSampleParams,
+};
+use postretro_model::skeleton::Skeleton;
 
 const FIXTURE_MAP_B: &str = "fixture_map_b_combat_lab";
 
@@ -285,6 +292,51 @@ fn unload_level_clears_pending_death_event_carryover() {
             .is_empty(),
         "level unload must discard deferred death events from the old level",
     );
+}
+
+// A pose kept past its level would draw on whichever body reuses the entity's seed.
+#[test]
+fn unload_level_drops_the_captured_fade_poses() {
+    let mut app = test_app();
+    let fades = &mut app.session.as_mut().unwrap().fade_poses;
+    let clip = ClipSample {
+        clip_index: 0,
+        time: 0.0,
+        loop_policy: Loop::Clamp,
+    };
+    let fading = |from| ActionSample {
+        from,
+        to: ActionSource::Base,
+        weight: 0.5,
+    };
+    let sample = MeshSampleParams {
+        primary: clip,
+        fade: None,
+        action: Some(fading(ActionSource::Snapshot {
+            tag: 1,
+            fallback: None,
+        })),
+    };
+    let captures = FadeCaptures {
+        base: None,
+        action: Some(ActionCapture {
+            tag: 1,
+            previous: fading(ActionSource::Clip(clip)),
+        }),
+    };
+    let model = PosedModel {
+        skeleton: &Skeleton::default(),
+        clips: &[],
+        pose_stack: &PoseModifierStack::default(),
+        action_mask: &ActionLayerMask::default(),
+    };
+    fades.collect(FadeOwner::Entity(7), &sample, &captures, Some(model));
+    fades.end_collection();
+    assert_eq!(fades.len(), 1, "a fade is running");
+
+    app.unload_level();
+
+    assert!(app.session.as_ref().unwrap().fade_poses.is_empty());
 }
 
 // Regression: unload left the streaming sessions alive, so the level's

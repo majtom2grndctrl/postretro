@@ -394,12 +394,11 @@ fn plan_instance_group(
             transform: instance.transform,
             shadow_bias_scale: instance.shadow_bias_scale,
             palette_base,
-            phase_seed: instance.phase_seed,
+            fade_owner: instance.fade_owner,
             palette_cache_key: instance.palette_cache_key,
             bounds: joints.model_bounds(&instance.model),
             sample: instance.sample,
             pose_inputs: instance.pose_inputs,
-            capture: instance.capture,
             resample: instance.resample,
             // Holder visibility is a group contract. Normalize every member so
             // forward and shadow draws cannot split malformed mixed inputs.

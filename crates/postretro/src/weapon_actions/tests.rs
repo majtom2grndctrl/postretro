@@ -2,7 +2,7 @@
 // See: context/lib/testing_guide.md
 
 use postretro_entities::components::inventory::Inventory;
-use postretro_entities::components::mesh::{ActionClip, ActionLayer, MeshComponent};
+use postretro_entities::components::mesh::{ActionBlend, ActionClip, ActionLayer, MeshComponent};
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_entities::{EntityId, Transform};
@@ -15,9 +15,13 @@ use crate::viewmodel::motion::FrameClock;
 
 const RELOAD_MS: u32 = 1500;
 
-fn action_on(body: &DevBody, entity: EntityId) -> Option<ActionClip> {
+fn layer_on(body: &DevBody, entity: EntityId) -> Option<ActionBlend> {
     let mesh = body.registry.get_component::<MeshComponent>(entity);
-    mesh.unwrap().animation.as_ref().unwrap().action.clip
+    mesh.unwrap().animation.as_ref().unwrap().action.blend()
+}
+
+fn action_on(body: &DevBody, entity: EntityId) -> Option<ActionClip> {
+    layer_on(body, entity).and_then(|blend| blend.to())
 }
 
 /// The `reloading` clip's index and length on the dev player's model.
@@ -42,7 +46,9 @@ fn a_reload_plays_its_clip_fitted_to_the_latched_time() {
             body.present(false, AT_TICK);
             let action = action_on(&body, body.pawn).expect("a reload shows");
             assert_eq!(action.clip_index, clip_index);
-            assert_eq!(action.weight, 1.0);
+            let steady = ActionLayer::playing(action).blend();
+            assert_eq!(layer_on(&body, body.pawn), steady, "at full weight");
+            assert!(!action.looping, "the fit ends the clip with the reload");
             let expected = length * elapsed_ms as f32 / total_ms as f32;
             assert!(
                 (action.time - expected).abs() < 1.0e-4,
@@ -87,11 +93,11 @@ fn only_the_local_player_of_a_peer_that_runs_its_weapons_plays_a_reload() {
     let stale = ActionClip {
         clip_index: 0,
         time: 0.1,
-        weight: 1.0,
+        looping: false,
     };
     let mut spawn = |player: bool| {
         let mut mesh = mesh.clone();
-        mesh.animation.as_mut().unwrap().action = ActionLayer { clip: Some(stale) };
+        mesh.animation.as_mut().unwrap().action = ActionLayer::playing(stale);
         let id = body.registry.spawn(Transform::default());
         body.registry.set_component(id, mesh).unwrap();
         if player {

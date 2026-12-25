@@ -468,6 +468,7 @@ fn each_draw_carries_the_glow_resolved_for_it() {
         &MeshClipTables::new(),
         glam::Vec3::ZERO,
         &HitZoneStore::new(),
+        &mut Default::default(),
         &stage.glow,
     );
     collector.collect_viewmodel(

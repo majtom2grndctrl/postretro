@@ -1,7 +1,7 @@
 //! Adapter-backed proofs through the production offscreen scene recorder.
 //! See: context/lib/rendering_pipeline.md (§5, §7.1–7.3).
 
-use super::{ClearColor, Renderer, ShSampleRegionSets};
+use super::{ClearColor, FrameScene, Renderer, ShSampleRegionSets};
 use crate::indirect_draw_plan::IndirectDrawCommand;
 use glam::{Mat4, Vec3};
 use postretro_level_loader::MapLight;
@@ -93,7 +93,7 @@ fn frame(
             &[],
             1.0,
             CLEAR,
-            true,
+            FrameScene::World(&Default::default()),
         )
         .frame
         .unwrap();

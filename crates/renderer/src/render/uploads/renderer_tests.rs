@@ -214,7 +214,7 @@ fn record_window(
             &[],
             1.0,
             CLEAR,
-            FrameScene::World,
+            FrameScene::World(&Default::default()),
         )
         .unwrap();
     encoder
@@ -242,11 +242,10 @@ fn mesh_light_params_stage_once_for_world_viewmodel_both_and_neither() {
                 model: postretro_model::ModelHandle::from(model),
                 transform: Mat4::IDENTITY,
                 shadow_bias_scale: 1.0,
-                phase_seed: u32::from(is_viewmodel),
+                fade_owner: postretro_model::fade_store::FadeOwner::Entity(u32::from(is_viewmodel)),
                 palette_cache_key: MeshPaletteCacheKey::Entity(u32::from(is_viewmodel)),
                 sample: postretro_model::sample_params::MeshSampleParams::rest(),
                 pose_inputs: None,
-                capture: None,
                 resample: true,
                 forward_visible: true,
                 dynamic_shadow_visible: false,
@@ -312,11 +311,10 @@ fn ghost_draws_record_through_blend_and_dither_pipelines() {
         model: postretro_model::ModelHandle::from(model),
         transform: Mat4::IDENTITY,
         shadow_bias_scale: 1.0,
-        phase_seed: 1,
+        fade_owner: postretro_model::fade_store::FadeOwner::Entity(1),
         palette_cache_key: MeshPaletteCacheKey::Entity(1),
         sample: postretro_model::sample_params::MeshSampleParams::rest(),
         pose_inputs: None,
-        capture: None,
         resample: true,
         forward_visible: true,
         dynamic_shadow_visible: true,
@@ -577,7 +575,7 @@ fn acquire_failures_flush_each_frame_and_preserve_a_real_diff_gated_setter() {
             &[],
             1.0,
             CLEAR,
-            FrameScene::World,
+            FrameScene::World(&Default::default()),
         );
         assert!(result.frame.unwrap().is_none());
         assert_submit(&renderer, before, 1);
@@ -624,7 +622,7 @@ fn capture_warmup_sample_and_png_submit_their_own_staged_writes() {
             &[],
             time,
             CLEAR,
-            false,
+            FrameScene::Empty,
         );
         result.frame.unwrap();
         assert_submit(&renderer, before, 1);
@@ -644,7 +642,7 @@ fn capture_warmup_sample_and_png_submit_their_own_staged_writes() {
         &[],
         3.75,
         CLEAR,
-        false,
+        FrameScene::Empty,
     );
     assert_eq!(result.frame.unwrap().len(), 64 * 64 * 4);
     assert_submit(&renderer, before, 2); // Scene carries one batch; PNG readback carries none.

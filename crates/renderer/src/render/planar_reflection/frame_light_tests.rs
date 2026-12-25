@@ -8,7 +8,7 @@ use crate::render::fluid_reflection_frame_test_fixtures::{
     self as fixture, FRAME, View, WorldQuad, pixels, rgb,
 };
 use crate::render::fluid_surface_frame_test::look_draw;
-use crate::render::{ClearColor, Renderer, ShSampleRegionSets};
+use crate::render::{ClearColor, FrameScene, Renderer, ShSampleRegionSets};
 use glam::{Mat4, UVec2, Vec3};
 use postretro_level_loader::{CellData, FalloffModel, LightType, MapLight, ShadowType};
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
@@ -267,7 +267,7 @@ fn capture_lit(
                 b: 1.0,
                 a: 1.0,
             },
-            true,
+            FrameScene::World(&Default::default()),
         )
         .frame
         .expect("capture records");

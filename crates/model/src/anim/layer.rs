@@ -1,4 +1,4 @@
-// Action layer: one masked clip over the base pose, composed on local TRS ahead of
+// Action layer: a masked blend over the base pose, composed on local TRS ahead of
 // the pose modifiers.
 // See: context/lib/rendering_pipeline.md §9 · entity_model.md §7b
 
@@ -64,10 +64,12 @@ impl BasePose<'_> {
     }
 }
 
-/// What an action layer plays over the base pose, and at what share of it.
+/// The two poses an action layer blends on the joints it covers. A `None` side is
+/// the base pose.
 pub struct ActionPose<'a> {
-    pub source: BlendSource<'a>,
-    /// `0.0` → the base pose, `1.0` → the action.
+    pub from: Option<BlendSource<'a>>,
+    pub to: Option<BlendSource<'a>>,
+    /// `0.0` → `from`, `1.0` → `to`.
     pub weight: f32,
 }
 
@@ -79,19 +81,39 @@ fn compose_action_layer(
     mask: &ActionLayerMask,
     skeleton: &Skeleton,
 ) {
-    if action.weight <= 0.0 {
-        return;
-    }
     for (i, (local, joint)) in locals.iter_mut().zip(&skeleton.joints).enumerate() {
         if !mask.covers(i) {
             continue;
         }
-        let layered = action.source.local_at(i, &joint.rest_local);
-        *local = if action.weight >= 1.0 {
-            layered
-        } else {
-            blend_local(*local, layered, action.weight)
+        let base = *local;
+        let side = |source: &Option<BlendSource<'_>>| {
+            source
+                .as_ref()
+                .map_or(base, |source| source.local_at(i, &joint.rest_local))
         };
+        // The blend renormalizes rotations, so an endpoint is taken as it is.
+        *local = if action.weight >= 1.0 {
+            side(&action.to)
+        } else if action.weight > 0.0 {
+            blend_local(side(&action.from), side(&action.to), action.weight)
+        } else {
+            side(&action.from)
+        };
+    }
+}
+
+/// The pose a body draws ahead of its pose modifiers, which is what an
+/// interrupted action fade freezes.
+pub(crate) fn resolve_composed_locals(
+    base: &BasePose<'_>,
+    action: Option<&ActionPose<'_>>,
+    mask: &ActionLayerMask,
+    skeleton: &Skeleton,
+    locals: &mut Vec<LocalTrs>,
+) {
+    base.resolve_into(skeleton, locals);
+    if let Some(action) = action {
+        compose_action_layer(locals, action, mask, skeleton);
     }
 }
 
@@ -104,8 +126,7 @@ fn resolve_layered_locals(
     inputs: Option<&PoseInputs>,
     locals: &mut Vec<LocalTrs>,
 ) {
-    base.resolve_into(skeleton, locals);
-    compose_action_layer(locals, action, mask, skeleton);
+    resolve_composed_locals(base, Some(action), mask, skeleton, locals);
     if let Some(inputs) = inputs.filter(|_| !stack.is_empty()) {
         apply_pose_modifier_stack(stack, inputs, skeleton, locals);
     }

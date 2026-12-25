@@ -47,16 +47,17 @@ pub(crate) fn present_weapon_actions(
                 return;
             };
             if let Some(animation) = mesh.animation.as_mut().filter(|_| player.is_some()) {
-                animation.action = ActionLayer {
-                    clip: playing.filter(|_| Some(id) == pawn),
-                };
+                animation.action = playing
+                    .filter(|_| Some(id) == pawn)
+                    .map_or_else(ActionLayer::default, ActionLayer::playing);
             }
         },
     );
 }
 
 /// The clip `pawn`'s body plays for its weapon in hand, fitted to the time the
-/// weapon latched for the action.
+/// weapon latched for the action. It holds its last pose whatever its state's
+/// `loop` says: the fit already ends the clip with the action.
 fn local_action(
     registry: &EntityRegistry,
     models: &HitZoneStore,
@@ -74,7 +75,7 @@ fn local_action(
     Some(ActionClip {
         clip_index,
         time: clip.duration * progress,
-        weight: 1.0,
+        looping: false,
     })
 }
 

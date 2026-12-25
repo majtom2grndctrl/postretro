@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use glam::{Mat4, Quat, Vec3};
 use postretro_entities::components::mesh::{
-    ActionClip, AnimationState, AttachmentBinding, BodyFrame, InterruptPolicy, MeshAnimation,
-    MeshAttachment, MeshComponent, resolve_pending_animation_stamps,
+    ActionClip, ActionLayer, AnimationState, AttachmentBinding, BodyFrame, InterruptPolicy,
+    MeshAnimation, MeshAttachment, MeshComponent, resolve_pending_animation_stamps,
 };
 use postretro_entities::{EntityRegistry, PoseInputs, SlotTable, SlotValue, Transform};
 use postretro_foundation::{
@@ -17,6 +17,7 @@ use postretro_foundation::{
 use postretro_level_format::ghost_links::GhostMembers;
 use postretro_level_loader::{CellData, CellLocatorChild, CellLocatorNodeData, LevelWorld};
 use postretro_model::anim::ActionLayerMask;
+use postretro_model::fade_store::{FadeOwner, FadePoseStore};
 use postretro_model::pose_modifier::{JointMask, ModifierEntry, PoseModifier, PoseModifierStack};
 use postretro_model::skeleton::{
     AnimationClip, Interp, Joint, JointTracks, RestLocal, Skeleton, Track,
@@ -181,6 +182,7 @@ impl Fixture {
         self.collector.collect(
             registry,
             &members,
+            &mut FadePoseStore::default(),
             &GhostDrawFrame {
                 world: &self.world,
                 visible,
@@ -518,10 +520,11 @@ fn aiming_pawn(registry: &mut EntityRegistry, aim_pitch: f32) -> EntityId {
 }
 
 /// One frame of `pawn` over [`aim_pitch_socket_store`]: its real draw, then its
-/// ghost's.
+/// ghost's, both capturing into `fades`.
 fn draw_real_and_ghost(
     registry: &EntityRegistry,
     pawn: EntityId,
+    fades: &mut FadePoseStore,
 ) -> (Vec<MeshInstanceInput>, Vec<MeshInstanceInput>) {
     let store = aim_pitch_socket_store();
     let mut tables = MeshClipTables::new();
@@ -535,20 +538,24 @@ fn draw_real_and_ghost(
     );
     let mut fixture = Fixture::new();
     let mut real = MeshRenderCollector::new();
-    real.collect_with_hit_zones(
+    real.collect_with_mirror(
         registry,
         &fixture.world,
         &VisibleCells::DrawAll,
+        None,
         1.0,
         0.0,
         &tables,
         Vec3::ZERO,
         &store,
+        fades,
+        &crate::model_glow::ModelGlow::default(),
     );
     let socket_poses = SocketPoseResolver::new(&store);
     fixture.collector.collect(
         registry,
         &[member(pawn, 1.0, false)],
+        fades,
         &GhostDrawFrame {
             world: &fixture.world,
             visible: &VisibleCells::DrawAll,
@@ -579,7 +586,7 @@ fn a_ghost_pawn_presents_its_mapped_real_draw_aim_pitch_and_weapon_included() {
     for aim_pitch in [0.0, 0.5] {
         let mut registry = EntityRegistry::new();
         let pawn = aiming_pawn(&mut registry, aim_pitch);
-        let (real, ghost) = draw_real_and_ghost(&registry, pawn);
+        let (real, ghost) = draw_real_and_ghost(&registry, pawn, &mut Default::default());
         assert_eq!(ghost.len(), 2, "pitch {aim_pitch}: holder then its weapon");
         assert_eq!(real.len(), ghost.len());
         for (real, ghost) in real.iter().zip(&ghost) {
@@ -615,23 +622,28 @@ fn a_ghost_pawn_presents_its_mapped_real_draw_aim_pitch_and_weapon_included() {
     }
 }
 
+fn set_action(registry: &mut EntityRegistry, pawn: EntityId, action: ActionLayer) {
+    let mut mesh = registry
+        .get_component::<MeshComponent>(pawn)
+        .unwrap()
+        .clone();
+    mesh.animation.as_mut().unwrap().action = action;
+    registry.set_component(pawn, mesh).unwrap();
+}
+
 #[test]
 fn a_ghost_pawn_plays_the_action_its_real_draw_plays() {
     let aim_pitch = 0.5;
     let mut registry = EntityRegistry::new();
     let pawn = aiming_pawn(&mut registry, aim_pitch);
-    let mut mesh = registry
-        .get_component::<MeshComponent>(pawn)
-        .unwrap()
-        .clone();
-    mesh.animation.as_mut().unwrap().action.clip = Some(ActionClip {
+    let action = ActionClip {
         clip_index: 1,
         time: 0.0,
-        weight: 1.0,
-    });
-    registry.set_component(pawn, mesh).unwrap();
+        looping: false,
+    };
+    set_action(&mut registry, pawn, ActionLayer::playing(action));
 
-    let (real, ghost) = draw_real_and_ghost(&registry, pawn);
+    let (real, ghost) = draw_real_and_ghost(&registry, pawn, &mut Default::default());
     assert!(real[0].sample.action.is_some());
     assert_eq!(ghost[0].sample, real[0].sample);
     // The base clip's root, the action's socket, then the aim bend over both.
@@ -639,6 +651,38 @@ fn a_ghost_pawn_plays_the_action_its_real_draw_plays() {
     let composed =
         Mat4::from_translation(Vec3::new(3.0, 1.0, 0.0)) * Mat4::from_rotation_x(-aim_pitch);
     assert!(socket.abs_diff_eq(composed, 1e-4), "{socket}");
+}
+
+/// The action cut off halfway in and just now starting back out: both draws show
+/// the pose frozen at the cut, out of the one capture, with the weapon on it.
+#[test]
+fn a_ghost_pawn_shares_its_real_draws_captured_fade() {
+    let mut registry = EntityRegistry::new();
+    let pawn = aiming_pawn(&mut registry, 0.0);
+    let action = ActionClip {
+        clip_index: 1,
+        time: 0.0,
+        looping: false,
+    };
+    let halfway = ActionLayer::fading(None, Some(action), 0.5);
+    set_action(&mut registry, pawn, halfway);
+    let mut fades = FadePoseStore::default();
+    let (before, _) = draw_real_and_ghost(&registry, pawn, &mut fades);
+    assert!(fades.is_empty(), "nothing was interrupted yet");
+
+    let cut = ActionLayer::interrupting(1, halfway.blend().unwrap(), None, 0.0);
+    set_action(&mut registry, pawn, cut);
+    let (real, ghost) = draw_real_and_ghost(&registry, pawn, &mut fades);
+    fades.end_collection();
+    assert_eq!(fades.len(), 1);
+    let weapon = |drawn: &[MeshInstanceInput]| drawn[0].transform.inverse() * drawn[1].transform;
+    for (drawn, name) in [(&real, "the real draw"), (&ghost, "its ghost")] {
+        assert!(
+            weapon(drawn).abs_diff_eq(weapon(&before), 1e-4),
+            "{name} goes on from the drawn pose"
+        );
+        assert_eq!(drawn[0].fade_owner, FadeOwner::Entity(pawn.to_raw()));
+    }
 }
 
 #[test]
@@ -686,7 +730,7 @@ fn fading_ghost_re_emits_its_cached_group_after_despawn_and_never_its_live_pose(
         instances.iter().map(|i| i.transform).collect::<Vec<_>>(),
         live
     );
-    assert!(instances.iter().all(|i| !i.resample && i.capture.is_none()));
+    assert!(instances.iter().all(|i| !i.resample));
     let (opacity, _) = fixture.presented();
     assert!((opacity - STYLE.opacity * 0.3).abs() < 1e-6);
 

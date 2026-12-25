@@ -235,6 +235,10 @@ pub(crate) struct Session {
     /// Packs per-instance skinned-mesh world matrices in the Render stage; never
     /// touches wgpu. See: context/lib/scripting.md.
     pub(crate) mesh_render: scripting_systems::mesh_render::MeshRenderCollector,
+    /// The poses interrupted fades blend out of. The draw collectors fill it and
+    /// place mounts by it; the renderer reads it for the same frame. Cleared on
+    /// level unload.
+    pub(crate) fade_poses: postretro_model::fade_store::FadePoseStore,
     pub(crate) model_glow: crate::model_glow::ModelGlow,
 
     /// Game-side per-model animation clip tables (name → glTF index + per-index
@@ -794,6 +798,7 @@ impl Session {
             impact_particle_requests: Vec::new(),
             particle_render: scripting_systems::particle_render::ParticleRenderCollector::new(),
             mesh_render: scripting_systems::mesh_render::MeshRenderCollector::new(),
+            fade_poses: Default::default(),
             model_glow: crate::model_glow::ModelGlow::default(),
             mesh_clip_tables: scripting_systems::mesh_anim::MeshClipTables::new(),
             hit_zone_store: scripting_systems::hit_zones::HitZoneStore::new(),

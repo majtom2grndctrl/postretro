@@ -16,8 +16,7 @@ pub const DEFAULT_CROSSFADE_MS: f32 = 150.0;
 /// [`switch_animation_state`] when a switch interrupts an active fade; the
 /// per-frame *capture inputs* (the in-flight blend the snapshot freezes) are
 /// computed downstream by the render-frame collector
-/// (`scripting/systems/mesh_anim.rs`), which the renderer's snapshot store
-/// evaluates.
+/// (`scripting/systems/mesh_anim.rs`), which the fade pose store evaluates.
 ///
 /// [`switch_animation_state`]: super::switch_animation_state
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

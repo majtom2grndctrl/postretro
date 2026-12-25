@@ -140,7 +140,7 @@ pub(super) fn running_frame_in(
             b: 0.2,
             a: 1.0,
         },
-        true,
+        crate::render::FrameScene::World(&Default::default()),
     );
     session
         .withdraw_sampled_sh(&result.sh_withdrawn)

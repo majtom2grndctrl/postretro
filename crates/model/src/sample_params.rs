@@ -47,8 +47,8 @@ pub struct ClipSample {
 }
 
 /// Which source the active crossfade blends *out of*, plus the data the pose
-/// consumer needs to resolve it. `Copy` POD: a snapshot is referenced by entity
-/// seed against the pass's snapshot store, never carried inline.
+/// consumer needs to resolve it. `Copy` POD: a snapshot is referenced by tag in
+/// the [`crate::fade_store::FadePoseStore`], never carried inline.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum FadeSource {
     /// Blend from a clip leg (the outgoing state's clip on its own advanced
@@ -84,12 +84,29 @@ pub struct MeshSampleParams {
     pub action: Option<ActionSample>,
 }
 
-/// One action layer's sample. `Copy` POD, like the base it plays over.
+/// One action layer's sample: a blend of two sources on the joints the layer
+/// covers. `Copy` POD, like the base it plays over.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ActionSample {
-    pub clip: ClipSample,
-    /// The layer's weight over the base pose: `0` → all base, `1` → all action.
+    pub from: ActionSource,
+    pub to: ActionSource,
+    /// `0` or less → exactly `from`, `1` or more → exactly `to`.
     pub weight: f32,
+}
+
+/// One side of an action layer's blend.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ActionSource {
+    /// Each joint's base-layer pose this frame, so a layer fading in or out keeps
+    /// following a moving base.
+    Base,
+    Clip(ClipSample),
+    /// The composed pose captured when a new action interrupted a fading one.
+    Snapshot {
+        tag: SnapshotTag,
+        /// Stands in when the capture is missing; `None` is the base pose.
+        fallback: Option<ClipSample>,
+    },
 }
 
 /// An active crossfade leg: the outgoing source and the current blend weight.
@@ -109,17 +126,15 @@ pub struct MeshFade {
 pub type SnapshotTag = u64;
 
 /// A one-time snapshot-capture instruction emitted on a `"smooth"` interrupt
-/// frame: capture the in-flight blended pose into the per-entity snapshot store,
+/// frame: capture the in-flight blended pose into the fade store,
 /// tagged so subsequent frames blend against it. All `Copy` POD; the outgoing
 /// source may itself reference a prior snapshot (snapshot×clip capture), in
 /// which case `outgoing` carries the same `(clip, time)` fallback the sampling
 /// frames use so a store miss degrades cleanly.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CaptureInstruction {
-    /// Entity seed keying the snapshot store (the raw `EntityId`).
-    pub seed: u32,
     /// Tag for the new store entry (the entered state's entry stamp bits). The
-    /// pass skips a capture whose tag already matches the stored entry.
+    /// store skips a capture whose tag already matches the stored entry.
     pub tag: SnapshotTag,
     /// The in-flight blend's outgoing source.
     pub outgoing: FadeSource,
@@ -127,6 +142,23 @@ pub struct CaptureInstruction {
     pub incoming: ClipSample,
     /// The in-flight blend's weight at the interrupt instant.
     pub weight: f32,
+}
+
+/// A snapshot-capture instruction for the action layer: freeze the composed pose
+/// (this frame's base under `previous`) ahead of the pose modifiers. `previous`
+/// may itself fade out of a snapshot, so interrupts chain.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ActionCapture {
+    pub tag: SnapshotTag,
+    /// What the layer drew when it was interrupted, at its last weight.
+    pub previous: ActionSample,
+}
+
+/// What one body asks the fade store to capture this frame, by layer.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct FadeCaptures {
+    pub base: Option<CaptureInstruction>,
+    pub action: Option<ActionCapture>,
 }
 
 impl MeshSampleParams {

@@ -13,7 +13,7 @@ mod resolve;
 mod state;
 mod transitions;
 
-pub use action_layer::{ActionClip, ActionLayer};
+pub use action_layer::{ActionBlend, ActionClip, ActionFrom, ActionInterrupt, ActionLayer};
 pub use playback::{PlaybackRateTarget, RATE_CHANGE_EPSILON, RATE_MAX, RATE_MIN};
 pub use resolve::resolve_pending_animation_stamps;
 pub use state::{

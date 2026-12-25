@@ -253,7 +253,7 @@ impl RealLevel {
                 &[],
                 1.0,
                 CLEAR,
-                FrameScene::World,
+                FrameScene::World(&Default::default()),
             )
             .unwrap();
         self.renderer.submit_windowed_frame(encoder);

@@ -5,6 +5,7 @@ use super::*;
 use glam::{Mat4, Vec3};
 use postretro_entities::PoseInputs;
 use postretro_model::ModelHandle;
+use postretro_model::fade_store::FadeOwner;
 use postretro_model::sample_params::MeshSampleParams;
 use postretro_render_data::cone_frustum::Aabb;
 use std::collections::HashMap;
@@ -43,11 +44,10 @@ fn instance(model: &str, x: f32, seed: u32) -> MeshInstanceInput {
         model: ModelHandle::from(model),
         transform: Mat4::from_translation(Vec3::new(x, 0.0, 0.0)),
         shadow_bias_scale: 1.0,
-        phase_seed: seed,
+        fade_owner: FadeOwner::Entity(seed),
         palette_cache_key: MeshPaletteCacheKey::Entity(seed),
         sample: MeshSampleParams::stateless(0.0),
         pose_inputs: None,
-        capture: None,
         resample: true,
         forward_visible: true,
         dynamic_shadow_visible: true,
@@ -55,6 +55,12 @@ fn instance(model: &str, x: f32, seed: u32) -> MeshInstanceInput {
         glow: None,
         presentation: MeshPresentation::World,
     }
+}
+
+/// The seed an instance was built with, which names it through the plan.
+fn seed_of(instance: &PlannedInstance) -> u32 {
+    let (FadeOwner::Entity(seed) | FadeOwner::Viewmodel(seed)) = instance.fade_owner;
+    seed
 }
 
 fn attachment_instance(
@@ -410,7 +416,7 @@ fn plan_budgets_forward_visible_before_non_forward_inputs() {
     let seeds: Vec<u32> = plan
         .groups
         .iter()
-        .flat_map(|g| g.instances.iter().map(|i| i.phase_seed))
+        .flat_map(|g| g.instances.iter().map(seed_of))
         .collect();
     assert!(
         seeds.contains(&0) && seeds.contains(&1) && !seeds.contains(&2),
@@ -679,12 +685,11 @@ fn caster_cull_keeps_in_cone_drops_out_of_cone() {
         transform: Mat4::from_translation(Vec3::new(0.0, 0.0, -10.0)),
         shadow_bias_scale: 1.0,
         palette_base: 0,
-        phase_seed: 0,
+        fade_owner: FadeOwner::Entity(0),
         palette_cache_key: MeshPaletteCacheKey::Entity(0),
         bounds: local,
         sample: MeshSampleParams::stateless(0.0),
         pose_inputs: None,
-        capture: None,
         resample: true,
         forward_visible: true,
         dynamic_shadow_visible: true,
@@ -704,12 +709,11 @@ fn caster_cull_keeps_in_cone_drops_out_of_cone() {
         transform: Mat4::from_translation(Vec3::new(50.0, 0.0, -10.0)),
         shadow_bias_scale: 1.0,
         palette_base: 0,
-        phase_seed: 0,
+        fade_owner: FadeOwner::Entity(0),
         palette_cache_key: MeshPaletteCacheKey::Entity(0),
         bounds: local,
         sample: MeshSampleParams::stateless(0.0),
         pose_inputs: None,
-        capture: None,
         resample: true,
         forward_visible: true,
         dynamic_shadow_visible: true,
@@ -767,12 +771,11 @@ fn caster_cull_encloses_rotated_bound() {
         transform,
         shadow_bias_scale: 1.0,
         palette_base: 0,
-        phase_seed: 0,
+        fade_owner: FadeOwner::Entity(0),
         palette_cache_key: MeshPaletteCacheKey::Entity(0),
         bounds: bar,
         sample: MeshSampleParams::stateless(0.0),
         pose_inputs: None,
-        capture: None,
         resample: true,
         forward_visible: true,
         dynamic_shadow_visible: true,
@@ -1006,7 +1009,7 @@ fn admissions(plans: &MeshFramePlans) -> Vec<(u32, u32)> {
         .into_iter()
         .flat_map(|plan| &plan.groups)
         .flat_map(|group| &group.instances)
-        .map(|instance| (instance.phase_seed, instance.palette_base))
+        .map(|instance| (seed_of(instance), instance.palette_base))
         .collect();
     out.sort_unstable_by_key(|&(_, base)| base);
     out
@@ -1047,7 +1050,7 @@ fn plan_ranks_mirror_only_instances_after_ghosts_and_shadow_only_casters() {
         .groups
         .iter()
         .flat_map(|group| &group.instances)
-        .find(|instance| instance.phase_seed == 5)
+        .find(|instance| seed_of(instance) == 5)
         .expect("the mirror-only instance plans with room");
     assert_eq!(mirror.mirror, MirrorReach::Only);
     assert!(!mirror.forward_visible && !mirror.dynamic_shadow_visible);
@@ -1061,7 +1064,7 @@ fn plan_ranks_mirror_only_instances_after_ghosts_and_shadow_only_casters() {
         .flat_map(|group| &group.instances)
         .max_by_key(|instance| instance.palette_base)
         .expect("planned");
-    assert_eq!(last.phase_seed, 5);
+    assert_eq!(seed_of(last), 5);
 }
 
 // With the pool full of main-view admissions and ghosts, the mirror-only
@@ -1134,7 +1137,7 @@ fn plan_main_view_admissions_unchanged_by_mirror_only_instances() {
             .groups
             .iter()
             .flat_map(|group| &group.instances)
-            .find(|instance| instance.phase_seed == 1);
+            .find(|instance| seed_of(instance) == 1);
         if let Some(shared) = shared {
             assert_eq!(shared.mirror, MirrorReach::AlsoMain);
             assert!(shared.forward_visible);
@@ -1225,7 +1228,7 @@ fn plan_keeps_main_rank_for_a_shadow_caster_the_mirror_also_draws() {
         .groups
         .iter()
         .flat_map(|group| &group.instances)
-        .find(|instance| instance.phase_seed == 2)
+        .find(|instance| seed_of(instance) == 2)
         .expect("the caster keeps its main-view run");
     assert_eq!(caster.mirror, MirrorReach::AlsoMain);
     assert!(caster.dynamic_shadow_visible && !caster.forward_visible);

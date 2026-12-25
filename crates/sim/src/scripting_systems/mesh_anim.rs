@@ -377,7 +377,6 @@ fn build_capture(
     };
 
     Some(CaptureInstruction {
-        seed: 0, // filled by the collector (per-instance EntityId)
         tag: snapshot_tag(t2),
         outgoing,
         incoming,
@@ -889,9 +888,9 @@ mod tests {
 
     #[test]
     fn smooth_interrupt_capture_can_chain_from_prior_snapshot_tag() {
-        // Producer half for the renderer's `chained_capture_blends_against_prior_snapshot`:
+        // Producer half for the fade store's `an_interrupted_fade_continues_from_the_drawn_pose`:
         // if a smooth interrupt cuts across an already-smooth fade, the game
-        // layer cannot carry renderer-owned pose data, so it emits a snapshot
+        // layer carries no pose data, so it emits a snapshot
         // reference plus the same incoming fallback used by sampling.
         let prior_tag = 1.1_f64.to_bits();
         let t2 = 1.15_f64;

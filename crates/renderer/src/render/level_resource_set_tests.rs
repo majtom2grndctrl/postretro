@@ -46,6 +46,12 @@ fn install_fixture(renderer: &mut Renderer, root: &Path) {
 
 pub(in crate::render) fn capture(renderer: &mut Renderer, render_world: bool) -> Vec<u8> {
     let cells = VisibleCells::Culled(vec![0]);
+    let fades = postretro_model::fade_store::FadePoseStore::default();
+    let scene = if render_world {
+        FrameScene::World(&fades)
+    } else {
+        FrameScene::Empty
+    };
     renderer
         .capture_frame_indirect(
             CameraCullVisibility {
@@ -67,7 +73,7 @@ pub(in crate::render) fn capture(renderer: &mut Renderer, render_world: bool) ->
             &[],
             1.0,
             CLEAR,
-            render_world,
+            scene,
         )
         .frame
         .expect("capture records")

@@ -7,12 +7,14 @@ use std::path::PathBuf;
 use glam::{Mat4, Vec3};
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::mesh::{
-    BodyFrame, MeshAnimation, MeshAttachment, MeshComponent, resolve_pending_animation_stamps,
+    ActionLayer, BodyFrame, MeshAnimation, MeshAttachment, MeshComponent,
+    resolve_pending_animation_stamps,
 };
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_entities::{EntityId, EntityRegistry, PoseInputs, Transform};
 use postretro_foundation::{MovementState, PlayerMovementComponent, WeaponDescriptor};
+use postretro_model::fade_store::FadePoseStore;
 use postretro_model::gltf_loader::{LoadedModel, SocketBinding, load_model};
 use postretro_model::{ClipMetadata, ModelHandle};
 use postretro_render_cpu::mesh_instances::MeshInstanceInput;
@@ -21,6 +23,7 @@ use postretro_visibility::VisibleCells;
 
 use super::present_weapon_actions;
 use crate::coop_fixture_tests::initialize_dev_mod;
+use crate::model_glow::ModelGlow;
 use crate::scripting::builtins::net_descriptor::materialize_net_mesh_presentation;
 use crate::scripting_systems::hit_zones::{HitZoneStore, ModelLoadWarningOwner};
 use crate::scripting_systems::mesh_anim::MeshClipTables;
@@ -54,6 +57,8 @@ pub(super) struct DevBody {
     pub(super) store: HitZoneStore,
     pub(super) tables: MeshClipTables,
     pub(super) model: LoadedModel,
+    /// The poses the last [`draw`](Self::draw) left its fades to blend out of.
+    pub(super) fades: FadePoseStore,
     pub(super) pawn: EntityId,
     pub(super) rifle: EntityId,
 }
@@ -128,6 +133,7 @@ impl DevBody {
             store,
             tables,
             model,
+            fades: FadePoseStore::default(),
             pawn,
             rifle,
         }
@@ -206,19 +212,35 @@ impl DevBody {
         resolve_pending_animation_stamps(&mut self.registry, now);
     }
 
-    /// The body, then the gun in its hand, as the world collector draws them.
-    pub(super) fn draw(&self, now: f64) -> Vec<MeshInstanceInput> {
+    /// Put `action` on the body in place of what the driver wrote.
+    pub(super) fn act(&mut self, action: ActionLayer) {
+        let mut mesh = self
+            .registry
+            .get_component::<MeshComponent>(self.pawn)
+            .unwrap()
+            .clone();
+        mesh.animation.as_mut().unwrap().action = action;
+        self.registry.set_component(self.pawn, mesh).unwrap();
+    }
+
+    /// The body, then the gun in its hand, as one frame's world collection draws
+    /// them.
+    pub(super) fn draw(&mut self, now: f64) -> Vec<MeshInstanceInput> {
         let mut collector = MeshRenderCollector::new();
-        collector.collect_with_hit_zones(
+        collector.collect_with_mirror(
             &self.registry,
             &crate::runtime_movers::tests::single_cell_world(Default::default()),
             &VisibleCells::DrawAll,
+            None,
             1.0,
             now,
             &self.tables,
             Vec3::ZERO,
             &self.store,
+            &mut self.fades,
+            &ModelGlow::default(),
         );
+        self.fades.end_collection();
         collector.instances().to_vec()
     }
 
@@ -228,6 +250,8 @@ impl DevBody {
             &self.model,
             &body.sample,
             body.pose_inputs.as_ref(),
+            body.fade_owner,
+            &self.fades,
         )
         .iter()
         .zip(&self.model.skeleton.joints)

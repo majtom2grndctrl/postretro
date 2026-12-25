@@ -9,6 +9,8 @@ use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::{EntityId, EntityRegistry, SlotTable};
 use postretro_level_loader::LevelWorld;
 use postretro_model::ModelHandle;
+use postretro_model::fade_store::{FadeOwner, FadePoseStore};
+use postretro_model::sample_params::FadeCaptures;
 use postretro_render_cpu::flash_clamp::GhostLookClamp;
 use postretro_render_cpu::flash_limiter::{
     FLASH_LIMITER_SLOT, LimiterFrameInput, LimiterFrameUniform, flash_limiter_enabled_value,
@@ -22,7 +24,7 @@ use postretro_render_cpu::mesh_instances::{
 use postretro_render_cpu::mesh_pass::mesh_model_visible;
 use postretro_visibility::VisibleCells;
 
-use super::attachments::{self, SocketPoseResolver};
+use super::attachments::{self, HolderPose, SocketPoseResolver};
 use super::mesh_anim::MeshClipTables;
 use super::mesh_render::{resolve_sample, should_resample, state_fingerprint};
 use crate::ghost_links::GhostMember;
@@ -113,7 +115,7 @@ pub(crate) struct GhostDrawFrame<'a> {
 /// never the real entity's. A live ghost samples the same pose as its real
 /// draw, but a fading ghost must keep showing its last in-volume pose while
 /// the real entity moves on; a shared key would serve it the live pose. The
-/// snapshot store, keyed by entity and tag, is shared safely: a ghost forwards
+/// captured fades, keyed by entity and tag, are shared safely: a ghost repeats
 /// the real draw's idempotent capture and samples the same fade.
 #[derive(Debug, Default)]
 pub(crate) struct GhostRenderCollector {
@@ -147,6 +149,7 @@ impl GhostRenderCollector {
         &mut self,
         registry: &EntityRegistry,
         members: &[GhostMember],
+        fades: &mut FadePoseStore,
         frame: &GhostDrawFrame<'_>,
     ) {
         self.instances.clear();
@@ -156,7 +159,7 @@ impl GhostRenderCollector {
         for member in members {
             let key = (member.link, member.entity);
             if !member.frozen {
-                self.rebuild_group(registry, member, frame);
+                self.rebuild_group(registry, member, fades, frame);
             }
             // A ghost whose entity draws no mesh has no group: another kind's
             // collector presents it, or nothing does.
@@ -176,10 +179,10 @@ impl GhostRenderCollector {
                 let mut ghost = instance.clone();
                 ghost.presentation = MeshPresentation::Ghost(ghost_look);
                 if member.frozen {
-                    // Hold the cached pose: never resample a departed pose, and
-                    // never replay a one-time capture.
+                    // Hold the cached pose: never resample a departed pose. One
+                    // out of the cache reads the fade its group was built on.
                     ghost.resample = false;
-                    ghost.capture = None;
+                    fades.keep(ghost.fade_owner, &ghost.sample);
                 }
                 self.instances.push(ghost);
             }
@@ -211,6 +214,7 @@ impl GhostRenderCollector {
         &mut self,
         registry: &EntityRegistry,
         member: &GhostMember,
+        fades: &mut FadePoseStore,
         frame: &GhostDrawFrame<'_>,
     ) {
         let key = (member.link, member.entity);
@@ -236,13 +240,16 @@ impl GhostRenderCollector {
             source.position + mesh.origin_offset,
         );
         let seed = member.entity.to_raw();
-        let (sample, capture) = resolve_sample(
+        let (sample, captures) = resolve_sample(
             mesh.animation.as_ref(),
             &handle,
             frame.tables,
             frame.anim_time,
             seed,
         );
+        let fade_owner = FadeOwner::Entity(seed);
+        let posed = frame.socket_poses.posed(&handle);
+        fades.collect(fade_owner, &sample, &captures, posed);
         let state_changed = state_fingerprint(mesh.animation.as_ref()).is_some_and(|stamp| {
             last_state_scratch.insert(key, stamp);
             last_state.get(&key) != Some(&stamp)
@@ -254,11 +261,10 @@ impl GhostRenderCollector {
             model: handle.clone(),
             transform: holder_transform,
             shadow_bias_scale: mesh.shadow_bias_scale,
-            phase_seed: seed,
+            fade_owner,
             palette_cache_key: MeshPaletteCacheKey::Entity(seed),
             sample,
             pose_inputs: mesh.pose_inputs,
-            capture,
             resample: false,
             forward_visible: true,
             dynamic_shadow_visible: false,
@@ -273,10 +279,14 @@ impl GhostRenderCollector {
             world_pose,
             attachment_handles,
             frame.socket_poses,
-            &handle,
+            HolderPose {
+                model: &handle,
+                sample,
+                pose_inputs: mesh.pose_inputs,
+                owner: fade_owner,
+                fades,
+            },
             holder_transform,
-            sample,
-            mesh.pose_inputs,
             mesh.shadow_bias_scale,
             seed,
             true,
@@ -295,7 +305,7 @@ impl GhostRenderCollector {
         // The real draw's time-slicing policy, by the ghost's own distance.
         let force = state_changed
             || sample.fade.is_some()
-            || capture.is_some()
+            || captures != FadeCaptures::default()
             || has_skinned_attachment
             || (frame.force_resample_model)(&handle);
         let distance = group.instances[0]

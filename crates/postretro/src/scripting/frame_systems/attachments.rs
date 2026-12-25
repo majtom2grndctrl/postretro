@@ -7,18 +7,15 @@ use glam::Mat4;
 use postretro_entities::PoseInputs;
 use postretro_entities::components::mesh::{AttachmentBinding, MeshAttachment};
 use postretro_model::ModelHandle;
-use postretro_model::anim::{
-    ActionPose, BasePose, BlendSource, Loop, sample_blended_world_modified,
-    sample_clip_looped_world_modified, sample_layered_world, sample_rest_pose_world_modified,
-};
-use postretro_model::sample_params::{ClipSample, FadeSource, MeshFade, MeshSampleParams};
-use postretro_model::skeleton::AnimationClip;
+use postretro_model::anim::{PosedModel, resolve_drawn_pose, sample_drawn_world};
+use postretro_model::fade_store::{FadeOwner, FadePoseStore};
+use postretro_model::sample_params::MeshSampleParams;
 use postretro_render_cpu::mesh_instances::{
     MeshInstanceInput, MeshPaletteCacheKey, MeshPresentation, MirrorReach,
 };
 use postretro_render_cpu::model_glow::PresentedGlow;
 
-use super::hit_zones::{HitZoneStore, ModelHitZones};
+use super::hit_zones::HitZoneStore;
 
 /// Read-only access to the model data needed to reproduce the renderer's
 /// modifier-applied world pose for a holder socket. It deliberately reads the
@@ -48,9 +45,27 @@ impl<'a> SocketPoseResolver<'a> {
         Self { models: None }
     }
 
-    fn model(&self, handle: &ModelHandle) -> Option<&ModelHitZones> {
-        self.models?.get(handle)
+    /// What `handle`'s body is posed from, or `None` for a model never loaded here.
+    pub(crate) fn posed(&self, handle: &ModelHandle) -> Option<PosedModel<'a>> {
+        let model = self.models?.get(handle)?;
+        Some(PosedModel {
+            skeleton: &model.skeleton,
+            clips: &model.clips,
+            pose_stack: &model.pose_stack,
+            action_mask: &model.action_mask,
+        })
     }
+}
+
+/// The body a holder's skinned mounts hang from, exactly as it is drawn.
+pub(crate) struct HolderPose<'a> {
+    pub(crate) model: &'a ModelHandle,
+    pub(crate) sample: MeshSampleParams,
+    pub(crate) pose_inputs: Option<PoseInputs>,
+    /// Whose captured poses in `fades` the sample reads. The collector captures
+    /// this frame's before it emits the mounts.
+    pub(crate) owner: FadeOwner,
+    pub(crate) fades: &'a FadePoseStore,
 }
 
 /// Emit attachment draw inputs for one already-collected holder.
@@ -66,10 +81,8 @@ pub(crate) fn emit_for_holder(
     world_pose: &mut Vec<Mat4>,
     attachment_handles: &mut HashMap<String, ModelHandle>,
     resolver: &SocketPoseResolver<'_>,
-    holder: &ModelHandle,
+    holder: HolderPose<'_>,
     holder_transform: Mat4,
-    holder_sample: MeshSampleParams,
-    holder_pose_inputs: Option<PoseInputs>,
     holder_shadow_bias_scale: f32,
     holder_seed: u32,
     forward_visible: bool,
@@ -90,13 +103,7 @@ pub(crate) fn emit_for_holder(
             AttachmentBinding::Skinned(joint) => {
                 has_skinned_binding = true;
                 let sampled = *sampled_world_pose.get_or_insert_with(|| {
-                    sample_modified_world_pose(
-                        resolver,
-                        holder,
-                        holder_sample,
-                        holder_pose_inputs.as_ref(),
-                        world_pose,
-                    )
+                    sample_modified_world_pose(resolver, &holder, world_pose)
                 });
                 sampled.then(|| world_pose.get(joint).copied()).flatten()
             }
@@ -112,16 +119,15 @@ pub(crate) fn emit_for_holder(
             transform: holder_transform * socket_matrix,
             shadow_bias_scale: holder_shadow_bias_scale,
             // Attachment props never capture snapshots or sample clips. Their
-            // cache identity is distinct from the holder; the phase seed is
-            // irrelevant because `sample` never contains a fade or capture.
-            phase_seed: holder_seed,
+            // cache identity is distinct from the holder; the fade owner is
+            // irrelevant because `sample` never contains a fade.
+            fade_owner: holder.owner,
             palette_cache_key: MeshPaletteCacheKey::Attachment {
                 holder: holder_seed,
                 attachment_index,
             },
             sample: MeshSampleParams::rigid(),
             pose_inputs: None,
-            capture: None,
             // The renderer samples the one-entry identity palette on its first
             // cache miss, then reuses it; rigid props never need pose updates.
             resample: false,
@@ -136,146 +142,17 @@ pub(crate) fn emit_for_holder(
     has_skinned_binding
 }
 
-/// Sample a holder's modifier-applied world pose using the exact params emitted
-/// for its body. Snapshot fades are renderer-owned: unlike a clip source they
-/// cannot be reconstructed here, so their attachment falls back to the primary
-/// modified pose for that fade window (the same degrade shape as hit zones).
+/// Sample a holder's modifier-applied world pose as its body draws it: the same
+/// params, captured fades and pose resolution the skinning palette takes.
 fn sample_modified_world_pose(
     resolver: &SocketPoseResolver<'_>,
-    holder: &ModelHandle,
-    params: MeshSampleParams,
-    pose_inputs: Option<&PoseInputs>,
+    pose: &HolderPose<'_>,
     out: &mut Vec<Mat4>,
 ) -> bool {
-    let Some(model) = resolver.model(holder) else {
+    let Some(model) = resolver.posed(pose.model) else {
         return false;
     };
-
-    if let Some(action) = action_pose(model, params) {
-        sample_layered_world(
-            &base_pose(model, params),
-            &action,
-            &model.action_mask,
-            &model.skeleton,
-            &model.pose_stack,
-            pose_inputs,
-            out,
-        );
-        return true;
-    }
-
-    if params.is_rest_pose() {
-        sample_rest_pose(model, pose_inputs, out);
-        return true;
-    }
-
-    let Some(primary) = clip_blend_source(model, params.primary) else {
-        sample_rest_pose(model, pose_inputs, out);
-        return true;
-    };
-
-    match params.fade {
-        Some(fade) => match fade.from {
-            FadeSource::Clip(leg) => match clip_blend_source(model, leg) {
-                Some(from) => sample_blended_world_modified(
-                    &from,
-                    &primary,
-                    fade.weight,
-                    &model.skeleton,
-                    &model.pose_stack,
-                    pose_inputs,
-                    out,
-                ),
-                None => sample_primary_world_pose(model, params.primary, pose_inputs, out),
-            },
-            // `Snapshot` can only be materialized by the renderer's snapshot
-            // store. Do not substitute its fallback here: that could disagree
-            // with a successful renderer capture. The primary clip is stable.
-            FadeSource::Snapshot { .. } => {
-                sample_primary_world_pose(model, params.primary, pose_inputs, out)
-            }
-        },
-        None => sample_primary_world_pose(model, params.primary, pose_inputs, out),
-    }
+    let drawn = resolve_drawn_pose(&pose.sample, pose.owner, model.clips, pose.fades);
+    sample_drawn_world(model, &drawn, pose.pose_inputs.as_ref(), out);
     true
-}
-
-fn action_pose(model: &ModelHitZones, params: MeshSampleParams) -> Option<ActionPose<'_>> {
-    let action = params.action?;
-    Some(ActionPose {
-        source: clip_blend_source(model, action.clip)?,
-        weight: action.weight,
-    })
-}
-
-/// The pose an action layers over, by the unlayered path's rules: an unresolved
-/// primary stands at rest, and a snapshot fade reads its primary.
-fn base_pose(model: &ModelHitZones, params: MeshSampleParams) -> BasePose<'_> {
-    let Some(to) = clip_blend_source(model, params.primary) else {
-        return BasePose::Single(BlendSource::Rest);
-    };
-    let Some(MeshFade {
-        from: FadeSource::Clip(leg),
-        weight,
-    }) = params.fade
-    else {
-        return BasePose::Single(to);
-    };
-    match clip_blend_source(model, leg) {
-        Some(from) => BasePose::Fade { from, to, weight },
-        None => BasePose::Single(to),
-    }
-}
-
-fn sample_primary_world_pose(
-    model: &ModelHitZones,
-    primary: ClipSample,
-    pose_inputs: Option<&PoseInputs>,
-    out: &mut Vec<Mat4>,
-) {
-    let Some(clip) = model.clips.get(primary.clip_index) else {
-        sample_rest_pose(model, pose_inputs, out);
-        return;
-    };
-    sample_clip_looped_world_modified(
-        clip,
-        &model.skeleton,
-        primary.time,
-        primary.loop_policy,
-        &model.pose_stack,
-        pose_inputs,
-        out,
-    );
-}
-
-fn clip_blend_source<'a>(model: &'a ModelHitZones, sample: ClipSample) -> Option<BlendSource<'a>> {
-    model
-        .clips
-        .get(sample.clip_index)
-        .map(|clip| BlendSource::Clip {
-            clip,
-            time: sample.time,
-            loop_policy: sample.loop_policy,
-        })
-}
-
-fn sample_rest_pose(model: &ModelHitZones, pose_inputs: Option<&PoseInputs>, out: &mut Vec<Mat4>) {
-    if let Some(inputs) = pose_inputs {
-        sample_rest_pose_world_modified(&model.skeleton, &model.pose_stack, inputs, out);
-        return;
-    }
-
-    // The model sampler has a modified-rest entry point only when there are
-    // per-entity inputs. An empty clip is the same rest-local composition when
-    // there is nothing to apply, and keeps the unmodified world sampler untouched.
-    let rest = AnimationClip::default();
-    sample_clip_looped_world_modified(
-        &rest,
-        &model.skeleton,
-        0.0,
-        Loop::Clamp,
-        &model.pose_stack,
-        None,
-        out,
-    );
 }

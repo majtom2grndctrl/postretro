@@ -146,7 +146,7 @@ Task 1 is the slice the brief's Path names. The integrating executor owns shared
 | 2 | Authored surface: `weapon.clips` and `components.arms` in both parsers, shape errors, SDK types and type tests, preload and hot-reload deferral of the arms model | worker | 1 | |
 | 3 | Clip spans, fitted clip time and the event windows, as pure functions with their property tests | worker | 1 | |
 | 4 | NPC `wield` rate on the host: the latched speed, the clip clock, flinch and throw | worker | 1 | |
-| 5 | Body actions complete on the local pawn: selection, link, fades with one CPU fade store, all three body samplers, asset warnings | integrating executor and worker | 2, 3 | |
+| 5 | Body actions complete on the local pawn: selection, link, fades with one CPU fade store, all three body samplers, asset warnings | integrating executor and worker | 2, 3 | the fade store and samplers are done (`model/src/fade_store.rs`, `anim/drawn.rs`; `the_mount_stays_in_the_drawn_hand*`, `a_body_with_no_action_draws_exactly_as_before`); the driver, selection and warnings remain |
 | 6 | Wire: the action record, the NPC scale, the accept ticks, one version step; the host's record filler; the client's NPC rate | worker | 4, 5 | |
 | 7 | Other pawns: mount changes on the presented tick, records and cues on an observer and the host seat, late join, body event sounds, reload keys on the host; the harness gains a render clock, cues and a mid-run joiner | integrating executor and worker | 6 | |
 | 8 | Skinned viewmodel: view entries, fades, first in the palette, motion-layer handover, view event sounds and reload keys | worker | 5 | |

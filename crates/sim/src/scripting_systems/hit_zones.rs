@@ -839,7 +839,7 @@ pub(crate) struct EntityRayHit {
 ///   ray-tests one capsule per tagged joint. A no-tag or load-degraded
 ///   Health-bearing model keeps AABB behavior. When the
 ///   capsule result is NOT authoritative — the pose is UNAVAILABLE (a chained
-///   smooth-interrupt snapshot needing renderer-only data) or the zone set is a
+///   smooth-interrupt snapshot needing draw-only data) or the zone set is a
 ///   degenerate static-identity ball whose miss is untrustworthy — a precise-path
 ///   entity degrades to the coarse fallback (authored AABB if present, else the
 ///   derived reach bound) so a drawn enemy stays hittable; a trustworthy
@@ -959,7 +959,7 @@ pub(crate) fn nearest_entity_hit_ignoring(
                     // fall back.
                     ZoneResolve::Resolved(hit) => hit,
                     // Pose NON-AUTHORITATIVE — either unreconstructable (a chained
-                    // smooth interrupt whose snapshot needs renderer-only data) or
+                    // smooth interrupt whose snapshot needs draw-only data) or
                     // a degenerate static-identity zone set whose origin-ball miss
                     // is untrustworthy. Never report a no-hit the coarse phase
                     // would have caught: degrade to the authored AABB when present,
@@ -1200,7 +1200,7 @@ fn coarse_fallback_hit(
 enum ZoneResolve {
     /// The capsule result is NOT authoritative: either the precise pose could not
     /// be produced game-side (a chained smooth interrupt whose snapshot capture
-    /// needs renderer-only stored data), OR the zone set is a degenerate
+    /// needs draw-only stored data), OR the zone set is a degenerate
     /// static-identity ball whose miss is untrustworthy. The caller degrades to
     /// the coarse fallback (authored AABB, else the derived reach bound).
     Unavailable,
@@ -1281,7 +1281,7 @@ fn nearest_zone_hit(
     // Narrow phase: pose the skeleton at the entity's current animation time AND
     // the SAME per-instance phase the renderer draws with (seed = the raw
     // `EntityId`), then test one capsule per tagged joint. A `None` pose is
-    // UNAVAILABLE (a chained snapshot fade needing renderer-only data) — signal it
+    // UNAVAILABLE (a chained snapshot fade needing draw-only data) — signal it
     // so the caller degrades to the coarse fallback rather than reporting a miss.
     let Some(world_joints) = pose_world_joints(zones, animation.as_ref(), anim_time, id.to_raw())
     else {
@@ -1490,7 +1490,7 @@ fn resolve_animation_stamps_for_sampling(anim: &mut MeshAnimation, now: f64) {
 /// [`nearest_zone_hit`] does before sampling, so a state entered this tick
 /// evaluates the visible crossfade start. `None` propagates the fail-available
 /// contract of [`pose_world_joints`]: the precise pose is unavailable (a chained
-/// smooth-interrupt snapshot needing renderer-only data), and the caller treats
+/// smooth-interrupt snapshot needing draw-only data), and the caller treats
 /// every foot as a miss for this tick.
 pub(crate) fn sample_world_pose_for_probe(
     zones: &ModelHitZones,
@@ -1547,7 +1547,7 @@ pub(crate) fn sample_world_pose_for_probe_into(
 ///
 /// Fail-available contract: `None` means the game side cannot reconstruct the
 /// unmodified animation pose shared with rendering — specifically a chained
-/// smooth-interrupt snapshot fade whose capture references renderer-only stored
+/// smooth-interrupt snapshot fade whose capture references draw-only stored
 /// data (mirrors the same case on [`pose_from_params`]). The caller degrades to
 /// the coarse fallback rather than posing a wrong fallback-clip capsule; it
 /// never means "the ray missed". A stateless model always poses at rest,
@@ -1719,7 +1719,7 @@ fn exact_capture_source<'a>(
     match *source {
         FadeSource::Clip(leg) => clip_blend_source(clips, &leg),
         // A chained smooth interrupt needs the previous snapshot store entry.
-        // Hit zones cannot read the renderer-owned store, so do not pose a
+        // Hit zones do not read the draw's fade store, so do not pose a
         // fallback clip capsule that the renderer is not drawing.
         FadeSource::Snapshot { .. } => None,
     }
@@ -3278,7 +3278,7 @@ mod tests {
 
     /// Regression: a CHAINED smooth interrupt (the interrupted fade's OUTGOING leg
     /// is itself a prior snapshot) cannot be reconstructed game-side — the capture
-    /// references renderer-only stored data — so the precise capsule pose is
+    /// references draw-only stored data — so the precise capsule pose is
     /// UNAVAILABLE. A zone-bearing entity that has an authored hitbox must then
     /// degrade to that AABB and stay hittable, not become fully unhittable for the
     /// crossfade window.

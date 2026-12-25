@@ -305,22 +305,16 @@ fn tick_deferred_effects_inner(registry: &mut EntityRegistry, tick_dt: f32) {
         if component.inert || component.pending.is_empty() {
             continue;
         }
-
-        let mut pending = std::mem::take(&mut component.pending);
-        for effect in &mut pending {
+        for effect in &mut component.pending {
             effect.remaining_us = effect.remaining_us.saturating_sub(dt_us);
         }
 
+        // The effects still to apply stay in the component throughout: a queued
+        // despawn keeps the enemy quiescent, so a heal ahead of it does not
+        // hand the body back to its brain.
         let mut terminal = false;
-        let mut pending_index = 0;
-        while pending_index < pending.len() {
-            if pending[pending_index].remaining_us > 0 {
-                pending_index += 1;
-                continue;
-            }
-
-            let effect = pending.remove(pending_index);
-            match effect.kind {
+        while let Some(kind) = take_ready_effect(registry, target) {
+            match kind {
                 DeferredEffectKind::SetHealth(value) => {
                     if registry.refuses_stateless_revive(target, value) {
                         continue;
@@ -331,7 +325,6 @@ fn tick_deferred_effects_inner(registry: &mut EntityRegistry, tick_dt: f32) {
                     let _ = registry.enter_npc_life_state(target, &name);
                 }
                 DeferredEffectKind::Despawn => {
-                    pending.clear();
                     terminal = true;
                     break;
                 }
@@ -341,8 +334,10 @@ fn tick_deferred_effects_inner(registry: &mut EntityRegistry, tick_dt: f32) {
         let Ok(component) = registry.deferred_effect_mut(target) else {
             continue;
         };
-        component.pending = pending;
-        component.inert |= terminal;
+        if terminal {
+            component.pending.clear();
+            component.inert = true;
+        }
         if component.pending.len() < MAX_PENDING_EFFECTS_PER_ENTITY {
             component.overflow_reported = false;
         }
@@ -430,6 +425,16 @@ pub fn run_end_of_frame_removal_pass(
             });
         }
     }
+}
+
+/// Take `target`'s first deferred effect that is due, in insertion order.
+fn take_ready_effect(
+    registry: &mut EntityRegistry,
+    target: EntityId,
+) -> Option<DeferredEffectKind> {
+    let pending = &mut registry.deferred_effect_mut(target).ok()?.pending;
+    let ready = pending.iter().position(|effect| effect.remaining_us == 0)?;
+    Some(pending.remove(ready).kind)
 }
 
 fn enqueue(registry: &mut EntityRegistry, target: EntityId, effect: PendingEffect) {

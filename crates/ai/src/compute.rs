@@ -20,7 +20,7 @@ use super::engine_floor::SteeringIntent;
 use super::graph_eval::{action_for_path, engages_path, keeps_target};
 use super::targeting::{is_hostile, target_distance};
 use super::{EnemyOutcome, EnteredActivity};
-use super::{attack_turns, clip_clock, engaged_motion, leap};
+use super::{attack_turns, clip_clock, engaged_motion, launch, leap};
 use crate::attack_cut::AttackCut;
 use crate::nav::NavScratch;
 use crate::weapon_controller::WeaponAim;
@@ -206,6 +206,7 @@ pub(super) fn evaluate(
             clips,
             id: snap.id,
         };
+        let recovered = std::mem::take(&mut brain.clip_clock.recovered);
         clip_clock::begin_tick(&mut brain, &clip_source, tick_dt);
         // Read before transitions: a `"*"` or ancestor row, or the flinch
         // route itself on a reaction already played out, can leave the
@@ -416,6 +417,9 @@ pub(super) fn evaluate(
                 span,
             },
         );
+        if flinch_ends {
+            launch::end_flinch(&mut brain.launch);
+        }
         let weapon_aim = target_perception.and_then(|perception| {
             Some(WeaponAim {
                 origin: perception.enemy_eye,
@@ -531,7 +535,7 @@ pub(super) fn evaluate(
             engaged_ring,
             queued_attack,
             fresh_unmarked_grant: None,
-            attack_cut: AttackCut::read(&brain, flinched),
+            attack_cut: AttackCut::read(&brain, flinched || recovered),
             flinch_ends,
             entry_over_flinch: flinched && brain.clip_clock.flinch.is_none(),
             brain,

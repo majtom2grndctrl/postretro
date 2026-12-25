@@ -4,7 +4,9 @@
 
 use std::collections::HashSet;
 
-use postretro_entities::components::animation::{MeshAnimation, restart_animation_clip};
+use postretro_entities::components::animation::{
+    MeshAnimation, restart_animation_clip, restart_animation_clip_and_fade,
+};
 use postretro_entities::components::brain::{BrainComponent, TravelVariant};
 use postretro_entities::components::mesh::{MeshComponent, SwitchResult, switch_animation_state};
 use postretro_entities::{EntityId, EntityRegistry};
@@ -36,6 +38,10 @@ pub(super) struct OwnDrawPlan {
     own_state: bool,
     /// The drawn clip starts over even when the mesh already draws its state.
     restart: bool,
+    /// The mesh shows a clip that is not the activity's own and has had its
+    /// time: a reaction, a death pose, the airborne clip. Should the draw fail,
+    /// the mesh default goes over it.
+    over_other_clip: bool,
     /// A redraw is owed on a mesh whose clip indices are still filling: draw
     /// once they have.
     waits: bool,
@@ -128,6 +134,7 @@ pub(super) fn plan_own_draw(
         state,
         own_state: own_name.is_some(),
         restart,
+        over_other_clip: redraw || outcome.entry_over_flinch,
         waits,
         own_draw,
     }
@@ -155,14 +162,17 @@ enum DrawResult {
         /// It is the state the clock tracks, drawn from its clip's start.
         restarts_clock: bool,
     },
-    /// The mesh cannot draw the state and kept its prior one.
-    Failed,
+    /// The mesh cannot draw the state. It kept its prior one, or shows its
+    /// default instead, having made `default_switches` switches in all.
+    Failed { default_switches: Option<u32> },
 }
 
 /// Make the planned draw. A failed switch (`UnknownState`/`NotAnimated`) warns
 /// ONCE per distinct name and keeps the prior animation: it never aborts the
-/// tick. The latches are still persisted after failures so unresolved clips do
-/// not re-request the same switch every tick.
+/// tick. The mesh default goes over a prior animation that has had its time, so
+/// a flinch always ends on screen; the brain's own draw has still failed. The
+/// latches are still persisted after failures so unresolved clips do not
+/// re-request the same switch every tick.
 pub(super) fn make_own_draw(
     registry: &mut EntityRegistry,
     outcome: &EnemyOutcome,
@@ -176,7 +186,9 @@ pub(super) fn make_own_draw(
             let drawn = match switch_animation_state(registry, outcome.id, name) {
                 SwitchResult::Switched => Some(true),
                 SwitchResult::AlreadyInState => {
-                    if plan.restart {
+                    if outcome.brain.clip_clock.redraw {
+                        let _ = restart_animation_clip_and_fade(registry, outcome.id, name);
+                    } else if plan.restart {
                         let _ = restart_animation_clip(registry, outcome.id, name);
                     }
                     Some(plan.restart)
@@ -198,7 +210,12 @@ pub(super) fn make_own_draw(
                         );
                     }
                     if plan.own_state {
-                        DrawResult::Failed
+                        DrawResult::Failed {
+                            default_switches: plan
+                                .over_other_clip
+                                .then(|| draw_default(registry, outcome.id))
+                                .flatten(),
+                        }
                     } else {
                         DrawResult::Nothing
                     }
@@ -210,6 +227,21 @@ pub(super) fn make_own_draw(
         airborne_presented: plan.airborne_presented,
         travel_variant: plan.travel_variant,
         result,
+    }
+}
+
+/// Switch the mesh to its default state. Its switch count if it did.
+fn draw_default(registry: &mut EntityRegistry, id: EntityId) -> Option<u32> {
+    let default_state = registry
+        .get_component::<MeshComponent>(id)
+        .ok()?
+        .animation
+        .as_ref()?
+        .default_state
+        .clone();
+    match switch_animation_state(registry, id, &default_state) {
+        SwitchResult::Switched => mesh_switches(registry, id),
+        _ => None,
     }
 }
 
@@ -229,10 +261,17 @@ impl Drawn {
         if outcome.flinch_ends {
             clock.flinch = None;
         }
+        let handed_back = clock.redraw;
         clock.redraw = matches!(self.result, DrawResult::Waits);
         match self.result {
             DrawResult::Nothing | DrawResult::Waits => {}
-            DrawResult::Failed => clock.own_switch_failed = true,
+            DrawResult::Failed { default_switches } => {
+                clock.own_switch_failed = true;
+                // The default is the brain's doing, not a new reaction.
+                if default_switches.is_some() {
+                    clock.mesh_switches = default_switches;
+                }
+            }
             DrawResult::Landed {
                 switches,
                 restarts_clock,
@@ -242,6 +281,9 @@ impl Drawn {
                 clock.mesh_switches = switches;
                 clock.own_switch_failed = false;
                 if restarts_clock {
+                    if handed_back {
+                        clip_clock::rewind_release(clock);
+                    }
                     clip_clock::redrawn(clock, outcome.id);
                 }
             }

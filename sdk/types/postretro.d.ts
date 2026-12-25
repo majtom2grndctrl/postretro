@@ -1201,7 +1201,7 @@ declare module "postretro" {
     facing?: FacingPolicy;
     /** Bounds for this activity's own `reposition` motion. Valid only when `motion` is `"reposition"`; a `move` selector's `reposition` uses the defaults. */
     reposition?: RepositionParams;
-    /** Marks this activity for one of the behavior's attacks, by its handle: one attack turn is held while any activity marked for that attack is on the active path, so a windup, commit and recover chain holds one turn. Checked at load: a mark for an attack an explicit `attacks` list leaves out, a mark nested inside a mark for another attack, or an action under a mark that fires another attack rejects. */
+    /** Marks this activity for one of the behavior's attacks, by its handle: one attack turn is held while any activity marked for that attack is on the active path (never while the enemy is staggered), so a windup, commit and recover chain holds one turn. Checked at load: a mark for an attack an explicit `attacks` list leaves out, a mark nested inside a mark for another attack, or an action under a mark that fires another attack rejects. */
     attackTurn?: Attack;
     /** Multiplier on the archetype's `moveSpeed` while this is the innermost active activity that sets one: an inner activity's `speed` overrides an outer one's, and one without inherits its nearest ancestor's. Omitted everywhere, it is 1. Scales the enemy's own steered travel only; knockback is unaffected. Must be finite and > 0. */
     speed?: number;
@@ -3920,7 +3920,7 @@ declare module "postretro" {
     readonly damageSourceKnown: RuntimeGuardNode;
     /** `true` while the enemy holds an attack turn, for any attack, as of the previous tick: it reads true from the tick after the grant (boolean). */
     readonly hasAttackTurn: RuntimeGuardNode;
-    /** `true` from the tick after the selected non-looping animation's clip reaches its duration; false on a looping state; true for a non-looping state whose clip did not resolve. Entity-wide: parent and nested rows read one value, unlike `timeInActivityMs` (boolean). */
+    /** `true` from the tick after the selected non-looping animation's clip reaches its duration; false on a looping state; true for a non-looping state whose clip did not resolve. A flinch starts the clip over, so it is false until that plays through. Entity-wide: parent and nested rows read one value, unlike `timeInActivityMs` (boolean). */
     readonly animationDone: RuntimeGuardNode;
     /** A per-entry roll, uniform in [0, 1): drawn when the currently-evaluated activity was entered and fixed until it is left. Scope-relative like `timeInActivityMs`: each level, and its selectors, read their own roll, and every row at one level reads the same value (number). */
     readonly activityRoll: RuntimeGuardNode;

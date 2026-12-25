@@ -5,8 +5,8 @@
 
 use std::sync::Arc;
 
+use postretro_entities::NamedReaction;
 use postretro_entities::components::inventory::Inventory;
-use postretro_entities::{LifeStatesDescriptor, NamedReaction, NpcBody, NpcLifeStateProfile};
 use postretro_foundation::{ActivationTrigger, KnockbackDescriptor};
 use postretro_scripting_core::reaction_dispatch::fire_named_event_with_sequences;
 use postretro_scripting_core::reaction_registry::{
@@ -27,24 +27,6 @@ pub(super) const ENEMY_CELL: usize = 3;
 pub(super) const UNSEEN_CELL: usize = 23;
 /// A standing capsule's centre above the floor.
 const STANDING_Y: f32 = 0.9;
-
-fn life_states() -> LifeStatesDescriptor {
-    let profile = |body| NpcLifeStateProfile {
-        body,
-        ..Default::default()
-    };
-    LifeStatesDescriptor {
-        initial: "living".into(),
-        states: BTreeMap::new(),
-        rejoin: BTreeMap::new(),
-        npc_states: Arc::new(BTreeMap::from([
-            ("living".into(), profile(NpcBody::Living)),
-            ("down".into(), profile(NpcBody::Down)),
-        ])),
-        state_ids: Arc::new(BTreeMap::from([("living".into(), 0), ("down".into(), 1)])),
-        table_revision: 1,
-    }
-}
 
 /// The pawn's next shot.
 #[derive(Debug, Clone, Copy)]
@@ -79,8 +61,9 @@ pub(super) struct Seen {
 }
 
 impl Seen {
+    /// In a knockdown, at the root or inside another activity.
     pub(super) fn down(&self) -> bool {
-        self.path.starts_with("knockdown")
+        self.path.split('/').any(|name| name == "knockdown")
     }
 }
 

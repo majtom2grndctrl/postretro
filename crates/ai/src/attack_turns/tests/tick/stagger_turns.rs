@@ -115,7 +115,11 @@ fn a_turn_a_stagger_ends_frees_once_its_refresh_is_over() {
 /// How an activity around the staggered one concerns itself with an attack.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Outer {
+    /// An action of its own, which only a graph built in Rust can hold beside
+    /// a layer.
     Attack,
+    /// A row of its `offense` selector.
+    Selector,
     Mark,
 }
 
@@ -123,6 +127,21 @@ enum Outer {
 fn nested(outer: Outer) -> BehaviorGraphDescriptor {
     let mut engage = match outer {
         Outer::Attack => striking(SLAM),
+        Outer::Selector => {
+            let mut engage = idle();
+            engage.motion = None;
+            engage.layers.insert(
+                "offense".to_string(),
+                BehaviorLayerDescriptor::Selector(vec![BehaviorSelectorEntry::Row(
+                    BehaviorSelectorRow {
+                        when: None,
+                        motion: None,
+                        action: striking(SLAM).action,
+                    },
+                )]),
+            );
+            engage
+        }
         Outer::Mark => marked(idle(), SLAM),
     };
     let mut stand = idle();
@@ -159,7 +178,7 @@ fn nested(outer: Outer) -> BehaviorGraphDescriptor {
 
 #[test]
 fn an_outer_attack_waits_for_the_stagger_to_end() {
-    for outer in [Outer::Attack, Outer::Mark] {
+    for outer in [Outer::Attack, Outer::Selector, Outer::Mark] {
         let mut reg = EntityRegistry::new();
         budgets(&mut reg, (1, 0.0), (1, 0.0));
         let mut runtime = AiRuntime::deciding_every_tick();
@@ -173,7 +192,7 @@ fn an_outer_attack_waits_for_the_stagger_to_end() {
         assert!(held_one, "{outer:?}: fixture: it has the turn");
         assert_eq!(
             player_hp(&reg, pawn) < 100.0,
-            outer == Outer::Attack,
+            outer != Outer::Mark,
             "{outer:?}: fixture"
         );
 
@@ -198,7 +217,7 @@ fn an_outer_attack_waits_for_the_stagger_to_end() {
         assert!(held_again, "{outer:?}: once it is up");
         assert_eq!(
             player_hp(&reg, pawn) < health,
-            outer == Outer::Attack,
+            outer != Outer::Mark,
             "{outer:?}"
         );
     }
@@ -208,7 +227,12 @@ fn an_outer_attack_waits_for_the_stagger_to_end() {
 // the enemy that stood behind it is served first.
 #[test]
 fn a_stagger_costs_the_place_in_line() {
-    for outer in [None, Some(Outer::Attack), Some(Outer::Mark)] {
+    for outer in [
+        None,
+        Some(Outer::Attack),
+        Some(Outer::Selector),
+        Some(Outer::Mark),
+    ] {
         let graph = outer.map_or_else(holding, nested);
         let initial = if outer.is_some() { ENGAGE } else { REST };
         let mut reg = EntityRegistry::new();
@@ -254,6 +278,55 @@ fn a_stagger_costs_the_place_in_line() {
         assert_eq!(held(&reg, second), [SLAM], "{outer:?}");
         assert!(held(&reg, first).is_empty(), "{outer:?}");
     }
+}
+
+// Regression: a queued row of the activity around a staggered one asked for its
+// turn all through the stagger. Loading takes `queue` on a posed activity's rows
+// alone, which no composite is, so the graph is built by hand.
+#[test]
+fn a_queued_row_around_a_stagger_asks_for_no_turn() {
+    let run = |staggered: bool| {
+        let mut graph = nested(Outer::Selector);
+        let envelope = &mut graph.envelope;
+        envelope.activities.insert("out".to_string(), idle());
+        envelope.transitions.insert(
+            ENGAGE.to_string(),
+            vec![GuardedRow {
+                queue: Some(SWEEP.to_string()),
+                ..edge("out", always())
+            }],
+        );
+        let engage = envelope.activities.get_mut(ENGAGE).unwrap();
+        engage.layers.remove("offense").unwrap();
+        let Some(BehaviorLayerDescriptor::Graph(combat)) = engage.layers.get_mut("combat") else {
+            panic!("fixture: the combat layer");
+        };
+        combat.initial = DOWN.to_string();
+        combat.activities.get_mut(DOWN).unwrap().staggered = staggered;
+        combat.transitions.clear();
+        graph.attacks.get_mut(SWEEP).unwrap().max_range = Some(2.0);
+        let mut reg = EntityRegistry::new();
+        budgets(&mut reg, (1, 0.0), (1, 0.0));
+        let mut runtime = AiRuntime::deciding_every_tick();
+        spawn_player(&mut reg, player_spot());
+        // Another enemy has the one turn, so a request stands.
+        let hog = hog_graph("hog", vec![token("heavy")]);
+        spawn_at(&mut reg, 0, &hog, "hog_act");
+        tick(&mut reg, &mut runtime);
+        let enemy = spawn_at(&mut reg, 1, &graph, ENGAGE);
+        let mut asked = Vec::new();
+        for _ in 0..8 {
+            tick(&mut reg, &mut runtime);
+            asked.push((requested(&reg, enemy), wait_since(&reg, enemy).is_some()));
+        }
+        assert_eq!(is_down(&reg, enemy), staggered, "fixture");
+        asked
+    };
+    assert!(
+        run(false).contains(&(Some(SWEEP.to_string()), true)),
+        "fixture: around any other activity it asks"
+    );
+    assert!(run(true).iter().all(|asked| *asked == (None, false)));
 }
 
 // A stagger closes the outer attack, not the rows around it: one that waits on

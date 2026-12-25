@@ -690,38 +690,6 @@ fn npc_equipment_runtime_skipped_tier_advances_switch_and_passive_without_recove
     );
 }
 
-fn life_states() -> postretro_entities::LifeStatesDescriptor {
-    use postretro_entities::{NpcBody, NpcLifeStateProfile};
-    postretro_entities::LifeStatesDescriptor {
-        initial: "living".into(),
-        states: BTreeMap::new(),
-        rejoin: BTreeMap::new(),
-        npc_states: std::sync::Arc::new(BTreeMap::from([
-            ("living".into(), NpcLifeStateProfile::default()),
-            (
-                "down".into(),
-                NpcLifeStateProfile {
-                    body: NpcBody::Down,
-                    ..Default::default()
-                },
-            ),
-            (
-                "corpse".into(),
-                NpcLifeStateProfile {
-                    body: NpcBody::Corpse,
-                    ..Default::default()
-                },
-            ),
-        ])),
-        state_ids: std::sync::Arc::new(BTreeMap::from([
-            ("living".into(), 0),
-            ("down".into(), 1),
-            ("corpse".into(), 2),
-        ])),
-        table_revision: 1,
-    }
-}
-
 #[test]
 fn npc_equipment_runtime_held_down_and_delayed_down_keep_resources_raise_resets_after_real_sweep() {
     let graph = switch_graph(None, false);

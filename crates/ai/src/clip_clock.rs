@@ -23,7 +23,7 @@ pub(crate) use flinch::{flinch_due, flinch_ends_in_redraw, note_foreign_switch, 
 use release::{
     release_gate, release_passes, resolve_on_passes, resolve_release, whiff_unreached_passes,
 };
-pub(crate) use release::{repeating_release_struck, strike_limit, whiffed_release};
+pub(crate) use release::{repeating_release_struck, rewind_release, strike_limit, whiffed_release};
 pub(crate) use warnings::{clips_bound, warn_unclipped_moments};
 pub(crate) use wield::{WieldEvent, wield_event};
 
@@ -98,6 +98,10 @@ pub(super) fn begin_tick(brain: &mut BrainComponent, source: &ClipSource<'_>, ti
     // The mesh does not draw the tracked clip yet, and the clock is from before
     // the drop or the recovery: it holds until the redraw restarts it.
     if brain.clip_clock.redraw {
+        // The redraw reads the clip's length: a restore drops it.
+        if brain.clip_clock.clip.is_none() {
+            brain.clip_clock.clip = clip_facts(source, state_name(&brain.clip_clock));
+        }
         return;
     }
     let rate = mesh

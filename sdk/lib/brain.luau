@@ -57,7 +57,9 @@ local BrainSdk = {}
 --- `hasAttackTurn` (boolean; an attack turn is held, for any attack, as of the
 --- previous tick), and `animationDone` (boolean; true from the tick after the
 --- selected non-looping animation's clip reaches its duration, false on a
---- looping state, true for a non-looping state whose clip did not resolve; entity-wide,
+--- looping state, true for a non-looping state whose clip did not resolve;
+--- a flinch starts the clip over, so it is false until that plays through;
+--- entity-wide,
 --- not scope-relative), and `activityRoll` (number; uniform in [0, 1), drawn
 --- when the currently-evaluated activity was entered and fixed until it is
 --- left; scope-relative like `timeInActivityMs`), and `damageInActivity`

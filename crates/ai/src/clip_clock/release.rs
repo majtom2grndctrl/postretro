@@ -18,14 +18,14 @@ pub(crate) fn strike_limit(brain: &BrainComponent, moment: Moment) -> u32 {
     release_gate(brain).map_or(1, |depth| release_passes(brain, depth))
 }
 
-/// The leaf's stance release resolved without striking and no flinch
-/// cut it short: every moment whiffed, or a release with no moment played its
-/// passes without reaching its target. Its depth and attack (an index into
-/// the graph's attacks). Leaving it is the whiff that starts the attack's
-/// cooldown (`compute`).
+/// The leaf's stance release resolved without striking and neither a flinch
+/// nor a recovery cut it short: every moment whiffed, or a release with no
+/// moment played its passes without reaching its target. Its depth and attack
+/// (an index into the graph's attacks). Leaving it is the whiff that starts the
+/// attack's cooldown (`compute`).
 pub(crate) fn whiffed_release(brain: &BrainComponent) -> Option<(usize, u16)> {
     let clock = &brain.clip_clock;
-    if !clock.release_resolved || clock.flinch.is_some() {
+    if !clock.release_resolved || clock.flinch.is_some() || clock.release_cut_short {
         return None;
     }
     let depth = release_gate(brain)?;
@@ -76,8 +76,19 @@ pub(super) fn whiff_unreached_passes(clock: &mut ClipClock, passes: u32) {
 /// have played. A latch closed with passes still owed (a knockback launch,
 /// a foreign switch) cancels them, and resolves at once.
 pub(super) fn resolve_release(clock: &mut ClipClock, passes: u32) {
-    clock.release_resolved = !clock.moment_open
+    clock.release_resolved |= !clock.moment_open
         && (passes <= 1 || clock.release_moments < passes || played_passes(clock, passes));
+}
+
+/// A mesh handed back to the brain draws the release's clip from its start, so
+/// the pass it was in plays again in full: only the passes already struck or
+/// whiffed count as played. Without this the time played before the hand-off
+/// would end the last pass before its hit.
+pub(crate) fn rewind_release(clock: &mut ClipClock) {
+    if !clock.release_resolved {
+        let pass = clock.clip.map_or(0.0, |facts| f64::from(facts.duration));
+        clock.release_elapsed = pass * f64::from(clock.release_moments);
+    }
 }
 
 /// The depth of the path's leaf when its own rows wait on its moment

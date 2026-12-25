@@ -219,14 +219,14 @@ pub(crate) fn arbitrate_attack_turns(
         }
 
         // A stagger costs the enemy its place in line: its first request after
-        // it waits as any new one does. Until then it makes none, since a
-        // staggered path attacks nothing and is under no mark.
+        // it waits as any new one does. Until then it makes none, not even for
+        // a queued row of an activity around the staggered one.
         if ends_turns {
             turns.wait = None;
         }
 
         let request = target
-            .filter(|_| !spent_release && !switch_action && !flinching)
+            .filter(|_| !spent_release && !switch_action && !flinching && !ends_turns)
             .and_then(|target| {
                 next_request(
                     turns,

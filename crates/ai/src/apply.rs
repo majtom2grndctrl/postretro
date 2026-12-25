@@ -112,31 +112,16 @@ where
                 outcome.steering = SteeringIntent::Clear;
             }
         }
-        // Earlier outcomes can synchronously damage or terminally inactivate a
-        // later actor. Keep every compute snapshot published above, but do not
-        // let that actor's stale outcome produce any observable work.
-        if invalidated_entities.contains(&outcome.id)
-            || host.is_quiescent(registry, outcome.id)
-            || recovered_since_compute(registry, &outcome)
+        let stopped = host.is_quiescent(registry, outcome.id)
             || registry
                 .get_component::<BrainComponent>(outcome.id)
-                .is_err()
-        {
-            if registry.npc_death_has_settled(outcome.id)
-                || registry
-                    .get_component::<BrainComponent>(outcome.id)
-                    .is_err()
-            {
-                weapons.remove_actor(outcome.id);
-            } else {
-                weapons.cancel_actor(outcome.id);
-            }
-            continue;
-        }
+                .is_err();
 
         // The entered state's entry emission. Raised before this tick's
-        // action so a reaction reads the state the brain is now IN.
-        if let Some(entered) = outcome.entered.take() {
+        // action so a reaction reads the state the brain is now IN. An enemy
+        // stopped and brought back since compute is still in that state, and
+        // nothing raises its entry again.
+        if !stopped && let Some(entered) = outcome.entered.take() {
             events.push(AiEmission {
                 sounds: None,
                 action: None,
@@ -148,6 +133,25 @@ where
                     path: entered.path,
                 },
             });
+        }
+
+        // Earlier outcomes can synchronously damage or terminally inactivate a
+        // later actor. Keep every compute snapshot published above, but do not
+        // let that actor's stale outcome move, strike or draw.
+        if stopped
+            || invalidated_entities.contains(&outcome.id)
+            || recovered_since_compute(registry, &outcome)
+        {
+            if registry.npc_death_has_settled(outcome.id)
+                || registry
+                    .get_component::<BrainComponent>(outcome.id)
+                    .is_err()
+            {
+                weapons.remove_actor(outcome.id);
+            } else {
+                weapons.cancel_actor(outcome.id);
+            }
+            continue;
         }
 
         let path_state = agent_steering::path_state(registry, outcome.id);

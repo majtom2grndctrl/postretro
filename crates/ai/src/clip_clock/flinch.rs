@@ -1,7 +1,7 @@
 // A flinch on the clip clock: a switch the brain did not make, played out in
 // any activity until its end, when the enemy takes the activity's flinch route
 // or redraws its own state.
-// See: context/lib/entity_model.md §7c (Stances and attacks, Release exit)
+// See: context/lib/entity_model.md §7c (Pose ownership and stagger)
 
 use postretro_entities::components::brain::{BrainComponent, ClipClock, Flinch};
 use postretro_entities::components::mesh::{MeshAnimation, MeshComponent};

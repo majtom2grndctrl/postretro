@@ -17,32 +17,6 @@ fn activity<'a>(
     graph.envelope.activities.get_mut(name).unwrap()
 }
 
-/// `recipe_on("held")` with the knockdown inside `engage`, which offers its
-/// attack around it.
-fn nested_recipe() -> BehaviorGraphDescriptor {
-    let mut graph = recipe_on("held");
-    graph.envelope.transitions.remove("*");
-    graph.envelope.transitions.remove("knockdown");
-    let down = graph.envelope.activities.remove("knockdown").unwrap();
-    let mut engage = act("aim", Some(untimed(BLAST)));
-    engage.layers.insert(
-        "combat".to_string(),
-        nested(
-            "stand",
-            vec![("stand", act("aim", None)), ("knockdown", down)],
-            vec![
-                ("*", vec![edge("knockdown", has_status("held"))]),
-                (
-                    "knockdown",
-                    vec![edge("stand", and(not(has_status("held")), guard_done()))],
-                ),
-            ],
-        ),
-    );
-    graph.envelope.activities.insert(ENGAGE.to_string(), engage);
-    graph
-}
-
 #[test]
 fn cover_does_not_end_a_knockdown() {
     let run = |staggered: bool| {

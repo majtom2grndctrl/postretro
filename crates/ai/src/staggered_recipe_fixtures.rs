@@ -132,6 +132,42 @@ pub(super) fn recipe() -> BehaviorGraphDescriptor {
     recipe_on("broken")
 }
 
+/// `recipe_on("held")` with the knockdown inside `engage`, which offers its
+/// attack around it.
+pub(super) fn nested_recipe() -> BehaviorGraphDescriptor {
+    let mut graph = recipe_on("held");
+    graph.envelope.transitions.remove("*");
+    graph.envelope.transitions.remove("knockdown");
+    let down = graph.envelope.activities.remove("knockdown").unwrap();
+    let mut engage = act("aim", None);
+    // A composite's motion is its `move` layer's, or its leaves' own.
+    engage.motion = None;
+    engage.layers.insert(
+        "offense".to_string(),
+        BehaviorLayerDescriptor::Selector(vec![BehaviorSelectorEntry::Row(BehaviorSelectorRow {
+            when: None,
+            motion: None,
+            action: Some(untimed(BLAST)),
+        })]),
+    );
+    engage.layers.insert(
+        "combat".to_string(),
+        nested(
+            "stand",
+            vec![("stand", act("aim", None)), ("knockdown", down)],
+            vec![
+                ("*", vec![edge("knockdown", has_status("held"))]),
+                (
+                    "knockdown",
+                    vec![edge("stand", and(not(has_status("held")), guard_done()))],
+                ),
+            ],
+        ),
+    );
+    graph.envelope.activities.insert(ENGAGE.to_string(), engage);
+    graph.validate().expect("the nested recipe loads")
+}
+
 fn policy_input(name: &str) -> serde_json::Value {
     serde_json::json!({ "op": "input", "name": name })
 }

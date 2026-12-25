@@ -3,8 +3,6 @@
 // brain. What it does to attacks is in `flinch_attack_tests.rs`.
 // See: context/lib/entity_model.md §7c
 
-use std::sync::Arc;
-
 use super::*;
 use crate::ai_host::{AiRun, AiSchedule};
 use postretro_entities::components::mesh::SwitchResult;

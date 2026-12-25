@@ -74,8 +74,9 @@ pub enum SwitchResult {
 ///
 /// Pending-stamp collapse: if the current state's entry stamp is still pending
 /// (a switch landed this same tick and the resolve pass has not run), the
-/// never-rendered intermediate is dropped — it contributes no fade, and the
-/// source records `Clip` (no in-flight pose to capture). A hard cut (no fade)
+/// never-rendered intermediate is dropped. The fade into it, which leads out of
+/// the pose on screen, leads into the target instead; back to the state that
+/// fade left, or with no fade, the switch is a hard cut. A hard cut (no fade)
 /// also applies when switching *out of* an unresolved/unusable current state:
 /// there is no outgoing pose to preserve.
 pub fn switch_animation_state(
@@ -152,11 +153,21 @@ pub fn switch_animation_state(
         None
     };
 
-    if current_pending || !current_usable {
+    // The never-rendered intermediate had taken over a fade out of what the
+    // screen shows: that fade now leads into the target.
+    let keeps_fade = current_pending
+        && current_usable
+        && anim
+            .previous_state
+            .as_deref()
+            .is_some_and(|previous| previous != target);
+
+    if keeps_fade {
+        // The outgoing leg stands as it is.
+    } else if current_pending || !current_usable {
         // No outgoing pose to preserve: collapse the never-rendered intermediate
-        // (pending) or hard-cut out of an unresolved current state. The fade
-        // source is left as last resolved; the resolve pass treats the absence
-        // of `previous_state` as "no fade contribution".
+        // (pending) or hard-cut out of an unresolved current state. The resolve
+        // pass treats the absence of `previous_state` as "no fade contribution".
         anim.previous_state = None;
         anim.previous_entered_at = None;
         anim.clear_previous_playback_time();
@@ -179,15 +190,18 @@ pub fn switch_animation_state(
     // has not been captured yet, and switch time is the only moment that jointly
     // sees the active-fade status (`was_fading`) and the entered state's
     // interrupt policy. The resolve pass clears `previous_state` once a fade
-    // completes, so `was_fading` here genuinely means an in-flight fade.
-    anim.fade_source = if smooth_interrupt {
-        FadeSourceKind::Snapshot
-    } else {
-        FadeSourceKind::Clip
-    };
-    // The stash is live only for a smooth interrupt; any other switch clears it
-    // (no in-flight blend to preserve).
-    anim.interrupted_outgoing = stash;
+    // completes, so `was_fading` here genuinely means an in-flight fade. A kept
+    // fade keeps its source, unless the target snaps.
+    if !keeps_fade || target_policy == InterruptPolicy::Snap {
+        anim.fade_source = if smooth_interrupt {
+            FadeSourceKind::Snapshot
+        } else {
+            FadeSourceKind::Clip
+        };
+        // The stash is live only for a smooth interrupt; any other switch clears
+        // it (no in-flight blend to preserve).
+        anim.interrupted_outgoing = stash;
+    }
 
     anim.current_state = target.to_string();
     // Pending: the resolve pass fills this from the frame's post-advance clock.
@@ -241,6 +255,37 @@ pub fn restart_animation_clip(
     id: EntityId,
     target: &str,
 ) -> RestartResult {
+    restart_current(registry, id, target, |anim| {
+        // Drop every fade field: a same-state restart has no distinct outgoing
+        // pose to crossfade from (mirrors the hard-cut path in
+        // `switch_animation_state`).
+        anim.previous_state = None;
+        anim.previous_entered_at = None;
+        anim.clear_previous_playback_time();
+        anim.fade_source = FadeSourceKind::Clip;
+        anim.interrupted_outgoing = None;
+    })
+}
+
+/// [`restart_animation_clip`], but the fade into the clip stays and starts over
+/// with it. For a body handed back to its brain: the hand-back has already
+/// switched it out of its death pose, and the brain's first draw of that same
+/// state must not cut the fade short.
+pub fn restart_animation_clip_and_fade(
+    registry: &mut EntityRegistry,
+    id: EntityId,
+    target: &str,
+) -> RestartResult {
+    restart_current(registry, id, target, |_| {})
+}
+
+/// Re-stamp the current clip's entry pending, once `target` is found to be it.
+fn restart_current(
+    registry: &mut EntityRegistry,
+    id: EntityId,
+    target: &str,
+    edit_fade: impl FnOnce(&mut MeshAnimation),
+) -> RestartResult {
     let mut component = match registry.get_component::<MeshComponent>(id) {
         Ok(c) => c.clone(),
         Err(_) => return RestartResult::NotAnimated,
@@ -258,17 +303,9 @@ pub fn restart_animation_clip(
         return RestartResult::NotInState;
     }
 
-    // Hard cut to frame 0: re-stamp the entry pending and drop every fade field.
-    // No `previous_state`/snapshot — a same-state restart has no distinct
-    // outgoing pose to crossfade from (mirrors the same-tick-collapse / hard-cut
-    // path in `switch_animation_state`).
     anim.entered_at = None;
-    anim.previous_state = None;
-    anim.previous_entered_at = None;
-    anim.clear_previous_playback_time();
     anim.reset_incoming_playback_time();
-    anim.fade_source = FadeSourceKind::Clip;
-    anim.interrupted_outgoing = None;
+    edit_fade(anim);
 
     // The id was just read successfully, so a write failure would be a logic
     // error, not a recoverable script condition.

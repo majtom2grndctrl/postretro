@@ -98,6 +98,34 @@ fn a_flinch_cancels_a_burst_unspent() {
     }
 }
 
+// Regression: only a kill and heal inside an apply pass ended the burst. One
+// between two AI runs left it firing, so who landed the hit decided.
+#[test]
+fn a_kill_and_heal_between_ai_runs_cancels_the_burst_unspent() {
+    let due = burst_ticks()[1];
+    for death_clip in [false, true] {
+        for at in [due - 1, due] {
+            let label = format!("death clip {death_clip}, at {at}");
+            let graph = volley_graph("fire", vec![("fire", firing("shoot"))], vec![]);
+            let mut scene = gunner_scene(burst_rifle());
+            let enemy = spawn_gunner(&mut scene, 0, &graph, "fire");
+            let (shots, flinches) = run_flinching(&mut scene, enemy, 60, |scene, tick| {
+                if tick == at {
+                    set_hp(&mut scene.reg, enemy, 0.0);
+                    if death_clip {
+                        scene.switch(enemy, REACTION);
+                    }
+                    crate::impact_effects::set_health(&mut scene.reg, enemy, 25.0, None);
+                }
+            });
+            assert_eq!(ticks_of(&shots), vec![0], "{label}");
+            assert_eq!(magazine(&scene, enemy), 29, "{label}: nothing spent");
+            assert_eq!(held(&scene, enemy, 0), 0, "{label}: nor held");
+            assert!(!flinches.contains(&true), "{label}: no flinch did it");
+        }
+    }
+}
+
 // Played so fast that it is over by the next tick.
 #[test]
 fn a_reaction_shorter_than_a_tick_still_cancels_the_burst() {
@@ -185,9 +213,133 @@ fn a_flinched_and_launched_gunner_fires_nothing_until_it_has_landed_and_redrawn(
     assert_from_muzzle(&shots[0], "landed and redrawn");
 }
 
+// Regression: a reaction over before the airborne clip was due handed the
+// launched gunner its own state to draw, and it fired in the air until the clip
+// took over. A launch no flinch ends in keeps its delay, and fires meanwhile.
+#[test]
+fn a_flinch_ending_early_in_a_launch_draws_the_airborne_clip_at_once() {
+    const LANDS: usize = 40;
+    let delay = crate::launch::NPC_FALL_DELAY_TICKS as usize;
+    let graph = volley_graph("fire", vec![("fire", firing("shoot"))], vec![]);
+    // The reaction is over in this many ticks, short of the delay.
+    let lasts = 5;
+    let fly = |flinched: bool, airborne_clip: bool| {
+        let mut scene = gunner_scene(single_rifle());
+        if !airborne_clip {
+            let animation = scene.mesh.animation.as_mut().unwrap();
+            animation.states.remove("jump_loop").unwrap();
+        }
+        let enemy = spawn_gunner(&mut scene, 0, &graph, "fire");
+        // Due on the tick the reaction ends.
+        seed_cooldown(&mut scene, enemy, (AT + lasts) as f32 * DT * 1000.0);
+        let mut drawn = Vec::new();
+        let (shots, _) = run_flinching(&mut scene, enemy, LANDS + 10, |scene, tick| {
+            if tick > 0 {
+                drawn.push(mesh_state(scene, enemy));
+            }
+            if tick == AT {
+                if flinched {
+                    scene.switch(enemy, REACTION);
+                    scene.set_rate(enemy, 6.0);
+                }
+                scene.set_agent(enemy, |agent| {
+                    agent.knockback_velocity = Vec3::new(0.01, 0.0, 0.0);
+                    agent.ground = postretro_foundation::GroundRef::Airborne;
+                });
+            }
+            if tick == LANDS {
+                scene.set_agent(enemy, |agent| {
+                    agent.knockback_velocity = Vec3::ZERO;
+                    agent.ground = postretro_foundation::GroundRef::World;
+                });
+            }
+        });
+        let airborne = drawn.iter().position(|state| state == "jump_loop");
+        (shots, airborne, drawn)
+    };
+
+    let (shots, airborne, drawn) = fly(true, true);
+    assert_eq!(airborne, Some(AT + lasts), "{drawn:?}");
+    assert!(
+        drawn[AT + lasts..LANDS]
+            .iter()
+            .all(|state| state == "jump_loop"),
+        "until it lands: {drawn:?}"
+    );
+    assert_eq!(shots[0].tick, LANDS + 1, "{shots:?}");
+
+    let (shots, airborne, drawn) = fly(false, true);
+    assert_eq!(airborne, Some(AT + delay - 1), "{drawn:?}");
+    assert!(shots[0].tick < AT + delay, "{shots:?}");
+
+    // With no airborne clip its own state is what a flinch in the air ends in.
+    let (shots, airborne, drawn) = fly(true, false);
+    assert_eq!(airborne, None, "{drawn:?}");
+    assert_eq!(shots[0].tick, AT + lasts + 1, "{shots:?}");
+}
+
 // ---------------------------------------------------------------------------
 // The brain's own switches
 // ---------------------------------------------------------------------------
+
+// Regression: a flinch whose end could not draw the brain's own state froze
+// its reaction on screen for good.
+#[test]
+fn a_flinch_ends_on_the_mesh_default_when_its_own_state_cannot_draw() {
+    // The redraw at the reaction's end fails, or an entry over the reaction.
+    for entry in [false, true] {
+        for default_draws in [true, false] {
+            let label = format!("entry {entry}, default draws {default_draws}");
+            // A row into an attack waits the flinch out, so the entry is none.
+            let (initial, broken) = if entry {
+                ("calm", act("undeclared", None))
+            } else {
+                ("broken", firing("undeclared"))
+            };
+            let graph = volley_graph(
+                initial,
+                vec![("calm", resting()), ("broken", broken)],
+                vec![("calm", vec![edge("broken", after_ms(150.0))])],
+            );
+            let mut scene = gunner_scene(single_rifle());
+            if !default_draws {
+                let animation = scene.mesh.animation.as_mut().unwrap();
+                animation.default_state = "undeclared".to_string();
+            }
+            let capture = postretro_test_log_capture::LogCapture::start();
+            let enemy = spawn_gunner(&mut scene, 0, &graph, initial);
+            let mut drawn = Vec::new();
+            let (shots, flinches) = run_flinching(&mut scene, enemy, 90, |scene, tick| {
+                if tick > 0 {
+                    drawn.push(mesh_state(scene, enemy));
+                }
+                if tick == AT {
+                    scene.switch(enemy, REACTION);
+                }
+            });
+            let ends = redraw_after(&flinches, AT);
+            assert_eq!(ends < 15, entry, "{label}: fixture: {flinches:?}");
+            let after = if default_draws { "idle" } else { REACTION };
+            assert!(
+                drawn[ends..].iter().all(|state| state == after),
+                "{label}: {drawn:?}"
+            );
+            assert!(
+                !flinches[ends..].contains(&true),
+                "{label}: the default is no reaction: {flinches:?}"
+            );
+            assert!(shots.is_empty(), "{label}: it is not aiming: {shots:?}");
+            assert!(switch_failed(&scene, enemy), "{label}");
+            let warned = capture
+                .records()
+                .into_iter()
+                .filter(|record| record.level <= log::Level::Warn)
+                .filter(|record| record.message.contains("could not be switched"))
+                .count();
+            assert_eq!(warned, 1, "{label}: only apply's own warning");
+        }
+    }
+}
 
 // What clears the record: a switch onto the state the mesh kept, which starts
 // that state's clip over; an entry that draws nothing, which has no pose.

@@ -1132,6 +1132,7 @@ impl BrainComponent {
         self.clip_clock.release_elapsed = 0.0;
         self.clip_clock.release_resolved = false;
         self.clip_clock.release_moments = 0;
+        self.clip_clock.release_cut_short = false;
         self.entry_pending = false;
         self.entry_event_pending = false;
         self.active_activity_path_len = depth;

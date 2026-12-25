@@ -2,26 +2,6 @@
 // See: context/lib/entity_model.md §7c
 
 use super::*;
-use postretro_entities::{LifeStatesDescriptor, NpcBody, NpcLifeStateProfile};
-
-/// A living state and a downed one.
-fn life_states() -> LifeStatesDescriptor {
-    let profile = |body| NpcLifeStateProfile {
-        body,
-        ..Default::default()
-    };
-    LifeStatesDescriptor {
-        initial: "living".into(),
-        states: BTreeMap::new(),
-        rejoin: BTreeMap::new(),
-        npc_states: Arc::new(BTreeMap::from([
-            ("living".into(), profile(NpcBody::Living)),
-            ("down".into(), profile(NpcBody::Down)),
-        ])),
-        state_ids: Arc::new(BTreeMap::from([("living".into(), 0), ("down".into(), 1)])),
-        table_revision: 1,
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Revival {

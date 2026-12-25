@@ -131,8 +131,8 @@ pub struct BehaviorActivityDescriptor {
     pub speed: Option<f32>,
     /// Leaves the enemy staggered while this activity is on the active path,
     /// however it was entered: its attack in progress ends on entry, and it
-    /// starts none until it leaves (`entity_model.md` §7c, Staggered
-    /// activities).
+    /// starts none until it leaves (`entity_model.md` §7c, Pose ownership
+    /// and stagger).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub staggered: bool,
     /// A stance's pose, written only by lowering. Activities of one level
@@ -142,8 +142,8 @@ pub struct BehaviorActivityDescriptor {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pose: Option<String>,
     /// A stance release's or recover's flinch route, written only by
-    /// lowering: the sibling rest an impact flinch during this activity ends
-    /// in, once its reaction clip plays out (`entity_model.md` §7c, Stances
+    /// lowering: the sibling rest a flinch during this activity ends in, once it
+    /// is over (`entity_model.md` §7c, Stances
     /// and attacks, Release exit).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flinch_to: Option<String>,

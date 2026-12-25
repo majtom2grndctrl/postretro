@@ -3391,7 +3391,7 @@ An activity is either a leaf or a composite:
 | `facing` | `"target"` \| `"travel"` (optional) | Which way the enemy faces while this activity is active, including the motion its own `move` layer picks. Omitted, the motion's default applies; in a staggered activity it is `"travel"`. |
 | `staggered` | `boolean` (optional) | `true` staggers the enemy while this activity, or anything inside it, is active: it attacks nothing and ignores a script's animation switch. Default `false`. See [Staggered activities](#staggered-activities). |
 | `reposition` | `{ arc?, minTravel? }` (optional) | Bounds for this activity's own `"reposition"` motion; see below. Only valid when `motion` is `"reposition"`. |
-| `attackTurn` | `Attack` (optional) | Marks the activity for one of the behavior's attacks. While any activity marked for that attack is active, the enemy holds one attack turn for it, so a chain of hand-written activities holds a single turn. An `action` with `at` marks its activity for its attack without this field, and a stance's strike marks itself. Checked at load: a mark for an attack an explicit `attacks` list leaves out, a mark inside a mark for another attack rejects, and so does an action under a mark that fires another attack. |
+| `attackTurn` | `Attack` (optional) | Marks the activity for one of the behavior's attacks. While any activity marked for that attack is active, the enemy holds one attack turn for it (never while [staggered](#staggered-activities)), so a chain of hand-written activities holds a single turn. An `action` with `at` marks its activity for its attack without this field, and a stance's strike marks itself. Checked at load: a mark for an attack an explicit `attacks` list leaves out, a mark inside a mark for another attack rejects, and so does an action under a mark that fires another attack. |
 | `sound` | `string` (optional) | Sound key played at the enemy when a leaf activity is entered. |
 | `speed` | `number` (optional) | Multiplier on the archetype's `moveSpeed` while this is the innermost active activity that sets one. An inner activity's `speed` overrides an outer one's; one without inherits it. Omitted everywhere, it is `1`. Scales only the enemy's own steered travel, never knockback. A steering activity's walk cycle follows the faster pace against its state's `travelSpeed`. Finite and `> 0`. |
 
@@ -3681,7 +3681,7 @@ These are the rules you cannot author a graph without.
    a stance generates also wait on the engine: a strike for its turn, a hold
    for its hidden release time, a release for its moment. Every `"*"` and outer
    row, and every row you write to an activity or stance, still runs every
-   tick.
+   tick, except that a [flinch](#flinches) holds back rows into an attack.
 5. **The aggro gate skips evaluation.** When disarmed, it forces root `initial`
    and clears steering. Re-arming resumes ordinary evaluation.
 
@@ -3734,7 +3734,7 @@ exception is `brain.targetDistance`, which keeps its `1e9` sentinel.
 | `brain.damageBearing` | `@brain.damageBearing` | `number` | Signed XZ yaw in radians from this enemy's visual `+Z` forward toward the attacker that landed its most recent damage. `0` is ahead and the two sides have opposite signs. Meaningful only when damage is recent **and** `damageSourceKnown` is true. |
 | `brain.damageSourceKnown` | `@brain.damageSourceKnown` | `boolean` | Whether the most recent damaging hit supplied an attacker world position. Pair it with damage recency before treating shared last-known-position memory or bearing as belonging to that hit. |
 | `brain.hasAttackTurn` | `@brain.hasAttackTurn` | `boolean` | Whether the enemy holds an attack turn for any attack, as of the previous tick: it reads `true` from the tick after the grant. See [Attack turn reads](#attack-turn-reads) for `attackTurnHeld` and `attackTurnFree`. |
-| `brain.animationDone` | `@brain.animationDone` | `boolean` | Whether the animation the active activities play has played through: `true` from the tick after a non-looping clip reaches its end, so an event on the clip's last tick fires first. Always `false` on a looping animation, and `true` when the animation's clip did not load. It is one value for the whole enemy: parent and nested rows read the same answer, unlike `timeInActivityMs`. |
+| `brain.animationDone` | `@brain.animationDone` | `boolean` | Whether the animation the active activities play has played through: `true` from the tick after a non-looping clip reaches its end, so an event on the clip's last tick fires first. Always `false` on a looping animation, and `true` when the animation's clip did not load. A [flinch](#flinches) starts the clip over: it reads `false` until the clip has played through once more. It is one value for the whole enemy: parent and nested rows read the same answer, unlike `timeInActivityMs`. |
 | `brain.activityRoll` | `@brain.activityRoll` | `number` | A roll, uniform in [0, 1), drawn when the activity whose rows are being evaluated was entered and fixed until it is left. Scope-relative like `timeInActivityMs`: each level, and its selectors, read their own roll, and every row at one level reads the same value: rows guarded `brain.activityRoll.lt(0.3)`, then `.lt(0.6)`, then nothing split one draw three ways. A stance's pose keeps one roll from rest to hold. Only the host draws it, from a seed per placement, so a replay draws the same rolls. |
 | `brain.damageInActivity` | `@brain.damageInActivity` | `number` | Points drained from this enemy's defense layers and health since the activity whose rows are being evaluated was entered, from every damage source, `applyDamage` included. Scope-relative; resets to `0` on entry. A stance's pose keeps one sum from rest to hold. Suits a short activity: over a long chase it only grows. |
 
@@ -4157,7 +4157,8 @@ knockdown that declares [`staggered`](#staggered-activities).
 A script's animation switch interrupts a release or its recover as a
 [flinch](#flinches). The enemy then enters the `endingStance`'s rest, playing
 the stance sound, and never replays the strike or enters its recover.
-`release.ms` no longer holds it, and `"*"` and outer rows still leave at once.
+`release.ms` no longer holds it, and `"*"` and outer rows still leave at once,
+except rows into an attack.
 
 #### Whiffs
 
@@ -4257,14 +4258,17 @@ While it flinches, the enemy:
 - loses the attack it was in. A hit still pending never lands, and the rest of
   a burst is canceled, its unfired shots unspent;
 - asks for no attack turn, but keeps one it holds;
-- holds back a row into an attack, or into an activity marked for one with
-  `attackTurn`, until the flinch ends. Every other row you wrote still leaves
-  at once, so an enemy under steady fire keeps its way out.
+- holds back every row, `"*"` rows included, into an activity it could attack
+  from: one with an attack `action`, one with an attack in an `offense` layer on
+  it or around it, or one marked with an `attackTurn` the enemy is not already
+  under. The row waits until the flinch ends. Every other row you wrote still
+  leaves at once.
 
 It ends when its clip has played through, or 600 ms of game time after the
 first switch, whichever comes first. A later switch changes the clip but never
 moves that limit, so steady fire cannot hold an enemy still. The enemy then
-draws the animation of the activity it is in and carries on there; a release or
+draws the animation of the activity it is in, from its start, and carries on
+there; a release or
 recover goes to its ending stance's rest instead (see
 [Breaking a pose](#breaking-a-pose)). These also end it:
 
@@ -4275,6 +4279,11 @@ The 600 ms cannot be changed. For a longer reaction, or one that decides where
 the enemy goes next, write an activity. Naming the state the enemy already
 draws does nothing. A mesh without a `behavior` has no graph to return to, so
 it keeps the state a script sets.
+
+Because the activity's clip starts over, `brain.animationDone` stays false until
+it has played through once more. If your policy flinches on every hit, steady
+fire can hold a row guarded on `animationDone` shut. Give such an enemy a way out
+guarded on `timeInActivityMs` or on its state as well.
 
 A `playAnim` in the same policy as a heal depends on their order; see
 [Impact policies](#impact-policies).
@@ -4323,8 +4332,8 @@ stunned: { animation: "dazed", motion: "hold", staggered: true },
 
 Any row can enter one. To send an enemy there from a hit or a level script,
 apply a marker [status](#statuses) and guard the row on `hasStatus(h)`. The row
-runs on the enemy's next decide: within about 67 ms, or 2 s for an enemy no
-player can perceive (see [Noticing and tick rates](#noticing-and-tick-rates)).
+runs on the enemy's next decide: within about 67 ms, or 2 s for an enemy with no
+target that no player can perceive (see [Noticing and tick rates](#noticing-and-tick-rates)).
 A marker that runs out before then does nothing.
 
 Load rejects, naming the field:
@@ -4557,9 +4566,10 @@ What to keep when you change it:
   is already gone when the fall ends, the enemy goes straight back to its fight,
   with no sit and no rise. Whatever is left of the marker after the fall is the
   time it sits.
-- **No poise while down.** The policy counts only hits on a standing enemy.
-  Drop `target.hasStatus(broken).not()` and hits on the seated enemy count too,
-  and can keep it down.
+- **No poise while the marker lasts.** Hits on the falling or seated enemy do
+  not count. Drop `target.hasStatus(broken).not()` and they do, and can keep it
+  down. Hits during the rise count again, so heavy fire can knock it straight
+  back.
 
 A level script pulls the same trigger by applying the marker. No hit is needed:
 

@@ -27,6 +27,9 @@ mod stance_lowering;
 #[path = "flinch_tests.rs"]
 mod flinch;
 
+#[path = "revival_tests.rs"]
+mod revival;
+
 #[path = "staggered_activity_tests.rs"]
 mod staggered_activity;
 

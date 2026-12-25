@@ -208,6 +208,25 @@ fn every_route_into_a_staggered_activity_behaves_the_same() {
     }
 }
 
+// The activity around the knockdown offers the attack, through its selector.
+#[test]
+fn an_attack_offered_around_a_knockdown_waits_for_its_end() {
+    let (mut fight, enemy) = engaged(&nested_recipe(), vec![]);
+    fight.mark("held");
+    let log = fight.run(enemy, WHOLE);
+    let fell = fell_at(&log);
+    assert!(fell < 6, "{:?}", paths(&log));
+    assert!(log[fell..].iter().all(Seen::down), "{:?}", paths(&log));
+    assert_down_is_harmless(&log, "held down");
+
+    fight.clear("held");
+    let log = fight.run(enemy, 200);
+    assert_down_is_harmless(&log, "getting up");
+    let up = log.iter().rposition(Seen::down).unwrap();
+    assert!(up < 100, "fixture: it gets up: {:?}", paths(&log));
+    assert!(log[up..].iter().any(|seen| seen.attacked), "once it is up");
+}
+
 // One hit breaks poise and throws the enemy off the floor. It is down from the
 // next decide on, in the air too; the airborne clip takes over after its usual
 // delay, and the landing draws the stage the graph has reached, from its start.

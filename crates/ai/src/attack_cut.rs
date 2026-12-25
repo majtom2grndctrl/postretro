@@ -8,8 +8,9 @@ use postretro_entities::components::brain::BrainComponent;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AttackCut {
     None,
-    /// A flinch: the burst in flight cancels unspent, and a turn the enemy
-    /// holds stays under the ordinary rules.
+    /// A flinch, or a brain stopped and brought back since its last run: the
+    /// burst in flight cancels unspent, and a turn the enemy holds stays under
+    /// the ordinary rules.
     Flinch,
     /// The active path is staggered: the burst cancels unspent, every turn the
     /// enemy holds ends before this tick's grants, and it gives up its place
@@ -18,14 +19,14 @@ pub(crate) enum AttackCut {
 }
 
 impl AttackCut {
-    /// Read once transitions have settled the path. `flinched` is the flinch
-    /// as the tick began, which a transition may since have cleared. A
-    /// stagger is read from the path on every tick, not on the entry alone,
-    /// so no way into the activity can miss it.
-    pub(crate) fn read(brain: &BrainComponent, flinched: bool) -> Self {
+    /// Read once transitions have settled the path. `interrupted` is a flinch
+    /// or a recovery as the tick began, which a transition may since have
+    /// cleared. A stagger is read from the path on every tick, not on the entry
+    /// alone, so no way into the activity can miss it.
+    pub(crate) fn read(brain: &BrainComponent, interrupted: bool) -> Self {
         if brain.is_staggered() {
             Self::Stagger
-        } else if flinched {
+        } else if interrupted {
             Self::Flinch
         } else {
             Self::None

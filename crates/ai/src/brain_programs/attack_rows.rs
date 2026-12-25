@@ -1,7 +1,7 @@
 // Which rows lead into an attack, read from the graph when its programs bind.
 // A flinch holds those rows until it ends, so the walk never searches the graph
 // for them.
-// See: context/lib/entity_model.md §7c (Stances and attacks, Release exit)
+// See: context/lib/entity_model.md §7c (Pose ownership and stagger)
 
 use postretro_foundation::{
     ActionVerb, BehaviorActivityDescriptor, BehaviorGraphDescriptor, BehaviorGraphEnvelope,

@@ -13,16 +13,12 @@ use crate::scripting_systems::hit_zones::HitZoneStore;
 
 /// Whether the enemy's brain was stopped and came back since compute, by a
 /// policy that downed and revived it: it was handed its mesh back, and nothing
-/// decided before then is still its decision. The apply pass published the
-/// outcome's own clock, so only that hand-off leaves a redraw it lacks, or the
-/// failed draw that stands for one on a mesh with nothing to draw.
+/// decided before then is still its decision. Compute took the mark any earlier
+/// recovery left, so the one read here was made since.
 pub(super) fn recovered_since_compute(registry: &EntityRegistry, outcome: &EnemyOutcome) -> bool {
     registry
         .get_component::<BrainComponent>(outcome.id)
-        .is_ok_and(|brain| {
-            let clock = &brain.clip_clock;
-            (clock.redraw || clock.own_switch_failed) && *clock != outcome.brain.clip_clock
-        })
+        .is_ok_and(|brain| brain.clip_clock.recovered)
 }
 
 /// Take a switch made on the enemy since compute, such as the reaction to an

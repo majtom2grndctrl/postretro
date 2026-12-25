@@ -48,7 +48,7 @@ Baked scatter (PRL 47/48) is RGB with no direction. The chunk light list has pos
 2. Resolve one mean direction and how strongly the lights agree on it.
 3. Scale the baked colour by the phase at that direction, blended toward flat as agreement falls.
 
-Zero baked light gives zero glow. One direction per sprite also replaces shimmer's fragment loop. That is worth having for close smoke, where shimmer costs several times more per covered pixel, and not for the old 60 ms record, which no longer reproduces (`spike.md` H1, H3).
+Zero baked light gives zero glow. One direction per sprite also replaces shimmer's fragment loop. That is worth having for close smoke, where shimmer costs several times more per covered pixel (`spike.md` H1, H3).
 
 **Baked glow direction** (fallback): bake a direction beside the scatter colour. It honours walls and bake-only lights and needs no light walk at runtime. Its memory, bake time and animated deltas are not costed. Taken up only if the first lighting read rejects the light list; the spike found the light list cheap enough.
 

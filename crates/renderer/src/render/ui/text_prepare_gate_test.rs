@@ -535,7 +535,7 @@ fn layer_boundary_ends_span() {
     let spans: Vec<(usize, usize, std::ops::Range<usize>)> = composition
         .text_batches
         .iter()
-        .map(|b| (b.layer, b.span, b.range.clone()))
+        .map(|b| (b.slot.layer, b.span, b.range.clone()))
         .collect();
     assert_eq!(spans, vec![(0, 0, 0..2), (1, 0, 2..3)]);
     drop(composition);
@@ -948,9 +948,9 @@ fn band_bound_counts_items_per_layer_and_depth_follows_paint_order() {
         .map(|b| (b.slot.order, composition.painter_depth(b.slot)))
         .chain(
             composition
-                .text_slots
+                .text_batches
                 .iter()
-                .map(|&s| (s.order, composition.painter_depth(s))),
+                .map(|b| (b.slot.order, composition.painter_depth(b.slot))),
         )
         .collect();
     depths.sort_by_key(|&(order, _)| order);

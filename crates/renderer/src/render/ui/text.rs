@@ -120,14 +120,13 @@ enum SpanState {
     Changed,
 }
 
-/// One span of the composition, as the gate reads it. Depths and clips are the
-/// span's own, one per text; a text's glyph metadata is its index within the
-/// span.
+/// One span of the composition, as the gate reads it.
 pub(crate) struct TextSpan<'a> {
     pub(crate) layer: usize,
     pub(crate) span: usize,
     pub(crate) texts: &'a [UiText],
-    pub(crate) depths: &'a [f32],
+    /// The whole span's: nothing paints between two of its texts.
+    pub(crate) depth: f32,
     /// Per-text device-pixel clip (a scroll viewport); `None` bounds the run
     /// by the whole layer.
     pub(crate) clips: &'a [Option<[f32; 4]>],
@@ -417,7 +416,6 @@ impl UiTextRenderer {
                         ),
                         custom_glyphs: &[],
                     });
-            let depths = span.depths;
             match slot.renderer.prepare_with_depth_and_custom(
                 device,
                 queue,
@@ -426,7 +424,7 @@ impl UiTextRenderer {
                 &self.viewport,
                 areas,
                 &mut self.swash_cache,
-                |metadata| depths.get(metadata).copied().unwrap_or(0.0),
+                |_| span.depth,
                 letter_atlas::rasterize_placeholder,
             ) {
                 Ok(()) => {
@@ -636,15 +634,15 @@ struct PreparePass {
 
 #[cfg(test)]
 mod tests {
-    /// The gate works around glyphon's direct writes without owning them: no
-    /// fork, patch or vendored copy of glyphon or wgpu stands in for the
-    /// registry crates. A path, git or patched dependency locks without the
+    /// The gate works around glyphon's direct writes, and the UI's font system
+    /// tends cosmic-text's run cache, without owning either: no fork, patch or
+    /// vendored copy of them or of wgpu stands in for the registry crates. A path, git or patched dependency locks without the
     /// registry source.
     #[test]
-    fn glyphon_and_wgpu_come_from_the_registry_unpatched() {
+    fn the_text_stack_and_wgpu_come_from_the_registry_unpatched() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let lock = std::fs::read_to_string(root.join("Cargo.lock")).expect("Cargo.lock");
-        for name in ["glyphon", "wgpu", "wgpu-core", "wgpu-hal"] {
+        for name in ["glyphon", "cosmic-text", "wgpu", "wgpu-core", "wgpu-hal"] {
             let entries: Vec<&str> = lock
                 .split("[[package]]")
                 .filter(|entry| entry.contains(&format!("\nname = \"{name}\"\n")))

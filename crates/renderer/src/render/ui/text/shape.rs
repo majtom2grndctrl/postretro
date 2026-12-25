@@ -36,11 +36,6 @@ impl UiTextRenderer {
         for (index, span) in spans.iter().enumerate() {
             debug_assert_eq!(
                 span.texts.len(),
-                span.depths.len(),
-                "each shaped UI text run needs one painter depth",
-            );
-            debug_assert_eq!(
-                span.texts.len(),
                 span.clips.len(),
                 "each shaped UI text run needs one clip entry",
             );
@@ -71,9 +66,9 @@ impl UiTextRenderer {
 }
 
 /// Shape each `UiText` of one span into a glyphon `Buffer`, selecting the line's
-/// own face at its device-pixel font size. Glyph metadata is the text's
-/// index within the span, which the depth lookup reads, so a span's prepare
-/// never depends on texts outside it.
+/// own face at its device-pixel font size. A word layout measured, or an earlier
+/// frame drew, comes from the font system's run cache. Add nothing to the
+/// attributes that tells one text from another: they are part of the cache's key.
 pub(in crate::render::ui) fn shape_span(
     font_system: &mut FontSystem,
     buffers: &mut Vec<TextBuffer>,
@@ -81,7 +76,7 @@ pub(in crate::render::ui) fn shape_span(
     viewport: [u32; 2],
 ) {
     buffers.clear();
-    for (i, t) in texts.iter().enumerate() {
+    for t in texts {
         let metrics = Metrics::new(t.font_size, t.font_size * LINE_HEIGHT_FACTOR);
         let mut buffer = TextBuffer::new(font_system.cosmic_mut(), metrics);
         // Bound the layout box to the UI layer (surface extent): glyphon needs a finite
@@ -90,7 +85,7 @@ pub(in crate::render::ui) fn shape_span(
         buffer.set_size(Some(viewport[0] as f32), Some(viewport[1] as f32));
         buffer.set_text(
             &t.content,
-            &font_system.attrs(t.face()).metadata(i),
+            &font_system.attrs(t.face(), &t.content),
             Shaping::Advanced,
             None,
         );

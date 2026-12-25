@@ -23,14 +23,14 @@ None asked.
 | 6 Thai character from a family registered later | renderer test | achievable as stated |
 | 7 Unused numbers leave the cache, drawn or only laid out (C1); moving text shapes once | renderer test through `encode` | achievable as stated |
 | 8 Hebrew `>>` (C2) | UI crate test on glyphs and order | achievable as stated |
-| 9 Registry crates unpatched | `glyphon_and_wgpu_come_from_the_registry_unpatched`, extended to cosmic-text | achievable as stated |
+| 9 Registry crates unpatched | `the_text_stack_and_wgpu_come_from_the_registry_unpatched`, extended to cosmic-text | achievable as stated |
 | M1 `text_shadow_scenarios` on both machines | owner's machines, release run | manual, reported not gated |
 
 ## Tasks
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | The brief's first slice: the feature, the index out of the metadata with one depth per span, and the layout-then-draw reuse row | integrating executor | — | |
-| 2 | Right-to-left separation, the 120-frame clean-up, and emptying on registration | integrating executor | 1 | |
+| 1 | The brief's first slice: the feature, the index out of the metadata with one depth per span, and the layout-then-draw reuse row | integrating executor | — | done: `drawing_reuses_the_run_layout_shaped_at_another_size` |
+| 2 | Right-to-left separation, the 120-frame clean-up, and emptying on registration | integrating executor | 1 | done in code; proof is task 3 |
 | 3 | The remaining automated rows | delegated: one worker | 2 | |
 | 4 | Preflight, review and fixes | integrating executor | 3 | |

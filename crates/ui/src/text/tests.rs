@@ -107,7 +107,12 @@ struct Shaped {
 fn shape(fonts: &mut FontSystem, face: FaceRequest<'_>, content: &str) -> Shaped {
     let mut buffer = TextBuffer::new(fonts.cosmic_mut(), Metrics::new(32.0, 40.0));
     buffer.set_size(None, None);
-    buffer.set_text(content, &fonts.attrs(face), Shaping::Advanced, None);
+    buffer.set_text(
+        content,
+        &fonts.attrs(face, content),
+        Shaping::Advanced,
+        None,
+    );
     buffer.shape_until_scroll(fonts.cosmic_mut(), false);
     let run = buffer.layout_runs().next().expect("one line");
     let db = fonts.cosmic.db();

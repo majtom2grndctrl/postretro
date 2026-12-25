@@ -163,7 +163,7 @@ Navigability. The map is meant to be WALKED to inspect lighting on the upper
 layers, so the preset is tuned to be traversable, not just dense:
   * STAIRS. Every shaft gets a spiral of jumpable platforms threaded up through
     the ceiling gap (see emit_shaft_stairs). A bare shaft is only a hole, and
-    with ~12 u of auto-step a 384 u storey cannot be climbed; the spiral both
+    with ~20 u of auto-step a 384 u storey cannot be climbed; the spiral both
     makes the gap reachable on foot and visibly MARKS it so it is not missed.
   * SCATTERED LIGHTS. Each room gets 3 lights jittered across the room (not one
     central fixture), so coverage is even and you are never wandering a dim
@@ -603,8 +603,8 @@ def emit_crate_stack(brushes, x0i, y0i, x1i, y1i, zf, zc, tex, rng):
 
 
 # --- Vertical traversal: jump-stair spirals through shafts -----------------
-# A shaft is only a HOLE in the slab. With the player's ~12-unit auto-step
-# (step_height 0.3 m) against a 384-unit floor-to-floor rise, a bare hole cannot
+# A shaft is only a HOLE in the slab. With the player's ~20-unit auto-step
+# (stepHeight 0.5 m) against a 384-unit floor-to-floor rise, a bare hole cannot
 # be climbed -- you can fall DOWN one but never up. There is no ladder entity in
 # the engine, so vertical traversal has to be geometric: we thread a compact
 # spiral of *jumpable* platforms up through each shaft (or, with `--lifts`, a

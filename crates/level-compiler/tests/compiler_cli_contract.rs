@@ -762,7 +762,7 @@ fn warning_count(stdout: &str) -> usize {
 /// reach policy or the probe lattice changes.
 #[test]
 #[ignore = "real warren CSR projection; run on demand with -- --ignored"]
-fn warren_under_budget_projects_current_membership_before_base_sh_bake() {
+fn warren_over_budget_projects_current_membership_before_base_sh_bake() {
     const BUDGET: u64 = 1 << 30;
     let workspace = workspace_root();
     let input = workspace.join("content/dev/maps/stress-warren-hallway-inspection.map");
@@ -788,7 +788,7 @@ fn warren_under_budget_projects_current_membership_before_base_sh_bake() {
         .expect("spawn current-policy warren projection");
     assert!(
         !output.status.success(),
-        "an under-budget projection must refuse before baking"
+        "a projection over the budget must refuse before baking"
     );
 
     let diagnostic = format!(
@@ -862,7 +862,7 @@ fn warren_under_budget_projects_current_membership_before_base_sh_bake() {
     assert_eq!(peak, cumulative * copy_chain_factor + carried);
     assert!(
         !diagnostic.contains("SH volume bake..."),
-        "an under-budget projection must refuse before the base-SH ray stage:\n{diagnostic}",
+        "a projection over the budget must refuse before the base-SH ray stage:\n{diagnostic}",
     );
     assert!(
         !output_path.exists(),

@@ -533,16 +533,19 @@ class WarrenPlacementTests(unittest.TestCase):
 MAPS_DIR = Path(__file__).parents[2] / "content" / "dev" / "maps"
 UNITS_PER_M = 1 / 0.0254
 # The dev player (content/dev/scripts/player.ts): `stepHeight` 0.5 m, and a
-# standing capsule 2.0 m tall.
+# standing capsule 2.0 m tall and 0.4 m across.
 PLAYER_STEP = 0.5 * UNITS_PER_M
 PLAYER_HEIGHT = 2.0 * UNITS_PER_M
+PLAYER_WIDTH = 0.4 * UNITS_PER_M
 
-# Every committed map holding an arena, and so a walkable staircase.
-ARENA_MAPS = (
+# Committed maps known to hold an arena; the tests cover any others they find.
+ARENA_MAPS = {
     "stress-env-volumes", "stress-env-volumes-baseline",
     "stress-warren-hallway-inspection", "stress-warren-hallway-inspection-mini",
     "stress-warren-mini", "stress-warren-mini-glossy", "stress-warren-showcase",
-)
+}
+# More steps than any other flight in a stress map; the shortest arena run has 27.
+ARENA_MIN_STEPS = 21
 
 
 def map_entities(path):
@@ -600,10 +603,12 @@ class ArenaStaircaseTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.worlds = {}      # name -> (treads, other world brushes, entities)
-        for name in ARENA_MAPS:
-            entities = map_entities(MAPS_DIR / f"{name}.map")
+        for path in sorted(MAPS_DIR.glob("stress-*.map")):
+            entities = map_entities(path)
             boxes = [bounds(planes) for planes in brush_planes(entities[0])]
-            cls.worlds[name] = (*split_staircase(boxes), entities[1:])
+            treads, others = split_staircase(boxes)
+            if path.stem in ARENA_MAPS or len(treads) >= ARENA_MIN_STEPS:
+                cls.worlds[path.stem] = (treads, others, entities[1:])
         for preset in ("warren", "env-volumes"):
             with tempfile.TemporaryDirectory() as tmp:
                 out = Path(tmp) / "arena.map"
@@ -614,8 +619,35 @@ class ArenaStaircaseTests(unittest.TestCase):
             cls.worlds[f"--preset {preset}"] = (*split_staircase(boxes), entities[1:])
 
     def test_every_arena_map_has_a_staircase(self):
+        self.assertLessEqual(ARENA_MAPS, self.worlds.keys())
         for name, (treads, _, _) in self.worlds.items():
-            self.assertGreater(len(treads), 20, name)
+            self.assertGreaterEqual(len(treads), ARENA_MIN_STEPS, name)
+
+    def test_every_tread_holds_the_player(self):
+        for name, (treads, _, _) in self.worlds.items():
+            with self.subTest(name):
+                for tread in treads:
+                    self.assertGreaterEqual(min(tread[3] - tread[0], tread[4] - tread[1]),
+                                            PLAYER_WIDTH, tread)
+
+    def test_the_floor_before_the_first_tread_is_clear(self):
+        for name, (treads, others, _) in self.worlds.items():
+            with self.subTest(name):
+                first, second = treads[:2]
+                axis = 0 if overlap(first, second, 0) == 0 else 1
+                # As wide as the run and a player deep, on the side away from
+                # the second tread.
+                approach = list(first)
+                if second[axis] < first[axis]:
+                    approach[axis] = first[axis + 3]
+                    approach[axis + 3] = first[axis + 3] + PLAYER_WIDTH
+                else:
+                    approach[axis + 3] = first[axis]
+                    approach[axis] = first[axis] - PLAYER_WIDTH
+                approach[5] = first[2] + PLAYER_HEIGHT
+                blocking = [box for box in others
+                            if all(overlap(box, approach, k) > 0 for k in range(3))]
+                self.assertEqual(blocking, [], f"before {first}")
 
     def test_a_standing_player_fits_above_every_tread(self):
         # Regression: the run climbed under the -Y rim slab, so the player's

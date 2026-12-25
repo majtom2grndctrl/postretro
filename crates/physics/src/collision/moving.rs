@@ -170,6 +170,19 @@ impl<'a> CombinedCollisionWorld<'a> {
     pub fn walls(&self) -> BodyWalls<'a> {
         self.static_world.walls(self.body)
     }
+
+    /// Whether some surface, static or on a mover, stops only one of shots and
+    /// sight. Where none does, a line's [`StopRule::Sight`] verdict is its
+    /// [`StopRule::Shots`] verdict too, and a caller holding one need not cast
+    /// for the other. Each collider settled its answer when it was built, so
+    /// this reads one flag a mover, wherever the mover stands.
+    pub fn shots_and_sight_differ(&self) -> bool {
+        self.static_world.shots_and_sight_differ()
+            || self
+                .movers
+                .iter()
+                .any(|mover| mover.passes.shots_and_sight_differ())
+    }
 }
 
 #[derive(Debug)]

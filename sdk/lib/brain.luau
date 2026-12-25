@@ -40,10 +40,10 @@ local BrainSdk = {}
 --- `attacksFiredInActivity` (number; successful fires since the current
 --- activity entered, visible to guards on the next refresh), and
 --- `targetVisible` (boolean; the eye's debounced line-of-sight verdict, shared
---- by perception and the engine fire gate, which movers at their current pose
---- and static surfaces that stop sight block, false with no target; the fire
---- gate also tests the gun's near path and whether the sightline passes shots,
---- so it can read true through glass while every attack is held), and
+--- by perception and the engine fire gate, which surfaces that stop sight
+--- block, on static geometry and on movers at their current pose, false with no
+--- target; the fire gate also tests the gun's near path and whether the
+--- sightline passes shots, so it can read true through glass while every attack is held), and
 --- `timeSinceDamageMs` (number; `1e9` before the first hit, then zero at a landed hit and monotonically aged back
 --- to that sentinel by AI ticks), and `timeSinceTargetVisible` (number; `1e9`
 --- before the first sighting, then zero while a selected target is visible and

@@ -91,7 +91,7 @@ impl CombatQuery<'_> {
     /// sees, on a level where the two verdicts can differ.
     pub(crate) fn slot_can_fire(&self, eye: Vec3) -> bool {
         self.slot_sees_target(eye)
-            && (!self.collision_world.shots_and_sight_differ() || self.slot_shot_line_is_clear(eye))
+            && (!self.sight_world().shots_and_sight_differ() || self.slot_shot_line_is_clear(eye))
     }
 
     /// Slot sight from `eye` to the target, past the surfaces that pass it,

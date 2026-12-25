@@ -280,7 +280,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .register_enum("ResolutionMode")
         .variant(
             "hitscan",
-            "Resolve instantly against the world collision ray: static surfaces that stop shots, and movers at their current pose.",
+            "Resolve instantly against the world collision ray: surfaces that stop shots, on static geometry and on movers at their current pose.",
         )
         .variant(
             "projectile",

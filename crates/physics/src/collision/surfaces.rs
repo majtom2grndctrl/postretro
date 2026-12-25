@@ -61,6 +61,20 @@ pub fn shots_pass_by_triangle(world: &LevelWorld) -> Vec<bool> {
         .collect()
 }
 
+/// [`shots_pass_by_triangle`] for one mover's `indices` and `faces`, exactly as
+/// a collider given the same `surface_of` casts against them
+/// ([`super::moving::MoverCollider::with_face_surfaces`]).
+pub fn mover_shots_pass_by_triangle(
+    indices: &[u32],
+    faces: &[KinematicFaceMeta],
+    surface_of: impl Fn(u32) -> TextureSurface,
+) -> Vec<bool> {
+    let passes = TrianglePasses::of_mover(indices, faces, |face| surface_of(face.texture_index));
+    (0..indices.len() / 3)
+        .map(|triangle| passes.bits_of(triangle) & PASSES_SHOTS != 0)
+        .collect()
+}
+
 /// What passes each triangle of one collision mesh, in triangle order.
 #[derive(Debug, Default)]
 pub(super) struct TrianglePasses {
@@ -68,11 +82,16 @@ pub(super) struct TrianglePasses {
     by_triangle: Vec<u8>,
     /// Every bit some triangle holds.
     somewhere: u8,
+    /// Some triangle stops only one of shots and sight.
+    shots_and_sight_differ: bool,
 }
 
 impl TrianglePasses {
     fn new(by_triangle: Vec<u8>) -> Self {
         let somewhere = by_triangle.iter().fold(0u8, |all, bits| all | bits);
+        let shots_and_sight_differ = by_triangle
+            .iter()
+            .any(|bits| (bits & PASSES_SHOTS != 0) != (bits & PASSES_SIGHT != 0));
         Self {
             by_triangle: if somewhere == 0 {
                 Vec::new()
@@ -80,7 +99,12 @@ impl TrianglePasses {
                 by_triangle
             },
             somewhere,
+            shots_and_sight_differ,
         }
+    }
+
+    pub(super) fn shots_and_sight_differ(&self) -> bool {
+        self.shots_and_sight_differ
     }
 
     /// A mover's, from its `faces` over `indices` and the surface each wears.
@@ -160,8 +184,6 @@ pub(super) struct SurfaceTable {
     triangle_textures: Vec<u16>,
     pub(super) texture_names: Vec<String>,
     passes: TrianglePasses,
-    /// Some triangle stops only one of shots and sight.
-    shots_and_sight_differ: bool,
 }
 
 const NO_TEXTURE: u16 = u16::MAX;
@@ -225,12 +247,8 @@ impl SurfaceTable {
     }
 
     fn with_passes(self, triangle_passes: Vec<u8>) -> Self {
-        let shots_and_sight_differ = triangle_passes
-            .iter()
-            .any(|bits| (bits & PASSES_SHOTS != 0) != (bits & PASSES_SIGHT != 0));
         Self {
             passes: TrianglePasses::new(triangle_passes),
-            shots_and_sight_differ,
             ..self
         }
     }
@@ -258,7 +276,7 @@ impl SurfaceTable {
     }
 
     pub(super) fn shots_and_sight_differ(&self) -> bool {
-        self.shots_and_sight_differ
+        self.passes.shots_and_sight_differ()
     }
 
     fn bits_of(&self, triangle: usize) -> u8 {

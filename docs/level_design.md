@@ -718,7 +718,7 @@ The rules above also apply to enemies. The next section lists where an enemy or 
 
 ### Enemies and corpses
 
-Enemies treat movers as solid ground and solid walls, as a player does. A rider is carried, a `displace` mover pushes an enemy that is not pinned, and a closed door stops one.
+Enemies treat movers as solid ground and solid walls, as a player does. A rider is carried, a `displace` mover pushes an enemy that is not pinned, and a closed door stops one, whatever textures it wears.
 
 | `block_policy` | Enemy in its path | Enemy pinned | Corpse |
 |----------------|-------------------|--------------|--------|
@@ -748,16 +748,27 @@ An enemy is crush-immune when its health and every defense layer resist the crus
 
 Enemies plan around doors and lifts. This needs data that `prl-build` writes into the map, so **rebuild the map** after you add or change a mover. A map built before this existed loads without door or lift routing and logs one warning asking you to rebuild. On such a map a lift still carries an enemy standing on it, and a door still blocks enemies by collision, but enemies do not route through doors or lifts and do not ride lifts on purpose.
 
-- **A docked door closes a route.** Any mover that is not a spinner and rests at a waypoint gates the route through its doorway, whatever its block policy, but only while it is docked: resting at one of its waypoints, whether in a timed wait, after a finished run, after a `goToPathNode` hold, or never started. Enemies detour around it, or hold if there is no other way. The brain fact `targetReachable` reads `false` while a docked door cuts the only route (see [Doors and `targetReachable`](scripting-reference.md#doors-and-targetreachable)).
+- **A docked door closes a route.** Any mover that is not a spinner and rests at a waypoint gates the route through its doorway, whatever its block policy and textures, but only while it is docked: resting at one of its waypoints, whether in a timed wait, after a finished run, after a `goToPathNode` hold, or never started. Enemies detour around it, or hold if there is no other way. The brain fact `targetReachable` reads `false` while a docked door cuts the only route (see [Doors and `targetReachable`](scripting-reference.md#doors-and-targetreachable)).
 - **A mover in motion gates nothing.** A mover stopped between waypoints, or passing a waypoint without waiting there (`wait_ms` of `0`), does not change enemy routes. It affects enemies by collision and block policy alone. A sweeper or crusher that rests at a waypoint gates its route there like a door.
 - **A hollow doorway stays open.** Only a door that fills the way an enemy would need blocks the route. A mover with a doorway through it does not.
 - **Enemies do not call lifts.** They never press a use control, step on a trigger to start a mover, or open a door. A lift that moves only when a player starts it, or one a script has stopped or parked, is never ridden: enemies plan no ride on it. A lift that never started, or that a script has stopped at a dock, can still be walked across while it is docked flush with both floors.
 - **Enemies ride lifts that move on their own.** A `ping_pong` lift that is started, and is not held by a script or an `auto_close_ms` countdown, offers a route between its two ends. An enemy walks onto it while it is docked, stays on through the wait, rides it, and steps off at the far end. The same holds for a room that rises into place. A lift must also rest at each stop to be ridden: a `wait_ms` of 34 or more (the threshold is two fixed ticks, about 33.33 ms), or a `Once` mode that ends each leg docked. A started lift with a shorter wait, such as `wait_ms 33`, never docks long enough to be ridden and is plain ground to enemies: they are carried on it but never ride it or plan a route through it. A lift is routed and ridden only if the map bakes a link for it: at a dock, the deck must sit within the agent's step height of the landing floor, and its edge must lie within the agent radius plus about two and a half nav cells of the landing. A lift docked lower or further away than that gets no link, so enemies neither route over it nor ride it. An enemy riding a lift does not walk off it mid-shaft, and a lift that leaves before an enemy steps on does not draw it into the shaft.
 - **Spinners get no routes.** A mover with a spin axis set, even one only a script spins, gives enemies no door or lift route, because it has no single pose to plan around. Collision and block policy still apply to it.
 
-A closed door stops an enemy's movement, its line of sight and its shots. It also stops players' shots and blasts, for the host and every connected player alike. An open gap lets all of them through.
+A closed opaque door stops an enemy's movement, its line of sight and its shots. It also stops players' shots and blasts, for the host and every connected player alike. An open gap lets all of them through. A see-through door stops movement, and its textures decide the rest.
 
-**A mover cannot be see-through yet.** A mover wearing a fence or glass texture (see [Fences, Grates and Glass](#fences-grates-and-glass)) draws opaque, stops shots and sight, and blocks light, as any mover does. With a height map, a fence texture's holes show on it as pits. The build warns, naming the mover and the texture. Give it an opaque texture.
+### See-through movers
+
+A mover brush that wears a cutout or glass texture on any side is see-through, as a world brush is (see [Fences, Grates and Glass](#fences-grates-and-glass)). A gate, a portcullis, a grate lift and a sliding glass door are all built this way, with no key to set. At rest and in motion, such a brush:
+
+- **Draws by its class.** A cutout texture's holes are cut away, and a glass texture blends over what is behind it.
+- **Passes shots and sight by its class.** Both pass a cutout texture. Glass stops shots and lets enemies see through it. The `shots` and `sight` keys change either rule, as on a world brush.
+- **Seals no doorway, hides no room and blocks no light,** its opaque sides included. The room behind a shut gate still draws, light passes the gate as if it were not there, and it casts no shadow.
+- **Stops every body.** Movement stops at every class, and a docked gate closes an enemy's route as any door does.
+
+**Each brush of a mover is judged alone.** So an opaque frame around a glass or cutout panel works: build the frame from brushes of its own, opaque on every side. They stop shots, sight and light, and the panel follows its own class. A door seals its doorway only where its opaque brushes alone cover it.
+
+**A projectile passes a gate only where it meets cutout faces.** An opaque-textured side stops shots even on a see-through brush, so a wide projectile that touches a gate's opaque trim stops there.
 
 ### Blocked event and sound
 
@@ -781,13 +792,13 @@ Outside `crush`, the engine guarantees only that a mover never leaves a player s
 
 ### Lighting
 
-A mover changes the baked lighting around it as it travels. The compiler bakes what each mover does to the level's baked light with the mover at a series of **poses** along its path: one at each end, its first and last waypoint, and more between them, about one probe spacing apart. As the mover travels, the engine blends between the two poses either side of it. Close a door and the light that spilled through the doorway fades out, the dark room behind it stays dark, and a character behind the door goes dark. Open it again and the light ramps back in with the door's travel. Raising a room out of the floor works the same way: its interior stops taking the arena's light as its walls rise.
+A mover changes the baked lighting around it as it travels. The compiler bakes what each mover does to the level's baked light with the mover at a series of **poses** along its path: one at each end, its first and last waypoint, and more between them, about one probe spacing apart. As the mover travels, the engine blends between the two poses either side of it. Close an opaque door and the light that spilled through the doorway fades out, the dark room behind it stays dark, and a character behind the door goes dark. Open it again and the light ramps back in with the door's travel. Raising a room out of the floor works the same way: its interior stops taking the arena's light as its walls rise.
 
 What follows the mover:
 
 - Baked light from static and animated lights on characters, props and the mover's own faces.
 - Bounced light from static lights, on every surface, on fog and on water.
-- How the lighting sees past the mover, so light no longer leaks through a closed door.
+- How the lighting sees past the mover, so light no longer leaks through a closed opaque door.
 
 What does not, yet:
 
@@ -796,6 +807,8 @@ What does not, yet:
 - Water reflections, which show the level with every mover absent: a pool behind a closed door still mirrors the lit doorway.
 - Exact lighting between poses. Between two poses the lighting blends, so a change the mover makes spreads over about one pose spacing of travel. A mover that stops partway along its path shows the blend of the poses either side, not a bake at that exact spot.
 - Spinning. A mover with a `spin_axis` changes no lighting.
+
+A mover brush that wears a cutout or glass texture changes no lighting either, by design: light passes a shut gate or glass door (see [See-through movers](#see-through-movers)).
 
 Movers in co-op light the same on every machine, with nothing extra sent over the network. A mover that changes no lighting adds nothing to the compiled map. **Rebuild the map** after you change a mover, its path or the level around it.
 
@@ -808,7 +821,7 @@ Movers in co-op light the same on every machine, with nothing extra sent over th
 
 **How many poses.** Without `light_poses`, a mover bakes one even pose per probe spacing of path length, plus one: ⌈L ÷ s⌉ + 1, where L is the length of its whole path and s is the level's probe spacing (`--sh-probe-spacing`, 1 m by default; 1 m is about 39 map units). It bakes at least 2 and at most 16 even poses. A door that slides 128 units (about 3.25 m) bakes 5 even poses at the default spacing. The poses sit evenly by distance along the path, wherever its middle waypoints fall, and the ends always sit on the first and last waypoint. A path with no length bakes its two ends, both in the same place.
 
-It then adds poses where the lighting changes sharply. The bake treats a probe as enclosed while the mover's brushes fully contain it. Wherever the mover starts or stops enclosing a probe, the compiler adds a pose just outside and one just inside that point of travel, so a surface the mover carries past a probe changes its lighting as the surface passes, not spread over the whole step between even poses. These extra poses where the mover meets probes are its **geometry poses**. A slab that moves straight through a row of probes adds about four geometry poses per row it crosses. Geometry poses are never cut to fit a count, and the Build Summary shows each mover's even and geometry counts. An even pose that lands right beside a geometry pose merges into it, so the Build Summary's even count can be lower than ⌈L ÷ s⌉ + 1. Their cost counts against `--working-set-max-size` like any other pose.
+It then adds poses where the lighting changes sharply. The bake treats a probe as enclosed while the mover's opaque brushes fully contain it. Wherever the mover starts or stops enclosing a probe, the compiler adds a pose just outside and one just inside that point of travel, so a surface the mover carries past a probe changes its lighting as the surface passes, not spread over the whole step between even poses. These extra poses where the mover meets probes are its **geometry poses**. A slab that moves straight through a row of probes adds about four geometry poses per row it crosses. Geometry poses are never cut to fit a count, and the Build Summary shows each mover's even and geometry counts. An even pose that lands right beside a geometry pose merges into it, so the Build Summary's even count can be lower than ⌈L ÷ s⌉ + 1. Their cost counts against `--working-set-max-size` like any other pose.
 
 A path that would need more than 16 even poses bakes 16, spread over the whole trip further apart, so its lighting changes blend over more travel. The compiler warns, naming the mover, how far apart its poses ended up and `light_poses`. Set `light_poses` to choose the count yourself: higher for a long lift whose lighting you want to follow closely, or `2` for a mover whose lighting only matters at its ends. A count you set turns off the geometry poses, so it trades lighting accuracy for bake time. More poses cost bake time. Where a pose adds nothing over the blend of the poses either side of it, the compiler leaves most of it out of the compiled map, so poses over steady lighting cost little space.
 
@@ -1454,7 +1467,7 @@ python3 tools/migrate_neon_prefix.py content/<mod> --apply
 
 ### Fences, Grates and Glass
 
-A brush the player sees through needs no entity and no map key: its texture decides. Every texture on a world brush is one of three classes:
+A brush the player sees through needs no entity and no map key: its texture decides. Every texture on a world brush or a [mover's](#see-through-movers) is one of three classes:
 
 | Class | How a texture gets it | Draws | Shots | Sight |
 |-------|-----------------------|-------|-------|-------|
@@ -1488,16 +1501,16 @@ surface = "opaque"
 - **Enemies see the player through glass but hold their attacks,** and take no firing spot behind it (see `brain.targetVisible` in [scripting-reference.md](scripting-reference.md)).
 - **Glass keeps its highlights and its glow.** `_s` highlights and `_e` glow draw at full strength however clear the texel, so etching or a neon line can sit on glass you barely see.
 - **Mistakes warn.** Partial alpha with no hole and no `surface` key compiles opaque. A value a key does not list, `surface = "cutout"` included, reads as the key left out. `shots` or `sight` on an opaque texture is ignored.
-- **The Build Summary lists each see-through texture:** its class, what set it, its `shots` and `sight`, and how many brushes wear it.
+- **The Build Summary lists each see-through texture:** its class, what set it, its `shots` and `sight`, and how many world and mover brushes wear it.
 
-**One see-through side makes the whole brush see-through.** This holds for worldspawn, `func_group`, `switch` and `light_area` brushes; a switch keeps its use trigger and reach. An opaque-textured side of the brush still draws solid and stops shots and sight, but the brush as a whole:
+**One see-through side makes the whole brush see-through.** This holds for worldspawn, `func_group`, `switch`, `light_area` and `kinematic_mover` brushes; a switch keeps its use trigger and reach. An opaque-textured side of the brush still draws solid and stops shots and sight, but the brush as a whole:
 
 - **Seals nothing.** Opaque brushes must close the map behind it. See [Map Sealing](#map-sealing).
 - **Casts no shadow,** its opaque sides included. Baked and dynamic light pass it as if it were not there, though light still falls on its faces.
 - **Shows in no baked reflection.** It is missing from reflections on glossy walls, and from water and glossy floors at reflection quality Low.
 - **Hides no solid or water face it touches.** The floor under a grate still draws.
 
-**Where brushes meet:**
+**Where world brushes meet:**
 
 - The part of a see-through brush inside a solid one draws nothing.
 - A see-through face level with an opaque face, facing the same way, yields to it: the opaque one draws, and the build warns, naming both textures. Move the see-through brush so the two do not share a plane.
@@ -1525,7 +1538,7 @@ Far off, where several texels share a pixel, such a hole is drawn shut in one ev
 - Shadows through a fence's holes: a see-through brush casts none at all.
 - Reflections on glass, or of glass, whatever its `_s` and `_p` maps. A fence can be glossy. At reflection quality Medium and above, water and glossy floors reflect it with its holes.
 - Glass that breaks, bends the view or tints light.
-- See-through movers (see [Movers](#movers)), models and fluids: a class covers world brushes only.
+- See-through models and fluids: a class covers world and mover brushes only.
 - Holes in TrenchBroom's view, or in the pictures `postretro map render` draws.
 - A spawn point or teleport destination wholly inside a see-through brush. Inside one thicker than the body, the engine treats the body as standing in the open.
 
@@ -1639,14 +1652,14 @@ The compiler cuts your map's open space into cells: convex pieces joined by port
 The compiler first cuts open space in three places:
 
 - **Large walls.** Along the planes of a wall's faces, which run on through its doorways and windows. Past each free end of a wall, so the space it hides falls in cells of its own. Small props and pillars never cut. A see-through brush never cuts or closes a doorway either, so a window hides nothing of the room behind it.
-- **Doors.** Across every doorway a closed door seals.
+- **Doors.** Across every doorway a closed opaque door seals. A gate or glass door seals none, so it cuts nothing.
 - **The grid.** On grid lines every 1024 units, counted from the world origin along X and Y, whatever grid size TrenchBroom shows. Open space wider than one grid square is cut on these lines, so a cell in open space is about a square wide. The compiler skips a line that would leave a piece narrower than a quarter square, run along inside a wall, or cross mostly solid brushwork, so a cell can be wider there. The grid never cuts by height.
 
 In open space more than three squares (3072 units) across, the grid cuts before the walls do, on lines that run almost wholly through open space. A wall standing in such a space then bounds cells only near itself, so some of the space it hides still draws. Rooms and arenas narrower than that are cut at their walls first.
 
 Then the compiler undoes each cut whose two sides see each other almost everywhere, such as where a wall's plane runs on across open floor. A cut stays when:
 
-- a door seals it;
+- an opaque door seals it;
 - a [`stream_split_volume`](#stream_split_volume) crosses it;
 - undoing it would leave a cell whose open space is wider than one grid square.
 

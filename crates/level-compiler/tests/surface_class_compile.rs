@@ -212,18 +212,6 @@ fn the_class_table_follows_the_texture_not_its_spelling_or_a_fluid() {
 }
 
 #[test]
-fn a_mover_wearing_a_see_through_texture_builds_with_one_warning_naming_it() {
-    const OPAQUE_MOVER: &str = "kinematic_mover 'lift' wears see-through texture(s) 'bounce/fence'";
-    let fixture = fixture();
-    let holed = cold(&fixture, "holed");
-    assert_eq!(warned(&holed.log, OPAQUE_MOVER), 1, "{}", holed.log);
-
-    materials(&fixture, "[\"bounce/fence\"]\nsurface = \"opaque\"\n");
-    let filled = cold(&fixture, "filled");
-    assert_eq!(warned(&filled.log, "'lift' wears"), 0, "{}", filled.log);
-}
-
-#[test]
 fn a_warm_build_after_a_png_or_toml_edit_equals_a_cold_one() {
     let fixture = fixture();
     // (hits, misses) of the alpha memo: the fixture's brushes wear the
@@ -246,11 +234,7 @@ fn a_warm_build_after_a_png_or_toml_edit_equals_a_cold_one() {
             "{label}: {}",
             warm.log
         );
-        for warning in [
-            "is partly clear",
-            "is ignored: the texture is opaque",
-            "'lift' wears see-through",
-        ] {
+        for warning in ["is partly clear", "is ignored: the texture is opaque"] {
             assert_eq!(
                 warned(&warm.log, warning),
                 warned(&cold.log, warning),

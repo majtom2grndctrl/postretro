@@ -842,7 +842,8 @@ where
         }
     }
 
-    // NPC sight sees movers at this tick's pose; a closed door hides a target.
+    // NPC sight sees movers at this tick's pose; a closed opaque door hides a
+    // target.
     let sight_world = collision_world.map(|world| {
         crate::collision::moving::CombinedCollisionWorld::new(
             world,

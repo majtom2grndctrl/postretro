@@ -1,11 +1,11 @@
-// Combat-slot sight and shot lines: movers at the tick's pose, and the static
-// surfaces that pass one or the other. Slot placement stays static.
+// Combat-slot sight and shot lines: movers at the tick's pose, and the surfaces,
+// static or on a mover, that pass one or the other. Slot placement stays static.
 // See: context/lib/entity_model.md §7c (Sight sees movers)
 use glam::{Quat, Vec3};
 
 use super::tests::{REST_Y, floor_world, open_nav_graph, query_with};
 use super::*;
-use crate::collision::test_movers::{DoorPoses, door_slab};
+use crate::collision::test_movers::{DoorPoses, door_slab, surfaced_door_slab};
 use crate::nav::{MoverNav, NavGate, NavScratch};
 
 const DOOR: u32 = 9;
@@ -195,6 +195,87 @@ fn closed_mover_changes_slot_sight_only() {
         }
     }
     assert!(blocked > 0, "the door hides at least one candidate");
+}
+
+/// The level holds no see-through surface of its own, so the second cast hangs
+/// on what the door wears.
+#[test]
+fn slot_needs_both_lines_past_a_door_on_a_level_with_nothing_else_see_through() {
+    use crate::collision::test_surfaces::{
+        TextureSurface, blind_glass, fence, glass, shot_through_glass, stopping_fence,
+    };
+
+    let nav_graph = open_nav_graph();
+    let world = floor_world();
+    let slot = Vec3::new(3.0, REST_Y, 5.0);
+    let target = Vec3::new(5.0, REST_Y, 5.0);
+    for (surface, sees, can_fire) in [
+        (fence(), true, true),
+        (shot_through_glass(), true, true),
+        (glass(), true, false),
+        (stopping_fence(), true, false),
+        (blind_glass(), false, false),
+        (TextureSurface::Opaque, false, false),
+    ] {
+        let movers = [surfaced_door_slab(DOOR, 0.1, 4.0, 2.0, surface)];
+        for open in [false, true] {
+            let poses = door_between(open);
+            let mut query = query_with(1, &nav_graph, &world, slot, target, None, &[]);
+            query.mover_nav = MoverNav {
+                gate: NavGate::OPEN,
+                movers: &movers,
+                poses: &poses,
+            };
+            let at = format!("{surface:?}, door open: {open}");
+            assert_eq!(query.slot_sees_target(slot), sees || open, "{at}");
+            assert_eq!(query.slot_can_fire(slot), can_fire || open, "{at}");
+        }
+    }
+}
+
+/// A glass door takes exactly the spots an opaque one does and a cutout one
+/// takes none, and the cached and uncached batches agree at each.
+#[test]
+fn a_glass_door_rejects_the_slots_an_opaque_door_does() {
+    use crate::collision::test_surfaces::{TextureSurface, fence, glass};
+
+    let nav_graph = open_nav_graph();
+    let world = floor_world();
+    let target = Vec3::new(5.0, REST_Y, 5.0);
+    let poses = door_between(false);
+    let slots = |mover_nav: MoverNav<'_>| {
+        let queries = batch(&nav_graph, &world, target, &[], mover_nav);
+        let live = select_combat_positions_batch_in(&queries, &mut NavScratch::new());
+        let reference = select_combat_positions_batch_uncached(&queries, &mut NavScratch::new());
+        assert_eq!(live, reference);
+        queries
+            .iter()
+            .map(|query| {
+                combat_candidates(query)
+                    .iter()
+                    .map(|candidate| candidate.position)
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
+    };
+    let behind = |surface: TextureSurface| {
+        let movers = [surfaced_door_slab(DOOR, 0.1, 4.0, 2.0, surface)];
+        slots(MoverNav {
+            gate: NavGate::OPEN,
+            movers: &movers,
+            poses: &poses,
+        })
+    };
+    let (open_floor, glazed) = (slots(MoverNav::none()), behind(glass()));
+    assert_eq!(behind(fence()), open_floor);
+    assert_eq!(glazed, behind(TextureSurface::Opaque));
+    for (glazed, open_floor) in glazed.iter().zip(&open_floor) {
+        assert!(!glazed.is_empty(), "spots off the glass remain");
+        assert!(
+            glazed.len() < open_floor.len(),
+            "the glass takes the spots behind it: {glazed:?} of {open_floor:?}"
+        );
+    }
 }
 
 /// Two enemies west and east of `target`, scanning for slots.

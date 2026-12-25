@@ -1,15 +1,18 @@
-// Combat slots around a target behind see-through surfaces, through the AI
-// tick and steering: a firing spot needs its sight line and its shot line.
+// Combat slots around a target behind see-through surfaces, static or a door's,
+// through the AI tick and steering: a firing spot needs its sight line and its
+// shot line.
 // See: context/lib/entity_model.md §7c
 
 use super::*;
-use crate::collision::moving::CombinedCollisionWorld;
+use crate::collision::moving::{CombinedCollisionWorld, MoverCollider};
 use crate::collision::shot_queries::line_of_sight_combined;
+use crate::collision::test_movers::{BoxBrush, DoorPoses, boxed_mover};
 use crate::collision::test_surfaces::{
     SeeThroughRules, SurfaceRule, SurfacedLevel, TextureSurface, fence, glass,
 };
 use crate::collision::{MovingBody, StopRule};
 use crate::decide::DECIDE_INTERVAL_TICKS;
+use glam::Quat;
 
 const RIFLE: &str = "enemy.rifle";
 /// The graph's standoff: the ring combat slots sit on.
@@ -28,8 +31,9 @@ fn floor() -> SurfacedLevel {
     )
 }
 
-/// Four walls of `surface` a metre round the target, across every line to it.
-fn booth(surface: TextureSurface) -> CollisionWorld {
+/// Four walls a metre round the target, across every line to it: each one's
+/// least and greatest corner.
+fn booth_walls() -> [(Vec3, Vec3); 4] {
     let wall = |min: [f32; 2], max: [f32; 2]| {
         (
             Vec3::new(min[0], 0.0, min[1]),
@@ -42,11 +46,34 @@ fn booth(surface: TextureSurface) -> CollisionWorld {
         wall([18.95, 18.95], [21.05, 19.0]),
         wall([18.95, 21.0], [21.05, 21.05]),
     ]
-    .into_iter()
-    .fold(floor(), |level, (min, max)| {
-        level.with_box(min, max, surface)
-    })
-    .build()
+}
+
+/// The booth of `surface`, built into the level.
+fn booth(surface: TextureSurface) -> CollisionWorld {
+    booth_walls()
+        .into_iter()
+        .fold(floor(), |level, (min, max)| {
+            level.with_box(min, max, surface)
+        })
+        .build()
+}
+
+const BOOTH_DOOR: u32 = 5;
+
+/// The booth of `surface` as one door, shut where it is built and lifted clear
+/// of every line when open.
+fn booth_door(surface: TextureSurface) -> [MoverCollider; 1] {
+    let brushes = booth_walls().map(|(min, max)| BoxBrush {
+        min,
+        max,
+        sides: [surface; 6],
+    });
+    [boxed_mover(BOOTH_DOOR, &brushes)]
+}
+
+fn booth_door_at(open: bool) -> DoorPoses {
+    let lift = if open { 20.0 } else { 0.0 };
+    DoorPoses::default().place(BOOTH_DOOR, Vec3::Y * lift, Quat::IDENTITY)
 }
 
 /// A metre-wide pane of `surface` west of the target, across the line from the
@@ -130,12 +157,26 @@ impl Stalk {
 
     /// One AI and steering tick against `world`; the shots it launched.
     fn tick(&mut self, world: &CollisionWorld) -> usize {
+        self.tick_past(world, &[], &DoorPoses::default())
+    }
+
+    /// [`Self::tick`] with `movers` standing at `poses`.
+    fn tick_past(
+        &mut self,
+        world: &CollisionWorld,
+        movers: &[MoverCollider],
+        poses: &DoorPoses,
+    ) -> usize {
         let result = run_ai_tick_with_navigation_and_impact(
             &mut self.reg,
             &mut self.runtime,
             STEER_DT,
             AiTickInputs {
-                mover_nav: crate::nav::MoverNav::none(),
+                mover_nav: crate::nav::MoverNav {
+                    gate: crate::nav::NavGate::OPEN,
+                    movers,
+                    poses,
+                },
                 nav_graph: Some(&self.nav),
                 collision_world: Some(world),
                 descriptors: &self.descriptors,
@@ -233,6 +274,49 @@ fn an_npc_with_glass_on_every_line_takes_a_spot_and_fires_once_the_player_leaves
     let fenced = booth(fence());
     let mut stalk = Stalk::new();
     assert_eq!(stalk.tick(&fenced), 1, "a fence holds no shot");
+    assert!(stalk.slot().is_some(), "nor any spot");
+    assert_eq!(stalk.held(), 0);
+}
+
+/// The level itself holds nothing see-through: the door alone tells sight from
+/// shots.
+#[test]
+fn an_npc_with_a_shut_glass_door_on_every_line_takes_a_spot_and_fires_once_it_opens() {
+    let level = floor().build();
+    let (shut, open) = (booth_door_at(false), booth_door_at(true));
+
+    let glazed = booth_door(glass());
+    let mut stalk = Stalk::new();
+    for tick in 0..60 {
+        let shots = stalk.tick_past(&level, &glazed, &shut);
+        assert_eq!(shots, 0, "tick {tick}: no shot");
+        assert_eq!(stalk.slot(), None, "tick {tick}: no spot");
+    }
+    assert_eq!(
+        enemy_acquired_target(&stalk.reg, stalk.enemy),
+        Some(stalk.pawn),
+        "it sees the player through the door"
+    );
+    assert_eq!(stalk.held(), 1);
+
+    let mut shots = 0;
+    (0..DECIDE_INTERVAL_TICKS)
+        .find_map(|_| {
+            shots += stalk.tick_past(&level, &glazed, &open);
+            stalk.slot()
+        })
+        .expect("a spot by the next decide");
+    for _ in 0..60 {
+        shots += stalk.tick_past(&level, &glazed, &open);
+    }
+    assert_eq!(shots, 1, "it fires its one shot of the activity");
+    assert_eq!(stalk.held(), 1, "the opening adds no hold");
+
+    // The same door of fence, shut: a spot and a shot at once.
+    let fenced = booth_door(fence());
+    let mut stalk = Stalk::new();
+    let shots = stalk.tick_past(&level, &fenced, &shut);
+    assert_eq!(shots, 1, "a fence holds no shot");
     assert!(stalk.slot().is_some(), "nor any spot");
     assert_eq!(stalk.held(), 0);
 }

@@ -69,7 +69,15 @@ fn sees_its_target(scene: &Scene, enemy: EntityId) -> bool {
 }
 
 /// Fly every launched shot through `world`; the player's health after.
-fn health_after_flight(mut scene: Scene, world: &CollisionWorld) -> f32 {
+fn health_after_flight(scene: Scene, world: &CollisionWorld) -> f32 {
+    health_past(
+        scene,
+        &CombinedCollisionWorld::static_only(world, MovingBody::Nobody),
+    )
+}
+
+/// [`health_after_flight`] with the world's movers in it.
+fn health_past(mut scene: Scene, world: &CombinedCollisionWorld<'_>) -> f32 {
     let registry = Rc::new(RefCell::new(std::mem::replace(
         &mut scene.reg,
         EntityRegistry::new(),
@@ -78,7 +86,7 @@ fn health_after_flight(mut scene: Scene, world: &CollisionWorld) -> f32 {
         crate::sim::advance(
             &registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &CombinedCollisionWorld::static_only(world, MovingBody::Nobody),
+            world,
             &HitZoneStore::new(),
             0.0,
             DT,
@@ -279,17 +287,23 @@ fn a_gunner_seeing_over_a_barrier_past_the_near_distance_fires_into_it() {
 // What a graph reads, and when a hold counts
 // ---------------------------------------------------------------------------
 
-#[test]
-fn a_row_on_the_held_count_leaves_the_activity_while_the_target_is_visible() {
+/// `peek` fires the volley and leaves for `settle` once a hold has counted
+/// while the target is visible.
+fn peek_graph() -> BehaviorGraphDescriptor {
     let leave = IrNode::And {
         a: Box::new(brain_input(BRAIN_TARGET_VISIBLE_INPUT)),
         b: Box::new(at_least(BRAIN_ATTACKS_HELD_IN_ACTIVITY_INPUT, 1.0)),
     };
-    let graph = volley_graph(
+    volley_graph(
         "peek",
         vec![("peek", firing("shoot")), ("settle", resting())],
         vec![("peek", vec![edge("settle", leave)])],
-    );
+    )
+}
+
+#[test]
+fn a_row_on_the_held_count_leaves_the_activity_while_the_target_is_visible() {
+    let graph = peek_graph();
     for (label, surface, expected) in [("glass", glass(), "settle"), ("fence", fence(), "peek")] {
         let world = pane(FAR, surface);
         let mut scene = scene_at(single_rifle(), FAR_PLAYER);
@@ -863,3 +877,6 @@ fn a_landed_contact_strike_ends_its_hold_so_the_next_hold_counts() {
         );
     }
 }
+
+#[path = "see_through_mover_hold_tests.rs"]
+mod see_through_mover_hold;

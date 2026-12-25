@@ -95,7 +95,7 @@ pub(crate) fn build_loaded_mover_colliders(world: &LevelWorld) -> Vec<MoverColli
 /// deterministic prediction or collision. The net crate treats the digest as
 /// opaque; keeping the byte recipe engine-side preserves that boundary.
 pub(crate) fn level_content_digest(geometry: &KinematicGeometry, world: &LevelWorld) -> [u8; 32] {
-    const FINGERPRINT_EPOCH: u32 = 5;
+    const FINGERPRINT_EPOCH: u32 = 6;
 
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"postretro-kinematic-static");
@@ -127,6 +127,15 @@ pub(crate) fn level_content_digest(geometry: &KinematicGeometry, world: &LevelWo
         hash_len(&mut hasher, mover.indices.len());
         for index in &mover.indices {
             hash_u32(&mut hasher, *index);
+        }
+        // As for a static triangle, below.
+        let shots_pass = crate::collision::mover_shots_pass_by_triangle(
+            &mover.indices,
+            &mover.face_meta,
+            |texture| world.surface_classes.texture(texture as usize),
+        );
+        for passes in shots_pass {
+            hasher.update(&[u8::from(passes)]);
         }
     }
 
@@ -1075,6 +1084,68 @@ pub(crate) mod tests {
             base,
             digest([0, 1], [shot_through_glass, TextureSurface::Opaque]),
             "only the class differs, both passing shots"
+        );
+        assert_eq!(
+            digest([0, 1], [glass, TextureSurface::Opaque]),
+            digest([0, 1], [TextureSurface::Opaque; 2]),
+            "only the class differs, both stopping shots"
+        );
+    }
+
+    #[test]
+    fn level_content_digest_follows_each_mover_triangles_shot_rule_and_nothing_else_it_wears() {
+        use postretro_level_format::kinematic_geometry::KinematicFaceMeta;
+        use postretro_level_format::surface_class::{SeeThroughRules, SurfaceRule, TextureSurface};
+
+        // Two one-triangle brushes on one mover, wearing `worn` of a class
+        // table of `surfaces` that nothing static wears.
+        let digest = |worn: [u32; 2], surfaces: [TextureSurface; 2]| {
+            let mut gate = mover(0);
+            gate.vertices
+                .extend([[5.0, 0.0, 0.0], [6.0, 0.0, 0.0], [5.0, 1.0, 0.0]].map(vertex));
+            gate.indices.extend([3, 4, 5]);
+            gate.face_meta = [0, 1]
+                .map(|brush| KinematicFaceMeta {
+                    leaf_index: 0,
+                    texture_index: worn[brush],
+                    source_brush: brush as u32,
+                })
+                .to_vec();
+            let geometry = KinematicGeometry {
+                movers: vec![gate],
+                waypoints: Vec::new(),
+            };
+            let mut world = single_cell_world(geometry.clone());
+            world.surface_classes.textures = surfaces.to_vec();
+            level_content_digest(&geometry, &world)
+        };
+        let fence = TextureSurface::Cutout(SeeThroughRules::CUTOUT_DEFAULT);
+        let glass = TextureSurface::Translucent(SeeThroughRules::TRANSLUCENT_DEFAULT);
+        let base = digest([0, 1], [fence, TextureSurface::Opaque]);
+
+        let stopping_fence = TextureSurface::Cutout(SeeThroughRules {
+            shots: SurfaceRule::Stop,
+            ..SeeThroughRules::CUTOUT_DEFAULT
+        });
+        assert_ne!(
+            base,
+            digest([0, 1], [stopping_fence, TextureSurface::Opaque]),
+            "one texture's shot rule differs"
+        );
+        assert_ne!(
+            base,
+            digest([1, 0], [fence, TextureSurface::Opaque]),
+            "one class table, but the mover's other brush wears the cutout"
+        );
+
+        let blind_fence = TextureSurface::Cutout(SeeThroughRules {
+            sight: SurfaceRule::Stop,
+            ..SeeThroughRules::CUTOUT_DEFAULT
+        });
+        assert_eq!(
+            base,
+            digest([0, 1], [blind_fence, TextureSurface::Opaque]),
+            "only sight differs"
         );
         assert_eq!(
             digest([0, 1], [glass, TextureSurface::Opaque]),

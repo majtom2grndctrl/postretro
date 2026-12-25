@@ -10,8 +10,10 @@ use postretro_level_format::prm::{
 use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
 use postretro_render_data::material::TextureMaterial;
 
+use crate::emissive_flash::EmissiveFlashSource;
 use crate::loaded_texture::{TextureSlotPlan, TextureSlotPolicy, slot_levels, texture_slot_plan};
 use crate::material_plan::{SubmeshMaterialPlan, parse_blake3_key, plan_submesh_materials};
+use crate::model_glow_source::model_glow_source;
 use crate::surface_depth::{
     CutoutHoles, SURFACE_MAP_RG_BYTES_PER_TEXEL, SURFACE_MAP_RGBA_BYTES_PER_TEXEL,
 };
@@ -69,6 +71,8 @@ pub struct PreparedWorldTextures {
 pub struct PreparedModelMaterials {
     pub plan: SubmeshMaterialPlan,
     pub textures: Vec<PreparedTexture>,
+    /// What the photosensitivity limiter judges the model's glow by.
+    pub glow_source: EmissiveFlashSource,
 }
 
 // Compile-time guard: prepared products cross from load prep to the
@@ -398,7 +402,7 @@ pub fn prepare_model_materials_with(
     read_sidecar: &mut dyn FnMut(&Path) -> std::io::Result<Vec<u8>>,
 ) -> PreparedModelMaterials {
     let plan = plan_submesh_materials(submeshes);
-    let textures = plan
+    let textures: Vec<PreparedTexture> = plan
         .distinct_keys
         .iter()
         .map(|key_hex| {
@@ -410,7 +414,12 @@ pub fn prepare_model_materials_with(
             )
         })
         .collect();
-    PreparedModelMaterials { plan, textures }
+    let glow_source = model_glow_source(&plan, &textures);
+    PreparedModelMaterials {
+        plan,
+        textures,
+        glow_source,
+    }
 }
 
 #[cfg(test)]
@@ -479,7 +488,6 @@ mod tests {
             .map(|(index, key)| postretro_model::gltf_loader::Submesh {
                 material_key: key.clone(),
                 emissive_strength: 0.0,
-                emissive_flicker: false,
                 indices: (index as u32 * 3)..(index as u32 * 3 + 3),
             })
             .collect();
@@ -589,7 +597,6 @@ mod tests {
         let submesh = |material_key: &str, start: u32| Submesh {
             material_key: material_key.to_string(),
             emissive_strength: 0.0,
-            emissive_flicker: false,
             indices: start..start + 3,
         };
         let submeshes = [submesh(&hex, 0), submesh("not-a-key", 3), submesh(&hex, 6)];

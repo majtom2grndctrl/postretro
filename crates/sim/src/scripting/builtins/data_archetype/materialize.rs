@@ -14,6 +14,9 @@ use postretro_entities::components::mesh::{
 use postretro_entities::components::player_movement::PlayerMovementComponent;
 use postretro_entities::components::touchable::TouchableComponent;
 use postretro_entities::components::weapon::WeaponComponent;
+use postretro_entities::components::weapon_speed::{
+    WeaponSpeedComponent, evaluate_weapon_speeds_now,
+};
 use postretro_entities::provenance::{
     DescriptorComponentKind, DescriptorProvenance, DescriptorSpawnPath, parse_bool,
 };
@@ -230,11 +233,9 @@ pub(crate) fn attach_descriptor_components(
             .get_component::<postretro_entities::components::agent::AgentComponent>(id)
             .cloned()
         {
-            agent.knockback = descriptor
-                .behavior
-                .as_ref()
-                .expect("behavior seeded agent")
-                .knockback;
+            let behavior = descriptor.behavior.as_ref().expect("behavior seeded agent");
+            agent.knockback = behavior.knockback;
+            agent.authored_spacing_radius = behavior.ai.spacing_radius;
             let _ = registry.set_component(id, agent);
         }
 
@@ -245,6 +246,16 @@ pub(crate) fn attach_descriptor_components(
         // graph's rest animation with the mesh's `defaultState`, which is why it
         // runs AFTER the mesh block above has attached the mesh.
         let _ = validate_brain_animation_states(registry, id);
+    }
+
+    // After the tolerance seed above, which an expression may read. A switch
+    // or reload begun on the spawn tick already runs at these speeds.
+    if let Some(speeds) = descriptor.weapon_speed.as_ref() {
+        let _ = registry.set_component(
+            id,
+            WeaponSpeedComponent::from_descriptor(speeds, descriptor.canonical_name.as_deref()),
+        );
+        evaluate_weapon_speeds_now(registry, id);
     }
 
     if attach_weapon && let Some(weapon_desc) = descriptor.weapon.as_ref() {
@@ -324,7 +335,7 @@ pub(crate) fn descriptor_mesh_component_with_equipment(
     } else {
         Vec3::ZERO
     };
-    let component = match &mesh_desc.default_state {
+    let mut component = match &mesh_desc.default_state {
         Some(default_state) => MeshComponent::animated(
             mesh_desc.model.clone(),
             MeshAnimation::new(mesh_desc.animations.clone(), default_state.clone())
@@ -340,14 +351,14 @@ pub(crate) fn descriptor_mesh_component_with_equipment(
     };
     // Descriptor maps are unordered. Give the component a stable attachment
     // order so later presentation collection is deterministic across runs.
-    let attachments =
+    component.attachments =
         super::super::npc_mounts::compose_carried_attachments(descriptor, mesh_desc, equipment);
     Some(
         component
-            .with_attachments(attachments)
             .with_origin_offset(origin_offset)
             .with_shadow_bias_scale(mesh_desc.shadow_bias_scale)
-            .with_shadow_only(mesh_desc.shadow_only),
+            .with_shadow_only(mesh_desc.shadow_only)
+            .with_glow(mesh_desc.glow.clone()),
     )
 }
 

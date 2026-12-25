@@ -19,8 +19,9 @@ pub struct RespawnTurn {
 
 /// Snapshot before relocation, start the next host tick, then apply queued
 /// teleporter changes and respawns. Defense-layer recharge
-/// ([`super::defense_layers::recharge_defense_layers`]) follows, before any of
-/// the tick's hits. The App resolves this tick's switch/activation lanes after
+/// ([`super::defense_layers::recharge_defense_layers`]) and weapon-speed
+/// evaluation ([`super::weapon_speeds::evaluate_weapon_speeds`]) follow, before
+/// any of the tick's hits, switches or reloads. The App resolves this tick's switch/activation lanes after
 /// this returns.
 pub fn begin_tick(
     registry: &Rc<RefCell<EntityRegistry>>,
@@ -213,6 +214,7 @@ where
         .and_then(|context| context.script_ctx.as_ref());
     let pending = begin_tick(&registry, ctx);
     super::defense_layers::recharge_defense_layers(&mut registry.borrow_mut());
+    super::weapon_speeds::evaluate_weapon_speeds(&mut registry.borrow_mut());
     let local = if pending.arrivals.is_empty() {
         None
     } else {

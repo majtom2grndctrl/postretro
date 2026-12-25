@@ -80,6 +80,7 @@ pub(super) fn weapon(resolution: ResolutionMode) -> WeaponDescriptor {
         viewmodel: None,
         placement: None,
         viewmodel_motion: None,
+        glow: None,
         muzzle_offset: Some([0.1, -0.1, -0.5]),
         resource: None,
         lower_ms: 0,
@@ -104,6 +105,7 @@ fn bare(name: &str) -> EntityTypeDescriptor {
         emitter: None,
         movement: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,
@@ -154,6 +156,7 @@ pub(super) fn character(
         default_state: None,
         locomotion: None,
         mounts: table,
+        glow: None,
     });
     descriptor.inventory = Some(InventoryDescriptor {
         loadout: vec!["rifle".to_string(), "pistol".to_string()],

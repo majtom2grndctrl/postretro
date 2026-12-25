@@ -146,8 +146,8 @@ pub enum NodeContext {
         /// `None` on every other text run.
         value_text: Option<ValueText>,
     },
-    /// Solid-fill panel quad, optionally framed by a 9-slice `border`. `fill`
-    /// stays linear `[f32; 4]` — no sRGB conversion on the quad path. Carried by
+    /// Solid-fill panel quad, with an optional 9-slice `border` drawn over it.
+    /// `fill` stays linear `[f32; 4]` — no sRGB conversion on the quad path. Carried by
     /// `panel` leaf nodes AND by container nodes that declare a backdrop (the
     /// container's `fill`/`border`); a container draws its backdrop quad beneath
     /// its children in painter's order (see `collect_node`).

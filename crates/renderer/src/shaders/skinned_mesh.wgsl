@@ -71,12 +71,11 @@ struct CameraUniforms {
 // The layout `build_material_bind_group` produces. Every slot reads through
 // the model's sampler at the mesh UV; `skinned_mesh_material.wgsl` reads them.
 // The uniform is the world `MaterialUniform`'s 32 bytes; a model reads its
-// shininess and glow settings. Models never read Surface Depth.
+// shininess (the exponent without `_p`) and glow strength, never Surface Depth.
 struct SkinnedMaterialUniform {
     shininess: f32,
     emissive_strength: f32,
-    emissive_flicker: u32,
-    _pad: u32,
+    _surface_depth_band: vec2<f32>,
     _surface_depth: vec4<f32>,
 };
 @group(1) @binding(0) var base_texture: texture_2d<f32>;
@@ -219,15 +218,18 @@ struct BonePaletteEntry {
 // Per-instance data, one entry per batched instance, read by
 // `@builtin(instance_index)`. std430 layout: `model` (mat4x4, 64 B) then a
 // trailing `vec4<u32>` whose x is the palette base index and whose y is the
-// `shadowBiasScale` f32 bitcast (zw padding) — total 80 B, base at byte 64 and
-// bias scale at byte 68. The base index NEVER travels through `first_instance`
-// (DX12 reads it as 0, gfx-rs/wgpu#2471); it lives here, addressed by the
-// instance index. This SSBO is shaped to drop into `multi_draw_indexed_indirect`
-// later without a contract change; this pass draws with instanced `draw_indexed`.
+// `shadowBiasScale` f32 bitcast, with the dissolve bit and the declared glow in
+// zw — total 80 B, base at byte 64 and bias scale at byte 68. The base index
+// NEVER travels through `first_instance` (DX12 reads it as 0,
+// gfx-rs/wgpu#2471); it lives here, addressed by the instance index. This SSBO
+// is shaped to drop into `multi_draw_indexed_indirect` later without a contract
+// change; this pass draws with instanced `draw_indexed`.
 struct Instance {
     model: mat4x4<f32>,
     // x = base index into `bone_palette`; y = bitcast<f32>(shadowBiasScale).
-    // zw padding preserves the 16-byte std430-aligned trailing vec4.
+    // z bit 0 = the near-camera dissolve skips the instance (the first-person
+    // viewmodel). The rest of z and all of w = the instance's declared glow,
+    // 0 where it declares none (`skinned_mesh_material.wgsl`).
     base_and_pad: vec4<u32>,
 };
 @group(3) @binding(1) var<storage, read> instances: array<Instance>;
@@ -317,7 +319,19 @@ struct VertexOutput {
     // for the normal map's TBN.
     @location(4) world_tangent: vec3<f32>,
     @location(5) bitangent_sign: f32,
+    // Depth along the view axis, metres, for the near-camera dissolve; far
+    // past its band where the instance skips it.
+    @location(6) dissolve_depth: f32,
+    // The instance's packed glow, Instance.base_and_pad.zw as uploaded; the
+    // fragment decodes it (`skinned_mesh_material.wgsl`).
+    @location(7) @interpolate(flat) glow: vec2<u32>,
 };
+
+// A `dissolve_depth` that always draws whole.
+const DISSOLVE_DEPTH_SKIPPED: f32 = 1000.0;
+// The bit of Instance.base_and_pad.z that asks for it; the glow's colour takes
+// the rest of the lane.
+const DISSOLVE_SKIPPED_BIT: u32 = 1u;
 
 // Octahedral unit-vector decode — copied verbatim from forward.wgsl so the
 // skinned stream decodes normals with identical math. This is a deliberate
@@ -369,6 +383,13 @@ fn vs_main(in: VertexInput, @builtin(instance_index) instance_index: u32) -> Ver
     let world_pos = instance.model * skinned_pos;
     out.clip_position = camera.view_proj * world_pos;
     out.world_position = world_pos.xyz;
+    // A perspective clip w is the view depth.
+    out.dissolve_depth = select(
+        out.clip_position.w,
+        DISSOLVE_DEPTH_SKIPPED,
+        (instance.base_and_pad.z & DISSOLVE_SKIPPED_BIT) != 0u,
+    );
+    out.glow = instance.base_and_pad.zw;
 
     out.uv = in.base_uv;
 
@@ -675,9 +696,19 @@ fn accumulate_dynamic_direct(
     return SkinnedDirect(total, specular);
 }
 
+// Both entries dissolve after shading, so every implicit derivative is taken
+// before a pixel is discarded.
+fn near_dissolved(in: VertexOutput) -> bool {
+    return near_dissolve_cuts(vec2<u32>(in.clip_position.xy), in.dissolve_depth);
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    return skinned_shade(in).colour;
+    let shaded = skinned_shade(in);
+    if near_dissolved(in) {
+        discard;
+    }
+    return shaded.colour;
 }
 
 // At a tier that runs the glossy floor layer: the colour, then the colour
@@ -691,6 +722,9 @@ struct SkinnedHighlightFreeOutput {
 @fragment
 fn fs_main_highlight_free(in: VertexOutput) -> SkinnedHighlightFreeOutput {
     let shaded = skinned_shade(in);
+    if near_dissolved(in) {
+        discard;
+    }
     return SkinnedHighlightFreeOutput(shaded.colour, shaded.highlight_free);
 }
 

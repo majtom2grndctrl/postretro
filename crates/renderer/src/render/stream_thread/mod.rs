@@ -11,12 +11,14 @@
 
 mod build_clock;
 mod commands;
+mod pending;
 mod thread;
 
 #[cfg(test)]
 mod tests;
 
 pub(crate) use build_clock::BuildClock;
+pub(crate) use pending::LaneRank;
 #[cfg(test)]
 pub(crate) use thread::without_waiting;
 pub(crate) use thread::{BuiltSlice, LaneMessage, StreamLane, StreamThread};

@@ -10,11 +10,12 @@ mod camera;
 mod local_eye;
 use local_eye::{
     PresentedAimPose, apply_authoritative_mover_corrections, apply_mover_yaw_carry,
-    follow_camera_to_local_pawn, local_pawn_eye_position, local_player_ground, pawn_eye_position,
+    follow_camera_to_local_pawn, local_player_ground, pawn_eye_position,
 };
 #[cfg(test)]
 use local_eye::{
-    effective_render_yaw, mover_yaw_render_residual, world_up_yaw_delta, yaw_after_mover_carry,
+    effective_render_yaw, local_pawn_eye_position, mover_yaw_render_residual, world_up_yaw_delta,
+    yaw_after_mover_carry,
 };
 mod client_assist;
 #[cfg(test)]
@@ -31,6 +32,8 @@ mod life_state_display;
 mod life_state_eye;
 #[cfg(test)]
 mod presentation_budget_measurement_tests;
+#[cfg(test)]
+mod press_camera_tests;
 mod respawn_placements;
 mod spawn_pose;
 #[cfg(test)]
@@ -65,6 +68,8 @@ mod load_pool;
 use postretro_physics::kinematic_mover;
 use postretro_sim::mover_commands;
 mod mod_digest;
+// Every declared model glow, resolved and limited once a frame.
+mod model_glow;
 // The core count every engine thread pool sizes from; tests emulate fewer.
 mod parallelism;
 use postretro_physics::movement;
@@ -220,7 +225,6 @@ use postretro_scripting_core::runtime::ScriptRuntime;
 pub(crate) use crate::startup::session::resolve_map_path;
 #[cfg(test)]
 use postretro_entities::Transform;
-use postretro_entities::components::inventory::Inventory;
 use postretro_entities::{ComponentKind, ComponentValue, ScriptCtx, SystemReactionCommand};
 #[cfg(test)]
 use postretro_foundation::resolve_weapon_placement;
@@ -263,7 +267,7 @@ fn append_tick_weapon_script_events(
 /// transport state and registry replication; level following, input latches,
 /// presentation pools, and client-local UI state remain above that boundary.
 fn client_drain_control(app: &mut App, controls: Vec<ServerControlMessage>) {
-    // A spawn-pose hint the reveal frame held moves a Running, unarmed
+    // A spawn-pose hint the commit frame held moves a Running, unarmed
     // stand-in before this drain and its snapshots.
     app.apply_held_spawn_pose_hint();
     app.client_left_in_control_drain = false;
@@ -468,9 +472,9 @@ fn client_drain_control(app: &mut App, controls: Vec<ServerControlMessage>) {
             }
         }
     }
-    // The reveal frame drains Control once, after the reveal edge, so a hint
-    // that drain brought waits for the next one.
-    app.end_reveal_frame_spawn_pose_hold();
+    // The commit frame drains Control once, after the commit, so a hint that
+    // drain brought waits for the next one.
+    app.end_commit_frame_spawn_pose_hold();
     app.client_left_in_control_drain = false;
     // Participation is read once the batch has drained: a hold then a
     // re-promotion in one update publishes `waiting`, then `playing`.
@@ -481,12 +485,28 @@ fn client_drain_control(app: &mut App, controls: Vec<ServerControlMessage>) {
 }
 
 /// Rebuild the render-only blocked-portal input from the final post-tick mover
-/// phase. It is intentionally cleared before every refill so a prior map or
-/// phase can never leave a portal latched closed.
+/// phase.
 fn rebuild_blocked_portals(
     blocked_portals: &mut Vec<bool>,
     world: Option<&postretro_level_loader::LevelWorld>,
     registry: &postretro_entities::EntityRegistry,
+) {
+    let movers = registry
+        .iter_with_kind(ComponentKind::KinematicMover)
+        .filter_map(|(_, value)| match value {
+            ComponentValue::KinematicMover(mover) => Some(mover),
+            _ => None,
+        });
+    seal_blocked_portals(blocked_portals, world, movers);
+}
+
+/// The portals `movers` seal, those docked closed. The mask is intentionally
+/// cleared before every refill so a prior map or phase can never leave a portal
+/// latched closed.
+fn seal_blocked_portals<'a>(
+    blocked_portals: &mut Vec<bool>,
+    world: Option<&postretro_level_loader::LevelWorld>,
+    movers: impl Iterator<Item = &'a postretro_entities::KinematicMoverComponent>,
 ) {
     blocked_portals.clear();
     let Some(world) = world else {
@@ -494,10 +514,7 @@ fn rebuild_blocked_portals(
     };
     blocked_portals.resize(world.portals.len(), false);
 
-    for (_, value) in registry.iter_with_kind(ComponentKind::KinematicMover) {
-        let ComponentValue::KinematicMover(mover) = value else {
-            continue;
-        };
+    for mover in movers {
         if !kinematic_mover::mover_is_docked_closed(mover) {
             continue;
         }
@@ -935,10 +952,6 @@ pub(crate) struct App {
     core_root: postretro_ui::CoreRoot,
 
     exit_result: Result<()>,
-    /// The telemetry level a load becomes once it commits: captured when it
-    /// can no longer be cancelled, because nothing else keeps its generation
-    /// past the commit. See: context/lib/development_guide.md §6.5
-    telemetry_commit_level: Option<postretro_telemetry::Level>,
 
     camera: Camera,
 
@@ -985,8 +998,8 @@ pub(crate) struct App {
     /// Last cursor position in device pixels, tracked from winit `CursorMoved`
     /// while the cursor is released (UI mode). Tracked *state*, never queued:
     /// hover never enqueues an intent — the focus engine (Task 3) reads this
-    /// position for hit-testing, and a mouse *click* pairs it into a
-    /// `PointerClick` intent. `None` until the first `CursorMoved`.
+    /// position for hit-testing, and a mouse *press* pairs it into a pointer
+    /// intent. `None` until the first `CursorMoved`.
     /// See: context/lib/input.md §7
     cursor_pos: Option<input::PointerPos>,
 
@@ -1234,22 +1247,24 @@ pub(crate) struct App {
     /// during the hold.
     boot_destination: Option<crate::startup::BootDestination>,
 
-    /// Set at the Settling → Running reveal; consumed at the bottom of the
-    /// reveal frame after `render_frame_indirect` returns. Ensures log line C
+    /// Set as a level commits; consumed by the first of its frames that
+    /// presents, after `render_frame_indirect` returns. Ensures log line C
     /// ends with `first_level_frame` covering the cost of the frame the user
     /// actually sees.
     pending_level_log: bool,
 
-    /// The level identity install published as parity, which the reveal
-    /// publishes again; `None` without an installed level or without a net
-    /// endpoint.
+    /// The level identity published as parity, which the commit edge publishes
+    /// again as revealed: the installed level's, or the one a host named while
+    /// it settles. `None` with neither, or without a net endpoint.
     published_level_identity: Option<String>,
 
-    /// The current level entry's Settling stretch; `Some` only in Settling.
-    settle: Option<crate::startup::settling::SettleState>,
+    /// The set of a commit whose stages have not all run. Until they have, the
+    /// set may be unpublished and its streaming load beside, which the level's
+    /// own release does not reach.
+    committing_set: Option<render::LevelSetId>,
 
-    /// The revealed entry's Settling record, set at the reveal edge and
-    /// logged at the end of the reveal frame, once its misses are counted.
+    /// The committed entry's settle record, set at the commit edge and logged
+    /// at the end of the commit frame, once its misses are counted.
     settle_summary: Option<crate::startup::settle_log::SettleSummary>,
 
     /// Set during `mod_init` if a mod registers a `SplashSource` override.
@@ -1831,7 +1846,7 @@ impl App {
         // the running level, then later events name no level until the
         // resumed load commits.
         if let Some(session) = self.session.as_mut() {
-            session.clear_level_streaming();
+            session.streaming.release_all();
         }
         postretro_telemetry::set_level(None);
         self.reset_boot_state_after_suspend();
@@ -2031,19 +2046,22 @@ impl ApplicationHandler for App {
                 self.handle_keyboard_input(&key_event, egui_consumed);
             }
             WindowEvent::MouseInput { button, state, .. } => {
+                let primary = button == winit::event::MouseButton::Left;
+                // A slider drag hears its release even when egui takes it.
+                if primary
+                    && !state.is_pressed()
+                    && let Some(session) = self.session.as_mut()
+                {
+                    session.ui_dispatch.release_pointer(self.cursor_pos);
+                }
                 if egui_consumed {
                     return;
                 }
                 // Same UI-dispatch seam as the keyboard path: a captured event
                 // is consumed by the UI layer and not forwarded to the action
-                // system this frame. A *press* (not release) at the tracked
-                // cursor position queues a `PointerClick` for hit-testing; a
-                // release captures with no payload (suppresses the gameplay
-                // forward, queues nothing).
-                let click_intent = match (state.is_pressed(), self.cursor_pos) {
-                    (true, Some(pos)) => Some(input::UiIntentPayload::PointerClick { pos }),
-                    _ => None,
-                };
+                // system this frame. A *press* queues for hit-testing at the
+                // tracked cursor position; a release captures with no payload
+                // here (a held drag's release queued above).
                 // Boot phase ignores mouse input until the session installs.
                 let Some(session) = self.session.as_mut() else {
                     return;
@@ -2059,11 +2077,12 @@ impl ApplicationHandler for App {
                     }
                     return;
                 }
-                if !session
-                    .ui_dispatch
-                    .dispatch_event(click_intent)
-                    .forwards_to_gameplay()
-                {
+                let outcome = if state.is_pressed() {
+                    session.ui_dispatch.press_pointer(self.cursor_pos, primary)
+                } else {
+                    session.ui_dispatch.dispatch_event(None)
+                };
+                if !outcome.forwards_to_gameplay() {
                     return;
                 }
                 // Same focus gate as the keyboard path: mouse-button actions
@@ -2136,15 +2155,19 @@ impl ApplicationHandler for App {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 // Track cursor *position* (not delta) for UI hit-testing while
-                // the cursor is released. This is tracked state, never queued —
-                // hover never enqueues an intent. A later mouse click pairs this
-                // position into a `PointerClick`. Gameplay look uses raw deltas
+                // the cursor is released. This is tracked state: hover never
+                // enqueues an intent, only movement under a held primary button
+                // does. A later press pairs with it. Gameplay look uses raw deltas
                 // from `device_event`, not this position, so tracking here is
                 // independent of the focus gate. See: context/lib/input.md §7
-                self.cursor_pos = Some(input::PointerPos {
+                let pos = input::PointerPos {
                     x: position.x,
                     y: position.y,
-                });
+                };
+                self.cursor_pos = Some(pos);
+                if let Some(session) = self.session.as_mut() {
+                    session.ui_dispatch.move_pointer(pos);
+                }
                 // Mouse motion is the `pointer`-mode signal. Recorded as tracked
                 // state (resolved into `input.mode` at the game-logic phase head);
                 // a same-frame nav press still wins (see `record_mode_signal`).
@@ -2152,7 +2175,8 @@ impl ApplicationHandler for App {
             }
             WindowEvent::CursorLeft { .. } => {
                 // Cursor left the window: drop the tracked position so a stale
-                // coordinate can't seed a click after re-entry.
+                // coordinate can't seed a click after re-entry. A slider drag
+                // continues: the platform keeps reporting a held button's moves.
                 self.cursor_pos = None;
             }
             WindowEvent::Focused(focused) => {
@@ -2172,6 +2196,8 @@ impl ApplicationHandler for App {
                     if let Some(session) = self.session.as_mut() {
                         // Leaving the window abandons a capture unchanged.
                         session.abandon_capture();
+                        // The release may go to another window.
+                        session.ui_dispatch.cancel_pointer();
                         session.input_system.clear_all();
                         self.client_weapon
                             .suspend(&session.scripting.script_ctx.registry.borrow());
@@ -2296,7 +2322,7 @@ impl App {
         // The level's streaming sessions close their partial windows here,
         // before any `run_end`.
         if let Some(session) = self.session.as_mut() {
-            session.clear_level_streaming();
+            session.streaming.release_all();
         }
         // On Apple platforms the app menu's Quit ends the process inside this
         // callback, so the run ends here too. Elsewhere the loop returns and
@@ -2576,38 +2602,8 @@ impl App {
                 if admission.keeps_live_state {
                     join_seed_state.mark_reclaimed(*client_id);
                 }
-                // Admission while a level is installed (the host Settling)
-                // names it to the seat: Relevel went out in the transport's
-                // handshake, so the hint follows. With no level installed,
-                // the next install's send covers the seat.
-                let data_registry = script_ctx.data_registry.borrow();
-                if let Some(level_identity) = self.published_level_identity.as_deref()
-                    && let Some(placements) = crate::spawn_pose::SpawnPlacements::of_level(
-                        &self.host_spawn_points,
-                        &data_registry.entities,
-                        self.nav_graph.as_ref().map(|graph| graph.agent_params()),
-                    )
-                {
-                    let placements = placements.with_arrival_world(
-                        crate::collision::moving::CombinedCollisionWorld::new(
-                            &self.collision_world,
-                            &self.kinematic_mover_colliders,
-                            &self.kinematic_mover_tick_states,
-                        ),
-                    );
-                    self.spawn_poses.resolve_and_hint(
-                        &crate::spawn_pose::NamedLevel {
-                            placements: &placements,
-                            level_identity,
-                            script_ctx: &script_ctx,
-                        },
-                        server,
-                        seats,
-                        &registry,
-                        admission.seat,
-                        *client_id,
-                    );
-                }
+                // No level is installed here. A level this host holds went out
+                // with the admission's Relevel; its commit hints the seat.
             }
             for (client_id, arrival) in
                 join_seed_state.route_poll(host_poll, |id| server.is_participating(id))
@@ -2679,8 +2675,8 @@ impl App {
                         join_seed_state.remove_client(*client_id);
                     }
                     // Only the Running poll's demotion re-resolves a seat: here
-                    // unload and suspend have cleared the level identity, and a
-                    // Settling host promotes no one.
+                    // no level is installed, and the next one's naming hints
+                    // every seat.
                     postretro_net::slots::SlotEvent::Demoted { .. } => {}
                     postretro_net::slots::SlotEvent::Participating { client_id } => {
                         if !server.is_current_participation_entry(event) {
@@ -3102,7 +3098,7 @@ impl App {
     /// seam stays passthrough during boot). Returns true only after presentation
     /// so the splash schedule advances on a visible frame; a transient surface
     /// failure requests another redraw without advancing.
-    fn paint_splash(&mut self, event_loop: &ActiveEventLoop) -> bool {
+    fn paint_splash(&mut self, event_loop: &impl crate::startup::LoopExit) -> bool {
         match self.renderer.as_mut() {
             // Splash requires only boot-ready (surface/device/queue/boot-splash).
             Some(renderer) if renderer.is_boot_ready() => match renderer.render_splash_frame() {
@@ -3183,53 +3179,13 @@ impl App {
         let text_entry_consumed_nav = self.resolve_text_entry_intents(&ui_intents);
         self.apply_text_shortcuts(&ui_intents, frame_dt);
 
-        let mut nav_intents: Vec<input::NavIntent> = Vec::new();
-        let mut click_positions: Vec<input::PointerPos> = Vec::new();
-        for intent in &ui_intents {
-            match &intent.payload {
-                input::UiIntentPayload::Nav(nav) => {
-                    if text_entry_consumed_nav
-                        && matches!(nav, input::NavIntent::Confirm | input::NavIntent::Cancel)
-                    {
-                        continue;
-                    }
-                    nav_intents.push(*nav);
-                }
-                input::UiIntentPayload::PointerClick { pos } => click_positions.push(*pos),
-                input::UiIntentPayload::Text(_)
-                | input::UiIntentPayload::Backspace
-                | input::UiIntentPayload::Enter
-                | input::UiIntentPayload::TextShortcut(_) => {}
-            }
-        }
-        self.apply_slider_nav_capture(&mut nav_intents);
-
         let frontend_menu_tree_name = self.frontend_menu_tree_name().to_string();
-        let cursor_pos = self.cursor_pos;
-        let focus_result = {
-            let session = self.session.as_mut().expect("frontend session installed");
-            let (active_key, active_name) = session.ui_focus_target(&frontend_menu_tree_name);
-            session.prune_ui_focus();
-            let rects =
-                crate::session::focus_rects_for(session.ui_focus_rects.as_ref(), &active_name);
-            session.ui_focus.tick(
-                Some(active_key.as_str()),
-                rects,
-                &nav_intents,
-                cursor_pos,
-                &click_positions,
-                session.ui_input_mode,
-                frame_dt,
-            )
-        };
-        self.ui_focused_id = focus_result.focused.clone();
-        self.apply_slider_repeat_steps(focus_result.slider_steps);
-        for tab in &focus_result.activations {
-            self.fire_focused_button_activation(Some(tab));
-        }
-        if focus_result.confirmed {
-            self.fire_focused_button_activation(focus_result.focused.as_deref());
-        }
+        let focus_result = self.run_ui_focus_step(
+            &ui_intents,
+            text_entry_consumed_nav,
+            &frontend_menu_tree_name,
+            frame_dt,
+        );
         if focus_result.cancelled
             && !text_entry_consumed_nav
             && !self.frontend_menu_is_top()
@@ -3252,13 +3208,7 @@ impl App {
             return false;
         }
 
-        let has_system_commands = self
-            .session
-            .as_ref()
-            .is_some_and(|session| !session.scripting.script_ctx.system_commands.is_empty());
-        if has_system_commands {
-            self.dispatch_system_commands();
-        }
+        self.dispatch_system_commands();
         // Commit reloads before options stage uploads for the upcoming frame.
         self.poll_staged_manifest_results();
         self.update_player_options(frame_dt, options_menu_was_open);
@@ -3355,9 +3305,11 @@ impl App {
     }
 
     /// Drain the system-reaction command queue and route each typed command to
-    /// its subsystem consumer. Runs once per frame after the post-tick event
-    /// drains (and again after the crossing detector fires), so audio / input /
-    /// UI services stay out of the scripting surface — the queue is the seam.
+    /// its subsystem consumer, then apply the frame's pending slider writes. Runs
+    /// every frame after the post-tick event drains (and again after the crossing
+    /// detector fires), so audio / input / UI services stay out of the scripting
+    /// surface — the queue is the seam. Callers never gate it on the queue: a
+    /// slider write is pending work of its own.
     /// See: context/lib/scripting.md §10.4.
     ///
     /// - `PlaySound` → the M12 audio module `play()` on the named bus (default
@@ -3400,6 +3352,16 @@ impl App {
         else {
             return;
         };
+        if !script_ctx.system_commands.is_empty() {
+            self.route_system_commands(&script_ctx);
+        }
+        // Slider writes land after this frame's queued writes, and on a frame
+        // that queued none.
+        self.apply_pending_slider_writes(&script_ctx);
+    }
+
+    /// The command half of `dispatch_system_commands`, for a non-empty queue.
+    fn route_system_commands(&mut self, script_ctx: &postretro_entities::ScriptCtx) {
         // Presentation a player event fired for one player goes to that
         // player's machine; whatever stays here joins this drain. It routes
         // before the drain, so a step queued after an `endSession` in this
@@ -3661,7 +3623,7 @@ impl App {
                             .system_reaction_ir_bindings
                             .borrow()
                             .apply_set_state(
-                                &script_ctx,
+                                script_ctx,
                                 &slot,
                                 &value,
                                 &dispatch_source,
@@ -3679,10 +3641,7 @@ impl App {
                     // The helper validates their faction names, then its authority
                     // gate suppresses the local overlay write and v1 uplink.
                     if let Err(error) = scripting_systems::system_reactions::apply_set_sentiment(
-                        &script_ctx,
-                        &from,
-                        &to,
-                        value,
+                        script_ctx, &from, &to, value,
                     ) {
                         log::warn!(
                             "[Scripting] setSentiment from `{from}` to `{to}` failed: {error}; skipping"
@@ -3696,10 +3655,7 @@ impl App {
                 }
                 SystemReactionCommand::AdjustSentiment { from, to, delta } => {
                     if let Err(error) = scripting_systems::system_reactions::apply_adjust_sentiment(
-                        &script_ctx,
-                        &from,
-                        &to,
-                        delta,
+                        script_ctx, &from, &to, delta,
                     ) {
                         log::warn!(
                             "[Scripting] adjustSentiment from `{from}` to `{to}` failed: {error}; skipping"
@@ -3709,10 +3665,7 @@ impl App {
                 SystemReactionCommand::SetFriendlyFire { from, to, row } => {
                     // Same frame-end route and host-only gate as `setSentiment`.
                     if let Err(error) = scripting_systems::system_reactions::apply_set_friendly_fire(
-                        &script_ctx,
-                        &from,
-                        &to,
-                        &row,
+                        script_ctx, &from, &to, &row,
                     ) {
                         log::warn!(
                             "[Scripting] setFriendlyFire from `{from}` to `{to}` failed: {error}; skipping"
@@ -3739,29 +3692,27 @@ impl App {
                 // with no state sink. Same write and warnings as the sink.
                 SystemReactionCommand::AppendText { slot, text } => {
                     scripting_systems::system_reactions::apply_text_edit_command(
-                        &script_ctx,
+                        script_ctx,
                         &slot,
                         &postretro_entities::TextEditCommand::Append(text),
                     );
                 }
                 SystemReactionCommand::BackspaceText { slot } => {
                     scripting_systems::system_reactions::apply_text_edit_command(
-                        &script_ctx,
+                        script_ctx,
                         &slot,
                         &postretro_entities::TextEditCommand::Backspace,
                     );
                 }
                 SystemReactionCommand::ClearText { slot } => {
                     scripting_systems::system_reactions::apply_text_edit_command(
-                        &script_ctx,
+                        script_ctx,
                         &slot,
                         &postretro_entities::TextEditCommand::Clear,
                     );
                 }
             }
         }
-        // Slider steps land after this frame's queued writes.
-        self.apply_pending_slider_steps(&script_ctx);
     }
 
     /// Net poll plus client apply (M15 Phase 1). Thin delegation to
@@ -4248,6 +4199,7 @@ impl App {
                                                 &host_spawn_points,
                                                 &net_descriptors,
                                                 host_agent_params,
+                                                carried_loadout.as_ref(),
                                             )
                                             .and_then(|placement| {
                                                 netcode::host_handle_accept_descriptor_at_placement(
@@ -4358,6 +4310,7 @@ impl App {
                                     last_sent_tuning,
                                     *client_id,
                                     payload,
+                                    *tick,
                                 );
                             }
                             if let Some(seats) = seat_table.as_deref_mut() {
@@ -4969,6 +4922,7 @@ impl App {
                     &netcode::host_environment_tuning(&script_ctx),
                     &data_registry.life_state_names,
                     data_registry.life_state_table_revision,
+                    *tick,
                 );
             }
             let slot_table = script_ctx.slot_table.borrow();
@@ -6070,6 +6024,7 @@ impl App {
         let Some(netcode::NetEndpoint::Client {
             client,
             prediction,
+            replication,
             tuning,
             ..
         }) = self
@@ -6102,6 +6057,7 @@ impl App {
             netcode::ClientPredictionTickContext {
                 command: &command,
                 collision: &combined_collision,
+                replication,
                 environment_volumes: &self.environment_volumes,
                 host_tuning: tuning.as_deref(),
                 tick_dt,
@@ -6113,38 +6069,19 @@ impl App {
     /// stamped with `client_tick`, the tick of the command it was made on.
     /// Occupancy and reload policy were checked before the immediate local lower,
     /// including a zero-duration lower that may already have repointed.
-    fn client_declare_switch(&mut self, slot: usize, client_tick: u32) {
-        let Ok(slot) = u8::try_from(slot) else {
+    fn client_declare_switch(&mut self, switch: sim::AcceptedSwitch, client_tick: u32) {
+        let Some(declaration) = client_weapon::SwitchDeclaration::accepted(switch) else {
             return;
         };
         let Some(session) = self.session.as_mut() else {
             return;
-        };
-        let rollback_slot = {
-            let registry = session.scripting.script_ctx.registry.borrow();
-            let Some(pawn) = registry.local_player_movement_pawn() else {
-                return;
-            };
-            let Ok(inventory) = registry.get_component::<Inventory>(pawn) else {
-                return;
-            };
-            let Some(rollback_slot) = inventory.switch_origin else {
-                return;
-            };
-            rollback_slot
         };
         let rollback_last_weapon_slot = session
             .gameplay_input_latch
             .wieldable_selection()
             .last_weapon_slot_before_latest_declaration();
         if let Some(endpoint) = session.net_endpoint.as_mut() {
-            endpoint.send_client_switch_declaration(
-                slot,
-                client_tick,
-                rollback_slot,
-                rollback_last_weapon_slot,
-                postretro_net::wire::SwitchDeclarationKind::Switch,
-            );
+            declaration.send(endpoint, client_tick, rollback_last_weapon_slot);
         }
     }
 
@@ -6332,6 +6269,10 @@ impl App {
             return;
         };
         session.input_focus = focus;
+        // The debug overlay takes input from a menu whose slider may be mid-drag.
+        if focus == InputFocus::DevTools {
+            session.ui_dispatch.cancel_pointer();
+        }
         if let Some(ws) = self.window_state.as_ref() {
             match focus {
                 InputFocus::Gameplay => {
@@ -6612,24 +6553,32 @@ mod tests {
             .split_once("#[cfg(test)]\nmod tests")
             .expect("main test module marker remains present")
             .0;
-        // The gameplay frame lives in `App::redraw`; frontend,
-        // first-launch-hold, and Loading frames share the world-less
-        // presenter.
+        // The gameplay frame lives in `App::redraw` and a held level's in
+        // `startup/held_frame.rs`; frontend, first-launch-hold, and Loading
+        // frames share the world-less presenter, which drains nothing.
         let frame_loop = include_str!("frame_loop/mod.rs");
         let world_less = include_str!("app/world_less_frame.rs");
-        for source in [production, frame_loop, world_less] {
+        let held = include_str!("startup/held_frame.rs");
+        let prologue = include_str!("frame_loop/prologue.rs");
+        let streaming_step = include_str!("frame_loop/streaming_step.rs");
+        for source in [
+            production,
+            frame_loop,
+            prologue,
+            streaming_step,
+            held,
+            world_less,
+        ] {
             assert!(
                 !source.contains("compose_submitted"),
                 "SH residency follows the drain outcome, not a frame's compose signal"
             );
         }
         assert_eq!(
-            [frame_loop, world_less]
-                .iter()
-                .map(|source| source.matches("apply_sh_streaming_outcome(").count())
-                .sum::<usize>(),
-            2,
-            "gameplay and world-less paths apply the renderer's outcome"
+            [frame_loop, prologue, streaming_step, held, world_less]
+                .map(|source| source.matches("drain_sh_streaming(").count()),
+            [0, 0, 1, 1, 0],
+            "gameplay and held frames drain SH, which applies the renderer's outcome"
         );
     }
 
@@ -7999,6 +7948,7 @@ mod tests {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
+                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -8890,6 +8840,7 @@ mod tests {
                 emitter: None,
                 movement: None,
                 weapon: Some(weapon),
+                weapon_speed: None,
                 touchable: None,
                 mesh: None,
                 health: None,
@@ -9799,10 +9750,10 @@ mod tests {
         result: &input::FocusTickResult,
     ) -> String {
         assert!(
-            result.confirmed,
+            result.activations.len() == 1,
             "activation should confirm the focused button"
         );
-        focused_button_on_press(Some(rects), result.focused.as_deref())
+        focused_button_on_press(Some(rects), Some(&result.activations[0]))
             .expect("focused button exposes an onPress action")
     }
 
@@ -10026,8 +9977,8 @@ mod tests {
                 );
                 session.ui_focus_rects = Some(rects.clone());
                 app.ui_focused_id = result.focused.clone();
-                if result.confirmed {
-                    app.fire_focused_button_activation(result.focused.as_deref());
+                for id in &result.activations {
+                    app.fire_focused_button_activation(Some(id));
                 }
                 result
             };
@@ -11882,6 +11833,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: None,
+            glow: None,
         };
         let mut states = HashMap::new();
         states.insert("idle".to_string(), unresolved("idle_clip"));
@@ -11898,6 +11850,7 @@ mod tests {
             attachments: Vec::new(),
             pose_inputs: None,
             body_frame: Default::default(),
+            glow: None,
         };
         registry
             .set_component(id, unresolved_mesh.clone())
@@ -12185,6 +12138,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: None,
+            glow: None,
         };
         let mut states = HashMap::new();
         states.insert("idle".to_string(), unresolved("Idle", true));
@@ -12201,6 +12155,7 @@ mod tests {
             emitter: None,
             movement: None,
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: Some(MeshDescriptor {
                 model: "models/remote_enemy/scene.gltf".to_string(),
@@ -12213,6 +12168,7 @@ mod tests {
                 default_state: Some("idle".to_string()),
                 locomotion: None,
                 mounts: None,
+                glow: None,
             }),
             health: None,
             behavior: None,

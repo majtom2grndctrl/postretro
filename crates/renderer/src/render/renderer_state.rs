@@ -290,6 +290,15 @@ impl Renderer {
     pub fn set_cpu_timing(&mut self, gate: postretro_stage_timing::TimingGate) {
         self.cpu_timing = gate;
         self.cpu_frame = std::rc::Rc::new(postretro_stage_timing::StageFrame::new(gate));
+        self.drain_cpu = std::rc::Rc::new(postretro_stage_timing::StageFrame::new(gate));
+    }
+
+    /// A frame entry's first step: its CPU stages start from the SH drains
+    /// that ran for it.
+    pub(super) fn begin_cpu_frame(&mut self) {
+        self.cpu_frame.clear();
+        self.cpu_frame.absorb(&self.drain_cpu);
+        self.drain_cpu.clear();
     }
 
     /// CPU stage values for the frame most recently recorded (windowed or

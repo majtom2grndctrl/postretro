@@ -7,6 +7,7 @@ use postretro_model::BonePaletteEntry;
 use postretro_model::sample_params::{FadeSource, SnapshotTag};
 use postretro_render_cpu::ghost_instance::GhostInstanceLook;
 use postretro_render_cpu::mesh_instances::{MAX_PALETTE_ENTRIES, MeshFramePlan};
+use postretro_render_cpu::model_glow::PresentedGlow;
 
 use super::pose::{InstancePoseSample, sample_instance};
 use super::{BONE_PALETTE_ENTRY_SIZE, INSTANCE_ENTRY_SIZE, LevelModels, MeshPass};
@@ -14,13 +15,19 @@ use crate::render::UNIFORM_SIZE;
 
 /// Pack one instance's SSBO bytes (model matrix column-major + base index +
 /// receiver-bias scale). The scale occupies `Instance.base_and_pad.y` as f32
-/// bits, preserving the WGSL record's 80-byte stride. A ghost's look packs into
-/// the otherwise-zero `zw` lanes (`skinned_ghost.wgsl`).
+/// bits, preserving the WGSL record's 80-byte stride. The `zw` lanes belong to
+/// the pass that draws the instance: a ghost's packed look
+/// (`skinned_ghost.wgsl`), else `z` bit 0 set where the near-camera dissolve
+/// skips it (`skinned_mesh.wgsl`), with the presented glow in the rest of both
+/// lanes ([`PresentedGlow::pack`]). An instance that declares no glow leaves
+/// those bits 0.
 pub(super) fn build_instance_entry(
     model: glam::Mat4,
     base_index: u32,
     shadow_bias_scale: f32,
     ghost_look: Option<GhostInstanceLook>,
+    skips_near_dissolve: bool,
+    glow: Option<PresentedGlow>,
 ) -> [u8; INSTANCE_ENTRY_SIZE] {
     let mut bytes = [0u8; INSTANCE_ENTRY_SIZE];
     let cols = model.to_cols_array();
@@ -28,14 +35,18 @@ pub(super) fn build_instance_entry(
         let off = i * 4;
         bytes[off..off + 4].copy_from_slice(&v.to_ne_bytes());
     }
-    // Base index at offset 64 (x) and bias scale bits at 68 (y). z/w carry a
-    // ghost's look and stay zero otherwise.
+    // Base index at offset 64 (x) and bias scale bits at 68 (y).
     bytes[64..68].copy_from_slice(&base_index.to_ne_bytes());
     bytes[68..72].copy_from_slice(&shadow_bias_scale.to_bits().to_ne_bytes());
     if let Some(look) = ghost_look {
         let [z, w] = look.pack();
         bytes[72..76].copy_from_slice(&z.to_ne_bytes());
         bytes[76..80].copy_from_slice(&w.to_ne_bytes());
+    } else {
+        let [glow_color, glow_strength] = glow.map_or([0; 2], PresentedGlow::pack);
+        let z = u32::from(skips_near_dissolve) | glow_color;
+        bytes[72..76].copy_from_slice(&z.to_ne_bytes());
+        bytes[76..80].copy_from_slice(&glow_strength.to_ne_bytes());
     }
     bytes
 }
@@ -127,6 +138,8 @@ impl MeshPass {
                         inst.palette_base,
                         inst.shadow_bias_scale,
                         inst.ghost_look,
+                        inst.skips_near_dissolve,
+                        inst.glow,
                     );
                     queue.write_buffer(
                         instance_buffer,

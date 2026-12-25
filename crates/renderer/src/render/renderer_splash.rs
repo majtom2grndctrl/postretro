@@ -74,6 +74,25 @@ impl Renderer {
         }
     }
 
+    /// Give an offscreen renderer the boot splash a windowed one has, showing
+    /// `loaded`.
+    #[cfg(any(test, feature = "test-seams"))]
+    pub fn show_splash_for_test(&mut self, loaded: &postretro_ui::UiTexture) {
+        self.boot_splash = Some(splash_pass::BootSplashPass::new(
+            &self.device,
+            self.surface_config.format,
+        ));
+        self.install_splash_pixels(loaded);
+    }
+
+    /// Whether the boot splash still holds its logo.
+    #[cfg(any(test, feature = "test-seams"))]
+    pub fn holds_splash_logo(&self) -> bool {
+        self.boot_splash
+            .as_ref()
+            .is_some_and(splash_pass::BootSplashPass::holds_logo)
+    }
+
     /// Store the once-per-frame read snapshot. The App calls this just before each
     /// gameplay/frontend render call; the UI pass reads it when it records. Keeps
     /// the render signature stable. The boot splash does NOT use this.
@@ -127,12 +146,28 @@ impl Renderer {
             .is_some_and(|full| full.ui_images.contains(key))
     }
 
-    /// A decode for `key` is in flight: an `image` widget that draws it before
-    /// the upload lands does not warn that the key is unregistered. No-op
-    /// before full init.
+    /// A decode for `key` is in flight: a widget that draws it before the
+    /// upload lands does not warn that the key is unregistered, and a border
+    /// draws no missing-texture rim. No-op before full init.
     pub fn expect_ui_image(&self, key: &str) {
         if let Some(full) = self.full.as_ref() {
             full.ui_images.expect(key);
+        }
+    }
+
+    /// The decode `expect_ui_image` announced for `key` ended, was cancelled,
+    /// or was discarded. No-op before full init.
+    pub fn stop_expecting_ui_image(&self, key: &str) {
+        if let Some(full) = self.full.as_ref() {
+            full.ui_images.stop_expecting(key);
+        }
+    }
+
+    /// The image for `key` did not load and the caller logged why, so a draw
+    /// that misses it does not warn again. No-op before full init.
+    pub fn ui_image_decode_failed(&self, key: &str) {
+        if let Some(full) = self.full.as_ref() {
+            full.ui_images.decode_failed(key);
         }
     }
 

@@ -146,7 +146,7 @@ fn a_chain_after_seated_waiters_plans_next_drain_on_the_input_it_would_after_the
         ready: &one.ready,
         waiters: &waiters,
         cut: &[],
-        settling: false,
+        bounds: DrainBounds::Play,
     });
     assert!(PoolKind::ALL.iter().all(|&kind| plan.pools[kind].repack.is_none()));
     assert_eq!(copies(plan), 0);
@@ -181,7 +181,7 @@ fn a_chain_after_seated_waiters_plans_next_drain_on_the_input_it_would_after_the
         ready: &first_ready,
         waiters: &seated,
         cut: &[],
-        settling: false,
+        bounds: DrainBounds::Play,
     });
     assert!(first.deferred.is_empty());
     let first_landed = first.installed.clone();
@@ -207,7 +207,7 @@ fn a_spreading_chain_after_seated_waiters_waits_one_drain_unheld() {
         ready: &pool.ready,
         waiters: &waiters,
         cut: &[],
-        settling: false,
+        bounds: DrainBounds::Play,
     });
     assert!(
         plan.installed.iter().any(|block| waiters.contains(block)),

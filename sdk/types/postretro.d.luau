@@ -51,6 +51,8 @@ export type AnimationStateDescriptor = {
   scaleWithSpeed: boolean?,
   --- Fixed playback speed for an enemy state the stride rule does not scale: one outside the rate-scaled set, or one with `scaleWithSpeed: false`. Optional; must be finite and > 0; defaults to 1. Not bounded by the stride clamp. Clip moments such as `hit` land at clip time divided by this rate. A stride-scaled state ignores it.
   playbackRate: number?,
+  --- Optional glow shown while this state is current, in place of `mesh.glow`. Built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Omit it to keep the mesh's own; a `_left`, `_right` or `_backward` variant that omits it takes its base state's. A hot reload applies it at the next level load.
+  glow: Glow?,
 }
 
 --- Authored mesh component preset attached to `EntityTypeDescriptor.components.mesh`. A descriptor carrying `components.mesh` is directly map-placeable via `canonicalName`. `model` is the model handle; `animations` declares the per-entity logical animation-state map (state name → clip + loop + crossfade + interrupt). When `animations` is present it must be non-empty and `defaultState` must name a declared state; omit both for a stateless mesh. Unknown keys are rejected.
@@ -71,6 +73,8 @@ export type MeshDescriptor = {
   defaultState: string?,
   --- Optional locomotion calibration block. Carries the `speedScale` rate-scaling toggle; omit for the default (rate-scaled) behavior.
   locomotion: LocomotionDescriptor?,
+  --- Optional glow of the model's glowing materials, built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. An animation state's own `glow` replaces it while that state is current. Omit it to leave the materials as authored. Edits defer to the next level load.
+  glow: Glow?,
 }
 
 --- One rig-specific weapon or gear mount. `item` is the weapon or gear the entry mounts. `attachments` is the socket-name to model map drawn while the weapon is wielded (or the gear is worn); `holstered` is the map drawn while the weapon is carried but not wielded. Each supplied map is nonempty and contains portable content-relative model paths. NPCs draw base attachments, carried holsters, the wielded hand, then worn gear (later wins a shared socket). Players draw active attachments only and ignore holstered. `muzzleSocket` names a socket on the character's own body model that this weapon's shots leave from, for a weapon built into the body; the entry mounts nothing and excludes both maps. A built-in weapon is always ready and never wielded or holstered. Gear requires attachments; its holstered map warns and is ignored. Shot origin reads the weapon table even if gear hides the gun. Unknown keys reject.
@@ -269,7 +273,7 @@ export type LifeStateProfile = {
   use: boolean?,
   --- Allow new trigger Touch entries, pickups and teleporter entry. Defaults to true; disabling it preserves volume membership and paired Exit behavior.
   touch: boolean?,
-  --- Include this pawn in trigger occupant counts. Defaults to true.
+  --- Count this pawn in trigger occupants, and give it a body others cannot walk into. Defaults to true. False lets players and NPCs walk through it, and it through them; a downed or dead state normally wants that.
   occupancy: boolean?,
   --- Permit spatial damage targeting at any HP. Defaults to true. False excludes the pawn from projectile impacts, splash, AI attack checks and hitscan knockback. It does not gate hitscan or pellet damage, explicit script damage or mover crush, which keep their existing behavior.
   damageable: boolean?,
@@ -309,6 +313,8 @@ export type EntityTypeComponents = {
   inventory: InventoryDescriptor?,
   --- Weapon tuning preset. Weapon archetypes are instantiated as wieldable entities when named by `components.inventory.loadout`.
   weapon: WeaponDescriptor?,
+  --- How fast this player or NPC switches and reloads whatever weapon it wields. Valid only beside `movement` or `behavior`; omit for the weapon's authored durations.
+  weaponSpeed: WeaponSpeedDescriptor?,
   --- Host-authoritative touch interaction tuning. Its presence makes a descriptor directly map-placeable and permits its weapon component to attach to that world instance.
   touchable: TouchableDescriptor?,
   --- Mesh preset: model handle plus an optional per-state animation map. A descriptor carrying this is directly map-placeable by canonicalName.
@@ -432,8 +438,8 @@ export type ProjectileLight = {
   falloffRange: number,
   --- How the light attenuates with distance. Optional; defaults to `Linear`. `Linear` — bounded attenuation in `[0, 1]`, the default and least likely to bloom. `InverseDistance` — `1/d` falloff. `InverseSquared` — physically-accurate `1/d²` falloff; unbounded near the source so it blooms easily, use with care on fast or close projectiles.
   falloffModel: FalloffKind?,
-  --- When true, pulse the light in step with a model material using emissiveFlicker. The light is steady by default.
-  flicker: boolean?,
+  --- When true, `intensity` is multiplied each frame by the strength the body's `glow` shows, so the light dims and brightens with it. Defaults to false, a steady light. Requires a `model` body that declares `glow`. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model or trail.
+  followGlow: boolean?,
 }
 
 --- A transient point light spawned at a projectile impact. It always fades over `fadeMs`, casts no entity shadows, and never changes damage or hit detection.
@@ -472,6 +478,8 @@ export type ProjectileSpriteBodyVisual = {
 export type ProjectileModelBodyVisual = {
   --- The glTF model to draw, as a non-empty path relative to the mod's content, such as `models/projectiles/rocket.gltf`. Use forward slashes and do not use `..` to go up folders. Author the front of the model along local `+Z`; the engine turns that front toward the firing aim.
   model: string,
+  --- Optional glow of the model's glowing materials, built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Omit it to leave them as authored. Set `light.followGlow` to make the projectile's light follow it. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model or trail.
+  glow: Glow?,
 }
 
 --- Required projectile body. Set `kind` to exactly one of the two values below; that choice decides which other keys are allowed.
@@ -536,7 +544,7 @@ export type AmmoResource = {
   costPerShot: number?,
   --- Starting reserve balance credited at spawn. Range: 0..=4,294,967,295.
   reserve: number,
-  --- Duration of one reload step in milliseconds: the whole reload for `magazine`, one shell for `perShell`. Range: 1..=4,294,967,295; defaults to 1000.
+  --- Duration of one reload step in milliseconds, at a reload speed of 1: the whole reload for `magazine`, one shell for `perShell`. Range: 1..=4,294,967,295; defaults to 1000.
   reloadMs: number?,
   --- Reload behavior. `magazine` reloads the whole magazine in one step; `perShell` reloads one shell per step. Defaults to `magazine`.
   reloadStyle: ReloadStyle?,
@@ -708,7 +716,7 @@ export type ViewmodelIdleDriftGroup = ViewmodelIdleDrift | false
 
 --- How the first-person weapon moves, built with `defineViewmodelMotion`. Every group is optional and resolves on its own, replacing the next tier's group whole: per-instance (future) > weapon `viewmodelMotion` > character (future) > mod `defaultViewmodelMotion` > engine. Omit a group to inherit it; set it to `false` to turn its motion off. The engine lowers the weapon on a switch, and on a vault that blocks fire, and leaves every other group off. Presentation only: no group changes when a weapon may fire. Unknown keys reject content at every level.
 export type ViewmodelMotionDescriptor = {
-  --- The fully lowered pose, reached over the weapon's own `lowerMs` and `raiseMs` on a switch and over the `vault` shares on a vault that blocks fire. The engine default drops the weapon 0.5 m and pitches it -15 degrees. The model swaps while fully lowered, so the pose must take the weapon out of view.
+  --- The fully lowered pose, reached over the switch's own lower and raise times (`lowerMs` and `raiseMs` divided by the wielder's switch speed) and over the `vault` shares on a vault that blocks fire. The engine default drops the weapon 0.5 m and pitches it -15 degrees. The model swaps while fully lowered, so the pose must take the weapon out of view.
   lowered: ViewmodelLoweredGroup?,
   --- How a vault that blocks fire times the lower. A vault with `allowFire` true never lowers the weapon. `false` keeps the weapon up through a vault; fire stays blocked.
   vault: ViewmodelVaultGroup?,
@@ -723,6 +731,145 @@ export type ViewmodelMotionDescriptor = {
   --- A slow drift while the weapon is idle. Off unless a tier sets it.
   idleDrift: ViewmodelIdleDriftGroup?,
 }
+
+--- One glow brightness and tint. Unknown keys reject content.
+export type GlowLevel = {
+  --- Multiplies the material's `extras.emissive`: 1 is as authored, 0 is dark. Finite, at least 0. The product stops at the renderer's emissive ceiling.
+  strength: number,
+  --- Linear `[r, g, b]` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged.
+  color: {number}?,
+}
+
+--- A `glow.pulse` value. Build it with `glow.pulse`, which samples the shape.
+export type PulseGlow = {
+  --- Lowest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+  min: number,
+  --- Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+  max: number,
+  --- Milliseconds one full rise and fall takes. Finite, above 0.
+  periodMs: number,
+  --- The sampled shape. Written by the builder; the engine rejects a glow without it.
+  samples: {number},
+  --- Linear `[r, g, b]` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged.
+  color: {number}?,
+}
+
+--- A `glow.flicker` value. Build it with `glow.flicker`, which samples the shape.
+export type FlickerGlow = {
+  --- Lowest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+  min: number,
+  --- Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+  max: number,
+  --- Runs of the 8-step pattern per second. Finite, above 0. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts can be softened at any `rate`.
+  rate: number,
+  --- The sampled shape. Written by the builder; the engine rejects a glow without it.
+  samples: {number},
+  --- Linear `[r, g, b]` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged.
+  color: {number}?,
+}
+
+--- `glow.curve` options: authored strengths spread evenly over a period. Unknown keys reject content.
+export type CurveGlow = {
+  --- Milliseconds from the first strength to the last. Finite, above 0.
+  periodMs: number,
+  --- At least one strength, each multiplying the material's `extras.emissive`: finite, at least 0. They blend linearly, first at the start of the period and last at its end, so repeat the first value at the end for a seamless loop.
+  strength: {number},
+  --- How many periods to play before holding the last strength. A whole number of at least 1; omit it to loop forever.
+  playCount: number?,
+  --- Linear `[r, g, b]` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged.
+  color: {number}?,
+}
+
+--- What a model's glowing materials do, built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Legal on `mesh.glow`, an animation state's `glow`, a projectile `model` body's `glow` and `weapon.glow`. Strengths multiply each material's glTF `extras.emissive`, so a model with no such material shows nothing. Presentation only: each player sees their own mod's glow, and it never changes gameplay.
+export type Glow =
+  --- One unchanging strength.
+  (GlowLevel & { kind: "steady" })
+  --- A smooth looping swell.
+  | (PulseGlow & { kind: "pulse" })
+  --- An irregular looping stutter.
+  | (FlickerGlow & { kind: "flicker" })
+  --- Authored strengths over a period.
+  | (CurveGlow & { kind: "curve" })
+
+--- Heat a weapon shows but does not run on: each shot adds to it, and it cools when the shots stop. It never overheats or stops a shot, and nothing else can read it. Unknown keys reject content.
+export type VisualHeat = {
+  --- Heat each shot adds: every shot of a burst, and one for a shot of many pellets. Heat stops at `hotAt`, so a value above it reaches full in one shot. Finite, above 0.
+  heatPerShot: number,
+  --- The heat that shows `hot`, and the most the weapon holds. Finite, above 0.
+  hotAt: number,
+  --- Heat lost each second while cooling, in hand or put away. Finite, above 0.
+  coolPerSecond: number,
+  --- Milliseconds after the last shot before cooling starts. Defaults to 0. Finite, at least 0.
+  coolDelayMs: number?,
+  --- How the glow follows heat from `cold` to `hot`, warming and cooling alike. `easeOut` gains most of its brightness from the first shots, `easeIn` from the last. Defaults to `linear`.
+  easing: PresentationEasing?,
+}
+
+--- `glow.byHeat` options for a weapon with a `heat` resource, whose heat the glow follows. Unknown keys reject content.
+export type ResourceHeatGlow = {
+  --- The glow at no heat.
+  cold: GlowLevel,
+  --- The glow once heat reaches the resource's `overheatAt`. Strength and colour blend between `cold` and this on the way.
+  hot: GlowLevel,
+  --- Any `Glow`, shown in place of both levels while the overheat lock holds. Omit it to keep following heat as the weapon cools.
+  overheated: Glow?,
+}
+
+--- `glow.byHeat` options for a weapon without a `heat` resource, such as one that spends ammo. Unknown keys reject content.
+export type VisualHeatGlow = {
+  --- The glow at no heat.
+  cold: GlowLevel,
+  --- The glow once heat reaches `visualHeat.hotAt`. Strength and colour blend between `cold` and this on the way.
+  hot: GlowLevel,
+  --- The heat the weapon shows as it fires.
+  visualHeat: VisualHeat,
+}
+
+--- `glow.byHeat` options: the weapon's `heat` resource drives the glow, or `visualHeat` does on a weapon without one. `overheated` and `visualHeat` never sit together, since visual heat never overheats.
+export type HeatGlow = ResourceHeatGlow & { visualHeat: VisualHeat? }
+
+--- `glow.byCharge` options. A `primary` or `secondary` of the weapon, or of one of its `modes`, needs `charge`. Unknown keys reject content.
+export type ChargeGlow = {
+  --- The glow with no charge held: one level, or any weapon glow but `glow.byCharge`, which goes on following its own state while the charge builds on it.
+  idle: {},
+  --- The glow at full charge. As the charge grows, strength and colour blend to this from what `idle` shows at that moment.
+  full: GlowLevel,
+}
+
+--- `glow.byCell` options. The weapon needs a `cell` resource. Unknown keys reject content.
+export type CellGlow = {
+  --- The glow with an empty cell.
+  empty: GlowLevel,
+  --- The glow with a full cell. Strength and colour blend between `empty` and this as the cell fills.
+  full: GlowLevel,
+}
+
+--- A glow that follows the weapon's own state, so it is legal only on `weapon.glow`.
+export type WeaponStateGlow =
+  --- Follows heat.
+  (HeatGlow & { kind: "byHeat" })
+  --- Follows the held charge.
+  | (ChargeGlow & { kind: "byCharge" })
+  --- Follows the cell.
+  | (CellGlow & { kind: "byCell" })
+
+--- Any weapon glow but `glow.byCharge`, which can build on one of these.
+export type UnchargedGlow =
+  --- One unchanging strength.
+  (GlowLevel & { kind: "steady" })
+  --- A smooth looping swell.
+  | (PulseGlow & { kind: "pulse" })
+  --- An irregular looping stutter.
+  | (FlickerGlow & { kind: "flicker" })
+  --- Authored strengths over a period.
+  | (CurveGlow & { kind: "curve" })
+  --- Follows heat.
+  | (HeatGlow & { kind: "byHeat" })
+  --- Follows the cell.
+  | (CellGlow & { kind: "byCell" })
+
+--- What a weapon model's glowing materials do: any `Glow`, or one that follows the weapon's heat, charge or cell.
+export type WeaponGlow = Glow | WeaponStateGlow
 
 --- Optional charge timing, valid only with trigger `press`. Release before minMs cancels without firing or spending; full charge does not auto-fire.
 export type ActivationCharge = {
@@ -855,13 +1002,15 @@ export type WeaponDescriptor = {
   placement: WeaponPlacementDescriptor?,
   --- Optional first-person motion for this weapon, built with `defineViewmodelMotion`. Unlike `placement` each group resolves on its own: a group set here replaces the mod `defaultViewmodelMotion` group whole, an omitted one inherits it, and `false` turns it off. Presentation only; it never changes when the weapon may fire.
   viewmodelMotion: ViewmodelMotionDescriptor?,
+  --- Optional glow of the weapon model's glowing materials, held, mounted or lying in the world: any `glow` form, including `glow.byHeat`, `glow.byCharge` and `glow.byCell`, which only a weapon takes. A weapon lying in the world shows its `mesh.glow` instead when it has one. Omit it to leave the materials as authored. Presentation only; a hot reload applies it at once.
+  glow: WeaponGlow?,
   --- Optional model-local [x, y, z] offset in metres in the viewmodel's own frame. Omit it to spawn projectiles at the camera eye; when set, it moves the projectile spawn to the barrel while still converging on the crosshair. Author values come from the viewmodel rigid `muzzle` socket read.
   muzzleOffset: {number}?,
   --- Optional weapon resource tuning. Omit to preserve unlimited-fire behavior.
   resource: WeaponResource?,
-  --- Lowering duration in milliseconds, for every wielder. Optional; defaults to 150. 0 repoints within the same tick.
+  --- Lowering duration in milliseconds at a weapon speed of 1, at most 60000, for every wielder. Optional; defaults to 150. 0 repoints within the same tick.
   lowerMs: number?,
-  --- Raising duration in milliseconds, for every wielder. Optional; defaults to 200. 0 is ready on the next tick.
+  --- Raising duration in milliseconds at a weapon speed of 1, at most 60000, for every wielder. Optional; defaults to 200. 0 is ready on the next tick.
   raiseMs: number?,
   --- Optional override of the mod-global switching rule. When present, it determines whether this weapon must finish reload activity before a switch can begin.
   blockDuringReload: boolean?,
@@ -938,6 +1087,14 @@ export type DefenseLayerEntry = {
   rechargeRate: NumberValue?,
   --- This layer's resistance per damage type, keyed by the type's name: scales that type on this layer only. Each value is a literal in [0, 64] or a Number expression, clamped there. A missing type is ×1.
   resist: { [string]: NumberValue }?,
+}
+
+--- Multipliers on a wielder's weapon timings, authored on the player or NPC and applied to every weapon it holds. A duration is the weapon's authored one divided by the multiplier, so 1.25 is 25% faster. Each entry is a literal in [0.1, 10] or a Number expression over global store values, the entity's own per-entity state and, on the player entity only, its seat's per-owner store values; results clamp into that range. An omitted entry is 1.
+export type WeaponSpeedDescriptor = {
+  --- Weapon switch speed: scales the weapon's `lowerMs` and `raiseMs` alike. Defaults to 1.
+  switch: NumberValue?,
+  --- Reload speed: scales the weapon's `reloadMs`. Defaults to 1. An NPC never reloads, so authoring it beside `behavior` without `movement` warns once per load.
+  reload: NumberValue?,
 }
 
 --- What a behavior activity does with the enemy's movement. Closed vocabulary: the engine owns steering; the activity picks the mode. Valid values: `chaseTarget`, `moveToAnchor`, `moveToLastKnown`, `patrol`, `hold`, `freeze`, `strafe`, `reposition`, `leap`.
@@ -1101,6 +1258,8 @@ export type BehaviorGraphDescriptor = {
   moveSpeed: number,
   --- Default radius of the ring of combat slots the engine spreads engaged agents around their target, in metres. Must be finite and > 0 when present. Attack-firing states use the named attack's `standoffDistance` when present, otherwise that action's resolved engagement radius; non-attack states use this value or the engine default.
   engagementRadius: number?,
+  --- Optional metres; finite and > 0. How far this enemy's head and chest reach from its centre while it stands and runs. Players and this enemy stop at least 0.3 m past it, and never closer than their capsules touch. Set it for a hunched or bulky enemy, or a player can press into its face. Omitted, or smaller than the level's navigation agent, the navigation agent's radius applies. It changes no hitbox, collision or path. A contact attack needs a `maxRange` greater than that whole distance to land.
+  spacingRadius: number?,
   --- Optional; default false. True keeps this archetype's NPCs out of the dormant tier: they keep full-rate AI whether or not a player can perceive them, so an unseen escort, race or scripted walker reaches its triggers on time. Costs full rate for those NPCs only. A placed NPC's `always_active` map key (0 or 1) overrides it; NPCs a spawner releases take this value. A reload moves live NPCs placed without the key.
   alwaysActive: boolean?,
   --- Optional metres, default 100; finite and > 0. An engaged NPC whose target is farther than this (horizontal distance) heads straight for it under `chaseTarget`, `strafe` and `reposition` instead of claiming a combat slot, and claims slots again once the target is 10 m inside. A value below the archetype's largest attack standoff plus 10 m is raised to that, with a warning at load and on each reload.
@@ -1159,6 +1318,8 @@ export type CapsuleParams = {
   halfHeight: number,
   --- Camera attachment point measured upward from the capsule center in metres. Must be finite and lie in (0, halfHeight + radius].
   eyeHeight: number,
+  --- Optional metres; finite and > 0. How far this player model's head and chest reach from its centre while it stands, runs and crouch-walks. Teammates stop at least 0.3 m past the longer reach of the two, so neither camera ends up in the other's face. Omitted, or smaller than `radius`, `radius` applies. It changes no collision, nor how near enemies come.
+  spacingRadius: number?,
 }
 
 --- On-ground locomotion parameters. `maxSlope` is in degrees on the wire and converted to a cosine at materialization.
@@ -3151,6 +3312,51 @@ export type Activation = {
 --- Pure weapon-action builders; no callbacks or gameplay execution.
 declare activation: Activation
 
+--- `glow.pulse` options. The engine rejects unknown keys.
+export type PulseGlowOptions = {
+  --- Lowest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+  min: number,
+  --- Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+  max: number,
+  --- Milliseconds one full rise and fall takes. Finite, above 0.
+  periodMs: number,
+  --- Linear `{ r, g, b }` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged.
+  color: {number}?,
+}
+
+--- `glow.flicker` options. The engine rejects unknown keys.
+export type FlickerGlowOptions = {
+  --- Lowest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+  min: number,
+  --- Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+  max: number,
+  --- Runs of the 8-step pattern per second. Finite, above 0. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts can be softened at any `rate`.
+  rate: number,
+  --- Linear `{ r, g, b }` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged.
+  color: {number}?,
+}
+
+--- Builders for what a model's glowing materials do.
+export type GlowBuilders = {
+  --- Hold one strength. Strength 0 keeps the material dark; declaring no glow leaves it as authored. Legal wherever a glow is.
+  steady: (options: GlowLevel) -> Glow,
+  --- Swell smoothly between `min` and `max`, looping. Legal wherever a glow is.
+  pulse: (options: PulseGlowOptions) -> Glow,
+  --- Stutter irregularly between `min` and `max`, looping. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts can be softened at any `rate`. Legal wherever a glow is.
+  flicker: (options: FlickerGlowOptions) -> Glow,
+  --- Run through authored strengths, blending between neighbours. Legal wherever a glow is.
+  curve: (options: CurveGlow) -> Glow,
+  --- Follow the weapon's heat from `cold` to `hot`. Legal only on `weapon.glow`, and only with a `heat` resource, or with `visualHeat` on a weapon without one.
+  byHeat: (options: HeatGlow) -> UnchargedGlow,
+  --- Follow the held charge from `idle`, a level or any other weapon glow, to `full`. Legal only on `weapon.glow`, and only when a lane of the weapon or of one of its modes has `charge`.
+  byCharge: (options: ChargeGlow) -> WeaponGlow,
+  --- Follow the weapon's cell from `empty` to `full`. Legal only on `weapon.glow`, and only with a `cell` resource.
+  byCell: (options: CellGlow) -> UnchargedGlow,
+}
+
+--- Builders for what a model's glowing materials do. Each returns plain data; none runs per frame.
+declare glow: GlowBuilders
+
 type ImpactEffectWire =
   { primitive: "despawn", target: "@impact.target", args: { afterMs: number? } }
   | { primitive: "playAnim", target: "@impact.target", args: { clip: string } }
@@ -3256,8 +3462,9 @@ export type ImpactEvent = {
   override: (self: ImpactEvent, filter: ImpactEventOverrideFilter, build: (Impact) -> {EffectOrGroup}) -> ImpactEvent,
 }
 
---- Passive renderer-owned template data returned through ModManifest only.
+--- A cubic easing curve: how a passive presentation template rises, or how a glow follows visual heat.
 export type PresentationEasing = "linear" | "easeIn" | "easeOut" | "easeInOut"
+--- Passive renderer-owned template data returned through ModManifest only.
 --- `motion.rise` and `spawnScatter.radius` are device pixels, not world metres.
 export type PresentationTemplate = {
   id: string,
@@ -4128,8 +4335,8 @@ export type TextBindProp = (ComputedRef<ScalarStateValue> | LocalBindRef | FactB
 --- array; `tween` eases the displayed color and never writes back to state.
 export type PanelBindProp = (ComputedRef<NumericArrayStateValue> | LocalBindRef) & { tween: ColorTween? }
 --- State binding for a writable numeric `Slider`. Engine refs must be writable;
---- local cells are valid. The optional number tween controls displayed thumb
---- movement only.
+--- a local cell is display-only. The optional number tween controls displayed
+--- thumb movement only.
 export type SliderBindProp = (Ref<number> | LocalBindRef) & { tween: NumberTween? }
 --- One band in a `styleRanges` map. `upTo` is an inclusive normalized threshold;
 --- omit it on the final entry to make that entry the default band. `color`,
@@ -4139,10 +4346,11 @@ export type StyleRangeEntry = { upTo: number?, color: WidgetColor?, pulse: { per
 --- normalized by `max`; entries are evaluated in order, and bars commonly use
 --- `max = 1.0` because they style their displayed fill fraction.
 export type StyleRangesProp = { max: number, entries: {StyleRangeEntry} }
---- 9-slice border descriptor. `texture` names a UI texture asset; `slice` is
---- `{left, top, right, bottom}` in source pixels; `tint` is an inline color or
---- theme token.
-export type BorderProp = { texture: string, slice: {number}, tint: WidgetColor }
+--- 9-slice border descriptor. `texture` names a UI image; `slice` is
+--- `{left, top, right, bottom}` in texture pixels; `tint` multiplies every
+--- texel. `scale` is layout pixels per texture pixel, default 1.
+--- `drawCenter = false` skips the texture's middle region so `fill` shows.
+export type BorderProp = { texture: string, slice: {number}, tint: WidgetColor, scale: number?, drawCenter: boolean? }
 --- Per-direction focus-neighbor overrides. Each set direction names the widget id
 --- focus should jump to, bypassing automatic spatial/linear focus search for
 --- that direction.
@@ -4581,7 +4789,7 @@ export type PostretroUiModule = {
   Glyph: (props: GlyphProps) -> WidgetDescriptor,
   --- Build an interactive button descriptor. `onPress` accepts a reaction handle, bare reaction name, or reserved `ui.*` action.
   Button: (props: ButtonProps) -> WidgetDescriptor,
-  --- Build an interactive slider descriptor. `bind` is writable numeric state/local cell; writes clamp to `[min, max]`.
+  --- Build an interactive slider descriptor. Pressing or dragging the track with the left mouse button sets the value; list nav wires in `capturesNav` so keyboard and gamepad can step it too. Values land on `min` plus whole steps, or on `max`. A slider bound to a local cell displays it, but input cannot change it.
   Slider: (props: SliderProps) -> WidgetDescriptor,
   --- Build a passive bar descriptor. Displayed fill is `value / max` clamped to `[0, 1]`.
   Bar: (props: BarProps) -> WidgetDescriptor,
@@ -4736,6 +4944,8 @@ export type PostretroModule = {
   runtime: Runtime,
   --- Pure bounded weapon-action data builders with read-only normalized charge.
   activation: Activation,
+  --- Builders for what a model's glowing materials do.
+  glow: GlowBuilders,
   --- Map-placed members of one kind (`mover`, `trigger`, `light`, `fog`, `emissive`, `emitter`, `spawner`, `trap`, `attackPool`), as handles.
   --- Callable only inside a level's data script (module evaluation or `setupLevel`).
   getMapEntities: typeof(getMapEntities),

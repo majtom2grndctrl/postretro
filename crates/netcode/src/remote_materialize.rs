@@ -388,6 +388,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: None,
+                glow: None,
             },
         );
         EntityTypeDescriptor {
@@ -401,6 +402,7 @@ mod tests {
             emitter: None,
             movement: None,
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: Some(MeshDescriptor {
                 model: "decraniated".to_string(),
@@ -411,6 +413,7 @@ mod tests {
                 default_state: Some("idle".to_string()),
                 locomotion: None,
                 mounts: None,
+                glow: None,
             }),
             health: None,
             behavior: None,
@@ -428,6 +431,7 @@ mod tests {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
+                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -531,6 +535,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,

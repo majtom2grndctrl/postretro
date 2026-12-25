@@ -527,7 +527,7 @@ impl LightmapPoolModel {
             // and its layers copy over in later drains.
             self.request_growths();
         }
-        copies > self.copies_per_drain
+        copies > self.repack_copies_this_drain()
     }
 
     /// Undo of [`JournalOp::LandPlan`]: the held pools return and the chain

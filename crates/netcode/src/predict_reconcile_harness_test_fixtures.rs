@@ -223,6 +223,7 @@ pub(crate) fn player_descriptor() -> PlayerMovementDescriptor {
             radius: 0.4,
             half_height: 0.8,
             eye_height: 0.5,
+            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {
@@ -308,6 +309,7 @@ pub(crate) fn entity_descriptors() -> Vec<EntityTypeDescriptor> {
         emitter: None,
         movement: Some(player_descriptor()),
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,

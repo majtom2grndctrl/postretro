@@ -19,6 +19,7 @@ use postretro_render_cpu::fluid_surface::prepared::PreparedFluidSurfaces;
 use postretro_render_cpu::lightmap_family::LightmapFamilyPlan;
 use postretro_render_cpu::sh_residency::ShResidencyPlan;
 
+use super::collision::LevelCollision;
 use super::model_cache::{self, ModelPart};
 use super::model_key::ModelInstallParams;
 use super::products::ModelUpload;
@@ -28,7 +29,6 @@ use super::{
     LevelLoadFailure, LevelPrepInputs, LoadStage, PrepKind, PrepTimings, PreparedGpuLevel,
     PreparedLevel, PreparedModel, PreparedModels, PreparedPresentation,
 };
-use crate::collision::CollisionWorld;
 use crate::load_pool::{CancelToken, GroupSpawner, Priority, TaskError, TaskHandle};
 use crate::render::LevelGeometryParts;
 use crate::session::level_streaming::StreamingLevelData;
@@ -41,7 +41,7 @@ enum Product {
     RangeChecked,
     /// The assembled level and the GPU-only lighting payloads taken out of it.
     Assembled(Box<LevelWorld>, GpuLightingPayloads),
-    Collision(Box<CollisionWorld>),
+    Collision(Box<LevelCollision>),
     Streaming(StreamingLevelData),
     LightmapFamily(LightmapFamilyPlan),
     Fluid(Option<PreparedFluidSurfaces>),
@@ -105,7 +105,7 @@ struct PrepState {
     /// The geometry part and `finish` went to the set builder.
     geometry_submitted: bool,
     finish_submitted: bool,
-    collision: Option<CollisionWorld>,
+    collision: Option<LevelCollision>,
     streaming: Option<StreamingLevelData>,
     lightmap_family: Option<LightmapFamilyPlan>,
     fluid: Option<Option<PreparedFluidSurfaces>>,

@@ -4,11 +4,12 @@
 use super::super::*;
 use super::behavior::{normalize_behavior_selectors, validate_behavior_raw_fields_lua};
 use super::equipment::equipment_from_lua;
+use super::glow::glow_from_lua;
 use super::mesh_mounts::{mounts_from_lua, reject_unknown_mesh_keys, string_map_from_lua};
 use postretro_entities::data_descriptors::mesh_owner_label;
 
 /// Mirror of [`entity_descriptor_from_js`] for Luau tables. Shape:
-/// `{ canonicalName?: string, ghost?: boolean, components?: { inventory?: { loadout?: string[] }, mesh?: MeshDescriptor, movement?: PlayerMovementDescriptor, lifeStates?: LifeStatesDescriptor, weapon?: WeaponDescriptor, touchable?: TouchableDescriptor, health?: HealthDescriptor, faction?: string, tolerance?: number, behavior?: BehaviorGraphDescriptor, equipment?: EquipmentEntry[], light?: LightDescriptor, emitter?: BillboardEmitterComponent } }`.
+/// `{ canonicalName?: string, ghost?: boolean, components?: { inventory?: { loadout?: string[] }, mesh?: MeshDescriptor, movement?: PlayerMovementDescriptor, lifeStates?: LifeStatesDescriptor, weapon?: WeaponDescriptor, weaponSpeed?: WeaponSpeedDescriptor, touchable?: TouchableDescriptor, health?: HealthDescriptor, faction?: string, tolerance?: number, behavior?: BehaviorGraphDescriptor, equipment?: EquipmentEntry[], light?: LightDescriptor, emitter?: BillboardEmitterComponent } }`.
 ///
 /// `canonicalName` is optional; absence means the descriptor has no direct
 /// map-placement form (see `EntityTypeDescriptor`).
@@ -51,6 +52,7 @@ pub fn entity_descriptor_from_lua(
     let mut movement = None;
     let mut life_states = None;
     let mut weapon = None;
+    let mut weapon_speed = None;
     let mut touchable = None;
     let mut mesh = None;
     let mut health = None;
@@ -122,7 +124,22 @@ pub fn entity_descriptor_from_lua(
             if components_table.contains_key("weapon").map_err(lua_err)? {
                 let raw: LuaValue = components_table.get("weapon").map_err(lua_err)?;
                 if !matches!(raw, LuaValue::Nil) {
-                    weapon = Some(super::weapon::weapon_descriptor_from_lua(raw)?);
+                    weapon = Some(
+                        super::weapon::weapon_descriptor_from_lua(raw)
+                            .map_err(|error| in_descriptor(canonical_name.as_deref(), error))?,
+                    );
+                }
+            }
+            if components_table
+                .contains_key("weaponSpeed")
+                .map_err(lua_err)?
+            {
+                let raw: LuaValue = components_table.get("weaponSpeed").map_err(lua_err)?;
+                if !matches!(raw, LuaValue::Nil) {
+                    weapon_speed = Some(
+                        super::weapon_speed::weapon_speed_from_lua(raw)
+                            .map_err(|error| in_descriptor(canonical_name.as_deref(), error))?,
+                    );
                 }
             }
             if components_table
@@ -255,6 +272,7 @@ pub fn entity_descriptor_from_lua(
         movement,
         life_states,
         weapon,
+        weapon_speed,
         touchable,
         mesh,
         health,
@@ -469,6 +487,7 @@ pub fn mesh_descriptor_from_lua(
             shadow_bias_scale,
             shadow_only,
             mounts,
+            glow: glow_from_lua(table, "components.mesh")?,
         },
         owner,
     )
@@ -516,5 +535,6 @@ pub fn raw_animation_state_from_lua(
         max_playback_rate,
         scale_with_speed,
         playback_rate,
+        glow: glow_from_lua(table, &format!("components.mesh.animations.{name}"))?,
     })
 }

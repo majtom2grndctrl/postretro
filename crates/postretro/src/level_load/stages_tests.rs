@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use glam::{Mat4, Vec3};
 use postretro_level_format::map_entity::MapEntityRecord;
-use postretro_level_loader::{HandOut, HandOutStage, LevelLoadProgress, LoadPhase, ShDrainBatch};
+use postretro_level_loader::{HandOut, HandOutStage, LevelLoadProgress, LoadPhase};
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 
 use super::test_support::{
@@ -149,9 +149,7 @@ fn capture(renderer: &mut Renderer) -> Vec<u8> {
                 a: 1.0,
             },
             true,
-            ShDrainBatch::default(),
         )
-        .expect("the capture drains")
         .frame
         .expect("the capture records")
 }
@@ -744,7 +742,7 @@ fn renderer_less_dispatch_yields_a_prep_only_bundle() {
     // tiers.
     assert_eq!(bundle.tiers, gpu.tiers);
     assert!(
-        bundle.collision.triangle_count() > 0,
+        bundle.collision.static_world.triangle_count() > 0,
         "the quad's collision"
     );
     assert!(

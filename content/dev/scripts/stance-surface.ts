@@ -88,6 +88,7 @@ export const stanceSurfaceEntity: EntityTypeDescriptor = defineEntity({
     behavior: {
       initial: "idle",
       moveSpeed: 3,
+      spacingRadius: 0.8,
       candidateFilter: candidate.died.not(),
       activities: {
         idle: { animation: "idle", motion: "hold" },

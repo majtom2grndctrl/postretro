@@ -112,17 +112,22 @@ fn kinematic_ghost_sample_post_retro_matches_the_mover_pass_copy() {
     );
 }
 
-// The look helpers live once, in `ghost_look.wgsl`; no ghost shader carries a
-// second copy to drift.
+// The look helpers live once, in `ghost_look.wgsl`, and the threshold once, in
+// `screen_door.wgsl`; no ghost shader carries a second copy to drift.
 #[test]
 fn ghost_shaders_share_one_copy_of_the_look_helpers() {
-    let helper = include_str!("../shaders/ghost_look.wgsl");
+    let look = include_str!("../shaders/ghost_look.wgsl");
+    let screen_door = include_str!("../shaders/screen_door.wgsl");
     for (name, source) in [
         ("skinned", include_str!("../shaders/skinned_ghost.wgsl")),
         ("kinematic", include_str!("../shaders/kinematic_ghost.wgsl")),
         ("billboard", include_str!("../shaders/billboard_ghost.wgsl")),
     ] {
-        for function in ["ghost_shade", "ghost_opacity", "screen_door_threshold"] {
+        for (helper, function) in [
+            (look, "ghost_shade"),
+            (look, "ghost_opacity"),
+            (screen_door, "screen_door_threshold"),
+        ] {
             assert!(helper.contains(&format!("fn {function}(")));
             assert!(
                 !source.contains(&format!("fn {function}(")),

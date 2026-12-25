@@ -2,7 +2,7 @@
 // See: context/lib/networking.md
 
 use super::*;
-use postretro_combat_model::{CarriedState, TuningPayload};
+use postretro_combat_model::CarriedState;
 use postretro_entities::{FactionSentimentState, FriendlyFireState};
 
 /// Microseconds per server sim tick (60 Hz), used to derive the telemetry-only
@@ -450,7 +450,7 @@ pub fn host_handle_lifecycle(
     open_shots: &mut OpenAuthorizedShots,
     pending_hit_declarations: &mut PendingHitDeclarations,
     weaponless_fire_logged: &mut std::collections::HashSet<EntityId>,
-    last_sent_tuning: &mut HashMap<u64, TuningPayload>,
+    last_sent_tuning: &mut SentTuning,
     mut seat_table: Option<&mut SeatTable>,
     lifecycle: &[postretro_net::slots::SlotEvent],
     life_state_names: &[String],
@@ -518,7 +518,7 @@ pub fn host_handle_transport_disconnect(
     open_shots: &mut OpenAuthorizedShots,
     pending_hit_declarations: &mut PendingHitDeclarations,
     weaponless_fire_logged: &mut std::collections::HashSet<EntityId>,
-    last_sent_tuning: &mut HashMap<u64, TuningPayload>,
+    last_sent_tuning: &mut SentTuning,
     seat_table: Option<&mut SeatTable>,
     client_id: u64,
     durable_pawn: Option<EntityId>,
@@ -545,7 +545,7 @@ pub fn host_handle_transport_disconnect(
     );
     command_queues.remove_client(client_id);
     state_slots.remove_client(client_id);
-    last_sent_tuning.remove(&client_id);
+    last_sent_tuning.remove(client_id);
     let despawned = closed.as_ref().map(|closed| closed.pawn);
     if let Some(pawn) = despawned.or(previous_pawn) {
         cleanup_remote_pawn_owned_state(
@@ -906,7 +906,7 @@ mod tests {
         let mut open_shots = OpenAuthorizedShots::new();
         let mut pending_hit_declarations = PendingHitDeclarations::new();
         let mut weaponless_fire_logged = std::collections::HashSet::new();
-        let mut last_sent_tuning = HashMap::new();
+        let mut last_sent_tuning = SentTuning::default();
 
         for event in &events {
             host_handle_lifecycle(
@@ -969,7 +969,7 @@ mod tests {
         let mut open_shots = OpenAuthorizedShots::new();
         let mut pending_hit_declarations = PendingHitDeclarations::new();
         let mut weaponless_fire_logged = std::collections::HashSet::new();
-        let mut last_sent_tuning = HashMap::new();
+        let mut last_sent_tuning = SentTuning::default();
         let mut seats = SeatTable::from_test_session_id([5; 16]);
         let seat = seats
             .admit_or_reclaim(CLIENT_ID, None, false)
@@ -1070,7 +1070,7 @@ mod tests {
         let mut open_shots = OpenAuthorizedShots::new();
         let mut pending_hit_declarations = PendingHitDeclarations::new();
         let mut weaponless_fire_logged = std::collections::HashSet::new();
-        let mut last_sent_tuning = HashMap::new();
+        let mut last_sent_tuning = SentTuning::default();
         let mut seats = SeatTable::from_test_session_id([0x71; 16]);
         let seat = seats
             .admit_or_reclaim(ORIGINAL_CLIENT, Some(claim.clone()), false)

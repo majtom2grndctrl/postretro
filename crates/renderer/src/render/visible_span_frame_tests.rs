@@ -5,7 +5,7 @@ use super::{ClearColor, Renderer, ShSampleRegionSets};
 use crate::indirect_draw_plan::IndirectDrawCommand;
 use glam::{Mat4, Vec3};
 use postretro_level_format::surface_class::{SurfaceClass, TextureSurface};
-use postretro_level_loader::{MapLight, ShDrainBatch};
+use postretro_level_loader::MapLight;
 use postretro_render_data::geometry::BucketRange;
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 
@@ -95,9 +95,7 @@ fn record(renderer: &mut Renderer, cells: &VisibleCells, path: VisibilityPath, f
             1.0,
             CLEAR,
             true,
-            ShDrainBatch::default(),
         )
-        .unwrap()
         .frame
         .unwrap();
 }

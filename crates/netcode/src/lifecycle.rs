@@ -543,6 +543,7 @@ mod tests {
                     radius: 0.4,
                     half_height: 0.8,
                     eye_height: 0.5,
+                    spacing_radius: None,
                 },
                 ground: GroundParams {
                     speed: SpeedParams {
@@ -579,6 +580,7 @@ mod tests {
                 view_feel: None,
             }),
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -636,6 +638,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                glow: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,
@@ -646,6 +649,7 @@ mod tests {
                 default_mode: None,
                 mode_switch_ms: 0,
             }),
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -963,7 +967,7 @@ mod tests {
             .expect("listen-host pawn carries movement presentation state");
         assert!((host_movement.aim_pitch + 0.37).abs() <= 1.0e-6);
 
-        let mut last_sent_tuning = std::collections::HashMap::new();
+        let mut last_sent_tuning = crate::SentTuning::default();
         crate::netcode::host_handle_lifecycle(
             &mut registry,
             &mut allocator,

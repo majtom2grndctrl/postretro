@@ -114,7 +114,8 @@ declare module "postretro/ui" {
   export type BarMaxProp = number | ComputedRef<number>;
   export type StyleRangeEntry = { upTo?: number; color?: WidgetColor; pulse?: { periodMs: number }; flash?: { durationMs: number } };
   export type StyleRangesProp = { max: number; entries: StyleRangeEntry[] };
-  export type BorderProp = { texture: string; slice: [number, number, number, number]; tint: WidgetColor };
+  /** 9-slice border descriptor. `texture` names a UI image; `slice` is `[left, top, right, bottom]` in texture pixels; `tint` multiplies every texel. `scale` is layout pixels per texture pixel, default 1. `drawCenter: false` skips the texture's middle region so `fill` shows. */
+  export type BorderProp = { texture: string; slice: [number, number, number, number]; tint: WidgetColor; scale?: number; drawCenter?: boolean };
   export type FocusNeighborsProp = { up?: string; down?: string; left?: string; right?: string };
   export type RepeatPolicyProp = { initialDelayMs: number; intervalMs: number };
   export type ReactionHandleRef = { name: string };
@@ -229,10 +230,10 @@ declare module "postretro/ui" {
   export type ButtonProps = { id: string; onPress: ReactionHandleRef | string; repeatOnHold?: RepeatPolicyProp; focusNeighbors?: FocusNeighborsProp; selected?: Predicate; checked?: Predicate; bind?: Predicate; styleRanges?: StyleRangesProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole; valueText?: ValueTextCase[] } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
   /** Build an interactive button descriptor. Pure; activation is resolved by the app at runtime. */
   export function Button(props: ButtonProps): WidgetDescriptor;
-  /** Props for `Slider`. `bind` must be writable numeric state/local cell. `min`, `max`, and `step` are finite numbers; navigation clamps writes into `[min, max]`. Exactly one of `label` or `labelledBy` is required. */
+  /** Props for `Slider`. `bind` is writable numeric state, or a local cell to display. `min`, `max`, and `step` are finite numbers. Exactly one of `label` or `labelledBy` is required. */
   export type SliderValueDisplay = { min: number; max: number; suffix?: string; decimalPlaces?: number };
   export type SliderProps = { id: string; bind: SliderBindProp; min: number; max: number; step: number; valueDisplay?: SliderValueDisplay; capturesNav?: string[]; focusNeighbors?: FocusNeighborsProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
-  /** Build an interactive slider descriptor. */
+  /** Build an interactive slider descriptor. Pressing or dragging the track with the left mouse button sets the value; list nav wires in `capturesNav` so keyboard and gamepad can step it too. Values land on `min` plus whole steps, or on `max`. A slider bound to a local cell displays it, but input cannot change it. */
   export function Slider(props: SliderProps): WidgetDescriptor;
   /** Linear retained-UI exit fade for a `Bar` with `visibleWhen`. */
   export type BarExitFade = { durationMs: number };

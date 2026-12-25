@@ -4,7 +4,7 @@
 
 use glam::{Vec2, Vec3, Vec4};
 use postretro_level_format::surface_class::{SeeThroughRules, TextureSurface};
-use postretro_level_loader::{FalloffModel, LightType, MapLight, ShDrainBatch, ShadowType};
+use postretro_level_loader::{FalloffModel, LightType, MapLight, ShadowType};
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 use postretro_render_cpu::fluid_surface::reflection_style::FluidReflectionStyle;
 use postretro_render_cpu::surface_depth::{SurfaceDepthQuality, SurfaceDepthTier};
@@ -470,9 +470,7 @@ fn frame_with_puffs(renderer: &mut Renderer, view: View, puffs: &[u8]) -> SceneT
                 a: 1.0,
             },
             true,
-            ShDrainBatch::default(),
         )
-        .expect("capture drains")
         .frame
         .expect("capture records");
     last_scene_texels(renderer)

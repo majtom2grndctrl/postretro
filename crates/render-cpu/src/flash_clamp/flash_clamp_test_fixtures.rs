@@ -1,6 +1,7 @@
-// An independent WCAG flash counter the flash-clamp tests judge presented
-// series against, shared by the screen-channel, keyed-clamp and ghost-look
-// tests, and what a ghost draws over a dense grid of albedos and backgrounds.
+// An independent WCAG flash counter the flash-clamp and emissive-volume tests
+// judge presented series against, and what a ghost draws over a dense grid of
+// albedos and backgrounds. `postretro-engine`'s model glow tests compile this file
+// too, so it uses nothing of this crate.
 // See: context/lib/testing_guide.md §4 · context/lib/rendering_pipeline.md §7.8
 
 /// Count transitions of `series` (one value per frame at `dt`) in any one
@@ -9,6 +10,56 @@
 pub(super) fn worst_transitions(series: &[f32], dt: f32) -> usize {
     let times: Vec<f32> = (0..series.len()).map(|n| n as f32 * dt).collect();
     most_in_any_second(&transition_times(series, &times))
+}
+
+/// How far a value worked back out of a presented strength and tint may round
+/// from the one the clamp held. A swing that must also pass its threshold by a
+/// hair can count a frame late, and so fall in one second with later ones, so
+/// each count here is the lower of the strict one and the one allowing a hair.
+const HAIR: f32 = 1e-5;
+
+/// Frame times stretched by far less than a frame, so two transitions exactly a
+/// second apart never round into one window.
+fn times_past_ties(frames: usize, dt: f32) -> Vec<f32> {
+    let dt = dt * (1.0 + 10.0 * HAIR);
+    (0..frames).map(|n| n as f32 * dt).collect()
+}
+
+/// [`worst_transitions`] for a brightness worked back out of a presented
+/// strength and tint. A held value rests just under a swing of 0.1, and one
+/// falling from 1 at the rate cap lands on the 0.8 dark limit, so rounding can
+/// tip either: allowing a [`HAIR`], a swing counts from that far past 0.1, and
+/// the dark limit is tried that far to each side.
+pub(crate) fn worst_shown_transitions(series: &[f32], dt: f32) -> usize {
+    let times = times_past_ties(series.len(), dt);
+    let worst = |threshold: f32, dark_limit: f32| {
+        let dark = |from: usize, to: usize| series[from].min(series[to]) < dark_limit;
+        most_in_any_second(&swing_times(series, &times, threshold, dark))
+    };
+    worst(0.1, 0.8)
+        .min(worst(0.1 + HAIR, 0.8 - HAIR))
+        .min(worst(0.1 + HAIR, 0.8 + HAIR))
+}
+
+/// [`worst_transitions`] for red flashes: `series` is redness × strength, and a
+/// swing of 0.2 counts whatever its darker state.
+pub(super) fn worst_red_transitions(series: &[f32], dt: f32) -> usize {
+    let times: Vec<f32> = (0..series.len()).map(|n| n as f32 * dt).collect();
+    most_in_any_second(&swing_times(series, &times, 0.2, |_, _| true))
+}
+
+/// [`worst_red_transitions`] counting only swings with a saturated red at either
+/// end, as WCAG does. `saturated[n]` is whether frame `n` shows one.
+pub(crate) fn worst_saturated_red_transitions(
+    series: &[f32],
+    saturated: &[bool],
+    dt: f32,
+) -> usize {
+    let times = times_past_ties(series.len(), dt);
+    let counts = |from: usize, to: usize| saturated[from] || saturated[to];
+    let worst =
+        |threshold: f32| most_in_any_second(&swing_times(series, &times, threshold, counts));
+    worst(0.2).min(worst(0.2 + HAIR))
 }
 
 /// Steps of the albedo and background grid a ghost's drawn value is counted
@@ -92,24 +143,37 @@ pub(super) fn worst_transitions_over_any_background_at(
 /// When each transition of `series` is counted, frame `n` presenting at
 /// `times[n]`.
 fn transition_times(series: &[f32], times: &[f32]) -> Vec<f32> {
+    swing_times(series, times, 0.1, |from, to| {
+        series[from].min(series[to]) < 0.8
+    })
+}
+
+/// When each swing of `threshold` is counted: the first frame `to` it has come
+/// that far from its extremum, frame `from`, and `counts(from, to)`.
+fn swing_times(
+    series: &[f32],
+    times: &[f32],
+    threshold: f32,
+    counts: impl Fn(usize, usize) -> bool,
+) -> Vec<f32> {
     let mut counted_at = Vec::new();
-    let (mut ext, mut peak, mut dir, mut counted) = (series[0], series[0], 0.0f32, false);
+    let (mut ext, mut peak, mut dir, mut counted) = (0, 0, 0.0f32, false);
     for (n, &v) in series.iter().enumerate().skip(1) {
-        let beyond = (v - peak) * dir;
+        let beyond = (v - series[peak]) * dir;
         if dir == 0.0 {
-            if v != peak {
-                dir = (v - peak).signum();
-                peak = v;
+            if v != series[peak] {
+                dir = (v - series[peak]).signum();
+                peak = n;
             }
         } else if beyond > 0.0 {
-            peak = v;
-        } else if -beyond >= 0.1 {
+            peak = n;
+        } else if -beyond >= threshold {
             ext = peak;
-            peak = v;
+            peak = n;
             dir = -dir;
             counted = false;
         }
-        if !counted && (v - ext).abs() >= 0.1 && v.min(ext) < 0.8 {
+        if !counted && (v - series[ext]).abs() >= threshold && counts(ext, n) {
             counted = true;
             counted_at.push(times[n]);
         }

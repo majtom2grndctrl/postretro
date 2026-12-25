@@ -26,8 +26,8 @@ use postretro_render_data::material::{Material, TextureMaterial};
 use postretro_audio::DecodedLevelSounds;
 use postretro_level_format::map_entity::MapEntityRecord;
 
+use super::collision::LevelCollision;
 use super::model_prediction::{ModelPredictionInputs, predict_level_models};
-use crate::collision::CollisionWorld;
 use crate::render::{LevelInstallError, level_world_to_geometry, lightmap_family_inputs};
 use crate::session::level_streaming::{
     StreamingLevelData, StreamingLevelParts, decode_streaming_level_data,
@@ -139,10 +139,10 @@ pub(super) fn assemble_level(hand_outs: CompleteHandOuts, dims: &[(u32, u32)]) -
     world
 }
 
-/// The static collision world the commit installs; the oracle builds it with
-/// the same call before any install mutation.
-pub(super) fn build_collision(world: &LevelWorld) -> Result<CollisionWorld, String> {
-    CollisionWorld::from_level(world).map_err(|error| format!("static collision: {error}"))
+/// The collision the commit installs; the oracle builds it with the same call
+/// before any install mutation.
+pub(super) fn build_collision(world: &LevelWorld) -> Result<LevelCollision, String> {
+    LevelCollision::from_level(world).map_err(|error| format!("static collision: {error}"))
 }
 
 /// The streaming sessions' level-data checks, on the completed parse's

@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use postretro_level_loader::LevelLoadProgress;
 
-use crate::level_load::{LevelBundle, LevelLoadFailure, LevelLoadStages};
+use crate::level_load::{CheckedLevelBundle, LevelLoadFailure, LevelLoadStages};
 use crate::startup::InFlightLevelLoad;
+use crate::startup::settle_hold::SettleHold;
 
 /// The App's level-load state machine. At most one load is active; a
 /// cancelled or superseded load leaves only its retirement, which the App's
@@ -22,15 +23,18 @@ use crate::startup::InFlightLevelLoad;
 /// 2. **Staged** ([`ActivePhase::Staged`]): dispatched with
 ///    `App::begin_level_load_stages`, which snapshots the tiers then (pin
 ///    P21). Every Loading frame polls it without blocking.
-/// 3. It ends exactly once: committed on the frame its bundle is ready,
-///    failed through `finish_level_failure`, or cancelled (superseded, a
-///    queued unload, suspend), which reports nothing (pin P20).
+/// 3. **Ready** ([`ActivePhase::Ready`]): its bundle passed the commit's
+///    checks and settles, streaming into its own unpublished set; its stages
+///    retire.
+/// 4. It ends exactly once: committed, failed through
+///    `finish_level_failure`, or cancelled (superseded, a queued unload,
+///    suspend), which reports nothing (pin P20).
 ///
-/// A load's [`LoadOrder`] says which commit order it runs in. A load beside
-/// a running level ([`LoadOrder::Beside`]) shares every step above, but its
-/// Running frames poll it, a ready bundle waits in [`ActivePhase::Ready`]
-/// until its caller commits it, and a failure leaves the running level
-/// Running.
+/// A load's [`LoadOrder`] says which commit order it runs in. The
+/// loading-screen order holds its bundle until it settles and commits it on the
+/// next redraw. A load beside a running level ([`LoadOrder::Beside`]) shares
+/// every step above, but its Running frames poll it, it stays Ready until its
+/// caller commits it, and a failure leaves the running level Running.
 #[derive(Default)]
 pub(crate) struct LevelLoads {
     /// The last generation handed out; each load takes the next.
@@ -59,7 +63,7 @@ pub(crate) struct ActiveLevelLoad {
     pub(crate) map_path: PathBuf,
     pub(crate) content_root: PathBuf,
     /// The whole load's counter: parse, prep and upload credit it from their
-    /// threads, Settling from the main thread. The loading screen reads it.
+    /// threads, the settle from the main thread. The loading screen reads it.
     pub(crate) progress: Arc<LevelLoadProgress>,
     pub(crate) order: LoadOrder,
     pub(crate) phase: ActivePhase,
@@ -90,13 +94,12 @@ impl ActiveLevelLoad {
 #[derive(Debug)]
 pub(crate) enum LoadOrder {
     /// The loading-screen order: the installed level unloaded first, the
-    /// loading screen up, the bundle committed on the Loading frame it is
-    /// ready.
+    /// loading screen up, the bundle settled behind it, then committed.
     LoadingScreen,
-    /// Beside a running level (a test and dev surface; hub U3 owns the
-    /// swap): no unload, no loading screen, no `loading.progress` credit,
-    /// and the uncaptured-error capture stays disarmed. The request's
-    /// metadata waits here until the commit installs it.
+    /// Beside a running level (test-only; hub U3 owns the swap): no unload,
+    /// no loading screen, no `loading.progress` credit, and the
+    /// uncaptured-error capture stays disarmed. The request's metadata waits
+    /// here until the commit installs it.
     // A test-only seam until hub U3 adds a production verb that starts one.
     #[cfg_attr(not(test), allow(dead_code))]
     Beside(Box<InFlightLevelLoad>),
@@ -108,10 +111,19 @@ pub(crate) enum ActivePhase {
     Queued,
     /// Dispatched: prep on the pool, the set build on the upload thread.
     Staged(Box<LevelLoadStages>),
-    /// A load beside a running level whose bundle is ready, its stages
-    /// handed to retirement: held, its set resident and unpublished, until
-    /// its caller commits it. A cancel releases the set.
-    Ready(Box<LevelBundle>),
+    /// The checked bundle, its stages handed to retirement. The load owns its
+    /// set, resident and unpublished, and what streams into it: a cancel or a
+    /// failure releases both, and its hold goes with them.
+    Ready(Box<HeldBundle>),
+}
+
+/// A checked bundle and the hold it settles under.
+pub(crate) struct HeldBundle {
+    pub(crate) bundle: CheckedLevelBundle,
+    pub(crate) settle: SettleHold,
+    /// A host named the level to its clients when the bundle got ready: its
+    /// commit names it no more, and a cancel withdraws the name.
+    pub(crate) named_when_ready: bool,
 }
 
 impl std::fmt::Debug for ActivePhase {
@@ -119,7 +131,11 @@ impl std::fmt::Debug for ActivePhase {
         match self {
             ActivePhase::Queued => f.write_str("Queued"),
             ActivePhase::Staged(stages) => f.debug_tuple("Staged").field(stages).finish(),
-            ActivePhase::Ready(bundle) => f.debug_tuple("Ready").field(&bundle.set).finish(),
+            ActivePhase::Ready(held) => f
+                .debug_tuple("Ready")
+                .field(&held.bundle.set)
+                .field(&held.settle)
+                .finish(),
         }
     }
 }
@@ -214,15 +230,36 @@ impl LevelLoads {
         self.active.as_ref().is_some_and(ActiveLevelLoad::is_beside)
     }
 
-    /// The bundle a load beside a running level holds, once ready.
-    // A test-only seam until hub U3 adds a production verb: only the beside
-    // commit and tests read it.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn held_bundle(&self) -> Option<&LevelBundle> {
+    fn held(&self) -> Option<&HeldBundle> {
         match &self.active.as_ref()?.phase {
-            ActivePhase::Ready(bundle) => Some(bundle),
+            ActivePhase::Ready(held) => Some(held),
             ActivePhase::Queued | ActivePhase::Staged(_) => None,
         }
+    }
+
+    fn held_mut(&mut self) -> Option<&mut HeldBundle> {
+        match &mut self.active.as_mut()?.phase {
+            ActivePhase::Ready(held) => Some(held),
+            ActivePhase::Queued | ActivePhase::Staged(_) => None,
+        }
+    }
+
+    /// The checked bundle the active load holds, once ready.
+    pub(crate) fn held_bundle(&self) -> Option<&CheckedLevelBundle> {
+        self.held().map(|held| &held.bundle)
+    }
+
+    pub(crate) fn held_bundle_mut(&mut self) -> Option<&mut CheckedLevelBundle> {
+        self.held_mut().map(|held| &mut held.bundle)
+    }
+
+    /// How the held bundle settles, once ready.
+    pub(crate) fn settle_hold(&self) -> Option<&SettleHold> {
+        self.held().map(|held| &held.settle)
+    }
+
+    pub(crate) fn settle_hold_mut(&mut self) -> Option<&mut SettleHold> {
+        self.held_mut().map(|held| &mut held.settle)
     }
 }
 
@@ -233,6 +270,10 @@ pub(crate) type EditInputs = Box<dyn Fn(&mut crate::level_load::LevelPrepInputs)
 /// A test's stand-in for what a Loading frame's transport poll received.
 #[cfg(test)]
 pub(crate) type TransportReceipt = Box<dyn FnOnce(&mut crate::App)>;
+
+/// A test's edit of a bundle just taken, before its checks.
+#[cfg(test)]
+pub(crate) type EditBundle = Box<dyn FnOnce(&mut crate::App, &mut crate::level_load::LevelBundle)>;
 
 /// What tests reach into the state machine with.
 #[cfg(test)]
@@ -254,4 +295,8 @@ pub(crate) struct LoadTestSeams {
         postretro_renderer::GpuCreationCounts,
         postretro_renderer::GpuCreationCounts,
     )>,
+    /// Applied once, to the next bundle taken, before its checks.
+    pub(crate) edit_bundle: Option<EditBundle>,
+    /// Bundles the commit's checks ran on, counted.
+    pub(crate) commit_checks: usize,
 }

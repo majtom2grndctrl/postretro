@@ -18,6 +18,8 @@ pub(super) const BILLBOARD_GHOST_SHADER_SOURCE: &str = concat!(
     include_str!("../shaders/billboard_ghost.wgsl"),
     "\n",
     include_str!("../shaders/ghost_look.wgsl"),
+    "\n",
+    include_str!("../shaders/screen_door.wgsl"),
 );
 
 /// The billboard ghost blend: additive, `One + One`, as every billboard

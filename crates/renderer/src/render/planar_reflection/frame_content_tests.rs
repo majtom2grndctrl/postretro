@@ -79,6 +79,7 @@ fn skinned_at(
         forward_visible,
         dynamic_shadow_visible: forward_visible,
         mirror,
+        glow: None,
         presentation: MeshPresentation::World,
     }
 }

@@ -8,6 +8,7 @@
 // slot.
 
 use postretro_level_format::reflection_probes::ReflectionProbeClass;
+use postretro_level_loader::{DrainBounds, ProbeLeft};
 use postretro_memory::HostRow;
 use postretro_render_cpu::reflection_probe_pool::{
     ProbeEviction, ProbeInstallMode, ProbePlacement,
@@ -21,7 +22,7 @@ use super::{
 };
 use crate::render::GpuDevice;
 use crate::render::reflection_probe_resources::ReflectionProbeResources;
-use crate::render::stream_thread::{PayloadHold, StreamThread};
+use crate::render::stream_thread::{LaneRank, PayloadHold, StreamThread};
 use crate::render::uploads::stream_landing::{LandingPolicy, StreamFailed, StreamLanding};
 use crate::render::uploads::{MarkSite, SliceBound, StagingPool, UploadQueue};
 
@@ -49,6 +50,8 @@ pub(crate) struct ProbeStream {
     landing: StreamLanding<Asked>,
     policy: LandingPolicy,
     payload_row: HostRow,
+    /// The last drain landed a batch.
+    landed_batch: bool,
 }
 
 impl Default for ProbeStream {
@@ -57,6 +60,7 @@ impl Default for ProbeStream {
             landing: StreamLanding::new(None, WHOLE_BATCH, MarkSite::ProbeInstalls),
             policy: LandingPolicy::BUILD_DEFAULT,
             payload_row: HostRow::new("probe stream", "stream payloads"),
+            landed_batch: false,
         }
     }
 }
@@ -68,7 +72,12 @@ fn stream_failed(error: StreamFailed) -> ReflectionProbeStreamFailed {
 impl ReflectionProbeResources {
     /// Open these pools' lane on the renderer's stream thread, once. Pools no
     /// drain fills open none.
-    pub(crate) fn attach_stream(&mut self, device: &GpuDevice, thread: &StreamThread) {
+    pub(crate) fn attach_stream(
+        &mut self,
+        device: &GpuDevice,
+        thread: &StreamThread,
+        rank: &LaneRank,
+    ) {
         let Some(stream) = self.stream.as_mut() else {
             return;
         };
@@ -80,6 +89,7 @@ impl ReflectionProbeResources {
             WHOLE_BATCH,
             INSTALL_LABEL,
             HostRow::new("probe stream", "stream scratch"),
+            rank,
         );
         stream.landing = StreamLanding::new(Some(lane), WHOLE_BATCH, MarkSite::ProbeInstalls);
     }
@@ -93,7 +103,7 @@ impl ReflectionProbeResources {
                 .is_some_and(|stream| !stream.landing.has_lane())
             && let Ok(thread) = StreamThread::spawn(device.clone())
         {
-            self.attach_stream(device, &thread);
+            self.attach_stream(device, &thread, &LaneRank::default());
         }
     }
 
@@ -119,6 +129,13 @@ impl ReflectionProbeResources {
         if let Some(stream) = self.stream.as_mut() {
             stream.policy = policy;
         }
+    }
+
+    /// Whether the last drain landed a batch.
+    pub(super) fn landed_batch(&self) -> bool {
+        self.stream
+            .as_ref()
+            .is_some_and(|stream| stream.landed_batch)
     }
 
     /// Drop every request out: none lands, and what they hold goes to the
@@ -151,7 +168,12 @@ impl ReflectionProbeResources {
             ));
         }
         self.ensure_lane(device);
-        let ReflectionProbeDrainBatch { mode, classes, .. } = batch;
+        let ReflectionProbeDrainBatch {
+            mode,
+            bounds,
+            classes,
+            ..
+        } = batch;
         let (outcome, requests) = match self.check_drain(&classes) {
             Ok(()) => {
                 let (outcome, requests) = self.place(classes);
@@ -163,7 +185,7 @@ impl ReflectionProbeResources {
             }
         };
         let mut landed = Vec::new();
-        self.land(queue, mode, &mut landed)?;
+        self.land(queue, mode, bounds, &mut landed)?;
         if let Some(requests) = requests {
             self.request(requests)?;
             self.land_if_synchronous(queue, mode, &mut landed)?;
@@ -176,7 +198,7 @@ impl ReflectionProbeResources {
     }
 
     /// Drop a batch no pool takes, its tiles on the stream thread.
-    pub(super) fn discard_classes(&self, classes: Vec<ReflectionProbeClassDrain>) {
+    fn discard_classes(&self, classes: Vec<ReflectionProbeClassDrain>) {
         let tiles: Vec<ReflectionProbeInstall> = classes
             .into_iter()
             .flat_map(|drain| drain.installs)
@@ -265,21 +287,32 @@ impl ReflectionProbeResources {
     }
 
     /// This drain's landing, in request order. In play it lands at most one
-    /// batch, with the evictions ahead of it and right behind it; a settling
-    /// drain, which draws no world frame, lands every ready one.
+    /// batch, with the evictions ahead of it and right behind it; a lifted
+    /// drain, which draws no world frame, lands every ready one; a drain
+    /// beside a running level that landed the frame's one lands none, only
+    /// the evictions ahead of its next.
     fn land(
         &mut self,
         queue: &UploadQueue,
         mode: ProbeInstallMode,
+        bounds: DrainBounds<ProbeLeft>,
         landed: &mut Vec<ReflectionProbeLanded>,
     ) -> Result<(), ReflectionProbeStreamFailed> {
         let Some(stream) = self.stream.as_mut() else {
             return Ok(());
         };
         stream.landing.begin_drain().map_err(stream_failed)?;
-        let one_batch =
-            stream.policy == LandingPolicy::Bounded && mode != ProbeInstallMode::Settled;
-        self.land_requests(queue, mode, one_batch, landed)
+        let limit = match bounds {
+            _ if stream.policy != LandingPolicy::Bounded => usize::MAX,
+            DrainBounds::Lifted => usize::MAX,
+            DrainBounds::Play => 1,
+            DrainBounds::Left(left) => usize::from(left.lands),
+        };
+        let batches = self.land_requests(queue, mode, limit, landed)?;
+        if let Some(stream) = self.stream.as_mut() {
+            stream.landed_batch = batches > 0;
+        }
+        Ok(())
     }
 
     /// Under the synchronous policy, land what was just asked for, waiting on
@@ -295,40 +328,41 @@ impl ReflectionProbeResources {
             .as_ref()
             .is_some_and(|stream| stream.policy == LandingPolicy::Synchronous);
         if synchronous {
-            self.land_requests(queue, mode, false, landed)?;
+            self.land_requests(queue, mode, usize::MAX, landed)?;
         }
         Ok(())
     }
 
     /// Land each request whose turn it is, one at a time: an eviction's
     /// writes are staged on the frame before the next batch submits, which
-    /// carries them ahead of that batch's own.
+    /// carries them ahead of that batch's own. At most `limit` batches; how
+    /// many landed.
     fn land_requests(
         &mut self,
         queue: &UploadQueue,
         mode: ProbeInstallMode,
-        one_batch: bool,
+        limit: usize,
         landed: &mut Vec<ReflectionProbeLanded>,
-    ) -> Result<(), ReflectionProbeStreamFailed> {
+    ) -> Result<usize, ReflectionProbeStreamFailed> {
         let mut batches = 0;
         loop {
             let Some(stream) = self.stream.as_mut() else {
-                return Ok(());
+                return Ok(batches);
             };
             let Some(builds) = stream.landing.front_builds() else {
-                return Ok(());
+                return Ok(batches);
             };
-            if one_batch && builds && batches == 1 {
-                return Ok(());
+            if builds && batches == limit {
+                return Ok(batches);
             }
             let Some(asked) = stream
                 .landing
                 .land_front(Some(queue), stream.policy)
                 .map_err(stream_failed)?
             else {
-                return Ok(());
+                return Ok(batches);
             };
-            batches += u32::from(builds);
+            batches += usize::from(builds);
             self.apply_landed(queue, asked, mode, landed);
         }
     }

@@ -256,6 +256,9 @@ M.referenceEnemyEntity = defineEntity({
       moveSpeed = 3,
       attacks = { jab, slam, lunge, charge, combo, leap, claw },
       engagementRadius = CLOSE_STANDOFF,
+      -- It hunches: about how far its face runs ahead of its centre. Kept clear so
+      -- a player pressing into it never puts the camera in its face.
+      spacingRadius = 0.8,
       -- The engine leaves a dead target to the graph: this and the
       -- `targetDied` row turn it from a corpse to the next living target.
       candidateFilter = candidate.died["not"](candidate.died),

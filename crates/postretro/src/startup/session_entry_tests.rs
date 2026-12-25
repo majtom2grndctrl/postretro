@@ -88,8 +88,8 @@ fn exchange_until(
     panic!("the in-app session did not reach the expected state");
 }
 
-/// Follow the host into its level: the relevel installs it, the client
-/// reveals, and the host promotes it. Returns the client's connection id and
+/// Follow the host into its level: the relevel loads it, its commit reveals
+/// it, and the host promotes the client. Returns the client's connection id and
 /// the hint the client holds.
 fn follow_into_level(relay: &mut Relay, view: &mut ClientView) -> (u64, SpawnPoseHint) {
     exchange_until(relay, view, |_, view| {
@@ -102,7 +102,6 @@ fn follow_into_level(relay: &mut Relay, view: &mut ClientView) -> (u64, SpawnPos
         !view.app.frontend_menu_is_present(),
         "the host's level clears the frontend menu"
     );
-    view.reveal();
     exchange_until(relay, view, |relay, _| {
         joined_client_id(relay).is_some_and(|id| relay.pawn(id).is_some())
     });
@@ -186,8 +185,7 @@ fn in_app_join_cancels_a_backdrop_load_in_flight_and_installs_the_hosts_level_as
     view.app.drain_level_requests();
     assert!(view.app.level_load.as_ref().unwrap().host_named);
     assert!(view.app.is_connected_client());
-    view.commit();
-    view.reveal();
+    view.install();
     exchange_until(&mut relay, &mut view, |relay, _| {
         joined_client_id(relay).is_some_and(|id| relay.participating(id))
     });
@@ -3185,7 +3183,8 @@ fn a_field_closed_another_way_is_dropped_with_its_text() {
     press(&mut view.app, "frontend.editPassword");
     press(&mut view.app, "kbAppend_h");
     view.app.session.as_mut().unwrap().modal_stack.pop();
-    run(&mut view.app, []);
+    // The next frame's text-entry step, with nothing typed.
+    assert!(!view.app.resolve_text_entry_intents(&[]));
     assert_eq!(
         slot(&view.app, "ui.textEntry"),
         Some(SlotValue::String(String::new())),

@@ -6,8 +6,8 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::OnceLock;
+use std::process::{Command, Output, Stdio};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use serde_json::{Value, json};
 
@@ -48,6 +48,16 @@ fn prl_build() -> PathBuf {
         .clone()
 }
 
+/// Every write of an executable and every start of a child goes through here,
+/// one at a time. A child started mid-write inherits the write handle until it
+/// execs, and running the new file meanwhile fails with "text file busy".
+/// `prl_build`'s cargo needs no turn: every test waits for it before writing.
+fn write_or_spawn<T>(work: impl FnOnce() -> T) -> T {
+    static TURN: Mutex<()> = Mutex::new(());
+    let _guard = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    work()
+}
+
 /// A project folder holding the named fixtures under `maps/`.
 struct Project {
     root: tempfile::TempDir,
@@ -77,13 +87,19 @@ impl Project {
     }
 
     fn run_with(&self, binary: &Path, verb: &str, name: &str, rest: &[&str]) -> Output {
-        Command::new(binary)
+        let mut command = Command::new(binary);
+        command
             .args(["map", verb])
             .arg(self.map(name))
             .args(rest)
             .current_dir(self.root.path())
             .env("POSTRETRO_MAP_CACHE_DIR", self.root.path().join(".cache"))
-            .output()
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        // Only the start takes a turn, so the runs themselves still overlap.
+        write_or_spawn(|| command.spawn())
+            .and_then(|child| child.wait_with_output())
             .expect("postretro runs")
     }
 
@@ -392,7 +408,7 @@ fn bad_points_a_missing_compiler_and_a_rejected_map_exit_2() {
     let copy = alone
         .path()
         .join(format!("postretro{}", std::env::consts::EXE_SUFFIX));
-    std::fs::copy(postretro(), &copy).expect("the tool copies");
+    write_or_spawn(|| std::fs::copy(postretro(), &copy)).expect("the tool copies");
     let output = project.run_with(&copy, "leaks", "sealed", &["--json"]);
     assert_eq!(output.status.code(), Some(2));
     let report = json_of(&output);
@@ -440,8 +456,8 @@ fn a_probe_in_solid_refuses() {
     );
 }
 
-/// A stand-in compiler running `script` with the map as `$1`. Each gets its
-/// own file: rewriting one that just ran can meet "text file busy".
+/// A stand-in compiler running `script` with the map as `$1`, in a file of its
+/// own.
 #[cfg(unix)]
 fn stand_in(project: &Project, script: &str) -> String {
     use std::os::unix::fs::PermissionsExt;
@@ -451,7 +467,7 @@ fn stand_in(project: &Project, script: &str) -> String {
         "fake-prl-build-{}",
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
-    std::fs::write(&fake, format!("#!/bin/sh\n{script}\n")).expect("writes");
+    write_or_spawn(|| std::fs::write(&fake, format!("#!/bin/sh\n{script}\n"))).expect("writes");
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     fake.display().to_string()
 }

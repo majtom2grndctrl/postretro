@@ -360,7 +360,7 @@ pub(crate) fn release_wieldable(
                 .position(Option::is_some)
                 .unwrap_or(0)
         });
-        inventory.switch_target = None;
+        inventory.end_switch();
         inventory.switch_origin = None;
         registry.set_component(pawn, inventory).ok()?;
         return Some(item);
@@ -404,6 +404,7 @@ mod tests {
             emitter: None,
             movement: None,
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -454,6 +455,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                glow: None,
                 muzzle_offset: None,
                 resource: Some(WeaponResource::Ammo(AmmoResource {
                     ammo_type: ammo_type.to_string(),
@@ -471,6 +473,7 @@ mod tests {
                 default_mode: None,
                 mode_switch_ms: 0,
             }),
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -1018,6 +1021,7 @@ mod tests {
             default_state: None,
             locomotion: None,
             mounts: None,
+            glow: None,
         });
         weapon_descriptor.health = Some(
             postretro_scripting_core::data_descriptors::HealthDescriptor {

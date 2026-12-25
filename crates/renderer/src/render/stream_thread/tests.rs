@@ -1,6 +1,8 @@
 // GPU proofs for the stream thread and its landing queue: slicing, order, failure and discard.
 // See: context/lib/rendering_pipeline.md §4 (Streaming frame bounds)
 
+mod ranks;
+
 use std::sync::mpsc;
 
 use super::{BuiltBatch, StreamJob, StreamThread};
@@ -157,6 +159,7 @@ fn rig(ctx: &GpuCtx, bound: SliceBound) -> (StreamThread, StreamLanding<u32>, Up
         bound,
         "stream thread proof",
         postretro_memory::HostRow::new("stream thread proof", "lane scratch"),
+        &Default::default(),
     );
     let landing = StreamLanding::new(Some(lane), bound, MarkSite::ShUploads);
     let queue = UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
@@ -494,6 +497,7 @@ fn handed_off_work_that_panics_fails_its_lane_and_the_thread_lives_on() {
             bound,
             "stream thread proof",
             postretro_memory::HostRow::new("stream thread proof", "lane scratch"),
+            &Default::default(),
         );
         let mut other = StreamLanding::new(Some(lane), bound, MarkSite::ShUploads);
         let buffer = writable(&ctx);
@@ -522,6 +526,7 @@ fn a_gone_thread_never_runs_handed_off_work_here() {
         bound,
         "stream thread proof",
         postretro_memory::HostRow::new("stream thread proof", "lane scratch"),
+        &Default::default(),
     );
     let mut witness = StreamLanding::<u32>::new(Some(lane), bound, MarkSite::ShUploads);
     thread.exit();
@@ -628,6 +633,7 @@ fn discarded_work_drops_on_the_stream_thread() {
         },
         "stream thread proof",
         postretro_memory::HostRow::new("stream thread proof", "lane scratch"),
+        &Default::default(),
     );
     let (send, recv) = mpsc::channel();
     lane.discard(Witness(send));

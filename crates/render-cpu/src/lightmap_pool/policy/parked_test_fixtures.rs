@@ -184,7 +184,7 @@ pub(super) fn send_step(
         ready: &all,
         waiters: waiting,
         cut: &[],
-        settling: false,
+        bounds: DrainBounds::Play,
     });
     waiting.clear();
     let model = driven.model();

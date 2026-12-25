@@ -92,6 +92,7 @@ fn predict(
         command.reload,
         0.0,
         1.0 / 60.0,
+        postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED,
     );
     *registry = std::rc::Rc::try_unwrap(shared)
         .unwrap_or_else(|_| panic!("equip released registry handle"))
@@ -1677,6 +1678,7 @@ fn a_repoint_remounts_a_single_player_pawn_and_leaves_a_client_own_pawn_mount_al
         emitter: None,
         movement: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: Some(MeshDescriptor {
             model: "models/rig.gltf".to_string(),
@@ -1689,6 +1691,7 @@ fn a_repoint_remounts_a_single_player_pawn_and_leaves_a_client_own_pawn_mount_al
             default_state: None,
             locomotion: None,
             mounts: None,
+            glow: None,
         }),
         health: None,
         behavior: None,

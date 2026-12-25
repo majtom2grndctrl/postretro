@@ -54,6 +54,7 @@ pub fn mesh_descriptor(classname: &str, animated: bool) -> EntityTypeDescriptor 
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: None,
+                glow: None,
             },
         );
         states.insert(
@@ -68,6 +69,7 @@ pub fn mesh_descriptor(classname: &str, animated: bool) -> EntityTypeDescriptor 
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: None,
+                glow: None,
             },
         );
         (states, Some("idle".to_string()))
@@ -86,6 +88,7 @@ pub fn mesh_descriptor(classname: &str, animated: bool) -> EntityTypeDescriptor 
         emitter: None,
         movement: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: Some(postretro_scripting_core::data_descriptors::MeshDescriptor {
             model: "decraniated".to_string(),
@@ -96,6 +99,7 @@ pub fn mesh_descriptor(classname: &str, animated: bool) -> EntityTypeDescriptor 
             default_state,
             locomotion: None,
             mounts: None,
+            glow: None,
         }),
         health: None,
         behavior: None,

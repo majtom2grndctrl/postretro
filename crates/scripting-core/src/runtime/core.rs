@@ -1365,6 +1365,7 @@ mod tests {
             default_state: None,
             locomotion: None,
             mounts: None,
+            glow: None,
         }
     }
 
@@ -1395,6 +1396,7 @@ mod tests {
             viewmodel: viewmodel.map(str::to_string),
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -1458,6 +1460,7 @@ mod tests {
             emitter: None,
             movement: None,
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh,
             health: None,
@@ -1522,6 +1525,7 @@ mod tests {
             weapon.projectile = Some(projectile_descriptor(
                 ProjectileBodyVisual::Model {
                     model: "models/new_rocket.gltf".to_string(),
+                    glow: None,
                 },
                 Some("sprites/new_trail.png"),
                 35.0,
@@ -1624,6 +1628,7 @@ mod tests {
         projectile_weapon.projectile = Some(projectile_descriptor(
             ProjectileBodyVisual::Model {
                 model: "models/projectile.gltf".to_string(),
+                glow: None,
             },
             Some("sprites/projectile_trail.png"),
             20.0,
@@ -2051,3 +2056,7 @@ mod weapon_mount_reload_tests;
 #[cfg(all(test, debug_assertions))]
 #[path = "viewmodel_motion_reload_tests.rs"]
 mod viewmodel_motion_reload_tests;
+
+#[cfg(all(test, debug_assertions))]
+#[path = "glow_reload_tests.rs"]
+mod glow_reload_tests;

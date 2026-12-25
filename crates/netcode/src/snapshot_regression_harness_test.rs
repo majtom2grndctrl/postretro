@@ -27,6 +27,7 @@ pub(crate) fn player_descriptor() -> PlayerMovementDescriptor {
             radius: 0.4,
             half_height: 0.8,
             eye_height: 0.5,
+            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {
@@ -123,6 +124,7 @@ fn host_player_locomotion_selects_walk_and_calibrates_rate_before_replication() 
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(0),
+            glow: None,
         },
     );
     states.insert(
@@ -137,6 +139,7 @@ fn host_player_locomotion_selects_walk_and_calibrates_rate_before_replication() 
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(1),
+            glow: None,
         },
     );
     registry

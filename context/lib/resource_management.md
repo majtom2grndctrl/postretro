@@ -207,7 +207,7 @@ and `_color`, never the emissive map or its strength (`build_pipeline.md`
     own brightness ([0, 1], 1 with no script) and color, never the range
     (`scripting.md` §10.2a). Its keys take the same ceiling as strength.
   - Faces outside every volume, movers and fluids take texture strength only.
-    Models glow at their material's strength (§7); no volume scales them.
+    Models glow at their material's strength times their `glow` (§7); no volume scales them.
   - The photosensitivity limiter judges each volume by what it shows
     (`rendering_pipeline.md` §7.8).
 - **Composite and fallback:** forward rendering writes `lit + emissive` into the
@@ -540,7 +540,7 @@ Weapon `viewmodel` assets and `mesh.mounts` models resolve through the same cont
 
 **A model material is the sibling bundle beside its base-color PNG.** The siblings are the world's (§4): `_s`, `_n`, `_e`, `_h`, `_p`, `_t`, named `<base-color stem><suffix>.png` in the base-color PNG's own directory. The match is ASCII case-insensitive; two files matching one slot warn and the sorted-first wins. Validation, slot encodings and the bundle address are the world bake's, so the key the loader derives is the key the bake wrote. One key recipe and one sibling lookup serve the compiler, the CLI and the loader; both live in `postretro-level-format`. The glTF's own `normalTexture`, `metallicRoughnessTexture`, `emissiveTexture` and specular extension stay unread: a model enters the closed material vocabulary through sibling files or not at all. A material with no resolvable base-color PNG keys to the all-zero sentinel; an unreadable sibling warns and does the same.
 
-**Glow strength is the glTF material's `extras.emissive`.** It is a number with `materials.toml`'s name, range and warnings (§4.5): `1.0` by default when the bundle has an `_e` map, `0` without one, whatever the value says. Strength stays outside the bundle, so two materials sharing files and differing in strength share a sidecar. A model material's identity includes the bundle key, glow strength and optional `extras.emissiveFlicker` flag. Only boolean `true` animates a positive glow. It varies the emissive contribution with a shared pulse and a smaller UV-dependent ripple before bloom. A projectile light with flicker enabled samples the same pulse on the level clock.
+**Glow strength is the glTF material's `extras.emissive`.** It is a number with `materials.toml`'s name, range and warnings (§4.5): `1.0` by default when the bundle has an `_e` map, `0` without one, whatever the value says. Strength stays outside the bundle, so two materials sharing files and differing in strength share a sidecar. A model material's identity is the bundle key and glow strength. The glTF authors a steady strength alone. Animating it is a script's `glow`, which multiplies this strength per drawn instance (`rendering_pipeline.md` §7.8, Model glow).
 
 **Materials must be metallic-roughness glTF.** The loader reads one thing from a glTF material's textures: which PNG is its base color. The loader rejects any glTF that lists an unsupported extension in `extensionsRequired` — notably `KHR_materials_pbrSpecularGlossiness` (common in Sketchfab exports). Convert spec-gloss materials to metallic-roughness (base color = diffuse) before import.
 
@@ -591,7 +591,7 @@ The renderer owns all GPU-side resources: wgpu buffers, textures, samplers. CPU-
 | Type | Location | Description |
 |------|----------|-------------|
 | `postretro_ui::UiTexture` | `crates/ui/src/ui_texture.rs` (`postretro-ui`) | CPU-side `{ data, width, height }`. RGBA8 decoded from PNG. Used for splash and HUD blits. No wgpu handles. |
-| `LoadedTexture` | `crates/renderer/src/render/loaded_texture.rs` | World- and model-material GPU resources: wgpu handles for diffuse, specular, normal, and emissive slots plus `mip_count`. World and model loading consume every slot the sidecar declares and bind neutral or black placeholders for the rest. A model never reads the surface map's relief or reflection channels. Model textures dedupe by bundle key and model materials by (bundle key, glow strength, flicker). Lives inside the renderer module to preserve the "Renderer owns GPU" invariant. |
+| `LoadedTexture` | `crates/renderer/src/render/loaded_texture.rs` | World- and model-material GPU resources: wgpu handles for diffuse, specular, normal, and emissive slots plus `mip_count`. World and model loading consume every slot the sidecar declares and bind neutral or black placeholders for the rest. A model never reads the surface map's relief or reflection channels. Model textures dedupe by bundle key and model materials by (bundle key, glow strength). Lives inside the renderer module to preserve the "Renderer owns GPU" invariant. |
 
 ### 8.2 Lifecycle
 

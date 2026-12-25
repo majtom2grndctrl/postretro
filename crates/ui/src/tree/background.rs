@@ -52,8 +52,7 @@ fn cover_instance(device_size: [u32; 2], image_size: [f32; 2]) -> Option<UiInsta
     Some(UiInstance {
         rect: [0.0, 0.0, device_size[0] as f32, device_size[1] as f32],
         uv_rect,
-        color: [1.0, 1.0, 1.0, 1.0],
-        margin: [0.0; 4],
+        ..UiInstance::image([0.0; 4])
     })
 }
 

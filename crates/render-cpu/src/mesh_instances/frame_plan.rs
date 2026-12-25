@@ -10,6 +10,7 @@ use postretro_render_data::cone_frustum::{Aabb, aabb_intersects_frustum};
 
 use super::input::{MeshPaletteCacheKey, MirrorReach};
 use crate::ghost_instance::GhostInstanceLook;
+use crate::model_glow::PresentedGlow;
 // Referenced only by intra-doc links below.
 #[cfg(doc)]
 use super::input::MeshInstanceInput;
@@ -64,6 +65,12 @@ pub struct PlannedInstance {
     /// A ghost instance's presented look, packed into the instance record's
     /// free lanes; `None` for world and viewmodel instances.
     pub ghost_look: Option<GhostInstanceLook>,
+    /// The near-camera dissolve skips this instance: true for the viewmodel
+    /// alone, which sits nearer the camera than the dissolve reaches.
+    pub skips_near_dissolve: bool,
+    /// Carried verbatim from [`MeshInstanceInput::glow`], packed beside the
+    /// dissolve flag in the instance record's free lanes.
+    pub glow: Option<PresentedGlow>,
 }
 
 /// All instances of one model, batched for a single instanced `draw_indexed` per

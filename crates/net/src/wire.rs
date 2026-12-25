@@ -42,6 +42,8 @@ mod ghost_audio;
 mod input_playout;
 mod npc_equipment;
 pub use npc_equipment::WireNpcEquipment;
+mod spaced_body;
+pub use spaced_body::WireSpacedBody;
 mod records;
 mod teleport;
 pub use components::{
@@ -56,10 +58,11 @@ pub use components::{
     COMPONENT_KIND_PROJECTILE_TRAP, COMPONENT_KIND_SEAM, COMPONENT_KIND_SPAWNER,
     COMPONENT_KIND_SPRITE_VISUAL, COMPONENT_KIND_STATUS_PRESENCE, COMPONENT_KIND_TELEPORTER,
     COMPONENT_KIND_TOUCHABLE, COMPONENT_KIND_TRANSFORM, COMPONENT_KIND_TRIGGER_VOLUME,
-    COMPONENT_KIND_WEAPON, ComponentPayload, MAX_WIRE_CURVE_KEYS, RawComponentPayload,
-    WireEmitterState, WireFogAnimation, WireFogState, WireGroundRef, WireKinematicMoverState,
-    WireLightAnimation, WireLightState, WireMeshAnimationState, WireMovementState,
-    WirePlayerMovementState, WireSpinAnimation, WireStatusPresence, WireTransform,
+    COMPONENT_KIND_WEAPON, COMPONENT_KIND_WEAPON_SPEED, ComponentPayload, MAX_WIRE_CURVE_KEYS,
+    RawComponentPayload, WireEmitterState, WireFogAnimation, WireFogState, WireGroundRef,
+    WireKinematicMoverState, WireLightAnimation, WireLightState, WireMeshAnimationState,
+    WireMovementState, WirePlayerMovementState, WireSpinAnimation, WireStatusPresence,
+    WireTransform,
 };
 pub use emissive::{WireEmissiveAnimation, WireEmissiveState};
 pub use ghost::{
@@ -418,7 +421,8 @@ impl WeaponCuesMessage {
 /// Bumped to 29 for the envelope's per-recipient input-playout record.
 /// Bumped to 30 for optional NPC carried-equipment identities on entity records.
 /// Bumped to 31 for the envelope's friendly-fire sparse sync record.
-pub const SNAPSHOT_VERSION: u16 = 31;
+/// Bumped to 32 for the space an entity takes up, on entity records.
+pub const SNAPSHOT_VERSION: u16 = 32;
 
 /// The highest [`WirePresentationBinding::kind`] byte a binding may carry.
 pub const MAX_PRESENTATION_BINDING_KIND: u8 = 3;
@@ -520,6 +524,9 @@ pub struct RawEntityRecord {
     pub presentation_binding: Option<WirePresentationBinding>,
     /// Whether weapon rays pass through this entity. Always false on tombstones.
     pub rays_pass: bool,
+    /// The space this entity takes up, `None` when it takes up none. Valid only
+    /// beside a `Transform`. Always `None` on tombstones.
+    pub takes_up_space: Option<WireSpacedBody>,
 }
 
 /// Raw snapshot envelope as it crosses the wire. `version` is checked against
@@ -613,6 +620,7 @@ pub enum EntityRecord {
         projectile_presentation: Option<WireProjectilePresentation>,
         presentation_binding: Option<WirePresentationBinding>,
         rays_pass: bool,
+        takes_up_space: Option<WireSpacedBody>,
     },
     Delta {
         network_id: u32,
@@ -633,6 +641,7 @@ pub enum EntityRecord {
         projectile_presentation: Option<WireProjectilePresentation>,
         presentation_binding: Option<WirePresentationBinding>,
         rays_pass: bool,
+        takes_up_space: Option<WireSpacedBody>,
     },
     Despawn {
         network_id: u32,
@@ -709,7 +718,8 @@ pub enum ValidationError {
         last_processed_client_tick: u32,
     },
     /// A despawn record carried metadata. Tombstones carry no movement authority,
-    /// descriptor/weapon metadata, NPC equipment, or projectile/presentation metadata.
+    /// descriptor/weapon metadata, NPC equipment, projectile/presentation metadata,
+    /// or space.
     MetadataOnDespawn,
     /// A despawn record carried component payloads. Despawns are tombstone-only and
     /// never carry replicated component state.
@@ -766,6 +776,9 @@ pub enum ValidationError {
     /// The per-recipient input-playout record named a target outside the
     /// host's floor and ceiling.
     InvalidInputPlayout(InputPlayoutFault),
+    /// A record took up space without a `Transform`, or with a radius or half
+    /// extent that is not finite and positive.
+    InvalidSpacedBody,
     InvalidProjectilePresentation,
     NonFinitePresentationState(u16),
     InvalidPresentationState(u16),
@@ -781,6 +794,7 @@ pub enum ValidationError {
 impl std::fmt::Display for ValidationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            ValidationError::InvalidSpacedBody => write!(f, "invalid taken-up space"),
             ValidationError::InvalidNpcEquipmentMetadata => {
                 write!(f, "invalid NPC equipment metadata")
             }
@@ -1228,6 +1242,12 @@ pub struct ClientSwitchDeclaration {
     /// it; the transport passes it through unvalidated, like `slot`.
     pub client_tick: u32,
     pub kind: SwitchDeclarationKind,
+    /// Whole milliseconds of the client's lower, whether this switch began it
+    /// or found it running. Zero on a resync, which the host does not read.
+    pub lower_ms: u32,
+    /// Whole milliseconds of the raise this switch owes its target. Zero on a
+    /// resync, which the host does not read.
+    pub raise_ms: u32,
 }
 
 /// Host -> client acknowledgement for one accepted inventory slot.
@@ -1529,6 +1549,7 @@ mod tests {
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
             components,
         }
     }
@@ -1821,6 +1842,8 @@ mod tests {
                 slot: 3,
                 client_tick: u32::MAX - 1,
                 kind,
+                lower_ms: 1_200,
+                raise_ms: 60_000,
             };
             assert!(round_trips(&declaration));
             assert!(round_trips(&ClientMessage::SwitchDeclaration(declaration)));
@@ -2273,6 +2296,7 @@ mod tests {
                 projectile_presentation: None,
                 presentation_binding: None,
                 rays_pass: false,
+                takes_up_space: None,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::PlayerMovementState(sample_movement()),
@@ -2320,6 +2344,7 @@ mod tests {
                 projectile_presentation: None,
                 presentation_binding: None,
                 rays_pass: false,
+                takes_up_space: None,
                 components: vec![ComponentPayload::Transform(sample_transform())],
             }]
         );
@@ -2697,6 +2722,7 @@ mod tests {
                 projectile_presentation: None,
                 presentation_binding: None,
                 rays_pass: false,
+                takes_up_space: None,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::KinematicMoverState(sample_mover_state()),
@@ -2715,6 +2741,7 @@ mod tests {
                 projectile_presentation: None,
                 presentation_binding: None,
                 rays_pass: false,
+                takes_up_space: None,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::KinematicMoverState(sample_mover_state()),
@@ -2849,6 +2876,7 @@ mod tests {
                 projectile_presentation: None,
                 presentation_binding: None,
                 rays_pass: false,
+                takes_up_space: None,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::PlayerMovementState(sample_movement()),
@@ -2884,6 +2912,7 @@ mod tests {
                 projectile_presentation: None,
                 presentation_binding: None,
                 rays_pass: false,
+                takes_up_space: None,
                 components: vec![ComponentPayload::PlayerMovementState(sample_movement())],
             }
         );
@@ -2947,7 +2976,7 @@ mod tests {
         );
     }
 
-    /// A tombstone carries neither movement authority nor the shot rule.
+    /// A tombstone carries neither movement authority, nor the shot rule, nor space.
     #[test]
     fn metadata_on_despawn_rejects() {
         for mutate in [
@@ -2955,6 +2984,7 @@ mod tests {
             |r: &mut RawEntityRecord| r.last_processed_client_tick = 3,
             |r: &mut RawEntityRecord| r.local_player = true,
             |r: &mut RawEntityRecord| r.rays_pass = true,
+            |r: &mut RawEntityRecord| r.takes_up_space = Some(spaced_body::tests::BODY),
         ] {
             let mut record = raw_record(RECORD_KIND_DESPAWN, 1, 0, 9, 0, Vec::new());
             mutate(&mut record);
@@ -2990,6 +3020,60 @@ mod tests {
                 received: 27
             })
         );
+    }
+
+    #[test]
+    fn taken_up_space_survives_the_codec_and_rejects_a_malformed_body() {
+        let body = spaced_body::tests::BODY;
+        let record = |space, components| {
+            let mut record = raw_record(RECORD_KIND_FULL_BASELINE, 1, 1, 0, 0, components);
+            record.takes_up_space = space;
+            record
+        };
+        let snapshot = raw_snapshot(
+            1,
+            2,
+            vec![
+                record(Some(body), vec![raw_transform_payload()]),
+                record(None, vec![raw_transform_payload()]),
+            ],
+        );
+        let decoded: RawSnapshotMessage = decode(&encode(&snapshot)).unwrap();
+        let space: Vec<_> = decoded
+            .validate()
+            .unwrap()
+            .records
+            .into_iter()
+            .map(|record| match record {
+                EntityRecord::FullBaseline { takes_up_space, .. } => takes_up_space,
+                other => panic!("expected a baseline, got {other:?}"),
+            })
+            .collect();
+        assert_eq!(space, [Some(body), None]);
+
+        let reaching = |reach| WireSpacedBody { reach, ..body };
+        let sized = |radius, half_extent| WireSpacedBody {
+            radius,
+            half_extent,
+            ..body
+        };
+        for (malformed, components) in [
+            (sized(f32::NAN, 0.9), vec![raw_transform_payload()]),
+            (sized(0.0, 0.9), vec![raw_transform_payload()]),
+            (sized(0.35, f32::INFINITY), vec![raw_transform_payload()]),
+            (sized(0.35, -0.9), vec![raw_transform_payload()]),
+            // A reach that is no length, or inside the capsule.
+            (reaching(f32::NAN), vec![raw_transform_payload()]),
+            (reaching(f32::INFINITY), vec![raw_transform_payload()]),
+            (reaching(0.3), vec![raw_transform_payload()]),
+            // Nowhere to stand.
+            (body, Vec::new()),
+        ] {
+            assert_eq!(
+                record(Some(malformed), components).validate(),
+                Err(ValidationError::InvalidSpacedBody)
+            );
+        }
     }
 
     #[test]
@@ -3109,6 +3193,7 @@ mod tests {
                 projectile_presentation: None,
                 presentation_binding: None,
                 rays_pass: false,
+                takes_up_space: None,
                 components: vec![
                     ComponentPayload::Transform(sample_transform()),
                     ComponentPayload::PlayerMovementState(sample_movement()),
@@ -3140,6 +3225,7 @@ mod tests {
                 projectile_presentation: None,
                 presentation_binding: None,
                 rays_pass: false,
+                takes_up_space: None,
                 components: vec![ComponentPayload::Transform(sample_transform())],
             }
         );
@@ -3178,6 +3264,7 @@ mod tests {
                 projectile_presentation: None,
                 presentation_binding: None,
                 rays_pass: false,
+                takes_up_space: None,
                 components: vec![ComponentPayload::Transform(sample_transform())],
             }
         );

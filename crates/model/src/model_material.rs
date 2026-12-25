@@ -52,6 +52,7 @@ pub(crate) fn resolve_model_material(
         }
     });
     let has_emissive = bundle.as_ref().is_some_and(ModelBundle::has_emissive);
+    warn_retired_flicker(material.extras(), model, &label);
     ModelMaterial {
         key: bundle
             .map(|bundle| cache_filename_for_key(&bundle.key()))
@@ -60,17 +61,19 @@ pub(crate) fn resolve_model_material(
     }
 }
 
-/// Only an explicit boolean opt-in animates a material's glow.
-pub(crate) fn emissive_flicker(extras: &gltf::json::Extras) -> bool {
-    #[derive(serde::Deserialize)]
-    struct Options {
-        #[serde(rename = "emissiveFlicker")]
-        enabled: bool,
-    }
-    extras
+/// `extras.emissiveFlicker` once animated a material's glow. It does nothing
+/// now, whatever its value: a script declares the glow instead.
+fn warn_retired_flicker(extras: &gltf::json::Extras, model: &str, label: &str) {
+    let carries_key = extras
         .as_ref()
-        .and_then(|raw| serde_json::from_str::<Options>(raw.get()).ok())
-        .is_some_and(|options| options.enabled)
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw.get()).ok())
+        .is_some_and(|value| value.get("emissiveFlicker").is_some());
+    if carries_key {
+        log::warn!(
+            "[Model] {model} material {label}: extras.emissiveFlicker is retired and does \
+             nothing; remove it and declare a `glow` in script, such as `glow.flicker`"
+        );
+    }
 }
 
 fn material_label(material: &gltf::Material) -> String {
@@ -275,6 +278,25 @@ mod tests {
         let material = resolve(dir.path(), r#","extras":{"emissive":4}"#);
         assert_eq!(material.emissive_strength, 0.0);
         capture.assert_logged_once(Level::Warn, "no _e map");
+    }
+
+    #[test]
+    fn material_carrying_the_retired_flicker_key_warns_and_keeps_its_strength() {
+        let dir = scratch("retired", &["_e"]);
+        for value in ["true", "false"] {
+            let capture = LogCapture::start();
+            let extras = format!(r#","extras":{{"emissive":3,"emissiveFlicker":{value}}}"#);
+            assert_eq!(resolve(dir.path(), &extras).emissive_strength, 3.0);
+            capture.assert_logged_once(Level::Warn, "declare a `glow`");
+        }
+        let capture = LogCapture::start();
+        resolve(dir.path(), r#","extras":{"emissive":3}"#);
+        assert!(
+            capture
+                .records()
+                .iter()
+                .all(|record| record.level != Level::Warn)
+        );
     }
 
     #[test]

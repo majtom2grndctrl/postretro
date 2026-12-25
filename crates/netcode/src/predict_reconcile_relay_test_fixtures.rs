@@ -12,7 +12,7 @@
 #![cfg(test)]
 
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -53,13 +53,15 @@ use super::replication::ReplicableSet;
 use super::state_slots::{ClientStateApply, HostStateReplication, ReplicatedSlotIdentity};
 use super::{
     ClientPredictionTickContext, NetworkIdAllocator, OpenAuthorizedShots, PendingHitDeclarations,
-    SERVER_TICK_MICROS, client_decay_local_correction, client_drive_time_sync, client_predict_tick,
-    client_receive_and_apply, complete_host_fixed_tick, host_handle_client_messages,
-    host_replicate, host_send_tuning_if_changed, tuning_payload_for_pawn,
+    SERVER_TICK_MICROS, SentTuning, client_decay_local_correction, client_drive_time_sync,
+    client_predict_tick, client_receive_and_apply, complete_host_fixed_tick,
+    host_handle_client_messages, host_replicate, host_send_tuning_if_changed,
+    tuning_payload_for_pawn,
 };
 use crate::collision::CollisionWorld;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider};
 use crate::kinematic_mover::{MoverTickStateTable, run_kinematic_mover_tick};
+use crate::movement::MovementInput;
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::sim::SimCommand;
 
@@ -129,7 +131,7 @@ pub(crate) struct RelayHarness {
     open_shots: OpenAuthorizedShots,
     host_slot_table: SlotTable,
     host_faction_sentiment: FactionSentimentState,
-    host_last_sent_tuning: HashMap<u64, TuningPayload>,
+    host_last_sent_tuning: SentTuning,
     /// Completed host fixed ticks: the time-sync echo's server tick.
     pub(crate) host_tick: u32,
     last_emitted_snapshot_tick: Option<u32>,
@@ -140,13 +142,16 @@ pub(crate) struct RelayHarness {
     /// resolution, read through the queue's test surface.
     pub(crate) queue_trace: Vec<QueueTickTrace>,
     pub(crate) post_movement: Option<HostPostMovement>,
+    /// Movement for the host's other pawns, stepped each tick beside the
+    /// client's: the host's own player, or another client's.
+    pub(crate) companion_inputs: Vec<(EntityId, MovementInput)>,
 
     // --- Client ---
     /// The production client endpoint, its transport the relay `NetClient`
     /// and its time sync on the virtual clock.
     pub(crate) endpoint: NetEndpoint,
     pub(crate) client_registry: EntityRegistry,
-    client_mover_states: MoverTickStateTable,
+    pub(crate) client_mover_states: MoverTickStateTable,
     client_slot_table: SlotTable,
     client_factions: FactionRegistry,
     client_faction_sentiment: RefCell<FactionSentimentState>,
@@ -197,6 +202,10 @@ pub(crate) struct RelayHarness {
     /// (`client_sample_interpolation`) after every client receive. Off by
     /// default: the movement harness family never draws remotes.
     pub(crate) sample_remotes: bool,
+    /// Sample remotes after the fixed tick, as the engine's frame does, so a
+    /// predicted tick reads the pose the last frame drew. Off by default:
+    /// [`Self::frame`] samples ahead of its tick.
+    pub(crate) sample_after_tick: bool,
     /// The render tick each sampling frame presented at, `None` before time
     /// sync names one. One entry per frame while `sample_remotes` is on.
     pub(crate) render_ticks: Vec<Option<f64>>,
@@ -317,12 +326,13 @@ impl RelayHarness {
             open_shots: OpenAuthorizedShots::new(),
             host_slot_table: SlotTable::new(),
             host_faction_sentiment: FactionSentimentState::default(),
-            host_last_sent_tuning: HashMap::new(),
+            host_last_sent_tuning: SentTuning::default(),
             host_tick: 0,
             last_emitted_snapshot_tick: None,
             host_trace: Vec::new(),
             queue_trace: Vec::new(),
             post_movement: None,
+            companion_inputs: Vec::new(),
             endpoint,
             client_registry,
             client_mover_states: MoverTickStateTable::default(),
@@ -352,6 +362,7 @@ impl RelayHarness {
             frame: 0,
             frame_dt: Duration::ZERO,
             sample_remotes: false,
+            sample_after_tick: false,
             render_ticks: Vec::new(),
             presented_cues: Vec::new(),
             flash_frames: Vec::new(),
@@ -369,6 +380,31 @@ impl RelayHarness {
         for descriptor in &mut self.descriptors {
             if let Some(movement) = descriptor.movement.as_mut() {
                 movement.vault = Some(vault.clone());
+            }
+        }
+        let movement = self.descriptors[0]
+            .movement
+            .as_ref()
+            .expect("the shared player descriptor has movement");
+        self.host_registry
+            .set_component(
+                self.host_pawn,
+                PlayerMovementComponent::from_descriptor(movement),
+            )
+            .unwrap();
+        self
+    }
+
+    /// Drop the player's slide block, on the descriptor and the host pawn,
+    /// before the client joins. The full tuning payload exceeds one 1200-byte
+    /// slice, so a join carries it in several Control datagrams. These tests
+    /// time deliveries, or script losses, of single datagrams; without the
+    /// block, which a pawn that never slides does not read, the payload shares
+    /// one with the join's other messages.
+    pub(crate) fn without_player_slide(mut self) -> Self {
+        for descriptor in &mut self.descriptors {
+            if let Some(movement) = descriptor.movement.as_mut() {
+                movement.slide = None;
             }
         }
         let movement = self.descriptors[0]
@@ -739,7 +775,7 @@ impl RelayHarness {
                     self.server_replication.remove_client(*client_id);
                     self.server_state.remove_client(*client_id);
                     self.command_queues.remove_client(*client_id);
-                    self.host_last_sent_tuning.remove(client_id);
+                    self.host_last_sent_tuning.remove(*client_id);
                 }
             }
         }
@@ -843,6 +879,7 @@ impl RelayHarness {
         let pawn_inputs = resolved
             .iter()
             .map(|resolved| (resolved.pawn, resolved.command.movement.clone()))
+            .chain(self.companion_inputs.iter().cloned())
             .collect::<Vec<_>>();
         let collision = CombinedCollisionWorld::new(
             &self.world,
@@ -896,6 +933,7 @@ impl RelayHarness {
             &mut self.host_last_sent_tuning,
             CLIENT_ID,
             payload,
+            self.host_tick,
         );
     }
 
@@ -904,11 +942,14 @@ impl RelayHarness {
     /// and sends `command` and decays the presentation offset once.
     fn client_frame(&mut self, command: &SimCommand) {
         self.client_poll_and_receive();
-        if self.sample_remotes {
+        if self.sample_remotes && !self.sample_after_tick {
             self.client_sample_remotes();
         }
         self.client_fixed_tick(command);
         self.client_end_frame();
+        if self.sample_remotes && self.sample_after_tick {
+            self.client_sample_remotes();
+        }
     }
 
     /// The engine's frame close after the fixed ticks
@@ -1171,6 +1212,7 @@ impl RelayHarness {
                 ClientPredictionTickContext {
                     command,
                     collision: &collision,
+                    replication,
                     environment_volumes: &self.client_environment_volumes,
                     host_tuning: tuning.as_deref(),
                     tick_dt: DT,

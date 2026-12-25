@@ -1,30 +1,85 @@
-//! One level-scope drain step: every resource's ready items, admitted once.
-//! See: context/lib/rendering_pipeline.md §"Cluster SH residency"
+//! One frame's drain step: every load's and resource's ready items, admitted once.
+//! See: context/lib/rendering_pipeline.md §4 (one issuer, one budget)
 
 use super::drain_budget::{
-    DrainBytesOverflow, DrainItem, MAX_INSTALL_DECODED_BYTES_PER_DRAIN, admit_drain,
+    DrainBytesOverflow, DrainItem, LoadItem, MAX_INSTALL_DECODED_BYTES_PER_DRAIN, admit_drain,
 };
+use super::load::LoadRank;
 use super::request::StreamResource;
 
-/// The merged ready list of one drain. Each streamed resource offers its
-/// ready items, [`Self::admit`] orders and admits them once against the one
-/// per-drain budget, and each resource then takes its own admitted prefix.
+/// The merged ready list of one drain. Each load's streamed resources offer
+/// their ready items through [`Self::offers`], [`Self::admit_within`] orders
+/// and admits them once against the frame's one budget, and each resource then
+/// takes its own load's admitted prefix from [`Self::share`].
 ///
-/// Held at level scope and reused across drains, so a steady drain with
+/// Held for the session and reused across drains, so a steady drain with
 /// nothing ready allocates nothing.
 #[derive(Debug, Default)]
 pub(crate) struct SharedDrain {
-    items: Vec<DrainItem>,
+    items: Vec<LoadItem>,
     admitted: usize,
 }
 
-/// One resource's share of an admission.
+/// Where one load's resources offer their ready items.
+#[derive(Debug)]
+pub(crate) struct LoadOffers<'a> {
+    load: LoadRank,
+    items: &'a mut Vec<LoadItem>,
+}
+
+impl LoadOffers<'_> {
+    pub(crate) fn offer(&mut self, item: DrainItem) {
+        self.items.push(LoadItem {
+            load: self.load,
+            item,
+        });
+    }
+}
+
+/// One load's part of the latest admission. Another load's equal keys are
+/// never in it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LoadShare<'a> {
+    load: LoadRank,
+    admitted: &'a [LoadItem],
+    left_behind: &'a [LoadItem],
+}
+
+/// One resource's share of a load's admission.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct ResourceAdmission {
     pub(crate) admitted: usize,
     pub(crate) bytes: u64,
     /// The resource offered ready work this drain left behind.
     pub(crate) left_behind: bool,
+}
+
+impl<'a> LoadShare<'a> {
+    fn of(
+        self,
+        items: &'a [LoadItem],
+        resource: StreamResource,
+    ) -> impl Iterator<Item = &'a DrainItem> {
+        items
+            .iter()
+            .filter(move |item| item.load == self.load && item.item.rank.resource() == resource)
+            .map(|item| &item.item)
+    }
+
+    /// The load's admitted keys of `resource`, in admission order.
+    pub(crate) fn admitted_keys(self, resource: StreamResource) -> impl Iterator<Item = u32> + 'a {
+        self.of(self.admitted, resource).map(|item| item.rank.key())
+    }
+
+    pub(crate) fn admission(self, resource: StreamResource) -> ResourceAdmission {
+        let mut share = ResourceAdmission::default();
+        for item in self.of(self.admitted, resource) {
+            share.admitted += 1;
+            share.bytes += item.bytes;
+        }
+        share.left_behind = self.of(self.left_behind, resource).next().is_some();
+        share
+    }
 }
 
 impl SharedDrain {
@@ -34,12 +89,14 @@ impl SharedDrain {
         self.admitted = 0;
     }
 
-    pub(crate) fn offer(&mut self, item: DrainItem) {
-        self.items.push(item);
+    pub(crate) fn offers(&mut self, load: LoadRank) -> LoadOffers<'_> {
+        LoadOffers {
+            load,
+            items: &mut self.items,
+        }
     }
 
-    /// Orders every offered item on the shared scale and admits the leading
-    /// items that fit the per-drain budget (the first always).
+    /// [`Self::admit_within`] the in-play budget.
     #[cfg_attr(
         not(feature = "capture"),
         allow(dead_code, reason = "production drains through `admit_within`")
@@ -48,39 +105,27 @@ impl SharedDrain {
         self.admit_within(MAX_INSTALL_DECODED_BYTES_PER_DRAIN)
     }
 
-    /// [`Self::admit`] against `budget` instead of the in-play budget.
+    /// Orders every offered item on the shared scale and admits the leading
+    /// items that fit `budget`: one budget and one always-admitted first item
+    /// for the frame, however many loads offered.
     pub(crate) fn admit_within(&mut self, budget: u64) -> Result<(), DrainBytesOverflow> {
         self.admitted = admit_drain(&mut self.items, budget)?.admitted;
         Ok(())
     }
 
-    /// Admitted keys of `resource`, in admission order.
-    pub(crate) fn admitted_keys(&self, resource: StreamResource) -> impl Iterator<Item = u32> + '_ {
-        self.items[..self.admitted]
-            .iter()
-            .filter(move |item| item.rank.resource() == resource)
-            .map(|item| item.rank.key())
-    }
-
-    pub(crate) fn admission(&self, resource: StreamResource) -> ResourceAdmission {
-        let mut share = ResourceAdmission::default();
-        for item in self.items[..self.admitted]
-            .iter()
-            .filter(|item| item.rank.resource() == resource)
-        {
-            share.admitted += 1;
-            share.bytes += item.bytes;
+    pub(crate) fn share(&self, load: LoadRank) -> LoadShare<'_> {
+        let (admitted, left_behind) = self.items.split_at(self.admitted);
+        LoadShare {
+            load,
+            admitted,
+            left_behind,
         }
-        share.left_behind = self.items[self.admitted..]
-            .iter()
-            .any(|item| item.rank.resource() == resource);
-        share
     }
 
     /// The latest admission's items in admission order, and how many of
     /// them led in: the walk measurement's view of where the cut fell.
     #[cfg(test)]
-    pub(crate) fn ordered_items(&self) -> (&[DrainItem], usize) {
+    pub(crate) fn ordered_items(&self) -> (&[LoadItem], usize) {
         (&self.items, self.admitted)
     }
 
@@ -89,3 +134,7 @@ impl SharedDrain {
         self.items.capacity()
     }
 }
+
+#[cfg(test)]
+#[path = "shared_drain_tests.rs"]
+mod tests;

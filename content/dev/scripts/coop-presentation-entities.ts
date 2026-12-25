@@ -1,11 +1,13 @@
 // Co-op fixture descriptors. Registered by the dev mod; map data scripts
 // cannot declare entities. All models and sprites are already shipped in dev.
-import { activation, defineEntity, defineImpactEvent } from "postretro";
+import { activation, defineEntity, defineImpactEvent, glow } from "postretro";
 import { ballistic } from "./damage-types";
 import { combatDummyLifecycle } from "./combat-lifecycle";
 
 const BRUTE = "models/mutant/model.gltf";
 const SMG = "models/cyberpunk_weapons/smg/model.gltf";
+// Its glow faces the player who carries it; none of the SMG's does.
+const RIFLE = "models/cyberpunk_weapons/rifle/model.gltf";
 const light = { color: [0.2, 0.8, 1] as [number, number, number], intensity: 8, range: 6, is_dynamic: true };
 const animatedMesh = {
   model: BRUTE,
@@ -33,13 +35,20 @@ export const coopHealthWeaponEntity = defineEntity({ canonicalName: "coop_health
 } });
 
 export const coopHeatTestEntity = defineEntity({ canonicalName: "coop_heat_test", components: {
-  mesh: { model: SMG }, touchable: { mode: "press", radius: 1 },
+  mesh: { model: RIFLE }, touchable: { mode: "press", radius: 1 },
   weapon: {
-    damage: 1, range: 48, resolution: "hitscan", viewmodel: SMG,
+    damage: 1, range: 48, resolution: "hitscan", viewmodel: RIFLE,
     damageType: ballistic,
-    muzzleOffset: [0, 0.274, -0.567],
+    muzzleOffset: [0, 0.3, -0.9],
     primary: { trigger: "hold", recoveryMs: 150, steps: [activation.shot()] },
     resource: { kind: "heat", heatPerShot: 25, overheatAt: 100, coolPerSecond: 20, coolDelayMs: 500 },
+    // Dim when cold, bright purple when hot, and a slow red pulse while
+    // locked out. A tint only darkens, so a red one leaves the purple map's red.
+    glow: glow.byHeat({
+      cold: { strength: 0.05 },
+      hot: { strength: 1 },
+      overheated: glow.pulse({ min: 0.1, max: 1, periodMs: 2000, color: [1, 0.1, 0.05] }),
+    }),
     sounds: { fire: "weapons/pistol_fire" },
   },
 } });
@@ -63,6 +72,7 @@ export const coopPresentationEntities = [
       activities: { idle: { animation: "idle", motion: "hold" } },
       transitions: {},
       moveSpeed: 1,
+      spacingRadius: 0.8,
     },
   } }),
   defineEntity({ canonicalName: "coop_invisible_target", components: {

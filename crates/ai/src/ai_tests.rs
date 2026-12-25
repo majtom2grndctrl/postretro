@@ -60,7 +60,7 @@ use postretro_foundation::{
     BRAIN_TARGET_DIED_INPUT, BRAIN_TARGET_DISTANCE_INPUT, BRAIN_TARGET_HOSTILE_INPUT,
     BRAIN_TARGET_REACHABLE_INPUT, BRAIN_TARGET_VISIBLE_INPUT, BRAIN_TIME_IN_ACTIVITY_MS_INPUT,
     BRAIN_TIME_SINCE_DAMAGE_MS_INPUT, BRAIN_TIME_SINCE_TARGET_VISIBLE_INPUT, BakedIr,
-    BehaviorActivityDescriptor, BehaviorGraphDescriptor, BehaviorGraphEnvelope,
+    BehaviorActivityDescriptor, BehaviorAiTuning, BehaviorGraphDescriptor, BehaviorGraphEnvelope,
     BehaviorLayerDescriptor, BehaviorSelectorEntry, BehaviorSelectorRow, BindingScope,
     BoundProgram, CANDIDATE_DAMAGE_DEALT_TO_ME_INPUT, CANDIDATE_DIED_INPUT,
     CANDIDATE_DISTANCE_INPUT, CANDIDATE_TIME_SINCE_DAMAGE_FROM_CANDIDATE_INPUT, CURRENT_IR_VERSION,
@@ -250,6 +250,7 @@ fn usable_state(clip: &str, idx: usize) -> AnimationState {
         scale_with_speed: true,
         playback_rate: None,
         clip_index: Some(idx),
+        glow: None,
     }
 }
 
@@ -275,6 +276,7 @@ fn enemy_mesh() -> MeshComponent {
         attachments: Vec::new(),
         pose_inputs: None,
         body_frame: Default::default(),
+        glow: None,
     }
 }
 
@@ -289,6 +291,7 @@ fn player_movement_descriptor() -> PlayerMovementDescriptor {
             radius: 0.4,
             half_height: 0.8,
             eye_height: 0.5,
+            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {
@@ -5738,14 +5741,14 @@ fn closed_enemy_with_no_destination_is_not_separation_nudged() {
 }
 
 #[test]
-fn separation_excludes_the_chase_target_so_enemies_close_to_contact() {
+fn separation_excludes_the_chase_target_so_enemies_close_to_the_body_distance() {
     // INV3: inter-agent separation keeps ENEMIES apart from each other only.
     // The player pawn carries PlayerMovement — never an Agent component — so
     // the steering separation pass (which scans agent snapshots) must not hold
-    // an enemy off its target. Drive a single enemy straight at a player
-    // closer than the separation comfort band (2.5 * radius = 0.875): if the
-    // player were in the separation set the enemy would be pushed AWAY;
-    // instead it must close monotonically into the arrival band.
+    // an enemy off its target. Drive a single enemy straight at a player: if
+    // the player were in the separation set the enemy would hold off at the
+    // comfort band (2.5 * radius = 0.875); instead it must close monotonically
+    // to the body-spacing distance inside it (`movement.md` §6).
     let floor = OpenFloor::new();
     let world = floor.collision_world();
     let graph = floor.nav_graph();
@@ -5753,7 +5756,7 @@ fn separation_excludes_the_chase_target_so_enemies_close_to_contact() {
 
     let player_pos = Vec3::new(20.0, chaser_rest_y(), 20.0);
     spawn_player(&mut reg, player_pos);
-    let enemy = spawn_chaser(&mut reg, 20.7, 20.0); // inside the would-be comfort band
+    let enemy = spawn_chaser(&mut reg, 21.5, 20.0);
     agent_steering::set_destination(&mut reg, enemy, player_pos);
 
     let mut last = distance_xz(
@@ -5779,9 +5782,12 @@ fn separation_excludes_the_chase_target_so_enemies_close_to_contact() {
             break;
         }
     }
+    use postretro_physics::movement::body_spacing::{BodySize, min_body_distance};
+    let closest = min_body_distance(BodySize::player(0.4), BodySize::npc(0.35));
+    assert!(closest < 0.8, "fixture: the distance is inside the band");
     assert!(
-        last <= 0.6,
-        "enemy must close into the arrival band of its target, ended at {last}"
+        (last - closest).abs() <= 0.01,
+        "enemy must close to {closest} m of its target, ended at {last}"
     );
 }
 
@@ -9537,7 +9543,10 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
     };
 
     BehaviorGraphDescriptor {
-        ai: Default::default(),
+        ai: BehaviorAiTuning {
+            spacing_radius: Some(0.8),
+            ..Default::default()
+        },
         knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
             rest_exits: Default::default(),
@@ -11384,6 +11393,7 @@ fn projectile_weapon_descriptor(
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -11394,6 +11404,7 @@ fn projectile_weapon_descriptor(
             default_mode: None,
             mode_switch_ms: 0,
         }),
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,

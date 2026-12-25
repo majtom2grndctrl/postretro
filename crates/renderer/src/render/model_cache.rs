@@ -289,14 +289,11 @@ impl Renderer {
     /// a later lookup, and nothing needs rolling back (pins P11, P29).
     pub fn enter_model_cache_offers(&mut self, committed: LevelSetId) -> Option<usize> {
         let full = self.full.as_mut()?;
-        let level = match full.level.as_mut() {
-            Some(level) if level.id == committed => level,
-            _ => full
-                .resident_levels
-                .iter_mut()
-                .find(|level| level.id == committed)?,
-        };
-        let offers = level.models.take_offers();
+        let offers = full
+            .streaming_level_set(committed)?
+            .level
+            .models
+            .take_offers();
         Some(
             offers
                 .into_iter()
@@ -330,11 +327,8 @@ impl Renderer {
         id: LevelSetId,
         handle: &str,
     ) -> Option<ModelEntryIdentity> {
-        let full = self.full.as_ref()?;
-        full.level
-            .iter()
-            .chain(&full.resident_levels)
-            .find(|level| level.id == id)?
+        self.level_set(id)
+            .ok()?
             .models
             .entry(&ModelHandle::from(handle.to_string()))
             .map(ModelEntryIdentity::of)

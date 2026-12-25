@@ -20,6 +20,7 @@ pub(crate) fn descriptor(name: &str, ghost: bool) -> EntityTypeDescriptor {
         emitter: None,
         movement: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,
@@ -56,6 +57,7 @@ pub(crate) fn projectile_weapon(name: &str, ghost: bool) -> EntityTypeDescriptor
             visual: ProjectileVisual {
                 body: ProjectileBodyVisual::Model {
                     model: "models/rocket.glb".to_string(),
+                    glow: None,
                 },
                 trail: None,
                 light: None,
@@ -68,6 +70,7 @@ pub(crate) fn projectile_weapon(name: &str, ghost: bool) -> EntityTypeDescriptor
         viewmodel: None,
         placement: None,
         viewmodel_motion: None,
+        glow: None,
         muzzle_offset: None,
         resource: None,
         lower_ms: 0,

@@ -13,7 +13,9 @@ use postretro_entities::presentation_overrides::{
 use postretro_entities::provenance::{DescriptorMapOverride, DescriptorSpawnPath};
 use postretro_net::replication::{EntitySnapshot, ServerReplication};
 use postretro_net::wire::WirePresentationBinding;
-use postretro_net::wire::{ComponentPayload, WireKinematicMoverState, WireMeshAnimationState};
+use postretro_net::wire::{
+    ComponentPayload, WireKinematicMoverState, WireMeshAnimationState, WireSpacedBody,
+};
 
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::provenance::DescriptorProvenance;
@@ -21,6 +23,8 @@ use postretro_entities::{
     ComponentKind, EntityId, EntityRegistry, KinematicMoverComponent, KinematicMoverMode, Transform,
 };
 use postretro_foundation::PlayerMovementComponent;
+
+use crate::movement::body_spacing::BodyKind;
 
 use super::descriptor_class::{descriptor_entity_class, is_host_replicated_descriptor_entity};
 use super::movement_state::movement_state_to_wire;
@@ -513,6 +517,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: Some(0),
+                glow: None,
             },
         );
         states.insert(
@@ -527,6 +532,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: Some(1),
+                glow: None,
             },
         );
         MeshComponent::animated(

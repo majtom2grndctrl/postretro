@@ -3,6 +3,7 @@ use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_entities::data_descriptors::ReloadStyle;
 use postretro_entities::{AmmoReserve, ComponentKind, EntityId, EntityRegistry};
 
+use super::super::composed_durations::composed_reload_ms;
 use super::super::{ReloadDelivery, ReloadOutcome};
 
 pub(super) enum WieldableStateEvent {
@@ -30,7 +31,8 @@ pub(super) enum StateTransition {
     ReloadStep {
         shell_loaded: bool,
         completed: Option<u32>,
-        restart_duration_ms: Option<u32>,
+        /// The next shell's authored time, before the wielder's speed.
+        restart_baseline_ms: Option<u32>,
     },
     ReloadCancelled {
         transferred: u32,
@@ -174,7 +176,7 @@ pub(super) fn transition_wieldable_state(
                 StateTransition::ReloadStep {
                     shell_loaded: true,
                     completed: None,
-                    restart_duration_ms: Some(reload_ms),
+                    restart_baseline_ms: Some(reload_ms),
                 }
             } else {
                 complete_reload(component, true, feedback_tick)
@@ -232,16 +234,18 @@ fn complete_reload(
     StateTransition::ReloadStep {
         shell_loaded,
         completed: Some(transferred),
-        restart_duration_ms: None,
+        restart_baseline_ms: None,
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn resolve_expired_state(
     registry: &mut EntityRegistry,
     pawn: Option<EntityId>,
     weapon: EntityId,
     component: &mut WeaponComponent,
     mut overshoot_ms: f64,
+    reload_speed: f32,
     feedback_tick: u64,
     deliveries: &mut Vec<ReloadDelivery>,
 ) -> bool {
@@ -273,7 +277,7 @@ pub(super) fn resolve_expired_state(
         let StateTransition::ReloadStep {
             shell_loaded,
             completed,
-            restart_duration_ms,
+            restart_baseline_ms,
         } = transition
         else {
             break;
@@ -296,9 +300,11 @@ pub(super) fn resolve_expired_state(
             }
         }
 
-        let Some(duration_ms) = restart_duration_ms else {
+        let Some(baseline_ms) = restart_baseline_ms else {
             break;
         };
+        // Each shell is its own action, so it takes the speed in force now.
+        let duration_ms = composed_reload_ms(baseline_ms, reload_speed);
         if restart_timed_step(component, duration_ms, overshoot_ms) {
             overshoot_ms = (overshoot_ms - f64::from(duration_ms)).max(0.0);
             continue;
@@ -360,10 +366,10 @@ pub(crate) fn finish_lowering(component: &mut WeaponComponent) {
     transition_to_idle(component);
 }
 
-pub(super) fn begin_raising(component: &mut WeaponComponent) {
+pub(super) fn begin_raising(component: &mut WeaponComponent, duration_ms: u32) {
     component.state = WieldableState::Raising;
-    component.state_remaining_ms = component.raise_ms;
-    component.state_total_ms = component.raise_ms;
+    component.state_remaining_ms = duration_ms;
+    component.state_total_ms = duration_ms;
     component.state_elapsed_sub_ms = 0.0;
     component.reload_credited = 0;
 }

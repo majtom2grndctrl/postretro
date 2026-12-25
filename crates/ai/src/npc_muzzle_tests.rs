@@ -110,6 +110,7 @@ fn animation_state(clip: &str, looping: bool, clip_index: Option<usize>) -> Anim
         scale_with_speed: true,
         playback_rate: None,
         clip_index,
+        glow: None,
     }
 }
 
@@ -172,6 +173,7 @@ fn archetype(body: &str, mounts: Option<Vec<MountDescriptor>>) -> EntityTypeDesc
         emitter: None,
         movement: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: Some(MeshDescriptor {
             model: body.to_string(),
@@ -182,6 +184,7 @@ fn archetype(body: &str, mounts: Option<Vec<MountDescriptor>>) -> EntityTypeDesc
             default_state: None,
             locomotion: None,
             mounts,
+            glow: None,
         }),
         health: None,
         behavior: None,

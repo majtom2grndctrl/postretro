@@ -208,9 +208,10 @@ levels.
 | `canonicalName` | `string` (optional) | The `.map` classname this archetype matches. Omit it for descriptors that are not directly map-placeable. Built-in classnames (e.g. `billboard_emitter`) take precedence. |
 | `components.emitter` | `ComponentValue` (optional) | Emitter component attached at spawn. Use `smokeEmitter`, `sparkEmitter`, or `emitter()`. |
 | `components.light` | `{ color: [r, g, b], range: number, intensity: number, is_dynamic: boolean }` (optional) | Light component attached at spawn. Descriptor-spawned lights are always treated as dynamic regardless of `is_dynamic`. |
-| `components.mesh` | `MeshDescriptor` (optional) | The entity's model, plus optional socket `attachments`, per-weapon `mounts` and animation states. Unknown keys fail the load. See [Character weapon mounts](#character-weapon-mounts) and [Player locomotion animation states](#player-locomotion-animation-states). |
+| `components.mesh` | `MeshDescriptor` (optional) | The entity's model, plus optional socket `attachments`, per-weapon `mounts`, animation states and a [`glow`](#model-glow). Unknown keys fail the load. See [Character weapon mounts](#character-weapon-mounts) and [Player locomotion animation states](#player-locomotion-animation-states). |
 | `components.equipment` | `EquipmentEntry[]` (optional) | An NPC's weighted equipment sets. See [NPC equipment sets](#npc-equipment-sets). |
 | `components.behavior` | `BehaviorGraphDescriptor` (optional) | Authored enemy behavior statechart — hierarchical activities, motion/action verbs, candidate eligibility, and ordered transition guards. It owns acquisition and stand-down policy. See [`components.behavior`](#componentsbehavior). |
+| `components.weaponSpeed` | `{ switch?, reload? }` (optional) | How fast a player or NPC switches and reloads the weapons it carries. See [`components.weaponSpeed`](#componentsweaponspeed). |
 | `components.lifeStates` | life-state descriptor (optional) | Named profiles and an `initial` state. A player descriptor uses [capability profiles](#player-life-states) and can declare `rejoin`. A brain-bearing NPC descriptor uses [body profiles](#npc-life-states). |
 
 **Manifest commit:** returned descriptors validate as a group after
@@ -687,7 +688,9 @@ the activity cannot strand the weapon lowered. A missing explicit event warns;
 a missing default `swap` silently uses the timer. Group switches use timers only.
 Timers advance every game tick, even in dormant AI tiers; clip events wait for
 the next clip advance. With both durations zero and no clip event, the hand swaps
-on the start tick and becomes ready on the next tick.
+on the start tick and becomes ready on the next tick. The NPC's
+[`weaponSpeed.switch`](#componentsweaponspeed) divides both durations, and never
+moves a clip's event.
 
 Switch start cancels the outgoing burst. No wieldable weapon attack is available
 until raising ends; built-in and contact attacks can still fire. Switching takes
@@ -1097,7 +1100,7 @@ Luau passes each name explicitly:
 `Postretro.defineStatus("burning", { damage = 4, type = fire, tickMs = 500 })`.
 
 In TypeScript, don't bind a declaration to a name the SDK already uses, such as
-`fire`, `wait` or `players`. The script fails to load with
+`fire`, `wait`, `players` or `glow`. The script fails to load with
 `redeclaration of 'fire'`. Name the binding something else and pass the name
 explicitly: `export const fireDamage = defineDamageType("fire", { health: 1.25 })`
 declares a type named `fire`.
@@ -1423,10 +1426,11 @@ defineEntity({
 | `splash` | `{ radius, minFraction?, selfDamage?, knockback? }` (optional) | Radial damage at a projectile's impact point. It is currently valid only with `resolution: "projectile"`; hitscan weapons must omit it. |
 | `creditSource` | `string` (optional) | Combat attribution source id for damage caused by this weapon. Must be non-empty ASCII, at most 64 bytes, and use only `A-Z`, `a-z`, `0-9`, `_`, `.`, `:`, or `-`. If omitted, the engine uses the resolved canonical weapon name; if no canonical name is available, it uses a stable engine fallback. |
 | `resource` | `{ kind: "ammo", … }`, `{ kind: "heat", … }`, or `{ kind: "cell", … }` (optional) | What each shot spends. Omit the block for unlimited fire. The three kinds are described below the table. |
+| `lowerMs` | `number` (optional) | Whole milliseconds this weapon takes to leave the hand in a switch, `0..=60000`. Default `150`; `0` swaps at once. A larger value fails load. A baseline: the wielder's [`weaponSpeed.switch`](#componentsweaponspeed) divides it. See [Switching time](#switching-time). |
+| `raiseMs` | `number` (optional) | Whole milliseconds this weapon takes to come up before it can fire. Default `200`; `0` is ready on the next tick. Same range and divisor as `lowerMs`. |
 | `modes`, `defaultMode`, `modeSwitchMs` | attack modes (optional) | The configurations the player switches this weapon between. See [Attack modes](#attack-modes). |
-| `lowerMs` | `number` (optional) | Whole milliseconds this weapon takes to leave the hand in a switch. Default `150`; `0` swaps at once. See [Switching time](#switching-time). |
-| `raiseMs` | `number` (optional) | Whole milliseconds this weapon takes to come up before it can fire. Default `200`; `0` is ready on the next tick. |
 | `viewmodelMotion` | `ViewmodelMotionDescriptor` (optional) | How the first-person weapon moves. See [First-person weapon motion](#first-person-weapon-motion). |
+| `glow` | `WeaponGlow` (optional) | What the weapon's glowing materials do, in the hand and on a character. It can follow heat, a held charge or the cell. See [Model glow](#model-glow). |
 
 ### Weapon activations
 
@@ -2050,8 +2054,14 @@ defaults apply to every wielder, NPCs included; an NPC activity whose clip has a
 `swap` event [swaps on that event](#availability-and-explicit-switching)
 instead. For an instant switch, set both to `0` on both weapons.
 
+Those numbers are baselines. A wielder's
+[`weaponSpeed.switch`](#componentsweaponspeed) divides them, so a stat can speed
+up or slow down every switch that player or NPC makes.
+
 Picking a third weapon while one is lowering changes where the switch ends, not
-how long the lower takes. In co-op the host's durations apply to everyone.
+how long the lower takes. In co-op every client uses the host's `lowerMs` and
+`raiseMs`, divided by the [switch speed](#componentsweaponspeed) the host last
+sent it.
 
 ### First-person weapon motion
 
@@ -2147,7 +2157,7 @@ rotation turns the weapon about its own origin.
   the way down. If a `lowered` pose leaves the weapon in view, the player sees
   the swap.
 - **`lowered: false` removes only the motion.** Fire is still blocked for
-  `lowerMs` and `raiseMs`. For an instant switch, set the durations to 0.
+  the switch's lower and raise times. For an instant switch, set the durations to 0.
 - **Automatic fire does not stack without limit.** Kicks from repeated shots
   add up to at most one and a half times a single one on each axis.
 - **Climbs.** The weapon lowers only when `movement.vault.allowFire` is false. A
@@ -2180,7 +2190,7 @@ Heat and cell weapons have no reserve and never reload. The reload button does n
 - `type` is the reserve pool this weapon draws from. It follows the same identifier rules as `creditSource`.
 - `magazine`, `costPerShot` and `reloadMs` accept `1..=4,294,967,295`. `reserve` accepts `0..=4,294,967,295`.
 - `costPerShot` defaults to `1`, `reloadMs` to `1000`, and `reloadStyle` to `"magazine"`.
-- With `"magazine"`, `reloadMs` times the whole reload. With `"perShell"`, it times one shell.
+- With `"magazine"`, `reloadMs` times the whole reload. With `"perShell"`, it times one shell. It is a baseline: the wielder's [`weaponSpeed.reload`](#componentsweaponspeed) divides it.
 - A pull the magazine cannot pay for dry-fires.
 
 **Heat** — `{ kind: "heat", heatPerShot, overheatAt, coolPerSecond, coolDelayMs?, overheatBehavior? }`
@@ -2314,7 +2324,8 @@ glTF body, `{ kind: "model", model: "models/rocket.gltf" }`. Sprite paths
 are relative to the mod's `textures/` directory; model paths are relative to
 the mod content root. Both must be non-empty portable forward-slash paths with
 no parent traversal. Sprite bodies additionally accept `size`, `opacity`,
-`rotation`, and `tint`; all have sensible defaults.
+`rotation`, and `tint`; all have sensible defaults. A model body accepts a
+[`glow`](#model-glow).
 
 Sprite bodies also accept these presentation-only controls:
 
@@ -2338,6 +2349,7 @@ It is cosmetic, casts no entity shadows, and never changes collision or damage.
 | `intensity` | `number` | Finite brightness multiplier `>= 0`. |
 | `falloffRange` | `number` | Finite attenuation distance in metres, `> 0`. |
 | `falloffModel` | `FalloffKind` (optional) | Distance attenuation model (`"Linear"`, `"InverseDistance"`, `"InverseSquared"`); omit for the `"Linear"` default. |
+| `followGlow` | `boolean` (optional) | Scales `intensity` by the strength the body's `glow` shows. Defaults to `false`. Needs a `model` body that declares a `glow`. See [A projectile's light](#a-projectiles-light). |
 
 `visual.impactLight` is an optional stationary point light spawned on a real
 projectile contact. It fades locally and is cosmetic; a flight that simply
@@ -2372,9 +2384,8 @@ the flight visible but never decide whether a projectile contacts a target or
 applies damage.
 
 The authored `reloadMs` is the duration of one reload step: the whole reload
-under `"magazine"`, or one shell under `"perShell"`. Runtime systems read it
-through the weapon's effective-stat seam, so future stat modifiers can adjust
-reload timing without reading raw descriptor data.
+under `"magazine"`, or one shell under `"perShell"`. It is a baseline, which the
+wielder's [`weaponSpeed.reload`](#componentsweaponspeed) divides.
 
 Weapon reload outcomes can fire the reaction event names `reload_started`,
 `reload_shell_loaded`, `reload_completed`, `reload_cancelled`,
@@ -2461,6 +2472,391 @@ Movement addresses fire only for the local player pawn. A state change emits
 the old state's exit address before the new state's entry address, so a
 `slide_ended` reaction always precedes the next state's entry reaction. The
 `landed` and `jumped` addresses retain their normal movement-tick ordering.
+
+---
+
+## Model glow
+
+A model glows where its `_e` map is painted, at the strength its glTF material
+sets (see "Glow strength" in [`docs/level_design.md`](level_design.md)). That
+glow is steady. Declare a `glow` to pulse it, flicker it, recolor it, or make a
+weapon's glow show its heat, charge or cell.
+
+```typescript
+import { defineEntity, glow } from "postretro";
+
+defineEntity({
+  canonicalName: "sentry",
+  components: {
+    mesh: {
+      model: "models/sentry/sentry.gltf",
+      glow: glow.pulse({ min: 0.4, max: 1, periodMs: 2000 }),
+      defaultState: "idle",
+      animations: {
+        idle: { clip: "Idle" },
+        // While this state plays, its glow replaces the mesh's.
+        alert: { clip: "Alert", glow: glow.steady({ strength: 1.5, color: [1, 0.2, 0.1] }) },
+      },
+    },
+  },
+});
+```
+
+```luau
+local sentryGlow = glow.pulse({ min = 0.4, max = 1, periodMs = 2000 })
+```
+
+| Builder | Options | What the glow does |
+|---|---|---|
+| `glow.steady` | `strength`, `color?` | Holds one strength. |
+| `glow.pulse` | `min`, `max`, `periodMs`, `color?` | Swells smoothly between the two, looping. |
+| `glow.flicker` | `min`, `max`, `rate`, `color?` | Stutters irregularly between the two. `rate` is runs of the pattern per second. |
+| `glow.curve` | `strength` (a list), `periodMs`, `playCount?`, `color?` | Runs through your own values, blending between neighbours. It loops, or plays `playCount` times and holds the last value. |
+| `glow.byHeat` | `cold`, `hot`, and `overheated?` or `visualHeat` | Weapon only. Blends from `cold` to `hot` as heat rises. |
+| `glow.byCharge` | `idle` (a level, or any other weapon glow), `full` | Weapon only. Blends as the player holds a charged shot. |
+| `glow.byCell` | `empty`, `full` | Weapon only. Blends as the cell drains and refills. |
+
+| Field | Range | Notes |
+|---|---|---|
+| `strength` of `steady`, or of a `cold`, `hot`, `idle`, `full` or `empty` level | finite, at least `0` | |
+| `min`, `max` | finite, at least `0` | A `min` above `max` is swapped with it. |
+| `periodMs`, `rate` | finite, above `0` | |
+| `strength` list of `curve` | at least one value, each finite and at least `0` | The values span the period from first to last. Repeat the first value last for a seamless loop. |
+| `playCount` | whole number, at least `1` | Leave it out to loop. |
+| `heatPerShot`, `hotAt`, `coolPerSecond` of `visualHeat` | finite, above `0` | |
+| `coolDelayMs` of `visualHeat` | finite, at least `0` | Defaults to `0`. |
+| `easing` of `visualHeat` | `"linear"`, `"easeIn"`, `"easeOut"` or `"easeInOut"` | Defaults to `"linear"`. |
+| `color` | three channels, each in `[0, 1]` | Defaults to white. |
+
+A key that a builder, a level or `visualHeat` does not list fails the load.
+
+- **Strength multiplies the material's own.** `1` is the glow as the model
+  authored it, `0` is dark, and `2` is twice as bright. The result is capped at 64.
+- **`color` tints.** It is linear `[r, g, b]` with each channel in `[0, 1]`, and
+  it multiplies the `_e` map's color. It defaults to white, which changes
+  nothing. To tint freely, paint the map white or gray.
+- **One glow covers the whole model.** Every glowing material on it scales
+  together.
+- **Copies drift apart.** Two entities with the same looping glow run out of
+  step. A glow on an animation state starts from the beginning each time the
+  state starts. It carries on when a looping state only changes direction, as
+  from `run` to `run_left`, if both share the glow.
+- **A finite weapon glow replays.** A `playCount` glow on a weapon runs from
+  when that copy of the weapon appears, so drawing the weapon again replays it.
+- **The model needs an `_e` map.** Without one there is nothing to light, and
+  the log names the model.
+
+### Where a glow goes
+
+| Field | Applies to |
+|---|---|
+| `components.mesh.glow` | Any entity's model |
+| `glow` on a state in `components.mesh.animations` | The same model, while that state plays |
+| `components.weapon.glow` | The weapon in first person, and on whoever carries it |
+| `glow` on a projectile's `model` body | The projectile in flight |
+
+A weapon lying in the world shows its `mesh.glow`, or its `weapon.glow` at rest
+if the mesh has none. Attachments that are not weapons, and worn gear, take no
+glow. A `_left`, `_right` or `_backward` state without its own `glow` takes
+its base state's.
+
+**Hot reload.** `weapon.glow` applies at once. `mesh.glow` and a state's `glow`
+apply at the next level load. A projectile body's `glow` and `followGlow` apply
+from the next shot, or at the next level load when the same save changes the
+projectile's model or trail.
+
+### Glow that follows a weapon
+
+```typescript
+import { activation, defineEntity, glow } from "postretro";
+
+defineEntity({
+  canonicalName: "coil_rifle",
+  components: {
+    weapon: {
+      damage: 9,
+      range: 60,
+      primary: { trigger: "hold", recoveryMs: 90, steps: [activation.shot()] },
+      resolution: "hitscan",
+      resource: { kind: "heat", heatPerShot: 6, overheatAt: 100, coolPerSecond: 40 },
+      glow: glow.byHeat({
+        cold: { strength: 0.2, color: [1, 0.3, 0.1] },
+        hot: { strength: 1.5, color: [1, 0.9, 0.7] },
+        overheated: glow.pulse({ min: 0.5, max: 1.5, periodMs: 1000 }),
+      }),
+    },
+  },
+});
+```
+
+`overheated` takes any of the first four builders and plays while the weapon is
+locked out. It starts at its beginning when the weapon overheats, without the
+offset that sets other looping copies out of step. Leave it out and the glow
+blends back down as the weapon cools.
+
+A weapon without a `heat` resource, such as one that spends ammo, can still glow
+hotter as it fires. Give the glow a `visualHeat`:
+
+```typescript
+glow: glow.byHeat({
+  cold: { strength: 0.1 },
+  hot: { strength: 1.2 },
+  visualHeat: { heatPerShot: 10, hotAt: 100, coolPerSecond: 50, coolDelayMs: 300 },
+}),
+```
+
+```luau
+glow = glow.byHeat({
+  cold = { strength = 0.1 },
+  hot = { strength = 1.2 },
+  visualHeat = { heatPerShot = 10, hotAt = 100, coolPerSecond = 50, coolDelayMs = 300 },
+}),
+```
+
+- **Each shot adds `heatPerShot`.** The glow reaches `hot` at `hotAt`, and heat
+  stops there. A burst counts every shot. A shot of many pellets counts once. A
+  dry fire counts nothing.
+- **Heat falls by `coolPerSecond`** once `coolDelayMs` has passed since the last
+  shot, in hand or put away. If the delay is shorter than the time between shots,
+  the glow dips between them.
+- **`easing` shapes the blend.** With `"easeOut"` the first shots add the most
+  brightness; with `"easeIn"` the last do. Cooling follows the same curve back, so
+  an `"easeOut"` glow stays bright at first, then drops quickly.
+- **It is only for show.** It never overheats the weapon or stops a shot, and
+  scripts and the HUD cannot read it. The load fails if it sits beside
+  `overheated`, or on a weapon that has a `heat` resource.
+
+A charge can build on another glow. Give `byCharge` a built glow as its `idle`,
+and the weapon shows that glow until the player holds a shot:
+
+```typescript
+glow: glow.byCharge({
+  idle: glow.byHeat({
+    cold: { strength: 0 },
+    hot: { strength: 0.7 },
+    visualHeat: { heatPerShot: 12.5, hotAt: 100, coolPerSecond: 67, coolDelayMs: 250 },
+  }),
+  full: { strength: 1 },
+}),
+```
+
+```luau
+glow = glow.byCharge({
+  idle = glow.byHeat({
+    cold = { strength = 0 },
+    hot = { strength = 0.7 },
+    visualHeat = { heatPerShot = 12.5, hotAt = 100, coolPerSecond = 67, coolDelayMs = 250 },
+  }),
+  full = { strength = 1 },
+}),
+```
+
+- **`idle` takes any weapon glow but `byCharge`.** Every rule of that glow still
+  applies, and its load errors name `idle`.
+- **It keeps running under the charge.** A hot weapon starts its charge hot, but
+  goes on cooling as the shot is held, so a slow charge can dim before it climbs
+  to `full`. When the shot leaves, the weapon shows `idle` again, warmed by that
+  shot.
+
+`byHeat` needs a `heat` resource or a `visualHeat`, `byCell` needs a `cell`
+resource, and `byCharge` needs a charge on the weapon or one of its modes.
+Without it, the load fails and names the field.
+
+**Co-op.** Glow is presentation: each machine uses its own content's, and
+players whose glow differs can still play together. A client sees its own
+weapon's heat, charge and cell. Weapons other characters carry show their
+resting level there: `cold`, `idle` or `full`. The host sees them all live. For
+a moment after a client draws a weapon, before the host's values arrive, its heat
+or cell glow stays where that client last saw it.
+
+Visual heat is the exception: every machine warms it from the shots it sees, so
+it shows on other characters' weapons too. A player who joins late sees each one
+cold until its next shot. A client cannot tell which weapon an NPC fired, so it
+always sees `cold` on one with a weapon built into its body, or with several
+weapons and no `equipment`.
+
+### A projectile's light
+
+Set `followGlow: true` on a projectile's `light` to make nearby surfaces
+brighten and dim with its body:
+
+```typescript
+visual: {
+  body: {
+    kind: "model",
+    model: "models/projectiles/rocket/model.gltf",
+    glow: glow.pulse({ min: 0.4, max: 1, periodMs: 1000 }),
+  },
+  light: { color: [1, 0.5, 0.2], intensity: 3, falloffRange: 6, followGlow: true },
+},
+```
+
+The light's `intensity` is scaled by the glow's strength; its color stays its
+own. It needs a `model` body that declares a `glow`.
+
+### Flashing and the photosensitivity limiter
+
+The engine limits every declared glow, unless the player turns that off. A glow
+flashes at most three times in any second, and its shown brightness takes at
+least a quarter of a second to go from dark to full. A faster glow loses most of
+its swing.
+
+- A slow pulse passes exactly as written. Start at a period of one second or
+  more, and longer on a material with a high `emissive`.
+- Appearing counts as a flash. A red or orange pulse on a bright material can
+  look duller for about its first second, then plays as written.
+- `glow.flicker` dips several times in each run. On a bright material, a swing
+  from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and
+  the instant jump where the pattern restarts can be softened at any `rate`.
+- For a warning, change `color` or use a slow, deep pulse, not a strobe.
+
+---
+
+## `components.weaponSpeed`
+
+Attach a `weaponSpeed` block to a player or NPC descriptor to change how fast
+that character handles weapons. Its entries are multipliers on the durations
+every weapon authors, so one perk or level-up reaches the whole loadout. The
+speed belongs to the wielder: a weapon that is dropped and picked up takes its
+new wielder's speed.
+
+```typescript
+import { defineEntity, defineMod, defineStore, read } from "postretro";
+
+export const skills = defineStore({
+  quickHands: { type: "number", default: 0, range: [0, 1], perOwner: true, persist: true, network: "ownerPrivate" },
+  quickReload: { type: "number", default: 0, range: [0, 1], perOwner: true, persist: true, network: "ownerPrivate" },
+});
+
+export const player = defineEntity({
+  canonicalName: "player",
+  components: {
+    /* movement, health, … */
+    weaponSpeed: {
+      switch: read(skills.quickHands).plus(1), // 1 to 2: up to twice as fast
+      reload: read(skills.quickReload).plus(1),
+    },
+  },
+});
+
+// A plain number. With `reload` omitted, reloads keep their authored time.
+export const veteran = defineEntity({
+  canonicalName: "veteran",
+  components: { /* behavior, equipment, … */ weaponSpeed: { switch: 1.25 } },
+});
+
+export default defineMod({ /* … */ stores: [skills], entities: [player, veteran] });
+```
+
+```lua
+local Postretro = require("postretro")
+local read = Postretro.read
+
+local skills = Postretro.defineStore("skills", {
+  quickHands = { type = "number", default = 0, range = { 0, 1 }, perOwner = true, persist = true, network = "ownerPrivate" },
+  quickReload = { type = "number", default = 0, range = { 0, 1 }, perOwner = true, persist = true, network = "ownerPrivate" },
+})
+
+local player = Postretro.defineEntity({
+  canonicalName = "player",
+  components = {
+    --[[ movement, health, … ]]
+    weaponSpeed = {
+      switch = read(skills.quickHands):plus(1),
+      reload = read(skills.quickReload):plus(1),
+    },
+  },
+})
+
+local veteran = Postretro.defineEntity({
+  canonicalName = "veteran",
+  components = {
+    --[[ behavior, equipment, … ]]
+    weaponSpeed = { switch = 1.25 },
+  },
+})
+
+return Postretro.defineMod({
+  --[[ … ]]
+  stores = { skills },
+  entities = { player, veteran },
+})
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `switch` | number or Number expression (optional) | [0.1, 10], default 1. Scales `lowerMs` and `raiseMs`. |
+| `reload` | number or Number expression (optional) | [0.1, 10], default 1. Scales `reloadMs`. |
+
+Raise a per-owner slot with [`addSlot`](#addslot):
+`on.player.addSlot(skills.quickHands, 0.25)` takes a player who had none from 1
+to 1.25. The slots above are persisted, so each needs a durable identity: run
+`bin/postretro mint-identity <mod>` and ship the updated `identity.json`.
+
+**Composition.** A duration is the weapon's number divided by the speed, to the
+nearest whole millisecond. At 1.25, a 1500 ms reload takes 1200 ms; at 0.5, a
+250 ms raise takes 500 ms. A `lowerMs` or `raiseMs` of 0 stays 0 at any speed.
+Any other duration is at least 1 ms, and a lower or raise is at most 60000 ms.
+To combine several bonuses, write one expression over all of them.
+
+**Expressions** follow the rules of
+[layer parameters](#attaching-layers-to-health). An entry may read:
+
+- any global number or boolean slot;
+- the entity's own state: `state("haste")`;
+- on the player's descriptor (one with `movement`), that player's per-owner
+  slots.
+
+`state(name)` has no `.plus`, so do arithmetic on it with the builders:
+`switch: runtime.add(state("haste"), 1)`. A field nothing has written reads 0,
+so a bare `state("haste")` runs at 0.1, the slowest speed, until something
+writes it.
+
+A slot needs no `network` to drive a speed. Only the host evaluates, so a slot
+that stays on the host works for every player.
+
+**What fails load.** Each message names the descriptor and the entry:
+
+- a number outside [0.1, 10], or a value that is neither a number nor an
+  expression;
+- an expression that produces a boolean;
+- a per-owner read on an NPC, a read of an engine `player.*` slot or of a
+  defense layer, a `byPlayer` read, or a name no store declares;
+- a key other than `switch` or `reload`;
+- a block on a descriptor with neither `movement` nor `behavior`, such as a
+  weapon's.
+
+An expression's result outside [0.1, 10] clamps instead.
+
+**Faults.** When an expression faults (a missing value, non-finite arithmetic),
+the wielder keeps its last good speed, or 1 if it never had one. The log warns
+once per descriptor and entry.
+
+**When a speed applies.**
+
+- The host evaluates each expression at the start of every tick, and at once on
+  spawn, respawn and hot reload. A slot written later in a tick counts from the
+  next one.
+- The next switch or reload takes the new speed. One already under way keeps
+  its timing, and a switch keeps the raise it had when it was pressed.
+- Each shell of a `"perShell"` reload is its own action, so the next shell takes
+  the new speed.
+- **Co-op.** A client learns its new switch speed from the host, about one
+  network trip after it changes, and switches at the old one until then. A
+  `switch` that keeps changing, such as a buff that fades, reaches the client
+  at most four times a second, ending on its last value. The host times that
+  player's switch by the durations the client used, so the two agree on when it
+  ends. The host runs every reload.
+
+**NPCs.** An NPC never reloads, so its `reload` entry does nothing and warns
+once at load. `switch` divides an NPC's timers only: a lower that a clip's
+`swap` event ends waits for that event whatever the speed (see
+[Availability and explicit switching](#availability-and-explicit-switching)).
+The raise after it is still divided.
+
+**What it does not cover.** Fire rate, melee attacks, and `modeSwitchMs` keep
+their authored times. Changing [attack mode](#attack-modes) holds the weapon's
+next shot, so it belongs with fire rate rather than with `switch`.
 
 ---
 
@@ -2786,7 +3182,7 @@ Attach a `behavior` block to an entity descriptor to give it an enemy brain. The
 block is a **hierarchical behavior statechart**. Every graph uses one envelope:
 `{ initial, activities, transitions }`. The root adds graph-wide policy listed
 in [The block](#the-block): `moveSpeed`, `attacks`, `candidateFilter`,
-`retaliation`, `patrol`, and `engagementRadius`. A nested graph layer uses the
+`retaliation`, `patrol`, `engagementRadius`, and `spacingRadius`. A nested graph layer uses the
 envelope alone. The engine owns target selection, steering, combat spacing,
 damage, animation switching, and determinism. The graph owns its activities and
 guarded routes.
@@ -2914,10 +3310,57 @@ defineEntity({
 | `patrol` | `{ points, mode }` (optional) | Anchor-relative XZ route for `motion: "patrol"`. Required when an activity uses `"patrol"`. |
 | `attacks` | `Attack[]` (optional) | Attack handles from `defineAttack`. Omitted, the behavior has the attacks its actions, marks and rows reference; present, the list is exhaustive: a row to an unlisted attack is dropped with a log, and an action or mark naming one fails load. Each attack's declaration is either inline contact stats or a weapon reference. |
 | `engagementRadius` | `number` (optional) | Graph-wide combat-slot radius for non-attack activities. |
+| `spacingRadius` | `number` (optional) | How far the enemy's head and chest reach from its centre, in metres. Finite and `> 0`. Omitted, the navigation agent's radius applies. See [Keeping players out of a model](#keeping-players-out-of-a-model). |
 | `moveSpeed` | `number` | Locomotion speed in metres/sec for behavior graph movement, seeding the navigation agent. Finite and `> 0`. |
 | `tacticalRange` | `number` (optional) | Metres, default `100`; finite and `> 0`. An engaged enemy whose target is farther than this (horizontal distance) routes toward it under `chaseTarget`, `strafe` and `reposition` instead of claiming a combat slot, and claims slots again once the target is 10 m inside. A value below the archetype's largest attack standoff plus 10 m is raised to that, with a warning at load and on each reload. |
 | `awareness` | `{ fillMs?, drainMs? }` (optional) | How fast the enemy notices each candidate when it has no target. Awareness fills over `fillMs` (default `1000`) while it sees a candidate that passes its candidacy, drains over `drainMs` (default `2000`) otherwise, and full awareness targets that candidate. Each finite and `≥ 0`; `0` acts as one check. Checked at the enemy's decide rate, about every 67 ms in view, so shorter differences are not distinguishable. See [Noticing and tick rates](#noticing-and-tick-rates). |
 | `alwaysActive` | `boolean` (optional) | Default `false`. `true` keeps this archetype's enemies at full-rate AI whether or not a player can perceive them, so an unseen escort, race or scripted walker reaches its triggers on time. It costs full rate for those enemies only. A placed enemy's `always_active` map key (`0` or `1`) overrides it; enemies a spawner releases take this value. |
+
+### Keeping players out of a model
+
+Players and living enemies keep a short distance from each other, and so do
+teammates, so a player's camera never ends up inside a model. How much room a
+character needs depends on its own size, so each one can say so with
+`spacingRadius`: how far its head and chest reach from its centre, in metres.
+
+The distance runs centre to centre on the ground: `0.3` m past that reach, and
+never so close that the two capsules overlap. Without `spacingRadius` the reach
+is the capsule's own radius: `movement.capsule.radius` for a player, the level's
+navigation agent (`0.4` m) for an enemy. That fits a character that stands
+upright inside its capsule. One that hunches, runs leaning forward or is simply
+bigger reaches past it, and its face breaks up when a player presses into it,
+because the camera is almost touching it.
+
+```ts
+// An enemy whose face runs 0.8 m ahead of its centre.
+behavior: { spacingRadius: 0.8, /* ... */ }
+
+// A player model that leans into its run.
+movement: {
+  capsule: { radius: 0.2, halfHeight: 0.8, eyeHeight: 0.5, spacingRadius: 0.45 },
+  // ...
+}
+```
+
+Measure while the character stands, runs and crouch-walks, and take the
+farthest. Use the animated clips, not the rest pose, which is often upright. A
+little too much is better than too little.
+
+- **Characters may differ in size.** Between two players, the longer reach of the
+  two decides. Between a player and an enemy, the enemy's does: a large player
+  model never puts itself out of an enemy's reach.
+- **It is a circle.** Players also stop that far from the character's back and
+  sides, so a large value makes it harder to pass in a corridor.
+- **Leave out arms, legs, weapons and lunges.** Those may reach the camera for a
+  moment, and break up there instead of showing their inside.
+- **Contact attacks must reach past it.** An enemy's attack lands only when its
+  `maxRange` is more than the whole distance. The engine warns of one that falls
+  short of `spacingRadius` + `0.3` when the enemy spawns, and again when a script
+  reload changes it.
+- **It changes nothing else.** Hitboxes, wall collision, navigation and the
+  space between enemies stay as they are. A value below the capsule's radius has
+  no effect. A live enemy keeps the value it spawned
+  with; a live player takes a new one when the script reloads.
 
 ### `candidate.*` inputs
 
@@ -6272,7 +6715,7 @@ Every omitted capability permits its action. Omitted movement values mean
 | `switchWeapon`, `reload` | Allow weapon switching and reload input respectively. `switchWeapon: false` also refuses weapon drop. |
 | `use` | Allows Use interactions. |
 | `touch` | Allows new Touch entries, pickups and teleporter entry. Refusal keeps existing physical volume membership and emits no artificial Exit. |
-| `occupancy` | Includes the pawn in trigger occupant counts. |
+| `occupancy` | Includes the pawn in trigger occupant counts and makes it take up space: players and NPCs keep a short distance from it instead of walking through it. `occupancy: false` lets everyone walk through it, and it through them. A downed or dead state normally sets it false, so a body on the floor never blocks a doorway. |
 | `damageable` | Includes the pawn in spatial damage eligibility, including projectile/splash targets, AI attack checks and hitscan knockback. It does not filter AI target selection. It does not gate hitscan or pellet damage, explicit script damage or mover crush, which keep their existing behavior. |
 
 In co-op, a client learns its life state from the host, a moment after the
@@ -6281,14 +6724,16 @@ change. `look`, `fire`, `switchWeapon`, `reload`, the `movement` keys, `touch`
 player's own machine, so each one that differs between two states can briefly
 misjudge input around a change: a weapon switch pressed just as a player goes
 down plays and then snaps back, and one pressed just after a revive is ignored.
-Only `occupancy` and `damageable` are judged by the host alone. Make a state
-differ in the others only where the difference is the point, such as a downed
-crawl.
+The host alone judges `occupancy` and `damageable`. For `occupancy` it sends
+each player the result, so a player going down can stay solid on a teammate's
+screen for a moment. Make a state differ in the others only where the difference
+is the point, such as a downed crawl.
 
 A descriptor with no life states keeps the original zero-HP behavior: fire
 stops and activations cancel, vault and teleporter entry are barred, and the
-pawn leaves occupant counts and spatial damage eligibility. Movement, look,
-switching, reload, Use, Touch and pickups keep their ordinary behavior.
+pawn leaves occupant counts and spatial damage eligibility, and others walk
+through it. Movement, look, switching, reload, Use, Touch and pickups keep
+their ordinary behavior.
 
 ### Changing state and respawning
 
@@ -6372,11 +6817,11 @@ states: {
 rejoin: { down: "spectating" },
 ```
 
-This profile does not add a spectator camera or remove collision. Hot reload
-keeps a materialized pawn's state by name and elapsed time, using its new
-profile. A removed name falls back to the new `initial` with one warning;
-removing the block restores undeclared behavior. A remote slot demoted by a
-digest change follows the rejoin rule when it returns.
+This profile does not add a spectator camera or remove collision with the
+level. Hot reload keeps a materialized pawn's state by name and elapsed time,
+using its new profile. A removed name falls back to the new `initial` with one
+warning; removing the block restores undeclared behavior. A remote slot
+demoted by a digest change follows the rejoin rule when it returns.
 
 ### Assisting a teammate
 
@@ -7436,11 +7881,17 @@ text some `padding`, or its last letter can be cut off.
   engine before named-reaction dispatch. `id` is required (activation resolves
   the focused node id back to `onPress`).
 - **`slider`** — `{ kind: "slider", id, label, bind, min, max, step, capturesNav?, focusNeighbors? }`.
-  Focusable. `capturesNav` is an **array** of nav wire names (e.g.
-  `["nav.left", "nav.right"]`, not a bool) the slider claims first refusal on:
-  a captured directional nav steps the bound value by `step` within `[min, max]`
-  and emits a `setState` write to the bound slot (applied on the next frame).
-  `bind` is `{ slot, tween? }`.
+  Focusable. Pressing the track with the left mouse button sets the value there,
+  and dragging keeps adjusting it until release. For keyboard and gamepad, list
+  the nav names the slider takes in `capturesNav`, an **array** (e.g.
+  `["nav.left", "nav.right"]`, not a bool): right and up step the value up, left
+  and down step it down, and focus stays on the slider. Without it, only a mouse
+  can change the value. Every device lands on the same values: `min` plus whole
+  steps, and always `max` at the end of the track. With `step: 0`, the mouse sets
+  any value in the range and nav changes nothing. Each change is written to the
+  bound slot as `setState` would write it (applied on the next frame). `bind` is
+  `{ slot, tween? }`. A slider bound to a local cell displays it, but input
+  cannot change it.
 - **`bar`** — `{ kind: "bar", bind, max, fill, background, id?, styleRanges? }`.
   Passive (not focusable). Renders a `background` quad with a `fill` quad whose
   width is `value/max` clamped to `[0, 1]`. On a bar, `styleRanges` recolors the
@@ -7483,8 +7934,8 @@ engine-owned but writable slot, or any mod-declared writable slot, is a valid
 target when it has global cardinality. Per-owner slots require an owner-addressed
 write and reject `updateState`. The value is coerced to the slot's declared type (number / boolean /
 string / number array) with the same range/enum validation a script store write
-applies. This is the path a `slider`'s nav-capture step takes to publish its new
-value.
+applies. This is the path a `slider` takes to publish its new value, whether nav
+stepped it or the mouse dragged it.
 
 ```typescript
 import { defineMod, defineReaction, defineStore, updateState } from "postretro";
@@ -7738,7 +8189,7 @@ resolved value, live during play whether or not a menu is open:
 | `accessibility.reduceMotionFollowsSystem` | boolean | True while reduce motion follows the OS. |
 | `accessibility.screenShakeScale` | number, 0–1 | Screen-shake scale. |
 | `accessibility.viewFeelScale` | number, 0–1 | View-feel (bob, tilt, sway, impulses, camera pose, ledge focus, and the first-person weapon's look lag, kicks and idle drift) scale. |
-| `accessibility.flashLimiter` | boolean | Photosensitivity flash limiter. Limits `screen.flash` and `screen.vignette`. |
+| `accessibility.flashLimiter` | boolean | Photosensitivity flash limiter. Limits `screen.flash`, `screen.vignette` and declared [model glow](#model-glow). |
 | `accessibility.masterVolume`, `sfxVolume`, `musicVolume`, `uiVolume` | number, 0–1 | Volumes. |
 | `accessibility.monoAudio` | boolean | Mono audio. |
 | `accessibility.holdTimingScale` | number, 1–3 | Multiplier on tap and hold thresholds. Lengthens them, never shortens. |
@@ -8100,8 +8551,9 @@ loaded: a new or changed file draws after a restart.
 
 `uiImages` maps an image name to a PNG inside your mod. Each entry loads into
 the engine's UI image registry under its name, so any tree — HUD, menu, or
-loading screen — draws it with `Image({ asset: name })`, or across the whole
-window with `Tree({ background: { image: name } })`:
+loading screen — draws it with `Image({ asset: name })`, around a panel with
+`border: { texture: name, ... }`, or across the whole window with
+`Tree({ background: { image: name } })`:
 
 ```typescript
 export default defineMod({
@@ -8150,11 +8602,64 @@ Image({ asset: "hud/portrait", width: 64, height: 64, label: "Portrait" }); // e
 Give `width` alone or `height` alone and the other follows the image's aspect
 ratio; give both for an exact box. Sizes must be positive numbers.
 
+### Framed panels (`border`)
+
+`Panel`, `VStack` and `HStack` take a `border`: one image cut into nine regions,
+so a single piece of art frames a panel of any size. The four corners keep their
+size, the edges stretch along their length, and the middle stretches both ways.
+
+```typescript
+VStack(
+  {
+    padding: 20,
+    fill: [0.02, 0.03, 0.05, 0.9],
+    border: {
+      texture: "ui/frame",     // a uiImages name
+      slice: [24, 24, 24, 24], // left, top, right, bottom, in the PNG's pixels
+      tint: [0.1, 0.8, 0.9, 1],
+      scale: 0.5,              // optional; these corners draw 12 layout pixels wide
+      drawCenter: false,       // optional; the middle shows `fill`
+    },
+  },
+  [Text({ content: "LOADOUT", fontSize: 24 })],
+);
+```
+
+- **`slice`** says how far in from each side to cut the art, in the PNG's own
+  pixels. A negative value is refused.
+- **`scale`** says how many layout pixels one PNG pixel draws as. Leave it out
+  and it is 1, so a 24-pixel corner draws 24 layout pixels wide, as an `Image`
+  would. For art that stays sharp on a 4K screen, draw it larger and give a
+  smaller `scale`: at `scale: 0.5`, 48-pixel corners take the same room as
+  24-pixel ones and hold twice the detail. `scale` must be greater than zero.
+- **`tint`** multiplies the art, so white art takes any color, a theme token
+  included. `[1, 1, 1, 1]` draws the art as it is.
+- **`drawCenter`** decides the middle. Leave it out, or `true`, and the art's
+  middle draws over `fill`; `false` leaves the middle out, so `fill` shows, and
+  a `bind` or `styleRanges` that recolors a `Panel` stays visible.
+- `fill` covers the panel's whole rectangle beneath the art. If your corners are
+  cut or rounded, `fill` shows through the gap: leave it off a stack, or give a
+  `Panel` a `fill` with zero alpha, and paint the middle in the art.
+- A border takes no room of its own. Give a stack enough `padding` to keep its
+  children off the frame.
+- On a panel too small for its corners, all four sides shrink together.
+- If the image is missing, the panel gets a magenta rim and the log names the
+  image. A loading screen's own image may arrive a moment after the screen; its
+  frame appears with it.
+
 ### Loading screens
 
-While a level loads, the engine shows a UI tree: the load's level name, a
-progress bar, whatever art you like. A loading screen is an ordinary tree you
-register in `uiTrees`; the manifest says which ones to show.
+While a level loads, the engine shows a UI tree: the load's level name, whatever
+art you like, a progress bar if you want your players to see one. A loading
+screen is an ordinary tree you register in `uiTrees`; the manifest says which
+ones to show.
+
+You do not need a bar to see how a load is going while you build your game. The
+SDK's authoring engine, which `bin/postretro run` starts, draws a thin progress
+bar of its own along the bottom of the window, over every loading screen, yours
+included. A player payload's engine never draws it, so your players see only
+what your loading screen draws. The example below includes a bar for players;
+leave the `Bar` out if you do not want one.
 
 ```typescript
 import { Bar, Image, Text, Tree, VStack, bindState, defineUiTree, getGameState } from "postretro/ui";
@@ -8195,7 +8700,7 @@ export default defineMod({
 1. the map's catalog entry `loadingTree`, if it names any registered tree;
 2. otherwise the mod-wide `loading.tree`;
 3. otherwise the tree registered as `loadingScreen` — the engine's fallback (the
-   PostRetro logo over a bar), or your own tree if you register one under that
+   PostRetro logo), or your own tree if you register one under that
    name.
 
 `tree` and `loadingTree` take one tree name or an array. With an array, each load
@@ -8499,7 +9004,7 @@ repository (`content/dev/scripts/tabs-demo.ts`, not in the SDK bundle).
 ```typescript
 Button({ id: "save", label: "Save", onPress: "save", disabled: true });
 Slider({ id: "vol", labelledBy: "volumeTitle", bind: options.master,
-         min: 0, max: 1, step: 0.05 });
+         min: 0, max: 1, step: 0.05, capturesNav: ["nav.left", "nav.right"] });
 ```
 
 ### Image alt vs. decorative

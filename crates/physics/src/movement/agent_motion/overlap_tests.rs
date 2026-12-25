@@ -5,7 +5,9 @@
 
 use glam::Vec3;
 
-use super::{AgentCapsule, SlideResult, collide_and_slide, settle_corpse};
+use super::{
+    AgentCapsule, SlideResult, collide_and_slide, collide_and_slide_in_parts, settle_corpse,
+};
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider, MoverPose, MoverPoseSource};
 use crate::collision::{CollisionCapsule, CollisionWorld, OVERLAP_TOLERANCE, SKIN_DISTANCE};
 use crate::movement::mover_carry::displace_out_of_hull;
@@ -815,6 +817,42 @@ fn an_agent_shoved_up_off_a_moving_platform_keeps_the_platform_velocity() {
         (knockback.x - 3.0).abs() < 1.0e-3,
         "the platform's velocity rides on in its knockback: {knockback:?}"
     );
+}
+
+// Body spacing (movement.md §6): the edge of a deck in motion is judged where the
+// deck has carried the agent.
+#[test]
+fn an_agent_shoved_across_a_moving_deck_stays_on_it() {
+    let capsule = capsule(STEP);
+    let world = Geometry::default().floor((-50.0, 60.0), -10.0).build();
+    let movers = [thin_deck()];
+    for speed in [-3.0, 3.0] {
+        let delta = Vec3::X * (speed * DT);
+        let mut at = Vec3::ZERO;
+        let mut position = Vec3::new(0.0, rest_y(&capsule, 0.0), 0.3);
+        for _ in 0..120 {
+            at += delta;
+            let posed = Posed { at, delta };
+            let mut knockback = Vec3::ZERO;
+            let result = collide_and_slide_in_parts(
+                &CombinedCollisionWorld::new(&world, &movers, &posed),
+                &capsule,
+                position,
+                GroundRef::Mover(HULL),
+                Vec3::ZERO,
+                Vec3::X * 2.0,
+                0.0,
+                &mut knockback,
+                EnvironmentView::level_only(GRAVITY),
+                DT,
+                1,
+            );
+            assert_eq!(result.ground, GroundRef::Mover(HULL), "{speed} m/s");
+            position = result.position;
+        }
+        let along = position.x - at.x;
+        assert!((1.9..2.001).contains(&along), "{speed} m/s: at {along} m");
+    }
 }
 
 /// The mover at `at`, turned by `turn` about +Y this tick.

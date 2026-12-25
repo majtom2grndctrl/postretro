@@ -183,8 +183,12 @@ pub fn authored_focus_neighbors(widget: &Widget) -> Option<&DescriptorFocusNeigh
 /// The interaction metadata for an interactive widget, or
 /// `None` for passive nodes. `button` carries its activation reaction; `slider`
 /// its bound-value step parameters. The focus-rect export attaches this so the
-/// app can drive activation/value-step from the focused node id.
-pub fn widget_interaction(widget: &Widget) -> Option<NodeInteraction> {
+/// app can drive activation/value-step from the focused node id. `track` supplies a
+/// slider's laid-out track rect; no other widget calls it.
+pub fn widget_interaction(
+    widget: &Widget,
+    track: impl FnOnce() -> [f32; 4],
+) -> Option<NodeInteraction> {
     match widget {
         Widget::Button(w) => Some(NodeInteraction::Button {
             on_press: w.on_press.clone(),
@@ -196,15 +200,15 @@ pub fn widget_interaction(widget: &Widget) -> Option<NodeInteraction> {
             max: w.max,
             step: w.step,
             captures_nav: w.captures_nav.clone(),
+            track: track(),
         }),
         _ => None,
     }
 }
 
 /// Whether `widget` is an interactive focus stop (`button`/`slider`), per
-/// `widget_interaction` — kept in sync with it. Cheaper than
-/// `widget_interaction(widget).is_some()` when only the boolean matters, since
-/// building the `NodeInteraction` clones the widget's fields for no reason.
+/// `widget_interaction` — kept in sync with it. Takes no layout and clones none
+/// of the widget's fields, for callers that need only the boolean.
 pub fn is_interactive(widget: &Widget) -> bool {
     matches!(widget, Widget::Button(_) | Widget::Slider(_))
 }

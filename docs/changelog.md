@@ -7,6 +7,66 @@ someone holding the previous version's bundle takes.
 
 ### Upgrading
 
+1. **Rebuild every level.** The engine refuses a level built by an earlier
+   `prl-build`, naming the missing SurfaceClass section and asking for a
+   rebuild. `bin/postretro dist` rebuilds every level it ships.
+2. **Check which textures now have holes.** The alpha of a world texture's
+   diffuse was ignored before. Now one texel with alpha 127 or less makes every
+   world brush wearing that texture see-through: it closes no room, casts no
+   shadow, and shots and sight pass it. After the rebuild, read the see-through
+   textures the Build Summary lists. For one you meant to be solid, fill in the
+   PNG's alpha, or set `surface = "opaque"` on it in `materials.toml`. Then run
+   `bin/postretro map leaks` on the map, since a brush that closes nothing can
+   open a leak. See "Fences, Grates and Glass" in `docs/level_design.md`.
+
+### Added
+
+- Fences, grates and glass. A world texture whose diffuse has holes draws with
+  them cut away, and shots and sight pass it. One that `materials.toml` declares
+  `surface = "translucent"` draws as glass, which stops shots and lets enemies
+  see through; they hold their attacks behind it. `shots` and `sight` there
+  change either rule for a texture. Light passes both, and bodies stop at both. On a
+  moving brush either still draws solid and stops everything, and the build
+  warns. See "Fences, Grates and Glass" in `docs/level_design.md`.
+- Far grates hold still. A fence or grate with a height map, seen at a slant from
+  far off, is drawn with its holes shut in one even shade, but only where its own
+  walls would hide what is behind them. Seen square on, its holes stay open at any
+  distance. A grate with no height map is never filled. See "Depth in holes and
+  cracks" in `docs/level_design.md`.
+- A capture scene takes `surface_depth_range`, a number from 0.25 to 10: how
+  far off height maps keep their depth, as a multiple of each material's own
+  fade distance. Without it a capture renders at 1, as before. See
+  `docs/agent-runs.md`.
+
+### Changed
+
+- Height maps keep their depth ten times as far off as before, wherever the
+  player's Surface Depth option is on: ten times each material's own fade
+  distance. The holes of a fence keep theirs at any distance, until their texels
+  are too small on screen to show it; the entry on far grates says what happens
+  then. See "The player's setting" in `docs/level_design.md`.
+- Relief from height maps on solid walls, floors and glass flattens sooner where
+  its texels get small on screen, so distant fine textures no longer crawl as the
+  camera moves. It starts to go at about 1.2 texels to a screen pixel and is gone
+  by about 2.8, where it went from 2 to 8 before. The holes of a fence keep their
+  old range. See "The player's setting" in `docs/level_design.md`.
+- Players see a loading bar only if your loading screen draws one. The engine's
+  own `loadingScreen` is now the logo alone, at the size the boot splash draws
+  it. The authoring engine draws its own thin progress bar over any loading
+  screen, along the bottom of the window; a player payload never does.
+  `loading.progress` is unchanged. See "Loading screens" in
+  `docs/scripting-reference.md`.
+- `levelLoad` reactions run on the frame that first shows the level. Before,
+  they ran while the loading screen was still up. A loading tree no longer sees
+  what they write, and a load cancelled before that frame never runs them.
+
+## 0.4.0 — 2026-12-24
+
+### Upgrading
+
+Levels compiled with 0.3.0 still load, with no need to compile them again. A
+model may need baking again (step 11).
+
 1. **Set TrenchBroom up with the new command.** If you added classes to a
    copy of `postretro.fgd`, first move them into an FGD of your own and list
    it under `[trenchbroom] definitions` in `postretro.toml`. Then, from your
@@ -51,38 +111,54 @@ someone holding the previous version's bundle takes.
    weapon that sets neither now takes 150 ms to lower and 200 ms to raise,
    where it swapped at once before, and it cannot fire meanwhile. This holds for
    NPCs' weapons too. See "Switching time" in `docs/scripting-reference.md`.
-8. **Rebuild every level.** The engine refuses a level built by an earlier
-   `prl-build`, naming the missing SurfaceClass section and asking for a
-   rebuild. `bin/postretro dist` rebuilds every level it ships.
-9. **Check which textures now have holes.** The alpha of a world texture's
-   diffuse was ignored before. Now one texel with alpha 127 or less makes every
-   world brush wearing that texture see-through: it closes no room, casts no
-   shadow, and shots and sight pass it. After the rebuild, read the see-through
-   textures the Build Summary lists. For one you meant to be solid, fill in the
-   PNG's alpha, or set `surface = "opaque"` on it in `materials.toml`. Then run
-   `bin/postretro map leaks` on the map, since a brush that closes nothing can
-   open a leak. See "Fences, Grates and Glass" in `docs/level_design.md`.
+8. **Keep `lowerMs` and `raiseMs` at 60000 or less.** A weapon that authors a
+   longer lower or raise now fails load, naming the weapon and the field, where
+   it loaded before.
+9. **Check any `border` your UI already sets.** It was ignored before and now
+   draws. List its `texture` in `uiImages`, or the panel gets a magenta rim, and
+   replace any negative `slice` value, which is now refused. Remove a `border`
+   you do not want drawn. See "Framed panels" in `docs/scripting-reference.md`.
+10. **Rename a top-level `glow` in a TypeScript script.** The SDK now declares
+    that name, so a script that declares its own fails to load with
+    `redeclaration of 'glow'`.
+11. **Bake your models again if any has `_n`, `_s`, `_p`, `_t` or `_e` PNGs
+    beside its base-color PNG.** They were ignored before and now are part of
+    the model's material, so until you bake, that model draws a placeholder
+    texture. Compiling a map bakes the models it places, and
+    `bin/postretro dist` bakes every model it ships. For any other model, run
+    `bin/postretro bake-model-textures <scene.gltf>`. Each of these maps must
+    be the base color's size, and every one but `_e` must be linear, not
+    sRGB-tagged. See "Model Materials" in `docs/level_design.md`.
+12. **Remove `components.faction` from a player descriptor.** A descriptor
+    with `components.movement` that declares a faction now fails load, naming
+    it. Every player is in the player faction; name `playerFaction` in your
+    sentiment and friendly-fire rows.
+13. **Package your game again for every co-op player.** This version does not
+    connect to a 0.3.0 host or client.
 
 ### Added
 
-- Fences, grates and glass. A world texture whose diffuse has holes draws with
-  them cut away, and shots and sight pass it. One that `materials.toml` declares
-  `surface = "translucent"` draws as glass, which stops shots and lets enemies
-  see through; they hold their attacks behind it. `shots` and `sight` there
-  change either rule for a texture. Light passes both, and bodies stop at both. On a
-  moving brush either still draws solid and stops everything, and the build
-  warns. See "Fences, Grates and Glass" in `docs/level_design.md`.
-- Far grates hold still. A fence or grate with a height map, seen at a slant from
-  far off, is drawn with its holes shut in one even shade, but only where its own
-  walls would hide what is behind them. Seen square on, its holes stay open at any
-  distance. A grate with no height map is never filled. See "Depth in holes and
-  cracks" in `docs/level_design.md`.
+- Animated glow on an entity's model. A `glow` on an entity's mesh, on one of its
+  animation states, on a weapon or on a projectile's model pulses, flickers or
+  follows a curve you write, with an optional tint. A weapon's glow can follow
+  its heat, held charge or cell. One with no `heat` resource can still warm as it
+  fires, with `visualHeat`. `followGlow` makes a projectile's light follow its
+  body. The photosensitivity limiter covers all of it. See "Model
+  glow" in `docs/scripting-reference.md`. A capture scene's `model_glow` key
+  stands in for a script's glow on placed props; see `docs/agent-runs.md`.
 - The first-person weapon moves. It lowers and raises on a switch, and lowers
   while a climb blocks fire, with nothing to author. `viewmodelMotion` on a
   weapon and `defaultViewmodelMotion` in `defineMod`, built with
   `defineViewmodelMotion`, tune that and add look lag, fire and landing kicks,
   a reload dip and an idle drift. See "First-person weapon motion" in
-  `docs/scripting-reference.md`.
+  `docs/scripting-reference.md`. Look lag, the kicks and the idle drift follow
+  the player's view-feel scale, and reduce motion removes them.
+- Framed UI panels. The `border` on `Panel`, `VStack` and `HStack` now draws its
+  texture, where before it was accepted and ignored. `slice` cuts the image in
+  its own pixels, corners keep their size as the panel grows, and `tint` colors
+  the art. Two new fields are optional: `scale` sets the size the corners draw
+  at, and `drawCenter: false` leaves the middle to `fill`. See "Framed panels"
+  in `docs/scripting-reference.md`.
 - Font weight and italics for UI text. `Text` takes `fontWeight`, a theme
   token or a number, and `fontStyle: "italic"`. Themes gain a `fontWeight`
   group with `regular` and `strong`, and Inter and JetBrains Mono now draw at
@@ -98,6 +174,12 @@ someone holding the previous version's bundle takes.
   reads the row's scale on a hit. A sentiment row's `tolerance` is optional,
   and both sentiment and friendly-fire rows accept `playerFaction` and
   `defaultEnemyFaction`. See "Friendly fire" in `docs/scripting-reference.md`.
+- Weapon speed from stats. `components.weaponSpeed` on a player or NPC takes a
+  `switch` and a `reload` entry, each a number or an expression over slots or
+  the entity's own state, that divides the `lowerMs` and `raiseMs`, and the
+  `reloadMs`, of every weapon it carries. A change applies from the next
+  switch, reload or shell. See "components.weaponSpeed" in
+  `docs/scripting-reference.md`.
 - NPC equipment sets. An archetype declares named sets of carried weapons, worn
   gear (`defineGear`) and defense-layer capacities with `defineEquipment`. The
   `equipment` key on an enemy placement or an `entity_spawner` picks a set;
@@ -113,7 +195,11 @@ someone holding the previous version's bundle takes.
   `_t` and `_e` PNGs beside a model's base-color texture and the character,
   weapon or prop shows relief, highlights and glow; a glowing weapon in the
   player's hand blooms. Glow strength is `emissive` in the glTF material's
-  `extras`. See "Model Materials" and "Normal Maps" in `docs/level_design.md`.
+  `extras`. Only these PNG files count: a glTF's own normal, emissive and
+  metallic-roughness textures are still ignored.
+  `tools/gen_model_material_maps.py` writes a starting set from a painted base
+  color, overwriting or deleting that texture's existing maps. See "Model
+  Materials" and "Normal Maps" in `docs/level_design.md`.
 - `postretro trenchbroom install` sets TrenchBroom up for the project it runs
   in, on macOS, Windows and Linux: the game, with your mod as its search path
   and your own FGDs' classes beside Postretro's, and its game path. Run it
@@ -210,18 +296,36 @@ someone holding the previous version's bundle takes.
   stores and the `player.*` values a HUD binds to, after the last tick. Set
   `"slots": false` in the runspec's `dump` to leave it out. See
   `docs/agent-runs.md`.
-- A capture scene takes `surface_depth_range`, a number from 0.25 to 10: how
-  far off height maps keep their depth, as a multiple of each material's own
-  fade distance. Without it a capture renders at 1, as before. See
-  `docs/agent-runs.md`.
+- The mouse sets sliders. Press anywhere on a `Slider`'s track with the left
+  button, or hold and drag, in your menus and the engine's own, with nothing to
+  author. Mouse, keyboard and gamepad now land on the same values, `min` plus
+  whole steps, so a value off that grid moves onto it at the next step. See
+  `slider` in `docs/scripting-reference.md`.
 
 ### Changed
 
-- Height maps keep their depth ten times as far off as before, wherever the
-  player's Surface Depth option is on: ten times each material's own fade
-  distance. The holes of a fence keep theirs at any distance, until their texels
-  are too small on screen to show it; the entry on far grates says what happens
-  then. See "The player's setting" in `docs/level_design.md`.
+- Streaming lighting and reflections hitches less. Uploads are prepared off
+  the main thread, each frame spends a limited time on them, and a lighting
+  pool grows across several frames. On a slow frame, new lighting or a
+  reflection can show a few frames later than before instead of holding the
+  frame.
+- A character or model very close to the camera dissolves away, between 0.2 m
+  and 0.11 m, instead of being cut open by the near plane.
+- An impact policy can no longer write an entity's faction with `setState`.
+  Change the relationship with `setSentiment` or `setFriendlyFire`.
+- In a camera-route report, the `_admitted_` fields count what a frame's
+  streaming was handed, which reaches the screen a frame or more later. Read
+  what landed from `lightmap_installed_pairs`, `sh_installed_clusters` and
+  `probe_installed`.
+- Players and living NPCs keep a short distance from each other instead of
+  walking through one another. A player pressing into an NPC or a teammate
+  pushes them slowly aside, never over a ledge; an NPC stops at a player and
+  never pushes them. A character that hunches, leans or is simply bigger sets
+  `spacingRadius`, on an enemy's `behavior` or a player's `movement.capsule`, to
+  keep cameras out of its face; see "Keeping players out of a model" in
+  `docs/scripting-reference.md`. A player life state with `occupancy: false`
+  takes up no space, so others walk through it. A downed or dead state normally
+  wants that. See "Player life states" in `docs/scripting-reference.md`.
 - An NPC's attack that cannot fire is skipped: the behavior takes its next
   row on the same decide, and an NPC already in that attack leaves it on its
   next decide. Before, the NPC entered the attack and fired nothing.
@@ -260,14 +364,11 @@ someone holding the previous version's bundle takes.
   whose NPCs use equipment sets or factions, since those now take effect (see
   Fixed, below). Entity ids move up by the number of lights in the map. Record
   any dump you compare against again.
-- Relief from height maps on solid walls, floors and glass flattens sooner where
-  its texels get small on screen, so distant fine textures no longer crawl as the
-  camera moves. It starts to go at about 1.2 texels to a screen pixel and is gone
-  by about 2.8, where it went from 2 to 8 before. The holes of a fence keep their
-  old range. See "The player's setting" in `docs/level_design.md`.
 
 ### Fixed
 
+- Loading a level no longer makes a frame wait while its textures and buffers
+  go to the graphics card, so the loading screen keeps moving.
 - A headless run now follows your mod's entity and faction declarations. NPCs
   with an equipment set fire and switch their weapons, and sentiment and friendly
   fire apply. Before, such an NPC fought as if unarmed, and every NPC treated the
@@ -302,6 +403,15 @@ someone holding the previous version's bundle takes.
 - `postretro dist` ships the levels named in a file your `start-script.luau`
   requires. Before, only paths written in the start script itself counted, and
   the others were left out with no error.
+- An arrow key or gamepad step on a slider shows at once. Before, in a menu with
+  nothing else going on, the value, readout and thumb stayed put until something
+  else in the menu changed.
+- Every menu runs clicks and nav presses in the order they arrive, and each acts
+  on the button it landed on. A button that opens or closes a menu ends that
+  frame's input, so a second quick press can't fire on the menu being left.
+- A weapon whose raise was cut short by a switch or a drop no longer keeps the
+  rest of that raise as fire cooldown. Before, it could not fire for that long
+  the next time it was raised.
 
 ## 0.3.0 — 2026-12-12
 

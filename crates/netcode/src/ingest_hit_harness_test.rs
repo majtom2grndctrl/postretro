@@ -201,6 +201,7 @@ fn movement() -> PlayerMovementComponent {
             radius: 0.4,
             half_height: 0.8,
             eye_height: 0.5,
+            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {
@@ -313,6 +314,7 @@ fn projectile_weapon(source: &str) -> WeaponComponent {
         viewmodel: None,
         placement: None,
         viewmodel_motion: None,
+        glow: None,
         muzzle_offset: None,
         resource: None,
         lower_ms: 0,
@@ -340,6 +342,7 @@ fn descriptor(name: &str, placement: WeaponPlacementDescriptor) -> EntityTypeDes
             placement: Some(placement),
             ..projectile_descriptor()
         }),
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,
@@ -375,6 +378,7 @@ fn projectile_descriptor() -> WeaponDescriptor {
         viewmodel: None,
         placement: None,
         viewmodel_motion: None,
+        glow: None,
         muzzle_offset: None,
         resource: None,
         lower_ms: 0,

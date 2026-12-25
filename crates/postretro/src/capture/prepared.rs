@@ -26,6 +26,7 @@ use super::forced_movers::ForcedCaptureMovers;
 use super::lightmap::{
     CaptureLightmapResidency, preload_capture_lightmap, validate_lightmap_overrides,
 };
+use super::model_glow::resolve_capture_glows;
 use super::planar::{CapturePlanar, CapturePlanarReport};
 use super::probes::{CaptureProbeResidency, preload_capture_probes};
 use super::receivers::{
@@ -279,7 +280,12 @@ impl PreparedCapture {
                 let hints = hints
                     .clone()
                     .context("[Capture] a streamed SH level carries no id 49")?;
-                ShStreamingSession::for_capture(manifest, &renderer, hints)
+                let set = renderer
+                    .active_level_set()
+                    .context("[Capture] no level set holds the SH pools")?;
+                // Capture waits for every batch: a drain lands what it asks.
+                renderer.land_sh_synchronously(set)?;
+                ShStreamingSession::for_capture(manifest, &renderer, set, hints)
             })
             .transpose()?;
         let max_preload_frames = world
@@ -319,6 +325,9 @@ impl PreparedCapture {
         }
         let mut ghost_collector = GhostRenderCollector::new();
         let mut mover_ghost_collector = MoverGhostRenderCollector::new();
+        let glows = resolve_capture_glows(&mut registry, scene.model_glow.as_ref(), &|model| {
+            renderer.skinned_model_glow_source(model)
+        })?;
         collect_capture_receiver_draws_with_mirror(
             &registry,
             &world,
@@ -333,6 +342,7 @@ impl PreparedCapture {
             &mut ghost_links,
             &mut ghost_collector,
             &mut mover_ghost_collector,
+            &glows,
         );
         renderer.set_kinematic_mover_draws(
             mover_collector.instances(),
@@ -447,12 +457,18 @@ impl PreparedCapture {
         bail!("SH capture preload did not make its settle set sampleable")
     }
 
-    fn take_sh_drain_batch(&mut self) -> Result<postretro_level_loader::ShDrainBatch> {
-        self.sh_streaming
-            .as_mut()
-            .map(ShStreamingSession::prepare_batch)
-            .transpose()
-            .map(|batch| batch.unwrap_or_default())
+    /// Drain the level's streamed SH ahead of a frame, and apply the outcome.
+    fn drain_sh(&mut self) -> Result<()> {
+        let Some(streaming) = self.sh_streaming.as_mut() else {
+            return Ok(());
+        };
+        let set = self
+            .renderer
+            .active_level_set()
+            .context("[Capture] no level set holds the SH pools")?;
+        let batch = streaming.prepare_batch()?;
+        let outcome = self.renderer.drain_sh_residency(set, batch)?;
+        streaming.apply_outcome(outcome, &self.renderer, set)
     }
 
     /// Render the prepared static workload through the unchanged PNG/readback
@@ -484,9 +500,9 @@ impl PreparedCapture {
     }
 
     fn capture_frame_at(&mut self, animation_time_seconds: f32) -> Result<Vec<u8>> {
-        let sh_drain_batch = self.take_sh_drain_batch()?;
+        self.drain_sh()?;
         self.set_mirror_light_reach();
-        let result = self.renderer.capture_frame_indirect(
+        let rendered = self.renderer.capture_frame_indirect(
             self.visible_render.camera_cull(),
             &self.visible_render.light_reachable_cell_mask,
             &self.visible_render.reachable_cell_aabbs,
@@ -511,12 +527,8 @@ impl PreparedCapture {
                 a: 1.0,
             },
             true,
-            sh_drain_batch,
-        )?;
-        if let Some(streaming) = self.sh_streaming.as_mut() {
-            streaming.apply_outcome(result.outcome, &self.renderer)?;
-        }
-        result.frame
+        );
+        rendered.frame
     }
 
     /// Renderer CPU stages for the frame just captured. Its gate is the one
@@ -538,14 +550,14 @@ impl PreparedCapture {
         pin_promotion: bool,
         animation_time_seconds: f32,
     ) -> Result<Option<CaptureGpuTimingWindow>> {
-        let sh_drain_batch = self.take_sh_drain_batch()?;
+        self.drain_sh()?;
         self.set_mirror_light_reach();
         let forced_promotion_weights: &[CapturePromotionPin] = if pin_promotion {
             &self.forced_promotion_weights
         } else {
             &[]
         };
-        let result = self.renderer.capture_measurement_frame_indirect(
+        let rendered = self.renderer.capture_measurement_frame_indirect(
             self.visible_render.camera_cull(),
             &self.visible_render.light_reachable_cell_mask,
             &self.visible_render.reachable_cell_aabbs,
@@ -570,12 +582,8 @@ impl PreparedCapture {
                 a: 1.0,
             },
             true,
-            sh_drain_batch,
-        )?;
-        if let Some(streaming) = self.sh_streaming.as_mut() {
-            streaming.apply_outcome(result.outcome, &self.renderer)?;
-        }
-        result.frame
+        );
+        rendered.frame
     }
 
     /// Start a fresh GPU timing window after warmup submissions complete.

@@ -66,10 +66,10 @@ pub(super) fn create_ring_bind_group_layout(device: &GpuDevice) -> wgpu::BindGro
     })
 }
 
-/// Per-instance quad layout: the four vec4 attributes from `UiInstance` plus one
-/// renderer-local painter depth. No per-vertex buffer — geometry is generated
+/// Per-instance quad layout: `GpuUiInstance`, the fields of `UiInstance` plus
+/// one renderer-local painter depth. No per-vertex buffer — geometry is generated
 /// from `vertex_index`.
-const QUAD_INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 5] = [
+const QUAD_INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 7] = [
     wgpu::VertexAttribute {
         format: wgpu::VertexFormat::Float32x4,
         offset: 0,
@@ -91,9 +91,19 @@ const QUAD_INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 5] = [
         shader_location: 3,
     },
     wgpu::VertexAttribute {
-        format: wgpu::VertexFormat::Float32,
+        format: wgpu::VertexFormat::Float32x4,
         offset: 64,
         shader_location: 4,
+    },
+    wgpu::VertexAttribute {
+        format: wgpu::VertexFormat::Float32,
+        offset: 80,
+        shader_location: 5,
+    },
+    wgpu::VertexAttribute {
+        format: wgpu::VertexFormat::Uint32,
+        offset: 84,
+        shader_location: 6,
     },
 ];
 

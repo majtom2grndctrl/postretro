@@ -52,6 +52,7 @@ fn burst_rifle() -> EntityTypeDescriptor {
         emitter: None,
         movement: None,
         weapon: Some(weapon),
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,
@@ -74,6 +75,7 @@ fn gunner() -> EntityTypeDescriptor {
         emitter: None,
         movement: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: Some(MeshDescriptor {
             model: BODY.to_string(),
@@ -91,6 +93,7 @@ fn gunner() -> EntityTypeDescriptor {
                     holstered: None,
                 },
             ]),
+            glow: None,
         }),
         health: None,
         behavior: None,
@@ -193,6 +196,7 @@ fn launches(ticks_per_frame: usize, time_scale: f64, ticks: usize) -> Vec<Launch
         scale_with_speed: true,
         playback_rate: None,
         clip_index: clips.iter().position(|loaded| loaded.name == clip),
+        glow: None,
     };
     let states = HashMap::from([
         ("idle".to_string(), state("idle")),

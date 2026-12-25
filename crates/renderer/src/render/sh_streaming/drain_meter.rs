@@ -7,6 +7,7 @@ use std::time::Instant;
 use super::drain_limits::LimitedStep;
 use super::placement_split::PlacementSplit;
 use super::waiting_budget::{FixedWorkClock, ShBudgetInForce};
+use crate::render::uploads::stream_landing::LandedSlices;
 
 /// Where an SH drain's frame-thread CPU goes. The phases are exclusive: the
 /// meter charges every moment of an open drain to exactly one of them.
@@ -62,7 +63,8 @@ pub enum ShDrainPhase {
     /// here whole. A slice's send counts in `StreamSend`.
     PoolGrowth,
     /// The mover depth live tiles and every tile-reference texel they queue,
-    /// with the flush's own upload batch.
+    /// with the flush's own upload batch: the frame entry's, after the drain
+    /// closed.
     MoverDepthTiles,
     /// Dev-tools diagnostics the drain runs on the frame thread: formatting
     /// the `[SH placement split]` and `[SH eviction split]` lines, which a
@@ -278,6 +280,8 @@ pub(in crate::render) struct ShDrainMeter {
     /// SH's fixed work per drain, timed whether or not CPU timing is on: the
     /// waiting budget reads it (`waiting_budget.rs`).
     pub(super) fixed: FixedWorkClock,
+    /// What the drain landed since it opened.
+    landed: LandedSlices,
 }
 
 impl Default for ShDrainMeter {
@@ -289,6 +293,7 @@ impl Default for ShDrainMeter {
             counters: ShDrainCounters::default(),
             placement: PlacementSplit::default(),
             fixed: FixedWorkClock::default(),
+            landed: LandedSlices::default(),
         }
     }
 }
@@ -302,7 +307,19 @@ impl ShDrainMeter {
         self.current = ShDrainPhase::Other;
         self.pins = 0;
         self.fixed.open(now);
+        self.landed = LandedSlices::default();
         self.switch_placement(previous, self.since);
+    }
+
+    /// Go on with the last drain's split for the frame's mover depth write:
+    /// SH's fixed work, added to that drain's and charged whole to
+    /// `MoverDepthTiles`. [`Self::close`] ends it.
+    pub(in crate::render) fn reopen_for_mover_depth(&mut self, timed: bool) {
+        let now = Instant::now();
+        self.since = timed.then_some(now);
+        self.current = ShDrainPhase::MoverDepthTiles;
+        self.pins = 1;
+        self.fixed.reopen(now);
     }
 
     /// Charge the running segment and stop the clock.
@@ -400,13 +417,18 @@ impl ShDrainMeter {
 
     /// The slices a landing submitted: those with GPU work, and the bytes
     /// and copies they staged, counted where each lands.
-    pub(in crate::render) fn count_slices(
-        &mut self,
-        slices: crate::render::uploads::stream_landing::LandedSlices,
-    ) {
+    pub(in crate::render) fn count_slices(&mut self, slices: LandedSlices) {
+        self.landed.slices += slices.slices;
+        self.landed.bytes += slices.bytes;
+        self.landed.copies += slices.copies;
         self.counters.slices_landed += slices.slices;
         self.counters.staged_bytes += slices.bytes;
         self.counters.copy_commands += slices.copies;
+    }
+
+    /// What the last drain landed.
+    pub(super) fn landed_slices(&self) -> LandedSlices {
+        self.landed
     }
 
     /// A drain ended; `batch_out` when a request had not landed.
@@ -496,7 +518,7 @@ mod tests {
             copies: 5,
             build_nanos: 7,
         });
-        meter.count_slices(crate::render::uploads::stream_landing::LandedSlices {
+        meter.count_slices(LandedSlices {
             slices: 2,
             bytes: 4_096,
             copies: 3,

@@ -389,6 +389,27 @@ impl AiRuntime {
         self.weapons.cancel_activations();
     }
 
+    /// The live state of the weapon named `canonical` that `actor` carries, in
+    /// hand or not. Weapons an NPC carries are held here, not in the registry.
+    pub fn weapon(
+        &self,
+        actor: EntityId,
+        canonical: &str,
+    ) -> Option<&postretro_entities::components::weapon::WeaponComponent> {
+        self.weapons.weapon(actor, canonical)
+    }
+
+    /// Hand `actor` a fresh `canonical` weapon, without a brain to carry it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn carry_weapon(
+        &mut self,
+        actor: EntityId,
+        canonical: &str,
+        descriptor: &postretro_foundation::WeaponDescriptor,
+    ) -> &mut postretro_entities::components::weapon::WeaponComponent {
+        self.weapons.carry(actor, canonical, descriptor)
+    }
+
     /// Drop the state that names the unloading level's entities: refreshing
     /// attack-turn counts, the turn roster, and the running attack pools'
     /// budgets. Call on level unload, before the next level's first tick.

@@ -286,7 +286,7 @@ fn a_second_reset_mid_clear_drops_the_first_clears_rest() {
 fn a_settling_drain_asks_the_whole_replacement_clear() {
     let (map, mut state) = live(256);
     let mut batch = reset(&state, &map, &[]);
-    batch.settling = true;
+    batch.bounds = postretro_level_loader::DrainBounds::Lifted;
     let outcome = state.drain_model(batch);
     assert!(outcome.clearing, "out until it lands");
     assert_eq!(
@@ -295,7 +295,7 @@ fn a_settling_drain_asks_the_whole_replacement_clear() {
     );
     assert!(matches!(state.open_clear(), Some((_, true))));
     let outcome = state.drain_model(ShDrainBatch {
-        settling: true,
+        bounds: postretro_level_loader::DrainBounds::Lifted,
         ..next(&state, Vec::new())
     });
     assert!(!outcome.clearing, "landed in the next drain");

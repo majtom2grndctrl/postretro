@@ -467,8 +467,29 @@ local function validateBorder(value: any, factory: string): any
   end
   for i = 1, 4 do
     requireFiniteNumber(value.slice[i], `border.slice[{i}]`, factory)
+    if value.slice[i] < 0 then
+      error(`{factory}: \`border.slice[{i}]\` must be non-negative`)
+    end
   end
-  return { texture = value.texture, slice = value.slice, tint = requireColor(value.tint, "border.tint", factory) }
+  local out: any = {
+    texture = value.texture,
+    slice = value.slice,
+    tint = requireColor(value.tint, "border.tint", factory),
+  }
+  if value.scale ~= nil then
+    requireFiniteNumber(value.scale, "border.scale", factory)
+    if value.scale <= 0 then
+      error(`{factory}: \`border.scale\` must be greater than zero`)
+    end
+    out.scale = value.scale
+  end
+  if value.drawCenter ~= nil then
+    if type(value.drawCenter) ~= "boolean" then
+      error(`{factory}: \`border.drawCenter\` must be a boolean`)
+    end
+    out.drawCenter = value.drawCenter
+  end
+  return out
 end
 UiWidgetsSdk.validateBorder = validateBorder
 
@@ -763,10 +784,12 @@ end
 
 -- --- Slider -----------------------------------------------------------------
 
---- An interactive `slider`. Nav wires in `capturesNav` step the bound value by
---- `step` within `[min, max]`. `id` and `bind` are required. Name-XOR (M13 G2):
---- exactly one of `label` / `labelledBy` is required. `disabled` makes it
---- non-interactive.
+--- An interactive `slider`. Pressing or dragging the track with the left mouse
+--- button sets the value; list nav wires in `capturesNav` so keyboard and gamepad
+--- can step it too. Values land on `min` plus whole steps, or on `max`. A slider
+--- bound to a local cell displays it, but input cannot change it. `id` and `bind`
+--- are required. Name-XOR (M13 G2): exactly one of `label` / `labelledBy` is
+--- required. `disabled` makes it non-interactive.
 function UiWidgetsSdk.Slider(props: any): WidgetDescriptor
   requireObject(props, "Slider")
   requireNonemptyString(props.id, "id", "Slider")

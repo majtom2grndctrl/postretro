@@ -339,6 +339,7 @@ fn enemy_descriptor(class: &str) -> EntityTypeDescriptor {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: None,
+            glow: None,
         },
     );
     states.insert(
@@ -353,6 +354,7 @@ fn enemy_descriptor(class: &str) -> EntityTypeDescriptor {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: None,
+            glow: None,
         },
     );
     EntityTypeDescriptor {
@@ -366,6 +368,7 @@ fn enemy_descriptor(class: &str) -> EntityTypeDescriptor {
         emitter: None,
         movement: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: Some(MeshDescriptor {
             model: "decraniated".to_string(),
@@ -376,6 +379,7 @@ fn enemy_descriptor(class: &str) -> EntityTypeDescriptor {
             default_state: Some("idle".to_string()),
             locomotion: None,
             mounts: None,
+            glow: None,
         }),
         health: None,
         behavior: Some(enemy_behavior_graph()),
@@ -507,6 +511,7 @@ fn prop_descriptor(class: &str) -> EntityTypeDescriptor {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: None,
+            glow: None,
         },
     );
     EntityTypeDescriptor {
@@ -520,6 +525,7 @@ fn prop_descriptor(class: &str) -> EntityTypeDescriptor {
         emitter: None,
         movement: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: Some(MeshDescriptor {
             model: "crate_mesh".to_string(),
@@ -530,6 +536,7 @@ fn prop_descriptor(class: &str) -> EntityTypeDescriptor {
             default_state: Some("idle".to_string()),
             locomotion: None,
             mounts: None,
+            glow: None,
         }),
         health: None,
         behavior: None,
@@ -1333,6 +1340,7 @@ fn host_armed_trap_pool_spawn_reaches_client() {
                     radius: 0.4,
                     half_height: 0.8,
                     eye_height: 0.5,
+                    spacing_radius: None,
                 },
                 ground: GroundParams {
                     speed: SpeedParams {
@@ -1468,6 +1476,7 @@ fn remote_enemy_spawn_baseline_applies_initial_mesh_animation_state() {
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
             components: vec![
                 ComponentPayload::Transform(WireTransform {
                     position: [0.0, 0.0, 0.0],
@@ -2040,6 +2049,7 @@ fn remote_enemy_rebaseline_does_not_resurface_materialize_or_reset_animation() {
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
             components: vec![ComponentPayload::Transform(WireTransform {
                 position: [5.0, 0.0, 0.0],
                 rotation: [0.0, 0.0, 0.0, 1.0],

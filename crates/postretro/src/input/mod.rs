@@ -46,6 +46,7 @@ mod ui_dispatch;
 mod ui_focus;
 mod ui_nav;
 mod ui_nav_map;
+mod ui_pointer;
 pub use ui_nav_map::UiNavContext;
 mod wieldable_selection;
 
@@ -105,4 +106,7 @@ pub use text_entry::{
 // focus through the renderer's exported focus rect list, runs the dt-clocked
 // hold-to-repeat timer, and reports the focused id back for the focus ring.
 #[allow(unused_imports)]
-pub use ui_focus::{FocusTickResult, InputMode, UiFocusEngine, capture_slider_step, slider_value};
+pub use ui_focus::{
+    FocusEvent, FocusTickResult, InputMode, SliderSet, SliderStep, SliderWrite, UiFocusEngine,
+    slider_value, snap_to_step,
+};

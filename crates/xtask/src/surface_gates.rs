@@ -119,8 +119,8 @@ fn player_damage_descriptors(text: &str) -> Vec<usize> {
         .collect()
 }
 
-/// `path` under `root`, with `/` separators on every platform: gates compare it
-/// to paths spelled that way.
+/// `path` under `root`, with `/` separators on every platform, as the gates
+/// spell their file lists.
 pub(crate) fn relative(root: &Path, path: &Path) -> String {
     path.strip_prefix(root)
         .unwrap_or(path)

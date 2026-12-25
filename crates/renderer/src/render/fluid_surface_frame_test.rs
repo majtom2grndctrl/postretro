@@ -15,7 +15,6 @@ use postretro_level_format::reflection_probes::{
     ReflectionProbesSection,
 };
 use postretro_level_format::sh_volume::AnimationDescriptor;
-use postretro_level_loader::ShDrainBatch;
 use postretro_render_cpu::fluid_surface::reflection::{
     FLUID_REFLECTION_ALL_TERMS, FLUID_REFLECTION_NO_PROBE, FluidReflectionFragment,
     FluidReflectionLights, REFLECTION_SCREEN_MISS, reflection_box_hit, reflection_fragment,
@@ -150,9 +149,7 @@ pub(super) fn capture_through(renderer: &mut Renderer, view_proj: Mat4, camera: 
             1.0,
             WHITE,
             true,
-            ShDrainBatch::default(),
         )
-        .unwrap()
         .frame
         .unwrap()
 }
@@ -313,6 +310,20 @@ pub(super) fn expected_pixel(
         |layer, uv| probes.distance(layer, uv),
     );
     capture_encode(out.truncate() * out.w + Vec3::ONE * (1.0 - out.w))
+}
+
+/// Whether the pixel at the start of `pixel` reads the encoding of linear 0.5.
+/// That value is 187.516 of 255, and an sRGB store may round it either way, so
+/// the read allows one step of 188.
+fn reads_unlit_half(pixel: &[u8]) -> bool {
+    pixel[..3].iter().all(|channel| channel.abs_diff(188) <= 1)
+}
+
+/// Whether the whole frame is one colour that reads linear 0.5, so no pixel
+/// takes a reflection.
+fn is_uniform_unlit_half(pixels: &[u8]) -> bool {
+    let pixels = pixels.as_chunks::<4>().0;
+    reads_unlit_half(&pixels[0]) && pixels.iter().all(|pixel| pixel[..3] == pixels[0][..3])
 }
 
 /// The largest per-channel deviation of `pixels` from `expected` over
@@ -1043,17 +1054,13 @@ fn a_uniform_capture_reads_its_fresnel_composite_in_the_capture_encoding() {
         );
         if reflectivity > 0.0 {
             assert!(
-                pixels[..3] != [188; 3],
+                !reads_unlit_half(&pixels),
                 "the probe term shows: {:?}",
                 &pixels[..4]
             );
         } else {
             assert!(
-                pixels
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .all(|px| px[..3] == [188; 3]),
+                is_uniform_unlit_half(&pixels),
                 "reflectivity 0 reads today's linear 0.5 everywhere"
             );
         }
@@ -1407,11 +1414,7 @@ fn a_level_change_binds_only_the_new_levels_probes_and_unload_leaves_none() {
     let b_pixels = draw(&mut renderer, None);
     assert_eq!(size(&renderer), Some((1, 1, 1)), "B binds only the dummy");
     assert!(
-        b_pixels
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .all(|px| px[..3] == [188; 3]),
+        is_uniform_unlit_half(&b_pixels),
         "B draws fluid as today: linear 0.5 everywhere, got {:?}",
         &b_pixels[..4]
     );

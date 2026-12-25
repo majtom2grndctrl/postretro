@@ -15,6 +15,7 @@ fn descriptor(name: &str) -> EntityTypeDescriptor {
         movement: None,
         life_states: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,
@@ -51,6 +52,7 @@ fn mesh(entries: Vec<MountDescriptor>) -> MeshDescriptor {
         default_state: None,
         locomotion: None,
         mounts: Some(entries),
+        glow: None,
     }
 }
 fn mount(item: &str, socket: &str, model: &str) -> MountDescriptor {

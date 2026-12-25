@@ -317,12 +317,13 @@ fn movers_and_skinned_meshes_leave_their_highlight_out() {
     assert_eq!(
         squashed(wgsl_function(SKINNED_WGSL, "fs_main_highlight_free")),
         "fnfs_main_highlight_free(in:VertexOutput)->SkinnedHighlightFreeOutput{\
-         letshaded=skinned_shade(in);\
+         letshaded=skinned_shade(in);ifnear_dissolved(in){discard;}\
          returnSkinnedHighlightFreeOutput(shaded.colour,shaded.highlight_free);}"
     );
     assert_eq!(
         squashed(wgsl_function(SKINNED_WGSL, "fs_main")),
-        "fnfs_main(in:VertexOutput)->@location(0)vec4<f32>{returnskinned_shade(in).colour;}"
+        "fnfs_main(in:VertexOutput)->@location(0)vec4<f32>{\
+         letshaded=skinned_shade(in);ifnear_dissolved(in){discard;}returnshaded.colour;}"
     );
 }
 

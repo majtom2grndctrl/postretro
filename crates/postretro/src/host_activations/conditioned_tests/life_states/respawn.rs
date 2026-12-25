@@ -25,7 +25,7 @@ fn enable_respawn(life: &mut LifeFixture, yaw: f32) {
         }],
         first_player: Some(0),
     };
-    life.fixture.respawn_ctx = Some(life.ctx.clone());
+    life.fixture.host_ctx = Some(life.ctx.clone());
 }
 
 fn request(ctx: &ScriptCtx, pawn: EntityId) {
@@ -52,7 +52,7 @@ fn respawn_before_command_100(fixture: &mut Fixture) {
     {
         return;
     }
-    let ctx = fixture.respawn_ctx.as_ref().unwrap().clone();
+    let ctx = fixture.host_ctx.as_ref().unwrap().clone();
     {
         let mut registry = fixture.host.borrow_mut();
         postretro_sim::life_state_commands::set_life_state(
@@ -135,6 +135,7 @@ fn respawn_conditioned_o33_admits_start_in_new_state_and_turns_its_aim_before_on
                 postretro_collision::EnvironmentView::level_only(0.0),
                 DT,
                 ARRIVAL,
+                &[],
                 |_| false,
             );
             assert!(

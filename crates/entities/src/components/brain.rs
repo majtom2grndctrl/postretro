@@ -136,6 +136,15 @@ impl TravelVariant {
             .into_iter()
             .find(|variant| variant.suffix() == suffix)
     }
+
+    /// The state `state` is a directional variant of, by name alone; `None`
+    /// for a name with no directional suffix.
+    pub fn base_of(state: &str) -> Option<&str> {
+        Self::ALL
+            .into_iter()
+            .filter(|variant| *variant != Self::Base)
+            .find_map(|variant| state.strip_suffix(variant.suffix()))
+    }
 }
 
 /// What an engaged `strafe` or `reposition` recorded on entry. Storage only;
@@ -1692,6 +1701,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: None,
+            glow: None,
         }
     }
 
@@ -2377,6 +2387,7 @@ mod tests {
                 attachments: Vec::new(),
                 pose_inputs: None,
                 body_frame: Default::default(),
+                glow: None,
             },
         )
         .unwrap();
@@ -2420,6 +2431,7 @@ mod tests {
                 attachments: Vec::new(),
                 pose_inputs: None,
                 body_frame: Default::default(),
+                glow: None,
             },
         )
         .unwrap();
@@ -2461,6 +2473,7 @@ mod tests {
                 attachments: Vec::new(),
                 pose_inputs: None,
                 body_frame: Default::default(),
+                glow: None,
             },
         )
         .unwrap();

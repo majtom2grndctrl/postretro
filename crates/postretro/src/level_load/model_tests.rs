@@ -31,7 +31,7 @@ pub(crate) fn dev_content_root() -> PathBuf {
 }
 
 /// The dev mod's registered entity descriptors, from its real mod init.
-pub(super) fn dev_descriptors() -> Vec<EntityTypeDescriptor> {
+pub(crate) fn dev_descriptors() -> Vec<EntityTypeDescriptor> {
     let mut app = test_app();
     let ctx = script_ctx(&app);
     let mut primitives = postretro_scripting_core::primitives_registry::PrimitiveRegistry::new();
@@ -64,8 +64,8 @@ fn dev_rocket_uses_a_separate_model_with_emission_only_at_the_rear() {
         .unwrap();
     let weapon = launcher.weapon.as_ref().unwrap();
     let visual = &weapon.projectile.as_ref().unwrap().visual;
-    assert!(visual.light.as_ref().unwrap().flicker);
-    let postretro_foundation::ProjectileBodyVisual::Model { model } = &visual.body else {
+    assert!(visual.light.is_some(), "the rocket lights its surroundings");
+    let postretro_foundation::ProjectileBodyVisual::Model { model, .. } = &visual.body else {
         panic!("the rocket should fly as a 3D model");
     };
     assert_ne!(weapon.viewmodel.as_ref(), Some(model));
@@ -76,7 +76,6 @@ fn dev_rocket_uses_a_separate_model_with_emission_only_at_the_rear() {
     for part in &rocket.submeshes {
         assert_ne!(part.material_key, "0".repeat(64), "missing rocket texture");
         if part.emissive_strength > 0.0 {
-            assert!(part.emissive_flicker);
             for &index in
                 &rocket.mesh.indices[part.indices.start as usize..part.indices.end as usize]
             {
@@ -607,7 +606,7 @@ fn predict_and_sweep_dev_map(
         suppress_host_replicated: connected_client,
         suppress_boot_pawn: connected_client,
         frontend_backdrop: false,
-        local_carried_loadout: None,
+        seat_table: None,
         spawn_checkpoint: None,
         spawn_checkpoint_seam: false,
     };
@@ -618,7 +617,6 @@ fn predict_and_sweep_dev_map(
             real.extend(models.iter().map(|model| model.handle.clone()));
             ModelLoadWarningOwner::GameSide
         },
-        |_first_player| {},
     );
     (predicted, real)
 }

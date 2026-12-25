@@ -63,9 +63,6 @@ pub fn build_material_uniform(
 pub struct MaterialUniformPlan {
     pub shininess: f32,
     pub emissive_strength: f32,
-    /// Model-only flag in the first unused Surface Depth word. Always false
-    /// on world materials, where the relief band owns this word.
-    pub model_emissive_flicker: bool,
     /// The material prefix's own tuning, BEFORE the player's level is
     /// applied. Storing the authored value is what lets a rewrite turn the
     /// effect back on as well as off, and keeps range changes from compounding.
@@ -103,7 +100,6 @@ impl MaterialUniformPlan {
         Self {
             shininess: material.shininess(),
             emissive_strength,
-            model_emissive_flicker: false,
             surface_depth: material.surface_depth(),
             specular_is_surface_map,
             specular_mip_count,
@@ -149,16 +145,11 @@ impl MaterialUniformPlan {
         self,
         tier: impl Into<crate::surface_depth::SurfaceDepthTier>,
     ) -> [u8; MATERIAL_UNIFORM_SIZE] {
-        let mut bytes = build_material_uniform(
+        build_material_uniform(
             self.shininess,
             self.emissive_strength,
             self.surface_depth_uniform(tier),
-        );
-        if self.model_emissive_flicker {
-            debug_assert!(!self.specular_is_surface_map);
-            bytes[8..12].copy_from_slice(&1u32.to_le_bytes());
-        }
-        bytes
+        )
     }
 }
 
@@ -625,26 +616,17 @@ pub struct SubmeshDraw {
 }
 
 /// One distinct model material: the texture bundle it binds (an index into
-/// [`SubmeshMaterialPlan::distinct_keys`]) and its glow settings.
+/// [`SubmeshMaterialPlan::distinct_keys`]) and its glow strength.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SubmeshMaterial {
     pub texture: usize,
     pub emissive_strength: f32,
-    pub emissive_flicker: bool,
 }
 
-impl SubmeshMaterial {
-    pub fn uniform_plan(self) -> MaterialUniformPlan {
-        MaterialUniformPlan {
-            model_emissive_flicker: self.emissive_flicker,
-            ..model_material_uniform_plan(self.emissive_strength)
-        }
-    }
-}
-
-/// One texture upload per bundle, one bind group per combination of
-/// bundle, strength and flicker. Submeshes can share an atlas without
-/// sharing glow settings.
+/// A skinned model's materials. A material's identity is its (bundle key,
+/// glow strength) pair: one texture upload per distinct key, one bind group
+/// per distinct pair, so two submeshes sharing a bundle at different
+/// strengths share the textures and keep their own glow.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SubmeshMaterialPlan {
     pub distinct_keys: Vec<String>,
@@ -666,19 +648,18 @@ pub fn plan_submesh_materials(
                 distinct_keys.len() - 1
             }
         };
-        // Two strengths that upload different bytes are different materials.
+        // Bitwise on the strength: the pair keys a bind group, and two
+        // strengths that upload different bytes are different materials.
         let strength_bits = sub.emissive_strength.to_bits();
-        let material = match materials.iter().position(|m| {
-            m.texture == texture
-                && m.emissive_strength.to_bits() == strength_bits
-                && m.emissive_flicker == sub.emissive_flicker
-        }) {
+        let material = match materials
+            .iter()
+            .position(|m| m.texture == texture && m.emissive_strength.to_bits() == strength_bits)
+        {
             Some(idx) => idx,
             None => {
                 materials.push(SubmeshMaterial {
                     texture,
                     emissive_strength: sub.emissive_strength,
-                    emissive_flicker: sub.emissive_flicker,
                 });
                 materials.len() - 1
             }
@@ -743,27 +724,12 @@ mod tests {
         Submesh {
             material_key: key.to_string(),
             emissive_strength,
-            emissive_flicker: false,
             indices: start..end,
         }
     }
 
-    #[test]
-    fn a_flickering_material_shares_the_texture_but_not_the_static_uniform() {
-        use crate::surface_depth::SurfaceDepthQuality;
-        let steady = glowing("atlas", 8.0, 0, 3);
-        let mut flame = glowing("atlas", 8.0, 3, 6);
-        flame.emissive_flicker = true;
-        let plan = plan_submesh_materials(&[steady, flame]);
-        assert_eq!(plan.distinct_keys.len(), 1);
-        assert_eq!(plan.materials.len(), 2);
-        for quality in SurfaceDepthQuality::ALL {
-            let bytes = |i: usize| plan.materials[i].uniform_plan().uniform_bytes(quality);
-            assert_eq!(&bytes(0)[8..12], &0u32.to_le_bytes());
-            assert_eq!(&bytes(1)[8..12], &1u32.to_le_bytes());
-        }
-    }
-
+    // A material is its (bundle key, glow strength) pair: one texture per
+    // key, one material per pair, each draw on its own pair.
     #[test]
     fn a_shared_bundle_at_two_strengths_is_two_materials_over_one_texture() {
         let gun = "a".repeat(64);
@@ -782,18 +748,15 @@ mod tests {
             vec![
                 SubmeshMaterial {
                     texture: 0,
-                    emissive_strength: 0.0,
-                    emissive_flicker: false,
+                    emissive_strength: 0.0
                 },
                 SubmeshMaterial {
                     texture: 0,
-                    emissive_strength: 4.0,
-                    emissive_flicker: false,
+                    emissive_strength: 4.0
                 },
                 SubmeshMaterial {
                     texture: 1,
-                    emissive_strength: 4.0,
-                    emissive_flicker: false,
+                    emissive_strength: 4.0
                 },
             ]
         );

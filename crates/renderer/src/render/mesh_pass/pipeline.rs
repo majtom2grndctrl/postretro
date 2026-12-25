@@ -47,12 +47,19 @@ use crate::render::UNIFORM_SIZE;
 // the texel-centre specular point, the specular slot decode, the normal decode
 // and TBN); `skinned_mesh_material.wgsl` reads the model's slots through it and
 // adds selected-static specular and glow.
+//
+// `near_dissolve.wgsl` breaks a world mesh up before the near plane cuts it,
+// through the threshold in `screen_door.wgsl`.
 pub(super) const SKINNED_MESH_SHADER_SOURCE: &str = concat!(
     include_str!("../../shaders/skinned_mesh.wgsl"),
     "\n",
     include_str!("../../shaders/material_shading.wgsl"),
     "\n",
     include_str!("../../shaders/skinned_mesh_material.wgsl"),
+    "\n",
+    include_str!("../../shaders/screen_door.wgsl"),
+    "\n",
+    include_str!("../../shaders/near_dissolve.wgsl"),
     "\n",
     include_str!("../../shaders/sh_indirection.wgsl"),
     "\n",

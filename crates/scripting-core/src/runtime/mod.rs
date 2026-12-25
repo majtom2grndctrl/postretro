@@ -11,6 +11,7 @@ mod input_block;
 mod loading_screen;
 mod mod_init;
 mod mod_init_exec;
+mod npc_reload_speed;
 mod saves_manifest;
 mod staged_commit;
 #[cfg(debug_assertions)]
@@ -37,3 +38,9 @@ pub(crate) use types::{
 #[cfg(all(test, debug_assertions))]
 #[path = "assist_validation_tests.rs"]
 mod assist_validation_tests;
+#[cfg(all(test, debug_assertions))]
+#[path = "mod_root_test_fixtures.rs"]
+mod mod_root_test_fixtures;
+#[cfg(all(test, debug_assertions))]
+#[path = "weapon_speed_load_tests.rs"]
+mod weapon_speed_load_tests;

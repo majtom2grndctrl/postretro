@@ -9,8 +9,8 @@ use crate::components::billboard_emitter::BillboardEmitterComponent;
 use crate::components::brain::TravelVariant;
 use crate::components::mesh::{AnimationState, InterruptPolicy, RATE_MAX};
 use crate::data_descriptors::{
-    BehaviorGraphDescriptor, DescriptorError, HealthDescriptor, PlayerMovementDescriptor,
-    TouchableDescriptor, WeaponDescriptor,
+    BehaviorGraphDescriptor, DescriptorError, GlowDescriptor, HealthDescriptor,
+    PlayerMovementDescriptor, TouchableDescriptor, WeaponDescriptor, WeaponSpeedDescriptor,
 };
 use crate::provenance::DescriptorComponentKind;
 
@@ -76,6 +76,10 @@ pub struct MeshDescriptor {
     /// out of mounted items silently; `Some` (even empty) declares the table.
     /// Part of the mesh, so the hot-reload mesh deferral covers it.
     pub mounts: Option<Vec<MountDescriptor>>,
+    /// What the model's glowing materials do, unless the current animation
+    /// state has a glow of its own. Its type has no weapon-state form. Part of
+    /// the mesh, so the hot-reload mesh deferral covers it.
+    pub glow: Option<GlowDescriptor>,
 }
 
 /// Authored per-archetype locomotion calibration attached to
@@ -127,6 +131,8 @@ pub struct RawAnimationState {
     /// Raw per-state `playbackRate` (`None` = absent ⇒ 1). Validated in
     /// [`MeshDescriptor::build`].
     pub playback_rate: Option<f32>,
+    /// Per-state `glow` (`None` = absent), already validated by its reader.
+    pub glow: Option<GlowDescriptor>,
 }
 
 /// Parsed mesh fields supplied by the JS and Luau descriptor bridges before
@@ -141,6 +147,8 @@ pub struct RawMeshDescriptor {
     pub shadow_bias_scale: Option<f32>,
     pub shadow_only: bool,
     pub mounts: Option<Vec<MountDescriptor>>,
+    /// `mesh.glow`, already validated by its reader.
+    pub glow: Option<GlowDescriptor>,
 }
 
 impl MeshDescriptor {
@@ -178,6 +186,7 @@ impl MeshDescriptor {
             shadow_bias_scale,
             shadow_only,
             mounts,
+            glow,
         } = raw;
         if model.is_empty() {
             return Err(DescriptorError::InvalidShape {
@@ -318,6 +327,7 @@ impl MeshDescriptor {
                     max_playback_rate: raw.max_playback_rate,
                     scale_with_speed: raw.scale_with_speed.unwrap_or(true),
                     playback_rate: raw.playback_rate,
+                    glow: raw.glow,
                     // Resolved against the model's clip metadata at level load
                     // by `resolve_mesh_entity_clips`; unresolved here.
                     clip_index: None,
@@ -331,12 +341,13 @@ impl MeshDescriptor {
         // `run`'s raised cap, and a leap's `_backward` keeps its fixed 1x.
         // Resolved here, so host and client read one resolved state through
         // `MeshAnimation::stride_playback_target`.
+        // It inherits an unset glow too, or steering would switch it off.
+        let glows: HashMap<String, GlowDescriptor> = animations
+            .iter()
+            .filter_map(|(name, state)| Some((name.clone(), state.glow.clone()?)))
+            .collect();
         for (name, &(max_playback_rate, scale_with_speed, playback_rate)) in &rate_fields {
-            let Some(base) = TravelVariant::ALL
-                .into_iter()
-                .filter(|variant| *variant != TravelVariant::Base)
-                .find_map(|variant| name.strip_suffix(variant.suffix()))
-            else {
+            let Some(base) = TravelVariant::base_of(name) else {
                 continue;
             };
             let (Some(&(base_max, base_scale, base_rate)), Some(state)) =
@@ -347,6 +358,7 @@ impl MeshDescriptor {
             state.max_playback_rate = max_playback_rate.or(base_max);
             state.scale_with_speed = scale_with_speed.or(base_scale).unwrap_or(true);
             state.playback_rate = playback_rate.or(base_rate);
+            state.glow = state.glow.take().or_else(|| glows.get(base).cloned());
         }
 
         // `defaultState` is required exactly when states are declared, and must
@@ -382,6 +394,7 @@ impl MeshDescriptor {
             default_state,
             locomotion,
             mounts,
+            glow,
         })
     }
 }
@@ -430,6 +443,9 @@ pub struct EntityTypeDescriptor {
     pub movement: Option<PlayerMovementDescriptor>,
     pub life_states: Option<crate::data_descriptors::LifeStatesDescriptor>,
     pub weapon: Option<WeaponDescriptor>,
+    /// How fast this player or NPC switches and reloads whatever weapon it
+    /// wields. `None` runs both at the weapon's authored durations.
+    pub weapon_speed: Option<WeaponSpeedDescriptor>,
     pub touchable: Option<TouchableDescriptor>,
     pub mesh: Option<MeshDescriptor>,
     pub health: Option<HealthDescriptor>,
@@ -439,9 +455,19 @@ pub struct EntityTypeDescriptor {
     pub equipment: Option<Vec<super::equipment::EquipmentEntryDescriptor>>,
 }
 
+/// How load errors locate a descriptor: its canonical name, or a stand-in for
+/// one that has none.
+pub fn descriptor_label(canonical_name: Option<&str>) -> String {
+    match canonical_name {
+        Some(name) => format!("descriptor `{name}`"),
+        None => "an unnamed descriptor".to_string(),
+    }
+}
+
 impl EntityTypeDescriptor {
     /// The cross-component checks both entity readers run once each has
-    /// parsed its own block: [`Self::validate_wieldable_weapons`], then a
+    /// parsed its own block: [`Self::validate_wieldable_weapons`], then
+    /// `weaponSpeed` sits only on a player or an NPC, which can wield, then a
     /// stance release that repeats (`passes`) plays a looping state, in its
     /// own state and every travel variant the mesh declares. A client replays
     /// each pass from the replicated state name alone, which a one-shot cannot
@@ -450,6 +476,14 @@ impl EntityTypeDescriptor {
     /// mod-wide pass, which needs every descriptor.
     pub fn validate_across_components(&self) -> Result<(), DescriptorError> {
         self.validate_wieldable_weapons()?;
+        if self.weapon_speed.is_some() && self.movement.is_none() && self.behavior.is_none() {
+            return Err(DescriptorError::InvalidShape {
+                reason: format!(
+                    "{}: `components.weaponSpeed` belongs on the wielder, a descriptor with `movement` or `behavior`",
+                    descriptor_label(self.canonical_name.as_deref())
+                ),
+            });
+        }
         let (Some(mesh), Some(behavior)) = (self.mesh.as_ref(), self.behavior.as_ref()) else {
             return Ok(());
         };
@@ -571,6 +605,7 @@ mod tests {
             max_playback_rate,
             scale_with_speed,
             playback_rate,
+            glow: None,
         }
     }
 
@@ -597,6 +632,7 @@ mod tests {
                 shadow_bias_scale: None,
                 shadow_only: false,
                 mounts: None,
+                glow: None,
             },
             "entity `brute`",
         )

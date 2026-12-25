@@ -72,6 +72,7 @@ mod fluids;
 mod fonts;
 mod ghost_flag;
 mod ghost_styles;
+mod glow_block;
 mod input_block;
 mod life_states;
 mod loading_manifest;
@@ -90,11 +91,13 @@ mod vault_block;
 mod view_pose_block;
 mod viewmodel_motion_block;
 mod vm_adapters;
+mod weapon_speed;
 
 mod js {
     pub mod audio_profile;
     pub mod entity;
     mod equipment;
+    mod glow;
     pub mod input_block;
     pub mod loading_manifest;
     pub mod manifest;
@@ -109,6 +112,7 @@ mod js {
     pub mod ui_binds;
     pub mod ui_widgets;
     mod weapon;
+    mod weapon_speed;
 }
 
 mod lua {
@@ -116,6 +120,7 @@ mod lua {
     mod behavior;
     pub mod entity;
     mod equipment;
+    mod glow;
     pub mod input_block;
     pub mod loading_manifest;
     pub mod manifest;
@@ -130,6 +135,7 @@ mod lua {
     pub mod ui_binds;
     pub mod ui_widgets;
     mod weapon;
+    mod weapon_speed;
 }
 
 // Re-export every submodule item so external references to
@@ -153,6 +159,7 @@ pub(crate) use fonts::*;
 pub use fonts::{drain_fonts_js, drain_fonts_lua};
 pub(crate) use ghost_flag::*;
 pub use ghost_styles::{drain_ghost_styles_js, drain_ghost_styles_lua};
+pub(crate) use glow_block::*;
 pub(crate) use life_states::*;
 pub(crate) use movement_sounds::*;
 pub use player_events::{PlayerEventSite, drain_player_events_js, drain_player_events_lua};
@@ -165,6 +172,7 @@ pub(crate) use vault_block::*;
 pub(crate) use view_pose_block::*;
 pub(crate) use viewmodel_motion_block::*;
 pub use vm_adapters::*;
+pub(crate) use weapon_speed::*;
 
 pub use postretro_entities::data_descriptors::{
     ComposedPlayerEvent, CrossingCondition, CrossingDescriptor, EntityTypeDescriptor, GroupKind,
@@ -177,7 +185,7 @@ pub use postretro_entities::data_descriptors::{
 };
 pub use postretro_foundation::data_descriptors::LightDescriptor;
 pub use postretro_foundation::data_descriptors::types::{
-    behavior::*, combat::*, fluid::*, font::*, ghost_style::*, knockback::*, manifest::*,
+    behavior::*, combat::*, fluid::*, font::*, ghost_style::*, glow::*, knockback::*, manifest::*,
     movement::*, viewmodel_motion::*,
 };
 

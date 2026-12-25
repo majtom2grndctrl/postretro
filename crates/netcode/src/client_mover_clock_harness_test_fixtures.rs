@@ -1275,7 +1275,7 @@ fn pacing_command(client_frame: u64, tick: u32) -> SimCommand {
     command
 }
 
-fn spawn_ping_pong(registry: &mut EntityRegistry, end: Vec3) -> EntityId {
+pub(crate) fn spawn_ping_pong(registry: &mut EntityRegistry, end: Vec3) -> EntityId {
     spawn_mover(
         registry,
         PING_PONG_ID,
@@ -1339,7 +1339,7 @@ fn spawn_mover(
 }
 
 /// A 3.5 m square deck at the mover's origin.
-fn deck_collider(mover_id: u32) -> MoverCollider {
+pub(crate) fn deck_collider(mover_id: u32) -> MoverCollider {
     MoverCollider::from_local_triangles(
         mover_id,
         &[

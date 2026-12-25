@@ -36,7 +36,7 @@ pub(super) fn register_types(registry: &mut PrimitiveRegistry) {
         .field("reload?", "bool", "Allow new reload requests. Defaults to true.")
         .field("use?", "bool", "Allow trigger Use activation. Defaults to true.")
         .field("touch?", "bool", "Allow new trigger Touch entries, pickups and teleporter entry. Defaults to true; disabling it preserves volume membership and paired Exit behavior.")
-        .field("occupancy?", "bool", "Include this pawn in trigger occupant counts. Defaults to true.")
+        .field("occupancy?", "bool", "Count this pawn in trigger occupants, and give it a body others cannot walk into. Defaults to true. False lets players and NPCs walk through it, and it through them; a downed or dead state normally wants that.")
         .field("damageable?", "bool", "Permit spatial damage targeting at any HP. Defaults to true. False excludes the pawn from projectile impacts, splash, AI attack checks and hitscan knockback. It does not gate hitscan or pellet damage, explicit script damage or mover crush, which keep their existing behavior.")
         .field("assistable?", "LifeStateAssistable", "A teammate holding `assist` in range revives or otherwise assists this pawn. Omitted: not assistable. `{}` takes every default.")
         .finish();

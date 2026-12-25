@@ -108,6 +108,7 @@ fn run_ordered_switch_pair(refuse_final_for_reload: bool) -> (usize, Vec<Current
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -150,12 +151,16 @@ fn run_ordered_switch_pair(refuse_final_for_reload: bool) -> (usize, Vec<Current
             slot: 1,
             client_tick: 10,
             kind: postretro_net::wire::SwitchDeclarationKind::Switch,
+            lower_ms: 0,
+            raise_ms: 0,
         },
         ClientSwitchDeclaration {
             declaration_id: 42,
             slot: 2,
             client_tick: 11,
             kind: postretro_net::wire::SwitchDeclarationKind::Switch,
+            lower_ms: 0,
+            raise_ms: 0,
         },
     ] {
         to_host.enqueue(postretro_net::wire::encode(
@@ -2278,6 +2283,7 @@ fn stale_snapshot_for(h: &LoopbackHarness) -> postretro_net::wire::SnapshotMessa
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
         }],
         state_schema_fingerprint: [0u8; 32],
         state_records: Vec::new(),

@@ -74,6 +74,7 @@ const ALL_KINDS: [ComponentKind; ComponentKind::COUNT] = [
     ComponentKind::Seam,
     ComponentKind::StatusPresence,
     ComponentKind::EmissiveVolume,
+    ComponentKind::WeaponSpeed,
 ];
 
 /// Snake_case name for a component kind, matching `ComponentValue`'s serde
@@ -117,6 +118,7 @@ fn component_kind_snake(kind: ComponentKind) -> &'static str {
         ComponentKind::Seam => "seam",
         ComponentKind::StatusPresence => "status_presence",
         ComponentKind::EmissiveVolume => "emissive_volume",
+        ComponentKind::WeaponSpeed => "weapon_speed",
     }
 }
 
@@ -202,6 +204,7 @@ mod tests {
                 radius: 0.35,
                 half_height: 0.9,
                 eye_height: 1.1,
+                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -261,6 +264,7 @@ mod tests {
                 follow_transform: false,
                 carrier: None,
                 animation: None,
+                follow_glow: false,
             }),
             ComponentKind::BillboardEmitter => {
                 ComponentValue::BillboardEmitter(BillboardEmitterComponent {
@@ -327,6 +331,7 @@ mod tests {
                     viewmodel: None,
                     placement: None,
                     viewmodel_motion: None,
+                    glow: None,
                     muzzle_offset: None,
                     resource: None,
                     lower_ms: 0,
@@ -517,6 +522,13 @@ mod tests {
             ),
             ComponentKind::EmissiveVolume => ComponentValue::EmissiveVolume(
                 postretro_entities::EmissiveVolumeComponent::authored(0.0, 1.0, [1.0, 0.5, 0.0]),
+            ),
+            ComponentKind::WeaponSpeed => ComponentValue::WeaponSpeed(
+                postretro_entities::components::weapon_speed::WeaponSpeedComponent {
+                    descriptor: Some("player".to_string()),
+                    switch: 1.5,
+                    reload: 1.0,
+                },
             ),
             ComponentKind::Immersion => ComponentValue::Immersion(
                 postretro_entities::components::immersion::ImmersionComponent {

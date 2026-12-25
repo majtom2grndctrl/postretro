@@ -123,10 +123,8 @@ pub enum NetEndpoint {
         /// projected values and produces per-client state records spliced into the
         /// entity snapshot envelope. Boxed to keep the variant compact.
         state_slots: Box<state_slots::HostStateReplication>,
-        /// Last authoritative tuning sent for each participating slot. This is a
-        /// change detector only: demotion removes the entry and promotion sends a
-        /// fresh payload.
-        last_sent_tuning: HashMap<u64, TuningPayload>,
+        /// Last authoritative tuning sent for each participating slot.
+        last_sent_tuning: SentTuning,
         /// Per-connection persisted values received during parity. The engine
         /// owns this buffer because applying a seed requires the slot registry.
         join_seeds: HostJoinSeeds,
@@ -589,7 +587,7 @@ impl NetEndpoint {
                     loaded_ghost_links: std::collections::HashSet::new(),
                     demo_mover: DemoMoverState::from_env(),
                     state_slots: Box::new(state_slots::HostStateReplication::new()),
-                    last_sent_tuning: HashMap::new(),
+                    last_sent_tuning: SentTuning::default(),
                     join_seeds: HostJoinSeeds::default(),
                     missing_identity_warned: false,
                     client_pawn_presentation: RemoteInterpolationBuffer::default(),
@@ -977,6 +975,21 @@ impl NetEndpoint {
             Self::Client { tuning, .. } => tuning.as_deref()?.movement.as_ref(),
             Self::Host { .. } => None,
         }
+    }
+
+    /// The speed this client's own pawn switches weapons at, from the installed
+    /// tuning payload. Neutral before one installs. A client reads it at each
+    /// press and keeps no copy, so the speed drops with the payload at demotion
+    /// and level unload. It never reads a local speed: only the host evaluates.
+    pub fn client_weapon_switch_speed(&self) -> f32 {
+        match self {
+            Self::Client { tuning, .. } => tuning.as_deref(),
+            Self::Host { .. } => None,
+        }
+        .map_or(
+            postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED,
+            |payload| payload.weapon_switch_speed,
+        )
     }
 
     /// Install a host tuning payload. A pawn tuning change rematerializes the

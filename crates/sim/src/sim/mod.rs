@@ -21,6 +21,7 @@ mod assist_scratch;
 pub mod assist_snapshot;
 #[cfg(test)]
 mod attack_mode_lifetime_tests;
+pub mod composed_durations;
 pub mod cpu_stages;
 #[cfg(test)]
 mod damage_in_activity_tests;
@@ -34,6 +35,7 @@ pub(crate) mod defense_parameter_tests;
 pub mod defense_parameters;
 #[cfg(test)]
 mod dev_npc_lifecycle_tests;
+mod entity_expressions;
 #[cfg(test)]
 mod grant_layer_tests;
 #[cfg(test)]
@@ -84,6 +86,9 @@ mod scheduled_tick_tests;
 mod see_through_shot_tick_tests;
 pub mod splash;
 pub mod touch;
+#[cfg(test)]
+mod weapon_speed_tests;
+pub mod weapon_speeds;
 #[cfg(any(test, feature = "test-support"))]
 pub use crate::scripting::builtins::{acquire_wieldable_at_for_test, release_wieldable_for_test};
 
@@ -156,9 +161,10 @@ pub use projectile_stage::{
 };
 pub use reload::{wieldable_equip_ticks, wieldable_reload_due};
 pub use weapon_stage::{
-    ProjectileSource, WieldableSwitchRequest, advance_wieldable_switch, begin_wieldable_lower,
-    begin_wieldable_raise, cancel_wieldable_switch, finish_wieldable_lower,
-    projectile_model_body_rotation, spawn_projectile, wieldable_switch_request,
+    AcceptedSwitch, EquipDurations, ProjectileSource, WieldableSwitchRequest,
+    advance_wieldable_switch, begin_wieldable_lower, begin_wieldable_raise,
+    cancel_wieldable_switch, finish_wieldable_lower, projectile_model_body_rotation,
+    spawn_projectile, wieldable_switch_request,
 };
 
 #[derive(Debug, Clone)]
@@ -259,6 +265,10 @@ pub fn run_local_weapon_fire_for_test(
 /// Advance only the connected client's local wieldable machine. Movement stays on
 /// the prediction path and authoritative combat stays on the host; this pass owns
 /// the immediate local lower/raise/repoint and suppresses fire while doing so.
+/// `switch_speed` times a switch begun here: a client evaluates no speed, so it
+/// never reads its own registry's. Returns the switch a press began or
+/// re-targeted this tick, which the caller declares to the host, and the pawn a
+/// completed lower repointed.
 #[allow(clippy::too_many_arguments)]
 pub fn simulate_client_wieldable_tick(
     registry: Rc<RefCell<EntityRegistry>>,
@@ -271,26 +281,8 @@ pub fn simulate_client_wieldable_tick(
     reload_held: bool,
     anim_time: f64,
     tick_dt: f32,
-) -> (bool, Option<EntityId>) {
-    let requested_new_slot = pawn.is_some_and(|pawn| {
-        player_life::permits(
-            &registry.borrow(),
-            pawn,
-            postretro_foundation::Capability::SwitchWeapon,
-        ) && registry
-            .borrow()
-            .get_component::<postretro_entities::components::inventory::Inventory>(pawn)
-            .is_ok_and(|inventory| {
-                wieldable_switch_request(
-                    inventory.active_slot,
-                    inventory.switch_target,
-                    select_slot.filter(|&slot| {
-                        inventory.wieldables.get(slot).copied().flatten().is_some()
-                    }),
-                )
-                .is_some()
-            })
-    });
+    switch_speed: f32,
+) -> (Option<AcceptedSwitch>, Option<EntityId>) {
     let command = crate::weapon::WeaponFireCommand {
         button: fire_button,
         aim_origin: Vec3::ZERO,
@@ -308,18 +300,9 @@ pub fn simulate_client_wieldable_tick(
         hit_zone_store,
         anim_time,
         tick_dt,
+        switch_speed,
     );
-    let accepted = requested_new_slot
-        && match (pawn, select_slot) {
-            (Some(pawn), Some(slot)) => registry
-                .borrow()
-                .get_component::<postretro_entities::components::inventory::Inventory>(pawn)
-                .is_ok_and(|inventory| {
-                    inventory.switch_target == Some(slot) || inventory.active_slot == slot
-                }),
-            _ => false,
-        };
-    (accepted, result.repointed_pawn)
+    (result.accepted_switch, result.repointed_pawn)
 }
 
 #[cfg(test)]
@@ -339,7 +322,8 @@ fn player_is_alive_for_trigger_occupancy(
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RemoteEquipGate {
     pub reload_refused: bool,
-    pub begin_lower_after_machine: bool,
+    /// The declared lower to begin once the machine has run this tick.
+    pub begin_lower_after_machine: Option<u32>,
 }
 
 #[derive(Debug, Clone)]
@@ -677,6 +661,8 @@ pub use movement_overlap::report_static_overlap;
 #[cfg(test)]
 mod attack_pool_tick_tests;
 #[cfg(test)]
+mod body_spacing_tests;
+#[cfg(test)]
 pub(crate) mod determinism_tests;
 #[cfg(test)]
 mod divergence_spike_tests;
@@ -701,14 +687,15 @@ struct LocalMovementTickEvents {
 }
 
 /// Local-pawn movement stage. Resolves the local movement pawn from the registry
-/// marker and advances it through `host_movement::run_host_movement_tick` as a
-/// one-pawn list. Single-player and the listen host both move their own pawn here;
-/// the host moves remote pawns in a separate, earlier call.
+/// marker and advances it through `host_movement::step_pawns` as a one-pawn list.
+/// Single-player and the listen host both move their own pawn here; the host moves
+/// remote pawns in a separate, earlier call, which read the same `bodies`.
 fn run_movement_tick(
     registry: &Rc<RefCell<EntityRegistry>>,
     collision: &impl crate::movement::MovementCollisionSource,
     environment: EnvironmentView<'_>,
     input: &MovementInput,
+    bodies: &crate::body_spacing::BodySnapshot,
     tick_dt: f32,
 ) -> LocalMovementTickEvents {
     let local = {
@@ -726,11 +713,12 @@ fn run_movement_tick(
 
     let pawn_inputs = [(id, input.clone())];
     let mut registry = registry.borrow_mut();
-    let events = host_movement::run_host_movement_tick(
+    let events = host_movement::step_pawns(
         &mut registry,
         collision,
         environment,
         &pawn_inputs,
+        bodies,
         tick_dt,
     );
     let stepped_pawn = events.iter().any(|(pawn, _)| *pawn == id).then_some(id);
@@ -1064,6 +1052,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -1108,6 +1097,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {
                 ammo_type: "bullets.light".to_string(),
@@ -1204,6 +1194,7 @@ mod tests {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
+                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -1256,6 +1247,7 @@ mod tests {
                     scale_with_speed: true,
                     playback_rate: None,
                     clip_index: Some(clip_index),
+                    glow: None,
                 },
             );
         }
@@ -1461,6 +1453,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(clip_index),
+            glow: None,
         };
         let states = HashMap::from([
             ("stand".to_string(), state("stand", 0)),
@@ -1513,6 +1506,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index,
+            glow: None,
         };
         let set_states = |registry: &mut EntityRegistry, states: Vec<(&str, AnimationState)>| {
             let states = states
@@ -1622,6 +1616,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(clip_index),
+            glow: None,
         };
         let states = HashMap::from([
             ("idle".to_string(), state("idle", 0, None)),
@@ -1729,6 +1724,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(clip_index),
+            glow: None,
         };
         let states = HashMap::from([
             ("idle".to_string(), state("idle", 0, true, None)),

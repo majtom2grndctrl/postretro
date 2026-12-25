@@ -519,6 +519,7 @@ fn shooter_movement_descriptor() -> PlayerMovementDescriptor {
             radius: 0.35,
             half_height: 0.9,
             eye_height: 0.0,
+            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {

@@ -7,6 +7,7 @@ use postretro_sim::scripting::save_files::SlotFile;
 
 use super::{LevelRequest, LevelSource};
 use crate::App;
+use crate::scripting::builtins::player_spawn::{active_spawn_set, warn_spawn_set_fallback};
 use crate::session::role_state::SessionRole;
 use crate::session::saves::{
     collect_world_and_run, publish_save_rows, reload_store, set_seat_zero_from_selection,
@@ -444,10 +445,8 @@ impl App {
     /// against the previous set reset, and respawn republishes against the
     /// new one.
     pub(crate) fn apply_spawn_checkpoint(&mut self, checkpoint: Option<String>) {
-        self.host_spawn_points = crate::scripting::builtins::player_spawn::active_spawn_set(
-            &self.level_spawn_points,
-            checkpoint.as_deref(),
-        );
+        warn_spawn_set_fallback(&self.level_spawn_points, checkpoint.as_deref(), false);
+        self.host_spawn_points = active_spawn_set(&self.level_spawn_points, checkpoint.as_deref());
         if let Some(session) = self.session.as_mut() {
             session.saves.set_spawn_checkpoint(checkpoint);
             if let Some(seats) = session.seat_table.as_mut() {

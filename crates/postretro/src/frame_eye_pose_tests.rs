@@ -639,6 +639,7 @@ mod driver {
                 postretro_collision::EnvironmentView::level_only(-20.32),
                 DT,
                 position,
+                &[],
                 |_| false,
             )
             .0;

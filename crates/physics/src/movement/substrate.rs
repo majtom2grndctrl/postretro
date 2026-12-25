@@ -122,6 +122,11 @@ pub(super) fn wish_dir_from_input(input: Vec2, facing_yaw: f32) -> Vec3 {
 /// body as riding: `previous_ground`, except while vaulting, when it is the
 /// vault target's mover (none for a static ledge), so the vaulting body rides it
 /// as a grounded rider does.
+///
+/// `spacing` is this tick's body-spacing motion (`body_spacing::space_player`):
+/// swept and clipped with the rest of the velocity, then taken out again, so
+/// being shoved leaves no momentum.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn integrate_collision(
     component: &mut PlayerMovementComponent,
     collision: &CombinedCollisionWorld<'_>,
@@ -130,7 +135,12 @@ pub(super) fn integrate_collision(
     previous_ground: GroundRef,
     carry_ground: GroundRef,
     jumped: bool,
+    mut spacing: Vec3,
 ) -> (Vec3, SubstrateResult) {
+    let spaced = spacing != Vec3::ZERO;
+    if spaced {
+        component.velocity += spacing;
+    }
     // 7. Move + collide. Iterative sweep-and-slide against the world trimesh.
     let capsule = Capsule::new_y(component.capsule.half_height, component.capsule.radius);
     let body = CollisionCapsule::new(component.capsule.radius, component.capsule.half_height);
@@ -227,8 +237,10 @@ pub(super) fn integrate_collision(
                     component.velocity -= normal * v_dot_n;
                     super::knockback::project(&mut component.knockback_velocity, normal);
                     super::push::project_drift(&mut component.push_velocity, normal, drift_is_3d);
+                    super::knockback::project(&mut spacing, normal);
                     component.velocity.y = 0.0;
                     component.knockback_velocity.y = 0.0;
+                    spacing.y = 0.0;
                     if toi <= 1e-6 {
                         // TOI=0 floor contact: the capsule's lower hemisphere
                         // sits inside the SKIN_DISTANCE band. Push y up by
@@ -302,6 +314,7 @@ pub(super) fn integrate_collision(
                     component.velocity -= normal * v_dot_n;
                     super::knockback::project(&mut component.knockback_velocity, normal);
                     super::push::project_drift(&mut component.push_velocity, normal, drift_is_3d);
+                    super::knockback::project(&mut spacing, normal);
                     if toi <= 1e-6 {
                         // Separation nudge, not a physics step: see floor
                         // branch above for rationale. Zero remaining_dt
@@ -350,6 +363,8 @@ pub(super) fn integrate_collision(
             // its vertical current (`push::project_drift`).
             component.push_velocity.x = 0.0;
             component.push_velocity.z = 0.0;
+            spacing.x = 0.0;
+            spacing.z = 0.0;
             // Swept: the rollback keeps the tick's new Y, so after a downhill
             // slide restoring the start X/Z unswept would sink the body into
             // the ramp. It stops short of the ramp instead.
@@ -366,6 +381,7 @@ pub(super) fn integrate_collision(
     // the corner contact from latching the player above the floor.
     if previous_ground.is_grounded() && !jumped && component.velocity.y > 0.0 {
         component.velocity.y = 0.0;
+        spacing.y = 0.0;
     }
 
     // Ground-stick also fires when the slide loop applied a floor_push this
@@ -396,10 +412,14 @@ pub(super) fn integrate_collision(
         component.ground = ground_ref_this_tick;
         component.velocity.y = 0.0;
         component.knockback_velocity.y = 0.0;
+        spacing.y = 0.0;
     } else if previous_ground.is_grounded() && !jumped {
         // Stayed on / left the ground organically — only clear the flag when
         // no floor contact this tick. The jump branch already cleared it.
         component.ground = GroundRef::Airborne;
+    }
+    if spaced {
+        component.velocity -= spacing;
     }
     // Release keys off the mover the body rode this tick, so a vault aborted (or
     // an exit that misses the top) while riding its target's mover keeps that

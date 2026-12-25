@@ -1547,9 +1547,9 @@ In Blender, add a custom property named `emissive` to the material and export wi
 - **Defaults:** a material with an `_e` map and no value glows at `1.0`. A material with no `_e` map glows at `0`, whatever its value says.
 - **Values:** a negative value reads `0`; a value above `64` reads `64`; a value that is not a number reads the default. Each logs a warning naming the model and the material.
 
-#### Flickering glow
+#### Animated glow
 
-For a rocket exhaust or a flickering lamp, set `"extras": { "emissive": 9.0, "emissiveFlicker": true }` on its glTF material. Paint the hot areas orange or yellow in the `_e.png` map. The surface pulses as bright patches move across it. For a projectile, set its travelling light's `flicker` to `true` to make nearby surfaces brighten and dim with the exhaust. The glow stays steady if you omit `emissiveFlicker` or set it to `false`.
+The strength above is steady. To make a model pulse, flicker, change color or show a weapon's heat, declare a `glow` on its entity in script; it multiplies this strength. See [Model glow](scripting-reference.md#model-glow). A model placed with `prop_mesh` has no script entity, so it glows steadily. For a flickering lamp, give the lamp its own entity with `defineEntity`.
 
 #### Baking model textures
 

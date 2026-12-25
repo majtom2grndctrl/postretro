@@ -79,6 +79,7 @@ fn paced_states(state: &str, travel_speed: Option<f32>) -> HashMap<String, Anima
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: None,
+                glow: None,
             },
         ),
         (
@@ -93,6 +94,7 @@ fn paced_states(state: &str, travel_speed: Option<f32>) -> HashMap<String, Anima
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: None,
+                glow: None,
             },
         ),
     ])
@@ -164,6 +166,7 @@ fn spawn_host_player(registry: &mut EntityRegistry) {
                     radius: 0.4,
                     half_height: 0.8,
                     eye_height: 0.5,
+                    spacing_radius: None,
                 },
                 ground: GroundParams {
                     speed: SpeedParams {
@@ -828,6 +831,7 @@ fn a_held_state_plays_its_fixed_playback_rate_on_host_and_loopback_client() {
             scale_with_speed: true,
             playback_rate: Some(2.5),
             clip_index: None,
+            glow: None,
         },
     );
     let run = run_paced(&graph, &states, "jab", |_| {});

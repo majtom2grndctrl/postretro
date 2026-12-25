@@ -6,17 +6,14 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
-use glam::{Quat, Vec3};
+use glam::Vec3;
 use postretro_entities::{
-    BlockPolicy, ComponentKind, ComponentValue, EntityId, EntityRegistry, KinematicMoverComponent,
-    KinematicMoverMode, Transform,
+    ComponentKind, ComponentValue, EntityId, EntityRegistry, KinematicMoverComponent, Transform,
 };
 use postretro_level_format::environment_volumes::{
     EnvironmentBrush, EnvironmentPlane, EnvironmentVolumeRecord, EnvironmentVolumesSection,
 };
-use postretro_level_loader::{
-    KinematicGeometry, LevelWorld, LoadedKinematicMover, LoadedKinematicWaypoint, PortalData,
-};
+use postretro_level_loader::{KinematicGeometry, LevelWorld, LoadedKinematicMover, PortalData};
 use postretro_renderer::ShSampleRegion;
 use postretro_visibility::VisibleCells;
 
@@ -24,11 +21,16 @@ use crate::collision::moving::MoverCollider;
 use crate::content_hash::{hash_f32, hash_len, hash_str, hash_u32, hash_vec3};
 use crate::render::{KinematicMoverInstance, MoverOccluderAabb, MoverTravel};
 
+mod spawn_state;
+#[cfg(test)]
+pub(crate) mod spawn_state_tests;
 mod travel;
 #[cfg(test)]
 mod travel_closet_tests;
 #[cfg(test)]
 mod travel_tests;
+pub(crate) use spawn_state::SpawnStateMovers;
+use spawn_state::spawn_transform;
 
 /// Find a mover's entity by its level-stable mover id.
 pub(crate) fn mover_entity(registry: &EntityRegistry, mover_id: u32) -> Option<EntityId> {
@@ -65,6 +67,7 @@ pub(crate) const ENGINE_AUTO_CLOSE_MS: f32 = 0.0;
 
 /// Spawn every loaded mover as one batch. Any failure removes entities already
 /// created by this call before returning the original error.
+#[cfg(any(test, feature = "capture"))]
 pub(crate) fn spawn_loaded_kinematic_movers(
     registry: &mut EntityRegistry,
     world: &LevelWorld,
@@ -539,80 +542,40 @@ fn spawn_from_geometry(
     spawn_from_geometry_with_auto_close_default(registry, geometry, ENGINE_AUTO_CLOSE_MS)
 }
 
+#[cfg(any(test, feature = "capture"))]
 fn spawn_from_geometry_with_auto_close_default(
     registry: &mut EntityRegistry,
     geometry: &KinematicGeometry,
     mod_auto_close_ms: f32,
 ) -> Result<Vec<EntityId>, RuntimeMoverLoadError> {
-    let waypoint_indices = waypoint_index_map(&geometry.waypoints)?;
+    let movers = SpawnStateMovers::resolve(geometry, mod_auto_close_ms)?;
+    spawn_resolved_movers(registry, geometry, &movers, mod_auto_close_ms)
+}
+
+/// One entity per mover of `movers`, which `geometry` resolved to. Any failure
+/// removes entities already created by this call before returning its error.
+pub(crate) fn spawn_resolved_movers(
+    registry: &mut EntityRegistry,
+    geometry: &KinematicGeometry,
+    movers: &SpawnStateMovers,
+    mod_auto_close_ms: f32,
+) -> Result<Vec<EntityId>, RuntimeMoverLoadError> {
     let mut spawned = Vec::with_capacity(geometry.movers.len());
 
     // An unknown crush type warns once per name per level load.
-    let mut warned_crush_types = std::collections::HashSet::new();
+    let mut warned_crush_types = HashSet::new();
     let spawn_result = (|| {
-        for mover in &geometry.movers {
-            let spin_axis = mover.spin_axis.normalize_or_zero();
-            let initial_spin_rate_rad_s = mover.spin_speed_deg_s.to_radians();
-            let spin_accel_rad_s2 = mover.spin_accel_deg_s2.to_radians();
-            if mover.spin_speed_deg_s != 0.0 && initial_spin_rate_rad_s == 0.0 {
-                return Err(RuntimeMoverLoadError::new(format!(
-                    "mover {} (`{}`) has nonzero spin_speed_deg_s that becomes zero after conversion to radians/sec",
-                    mover.mover_id, mover.name
-                )));
-            }
-            if mover.spin_accel_deg_s2 > 0.0 && spin_accel_rad_s2 == 0.0 {
-                return Err(RuntimeMoverLoadError::new(format!(
-                    "mover {} (`{}`) has positive spin_accel_deg_s2 that becomes zero after conversion to radians/sec²",
-                    mover.mover_id, mover.name
-                )));
-            }
-            let has_initial_spin = initial_spin_rate_rad_s != 0.0;
-            if has_initial_spin && spin_axis == Vec3::ZERO {
-                return Err(RuntimeMoverLoadError::new(format!(
-                    "mover {} (`{}`) has nonzero spin_speed_deg_s but a zero spin_axis",
-                    mover.mover_id, mover.name
-                )));
-            }
-            let allow_single_waypoint = has_initial_spin;
-            let (waypoints, waypoint_names) = resolve_waypoint_chain(
-                mover,
-                &geometry.waypoints,
-                &waypoint_indices,
-                allow_single_waypoint,
-            )?;
-            let mode = mover_mode(mover)?;
-            let transform = Transform {
-                position: mover.origin,
-                rotation: Quat::IDENTITY,
-                scale: Vec3::ONE,
-            };
-            let Some(entity) = registry.try_spawn(transform, &mover.tags) else {
+        for (mover, component) in geometry.movers.iter().zip(movers.components()) {
+            let Some(entity) = registry.try_spawn(spawn_transform(mover), &mover.tags) else {
                 return Err(RuntimeMoverLoadError::new(format!(
                     "entity registry exhausted while spawning mover {} (`{}`)",
                     mover.mover_id, mover.name
                 )));
             };
-            // Track immediately: later validation and component installation can
-            // still fail, and the batch must remain atomic for carried-light binding.
+            // Track immediately: component installation can still fail, and the
+            // batch must remain atomic for carried-light binding.
             spawned.push(entity);
 
-            let mut component = KinematicMoverComponent::new(
-                mover.mover_id,
-                postretro_entities::KinematicMoverConfig {
-                    waypoints,
-                    waypoint_names,
-                    speed_mps: mover.speed_mps,
-                    wait_ms: mover.wait_ms,
-                    mode,
-                    started: mover.start_on_spawn,
-                    spin_axis,
-                    initial_spin_rate_rad_s,
-                    spin_accel_rad_s2,
-                    carry_yaw: mover.carry_yaw,
-                },
-            );
-            component.block_policy = block_policy_from_loaded(mover)?;
-            component.crush_damage = mover.crush_damage;
             // The name is kept and resolved on each hit; this check only
             // warns. The level still loads, and the mover deals the default
             // type while the name stays unregistered.
@@ -626,29 +589,16 @@ fn spawn_from_geometry_with_auto_close_default(
                     mover.name
                 );
             }
-            component.crush_damage_type = mover.crush_damage_type.clone();
-            component.crush_interval_ms = mover.crush_interval_ms;
-            component.auto_close_ms = mover.auto_close_ms.unwrap_or(mod_auto_close_ms);
-            if component.auto_close_ms > 0.0 && component.waypoints.len() < 2 {
+            if spawn_state::ignores_auto_close(mover, component, mod_auto_close_ms) {
                 log::warn!(
                     "[Loader] kinematic mover {} (`{}`) ignores auto_close_ms because it has fewer than two waypoints",
                     mover.mover_id,
                     mover.name
                 );
-                component.auto_close_ms = ENGINE_AUTO_CLOSE_MS;
             }
-            component.open_event = mover.open_event.clone();
-            component.close_event = mover.close_event.clone();
-            component.blocked_event = mover.blocked_event.clone();
-            component.crush_event = mover.crush_event.clone();
-            component.open_sound = mover.open_sound.clone();
-            component.close_sound = mover.close_sound.clone();
-            component.blocked_sound = mover.blocked_sound.clone();
-            component.crush_sound = mover.crush_sound.clone();
-            component.sealed_portal_ids = mover.sealed_portal_ids.clone();
-            log::info!("{}", kinematic_mover_load_summary(mover, &component));
+            log::info!("{}", kinematic_mover_load_summary(mover, component));
             registry
-                .set_component(entity, component)
+                .set_component(entity, component.clone())
                 .map_err(|err| RuntimeMoverLoadError::new(err.to_string()))?;
         }
         Ok(())
@@ -664,21 +614,6 @@ fn spawn_from_geometry_with_auto_close_default(
     }
 
     Ok(spawned)
-}
-
-fn block_policy_from_loaded(
-    mover: &LoadedKinematicMover,
-) -> Result<BlockPolicy, RuntimeMoverLoadError> {
-    match mover.block_policy.as_str() {
-        "displace" => Ok(BlockPolicy::Displace),
-        "reverse" => Ok(BlockPolicy::Reverse),
-        "stop" => Ok(BlockPolicy::Stop),
-        "crush" => Ok(BlockPolicy::Crush),
-        policy => Err(RuntimeMoverLoadError::new(format!(
-            "mover {} (`{}`) has unsupported block_policy `{policy}`",
-            mover.mover_id, mover.name
-        ))),
-    }
 }
 
 /// Author-readable static and seeded-phase diagnostics emitted during level
@@ -825,88 +760,11 @@ fn aabb_intersects(a_min: Vec3, a_max: Vec3, b_min: Vec3, b_max: Vec3) -> bool {
         && a_max.z >= b_min.z
 }
 
-fn waypoint_index_map(
-    waypoints: &[LoadedKinematicWaypoint],
-) -> Result<HashMap<&str, usize>, RuntimeMoverLoadError> {
-    let mut indices = HashMap::with_capacity(waypoints.len());
-    for (index, waypoint) in waypoints.iter().enumerate() {
-        if indices.insert(waypoint.name.as_str(), index).is_some() {
-            return Err(RuntimeMoverLoadError::new(format!(
-                "duplicate waypoint name `{}`",
-                waypoint.name
-            )));
-        }
-    }
-    Ok(indices)
-}
-
-fn resolve_waypoint_chain(
-    mover: &LoadedKinematicMover,
-    waypoints: &[LoadedKinematicWaypoint],
-    waypoint_indices: &HashMap<&str, usize>,
-    allow_single_waypoint: bool,
-) -> Result<(Vec<Vec3>, Vec<String>), RuntimeMoverLoadError> {
-    if mover.path.is_empty() {
-        return Err(RuntimeMoverLoadError::new(format!(
-            "mover {} (`{}`) has an empty path",
-            mover.mover_id, mover.name
-        )));
-    }
-
-    let mut resolved = Vec::new();
-    let mut resolved_names = Vec::new();
-    let mut seen = HashSet::new();
-    let mut current = mover.path.as_str();
-    loop {
-        if !seen.insert(current.to_string()) {
-            return Err(RuntimeMoverLoadError::new(format!(
-                "mover {} (`{}`) waypoint chain cycles at `{current}`",
-                mover.mover_id, mover.name
-            )));
-        }
-        let Some(&index) = waypoint_indices.get(current) else {
-            return Err(RuntimeMoverLoadError::new(format!(
-                "mover {} (`{}`) references unknown waypoint `{current}`",
-                mover.mover_id, mover.name
-            )));
-        };
-        let waypoint = &waypoints[index];
-        resolved.push(waypoint.origin);
-        resolved_names.push(waypoint.name.clone());
-        if waypoint.next.is_empty() {
-            break;
-        }
-        current = waypoint.next.as_str();
-    }
-
-    if resolved.len() < 2 && !allow_single_waypoint {
-        return Err(RuntimeMoverLoadError::new(format!(
-            "mover {} (`{}`) path `{}` resolves to {} waypoint(s); at least 2 required",
-            mover.mover_id,
-            mover.name,
-            mover.path,
-            resolved.len()
-        )));
-    }
-
-    Ok((resolved, resolved_names))
-}
-
-fn mover_mode(mover: &LoadedKinematicMover) -> Result<KinematicMoverMode, RuntimeMoverLoadError> {
-    match mover.move_mode {
-        0 => Ok(KinematicMoverMode::Once),
-        1 => Ok(KinematicMoverMode::PingPong),
-        other => Err(RuntimeMoverLoadError::new(format!(
-            "mover {} (`{}`) has invalid move_mode {other}",
-            mover.mover_id, mover.name
-        ))),
-    }
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use postretro_entities::ComponentKind;
+    use glam::Quat;
+    use postretro_entities::{BlockPolicy, KinematicMoverMode};
     use postretro_level_format::geometry::Vertex;
     use postretro_level_loader::{
         CellData, CellLocatorChild, LevelWorld, LoadedKinematicMover, LoadedKinematicWaypoint,

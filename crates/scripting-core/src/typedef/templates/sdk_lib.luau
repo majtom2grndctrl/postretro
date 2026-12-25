@@ -861,6 +861,51 @@ export type Activation = {
 --- Pure weapon-action builders; no callbacks or gameplay execution.
 declare activation: Activation
 
+--- `glow.pulse` options. The engine rejects unknown keys.
+export type PulseGlowOptions = {
+  --- Lowest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+  min: number,
+  --- Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+  max: number,
+  --- Milliseconds one full rise and fall takes. Finite, above 0.
+  periodMs: number,
+  --- Linear `{ r, g, b }` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged.
+  color: {number}?,
+}
+
+--- `glow.flicker` options. The engine rejects unknown keys.
+export type FlickerGlowOptions = {
+  --- Lowest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+  min: number,
+  --- Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
+  max: number,
+  --- Runs of the 8-step pattern per second. Finite, above 0. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts can be softened at any `rate`.
+  rate: number,
+  --- Linear `{ r, g, b }` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged.
+  color: {number}?,
+}
+
+--- Builders for what a model's glowing materials do.
+export type GlowBuilders = {
+  --- Hold one strength. Strength 0 keeps the material dark; declaring no glow leaves it as authored. Legal wherever a glow is.
+  steady: (options: GlowLevel) -> Glow,
+  --- Swell smoothly between `min` and `max`, looping. Legal wherever a glow is.
+  pulse: (options: PulseGlowOptions) -> Glow,
+  --- Stutter irregularly between `min` and `max`, looping. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts can be softened at any `rate`. Legal wherever a glow is.
+  flicker: (options: FlickerGlowOptions) -> Glow,
+  --- Run through authored strengths, blending between neighbours. Legal wherever a glow is.
+  curve: (options: CurveGlow) -> Glow,
+  --- Follow the weapon's heat from `cold` to `hot`. Legal only on `weapon.glow`, and only with a `heat` resource, or with `visualHeat` on a weapon without one.
+  byHeat: (options: HeatGlow) -> UnchargedGlow,
+  --- Follow the held charge from `idle`, a level or any other weapon glow, to `full`. Legal only on `weapon.glow`, and only when a lane of the weapon or of one of its modes has `charge`.
+  byCharge: (options: ChargeGlow) -> WeaponGlow,
+  --- Follow the weapon's cell from `empty` to `full`. Legal only on `weapon.glow`, and only with a `cell` resource.
+  byCell: (options: CellGlow) -> UnchargedGlow,
+}
+
+--- Builders for what a model's glowing materials do. Each returns plain data; none runs per frame.
+declare glow: GlowBuilders
+
 type ImpactEffectWire =
   { primitive: "despawn", target: "@impact.target", args: { afterMs: number? } }
   | { primitive: "playAnim", target: "@impact.target", args: { clip: string } }
@@ -966,8 +1011,9 @@ export type ImpactEvent = {
   override: (self: ImpactEvent, filter: ImpactEventOverrideFilter, build: (Impact) -> {EffectOrGroup}) -> ImpactEvent,
 }
 
---- Passive renderer-owned template data returned through ModManifest only.
+--- A cubic easing curve: how a passive presentation template rises, or how a glow follows visual heat.
 export type PresentationEasing = "linear" | "easeIn" | "easeOut" | "easeInOut"
+--- Passive renderer-owned template data returned through ModManifest only.
 --- `motion.rise` and `spawnScatter.radius` are device pixels, not world metres.
 export type PresentationTemplate = {
   id: string,
@@ -2048,8 +2094,8 @@ export type TextBindProp = (ComputedRef<ScalarStateValue> | LocalBindRef | FactB
 --- array; `tween` eases the displayed color and never writes back to state.
 export type PanelBindProp = (ComputedRef<NumericArrayStateValue> | LocalBindRef) & { tween: ColorTween? }
 --- State binding for a writable numeric `Slider`. Engine refs must be writable;
---- local cells are valid. The optional number tween controls displayed thumb
---- movement only.
+--- a local cell is display-only. The optional number tween controls displayed
+--- thumb movement only.
 export type SliderBindProp = (Ref<number> | LocalBindRef) & { tween: NumberTween? }
 --- One band in a `styleRanges` map. `upTo` is an inclusive normalized threshold;
 --- omit it on the final entry to make that entry the default band. `color`,
@@ -2059,10 +2105,11 @@ export type StyleRangeEntry = { upTo: number?, color: WidgetColor?, pulse: { per
 --- normalized by `max`; entries are evaluated in order, and bars commonly use
 --- `max = 1.0` because they style their displayed fill fraction.
 export type StyleRangesProp = { max: number, entries: {StyleRangeEntry} }
---- 9-slice border descriptor. `texture` names a UI texture asset; `slice` is
---- `{left, top, right, bottom}` in source pixels; `tint` is an inline color or
---- theme token.
-export type BorderProp = { texture: string, slice: {number}, tint: WidgetColor }
+--- 9-slice border descriptor. `texture` names a UI image; `slice` is
+--- `{left, top, right, bottom}` in texture pixels; `tint` multiplies every
+--- texel. `scale` is layout pixels per texture pixel, default 1.
+--- `drawCenter = false` skips the texture's middle region so `fill` shows.
+export type BorderProp = { texture: string, slice: {number}, tint: WidgetColor, scale: number?, drawCenter: boolean? }
 --- Per-direction focus-neighbor overrides. Each set direction names the widget id
 --- focus should jump to, bypassing automatic spatial/linear focus search for
 --- that direction.
@@ -2118,7 +2165,7 @@ declare function Button(props: ButtonProps): WidgetDescriptor
 --- Props for `Slider`. `bind` is a `SliderBindProp` (numeric slot); required. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `disabled` makes it non-interactive.
 export type SliderValueDisplay = { min: number, max: number, suffix: string?, decimalPlaces: number? }
 export type SliderProps = { id: string, bind: SliderBindProp, min: number, max: number, step: number, valueDisplay: SliderValueDisplay?, capturesNav: {string}?, focusNeighbors: FocusNeighborsProp?, disabled: boolean?, visibleWhen: Predicate?, role: WidgetRole? } & ({ label: LocalizedText } | { labelledBy: string })
---- An interactive `slider`. Nav wires in `capturesNav` step the bound value by `step` within `[min, max]`. Exactly one of `label` / `labelledBy` is required.
+--- An interactive `slider`. Pressing or dragging the track with the left mouse button sets the value; list nav wires in `capturesNav` so keyboard and gamepad can step it too. Values land on `min` plus whole steps, or on `max`. A slider bound to a local cell displays it, but input cannot change it. Exactly one of `label` / `labelledBy` is required.
 declare function Slider(props: SliderProps): WidgetDescriptor
 
 --- State binding for a readonly numeric `Bar`. Stamped facts are accepted only

@@ -1146,6 +1146,7 @@ fn teleport_record_survives_a_movement_descriptor_hot_reload() {
             emitter: None,
             movement: Some(movement),
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -1211,6 +1212,7 @@ pub(crate) fn trigger_movement_descriptor() -> postretro_foundation::PlayerMovem
             radius: 0.4,
             half_height: 0.8,
             eye_height: 0.5,
+            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {

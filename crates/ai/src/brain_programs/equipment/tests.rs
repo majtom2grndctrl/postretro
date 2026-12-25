@@ -21,6 +21,7 @@ fn descriptor(name: &str) -> EntityTypeDescriptor {
         movement: None,
         life_states: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,
@@ -68,6 +69,7 @@ fn setup(
             holstered: None,
             muzzle_socket: Some("tip".into()),
         }]),
+        glow: None,
     });
     let descriptors = vec![rig, weapon("rifle"), weapon("pistol"), weapon("cannon")];
     let mut registry = EntityRegistry::new();

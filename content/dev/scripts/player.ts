@@ -106,7 +106,7 @@ export const playerEntity = defineEntity({
         { item: wieldableFixtureAutoEntity, attachments: exoRedMount("smg") },
         { item: wieldableFixturePressEntity, attachments: exoRedMount("shotgun") },
         { item: coopHealthWeaponEntity, attachments: exoRedMount("smg") },
-        { item: coopHeatTestEntity, attachments: exoRedMount("smg") },
+        { item: coopHeatTestEntity, attachments: exoRedMount("rifle") },
         // A copy of the reference pistol, so it shares the pistol's bake.
         { item: mendPistolEntity, attachments: exoRedMount("pistol") },
       ],
@@ -157,7 +157,9 @@ export const playerEntity = defineEntity({
       locomotion: { speedScale: true },
     },
     movement: {
-      capsule: { radius: 0.2, halfHeight: 0.8, eyeHeight: 0.5 },
+      // The model's face leads the slim capsule, most of all in a crouched
+      // walk; a teammate's camera stays out of it.
+      capsule: { radius: 0.2, halfHeight: 0.8, eyeHeight: 0.5, spacingRadius: 0.6 },
       ground: {
         speed: { walk: 7.0, run: 11.0, crouch: 3.0 },
         // Accel sets how fast the player reaches speed and turns onto a new

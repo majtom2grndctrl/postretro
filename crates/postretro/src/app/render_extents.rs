@@ -31,6 +31,10 @@ impl App {
 mod tests {
     const MAIN: &str = include_str!("../main.rs");
     const FRAME_LOOP: &str = include_str!("../frame_loop/mod.rs");
+    const FRAME_LOOP_PARTS: [&str; 2] = [
+        include_str!("../frame_loop/prologue.rs"),
+        include_str!("../frame_loop/streaming_step.rs"),
+    ];
     const OPTIONS: &str = "self.update_player_options(frame_dt, options_menu_was_open);";
     const COMMIT: &str = "self.commit_render_extents();";
     const FRONTEND_FN: &str = "fn run_frontend_ui_logic(";
@@ -140,6 +144,26 @@ mod tests {
         );
     }
 
+    // Regression: both frame paths skipped the drain while no command was queued,
+    // which stranded slider writes until some other command ran. A frame-order scan
+    // of both paths, so it sits with the others and shares their ranges.
+    #[test]
+    fn neither_frame_path_gates_the_command_drain_on_its_queue() {
+        let redraw = &FRAME_LOOP[position(FRAME_LOOP, "fn redraw(", 0)..];
+        let (start, end) = frontend_logic_range();
+        for (path, body, drains) in [("gameplay", redraw, 2), ("frontend", &MAIN[start..end], 1)] {
+            assert_eq!(
+                body.matches("dispatch_system_commands();").count(),
+                drains,
+                "{path} frame drains"
+            );
+            assert!(
+                !body.contains("system_commands.is_empty"),
+                "{path} frame checks the queue, not the drain"
+            );
+        }
+    }
+
     // P1, P3–P5: window events only record; nothing rebuilds inside a handler.
     #[test]
     fn window_events_record_size_and_scale_without_rebuilding() {
@@ -164,5 +188,11 @@ mod tests {
             !MAIN.contains("renderer.resize(") && !FRAME_LOOP.contains("renderer.resize("),
             "nothing rebuilds via renderer.resize"
         );
+        for part in FRAME_LOOP_PARTS {
+            assert!(
+                !part.contains("renderer.resize("),
+                "nothing rebuilds via renderer.resize"
+            );
+        }
     }
 }

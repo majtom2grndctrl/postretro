@@ -64,8 +64,7 @@
         "roughnessFactor": 0.8
       },
       "extras": {
-        "emissive": 17.0,
-        "emissiveFlicker": true
+        "emissive": 17.0
       }
     }
   ],

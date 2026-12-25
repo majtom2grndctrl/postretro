@@ -448,13 +448,33 @@ impl AiWeaponControllers {
         outcome
     }
 
-    #[cfg(test)]
+    /// `actor`'s instance of the weapon named `canonical`, while it carries one.
     pub(crate) fn weapon(&self, actor: EntityId, canonical: &str) -> Option<&WeaponComponent> {
         self.actors
             .get(&actor)?
             .weapons
             .get(canonical)
             .map(|weapon| &weapon.component)
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn carry(
+        &mut self,
+        actor: EntityId,
+        canonical: &str,
+        descriptor: &WeaponDescriptor,
+    ) -> &mut WeaponComponent {
+        let weapon = AiWeapon {
+            descriptor: Arc::new(descriptor.clone()),
+            component: WeaponComponent::from_descriptor_with_canonical(descriptor, Some(canonical)),
+            attack_name: None,
+            clip_moment: false,
+            first_shot_due: false,
+            incarnation: 0,
+        };
+        let weapons = &mut self.actors.entry(actor).or_default().weapons;
+        weapons.insert(canonical.to_owned(), weapon);
+        &mut weapons.get_mut(canonical).expect("just inserted").component
     }
 
     #[cfg(test)]

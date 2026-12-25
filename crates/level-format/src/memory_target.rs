@@ -44,11 +44,15 @@ pub const SHARED_UPLOAD_BLOCK_BYTES: u64 = 8 * 4 * MIB;
 /// The most frame staging kept between frames.
 pub const SHARED_FRAME_STAGING_BYTES: u64 = 4 * MIB;
 
+/// The atlas UI text shadows draw from, made with the renderer: 2048² texels of
+/// two 8-bit channels.
+pub const SHARED_TEXT_SHADOW_BYTES: u64 = 2048 * 2048 * 2;
+
 /// Room for every other buffer the device holds: the bone palette, instance and
 /// uniform buffers. A renderer with no level holds 0.7 MiB of them.
 pub const SHARED_SMALL_RESOURCE_BYTES: u64 = MIB;
 
-/// What the device holds once however many levels are loaded, about 597 MiB: the
+/// What the device holds once however many levels are loaded, about 605 MiB: the
 /// one figure for the default shadow tier at [`SHARED_COST_EXTENT`]. The
 /// renderer's tests hold each part to what it allocates.
 ///
@@ -58,6 +62,7 @@ pub const SHARED_DEVICE_BYTES: u64 = SHARED_SHADOW_BYTES
     + SHARED_SCREEN_TARGET_BYTES
     + SHARED_UPLOAD_BLOCK_BYTES
     + SHARED_FRAME_STAGING_BYTES
+    + SHARED_TEXT_SHADOW_BYTES
     + SHARED_SMALL_RESOURCE_BYTES;
 
 /// Half of what the shared cost leaves: two levels that each hold more cannot
@@ -77,10 +82,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_shared_cost_leaves_each_side_of_a_seam_about_725_mib() {
+    fn the_shared_cost_leaves_each_side_of_a_seam_about_721_mib() {
         assert_eq!(SHARED_SHADOW_BYTES, 500 * MIB);
         assert_eq!(SHARED_SCREEN_TARGET_BYTES, 62_889_600);
-        assert_eq!(SHARED_DEVICE_BYTES, 625_974_912);
-        assert_eq!(SEAM_SIDE_BYTES, 760_754_368);
+        assert_eq!(SHARED_DEVICE_BYTES, 634_363_520);
+        assert_eq!(SEAM_SIDE_BYTES, 756_560_064);
     }
 }

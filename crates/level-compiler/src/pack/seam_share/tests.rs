@@ -99,7 +99,7 @@ fn a_share_warns_above_half_of_what_two_maps_have_and_not_at_it() {
         at_limit.lines(),
         [format!(
             "Seam window \"door\": {} of lighting; this map's share while the seam holds two \
-             maps: 725.5 MiB of 725.5 MiB",
+             maps: 721.5 MiB of 721.5 MiB",
             mib(room)
         )]
     );

@@ -4,7 +4,7 @@
 
 use postretro_level_format::memory_target::{
     SHARED_COST_EXTENT, SHARED_SCREEN_TARGET_BYTES, SHARED_SHADOW_BYTES,
-    SHARED_SMALL_RESOURCE_BYTES,
+    SHARED_SMALL_RESOURCE_BYTES, SHARED_TEXT_SHADOW_BYTES,
 };
 use postretro_memory::{Family, Lifetime, RowState};
 
@@ -69,6 +69,9 @@ fn a_renderer_with_no_level_allocates_the_shared_cost() {
         SHARED_SCREEN_TARGET_BYTES
     );
 
+    let text_shadow = live_label_bytes(&renderer.device, None, &["UI Text Shadow Atlas"]);
+    assert_eq!(text_shadow, SHARED_TEXT_SHADOW_BYTES);
+
     let held: u64 = renderer
         .device
         .ledger()
@@ -80,7 +83,7 @@ fn a_renderer_with_no_level_allocates_the_shared_cost() {
         .filter(|row| row.lifetime == Lifetime::Device && row.family != Family::Debug)
         .map(|row| row.bytes)
         .sum();
-    let small = held - shadows - screen;
+    let small = held - shadows - screen - text_shadow;
     assert!(
         small <= SHARED_SMALL_RESOURCE_BYTES,
         "{small} bytes of other device resources"

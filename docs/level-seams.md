@@ -107,7 +107,7 @@ name the same one. A region naming a classic seam is ignored, with a warning.
 The Build Summary prints one line for each seamless seam:
 
 ```text
-Seam window "airlock": 96.0 MiB of lighting; this map's share while the seam holds two maps: at least 512.3 MiB of 725.5 MiB
+Seam window "airlock": 96.0 MiB of lighting; this map's share while the seam holds two maps: at least 512.3 MiB of 721.5 MiB
   at least: counts the models this map places and the build can read; scripts may load more
 ```
 

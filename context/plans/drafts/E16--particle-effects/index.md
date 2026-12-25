@@ -69,6 +69,7 @@ Placement: simulation, collision, lighting, the pixel look and budgets are engin
 
 **Assets**
 - **An effect's sprite is a collection folder**, one frame or many. The build bakes every collection it finds in the mod and engine texture roots, since a map no longer names its sprites. This settles the discovery question `drafts/sprite-png-retirement` holds open, for collections. Every registered effect's sprites load at level install, so none falls back to another sprite.
+- **A sprite name is a string, checked when the mod loads** (owner), and again after a script reload. A layer whose folder is missing, or holds no matching frame, warns then with its effect, its layer and the closest folder name. That layer draws nothing; the effect's other layers still throw.
 
 **Not doing**
 - Stains, bullet marks and 3D chips: the next brief (owner).
@@ -230,6 +231,7 @@ Effects
 - [ ] An effect made from a default's copied layers with one `color` changed draws the default's shapes in that colour, and the default is unchanged.
 - [ ] After a reload edits an effect or a surface, the next throw and the next emitted particle use the edit; live particles finish as they were. An effect moved to a sprite this level never loaded draws nothing and warns once, until the next level install (pin P5).
 - [ ] A sprite folder that only a registered effect names is baked by the build and draws its own art in play. No map need mention it.
+- [ ] A misspelled sprite name warns when the mod loads, before anything throws the effect, naming the effect, the layer and the nearest folder. A folder with no matching frame warns too, and a good name does not. The effect's other layers still throw. Correcting the name and reloading the script clears the warning.
 - [ ] A client whose effects and surfaces differ from the host's still joins. A thrown name it lacks draws nothing there and warns once. Its own weapons' and bodies' impact blocks decide what it throws, never the host's.
 - [ ] Turning an emitter's entity turns its next particles and none already live.
 

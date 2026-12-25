@@ -11,6 +11,7 @@ The big win is anticipated, for mods with mission logs. The one on a real screen
 
 ## Decisions
 - **Text at 32 device pixels and up is snapped: its letters sit whole pixels apart.** The threshold is one named constant, and at 32 it covers all engine text at 4K, 16 logical px and up at 1440p, and headings at 1080p. Large letters cost the most and show uneven spacing the least; the owner judges the look, so the number can move.
+- **One shared check decides whether text is snapped, from its font size in device pixels** (owner, 2026-12-25). Layout and drawing both call it. A flag stored on each text could fall out of step with its size, and boxes would stop matching their letters.
 - **Smaller text does not change.** Rounding would move its letters by a visible share of their width.
 - **The rule is the engine's, with no author or player switch.** It follows from the display, which an author cannot see.
 - **Layout measures text as it will draw.** It shapes at device size under the same rule, adds up the letters' rounded advances, and converts back to logical pixels. Otherwise text overflows its box or sits off center.
@@ -49,4 +50,4 @@ Non-binding.
 - First slice: snapping in `shape_span` alone with the stored-image row, then the owner's screenshots, before layout changes.
 
 ## Open questions
-- Whether the threshold is checked in one shared helper or carried as a flag on each text record — **delegated**.
+None.

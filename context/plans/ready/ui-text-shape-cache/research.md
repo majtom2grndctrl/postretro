@@ -32,6 +32,7 @@ One run of an offline program on a 4-core Linux container: release profile, engi
 - `UiTextRenderer` reclaims the atlas only on a frame where a drawn span changed, and skips frames that draw no text.
 - `layout_presentation_inputs` lays out every presentation and draws only the visible ones. A changing value in one that is off screen shapes a new run each time.
 - So with the atlas's reclaim, those runs would pile up while the drawn text holds still. Dropping runs forces no prepare, so the cache needs none of the atlas's conditions.
+- 120 frames is the atlas's own cadence, and at 60 fps an unused run lasts 2 to 4 seconds. Dropping one too early costs one reshape.
 - `ShapeRunCache::trim(0)` keeps what was used since the last trim and drops the rest.
 
 ## Direction
@@ -47,5 +48,5 @@ One run of an offline program on a 4-core Linux container: release profile, engi
 ## Pins
 | Id | Scenario | Ordering | Expected |
 |---|---|---|---|
-| C1 | An off-screen damage number changes every frame while the HUD holds still, or draws no text | layout shapes, nothing is drawn, clean-up falls due | Numbers older than the retained window are gone |
+| C1 | An off-screen damage number changes every frame while the HUD holds still, or draws no text | layout shapes, nothing is drawn, clean-up falls due | Numbers unused since the previous clean-up are gone |
 | C2 | A text whose `>>` runs right-to-left because of its letters, an override character, or Arabic digits on both sides, then an English `>>` | the right-to-left text shapes first | The English text draws unmirrored, as it does alone |

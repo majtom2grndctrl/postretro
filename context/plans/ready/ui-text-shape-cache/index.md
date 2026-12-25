@@ -15,7 +15,7 @@ The engine's controls panel gains most. It shapes every command it lists, about 
 - **Text holding right-to-left characters shares entries only with copies of itself.** The key leaves out direction, so a bracket or `>>` shaped in English would draw unmirrored in Hebrew (`research.md` §Direction). One text that uses the same symbols in both directions can still draw one of them wrong; no engine text does, and this brief accepts it.
 - **No shaped buffers are kept per text, for now.** The cache takes about three quarters of the shaping cost, on damage numbers and on the controls panel's scrolling frames alike. Keeping buffers too would save most of the rest, helps no first frame, and can be added later without rework (`research.md` §Rivals).
 - **This replaces the per-node buffer cache** designed in `done/ui-render-path-robustness-text-shaping` and dropped by `done/ui-text-prepare-churn`. That design could not share between layout's logical size and drawing's device size; this one can.
-- **The cache cleans itself up on its own cadence, counted in UI frames.** cosmic-text never evicts on its own, and the letter atlas's reclaim waits for drawn text to change, while an off-screen damage number is still laid out (`research.md` §Upkeep). Text that sat still long enough to lose its entry shapes once more when it next moves.
+- **The cache cleans itself up every 120 UI frames, dropping what went unused since the last clean-up** (owner, 2026-12-25). cosmic-text never evicts on its own, and the letter atlas's reclaim waits for drawn text to change, while an off-screen damage number is still laid out (`research.md` §Upkeep). Text that sat still long enough to lose its entry shapes once more when it next moves.
 - **Registering a font family empties the cache.** A cached run names the font file it was shaped in, and a new family can change that choice.
 - **Placement: the UI crate's font system owns the cache's upkeep.** Layout and drawing already share that one object. The renderer only tells it that a UI frame passed.
 - **Non-goals:** settled text, which is already nearly free; text shadows, which read the letters this shapes; rasterizing, which `ui-text-whole-pixel-letters` covers; forking glyphon or cosmic-text.
@@ -28,7 +28,7 @@ The engine's controls panel gains most. It shapes every command it lists, about 
 - [ ] Texts that move, scroll or fade reuse their runs. In the same frame, a text whose content changes to a word never seen draws the new word.
 - [ ] A font family registered after a text has drawn, with the theme install the engine pairs it with, changes that text on the next frame, both its measured width and its letters. Replacing a registered family does the same.
 - [ ] A text in the engine's family with a Thai character that no loaded font has draws that character from a font family registered afterwards, on the next frame, though the text does not name the family.
-- [ ] A text that shows a new number every frame leaves no entry for numbers older than the retained window, both when it is drawn and when it is laid out off screen while nothing drawn changes (C1). A text that moved on every one of those frames was shaped once.
+- [ ] A text that shows a new number every frame leaves no entry for numbers that went unused between two clean-ups, both when it is drawn and when it is laid out off screen while nothing drawn changes (C1). A text that moved on every one of those frames was shaped once.
 - [ ] A Hebrew text containing `>>` draws the same glyphs in the same order whether or not an English text containing `>>` was shaped first. So do two texts that both hold Hebrew, one starting in English and one in Hebrew, whichever is shaped first (C2).
 - [ ] glyphon, cosmic-text and wgpu still come from the registry unpatched.
 ### Manual
@@ -45,4 +45,4 @@ Non-binding.
 - First slice: the feature, the index out of the metadata, and the layout-then-draw reuse row.
 
 ## Open questions
-- How often the cache cleans up, and how long an unused entry survives — **delegated** (recommendation: as often as the atlas's cadence, dropping what went unused since the last clean-up; named constants).
+None.

@@ -117,7 +117,7 @@ pub(crate) fn select_transitions(
         // (its `ms` no longer holds it, and it never reaches its recover):
         // once the reaction plays out, the flinch route is taken instead. The
         // level's `"*"` rows, like every ancestor's, still leave at once.
-        let staggered = current.stagger_to.is_some() && brain.clip_clock.stagger.is_some();
+        let flinching = current.flinch_to.is_some() && brain.clip_clock.flinch.is_some();
         let mut level_queued = None;
         if let Some(target) = first_enabled_target(
             wildcard,
@@ -127,11 +127,11 @@ pub(crate) fn select_transitions(
             &mut level_queued,
         )
         .or_else(|| {
-            if staggered && !unavailable {
+            if flinching && !unavailable {
                 current
-                    .stagger_to
+                    .flinch_to
                     .as_deref()
-                    .filter(|_| clip_clock::stagger_due(&brain.clip_clock))
+                    .filter(|_| clip_clock::flinch_due(&brain.clip_clock))
             } else {
                 first_enabled_target(
                     local,

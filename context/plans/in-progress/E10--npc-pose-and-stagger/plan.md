@@ -30,11 +30,11 @@ Every source symbol Decisions and Path cite was re-read at `90ff0306`. No Decisi
 
 ## Design notes for a resuming session
 
-- One entry, one cut. A flinch and an entry into a staggered activity both end the attack in progress. They call one function that cancels the burst, spends the clip moment, marks the release as not whiffed and frees the turn. Task 1 creates it and task 2 reuses it.
+- One entry, one cut. A flinch and an entry into a staggered activity both end the attack in progress. They share one cut that cancels the burst, spends the clip moment and marks the release as not whiffed. Its brain half runs in compute and its world half in apply, joined by one outcome flag. Only a staggered entry also frees the turn that tick (ES-18). A flinch withdraws a waiting request but leaves a granted turn to its owner (ES-24, ES-26). Task 1 creates the cut and task 2 reuses it.
 - Order within a tick: clock begin sees a foreign switch → row selection skips rows into attacks → arbitration grants no turn to a flinching or staggered enemy → apply re-checks for a late switch before any strike or shot → redraw.
 - A redraw tick is never an aiming tick. An entry tick is, unless the enemy is staggered.
 - 600 ms stays `DEFAULT_RECOVERY_MS`, counted in game time from the first switch. At that limit a new reaction does not extend or restart the flinch (ES-14).
-- New modules: `clip_clock/flinch.rs`, `clip_clock/warnings.rs`, `apply/draw.rs`, `stagger.rs`. New tests: `flinch_tests.rs`, `flinch_attack_tests.rs`, `stagger_entry_tests.rs`, `staggered_activity_tests.rs`, each in `crates/ai/src/`. Nothing is added to `ai_tests.rs`.
+- New modules: `clip_clock/{flinch,release,warnings}.rs`, `apply/{draw,commit,steer}.rs`, `compute/{attack,target,sight}.rs`, `attack_cut.rs`. New tests: `flinch_tests.rs`, `flinch_attack_tests.rs`, `stagger_entry_tests.rs`, `staggered_activity_tests.rs`, each in `crates/ai/src/`. Nothing is added to `ai_tests.rs`.
 - Both SDK languages, the typedef templates and their fixtures change in one task.
 - `docs/` holds only what a person with the SDK bundle can run.
 
@@ -96,7 +96,7 @@ Task 0 is the brief's "rename first" and "split first". It changes no behavior a
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 0 | Rename the flinch from "stagger" to "flinch" in engine code (one commit), then split `clip_clock.rs`, `apply.rs`, `compute.rs` and move `graph_eval.rs`'s tests (one commit). Existing tests pass unedited except for names. | worker | — | |
+| 0 | Rename the flinch from "stagger" to "flinch" in engine code (one commit), then split `clip_clock.rs`, `apply.rs`, `compute.rs` and move `graph_eval.rs`'s tests (one commit). Existing tests pass unedited except for names. | worker | — | rename done: the six touched crates pass with unchanged counts; split pending |
 | 1 | First slice: `staggered` on a root activity entered mid-burst by a marker, using the dev brute clips. | integrating executor | 0 | |
 | 2 | Flinch ownership and the final aiming rule: every flinch ends and redraws, rows into attacks wait, contact strikes and turn grants hold, revival hands the pose back. Rows 1–19. | worker; executor owns the clock/apply seam | 1 | |
 | 3 | The rest of `staggered` at run time: all attack systems cut on entry, target kept, facing, outer attacks and marks inert, script switches ignored, save and dormancy. Rows 21–24, 26–33, 36–39. | worker; executor owns the shared cut | 2 | |

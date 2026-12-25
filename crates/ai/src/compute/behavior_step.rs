@@ -243,9 +243,9 @@ pub(super) fn evaluate(
             leap::steer(brain, resolved, target, position, steering, nav_graph);
         leap_spot_off_mesh = off_mesh;
         // A flinch over a release or recover plants the enemy for the
-        // rest of the activity, whatever its motion: a staggered charge
+        // rest of the activity, whatever its motion: a flinching charge
         // stops where it was hit.
-        let (resolved, steering) = if brain.clip_clock.stagger.is_some() {
+        let (resolved, steering) = if brain.clip_clock.flinch.is_some() {
             (
                 resolved.map(|motion| ResolvedMotion {
                     verb: MotionVerb::Hold,

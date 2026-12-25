@@ -288,7 +288,7 @@ fn enemy(registry: &mut EntityRegistry, at: Vec3) -> EntityId {
                 "watch".into(),
                 BehaviorActivityDescriptor {
                     pose: None,
-                    stagger_to: None,
+                    flinch_to: None,
                     passes: None,
                     sound: None,
                     animation: None,

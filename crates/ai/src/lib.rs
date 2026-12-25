@@ -199,7 +199,7 @@ pub(crate) struct EnemyOutcome {
     pub(crate) enemy_eye_offset: Vec3,
     pub(crate) target_aim: Option<Vec3>,
     pub(crate) brain: BrainComponent,
-    /// This tick's resolved motion verb, after a flinch's stagger plants it.
+    /// This tick's resolved motion verb, after a flinch plants it.
     pub(crate) motion: Option<postretro_foundation::MotionVerb>,
     steering: SteeringIntent,
     /// A `leap` travelling to its spot: its `MoveTo` is paced to the clip
@@ -258,7 +258,7 @@ pub(crate) struct EnemyOutcome {
     /// An unmarked turn granted this tick, by attack index. Released in apply
     /// unless that attack starts this tick.
     fresh_unmarked_grant: Option<u16>,
-    /// A flinch played over an activity routing flinches (`staggerTo`) as
+    /// A flinch played over an activity routing flinches (`flinchTo`) as
     /// this tick began, even one a transition this tick then left: apply
     /// cancels the burst in flight.
     flinched: bool,

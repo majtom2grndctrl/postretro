@@ -91,7 +91,7 @@ mod tests {
                     "idle".to_string(),
                     postretro_foundation::BehaviorActivityDescriptor {
                         pose: None,
-                        stagger_to: None,
+                        flinch_to: None,
                         passes: None,
                         sound: None,
                         animation: None,

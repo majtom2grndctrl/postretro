@@ -27,7 +27,7 @@ pub(crate) const NEAR_PATH_DISTANCE_M: f32 = 2.0;
 const DEGENERATE_LEG_M: f32 = 1e-4;
 
 /// What an enemy's pose allows at its launch: the interim classification,
-/// read from explicit state only, until the pose and stagger rules land
+/// read from explicit state only, until the brain owns every drawn state
 /// (`entity_model.md` §7c).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Aim {

@@ -424,7 +424,7 @@ mod statechart_tests {
     ) -> BehaviorActivityDescriptor {
         BehaviorActivityDescriptor {
             pose: None,
-            stagger_to: None,
+            flinch_to: None,
             passes: None,
             sound: None,
             animation: Some(animation.to_string()),

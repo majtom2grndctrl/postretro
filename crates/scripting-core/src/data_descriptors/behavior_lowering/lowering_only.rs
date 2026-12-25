@@ -14,7 +14,7 @@ const LOWERING_ONLY_FIELDS: &[&str] = &[
     "afterMoment",
     "atDefault",
     "releaseAfter",
-    "staggerTo",
+    "flinchTo",
     "passes",
 ];
 

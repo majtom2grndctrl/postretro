@@ -72,7 +72,7 @@ mod tests {
     fn leaf() -> BehaviorActivityDescriptor {
         BehaviorActivityDescriptor {
             pose: None,
-            stagger_to: None,
+            flinch_to: None,
             passes: None,
             sound: None,
             animation: Some("idle".to_string()),

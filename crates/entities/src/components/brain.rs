@@ -45,7 +45,7 @@ pub use awareness::{
     AWARENESS_FULL_EPSILON, AWARENESS_METER_CAPACITY, AwarenessCheck, AwarenessMeter,
     AwarenessMeters,
 };
-pub use clip_clock::{ClipClock, ClipFacts, Interruption, Stagger, note_replaced_mesh};
+pub use clip_clock::{ClipClock, ClipFacts, Flinch, Interruption, note_replaced_mesh};
 
 /// Maximum number of distinct damagers remembered by one brain. Entries age to
 /// the shared damage-recency sentinel and remain until this bounded ledger must
@@ -1111,7 +1111,7 @@ impl BrainComponent {
         self.clip_clock.release_elapsed = 0.0;
         self.clip_clock.release_resolved = false;
         self.clip_clock.release_moments = 0;
-        self.clip_clock.stagger = None;
+        self.clip_clock.flinch = None;
         self.entry_pending = false;
         self.entry_event_pending = false;
         self.active_activity_path_len = depth;
@@ -1721,7 +1721,7 @@ mod tests {
                         "rest".to_string(),
                         BehaviorActivityDescriptor {
                             pose: None,
-                            stagger_to: None,
+                            flinch_to: None,
                             passes: None,
                             sound: None,
                             animation: Some("idle".to_string()),
@@ -1739,7 +1739,7 @@ mod tests {
                         "charge".to_string(),
                         BehaviorActivityDescriptor {
                             pose: None,
-                            stagger_to: None,
+                            flinch_to: None,
                             passes: None,
                             sound: None,
                             animation: Some("walk".to_string()),

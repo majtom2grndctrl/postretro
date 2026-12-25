@@ -81,15 +81,15 @@ pub struct ClipClock {
     /// per pass of a release that repeats (`passes`). Cleared by every entry.
     #[serde(default)]
     pub release_moments: u32,
-    /// An impact flinch during an activity with a flinch route (`staggerTo`):
+    /// An impact flinch during an activity with a flinch route (`flinchTo`):
     /// its reaction plays out before the enemy takes the route. Cleared by
     /// every entry.
     #[serde(default)]
-    pub stagger: Option<Stagger>,
+    pub flinch: Option<Flinch>,
     /// The interim record of a drawn state the brain does not own, read at an
     /// NPC's launch: until the brain's next own draw, a living enemy is not
     /// aiming under a switch it did not make, and has no pose after its own
-    /// switch failed. Interim until the pose and stagger rules land
+    /// switch failed. Interim until the brain owns every drawn state
     /// (`entity_model.md` §7c).
     #[serde(default)]
     pub interruption: Interruption,
@@ -102,7 +102,7 @@ pub struct ClipClock {
 /// A flinch playing out over a release or recover, since the first switch
 /// that started it: the reaction's end in clip time, the cap in game time.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
-pub struct Stagger {
+pub struct Flinch {
     /// Clip time since the first switch, in seconds.
     pub elapsed: f64,
     /// The latest reaction's end, in clip time since the first switch. `None`
@@ -170,7 +170,7 @@ impl PartialEq for ClipClock {
             && self.release_elapsed == other.release_elapsed
             && self.release_resolved == other.release_resolved
             && self.release_moments == other.release_moments
-            && self.stagger == other.stagger
+            && self.flinch == other.flinch
             && self.interruption == other.interruption
     }
 }
@@ -213,7 +213,7 @@ mod tests {
             release_elapsed: 0.5,
             release_resolved: true,
             release_moments: 2,
-            stagger: Some(Stagger {
+            flinch: Some(Flinch {
                 elapsed: 0.1,
                 until: Some(0.4),
                 game_elapsed: 0.05,
@@ -245,7 +245,7 @@ mod tests {
         assert_eq!(old.mesh_switches, None, "and binds to the mesh's count");
         assert!(!old.redraw && !old.late_restart);
         assert!(
-            !old.release_resolved && old.release_moments == 0 && old.stagger.is_none(),
+            !old.release_resolved && old.release_moments == 0 && old.flinch.is_none(),
             "a clock saved before the release exit holds no gate and no flinch"
         );
         assert_eq!(old.interruption, Interruption::None);

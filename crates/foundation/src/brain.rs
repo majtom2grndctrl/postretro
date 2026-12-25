@@ -581,11 +581,11 @@ mod tests {
     fn validation_scope_routes_only_the_exact_state_prefix_as_a_number() {
         let scope = BrainValidationScope;
         let resolved = scope
-            .resolve_input("@state.staggered")
+            .resolve_input("@state.flinched")
             .expect("`@state.` leaves resolve without declaration");
         assert_eq!(resolved.ir_type, IrType::Number);
 
-        for name in ["@stateful.staggered", "@brain.notAnInput", "staggered"] {
+        for name in ["@stateful.flinched", "@brain.notAnInput", "flinched"] {
             assert!(
                 scope.resolve_input(name).is_none(),
                 "`{name}` must not resolve"
@@ -603,7 +603,7 @@ mod tests {
             );
         }
         assert!(
-            scope.resolve_output("@state.staggered").is_none(),
+            scope.resolve_output("@state.flinched").is_none(),
             "guards never write entity state"
         );
     }
@@ -623,11 +623,11 @@ mod tests {
 
     #[test]
     fn bind_brain_guard_accepts_a_mixed_brain_and_state_guard() {
-        // The stagger shape: an interrupt over a per-entity field conjoined
+        // The flinch shape: an interrupt over a per-entity field conjoined
         // with a fixed brain fact via `select` (no `and` opcode yet).
         let guard = IrNode::Select {
             cond: Box::new(IrNode::Ge {
-                a: Box::new(input("@state.staggered")),
+                a: Box::new(input("@state.flinched")),
                 b: Box::new(IrNode::Const {
                     value: IrValue::Number(1.0),
                 }),

@@ -1,6 +1,6 @@
 // Enemy clip clock: game-time clip time for the drawn animation state, the
 // clip-timed attack's once-per-entry moment, `brain.animationDone`, and a
-// stance release's exit: its moment gate and the flinch that staggers it.
+// stance release's exit: its moment gate and the flinch that cuts it short.
 // Spawn-time warnings cover clip-timed attacks, explicit wield events and
 // repeating releases.
 // See: context/lib/entity_model.md §7c (Clip-timed attacks; Stances and
@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use postretro_entities::components::brain::{
-    BrainComponent, ClipClock, ClipFacts, Interruption, Stagger, TravelVariant,
+    BrainComponent, ClipClock, ClipFacts, Flinch, Interruption, TravelVariant,
 };
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::{EntityId, EntityRegistry};
@@ -82,7 +82,7 @@ impl Moment {
 /// A flinch already playing over a release or recover advances first: its
 /// clip time at the rate presentation drew it, its cap's clock by `dt`. A
 /// foreign switch then starts one, or moves a playing one's end to the new
-/// reaction's (see [`stagger`]). A reaction state with a `playbackRate` ends
+/// reaction's (see [`start_flinch`]). A reaction state with a `playbackRate` ends
 /// its clip sooner or later in game time, but the cap stays game time.
 pub(super) fn begin_tick(brain: &mut BrainComponent, source: &ClipSource<'_>, tick_dt: f32) {
     let mesh = source
@@ -90,11 +90,11 @@ pub(super) fn begin_tick(brain: &mut BrainComponent, source: &ClipSource<'_>, ti
         .get_component::<MeshComponent>(source.id)
         .ok()
         .and_then(|mesh| mesh.animation.as_ref());
-    if let Some(stagger) = brain.clip_clock.stagger.as_mut() {
+    if let Some(flinch) = brain.clip_clock.flinch.as_mut() {
         let rate = mesh.map_or(1.0, |animation| f64::from(animation.rate));
         let dt = f64::from(tick_dt.max(0.0));
-        stagger.elapsed += dt * rate;
-        stagger.game_elapsed += dt;
+        flinch.elapsed += dt * rate;
+        flinch.game_elapsed += dt;
     }
     if let Some(animation) = mesh {
         let switches = animation.switches.get();
@@ -117,7 +117,7 @@ pub(super) fn begin_tick(brain: &mut BrainComponent, source: &ClipSource<'_>, ti
             // switch back onto the tracked state later still restarts the
             // clock (`redrawn`).
             brain.clip_clock.redraw = false;
-            stagger(brain, source, &animation.current_state);
+            start_flinch(brain, source, &animation.current_state);
         }
         brain.clip_clock.mesh_switches = Some(switches);
     }
@@ -382,13 +382,13 @@ pub(super) fn strike_limit(brain: &BrainComponent, moment: Moment) -> u32 {
 }
 
 /// The leaf's stance release resolved without striking and no flinch
-/// staggered it: every moment whiffed, or a release with no moment played its
+/// cut it short: every moment whiffed, or a release with no moment played its
 /// passes without reaching its target. Its depth and attack (an index into
 /// the graph's attacks). Leaving it is the whiff that starts the attack's
 /// cooldown (`compute`).
 pub(super) fn whiffed_release(brain: &BrainComponent) -> Option<(usize, u16)> {
     let clock = &brain.clip_clock;
-    if !clock.release_resolved || clock.stagger.is_some() {
+    if !clock.release_resolved || clock.flinch.is_some() {
         return None;
     }
     let depth = release_gate(brain)?;
@@ -476,7 +476,7 @@ fn played_passes(clock: &ClipClock, passes: u32) -> bool {
 }
 
 /// Start or extend a flinch: a switch the brain did not make, while an
-/// activity on the path routes flinches (`staggerTo`). The reaction now on
+/// activity on the path routes flinches (`flinchTo`). The reaction now on
 /// the mesh plays through, timed in clip time from its resolved clip's
 /// duration; a loop, or a clip that did not resolve, takes the cap. The cap,
 /// the default recovery duration, runs in game time from the first switch,
@@ -486,35 +486,35 @@ fn played_passes(clock: &ClipClock, passes: u32) -> bool {
 /// The compute pass reads this before transitions, so a switch landing before
 /// the AI pass on the tick a release is entered starts nothing: the path is
 /// still the hold's.
-fn stagger(brain: &mut BrainComponent, source: &ClipSource<'_>, reaction_state: &str) {
+fn start_flinch(brain: &mut BrainComponent, source: &ClipSource<'_>, reaction_state: &str) {
     if !routes_flinches(brain) {
         return;
     }
     let reaction = read_clip(source, reaction_state, None)
         .filter(|read| !read.looping)
         .and_then(|read| read.duration);
-    let stagger = brain.clip_clock.stagger.get_or_insert(Stagger::default());
-    stagger.until = reaction.map(|reaction| stagger.elapsed + f64::from(reaction));
+    let flinch = brain.clip_clock.flinch.get_or_insert(Flinch::default());
+    flinch.until = reaction.map(|reaction| flinch.elapsed + f64::from(reaction));
 }
 
-/// An activity on the path routes an impact flinch (`staggerTo`).
+/// An activity on the path routes an impact flinch (`flinchTo`).
 pub(super) fn routes_flinches(brain: &BrainComponent) -> bool {
     (0..brain.active_depth()).any(|depth| {
         brain
             .activity_at_depth(depth)
-            .is_some_and(|(_, activity)| activity.stagger_to.is_some())
+            .is_some_and(|(_, activity)| activity.flinch_to.is_some())
     })
 }
 
 /// The flinch has played out: its reaction's clip ended, or the cap passed
 /// in game time. Its route is taken on this evaluation.
-pub(super) fn stagger_due(clock: &ClipClock) -> bool {
+pub(super) fn flinch_due(clock: &ClipClock) -> bool {
     let cap = f64::from(DEFAULT_RECOVERY_MS) / 1000.0;
-    clock.stagger.is_some_and(|stagger| {
-        stagger
+    clock.flinch.is_some_and(|flinch| {
+        flinch
             .until
-            .is_some_and(|until| stagger.elapsed + CLIP_TIME_SLACK >= until)
-            || stagger.game_elapsed + CLIP_TIME_SLACK >= cap
+            .is_some_and(|until| flinch.elapsed + CLIP_TIME_SLACK >= until)
+            || flinch.game_elapsed + CLIP_TIME_SLACK >= cap
     })
 }
 

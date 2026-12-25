@@ -1558,7 +1558,7 @@ fn a_hold_counts_again_per_entered_leaf_while_its_parent_counts_it_once() {
 fn a_flinch_behind_blocking_cover_cancels_unspent_and_counts_nothing_held() {
     let ticks = burst_ticks();
     let mut fire = firing("shoot");
-    fire.stagger_to = Some("rest".to_string());
+    fire.flinch_to = Some("rest".to_string());
     let graph = volley_graph("fire", vec![("fire", fire), ("rest", resting())], vec![]);
     let mut scene = gunner_scene(burst_rifle());
     let enemy = spawn_gunner(&mut scene, 0, &graph, "fire");
@@ -1580,7 +1580,7 @@ fn a_flinch_behind_blocking_cover_cancels_unspent_and_counts_nothing_held() {
 
     // A clip moment on the looping rifle clip: a flinch before it is reached.
     let mut fire = firing_at_kick("shoot");
-    fire.stagger_to = Some("rest".to_string());
+    fire.flinch_to = Some("rest".to_string());
     let graph = volley_graph("fire", vec![("fire", fire), ("rest", resting())], vec![]);
     let moment = {
         let mut scene = gunner_scene(single_rifle());
@@ -1620,7 +1620,7 @@ fn a_flinch_behind_blocking_cover_cancels_unspent_and_counts_nothing_held() {
 fn reaction_graph(route: bool) -> BehaviorGraphDescriptor {
     let mut fire = firing("shoot");
     if route {
-        fire.stagger_to = Some("rest".to_string());
+        fire.flinch_to = Some("rest".to_string());
     }
     volley_graph(
         "fire",
@@ -1811,14 +1811,14 @@ fn a_reaction_without_a_flinch_route_silences_the_gunner_until_its_own_draw() {
     );
 }
 
-// A1 (flinch route, NM-8): in an activity routing flinches, today's stagger
+// A1 (flinch route, NM-8): in an activity routing flinches, today's flinch
 // applies: nothing fires while the reaction plays, and the route is taken.
 #[test]
-fn a_reaction_under_a_flinch_route_staggers_as_today() {
+fn a_reaction_under_a_flinch_route_plays_out_as_today() {
     let run = reaction_run(true, false, 3, |_, _, _| {});
     assert!(
         run.shots.is_empty(),
-        "nothing fires through the stagger: {run:?}"
+        "nothing fires through the flinch: {run:?}"
     );
     let rest = first(&run.paths, "rest");
     assert!(
@@ -1833,7 +1833,7 @@ fn a_reaction_under_a_flinch_route_staggers_as_today() {
 fn contact_burst(route: bool, stride: bool, at: usize) -> (Vec<Shot>, u32, Vec<Interruption>) {
     let mut fire = firing("shoot");
     if route {
-        fire.stagger_to = Some("rest".to_string());
+        fire.flinch_to = Some("rest".to_string());
     }
     let graph = volley_graph("fire", vec![("fire", fire), ("rest", resting())], vec![]);
     let mut scene = gunner_scene(burst_rifle());

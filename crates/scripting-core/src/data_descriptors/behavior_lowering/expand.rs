@@ -409,7 +409,7 @@ fn release_activity(strike: &StrikeDecl, attack: &str) -> Value {
         "action": action,
         "attackTurn": attack,
         "motion": release.motion.as_deref().unwrap_or("hold"),
-        "staggerTo": strike.ending,
+        "flinchTo": strike.ending,
     });
     if let Some(speed) = release.speed {
         activity["speed"] = json!(speed);
@@ -430,7 +430,7 @@ fn recover_activity(strike: &StrikeDecl, attack: &str) -> Value {
         "animation": animation,
         "attackTurn": attack,
         "motion": "hold",
-        "staggerTo": strike.ending,
+        "flinchTo": strike.ending,
     })
 }
 

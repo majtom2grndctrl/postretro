@@ -126,7 +126,7 @@ mod tests {
     fn reposition_leaf(motion: MotionVerb, params: RepositionParams) -> BehaviorActivityDescriptor {
         BehaviorActivityDescriptor {
             pose: None,
-            stagger_to: None,
+            flinch_to: None,
             passes: None,
             animation: Some("run".to_string()),
             motion: Some(motion),

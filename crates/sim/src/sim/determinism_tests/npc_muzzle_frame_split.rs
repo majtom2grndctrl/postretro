@@ -107,7 +107,7 @@ fn burst_graph() -> BehaviorGraphDescriptor {
     let mut graph = enemy_graph(0.0, "locomotion");
     let activity = |animation: &str, action| BehaviorActivityDescriptor {
         pose: None,
-        stagger_to: None,
+        flinch_to: None,
         passes: None,
         sound: None,
         animation: Some(animation.to_string()),

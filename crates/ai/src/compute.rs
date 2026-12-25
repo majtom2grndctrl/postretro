@@ -324,8 +324,8 @@ pub(super) fn evaluate(
         clip_clock::begin_tick(&mut brain, &clip_source, tick_dt);
         // Read before transitions: a `"*"` or ancestor row, or the flinch
         // route itself on a reaction already played out, can leave the
-        // flinched activity this tick and clear its stagger.
-        let flinched = brain.clip_clock.stagger.is_some();
+        // flinched activity this tick and clear its flinch.
+        let flinched = brain.clip_clock.flinch.is_some();
         let mut animation_done = clip_clock::animation_done(&brain.clip_clock, &clip_source);
         // A path seated before this tick's rows run (a reseat) evaluates them
         // against the clip it is about to restart, not its predecessor's.
@@ -604,7 +604,7 @@ pub(super) fn evaluate(
         let mut attack_outcome = None;
         if let Some(firing_leaf_depth) = brain.active_depth().checked_sub(1)
             && moment.allows_proposal()
-            && brain.clip_clock.stagger.is_none()
+            && brain.clip_clock.flinch.is_none()
             && let (Some(target), Some(distance)) = (target, selected_distance)
             && brain
                 .activity_attack_count(firing_leaf_depth)
@@ -688,7 +688,7 @@ pub(super) fn evaluate(
         // The enemy committed: a stance release left having struck nothing,
         // every moment whiffed, starts its attack's cooldown as a hit would,
         // so a whiffed leap is not queued again at once. A release a flinch
-        // staggered is not a whiff. Set after this tick's proposal, which the
+        // cut short is not a whiff. Set after this tick's proposal, which the
         // entered path formed.
         if let Some((depth, attack)) = whiffed_release
             && entry_depth.is_some_and(|entry| entry <= depth)

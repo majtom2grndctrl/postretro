@@ -845,7 +845,7 @@ fn retaliation_graph() -> BehaviorGraphDescriptor {
                 "engaged".into(),
                 BehaviorActivityDescriptor {
                     pose: None,
-                    stagger_to: None,
+                    flinch_to: None,
                     passes: None,
                     sound: None,
                     animation: None,

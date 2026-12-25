@@ -603,7 +603,7 @@ mod tests {
         let mut registry = EntityRegistry::new();
         let first = registry.spawn(Transform::default());
         let second = registry.spawn(Transform::default());
-        for (entity, current, max, staggered, death_handled) in [
+        for (entity, current, max, flinched, death_handled) in [
             (first, 30.0, 40.0, 1.0, false),
             (second, 12.0, 75.0, 0.0, true),
         ] {
@@ -624,7 +624,7 @@ mod tests {
             registry
                 .entity_state_mut(entity)
                 .expect("spawn seeds entity state")
-                .set("staggered", staggered);
+                .set("flinched", flinched);
         }
         (registry, first, second)
     }
@@ -679,10 +679,10 @@ mod tests {
         let runtime = BrainScope::for_validation();
         let validation = BrainValidationScope;
         let state_and_unknown = [
-            "@state.staggered",
-            "@stateful.staggered",
+            "@state.flinched",
+            "@stateful.flinched",
             "@brain.morale",
-            "staggered",
+            "flinched",
         ];
         let names = BRAIN_INPUTS
             .iter()
@@ -716,7 +716,7 @@ mod tests {
             );
         }
         // A bound-but-never-refreshed state leaf is total too.
-        let program = bind_read("@state.staggered", &scope);
+        let program = bind_read("@state.flinched", &scope);
         assert_number(eval_value(&program, &scope), 0.0);
     }
 
@@ -1123,8 +1123,8 @@ mod tests {
 
         // Two guards over the same field share one interned slot; a distinct
         // field takes the next one.
-        let staggered = bind_read("@state.staggered", &scope);
-        let staggered_again = bind_read("@state.staggered", &scope);
+        let flinched = bind_read("@state.flinched", &scope);
+        let flinched_again = bind_read("@state.flinched", &scope);
         let unwritten = bind_read("@state.morale", &scope);
         assert_eq!(scope.state_names.borrow().len(), 2, "names intern once");
         assert_eq!(
@@ -1134,20 +1134,20 @@ mod tests {
         );
 
         scope.refresh(&registry, first, engaged_facts(second));
-        assert_number(eval_value(&staggered, &scope), 1.0);
-        assert_number(eval_value(&staggered_again, &scope), 1.0);
+        assert_number(eval_value(&flinched, &scope), 1.0);
+        assert_number(eval_value(&flinched_again, &scope), 1.0);
         // A field this entity never had reads as zero, per EntityStateComponent.
         assert_number(eval_value(&unwritten, &scope), 0.0);
 
         // The same bound program follows the scope to the next enemy.
         scope.refresh(&registry, second, engaged_facts(first));
-        assert_number(eval_value(&staggered, &scope), 0.0);
+        assert_number(eval_value(&flinched, &scope), 0.0);
     }
 
     #[test]
     fn brain_scope_rejects_unknown_and_near_miss_input_names() {
         let scope = BrainScope::for_validation();
-        for name in ["@brain.morale", "@stateful.staggered", "staggered"] {
+        for name in ["@brain.morale", "@stateful.flinched", "flinched"] {
             let error = bind(
                 &BakedIr {
                     version: CURRENT_IR_VERSION,
@@ -1186,7 +1186,7 @@ mod tests {
                 }),
                 b: Box::new(IrNode::Select {
                     cond: Box::new(IrNode::Ge {
-                        a: Box::new(input("@state.staggered")),
+                        a: Box::new(input("@state.flinched")),
                         b: Box::new(IrNode::Const {
                             value: IrValue::Number(1.0),
                         }),

@@ -784,9 +784,9 @@ struct OwnDrawPlan<'a> {
 /// the activity: the brain never draws the strike over it, not on a stop, a
 /// stride resuming or a travel variant changing. That holds for one an
 /// earlier slot's contact hit just switched in too, which the next compute
-/// reads as foreign and starts staggering on. Not on an entry tick: there the
+/// reads as foreign and starts a flinch on. Not on an entry tick: there the
 /// entry's own switch draws over such a flinch, a recover's as any other's,
-/// and the next compute reads no foreign switch, so no stagger starts. That
+/// and the next compute reads no foreign switch, so no flinch starts. That
 /// absorption is the same one a clip-timed attack's entry makes.
 fn plan_own_draw<'a>(
     registry: &postretro_entities::EntityRegistry,
@@ -810,7 +810,7 @@ fn plan_own_draw<'a>(
     let seen = outcome.brain.clip_clock.mesh_switches;
     let redraw = outcome.brain.clip_clock.redraw && switches == seen;
     let flinch_shows = !outcome.state_changed
-        && (outcome.brain.clip_clock.stagger.is_some()
+        && (outcome.brain.clip_clock.flinch.is_some()
             || (clip_clock::routes_flinches(&outcome.brain) && switches != seen));
     let stride_or_entry = should_switch_animation(
         outcome.state_changed,

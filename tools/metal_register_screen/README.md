@@ -91,8 +91,12 @@ One beauty pipeline per style, then the highlight-free forms for the glossy floo
 | same | `fs_smooth` | 119 | 104 |
 | same | `fs_pixel_highlight_free` | 128 | 104 |
 | same | `fs_smooth_highlight_free` | 119 | 104 |
+| see-through surfaces: one lookup word a merged node | `fs_pixel` | 128 | 102 |
+| same | `fs_smooth` | 126 | 102 |
+| same | `fs_pixel_highlight_free` | 128 | 102 |
+| same | `fs_smooth_highlight_free` | 126 | 102 |
 
-`fs_pixel_highlight_free` sits at 128: one more VGPR halves its occupancy. An
+Both pixel entries sit at 128: one more VGPR halves their occupancy. An
 older mover shader composes only while the shared snippets still declare what
 it calls. Across the single probe walk, screen the older tree instead of
 setting `POSTRETRO_REGISTER_SCREEN_MAIN`.
@@ -156,6 +160,9 @@ fewer hold 16 waves per SIMD, 72 hold 14, 88 hold 11 and 96 hold 10.
 | same | `fs_pixel_plain_floor` | 63 | 68 |
 | same | `fs_smooth_plain_floor` | 63 | 68 |
 
+At the merge of see-through surfaces, `fs_pixel` screens at 72 VGPRs and 88
+SGPRs, `fs_smooth` at 69 and 78.
+
 The march-free entries fell from 71 / 67 to 62 / 61 when the mover guard's
 mark moved from an early second `D_static` load to the composite's one load.
 The `_floor` forms run only at the tiers that run the floor layer; every other
@@ -186,6 +193,14 @@ attachment is the screen's default.
 | same | `fs_smooth_flat` | 42 | 58 |
 | same | `fs_pixel_plain` | 42 | 60 |
 | same | `fs_smooth_plain` | 42 | 70 |
+| see-through surfaces | `fs_pixel` | 83 | 98 |
+| same | `fs_smooth` | 84 | 96 |
+| same | `fs_pixel_flat` | 47 | 70 |
+| same | `fs_smooth_flat` | 42 | 68 |
+| same | `fs_pixel_plain` | 42 | 68 |
+| same | `fs_smooth_plain` | 42 | 76 |
+| same, cutting a cutout's holes | `fs_pixel_cut` | 97 | 102 |
+| same | `fs_smooth_cut` | 84 | 102 |
 
 ## World forward entries
 
@@ -215,6 +230,8 @@ declares, so one checkout screens before and after.
 | same | `fs_main_static_diffuse` | 128 | 100 |
 | same, writing the highlight-free colour (`rg11b10Float`) | `fs_main_highlight_free` | 128 | 100 |
 | same | `fs_main_static_diffuse_highlight_free` | 128 | 100 |
+| see-through surfaces: one lookup word a merged node | the four above | 128 | 104 |
+| same, the translucent faces' form | `fs_glass` | 128 | 104 |
 
 Forward sits at 128, the top of the 8-wave tier: one more VGPR halves its
 occupancy.

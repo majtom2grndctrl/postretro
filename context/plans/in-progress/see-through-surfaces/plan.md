@@ -176,27 +176,25 @@ No row needs restatement.
 | 96 | Opaque `glass` mover flat | frame | second stride |
 | 97 | Mover pipeline pins | unit | second stride |
 | 98 | Mover docs | unit phrase gate, integrator read | second stride |
-| 99 | Playtest the fixture | owner, in-engine | manual |
-| 100 | Co-op at latency: fences and glass | owner, Windows PC and Mac | manual |
-| 101 | GPU time, eight fence layers and a glass wall | measure, both machines | manual, report only |
-| 102 | CPU time to order 200 units | measure, both machines | manual, report only |
-| 103 | Class pass time, cold and warm | measure, largest fixture map | manual, report only |
-| 104 | Register screens and `Off` re-measure | Mac: every register screen is Metal-only | manual |
+| 99 | Playtest the fixture | owner, in-engine | look approved by the owner on Windows; the rest deferred |
+| 100 | Co-op at latency: fences and glass | owner, Windows PC and Mac | deferred by the owner past the merge |
+| 101 | GPU time, eight fence layers and a glass wall | measure, both machines | measured on both, below |
+| 102 | CPU time to order 200 units | measure, both machines | measured on both, below |
+| 103 | Class pass time, cold and warm | measure, largest fixture map | measured on Windows, below |
+| 104 | Register screens and `Off` re-measure | Mac: every register screen is Metal-only | done, below: no cliff crossed, `Off` cheaper than `main` |
 | 105 | Second stride: mover screen and re-measure | Mac | manual |
 | 106 | Second stride: playtest and co-op | owner | manual |
 | 107 | Second stride: GPU time, gates and doors | measure, both machines | manual, report only |
 
 ## Resume here
 
-The first stride is built, merged with `main`, reviewed to no new finding, and through preflight: the AC table names each row's proof. Left before it merges: the playtests (AC 99, 100), the Mac numbers and register screens (AC 101 to 104), and the owner's word to land.
+The first stride is built, merged with `main` and reviewed, with its Mac numbers taken: the AC table names each row's proof. The owner looked at it in motion on the Windows PC, approved how it looks, and gave the word to land on 2026-12-24. The second stride (tasks 12 to 17) is next.
 
-- Register screens need a Mac: `fs_pixel_cut` and `fs_smooth_cut` (task 6), `fs_glass` (task 7), which starts from forward's 128 VGPRs. The scripts name all three.
-- Offer the co-op playtest once the playtest map runs.
-- `telemetry_run`'s two tests launch a window and time out on a sleeping display. Rerun them with the display awake.
+- Deferred by the owner past this merge: the co-op playtest (AC 100) and what is left of the playtest checklist (AC 99).
 - The owner asked during the playtest for a longer Surface Depth range, then for named levels: Off, Low, Medium, High (default), Very High and Ultra, at 1, 1.5, 2.5, 4.5 and 7.5 times each material's fade distance. It is built, outside this brief's rows. The High default is open: far, fine texture picks up dark specks past 1, and at Very High and Ultra regular tile on a far wall turns into curved bands. The owner has yet to judge either in motion. If they bother, start the LOD fade earlier rather than shorten the range; that is a shader edit and needs the Mac register screen.
 - Cutout and translucent textures have no distance fade, at any level: `TextureMaterial::surface_depth` gives them a fade distance no view reaches, so only the LOD fade flattens them. The owner saw holes pop on the catwalk. Fading relief slides a hole's walls aside, so a whole hole opens at once, at a distance that varies with gap, depth and slant. Holes that open a few metres ahead as you walk are the walls themselves, not a fade; a shallower `grate` carve or wider holes would move that.
 - The owner then cut the levels to three, which replaces the two bullets above where they differ: Off, Low (default) and High, at 3 and 10 times each material's fade distance. Measured on the GTX 1660 Super at 1080p, the march costs up to 0.9 ms of frame GPU time, and reach past 2.5 times adds almost nothing to that, so the levels between saved little. 10 times is past the longest reach measured, 7.5. The aliasing above is still open, and High shows the most of it. A saved `"on"` loads as Low. Translucent textures follow the level again, glass from its 10 m; only cutouts have no distance fade.
-- The owner then cut the levels to Off and On (default), which replaces the levels in the bullets above: On is the old High, 10 times each material's fade distance. Measured 2026-12-24 on the Radeon Pro 5300M: at Resolution Third, Off to High is about 0.3 ms, and no reach between them saves more than about 0.1 ms; at native, 2560x1440, High averages 0.15 ms over Low and Low 1.8 ms over Off. Most of the cost is in surfaces a few metres away, which no reach skips. A saved `"low"` or `"high"` loads as On. The aliasing above is still open, and every player now sees the reach that shows the most of it.
+- The owner then cut the levels to Off and On (default), which replaces the levels in the bullets above: On is the old High, 10 times each material's fade distance. Measured 2026-12-24 on the Radeon Pro 5300M: at Resolution Third, Off to High is about 0.3 ms, and no reach between them saves more than about 0.1 ms; at native, 2560x1440, High averages 0.15 ms over Low and Low 1.8 ms over Off. Most of the cost is in surfaces a few metres away, which no reach skips. A saved `"low"` or `"high"` loads as On. The owner has seen On in motion and approves it, which closes the aliasing above.
 - `POSTRETRO_SEE_THROUGH_BASELINE_DIR` is `target/see-through-baseline`. Never delete it: it holds the pre-change baselines.
 
 ## Tasks
@@ -246,6 +244,19 @@ Report only; no row sets a limit. Windows PC: GTX 1660 Super, Vulkan, `profiling
 - **AC 101:** the eight fences and the pane add 1.3 ms. The twin's first layer hides the room, so this is the cost against a solid wall.
 - **AC 102:** 2.8 times the units take 4.4 times as long, so ordering grows faster than the units in view. Measured after the review's screen-box reject; 0.89 ms before it.
 - **AC 103:** the class pass takes 518 ms on an empty stage cache and 34 to 39 ms warm on `stress-env-volumes`, the largest fixture map; 238 and 20 ms on `campaign-test`. `dev` profile, files already in the system's cache.
-- **Mac:** AC 101, 102 and 104 not measured yet.
+
+Mac: Radeon Pro 5300M, Metal, same views and settings, on the merge with `main` at `90ff03062`, 2026-12-24. GPU times come from Metal System Traces of the captures: medians a frame, overlapping time counted once, for the pass that started first.
+
+| AC | View | Stage | See-through | Opaque |
+|---|---|---|---|---|
+| 101 | `see-through-perf` | GPU depth pre-pass | 0.36, 0.37 | 0.09, 0.08 |
+| 101 | `see-through-perf` | GPU forward | 5.81, 5.85 | 5.15, 4.93 |
+| 101 | `see-through-perf` | GPU sorted stage | 0.07, 0.07 | no pass |
+| 102 | `see-through-units` | CPU ordering, 200 units | 0.28 | 0.07 |
+| 102 | `see-through-units` | CPU recording the pass | 0.02 | 0.01 |
+
+- **AC 104, register screens:** no entry crossed 128 VGPRs. Every count is in `tools/metal_register_screen/README.md`. The smooth mover rose from 119 to 126, inside the same occupancy tier.
+- **AC 104, `Off` re-measure:** against `main` at `90ff03062`, both forced to `Off`, two `campaign-test` views. World forward fell from 7.8 and 8.2 ms to 6.5 and 6.9 in an open view; the mover pass from 6.3 and 6.1 to 5.9 and 5.7 with a door filling most of the frame. The saving is the probe lookup's, not Surface Depth's.
+
 ## Numbers claimed
-Checked free at `c611cd973`: PRL section 64, KinematicGeometry version 9, BVH node flag bit 1. Constants that move: `TRACER_EPOCH` 8 → 9 (task 5), `FINGERPRINT_EPOCH` 4 → 5 (task 8), then again with the mover digest (task 16). `WIRE_VERSION` stays 49 unless a record changes. Recheck each against `main` before using it.
+Checked free at `c611cd973`: PRL section 64, KinematicGeometry version 9, BVH node flag bit 1. Constants that move: `TRACER_EPOCH` 8 → 9 (task 5), `FINGERPRINT_EPOCH` 4 → 5 (task 8), then again with the mover digest (task 16). `WIRE_VERSION` moves only if a record changes: this stride changes none, and `main` took it to 51. Recheck each against `main` before using it. Rechecked at the merge with `90ff03062`: no number is claimed twice.

@@ -470,14 +470,16 @@ fn glossy_cutout_plate_reflects_on_its_bars_and_glass_joins_no_overlay() {
 /// inside the march's reach, a fixed count of scene pixels.
 const FLOOR_FRAME: u32 = 128;
 /// The eye above the floor, looking down it at the far wall. Its sight line
-/// to [`UNDER`], a floor point, falls at 45° and meets the grate's plane at
-/// [`GRATE_Z`]. A mirror at the grate's height shows the wall twice that
+/// to [`UNDER`], a floor point, meets the grate's plane at [`GRATE_Z`], two
+/// thirds of the way out. A mirror at the grate's height shows the wall twice that
 /// height above what the floor shows on the same line, wherever the wall is;
-/// the wall stands close, since the floor's blur widens with the ray.
+/// the wall stands close, since the floor's blur widens with the ray, and
+/// `UNDER` close to the wall, clear of the band where the two tones blur
+/// together.
 const FLOOR_EYE: Vec3 = Vec3::new(0.0, 3.0, 0.0);
-const UNDER: Vec3 = Vec3::new(0.0, 0.0, 3.0);
+const UNDER: Vec3 = Vec3::new(0.0, 0.0, 3.2);
 const GRATE_Y: f32 = 1.0;
-const GRATE_Z: f32 = 2.0;
+const GRATE_Z: f32 = UNDER.z * 2.0 / 3.0;
 const WALL_Z: f32 = 3.5;
 const WALL_TOP: f32 = 6.0;
 

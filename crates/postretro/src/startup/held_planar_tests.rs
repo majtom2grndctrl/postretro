@@ -140,11 +140,17 @@ fn assert_the_commit_frame_reads_nothing(app: &mut App, rig: &mut Rig, held_plan
     rig.requests.clear();
     let committed = play_frame_walk(app, &held_view().camera, planar());
     assert_eq!(
-        app.planar_render.camera().map(|mirror| mirror.h),
+        app.presentation
+            .planar_render
+            .camera()
+            .map(|mirror| mirror.h),
         held_plane,
         "the commit frame selects the held frames' plane"
     );
-    let drawn = app.planar_render.drawn_cells(&committed.visible_cells);
+    let drawn = app
+        .presentation
+        .planar_render
+        .drawn_cells(&committed.visible_cells);
     for room in MIRROR_ROOMS {
         assert!(
             cells(drawn).contains(&room),

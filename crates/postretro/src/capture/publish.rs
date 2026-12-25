@@ -14,6 +14,8 @@ use image::ImageEncoder as _;
 
 const MAX_UNIQUE_FILE_ATTEMPTS: usize = 1024;
 static NEXT_UNIQUE_FILE_ID: AtomicU64 = AtomicU64::new(0);
+/// Whether the platform's default file system opens `Shot.png` as `shot.png`.
+const FOLDS_CASE: bool = cfg!(any(windows, target_os = "macos"));
 
 /// Reject an output that resolves to either capture input. Existing paths are
 /// canonicalized, so relative, absolute, and symlink spellings compare by the
@@ -25,7 +27,7 @@ pub(super) fn reject_output_source_aliases(output: &Path, map: &Path, scene: &Pa
     Ok(())
 }
 
-pub(super) fn reject_path_alias(output: &Path, source: &Path, source_label: &str) -> Result<()> {
+pub(crate) fn reject_path_alias(output: &Path, source: &Path, source_label: &str) -> Result<()> {
     if path_alias_key(output)? == path_alias_key(source)? {
         bail!(
             "output path must not alias the {source_label}: `{}`",
@@ -35,49 +37,89 @@ pub(super) fn reject_path_alias(output: &Path, source: &Path, source_label: &str
     Ok(())
 }
 
-fn path_alias_key(path: &Path) -> Result<PathBuf> {
-    match fs::canonicalize(path) {
-        Ok(canonical) => Ok(canonical),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            let absolute = if path.is_absolute() {
-                path.to_owned()
-            } else {
-                std::env::current_dir()
-                    .context("failed to resolve current directory for capture paths")?
-                    .join(path)
-            };
-            let mut normalized = PathBuf::new();
-            for component in absolute.components() {
-                match component {
-                    std::path::Component::CurDir => {}
-                    std::path::Component::ParentDir => {
-                        normalized.pop();
-                    }
-                    other => normalized.push(other.as_os_str()),
-                }
-            }
-            // A missing intermediate component (for example, `nested/..`) can
-            // make the initial canonicalization fail even when the normalized
-            // path names an existing source. Canonicalize that result when
-            // possible so it compares consistently with source paths.
-            match fs::canonicalize(&normalized) {
-                Ok(canonical) => Ok(canonical),
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(normalized),
-                Err(err) => {
-                    Err(err).with_context(|| format!("failed to resolve `{}`", path.display()))
-                }
-            }
-        }
-        Err(err) => Err(err).with_context(|| format!("failed to resolve `{}`", path.display())),
+/// One key per file, whatever the spelling, for a file that may not exist yet.
+/// Only for comparing: folding may leave a path that opens nothing.
+pub(crate) fn path_alias_key(path: &Path) -> Result<PathBuf> {
+    Ok(fold_case(resolved_path(path)?, FOLDS_CASE))
+}
+
+/// Uppercase, as NTFS compares names. It folds by letter alone, where
+/// `to_lowercase` gives a sigma two forms by its place in the word.
+fn fold_case(path: PathBuf, folds: bool) -> PathBuf {
+    if folds {
+        path.to_string_lossy().to_uppercase().into()
+    } else {
+        path
     }
+}
+
+fn resolved_path(path: &Path) -> Result<PathBuf> {
+    if let Some(target) = canonical_target(path)? {
+        return Ok(target);
+    }
+    let absolute = if path.is_absolute() {
+        path.to_owned()
+    } else {
+        std::env::current_dir()
+            .context("failed to resolve current directory for capture paths")?
+            .join(path)
+    };
+    let mut normalized = PathBuf::new();
+    for component in absolute.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                normalized.pop();
+            }
+            other => normalized.push(other.as_os_str()),
+        }
+    }
+    // A missing intermediate component (for example, `nested/..`) can make the
+    // initial canonicalization fail even when the normalized path names an
+    // existing source. Canonicalize that result when possible so it compares
+    // consistently with source paths.
+    Ok(canonical_target(&normalized)?.unwrap_or(normalized))
+}
+
+/// The canonical path of the file `path` names, or, while that file does not
+/// exist, of its folder with the file's name: a symlinked folder is one more
+/// spelling. `None` when the folder is missing too.
+fn canonical_target(path: &Path) -> Result<Option<PathBuf>> {
+    let canonicalize = |target: &Path| match fs::canonicalize(target) {
+        Ok(canonical) => Ok(Some(canonical)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err).with_context(|| format!("failed to resolve `{}`", path.display())),
+    };
+    if let Some(canonical) = canonicalize(path)? {
+        return Ok(Some(canonical));
+    }
+    let Some(name) = path.file_name() else {
+        return Ok(None);
+    };
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    Ok(canonicalize(parent)?.map(|folder| folder.join(name)))
 }
 
 /// Verify the atomic publication operations before renderer initialization.
 /// Existing targets must be regular files; the parent must support sibling
 /// creation and replacement rename.
-pub(super) fn preflight_output_path(output: &Path) -> Result<()> {
+pub(crate) fn preflight_output_path(output: &Path) -> Result<()> {
     if output.as_os_str().is_empty() {
         bail!("output path is empty");
+    }
+    // `shots/` and `shots/.` pass every check below while no such folder
+    // exists, then fail the final rename.
+    let names_file = output.file_name().is_some_and(|name| {
+        output
+            .as_os_str()
+            .as_encoded_bytes()
+            .ends_with(name.as_encoded_bytes())
+    });
+    if !names_file {
+        bail!("output path names a folder: `{}`", output.display());
     }
     let parent = output
         .parent()
@@ -140,7 +182,7 @@ fn probe_atomic_publication(parent: &Path, output: &Path, replacing: bool) -> Re
 /// Encode the complete PNG into a sibling file, then atomically replace the
 /// requested output. The sibling placement makes the rename atomic and keeps
 /// a failed encode from truncating an existing capture.
-pub(super) fn write_capture_png(output: &Path, rgba: &[u8], width: u32, height: u32) -> Result<()> {
+pub(crate) fn write_capture_png(output: &Path, rgba: &[u8], width: u32, height: u32) -> Result<()> {
     let mut temporary = create_capture_temp_file(output)?;
     let temporary_path = temporary.path().to_owned();
     {
@@ -367,6 +409,32 @@ mod tests {
 
         assert!(reject_output_source_aliases(&output, &map, &scene).is_err());
         assert!(preflight_output_path(&output).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_output_has_one_alias_key_through_a_symlinked_folder() {
+        use std::os::unix::fs::symlink;
+
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let shots = directory.path().join("shots");
+        let link = directory.path().join("link");
+        fs::create_dir(&shots).expect("output folder");
+        symlink(&shots, &link).expect("folder symlink");
+
+        let key = path_alias_key(&shots.join("a.png")).expect("a new file has a key");
+        assert_eq!(path_alias_key(&link.join("a.png")).unwrap(), key);
+        assert_ne!(path_alias_key(&link.join("b.png")).unwrap(), key);
+    }
+
+    #[test]
+    fn alias_keys_fold_letter_case_only_where_the_file_system_does() {
+        let fold = |path: &str, folds| fold_case(PathBuf::from(path), folds);
+        assert_eq!(fold("Shots/A.png", true), fold("shots/a.PNG", true));
+        assert_eq!(fold("ΟΔΟΣ.png", true), fold("οδος.png", true));
+        assert_ne!(fold("shots/a.png", true), fold("shots/b.png", true));
+        assert_ne!(fold("Shots/A.png", false), fold("shots/a.PNG", false));
+        assert_eq!(fold("Shots/A.png", false), PathBuf::from("Shots/A.png"));
     }
 
     #[test]

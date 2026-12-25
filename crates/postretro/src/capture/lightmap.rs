@@ -9,7 +9,9 @@ use postretro_renderer::LightmapStreamingLiveDiagnostics;
 use super::scene::CaptureScene;
 use crate::render::Renderer;
 use crate::render_preparation::VisibleRenderPreparation;
-use crate::session::lightmap_residency::{LightmapLevelView, LightmapStreamingSession};
+use crate::session::lightmap_residency::{
+    LightmapLevelView, LightmapPreloadSummary, LightmapStreamingSession,
+};
 use crate::streaming::cluster_hints::ClusterHints;
 
 /// How the captured level owned its lightmap blocks.
@@ -130,10 +132,46 @@ pub(super) fn preload_capture_lightmap(
         });
     };
 
+    let mut session = LightmapStreamingSession::new(view, hints)?;
+    let summary = preload_view_lightmap(
+        &mut session,
+        view,
+        renderer,
+        visible_render,
+        drawn_cells,
+        &scene.force_missing_lightmap_blocks,
+    )?;
     let set = renderer
         .active_level_set()
         .context("[Capture] no level set holds the lightmap pools")?;
-    let mut session = LightmapStreamingSession::new(view, hints)?;
+    let counters = renderer.lightmap_stream_counters(set).ok();
+    // The captured frame draws after this one drain: count its misses now.
+    session.refresh_diagnostics(counters.as_ref());
+    let live = *session.live_diagnostics();
+    let mut forced = scene.force_missing_lightmap_blocks.clone();
+    forced.sort_unstable();
+    forced.dedup();
+    Ok(CaptureLightmapResidency {
+        mode: CaptureLightmapMode::Stream,
+        block_count,
+        resident_blocks: summary.installed,
+        forced_missing_blocks: forced.len() as u32,
+        pool_layers: counters.map(|counters| counters.pool_layers),
+        counters: Some(live),
+    })
+}
+
+/// [`preload_capture_lightmap`]'s reads and drain for one view, through the
+/// level's `session`. A session preloads again for a later view: it reads only
+/// blocks no earlier preload landed.
+pub(crate) fn preload_view_lightmap(
+    session: &mut LightmapStreamingSession,
+    view: LightmapLevelView<'_>,
+    renderer: &mut Renderer,
+    visible_render: &VisibleRenderPreparation,
+    drawn_cells: &postretro_visibility::VisibleCells,
+    keep_missing: &[u32],
+) -> Result<LightmapPreloadSummary> {
     // Capture never sets L: its view demands at the level's default lead.
     session.update_capture_demand(
         crate::streaming::cell_demand::CellDemand::new(view.residency_set.max_lead).frame(
@@ -143,10 +181,13 @@ pub(super) fn preload_capture_lightmap(
             drawn_cells,
         ),
     );
+    let set = renderer
+        .active_level_set()
+        .context("[Capture] no level set holds the lightmap pools")?;
     // Capture waits for every batch: a pair installs in the drain that asks.
     renderer.land_lightmap_synchronously(set)?;
     let summary = session
-        .preload(&scene.force_missing_lightmap_blocks, |batch| {
+        .preload(keep_missing, |batch| {
             let outcome = renderer.drain_lightmap_residency(set, batch)?;
             // The synchronous preload waits out a repack chain on the
             // planning worker, so the hold ends within its bounded drains.
@@ -172,21 +213,7 @@ pub(super) fn preload_capture_lightmap(
             summary.deferred,
         );
     }
-    let counters = renderer.lightmap_stream_counters(set).ok();
-    // The captured frame draws after this one drain: count its misses now.
-    session.refresh_diagnostics(counters.as_ref());
-    let live = *session.live_diagnostics();
-    let mut forced = scene.force_missing_lightmap_blocks.clone();
-    forced.sort_unstable();
-    forced.dedup();
-    Ok(CaptureLightmapResidency {
-        mode: CaptureLightmapMode::Stream,
-        block_count,
-        resident_blocks: summary.installed,
-        forced_missing_blocks: forced.len() as u32,
-        pool_layers: counters.map(|counters| counters.pool_layers),
-        counters: Some(live),
-    })
+    Ok(summary)
 }
 
 #[cfg(test)]

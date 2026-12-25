@@ -140,7 +140,9 @@ impl App {
         let set = match self.check_level_commit(&world, &set, streaming) {
             Ok(checks) => checks.map(|(set, prepared)| {
                 if let Some(session) = self.session.as_mut() {
-                    session.install_prepared_level_streaming(&world, prepared);
+                    session
+                        .streaming
+                        .install_prepared_level_streaming(&world, prepared);
                 }
                 set
             }),

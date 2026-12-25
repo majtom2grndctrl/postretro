@@ -102,8 +102,9 @@ pub(crate) struct LightmapPreloadSummary {
     pub(crate) reads: LightmapPreloadReads,
     pub(crate) installed: u32,
     /// Pairs the renderer handed back unplaced, a level hold's aside: the
-    /// preload drives a hold to its end, and its waiters install. A preload
-    /// into a fresh pool cannot defer; a nonzero count is a contract break.
+    /// preload drives a hold to its end, and its waiters install. Zero, or
+    /// the caller broke what [`LightmapResidencyController::preload_batch`]
+    /// asks of the pools.
     pub(crate) deferred: u32,
     /// Pairs whose payload could not fill their block.
     pub(crate) failed_installs: u32,
@@ -280,8 +281,8 @@ impl LightmapStreamingSession {
     /// first frame: reads them synchronously through the level's positional
     /// reader, hands them to `install` (the renderer's lightmap drain) as one
     /// batch, and applies its outcome. Blocks in `keep_missing` stay
-    /// targeted but unread. Call after a demand update and before this
-    /// session's first drain or read.
+    /// targeted but unread. Call after a demand update, as this session's
+    /// first drain or after another preload.
     ///
     /// A renderer error is returned as the typed
     /// [`LightmapResidencyDrainError`] (see [`RendererDrainFailure::of`]),

@@ -139,14 +139,20 @@ fn running_state(app: &App) -> impl PartialEq + std::fmt::Debug + use<> {
     let registry = script_ctx(app).registry.clone();
     let registry = registry.borrow();
     (
-        app.blocked_portals.clone(),
-        app.kinematic_mover_render.mover_travel().to_vec(),
-        app.planar_render.held_selection().map(|held| {
+        app.presentation.blocked_portals.clone(),
+        app.presentation
+            .kinematic_mover_render
+            .mover_travel()
+            .to_vec(),
+        app.presentation.planar_render.held_selection().map(|held| {
             let index = held.candidate_index;
             (index, held.h.to_bits())
         }),
-        app.planar_render.camera().map(|mirror| mirror.h.to_bits()),
-        cells(app.planar_render.visible()).to_vec(),
+        app.presentation
+            .planar_render
+            .camera()
+            .map(|mirror| mirror.h.to_bits()),
+        cells(app.presentation.planar_render.visible()).to_vec(),
         app.environment_volumes.clone(),
         (app.camera.position, app.camera.yaw, app.camera.pitch),
         registry
@@ -175,7 +181,7 @@ fn walking_a_bundle_leaves_the_running_levels_view_as_it_was() {
     let before = play_frame_walk(&mut app, &view().camera, planar());
     let state = running_state(&app);
     let [running_sealed, bundle_sealed] = MIRROR_ROOMS;
-    assert!(!cells(app.planar_render.visible()).contains(&running_sealed));
+    assert!(!cells(app.presentation.planar_render.visible()).contains(&running_sealed));
 
     let waters: &[(f32, &[WaterRect])] = &[(-0.5, &[ROOM_WATER])];
     let mut held = Held::new(sealing(world_with_waters(WATER_ROOM, waters), 1));
@@ -229,7 +235,7 @@ fn two_plane_bundle() -> LevelBundle {
 }
 
 fn selected(app: &App) -> Option<usize> {
-    let held = app.planar_render.held_selection();
+    let held = app.presentation.planar_render.held_selection();
     held.map(|plane| plane.candidate_index)
 }
 

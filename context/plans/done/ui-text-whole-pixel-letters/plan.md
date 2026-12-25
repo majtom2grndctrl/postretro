@@ -58,3 +58,4 @@ Run in a Linux container on llvmpipe.
   - `renderer_crate_holds_no_auto_row_cap` failed on a literal in a new test. Fixed; it passes.
   - `a_declared_glow_scales_and_tints_the_glow_alone_on_both_targets` fails on the base too.
   - `a_drain_after_the_frames_one_landing_lands_none` failed once under load. It passed five runs alone and the rerun of the whole renderer suite.
+- Run again after merging the finished `ui-text-shape-cache` branch, with the storage-buffer requirement lowered to 128 MiB in the working tree only, so the 418 start here. Engine binary: 3,839 passed, 0 failed, 26 ignored. Renderer: 2,139 passed, 33 ignored, and only the glow row failed. The renderer ran in two parts, because the first run was killed for memory.

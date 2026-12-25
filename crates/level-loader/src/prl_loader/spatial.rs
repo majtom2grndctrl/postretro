@@ -8,7 +8,7 @@ use postretro_level_format::cell_locator::CellLocatorSection;
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
 use postretro_level_format::cell_visibility::CellVisibilitySection;
 use postretro_level_format::cells::CellsSection;
-use postretro_level_format::portals::PortalsSection;
+use postretro_level_format::portals::{PortalsSection, portal_polygon_is_usable};
 use postretro_render_data::geometry::{BvhLeaf, BvhNode, BvhTree};
 
 use super::geometry::GeometryDecode;
@@ -383,26 +383,10 @@ pub(crate) fn convert_usable_portals(section: &PortalsSection) -> Option<Vec<Por
             );
             return None;
         };
-        if !vertices
-            .iter()
-            .flatten()
-            .all(|component| component.is_finite())
-        {
+        if !portal_polygon_is_usable(vertices) {
             log::warn!(
-                "[PRL] Portals section unusable: portal {portal_idx} has non-finite polygon vertices"
+                "[PRL] Portals section unusable: portal {portal_idx} polygon is non-finite or has zero area"
             );
-            return None;
-        }
-
-        let area_vector = vertices
-            .iter()
-            .zip(vertices.iter().cycle().skip(1))
-            .take(vertices.len())
-            .fold(Vec3::ZERO, |sum, (a, b)| {
-                sum + Vec3::from(*a).cross(Vec3::from(*b))
-            });
-        if area_vector.length_squared() <= 1.0e-12 {
-            log::warn!("[PRL] Portals section unusable: portal {portal_idx} polygon has zero area");
             return None;
         }
 

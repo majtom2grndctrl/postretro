@@ -16,8 +16,9 @@ Placement: simulation, collision, lighting, the pixel look and budgets are engin
 - **A bad effect is dropped, not fatal.** A malformed layer drops its whole effect with a warning naming the key path; the rest of the manifest stands, as for ghost styles. A name this machine lacks, dropped or never listed, warns once and draws nothing.
 - **Engine defaults ship** (owner): sparks, dust, chips and blood, with placeholder sprites under the engine's own content, and surfaces that throw them. A mod redirects one through `impact` or `surfaces` and leaves the rest. Their registered names carry the `postretro.` prefix, which mods are refused, so a mod's own `blood` replaces nothing by accident.
 - **An effect's layers can be read and copied** (owner). `defaultParticles.blood.layers` hands a mod the layers to edit into an effect of its own. The engine's sprites are drawn in greys and take their hue from `color`, so a copy can recolour them.
-- **Each layer keeps its own time** (owner). `delayMs` holds a layer back; `durationMs` ends its `rate`. Time runs from the throw, or from when the emitter is first drawn. An emitter's `rate` with no `durationMs` runs on; a thrown one throws nothing and warns once, and the effect's other layers still throw.
-- **A throw stands alone once made.** It keeps its point, direction and layers until its last layer ends, whatever happens to its source; a level unload ends it. Layers still waiting are held to a fixed limit, past which new ones drop with a warning.
+- **Each layer keeps its own time** (owner). `delayMs` holds a layer back; `durationMs`, counted from the end of that delay, ends its `rate`. The delay runs from the throw, or from when the emitter is first drawn. An emitter's `rate` with no `durationMs` runs on; a thrown one throws nothing and warns once, and the effect's other layers still throw.
+- **An emitter's time stops while it is hidden**, as today, and goes on once it is shown (owner). At rate scale 0 it runs on, and a burst that falls due still throws: the scale is over rates alone.
+- **A throw stands alone once made.** It keeps its point, direction and layers until its last layer ends, whatever happens to its source; a level unload ends it. Thrown layers not yet finished, waiting or running, are held to a fixed limit, past which new ones drop with a warning (owner).
 - **A running emitter changes by rate alone** (owner). `setEmitterRate` takes a scale over the authored rates. Billboard `setSpinRate` and spin tweens go: each particle draws its spin at spawn, which ends the one live value in `entity_model.md` §8.
 - **Every source has a way out, and `direction: "normal"`, the default, follows it** (owner). That is a surface's normal, the top of an emitter's entity, or the back of a projectile in flight; a throw with none of these goes up. `"up"` is always the world's. A vector follows the axes of the emitter's entity, and the world's for a trail or a throw.
 - **A layer's `inheritVelocity` passes on a share of the source's velocity**; the default is none.
@@ -44,7 +45,7 @@ Placement: simulation, collision, lighting, the pixel look and budgets are engin
 - **`pixelLook: false`** on a layer scales and turns it smoothly, and fades an additive one by brightness.
 
 **Motion and collision**
-- **Random ranges, per-burst seed.** Any numeric spawn field takes one value or a `[min, max]` pair. `color` takes one colour or a pair, and each particle draws one shade between them (owner). A burst's draws depend on its effect, point, tick and order within the tick, never on frame rate. So captures repeat, and two throws at one hit differ (owner).
+- **Random ranges, per-burst seed.** Many numbers take one value or a `[min, max]` pair; the Scripting surface lists which (owner). `color` takes one colour or a pair, and each particle draws one shade between them (owner). A burst's draws depend on its effect, point, tick and order within the tick, never on frame rate. So captures repeat, and two throws at one hit differ (owner).
 - **`spawnArea` starts particles across a sphere or a box instead of a point** (owner), filled evenly. The box turns with an emitter's entity. None starts behind the surface a throw struck. For a colliding layer the step from the source to the start is part of the path, so none starts beyond a wall.
 - **Collision is per layer: die, stick or bounce; omitted, a particle passes through.** Its path is traced in stages, each shortly before the particle flies it, against the world and the movers' poses at that moment (owner). A mover that crosses a stretch already traced is missed.
 - **A player option, particle quality, limits the collision casts in a rendered frame** (owner): low, medium or high, high by default. The limit is per frame, not per tick, since a machine that falls behind runs several ticks in one frame. It joins the graphics tiers of `player_options.md` §4 and is an exception to two rules there: tiers are never correctness switches, and a path that restores a known defect gets no option. At a crowded moment a lower tier lets more debris pass through walls. Particles are cosmetic, and each peer may differ.
@@ -207,7 +208,11 @@ export default defineMod({
   render: { particles: { pixelsPerMeter: 32 } },
 });
 ```
-A layer needs `blend`, `sprite`, `lifetimeMs`, and `burst`, `rate` or both. Of the rest, an omitted number is 0, except `size`, which keeps the art's own, and `scatterBias`, whose default is tuned. An omitted `color` is white, and an omitted curve is flat. `direction` also takes `"shot"` and a vector, `[x, y, z]`. A reaction throws one with `spawnParticles(robotHit, { at: on.emitter })`, exported from `postretro`. `defaultParticles` holds `sparks`, `dust`, `chips` and `blood`. A map's `billboard_emitter` keeps its classname and takes `particles "ventSmoke"`, `rate_scale` and `angles`.
+A layer needs `blend`, `sprite`, `lifetimeMs`, and `burst`, `rate` or both. Of the rest, an omitted number is 0, except `size`, which keeps the art's own, `durationMs`, which sets no end, and `scatterBias`, whose default is tuned. An omitted `color` is white, an omitted curve is flat, and `pixelLook` is on unless a layer sets it `false`.
+
+`lifetimeMs`, `speed`, `size`, `gravityScale`, `drag`, `rotationDegrees`, `spinDegreesPerSecond` and `emissive` take one value or a `[min, max]` pair, drawn for each particle. `burst` and `delayMs` take a pair too, drawn once for each throw or emitter. Every other number takes one value. `direction` also takes `"shot"` and a vector, `[x, y, z]`.
+
+A reaction throws one with `spawnParticles(robotHit, { at: on.emitter })`, exported from `postretro`. `defaultParticles` holds `sparks`, `dust`, `chips` and `blood`. A map's `billboard_emitter` keeps its classname and takes `particles "ventSmoke"`, `rate_scale` and `angles`.
 
 ## Acceptance
 
@@ -217,11 +222,11 @@ Effects
 - [ ] A malformed field in one layer drops that effect alone and warns with its key path. An unlisted name warns once however often it is thrown.
 - [ ] No removed emitter, trail, spin or preset field parses anywhere, and no dev map or script carries one.
 - [ ] A mod that declares no effects throws the engine defaults, and every default's sprite resolves to shipped art.
-- [ ] Rate scale 0 stops an emitter and 1 resumes it, on host and client; live particles finish.
-- [ ] An emitter's bursts and timed rates run once, counted from when it is first drawn, or from when its status attaches. A rate change, hiding and showing, or a reload never runs them again (pin P4).
-- [ ] A delayed layer starts its delay after the throw, and a timed rate ends on its duration. Each throws the same particles at two frame rates, and in a stalled frame longer than the whole layer. A delay of 0 is no delay; a duration of 0 is malformed.
+- [ ] Rate scale 0 stops an emitter's rates and 1 resumes them, on host and client; live particles finish.
+- [ ] An emitter's bursts and timed rates run once, counted from when it is first drawn, or from when its status attaches. A rate change, hiding and showing, or a reload never runs them again (pin P4). Hidden partway through a delay or a timed rate, an emitter goes on from there once shown. At rate scale 0 its time runs on, and a burst that falls due still throws (pin P10).
+- [ ] A delayed layer starts its delay after the throw, and a timed rate ends on its duration. A layer with both emits for its whole duration after its delay. Each throws the same particles at two frame rates, and in a stalled frame longer than the whole layer. A delay of 0 is no delay; a duration of 0 is malformed.
 - [ ] A thrown rate with no duration throws nothing and warns once, and its effect's other layers throw. The same effect on an emitter runs on.
-- [ ] A thrown effect's waiting layer still throws at its own point after its source is gone or a reload edits its effect, and throws the layers it was thrown with. An emitter, a status's or a trail included, throws nothing more once it is gone, its waiting layers included. A level unload drops it (pin P9). Past the waiting limit new layers drop with a warning and none already waiting is lost.
+- [ ] A thrown effect's waiting layer still throws at its own point after its source is gone or a reload edits its effect, and throws the layers it was thrown with. An emitter, a status's or a trail included, throws nothing more once it is gone, its waiting layers included. A level unload drops every waiting layer (pin P9). Past the limit on unfinished thrown layers, new ones drop with a warning and none already waiting or running is lost. Sustained fire of a timed effect stays within it.
 - [ ] An effect made from a default's copied layers with one `color` changed draws the default's shapes in that colour, and the default is unchanged.
 - [ ] After a reload edits an effect or a surface, the next throw and the next emitted particle use the edit; live particles finish as they were. An effect moved to a sprite this level never loaded draws nothing and warns once, until the next level install (pin P5).
 - [ ] A sprite folder that only a registered effect names is baked by the build and draws its own art in play. No map need mention it.
@@ -280,6 +285,7 @@ Hits, on the host, on the firing client and on an observing client alike
 - [ ] Two contacts on one tick throw two bursts, and a `"shot"` layer leaves along the shot on every peer. A `"reflect"` one leaves as the shot would bounce and a `"normal"` one leaves the surface. With no shot direction all three use the normal.
 - [ ] `"normal"` leaves an emitter by its entity's top, turned with it, and a projectile's trail by the back of its flight, for a sprite and a model body, fired in any direction, from the trail's first particle, on an observer too. `"up"` rises from all of them. A vector turns with an emitter's entity and keeps the world's axes on a trail and a throw.
 - [ ] The dev rocket launcher's trail and blast each come from one named effect, and every sprite they name resolves to art in the dev mod. Its blast throws once per contact on every peer, with what it hit throwing its own effect too, and a rocket that expires in flight throws none.
+- [ ] A policy's throw at a hit leaves by the surface's normal, along the shot, or as the shot would bounce, as each layer says, the same on the host and on a client.
 - [ ] A policy that throws and despawns on one hit throws at the hit's point, once per peer, whichever step it lists first. On script damage it throws at the body's centre.
 
 ### Manual
@@ -327,7 +333,7 @@ Hits, on the host, on the firing client and on an observing client alike
 | Rate reaction | reaction primitive | `setEmitterRate`, `{ scale }` | raw descriptor | same | n/a |
 
 ## Wire format
-- `PresentationCommand` appends one variant after `ScreenShake`: effect name as a string, point as three `f32`, direction as three `f32` with all zeros meaning none. The receiver drops a non-finite value.
+- `PresentationCommand` appends one variant after `ScreenShake`: effect name as a string, then the point, the surface's normal and the shot's direction, each three `f32`, all zeros meaning none for the last two. The receiver drops a non-finite value.
 - `WireEmitterState` becomes one `f32`, the rate scale. Its spin fields leave.
 - `WeaponCue` appends two optional strings, the weapon's canonical name and the damage type's name, under the cue's existing name bound. The type is the resolved one, the mod's default included. Absent means none. `WeaponCueContact` is unchanged.
 - `WIRE_VERSION` and `SNAPSHOT_VERSION` both advance.
@@ -335,5 +341,5 @@ Hits, on the host, on the firing client and on an observing client alike
 
 ## Open questions
 - Default pixels per metre, scatter bias, rotation steps and frame rate — **delegated**: tuned against the dev level's textures, then shown to the owner in the manual reads.
-- The split of the global budget between blends, how many thrown layers may wait at once, casts per colliding particle, and how far ahead a stage traces — **delegated**: set from the stress map and reported.
+- The split of the global budget between blends, how many thrown layers may wait or run at once, casts per colliding particle, and how far ahead a stage traces — **delegated**: set from the stress map and reported.
 - Each tier's cast limit — **delegated**: starts at 200, 400 and 750 (`spike.md` H5), re-measured once staged tracing exists, and reported.

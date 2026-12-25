@@ -7,17 +7,18 @@ use std::path::PathBuf;
 use postretro_level_format::bvh::{BvhLeaf, BvhNode, BvhSection};
 use postretro_level_format::geometry::{GeometrySection, Vertex};
 use postretro_level_format::level_load_cost::{
-    CULL_FIXED_BYTES, CULL_LEAF_BYTES, EMISSIVE_ID_BYTES, LIGHTMAP_BLOCK_TABLE_ENTRY_BYTES,
-    LevelLoad, LevelLoadCost, LevelLoadSections, LoadAssets, LoadTerm, MODEL_VERTEX_BYTES,
-    ModelLoad, PROBE_MAP_ENTRY_BYTES, PROBE_SUMS_BYTES, PROBE_TABLE_HEADER_BYTES,
-    PROBE_TABLE_ROW_BYTES, SPEC_OWNER_BYTES, ShLoad, WORLD_VERTEX_BYTES, WholeShLoad,
-    price_level_load,
+    CULL_FIXED_BYTES, CULL_LEAF_BYTES, EMISSIVE_ID_BYTES, GLOW_TABLE_BYTES,
+    LIGHTMAP_BLOCK_TABLE_ENTRY_BYTES, LevelLoad, LevelLoadCost, LevelLoadSections, LoadAssets,
+    LoadTerm, MODEL_VERTEX_BYTES, ModelLoad, PROBE_MAP_ENTRY_BYTES, PROBE_SUMS_BYTES,
+    PROBE_TABLE_HEADER_BYTES, PROBE_TABLE_ROW_BYTES, SPEC_OWNER_BYTES, ShLoad, WORLD_VERTEX_BYTES,
+    WholeShLoad, price_level_load,
 };
 use postretro_level_format::map_entity::{MapEntityRecord, MapEntitySection};
 use postretro_level_format::prm::cache_filename_for_key;
 use postretro_level_format::reflection_probes::WATER_PROBE_CEILING;
 use postretro_level_format::texture_names::TextureNamesSection;
 use postretro_memory::Family;
+use postretro_render_cpu::emissive_volume;
 use postretro_render_cpu::fluid_surface::reflection::{
     FLUID_PROBE_SUMS_BYTES, FLUID_PROBE_TABLE_BYTES,
 };
@@ -37,10 +38,11 @@ use crate::render::{LevelSetId, Renderer, level_world_to_geometry};
 
 /// Every buffer of the world and mover meshes and of the BVH culls. The
 /// dev-tools readbacks beside them are not priced.
-const WORLD_GEOMETRY: [&str; 17] = [
+const WORLD_GEOMETRY: [&str; 18] = [
     "World Vertex Buffer",
     "World Spec Owner Buffer",
     "World Emissive Volume Buffer",
+    "Emissive Volume Table",
     "World Index Buffer",
     "Wireframe Line Index Buffer",
     "BVH Node Storage",
@@ -116,6 +118,18 @@ fn assert_world_geometry(renderer: &Renderer, id: LevelSetId, price: &LevelLoadC
     );
 }
 
+/// For a level with no animated lightmap: the empty table it still binds.
+fn assert_animated_block_table(renderer: &Renderer, id: LevelSetId, price: &LevelLoadCost) {
+    assert_eq!(
+        live_label_bytes(
+            &renderer.device,
+            Some(id.lifetime()),
+            &["Animated LM Block Table"]
+        ),
+        price.bytes(LoadTerm::AnimatedLightmap)
+    );
+}
+
 fn family_bytes(renderer: &Renderer, id: LevelSetId, family: Family) -> u64 {
     renderer
         .memory_snapshot()
@@ -174,6 +188,7 @@ fn priced_strides_are_the_gpu_strides() {
     assert_eq!(WORLD_VERTEX_BYTES, WorldVertex::STRIDE as u64);
     assert_eq!(SPEC_OWNER_BYTES, SPEC_OWNER_STRIDE as u64);
     assert_eq!(EMISSIVE_ID_BYTES, size_of::<u32>() as u64);
+    assert_eq!(GLOW_TABLE_BYTES, emissive_volume::GLOW_TABLE_BYTES as u64);
     assert_eq!(
         MODEL_VERTEX_BYTES,
         size_of::<postretro_model::mesh::SkinnedVertex>() as u64
@@ -245,6 +260,7 @@ fn a_whole_load_allocates_what_it_is_priced_at() {
     );
     assert!(!price.is_lower_bound());
     assert_world_geometry(&renderer, id, &price);
+    assert_animated_block_table(&renderer, id, &price);
     assert_eq!(
         family_bytes(&renderer, id, Family::Materials),
         price.bytes(LoadTerm::WorldTextures)
@@ -292,6 +308,7 @@ fn a_built_files_load_allocates_what_the_file_is_priced_at() {
     };
     let price = price_level_load(&sections.load(), &mut assets);
     assert_world_geometry(&renderer, id, &price);
+    assert_animated_block_table(&renderer, id, &price);
     assert_eq!(
         family_bytes(&renderer, id, Family::Materials),
         price.bytes(LoadTerm::WorldTextures)

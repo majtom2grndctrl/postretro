@@ -47,13 +47,14 @@ mod tests {
 
     #[test]
     fn parse_blake3_key_non_hex_chars_return_zero_sentinel() {
-        let bad = format!("zz{}", "00".repeat(31));
+        let bad = format!("zz{}", "11".repeat(31));
         assert_eq!(parse_blake3_key(&bad), [0u8; 32]);
     }
 
     #[test]
     fn parse_blake3_key_non_ascii_input_does_not_panic_and_returns_zero_sentinel() {
-        let non_ascii = "é".repeat(32);
+        // Each `é` straddles two digit pairs, where slicing the string would panic.
+        let non_ascii = format!("1{}1", "é".repeat(31));
         assert_eq!(non_ascii.len(), 64);
         let result = std::panic::catch_unwind(|| parse_blake3_key(&non_ascii));
         assert!(result.is_ok());

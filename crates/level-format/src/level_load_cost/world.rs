@@ -10,6 +10,8 @@ pub const WORLD_VERTEX_BYTES: u64 = 36;
 pub const SPEC_OWNER_BYTES: u64 = 12;
 /// One vertex of the emissive volume stream.
 pub const EMISSIVE_ID_BYTES: u64 = 4;
+/// The table those ids index, at its full size on every level.
+pub const GLOW_TABLE_BYTES: u64 = 65_536;
 const INDEX_BYTES: u64 = 4;
 /// A triangle's three edges as line-list indices.
 const WIREFRAME_TRIANGLE_BYTES: u64 = 6 * INDEX_BYTES;
@@ -39,7 +41,7 @@ fn world_buffer_bytes(level: &LevelLoad<'_>) -> u64 {
     } else {
         WORLD_VERTEX_BYTES + 2 * INDEX_BYTES
     };
-    per_vertex_streams + drawn
+    per_vertex_streams + GLOW_TABLE_BYTES + drawn
 }
 
 fn cull_bytes(level: &LevelLoad<'_>) -> u64 {

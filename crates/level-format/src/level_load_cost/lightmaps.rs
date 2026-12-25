@@ -2,7 +2,9 @@
 //! block table either way, and the animated lightmap, which never streams.
 
 use super::LevelLoad;
-use crate::animated_lightmap_atlas::animated_atlas_byte_estimate;
+use crate::animated_lightmap_atlas::{
+    ANIMATED_BLOCK_TABLE_UNIFORM_BYTES, animated_atlas_byte_estimate,
+};
 use crate::lightmap::{LIGHTMAP_POOL_LAYER_EDGE, LightmapBlockIndex};
 use crate::lightmap_pool::{PerPool, PoolDemand, all_resident_pool_bytes, pool_layer_bytes};
 use crate::shadowmask_atlas::ShadowmaskBlockIndex;
@@ -59,10 +61,16 @@ impl LightmapLoad<'_> {
     }
 }
 
+/// The block table the forward pass binds at its full size on every level, and
+/// what the level composes.
+pub(super) fn animated_bytes(level: &LevelLoad<'_>) -> u64 {
+    u64::from(ANIMATED_BLOCK_TABLE_UNIFORM_BYTES) + compose_bytes(level)
+}
+
 /// Both compose-target atlases and the compose's inputs. A level composes
 /// nothing with no chunk, no baked weight, or no static block to place its
 /// texels against.
-pub(super) fn animated_bytes(level: &LevelLoad<'_>) -> u64 {
+fn compose_bytes(level: &LevelLoad<'_>) -> u64 {
     let has_blocks = level
         .lightmap
         .is_some_and(|load| !load.lightmap.records.is_empty());

@@ -4,7 +4,7 @@
 //! Each term follows the renderer's allocation site: mips, block compression,
 //! layer padding, vertex formats, and the stand-ins an absent part still binds.
 //! Left out, because no section here fixes them or because every level pays the
-//! same: fixed-size uniforms and stand-ins, lights and their animation
+//! same few bytes: frame uniforms and stand-ins, lights and their animation
 //! descriptors, the mover probe channel's tables and live tiles, fluid and
 //! glossy-surface streams, sprite sheets, and targets sized by the screen.
 //! See: context/lib/resource_management.md
@@ -40,7 +40,8 @@ pub use probes::{
 pub use sections::LevelLoadSections;
 pub use sh::{ShAtlasLoad, ShDeltaLoad, ShLoad, StreamedShLoad, WholeShLoad};
 pub use world::{
-    CULL_FIXED_BYTES, CULL_LEAF_BYTES, EMISSIVE_ID_BYTES, SPEC_OWNER_BYTES, WORLD_VERTEX_BYTES,
+    CULL_FIXED_BYTES, CULL_LEAF_BYTES, EMISSIVE_ID_BYTES, GLOW_TABLE_BYTES, SPEC_OWNER_BYTES,
+    WORLD_VERTEX_BYTES,
 };
 
 use materials::MaterialPrices;
@@ -60,6 +61,7 @@ pub enum LoadTerm {
     /// its block table.
     Lightmap,
     Shadowmask,
+    /// The atlas and its compose inputs, and the block table every level binds.
     AnimatedLightmap,
     SdfAtlas,
 }

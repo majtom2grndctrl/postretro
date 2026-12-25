@@ -233,7 +233,7 @@ fn an_animated_lightmap_counts_its_atlases_and_compose_inputs() {
     // Six 8×8 workgroups and the dispatch row's padding.
     assert_eq!(
         price(&level).bytes(LoadTerm::AnimatedLightmap),
-        12 * MIB + 20 + 2 * 8 + 12 + 7 * 16
+        12 * MIB + 20 + 2 * 8 + 12 + 7 * 16 + UNIFORM_TABLE_BYTES
     );
     let without_static_blocks = LevelLoad {
         lightmap: None,
@@ -241,7 +241,8 @@ fn an_animated_lightmap_counts_its_atlases_and_compose_inputs() {
     };
     assert_eq!(
         price(&without_static_blocks).bytes(LoadTerm::AnimatedLightmap),
-        0
+        UNIFORM_TABLE_BYTES,
+        "the forward pass still binds a table"
     );
 }
 

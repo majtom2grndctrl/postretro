@@ -15,6 +15,7 @@ use postretro_level_format::animated_light_chunks::{
 use postretro_level_format::animated_light_weight_maps::{
     AnimatedBlock, AnimatedLightWeightMapsSection, ChunkAtlasRect, TexelLight, TexelLightEntry,
 };
+use postretro_level_format::animated_lightmap_atlas::ANIMATED_BLOCK_TABLE_UNIFORM_BYTES;
 use postretro_level_format::level_load_cost::{
     LevelLoad, LightmapLoad, LoadTerm, price_level_load,
 };
@@ -214,7 +215,8 @@ fn an_animated_lightmap_allocates_what_its_load_is_priced_at() {
                 "Animated LM Dispatch Tiles",
             ]
         ),
-        price.bytes(LoadTerm::AnimatedLightmap)
+        price.bytes(LoadTerm::AnimatedLightmap) - u64::from(ANIMATED_BLOCK_TABLE_UNIFORM_BYTES),
+        "all but the block table, which the static lightmap's resources hold"
     );
     drop(resources);
 }

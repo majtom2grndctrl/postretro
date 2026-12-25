@@ -15,6 +15,9 @@ const BUNDLE_KEY: [u8; 32] = [7; 32];
 /// emissive placeholders.
 const BUNDLE_BYTES: u64 = 172 + 1 + 80 + 4;
 const PLACEHOLDER_BYTES: u64 = 16_384 + 1 + 4 + 4;
+/// The emissive glow table and the animated-lightmap block table each take one
+/// whole uniform binding.
+const UNIFORM_TABLE_BYTES: u64 = 65_536;
 
 #[derive(Default)]
 struct Assets {
@@ -167,7 +170,7 @@ fn terms_index_their_own_figures_and_sum_to_the_total() {
 }
 
 // Four vertices of 36 + 12 + 4 bytes, six indices of 4, twelve wireframe
-// indices of 4, and the movers' placeholder pair.
+// indices of 4, the movers' placeholder pair and the glow table.
 #[test]
 fn world_geometry_counts_every_vertex_stream_and_both_index_lists() {
     let geometry = geometry(4, 6);
@@ -177,14 +180,17 @@ fn world_geometry_counts_every_vertex_stream_and_both_index_lists() {
     };
     assert_eq!(
         price(&level).bytes(LoadTerm::WorldGeometry),
-        208 + 24 + 48 + 40
+        208 + 24 + 48 + 40 + UNIFORM_TABLE_BYTES
     );
 }
 
 #[test]
 fn a_level_with_no_geometry_still_binds_one_vertex_of_each_stream() {
     let cost = price(&LevelLoad::default());
-    assert_eq!(cost.bytes(LoadTerm::WorldGeometry), (36 + 12 + 4) + 8 + 40);
+    assert_eq!(
+        cost.bytes(LoadTerm::WorldGeometry),
+        (36 + 12 + 4) + 8 + 40 + UNIFORM_TABLE_BYTES
+    );
 }
 
 #[test]

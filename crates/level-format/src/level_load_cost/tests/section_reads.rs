@@ -145,5 +145,6 @@ fn a_lightmap_streams_only_beside_portals_and_cell_residency() {
     };
     assert!(!streamed(&[]));
     assert!(!streamed(&[SectionId::Portals]));
+    assert!(!streamed(&[SectionId::CellResidencySet]));
     assert!(streamed(&[SectionId::Portals, SectionId::CellResidencySet]));
 }

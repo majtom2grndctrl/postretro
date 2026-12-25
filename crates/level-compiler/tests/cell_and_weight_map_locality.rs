@@ -14,7 +14,10 @@ use std::path::Path;
 use std::process::Output;
 
 use mover_cache_support::{box_brush, light};
-use prl_build_support::{BuildDir, REACH_VERIFY_ENV, copy_dir, link_dev_textures, prl_build};
+use prl_build_support::{
+    BuildDir, REACH_VERIFY_ENV, assert_shared_baked_root_only_read, copy_dir, link_dev_textures,
+    prl_build, shared_baked_root,
+};
 
 /// Room B's offset along x from room A, in map units.
 const ROOM_B: i32 = 1024;
@@ -113,7 +116,8 @@ fn build(edit: Edit, cache: Option<&Path>) -> Built {
     std::fs::create_dir_all(&maps).expect("create maps directory");
     link_dev_textures(dir.path());
     let input = maps.join("cell-weight-locality.map");
-    std::fs::write(&input, map(edit)).expect("write fixture map");
+    let map_text = map(edit);
+    std::fs::write(&input, &map_text).expect("write fixture map");
     let prl = dir.path().join("cell-weight-locality.prl");
     let mut command = prl_build();
     command
@@ -122,7 +126,9 @@ fn build(edit: Edit, cache: Option<&Path>) -> Built {
         .arg("-o")
         .arg(&prl)
         .args(["--no-tui", "--jobs", "6"])
-        .args(["--sh-probe-spacing", "1", "--lightmap-density", "0.25"]);
+        .args(["--sh-probe-spacing", "1", "--lightmap-density", "0.25"])
+        .arg("--baked-root")
+        .arg(shared_baked_root(&map_text));
     match cache {
         None => {
             command.arg("--no-cache");
@@ -135,6 +141,7 @@ fn build(edit: Edit, cache: Option<&Path>) -> Built {
         }
     }
     let output: Output = command.output().expect("spawn prl-build");
+    assert_shared_baked_root_only_read();
     let logs = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),

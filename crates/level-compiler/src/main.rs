@@ -987,13 +987,19 @@ fn find_scripts_build() -> Option<PathBuf> {
         // Run from the checkout, not the caller's directory (`postretro`
         // uses the project root): Cargo finds `.cargo/config.toml`, and rustup
         // `rust-toolchain.toml`, from the working directory, not the manifest.
-        cmd.current_dir(workspace)
-            .arg("build")
-            .arg("-p")
-            .arg("postretro-script-compiler")
-            .arg("--bin")
-            .arg("scripts-build")
-            .arg("--message-format=json-render-diagnostics");
+        cmd.current_dir(workspace);
+        #[cfg(not(test))]
+        cmd.args([
+            "build",
+            "-p",
+            "postretro-script-compiler",
+            "--bin",
+            "scripts-build",
+            "--message-format=json-render-diagnostics",
+        ]);
+        // The one a full test build makes, so nothing compiles again after it.
+        #[cfg(test)]
+        cmd.args(postretro_test_built_binary::cargo_args("scripts-build"));
         if !cfg!(debug_assertions) {
             cmd.arg("--release");
         }

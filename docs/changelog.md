@@ -102,6 +102,11 @@ someone holding the previous version's bundle takes.
   `postretro trenchbroom install` again to get it.
 - `billboard_emitter` and `prop_mesh` declare `_tags` in `postretro.fgd`, which
   the engine already read.
+- `prl-build` warns about a closed door that stops just short of its frame.
+  When a `kinematic_mover` that fills its doorway leaves a gap of up to 10 cm
+  you can see straight through, the room behind it keeps drawing. The warning
+  names the mover and says where each gap is. See "Cells and Portals" in
+  `docs/level_design.md`.
 
 ### Changed
 
@@ -140,6 +145,11 @@ someone holding the previous version's bundle takes.
   behind a thin wall, a low wall or a closed door, out of the player's reach.
 - The first bake after moving to this version redoes some cached work, lightmaps
   among it. It is slower once.
+- Niches, vents and slits smaller than 0.1 m² show what is behind them. The
+  build used to leave such an opening out, so the player saw the background
+  colour through it, light stopped at it, and a `stream_split_volume` across
+  one failed the build. Compile a map again to pick this up. The same goes for
+  a small gap at a closed door, which now draws the room behind it.
 
 ### Fixed
 

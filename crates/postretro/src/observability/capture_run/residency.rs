@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use postretro_level_loader::{LevelWorld, ShStreamingMode};
 use postretro_renderer::LevelSetId;
 use postretro_stage_timing::{StageFrame, TimingGate};
@@ -107,6 +107,32 @@ impl RunResidency {
             Self::Alone(views) | Self::Kept(views) => drain_capture_sh(renderer, views.sh.as_mut()),
             Self::Streamed(views) => views.stream(level, renderer, scene, false),
         }
+    }
+
+    /// Fails where the view just drawn lacks streamed light the device cannot
+    /// hold. Only a streamed run draws past that: the others' preloads fail.
+    pub(super) fn require_whole_view(&self, renderer: &Renderer) -> Result<()> {
+        let Self::Streamed(views) = self else {
+            return Ok(());
+        };
+        let Some(load) = views.streaming.load(views.set) else {
+            return Ok(());
+        };
+        if let Some(lightmap) = load.lightmap() {
+            let missing = lightmap.last_frame_drawn_not_resident();
+            ensure!(
+                missing == 0 || !renderer.lightmap_past_device_limit(views.set)?,
+                "the view lacks {missing} lightmap block(s), and this device has no room for more"
+            );
+        }
+        let refused = load
+            .sh()
+            .map_or(0, ShStreamingSession::drawn_past_device_limit);
+        ensure!(
+            refused == 0,
+            "this device's buffer limits leave {refused} drawn cluster(s) without baked indirect light"
+        );
+        Ok(())
     }
 
     /// Takes back the SH clusters a frame could not compose and so sampled

@@ -52,6 +52,9 @@ fn scatter_binding_mode(
     }
 }
 
+/// What a refused scatter volume leaves out of the picture.
+const BAKED_BILLBOARD_LIGHT: &str = "baked direct light on billboards";
+
 impl BillboardDirectScatterResources {
     #[expect(
         clippy::too_many_arguments,
@@ -76,6 +79,7 @@ impl BillboardDirectScatterResources {
                 device.limits().max_storage_buffer_binding_size,
                 device.limits().max_buffer_size,
             );
+            device.withhold(BAKED_BILLBOARD_LIGHT);
         }
         let animated = animated.filter(|_| animated_fits_device);
         // Section 48 is a required companion whenever the loader exposes an
@@ -248,6 +252,7 @@ fn upload_base_texture(
             dimensions[2],
             device.limits().max_texture_dimension_3d,
         );
+        device.withhold(BAKED_BILLBOARD_LIGHT);
     }
     let Some(section) = usable else {
         let allocation = billboard_scatter_dummy_allocation();

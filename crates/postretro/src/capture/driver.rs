@@ -17,8 +17,8 @@ use postretro_entities::EntityRegistry;
 
 use super::prepared::PreparedCapture;
 use super::publish::{
-    preflight_output_path, publish_staged_measurement_report, reject_output_source_aliases,
-    reject_path_alias, stage_measurement_report, write_capture_png,
+    preflight_output_path, publish_capture, publish_staged_measurement_report,
+    reject_output_source_aliases, reject_path_alias, require_whole_level, stage_measurement_report,
 };
 use super::report::measurement_report;
 use super::scene::parse_scene;
@@ -100,7 +100,8 @@ fn run_capture_inner(scene_arg: Option<&str>) -> Result<()> {
         .transpose()?;
 
     let mut prepared = PreparedCapture::prepare(&scene)?;
-    let [width, height] = prepared.resolution();
+    // Everything a static scene draws is installed by now.
+    require_whole_level(prepared.renderer())?;
 
     if let Some(measurement) = &scene.measurement {
         let map_bytes = fs::metadata(map_path)
@@ -131,7 +132,7 @@ fn run_capture_inner(scene_arg: Option<&str>) -> Result<()> {
             &scene,
             map_bytes,
             capture_git_revision(),
-            prepared.measurement_adapter_identity(),
+            prepared.adapter().clone(),
             prepared.sh_residency_report()?,
             prepared.lightmap_residency_report(),
             cpu_samples_ms,
@@ -155,7 +156,12 @@ fn run_capture_inner(scene_arg: Option<&str>) -> Result<()> {
         // The only readback is after all timed work. `scene_color` readback is
         // already RGBA8 sRGB; PNG publication remains the legacy atomic path.
         let rgba = prepared.capture_measurement_output_frame()?;
-        write_capture_png(output_path, &rgba, width, height)?;
+        publish_capture(
+            output_path,
+            &rgba,
+            prepared.resolution(),
+            prepared.renderer(),
+        )?;
         publish_staged_measurement_report(
             staged_report,
             report_path.expect("measurement report path was preflighted"),
@@ -165,7 +171,12 @@ fn run_capture_inner(scene_arg: Option<&str>) -> Result<()> {
 
         // `scene_color` readback is already RGBA8 sRGB. Write only after all
         // rendering succeeded, so invalid input or GPU failures never touch output.
-        write_capture_png(output_path, &rgba, width, height)?;
+        publish_capture(
+            output_path,
+            &rgba,
+            prepared.resolution(),
+            prepared.renderer(),
+        )?;
     }
 
     Ok(())

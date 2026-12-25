@@ -4414,6 +4414,7 @@ dependencies = [
  "mundy",
  "notify",
  "notify-debouncer-full",
+ "png",
  "postretro-ai",
  "postretro-audio",
  "postretro-camera-route",

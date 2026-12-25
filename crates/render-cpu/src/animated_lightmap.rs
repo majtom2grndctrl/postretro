@@ -363,4 +363,69 @@ mod tests {
         let err = validate_cross_section(&section, Some(&mk_chunks(1)), 1, &[(8, 8)]).unwrap_err();
         assert!(err.contains("not a power of two"), "{err}");
     }
+
+    // Four of the buffers compose binds grow with the level. A plan the device cannot bind
+    // must fail here, where the renderer falls back, not at bind-group creation.
+    #[test]
+    fn plan_refuses_whichever_compose_buffer_exceeds_the_storage_limit() {
+        use crate::device_limits::DeviceLimits;
+        use plan::{AnimatedLightmapPlan, plan_animated_lightmap};
+
+        let chunks = mk_chunks(1);
+        let plan_at = |section: &AnimatedLightWeightMapsSection, bytes: u64| {
+            let limits = DeviceLimits {
+                max_texture_dimension_2d: 8192,
+                max_texture_dimension_3d: 2048,
+                max_texture_array_layers: 256,
+                max_compute_workgroups_per_dimension: 65535,
+                min_uniform_buffer_offset_alignment: 256,
+                max_storage_buffer_binding_size: bytes,
+                max_buffer_size: u64::MAX,
+            };
+            plan_animated_lightmap(
+                Some(section),
+                Some(&chunks),
+                &[],
+                1,
+                Some(&[(8, 8)]),
+                &limits,
+            )
+        };
+
+        // `lights` on the first of 16 texels: with one the texel rows are the
+        // largest buffer, with 200 the light list is.
+        let section = |lights: u32| {
+            let mut rows = vec![
+                TexelLightEntry {
+                    offset: lights,
+                    count: 0,
+                };
+                16
+            ];
+            rows[0] = TexelLightEntry {
+                offset: 0,
+                count: lights,
+            };
+            let light = one_lit_texel_section().texel_lights[0];
+            mk_section(vec![mk_rect(4, 4, 0)], rows, vec![light; lights as usize])
+        };
+        for (section, largest) in [(section(1), "offset count"), (section(200), "texel light")] {
+            let composed = plan_at(&section, u64::MAX);
+            let Ok(AnimatedLightmapPlan::Atlas(atlas)) = composed else {
+                panic!("{largest}: the fixture composes, got {composed:?}");
+            };
+            let bytes = [
+                atlas.chunk_rects_bytes.len(),
+                atlas.offset_counts_bytes.len(),
+                atlas.texel_lights_bytes.len(),
+                atlas.dispatch_tiles_bytes.len(),
+            ]
+            .into_iter()
+            .max()
+            .expect("four buffers") as u64;
+            assert!(plan_at(&section, bytes).is_ok());
+            let refusal = plan_at(&section, bytes - 1).expect_err("one byte short");
+            assert!(refusal.contains(largest), "{refusal}");
+        }
+    }
 }

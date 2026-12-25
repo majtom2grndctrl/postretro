@@ -4,7 +4,7 @@ The SDK's authoring engine, `bin/postretro-engine`, has three modes built for sc
 
 | Mode | Flag | What it does |
 |---|---|---|
-| Headless run | `--headless <runspec.json>` | Loads a level with no window, plays a fixed number of game ticks with the input you script, prints the world's state as JSON, and exits. It needs no GPU, unless the runspec also asks for PNGs of the run. |
+| Headless run | `--headless <runspec.json>` | Loads a level with no window, plays a fixed number of game ticks with the input you script, prints the world's state as JSON, and exits. It needs no GPU, unless the runspec also asks for PNGs of the run; a [software driver](#machines-without-a-gpu) serves for those too. |
 | Frame capture | `--capture <scene.json>` | Renders one frame of a level as authored, offscreen from a camera you place, writes it to a PNG, and exits. It can also time repeated frames and write a measurement report. |
 | Live channel | `--observe-live <PORT>` | Opens a local TCP port on an ordinary windowed run, so a script can read the world's state and the engine's event stream while you play. |
 
@@ -204,7 +204,7 @@ A trigger pool picks some of its members each time a level loads. A headless run
 
 ### Captures
 
-A runspec with a `capture` section draws the run as it plays and writes a PNG at each tick you name. The simulation, the commands and the document work as in any headless run. It needs a GPU, and still opens no window.
+A runspec with a `capture` section draws the run as it plays and writes a PNG at each tick you name. The simulation, the commands and the document work as in any headless run. It needs a GPU or a [software driver](#machines-without-a-gpu), and still opens no window.
 
 ```json
 {
@@ -328,7 +328,7 @@ With a `capture` section, the run also fails before any tick when:
 
 - a key in it is unknown, missing or out of range, or breaks a rule above; the message names it, as in ``capture.frames[1].viewmodel cannot be true beside `camera` ``
 - an output fails its check; the message names the entry and the path
-- the machine has no GPU the engine can use; the message says `frame capture requires a GPU adapter`
+- the machine has no GPU and no [software driver](#machines-without-a-gpu); the message says `frame capture requires a GPU adapter`
 
 A capture that fails during the run ends it at that tick. The message names the entry, counted from 0, its tick and its output, stdout stays empty, and PNGs already written stay, so check the exit status before you trust a picture.
 
@@ -356,13 +356,39 @@ bin/postretro run --headless check-spawn.json > spawn.json
 
 ---
 
+## Machines without a GPU
+
+Captures also draw on Mesa's software Vulkan driver, lavapipe, so a container, a build server or a cloud agent can take them. Install it from your Linux distribution; nothing else needs setting up:
+
+```bash
+sudo apt-get install -y mesa-vulkan-drivers
+```
+
+That is the package on Debian and Ubuntu. The engine picks the driver by itself, only when the machine has no GPU, and one line on stderr says so. A GPU too small for the engine is an error, not a reason to draw in software; the message names the limit it falls short of.
+
+- **The picture is real.** It holds everything a GPU's would, and the same scene gives the same bytes each time. Colours round slightly differently, so don't compare its files with a GPU's.
+- **The times are not.** A frame takes many times longer than on a GPU. Don't judge performance from a software run.
+- **Leave Mesa's `LP_NATIVE_VECTOR_WIDTH` unset.** Changing it can crash the driver, and can leave a bad entry in Mesa's shader cache that spoils later pictures without an error. If you have changed it, unset it and delete `~/.cache/mesa_shader_cache`.
+
+Loading and drawing one picture costs far more than drawing another of the same level. To see several angles, ask one headless run for all of them: `"ticks": 0` draws the level as it starts, and any number of [`capture`](#captures) entries can share a tick, each with its own `camera`.
+
+### Which adapter drew a picture
+
+Every capture PNG names what drew it, in four text entries: `postretro.adapter`, `postretro.backend`, `postretro.device_type` (`Cpu` for a software driver) and `postretro.driver`, which is empty where the platform doesn't say, as on macOS. Most image tools can show them; `identify -verbose` and `exiftool` do.
+
+### A level too big for the device
+
+In play, a level that asks for more than the graphics device can hold draws without the part that doesn't fit, and logs an error. A capture fails instead and names what the picture would lack, such as `animated lightmaps`. A software driver holds less than a GPU does, so a very large level can fail there and still capture on a GPU.
+
+---
+
 ## Frame capture
 
 ```bash
 bin/postretro run --capture <scene.json>
 ```
 
-A capture loads the level, renders one frame offscreen at the resolution you ask for, writes it to a PNG and exits. No window opens, but it needs a GPU.
+A capture loads the level, renders one frame offscreen at the resolution you ask for, writes it to a PNG and exits. No window opens, but it needs a GPU or a [software driver](#machines-without-a-gpu).
 
 A capture shows the level as authored, at the instant it loads. It runs no scripts and no game ticks:
 
@@ -469,7 +495,7 @@ The report is JSON with the schema `postretro.capture.measurement.v3`. Its keys:
 | `map` | `path` as the scene gave it, and the file's size in `bytes`. |
 | `capture` | `output`, `resolution`, `camera` (with `fov_deg` filled in), `force_full_resident_sh_compose`, and `animation_time_seconds`, the animation time the PNG shows. |
 | `workload` | `warmup_frames` and `sample_frames`. |
-| `adapter` | The GPU: `name`, `backend`, `device_type`. |
+| `adapter` | What drew it, a GPU or a software driver: `name`, `backend`, `device_type`. |
 | `cpu_completion` | Wall time per sample frame, from start to the GPU finishing it: `samples_ms` (every sample), `median_ms`, `p95_ms`, plus the fixed `unit`, `strategy` and `cadence` that say how it was measured. |
 | `gpu_timing` | Per-pass GPU times. `availability` is `available` with `windows` of per-pass averages, or says why there are none: `not-requested` (set `POSTRETRO_GPU_TIMING=1`), `unsupported` (the GPU has no timestamp queries), or `not-yet-windowed` (too few sample frames to close a window). |
 | `cpu_stages` | The renderer's CPU stage times over complete 120-frame windows, in the same `availability` form. Set `POSTRETRO_CPU_TIMING=1` to fill it. |

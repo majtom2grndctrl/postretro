@@ -13,7 +13,7 @@ use super::eye::capture_eye;
 use super::list::DueCapture;
 use crate::camera::RenderCamera;
 use crate::capture::{
-    CaptureFrameInputs, CaptureView, read_back_frame, submit_frame, write_capture_png,
+    CaptureFrameInputs, CaptureView, publish_capture, read_back_frame, submit_frame,
 };
 use crate::fluid_presentation::{FluidEye, advance_fluid_eye};
 use crate::frame_eye::FrameEye;
@@ -83,8 +83,12 @@ impl CaptureRun {
         let rgba = self
             .draw_view(view, presentation, world)?
             .context("a frame a PNG holds is read back")?;
-        let [width, height] = due.frame.resolution;
-        write_capture_png(&due.frame.output, &rgba, width, height)
+        publish_capture(
+            &due.frame.output,
+            &rgba,
+            due.frame.resolution,
+            &self.renderer,
+        )
     }
 
     /// Draws `view` and waits for the GPU, so an error it raised is its own.
@@ -95,7 +99,13 @@ impl CaptureRun {
         presentation: &mut PresentationState,
         world: PresentationWorld<'_>,
     ) -> Result<Option<Vec<u8>>> {
-        let drawn = self.draw_frame(view, presentation, world);
+        let read_back = view.read_back;
+        let drawn = self.draw_frame(view, presentation, world).and_then(|rgba| {
+            if read_back {
+                self.residency.require_whole_view(&self.renderer)?;
+            }
+            Ok(rgba)
+        });
         self.or_raised(drawn)
     }
 

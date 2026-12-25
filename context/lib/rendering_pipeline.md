@@ -1312,6 +1312,13 @@ its inspectable PNG renders at the resulting stepped time so exactness compariso
 compose change. Output is byte-stable across runs on one adapter; adapter rounding rules out
 cross-adapter goldens, so regressions compare same-adapter frames, not committed reference PNGs.
 
+**Capture honesty.** A picture carries no sign of what it lacks, so a capture fails, naming the
+content, where play logs an error and draws a stand-in: any level resource the device refuses
+must record itself on the renderer's device as withheld, and a streamed SH cluster or lightmap
+block the device has no room for fails the view that draws it. A new device-limit fallback owes the same record. Every
+capture PNG names its adapter, driver and device type in text chunks, and a software adapter is
+also named on stderr.
+
 Dynamic receivers (kinematic movers and skinned prop meshes) draw in frame capture at
 their authored rest pose, unless a scene forces a mover (below), through the same
 renderer draw seams the windowed frame uses — no capture-only draw path. Billboards are excluded: their sprites are
@@ -1561,6 +1568,8 @@ The fluid surface pass (§7.3a) also owns its layout: groups 0 camera, 2 lightin
 **Glossy layouts.** The glossy overlay (§7.3a Glossy world faces) owns its layout: group 0 the shared camera bind group, 1 forward's world material bind group, bound per bucket, of which it reads albedo, the specular slot, the material uniform, the normal map and the sampler, 2 the world pool (colour array, share table and sums as fragment storage sized to the pool, distance array, and its slot map as VERTEX-only storage; built per level install), 3 its frame inputs (static diffuse, the linear-clamp sampler, the floor layer's target, a 1×1 placeholder where no floor layer runs). Its only storage is that table, sums and map. It binds no SH, lightmap, animated weight, shadowmask, shadow, dynamic-light, emissive-volume or SDF resource, which a source gate pins: it cannot reach the terms it must leave untouched. The floor march owns a second: 0 camera, 1 world material, 2 scene depth, 3 the scene-colour chain, its sampler, a 32-byte march uniform (the tier's march, and the section's α₀ and colour mip count for the blur) and the world slot map, read in the vertex stage alone; no probe array, sums or static diffuse. The chain's downsample binds its source level and a sampler alone. Forward adds colour targets, never a binding. Highlight-free colour takes `Rg11b10Ufloat` only where the adapter offers `RG11B10UFLOAT_RENDERABLE`, which the renderer requests when offered.
 
 **Probe reader budgets.** Each probe reader binds its pool's slot map in the vertex stage alone, so no fragment inventory grows with streaming. Headless tests pin the overlay's, the floor march's and the fluid reflection pass's inventories, and that the world table and sums at the world ceiling each fit a downlevel storage binding.
+
+**Storage-binding floor.** A hardware adapter must grant a storage binding of about 2 GiB. A software adapter (`DeviceType::Cpu`) must grant 128 MiB, all that Mesa's lavapipe offers, and gets what it reports, up to the hardware floor; every other limit is the same for both. Pools read the granted limit, never the hardware floor. A GPU is always chosen over a software adapter. Software adapters exist for captures and GPU tests on machines with no GPU: no feature targets their frame time.
 
 The renderer also requires `max_texture_dimension_2d ≥ 8192` (per-layer baked atlas limit; wgpu's default already grants 8192) and `max_texture_array_layers ≥ 256` (lightmap and SH array-atlas layer limit; wgpu's default grants 256). Lightmap and mask pools and SH irradiance/direct atlases are `texture_2d_array` resources. Lightmap and mask pool layers are a fixed 2048²; SH atlases cap each PRL layer to the 2D floor and spill overflow into array layers. An adapter pre-check fail-fasts with a named `[Renderer]` error if either limit is below its floor. Runtime guards degrade a lightmap pool the device cannot hold to the neutral placeholder, and drop an all-resident mask pool alone (streamed pools instead defer growth past the array-layer limit), and disable oversized SH volumes cleanly, rather than panicking during texture creation or upload. An SH section with a non-finite origin, or a cell-size axis that is not finite and positive, is refused the same way with an error: the level then has no SH volume for any consumer. Streamed SH pool growth clamps to the device and refuses a cluster past it instead of ending the session (§4).
 

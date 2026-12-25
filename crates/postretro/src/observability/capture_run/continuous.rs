@@ -10,7 +10,7 @@ use super::CaptureRun;
 use super::draw::DrawnView;
 use super::eye::player_eye;
 use super::list::HeldTick;
-use crate::capture::write_capture_png;
+use crate::capture::publish_capture;
 use crate::fluid_presentation::advance_fluid_eye;
 use crate::frame_eye::FrameEye;
 use crate::scene_presentation::{PresentationState, PresentationWorld};
@@ -42,7 +42,9 @@ impl CaptureRun {
             .with_context(|| tick.failure(completed_ticks))?;
         if let Some(rgba) = rgba {
             let [width, height] = self.resolution;
-            tick.write_player_views(|output| write_capture_png(output, &rgba, width, height))?;
+            tick.write_player_views(|output| {
+                publish_capture(output, &rgba, [width, height], &self.renderer)
+            })?;
         }
         for due in &tick.overrides {
             self.draw_capture(due, false, presentation, world)

@@ -620,7 +620,10 @@ fn a_declared_glow_scales_and_tints_the_glow_alone_on_both_targets() {
     else {
         return;
     };
-    let texel = [255u8, 128, 40].map(srgb_to_linear);
+    let bytes = [255u8, 128, 40];
+    let texel = bytes.map(srgb_to_linear);
+    // A device may decode sRGB half a code off; software drivers do.
+    let decode_slack = bytes.map(|byte| (srgb_to_linear(byte) - srgb_to_linear(byte - 1)) / 2.0);
     let (lit, lit_free) = render(&ctx, glowing(0.0), "fs_main");
     assert_ne!(lit, lit_free, "the surface has a highlight to leave alone");
     let declared = |material: f32, strength: f32, color: [f32; 3]| {
@@ -641,9 +644,11 @@ fn a_declared_glow_scales_and_tints_the_glow_alone_on_both_targets() {
             for (pixel, base) in target.iter().zip(unlit) {
                 for channel in 0..3 {
                     let added = pixel[channel] - base[channel];
-                    let expected = texel[channel] * color[channel] * product;
+                    let glow = color[channel] * product;
+                    let expected = texel[channel] * glow;
+                    let slack = decode_slack[channel] * glow;
                     assert!(
-                        (added - expected).abs() <= 2e-3 + expected * 2e-3,
+                        (added - expected).abs() <= 2e-3 + expected * 2e-3 + slack,
                         "{material} × {strength}, channel {channel}: added {added}, \
                          expected {expected}"
                     );

@@ -48,55 +48,55 @@ Every source symbol Decisions and Path cite was re-read at `90ff0306`. No Decisi
 
 ## AC-to-proof
 
-Test names are planned.
+Unless its result names others, a row passes by the tests in its Proof column.
 
-| AC | Proof | Status |
-|---|---|---|
-| 1 | `an_idle_enemy_redraws_its_own_state_when_the_reaction_ends`; `a_death_clip_on_a_killed_enemy_stays_drawn` | achievable as stated |
-| 2 | `a_moving_enemy_stops_and_redraws_for_its_stride` (chase, strafe) | achievable as stated |
-| 3 | `a_flinch_ends_at_600_ms_from_its_first_switch` (long, looping, second reaction, shorter than a tick) | achievable as stated |
-| 4 | `reactions_on_every_tick_still_redraw_each_600_ms` | achievable as stated |
-| 5 | `set_animation_state_flinches_a_brain_and_holds_on_a_plain_mesh` | achievable as stated |
-| 6 | `animation_done_counts_from_the_redraw`; `the_enemys_own_switch_back_onto_its_clip_restarts_clip_time` changes with it | achievable as stated |
-| 7 | One test each: dormant, closed gate, save and restore, switched back to its own state | achievable as stated |
-| 8 | `naming_the_drawn_state_changes_nothing` | achievable as stated |
-| 9 | `a_flinch_and_launch_show_reaction_then_airborne_then_own_state` | achievable as stated |
-| 10 | `a_revived_enemy_drops_its_flinch` (deferred heal, immediate heal, life-state change) | achievable as stated |
-| 11 | `heal_and_reaction_on_the_killing_hit_read_in_order`, both orders through a real impact policy | achievable as stated |
-| 12 | Existing `release_exit_tests.rs`, assertions unchanged | achievable as stated |
-| 13 | `a_flinch_cancels_a_burst_unspent` (with route, without route) | achievable as stated |
-| 14 | `rows_into_attacks_wait_and_others_leave` (plain, `"*"`, rest, hold; attack, windup, selector sibling; retreat, knockdown) | achievable as stated |
-| 15 | `a_flinching_enemy_in_line_is_granted_no_turn` (decide tick, between decides) | achievable as stated |
-| 16 | `a_contact_strike_does_not_land_during_or_after_a_flinch`; `an_earlier_enemys_strike_flinches_this_one_in_time` | achievable as stated |
-| 17 | `nothing_fires_on_a_redraw_tick_and_an_entry_tick_fires` | achievable as stated |
-| 18 | `a_failed_own_switch_withholds_shots_until_one_succeeds`; `a_mesh_with_no_animation_fires_from_the_eye` | achievable as stated |
-| 19 | `an_activity_with_no_animation_waits_out_the_flinch`, on a hand-built graph | achievable as stated |
-| 20 | The brief's example as a TS and a Luau fixture, type-checked and run through real hits | achievable as stated |
-| 21 | `every_route_into_a_staggered_activity_behaves_the_same` (hit, level script, `breakOn`, health guard) | achievable as stated |
-| 22 | `entering_ends_each_attack_in_progress`, one case per listed state | achievable as stated |
-| 23 | `only_staggered_stops_the_burst`, at the shipped decide rate | achievable as stated |
-| 24 | `a_launching_break_gives_one_knockdown` | achievable as stated |
-| 25 | — | **[melee]**: not applicable here; `E16--melee` adds it |
-| 26 | `cover_does_not_end_a_knockdown`, with a control without `staggered` | achievable as stated |
-| 27 | `a_staggered_enemy_holds_its_facing` (root, nested, own `"target"`, outer `"target"`) | achievable as stated |
-| 28 | `authored_rows_outrank_a_stagger` (`"*"`, outer, `damageInActivity`) | achievable as stated |
-| 29 | `pellets_of_one_shot_cause_one_knockdown`, through a real shot | achievable as stated |
-| 30 | `a_live_marker_does_not_restart_the_activity`; `broken_while_rising_falls_again` | achievable as stated |
-| 31 | `marker_and_play_anim_draw_the_activity` (both orders) | achievable as stated |
-| 32 | `markers_across_death_and_revival` (zero health, settled death, `down`, heal on the killing hit) | achievable as stated |
-| 33 | `script_switches_leave_a_knockdown_alone`, compared tick by tick with a run without them; the killing-hit and queued-despawn cases draw | achievable as stated |
-| 34 | Load rejection in TS and Luau, for an attack, a stance and a mark, shallow and deep | achievable as stated |
-| 35 | `a_staggered_activity_with_no_way_out_warns_once`, one case per kind of row | achievable as stated |
-| 36 | `an_outer_attack_waits_for_the_stagger_to_end` (attack, mark) | achievable as stated |
-| 37 | `a_knockdown_without_a_target_ends_in_idle` (never had one, disconnects) | achievable as stated |
-| 38 | `a_restored_knockdown_gets_up_through_its_rise` | achievable as stated |
-| 39 | `a_marker_with_no_duration_holds_until_cleared` (dormant, targeted, closed gate); `a_marker_that_ends_before_the_decide_does_nothing` | achievable as stated |
-| 40 | `WIRE_VERSION` stays 51; no diff to a wire record in `crates/net` or `crates/netcode` | achievable as stated |
-| 41 | owner, in-engine, `movement-feel` | manual |
-| 42 | owner, two peers under the dev lag profile | manual |
-| 43 | owner, in-engine, `closet-reveal`; the existing surface test still passes for the residents | manual |
-| 44 | Text check of the reference and SDK comments, then the owner's read | manual |
-| 45 | `the_reference_prints_the_recipe_the_proofs_run` loads the docs' own blocks in both languages and matches them to the proven recipe; then the owner's read | manual |
+| AC | Proof | Status | Result |
+|---|---|---|---|
+| 1 | `an_idle_enemy_redraws_its_own_state_when_the_reaction_ends`; `a_death_clip_on_a_killed_enemy_stays_drawn` | achievable as stated | pass |
+| 2 | `a_moving_enemy_stops_and_redraws_for_its_stride` (chase, strafe) | achievable as stated | pass |
+| 3 | `a_flinch_ends_at_600_ms_from_its_first_switch` (long, looping, second reaction, shorter than a tick) | achievable as stated | pass |
+| 4 | `reactions_on_every_tick_still_redraw_each_600_ms` | achievable as stated | pass |
+| 5 | `set_animation_state_flinches_a_brain_and_holds_on_a_plain_mesh` | achievable as stated | pass |
+| 6 | `animation_done_counts_from_the_redraw`; `the_enemys_own_switch_back_onto_its_clip_restarts_clip_time` changes with it | achievable as stated | pass |
+| 7 | One test each: dormant, closed gate, save and restore, switched back to its own state | achievable as stated | pass: `a_dormant_enemys_flinch_ends_on_its_first_run_past_the_end`, `a_closed_gate_or_a_tick_between_decides_never_delays_the_end`, `a_restored_flinch_ends_on_the_tick_an_unsaved_one_does`, `a_flinch_switched_back_to_the_brains_own_state_ends_the_same_way` |
+| 8 | `naming_the_drawn_state_changes_nothing` | achievable as stated | pass |
+| 9 | `a_flinch_and_launch_show_reaction_then_airborne_then_own_state` | achievable as stated | pass, with `a_flinched_and_launched_gunner_fires_nothing_until_it_has_landed_and_redrawn` and `a_flinch_ending_early_in_a_launch_draws_the_airborne_clip_at_once` |
+| 10 | `a_revived_enemy_drops_its_flinch` (deferred heal, immediate heal, life-state change) | achievable as stated | pass, with `a_revived_enemy_fades_out_of_its_death_pose` and `a_strike_its_death_cut_short_ends_on_revival` |
+| 11 | `heal_and_reaction_on_the_killing_hit_read_in_order`, both orders through a real impact policy | achievable as stated | pass. The engine now applies an impact's effects in authored order (Corrections) |
+| 12 | Existing `release_exit_tests.rs`, assertions unchanged | achievable as stated | pass |
+| 13 | `a_flinch_cancels_a_burst_unspent` (with route, without route) | achievable as stated | pass |
+| 14 | `rows_into_attacks_wait_and_others_leave` (plain, `"*"`, rest, hold; attack, windup, selector sibling; retreat, knockdown) | achievable as stated | pass |
+| 15 | `a_flinching_enemy_in_line_is_granted_no_turn` (decide tick, between decides) | achievable as stated | pass |
+| 16 | `a_contact_strike_does_not_land_during_or_after_a_flinch`; `an_earlier_enemys_strike_flinches_this_one_in_time` | achievable as stated | pass |
+| 17 | `nothing_fires_on_a_redraw_tick_and_an_entry_tick_fires` | achievable as stated | pass |
+| 18 | `a_failed_own_switch_withholds_shots_until_one_succeeds`; `a_mesh_with_no_animation_fires_from_the_eye` | achievable as stated | pass |
+| 19 | `an_activity_with_no_animation_waits_out_the_flinch`, on a hand-built graph | achievable as stated | pass |
+| 20 | The brief's example as a TS and a Luau fixture, type-checked and run through real hits | achievable as stated | pass: `the_recipe_as_scripted_puts_the_enemy_down_once_and_it_re_engages`, TS and Luau. `tsc` checks the TS example; the Luau one is checked by running it |
+| 21 | `every_route_into_a_staggered_activity_behaves_the_same` (hit, level script, `breakOn`, health guard) | achievable as stated | pass |
+| 22 | `entering_ends_each_attack_in_progress`, one case per listed state | achievable as stated | pass |
+| 23 | `only_staggered_stops_the_burst`, at the shipped decide rate | achievable as stated | pass |
+| 24 | `a_launching_break_gives_one_knockdown` | achievable as stated | pass |
+| 25 | — | **[melee]**: not applicable here; `E16--melee` adds it | not applicable: no swing window exists yet. `E16--melee` adds the case |
+| 26 | `cover_does_not_end_a_knockdown`, with a control without `staggered` | achievable as stated | pass |
+| 27 | `a_staggered_enemy_holds_its_facing` (root, nested, own `"target"`, outer `"target"`) | achievable as stated | pass |
+| 28 | `authored_rows_outrank_a_stagger` (`"*"`, outer, `damageInActivity`) | achievable as stated | pass |
+| 29 | `pellets_of_one_shot_cause_one_knockdown`, through a real shot | achievable as stated | pass |
+| 30 | `a_live_marker_does_not_restart_the_activity`; `broken_while_rising_falls_again` | achievable as stated | pass |
+| 31 | `marker_and_play_anim_draw_the_activity` (both orders) | achievable as stated | pass |
+| 32 | `markers_across_death_and_revival` (zero health, settled death, `down`, heal on the killing hit) | achievable as stated | pass |
+| 33 | `script_switches_leave_a_knockdown_alone`, compared tick by tick with a run without them; the killing-hit and queued-despawn cases draw | achievable as stated | pass |
+| 34 | Load rejection in TS and Luau, for an attack, a stance and a mark, shallow and deep | achievable as stated | pass: `an_attack_a_stance_or_a_mark_in_a_staggered_activity_rejects_in_both_runtimes`, `an_attack_a_stance_or_a_mark_at_any_depth_rejects_naming_field_and_activity` |
+| 35 | `a_staggered_activity_with_no_way_out_warns_once_naming_it`, one case per kind of row | achievable as stated | pass: `a_staggered_activity_with_no_way_out_warns_once_naming_it`, `a_staggered_activity_with_no_way_out_is_reported_once`, `a_row_of_an_activity_around_a_staggered_one_is_a_way_out` |
+| 36 | `an_outer_attack_waits_for_the_stagger_to_end` (attack, mark) | achievable as stated | pass, for an attack, a mark and a selector row |
+| 37 | `a_knockdown_without_a_target_ends_in_idle` (never had one, disconnects) | achievable as stated | pass |
+| 38 | `a_restored_knockdown_gets_up_through_its_rise` | achievable as stated | pass |
+| 39 | `a_marker_with_no_duration_holds_until_cleared` (dormant, targeted, closed gate); `a_marker_that_ends_before_the_decide_does_nothing` | achievable as stated | pass |
+| 40 | `WIRE_VERSION` stays 51; no diff to a wire record in `crates/net` or `crates/netcode` | achievable as stated | pass: `WIRE_VERSION` is 51, `crates/net` has no diff, and `crates/netcode` changes only test fixtures |
+| 41 | owner, in-engine, `movement-feel` | manual | outstanding: owner. `hits_bring_the_champion_down_and_it_gets_up_and_fights_on` and a headless engine run show the sequence on the shipped map; how it reads is unproven |
+| 42 | owner, two peers under the dev lag profile | manual | outstanding: owner |
+| 43 | owner, in-engine, `closet-reveal`; the existing surface test still passes for the residents | manual | outstanding: owner. `reveal_champion_holds_its_pose_until_the_script_clears_it_and_then_fights` passes, and so do the residents' existing tests |
+| 44 | Text check of the reference and SDK comments, then the owner's read | manual | text check passes; the owner's read is outstanding |
+| 45 | `the_reference_prints_the_recipe_the_proofs_run` loads the docs' own blocks in both languages and matches them to the proven recipe; then the owner's read | manual | `the_reference_prints_the_recipe_the_proofs_run` passes; the owner's read is outstanding |
 
 ## Tasks
 
@@ -110,4 +110,4 @@ Task 0 is the brief's "rename first" and "split first". It changes no behavior a
 | 3 | The rest of `staggered` at run time: all attack systems cut on entry, target kept, facing, outer attacks and marks inert, script switches ignored, save and dormancy. Impact effects apply in authored order (owner ruling). Rows 11, 21–24, 26–33, 36–39. | worker; executor owns the shared cut | 2 | done: `staggered_{activity,attack,target,lifecycle}_tests.rs`, `stagger_turns.rs`, `npc_switch_stagger_tests.rs`, `effect_order_tests.rs`. ai 795, entities 417 (all features), sim 2551, netcode 1503, engine 3819 passed |
 | 4 | `staggered` as authored: load rejections, the no-way-out warning, TS and Luau types, SDK comments, typedef fixtures, the example running in both languages. Rows 20, 34, 35. | worker | 3 | done: `staggered_attacks.rs` and `behavior_lints.rs` (foundation), `behavior_lowering/staggered.rs` and `tests/staggered.rs` (scripting-core), `staggered_script_tests.rs` (ai), `sdk/type-tests/staggered-knockdown.{ts,luau}`. foundation 265, scripting-core 1365, sim 2551, ai 798, engine 3819 passed; `tsc` clean. The Luau example runs, but no tool here type-checks it whole: `luau-analyze` cannot load the declaration file, so only its activity tables were checked |
 | 5 | Content and docs: the champion and poise policy on `movement-feel`, the posed champion on `closet-reveal` in both languages, the poise recipe, scripting reference (including that a hit's effects run in the order written), stale comments, changelog. Rows 43–45 prepared. | worker | 4 | done: `cannon-champion.ts`, both maps, `closet-reveal.{ts,luau}`, reference sections and recipe, changelog, `champion_surface_tests.rs`. engine 3822, ai 799, sim 2551, netcode 1503 passed |
-| 6 | Integration: compile both maps, capture stills for the owner's checks where the container can render, the row 40 diff gate, the full relevant test run. | integrating executor | 5 | |
+| 6 | Integration: compile both maps, capture stills for the owner's checks where the container can render, the row 40 diff gate, the full relevant test run. | integrating executor | 5 | both maps compile with no new warnings. No stills: the container has no GPU. Headless engine runs show the champion fall, sit, rise and fight on `movement-feel`, and hold its pose on `closet-reveal`. Row 40 holds. Review: two rounds, no must-fix finding, fixes committed. Clippy is clean; the release builds, crate graph and full test run are still to finish |

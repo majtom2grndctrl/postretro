@@ -107,7 +107,7 @@ pub(super) fn validate_projectile_descriptor(
                 });
             }
         }
-        ProjectileBodyVisual::Model { model } => {
+        ProjectileBodyVisual::Model { model, .. } => {
             validate_projectile_asset_path("body.model", model)?
         }
     }

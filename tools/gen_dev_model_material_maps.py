@@ -54,6 +54,17 @@ GLOW_OVERRIDES = {
     ),
 }
 
+# Glow no paint shows: dark slots lit from inside. Each entry is the slots'
+# texel rectangles (left, top, right, bottom; the last two exclusive) and the
+# light's colour in sRGB bytes. The darker the paint, the brighter the slot.
+# The plasma rifle's top vents take the hue its bolts and their light share.
+LIT_SLOTS = {
+    "cyberpunk_weapons/rpg/texture.png": (
+        [(7, row, 15, row + 1) for row in (9, 11, 13)],
+        (80, 206, 255),
+    ),
+}
+
 
 def ramp(value: np.ndarray, low: float, high: float) -> np.ndarray:
     """0 below `low`, 1 above `high`, smooth between."""
@@ -148,6 +159,22 @@ def gen_painted(name: str, normal: bool, previews: Path | None) -> None:
     options = dict(glow_max_area=painted.GLOW_MAX_AREA)
     options.update(GLOW_OVERRIDES.get(name, {}))
     painted.generate(MODELS / name, normal, GLOW_CLASSES, preview=preview, **options)
+    if name in LIT_SLOTS:
+        light_slots(name)
+
+
+def light_slots(name: str) -> None:
+    """Add a sheet's LIT_SLOTS to its `_e` sibling, or start one."""
+    texture = MODELS / name
+    emissive = Path(f"{texture.with_suffix('')}_e.png")
+    paint = load_rgb(texture)
+    glow = load_rgb(emissive) if emissive.exists() else np.zeros_like(paint)
+    slots, color = LIT_SLOTS[name]
+    for left, top, right, bottom in slots:
+        area = np.s_[top:bottom, left:right]
+        dark = 1.0 - ramp(paint[area].max(axis=-1), 13.0, 100.0)
+        glow[area] = np.maximum(glow[area], dark[..., None] * np.array(color, dtype=np.float32))
+    save(emissive, glow, "RGB")
 
 
 def gen_surfaces(name: str) -> None:

@@ -4384,7 +4384,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-ai"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glam 0.33.12",
  "log",
@@ -4407,7 +4407,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-audio"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "kira",
  "log",
@@ -4416,7 +4416,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-camera-route"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "blake3",
  "glam 0.33.12",
@@ -4428,7 +4428,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "blake3",
  "directories",
@@ -4454,7 +4454,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-collision"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glam 0.33.12",
  "proptest",
@@ -4462,7 +4462,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-combat-model"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glam 0.33.12",
  "postretro-entities",
@@ -4472,7 +4472,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-engine"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -4531,7 +4531,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-entities"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glam 0.33.12",
  "log",
@@ -4546,7 +4546,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-foundation"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glam 0.33.12",
  "log",
@@ -4560,7 +4560,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-level-compiler"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -4602,7 +4602,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-level-format"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bitflags 2.13.2",
  "blake3",
@@ -4622,7 +4622,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-level-loader"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "blake3",
  "glam 0.33.12",
@@ -4636,7 +4636,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-lighting"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glam 0.33.12",
  "log",
@@ -4654,7 +4654,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-memory"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4662,7 +4662,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-model"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "blake3",
  "bytemuck",
@@ -4681,7 +4681,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-net"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bitcode",
  "blake3",
@@ -4695,7 +4695,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-netcode"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "blake3",
  "getrandom 0.4.3",
@@ -4720,7 +4720,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-physics"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glam 0.33.12",
  "log",
@@ -4737,7 +4737,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-render-cpu"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bytemuck",
  "glam 0.33.12",
@@ -4757,7 +4757,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-render-data"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bytemuck",
  "glam 0.33.12",
@@ -4765,7 +4765,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-renderer"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -4806,7 +4806,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-script-compiler"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "mlua",
@@ -4828,7 +4828,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-scripting-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "getrandom 0.4.3",
  "glam 0.33.12",
@@ -4850,7 +4850,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-sim"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "env_logger",
  "glam 0.33.12",
@@ -4885,14 +4885,14 @@ dependencies = [
 
 [[package]]
 name = "postretro-stage-timing"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "tracy-client",
 ]
 
 [[package]]
 name = "postretro-telemetry"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "log",
  "postretro-test-log-capture",
@@ -4909,7 +4909,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-test-log-capture"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "log",
  "tracing",
@@ -4918,7 +4918,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-ui"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -4935,7 +4935,7 @@ dependencies = [
 
 [[package]]
 name = "postretro-visibility"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glam 0.33.12",
  "log",
@@ -8023,7 +8023,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "proc-macro2",
  "serde_json",

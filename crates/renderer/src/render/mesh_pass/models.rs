@@ -10,6 +10,7 @@ use std::sync::Arc;
 use postretro_model::ModelHandle;
 use postretro_model::mesh::SkinnedMesh;
 use postretro_model::skeleton::{AnimationClip, Skeleton};
+use postretro_render_cpu::emissive_flash::EmissiveFlashSource;
 use postretro_render_cpu::mesh_instances::JointCounts;
 
 use super::{ClipMetadata, MeshPass};
@@ -61,6 +62,9 @@ pub(in crate::render) struct ModelEntry {
     pub(in crate::render) uploaded: UploadedModel,
     pub(in crate::render) bounds: postretro_render_data::cone_frustum::Aabb,
     pub(in crate::render) clips: Vec<AnimationClip>,
+    /// What the photosensitivity limiter judges the model's glow by, taken
+    /// from its materials before they uploaded.
+    pub(in crate::render) glow_source: EmissiveFlashSource,
 }
 
 /// One level set's skinned models keyed by handle (the raw
@@ -289,6 +293,7 @@ impl MeshPass {
         mesh: &SkinnedMesh,
         submeshes: Vec<(wgpu::BindGroup, std::ops::Range<u32>)>,
         animation: ModelAnimationData,
+        glow_source: EmissiveFlashSource,
     ) -> ModelEntry {
         let ModelAnimationData {
             skeleton,
@@ -317,6 +322,7 @@ impl MeshPass {
             },
             bounds: mesh.bounds(),
             clips,
+            glow_source,
         }
     }
 

@@ -69,8 +69,9 @@ impl MeshAnimation {
 
 /// Resolve every mesh entity's pending entry stamps from the frame's
 /// post-advance animation-clock value, and clear fades that have completed.
-/// Runs in the render-frame collection sub-stage, immediately before the mesh
-/// collector, with a mutable registry.
+/// Runs in render preparation before the frame's glow resolves, which reads the
+/// stamps, and so before the light bridge and the mesh collector, with a
+/// mutable registry.
 ///
 /// Four jobs, on exactly the entities that need them (steady-state entities are
 /// skipped — see [`MeshAnimation::resolve_pass_has_work`] — so the hot path does

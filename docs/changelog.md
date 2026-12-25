@@ -3,9 +3,12 @@
 What changed in each SDK release, newest first. **Upgrading** lists the steps
 someone holding the previous version's bundle takes.
 
-## Unreleased
+## 0.4.0 — 2026-12-24
 
 ### Upgrading
+
+Levels compiled with 0.3.0 still load, with no need to compile them again. A
+model may need baking again (step 11).
 
 1. **Set TrenchBroom up with the new command.** If you added classes to a
    copy of `postretro.fgd`, first move them into an FGD of your own and list
@@ -58,15 +61,41 @@ someone holding the previous version's bundle takes.
    draws. List its `texture` in `uiImages`, or the panel gets a magenta rim, and
    replace any negative `slice` value, which is now refused. Remove a `border`
    you do not want drawn. See "Framed panels" in `docs/scripting-reference.md`.
+10. **Rename a top-level `glow` in a TypeScript script.** The SDK now declares
+    that name, so a script that declares its own fails to load with
+    `redeclaration of 'glow'`.
+11. **Bake your models again if any has `_n`, `_s`, `_p`, `_t` or `_e` PNGs
+    beside its base-color PNG.** They were ignored before and now are part of
+    the model's material, so until you bake, that model draws a placeholder
+    texture. Compiling a map bakes the models it places, and
+    `bin/postretro dist` bakes every model it ships. For any other model, run
+    `bin/postretro bake-model-textures <scene.gltf>`. Each of these maps must
+    be the base color's size, and every one but `_e` must be linear, not
+    sRGB-tagged. See "Model Materials" in `docs/level_design.md`.
+12. **Remove `components.faction` from a player descriptor.** A descriptor
+    with `components.movement` that declares a faction now fails load, naming
+    it. Every player is in the player faction; name `playerFaction` in your
+    sentiment and friendly-fire rows.
+13. **Package your game again for every co-op player.** This version does not
+    connect to a 0.3.0 host or client.
 
 ### Added
 
+- Animated glow on an entity's model. A `glow` on an entity's mesh, on one of its
+  animation states, on a weapon or on a projectile's model pulses, flickers or
+  follows a curve you write, with an optional tint. A weapon's glow can follow
+  its heat, held charge or cell. One with no `heat` resource can still warm as it
+  fires, with `visualHeat`. `followGlow` makes a projectile's light follow its
+  body. The photosensitivity limiter covers all of it. See "Model
+  glow" in `docs/scripting-reference.md`. A capture scene's `model_glow` key
+  stands in for a script's glow on placed props; see `docs/agent-runs.md`.
 - The first-person weapon moves. It lowers and raises on a switch, and lowers
   while a climb blocks fire, with nothing to author. `viewmodelMotion` on a
   weapon and `defaultViewmodelMotion` in `defineMod`, built with
   `defineViewmodelMotion`, tune that and add look lag, fire and landing kicks,
   a reload dip and an idle drift. See "First-person weapon motion" in
-  `docs/scripting-reference.md`.
+  `docs/scripting-reference.md`. Look lag, the kicks and the idle drift follow
+  the player's view-feel scale, and reduce motion removes them.
 - Framed UI panels. The `border` on `Panel`, `VStack` and `HStack` now draws its
   texture, where before it was accepted and ignored. `slice` cuts the image in
   its own pixels, corners keep their size as the panel grows, and `tint` colors
@@ -109,7 +138,11 @@ someone holding the previous version's bundle takes.
   `_t` and `_e` PNGs beside a model's base-color texture and the character,
   weapon or prop shows relief, highlights and glow; a glowing weapon in the
   player's hand blooms. Glow strength is `emissive` in the glTF material's
-  `extras`. See "Model Materials" and "Normal Maps" in `docs/level_design.md`.
+  `extras`. Only these PNG files count: a glTF's own normal, emissive and
+  metallic-roughness textures are still ignored.
+  `tools/gen_model_material_maps.py` writes a starting set from a painted base
+  color, overwriting or deleting that texture's existing maps. See "Model
+  Materials" and "Normal Maps" in `docs/level_design.md`.
 - `postretro trenchbroom install` sets TrenchBroom up for the project it runs
   in, on macOS, Windows and Linux: the game, with your mod as its search path
   and your own FGDs' classes beside Postretro's, and its game path. Run it
@@ -214,6 +247,19 @@ someone holding the previous version's bundle takes.
 
 ### Changed
 
+- Streaming lighting and reflections hitches less. Uploads are prepared off
+  the main thread, each frame spends a limited time on them, and a lighting
+  pool grows across several frames. On a slow frame, new lighting or a
+  reflection can show a few frames later than before instead of holding the
+  frame.
+- A character or model very close to the camera dissolves away, between 0.2 m
+  and 0.11 m, instead of being cut open by the near plane.
+- An impact policy can no longer write an entity's faction with `setState`.
+  Change the relationship with `setSentiment` or `setFriendlyFire`.
+- In a camera-route report, the `_admitted_` fields count what a frame's
+  streaming was handed, which reaches the screen a frame or more later. Read
+  what landed from `lightmap_installed_pairs`, `sh_installed_clusters` and
+  `probe_installed`.
 - Players and living NPCs keep a short distance from each other instead of
   walking through one another. A player pressing into an NPC or a teammate
   pushes them slowly aside, never over a ledge; an NPC stops at a player and
@@ -264,6 +310,8 @@ someone holding the previous version's bundle takes.
 
 ### Fixed
 
+- Loading a level no longer makes a frame wait while its textures and buffers
+  go to the graphics card, so the loading screen keeps moving.
 - A headless run now follows your mod's entity and faction declarations. NPCs
   with an equipment set fire and switch their weapons, and sentiment and friendly
   fire apply. Before, such an NPC fought as if unarmed, and every NPC treated the

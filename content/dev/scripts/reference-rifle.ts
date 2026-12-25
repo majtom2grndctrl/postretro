@@ -1,4 +1,4 @@
-import { activation, defineEntity, defineWeaponPlacement } from "postretro";
+import { activation, defineEntity, defineWeaponPlacement, glow } from "postretro";
 import { ballistic } from "./damage-types";
 
 const riflePlacement = defineWeaponPlacement({
@@ -35,6 +35,13 @@ export const referenceRifleEntity = defineEntity({
       spreadVerticalBias: 0.3,
       viewmodel: "models/cyberpunk_weapons/rifle/model.gltf",
       placement: riflePlacement,
+      // Eight shots in a row light it fully; it holds between them, since the
+      // delay outlasts the recovery, then dims over a second and a half.
+      glow: glow.byHeat({
+        cold: { strength: 0.05 },
+        hot: { strength: 1 },
+        visualHeat: { heatPerShot: 12.5, hotAt: 100, coolPerSecond: 67, coolDelayMs: 250 },
+      }),
       // Authored from the viewmodel's rigid `muzzle` socket.
       muzzleOffset: [0.0, 0.3, -0.9],
       resource: {

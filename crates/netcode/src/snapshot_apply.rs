@@ -621,6 +621,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: None,
+            glow: None,
         };
         let mut descriptor = mesh_descriptor("strider", true);
         let mesh = descriptor.mesh.as_mut().expect("fixture has a mesh");

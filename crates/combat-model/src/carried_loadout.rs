@@ -273,6 +273,7 @@ impl WieldableTuningPayload {
             sounds: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: self.muzzle_offset,
             block_during_reload: self.block_during_reload,
             damage_type: None,
@@ -282,10 +283,10 @@ impl WieldableTuningPayload {
         }
     }
 
-    /// Clear the fields each peer resolves from its own descriptors: sound keys
-    /// and the projectile's `ghost` opt-in. Neither is predicted simulation
-    /// tuning, so a host change to either never resends tuning or rebuilds a
-    /// client's pawn.
+    /// Clear the fields each peer resolves from its own descriptors: sound keys,
+    /// and the projectile's `ghost` opt-in, glow and `followGlow`. None is
+    /// predicted simulation tuning, so a host change to one never resends tuning
+    /// or rebuilds a client's pawn. The weapon's own glow has no field here.
     pub fn strip_local_presentation(&mut self) {
         self.primary.sounds = None;
         if let Some(secondary) = &mut self.secondary {
@@ -293,6 +294,7 @@ impl WieldableTuningPayload {
         }
         if let Some(projectile) = &mut self.projectile {
             projectile.ghost = false;
+            projectile.strip_glow();
         }
         for mode in &mut self.modes {
             for action in [&mut mode.primary, &mut mode.secondary]
@@ -303,6 +305,7 @@ impl WieldableTuningPayload {
             }
             if let Some(projectile) = &mut mode.projectile {
                 projectile.ghost = false;
+                projectile.strip_glow();
             }
         }
     }
@@ -408,10 +411,10 @@ impl WieldableTuningPayload {
 /// wieldable array is capacity-sized so a slot's identity survives empty
 /// positions. `movement.view_feel` and `movement.sounds` are always cleared
 /// because they are local presentation rather than predicted simulation tuning;
-/// this tuning payload omits sound keys and the projectile `ghost` opt-in
-/// ([`WieldableTuningPayload::strip_local_presentation`]). Observer cues carry
-/// frozen effective sound keys separately. `environment` is the host's level
-/// state the client predicts against ([`EnvironmentTuning`]).
+/// this tuning payload omits sound keys, and the projectile `ghost` opt-in and
+/// glow ([`WieldableTuningPayload::strip_local_presentation`]). Observer cues
+/// carry frozen effective sound keys separately. `environment` is the host's
+/// level state the client predicts against ([`EnvironmentTuning`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TuningPayload {
     epoch: u32,

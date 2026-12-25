@@ -31,7 +31,7 @@ export const referencePistolEntity = defineEntity({
         kind: "ammo",
         type: "bullets.light",
         magazine: 12,
-        reserve: 48,
+        reserve: 600,
         reloadMs: 500,
         reloadStyle: "magazine",
       },

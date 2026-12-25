@@ -163,39 +163,8 @@ fn weapon_hud_values(registry: &EntityRegistry) -> WeaponHudValues {
         reload_progress: progress,
         reload_active: active,
         effective_spread_degrees: weapon.effective_spread_degrees(horizontal_speed, run_speed),
-        charging: weapon_charge_values(registry, pawn, inventory, weapon),
+        charging: crate::weapon::held_charge::pawn_held_charge(registry, pawn, inventory, weapon),
     }
-}
-
-/// Sample only the installed active lane's fixed-tick cursor. Repeated rendered
-/// frames cannot advance this value, and switching/death clears it before the
-/// simulation has had another opportunity to cancel the component.
-fn weapon_charge_values(
-    registry: &EntityRegistry,
-    pawn: EntityId,
-    inventory: &Inventory,
-    weapon: &WeaponComponent,
-) -> Option<(ActivationToken, f32)> {
-    if inventory.switch_target.is_some()
-        || crate::scripting_systems::health::is_terminally_committed_to_removal(registry, pawn)
-        || !crate::weapon::pawn_gate::pawn_can_fire(registry, pawn)
-    {
-        return None;
-    }
-    let postretro_entities::components::wieldable_state::WieldableState::Charging(cursor) =
-        weapon.state
-    else {
-        return None;
-    };
-    let timing = crate::weapon::execution::action_program(weapon, cursor.mode, cursor.token.lane)?
-        .timing
-        .charge?;
-    let fixed_tick = cursor.last_advanced_tick.unwrap_or(cursor.accepted_tick);
-    let elapsed_ticks = fixed_tick.wrapping_sub(cursor.accepted_tick);
-    Some((
-        cursor.token,
-        elapsed_ticks.min(timing.full_ticks) as f32 / timing.full_ticks as f32,
-    ))
 }
 
 /// Read the local display-only switching state from the owning pawn's inventory.
@@ -625,7 +594,13 @@ impl PlayerHudStatePublisher {
             SlotValue::Number(values.effective_spread_degrees),
         );
         let charging = values.charging.filter(|(token, _)| {
-            self.charge_presentation_suppression != values.sampled.map(|weapon| (weapon, *token))
+            values.sampled.is_some_and(|weapon| {
+                !crate::weapon::held_charge::is_suppressed(
+                    self.charge_presentation_suppression,
+                    weapon,
+                    *token,
+                )
+            })
         });
         self.write_hud_slot(
             "player.weaponCharging",
@@ -813,6 +788,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {
                 ammo_type: "bullets.light".to_string(),
@@ -1556,6 +1532,7 @@ mod tests {
                         viewmodel: None,
                         placement: None,
                         viewmodel_motion: None,
+                        glow: None,
                         muzzle_offset: None,
                         resource: None,
                         lower_ms: 0,

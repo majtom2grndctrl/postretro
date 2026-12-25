@@ -67,7 +67,8 @@ Coordinates below are TrenchBroom editor units, with Z up.
 - **Heat weapon** `coop_heat_test` lies at `(128,384)` and uses the use button.
   Hold fire to reach 100 heat in four rapid shots. Only its owner takes 5 scald
   damage and hears the hiss; it cools in about 5 seconds, then that owner hears
-  the cooled sound. Holstering also cools it.
+  the cooled sound. Holstering also cools it. Its glow brightens with heat and
+  pulses red while it is overheated.
 
 Compare floating damage numbers and recently damaged enemies' health/shield
 bars on both screens for host and client hits. Repeat the reported enemy-on-enemy

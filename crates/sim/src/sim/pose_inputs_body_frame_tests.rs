@@ -156,6 +156,7 @@ fn leg_body(
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(0),
+            glow: None,
         },
     );
     let mut mesh =

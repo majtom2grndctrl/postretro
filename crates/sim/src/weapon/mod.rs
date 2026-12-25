@@ -34,6 +34,7 @@ mod attack_mode_tests;
 pub mod execution;
 #[cfg(test)]
 mod execution_tests;
+pub mod held_charge;
 pub mod mode_selection;
 #[cfg(test)]
 mod mode_shot_tests;
@@ -105,6 +106,7 @@ pub mod test_fixtures {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -1379,6 +1381,7 @@ pub(crate) mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -1433,6 +1436,7 @@ pub(crate) mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,

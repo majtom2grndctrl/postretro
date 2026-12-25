@@ -38,10 +38,26 @@ fn raw_value_from_js(
     if let Some(value) = raw.as_bool() {
         return Ok(Some(RawValue::Bool(value)));
     }
-    // Arrays and functions carry the object tag in QuickJS but are not a
-    // block of fields; Luau refuses a table with array entries likewise.
-    if blocks_left == 0 || raw.is_array() || raw.is_function() {
+    if let Some(text) = raw.as_string() {
+        return Ok(Some(
+            text.to_string().map_or(RawValue::Other, RawValue::Text),
+        ));
+    }
+    // Functions carry the object tag in QuickJS but are not a block of fields.
+    if blocks_left == 0 || raw.is_function() {
         return Ok(Some(RawValue::Other));
+    }
+    if let Some(array) = raw.as_array() {
+        let mut list = Vec::new();
+        for index in 0..array.len() {
+            let entry: JsValue = array.get(index).map_err(js_err)?;
+            // A nullish entry is a hole, which Luau cannot hold in a list.
+            let Some(entry) = raw_value_from_js(entry, blocks_left - 1)? else {
+                return Ok(Some(RawValue::Other));
+            };
+            list.push(entry);
+        }
+        return Ok(Some(RawValue::List(list)));
     }
     let Some(obj) = raw.into_object() else {
         return Ok(Some(RawValue::Other));

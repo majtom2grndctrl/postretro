@@ -13,7 +13,7 @@
 //
 // Map-placeable via `"classname" "rifle_trooper"` / `"rifle_warrior"`.
 
-import { defineEntity } from "postretro";
+import { defineEntity, glow } from "postretro";
 import type { EntityTypeDescriptor } from "postretro";
 import { squadRifleEntity } from "./enemy-rifle";
 import { limitatorEntity } from "./limitator";
@@ -80,7 +80,7 @@ export const rifleTrooperEntity = rifleEnemy(
   0.55,
 );
 
-export const rifleWarriorEntity = rifleEnemy(
+const warrior = rifleEnemy(
   "rifle_warrior",
   RIFLE_WARRIORS_FACTION,
   "models/cyberpunk_warrior_f/model.gltf",
@@ -88,3 +88,26 @@ export const rifleWarriorEntity = rifleEnemy(
   1.9,
   0.5,
 );
+
+// The warrior's suit lights breathe slowly, each warrior out of step with the
+// next, and burn steady red from the moment one aims until its burst ends.
+const animations = limitatorMesh.animations;
+if (animations === undefined || animations === null) {
+  throw new Error("limitator must retain its animations for the rifle warrior");
+}
+const threat = glow.steady({ strength: 1, color: [1, 0.15, 0.05] });
+export const rifleWarriorEntity = defineEntity({
+  ...warrior,
+  components: {
+    ...warrior.components,
+    mesh: {
+      ...warrior.components!.mesh!,
+      glow: glow.pulse({ min: 0.1, max: 1, periodMs: 2000 }),
+      animations: {
+        ...animations,
+        idle_aiming: { ...animations.idle_aiming, glow: threat },
+        shoot: { ...animations.shoot, glow: threat },
+      },
+    },
+  },
+});

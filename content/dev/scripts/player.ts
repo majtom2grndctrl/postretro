@@ -106,7 +106,7 @@ export const playerEntity = defineEntity({
         { item: wieldableFixtureAutoEntity, attachments: exoRedMount("smg") },
         { item: wieldableFixturePressEntity, attachments: exoRedMount("shotgun") },
         { item: coopHealthWeaponEntity, attachments: exoRedMount("smg") },
-        { item: coopHeatTestEntity, attachments: exoRedMount("smg") },
+        { item: coopHeatTestEntity, attachments: exoRedMount("rifle") },
         // A copy of the reference pistol, so it shares the pistol's bake.
         { item: mendPistolEntity, attachments: exoRedMount("pistol") },
       ],

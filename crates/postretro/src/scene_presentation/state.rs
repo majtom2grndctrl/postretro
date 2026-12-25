@@ -152,4 +152,11 @@ impl PresentationState {
             anim_time: 0.0,
         }
     }
+
+    /// Forget every pose captured for a fade, and how far each first-person hand was
+    /// on its grip in it. A fade that needs one uses its fallback clip instead.
+    pub(crate) fn forget_fades(&mut self) {
+        self.fade_poses.clear();
+        self.mesh_render.forget_fades();
+    }
 }

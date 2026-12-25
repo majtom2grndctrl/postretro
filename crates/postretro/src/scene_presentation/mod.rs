@@ -86,13 +86,6 @@ pub(crate) fn end_collection(state: &mut PresentationState) {
     state.mesh_render.end_collection();
 }
 
-/// Forgets every pose captured for a fade, and how far each first-person hand was on
-/// its grip in it. A fade that needs one uses its fallback clip instead.
-pub(crate) fn forget_fades(state: &mut PresentationState) {
-    state.fade_poses.clear();
-    state.mesh_render.forget_fades();
-}
-
 /// Tells the flash clamps [`advance`] stepped whether the frame was shown. A frame
 /// whose surface acquire failed never consumes its presented time: the ghost
 /// look, emissive volume and model glow clamps, run before rendering, return to

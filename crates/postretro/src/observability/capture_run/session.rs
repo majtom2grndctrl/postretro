@@ -17,7 +17,7 @@ use crate::model_glow::FrameShots;
 use crate::render::Renderer;
 use crate::scene_presentation::{
     GlowInputs, PresentationCpu, PresentationState, PresentationWorld, end_collection,
-    finish_presentation, forget_fades,
+    finish_presentation,
 };
 use crate::sim::PresentedMoverPoses;
 
@@ -111,7 +111,7 @@ impl CaptureRun {
     ) -> Result<()> {
         if self.mode == CaptureMode::Isolated {
             // A pose that an earlier capture stored must not show.
-            forget_fades(presentation);
+            presentation.forget_fades();
         }
         self.advance_presentation(elapsed, glow, presentation, world);
         self.residency.advance_clock(elapsed);

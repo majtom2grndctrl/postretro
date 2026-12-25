@@ -80,7 +80,7 @@ In order on the feature branch, one commit or more each, this file updated in th
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | Baselines from this branch's starting engine on freshly baked maps: 73 pictures, and the walk harness on `stress-pool-compaction`. Needs the Mac free | measurement agent | — | |
+| 1 | Baselines from this branch's starting engine on freshly baked maps: 73 pictures, and the walk harness on `stress-pool-compaction`. Needs the Mac free | measurement agent | — | done at a282689ed: 20 maps baked fresh; 73 pictures, two runs byte-identical; the walk reads 90 late block-frames outside the stream wait and 293 holds, longest 14 drains, the same at five price scales. This walk does not model sliced growth yet (Task 5) |
 | 2 | Splits with no behaviour change, each its own commit: `level_build.rs` (1,366), `sh_streaming/growth.rs` (795), `memory/src/ledger.rs` (867), `pack.rs` (854) | builder | 1 | done: four commits, moves only, checked by comparing every line. The largest file left is 476 lines. Memory 48, renderer 2,051 and pack 162 tests pass |
 | 3 | Lightmap model: unheld growth with both pools written, the sized-and-waiting state, the size-change guard against repacks (P67, P74, P103, P104, P106, P108) | builder | 2 | |
 | 4 | Lightmap model: the shrink. Second allocator and slots, packing into a smaller pool, the demand gate, aborts (P105, P107) | builder | 3 | |
@@ -116,12 +116,14 @@ Read on 2026-12-24; recheck before Tasks 2, 10 and 18, merging `origin/main` eac
 | PR #783, scripted run capture | `session/level_streaming/`, `sh_streaming/drain.rs`, `frame_loop/mod.rs`. The biggest overlap |
 | PR #782, blocking volumes; PR #785, map groups | Section registry (ids 66, 67), `pack.rs`, `section_plan.rs`, the loader. #785 keeps seam names unique in the whole map, so `level_seam_prefetch`'s `seam` key looks map-wide |
 | PRs #781 and #786 | `postretro.fgd` |
+| `living-sky` | Built beside this work, on `see-through-surfaces` alone. Adds section 65 and a sky-image term to whole-load pricing (Task 8), and warns from the compiler's list of a seam's own cells (Task 10), not from id 63 |
 | `portal-area-cut-retirement` | More portals, so distances, regions and windows can change: bake the stress pair after it lands |
 | `see-through-surfaces` (#792) | The foundation (Scope), merged here. It took section id 64 and left 63 reserved, and added id 64's row to `pack.rs`, `section_plan.rs` and the loader. No claim this plan rests on changed |
 
 ## Working notes
 - **Numbers.** Hallway route peak 1,949 MiB: SH 636, shadows 488, lightmap 471, materials 128, staging 116. campaign-test about 1.1 to 1.2 GiB. Streaming has 4 ms of CPU a frame for both levels. Per-drain counts: 256 blocks for a repack, 2 layers for a growth, 256 slots for an SH slice, 8 MiB of SH zeroing a job.
-- **Pictures:** `target/baseline-e25/captures/run.sh <engine> <tree> <out>`, then `compare.sh <A> <B>`. The engine needs `--features capture`. Never trust a PRL already on disk.
+- **Baselines:** `target/baseline-cp2/` holds the starting engine, compiler, walk tests, frozen content tree, `bake.sh` and `walk/`. A bake with no cache takes hours for the hallway at its default 1 m probes, so keep `.build-caches`.
+- **Pictures:** `target/baseline-cp2/captures/run.sh <engine> <tree> <out>`, then `compare.sh <A> <B>`; the "before" is `captures/run1`. The engine needs `--features capture`. Never trust a PRL already on disk.
 - **Engine tests run three ways:** default, `--features dev-tools`, `--features capture,observability`; always `--no-fail-fast`.
 - **Known failures that are not this work's:** `ui_md_states_the_change_gated_text_contract`, on `main` too since the UI text briefs added planned text to `ui.md` §5; `forced_missing_lightmap_block_…` and `kinematic_receiver_behind_the_static_door_darkens_with_tiles` (ignored capture tests); two in `test_gen_stress_map.py`; two `model_glow` lints under clippy `--all-targets`; `playback_ring_times_marked_drain_and_frame_encoders_on_the_gpu`; `telemetry_run` when the display sleeps.
 - **Not tested in checkpoint 1:** two-machine co-op, and Windows.

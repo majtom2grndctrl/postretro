@@ -1,0 +1,372 @@
+// The CPU form of the sky shader, and a sky's colour in a direction for the light bake.
+// See: context/plans/in-progress/living-sky-contract.md (Conventions)
+
+//! Written to be read against `shaders/sky.wgsl`: the same steps on the same
+//! bytes, so a readback can hold the shader to it. No GPU is needed.
+
+use glam::{Mat2, UVec2, Vec2, Vec3, Vec3Swizzles, Vec4Swizzles};
+
+use super::description::{LevelSky, Transition};
+use super::frame::{
+    BLINK, CUT, FADE, GOES_ROUND, HelperRecord, LayerRecord, PLAIN_GLOW, SOFT, STREAK, STREAK_LIVE,
+    STUTTER, SkyFrame, SkyView,
+};
+use super::images::{BLOCK, NO_IMAGE, PackedImages};
+use super::light::{self, smoothstep};
+use super::motion::SkyMotion;
+use super::plan::PackedSky;
+use super::skip;
+use super::texel::{self, LAST, OUTSIDE};
+
+/// Bands the backdrop steps through between the horizon and its zenith.
+const BANDS: f32 = 11.0;
+/// Steps a pixel's place between two texels is held to: their shares then add
+/// up to exactly 1, so a solid layer hides exactly everything.
+const SHARES: f32 = 256.0;
+
+/// The way from the eye to a point on the sky's face, and how it changes over
+/// one pixel right and one down.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ray {
+    pub way: Vec3,
+    pub right: Vec3,
+    pub down: Vec3,
+}
+
+/// Where a pixel meets a layer's image, how many texels it spans, and how much
+/// of the layer the fade leaves.
+struct Meeting {
+    at: Vec2,
+    spans: Vec2,
+    fade: f32,
+}
+
+/// One texel: its share of colour, glow included, and how much it hides.
+#[derive(Clone, Copy)]
+struct Lit {
+    colour: Vec3,
+    hides: f32,
+}
+
+const NOTHING: Lit = Lit {
+    colour: Vec3::ZERO,
+    hides: 0.0,
+};
+
+/// The colour a sky pixel gets.
+pub fn shade(images: &PackedImages, skip: &[u32], frame: &SkyFrame, ray: &Ray) -> Vec3 {
+    let sky = Shader {
+        images,
+        skip,
+        frame,
+    };
+    sky.shade(ray)
+}
+
+/// The sky's colour looking along `direction` from its anchor, as the level
+/// opens and with every streak dark. For baked light: it takes no pixel, so
+/// texel edges stay hard.
+pub fn colour_in_direction(
+    packed: &PackedSky,
+    level: &LevelSky,
+    sky: usize,
+    direction: Vec3,
+) -> Vec3 {
+    let plan = &packed.plans[sky];
+    let mut controls = level.start_values();
+    for helper in plan.layers.iter().flat_map(|layer| &layer.helpers) {
+        if let super::HelperRule::Streak { control, .. } = helper.rule {
+            controls[usize::from(control)] = 0.0;
+        }
+    }
+    let view = SkyView {
+        eye: plan.sky.anchor,
+        seconds: 0.0,
+        controls: &controls,
+        plays: &[],
+        skipping: true,
+    };
+    let frame = SkyFrame::pack(plan, sky, &SkyMotion::default(), &view);
+    let ray = Ray {
+        way: direction,
+        right: Vec3::ZERO,
+        down: Vec3::ZERO,
+    };
+    shade(&packed.images, &packed.skip, &frame, &ray)
+}
+
+struct Shader<'a> {
+    images: &'a PackedImages,
+    skip: &'a [u32],
+    frame: &'a SkyFrame,
+}
+
+impl Shader<'_> {
+    /// Nearest layer first, each behind what is left uncovered: the same sum
+    /// as painting from the farthest, and it can stop at a solid layer.
+    fn shade(&self, ray: &Ray) -> Vec3 {
+        let mut colour = Vec3::ZERO;
+        let mut uncovered = 1.0;
+        for index in (0..self.frame.counts[0] as usize).rev() {
+            let layer = &self.frame.layers[index];
+            let Some(meeting) = meet(layer, ray) else {
+                continue;
+            };
+            let blended = self.blend(layer, &meeting);
+            colour += blended.colour * (uncovered * meeting.fade);
+            uncovered *= 1.0 - blended.hides * meeting.fade;
+            if self.skipping() && uncovered <= 0.0 {
+                return colour;
+            }
+        }
+        colour + self.backdrop(ray.way) * uncovered
+    }
+
+    fn skipping(&self) -> bool {
+        self.frame.counts[1] != 0
+    }
+
+    fn backdrop(&self, way: Vec3) -> Vec3 {
+        let steep = way.y / way.xz().length().max(1.0e-6);
+        let band = ((steep * 0.815).clamp(-0.1, 1.6) * BANDS).floor() / BANDS;
+        let up = smoothstep(-0.05, 0.6, band);
+        self.frame.horizon.xyz().lerp(self.frame.zenith.xyz(), up)
+    }
+
+    /// The texels round a pixel, each decided whole and then blended: a state
+    /// must never be read from between two texels.
+    fn blend(&self, layer: &LayerRecord, meeting: &Meeting) -> Lit {
+        let held = |at: f32, spans: f32| texel::reconstruct(at, spans) - 0.5;
+        let corner = Vec2::new(
+            held(meeting.at.x, meeting.spans.x),
+            held(meeting.at.y, meeting.spans.y),
+        );
+        let first = corner.floor();
+        let share = ((corner - first) * SHARES).floor() / SHARES;
+        let mut blended = NOTHING;
+        for step in 0..4 {
+            let side = Vec2::new((step & 1) as f32, (step >> 1) as f32);
+            let weight = (1.0 - side + (2.0 * side - 1.0) * share).element_product();
+            if weight <= 0.0 {
+                continue;
+            }
+            let lit = self.texel(layer, first + side);
+            blended.colour += lit.colour * weight;
+            blended.hides += lit.hides * weight;
+        }
+        blended
+    }
+
+    fn texel(&self, layer: &LayerRecord, cell: Vec2) -> Lit {
+        let [width, height, tiles, _] = layer.size;
+        let [mut column, mut row] = [cell.x as i32, cell.y as i32];
+        if layer.is_horizon() {
+            // Clear above the image; below it, its bottom row goes on down.
+            if row < 0 || (!layer.has(GOES_ROUND) && (column < 0 || column >= width as i32)) {
+                return NOTHING;
+            }
+            row = row.min(height as i32 - 1);
+        } else {
+            row = texel::wrapped(row - layer.slide[1], height as i32);
+        }
+        column = texel::wrapped(column - layer.slide[0], width as i32);
+        let [x, y] = [column as u32, row as u32];
+
+        let class = if self.skipping() {
+            let tile = layer.first[3] + y / BLOCK * tiles + x / BLOCK;
+            skip::class_at(self.skip, tile)
+        } else {
+            skip::MIXED
+        };
+        // An overhead streak is fixed in the sky, so it can cross clear image.
+        if class == skip::EMPTY && !layer.lights_streak() {
+            return NOTHING;
+        }
+        // Order maps lie on a horizon layer's image and still in an overhead
+        // layer's sky.
+        let on_map = if layer.is_horizon() {
+            Vec2::new(x as f32, y as f32)
+        } else {
+            cell
+        } + 0.5;
+
+        let paint = self.images.colour.fetch(layer.first[0], width, x, y);
+        let mut hides = f32::from(paint[3]) / 255.0;
+        let mut glow = self.glow(layer, [x, y], on_map);
+        let [first, glows, shows, _] = layer.helpers;
+        if class != skip::SOLID || !layer.is_horizon() {
+            for at in first + glows..first + glows + shows {
+                let helper = &self.frame.helpers[at as usize];
+                let order = self.order(layer, helper, on_map);
+                let left = if layer.has(SOFT) && matches!(helper.map[3], FADE | CUT) {
+                    let gone = if order == OUTSIDE {
+                        0.0
+                    } else {
+                        texel::progress(helper.shift.w, texel::place(order)).clamp(0.0, 1.0)
+                    };
+                    hides = (hides - gone).max(0.0);
+                    1.0 - gone
+                } else {
+                    let kept = helper_keeps(helper, order);
+                    hides *= kept;
+                    kept
+                };
+                glow *= left;
+            }
+        }
+        if hides <= 0.0 {
+            return Lit {
+                colour: glow,
+                hides: 0.0,
+            };
+        }
+        let light = if layer.first[1] == NO_IMAGE {
+            layer.flat.xyz()
+        } else {
+            let normal = self.images.normal.fetch(layer.first[1], width, x, y);
+            let part = |byte: u8| f32::from(byte) / 255.0 * 2.0 - 1.0;
+            light::on_texel(layer, cell, Vec2::new(part(normal[0]), part(normal[1])))
+        };
+        Lit {
+            colour: linear(paint) * light * hides + glow,
+            hides,
+        }
+    }
+
+    fn glow(&self, layer: &LayerRecord, [x, y]: [u32; 2], on_map: Vec2) -> Vec3 {
+        let mut glow = if layer.first[2] != NO_IMAGE {
+            linear(
+                self.images
+                    .colour
+                    .fetch(layer.first[2], layer.size[0], x, y),
+            )
+        } else if layer.has(PLAIN_GLOW) && layer.has(STREAK_LIVE) {
+            Vec3::ONE
+        } else {
+            return Vec3::ZERO;
+        };
+        let [first, glows, ..] = layer.helpers;
+        for at in first..first + glows {
+            if glow.max_element() <= 0.0 {
+                break;
+            }
+            let helper = &self.frame.helpers[at as usize];
+            glow *= helper.colour.xyz() * helper_keeps(helper, self.order(layer, helper, on_map));
+        }
+        glow
+    }
+
+    /// The painted value of the map texel under the middle of a layer's texel.
+    fn order(&self, layer: &LayerRecord, helper: &HelperRecord, on_map: Vec2) -> u8 {
+        let [first, width, height, rule] = helper.map;
+        if first == NO_IMAGE {
+            return LAST;
+        }
+        let turn = Mat2::from_cols(helper.turn.xy(), helper.turn.zw());
+        let at = (turn * on_map + helper.shift.xy()).floor();
+        let size = UVec2::new(width, height).as_vec2();
+        if !layer.is_horizon() && (at.cmplt(Vec2::ZERO).any() || at.cmpge(size).any()) {
+            // Beyond its map a texel goes last, and a streak never comes.
+            return if rule == STREAK { OUTSIDE } else { LAST };
+        }
+        let at = at.as_uvec2();
+        self.images.order.fetch(first, width, at.x, at.y)[0]
+    }
+}
+
+/// How much of a texel a helper leaves, for every rule but the thinning of
+/// soft alpha.
+fn helper_keeps(helper: &HelperRecord, order: u8) -> f32 {
+    let [amount, value] = [helper.shift.z, helper.shift.w];
+    let place = texel::place(order);
+    match helper.map[3] {
+        STREAK => {
+            let on = order != OUTSIDE && texel::streaked(value, place, amount);
+            f32::from(u8::from(on))
+        }
+        _ if order == OUTSIDE => 1.0,
+        BLINK => f32::from(u8::from(texel::blinks_on(value, place, amount))),
+        STUTTER => texel::driven(texel::progress(value, place), Transition::Stutter),
+        FADE => texel::driven(texel::progress(value, place), Transition::Fade),
+        _ => texel::driven(texel::progress(value, place), Transition::Cut),
+    }
+}
+
+fn meet(layer: &LayerRecord, ray: &Ray) -> Option<Meeting> {
+    if layer.is_horizon() {
+        meet_horizon(layer, ray)
+    } else {
+        meet_sheet(layer, ray)
+    }
+}
+
+fn meet_sheet(layer: &LayerRecord, ray: &Ray) -> Option<Meeting> {
+    let normal = layer.plane.xyz();
+    let closing = normal.dot(ray.way);
+    if closing <= 0.0 || ray.way.y <= 0.0 {
+        return None;
+    }
+    let square_on = closing / ray.way.length();
+    let along = ((square_on - layer.fade.x) * layer.fade.y).clamp(0.0, 1.0);
+    if along <= 0.0 {
+        return None;
+    }
+    let onto = |way: Vec3| Vec2::new(layer.across.xyz().dot(way), layer.down.xyz().dot(way));
+    let at = onto(ray.way) / closing;
+    let spans = |step: Vec3| ((onto(step) - at * normal.dot(step)) / closing).abs();
+    Some(Meeting {
+        at: at + Vec2::new(layer.across.w, layer.down.w),
+        spans: spans(ray.right) + spans(ray.down),
+        fade: along * along * (3.0 - 2.0 * along),
+    })
+}
+
+fn meet_horizon(layer: &LayerRecord, ray: &Ray) -> Option<Meeting> {
+    let level = ray.way.xz();
+    let squared = level.length_squared();
+    // Straight up and down meet no ring.
+    if squared <= 1.0e-9 * ray.way.length_squared() {
+        return None;
+    }
+    let texels = layer.across.w;
+    let right = level.dot(layer.across.xz());
+    let toward = level.dot(layer.down.xz());
+    let eye = Vec2::new(layer.across.y, layer.down.y);
+    let along = eye.x * right + eye.y * toward;
+    let reach = ((along * along + squared * layer.plane.x).sqrt() - along) / squared;
+    let height = layer.size[1] as f32;
+    let row = height - reach * ray.way.y * texels - layer.down.w;
+    let climbs = |step: Vec3| {
+        let turned = level.perp_dot(step.xz()) / squared;
+        let rose = (step.y - ray.way.y * level.dot(step.xz()) / squared) * reach;
+        Vec2::new(turned, rose).abs()
+    };
+    let spans = (climbs(ray.right) + climbs(ray.down)) * texels;
+    if row < -0.5 * spans.y {
+        return None;
+    }
+    let angle = (eye.x + reach * right).atan2(eye.y + reach * toward);
+    Some(Meeting {
+        // Below the image every row is its last.
+        at: Vec2::new(angle * texels + layer.fade.z, row.min(height - 0.5)),
+        spans,
+        fade: 1.0,
+    })
+}
+
+/// An sRGB texel's colour, linear.
+fn linear(texel: &[u8]) -> Vec3 {
+    let decode = |byte: u8| {
+        let value = f32::from(byte) / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    Vec3::new(decode(texel[0]), decode(texel[1]), decode(texel[2]))
+}
+
+#[cfg(test)]
+#[path = "reference_tests.rs"]
+mod tests;

@@ -493,6 +493,7 @@ fn timing_pass_labels() -> Vec<&'static str> {
     pass_labels[TIMING_PAIR_GLOSSY_MOVER_GUARD] = "glossy_mover_guard";
     pass_labels[TIMING_PAIR_UI] = "ui";
     pass_labels[TIMING_PAIR_UI_SHADOW_MASKS] = "ui_shadow_masks";
+    pass_labels[TIMING_PAIR_SKY] = "sky";
     pass_labels
 }
 

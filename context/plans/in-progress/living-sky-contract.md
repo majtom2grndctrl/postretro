@@ -48,7 +48,8 @@ Hard constraints. Breaking one breaks the build or the design; turn each you tou
 | Horizon layer | The bottom edge of the image sits on the horizon seen from the anchor's height. |
 | Layer order | Index 0 is farthest, in script, section and shader. |
 | Compositing | Farthest first: `c = c × (1 − a) + lit × a + glow`, where `a` is the colour image's alpha after `visible`. Glow adds whatever the alpha is, so stars and a streak show on clear sky. `_e` alpha is ignored. |
-| Horizon projection | A cylinder round the anchor. Texels are square at the horizon: a row and a column span the same angle there. Columns run clockwise with bearing. |
+| Horizon projection | A cylinder round the anchor. Texels are square at the horizon: a row and a column span the same angle there. Columns run left to right for someone looking out, so clockwise seen from above, while bearings turn counter-clockwise: a tower right of the image's centre has a smaller bearing than the layer's `facing`. |
+| A horizon layer with no `distance` | Shows no parallax, and drifts as if 1000 m away. |
 | Overhead image | Laid out as a ground plan: its top points along bearing 0, or `facing` for an order map; its right is the right hand of someone facing that way. A layer's `texel` sets one image texel's size. |
 | `tilt` | Degrees. With `h` the height, `F` the `facing` direction and `U` up: the sheet's normal is `n = F sin(tilt) + U cos(tilt)` and its distance from the anchor `D = h cos(tilt)`. A ray hits where `n · d > 0`, and draws only above the horizon. |
 | On a tilted sheet | Metres are measured along the sheet from the point `h` above the anchor. Ground-plan directions, wind included, turn with the sheet about its level axis and keep their length. |
@@ -57,6 +58,12 @@ Hard constraints. Breaking one breaks the build or the design; turn each you tou
 | Order values | 0 first, 254 last, 255 outside. A texel's place is `t = v / 254`. |
 | `drivenBy` | With `p = 1 − control` and a fixed stretch `S = 1/12`: `cut` turns a texel off where `p > t·(1 − S)`. `stutter` and `fade` finish within `S` after that. All off at 0, all on at 1. |
 | `streak` | Lit where the control lies strictly inside `t·(1 − width)` to `t·(1 − width) + width`. Nothing at 0 or 1. |
+| Beyond an overhead order map's edge | A texel goes last. A streak never lights there. |
+| Light on a layer with no normals | `moon × 5.1 + glow × 0.75`, the same for every texel. `moon` is the authored colour. `glow` is `cityGlow`'s colour times its strength now, and on an overhead layer times `min(300 / height, 1)`. |
+| Light on a texel with a normal `n` | One result per texel, at its middle: `L = moon × (0.2 + max(n·m, 0)^1.5) + glow × (0.05 + 1.05 × max(n·g, 0)) × reach`. `m` points to the moon, flattened onto the image plane and made unit length. On a horizon layer `g` is (0, 1, 0.3) made unit, in the normal's axes, and `reach` is 1. On an overhead layer, `u` is the texel's place from the pivot in heights: `g` is (u, 0.5) made unit, so light comes from the city all round, and `reach = 0.3 + 0.7 × min(length(u) / 2.4, 1)`. |
+| A streak's light on its own overhead layer | Before stepping, adds `color × F × (0.55 × max(n·s, 0)^1.5 + 0.05) / (0.45 + 1.5 r²)`. The light hangs 0.35 heights behind the sheet over the order map's darkest texel; `r` is its distance in heights and `s` the way to it. `F = smoothstep(0, 0.15, c) × (1 − smoothstep(0.3, 1, c))`, with `c` the control. |
+| Stepped tones | `L`'s largest channel `p` goes to `((floor(11 √p) + 0.5) / 11)²` and the other two scale with it. Light with no normal is not stepped. |
+| Backdrop | From `horizon + glow / 2` to `zenith` in bands of 1/11 of `0.815 × tan(elevation)`, eased by `smoothstep(−0.05, 0.6)`. No dither. |
 | Colours | Linear RGB in script and section. Colour and glow images are sRGB. Normals follow the world normal-map convention. |
 | Counts and indices | 0-based. Absent image 65535, absent control 255. |
 
@@ -114,7 +121,6 @@ Each brief row a track owns has a test that fails without the work, named in its
 
 ## Open
 - Where an overhead order map with a `facing` sits: the owner decides before Track 5. Track 1 centres it overhead and turns it, as `opening.png` is painted.
-- How moon and city glow light a layer: Track 1 settles it against the mockup and writes it into Conventions.
 - Skip-map tile size: 8 is assumed; Track 5's on/off measurement settles it.
 - Whether sky faces drop their lightmap chart: Track 2 decides, by which is smaller and safer.
 - The horizon fade and a streak's reach: tuned in Track 7 against the manual rows.

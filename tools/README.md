@@ -146,6 +146,18 @@ only, no randomness. Its test reads the maps back and checks that opaque brushes
 is walkable. Run with `python3 tools/gen_see_through_maps.py`; its tests run with
 `python3 -m unittest discover -s tools/tests -p test_gen_see_through_maps.py`.
 
+### `gen_sky_perf_maps.py`
+
+Writes `sky-perf` and `sky-perf-brick`, a room whose view is one face wearing the example sky and its twin wearing a
+lit brick, with their capture scenes and both textures. Run with `python3 tools/gen_sky_perf_maps.py`; its tests run
+with `python3 -m unittest discover -s tools/tests -p test_gen_sky_perf_maps.py`.
+
+### `measure_sky.py`
+
+Times the sky's pass against that brick's on an idle machine: `--build` first, `--stills` for pictures.
+`content/dev/maps/sky-perf.README.md` says how to read the figures. Its tests run with
+`python3 -m unittest discover -s tools/tests -p test_measure_sky.py`.
+
 ### `measure_see_through.py`
 
 Compiles and captures one measurement map and its opaque twin, and prints the GPU and CPU figures side by side:

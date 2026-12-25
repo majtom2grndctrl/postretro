@@ -113,6 +113,9 @@ pub(crate) struct CaptureScene {
     /// at. Capture runs no scripts, so this stands in for a `glow`. Omitted
     /// leaves every model's glow as its materials author it.
     pub(crate) model_glow: Option<super::model_glow::CaptureModelGlow>,
+    /// Capture-only changes to the example sky that faces in `sky/rooftop`
+    /// wear. Omitted leaves it whole, every control at its start value.
+    pub(crate) sky: Option<super::sky::CaptureSky>,
 }
 
 /// One mover a capture scene holds at a travel fraction.
@@ -1126,6 +1129,7 @@ mod tests {
             ghost_transparency: None,
             force_movers: None,
             model_glow: None,
+            sky: None,
         };
         assert!(matches!(
             validate_scene(&scene),

@@ -42,6 +42,7 @@ use super::setup::{
     install_capture_animated_promotion_bridge, install_forced_active_animation_descriptors,
     resolve_forced_promotion_rows_from_metadata,
 };
+use super::sky::CaptureSky;
 
 /// Portal-walk capture controls diagnostics only; capture has no diagnostic
 /// consumer, so avoid allocating a one-frame trace.
@@ -208,10 +209,16 @@ impl PreparedCapture {
             &static_entity_shadow_lights,
             mover_probe_channel.as_ref(),
         );
+        let sky = CaptureSky::level_sky(scene.sky.as_ref(), &world, &content_root)?;
+        geometry.sky = sky.as_ref();
         if let Some(streaming) = geometry.lightmap_streaming.as_mut() {
             streaming.pool_sizing.first_generation_override = scene.lightmap_first_generation();
         }
         renderer.install_level_geometry(&geometry, gpu_lighting_payloads)?;
+        if let (Some(scene), Some(sky)) = (&scene.sky, &sky) {
+            renderer.set_sky_controls(&scene.values(sky));
+            renderer.set_sky_skipping(scene.skipping.unwrap_or(true));
+        }
         renderer.install_fluid_surfaces_in_mode(
             &world.environment_volumes.volumes,
             world.reflection_probes.as_ref(),

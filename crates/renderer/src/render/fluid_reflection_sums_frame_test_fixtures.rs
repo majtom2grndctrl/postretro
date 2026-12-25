@@ -346,6 +346,7 @@ fn with_sh_level<R>(
         cells: &[],
         texture_materials: &[],
         texture_surfaces: &[],
+        sky: None,
     })
 }
 

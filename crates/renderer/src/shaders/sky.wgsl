@@ -1,0 +1,444 @@
+// A sky face: its layers of pixel art, each texel switched and lit whole, then blended.
+// CPU reference: crates/render-cpu/src/sky/reference.rs, step for step.
+// See: context/plans/in-progress/living-sky-contract.md (Conventions, Draw)
+//      context/plans/in-progress/living-sky/ip-check.md (Design rules)
+
+struct Uniforms {
+    view_proj: mat4x4<f32>,
+};
+
+// Rows shared by the two kinds of layer; frame.rs says what each holds.
+struct SkyLayer {
+    across: vec4<f32>,
+    down: vec4<f32>,
+    plane: vec4<f32>,
+    fade: vec4<f32>,
+    size: vec4<u32>,
+    first: vec4<u32>,
+    helpers: vec4<u32>,
+    slide: vec4<i32>,
+    moon: vec4<f32>,
+    glow: vec4<f32>,
+    flat_light: vec4<f32>,
+    streak_place: vec4<f32>,
+    streak: vec4<f32>,
+};
+
+struct SkyHelper {
+    turn: vec4<f32>,
+    shift: vec4<f32>,
+    map: vec4<u32>,
+    colour: vec4<f32>,
+};
+
+struct SkyFrame {
+    eye: vec4<f32>,
+    zenith: vec4<f32>,
+    horizon: vec4<f32>,
+    counts: vec4<u32>,
+    layers: array<SkyLayer, 16>,
+    helpers: array<SkyHelper, 128>,
+};
+
+@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@group(1) @binding(0) var<uniform> sky: SkyFrame;
+@group(1) @binding(1) var<storage, read> skip_map: array<u32>;
+@group(1) @binding(2) var colour_blocks: texture_2d_array<f32>;
+@group(1) @binding(3) var normal_blocks: texture_2d_array<f32>;
+@group(1) @binding(4) var order_blocks: texture_2d_array<u32>;
+
+const NO_IMAGE: u32 = 0xffffffffu;
+
+const HORIZON: u32 = 1u;
+const GOES_ROUND: u32 = 2u;
+const SOFT: u32 = 4u;
+const STREAK_LIVE: u32 = 8u;
+const PLAIN_GLOW: u32 = 16u;
+
+const STUTTER: u32 = 0u;
+const FADE: u32 = 1u;
+const CUT: u32 = 2u;
+const STREAK: u32 = 3u;
+const BLINK: u32 = 4u;
+
+const MIXED: u32 = 0u;
+const EMPTY: u32 = 1u;
+const SOLID: u32 = 2u;
+
+const OUTSIDE: u32 = 255u;
+const LAST: u32 = 254u;
+const STRETCH: f32 = 1.0 / 12.0;
+const TONES: f32 = 11.0;
+const BANDS: f32 = 11.0;
+const SHARES: f32 = 256.0;
+
+struct VertexOutput {
+    // Invariant, as the pre-pass declares it: the sweep tests depth Equal.
+    @invariant @builtin(position) position: vec4<f32>,
+    @location(0) way: vec3<f32>,
+};
+
+@vertex
+fn vs_main(@location(0) position: vec3<f32>) -> VertexOutput {
+    var out: VertexOutput;
+    out.position = uniforms.view_proj * vec4<f32>(position, 1.0);
+    out.way = position - sky.eye.xyz;
+    return out;
+}
+
+// The way from the eye to this point of the face, and how it changes over one
+// pixel right and one down.
+struct Ray {
+    way: vec3<f32>,
+    right: vec3<f32>,
+    down: vec3<f32>,
+};
+
+struct Meeting {
+    at: vec2<f32>,
+    spans: vec2<f32>,
+    // 0 where the layer is not met.
+    fade: f32,
+};
+
+struct Lit {
+    colour: vec3<f32>,
+    hides: f32,
+};
+
+fn texel_address(first_block: u32, image_width: u32, x: u32, y: u32) -> vec3<u32> {
+    let block = first_block + (y >> 3u) * ((image_width + 7u) >> 3u) + (x >> 3u);
+    return vec3<u32>(
+        ((block & 255u) << 3u) | (x & 7u),
+        (((block >> 8u) & 255u) << 3u) | (y & 7u),
+        block >> 16u,
+    );
+}
+
+fn wrapped(value: i32, size: i32) -> i32 {
+    let left = value % size;
+    return select(left, left + size, left < 0);
+}
+
+fn progress(travel: f32, place: f32) -> f32 {
+    return (travel - place * (1.0 - STRETCH)) / STRETCH;
+}
+
+// The stutter's two relightings are fixed stretches past the painted place.
+fn driven(past: f32, transition: u32) -> f32 {
+    if past <= 0.0 {
+        return 1.0;
+    }
+    if transition == CUT {
+        return 0.0;
+    }
+    if transition == FADE {
+        return max(1.0 - past, 0.0);
+    }
+    let on = past < 0.16 || (past > 0.34 && past < 0.52) || (past > 0.80 && past < 0.90);
+    return select(0.0, 1.0, on);
+}
+
+fn helper_keeps(rule: u32, amount: f32, value: f32, order: u32) -> f32 {
+    let place = f32(order) / f32(LAST);
+    if rule == STREAK {
+        let start = place * (1.0 - amount);
+        return select(0.0, 1.0, order != OUTSIDE && value > start && value < start + amount);
+    }
+    if order == OUTSIDE {
+        return 1.0;
+    }
+    if rule == BLINK {
+        return select(0.0, 1.0, fract(value - place) < amount);
+    }
+    return driven(progress(value, place), rule);
+}
+
+// The painted value of the map texel under the middle of a layer's texel.
+fn order_at(horizon: bool, helper: u32, on_map: vec2<f32>) -> u32 {
+    let map = sky.helpers[helper].map;
+    if map.x == NO_IMAGE {
+        return LAST;
+    }
+    let turn = sky.helpers[helper].turn;
+    let at = floor(turn.xy * on_map.x + turn.zw * on_map.y + sky.helpers[helper].shift.xy);
+    if !horizon && (any(at < vec2<f32>(0.0)) || any(at >= vec2<f32>(map.yz))) {
+        // Beyond its map a texel goes last, and a streak never comes.
+        return select(LAST, OUTSIDE, map.w == STREAK);
+    }
+    let address = texel_address(map.x, map.y, u32(at.x), u32(at.y));
+    return textureLoad(order_blocks, address.xy, address.z, 0).r;
+}
+
+fn stepped(light: vec3<f32>) -> vec3<f32> {
+    let peak = max(max(light.r, max(light.g, light.b)), 1.0e-4);
+    let tone = (floor(sqrt(peak) * TONES) + 0.5) / TONES;
+    return light * (tone * tone / peak);
+}
+
+// One result per texel, from its normal and its place on the sheet.
+fn light_on_texel(index: u32, flags: u32, cell: vec2<f32>, slope: vec2<f32>) -> vec3<f32> {
+    let normal = vec3<f32>(slope, sqrt(max(1.0 - dot(slope, slope), 0.0)));
+    let moon = sky.layers[index].moon;
+    let glow = sky.layers[index].glow;
+    let moon_facing = max(normal.x * moon.w + normal.y * glow.w, 0.0);
+    var light = moon.rgb * (0.2 + moon_facing * sqrt(moon_facing));
+    if (flags & HORIZON) != 0u {
+        let toward = vec3<f32>(0.0, 0.957826, 0.287348);
+        return stepped(light + glow.rgb * (0.05 + 1.05 * max(dot(normal, toward), 0.0)));
+    }
+    let streak = sky.layers[index].streak;
+    let out = (cell + 0.5 - sky.layers[index].fade.zw) * streak.w;
+    let toward = normalize(vec3<f32>(out, 0.5));
+    let reach = 0.3 + 0.7 * min(length(out) / 2.4, 1.0);
+    light += glow.rgb * ((0.05 + 1.05 * max(dot(normal, toward), 0.0)) * reach);
+    if (flags & STREAK_LIVE) != 0u {
+        let to = vec3<f32>(sky.layers[index].streak_place.xy - out, -0.35);
+        let squared = dot(to, to);
+        let facing = max(dot(normal, to) / sqrt(squared), 0.0);
+        light += streak.rgb * ((0.55 * facing * sqrt(facing) + 0.05) / (0.45 + 1.5 * squared));
+    }
+    return stepped(light);
+}
+
+fn glow_of_texel(index: u32, flags: u32, texel: vec2<u32>, on_map: vec2<f32>) -> vec3<f32> {
+    let image = sky.layers[index].first.z;
+    var glow = vec3<f32>(1.0);
+    if image != NO_IMAGE {
+        let address = texel_address(image, sky.layers[index].size.x, texel.x, texel.y);
+        glow = textureLoad(colour_blocks, address.xy, address.z, 0).rgb;
+    } else if (flags & (PLAIN_GLOW | STREAK_LIVE)) != (PLAIN_GLOW | STREAK_LIVE) {
+        return vec3<f32>(0.0);
+    }
+    let helpers = sky.layers[index].helpers;
+    for (var at = helpers.x; at < helpers.x + helpers.y; at++) {
+        // Most of a glow image is dark, and asks its helpers nothing.
+        if max(glow.r, max(glow.g, glow.b)) <= 0.0 {
+            break;
+        }
+        let order = order_at((flags & HORIZON) != 0u, at, on_map);
+        let shift = sky.helpers[at].shift;
+        let rule = sky.helpers[at].map.w;
+        glow *= sky.helpers[at].colour.rgb * helper_keeps(rule, shift.z, shift.w, order);
+    }
+    return glow;
+}
+
+fn shade_texel(index: u32, cell: vec2<f32>) -> Lit {
+    let nothing = Lit(vec3<f32>(0.0), 0.0);
+    let size = sky.layers[index].size;
+    let first = sky.layers[index].first;
+    let slide = sky.layers[index].slide.xy;
+    let flags = size.w;
+    let horizon = (flags & HORIZON) != 0u;
+    var column = i32(cell.x);
+    var row = i32(cell.y);
+    if horizon {
+        // Clear above the image; below it, its bottom row goes on down.
+        if row < 0 || ((flags & GOES_ROUND) == 0u && (column < 0 || column >= i32(size.x))) {
+            return nothing;
+        }
+        row = min(row, i32(size.y) - 1);
+    } else {
+        row = wrapped(row - slide.y, i32(size.y));
+    }
+    column = wrapped(column - slide.x, i32(size.x));
+    let texel = vec2<u32>(vec2<i32>(column, row));
+
+    let streaks = !horizon && (flags & STREAK_LIVE) != 0u;
+    var tile_class = MIXED;
+    if sky.counts.y != 0u {
+        let tile = first.w + (texel.y >> 3u) * size.z + (texel.x >> 3u);
+        tile_class = (skip_map[tile >> 4u] >> ((tile & 15u) * 2u)) & 3u;
+        // An overhead streak is fixed in the sky, so it can cross clear image.
+        if tile_class == EMPTY && !streaks {
+            return nothing;
+        }
+    }
+    // Order maps lie on a horizon layer's image and still in an overhead
+    // layer's sky.
+    let on_map = select(cell, vec2<f32>(texel), horizon) + 0.5;
+
+    let address = texel_address(first.x, size.x, texel.x, texel.y);
+    let paint = textureLoad(colour_blocks, address.xy, address.z, 0);
+    var hides = paint.a;
+    var glow = glow_of_texel(index, flags, texel, on_map);
+    if tile_class != SOLID || !horizon {
+        let helpers = sky.layers[index].helpers;
+        let shows = helpers.x + helpers.y;
+        for (var at = shows; at < shows + helpers.z; at++) {
+            let order = order_at(horizon, at, on_map);
+            let shift = sky.helpers[at].shift;
+            let rule = sky.helpers[at].map.w;
+            if (flags & SOFT) != 0u && (rule == FADE || rule == CUT) {
+                // Soft alpha thins before it goes, so clouds go from their
+                // edges inward.
+                let gone = select(
+                    clamp(progress(shift.w, f32(order) / f32(LAST)), 0.0, 1.0),
+                    0.0,
+                    order == OUTSIDE,
+                );
+                hides = max(hides - gone, 0.0);
+                glow *= 1.0 - gone;
+            } else {
+                let kept = helper_keeps(rule, shift.z, shift.w, order);
+                hides *= kept;
+                glow *= kept;
+            }
+        }
+    }
+    if hides <= 0.0 {
+        return Lit(glow, 0.0);
+    }
+    var light = sky.layers[index].flat_light.rgb;
+    if first.y != NO_IMAGE {
+        let slope_address = texel_address(first.y, size.x, texel.x, texel.y);
+        let slope = textureLoad(normal_blocks, slope_address.xy, slope_address.z, 0).rg;
+        light = light_on_texel(index, flags, cell, slope * 2.0 - 1.0);
+    }
+    return Lit(paint.rgb * light * hides + glow, hides);
+}
+
+// The engine's texel-grid reconstruction: flat texels, antialiased across the seam.
+fn reconstruct(at: vec2<f32>, spans: vec2<f32>) -> vec2<f32> {
+    let seam = floor(at + 0.5);
+    return seam + clamp((at - seam) / max(spans, vec2<f32>(1.0e-6)), vec2<f32>(-0.5), vec2<f32>(0.5));
+}
+
+// The texels round a pixel, each decided whole and then blended: a state must
+// never be read from between two texels.
+fn blend_texels(index: u32, at: vec2<f32>, spans: vec2<f32>) -> Lit {
+    let corner = reconstruct(at, spans) - 0.5;
+    let first = floor(corner);
+    // Shares in 256ths add up to exactly 1, so a solid layer hides exactly
+    // everything and skipping behind it changes nothing.
+    let share = floor((corner - first) * SHARES) / SHARES;
+    var blended = Lit(vec3<f32>(0.0), 0.0);
+    for (var step = 0u; step < 4u; step++) {
+        let side = vec2<f32>(vec2<u32>(step & 1u, step >> 1u));
+        let shares = 1.0 - side + (2.0 * side - 1.0) * share;
+        let weight = shares.x * shares.y;
+        if weight <= 0.0 {
+            continue;
+        }
+        let lit = shade_texel(index, first + side);
+        blended.colour += lit.colour * weight;
+        blended.hides += lit.hides * weight;
+    }
+    return blended;
+}
+
+fn meet_sheet(index: u32, ray: Ray) -> Meeting {
+    let missed = Meeting(vec2<f32>(0.0), vec2<f32>(0.0), 0.0);
+    let normal = sky.layers[index].plane.xyz;
+    let closing = dot(normal, ray.way);
+    if closing <= 0.0 || ray.way.y <= 0.0 {
+        return missed;
+    }
+    let fade = sky.layers[index].fade.xy;
+    let along = clamp((closing / length(ray.way) - fade.x) * fade.y, 0.0, 1.0);
+    if along <= 0.0 {
+        return missed;
+    }
+    let across = sky.layers[index].across;
+    let down = sky.layers[index].down;
+    let at = vec2<f32>(dot(across.xyz, ray.way), dot(down.xyz, ray.way)) / closing;
+    let right = vec2<f32>(dot(across.xyz, ray.right), dot(down.xyz, ray.right));
+    let below = vec2<f32>(dot(across.xyz, ray.down), dot(down.xyz, ray.down));
+    let spans = abs((right - at * dot(normal, ray.right)) / closing)
+        + abs((below - at * dot(normal, ray.down)) / closing);
+    return Meeting(
+        at + vec2<f32>(across.w, down.w),
+        spans,
+        along * along * (3.0 - 2.0 * along),
+    );
+}
+
+fn meet_horizon(index: u32, ray: Ray) -> Meeting {
+    let missed = Meeting(vec2<f32>(0.0), vec2<f32>(0.0), 0.0);
+    let level = ray.way.xz;
+    let squared = dot(level, level);
+    // Straight up and down meet no ring.
+    if squared <= 1.0e-9 * dot(ray.way, ray.way) {
+        return missed;
+    }
+    let across = sky.layers[index].across;
+    let down = sky.layers[index].down;
+    let texels = across.w;
+    let right = dot(level, across.xz);
+    let toward = dot(level, down.xz);
+    let along = across.y * right + down.y * toward;
+    let inside = sky.layers[index].plane.x;
+    let reach = (sqrt(along * along + squared * inside) - along) / squared;
+    let height = f32(sky.layers[index].size.y);
+    let row = height - reach * ray.way.y * texels - down.w;
+    let turned = abs(level.x * ray.right.z - level.y * ray.right.x)
+        + abs(level.x * ray.down.z - level.y * ray.down.x);
+    let rose = abs(ray.right.y - ray.way.y * dot(level, ray.right.xz) / squared)
+        + abs(ray.down.y - ray.way.y * dot(level, ray.down.xz) / squared);
+    let spans = vec2<f32>(turned / squared, rose * reach) * texels;
+    if row < -0.5 * spans.y {
+        return missed;
+    }
+    let angle = atan2(across.y + reach * right, down.y + reach * toward);
+    // Below the image every row is its last.
+    return Meeting(
+        vec2<f32>(angle * texels + sky.layers[index].fade.z, min(row, height - 0.5)),
+        spans,
+        1.0,
+    );
+}
+
+fn backdrop(way: vec3<f32>) -> vec3<f32> {
+    let steep = way.y / max(length(way.xz), 1.0e-6);
+    let band = floor(clamp(steep * 0.815, -0.1, 1.6) * BANDS) / BANDS;
+    return mix(sky.horizon.rgb, sky.zenith.rgb, smoothstep(-0.05, 0.6, band));
+}
+
+// Nearest layer first, each behind what is left uncovered: the same sum as
+// painting from the farthest, and it stops at the first layer that hides all.
+fn shade(ray: Ray) -> vec3<f32> {
+    var colour = vec3<f32>(0.0);
+    var uncovered = 1.0;
+    for (var nearer = sky.counts.x; nearer > 0u; nearer--) {
+        let index = nearer - 1u;
+        var meeting: Meeting;
+        if (sky.layers[index].size.w & HORIZON) != 0u {
+            meeting = meet_horizon(index, ray);
+        } else {
+            meeting = meet_sheet(index, ray);
+        }
+        if meeting.fade <= 0.0 {
+            continue;
+        }
+        let blended = blend_texels(index, meeting.at, meeting.spans);
+        colour += blended.colour * (uncovered * meeting.fade);
+        uncovered *= 1.0 - blended.hides * meeting.fade;
+        if sky.counts.y != 0u && uncovered <= 0.0 {
+            return colour;
+        }
+    }
+    return colour + backdrop(ray.way) * uncovered;
+}
+
+fn ray_of(in: VertexOutput) -> Ray {
+    return Ray(in.way, dpdx(in.way), dpdy(in.way));
+}
+
+// Forward's one and two target forms: the second, D_static, is masked off.
+@fragment
+fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+    return vec4<f32>(shade(ray_of(in)), 1.0);
+}
+
+struct HighlightFreeOutput {
+    @location(0) colour: vec4<f32>,
+    @location(2) highlight_free: vec4<f32>,
+};
+
+// Forward's three target form: a sky has no highlight to leave out.
+@fragment
+fn fs_main_highlight_free(in: VertexOutput) -> HighlightFreeOutput {
+    let colour = vec4<f32>(shade(ray_of(in)), 1.0);
+    return HighlightFreeOutput(colour, colour);
+}

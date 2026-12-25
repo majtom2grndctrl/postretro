@@ -14,6 +14,9 @@ dev-tools = []
 # per-drain repack copy bound, so the renderer's tests can spread a small
 # repack. Never enabled by production dependencies.
 test-support = []
+# The living-sky example, decoded from the dev content's PNGs. Only captures and
+# tests ask for it, so no shipped engine decodes a sky image.
+sky-source = []
 
 [dependencies]
 bytemuck.workspace = true

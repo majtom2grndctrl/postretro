@@ -169,6 +169,9 @@ pub struct LevelGeometry<'a> {
     /// Id 64: each texture's see-through class and rules, parallel to the
     /// texture names. A texture past its end is opaque.
     pub texture_surfaces: &'a [postretro_level_format::surface_class::TextureSurface],
+    /// The level's skies, and which textures wear one. `None` on a level with
+    /// no sky face, which then draws exactly as if skies did not exist.
+    pub sky: Option<&'a postretro_render_cpu::sky::LevelSky>,
 }
 
 impl LevelGeometry<'_> {

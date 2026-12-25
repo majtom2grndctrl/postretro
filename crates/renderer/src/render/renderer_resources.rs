@@ -404,6 +404,9 @@ pub(in crate::render) fn build_level_set_core(
     let probes = postretro_memory::family(Family::ReflectionProbes);
     let glossy = context.glossy.build(device, geometry);
     drop(probes);
+    let sky = geometry
+        .sky
+        .map(|sky| context.sky.build(device, writes, sky, glossy.is_some()));
 
     let has_geometry = world.has_geometry;
     let geometry_install = install_marks.log(has_geometry);
@@ -438,6 +441,7 @@ pub(in crate::render) fn build_level_set_core(
             .texture_surfaces
             .iter()
             .any(|surface| surface.class() == SurfaceClass::Translucent),
+        sky,
         panes: sorted_stage::LevelPanes::collect(
             geometry.texture_surfaces,
             &geometry.bvh.leaves,

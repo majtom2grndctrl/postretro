@@ -17,6 +17,8 @@ pub(in crate::render) struct FullRenderer {
     /// What a cutout with relief draws through after the pre-pass, shared with
     /// every level build, which adds what its level needs.
     pub(in crate::render) cutout_fill: std::sync::Arc<cutout_fill::CutoutFillPipelines>,
+    /// Sky faces' sweep, built by the first level with a sky.
+    pub(in crate::render) sky: std::sync::Arc<sky::SkyPipelines>,
     /// What the sorted stage draws a level's panes through.
     pub(in crate::render) glass_pipeline: wgpu::RenderPipeline,
     /// `Some` when `POSTRETRO_GPU_TIMING=1` AND the adapter supports both base

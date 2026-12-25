@@ -1,0 +1,27 @@
+# Type-checks every Luau script against the generated SDK declarations, with
+# the luau-lsp release that tools/check_luau.py pins by hash.
+#
+# Run the same check locally with `python3 tools/check_luau.py`.
+
+name: Luau
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check Luau scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test the checker
+        run: python3 -m unittest discover -s tools/tests -p test_check_luau.py
+      - name: Check the scripts
+        run: python3 tools/check_luau.py

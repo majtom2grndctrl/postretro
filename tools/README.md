@@ -221,6 +221,17 @@ clip_library)`. It strips clips, compacts the `.bin` and stamps the reference in
 place. It also tags a numbered or untagged rig; a tagged canonical model keeps its
 tags. `tools/tests/test_mixamo_to_gltf.py` shows the stubbing.
 
+### `check_luau.py`
+
+Type-checks every Luau script in a source checkout against
+`sdk/types/postretro.d.luau` with a pinned `luau-lsp`, under the old type
+solver, and exits 1 on any error. The first run downloads that release into
+`tools/local-bin/` and checks its hash; `--luau-lsp <path>` uses a binary you
+have. Each marked line of `sdk/type-tests/luau/known-errors.luau` must fail, so
+an analyzer that checks nothing fails the run. Standard library only; needs Git.
+CI runs it on every pull request. Run with `python3 tools/check_luau.py`. Its
+tests run with `python3 -m unittest discover -s tools/tests -p test_check_luau.py`.
+
 ### `telemetry_reduce.py`
 
 Summarizes one telemetry file written with `POSTRETRO_TELEMETRY=<path>` by the

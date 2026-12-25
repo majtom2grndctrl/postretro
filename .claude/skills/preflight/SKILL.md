@@ -2,7 +2,7 @@
 name: preflight
 description: >
   Runs pre-commit quality checks: cargo fmt, clippy, tests, a release-profile
-  compile check, and the crate-graph snapshot. Reports pass/fail status for each
+  compile check, the crate-graph snapshot, and Luau script types. Reports pass/fail status for each
   check. Use before committing or pushing changes, or before opening a pull
   request.
 ---
@@ -46,6 +46,10 @@ more cache churn.
    - **Playback trace reducer:** `python3 -m unittest discover -s tools/tests -p "test_playback_trace_*.py"`
      — the playback record and Metal System Trace reducer, and its memory mode
      (`test_playback_trace_memory.py`).
+7. **Luau scripts:** `python3 tools/check_luau.py` — type-checks every Luau
+   script against `sdk/types/postretro.d.luau`. No build; the first run
+   downloads a pinned `luau-lsp`. CI runs the same command. Then its unittest:
+   `python3 -m unittest discover -s tools/tests -p test_check_luau.py`
 
 Clippy gets its **own target dir** on purpose. It compiles the whole workspace
 under the clippy driver, which writes different fingerprints than the `rustc`
@@ -77,6 +81,8 @@ Preflight results:
   ✓ crate-graph --check
   ✓ telemetry reducer unittest
   ✓ playback trace reducer unittest
+  ✓ luau scripts
+  ✓ luau check unittest
 ```
 
 ## Auto-fix policy
@@ -88,6 +94,8 @@ Preflight results:
   `#[cfg(debug_assertions)]` helper referenced from an ungated call site, and the
   fix is to gate the statement too (`development_guide.md` §3.6). Report anything
   that needs a design call instead of guessing.
+- **Luau type errors:** Fix the script. If the script is right and the
+  declarations are wrong, fix the generator, never `postretro.d.luau` by hand.
 - **Stale crate graph:** Run `cargo run -p xtask -- crate-graph --write` to regenerate `context/lib/crate-graph.md`, then report the edge change it captured.
 
 After auto-fixing, re-run the fixed checks to confirm they pass.

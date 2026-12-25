@@ -43,6 +43,7 @@ impl Peer {
     fn frame(&mut self, tick: f64, here: bool) -> usize {
         self.timeline.present(Some(tick));
         let presented = PresentedPawnWeapon {
+            own: false,
             pawn: self.pawn,
             class: "player",
             timeline: &self.timeline,

@@ -30,6 +30,7 @@ impl HostPawnWeapons {
             .map(|(&pawn, timeline)| PresentedPawnWeapon {
                 pawn,
                 class: pawn_wielder_class(registry, pawn),
+                own: false,
                 timeline,
             })
     }
@@ -89,6 +90,7 @@ pub fn host_present_pawn_weapons(
         PresentedPawnWeapon {
             pawn,
             class: &class,
+            own: false,
             timeline,
         }
         .mount(registry, descriptors, hit_zone_store, mesh_clip_tables);

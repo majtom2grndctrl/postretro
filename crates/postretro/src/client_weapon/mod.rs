@@ -7,7 +7,8 @@ mod reconcile;
 mod slot_resync;
 mod switch_declaration;
 pub(crate) use equip::client_equip_tick;
-pub(crate) use frame::{ClientWeaponFrame, TickAim};
+pub(crate) use frame::{ClientWeaponFrame, QueuedShot, TickAim};
+pub(crate) use reconcile::ActivationRecords;
 #[cfg(test)]
 pub(crate) use slot_resync::ACTIVE_SLOT_RESYNC_WINDOW_SECS;
 pub(crate) use slot_resync::{ActiveSlotResync, ActiveSlotResyncObservation};

@@ -157,6 +157,7 @@ impl Session {
         crate::client_present_pawn_weapons(
             &mut self.client,
             &mut self.replication,
+            &mut crate::state_slots::ClientStateApply::new(),
             &self.descriptors,
             &self.client_store,
             &Default::default(),

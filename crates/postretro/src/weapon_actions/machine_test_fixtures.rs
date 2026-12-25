@@ -31,10 +31,11 @@ use postretro_model::skeleton::{AnimationClip, Joint, Skeleton};
 use postretro_physics::collision::CollisionWorld;
 use postretro_physics::movement::MovementInput;
 
-use super::{TickOutcome, WeaponActions};
+use super::{HostAnswers, HostView, TickOutcome, WeaponActions};
 use crate::scripting::builtins::net_descriptor::materialize_net_mesh_presentation;
 use crate::scripting_systems::hit_zones::{HitZoneStore, ModelHitZones};
 use crate::sim;
+use crate::sound_events::ReloadReading;
 use crate::viewmodel::motion::FrameClock;
 use crate::viewmodel::test_support::weapon_viewmodel_descriptor;
 use crate::weapon::FireButtonState;
@@ -43,7 +44,7 @@ pub(super) const TICK: f32 = 1.0 / 60.0;
 pub(super) const TICK_MS: f32 = 1000.0 / 60.0;
 pub(super) const PLAYER: &str = "player";
 pub(crate) const BODY: &str = "models/body.glb";
-pub(super) const VIEW: &str = "models/view.glb";
+pub(crate) const VIEW: &str = "models/view.glb";
 const ROUNDS: &str = "rounds";
 const MAGAZINE: u32 = 8;
 
@@ -89,7 +90,7 @@ pub(crate) fn body_model(fire_s: f32) -> ModelHitZones {
 }
 
 /// The body's clips on a viewmodel of one joint.
-pub(super) fn view_model(fire_s: f32) -> ModelHitZones {
+pub(crate) fn view_model(fire_s: f32) -> ModelHitZones {
     let joint = Joint {
         parent: None,
         inverse_bind: Mat4::IDENTITY.to_cols_array_2d(),
@@ -210,7 +211,7 @@ pub(super) fn mirror_in_view(weapon: &mut EntityTypeDescriptor, crossfade_ms: f3
 }
 
 /// `action`'s clip, each mark sounding as `action.mark`.
-pub(super) fn view_entry(action: WeaponClipAction, crossfade_ms: f32) -> ViewClipEntry {
+pub(crate) fn view_entry(action: WeaponClipAction, crossfade_ms: f32) -> ViewClipEntry {
     let event = |mark: &str| ViewClipEvent {
         sound: Some(format!("{}.{mark}", action.key())),
         emits: None,
@@ -516,6 +517,7 @@ impl MachineRig {
             weapon_events: &events.weapon,
             reloads: &events.reload_deliveries,
             accepted_switch: events.accepted_switch,
+            ..TickOutcome::default()
         });
         self.weapon_events = events.weapon;
         self.weapon_events.extend(events.reload);
@@ -600,12 +602,24 @@ impl MachineRig {
 
     pub(super) fn present(&mut self, clock: FrameClock, connected_client: bool) {
         let pawn = crate::followed_player_pawn(&self.ctx.registry.borrow());
+        let registry = self.ctx.registry.borrow();
+        let (accepts, switches, starts) = Default::default();
         self.actions.present_view(
             &self.ctx.data_registry.borrow(),
             &self.store,
-            connected_client,
+            connected_client.then_some(HostView {
+                registry: &registry,
+                own: None,
+                reading: ReloadReading::Absent,
+                answers: HostAnswers {
+                    accepts: &accepts,
+                    switches: &switches,
+                    starts: &starts,
+                },
+            }),
             clock,
         );
+        drop(registry);
         self.actions.present(
             &mut self.ctx.registry.borrow_mut(),
             &self.ctx.data_registry.borrow(),

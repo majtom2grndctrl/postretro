@@ -9,7 +9,8 @@
 //! 1. the shooter predicts and sends, and the host simulates, records and publishes
 //!    through the shipped paths, snapshots and cues included;
 //! 2. the host seat ([`HostSeat`]) and each [`Watcher`] advance the pawn's weapon and
-//!    body as the frame loop does;
+//!    body as the frame loop does, and the shooter's own machine ([`Owner`]) its view,
+//!    its HUD and its own body;
 //! 3. each peer logs a [`Drawn`].
 //!
 //! **Ticks.** Everything here is in the unit records and snapshots carry
@@ -21,8 +22,9 @@
 //! derived from its link, so a test can name the tick each frame shows, move the
 //! clock, or leave it unnamed ([`Watcher::clock`]).
 //!
-//! A watcher joins whenever [`Watched::watch`] is called, mid-run too. More peers, or
-//! the shooter's own seat, fit beside [`Watcher`] over the same log.
+//! The owner's body and HUD run on the client's shipped clock, off its link.
+//!
+//! A watcher joins whenever [`Watched::watch`] is called, mid-run too.
 
 use super::switch_timing::weapon_actions::{reloading, resync, short_weapon};
 use super::switch_timing::{
@@ -36,17 +38,24 @@ use postretro_foundation::{ReloadStyle, WeaponClipAction};
 use cast::Cast;
 use drawn::{Drawn, Log};
 use host_seat::HostSeat;
+use owner::Owner;
 use watcher::{Clock, Watcher};
 
 mod cast;
 mod drawn;
 mod host_seat;
+mod owner;
 mod watcher;
 
 mod host_seat_tests;
 mod late_join_tests;
 mod lifecycle_tests;
 mod observer_tests;
+mod owner_body_tests;
+mod owner_clock_tests;
+mod owner_cut_tests;
+mod owner_lifecycle_tests;
+mod owner_tests;
 mod shot_tests;
 mod switch_tests;
 
@@ -57,6 +66,7 @@ struct Watched {
     fixture: Fixture,
     host: HostSeat,
     watchers: Vec<Watcher>,
+    owner: Owner,
     /// Each change of what the host's pawn really holds and does, by the stamp of the
     /// tick that made it.
     truth: Vec<Truth>,
@@ -79,7 +89,7 @@ impl Watched {
         let mut fixture = Fixture::with_switch_setup(SwitchSetup {
             client_ctx: cast.client_ctx,
             host_descriptors: cast.descriptors.clone(),
-            client_descriptors: cast.descriptors.clone(),
+            client_descriptors: cast.client.unwrap_or_else(|| cast.descriptors.clone()),
             observer_slots: postretro_entities::ScriptCtx::new().slot_table,
             host: None,
             payload_after_baseline: false,
@@ -87,10 +97,12 @@ impl Watched {
         });
         fixture.zones = cast.models;
         fixture.weapon_cues = Some(Default::default());
+        fixture.attach_owner();
         Self {
             host: HostSeat::new(&cast.descriptors),
             fixture,
             watchers: Vec::new(),
+            owner: Owner::default(),
             truth: Vec::new(),
             ticks_a_frame: 1,
             next: 90,
@@ -128,6 +140,7 @@ impl Watched {
     fn step(&mut self, command: sim::SimCommand) {
         let in_tick = self.fixture.tick;
         self.fixture.step(self.next, command);
+        let ran = self.next;
         self.next += 1;
         self.note_truth();
         let draws = in_tick.is_multiple_of(self.ticks_a_frame);
@@ -136,6 +149,8 @@ impl Watched {
             self.host.draw(&mut self.fixture);
         }
         let now = self.now();
+        self.owner
+            .draw(&mut self.fixture, ran, now, self.ticks_a_frame);
         for watcher in &mut self.watchers {
             watcher.receive(&mut self.fixture);
             if draws {
@@ -220,6 +235,7 @@ impl Watched {
     fn clear_logs(&mut self) {
         self.truth.drain(..self.truth.len() - 1);
         self.host.log.clear();
+        self.owner.clear();
         for watcher in &mut self.watchers {
             watcher.log.clear();
         }

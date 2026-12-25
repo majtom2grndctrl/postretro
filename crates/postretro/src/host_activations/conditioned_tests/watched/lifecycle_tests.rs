@@ -171,7 +171,7 @@ fn a_downed_pawn_returns_to_the_current_phase() {
 }
 
 /// The shooter's pawn, on the host and on its own machine.
-fn set_health(watched: &Watched, current: f32) {
+pub(super) fn set_health(watched: &Watched, current: f32) {
     let Fixture {
         host,
         local,

@@ -21,7 +21,7 @@ const SIDE_PARTS: [&str; 2] = [
 ];
 
 /// How long the arms have been held up. It runs on the game tick like every weapon
-/// clip, and for a connected client too, whose weapon clips do not.
+/// clip.
 #[derive(Debug, Default)]
 pub(super) struct HoldClock {
     ticks: u64,

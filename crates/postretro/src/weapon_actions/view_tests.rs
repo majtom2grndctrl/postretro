@@ -280,22 +280,16 @@ fn no_mark_sounds_twice_on_one_machine() {
     assert_eq!(heard, KEYS, "an entry that resolves to nothing");
 }
 
-/// Its reload is the host's, so until the view follows that, it shows no clip and
-/// takes nothing away from what stands in for one.
+/// Its own machine runs no reload. With no record of one it idles, and its clips stand
+/// in for the motion layer's and the keys all the same.
 #[test]
-fn a_connected_clients_view_rests_and_keeps_its_stand_ins_and_keys() {
+fn a_connected_clients_view_plays_its_clips_and_no_reload_of_its_own() {
     let mut rig = fading_pair(&[Action::Reload, Action::Idle, Action::PutAway, Action::Draw]);
     rig.tick(Press::Nothing);
-    rig.view_frame(0.5);
-    rig.tick(Press::Reload);
-    let started = rig.weapon_events.clone();
-    let started = started
-        .iter()
-        .find(|event| event.address == "reload_started")
-        .unwrap();
-    let host = rig.view_frame(0.5);
-    assert_eq!(host.action().unwrap().0, Action::Reload);
-    assert_eq!(host.fired, ["reload.start"]);
+    let clock = rig.clock(0.5);
+    rig.present(clock, true);
+    let client = rig.view();
+    assert_eq!(client.action().unwrap().0, Action::Idle);
     let every = ResolvedClips {
         draw: true,
         put_away: true,
@@ -303,17 +297,14 @@ fn a_connected_clients_view_rests_and_keeps_its_stand_ins_and_keys() {
         idle: true,
     };
     assert_eq!(rig.actions.view_clips(), every);
-    assert!(rig.actions.view_voices(started));
-
-    rig.tick_for(10);
-    let clock = rig.clock(0.5);
-    rig.present(clock, true);
-    let client = rig.view();
-    assert_eq!(client.layer.blend(), None);
-    assert_eq!(client.fired, [""; 0]);
-    assert_eq!(rig.actions.view_emits().count(), 0);
-    assert_eq!(rig.actions.view_clips(), ResolvedClips::default());
-    assert!(!rig.actions.view_voices(started));
+    assert_eq!(rig.actions.host_reload(), None);
+    let registry = rig.ctx.registry.borrow();
+    let content = rig.ctx.data_registry.borrow();
+    let rifle = rig.weapons[0];
+    assert!(
+        rig.actions
+            .view_voices_reload_of(&registry, &content, &rig.store, rifle)
+    );
 }
 
 /// Every frame asks again, so a weapon that loses a clip to a reload of the mod gets its

@@ -19,7 +19,7 @@ use crate::scripting_systems::weapon_mounts::{
 
 /// The class a pawn's descriptor-less record resolves as, matching body
 /// materialization's default.
-const DEFAULT_WIELDER_CLASS: &str = "player";
+pub(crate) const DEFAULT_WIELDER_CLASS: &str = "player";
 
 /// Recompose `pawn`'s mounted attachments from the wielder descriptor named
 /// `wielder_class`: its base `mesh.attachments`, then its `mesh.mounts`
@@ -219,7 +219,7 @@ pub fn synchronize_weapon_owner_attachments(
 /// inventory weapon. Single player has no dirty attachment queue, and the listen
 /// host installs its own pawn before the regular pre-snapshot synchronization can
 /// run. A connected client's own pawn never takes this path: its mount follows the
-/// replicated active weapon through [`apply_local_weapon_attachments`].
+/// replicated active weapon through [`crate::client_present_pawn_weapons`].
 pub fn synchronize_weapon_attachment_for_pawn(
     registry: &mut EntityRegistry,
     pawn: EntityId,
@@ -255,10 +255,11 @@ fn client_pawn_wielder_class(replication: &ClientReplication, pawn: EntityId) ->
         .to_string()
 }
 
-/// Apply a snapshot's active-weapon updates to the connected client's own pawn,
-/// its only mount writer: like every peer, it mounts the host-confirmed weapon,
-/// never its predicted local inventory. These run after the snapshot armed the
-/// pawn, so the armed class is the arming snapshot's `pawn:` class.
+/// Mount the connected client's own pawn's weapon with a body that has just been
+/// materialized: the host-confirmed one, never its predicted local inventory. Every
+/// later change draws on its tick ([`crate::client_present_pawn_weapons`]). These run
+/// after the snapshot armed the pawn, so the armed class is the arming snapshot's
+/// `pawn:` class.
 pub(crate) fn apply_local_weapon_attachments(
     updates: &[crate::client::LocalWeaponAttachmentUpdate],
     replication: &ClientReplication,

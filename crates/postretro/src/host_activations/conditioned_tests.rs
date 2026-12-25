@@ -305,6 +305,8 @@ fn actors(registry: &mut EntityRegistry, descriptor: &WeaponDescriptor, host: bo
 }
 
 struct Fixture {
+    /// The shooter's own view and body, once a scenario draws them.
+    owner: Option<owner_seat::OwnerSeat>,
     /// The host's own script context, for scenarios whose host reads its store
     /// or respawn queue. With one, the tick prelude runs ahead of command
     /// admission, as production's does.
@@ -465,6 +467,7 @@ impl Fixture {
         let mut down_link = link;
         down_link.seed ^= 0x5a5a;
         let mut fixture = Self {
+            owner: None,
             host_ctx: None,
             shooter_seat: None,
             join_seed: None,
@@ -820,8 +823,8 @@ impl Fixture {
     }
 
     /// Declare a switch made on `tick`'s command; `send_input` sends it just
-    /// before that command. The content is what production declares.
-    fn declare_switch(&mut self, declaration: Option<SwitchDeclaration>, tick: u32) {
+    /// before that command. The content is what production declares. Returns its id.
+    fn declare_switch(&mut self, declaration: Option<SwitchDeclaration>, tick: u32) -> u32 {
         let declaration = declaration.expect("inventory slots fit a u8");
         self.register_switch_pending(declaration.slot, declaration.rollback_slot);
         self.unsent_switches.insert(
@@ -836,6 +839,7 @@ impl Fixture {
             },
         );
         self.next_switch_id += 1;
+        self.next_switch_id - 1
     }
 
     /// Put one switch declaration on the client's framed Input now.
@@ -890,9 +894,8 @@ impl Fixture {
         );
         // Production declares an accepted switch on Input just before the
         // command it was made on, stamped with that command's tick.
-        if let Some(switch) = accepted_switch {
-            self.declare_switch(SwitchDeclaration::accepted(switch), tick);
-        }
+        let declaration = accepted_switch
+            .map(|switch| self.declare_switch(SwitchDeclaration::accepted(switch), tick));
         let pawn_network = self.pawn_network();
         self.frame.predict(
             &mut self.local.borrow_mut(),
@@ -903,6 +906,7 @@ impl Fixture {
             WeaponPlacementDescriptor::default(),
             &self.projection,
         );
+        self.observe_owner_tick(accepted_switch, declaration);
         for queued in std::mem::take(&mut self.frame.due) {
             let id = queued.shot.activation.shot_id;
             let resolution = weapon::resolve_client_shot(
@@ -3782,6 +3786,7 @@ fn conditioned_cancel_mid_burst_keeps_every_round_fired_before_it_after_a_stall(
 // Late tuning payloads on join: composition waits, then lands on the host slot.
 mod late_join;
 mod life_states;
+mod owner_seat;
 mod receive_alternate;
 // Reload, use and drop edges and switches delivered once, in client-tick order,
 // across a lost datagram and a two-second outage.

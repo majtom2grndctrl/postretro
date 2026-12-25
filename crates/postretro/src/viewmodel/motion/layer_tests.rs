@@ -14,8 +14,8 @@ use super::super::motion_test_fixtures::*;
 use super::*;
 use crate::alloc_probe::AllocSnapshot;
 use crate::life_state_eye::LookTurn;
-use crate::sound_events::{ReloadReading, ReloadSample};
 use crate::viewmodel::motion::FrameClock;
+use crate::viewmodel::motion::signals::ReloadCycle;
 use crate::viewmodel::transform::viewmodel_world_transform;
 
 fn lowered(group: ViewmodelMotionGroup<ViewmodelMotionPose>) -> ViewmodelMotionDescriptor {
@@ -680,20 +680,11 @@ fn layer_advance_allocates_nothing() {
             _ => rig.tick((tick == 3).then_some(1)),
         }
         let replicating = tick >= 75;
-        let host_reload = if replicating {
-            ReloadReading::Sample(ReloadSample {
-                weapon: rig.weapons[1],
-                wielded: true,
-                style: ReloadStyle::Magazine,
-                capacity: 8,
-                active: true,
-                progress: ((tick - 75) / 2) as f32 / 12.0,
-                ammo: 5.0,
-                reserve: None,
-            })
-        } else {
-            ReloadReading::Absent
-        };
+        let host_reload = replicating.then(|| ReloadCycle {
+            progress: ((tick - 75) as f32 / 24.0).min(1.0),
+            length_s: 0.4,
+            begins: tick == 75,
+        });
         let registry = rig.ctx.registry.borrow();
         let content = rig.ctx.data_registry.borrow();
         let clock = FrameClock {

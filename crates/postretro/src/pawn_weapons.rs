@@ -1,5 +1,5 @@
-// Other players' weapons in the frame: moved to the tick each pawn is drawn at, with
-// the clips their bodies play and the sounds those make.
+// Players' weapons in the frame: other players' and a connected client's own on their
+// drawn bodies, with the sounds those make, and the local player's in the view.
 // See: context/lib/entity_model.md §7b · context/lib/audio.md §4 ·
 // context/lib/networking.md §Host-side remote-pawn presentation
 use postretro_audio::SoundRequest;
@@ -7,16 +7,90 @@ use postretro_entities::{DataRegistry, Emitter, EntityId, EntityRegistry, Weapon
 
 use crate::netcode::weapon_cues::{ObserverWeaponCueDelivery, WeaponCueKind};
 use crate::scripting_systems::hit_zones::HitZoneStore;
-use crate::sound_events::{self, AnchorScene};
-use crate::weapon_actions::WeaponActions;
+use crate::sim::AcceptedSwitch;
+use crate::sound_events::{self, AnchorScene, ReloadReading};
+use crate::viewmodel::motion::FrameClock;
+use crate::weapon_actions::{HostAnswers, HostView, PredictedTick, WeaponActions};
 use crate::{App, netcode};
 
 impl App {
-    /// Draw what every other player's pawn holds and does at the tick this frame
-    /// presents it at. Runs once a frame, before its sounds are gathered: after a
-    /// client's remote sampling, which mounts the weapons, and after its due cues,
-    /// whose shots start their clips here. The host seat mounts here as well.
-    pub(crate) fn present_other_pawn_weapons(&mut self, alpha: f32, tick_dt: f32) {
+    /// Note what this connected client's tick predicted of its own weapon, for its view
+    /// and its own body. `pulls_before` counts the pulls already queued as it began.
+    pub(crate) fn observe_predicted_weapon_tick(
+        &mut self,
+        switch: Option<AcceptedSwitch>,
+        declaration: Option<u32>,
+        pulls_before: usize,
+        tick_dt: f32,
+    ) {
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        let script_ctx = &session.scripting.script_ctx;
+        let registry = script_ctx.registry.borrow();
+        session.weapon_actions.observe_predicted_tick(
+            &registry,
+            &script_ctx.data_registry.borrow(),
+            &session.hit_zone_store,
+            registry.local_player_movement_pawn(),
+            tick_dt,
+            PredictedTick {
+                switch,
+                declaration,
+                pulls: self
+                    .client_weapon
+                    .due
+                    .get(pulls_before..)
+                    .unwrap_or_default(),
+            },
+        );
+    }
+
+    /// Move the first-person weapon to this frame. Runs once a frame, after its ticks
+    /// and [`present_body_weapons`](Self::present_body_weapons), whose step a client's
+    /// view reads its reload from.
+    pub(crate) fn present_weapon_view(&mut self, clock: FrameClock) {
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        let script_ctx = &session.scripting.script_ctx;
+        let registry = script_ctx.registry.borrow();
+        let endpoint = session.net_endpoint.as_ref();
+        let host = match endpoint {
+            Some(netcode::NetEndpoint::Client {
+                replication,
+                time_sync,
+                pending_switch_declarations,
+                ..
+            }) => Some(HostView {
+                registry: &registry,
+                own: replication.presented_own_weapon(),
+                reading: ReloadReading::for_local_pawn(
+                    &netcode::client_weapon_projection(endpoint),
+                    &registry,
+                ),
+                answers: HostAnswers {
+                    accepts: &time_sync.accepts,
+                    switches: pending_switch_declarations,
+                    starts: &self.client_weapon.records,
+                },
+            }),
+            _ => None,
+        };
+        session.weapon_actions.present_view(
+            &script_ctx.data_registry.borrow(),
+            &session.hit_zone_store,
+            host,
+            clock,
+        );
+    }
+
+    /// Draw what every pawn whose weapon another machine runs holds and does, at the
+    /// tick this frame presents it at. Runs once a frame, before its sounds are
+    /// gathered: after a client's remote sampling, which mounts the weapons, and after
+    /// its due cues, whose shots start their clips here. The host seat mounts here as
+    /// well.
+    pub(crate) fn present_body_weapons(&mut self, alpha: f32, tick_dt: f32) {
         let Some(session) = self.session.as_mut() else {
             return;
         };

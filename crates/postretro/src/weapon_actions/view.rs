@@ -4,29 +4,26 @@
 use postretro_entities::components::mesh::ActionLayer;
 use postretro_entities::{DataRegistry, Emitter, EntityId, WeaponEmission};
 
-use super::WeaponActions;
 use super::clip_links::ClipLinks;
-use super::local::LocalWeapon;
+use super::host_reload::{HostReload, HostView, ViewChanges};
+use super::local::{LocalTracks, LocalWeapon};
 use super::track::{ActionTrack, FadePolicy, WeaponKey};
 use super::view_links::ViewMark;
+use super::{WeaponActions, archetype};
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::sound_events::is_reload_cue;
+use crate::viewmodel::motion::signals::ReloadCycle;
 use crate::viewmodel::motion::{FrameClock, ResolvedClips};
 
-/// Whether this peer's first-person weapon plays its clips.
-///
-/// A connected client runs no reload of its own, and its view does not follow the one
-/// its host runs. So it rests its viewmodel, and keeps the motion layer's stand-ins
-/// and the weapon's reload keys.
-fn plays_view_clips(connected_client: bool) -> bool {
-    !connected_client
-}
-
-/// What the local pawn sees of its own weapon. Everything here is for one frame but
-/// the track.
+/// What the local pawn sees of its own weapon. Everything from `pawn` on is for one
+/// frame.
 #[derive(Debug)]
 pub(super) struct WeaponView {
     pub(super) track: ActionTrack,
+    /// What the local weapon told the track since the last frame.
+    pub(super) changes: ViewChanges,
+    /// On a connected client, the reload its host runs.
+    pub(super) host_reload: HostReload,
     pawn: Option<EntityId>,
     held: Option<(EntityId, WeaponKey)>,
     layer: ActionLayer,
@@ -40,6 +37,8 @@ impl Default for WeaponView {
         Self {
             // Another weapon comes up from out of view, on its own pose.
             track: ActionTrack::new(FadePolicy::WithinOneWeapon),
+            changes: ViewChanges::default(),
+            host_reload: HostReload::default(),
             pawn: None,
             held: None,
             layer: ActionLayer::default(),
@@ -53,6 +52,8 @@ impl WeaponView {
     /// Show and ask for nothing. The next weapon seen starts afresh.
     pub(super) fn reset(&mut self) {
         self.track.reset();
+        self.changes = ViewChanges::default();
+        self.host_reload = HostReload::default();
         self.pawn = None;
         self.held = None;
         self.layer = ActionLayer::default();
@@ -91,20 +92,42 @@ impl WeaponActions {
     /// Move the first-person weapon to the frame `clock` presents. Runs once a frame,
     /// drawn or not, after its ticks: ahead of the sounds, and of the motion layer,
     /// which stands in only for what no clip shows.
+    ///
+    /// `host` is given on a connected client, whose reloads its host runs.
     pub(crate) fn present_view(
         &mut self,
         content: &DataRegistry,
         models: &HitZoneStore,
-        connected_client: bool,
+        host: Option<HostView<'_>>,
         clock: FrameClock,
     ) {
         self.links.sync(content, models);
         self.hold_clock.advance(clock);
-        if plays_view_clips(connected_client) {
-            self.view.evaluate(&self.links, &self.local, clock);
-        } else {
-            self.view.reset();
+        if let Some(host) = host {
+            let links = &mut self.links;
+            self.local.observe_between_ticks(
+                host.registry,
+                clock,
+                |weapon| Some(links.view(content, models, archetype(host.registry, weapon)?)),
+                LocalTracks {
+                    body: None,
+                    view: &mut self.view.track,
+                    view_changes: &mut self.view.changes,
+                },
+            );
+            let changes = std::mem::take(&mut self.view.changes);
+            let (track, local) = (&mut self.view.track, &self.local);
+            self.view
+                .host_reload
+                .follow(track, local, changes, &host, clock);
         }
+        self.view.evaluate(&self.links, &self.local, clock);
+    }
+
+    /// The host's reload of this client's weapon as the view shows it this frame, with a
+    /// clip or without. `None` on any other peer.
+    pub(crate) fn host_reload(&self) -> Option<ReloadCycle> {
+        self.view.host_reload.cycle()
     }
 
     /// What `weapon`'s viewmodel draws over its rest pose this frame. Nothing for any

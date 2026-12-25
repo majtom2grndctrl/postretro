@@ -479,9 +479,9 @@ pub struct ClientReplication {
     active_weapon_archetypes: HashMap<NetworkId, Option<String>>,
     /// Timed action of that weapon, per replicated movement pawn.
     observed_weapon_actions: weapon_actions::ObservedWeaponActions,
-    /// Every other pawn's weapon and what it does, held until the render tick
-    /// reaches each change ([`Self::present_pawn_weapons`]).
-    remote_pawn_weapons: pawn_weapons::RemotePawnWeapons,
+    /// Every pawn's weapon and what it does, held until the tick the pawn is drawn
+    /// at reaches each change ([`Self::present_pawn_weapons`]).
+    pawn_weapons: pawn_weapons::PawnWeapons,
     /// Authoritative identities, including explicit absence for NPCs without an
     /// `equipment` block.
     npc_equipment: HashMap<NetworkId, Option<postretro_net::wire::WireNpcEquipment>>,
@@ -870,7 +870,7 @@ impl ClientReplication {
         self.baselines.clear();
         self.active_weapon_archetypes.clear();
         self.observed_weapon_actions.clear();
-        self.remote_pawn_weapons.clear();
+        self.pawn_weapons.clear();
         self.npc_equipment.clear();
         self.remote_entity_classes.clear();
         self.projectile_presentations.clear();
@@ -938,7 +938,7 @@ impl ClientReplication {
         self.baselines.clear();
         self.active_weapon_archetypes.clear();
         self.observed_weapon_actions.clear();
-        self.remote_pawn_weapons.clear();
+        self.pawn_weapons.clear();
         self.npc_equipment.clear();
         self.remote_entity_classes.clear();
         self.projectile_presentations.clear();
@@ -1638,16 +1638,14 @@ impl ClientReplication {
                                 owned: *local_player,
                             },
                         );
-                        if !*local_player {
-                            self.remote_pawn_weapons.observe(
-                                nid,
-                                components,
-                                active_weapon_archetype.as_deref(),
-                                *weapon_action,
-                                snapshot.server_tick,
-                                last_heard,
-                            );
-                        }
+                        self.pawn_weapons.observe(
+                            nid,
+                            components,
+                            active_weapon_archetype.as_deref(),
+                            *weapon_action,
+                            snapshot.server_tick,
+                            last_heard,
+                        );
                         self.maybe_surface_npc_equipment(
                             NetworkId(*network_id),
                             snapshot.server_tick,
@@ -1788,16 +1786,14 @@ impl ClientReplication {
                             owned: *local_player,
                         },
                     );
-                    if !*local_player {
-                        self.remote_pawn_weapons.observe(
-                            nid,
-                            components,
-                            active_weapon_archetype.as_deref(),
-                            *weapon_action,
-                            snapshot.server_tick,
-                            last_heard,
-                        );
-                    }
+                    self.pawn_weapons.observe(
+                        nid,
+                        components,
+                        active_weapon_archetype.as_deref(),
+                        *weapon_action,
+                        snapshot.server_tick,
+                        last_heard,
+                    );
                     self.maybe_surface_npc_equipment(
                         nid,
                         snapshot.server_tick,
@@ -2239,13 +2235,13 @@ impl ClientReplication {
                 .local_weapon_attachments
                 .iter()
                 .any(|update| update.entity_id == entity_id)
-            && let Some(cached_weapon) = self.active_weapon_archetypes.get(&network_id)
+            && let Some(drawn_weapon) = self.pawn_weapons.drawn(network_id)
         {
             outcome
                 .local_weapon_attachments
                 .push(LocalWeaponAttachmentUpdate {
                     entity_id,
-                    active_weapon_archetype: cached_weapon.clone(),
+                    active_weapon_archetype: drawn_weapon,
                 });
         }
         // Mark the mapped entity as the local player pawn so camera follow, the
@@ -2261,7 +2257,6 @@ impl ClientReplication {
         // A record that mapped gated (non-local) and arms later is the local
         // pawn: prediction draws it, so it is never held undrawn.
         self.presentation_gate.forget(network_id);
-        self.remote_pawn_weapons.forget(network_id);
         let _ = registry.set_drawn(entity_id, true);
         if entity_class.is_some() || self.local_pawn_entity_class.is_none() {
             self.local_pawn_entity_class = entity_class.clone();
@@ -2406,7 +2401,7 @@ impl ClientReplication {
             .remove(&network_id);
         self.active_weapon_archetypes.remove(&network_id);
         self.observed_weapon_actions.forget(network_id);
-        self.remote_pawn_weapons.forget(network_id);
+        self.pawn_weapons.forget(network_id);
         self.npc_equipment.remove(&network_id);
         self.remote_entity_classes.remove(&network_id);
         self.drop_projectile_presentation(network_id);
@@ -2431,7 +2426,7 @@ impl ClientReplication {
                 self.remote_presentation_complete.remove(&network_id);
                 self.active_weapon_archetypes.remove(&network_id);
                 self.observed_weapon_actions.forget(network_id);
-                self.remote_pawn_weapons.forget(network_id);
+                self.pawn_weapons.forget(network_id);
                 self.npc_equipment.remove(&network_id);
             }
         }
@@ -2444,7 +2439,7 @@ impl ClientReplication {
             self.remote_presentation_complete.remove(&previous_network);
             self.active_weapon_archetypes.remove(&previous_network);
             self.observed_weapon_actions.forget(previous_network);
-            self.remote_pawn_weapons.forget(previous_network);
+            self.pawn_weapons.forget(previous_network);
             self.npc_equipment.remove(&previous_network);
             self.remote_entity_classes.remove(&previous_network);
             self.drop_projectile_presentation(previous_network);
@@ -2459,7 +2454,7 @@ impl ClientReplication {
         self.reverse_map.remove(&entity_id);
         self.active_weapon_archetypes.remove(&network_id);
         self.observed_weapon_actions.forget(network_id);
-        self.remote_pawn_weapons.forget(network_id);
+        self.pawn_weapons.forget(network_id);
         self.npc_equipment.remove(&network_id);
         self.remote_entity_classes.remove(&network_id);
         self.drop_projectile_presentation(network_id);

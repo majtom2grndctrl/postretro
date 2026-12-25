@@ -18,15 +18,19 @@ use track::{ActionTrack, FadePolicy, FiredEvent};
 use view::WeaponView;
 
 mod arms;
+mod client;
 mod clip_links;
 mod clip_marks;
+mod host_reload;
 mod local;
 mod peers;
 mod track;
 mod view;
 mod view_links;
 
+pub(crate) use client::PredictedTick;
 pub(crate) use clip_marks::run_clip_marks;
+pub(crate) use host_reload::{HostAnswers, HostView};
 pub(crate) use local::TickOutcome;
 
 /// The class a pawn without provenance wields as, like its weapon mounts.
@@ -41,7 +45,7 @@ pub(crate) struct WeaponActions {
     local_body: ActionTrack,
     /// The class the local body's clips resolve for.
     local_wielder: Option<WielderKey>,
-    /// The bodies of the pawns other machines play.
+    /// The bodies of the pawns whose weapon another machine runs.
     peers: PeerBodies,
     view: WeaponView,
     hold_clock: HoldClock,
@@ -99,8 +103,9 @@ impl WeaponActions {
             outcome,
             key_of,
             LocalTracks {
-                body: &mut self.local_body,
+                body: Some(&mut self.local_body),
                 view: &mut self.view.track,
+                view_changes: &mut self.view.changes,
             },
         );
     }
@@ -108,8 +113,9 @@ impl WeaponActions {
     /// Write every player body's action layer for this frame, after its ticks and
     /// before anything samples a drawn body.
     ///
-    /// The local pawn's body plays one only where this peer runs its weapon. Another
-    /// machine's pawn plays what [`advance_peers`](Self::advance_peers) last found.
+    /// The local pawn's body plays its own weapon machine where this peer runs one. Every
+    /// other pawn, a connected client's own among them, plays what
+    /// [`advance_peers`](Self::advance_peers) last found.
     /// Every other player body is cleared, so one that stops being either cannot
     /// keep a clip. No other mesh is touched: an NPC's own graph plays its
     /// weapon clips.
@@ -124,8 +130,6 @@ impl WeaponActions {
     ) {
         self.links.sync(content, models);
         let layer = if connected_client {
-            self.local.reset();
-            self.local_body.reset();
             ActionLayer::default()
         } else {
             // The player hears the view's events, never their own body's.

@@ -5,6 +5,7 @@
 use postretro_entities::{Emitter, EntityId, EntityRegistry, WeaponEmission};
 use postretro_model::elapsed_over_ticks_ms;
 
+use super::host_reload::ViewChanges;
 use super::track::{ActionFact, ActionTrack, Arrival, FittedAction, FittedBegin, WeaponKey};
 use crate::sim::{AcceptedSwitch, ReloadDelivery, ReloadOutcome};
 use crate::viewmodel::motion::FrameClock;
@@ -22,23 +23,37 @@ pub(crate) struct TickOutcome<'a> {
     pub(crate) reloads: &'a [ReloadDelivery],
     /// The switch this pawn's press began or re-targeted.
     pub(crate) accepted_switch: Option<AcceptedSwitch>,
+    /// Shots a connected client predicts, which raises none of `weapon_events`.
+    pub(crate) predicted_shots: usize,
+    /// Whether those shots end the shell the host may be loading.
+    pub(crate) ends_shell: bool,
 }
 
 /// Everything that shows the local pawn's weapon. Each hears every fact.
 pub(super) struct LocalTracks<'a> {
-    pub(super) body: &'a mut ActionTrack,
+    /// `None` on a connected client, whose body follows the host.
+    pub(super) body: Option<&'a mut ActionTrack>,
     pub(super) view: &'a mut ActionTrack,
+    pub(super) view_changes: &'a mut ViewChanges,
 }
 
 impl LocalTracks<'_> {
     fn push(&mut self, at: f64, fact: ActionFact) {
-        self.body.push(at, fact);
+        if let Some(body) = &mut self.body {
+            body.push(at, fact);
+        }
         self.view.push(at, fact);
+        if fact != ActionFact::Shot {
+            self.view_changes.note(at);
+        }
     }
 
     fn reset(&mut self) {
-        self.body.reset();
+        if let Some(body) = &mut self.body {
+            body.reset();
+        }
         self.view.reset();
+        *self.view_changes = ViewChanges::default();
     }
 }
 
@@ -58,7 +73,7 @@ pub(super) struct LocalWeapon {
 
 impl LocalWeapon {
     /// The latest tick watched, on the tracks' timeline.
-    fn latest_tick(&self) -> f64 {
+    pub(super) fn latest_tick(&self) -> f64 {
         f64::from(self.tick)
     }
 
@@ -69,6 +84,10 @@ impl LocalWeapon {
 
     pub(super) fn pawn(&self) -> Option<EntityId> {
         self.pawn
+    }
+
+    pub(super) fn hand(&self) -> Option<WeaponInHand> {
+        self.hand
     }
 
     /// The weapon in hand, with the archetype its clips are found by.
@@ -101,10 +120,41 @@ impl LocalWeapon {
             return;
         };
         self.tick += 1;
+        let at = self.latest_tick();
+        self.read_hand(registry, pawn, at, tick_dt, outcome, key_of, tracks);
+    }
+
+    /// Push what changed outside any tick: a refusal gives the old weapon back on the
+    /// frame it arrives, which may run none. `clock` is the frame's.
+    pub(super) fn observe_between_ticks(
+        &mut self,
+        registry: &EntityRegistry,
+        clock: FrameClock,
+        key_of: impl FnOnce(EntityId) -> Option<WeaponKey>,
+        tracks: LocalTracks<'_>,
+    ) {
+        if let Some(pawn) = self.pawn {
+            let at = self.presented(clock);
+            let nothing = TickOutcome::default();
+            self.read_hand(registry, pawn, at, clock.tick_dt, nothing, key_of, tracks);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn read_hand(
+        &mut self,
+        registry: &EntityRegistry,
+        pawn: EntityId,
+        at: f64,
+        tick_dt: f32,
+        outcome: TickOutcome<'_>,
+        key_of: impl FnOnce(EntityId) -> Option<WeaponKey>,
+        tracks: LocalTracks<'_>,
+    ) {
         let hand = weapon_in_hand(registry, pawn);
         let was = std::mem::replace(&mut self.hand, hand);
         let mut tick = TickFacts {
-            at: self.latest_tick(),
+            at,
             tick_dt,
             pawn,
             outcome,
@@ -268,6 +318,12 @@ impl TickFacts<'_> {
             if ours && event.is_shot() {
                 self.push(ActionFact::Shot);
             }
+        }
+        if self.outcome.ends_shell {
+            self.push(ActionFact::End);
+        }
+        for _ in 0..self.outcome.predicted_shots {
+            self.push(ActionFact::Shot);
         }
     }
 

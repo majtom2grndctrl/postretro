@@ -4,29 +4,34 @@
 use std::sync::Arc;
 
 use postretro_entities::{EntityTypeDescriptor, ScriptCtx};
-use postretro_foundation::{WeaponClips, WeaponSounds};
+use postretro_foundation::{WeaponClipSet, WeaponClips, WeaponSounds};
 use postretro_model::ModelHandle;
 use postretro_model::gltf_loader::SocketBinding;
 use postretro_sim::scripting_systems::hit_zones::{HitZoneStore, ModelHitZones};
 
 use super::*;
 use crate::weapon_actions::machine_test_fixtures::{
-    BODY, body_clips, body_model, player_descriptor,
+    BODY, VIEW, body_clips, body_model, player_descriptor, view_entry, view_model,
 };
 
 const HAND: &str = "hand_r";
 /// Long enough that no shot's clip ends inside a test that asks after it.
 const FIRE_S: f32 = 0.5;
+pub(super) const VIEW_FADE_MS: f32 = 100.0;
 
 pub(super) struct Cast {
     pub(super) client_ctx: ScriptCtx,
     pub(super) descriptors: Vec<EntityTypeDescriptor>,
+    /// The shooter's own content, where it differs.
+    pub(super) client: Option<Vec<EntityTypeDescriptor>>,
     pub(super) models: HitZoneStore,
 }
 
 impl Cast {
     /// The dev player with four of the dev rifle in hand, timed by `timings`. Each has
-    /// every body clip, whose marks sound `weapon/action_mark`, a fire sound
+    /// every body clip, whose marks sound `weapon/action_mark`, every view clip, whose
+    /// marks sound `weapon/view/action.mark` and fade in over [`VIEW_FADE_MS`], the
+    /// reload's `late` one raising `weapon/seated` too, a fire sound
     /// `weapon/fire`, and reload sounds `weapon/keys/reload_start` and so on.
     pub(super) fn new(timings: SlotTimings) -> Self {
         let (client_ctx, entities) = receive_alternate::dev_mod_descriptors();
@@ -49,6 +54,7 @@ impl Cast {
         let body = body_model(FIRE_S);
         let hand = (HAND.to_owned(), SocketBinding::SkinnedJoint(0));
         models.insert_for_test(ModelHandle::from(BODY), model(body.clips, [hand]));
+        models.insert_for_test(ModelHandle::from(VIEW), view_model(FIRE_S));
         for weapon in SLOT_NAMES {
             models.insert_for_test(
                 ModelHandle::from(prop(weapon).as_str()),
@@ -58,6 +64,7 @@ impl Cast {
         let mut cast = Self {
             client_ctx,
             descriptors,
+            client: None,
             models,
         };
         for slot in 0..SLOT_NAMES.len() {
@@ -71,6 +78,7 @@ impl Cast {
                     ..WeaponSounds::default()
                 });
                 weapon.primary.sounds = None;
+                weapon.viewmodel = Some(VIEW.to_owned());
                 weapon.clips = Some(clips(name, &WeaponClipAction::ALL));
             });
         }
@@ -81,6 +89,14 @@ impl Cast {
     pub(super) fn with_clips(mut self, slot: usize, actions: &[WeaponClipAction]) -> Self {
         self.edit(slot, |name, weapon| {
             weapon.clips = Some(clips(name, actions))
+        });
+        self
+    }
+
+    /// Leave the weapon in `slot` with view clips for `actions` alone, and all the body's.
+    pub(super) fn with_view(mut self, slot: usize, actions: &[WeaponClipAction]) -> Self {
+        self.edit(slot, |name, weapon| {
+            weapon.clips.as_mut().unwrap().view = clips(name, actions).view;
         });
         self
     }
@@ -138,6 +154,21 @@ fn clips(weapon: &str, actions: &[WeaponClipAction]) -> WeaponClips {
     if let Some(idle) = &mut body.idle {
         idle.events.clear();
     }
+    let view = WeaponClipSet::try_from_entries(|action| {
+        let mut entry = view_entry(action, VIEW_FADE_MS);
+        for event in entry.events.values_mut() {
+            event.sound = event.sound.take().map(|key| format!("{weapon}/view/{key}"));
+        }
+        match action {
+            WeaponClipAction::Idle => entry.events.clear(),
+            WeaponClipAction::Reload => {
+                entry.events.get_mut("late").unwrap().emits = Some(format!("{weapon}/seated"));
+            }
+            _ => {}
+        }
+        Ok::<_, std::convert::Infallible>(actions.contains(&action).then_some(entry))
+    });
+    clips.view = view.unwrap();
     clips
 }
 

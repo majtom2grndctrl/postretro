@@ -8,7 +8,6 @@ use postretro_foundation::{
     resolve_viewmodel_motion,
 };
 
-use super::host_reload_clock::HostReloadClock;
 use super::idle_drift::IdleDrift;
 use super::kick::Kick;
 use super::look_lag::LookLag;
@@ -43,7 +42,6 @@ pub(crate) struct ViewmodelMotion {
     vault: VaultLower,
     /// How far the weapon in hand is lowered, 0..=1, whatever lowers it.
     lowered_weight: f32,
-    host_reload: HostReloadClock,
     reload_dip: ReloadDip,
     look_lag: LookLag,
     fire_kick: Kick,
@@ -112,7 +110,7 @@ impl ViewmodelMotion {
         };
 
         let frame_dt = clock.frame_dt;
-        let reload = reload_cycle(hand, host_reload, &mut self.host_reload, clock);
+        let reload = reload_cycle(hand, host_reload, clock);
         let dip = self.reload_dip.advance(
             reload.filter(|_| !resolved_clips.reload),
             profile.reload_dip,

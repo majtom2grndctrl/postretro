@@ -33,7 +33,10 @@ impl Fixture {
 
     /// A disconnected session is discarded, including its pending chain. Both
     /// the receiving endpoint and relay transport are fresh on the next join.
-    fn replace_disconnected_switch_client(&mut self, client_id: u64) {
+    pub(in crate::host_activations::conditioned_tests) fn replace_disconnected_switch_client(
+        &mut self,
+        client_id: u64,
+    ) {
         let receive = self.receive.as_mut().unwrap();
         assert!(receive.endpoint.has_pending_switch_declarations());
         receive.endpoint = netcode::NetEndpoint::from_role(

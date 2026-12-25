@@ -660,14 +660,14 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 if let Some(pawn) = repointed {
                     repointed_pawns.push(pawn);
                 }
-                if let Some(switch) = accepted_switch {
-                    app.client_declare_switch(switch, input_tick);
-                }
+                let declaration = accepted_switch
+                    .and_then(|switch| app.client_declare_switch(switch, input_tick));
                 app.client_observe_active_slot_resync(input_tick, tick_dt);
                 {
                     let _scope = prediction_cpu.scope(cpu_timing::PredictionStage::Movers);
                     app.client_predict_loaded_movers_tick(tick_dt);
                 }
+                let pulls_before = app.client_weapon.due.len();
                 // Predict, then turn, follow, decay and hold or push, in that order.
                 let prediction_tick = app.run_client_predicted_tick(has_player_pawn, |app| {
                     let _scope = prediction_cpu.scope(cpu_timing::PredictionStage::Movement);
@@ -704,6 +704,12 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                             }),
                     );
                 }
+                app.observe_predicted_weapon_tick(
+                    accepted_switch,
+                    declaration,
+                    pulls_before,
+                    tick_dt,
+                );
                 // A client's own-clock `wait` tails count this machine's ticks.
                 if let Some(session) = app.session.as_ref() {
                     session.scripting.scheduler.evaluate(&[]);
@@ -1202,6 +1208,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                         weapon_events: &tick_events.weapon,
                         reloads: &tick_events.reload_deliveries,
                         accepted_switch: tick_events.accepted_switch,
+                        ..Default::default()
                     },
                 );
             }
@@ -1303,7 +1310,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // No-op for single-player and the host.
     app.net_sample_remote_interpolation(frame_dt, frame_anim_time, frame_result.alpha);
     app.release_observer_weapon_cues();
-    app.present_other_pawn_weapons(frame_result.alpha, tick_dt);
+    app.present_body_weapons(frame_result.alpha, tick_dt);
     app.update_repointed_weapon_attachments(&script_ctx, &repointed_pawns);
     // Connected clients skip the authoritative `simulate_tick`, so
     // generate renderer-facing pose inputs here from the freshly
@@ -1334,21 +1341,12 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     }
 
     // After the frame's ticks, and ahead of the sounds below and the motion layer.
-    {
-        let connected_client = app.is_connected_client();
-        let session = app.session.as_mut().expect("running session installed");
-        session.weapon_actions.present_view(
-            &script_ctx.data_registry.borrow(),
-            &session.hit_zone_store,
-            connected_client,
-            FrameClock {
-                tick_dt,
-                ticks,
-                alpha: frame_result.alpha,
-                frame_dt,
-            },
-        );
-    }
+    app.present_weapon_view(FrameClock {
+        tick_dt,
+        ticks,
+        alpha: frame_result.alpha,
+        frame_dt,
+    });
 
     drop(stage_scope);
     let stage_scope = cpu_stages.scope(cpu_timing::FrameStage::Audio);
@@ -1949,7 +1947,10 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             &script_ctx.data_registry.borrow(),
             FrameInputs {
                 pawn: followed_player_pawn(&registry),
-                host_reload: app.client_reload_reading(&registry),
+                host_reload: app
+                    .session
+                    .as_ref()
+                    .and_then(|session| session.weapon_actions.host_reload()),
                 look: look_turn,
                 weapon_events: &pending_weapon_script_events,
                 movement_events: &pending_movement_events,

@@ -112,6 +112,7 @@ impl Watcher {
         let Observer {
             registry,
             replication,
+            state,
             ..
         } = &mut self.peer;
         let render = match self.clock {
@@ -122,7 +123,14 @@ impl Watcher {
             netcode::client_sample_interpolation_at(registry, replication, tick, 0.0, 1.0);
         }
         let entities = &content.entities;
-        netcode::client_present_pawn_weapons(registry, replication, entities, models, &tables);
+        netcode::client_present_pawn_weapons(
+            registry,
+            replication,
+            state,
+            entities,
+            models,
+            &tables,
+        );
 
         let mut cues = Vec::new();
         let cue_clock = render.filter(|_| !self.cues_at_once);

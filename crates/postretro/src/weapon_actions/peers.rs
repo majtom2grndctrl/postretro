@@ -1,5 +1,5 @@
-// The bodies of the pawns other machines play: each one's weapon clips, drawn at the
-// tick this machine presents the pawn at, and what their events sound.
+// The bodies of the pawns whose weapon another machine runs: each one's weapon clips,
+// drawn at the tick this machine presents them at, and what their events sound.
 // See: context/lib/entity_model.md §7b · context/lib/networking.md §Presentation
 // events vs. replicated state
 
@@ -7,6 +7,9 @@
 //! runs. Its shots come apart from that: on a client as cues, whose clip starts with
 //! the sound, and on the host seat from the tick that fired them, held here until
 //! that tick is drawn. Both are told in host ticks, in the snapshot stamp's unit.
+//!
+//! A connected client's own body is one of them. Only its shots are its own
+//! prediction, shown at once.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -45,6 +48,8 @@ pub(super) struct PeerBodies {
     bodies: HashMap<EntityId, PeerBody>,
     /// Shots no frame has shown yet.
     shots: Vec<Shot>,
+    /// Shots this client's own pawn predicted since the last frame, by their weapon.
+    pub(super) own_shots: Vec<WeaponKey>,
     /// What this frame's events sound, until the audio step takes it.
     sounds: Vec<BodySound>,
 }
@@ -55,6 +60,7 @@ struct PeerBody {
     /// The class the body's clips resolve for.
     wielder: Option<WielderKey>,
     weapon: Option<Arc<str>>,
+    weapon_key: Option<WeaponKey>,
     /// The fitted action pushed to the track and not ended since.
     running: Option<WireWeaponAction>,
     /// The latest shot of the weapon in hand. An action begun before it is over,
@@ -87,10 +93,10 @@ impl WeaponActions {
         });
     }
 
-    /// Move every other machine's pawn to the tick it presents at this frame. Call
-    /// once a frame, after its weapon timelines moved there and its cues were heard,
-    /// and before the frame's sounds are gathered. Whether a body is drawn plays no
-    /// part. `pawns` leaves out one this machine plays itself.
+    /// Move every pawn whose weapon another machine runs to the tick it presents at
+    /// this frame. Call once a frame, after its weapon timelines moved there and its
+    /// cues were heard, and before the frame's sounds are gathered. Whether a body is
+    /// drawn plays no part.
     pub(crate) fn advance_peers<'a>(
         &mut self,
         pawns: impl Iterator<Item = PresentedPawnWeapon<'a>>,
@@ -155,6 +161,11 @@ impl PeerBodies {
             body.follow(presented.timeline, shots, tick_dt, |weapon| {
                 links.body(content, models, presented.class, weapon)
             });
+            if presented.own {
+                for &weapon in &self.own_shots {
+                    body.predict_shot(weapon, now);
+                }
+            }
             let wielder = body.wielder;
             let entries = &*links;
             let sounds = &mut self.sounds;
@@ -163,7 +174,9 @@ impl PeerBodies {
                 tick_dt,
                 |weapon, action| entries.body_entry(wielder?, weapon, action),
                 |fired| {
-                    let sound = wielder.and_then(|wielder| {
+                    // The player hears the view's events, never their own body's.
+                    let heard = wielder.filter(|_| !presented.own);
+                    let sound = heard.and_then(|wielder| {
                         entries.body_sound(wielder, fired.weapon, fired.action, fired.event)
                     });
                     sounds.extend(sound.map(|sound| BodySound {
@@ -173,6 +186,7 @@ impl PeerBodies {
                 },
             );
         }
+        self.own_shots.clear();
         self.bodies.retain(|_, body| body.present);
         let bodies = &self.bodies;
         self.shots.retain(|shot| {
@@ -207,6 +221,7 @@ impl PeerBody {
             track: ActionTrack::new(FadePolicy::EveryChange),
             wielder: None,
             weapon: None,
+            weapon_key: None,
             running: None,
             last_shot: None,
             now: None,
@@ -265,6 +280,7 @@ impl PeerBody {
                 self.wielder = Some(wielder);
                 weapon
             });
+            self.weapon_key = weapon;
             self.track.push(at, ActionFact::Weapon(weapon));
             self.weapon = state.weapon.clone();
             self.running = None;
@@ -307,6 +323,14 @@ impl PeerBody {
                 arrival,
             }),
         );
+    }
+
+    /// Show a shot this client predicted, now, where the drawn body holds its weapon.
+    /// The host's records run behind it, so what one of them runs here goes on.
+    fn predict_shot(&mut self, weapon: WeaponKey, now: f64) {
+        if self.weapon_key == Some(weapon) {
+            self.track.push(now, ActionFact::Shot);
+        }
     }
 
     /// Show a shot fired on `tick`, unless another weapon than the one drawn fired
@@ -353,7 +377,7 @@ impl Frame {
 /// How many ticks later all of `was` comes as `now`, if that is what `state` says: a
 /// timer that stood still is told of as one begun later. An action that begins where
 /// the last one ran out is another.
-fn stood_still(
+pub(super) fn stood_still(
     was: &WireWeaponAction,
     now: &WireWeaponAction,
     state: &PawnWeaponState,

@@ -397,3 +397,43 @@ fn timed_slot_projection_frame_cost_observation() {
         std::mem::size_of::<TimedSlotTargets>(),
     );
 }
+
+/// The meter is the record's from its start to its end, whatever the samples say, and
+/// the samples' own where no record speaks.
+#[test]
+fn the_action_record_stands_in_for_the_reload_samples() {
+    let mut client = ClientStateApply::new();
+    let mut table = SlotTable::new();
+    ramp(&mut client, &mut table);
+    let sampled = target(&client, &table, NAMES[0]).unwrap();
+    assert!(sampled > 0.0);
+    let shown = |client: &ClientStateApply, active: bool| {
+        let mut values = std::collections::HashMap::from([
+            (NAMES[0].to_string(), SlotValue::Number(0.5)),
+            (RELOAD_ACTIVE.to_string(), SlotValue::Boolean(active)),
+            (NAMES[1].to_string(), SlotValue::Number(1.0)),
+        ]);
+        client.apply_timed_slot_targets(&mut values);
+        values
+    };
+
+    let targets = &mut client.timed_slot_targets;
+    targets.show_reload(Some(Some(0.75)));
+    let values = shown(&client, false);
+    assert_eq!(values[NAMES[0]], SlotValue::Number(0.75));
+    assert_eq!(values[RELOAD_ACTIVE], SlotValue::Boolean(true));
+    // The other meters keep to their samples.
+    close(target(&client, &table, NAMES[1]).unwrap(), 92.0);
+
+    client.timed_slot_targets.show_reload(Some(None));
+    let values = shown(&client, true);
+    assert_eq!(values[NAMES[0]], SlotValue::Number(0.0));
+    assert_eq!(values[RELOAD_ACTIVE], SlotValue::Boolean(false));
+
+    client.timed_slot_targets.show_reload(None);
+    close(target(&client, &table, NAMES[0]).unwrap(), sampled);
+    assert_eq!(
+        shown(&client, true)[RELOAD_ACTIVE],
+        SlotValue::Boolean(true)
+    );
+}

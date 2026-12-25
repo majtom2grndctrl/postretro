@@ -8,6 +8,7 @@ use postretro_net::wire::{
 };
 
 use super::*;
+use crate::state_slots::HOLD_CAP_TICKS;
 
 const PAWN: NetworkId = NetworkId(7);
 const RELOAD: WireWeaponAction = WireWeaponAction {
@@ -197,4 +198,44 @@ fn a_despawn_and_a_level_unload_forget_the_action() {
         }
         assert_eq!(peer.observed(), None, "unload: {unload}");
     }
+}
+
+/// Draw the pawn on a frame whose meters stand at `clock`, and read its tick.
+fn draws_at(peer: &mut Peer, clock: Option<f64>) -> f64 {
+    let (registry, client) = (&mut peer.registry, &mut peer.client);
+    client.present_pawn_weapons(
+        clock,
+        registry,
+        &[],
+        &Default::default(),
+        &Default::default(),
+    );
+    let own = client.presented_own_weapon().expect("it is drawn");
+    assert!(own.own);
+    own.timeline.tick()
+}
+
+/// The clock counts completed ticks, one behind the stamp of the state they left.
+#[test]
+fn the_own_pawn_is_drawn_on_the_meters_clock() {
+    let mut peer = Peer::new();
+    peer.receive(14, true, vec![transform(), movement()], Some(RELOAD));
+    assert_eq!(draws_at(&mut peer, None), 14.0, "its newest news");
+    assert_eq!(draws_at(&mut peer, Some(13.5)), 14.5);
+    let progress = |peer: &Peer| {
+        let own = peer.client.presented_own_weapon().unwrap();
+        own.timeline.reload().map(|reload| reload.progress)
+    };
+    // 2.5 ticks past the start of 30.
+    assert!((progress(&peer).unwrap() - 2.5 / 30.0).abs() < 1.0e-3);
+
+    peer.receive(16, true, vec![transform(), movement()], Some(RELOAD));
+    assert_eq!(draws_at(&mut peer, Some(12.0)), 14.5, "it never rewinds");
+    // In an outage it holds where the meters do.
+    let held = 16.0 + HOLD_CAP_TICKS;
+    assert_eq!(draws_at(&mut peer, Some(90.0)), held);
+    let then = progress(&peer);
+    assert!(then.is_some_and(|progress| progress < 1.0), "{then:?}");
+    assert_eq!(draws_at(&mut peer, Some(95.0)), held);
+    assert_eq!(progress(&peer), then);
 }

@@ -148,7 +148,7 @@ mod pawn_weapons;
 #[cfg(test)]
 mod teleport_tests;
 pub use pawn_weapons::{
-    HostPawnWeapons, PawnWeaponState, PawnWeaponTimeline, PresentedPawnWeapon,
+    HostPawnWeapons, PawnWeaponState, PawnWeaponTimeline, PresentedPawnWeapon, PresentedReload,
     host_present_pawn_weapons, host_record_pawn_weapons,
 };
 mod weapon_action_records;
@@ -2006,19 +2006,30 @@ pub fn client_present_due_npc_equipment(
     );
 }
 
-/// Move every remote pawn's weapon to the tick just sampled and mount what it then
+/// Move every pawn's weapon to the tick the pawn is drawn at and mount what it then
 /// holds, so a switch draws with the pose it belongs to. Call once a frame after
-/// [`client_sample_interpolation`], which records that tick, and ahead of whatever
-/// follows [`ClientReplication::presented_pawn_weapons`].
+/// [`client_sample_interpolation`] and
+/// [`ClientStateApply::advance_timed_slot_targets`], which name those ticks, and ahead
+/// of whatever follows [`ClientReplication::presented_pawn_weapons`] or reads the
+/// timed slots' targets.
 /// See: context/lib/networking.md §Host-side remote-pawn presentation
 pub fn client_present_pawn_weapons(
     registry: &mut EntityRegistry,
     replication: &mut ClientReplication,
+    state_slots: &mut state_slots::ClientStateApply,
     descriptors: &[EntityTypeDescriptor],
     hit_zone_store: &crate::scripting_systems::hit_zones::HitZoneStore,
     mesh_clip_tables: &crate::scripting_systems::mesh_anim::MeshClipTables,
 ) {
-    replication.present_pawn_weapons(registry, descriptors, hit_zone_store, mesh_clip_tables);
+    replication.present_pawn_weapons(
+        state_slots.timed_slot_clock(),
+        registry,
+        descriptors,
+        hit_zone_store,
+        mesh_clip_tables,
+    );
+    let own = replication.presented_own_weapon();
+    state_slots.show_recorded_reload(own.map(|own| own.timeline));
 }
 
 /// Sample every remote at a caller-chosen render tick, as

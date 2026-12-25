@@ -44,7 +44,7 @@ impl NetEndpoint {
     /// participation frame lets the host's Input drain drop one sent under a
     /// retired epoch. `client_tick` is the tick of the input command the switch
     /// was made on; the host orders the switch against that command's
-    /// neighbours by it.
+    /// neighbours by it. Returns the id the host answers it by, if it was sent.
     pub fn send_client_switch_declaration(
         &mut self,
         slot: u8,
@@ -53,17 +53,15 @@ impl NetEndpoint {
         rollback_last_weapon_slot: Option<usize>,
         kind: wire::SwitchDeclarationKind,
         durations: crate::sim::EquipDurations,
-    ) {
+    ) -> Option<u32> {
         if let Self::Client {
             client,
             next_switch_declaration_id,
             pending_switch_declarations,
             ..
         } = self
+            && client.is_participating()
         {
-            if !client.is_participating() {
-                return;
-            }
             let declaration_id = *next_switch_declaration_id;
             *next_switch_declaration_id = (*next_switch_declaration_id).wrapping_add(1);
             pending_switch_declarations.push_back(PendingSwitchDeclaration {
@@ -83,7 +81,9 @@ impl NetEndpoint {
                     raise_ms: durations.raise_ms,
                 },
             )));
+            return Some(declaration_id);
         }
+        None
     }
 
     /// Whether this client has a switch declaration the host has not yet

@@ -98,7 +98,7 @@ pub(crate) enum ActionFact {
     /// tick, before or after the one the fact takes hold on.
     EndedAt(f64),
     /// The running fitted action's timer stood still for this many ticks, so all of
-    /// it comes that much later.
+    /// it comes that much later. Fewer than none where it ran ahead of the track.
     Paused(f64),
     /// A shot left the weapon. Shows nothing while a fitted action runs, so a shot
     /// that ends one is pushed after its [`End`](Self::End).

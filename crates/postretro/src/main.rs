@@ -4662,7 +4662,7 @@ impl App {
         let Some(session) = self.session.as_ref() else {
             return;
         };
-        let script_ctx = &session.scripting.script_ctx;
+        let script_ctx = session.scripting.script_ctx.clone();
         let registry = script_ctx.registry.borrow();
         let projection = netcode::client_weapon_projection(session.net_endpoint.as_ref());
         let reading = self.client_reload_reading(&registry);
@@ -4701,6 +4701,19 @@ impl App {
         if cues.is_empty() {
             return;
         }
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        // The marks of the reload clip in the view stand in for the weapon's own keys.
+        cues.retain(|&(weapon, address)| {
+            !(sound_events::is_reload_cue(address)
+                && session.weapon_actions.view_voices_reload_of(
+                    &registry,
+                    &script_ctx.data_registry.borrow(),
+                    &session.hit_zone_store,
+                    weapon,
+                ))
+        });
         let Some(pawn) = registry.local_player_movement_pawn() else {
             return;
         };
@@ -5052,6 +5065,7 @@ impl App {
                 replication,
                 time_sync,
                 interpolation_delay,
+                state_slots,
                 ..
             }) = session.net_endpoint.as_mut()
             else {
@@ -5069,7 +5083,7 @@ impl App {
             );
             // An NPC's hand swap or equip queued with its snapshot tick draws
             // on the frame the render tick just sampled reaches it. So does
-            // another pawn's weapon.
+            // another pawn's weapon, and the local pawn's on its meters' clock.
             let descriptors = script_ctx.data_registry.borrow();
             netcode::client_present_due_npc_equipment(
                 &mut registry,
@@ -5081,6 +5095,7 @@ impl App {
             netcode::client_present_pawn_weapons(
                 &mut registry,
                 replication,
+                state_slots,
                 &descriptors.entities,
                 &session.hit_zone_store,
                 &session.mesh_clip_tables,
@@ -6108,20 +6123,19 @@ impl App {
     /// stamped with `client_tick`, the tick of the command it was made on.
     /// Occupancy and reload policy were checked before the immediate local lower,
     /// including a zero-duration lower that may already have repointed.
-    fn client_declare_switch(&mut self, switch: sim::AcceptedSwitch, client_tick: u32) {
-        let Some(declaration) = client_weapon::SwitchDeclaration::accepted(switch) else {
-            return;
-        };
-        let Some(session) = self.session.as_mut() else {
-            return;
-        };
+    fn client_declare_switch(
+        &mut self,
+        switch: sim::AcceptedSwitch,
+        client_tick: u32,
+    ) -> Option<u32> {
+        let declaration = client_weapon::SwitchDeclaration::accepted(switch)?;
+        let session = self.session.as_mut()?;
         let rollback_last_weapon_slot = session
             .gameplay_input_latch
             .wieldable_selection()
             .last_weapon_slot_before_latest_declaration();
-        if let Some(endpoint) = session.net_endpoint.as_mut() {
-            declaration.send(endpoint, client_tick, rollback_last_weapon_slot);
-        }
+        let endpoint = session.net_endpoint.as_mut()?;
+        declaration.send(endpoint, client_tick, rollback_last_weapon_slot)
     }
 
     fn client_predict_loaded_movers_tick(&mut self, tick_dt: f32) {

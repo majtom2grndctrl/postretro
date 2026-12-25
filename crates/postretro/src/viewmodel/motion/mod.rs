@@ -5,9 +5,7 @@
 use postretro_entities::{EntityId, MovementEmission, WeaponEmission};
 
 use crate::life_state_eye::LookTurn;
-use crate::sound_events::ReloadReading;
 
-mod host_reload_clock;
 mod idle_drift;
 mod kick;
 pub(crate) mod layer;
@@ -51,9 +49,9 @@ pub(crate) struct ResolvedClips {
 pub(crate) struct FrameInputs<'a> {
     /// The local pawn, if there is one.
     pub(crate) pawn: Option<EntityId>,
-    /// What the host replicated of the pawn's reload, absent on a peer that
-    /// simulates its own.
-    pub(crate) host_reload: ReloadReading,
+    /// The reload a connected client's host runs of the weapon in hand, as its view
+    /// shows it. `None` on a peer that simulates its own.
+    pub(crate) host_reload: Option<signals::ReloadCycle>,
     /// What the player's look alone turned the camera by.
     pub(crate) look: LookTurn,
     /// The frame's emissions, every pawn's: the ones its fire and landing
@@ -79,7 +77,7 @@ impl FrameInputs<'_> {
     pub(crate) fn quiet(pawn: Option<EntityId>, clock: FrameClock) -> Self {
         Self {
             pawn,
-            host_reload: ReloadReading::Absent,
+            host_reload: None,
             look: LookTurn::default(),
             weapon_events: &[],
             movement_events: &[],

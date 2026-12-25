@@ -179,10 +179,18 @@ fn no_mark_sounds_twice_on_one_machine() {
         // Four marks on three clips, the two `fire` is long enough for, and the shot.
         assert_eq!(all, 15, "{peer}: {heard:?}");
     }
-    // The shooter's own machine tells its body apart from the ones it watches.
+    // Its owner's view plays the same marks, and its body, drawn too, none.
+    let mut heard = watched.owner.heard("");
+    let all = heard.len();
+    heard.sort_unstable();
+    heard.dedup();
+    assert_eq!((heard.len(), all), (14, 14), "{heard:?}");
+    assert_eq!(watched.owner.keys(), [""; 0]);
     let receive = watched.fixture.receive.as_ref().unwrap();
     let netcode::NetEndpoint::Client { replication, .. } = &receive.endpoint else {
         panic!("the shooter is a client")
     };
-    assert_eq!(replication.presented_pawn_weapons().count(), 0);
+    let bodies: Vec<_> = replication.presented_pawn_weapons().collect();
+    assert_eq!(bodies.len(), 1);
+    assert!(bodies[0].own);
 }

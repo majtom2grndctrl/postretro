@@ -1,4 +1,4 @@
-// What a peer knows of the weapon in another player's pawn's hand, and of what that
+// What a peer hears from the host of the weapon in a pawn's hand, and of what that
 // weapon is doing, held until the tick drawn for the pawn reaches it.
 // See: context/lib/networking.md §Host-side remote-pawn presentation
 
@@ -14,6 +14,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use postretro_entities::{EntityId, EntityRegistry, EntityTypeDescriptor};
+use postretro_model::elapsed_over_ticks_ms;
 use postretro_net::wire::{WireWeaponAction, WireWeaponActionKind};
 
 use crate::scripting_systems::hit_zones::HitZoneStore;
@@ -24,6 +25,8 @@ mod host;
 mod tests;
 
 pub use host::{HostPawnWeapons, host_present_pawn_weapons, host_record_pawn_weapons};
+
+const SECONDS_PER_TICK: f32 = 1.0 / 60.0;
 
 /// States kept per pawn. The interpolation delay holds a handful; past the bound the
 /// oldest goes, and a later one still says all there is to know.
@@ -64,6 +67,15 @@ impl PawnWeaponState {
                 .action
                 .is_some_and(|action| action.kind == WireWeaponActionKind::Draw)
     }
+}
+
+/// A reload the host records, as drawn on one frame. Each shell is one of its own.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PresentedReload {
+    pub start_tick: u32,
+    pub duration_ms: u32,
+    /// Share of its time gone by, 0..=1.
+    pub progress: f32,
 }
 
 /// One pawn's weapon states in tick order: what was drawn lately, what is, and what
@@ -164,6 +176,21 @@ impl PawnWeaponTimeline {
         self.states.get(self.presented.checked_sub(1)?)
     }
 
+    /// The reload drawn now.
+    pub fn reload(&self) -> Option<PresentedReload> {
+        let action = self.in_hand()?.action?;
+        (action.kind == WireWeaponActionKind::Reload).then(|| {
+            let ticks = (self.tick - f64::from(action.start_tick)).max(0.0);
+            let elapsed_ms = elapsed_over_ticks_ms(ticks, SECONDS_PER_TICK);
+            let total_ms = f64::from(action.duration_ms.max(1));
+            PresentedReload {
+                start_tick: action.start_tick,
+                duration_ms: action.duration_ms,
+                progress: (elapsed_ms / total_ms).min(1.0) as f32,
+            }
+        })
+    }
+
     /// The oldest state kept.
     pub(crate) fn first(&self) -> Option<&PawnWeaponState> {
         self.states.front()
@@ -210,6 +237,8 @@ pub struct PresentedPawnWeapon<'a> {
     pub pawn: EntityId,
     /// The canonical class the pawn wields as.
     pub class: &'a str,
+    /// Whether it is the pawn this client plays. The host seat's own is never here.
+    pub own: bool,
     pub timeline: &'a PawnWeaponTimeline,
 }
 

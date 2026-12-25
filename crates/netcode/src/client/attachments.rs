@@ -28,7 +28,7 @@ impl ClientReplication {
             return;
         }
         // The weapon drawn, not a newer one still waiting for its tick.
-        let drawn_weapon = self.remote_pawn_weapons.drawn(network_id);
+        let drawn_weapon = self.pawn_weapons.drawn(network_id);
         let cached_equipment = self.npc_equipment.get(&network_id).cloned();
         outcome.remote_entities.push(RemoteEntityMaterialize {
             network_id,
@@ -45,10 +45,9 @@ impl ClientReplication {
         });
     }
 
-    /// Compare shared-visible active-weapon identity after a record has applied. The
-    /// local pawn takes every change at once. A remote one takes only its first
-    /// here, with its presentation; a later one draws on its tick
-    /// ([`Self::present_pawn_weapons`]).
+    /// Note the shared-visible active-weapon identity after a record has applied. A
+    /// pawn takes only its first here, with its presentation; a later one draws on
+    /// its tick ([`Self::present_pawn_weapons`]).
     /// The wire validator already guarantees a non-`None` value only rides a
     /// movement record; the component check below also makes the unarmed `None`
     /// initial population unambiguous without tracking transform-only entities.
@@ -68,22 +67,16 @@ impl ClientReplication {
             return;
         }
 
-        let changed = match self.active_weapon_archetypes.entry(network_id) {
+        match self.active_weapon_archetypes.entry(network_id) {
             std::collections::hash_map::Entry::Vacant(entry) => {
                 entry.insert(active_weapon_archetype.clone());
-                true
             }
             std::collections::hash_map::Entry::Occupied(mut entry) => {
-                if entry.get() == &active_weapon_archetype {
-                    false
-                } else {
-                    entry.insert(active_weapon_archetype.clone());
-                    local_player
+                if entry.get() != &active_weapon_archetype {
+                    entry.insert(active_weapon_archetype);
                 }
+                return;
             }
-        };
-        if !changed {
-            return;
         }
 
         let Some(&entity_id) = self.map.get(&network_id) else {

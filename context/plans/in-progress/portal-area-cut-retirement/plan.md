@@ -81,7 +81,7 @@ On `stress-pool-compaction` the old build also missed three rays by the guard an
 
 ## Review loop
 
-Three rounds, one read-only reviewer each (the diff is under 2,500 Rust lines), all on opus. The portal half drew no defect. Every fault was in the door warning, and each fix has its test.
+Three rounds, one read-only reviewer each (the diff was under the 2,500-line Rust limit at round 1; the fixes took it to 2,622, and rounds 2 and 3 covered only those), all on opus. The portal half drew no defect. Every fault was in the door warning, and each fix has its test.
 
 | Round | Found | Outcome |
 |---|---|---|

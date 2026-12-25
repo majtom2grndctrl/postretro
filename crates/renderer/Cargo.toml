@@ -30,9 +30,9 @@ postretro-visibility.workspace = true
 wgpu.workspace = true
 winit.workspace = true
 
-egui = { version = "0.36", optional = true }
-egui-wgpu = { version = "0.36", optional = true, features = ["winit"] }
-egui-winit = { version = "0.36", optional = true }
+egui = { version = "0.38", optional = true }
+egui-wgpu = { version = "0.38", optional = true, features = ["winit"] }
+egui-winit = { version = "0.38", optional = true }
 
 # The Metal device's `currentAllocatedSize`, the independent device total a
 # memory snapshot reads on macOS; dev-tools builds only.

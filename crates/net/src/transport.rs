@@ -2741,17 +2741,17 @@ mod tests {
     }
 
     // `harness::renet_packet_channel` and the resend arithmetic above read
-    // renet 2.0.0's behaviour; an upgrade must re-check both.
+    // renet 2.0.1's behaviour; an upgrade must re-check both.
     #[test]
-    fn renet_stays_pinned_at_2_0_0() {
+    fn renet_stays_pinned_at_2_0_1() {
         let manifest = include_str!("../Cargo.toml");
         for dependency in ["renet", "renet_netcode"] {
-            let pin = format!("{dependency} = {{ version = \"=2.0.0\"");
+            let pin = format!("{dependency} = {{ version = \"=2.0.1\"");
             assert!(
                 manifest
                     .lines()
                     .any(|line| line.trim_start().starts_with(&pin)),
-                "crates/net/Cargo.toml pins {dependency} at =2.0.0"
+                "crates/net/Cargo.toml pins {dependency} at =2.0.1"
             );
         }
     }

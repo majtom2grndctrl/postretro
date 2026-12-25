@@ -47,7 +47,9 @@ use std::time::Duration;
 
 use log::{error, info, warn};
 use notify::{Config as NotifyConfig, EventKind, PollWatcher, RecursiveMode};
-use notify_debouncer_full::{DebouncedEvent, RecommendedCache, new_debouncer_opt};
+use notify_debouncer_full::{
+    Config as DebouncerConfig, DebouncedEvent, RecommendedCache, new_debouncer_opt,
+};
 use serde::Deserialize;
 
 use super::error::ScriptError;
@@ -308,9 +310,14 @@ impl ScriptWatcher {
         let watcher_config = NotifyConfig::default()
             .with_poll_interval(Duration::from_millis(POLL_INTERVAL_MS))
             .with_compare_contents(true);
+        // `with_notify_config` also sets the event mask, to notify's default,
+        // which admits access events. `PollWatcher` emits none, and the
+        // forwarder drops them.
+        let debouncer_config = DebouncerConfig::default()
+            .with_timeout(Duration::from_millis(DEBOUNCE_MS))
+            .with_notify_config(watcher_config);
         let mut debouncer = new_debouncer_opt::<_, PollWatcher, RecommendedCache>(
-            Duration::from_millis(DEBOUNCE_MS),
-            None,
+            debouncer_config,
             move |res: notify_debouncer_full::DebounceEventResult| match res {
                 Ok(events) => {
                     for ev in events {
@@ -326,7 +333,6 @@ impl ScriptWatcher {
                 }
             },
             RecommendedCache::new(),
-            watcher_config,
         )
         .map_err(|e| ScriptError::InvalidArgument {
             reason: format!("failed to start script watcher: {e}"),

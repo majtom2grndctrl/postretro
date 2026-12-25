@@ -385,7 +385,11 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "Status" => "Status".to_string(),
         "DefenseLayerEntry" => "DefenseLayerEntry".to_string(),
         "WeaponSpeedDescriptor" => "WeaponSpeedDescriptor".to_string(),
-        "DefenseResistMap" => "{ [string]: NumberValue }".to_string(),
+        // Luau's old solver rejects a literal map against mixed values, so the
+        // maps of one kind are named first.
+        "DefenseResistMap" => {
+            "{ [string]: number } | { [string]: NumberRef } | { [string]: NumberValue }".to_string()
+        }
         "AttackToken" => "AttackToken".to_string(),
         "AttackBudgetProfiles" => "{ [string]: {AttackToken | AttackTokenRef} }".to_string(),
         "BehaviorGraphDescriptor" => "BehaviorGraphDescriptor".to_string(),

@@ -89,13 +89,13 @@ someone holding the previous version's bundle takes.
   length, so the comments on `arc` and `points` now say they take exactly two
   numbers.
 - Luau editors no longer mark most correct descriptors as errors: weapons and
-  `behavior` blocks in `defineEntity`, `defineStore` slots, `defineAttack`,
-  mounts, themes, fonts, state bindings, and reaction handles in `onPress`. A
-  wrong value is still an error, except a wrong theme token or `fonts` entry,
-  a write to a `readonly` store slot, `at = true` in a release, and a behavior
-  layer's graph missing a field; the engine reports those. Two mistakes are now
-  errors: both `label` and `labelledBy` on a `Button` or `Slider`, and a `tween`
-  on a text or true/false state reference.
+  `behavior` blocks in `defineEntity`, `resist` maps, `defineStore` slots,
+  `defineAttack`, mounts, themes, fonts, state bindings, and reaction handles
+  in `onPress`. A wrong value is still an error, except a wrong theme token or
+  `fonts` entry, a write to a `readonly` store slot, `at = true` in a release,
+  and a behavior layer's graph missing a field; the engine reports those. Two
+  mistakes are now errors: both `label` and `labelledBy` on a `Button` or
+  `Slider`, and a `tween` on a text or true/false state reference.
 - Both type solvers still mark some correct code as an error, the new one more
   often. To be sure of the old one in VS Code, set `LuauSolverV2` to `"false"`
   in `luau-lsp.fflags.override`. In the old one, a list whose first row has a

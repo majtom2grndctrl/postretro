@@ -1072,7 +1072,7 @@ export type HealthDescriptor = {
   --- Defense layers in drain order. Every hit drains them before health, scaled per damage type; an empty layer is skipped. Each kind may appear once. Optional; defaults to none.
   layers: {DefenseLayerEntry}?,
   --- Health's own resistance per damage type, keyed by the type's name: scales that type on health only (the body; entity-wide on an unlayered entity). Each value is a literal in [0, 64] or a Number expression, clamped there. A missing type is ×1. Optional.
-  resist: { [string]: NumberValue }?,
+  resist: { [string]: number } | { [string]: NumberRef } | { [string]: NumberValue }?,
 }
 
 --- One defense layer on a descriptor: the registered layer kind it instances, its capacity and recharge, and its own resistances. Each parameter is a literal or a Number expression over global store values, the entity's own per-entity state and, on the player entity only, its seat's per-owner store values; results clamp into the literal ranges. A layer recharges at `rechargeRate` once `rechargeDelayMs` has passed since the entity's last hit.
@@ -1086,7 +1086,7 @@ export type DefenseLayerEntry = {
   --- Recharge rate in points per second. A literal must be in [0, 1e6]. Defaults to 0, which never recharges: armor.
   rechargeRate: NumberValue?,
   --- This layer's resistance per damage type, keyed by the type's name: scales that type on this layer only. Each value is a literal in [0, 64] or a Number expression, clamped there. A missing type is ×1.
-  resist: { [string]: NumberValue }?,
+  resist: { [string]: number } | { [string]: NumberRef } | { [string]: NumberValue }?,
 }
 
 --- Multipliers on a wielder's weapon timings, authored on the player or NPC and applied to every weapon it holds. A duration is the weapon's authored one divided by the multiplier, so 1.25 is 25% faster. Each entry is a literal in [0.1, 10] or a Number expression over global store values, the entity's own per-entity state and, on the player entity only, its seat's per-owner store values; results clamp into that range. An omitted entry is 1.

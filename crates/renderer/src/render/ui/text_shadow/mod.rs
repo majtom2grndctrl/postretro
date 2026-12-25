@@ -102,7 +102,7 @@ pub(super) struct TextShadows {
     pub(super) probe: Probe,
     #[cfg(test)]
     spans_walked: usize,
-    /// Every pen position a shadow was placed at since the last look.
+    /// Where the last encode that changed text placed its shadows.
     #[cfg(test)]
     placed_pens: Vec<[f32; 2]>,
 }
@@ -185,6 +185,8 @@ impl TextShadows {
             (id, letter)
         });
         let settled = self.atlas.settle(&self.released, new);
+        #[cfg(test)]
+        self.placed_pens.clear();
         self.released.clear();
         self.warn_of_shortage();
         if !settled.builds.is_empty() {
@@ -318,8 +320,8 @@ impl TextShadows {
         shadows.held.iter().map(origin).collect()
     }
 
-    pub(super) fn take_placed_pens_for_test(&mut self) -> Vec<[f32; 2]> {
-        std::mem::take(&mut self.placed_pens)
+    pub(super) fn placed_pens_for_test(&self) -> &[[f32; 2]] {
+        &self.placed_pens
     }
 
     /// Spans whose letters were walked since the pass was made.

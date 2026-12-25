@@ -1,5 +1,5 @@
 // The UI's font system: the engine's embedded typefaces, the families mods
-// register, and the text measuring layout runs on.
+// register, the shaping layout and drawing share, and text measuring.
 // See: context/lib/ui.md §1, §5
 
 mod faces;
@@ -34,7 +34,7 @@ const UI_MONO_FONT_TTF: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Va
 pub const UI_MONO_FONT_FAMILY: &str = "JetBrains Mono";
 
 /// cosmic-text shapes against a `Metrics { font_size, line_height }`.
-pub const LINE_HEIGHT_FACTOR: f32 = 1.25;
+const LINE_HEIGHT_FACTOR: f32 = 1.25;
 
 /// Device-pixel font size from which text is snapped: its letters sit whole
 /// pixels apart. The letter atlas then stores each of them once instead of once
@@ -198,8 +198,9 @@ impl FontSystem {
 }
 
 /// Shape `content` at its size in device pixels. Layout measures what this
-/// returns and the renderer draws it, so a box fits its letters. `bounds` limits
-/// the lines to a width and height; layout passes none.
+/// returns and the renderer draws it, so a box fits its letters. A line wraps
+/// where its unrounded advances outgrow the width in `bounds`; layout passes
+/// none and never wraps.
 ///
 /// A word shaped before, at any size, comes from the run cache. Add nothing to
 /// the attributes that tells one text from another: they are part of its key.

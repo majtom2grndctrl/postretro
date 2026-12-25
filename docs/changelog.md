@@ -63,6 +63,10 @@ someone holding the previous version's bundle takes.
 - UI text on no filled container now draws with a shadow, in your mod's screens
   and the engine's own. To keep the old look, set `textShadow: "none"` on the
   widget, or give your theme a `default` shadow whose color has zero alpha.
+- Large UI text, 32 screen pixels high and up, puts its letters on whole pixels,
+  so a screen of new text costs less to draw the first time. Text widths can
+  differ by up to about 3% between resolutions, and boxes sized to text follow.
+  Leave a little room where a long line must fit a fixed width.
 - Players see a loading bar only if your loading screen draws one. The engine's
   own `loadingScreen` is now the logo alone, at the size the boot splash draws
   it. The authoring engine draws its own thin progress bar over any loading

@@ -90,7 +90,8 @@ pub(in crate::render::ui) fn shape_span(
 }
 
 /// Shape one text in its own face at its device-pixel font size, as layout
-/// measured it. glyphon needs a finite layout box, so the UI layer bounds it.
+/// measured it. A line wider than the UI layer wraps, though its box has room
+/// for one line.
 fn shape_text(font_system: &mut FontSystem, t: &UiText, viewport: [u32; 2]) -> TextBuffer {
     let bounds = Some(viewport.map(|side| side as f32));
     postretro_ui::text::shape_text(font_system, &t.content, t.font_size, t.face(), bounds)

@@ -248,8 +248,9 @@ impl UiTree {
     ///
     /// Text nodes are sized through `font_system`: the measure closure shapes
     /// each text node's `content` at its device size and returns the drawn
-    /// extent in logical-reference px, so a box fits its letters. Only the CPU `FontSystem` is threaded in, and the tree holds no
-    /// GPU or renderer-owned font state of its own.
+    /// extent in logical-reference px, so a box fits its letters. Only the CPU
+    /// `FontSystem` is threaded in, and the tree holds no GPU or renderer-owned
+    /// font state of its own.
     ///
     /// Image nodes are sized through `image_sizes`: the measure closure looks up
     /// each image's `asset` key and returns its natural reference size — the same

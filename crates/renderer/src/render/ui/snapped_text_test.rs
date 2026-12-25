@@ -90,7 +90,7 @@ fn lay_out_at(rig: &mut Rig, root: Widget, anchor: [f32; 2]) -> UiDrawData {
     )
 }
 
-/// The reference draws the same texts with snapping off, as before the change.
+/// The reference draws the same texts with snapping off.
 #[test]
 fn text_below_the_threshold_draws_unsnapped_and_text_at_it_does_not() {
     let test = "text_below_the_threshold_draws_unsnapped_and_text_at_it_does_not";
@@ -155,10 +155,10 @@ fn a_drifting_world_anchored_line_draws_each_letter_from_one_image_a_frame() {
         let drawn_x = |letter: &PhysicalGlyph| letter.x as f32 + letter.cache_key.x_bin.as_float();
         let drawn = rig.text().drawn_letters_for_test();
         let drawn: Vec<f32> = drawn.iter().map(drawn_x).collect();
-        let pens = rig.text().shadows_for_test().take_placed_pens_for_test();
+        let pens = rig.text().shadows_for_test().placed_pens_for_test();
         assert!(!pens.is_empty(), "step {step} places shadows");
         for [pen, _] in pens {
-            assert!(drawn.contains(&pen), "step {step}: a shadow at {pen}");
+            assert!(drawn.contains(pen), "step {step}: a shadow at {pen}");
         }
     }
     let letters: HashSet<_> = over_the_drift.iter().map(|key| key.glyph_id).collect();

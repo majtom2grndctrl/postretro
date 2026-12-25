@@ -560,7 +560,7 @@ fn weight_400_keeps_the_widths_of_the_static_engine_fonts() {
     }
 }
 
-/// Taken at 32 px, before large text was snapped.
+/// At 32 px, unsnapped.
 const STATIC_CUT_WIDTHS: [(&str, &str, f32); 4] = [
     (UI_FONT_FAMILY, "HP 100 / AMMO 9999", 328.875),
     (

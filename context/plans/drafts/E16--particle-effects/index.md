@@ -34,6 +34,7 @@ Placement: simulation, collision, lighting, the pixel look and budgets are engin
 **The pixel look** (owner: the default, with an opt-out per layer)
 - **Sprite pixels keep one world size.** A mod-wide pixels-per-metre sets it. A sprite larger or smaller than its art is redrawn on that grid, so a growing puff gains pixels and its pixels never grow.
 - **Rotation, frames and growth step; position never does.** A particle leaves by losing whole pixels, not by fading: `opacityOverLife` is the share of the sprite's pixels drawn, each at full strength (owner). So a solid layer at a low share draws dark, stippled smoke.
+- **`stretch` draws a particle as a streak** along its travel, on the same pixel grid and at stepped angles (owner). Faster particles draw longer.
 - **`pixelLook: false`** on a layer scales and turns it smoothly, and fades an airborne one by brightness.
 
 **Motion and collision**
@@ -48,15 +49,15 @@ Placement: simulation, collision, lighting, the pixel look and budgets are engin
 **What a hit throws**
 - **The target picks** (owner). A body throws its descriptor's effect, else the body default. A world surface or mover throws its declared surface's effect, else the surface default. `false` throws nothing.
 - **A surface is declared once, and every response to a hit joins it** (owner). It names the textures it covers and holds an `impact` block; bodies and the mod defaults take the same block, and a weapon's wraps each entry in `add` or `replace`. This brief builds only `particles`; stains, marks and impact sounds join later.
-- **What a hit throws reads two things: what was hit, and the damage type that hit it** (owner). The damage type is the one the shot already carries, a mode's override included. An `impact` block names a response for any hit and, under `byDamageType`, one for each type that differs. A type with no row takes the block's any-hit response, so an author writes only the pairs that matter. A row naming an unregistered type warns and is dropped.
+- **What a hit throws reads two things: what was hit, and the damage type that hit it** (owner). The damage type is the shot's own, a mode's override included, or the mod's default type when the weapon names none (owner). The firing client reads it from its own copy of the weapon and mode, as it does sounds and glow (owner). An `impact` block names a response for any hit and, under `byDamageType`, one for each type that differs. A type with no row takes the block's any-hit response, so an author writes only the pairs that matter. A row naming an unregistered type warns and is dropped.
 - **A texture belongs to the surface whose entry starts its name**, collection folder dropped, letter case ignored. The longest entry wins, and a mod's beats the engine's at equal length. This diverges from the material prefix, which ends at the first underscore and misses numbered variants; shading keeps the material prefix.
 - **The weapon may add an effect or replace the target's** (owner), for weapon-made contacts only. `add` is what the shot brings to every target. `replace` beats a damage-type row too.
 - **One burst per contact on every peer, spawned locally, stays** (`networking.md`). Each peer reads what was hit from its own data: the contact's entity or the cue's target for a body, its own collision geometry at the contact for a surface.
 - **The weapon cue names the weapon and the damage type** (owner), frozen at the shot as sounds are. Each peer reads that weapon's own descriptor. No peer reads the shooter's current weapon (`entity_model.md` §1).
 - **A peer remembers what a body was after the body is gone** (owner), for as long as a contact may still name it. Network ids are never reused. A named body the peer never knew throws the body default; a contact that names no body and meets no surface throws the surface default.
 - **A burst knows its shot's direction**, so a layer can spray along the shot, back off the surface or bounce off it. An observer derives it from the shot it draws. A contact with no direction uses the surface normal.
-- **Impact policies and reactions can throw an effect.** A policy throws at the hit's point, else the target's centre; that is how a gib bursts, whatever killed it. A reaction throws at its event's emitter. Both follow presentation's existing delivery rules. A reaction takes an `audience`; a policy's throw goes to every peer.
-- **The engine reports what each texture throws** (owner). At level install it lists every texture in the level with its surface, and the textures no surface claims, in the log and as a typed event. A wrong or missing match is then visible to an author, or an agent, who cannot see the burst.
+- **Impact policies and reactions can throw an effect.** A policy throws at the hit's point, else the target's centre; that is how a gib bursts, whatever killed it. A reaction throws at its event's emitter, and at each contact when that is a shot's several contacts (owner). Both follow presentation's existing delivery rules. A reaction takes an `audience`; a policy's throw goes to every peer.
+- **The engine reports what each texture throws** (owner). At level install, and after a reload that changes a surface or an impact default, it lists every texture in the level with its surface, and the textures no surface claims, in the log and as a typed event. A wrong or missing match is then visible to an author, or an agent, who cannot see the burst.
 
 **Assets**
 - **An effect's sprite is a collection folder**, one frame or many. The build bakes every collection it finds in the mod and engine texture roots, since a map no longer names its sprites. This settles the discovery question `drafts/sprite-png-retirement` holds open, for collections. Every registered effect's sprites load at level install, so none falls back to another sprite.
@@ -71,6 +72,7 @@ Placement: simulation, collision, lighting, the pixel look and budgets are engin
 - Bursts scaled by damage, or by hit zone: no cue carries either, and an impact policy can already gate on damage.
 - Projectile bodies: they stay on their own sprite path.
 - Bursts for splash victims, mover crush and status ticks: the blast's own contact bursts, and a policy covers the rest.
+- Bursts for enemy contact attacks: they have no contact point until `ready/E16--melee` replaces them with strikes.
 
 ### Scripting surface
 ```ts
@@ -121,7 +123,7 @@ export const moltenSpray = defineParticles("moltenSpray", [
   },
 ]);
 
-export const plasma = defineDamageType("plasma", { shield: 1.5 });
+export const plasma = defineDamageType("plasma", { health: 1.5 });
 
 export const metal = defineSurface("metal", {
   textures: ["metal", "Metal-Panel"], // how a texture's name starts; the longest match wins
@@ -205,6 +207,7 @@ Draw and light
 Pixel look
 - [ ] A growing sprite covers more grid pixels and each keeps its world size. With `pixelLook: false` the count holds and each grows.
 - [ ] A particle's rotation takes only stepped values while its position changes on every frame it moves.
+- [ ] A stretched particle covers more grid pixels along its travel the faster it moves, and its angle takes only stepped values.
 - [ ] As its opacity falls at a held size, a particle covers fewer whole pixels and regains none. Each pixel left draws as strongly as at full opacity, on both kinds.
 
 Motion
@@ -221,7 +224,7 @@ Motion
 Hits, on the host, on the firing client and on an observing client alike
 - [ ] A hitscan and a projectile each throw the body's effect from a body, the declared effect from a declared surface, and the surface default from an unclaimed texture, exactly once per contact.
 - [ ] Of two entries that start one texture's name, the longer wins, in either declaration order. A mod entry equal to an engine one wins. A name that only contains an entry does not match. Letter case and the collection folder change nothing, and one entry covers every numbered variant.
-- [ ] Installing a level reports, in the log and as a typed event, each texture with its surface and lists those no surface claims. Adding one entry moves a texture from the second list to the first.
+- [ ] Installing a level reports, in the log and as a typed event, each texture with its surface and lists those no surface claims. Adding one entry and reloading reports again, with that texture moved from the second list to the first.
 - [ ] A mod effect named with the `postretro.` prefix is refused with a warning, and one named `blood` leaves the engine's blood in place.
 - [ ] A malformed surface is dropped alone with a warning; its textures throw as if it were never declared.
 - [ ] A hit on a moving mover throws its face's effect on the firing peer. An observer that cannot resolve the face throws the surface default, never none.
@@ -230,8 +233,8 @@ Hits, on the host, on the firing client and on an observing client alike
 - [ ] A contact that names a body the peer has removed throws that body's effect. One that names a body the peer never knew throws the body default. One that names none and meets no surface throws the surface default. Each throws once.
 - [ ] A client's projectile that hits a body the host has already removed throws that body's effect on the client, the host and an observer (pin P7).
 - [ ] What a peer remembers of removed bodies stays bounded through a long run of spawns and kills, and is empty after a level unload, a demotion or a leave.
-- [ ] A reaction's throw lands at its event's emitter, once on each machine its audience names and on no other.
-- [ ] Two damage types on one surface throw their own rows, and a third with no row throws the any-hit effect. The same holds for a body and for the mod defaults. A shot from a mode that overrides the damage type throws by the mode's type. A weapon's `replace` beats the type's row and its `add` joins it. A type row of `false` throws none while other types still throw. A body or surface with an any-hit effect and no row for the type throws that effect, never the mod default's row. A row naming an unregistered type warns and is dropped, and the rest of its block stands.
+- [ ] A reaction's throw lands at its event's emitter, once on each machine its audience names and on no other. At a shot's impact event it throws once per contact.
+- [ ] Two damage types on one surface throw their own rows, and a third with no row throws the any-hit effect. The same holds for a body and for the mod defaults. A shot from a mode that overrides the damage type throws by the mode's type, on the firing client too. A weapon that names no type throws the mod's default type's row. A weapon's `replace` beats the type's row and its `add` joins it. A type row of `false` throws none while other types still throw. A body or surface with an any-hit effect and no row for the type throws that effect, never the mod default's row. A row naming an unregistered type warns and is dropped, and the rest of its block stands.
 - [ ] A weapon switched away before its shot lands still throws its own `add` and its own damage type's row. An enemy's and a trap's shot do the same, on the host and on an observer.
 - [ ] Two contacts on one tick throw two bursts, and a layer aimed along the shot leaves along it on every peer. One aimed to reflect leaves as the shot would bounce, one aimed along the normal leaves the surface, and with no shot direction all three use the normal.
 - [ ] A policy that throws and despawns on one hit throws at the hit's point, once per peer, whichever step it lists first. On script damage it throws at the body's centre.
@@ -258,20 +261,19 @@ Hits, on the host, on the firing client and on an observing client alike
 |---|---|---|---|---|---|
 | Effect handle | named effect in the data registry | `{ kind: "particles", name }` | `defineParticles(name, layers)` | same | `particles` (string) |
 | Layer kind | two-variant enum | `"solid"`, `"airborne"` | `kind` | `kind` | n/a |
-| Layer fields | snake_case | camelCase | camelCase | camelCase | n/a |
+| Layer fields | snake_case | camelCase | camelCase; the example fixes the names and values | same | n/a |
 | Aim | enum | `"normal"`, `"shot"`, `"reflect"` | `aim` | `aim` | n/a |
 | Emitter component | replaces `BillboardEmitterComponent` fields | `components.emitter` | `{ particles, rateScale? }` | same | `rate_scale` (float, 1), `angles` |
 | Surface | named surface in the data registry | `{ kind: "surface", name, textures, impact }` | `defineSurface(name, { textures, impact })`; `impact` is `{ particles, byDamageType? }` | same | n/a |
 | Damage-type row | keyed map | camelCase | `impact.byDamageType`: type name to `{ particles }` | same | n/a |
-| Layer extras | snake_case | camelCase | `inheritVelocity` (number), `frames`: `"life"`, `"random"` or `{ fps }` | same | n/a |
 | Engine defaults | reserved prefix | `postretro.sparks`, `.dust`, `.chips`, `.blood` | `defaultParticles.*` | same | the same strings |
 | Placement overrides | descriptor overrides | n/a | n/a | n/a | `initial_particles`, `initial_rate_scale` |
-| Character impact | health descriptor | camelCase | `health.impact.particles`: handle or `false` | same | n/a |
+| Character impact | health descriptor | camelCase | `health.impact`: `{ particles, byDamageType? }`, each effect a handle or `false` | same | n/a |
 | Weapon impact | weapon descriptor | camelCase | `weapon.impact.particles`: `{ add }` or `{ replace }` | same | n/a |
 | Pixel size | render profile | camelCase | `render.particles.pixelsPerMeter` | same | n/a |
 | Particle quality | `PlayerOptions` field | `particle_quality` in `settings.toml`: `low`, `medium`, `high` | `options.particleQuality` | same | n/a |
 | Effect and surface lists | manifest | camelCase | `defineMod({ particles, surfaces })` | same | n/a |
-| Impact defaults | manifest | camelCase | `defineMod({ impact: { surface, body } })`, each `{ particles }` | same | n/a |
+| Impact defaults | manifest | camelCase | `defineMod({ impact: { surface, body } })`, each `{ particles, byDamageType? }` | same | n/a |
 | Trail, status | projectile, status descriptors | camelCase | `visual.trail`, `presentation.particles`: handle | same | n/a |
 | Policy throw | impact effect | `spawnParticles` | `target.spawnParticles(handle)` | same | n/a |
 | Reaction throw | system reaction | `spawnParticles` | `spawnParticles(handle, { at, audience })` | same | n/a |
@@ -280,20 +282,11 @@ Hits, on the host, on the firing client and on an observing client alike
 ## Wire format
 - `PresentationCommand` appends one variant after `ScreenShake`: effect name as a string, point as three `f32`, direction as three `f32` with all zeros meaning none. The receiver drops a non-finite value.
 - `WireEmitterState` becomes one `f32`, the rate scale. Its spin fields leave.
-- `WeaponCue` appends two optional strings, the weapon's canonical name and the damage type's name, under the cue's existing name bound. Absent means none. `WeaponCueContact` is unchanged.
+- `WeaponCue` appends two optional strings, the weapon's canonical name and the damage type's name, under the cue's existing name bound. The type is the resolved one, the mod's default included. Absent means none. `WeaponCueContact` is unchanged.
 - `WIRE_VERSION` and `SNAPSHOT_VERSION` both advance.
 - No PRL section changes. Existing maps recompile for the new emitter keys.
 
 ## Open questions
-From the second review. Each carries the proposed answer; all owner, all **blocks build**:
-- **O1.** Where does a client learn its own shot's damage type? The host's tuning leaves it out, and the shooter gets no cue for its own shot, so *What a hit throws* is false there. Proposed: from its own copy of the weapon and mode, as for sounds and glow. No wire change.
-- **O2.** Does a weapon that names no damage type use the row for the mod's default type? Proposed: yes, as damage does (`entity_model.md` §2, Defense layers and damage types).
-- **O3.** Does `stretch` stay? No Decision or row covers it. Proposed: keep, so sparks draw as streaks: along the travel, on the same pixel grid, at stepped angles.
-- **O4.** A reaction throws at a shotgun blast's `impact` event. Once, or at each contact? Proposed: each.
-- **O5.** Does the texture report repeat after a reload that changes a surface or an impact default? Proposed: yes.
-- **O6.** Corrections to blocks only the owner may change. The example's `plasma` names a `shield` layer it never registers, so it fails load: use `{ health: 1.5 }`. The inventory's body and mod-default blocks gain `byDamageType`, and its *Layer extras* row folds into *Layer fields*. *Not doing* names enemy contact attacks, which have no contact point until `ready/E16--melee`.
-
-Settled at build:
 - Default pixels per metre, scatter bias, rotation steps and frame rate — **delegated**: tuned against the dev level's textures, then shown to the owner in the manual reads.
 - The split of the global budget between kinds, casts per colliding particle, and how far ahead a stage traces — **delegated**: set from the stress map and reported.
 - Each tier's cast limit — **delegated**: starts at 200, 400 and 750 (`spike.md` H5), re-measured once staged tracing exists, and reported.

@@ -75,6 +75,23 @@ fn gate(world: &LevelWorld) -> &LoadedKinematicMover {
     &world.kinematic_geometry.movers[0]
 }
 
+/// The corners, in whole map units, of each portal the gate seals. Two levels
+/// number their portals apart, so an opening is known by its corners.
+fn sealed_openings(world: &LevelWorld) -> Vec<Vec<[i32; 3]>> {
+    let sealed = gate(world).sealed_portal_ids.iter();
+    let mut openings: Vec<Vec<[i32; 3]>> = sealed
+        .map(|&portal| {
+            let polygon = &world.portals[portal as usize].polygon;
+            let corner = |at: &Vec3| at.to_array().map(|v| (v / UNIT).round() as i32);
+            let mut corners: Vec<_> = polygon.iter().map(corner).collect();
+            corners.sort_unstable();
+            corners
+        })
+        .collect();
+    openings.sort_unstable();
+    openings
+}
+
 /// The gate standing still at one place.
 struct StandingAt(Vec3);
 
@@ -170,16 +187,12 @@ fn a_gate_with_a_glass_panel_seals_the_doorway_only_behind_its_opaque_frame() {
         assert_eq!(crosses(&world, 64.0, lift), [false, true], "the pane");
     }
 
-    // The gate's own planes cut the doorway's portals at the sill.
-    let below_the_sill = |world: &LevelWorld, portal: u32| {
-        let polygon = &world.portals[portal as usize].polygon;
-        polygon.iter().all(|at| at.y < (SILL as f32 + 0.1) * UNIT)
-    };
+    // The frame's own planes cut the doorway's portals at the sill, and the
+    // panel cuts none: the doorway above the sill stays open.
     let solid = load(&framed, "");
-    let sealed_when_opaque = &gate(&solid).sealed_portal_ids;
-    let (below, above): (Vec<u32>, Vec<u32>) = sealed_when_opaque
-        .iter()
-        .partition(|&&portal| below_the_sill(&solid, portal));
+    let (below, above): (Vec<_>, Vec<_>) = sealed_openings(&solid)
+        .into_iter()
+        .partition(|opening| opening.iter().all(|&[_, height, _]| height <= SILL));
     assert!(!below.is_empty() && !above.is_empty());
-    assert_eq!(mover.sealed_portal_ids, below);
+    assert_eq!(sealed_openings(&world), below);
 }

@@ -11,19 +11,20 @@ use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 
 use super::*;
 
-/// The doorway, which a door of these bounds fills while shut.
+/// The doorway, which every door here fills while shut.
 const DOORWAY: [[i32; 3]; 2] = [[-8, -24, 0], [8, 24, 64]];
-/// A shut door with a gap round it. It seals nothing, so it adds no planes to
-/// the partition and the static faces are those of the rooms without it.
-const LOOSE: [[i32; 3]; 2] = [[-8, -20, 0], [8, 20, 60]];
 /// The top of the door's opaque frame where it has a panel over it.
 const SILL: i32 = 24;
 
 const CRATE_ID: u32 = 0;
 const DOOR_ID: u32 = 1;
 
-/// Every section that holds light a door could block.
-const LIGHT: [SectionId; 6] = [
+/// Every section that holds light a door could block, or that the cells it
+/// cuts could move.
+const LIGHT: [SectionId; 9] = [
+    SectionId::Lightmap,
+    SectionId::ShadowmaskAtlas,
+    SectionId::ChunkLightList,
     SectionId::OctahedralShVolume,
     SectionId::DirectShVolume,
     SectionId::ProbeDepthTiles,
@@ -31,6 +32,9 @@ const LIGHT: [SectionId; 6] = [
     SectionId::EntityShadowLights,
     SectionId::SdfAtlas,
 ];
+
+/// The sections a door that seals its doorway cuts.
+const CELLS: [SectionId; 3] = [SectionId::BspNodes, SectionId::Cells, SectionId::Portals];
 
 fn mover(name: &str, brushes: &[String], from: [i32; 3], to: [i32; 3]) -> String {
     let waypoint = |suffix: &str, next: &str, [x, y, z]: [i32; 3]| {
@@ -79,7 +83,8 @@ fn door(leaves: &[String]) -> String {
     mover("door", leaves, [0, 0, 32], [0, 0, 96])
 }
 
-fn pane_door([min, max]: [[i32; 3]; 2]) -> String {
+fn pane_door() -> String {
+    let [min, max] = DOORWAY;
     // One side wears the walls' opaque texture; the brush is glass all the
     // same.
     door(&[box_brush_sides(
@@ -89,11 +94,11 @@ fn pane_door([min, max]: [[i32; 3]; 2]) -> String {
     )])
 }
 
-/// The light sections that differ between two levels.
-fn differing_light(a: &Level, b: &Level) -> Vec<SectionId> {
+/// Those of `ids` whose sections differ between two levels.
+fn differing(ids: &[SectionId], a: &Level, b: &Level) -> Vec<SectionId> {
     let [a, b] = [a, b].map(|level| &level.bake.sections);
-    LIGHT
-        .into_iter()
+    ids.iter()
+        .copied()
         .filter(|&id| a.get(&(id as u32)) != b.get(&(id as u32)))
         .collect()
 }
@@ -149,51 +154,34 @@ const BEHIND_THE_DOOR: [f32; 3] = [59.0, 19.7, 19.7];
 #[test]
 fn a_see_through_door_bakes_the_mover_light_of_the_rooms_without_it() {
     let bake = |movers: &[String], panels| compile(&rooms(movers), &materials(panels), &[]);
+    let movers = [crate_mover(), pane_door()];
+    let see_through = bake(&movers, Panels::SeeThrough);
+    let opaque = bake(&movers, Panels::Opaque);
     let deleted = bake(&[crate_mover()], Panels::Deleted);
-    let bare = channel(&deleted);
-    assert_eq!(bare.mover_ids(), [CRATE_ID]);
 
-    for bounds in [LOOSE, DOORWAY] {
-        let movers = [crate_mover(), pane_door(bounds)];
-        let see_through = bake(&movers, Panels::SeeThrough);
-        let opaque = bake(&movers, Panels::Opaque);
+    assert_eq!(channel(&deleted).mover_ids(), [CRATE_ID]);
+    assert_eq!(differing(&LIGHT, &see_through, &deleted), []);
+    assert_eq!(differing(&CELLS, &see_through, &deleted), []);
+    assert_eq!(sealed_by_door(&see_through.bake.sections), 0);
 
-        if bounds == LOOSE {
-            assert_eq!(differing_light(&see_through, &deleted), []);
-        }
-        // A door that fills the doorway splits the static faces at its
-        // planes, which moves where bounce is sampled in every light section.
-        // What movers block is still what it was.
-        let glass = channel(&see_through);
-        assert_eq!(glass.mover_ids(), [CRATE_ID]);
-        assert_eq!(glass.direct_records, bare.direct_records);
-        assert_eq!(glass.visibility, bare.visibility);
-        assert_eq!(glass.depth_records, bare.depth_records);
-        assert_eq!(glass.depth_tiles, bare.depth_tiles);
+    assert_eq!(channel(&opaque).mover_ids(), [CRATE_ID, DOOR_ID]);
+    assert_eq!(differing(&CELLS, &opaque, &deleted), CELLS);
+    let dark = let_through(&opaque, DOOR_ID, BEHIND_THE_DOOR);
+    assert!(
+        dark < 0.05,
+        "an opaque door lets {dark} of the light through"
+    );
 
-        assert_eq!(channel(&opaque).mover_ids(), [CRATE_ID, DOOR_ID]);
-        let dark = let_through(&opaque, DOOR_ID, BEHIND_THE_DOOR);
-        assert!(
-            dark < 0.05,
-            "an opaque door lets {dark} of the light through"
-        );
-
-        // The runtime keeps the door beside a section that never names it.
-        assert_eq!(movers_of(&see_through.bake.sections).movers.len(), 2);
-        assert_eq!(sealed_by_door(&see_through.bake.sections), 0);
-        let world = load_prl(&see_through.bake.prl.to_string_lossy()).expect("the level loads");
-        let loaded = world.mover_probe_channel().expect("the crate gates light");
-        assert!(loaded.mover_record(DOOR_ID).is_none());
-    }
+    // The runtime keeps the door beside a section that never names it.
+    assert_eq!(movers_of(&see_through.bake.sections).movers.len(), 2);
+    let world = load_prl(&see_through.bake.prl.to_string_lossy()).expect("the level loads");
+    let loaded = world.mover_probe_channel().expect("the crate gates light");
+    assert!(loaded.mover_record(DOOR_ID).is_none());
 }
 
 #[test]
 fn a_level_whose_one_mover_is_glass_holds_no_mover_light() {
-    let level = compile(
-        &rooms(&[pane_door(DOORWAY)]),
-        &materials(Panels::SeeThrough),
-        &[],
-    );
+    let level = compile(&rooms(&[pane_door()]), &materials(Panels::SeeThrough), &[]);
     let id = SectionId::MoverProbeChannel as u32;
     assert!(!level.bake.sections.contains_key(&id));
     let world = load_prl(&level.bake.prl.to_string_lossy()).expect("the level loads");
@@ -212,7 +200,7 @@ fn a_glass_panel_in_an_opaque_frame_blocks_no_light_beside_it() {
     // The panel comes first, so the frame's brush index moves with it.
     let [panelled, frame_alone] = [bake(&[panel, frame.clone()]), bake(&[frame])];
     assert!(!channel(&frame_alone).direct_records.is_empty());
-    assert_eq!(differing_light(&panelled, &frame_alone), []);
+    assert_eq!(differing(&LIGHT, &panelled, &frame_alone), []);
 }
 
 /// An opaque door with a glass band across its middle, so flipping the band's
@@ -229,7 +217,7 @@ fn banded_door() -> String {
 // The map stays and only a door's class changes, both ways over one cache.
 #[test]
 fn flipping_a_doors_class_over_a_warm_cache_bakes_what_a_cold_build_does() {
-    for door in [pane_door(DOORWAY), banded_door()] {
+    for door in [pane_door(), banded_door()] {
         let map = rooms(&[crate_mover(), door]);
         let mut warm = fixture(&map, &materials(Panels::Opaque));
         // Verify mode reads no lightmap cache, so a stale entry would hide.

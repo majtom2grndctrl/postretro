@@ -65,7 +65,7 @@ pub(super) fn run_partitioning(
     let partition = runtime_cells::partition_with_occluders(
         &map_data.brush_volumes,
         see_through,
-        &map_data.kinematic_movers,
+        &surface_classes.light_blocking_movers(&map_data.kinematic_movers),
         cell_pitch_m,
     )?
     .with_split_hints(&map_data.streaming_split_regions);

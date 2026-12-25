@@ -1,18 +1,20 @@
 //! Maps with no see-through texture compile byte-identical to the compiler
-//! before see-through surfaces, but for the new, all-zero SurfaceClass table
-//! and the brush each mover face names.
+//! before see-through movers, but for the brush each mover face names.
 //!
 //! Opt-in: set `POSTRETRO_SEE_THROUGH_BASELINE_DIR` to a directory holding
-//! `<map>.prl` for each map below, each compiled by the `prl-build` before
-//! see-through surfaces (engine source `c611cd973`) from
-//! `content/dev/maps/<map>.map` with exactly [`FLAGS`], a `--baked-root` of
-//! its own (`<map>-baked/`; none for `vault-test`, whose sidecars are not
-//! compared), and `POSTRETRO_LIGHTMAP_REACH_VERIFY=1`. A data-script map needs
-//! that commit's `scripts-build` beside its `prl-build`. Each test compiles
-//! one map the same way with the current compiler and compares every section,
-//! and every sidecar with the baseline's; filter by map name to
-//! run the maps in pieces. The half-alpha test bakes its own small room with
-//! the baseline's compiler, `bin/prl-build` in that directory.
+//! `<map>.prl` for each map below, each compiled by the `prl-build` of
+//! `144f68efc` from this checkout's `content/dev/maps/<map>.map` with exactly
+//! [`FLAGS`], a `--baked-root` of its own (`<map>-baked/`; none for
+//! `vault-test`, whose sidecars are not compared), and
+//! `POSTRETRO_LIGHTMAP_REACH_VERIFY=1`. That commit draws, seals and lights
+//! every mover as opaque, and already writes this compiler's layouts for
+//! mover paths, triggers and light membership; an older one does not, so its
+//! PRLs no longer compare. A data-script map needs that commit's
+//! `scripts-build` beside its `prl-build`. Each test compiles one map the same
+//! way with the current compiler and compares every section, and every sidecar
+//! with the baseline's; filter by map name to run the maps in pieces. The
+//! half-alpha test bakes its own small room with the baseline's compiler,
+//! `bin/prl-build` in that directory.
 //!
 //! See: context/lib/build_pipeline.md §PRL section IDs
 
@@ -40,6 +42,8 @@ const FLAGS: [&str; 2] = ["--no-tui", "--no-cache"];
 
 const SURFACE_CLASS: u32 = SectionId::SurfaceClass as u32;
 const KINEMATIC_GEOMETRY: u32 = SectionId::KinematicGeometry as u32;
+/// The mover layout the baseline writes, and the one that adds source brushes.
+const MOVER_VERSIONS: [u16; 2] = [9, 10];
 
 /// Each section's table version and payload, by id, and the header version.
 type Sections = (u16, BTreeMap<u32, (u16, Vec<u8>)>);
@@ -63,7 +67,9 @@ fn sections(prl: &Path) -> Sections {
 
 fn baseline_dir() -> PathBuf {
     let dir = std::env::var(BASELINE_ENV).unwrap_or_else(|_| {
-        panic!("set {BASELINE_ENV} to the PRLs from before see-through surfaces (see this file's header)")
+        panic!(
+            "set {BASELINE_ENV} to the PRLs from before see-through movers (see this file's header)"
+        )
     });
     PathBuf::from(dir)
 }
@@ -97,9 +103,11 @@ fn compile(map: &str, out_dir: &Path) -> PathBuf {
     output
 }
 
-/// Whether `after` holds the mover bytes of `before` in order, adding only one
-/// `u32` per face. The version each payload opens with is left out.
+/// Whether `after` is `before` in the next mover layout: the version each
+/// payload opens with, then the bytes of `before` in order, adding only one
+/// `u32` per face.
 fn only_source_brushes_added(before: &[u8], after: &[u8]) -> bool {
+    let version = |payload: &[u8]| u16::from_le_bytes([payload[0], payload[1]]);
     let faces: usize = KinematicGeometrySection::from_bytes(after)
         .expect("mover geometry decodes")
         .movers
@@ -107,12 +115,13 @@ fn only_source_brushes_added(before: &[u8], after: &[u8]) -> bool {
         .map(|mover| mover.face_meta.len())
         .sum();
     let mut left = after[2..].iter();
-    after.len() == before.len() + 4 * faces
+    [version(before), version(after)] == MOVER_VERSIONS
+        && after.len() == before.len() + 4 * faces
         && before[2..].iter().all(|byte| left.any(|b| b == byte))
 }
 
-/// Every difference between the two bakes outside the SurfaceClass table and
-/// the movers' source brushes, one line each.
+/// Every difference between the two bakes outside the movers' source brushes,
+/// one line each.
 fn differences(
     (header_before, before): &Sections,
     (header_after, after): &Sections,
@@ -122,13 +131,15 @@ fn differences(
         found.push(format!("header version {header_before} -> {header_after}"));
     }
     let ids: BTreeSet<u32> = before.keys().chain(after.keys()).copied().collect();
-    for id in ids.into_iter().filter(|&id| id != SURFACE_CLASS) {
+    for id in ids {
         let name = SectionId::from_u32(id).map_or_else(|| id.to_string(), |s| format!("{s:?}"));
         match (before.get(&id), after.get(&id)) {
             (Some(_), None) => found.push(format!("{name}: dropped")),
             (None, Some(_)) => found.push(format!("{name}: added")),
-            (Some((_, p0)), Some((_, p1)))
-                if id == KINEMATIC_GEOMETRY && only_source_brushes_added(p0, p1) => {}
+            (Some((v0, p0)), Some((v1, p1)))
+                if id == KINEMATIC_GEOMETRY
+                    && [*v0, *v1] == MOVER_VERSIONS
+                    && only_source_brushes_added(p0, p1) => {}
             (Some((v0, p0)), Some((v1, p1))) => {
                 if v0 != v1 {
                     found.push(format!("{name}: table version {v0} -> {v1}"));
@@ -150,10 +161,6 @@ fn differences(
 
 fn assert_byte_identical(map: &str) {
     let before = sections(&baseline(map));
-    assert!(
-        !before.1.contains_key(&SURFACE_CLASS),
-        "{map}: the baseline already has a SurfaceClass table"
-    );
     let recorded = sidecars(&baseline_dir().join(format!("{map}-baked")));
     // `vault-test` was recorded without a root of its own.
     assert_eq!(
@@ -202,7 +209,7 @@ fn assert_byte_identical(map: &str) {
 /// diffuse holds a single texel of the lowest alpha still solid, then of the
 /// highest that is a hole.
 #[test]
-#[ignore = "opt-in comparison: set POSTRETRO_SEE_THROUGH_BASELINE_DIR to a directory with the prl-build from before see-through surfaces"]
+#[ignore = "opt-in comparison: set POSTRETRO_SEE_THROUGH_BASELINE_DIR to a directory with the prl-build from before see-through movers"]
 fn one_texel_at_half_alpha_compiles_as_before_and_one_under_it_is_a_hole() {
     const PLATE: &str = "bounce/plate";
     let before = baseline_dir().join(format!("bin/prl-build{}", std::env::consts::EXE_SUFFIX));
@@ -234,13 +241,12 @@ fn one_texel_at_half_alpha_compiles_as_before_and_one_under_it_is_a_hole() {
 
     paint(128);
     let old = bake(&before, "solid-before");
-    let mut new = bake(&current_compiler(), "solid");
+    let new = bake(&current_compiler(), "solid");
     assert!(
         classes(&new)
             .iter()
             .all(|surface| !surface.is_see_through())
     );
-    new.sections.remove(&SURFACE_CLASS);
     assert!(new.sections.keys().eq(old.sections.keys()));
     for (id, bytes) in &old.sections {
         assert!(new.sections[id] == *bytes, "section {id} differs");
@@ -248,7 +254,7 @@ fn one_texel_at_half_alpha_compiles_as_before_and_one_under_it_is_a_hole() {
     assert!(new.sidecars == old.sidecars, "sidecar keys and bytes");
 
     paint(127);
-    let mut holed = bake(&current_compiler(), "holed");
+    let holed = bake(&current_compiler(), "holed");
     let plate = holed.names().iter().position(|name| name == PLATE).unwrap();
     for (index, surface) in classes(&holed).iter().enumerate() {
         let wanted = match index == plate {
@@ -259,9 +265,10 @@ fn one_texel_at_half_alpha_compiles_as_before_and_one_under_it_is_a_hole() {
     }
     let line = format!("{PLATE}: cutout, from alpha holes");
     assert!(holed.log.contains(&line), "{}", holed.log);
-    holed.sections.remove(&SURFACE_CLASS);
     assert!(
-        holed.sections != new.sections,
+        new.sections
+            .iter()
+            .any(|(id, bytes)| *id != SURFACE_CLASS && holed.sections.get(id) != Some(bytes)),
         "the see-through brush leaves the solid bake"
     );
 }
@@ -269,7 +276,7 @@ fn one_texel_at_half_alpha_compiles_as_before_and_one_under_it_is_a_hole() {
 macro_rules! byte_identity {
     ($($test:ident => $map:literal,)*) => {$(
         #[test]
-        #[ignore = "opt-in comparison: set POSTRETRO_SEE_THROUGH_BASELINE_DIR to PRLs from before see-through surfaces"]
+        #[ignore = "opt-in comparison: set POSTRETRO_SEE_THROUGH_BASELINE_DIR to PRLs from before see-through movers"]
         fn $test() {
             assert_byte_identical($map);
         }

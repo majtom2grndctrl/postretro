@@ -82,8 +82,8 @@ pub struct FixturePipeline {
     pub full_exterior_leaves: HashSet<usize>,
     pub faces: Vec<Face>,
     pub lights: Vec<MapLight>,
-    /// The map's movers without their see-through brushes, as the light gate
-    /// and the probe channel read them.
+    /// The map's movers without their see-through brushes, as the partition, the
+    /// light gate and the probe channel read them.
     pub kinematic_movers: Vec<MapKinematicMover>,
 }
 
@@ -151,12 +151,15 @@ pub fn load_map(path: &Path) -> FixturePipeline {
     let materials = MaterialsToml::load(&crate::content_root_for_map(path));
     let classes = SurfaceClasses::of_map(&map_data, &textures, &materials, None);
     let see_through = classes.see_through_brushes(&map_data.brush_volumes);
+    let movers = classes
+        .light_blocking_movers(&map_data.kinematic_movers)
+        .into_owned();
     let ShippedCells {
         partition: OccluderPartition { result, .. },
         full_exterior,
         runtime,
         ..
-    } = ShippedCells::of_classed_map(&map_data, &see_through, pitch_m)
+    } = ShippedCells::of_classed_map(&map_data, &see_through, &movers, pitch_m)
         .unwrap_or_else(|e| panic!("partition {name}: {e}"));
     if !map_data.area_lights.is_empty() {
         crate::area_light::resolve_area_lights(
@@ -186,8 +189,6 @@ pub fn load_map(path: &Path) -> FixturePipeline {
         full_exterior_leaves: full_exterior,
         faces: result.faces,
         lights: map_data.lights,
-        kinematic_movers: classes
-            .light_blocking_movers(&map_data.kinematic_movers)
-            .into_owned(),
+        kinematic_movers: movers,
     }
 }

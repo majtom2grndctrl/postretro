@@ -54,7 +54,7 @@ fn report(args: &Args) -> anyhow::Result<Value> {
     let partition = runtime_cells::partition_with_occluders(
         &map_data.brush_volumes,
         &see_through,
-        &map_data.kinematic_movers,
+        &surface_classes.light_blocking_movers(&map_data.kinematic_movers),
         pitch_m,
     )?;
     let from: Vec<DVec3> = args

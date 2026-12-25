@@ -1736,7 +1736,7 @@ The compiler cuts your map's open space into cells: convex pieces joined by port
 The compiler first cuts open space in three places:
 
 - **Large walls.** Along the planes of a wall's faces, which run on through its doorways and windows. Past each free end of a wall, so the space it hides falls in cells of its own. Small props and pillars never cut. A see-through brush never cuts or closes a doorway either, so a window hides nothing of the room behind it.
-- **Doors.** Across every doorway a closed opaque door seals. A gate or glass door seals none, so it cuts nothing.
+- **Doors.** Across every doorway a closed opaque door seals. A gate or glass door seals none, so it cuts nothing. A door with a glass panel cuts only along its opaque brushes.
 - **The grid.** On grid lines every 1024 units, counted from the world origin along X and Y, whatever grid size TrenchBroom shows. Open space wider than one grid square is cut on these lines, so a cell in open space is about a square wide. The compiler skips a line that would leave a piece narrower than a quarter square, run along inside a wall, or cross mostly solid brushwork, so a cell can be wider there. The grid never cuts by height.
 
 In open space more than three squares (3072 units) across, the grid cuts before the walls do, on lines that run almost wholly through open space. A wall standing in such a space then bounds cells only near itself, so some of the space it hides still draws. Rooms and arenas narrower than that are cut at their walls first.

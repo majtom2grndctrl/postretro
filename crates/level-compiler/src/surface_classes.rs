@@ -123,9 +123,9 @@ impl SurfaceClasses {
     }
 
     /// `movers` as light meets them: every mover, in order, without its
-    /// see-through brushes. Whatever treats a mover as an occluder reads this
-    /// list, and one mover may hold no brush in it. Borrowed when no mover
-    /// brush is see-through.
+    /// see-through brushes. Whatever treats a mover as an occluder or a seal
+    /// reads this list, and one mover may hold no brush in it. Borrowed when
+    /// no mover brush is see-through.
     pub(crate) fn light_blocking_movers<'a>(
         &self,
         movers: &'a [MapKinematicMover],

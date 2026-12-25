@@ -20,7 +20,8 @@ fn cells_with(map: &MapText, see_through: &[usize]) -> (MapData, ShippedCells) {
     let flags: Vec<bool> = (0..map_data.brush_volumes.len())
         .map(|brush| see_through.contains(&brush))
         .collect();
-    let cells = ShippedCells::of_classed_map(&map_data, &flags, quake_pitch_m())
+    let movers = &map_data.kinematic_movers;
+    let cells = ShippedCells::of_classed_map(&map_data, &flags, movers, quake_pitch_m())
         .expect("the partition builds");
     (map_data, cells)
 }
@@ -180,6 +181,54 @@ fn a_pane_filling_a_doorway_leaves_the_rooms_joined_by_a_portal() {
     assert!(
         !rooms_join(&cells_with(&map, &[]).1),
         "the same brush opaque seals the doorway"
+    );
+}
+
+/// A two-brush door fills the doorway of [`two_rooms`]: opaque, with its upper
+/// brush see-through, and with both.
+#[test]
+fn a_door_cuts_cells_by_its_opaque_brushes_alone() {
+    let mut map = two_rooms();
+    let bare = cells_with(&map, &[]).1;
+    let sill = ([482.0, 496.0, 0.0], [542.0, 528.0, 40.0]);
+    let pane = ([482.0, 496.0, 40.0], [542.0, 528.0, 100.0]);
+    map.mover("door", &[sill, pane], 96.0);
+    let map_data = map.parse();
+    let solid = vec![false; map_data.brush_volumes.len()];
+    // The door less every brush from `kept` on.
+    let cut_by = |kept: usize| {
+        let mut movers = map_data.kinematic_movers.clone();
+        movers[0].brush_volumes.truncate(kept);
+        ShippedCells::of_classed_map(&map_data, &solid, &movers, quake_pitch_m())
+            .expect("the partition builds")
+    };
+    let corners = |cells: &ShippedCells| -> Vec<_> {
+        let portals = &cells.runtime.portals;
+        portals
+            .iter()
+            .map(|portal| portal.polygon.clone())
+            .collect()
+    };
+    let faces = |cells: &ShippedCells| -> Vec<_> {
+        let faces = &cells.partition.result.faces;
+        faces.iter().map(|face| face.vertices.clone()).collect()
+    };
+
+    let glass = cut_by(0);
+    assert_eq!(corners(&glass), corners(&bare));
+    assert_eq!(faces(&glass), faces(&bare));
+
+    let [framed, opaque] = [1, 2].map(cut_by);
+    assert_ne!(corners(&opaque), corners(&bare));
+    assert_ne!(corners(&framed), corners(&bare));
+    let sill_top = engine(sill.1).y;
+    let ends_at_the_sill = |polygon: &Vec<glam::DVec3>| {
+        let top = polygon.iter().map(|at| at.y).fold(f64::MIN, f64::max);
+        (top - sill_top).abs() < 1e-3
+    };
+    assert!(
+        corners(&framed).iter().any(ends_at_the_sill),
+        "a portal ends where the opaque brush does"
     );
 }
 

@@ -72,6 +72,13 @@ impl OccluderPartition {
 /// list, so every per-brush table still indexes by it, but takes no part in
 /// classification, prisms, doors or the tree and buries nothing; its sides
 /// still project into the open space around them, cut by the solid brushes.
+///
+/// `movers` are the map's, in order, without their see-through brushes
+/// ([`SurfaceClasses::light_blocking_movers`]), so a door cuts cells only by
+/// the brushes that seal: a mover of see-through brushes alone cuts none.
+///
+/// [`SurfaceClasses::light_blocking_movers`]:
+///     crate::surface_classes::SurfaceClasses::light_blocking_movers
 pub(crate) fn partition_with_occluders(
     brushes: &[BrushVolume],
     see_through: &[bool],
@@ -197,25 +204,22 @@ impl ShippedCells {
         Self::of_classed_map(
             map_data,
             &vec![false; map_data.brush_volumes.len()],
+            &map_data.kinematic_movers,
             pitch_m,
         )
     }
 
     /// The cells of `map_data` as the pipeline ships them, `see_through`
-    /// flagging its see-through brushes.
+    /// flagging its see-through brushes and `movers` its movers without theirs.
     pub(crate) fn of_classed_map(
         map_data: &crate::map_data::MapData,
         see_through: &[bool],
+        movers: &[MapKinematicMover],
         pitch_m: f64,
     ) -> Result<Self> {
         Self::of_partition(
-            partition_with_occluders(
-                &map_data.brush_volumes,
-                see_through,
-                &map_data.kinematic_movers,
-                pitch_m,
-            )?
-            .with_split_hints(&map_data.streaming_split_regions),
+            partition_with_occluders(&map_data.brush_volumes, see_through, movers, pitch_m)?
+                .with_split_hints(&map_data.streaming_split_regions),
         )
     }
 

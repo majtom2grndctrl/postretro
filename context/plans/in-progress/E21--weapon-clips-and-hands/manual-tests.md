@@ -59,7 +59,7 @@ Leave the game running and edit `placement` in `content/dev/scripts/reference-ri
 
 Watch the left elbow through each reload. **Fails if** an elbow flips from one side to the other, an arm twists through itself, or a mesh vanishes. If it flips at the shipped placement, the bend-plane rule does not hold and the arms need an authored pole. Restore the file afterwards.
 
-**Look: the left wrist.** At the shipped placement, watch the left hand as the magazine goes in. The hand bends 81–89° against the forearm there, close to as far as a wrist goes. Decide whether it reads as a hand or as broken. If broken, the fix is in the art: turn `grip_l` or move the arms.
+**Look: the left wrist.** At the shipped placement, watch the left hand as the magazine goes in. The grip was re-authored after the owner rejected an 81–89° bend; it now peaks at 39°, 22° of that sideways. **Fails if** the wrist looks broken, or the thumb cuts through the magazine. The fix is in the art: turn `grip_l`, then retune `THUMB_L`, in `tools/build_dev_viewmodels.py`.
 
 ## B. An NPC on the draw (row 64)
 

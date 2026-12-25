@@ -161,6 +161,10 @@ carry goes in the glTF's `extras`, which Blender writes from custom properties:
 - **A palm and a grip share one frame.** Its origin is the centre of the palm, −Z
   points toward the fingertips, and +Y out of the back of the hand. The hand is
   placed so the two frames meet, position and turn alike.
+- **Turn a grip to suit the forearm.** The hand takes the grip's turn exactly and
+  the arm only follows it, so a grip turned away from the way the arm comes in
+  bends the wrist. Point its −Z the way the forearm points, and check it through
+  the whole reload.
 - **Put a grip on the joint that moves it.** With `grip_l` under the magazine's
   joint, the left hand carries the magazine through the reload. On a skinned
   viewmodel the tagged node must itself be a joint of the skin, so add a bone for

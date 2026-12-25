@@ -136,7 +136,7 @@ Rows are numbered in the brief's order. "Harness" is the co-op harness in `host_
 | 60 Snapshot bytes and frame cost | figures from the harness and from a CPU timing of the sampling | measure and report | measured, no target set: 209 B/s for one reload, 747 B/s for nine; a playing body 9.5 µs a frame, a fading one 23.2 µs, first person at most 5.1 µs, all in a dev build (`measurements.md`) |
 | 61 Co-op playtest | owner, two machines | manual | outstanding: `manual-tests.md` part D |
 | 62 First person with rifle and arms | owner, in-engine | manual | outstanding: `manual-tests.md` part A |
-| 63 Extreme grips, elbow through the reload | owner, in-engine | manual | outstanding: `manual-tests.md` part A; in the dev reload the left wrist bends 81–89° at its peak |
+| 63 Extreme grips, elbow through the reload | owner, in-engine | manual | outstanding: `manual-tests.md` part A; the left wrist bent 81–89° in the dev reload, which the owner rejected; `grip_l` re-authored, and it now peaks at 39° |
 | 64 Fast NPC draw | owner, in-engine | manual | outstanding: `manual-tests.md` part B |
 | 65 Docs from a bundle | commands run from a bundle built by `sdk-check`; owner reads | manual | outstanding: the owner reads the pages. `sdk-check` passed before the last two merges of `main`; rerun it at landing |
 

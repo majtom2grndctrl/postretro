@@ -17,9 +17,9 @@ use crate::partition::Aabb;
 
 /// A stand-in for the pre-atlas geometry's digest: these fixtures edit only
 /// movers, so the geometry part of the key never moves.
-const GEOMETRY: [u8; 32] = [7; 32];
+pub(super) const GEOMETRY: [u8; 32] = [7; 32];
 
-fn keyed(cache: &StageCache) -> NavMeshCache<'_> {
+pub(super) fn keyed(cache: &StageCache) -> NavMeshCache<'_> {
     NavMeshCache {
         cache,
         geometry: GEOMETRY,
@@ -27,7 +27,7 @@ fn keyed(cache: &StageCache) -> NavMeshCache<'_> {
 }
 
 /// An axis-aligned brush with all six textured sides, as parse emits one.
-fn box_brush(min: DVec3, max: DVec3) -> BrushVolume {
+pub(super) fn box_brush(min: DVec3, max: DVec3) -> BrushVolume {
     let side = |normal: DVec3, distance: f64, vertices: [DVec3; 4]| BrushSide {
         vertices: vertices.to_vec(),
         normal,
@@ -161,16 +161,16 @@ fn node(name: &str, origin: DVec3) -> MapPathNode {
 }
 
 /// Engine default agent: radius 0.4, height 1.8, step 0.5, cell 0.25.
-fn params() -> NavParams {
+pub(super) fn params() -> NavParams {
     NavParams::default()
 }
 
 fn bake(geo: &GeometryResult, movers: &[MapKinematicMover]) -> NavMeshSection {
-    bake_navmesh_with_movers(geo, &params(), movers).expect("fixture must bake")
+    bake_navmesh_with_movers(geo, &params(), movers, &[], &[]).expect("fixture must bake")
 }
 
 /// The region on floor level `floor` covering world `(x, z)`.
-fn region_at(section: &NavMeshSection, x: f32, z: f32, floor: f32) -> u32 {
+pub(super) fn region_at(section: &NavMeshSection, x: f32, z: f32, floor: f32) -> u32 {
     let cell_x = (x - section.origin[0]) / section.cell_size;
     let cell_z = (z - section.origin[2]) / section.cell_size;
     section
@@ -211,7 +211,7 @@ fn gated_at(section: &NavMeshSection, waypoint: u32) -> Vec<u32> {
 }
 
 /// Whether `to` is reachable from `from` with the `closed` portals shut.
-fn reaches(section: &NavMeshSection, from: u32, to: u32, closed: &[u32]) -> bool {
+pub(super) fn reaches(section: &NavMeshSection, from: u32, to: u32, closed: &[u32]) -> bool {
     let mut seen = vec![false; section.regions.len()];
     seen[from as usize] = true;
     let mut pending = vec![from];
@@ -254,7 +254,9 @@ fn door_map() -> (GeometryResult, Vec<MapKinematicMover>) {
 }
 
 /// Two floors 3 m apart across a 2 m shaft, with a lift docking flush with each.
-fn lift_map(extra_triangles: &[[[f32; 3]; 3]]) -> (GeometryResult, Vec<MapKinematicMover>) {
+pub(super) fn lift_map(
+    extra_triangles: &[[[f32; 3]; 3]],
+) -> (GeometryResult, Vec<MapKinematicMover>) {
     let mut triangles = Vec::new();
     triangles.extend_from_slice(&floor_quad(0.0, 0.0, 4.0, 4.0, 0.0));
     triangles.extend_from_slice(&floor_quad(6.0, 0.0, 10.0, 4.0, 3.0));
@@ -509,14 +511,13 @@ fn each_mover_edit_misses_the_stage_and_equals_a_cold_bake() {
     let params = params();
     let cache_dir = tempfile::tempdir().expect("cache dir");
     let cache = StageCache::new(cache_dir.path()).expect("cache");
-    let key = |movers: &[MapKinematicMover]| stage_key(&GEOMETRY, &params, movers).as_filename();
+    let key = |movers: &[MapKinematicMover]| {
+        stage_key(&GEOMETRY, &params, movers, &[], &[]).as_filename()
+    };
 
-    let base = bake_or_load_navmesh(&geo, &params, &movers, Some(keyed(&cache))).0;
-    assert_eq!(
-        bake_or_load_navmesh(&geo, &params, &movers, Some(keyed(&cache))).0,
-        base,
-        "a repeat build hits and matches"
-    );
+    let unedited = || bake_or_load_navmesh(&geo, &params, &movers, &[], &[], Some(keyed(&cache))).0;
+    let base = unedited();
+    assert_eq!(unedited(), base, "a repeat build hits and matches");
 
     let mut moved_node = movers.clone();
     moved_node[0].nodes[0].origin.x += 0.5;
@@ -540,9 +541,10 @@ fn each_mover_edit_misses_the_stage_and_equals_a_cold_bake() {
             key(&movers),
             "{edit} must miss the stage"
         );
-        let cold = bake_navmesh_with_movers(&geo, &params, edited_movers);
+        let cold = bake_navmesh_with_movers(&geo, &params, edited_movers, &[], &[]);
         for pass in ["miss", "hit"] {
-            let warm = bake_or_load_navmesh(&geo, &params, edited_movers, Some(keyed(&cache))).0;
+            let warm =
+                bake_or_load_navmesh(&geo, &params, edited_movers, &[], &[], Some(keyed(&cache))).0;
             assert_eq!(warm, cold, "{edit}, warm {pass}");
         }
     }
@@ -559,8 +561,8 @@ fn a_mover_edit_the_bake_never_reads_keeps_the_stage_key() {
 
     for (edit, edited) in [("speed", faster), ("node name", renamed_node)] {
         assert_eq!(
-            stage_key(&GEOMETRY, &params, &edited).as_filename(),
-            stage_key(&GEOMETRY, &params, &movers).as_filename(),
+            stage_key(&GEOMETRY, &params, &edited, &[], &[]).as_filename(),
+            stage_key(&GEOMETRY, &params, &movers, &[], &[]).as_filename(),
             "{edit} must keep the key"
         );
     }

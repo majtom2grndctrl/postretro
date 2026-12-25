@@ -19,7 +19,7 @@ pub(super) struct BrushRegionBounds {
     pub(super) min: DVec3,
     pub(super) max: DVec3,
     pub(super) planes: Vec<[f32; 4]>,
-    vertices: Vec<DVec3>,
+    pub(super) vertices: Vec<DVec3>,
 }
 
 /// Resolve one brush entity into its world-space AABB and source-hull planes.

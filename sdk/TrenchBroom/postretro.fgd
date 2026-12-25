@@ -823,6 +823,24 @@
     priority(integer) : "Overlap priority" : 0 : "Default 0. Where volumes setting the same field overlap, the highest priority wins; on a tie the smaller volume wins, then the earlier entity in map order."
 ]
 
+// Blocking volume: an invisible wall. It stops players and enemies, or only
+// the kind `blocks` names, and they can stand on its top. Shots and sight pass
+// through it. It draws nothing, casts no shadow and does not seal the map: a gap
+// in the level's walls still needs a solid brush. Each brush is one convex
+// region, any shape; several brushes in one entity act as one volume, and the
+// textures on them mean nothing. An entity with no brushes fails the build.
+@SolidClass base(MapLabel)
+    color(220 70 70)
+    = blocking_volume : "Invisible wall: stops players and enemies, not shots or sight (brush)"
+[
+    blocks(choices) : "Stops" : "" : "Blank stops both. 'players' lets enemies walk through; 'npcs' lets players walk through. Any other value fails the build." =
+    [
+        "" : "Players and enemies"
+        "players" : "Players only"
+        "npcs" : "NPCs only (enemies, and any allies)"
+    ]
+]
+
 // Reflection volume: an authored reflection-probe box, compiler-only. Water
 // and glossy world faces (a material with `_s` above 0 and `_p` above
 // exponent 8) reflect with no authoring: the compiler fits probes to their

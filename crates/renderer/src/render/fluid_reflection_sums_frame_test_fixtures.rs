@@ -17,7 +17,6 @@ use postretro_level_format::reflection_probes::{
     reflection_probe_zero_distances,
 };
 use postretro_level_format::sh_volume::{AnimationDescriptor, OctahedralShVolumeSection};
-use postretro_level_loader::ShDrainBatch;
 use postretro_render_cpu::fluid_surface::FluidGridLattice;
 use postretro_render_cpu::fluid_surface::prepared::prepare_fluid_surfaces;
 use postretro_render_cpu::fluid_surface::reflection::{
@@ -35,7 +34,10 @@ use super::fluid_reflection_frame_test_fixtures::{PROBE_TILE, View};
 use super::level_build::{GeometryExtras, GeometryRest, PendingLevelSet};
 use super::level_resource_set::LevelSetId;
 use super::renderer_render_frame::FrameScene;
-use super::{ClearColor, LevelGeometry, LevelGeometryShStorage, Renderer, ShSampleRegionSets};
+use super::{
+    ClearColor, FirstPersonPass, LevelGeometry, LevelGeometryShStorage, Renderer,
+    ShSampleRegionSets,
+};
 
 const WHITE: ClearColor = ClearColor {
     r: 1.0,
@@ -346,6 +348,7 @@ fn with_sh_level<R>(
         kinematic_geometry: None,
         cells: &[],
         texture_materials: &[],
+        texture_surfaces: &[],
     })
 }
 
@@ -377,9 +380,8 @@ pub(super) fn frame_at(renderer: &mut Renderer, view: View, time: f32) -> Vec<u8
             time,
             WHITE,
             true,
-            ShDrainBatch::default(),
+            FirstPersonPass::Omit,
         )
-        .expect("capture drains")
         .frame
         .expect("capture records");
     let error = pollster::block_on(scope.pop());
@@ -434,6 +436,7 @@ pub(super) fn frame_split_at_upload(
             f64::from(time),
             WHITE,
             scene,
+            FirstPersonPass::Omit,
         )
         .expect("the frame records");
     renderer.queue.submit(std::iter::once(encoder.finish()));

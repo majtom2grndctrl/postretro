@@ -37,7 +37,7 @@ Every symbol Decisions and Path cite was re-read at this commit. No Decision res
 - Where the tree lives at run time — in the entity registry, beside each entity's group index, so one unload clears both (P1).
 - How the unknown-name warning gets out — the script tool writes it to its error output when the query is made, and `prl-build` passes that output on when the tool succeeds as well as when it fails (P7).
 - How the build and the level agree on groups — one function over the parsed map and the buried-light set makes both the level file's tree and the build table (P2).
-- Section and epoch numbers — `KinematicGeometry` 9, `TriggerVolumes` 3, digest epoch 6 (`main` has 4, `see-through-surfaces` has 5 on its branch). Re-check the first against `main` at each merge and before the pull request.
+- Section and epoch numbers — `KinematicGeometry` 9, `TriggerVolumes` 3, `Assemblies` id 67, digest epoch 6. Re-checked against `main` at `780cb3bb`: none clash.
 
 ## AC-to-proof
 Rows are numbered in the brief's order within each heading. "Map to play" means a map compiled by `prl-build`, loaded and stepped without a GPU, as `traps_surface_tests.rs` does.
@@ -113,3 +113,12 @@ The panel ran eight read-only reviewers over tasks 0–7 and found no serious de
 - **Cost fixed.** A lookup searched every entity with the name; names are now indexed by group level.
 - **Also repaired.** `postretro-level-loader` did not build without its default features, partly from before this brief.
 - **Left as is.** Fog, emissive volumes and emitters read as empty while the map builds, as they did for `getMapEntities`. The scripting reference warns against choosing lights by them.
+
+## Merge with `main` after 0.4.0
+Merged `780cb3bb`, which brought see-through surfaces, blocking volumes, scripted run captures and the staged level install. No Decision or Acceptance row changed, and no section number, section version or digest epoch clashed.
+
+- **Groups at install.** `main` made the install a list of commit stages. Groups are now one of them, `map_groups`, after classname dispatch and before the level script; the stage list test pins its place.
+- **Classic teleporter arrivals.** `main` checks a blocking volume against each classic teleporter's arrival, and matched destinations by name across the map. It now uses the lookup, so each copy's own arrival is checked.
+- **Navigation bake.** It takes the movers, their nodes resolved, beside `main`'s blocking volumes and see-through brushes. `NAVMESH_STAGE_VERSION` is 8.
+- **Spawn-state poses.** `main` works out where each mover stands before the level installs, by walking the waypoint table. It reads each mover's nodes.
+- **Blocking volumes** are not a kind a script can ask for and refer to nothing by name, so groups do not touch them.

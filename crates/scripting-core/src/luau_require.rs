@@ -430,6 +430,7 @@ mod tests {
             &root,
             &[
                 "activation",
+                "glow",
                 "runtime",
                 "getMapEntities",
                 "getMapGroups",

@@ -44,6 +44,9 @@ pub(crate) struct WeaponAttackRequest {
     pub mode: Option<u8>,
     /// Proposed on its clip moment: a held first shot whiffs that moment.
     pub clip_moment: bool,
+    /// Shots pass along the eye's line. Otherwise the attack is held on the
+    /// tick its weapon would have started.
+    pub shot_line_clear: bool,
 }
 
 /// A due burst shot that launched nothing: the enemy was not aiming, or the
@@ -63,7 +66,8 @@ pub(crate) struct WithheldStart {
     /// The attack started on its clip moment: the hold whiffs that moment and
     /// counts once, rather than starting a hold.
     pub clip_moment: bool,
-    /// The near-path test held it; `false` when the enemy was not aiming.
+    /// The shot line or the near-path test held it; `false` when the enemy was
+    /// not aiming.
     pub held: bool,
 }
 
@@ -72,7 +76,8 @@ pub(crate) struct WithheldStart {
 pub(crate) struct WeaponAdvance {
     pub fired: Option<CommittedWeaponFire>,
     pub skipped: Option<SkippedShot>,
-    /// The request's attack, withheld before it could cancel a burst in flight.
+    /// The request's attack, withheld before it could start or cancel a burst
+    /// in flight.
     pub withheld_request: Option<WithheldStart>,
     /// A started attack whose first shot, due this tick, was withheld.
     pub withheld: Option<WithheldStart>,
@@ -90,6 +95,15 @@ pub(crate) struct CommittedWeaponFire {
     pub recovery_ms: f32,
 }
 
+/// What starting an attack on one weapon would do this tick.
+struct DryStart {
+    /// The weapon takes the start: not one that refuses it (recovering, empty).
+    starts: bool,
+    /// The radius of a shot due on the start tick; `None` for a start that
+    /// charges or waits first.
+    shot_radius: Option<f32>,
+}
+
 struct AiWeapon {
     descriptor: Arc<WeaponDescriptor>,
     component: WeaponComponent,
@@ -101,6 +115,43 @@ struct AiWeapon {
     /// ticks came first.
     first_shot_due: bool,
     incarnation: u64,
+}
+
+impl AiWeapon {
+    /// Start `mode` for real, read what it did, and restore the component
+    /// whole: the dry run needs no copy of it. `applied_mode` is not
+    /// checkpointed; the next start overwrites it.
+    fn dry_run_start(
+        &mut self,
+        tick: u32,
+        actor: EntityId,
+        mode: Option<u8>,
+        dt_ms: f32,
+    ) -> DryStart {
+        self.component.applied_mode = mode;
+        let checkpoint = WeaponActivationCheckpoint::capture(&self.component);
+        self.component.tick_bloom(dt_ms.max(0.0));
+        let advanced = advance_weapon_activation(
+            &mut self.component,
+            start_command(tick, actor),
+            0.0,
+            false,
+            true,
+        );
+        // An empty weapon initiates and ends on the same tick with no shot.
+        let starts = advanced.initiated.is_some()
+            && (advanced.shot.is_some() || advanced.terminal.is_none());
+        // The radius the frozen shot would carry, without building it: its
+        // values were scaled from the started mode's own projectile.
+        let shot_radius = advanced
+            .shot
+            .map(|attempt| attempt.values.projectile_radius.unwrap_or(0.0));
+        checkpoint.restore(&mut self.component);
+        DryStart {
+            starts,
+            shot_radius,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -168,53 +219,47 @@ impl AiWeaponControllers {
         // cannot launch leaves the attack unstarted and the running burst
         // untouched. A start with no shot due this tick (a charge, a weapon
         // that refuses to start) is not decided here; its first shot is
-        // decided when it comes due. Only weapon-switch ticks pay the dry run.
-        if let Some(requested) = request.as_ref()
-            && actor_weapons
+        // decided when it comes due.
+        //
+        // A request whose shot line is blocked never starts, and its dry run
+        // says whether it would have: a weapon still running or refusing the
+        // start was not due, so nothing is held. A charge counts on its start
+        // tick, since the attack would have begun there. Only these ticks and
+        // weapon-switch ticks pay the dry run.
+        let switches_weapon = request.as_ref().is_some_and(|requested| {
+            actor_weapons
                 .active
                 .as_ref()
                 .is_some_and(|active| active != &requested.canonical_weapon)
-            && actor_weapons
-                .weapons
-                .get(&requested.canonical_weapon)
-                .is_some_and(|weapon| weapon.component.state.activation_cursor().is_none())
+        });
+        if let Some(requested) = request.as_ref()
+            && (switches_weapon || !requested.shot_line_clear)
         {
-            let decision = actor_weapons
+            let start = actor_weapons
                 .weapons
                 .get_mut(&requested.canonical_weapon)
-                .and_then(|weapon| {
-                    // Advanced for real and restored whole: the dry run needs
-                    // no copy of the component. The start runs the attack's mode.
-                    // `applied_mode` is not checkpointed; the next start
-                    // overwrites it.
-                    weapon.component.applied_mode = requested.mode;
-                    let checkpoint = WeaponActivationCheckpoint::capture(&weapon.component);
-                    weapon.component.tick_bloom(dt_ms.max(0.0));
-                    let advanced = advance_weapon_activation(
-                        &mut weapon.component,
-                        start_command(self.tick, actor),
-                        0.0,
-                        false,
-                        true,
-                    );
-                    let radius = advanced.shot.map(|attempt| {
-                        freeze_weapon_shot(&weapon.component, attempt)
-                            .projectile
-                            .map_or(0.0, |projectile| projectile.radius)
-                    });
-                    checkpoint.restore(&mut weapon.component);
-                    radius
-                })
+                .filter(|weapon| weapon.component.state.activation_cursor().is_none())
+                .map(|weapon| weapon.dry_run_start(self.tick, actor, requested.mode, dt_ms));
+            let shot = start
+                .as_ref()
+                .and_then(|start| start.shot_radius)
                 .map(|radius| launch(&requested.canonical_weapon, radius));
-            if let Some(decision) = decision
-                && !matches!(decision, ShotLaunch::Launch(_))
-            {
-                outcome.withheld_request = Some(WithheldStart {
-                    attack_name: requested.attack_name.clone(),
-                    clip_moment: requested.clip_moment,
-                    held: decision == ShotLaunch::Held,
-                });
-                request = None;
+            let line_holds = !requested.shot_line_clear && start.is_some_and(|start| start.starts);
+            let held = match shot {
+                Some(ShotLaunch::NotAiming) => Some(false),
+                Some(ShotLaunch::Held) => Some(true),
+                Some(ShotLaunch::Launch(_)) | None => line_holds.then_some(true),
+            };
+            if held.is_some() || !requested.shot_line_clear {
+                outcome.withheld_request =
+                    request
+                        .take()
+                        .zip(held)
+                        .map(|(request, held)| WithheldStart {
+                            attack_name: request.attack_name,
+                            clip_moment: request.clip_moment,
+                            held,
+                        });
             }
         }
         if let Some(request) = request.as_ref()
@@ -403,13 +448,33 @@ impl AiWeaponControllers {
         outcome
     }
 
-    #[cfg(test)]
+    /// `actor`'s instance of the weapon named `canonical`, while it carries one.
     pub(crate) fn weapon(&self, actor: EntityId, canonical: &str) -> Option<&WeaponComponent> {
         self.actors
             .get(&actor)?
             .weapons
             .get(canonical)
             .map(|weapon| &weapon.component)
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn carry(
+        &mut self,
+        actor: EntityId,
+        canonical: &str,
+        descriptor: &WeaponDescriptor,
+    ) -> &mut WeaponComponent {
+        let weapon = AiWeapon {
+            descriptor: Arc::new(descriptor.clone()),
+            component: WeaponComponent::from_descriptor_with_canonical(descriptor, Some(canonical)),
+            attack_name: None,
+            clip_moment: false,
+            first_shot_due: false,
+            incarnation: 0,
+        };
+        let weapons = &mut self.actors.entry(actor).or_default().weapons;
+        weapons.insert(canonical.to_owned(), weapon);
+        &mut weapons.get_mut(canonical).expect("just inserted").component
     }
 
     #[cfg(test)]

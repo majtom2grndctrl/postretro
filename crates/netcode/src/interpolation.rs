@@ -2061,7 +2061,7 @@ mod tests {
     }
 
     // Regression: replication keeps its newest snapshot tick across a level unload
-    // while Settling/Frontend frames skip sampling, so the first post-load frame
+    // while Loading/Frontend frames skip sampling, so the first post-load frame
     // folded the pre-unload tick against the post-load estimate. The load time read
     // as lag (capped at 1 s) and held remotes ~1 s behind for seconds.
     #[test]

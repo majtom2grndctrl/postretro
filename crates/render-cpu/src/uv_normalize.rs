@@ -311,6 +311,7 @@ mod tests {
                 bundle(Err(PrmReadError::NotPresent), true),
                 bundle(Ok(slot(16, 16)), false),
             ],
+            cutout_holes: Vec::new(),
             timing: Default::default(),
         };
         assert_eq!(
@@ -320,6 +321,7 @@ mod tests {
         // No materials still binds the one placeholder slot.
         let empty = PreparedWorldTextures {
             entries: Vec::new(),
+            cutout_holes: Vec::new(),
             timing: Default::default(),
         };
         assert_eq!(diffuse_dims(&empty), [(64, 64)]);

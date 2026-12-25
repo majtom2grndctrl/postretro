@@ -44,17 +44,21 @@ pub(super) fn check_content(
         // argument took before it was read from the working directory.
         let in_mod = Path::new(project.mod_root_rel()).join(map);
         let hint = if map.is_relative() && project.root().join(&in_mod).is_file() {
-            format!("; did you mean {}?", in_mod.display())
+            // Every host reads `/`, the separator the manifest's paths use.
+            let in_mod = in_mod
+                .display()
+                .to_string()
+                .replace(std::path::MAIN_SEPARATOR, "/");
+            format!("; did you mean {in_mod}?")
         } else {
             String::new()
         };
         return Err(format!(
             "missing content: no compiled level at {}{hint}; the level is a path from the \
-             working directory, such as {}, and is compiled from its .map by prl-build",
+             working directory, such as {}/maps/<name>.prl, and is compiled from its .map by \
+             prl-build",
             level.display(),
-            Path::new(project.mod_root_rel())
-                .join("maps/<name>.prl")
-                .display(),
+            project.mod_root_rel(),
         ));
     }
     let inside = level.starts_with(&mod_root)

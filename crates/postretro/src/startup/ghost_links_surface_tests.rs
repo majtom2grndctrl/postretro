@@ -273,12 +273,13 @@ impl Level {
         let mut seats = crate::netcode::SeatTable::local_only();
         let products = {
             let session = app.session.as_mut().unwrap();
-            session.light_bridge.populate_from_level(
+            app.presentation.light_bridge.populate_from_level(
                 &world.lights,
                 &mut ctx.registry.borrow_mut(),
                 0,
             );
             let handles = WorldInstallHandles {
+                npc_volumes: Default::default(),
                 world: &world,
                 script_ctx: &ctx,
                 command_diagnostics: session.scripting.command_diagnostics.clone(),
@@ -287,9 +288,9 @@ impl Level {
                 content_root: &content_root,
                 active_level_tags: &[],
                 nav_graph: nav_graph.as_ref(),
-                light_bridge: &session.light_bridge,
-                fog_volume_bridge: &mut session.fog_volume_bridge,
-                emissive_volume_bridge: &mut session.emissive_volume_bridge,
+                light_bridge: &app.presentation.light_bridge,
+                fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
+                emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
                 trigger_volume_bridge: &mut session.trigger_volume_bridge,
                 classname_dispatch: &session.classname_dispatch,
                 script_runtime: &session.scripting.script_runtime,
@@ -309,43 +310,35 @@ impl Level {
                 suppress_host_replicated: false,
                 suppress_boot_pawn: false,
                 frontend_backdrop: false,
-                local_carried_loadout: None,
+                // The windowed host's seat binding.
+                seat_table: Some(&mut seats),
                 spawn_checkpoint: None,
                 spawn_checkpoint_seam: false,
             };
-            install_world_cpu(
-                handles,
-                &mut StartupTimings::new(),
-                |_models, _clips| {
-                    crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
-                },
-                // The windowed host's seat binding (`lifecycle.rs`).
-                |first_player| {
-                    crate::startup::lifecycle::bind_installed_first_player(
-                        &mut seats,
-                        &mut ctx.registry.borrow_mut(),
-                        first_player,
-                    )
-                },
-            )
+            install_world_cpu(handles, &mut StartupTimings::new(), |_models, _clips| {
+                crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
+            })
         };
         // The windowed install's post-install wiring (`lifecycle.rs`).
-        app.collision_world =
-            crate::collision::CollisionWorld::from_level(&world).expect("static collision builds");
+        let collision =
+            crate::level_load::LevelCollision::from_level(&world).expect("static collision builds");
+        app.collision_world = collision.static_world;
+        app.kinematic_mover_colliders = collision.movers;
         crate::runtime_teleporters::bind_loaded_teleporters(
             &mut app.collision_world.teleporters,
             &ctx.registry.borrow(),
         );
-        app.ghost_links = crate::ghost_links::GhostLinks::install(&world, &ctx.registry.borrow());
+        app.presentation.ghost_links =
+            crate::ghost_links::GhostLinks::install(&world, &ctx.registry.borrow());
         crate::ghost_links::warn_if_links_without_opt_ins(
             world.ghost_links.links.len(),
-            app.ghost_links.ghosts_movers(),
+            app.presentation.ghost_links.ghosts_movers(),
             &ctx.data_registry.borrow(),
         );
-        app.ghost_links
+        app.presentation
+            .ghost_links
             .bind_styles(&world, &ctx.data_registry.borrow().ghost_styles);
         app.rebuild_active_system_reaction_bindings();
-        app.kinematic_mover_colliders = products.mover_colliders;
         app.kinematic_mover_tick_states = products.mover_tick_states;
         app.trigger_bindings = products.trigger_bindings;
         app.teleporter_bindings = products.teleporter_bindings;
@@ -550,7 +543,7 @@ impl Level {
 
     /// This frame's ghosts.
     fn ghosts(&self) -> Vec<GhostMember> {
-        self.app.ghost_links.members().to_vec()
+        self.app.presentation.ghost_links.members().to_vec()
     }
 
     fn ghost_of(&self, entity: EntityId) -> Vec<GhostMember> {
@@ -586,8 +579,10 @@ impl Level {
         partner_use: bool,
     ) -> Vec<(EntityId, TeleportEvent)> {
         self.frames += 1;
-        self.app.script_time += f64::from(DT);
-        self.ctx.presentation_script_time.set(self.app.script_time);
+        self.app.presentation.script_time += f64::from(DT);
+        self.ctx
+            .presentation_script_time
+            .set(self.app.presentation.script_time);
         self.app.apply_pending_ghost_link_commands();
         self.app.apply_pending_ghost_audio_commands();
 
@@ -1211,7 +1206,11 @@ fn run_set_pieces(map: &str, mut level: Level) {
         assert_eq!(link.members, GhostMembers::all().bits());
     }
     for index in [0, 1] {
-        assert_eq!(level.app.ghost_links.link_style(index), ECHO, "{map}");
+        assert_eq!(
+            level.app.presentation.ghost_links.link_style(index),
+            ECHO,
+            "{map}"
+        );
     }
     closets(map, &level);
     let monsters = level.entities(ComponentKind::Health, "echo_monster");
@@ -1236,7 +1235,10 @@ fn run_set_pieces(map: &str, mut level: Level) {
     let height = level.position(level.pawn).y;
     // Copy A's spawn: off both purple pads and the blue plate.
     let spawn_a = level.position(level.pawn);
-    let resolved = level.app.ghost_bus.resolve(level.app.script_time);
+    let resolved = level
+        .app
+        .ghost_bus
+        .resolve(level.app.presentation.script_time);
     assert_eq!(
         (
             resolved.volume,
@@ -1310,7 +1312,7 @@ fn run_set_pieces(map: &str, mut level: Level) {
     level.place(level.trigger_center("echo_plate", false), height);
     level.frame();
     level.frame();
-    let applied_at = level.app.script_time;
+    let applied_at = level.app.presentation.script_time;
     let links = level.links();
     assert!(links[0].1.armed && links[1].1.armed, "{map}: both armed");
     for (_, link) in &links {
@@ -1350,12 +1352,12 @@ fn run_set_pieces(map: &str, mut level: Level) {
         "{map}: the partner's ghost stands in copy A"
     );
     // Halfway through the 1500 ms ramps, both present their midpoints.
-    while level.app.script_time < applied_at + 0.75 {
+    while level.app.presentation.script_time < applied_at + 0.75 {
         level.frame();
     }
-    let elapsed = level.app.script_time - applied_at;
+    let elapsed = level.app.presentation.script_time - applied_at;
     let progress = (elapsed / 1.5) as f32;
-    let look = level.app.ghost_links.link_look(1);
+    let look = level.app.presentation.ghost_links.link_look(1);
     assert!(
         close(
             look.opacity,
@@ -1370,7 +1372,10 @@ fn run_set_pieces(map: &str, mut level: Level) {
         "{map}: the reveal is not limited"
     );
     assert!((partner[0].look.opacity - look.opacity).abs() < 0.02);
-    let bus = level.app.ghost_bus.resolve(level.app.script_time);
+    let bus = level
+        .app
+        .ghost_bus
+        .resolve(level.app.presentation.script_time);
     assert!(
         close(
             bus.volume,
@@ -1422,7 +1427,7 @@ fn run_set_pieces(map: &str, mut level: Level) {
         "waits for the crossing, not the press",
     );
     let crossed = level.frame();
-    let crossed_at = level.app.script_time;
+    let crossed_at = level.app.presentation.script_time;
     assert_eq!(crossed.len(), 1, "{map}: the presser splits");
     assert_eq!(crossed[0].0, level.pawn);
     let partner_after = level.position(level.partner);
@@ -1494,7 +1499,7 @@ fn run_set_pieces(map: &str, mut level: Level) {
         false,
         "ignores the crossing",
     );
-    while level.app.script_time < crossed_at + LIMITATOR_BEAT_SECS - WAVE_BEAT_SLACK {
+    while level.app.presentation.script_time < crossed_at + LIMITATOR_BEAT_SECS - WAVE_BEAT_SLACK {
         assert_closet(
             map,
             &level,
@@ -1505,7 +1510,7 @@ fn run_set_pieces(map: &str, mut level: Level) {
         );
         level.frame();
     }
-    while level.app.script_time < crossed_at + LIMITATOR_BEAT_SECS + WAVE_BEAT_SLACK {
+    while level.app.presentation.script_time < crossed_at + LIMITATOR_BEAT_SECS + WAVE_BEAT_SLACK {
         level.frame();
     }
     assert_closet(
@@ -1517,7 +1522,7 @@ fn run_set_pieces(map: &str, mut level: Level) {
         "opens three seconds after the crossing",
     );
     assert!(
-        level.app.script_time < NORTH_TIMER_SECS - 1.0,
+        level.app.presentation.script_time < NORTH_TIMER_SECS - 1.0,
         "{map}: the north closet's timer has not run out yet"
     );
     assert_closet(
@@ -1674,7 +1679,7 @@ fn run_north_timer(map: &str, mut level: Level) {
     closets(map, &level);
     level.partner_live = true;
     level.settle();
-    while level.app.script_time < NORTH_TIMER_SECS - WAVE_BEAT_SLACK {
+    while level.app.presentation.script_time < NORTH_TIMER_SECS - WAVE_BEAT_SLACK {
         assert_closet(
             map,
             &level,
@@ -1685,7 +1690,7 @@ fn run_north_timer(map: &str, mut level: Level) {
         );
         assert!(level.frame().is_empty());
     }
-    while level.app.script_time < NORTH_TIMER_SECS + WAVE_BEAT_SLACK {
+    while level.app.presentation.script_time < NORTH_TIMER_SECS + WAVE_BEAT_SLACK {
         level.frame();
     }
     assert_closet(
@@ -1783,7 +1788,7 @@ fn run_barrier_approach(map: &str, mut level: Level) {
     level.place(level.trigger_center("barrier_approach", false), height);
     level.frame();
     level.frame();
-    let opened_at = level.app.script_time;
+    let opened_at = level.app.presentation.script_time;
     assert!(
         !level.started(barrier),
         "{map}: walking up leaves the barrier standing"
@@ -1803,7 +1808,7 @@ fn run_barrier_approach(map: &str, mut level: Level) {
     assert_north_knights_engage(map, &mut level);
     let door = only(map, &level, ComponentKind::KinematicMover, "echo_closet_a1");
     let open = level.position(door);
-    while level.app.script_time < NORTH_TIMER_SECS + 1.0 {
+    while level.app.presentation.script_time < NORTH_TIMER_SECS + 1.0 {
         level.frame();
         assert!(
             (level.position(door) - open).length() < 1e-4,
@@ -1864,7 +1869,7 @@ fn split_then_flip_back(map: &str, level: &mut Level, height: f32) -> f64 {
     }
     level.frame_with(true);
     let crossed = level.frame();
-    let crossed_at = level.app.script_time;
+    let crossed_at = level.app.presentation.script_time;
     assert_eq!(crossed.len(), 1, "{map}: the host splits alone");
     assert_eq!(crossed[0].0, level.pawn);
     for _ in 0..SETTLE {
@@ -1937,7 +1942,7 @@ fn partner_returns(map: &str, level: &mut Level, height: f32) -> f64 {
     let host_before = level.position(level.pawn);
     level.partner_frame_with_use();
     let returned = level.frame();
-    let arrived_at = level.app.script_time;
+    let arrived_at = level.app.presentation.script_time;
     assert_eq!(returned.len(), 1, "{map}: the press sends one player");
     assert_eq!(returned[0].0, level.partner, "{map}: the presser returns");
     assert!(
@@ -1965,12 +1970,12 @@ fn assert_wave_beat(
     doors: &[EntityId],
     monsters: &[EntityId],
 ) {
-    while level.app.script_time < fired_at + WAVE_BEAT_SECS - WAVE_BEAT_SLACK {
+    while level.app.presentation.script_time < fired_at + WAVE_BEAT_SECS - WAVE_BEAT_SLACK {
         for &door in doors {
             assert!(
                 !level.started(door),
                 "{map}: the closet doors hold through the beat ({:.2} s in)",
-                level.app.script_time - fired_at
+                level.app.presentation.script_time - fired_at
             );
         }
         for &npc in monsters {
@@ -1981,7 +1986,7 @@ fn assert_wave_beat(
         }
         level.frame();
     }
-    while level.app.script_time < fired_at + WAVE_BEAT_SECS + WAVE_BEAT_SLACK {
+    while level.app.presentation.script_time < fired_at + WAVE_BEAT_SECS + WAVE_BEAT_SLACK {
         level.frame();
     }
     for &door in doors {
@@ -2106,7 +2111,7 @@ fn run_coop_return(map: &str, mut level: Level) {
     );
     assert_return_rises(map, &mut level, pedestal, pad, sunk);
     let crossed_at = split_then_flip_back(map, &mut level, height);
-    while level.app.script_time < crossed_at + LIMITATOR_BEAT_SECS + WAVE_BEAT_SLACK {
+    while level.app.presentation.script_time < crossed_at + LIMITATOR_BEAT_SECS + WAVE_BEAT_SLACK {
         level.frame();
     }
     assert_closet(

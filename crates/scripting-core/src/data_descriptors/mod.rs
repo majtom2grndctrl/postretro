@@ -72,6 +72,7 @@ mod fluids;
 mod fonts;
 mod ghost_flag;
 mod ghost_styles;
+mod glow_block;
 mod input_block;
 mod life_states;
 mod loading_manifest;
@@ -84,6 +85,7 @@ mod runtime_manifest;
 mod saves_manifest;
 mod strict_block;
 mod swim_block;
+mod text_shadows;
 mod trigger_events;
 mod validate;
 mod vault_block;
@@ -96,6 +98,7 @@ mod js {
     pub mod audio_profile;
     pub mod entity;
     mod equipment;
+    mod glow;
     pub mod input_block;
     pub mod loading_manifest;
     pub mod manifest;
@@ -118,6 +121,7 @@ mod lua {
     mod behavior;
     pub mod entity;
     mod equipment;
+    mod glow;
     pub mod input_block;
     pub mod loading_manifest;
     pub mod manifest;
@@ -156,6 +160,7 @@ pub(crate) use fonts::*;
 pub use fonts::{drain_fonts_js, drain_fonts_lua};
 pub(crate) use ghost_flag::*;
 pub use ghost_styles::{drain_ghost_styles_js, drain_ghost_styles_lua};
+pub(crate) use glow_block::*;
 pub(crate) use life_states::*;
 pub(crate) use movement_sounds::*;
 pub use player_events::{PlayerEventSite, drain_player_events_js, drain_player_events_lua};
@@ -163,6 +168,7 @@ pub use presentation_overlays::{drain_presentation_overlays_js, drain_presentati
 pub use runtime_manifest::*;
 pub(crate) use strict_block::{MAX_INHERITANCE_WALK, RawBlock, RawValue};
 pub(crate) use swim_block::*;
+pub(crate) use text_shadows::*;
 pub use validate::*;
 pub(crate) use vault_block::*;
 pub(crate) use view_pose_block::*;
@@ -181,8 +187,8 @@ pub use postretro_entities::data_descriptors::{
 };
 pub use postretro_foundation::data_descriptors::LightDescriptor;
 pub use postretro_foundation::data_descriptors::types::{
-    behavior::*, combat::*, fluid::*, font::*, ghost_style::*, knockback::*, manifest::*,
-    movement::*, viewmodel_motion::*,
+    behavior::*, combat::*, fluid::*, font::*, ghost_style::*, glow::*, knockback::*, manifest::*,
+    movement::*, text_shadow::*, viewmodel_motion::*,
 };
 
 pub use js::audio_profile::*;

@@ -128,6 +128,7 @@ fn geometry_of(triangles: &[[[f32; 3]; 3]]) -> GeometryResult {
             })
             .collect(),
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     }
 }
 

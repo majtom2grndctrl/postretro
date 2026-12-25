@@ -422,7 +422,7 @@ pub fn projectile_presentation_assets(
                         source: format!("{descriptor_name}.projectile.visual.body"),
                     });
                 }
-                ProjectileBodyVisual::Model { model }
+                ProjectileBodyVisual::Model { model, .. }
                     if !model.is_empty() && seen_models.insert(model.clone()) =>
                 {
                     models.push(model.clone());
@@ -468,6 +468,7 @@ pub(crate) fn descriptor_light_component(
         follow_transform: false,
         carrier: None,
         animation: None,
+        follow_glow: false,
     }
 }
 
@@ -735,8 +736,8 @@ pub fn player_spawn_entity_class(entity: &MapEntity) -> &str {
 /// get exactly one pawn here, and the host gives each joiner a free spawn later
 /// (`postretro-netcode` seat placement).
 ///
-/// Spawns are tried in [`player_spawn::first_player_spawn_order`]: map order,
-/// `coop_only` spawns last. The first whose `entity_class` KVP (default
+/// It takes [`player_spawn::first_player_spawn`]: map order, `coop_only` spawns
+/// last. The first whose `entity_class` KVP (default
 /// `"player"`) names a registered [`EntityTypeDescriptor`] spawns; an
 /// unregistered class warns and the next spawn is tried. A pawn carrying
 /// `PlayerMovement` becomes the local player pawn. Component attachment uses the
@@ -780,89 +781,94 @@ pub fn spawn_from_player_starts_with_carried_loadout(
     carried_loadout: Option<&CarriedState>,
 ) -> Option<PlayerSpawned> {
     let known_weapons = super::npc_equipment::resolved_weapon_names(descriptors);
-    for (placement, coop_only) in player_spawn::first_player_spawn_order(spawn_points) {
-        let entity = &spawn_points[placement];
-        let entity_class = player_spawn_entity_class(entity);
-
-        let Some(descriptor) = find_descriptor(descriptors, entity_class) else {
+    player_spawn::warn_malformed_coop_only(spawn_points);
+    let taken = player_spawn::first_player_spawn(spawn_points, descriptors);
+    for skipped in player_spawn::first_player_spawn_order(spawn_points)
+        .into_iter()
+        .take_while(|spawn| Some(*spawn) != taken)
+    {
+        let entity = &spawn_points[skipped.0];
+        log::warn!(
+            "[Loader] {origin}: entity_class `{entity_class}` not registered; skipping spawn point",
+            origin = entity.diagnostic_origin(),
+            entity_class = player_spawn_entity_class(entity),
+        );
+    }
+    let Some((placement, coop_only)) = taken else {
+        if !spawn_points.is_empty() {
             log::warn!(
-                "[Loader] {origin}: entity_class `{entity_class}` not registered; skipping spawn point",
-                origin = entity.diagnostic_origin(),
-            );
-            continue;
-        };
-
-        let Some(id) = spawn_descriptor_instance(
-            registry,
-            descriptor,
-            entity,
-            true,
-            DescriptorSpawnPath::PlayerSpawn,
-            agent_params,
-            &known_weapons,
-        ) else {
-            log::warn!(
-                "[Loader] {origin}: entity registry exhausted; dropping player spawn `{entity_class}`",
-                origin = entity.diagnostic_origin(),
-            );
-            return None;
-        };
-
-        let is_local_pawn = registry.local_player_pawn().is_none()
-            && matches!(
-                registry.has_component_kind(id, ComponentKind::PlayerMovement),
-                Ok(true)
-            );
-        if is_local_pawn {
-            let _ = registry.mark_local_player_pawn(id);
-            restore_carried_health(carried_loadout, registry, id);
-            postretro_combat_model::restore_carried_layers(carried_loadout, registry, id);
-            crate::sim::player_life::restore_carried_life_state(
-                carried_loadout,
-                registry,
-                id,
-                descriptor,
+                "[Loader] no player_spawn resolved a registered entity_class; no player spawned"
             );
         }
+        return None;
+    };
+    let entity = &spawn_points[placement];
+    let entity_class = player_spawn_entity_class(entity);
+    let descriptor = find_descriptor(descriptors, entity_class)?;
 
-        // Forward the per-placement KVP bag (sans `entity_class`, which is a
-        // routing hint, not a runtime property) so `getEntityProperty` works
-        // uniformly for player-start-spawned entities.
-        let mut kvps = entity.key_values.clone();
-        kvps.remove("entity_class");
-        let _ = registry.set_map_kvps(id, kvps);
+    let Some(id) = spawn_descriptor_instance(
+        registry,
+        descriptor,
+        entity,
+        true,
+        DescriptorSpawnPath::PlayerSpawn,
+        agent_params,
+        &known_weapons,
+    ) else {
+        log::warn!(
+            "[Loader] {origin}: entity registry exhausted; dropping player spawn `{entity_class}`",
+            origin = entity.diagnostic_origin(),
+        );
+        return None;
+    };
 
-        let _ = compose_wieldable_inventory(
+    let is_local_pawn = registry.local_player_pawn().is_none()
+        && matches!(
+            registry.has_component_kind(id, ComponentKind::PlayerMovement),
+            Ok(true)
+        );
+    if is_local_pawn {
+        let _ = registry.mark_local_player_pawn(id);
+        restore_carried_health(carried_loadout, registry, id);
+        postretro_combat_model::restore_carried_layers(carried_loadout, registry, id);
+        crate::sim::player_life::restore_carried_life_state(
+            carried_loadout,
             registry,
             id,
             descriptor,
-            entity,
-            descriptors,
-            is_local_pawn.then_some(carried_loadout).flatten(),
         );
-
-        if coop_only {
-            log::warn!(
-                "[Loader] no player_spawn without `coop_only` resolved; the first player takes {origin}",
-                origin = entity.diagnostic_origin(),
-            );
-        }
-        log::info!(
-            "[Loader] first player spawned at player_spawn {placement} of {total}",
-            total = spawn_points.len(),
-        );
-        return Some(PlayerSpawned {
-            pawn: id,
-            placement,
-        });
     }
 
-    if !spawn_points.is_empty() {
+    // Forward the per-placement KVP bag (sans `entity_class`, which is a
+    // routing hint, not a runtime property) so `getEntityProperty` works
+    // uniformly for player-start-spawned entities.
+    let mut kvps = entity.key_values.clone();
+    kvps.remove("entity_class");
+    let _ = registry.set_map_kvps(id, kvps);
+
+    let _ = compose_wieldable_inventory(
+        registry,
+        id,
+        descriptor,
+        entity,
+        descriptors,
+        is_local_pawn.then_some(carried_loadout).flatten(),
+    );
+
+    if coop_only {
         log::warn!(
-            "[Loader] no player_spawn resolved a registered entity_class; no player spawned"
+            "[Loader] no player_spawn without `coop_only` resolved; the first player takes {origin}",
+            origin = entity.diagnostic_origin(),
         );
     }
-    None
+    log::info!(
+        "[Loader] first player spawned at player_spawn {placement} of {total}",
+        total = spawn_points.len(),
+    );
+    Some(PlayerSpawned {
+        pawn: id,
+        placement,
+    })
 }
 
 #[cfg(test)]
@@ -2069,6 +2075,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                glow: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,
@@ -3017,6 +3024,7 @@ mod tests {
             visual: ProjectileVisual {
                 body: ProjectileBodyVisual::Model {
                     model: "models/rocket.gltf".to_string(),
+                    glow: None,
                 },
                 // Deliberately shares the first weapon's trail collection with a
                 // conflicting lifetime. Harvest must retain both contracts so

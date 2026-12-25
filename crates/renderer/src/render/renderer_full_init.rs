@@ -181,12 +181,15 @@ pub(crate) fn build_full_renderer(
 
     let _world = family(Family::WorldGeometry);
     let RendererPipelines {
+        forward_layout,
         pipeline,
         forward_static_diffuse,
+        glass_pipeline,
         wireframe_cull_status_layout,
         wireframe_cull_status_pipeline,
         wireframe_visible_pipeline,
         depth_prepass_pipeline,
+        cutout_depth_pipeline,
         shadow_vs_bgl,
         shadow_depth_pipeline,
     } = build_renderer_pipelines(
@@ -307,6 +310,14 @@ pub(crate) fn build_full_renderer(
         &kinematic_brush,
         &depth_view,
     );
+    // The layouts alone: a level build adds the pipelines its cutouts need.
+    // See: context/lib/rendering_pipeline.md §3
+    let cutout_fill = std::sync::Arc::new(cutout_fill::CutoutFillPipelines::new(
+        forward_layout,
+        glossy_overlay.pipeline_layout().clone(),
+        glossy_overlay.floor().march_layout().clone(),
+        cube_array_supported,
+    ));
     let reflection_probe_sums = reflection_probe_sums::ReflectionProbeSumsPass::new(
         device,
         &uniform_bind_group_layout,
@@ -369,6 +380,9 @@ pub(crate) fn build_full_renderer(
     Ok(FullRenderer {
         pipeline,
         depth_prepass_pipeline,
+        cutout_depth_pipeline,
+        cutout_fill,
+        glass_pipeline,
         frame_timing,
         level: None,
         resident_levels: Vec::new(),
@@ -443,6 +457,7 @@ pub(crate) fn build_full_renderer(
         depth_view,
         ghost_depth,
         ghost_order: ghost_order::GhostDrawOrder::default(),
+        sorted_stage: sorted_stage::SortedStage::default(),
         screen_effects,
         bloom,
         wireframe_cull_status_pipeline,
@@ -462,6 +477,8 @@ pub(crate) fn build_full_renderer(
         agent_overlay: AgentOverlayState::default(),
         #[cfg(feature = "dev-tools")]
         show_navmesh: false,
+        #[cfg(feature = "dev-tools")]
+        show_blocking_volumes: false,
         #[cfg(feature = "dev-tools")]
         show_remote_entity_markers: false,
         light_term_mask: LightTermMask::ALL,

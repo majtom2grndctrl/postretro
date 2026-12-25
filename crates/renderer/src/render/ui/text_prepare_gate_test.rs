@@ -9,198 +9,21 @@
 // See: context/lib/ui.md §5
 
 use postretro_ui::descriptor::{FontStyle, FontWeight};
-use postretro_ui::text::{FaceRequest, UI_FONT_FAMILY};
+use postretro_ui::text::FaceRequest;
 
 use super::text::TEXT_RECLAIM_CADENCE;
-use super::tree::UiDrawData;
-use super::{TextPrepareStats, UiComposition, UiInstance, UiPass, UiText};
-use crate::render::gpu_test_harness::{
-    GpuCtx, Readback, read_texture_rgba8_staged, try_init_gpu, try_init_gpu_with_limits,
+use super::text_test_fixtures::{
+    H, Item, Rig, SIZE, W, differing_pixels, encode_and_read, layer, make_target, pinned_atlas_rig,
+    text,
 };
-use crate::render::uploads::UploadQueue;
+use super::tree::UiDrawData;
+use super::{TextPrepareStats, UiComposition, UiInstance, UiText};
+use crate::render::gpu_test_harness::{Readback, try_init_gpu};
 
-const W: u32 = 256;
-const H: u32 = 192;
-const SIZE: f32 = 24.0;
 const WHITE: [u8; 4] = [255, 255, 255, 255];
-
-fn text(content: &str, position: [f32; 2], font_size: f32) -> UiText {
-    UiText::new(
-        content,
-        position,
-        font_size,
-        WHITE,
-        FaceRequest::regular(UI_FONT_FAMILY),
-    )
-}
-
-/// One layer's paint stream, in order.
-enum Item {
-    Text(UiText),
-    Panel([f32; 4], [f32; 4]),
-}
-
-fn layer(items: Vec<Item>) -> UiDrawData {
-    let mut draw = UiDrawData::default();
-    for item in items {
-        match item {
-            Item::Text(t) => draw.push_text(t),
-            Item::Panel(rect, color) => draw.push_quad(UiInstance::panel(rect, color, [0.0; 4])),
-        }
-    }
-    draw
-}
 
 fn t(content: &str, x: f32, y: f32) -> Item {
     Item::Text(text(content, [x, y], SIZE))
-}
-
-/// One pass driven frame after frame, as the windowed path drives it: encode
-/// into the same target, submit, `mark_submitted`.
-pub(super) struct Rig {
-    ctx: GpuCtx,
-    pass: UiPass,
-    pub(super) font_system: postretro_ui::text::FontSystem,
-    pub(super) size: [u32; 2],
-    /// Reused while `size` holds, as the UI layer is, so a frame that failed
-    /// to clear would show the last frame's pixels.
-    target: Option<([u32; 2], wgpu::Texture)>,
-}
-
-pub(super) struct Frame {
-    stats: TextPrepareStats,
-    prepared: Vec<(usize, usize)>,
-    prepare_counts: Vec<((usize, usize), u8)>,
-    pub(super) pixels: Readback,
-}
-
-impl Rig {
-    pub(super) fn new(ctx: GpuCtx) -> Self {
-        let pass = UiPass::new(&ctx.device, &ctx.queue, wgpu::TextureFormat::Rgba8UnormSrgb);
-        Self {
-            ctx,
-            pass,
-            font_system: postretro_ui::text::build_font_system(),
-            size: [W, H],
-            target: None,
-        }
-    }
-
-    pub(super) fn frame(&mut self, layers: &[UiDrawData]) -> Frame {
-        if self
-            .target
-            .as_ref()
-            .is_none_or(|(size, _)| *size != self.size)
-        {
-            self.target = Some((self.size, make_target(&self.ctx, self.size)));
-        }
-        let (_, target) = self.target.as_ref().expect("target created above");
-        let (stats, pixels) = encode_and_read(
-            &self.ctx,
-            &mut self.pass,
-            &mut self.font_system,
-            target,
-            self.size,
-            layers,
-        );
-        self.pass.mark_submitted();
-        Frame {
-            stats,
-            prepared: self.pass.text_prepared_spans_for_test(),
-            prepare_counts: self.pass.text_prepare_counts_for_test(),
-            pixels,
-        }
-    }
-
-    /// The same composition through a fresh pass: no retained span, no
-    /// retained atlas. Equal pixels mean nothing the gate skipped went stale.
-    fn reference(&self, layers: &[UiDrawData]) -> Readback {
-        let mut pass = UiPass::new(
-            &self.ctx.device,
-            &self.ctx.queue,
-            wgpu::TextureFormat::Rgba8UnormSrgb,
-        );
-        let mut font_system = postretro_ui::text::build_font_system();
-        let target = make_target(&self.ctx, self.size);
-        encode_and_read(
-            &self.ctx,
-            &mut pass,
-            &mut font_system,
-            &target,
-            self.size,
-            layers,
-        )
-        .1
-    }
-
-    fn assert_matches_reference(&self, frame: &Frame, layers: &[UiDrawData], what: &str) {
-        let reference = self.reference(layers);
-        let differing = differing_pixels(&frame.pixels, &reference);
-        assert_eq!(
-            differing, 0,
-            "{what}: {differing} pixels differ from a fresh pass's render of the same composition",
-        );
-    }
-}
-
-fn make_target(ctx: &GpuCtx, size: [u32; 2]) -> wgpu::Texture {
-    ctx.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("text_prepare_gate target"),
-        size: wgpu::Extent3d {
-            width: size[0],
-            height: size[1],
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    })
-}
-
-fn encode_and_read(
-    ctx: &GpuCtx,
-    pass: &mut UiPass,
-    font_system: &mut postretro_ui::text::FontSystem,
-    target: &wgpu::Texture,
-    size: [u32; 2],
-    layers: &[UiDrawData],
-) -> (TextPrepareStats, Readback) {
-    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-    let white = pass.white_bind_group().clone();
-    let images = super::UiImageRegistry::default();
-    let composition = UiComposition::from_layer_draws(layers, &white, &images);
-    let mut encoder = ctx
-        .device
-        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("text_prepare_gate encoder"),
-        });
-    let uploads = UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
-    let stats = pass.encode(
-        font_system,
-        &ctx.device,
-        &uploads,
-        &mut encoder,
-        &view,
-        size,
-        wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-        &composition,
-    );
-    let pixels = read_texture_rgba8_staged(ctx, &uploads, target, size[0], size[1], encoder);
-    (stats, pixels)
-}
-
-fn differing_pixels(a: &Readback, b: &Readback) -> usize {
-    assert_eq!((a.width, a.height), (b.width, b.height));
-    a.pixels
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(b.pixels.as_chunks::<4>().0)
-        .filter(|(x, y)| x != y)
-        .count()
 }
 
 /// The pixels of rows `y0..y1`, for comparing one span's band across frames.
@@ -418,18 +241,6 @@ fn layers_of(prepared: &[(usize, usize)]) -> Vec<usize> {
     layers
 }
 
-fn pinned_atlas_rig() -> Option<Rig> {
-    const LIMIT: u32 = 256;
-    let limits = wgpu::Limits {
-        max_texture_dimension_2d: LIMIT,
-        ..wgpu::Limits::default()
-    };
-    let mut rig = Rig::new(try_init_gpu_with_limits(limits)?);
-    // Target and depth target must fit the same limit as the atlas.
-    rig.size = [LIMIT, LIMIT];
-    Some(rig)
-}
-
 #[test]
 fn zero_text_frame_prepares_nothing_and_defers_reclaim() {
     let mut rig = Rig::new(gpu_or_skip!(try_init_gpu()));
@@ -444,8 +255,7 @@ fn zero_text_frame_prepares_nothing_and_defers_reclaim() {
     // The first frame reclaims (every span is new); then bring the cadence to
     // the brink with a change every frame. A zero-text frame neither counts
     // toward the cadence nor trims; it forgets every slot, so the next frame
-    // with text always reclaims — the deferral O9 asks for holds by
-    // construction.
+    // with text always reclaims, so a due reclaim is never lost.
     let first = rig.frame(&with_text(0));
     assert!(first.stats.reclaimed);
     for i in 1..TEXT_RECLAIM_CADENCE {
@@ -807,7 +617,7 @@ fn returning_layer_reprepares_and_draws_correct_text() {
     let hud = [layer(vec![t("HP 100", 8.0, 8.0)])];
     let with_menu = [hud[0].clone(), layer(vec![t("PAUSED", 60.0, 90.0)])];
 
-    // Away across a viewport change, then back at the stored size (O6).
+    // Away across a viewport change, then back at the stored size.
     rig.frame(&with_menu);
     rig.frame(&hud);
     rig.size = [320, 200];
@@ -1186,6 +996,7 @@ fn tweened_health_layer(rig: &mut Rig, now: f64, snap: bool) -> UiDrawData {
             visible_when: None,
             role: None,
             mask: false,
+            text_shadow: None,
         }),
         capture_mode: CaptureMode::Passthrough,
         initial_focus: None,

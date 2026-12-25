@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use postretro_entities::components::mesh::MeshAttachment;
 use postretro_entities::data_descriptors::MeshDescriptor;
 use postretro_entities::{EntityTypeDescriptor, NpcEquipmentItems};
 use postretro_model::gltf_loader::SocketBinding;
@@ -58,10 +59,14 @@ pub fn compose_attachments(
         mesh,
         descriptor.equipment.as_ref().map(|_| &empty),
     )
+    .into_iter()
+    .map(|attachment| (attachment.socket, attachment.model))
+    .collect()
 }
 
-/// Compose base, holstered weapons, wielded weapon, then worn gear. Every
-/// consumer uses the same deterministic socket order. Muzzles read the table
+/// Compose base, holstered weapons, wielded weapon, then worn gear, each
+/// weapon's models naming it. Every consumer uses the same deterministic socket
+/// order. Bindings are left unresolved. Muzzles read the table
 /// independently; hiding a held model never changes where that weapon aims.
 /// Explicit absent instance metadata (`None`) means legacy attack-weapon mounts,
 /// even if a client still has an equipment-declaring descriptor after host reload.
@@ -69,7 +74,7 @@ pub fn compose_carried_attachments(
     descriptor: &EntityTypeDescriptor,
     mesh: &MeshDescriptor,
     equipment: Option<&NpcEquipmentItems>,
-) -> Vec<(String, String)> {
+) -> Vec<MeshAttachment> {
     let legacy;
     let equipment = if let Some(equipment) = equipment {
         Some(equipment)
@@ -91,11 +96,16 @@ pub fn compose_carried_attachments(
     } else {
         None
     };
-    let mut mounted: BTreeMap<&str, &str> = mesh
-        .attachments
-        .iter()
-        .map(|(socket, model)| (socket.as_str(), model.as_str()))
-        .collect();
+    fn models_of<'a>(
+        models: &'a std::collections::HashMap<String, String>,
+        weapon: Option<&'a str>,
+    ) -> impl Iterator<Item = (&'a str, (&'a str, Option<&'a str>))> {
+        models
+            .iter()
+            .map(move |(socket, model)| (socket.as_str(), (model.as_str(), weapon)))
+    }
+    let mut mounted: BTreeMap<&str, (&str, Option<&str>)> =
+        models_of(&mesh.attachments, None).collect();
     if let Some(equipment) = equipment {
         for weapon in &equipment.carried_weapons {
             if equipment.wielded_weapon.as_deref() == Some(weapon.as_str())
@@ -107,11 +117,7 @@ pub fn compose_carried_attachments(
                 .mount(weapon)
                 .and_then(|entry| entry.holstered.as_ref())
             {
-                mounted.extend(
-                    attachments
-                        .iter()
-                        .map(|(socket, model)| (socket.as_str(), model.as_str())),
-                );
+                mounted.extend(models_of(attachments, Some(weapon)));
             }
         }
         if let Some(weapon) = equipment.wielded_weapon.as_deref().filter(|weapon| {
@@ -123,28 +129,20 @@ pub fn compose_carried_attachments(
             .mount(weapon)
             .and_then(|entry| entry.attachments.as_ref())
         {
-            mounted.extend(
-                attachments
-                    .iter()
-                    .map(|(socket, model)| (socket.as_str(), model.as_str())),
-            );
+            mounted.extend(models_of(attachments, Some(weapon)));
         }
         for gear in &equipment.worn_gear {
             if let Some(attachments) = mesh
                 .mount(gear)
                 .and_then(|entry| entry.attachments.as_ref())
             {
-                mounted.extend(
-                    attachments
-                        .iter()
-                        .map(|(socket, model)| (socket.as_str(), model.as_str())),
-                );
+                mounted.extend(models_of(attachments, None));
             }
         }
     }
     mounted
         .into_iter()
-        .map(|(socket, model)| (socket.to_owned(), model.to_owned()))
+        .map(|(socket, (model, weapon))| MeshAttachment::mounted(socket, model, weapon))
         .collect()
 }
 
@@ -264,15 +262,15 @@ fn apply_attachments(
     registry: &mut postretro_entities::EntityRegistry,
     id: postretro_entities::EntityId,
     descriptor: &EntityTypeDescriptor,
-    mut desired: Vec<(String, String)>,
+    mut desired: Vec<MeshAttachment>,
     tables: &crate::scripting_systems::mesh_anim::MeshClipTables,
     store: &HitZoneStore,
 ) -> bool {
-    use postretro_entities::components::mesh::{MeshAttachment, MeshComponent};
+    use postretro_entities::components::mesh::MeshComponent;
     let owner = descriptor.canonical_name.as_deref().unwrap_or("<unnamed>");
     // The install check marks this key for every model it already named, so
     // only a model it never saw warns here.
-    desired.retain(|(_, model)| {
+    desired.retain(|MeshAttachment { model, .. }| {
         if store.get_by_name(model).is_some() {
             return true;
         }
@@ -286,24 +284,9 @@ fn apply_attachments(
     let Ok(mesh) = registry.get_component::<MeshComponent>(id) else {
         return false;
     };
-    if mesh
-        .attachments
-        .iter()
-        .map(|attachment| (&attachment.socket, &attachment.model))
-        .eq(desired.iter().map(|(socket, model)| (socket, model)))
-    {
+    let Some(attachments) = MeshAttachment::recomposed(&mesh.attachments, &desired) else {
         return false;
-    }
-    let attachments = desired
-        .into_iter()
-        .map(|(socket, model)| {
-            mesh.attachments
-                .iter()
-                .find(|attachment| attachment.socket == socket && attachment.model == model)
-                .cloned()
-                .unwrap_or_else(|| MeshAttachment::unresolved(socket, model))
-        })
-        .collect();
+    };
     let mut updated = mesh.clone();
     updated.attachments = attachments;
     let _ = registry.set_component(id, updated);

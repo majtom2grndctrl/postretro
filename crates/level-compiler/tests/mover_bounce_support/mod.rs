@@ -22,7 +22,10 @@ use postretro_level_format::probe_depth_tiles::{
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 use postretro_level_format::{SectionId, read_container, read_section_data};
 
-use crate::prl_build_support::{BuildDir, REACH_VERIFY_ENV, link_dev_textures, prl_build};
+use crate::prl_build_support::{
+    BuildDir, REACH_VERIFY_ENV, assert_shared_baked_root_only_read, link_dev_textures, prl_build,
+    shared_baked_root,
+};
 
 /// Quake map units to engine meters.
 pub const UNIT: f64 = 0.0254;
@@ -111,7 +114,7 @@ pub fn try_build_in(
         .arg(&prl)
         .args(["--no-tui", "--jobs", "6"])
         .arg("--baked-root")
-        .arg(dir.path().join("baked"))
+        .arg(shared_baked_root(map_text))
         .args(flags);
     match cache {
         Cache::Cold => {
@@ -125,6 +128,7 @@ pub fn try_build_in(
         }
     }
     let output = command.output().expect("spawn prl-build");
+    assert_shared_baked_root_only_read();
     let logs = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),

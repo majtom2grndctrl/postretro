@@ -168,15 +168,20 @@ pub(super) fn leaf_box(
 }
 
 /// Panic unless every primitive's box holds its face's exact box grown by τ
-/// on every face: the tree is one a bake may trace.
+/// on every face, one primitive per face that blocks light: the tree is one
+/// a bake may trace.
 #[cfg(test)]
 pub(crate) fn assert_padded(
     primitives: &[BvhPrimitive],
     geometry: &crate::geometry::GeometryResult,
 ) {
-    let mut exact = crate::bvh_build::collect_primitives(geometry);
+    let mut exact = crate::bvh_build::collect_occluders(geometry);
     exact.sort_by_key(|prim| prim.index_offset);
-    assert_eq!(primitives.len(), exact.len(), "one primitive per face");
+    assert_eq!(
+        primitives.len(),
+        exact.len(),
+        "one primitive per occluding face"
+    );
     let tau = f64::from(TRACER_TOLERANCE_METERS);
     for prim in primitives {
         let slot = exact

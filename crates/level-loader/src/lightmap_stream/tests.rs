@@ -970,6 +970,23 @@ fn sh_off_with_lightmap_stream_loads_the_hinted_door_fixture() {
 }
 
 #[test]
+fn named_streaming_modes_decide_how_one_level_loads() {
+    let load = |sh| {
+        let modes = crate::StreamingModes {
+            sh,
+            lightmap: LightmapStreamingMode::Stream,
+            probes: crate::ReflectionProbeStreamingMode::Stream,
+        };
+        crate::load_prl_with_streaming_modes(&hinted_door_fixture(), modes)
+            .unwrap_or_else(|error| panic!("{sh:?}: {error}"))
+    };
+    for streamed in [ShStreamingMode::SyncProof, ShStreamingMode::Async] {
+        assert!(load(streamed).sh_stream_manifest().is_some());
+    }
+    assert!(load(ShStreamingMode::Off).sh_stream_manifest().is_none());
+}
+
+#[test]
 fn sh_sync_proof_with_lightmap_stream_loads_the_hinted_door_fixture_on_one_file() {
     let world = load_prl_with_modes_for_test(
         &hinted_door_fixture(),

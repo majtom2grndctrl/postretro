@@ -4,7 +4,7 @@
 //! the extraction must replay it unchanged (brief AC 18). The issuer half is
 //! `session/sh_async_workers/issuer_trace_tests.rs`.
 //!
-//! The driver follows the production async frame (`LevelStreaming::prepare_drains`
+//! The driver follows the production async frame (`SessionStreaming::prepare_drains`
 //! with SH alone): promote last frame's installs, update targets, admit last
 //! frame's completions, drain plus requests, then apply the renderer's
 //! outcome. A simulated issuer completes every outstanding request next

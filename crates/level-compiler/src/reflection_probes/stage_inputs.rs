@@ -26,6 +26,11 @@ pub(crate) struct ReflectionProbeInputs<'a> {
     /// through that set.
     pub brush_volumes: &'a [BrushVolume],
     pub face_brushes: &'a [Option<u32>],
+    /// Which of `brush_volumes` are see-through, index-aligned. Read from the
+    /// brush, not its faces, since every one of them may be culled. Such a
+    /// brush is in no probe's excluded set and no contact, and both key the
+    /// capture, so a flipped class misses wherever it matters.
+    pub see_through_brushes: &'a [bool],
     /// Each brush's resolved capture override, index-aligned with
     /// `brush_volumes` (`MapData::brush_capture_override`).
     pub capture_override: &'a [ReflectionCapture],
@@ -57,6 +62,9 @@ pub(crate) struct ReflectionProbeInputs<'a> {
     pub chunk_light_list: &'a ChunkLightListSection,
     /// Texture name → `.prm` key, from the TextureMips stage.
     pub texture_keys: &'a HashMap<String, [u8; 32]>,
+    /// Id 64, index-aligned with the texture names: a translucent texture
+    /// takes no probe. It reaches the key through the faces placement binds.
+    pub surface_classes: &'a SurfaceClassSection,
     /// Id 60's per-texture records, index-aligned with the texture names:
     /// the strength the runtime material uniform also packs.
     pub emissive_textures: &'a [EmissiveTexture],

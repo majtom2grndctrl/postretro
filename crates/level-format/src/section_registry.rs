@@ -285,6 +285,15 @@ pub enum SectionId {
     /// Written only when the map has an area light; absent means none.
     /// See `area_glow::AreaGlowSection`.
     AreaGlow = 62,
+    /// Required per-texture see-through class and its shot and sight rules,
+    /// index-aligned with TextureNames. Every map emits it; a level without
+    /// it is stale. IDs 63 and 65 stay reserved.
+    /// See `surface_class::SurfaceClassSection`.
+    SurfaceClass = 64,
+    /// Optional invisible convex brushes that stop players, NPCs or both.
+    /// Written only when the map has a `blocking_volume`; absent means none.
+    /// See `blocking_volumes::BlockingVolumesSection`.
+    BlockingVolumes = 66,
     /// Optional map groups: the group tree with each group's name, and the
     /// innermost group around each entity a level script can ask for. Absent
     /// means none of those is in a group.
@@ -345,6 +354,8 @@ impl SectionId {
             60 => Some(Self::Emissive),
             61 => Some(Self::Seams),
             62 => Some(Self::AreaGlow),
+            64 => Some(Self::SurfaceClass),
+            66 => Some(Self::BlockingVolumes),
             67 => Some(Self::Assemblies),
             _ => None,
         }
@@ -408,6 +419,8 @@ mod tests {
             SectionId::Emissive,
             SectionId::Seams,
             SectionId::AreaGlow,
+            SectionId::SurfaceClass,
+            SectionId::BlockingVolumes,
             SectionId::Assemblies,
         ];
 

@@ -69,6 +69,19 @@ pub enum ExteriorProbe {
 /// The exterior flood's start, shared by the build's exterior set and the
 /// leak test so both read the same outside.
 pub fn exterior_probe(tree: &BspTree) -> ExteriorProbe {
+    let Some(probe) = exterior_probe_point(tree) else {
+        return ExteriorProbe::NoBounds;
+    };
+    let seed = partition::find_leaf_for_point(tree, probe);
+    if tree.leaves[seed].is_solid {
+        ExteriorProbe::Solid
+    } else {
+        ExteriorProbe::Empty(seed)
+    }
+}
+
+/// The point the flood starts from, `None` when no leaf carries bounds.
+fn exterior_probe_point(tree: &BspTree) -> Option<DVec3> {
     // Compute AABB over all leaf bounds. Skip faceless leaves whose bounds are
     // still the empty sentinel (min=+INF, max=-INF) so they don't poison the
     // extent.
@@ -83,19 +96,9 @@ pub fn exterior_probe(tree: &BspTree) -> ExteriorProbe {
         had_bounds = true;
     }
 
-    if !had_bounds {
-        return ExteriorProbe::NoBounds;
-    }
-
     // Probe one unit outside the AABB's maximum corner. Any point outside the
     // sealed volume lands in the exterior region.
-    let probe = map_max + DVec3::splat(1.0);
-    let seed = partition::find_leaf_for_point(tree, probe);
-    if tree.leaves[seed].is_solid {
-        ExteriorProbe::Solid
-    } else {
-        ExteriorProbe::Empty(seed)
-    }
+    had_bounds.then(|| map_max + DVec3::splat(1.0))
 }
 
 /// Every empty leaf the outside reaches over `portals`, with the step each
@@ -106,6 +109,8 @@ pub fn exterior_probe(tree: &BspTree) -> ExteriorProbe {
 #[derive(Debug, Clone)]
 pub struct VoidReach {
     probe: ExteriorProbe,
+    /// The point the probe tested, in the leaf the flood starts from.
+    probe_point: Option<DVec3>,
     /// For each leaf the flood reached, its distance in portals from the
     /// probe leaf, and the neighbour one portal nearer with the centre of
     /// the portal between them; the probe leaf holds no step.
@@ -122,6 +127,11 @@ struct VoidStep {
 impl VoidReach {
     pub fn probe(&self) -> ExteriorProbe {
         self.probe
+    }
+
+    /// The point outside the map the flood starts from, `None` with no leaf.
+    pub fn probe_point(&self) -> Option<DVec3> {
+        self.probe_point
     }
 
     /// The flood's portal count from the probe to `leaf`, `None` when it
@@ -152,9 +162,14 @@ impl VoidReach {
 /// keeping each reached leaf's step toward it.
 pub fn void_reach(tree: &BspTree, portals: &[Portal]) -> VoidReach {
     let probe = exterior_probe(tree);
+    let probe_point = exterior_probe_point(tree);
     let mut reached: Vec<Option<(usize, Option<VoidStep>)>> = vec![None; tree.leaves.len()];
     let ExteriorProbe::Empty(seed) = probe else {
-        return VoidReach { probe, reached };
+        return VoidReach {
+            probe,
+            probe_point,
+            reached,
+        };
     };
     // Adjacency in portal order, so the first parent a leaf takes is
     // deterministic.
@@ -181,7 +196,11 @@ pub fn void_reach(tree: &BspTree, portals: &[Portal]) -> VoidReach {
             queue.push_back(neighbour);
         }
     }
-    VoidReach { probe, reached }
+    VoidReach {
+        probe,
+        probe_point,
+        reached,
+    }
 }
 
 /// A convex portal polygon's area centroid, so a vertex left on an edge by

@@ -1,8 +1,7 @@
-//! One read lightmap pair's decode on the level's decode pool.
+//! One read lightmap pair's decode on the shared decode pool.
 //! See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::time::{Duration, Instant};
 
@@ -11,21 +10,21 @@ use postretro_level_loader::PrlLoadError;
 use super::route::{LightmapCompletion, LightmapReadResult, LightmapRouteLedger};
 use super::source::LightmapBlockSource;
 use crate::streaming::decode_pool::{DecodeJob, DecodeRank};
+use crate::streaming::held_bytes::HeldBytes;
+use crate::streaming::read_route::RouteKey;
 use crate::streaming::request::{ReadRequest, StreamResource};
 use crate::streaming::target_set::TargetSet;
 
 /// A pair's stored bytes, charged to the route ledger at the pair's decoded
 /// size from the moment it is queued until the frame consumes its
-/// completion. A pair whose block left its targets is not decoded. A decode
-/// that fails or panics, a departed pair, a job the pool discards, a job
-/// that finds the pool retiring, and a job dropped still holding it each
-/// return that charge themselves.
+/// completion. A pair whose block left its targets is not decoded. The
+/// charge moves on only with a decoded pair's completion; every other end
+/// returns it.
 pub(super) struct LightmapDecodeJob {
     pub(super) request: ReadRequest,
     pub(super) lightmap: Vec<u8>,
     pub(super) shadowmask: Option<Vec<u8>>,
-    /// Charged and not yet released or handed to a completion.
-    pub(super) charged_bytes: u64,
+    pub(super) held: HeldBytes,
     pub(super) source: Arc<dyn LightmapBlockSource>,
     /// The controller's block targets, checked before the decode; the
     /// block's membership and class there are the job's rank.
@@ -36,29 +35,24 @@ pub(super) struct LightmapDecodeJob {
 }
 
 impl LightmapDecodeJob {
-    fn release(&mut self) {
-        self.ledger.release(std::mem::take(&mut self.charged_bytes));
-    }
-
-    /// Sends the pair's one completion. False when the session is gone.
-    fn complete(&mut self, result: LightmapReadResult, charged_bytes: u64) -> bool {
-        self.completed.take().is_some_and(|completed| {
-            completed
-                .send(LightmapCompletion {
-                    request: self.request,
-                    result,
-                    charged_bytes,
-                })
-                .is_ok()
-        })
+    /// Sends the pair's one completion. A gone session drops it, and its
+    /// charge returns with it.
+    fn complete(&mut self, result: LightmapReadResult, held: HeldBytes) {
+        if let Some(completed) = self.completed.take() {
+            let _ = completed.send(LightmapCompletion {
+                request: self.request,
+                result,
+                held,
+            });
+        }
     }
 
     /// Returns the job's charge and completes its pair with `result`. The
     /// controller frees the pair's permit when it admits it; a gone session
     /// has nothing left to free.
     fn complete_uncharged(&mut self, result: LightmapReadResult) {
-        self.release();
-        self.complete(result, 0);
+        self.held.release();
+        self.complete(result, HeldBytes::default());
     }
 }
 
@@ -74,15 +68,14 @@ impl DecodeJob for LightmapDecodeJob {
         )
     }
 
-    fn run(&mut self, retiring: &AtomicBool, queue_wait: Duration) {
-        if retiring.load(Ordering::Acquire) {
-            return self.release();
+    fn run(&mut self, route: &RouteKey, queue_wait: Duration) {
+        if route.is_stopped() {
+            return self.held.release();
         }
         let block = self.request.key;
         if !self.targets.contains(block) {
-            // Left its targets while queued (a declined session untargets
-            // every block): no decode. A block targeted again before this
-            // check decodes.
+            // Left its targets while queued: no decode. A block targeted
+            // again before this check decodes.
             return self.complete_uncharged(LightmapReadResult::Cancelled);
         }
         let started = Instant::now();
@@ -92,32 +85,27 @@ impl DecodeJob for LightmapDecodeJob {
             self.shadowmask.take(),
         );
         self.ledger.record_decode(queue_wait, started.elapsed());
-        if retiring.load(Ordering::Acquire) {
-            return self.release();
+        if route.is_stopped() {
+            return self.held.release();
         }
         match decoded {
             Ok(payload) => {
-                let charged_bytes = std::mem::take(&mut self.charged_bytes);
-                if !self.complete(LightmapReadResult::Decoded(payload), charged_bytes) {
-                    // The session is gone; its bytes drop here, undelivered.
-                    self.ledger.release(charged_bytes);
-                }
+                let held = std::mem::take(&mut self.held);
+                self.complete(LightmapReadResult::Decoded(payload), held);
             }
             Err(error) => self.complete_uncharged(LightmapReadResult::DecodeFailed(error)),
         }
     }
 
-    fn discard(mut self: Box<Self>) {
-        self.release();
-    }
+    fn discard(self: Box<Self>) {}
 
     /// The decode panicked before delivering: the pair fails like a corrupt
     /// one and is never uploaded. Never panics: the release is an atomic
     /// subtraction and a send to a gone session is ignored, so the pair
-    /// completes unless the pool is retiring.
-    fn panicked(mut self: Box<Self>, retiring: &AtomicBool) {
-        if retiring.load(Ordering::Acquire) {
-            return self.release();
+    /// completes unless its route stopped.
+    fn panicked(mut self: Box<Self>, route: &RouteKey) {
+        if route.is_stopped() {
+            return;
         }
         let block = self.request.key;
         self.complete_uncharged(LightmapReadResult::DecodeFailed(
@@ -126,14 +114,5 @@ impl DecodeJob for LightmapDecodeJob {
                 message: format!("lightmap block {block} decode panicked"),
             },
         ));
-    }
-}
-
-/// Returns any charge still held by a job dropped without its cleanup having
-/// run. The release is an atomic subtraction, so it cannot panic while
-/// unwinding.
-impl Drop for LightmapDecodeJob {
-    fn drop(&mut self) {
-        self.release();
     }
 }

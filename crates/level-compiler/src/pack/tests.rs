@@ -53,6 +53,7 @@ fn sample_geo_result() -> GeometryResult {
             index_count: 3,
         }],
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     }
 }
 
@@ -66,6 +67,7 @@ fn empty_geo_result() -> GeometryResult {
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges: Vec::new(),
         face_ids: Vec::new(),
+        see_through: Vec::new(),
     }
 }
 
@@ -688,14 +690,16 @@ fn pack_write_portals_produces_valid_prl_file() {
     let mut cursor = Cursor::new(&data);
     let meta = read_container(&mut cursor).expect("should read container");
     // Baseline modern sections plus CellVisibility, section 45,
-    // always-emitted FogVolumes, EnvironmentVolumes and Emissive, the
-    // required CellDrawIndex, and ProbeDepthTiles beside id 34.
-    assert_eq!(meta.header.section_count, 20);
+    // always-emitted FogVolumes, EnvironmentVolumes, Emissive and
+    // SurfaceClass, the required CellDrawIndex, and ProbeDepthTiles beside
+    // id 34.
+    assert_eq!(meta.header.section_count, 21);
     assert!(
         meta.find_section(SectionId::EnvironmentVolumes as u32)
             .is_some()
     );
     assert!(meta.find_section(SectionId::Emissive as u32).is_some());
+    assert!(meta.find_section(SectionId::SurfaceClass as u32).is_some());
     assert!(
         meta.find_section(SectionId::ClusterDirectory as u32)
             .is_some()
@@ -1780,9 +1784,10 @@ fn full_pipeline_portal_mode_produces_valid_prl() {
     let meta = read_container(&mut cursor).expect("should read container");
 
     // Baseline modern sections plus always-emitted FogVolumes,
-    // EnvironmentVolumes and Emissive, required CellDrawIndex, and
-    // ProbeDepthTiles beside id 34.
-    assert_eq!(meta.header.section_count, 18);
+    // EnvironmentVolumes, Emissive and SurfaceClass, required
+    // CellDrawIndex, and ProbeDepthTiles beside id 34.
+    assert_eq!(meta.header.section_count, 19);
+    assert!(meta.find_section(SectionId::SurfaceClass as u32).is_some());
     assert!(
         meta.find_section(SectionId::EnvironmentVolumes as u32)
             .is_some()

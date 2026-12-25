@@ -90,6 +90,7 @@ fn fresh_install_and_staged_reload_keep_callers_of_surviving_same_address_bodies
             session.scripting.scheduler.clone(),
         );
         let handles = WorldInstallHandles {
+            npc_volumes: Default::default(),
             command_diagnostics: Default::default(),
             mover_auto_close_ms: crate::runtime_movers::ENGINE_AUTO_CLOSE_MS,
             spawn_context: session.scripting.spawn_context.clone(),
@@ -98,9 +99,9 @@ fn fresh_install_and_staged_reload_keep_callers_of_surviving_same_address_bodies
             content_root: std::path::Path::new("content/dev"),
             active_level_tags: &[],
             nav_graph: None,
-            light_bridge: &session.light_bridge,
-            fog_volume_bridge: &mut session.fog_volume_bridge,
-            emissive_volume_bridge: &mut session.emissive_volume_bridge,
+            light_bridge: &app.presentation.light_bridge,
+            fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
+            emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
             trigger_volume_bridge: &mut session.trigger_volume_bridge,
             classname_dispatch: &session.classname_dispatch,
             script_runtime: &session.scripting.script_runtime,
@@ -120,16 +121,13 @@ fn fresh_install_and_staged_reload_keep_callers_of_surviving_same_address_bodies
             suppress_host_replicated: false,
             suppress_boot_pawn: false,
             frontend_backdrop: false,
-            local_carried_loadout: None,
+            seat_table: None,
             spawn_checkpoint: None,
             spawn_checkpoint_seam: false,
         };
-        let _ = install_world_cpu(
-            handles,
-            &mut StartupTimings::new(),
-            |_, _| crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide,
-            |_| {},
-        );
+        let _ = install_world_cpu(handles, &mut StartupTimings::new(), |_, _| {
+            crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
+        });
     }
     capture.assert_logged_once(log::Level::Error, "`setState` has invalid audience");
     assert_eq!(ctx.system_commands.take().iter().filter(|command| {

@@ -115,6 +115,7 @@ impl ShResidencyController {
         self.apply_placed(&outcome.placed);
         self.apply_installed(&outcome.installed);
         self.apply_sampleable(&outcome.sampleable);
+        self.sampleable_this_frame = outcome.sampleable;
         for cluster_id in outcome.dropped {
             let byte_charge = self
                 .in_drain

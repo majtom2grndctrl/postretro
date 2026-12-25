@@ -139,7 +139,7 @@ fn compose_at(
     // The counter reports the last recorded frame's rows.
     let composed = fixture.state.snapshot().static_direct_compose.rows_composed;
     let gpu = fixture.state.gpu.as_ref().unwrap();
-    let pool = super::direct_split_tests::read_pool(
+    let pool = super::pool_readback_test_support::read_pool(
         device,
         queue,
         &gpu.direct_atlas.as_ref().unwrap().texture,

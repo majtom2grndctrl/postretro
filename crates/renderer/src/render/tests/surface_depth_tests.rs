@@ -133,6 +133,7 @@ fn material_uniform_member_offsets_match_the_cpu_packer() {
             peak_raise: 0.5,
             trough: -0.25,
         },
+        cutout: sd::CutoutClosing::NONE,
     };
     let bytes = postretro_render_cpu::material_plan::build_material_uniform(7.0, 3.0, uniform);
     let word = |offset: u32| {
@@ -363,9 +364,9 @@ fn surface_depth_honors_the_hard_renderer_constraints() {
         let code = strip_line_comments(composed);
         assert!(
             !code.contains("builtin(frag_depth)"),
-            "{label}: the depth pre-pass is vertex-only and the forward pass runs \
-             depth_compare: Equal with writes disabled — a fragment that writes depth \
-             fails its own equality test",
+            "{label}: the forward pass runs depth_compare: Equal against the plane the \
+             pre-pass wrote, with writes disabled — a fragment that writes depth fails \
+             its own equality test",
         );
     }
 
@@ -769,7 +770,7 @@ fn both_world_pipelines_pass_naga_validation() {
     }
 }
 
-/// The player's Surface Depth switch reaches the shader as DATA in the
+/// The player's Surface Depth setting reaches the shader as DATA in the
 /// per-material uniform, because the switch is applied by rewriting that
 /// buffer — this engine has no shader-variant system, so anything the switch
 /// must turn off has to be decodable from the packed march word.

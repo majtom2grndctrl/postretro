@@ -24,6 +24,7 @@ members = [
     "crates/level-compiler",
     "crates/script-compiler",
     "crates/net",
+    "crates/test-built-binary",
     "crates/test-log-capture",
     "crates/stage-timing",
     "crates/memory",
@@ -34,7 +35,7 @@ members = [
 resolver = "2"
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.99"
 license = "PolyForm-Noncommercial-1.0.0"
@@ -51,6 +52,9 @@ pollster = "1"
 # glyphon ships its own pipeline/atlas — it is NOT routed through the UI quad
 # pipeline. See context/lib/ui.md.
 glyphon = "0.12"
+# Rectangle packing for the UI text shadow atlas. Already in the tree through
+# glyphon; keep it on the version glyphon takes.
+etagere = "0.3"
 
 # Math. `bytemuck` lets glam's `Vec3`/`Mat4` derive `Pod`/`Zeroable`, so the
 # CPU-side per-model `Aabb` is the plain bound type carried by skinned meshes
@@ -238,6 +242,7 @@ postretro-collision = { path = "crates/collision" }
 postretro-ai = { path = "crates/ai" }
 postretro-sim = { path = "crates/sim" }
 postretro-netcode = { path = "crates/netcode" }
+postretro-test-built-binary = { path = "crates/test-built-binary" }
 postretro-test-log-capture = { path = "crates/test-log-capture" }
 postretro-stage-timing = { path = "crates/stage-timing" }
 postretro-memory = { path = "crates/memory" }
@@ -261,6 +266,15 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 2
+
+# Cargo shares a crate between build-time use (build scripts, proc macros) and
+# run-time use when both profiles agree, and then compiles it differently
+# depending on the targets selected: a narrower command recompiled everything
+# above it. Any `debug` value unlike `[profile.dev]`'s keeps the two apart, so
+# every command finds the same artifacts; `crates/test-built-binary` depends on
+# that.
+[profile.dev.build-override]
+debug = false
 
 # Slow alternate for stepping through workspace code in a debugger.
 [profile.dev-debug]

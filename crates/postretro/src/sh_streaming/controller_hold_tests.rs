@@ -357,7 +357,7 @@ fn settling_end_on_fallback_keeps_residents() {
                 .all(|&state| state == Some(ClusterResidencyState::Sampleable))
         );
 
-        // The reveal frame's pose turned: 4 is no longer drawn.
+        // The commit frame's pose turned: 4 is no longer drawn.
         c.set_full_demand(false);
         frame(&mut c, &set, 0, path, &[3], 5.0);
         assert_eq!(c.counters().misses, 0, "{path:?}");

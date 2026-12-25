@@ -1,5 +1,5 @@
 // Loading-only UI images: decoded on the load pool when a load chooses its tree,
-// uploaded by the Loading and Settling frames that poll, released when the
+// uploaded by the Loading frames that poll, released when the
 // loading screen ends. A level tree naming one promotes it to eager instead.
 // See: context/lib/boot_sequence.md §1 · context/lib/ui.md §5
 
@@ -320,7 +320,7 @@ impl App {
     }
 
     /// Upload the active load's loading-only images that finished decoding.
-    /// Loading and Settling frames call this; it never waits on the worker.
+    /// Loading frames call this; it never waits on the worker.
     pub(crate) fn poll_loading_images(&mut self) {
         let (Some(session), Some(renderer)) = (self.session.as_mut(), self.renderer.as_mut())
         else {

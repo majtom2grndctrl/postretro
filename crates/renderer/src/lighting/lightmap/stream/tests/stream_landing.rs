@@ -25,7 +25,7 @@ fn play_stream(test: &str) -> Option<(Stream, StreamThread)> {
 /// that asks until the test sets a policy.
 pub(super) fn hold_thread(stream: &mut Stream) -> StreamThread {
     let thread = StreamThread::spawn(stream.ctx.device.clone()).expect("spawn the stream thread");
-    stream.state.attach_stream(&thread);
+    stream.state.attach_stream(&thread, &Default::default());
     thread
 }
 
@@ -289,7 +289,7 @@ fn a_play_drain_lands_one_batch_and_a_settling_drain_every_ready_one() {
     assert_eq!(stream.drain(stream.empty()).installed, vec![0]);
     assert_eq!(stream.drain(stream.empty()).installed, vec![1]);
     let outcome = stream.drain(LightmapDrainBatch {
-        settling: true,
+        bounds: postretro_level_loader::DrainBounds::Lifted,
         ..stream.empty()
     });
     assert_eq!(outcome.installed, vec![2, 3]);
@@ -422,7 +422,7 @@ fn a_decline_and_an_unload_drop_the_batches_out() {
     );
     next.model.plan_in_drain();
     next.model.lift_drain_budget();
-    next.attach_stream(&thread);
+    next.attach_stream(&thread, &Default::default());
     next.set_landing_policy(LandingPolicy::Bounded);
     let submits = stream.queue.counts().submits;
     drop(std::mem::replace(&mut stream.state, next));

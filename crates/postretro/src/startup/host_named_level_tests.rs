@@ -106,16 +106,16 @@ fn connected_client_booting_to_its_menu_or_a_replaced_map_reveals_the_host_level
             "{destination:?}: the host's load is in flight, host-named"
         );
 
-        client.install();
-        assert_menu_gone(&mut client);
-        client.assert_at(hint_pose(&hint), "the host level's stand-in");
+        client.hold();
+        assert!(client.menu_is_present(), "the held level clears no menu");
         assert_pose(
-            client.app.presented_pose(),
+            client.held_pose(),
             hint_pose(&hint),
-            "Settling streams from the hint",
+            "the held level streams from the hint",
         );
-        client.reveal();
-        client.assert_at(hint_pose(&hint), "the reveal");
+        client.commit_edge();
+        assert_menu_gone(&mut client);
+        client.assert_at(hint_pose(&hint), "the commit");
     }
 }
 
@@ -192,25 +192,20 @@ fn backdrop_load_of_the_host_level_still_in_flight_is_adopted_and_installs_as_th
         client.install();
         assert_menu_gone(&mut client);
         client.assert_at(hint_pose(&hint), "the host level's stand-in");
-        client.reveal();
-        client.assert_at(hint_pose(&hint), "the reveal");
     }
 }
 
 // M4, O1, O12, O13. A backdrop is known by how it loaded, not by the menu
 // over it: one whose frontend root a mod `popTree` popped still reloads.
 #[test]
-fn installed_backdrop_of_the_host_level_reloads_as_the_host_level_whether_settling_or_running() {
+fn installed_backdrop_of_the_host_level_reloads_as_the_host_level() {
     let points = spawn_points(3);
     let (mut relay, hint) = hosted(&points);
     let arrivals = relay.forward(CLIENT);
-    for (running, menu_popped) in [(false, false), (true, false), (true, true)] {
+    for menu_popped in [false, true] {
         let mut client = ClientView::new(points.clone()).with_frontend();
         client.app.populate_frontend();
         client.install();
-        if running {
-            client.reveal();
-        }
         assert!(client.menu_is_present(), "the backdrop keeps the menu");
         client.assert_at(menu_pose(), "the backdrop presents the menu pose");
         if menu_popped {
@@ -225,13 +220,11 @@ fn installed_backdrop_of_the_host_level_reloads_as_the_host_level_whether_settli
         assert_eq!(
             client.app.level_requests,
             [LevelRequest::HostLevel(LEVEL.to_string())],
-            "running {running}, menu popped {menu_popped}: the backdrop reloads as the host's level"
+            "menu popped {menu_popped}: the backdrop reloads as the host's level"
         );
         client.install();
         assert_menu_gone(&mut client);
         client.assert_at(hint_pose(&hint), "the host level's stand-in");
-        client.reveal();
-        client.assert_at(hint_pose(&hint), "the reveal");
     }
 }
 
@@ -246,8 +239,6 @@ fn host_named_load_with_no_matching_hint_takes_the_first_spawn_stand_in_not_the_
     client.install();
     assert_menu_gone(&mut client);
     client.assert_at(client.first_spawn_pose(), "the first-spawn stand-in");
-    client.reveal();
-    client.assert_at(client.first_spawn_pose(), "the reveal");
 }
 
 // M6, O18: the first host-named load fails, and it is the backdrop's level too.
@@ -278,7 +269,6 @@ fn later_host_named_load_that_fails_puts_the_cleared_menu_back_with_no_backdrop_
     let mut client = client_at_menu(points.clone());
     client.follow(&mut relay, CLIENT);
     client.install();
-    client.reveal();
     assert!(!client.menu_is_present());
 
     let moved = host_reinstalls(&mut relay, CLIENT, OTHER_LEVEL, &points);
@@ -303,7 +293,6 @@ fn relevel_naming_an_unknown_id_unloads_the_followed_level_to_the_menu_with_no_b
     let mut client = client_at_menu(points);
     client.follow(&mut relay, CLIENT);
     client.install();
-    client.reveal();
     assert!(!client.menu_is_present());
 
     client
@@ -330,7 +319,6 @@ fn host_level_gone_from_the_catalog_at_its_drain_unloads_the_followed_level_to_t
     let mut client = client_at_menu(points.clone());
     client.follow(&mut relay, CLIENT);
     client.install();
-    client.reveal();
     assert!(!client.menu_is_present());
 
     let moved = host_reinstalls(&mut relay, CLIENT, OTHER_LEVEL, &points);
@@ -359,26 +347,24 @@ fn host_level_gone_from_the_catalog_at_its_drain_unloads_the_followed_level_to_t
     assert_no_load(&client);
 }
 
-// M6, O16: the unknown id lands on the frame whose commit installs the host
-// level still loading, and a load the host moved to may be queued behind it.
-// The stale load installs under the menu, and the next frame's unload keeps
-// the menu.
+// M6, O16: the unknown id lands on a frame that holds the host level, and a
+// load the host moved to may be queued behind it. The next frame's drain
+// cancels the held load, which never installs, and keeps the menu.
 #[test]
-fn relevel_naming_an_unknown_id_on_the_host_levels_commit_frame_keeps_the_menu_through_the_unload()
-{
+fn relevel_naming_an_unknown_id_while_the_host_level_is_held_keeps_the_menu_through_the_cancel() {
     for queued_behind in [false, true] {
         let points = spawn_points(3);
         let (mut relay, _hint) = hosted(&points);
         let mut client = client_at_menu(points.clone());
         client.follow(&mut relay, CLIENT);
-        client.app.drain_level_requests();
+        client.hold();
         assert!(
             client
                 .app
                 .level_load
                 .as_ref()
                 .is_some_and(|load| load.host_named),
-            "the host's level is loading"
+            "the host's level is held"
         );
         if queued_behind {
             let moved = host_reinstalls(&mut relay, CLIENT, OTHER_LEVEL, &points);
@@ -389,31 +375,21 @@ fn relevel_naming_an_unknown_id_on_the_host_levels_commit_frame_keeps_the_menu_t
             );
         }
 
-        // The commit frame's transport poll, then its commit.
+        // The held frame's transport poll.
         client
             .app
             .follow_relevel_catalog("missing-map".to_string(), 99);
         assert!(client.menu_is_present(), "the menu is presented at once");
         assert_eq!(client.app.level_requests, [LevelRequest::Unload]);
-        client.commit();
-        assert!(
-            client.menu_is_present(),
-            "queued behind {queued_behind}: the stale load installs under the menu"
-        );
-        assert_pose(
-            client.app.presented_pose(),
-            menu_pose(),
-            "it holds at the menu pose",
-        );
 
         // The next frame's drain.
         client.app.drain_level_requests();
         assert_eq!(client.app.boot_state, BootState::Frontend);
         assert!(
             !client.app.has_installed_level(),
-            "the stale level unloaded"
+            "queued behind {queued_behind}: the stale level never installed"
         );
-        assert!(client.menu_is_present(), "the unload keeps the menu");
+        assert!(client.menu_is_present(), "the cancel keeps the menu");
         assert_no_load(&client);
     }
 }
@@ -466,7 +442,6 @@ fn backdrop_the_client_loads_of_its_own_accord_keeps_the_menu_even_when_it_is_th
     let mut client = client_at_menu(points);
     client.follow(&mut relay, CLIENT);
     client.install();
-    client.reveal();
     assert!(!client.menu_is_present());
     assert_eq!(
         client.declared_reveal(),
@@ -477,18 +452,17 @@ fn backdrop_the_client_loads_of_its_own_accord_keeps_the_menu_even_when_it_is_th
     // The player quits to the menu; its backdrop is the host's level, and the
     // last relevel and the stored hint still name it.
     client.app.navigate_to_frontend();
-    client.install();
+    client.hold();
+    assert_pose(
+        client.held_pose(),
+        menu_pose(),
+        "the held backdrop streams from the menu pose",
+    );
+    client.commit_edge();
     assert_eq!(client.app.published_level_identity.as_deref(), Some(LEVEL));
     assert_eq!(client.stored_hint(), Some(hint));
     assert!(client.menu_is_present(), "the backdrop keeps the menu");
-    assert_pose(
-        client.app.presented_pose(),
-        menu_pose(),
-        "Settling streams from the menu pose",
-    );
-    client.reveal();
-    assert!(client.menu_is_present());
-    client.assert_at(menu_pose(), "the backdrop's reveal");
+    client.assert_at(menu_pose(), "the backdrop's commit");
 
     // The backdrop's reveal names no host life, so the host never promotes
     // it, though it would promote a reveal of its life.
@@ -518,14 +492,14 @@ fn backdrop_the_host_has_not_named_and_single_player_menu_install_present_the_me
         }
         .with_frontend();
         app.app.populate_frontend();
-        app.install();
-        assert!(app.menu_is_present(), "single player {single_player}");
+        app.hold();
         assert_pose(
-            app.app.presented_pose(),
+            app.held_pose(),
             menu_pose(),
-            "Settling streams from the menu pose",
+            "the held level streams from the menu pose",
         );
-        app.reveal();
-        app.assert_at(menu_pose(), "the reveal presents the menu pose");
+        app.commit_edge();
+        assert!(app.menu_is_present(), "single player {single_player}");
+        app.assert_at(menu_pose(), "the commit presents the menu pose");
     }
 }

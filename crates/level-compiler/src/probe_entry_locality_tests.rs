@@ -99,6 +99,7 @@ pub(crate) fn geometry_of(polygons: &[Vec<Vec3>]) -> GeometryResult {
         texture_names: TextureNamesSection { names: Vec::new() },
         face_index_ranges: ranges,
         face_ids: ids,
+        see_through: Vec::new(),
     }
 }
 

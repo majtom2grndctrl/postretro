@@ -166,12 +166,13 @@ impl Level {
         let nav_graph = crate::startup::lifecycle::install_world_gravity_and_nav(&world, ctx);
         let products = {
             let session = app.session.as_mut().unwrap();
-            session.light_bridge.populate_from_level(
+            app.presentation.light_bridge.populate_from_level(
                 &world.lights,
                 &mut ctx.registry.borrow_mut(),
                 0,
             );
             let handles = WorldInstallHandles {
+                npc_volumes: Default::default(),
                 world: &world,
                 script_ctx: ctx,
                 command_diagnostics: session.scripting.command_diagnostics.clone(),
@@ -180,9 +181,9 @@ impl Level {
                 content_root: &content_root,
                 active_level_tags: &active_level_tags,
                 nav_graph: nav_graph.as_ref(),
-                light_bridge: &session.light_bridge,
-                fog_volume_bridge: &mut session.fog_volume_bridge,
-                emissive_volume_bridge: &mut session.emissive_volume_bridge,
+                light_bridge: &app.presentation.light_bridge,
+                fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
+                emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
                 trigger_volume_bridge: &mut session.trigger_volume_bridge,
                 classname_dispatch: &session.classname_dispatch,
                 script_runtime: &session.scripting.script_runtime,
@@ -202,27 +203,23 @@ impl Level {
                 suppress_host_replicated: client,
                 suppress_boot_pawn: false,
                 frontend_backdrop: false,
-                local_carried_loadout: None,
+                seat_table: None,
                 spawn_checkpoint: None,
                 spawn_checkpoint_seam: false,
             };
-            install_world_cpu(
-                handles,
-                &mut StartupTimings::new(),
-                |_models, _clips| {
-                    crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
-                },
-                |_first_player| {},
-            )
+            install_world_cpu(handles, &mut StartupTimings::new(), |_models, _clips| {
+                crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
+            })
         };
-        app.collision_world =
-            crate::collision::CollisionWorld::from_level(&world).expect("static collision builds");
+        let collision =
+            crate::level_load::LevelCollision::from_level(&world).expect("static collision builds");
+        app.collision_world = collision.static_world;
+        app.kinematic_mover_colliders = collision.movers;
         crate::runtime_teleporters::bind_loaded_teleporters(
             &mut app.collision_world.teleporters,
             &ctx.registry.borrow(),
         );
         app.rebuild_active_system_reaction_bindings();
-        app.kinematic_mover_colliders = products.mover_colliders;
         app.kinematic_mover_tick_states = products.mover_tick_states;
         app.trigger_bindings = products.trigger_bindings;
         app.teleporter_bindings = products.teleporter_bindings;

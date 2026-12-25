@@ -46,12 +46,19 @@ fn records_list_entity_seeds_then_from_points_in_map_units() {
         outcomes: vec![
             SeedOutcome::Leaks {
                 path: vec![opening],
+                see_through: Vec::new(),
             },
             SeedOutcome::Solid,
         ],
     };
     let from = [DVec3::new(-8.0, 128.0, 64.0)];
-    let report = records(&check, &map, &from, MapFormat::IdTech2);
+    let report = records(
+        &check,
+        &map,
+        &SurfaceClasses::default(),
+        &from,
+        MapFormat::IdTech2,
+    );
     assert_eq!(report["probe"], json!("empty"));
     let seeds = report["seeds"].as_array().expect("seeds");
     assert_eq!(seeds.len(), 2);
@@ -67,6 +74,40 @@ fn records_list_entity_seeds_then_from_points_in_map_units() {
     assert_eq!(seeds[1]["origin"], json!([-8.0, 128.0, 64.0]));
     assert_eq!(seeds[1]["outcome"], json!("solid"));
     assert_eq!(seeds[1]["path"], json!([]));
+    assert!(
+        seeds[0].get("see_through").is_none(),
+        "a way out through open air names no brush: {report}"
+    );
+}
+
+#[test]
+fn a_leak_through_see_through_brushes_lists_each_ones_place_and_texture() {
+    let mut map = map_with_seeds(vec![seed(1, [64.0, 64.0, 24.0])]);
+    let root = tempfile::tempdir().expect("a content root");
+    let grate = root.path().join("textures/fences/grate.png");
+    std::fs::create_dir_all(grate.parent().expect("a folder")).expect("a textures folder");
+    let mut image = image::RgbaImage::from_pixel(8, 8, image::Rgba([90, 90, 90, 255]));
+    image.get_pixel_mut(3, 3).0[3] = 0;
+    image.save(&grate).expect("the diffuse writes");
+    map.brush_volumes[2].sides[1].texture = "textures/fences/GRATE".to_string();
+    let classes = SurfaceClasses::of_map(
+        &map,
+        &TextureIndex::of_root(&root.path().join("textures")),
+        &MaterialsToml::load(root.path()),
+        None,
+    );
+    let check = LeakCheck {
+        probe_in_solid: false,
+        outcomes: vec![SeedOutcome::Leaks {
+            path: Vec::new(),
+            see_through: vec![2],
+        }],
+    };
+    let report = records(&check, &map, &classes, &[], MapFormat::IdTech2);
+    assert_eq!(
+        report["seeds"][0]["see_through"],
+        json!([{"entity": 0, "brush": 2, "texture": "fences/grate"}])
+    );
 }
 
 #[test]
@@ -77,7 +118,13 @@ fn a_probe_in_solid_reports_no_seed() {
         outcomes: Vec::new(),
     };
     assert_eq!(
-        records(&check, &map, &[], MapFormat::IdTech2),
+        records(
+            &check,
+            &map,
+            &SurfaceClasses::default(),
+            &[],
+            MapFormat::IdTech2
+        ),
         json!({"probe": "solid", "seeds": []})
     );
 }

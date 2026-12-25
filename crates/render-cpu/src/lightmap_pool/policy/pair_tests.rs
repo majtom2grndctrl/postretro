@@ -54,7 +54,7 @@ impl Pair {
             ready,
             waiters: &[],
             cut: &[],
-            settling: false,
+            bounds: DrainBounds::Play,
         })
     }
 

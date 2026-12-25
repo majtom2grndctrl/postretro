@@ -197,8 +197,9 @@ edit-and-see loop, `dev-tools` for the inspector — so `bin/postretro-engine` i
 a debug build with that feature enabled.
 
 It also carries three modes built for scripts and coding agents: `--headless
-<runspec.json>` runs a level with no window and prints a JSON report,
-`--capture <scene.json>` renders one frame offscreen to a PNG, and
+<runspec.json>` runs a level with no window and prints a JSON report, with PNGs
+of the run if you ask for them, `--capture <scene.json>` renders one frame of
+the level as authored offscreen to a PNG, and
 `--observe-live <PORT>` opens a local port on a windowed run so a script can
 read the world's state and the engine's events while you play. The first two
 open no window, so they suit batch checks of your own maps. The release engine
@@ -228,8 +229,9 @@ If you want to type-check your scripts, run `tsc --noEmit` yourself;
   network lag for co-op testing.
 - `docs/camera-routes.md` — generating, recording and playing camera routes
   to measure how a level streams.
-- `docs/agent-runs.md` — headless runs, offscreen frame capture and the live
-  channel, for scripts and coding agents that check your maps.
+- `docs/agent-runs.md` — headless runs with or without captures, offscreen
+  frame capture and the live channel, for scripts and coding agents that check
+  your maps.
 - `docs/distribution.md` — producing a lean, shippable player build.
 - `docs/external-projects.md` — keeping your game in its own repository.
 - `docs/changelog.md` — what changed in each version, and how to upgrade.

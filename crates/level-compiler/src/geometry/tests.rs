@@ -607,6 +607,33 @@ fn extract_geometry_with_brushes_names_each_output_faces_brush() {
     assert_eq!(face_brushes, [Some(2), Some(3), Some(1)]);
 }
 
+// The flag is the brush's, whatever the side wears, and it finds a face where
+// the leaf walk put it.
+#[test]
+fn flag_see_through_faces_flags_every_face_of_a_see_through_brush() {
+    let faces: Vec<Face> = [("grate", 3), ("wall", 1), ("trim", 3), ("wall", 2)]
+        .into_iter()
+        .map(|(texture, brush_index)| Face {
+            texture: texture.to_string(),
+            brush_index,
+            ..triangle_face()
+        })
+        .collect();
+    let tree = make_tree_with_empty_leaves(vec![(vec![1, 2], false), (vec![0, 3], false)]);
+    let (mut result, face_brushes) = extract_geometry_with_brushes(&faces, &tree, &HashSet::new());
+    assert_eq!(face_brushes, [Some(1), Some(3), Some(3), Some(2)]);
+
+    result.flag_see_through_faces(&face_brushes, &[false, false, false, true]);
+    let flags: Vec<bool> = (0..4).map(|face| result.is_see_through(face)).collect();
+    assert_eq!(flags, [false, true, true, false]);
+
+    result.flag_see_through_faces(&face_brushes, &[false; 4]);
+    assert!(
+        result.see_through.is_empty(),
+        "an opaque map keeps no flags"
+    );
+}
+
 // Each sub-face of a cut face takes its parent's brush; a face the cut
 // emptied leaves no post-cut entry.
 #[test]

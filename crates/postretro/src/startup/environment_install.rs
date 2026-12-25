@@ -49,7 +49,7 @@ pub(crate) fn build_level_environment_volumes(
             );
         }
     }
-    build_resolved(world, fluid_names)
+    logging_build(world, || resolve_volumes(world, fluid_names))
 }
 
 /// The volume set for `source`, as every App install and rebuild takes it.
@@ -60,18 +60,42 @@ fn environment_volumes_for(
 ) -> EnvironmentVolumes {
     match source {
         FluidTableSource::OwnManifest => build_level_environment_volumes(world, fluid_names),
-        FluidTableSource::HostTuning => build_resolved(world, fluid_names),
-        FluidTableSource::AwaitingHost => build_resolved(world, &[]),
+        FluidTableSource::HostTuning | FluidTableSource::AwaitingHost => {
+            logging_build(world, || {
+                resolve_environment_volumes(world, fluid_names, source)
+            })
+        }
     }
 }
 
-/// Build without diagnosing names; logs the build cost.
-fn build_resolved(world: &LevelWorld, fluid_names: &[String]) -> EnvironmentVolumes {
+/// The set [`environment_volumes_for`] installs, neither diagnosing names nor
+/// logging: a level resolved ahead of its install leaves both to it.
+pub(crate) fn resolve_environment_volumes(
+    world: &LevelWorld,
+    fluid_names: &[String],
+    source: FluidTableSource,
+) -> EnvironmentVolumes {
+    match source {
+        FluidTableSource::OwnManifest | FluidTableSource::HostTuning => {
+            resolve_volumes(world, fluid_names)
+        }
+        FluidTableSource::AwaitingHost => resolve_volumes(world, &[]),
+    }
+}
+
+fn resolve_volumes(world: &LevelWorld, fluid_names: &[String]) -> EnvironmentVolumes {
+    postretro_physics::environment_volumes::environment_volumes_from_level(world, |name| {
+        fluid_index(fluid_names, name)
+    })
+}
+
+/// Log what `build` cost.
+fn logging_build(
+    world: &LevelWorld,
+    build: impl FnOnce() -> EnvironmentVolumes,
+) -> EnvironmentVolumes {
     let started = Instant::now();
-    let volumes =
-        postretro_physics::environment_volumes::environment_volumes_from_level(world, |name| {
-            fluid_index(fluid_names, name)
-        });
+    let volumes = build();
     let build_ms = started.elapsed().as_secs_f64() * 1000.0;
     let leaf_count: usize = world
         .environment_volumes
@@ -106,7 +130,7 @@ impl App {
     /// installed tuning payload, none (every fluid dry) before one installs,
     /// and never its own registry, because admission gates on mod id, not
     /// version. Every install and rebuild reads this one source.
-    fn active_fluid_table(&self) -> (FluidMovementTable, FluidTableSource) {
+    pub(crate) fn active_fluid_table(&self) -> (FluidMovementTable, FluidTableSource) {
         let Some(session) = self.session.as_ref() else {
             return (FluidMovementTable::default(), FluidTableSource::OwnManifest);
         };

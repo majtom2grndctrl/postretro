@@ -8,6 +8,7 @@ use super::lifecycle_test_fixtures::{
 use super::*;
 use crate::scripting_systems::reaction_scheduler::SchedulerRole;
 use crate::startup::LevelRequest;
+use crate::startup::settle_test_fixtures::{SETTLED, hold_level, load};
 use postretro_entities::{
     NamedReaction, ReactionDescriptor, ScopedReaction, SequenceStep, SequenceTarget,
     SystemReactionCommand,
@@ -15,6 +16,7 @@ use postretro_entities::{
 use postretro_net::wire::RevealedLevel;
 use serde_json::json;
 use std::collections::VecDeque;
+use std::time::Instant;
 
 fn played(app: &App) -> Vec<String> {
     script_ctx(app)
@@ -30,7 +32,7 @@ fn played(app: &App) -> Vec<String> {
 
 /// The client installs the catalog map its host's relevel loaded, as the
 /// production install does: the in-flight host-named entry becomes the active
-/// source, then segment B fires `levelLoad`. The reveal edge follows: Running,
+/// source, then segment B fires `levelLoad`. The commit edge follows: Running,
 /// and the reveal declared to the host.
 fn install_and_reveal_e1m1(app: &mut App) {
     app.active_level_source = Some(LevelSource::Catalog("e1m1".to_string()));
@@ -173,10 +175,11 @@ fn host_restart_relevel_reinstalls_the_client_and_refires_level_load() {
     );
 }
 
-// A restart can land while the client is still settling the previous life:
-// that life is installed, not in flight, so it reloads like a Running one.
+// A restart can land while the client still holds the previous life's load: the
+// load has installed nothing and serves any life, so it is adopted, not
+// restarted, and its commit names the latest life.
 #[test]
-fn host_restart_during_settling_reloads_the_settling_life() {
+fn host_restart_while_the_level_is_held_is_served_by_the_held_load() {
     let mut app = test_app();
     connect_test_app_as_client(&mut app);
     script_ctx(&app)
@@ -185,22 +188,17 @@ fn host_restart_during_settling_reloads_the_settling_life() {
         .replace_maps(vec![catalog_map("e1m1", "maps/e1m1.prl", "Entryway", &[])]);
     app.follow_relevel_catalog("e1m1".to_string(), 1);
     app.level_requests.clear();
-    app.active_level_source = Some(LevelSource::Catalog("e1m1".to_string()));
-    app.active_level_host_named = true;
-    app.boot_state = BootState::Settling;
+    let started = Instant::now();
+    let world = crate::runtime_movers::tests::single_cell_world(Default::default());
+    hold_level(&mut app, load(), world, started);
 
     app.follow_relevel_catalog("e1m1".to_string(), 2);
+    assert!(app.level_requests.is_empty(), "nothing to cancel it with");
+    assert!(app.level_loads.held_bundle().is_some());
+    app.advance_settle(SETTLED, started);
+    app.commit_settled_load();
     assert_eq!(
-        app.level_requests,
-        VecDeque::from([LevelRequest::HostLevel("e1m1".to_string())]),
+        declared_reveal(&app),
+        Some(RevealedLevel::new("e1m1", Some(2)))
     );
-    app.drain_level_requests();
-    assert_eq!(
-        app.boot_state,
-        BootState::Loading,
-        "torn down, never revealed"
-    );
-    assert!(app.settle.is_none(), "the settling life fires no reveal");
-    assert_eq!(declared_reveal(&app), None);
-    drop_in_flight_load(&mut app);
 }

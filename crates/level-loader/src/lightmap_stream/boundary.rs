@@ -5,6 +5,7 @@ use postretro_level_format::lightmap::LightmapBlockPayload;
 use postretro_level_format::lightmap_pool::PerPool;
 
 use super::lightmap_stream_error;
+use crate::drain_bounds::{DrainBounds, LightmapLeft};
 use crate::prl::PrlLoadError;
 
 /// Developer/test selection. `AllResident` loads every block at install: the
@@ -86,10 +87,8 @@ pub struct LightmapDrainBatch {
     /// budget, and the renderer places them, on its time budget, ahead of
     /// newly admitted pairs. Each is one of `ready` and none is a waiter.
     pub cut: Vec<u32>,
-    /// A Settling drain, or capture's synchronous path: no world frame
-    /// draws, so every ready batch lands and the renderer's time budget and
-    /// lightmap ceilings are lifted.
-    pub settling: bool,
+    /// What the drain may spend and land.
+    pub bounds: DrainBounds<LightmapLeft>,
 }
 
 impl LightmapDrainBatch {

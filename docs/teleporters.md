@@ -173,8 +173,10 @@ a room whose lighting is still streaming in.
   fire it until they step out of it and back in. This is what lets a two-way
   seamless pair share its region and its points.
 - **Blocked arrivals are refused.** If the player would arrive inside world
-  geometry or a moving platform, they stay where they are, nothing fires, and
-  the log warns once per teleporter. Leave room around destinations.
+  geometry, a moving platform or a
+  [`blocking_volume`](level_design.md#invisible-walls-blocking-volumes) that
+  stops players, they stay where they are, nothing fires, and the log warns
+  once per teleporter. Leave room around destinations.
 
 ### Co-op
 

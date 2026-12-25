@@ -8,17 +8,20 @@ use glam::Vec3;
 use postretro_entities::{ComponentKind, ComponentValue, EntityRegistry};
 use postretro_visibility::VisibleCells;
 
+use crate::model_glow::ModelGlow;
 use crate::runtime_movers::{
     ENGINE_AUTO_CLOSE_MS, KinematicMoverRenderCollector, spawn_loaded_kinematic_movers,
 };
 use crate::scripting::builtins::{ClassnameDispatch, apply_classname_dispatch, register_builtins};
 use crate::scripting::map_entity::MapEntity;
 use crate::scripting_systems::attachments::SocketPoseResolver;
-use crate::scripting_systems::ghost_render::{GhostDrawFrame, GhostRenderCollector};
+use crate::scripting_systems::ghost_render::{GhostJudgeFrame, GhostRenderCollector, GhostView};
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::scripting_systems::mesh_anim::MeshClipTables;
 use crate::scripting_systems::mesh_render::MeshRenderCollector;
-use crate::scripting_systems::mover_ghost_render::{MoverGhostFrame, MoverGhostRenderCollector};
+use crate::scripting_systems::mover_ghost_render::{
+    MoverGhostJudgeFrame, MoverGhostRenderCollector, MoverGhostView,
+};
 
 /// Materialize just the VM-free receivers capture can render at a loaded
 /// instant. This deliberately does not call `install_world_cpu`: that path
@@ -90,6 +93,7 @@ pub(super) fn collect_capture_receiver_draws(
         ghost_links,
         ghost_collector,
         mover_ghost_collector,
+        &ModelGlow::default(),
     );
 }
 
@@ -121,6 +125,7 @@ pub(super) fn collect_capture_receiver_draws_with_mirror(
     ghost_links: &mut crate::ghost_links::GhostLinks,
     ghost_collector: &mut GhostRenderCollector,
     mover_ghost_collector: &mut MoverGhostRenderCollector,
+    glows: &ModelGlow,
 ) {
     let visible_cells = views.main;
     mover_collector.collect_with_mirror(registry, world, views.main, views.drawn, 1.0);
@@ -137,34 +142,39 @@ pub(super) fn collect_capture_receiver_draws_with_mirror(
         &clip_tables,
         eye,
         &hit_zones,
+        glows,
     );
 
     ghost_links.evaluate_for_capture(registry);
-    ghost_collector.collect(
+    // A capture never involves the limiter.
+    ghost_collector.judge(
         registry,
         ghost_links.members(),
-        &GhostDrawFrame {
-            world,
-            visible: visible_cells,
+        &GhostJudgeFrame {
             anim_time: 0.0,
-            camera_pos: eye,
             tables: &clip_tables,
             socket_poses: &SocketPoseResolver::new(&hit_zones),
             force_resample_model: &|_| false,
             limiter: None,
-            // A capture never involves the limiter.
             transparency: Default::default(),
         },
     );
-    mover_ghost_collector.collect(
+    ghost_collector.collect(&GhostView {
+        world,
+        visible: visible_cells,
+        camera_pos: eye,
+    });
+    mover_ghost_collector.judge(
         registry,
         ghost_links.members(),
-        &MoverGhostFrame {
-            world,
-            visible: visible_cells,
-            movers: mover_collector,
+        &MoverGhostJudgeFrame {
             limiter: None,
             transparency: Default::default(),
         },
     );
+    mover_ghost_collector.collect(&MoverGhostView {
+        world,
+        visible: visible_cells,
+        movers: mover_collector,
+    });
 }

@@ -2,11 +2,19 @@
 // and deterministic JSON serialization. Batch driver: `driver::run_headless`.
 // See: context/plans/done/agentic-observability
 
+#[cfg(all(feature = "observability", feature = "capture"))]
+mod capture_run;
+#[cfg(feature = "observability")]
+mod commands;
 mod document;
 #[cfg(feature = "observability")]
 mod driver;
 mod live_memory;
+#[cfg(all(test, feature = "observability"))]
+mod npc_fixture;
 mod runspec;
+#[cfg(feature = "observability")]
+mod tick_loop;
 
 #[cfg(feature = "observability")]
 pub(crate) use driver::run_headless;
@@ -21,7 +29,7 @@ pub(crate) use live_memory::LiveMemorySection;
 #[cfg(feature = "observe-live")]
 pub(crate) use runspec::DumpSpec;
 #[cfg(feature = "observability")]
-pub(crate) use runspec::{AimCommand, CommandEntry, parse_runspec};
+pub(crate) use runspec::{AimCommand, CommandEntry, RunSpec, parse_runspec};
 
 use postretro_entities::ComponentKind;
 use serde::Serialize;
@@ -264,6 +272,7 @@ mod tests {
                 follow_transform: false,
                 carrier: None,
                 animation: None,
+                follow_glow: false,
             }),
             ComponentKind::BillboardEmitter => {
                 ComponentValue::BillboardEmitter(BillboardEmitterComponent {
@@ -330,6 +339,7 @@ mod tests {
                     viewmodel: None,
                     placement: None,
                     viewmodel_motion: None,
+                    glow: None,
                     muzzle_offset: None,
                     resource: None,
                     lower_ms: 0,

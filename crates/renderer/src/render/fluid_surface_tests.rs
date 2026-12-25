@@ -900,9 +900,10 @@ fn fluid_pipeline_blends_over_the_scene_two_sided_without_writing_depth() {
     assert_eq!(fluid_primitive_state().cull_mode, None);
 }
 
-// The pass draws after skinned meshes and before billboards, on its own gate.
+// The pass draws after skinned meshes and before billboards, on its own gate:
+// a pane opens it with no fluid, and an empty stage does not.
 // The reflection pass records between skinned meshes and the fluid pass,
-// inside the fluid gate and on its own reflecting-draw gate, so it reads scene
+// inside that gate and on its own reflecting-draw gate, so it reads scene
 // colour holding the opaque scene alone (P13).
 #[test]
 fn fluid_pass_records_between_skinned_meshes_and_billboards_on_its_own_gate() {
@@ -940,7 +941,7 @@ fn fluid_pass_records_between_skinned_meshes_and_billboards_on_its_own_gate() {
         .expect("fluid pass gate");
     let gate = &frame[gate_start..gate_start + frame[gate_start..].find('{').unwrap()];
     assert!(
-        gate.contains("fluid_surface.has_draws(self.fluid_surfaces())"),
+        gate.contains("self.sort_see_through_units(visible, view_proj)"),
         "{gate}"
     );
     assert!(!gate.contains("has_any_sheet"), "{gate}");
@@ -3422,10 +3423,7 @@ fn the_frames_one_descriptor_flush_precedes_the_fluid_pass() {
     // Both scene recorders reach the fluid pass through `record_scene_passes`.
     let render = include_str!("renderer_render_frame.rs");
     let scene = code_only(wgsl_fn(render, "record_scene_passes"));
-    assert!(
-        scene
-            .contains("ifrender_world&&self.full().fluid_surface.has_draws(self.fluid_surfaces())")
-    );
+    assert!(scene.contains("ifrender_world&&self.sort_see_through_units(visible,view_proj){"));
     assert!(
         code_only(wgsl_fn(render, "render_frame_indirect")).contains("self.record_scene_passes(")
     );
@@ -3450,39 +3448,75 @@ fn the_frames_one_descriptor_flush_precedes_the_fluid_pass() {
         assert!(flush < record, "capture must flush before recording");
     }
 
-    // The app: script light writes, then the flush, then the frame.
-    for (file, source, writes) in [
+    // The app's play frame: script light writes, then the flush, then the
+    // frame.
+    let in_order = |code: &str, steps: &[&str]| {
+        let positions: Vec<usize> = steps
+            .iter()
+            .map(|step| {
+                assert_eq!(code.matches(step).count(), 1, "one `{step}`");
+                code.find(step).unwrap()
+            })
+            .collect();
+        assert!(positions.is_sorted(), "in order: {steps:?}");
+    };
+    // The three steps sit in functions of the scene presentation step and the
+    // submit stage: each function holds its step, and the frame calls them in
+    // order.
+    let render_prep = include_str!("../../../postretro/src/frame_loop/render_prep.rs");
+    let advance = include_str!("../../../postretro/src/scene_presentation/advance.rs");
+    let collect = include_str!("../../../postretro/src/scene_presentation/collect.rs");
+    let submit = include_str!("../../../postretro/src/frame_loop/submit.rs");
+    let redraw = include_str!("../../../postretro/src/frame_loop/mod.rs");
+    for (source, stage, step) in [
         (
-            "frame_loop/mod.rs",
-            include_str!("../../../postretro/src/frame_loop/mod.rs"),
-            Some("renderer.upload_light_bridge_snapshot("),
+            advance,
+            "update_lights",
+            "renderer.upload_light_bridge_snapshot(",
         ),
         (
-            "app/world_less_frame.rs",
-            include_str!("../../../postretro/src/app/world_less_frame.rs"),
-            None,
+            collect,
+            "update_view_uniforms",
+            "renderer.update_per_frame_uniforms(",
+        ),
+        (
+            submit,
+            "render_and_present",
+            "renderer.render_frame_indirect(",
         ),
     ] {
-        let code = code_only(source);
-        let flush = code
-            .find("renderer.update_per_frame_uniforms(")
-            .unwrap_or_else(|| panic!("{file} flushes"));
-        let draw = code
-            .find("renderer.render_frame_indirect(")
-            .unwrap_or_else(|| panic!("{file} renders"));
-        assert!(flush < draw, "{file}: the flush precedes the frame");
-        if let Some(writes) = writes {
-            let at = code.find(writes).expect("light bridge upload");
-            assert!(at < flush, "{file}: script writes precede the flush");
-        }
+        in_order(&code_only(wgsl_fn(source, stage)), &[step]);
     }
+    in_order(&code_only(wgsl_fn(advance, "advance")), &["update_lights("]);
+    in_order(
+        &code_only(wgsl_fn(collect, "collect")),
+        &["update_view_uniforms("],
+    );
+    in_order(
+        &code_only(wgsl_fn(render_prep, "run<'stages>")),
+        &[
+            "scene_presentation::advance(",
+            "scene_presentation::collect(",
+        ],
+    );
+    in_order(
+        &code_only(wgsl_fn(redraw, "redraw")),
+        &["render_prep::run(", "submit::render_and_present("],
+    );
+
+    // Its world-less frame draws no fluid and flushes nothing.
+    let world_less = code_only(include_str!(
+        "../../../postretro/src/app/world_less_frame.rs"
+    ));
+    assert!(world_less.contains("render::FrameScene::Empty,"));
+    assert!(!world_less.contains("FrameScene::World"));
 }
 
 /// The frame's fluid pass block: from its gate to the end of its draws.
 fn fluid_pass_block() -> String {
     let frame = scene_source_with_fluid_passes();
     let start = frame
-        .find("if render_world && self.full().fluid_surface.has_draws(self.fluid_surfaces())")
+        .find("if render_world && self.sort_see_through_units(visible, view_proj)")
         .expect("fluid pass gate");
     let end = start
         + frame[start..]
@@ -3549,7 +3583,7 @@ fn fluid_pass_picks_variants_by_the_frames_group_0_mask() {
     let record = frame
         .find(
             "fluid_surface.record_draws(&mutfluid_pass,self.fluid_surfaces(),&self.level().gpu_textures,\
-             frame_light_term_mask,frame_reflection_quality,);",
+             frame_light_term_mask,frame_reflection_quality,planes,)",
         )
         .expect("the fluid pass records with the frame's mask and tier");
     assert!(snapshot < record, "the mask is snapshotted before the pass");
@@ -3591,9 +3625,13 @@ fn fluid_pass_picks_variants_by_the_frames_group_0_mask() {
         "for(slot,variant)ininstalled.slots.frame_draws(light_term_mask.bits(),quality){\
          if!variant.reflections(){continue;}"
     ));
-    assert!(code_only(wgsl_fn(source, "record_draws")).contains(
-        "for(slot,variant)ininstalled.slots.frame_draws(light_term_mask.bits(),quality){"
-    ));
+    // The fluid pass draws in the sorted stage's order, plane by plane, each
+    // by the variant its slot takes under those two values.
+    assert!(
+        code_only(wgsl_fn(source, "record_draws")).contains(
+            "letvariant=installed.slots.slot_variant(slot,light_term_mask.bits(),quality);"
+        )
+    );
     let reflecting = code_only(wgsl_fn(reflection_source, "has_reflecting_draws"));
     // The pass records only at a tier that runs the screen-space layer:
     // Low takes the reflecting variant but records no pass.
@@ -6115,10 +6153,13 @@ fn the_sums_dispatch_reads_the_fluid_passs_own_reflecting_draws() {
             "the sums condition reads `{screen_space}`"
         );
     }
-    // The fluid pass draws by the same iterator and variant.
-    assert!(code_only(wgsl_fn(source, "record_draws")).contains(
-        "for(slot,variant)ininstalled.slots.frame_draws(light_term_mask.bits(),quality){"
-    ));
+    // The fluid pass draws in the sorted stage's order, plane by plane, each
+    // by the variant its slot takes under those two values.
+    assert!(
+        code_only(wgsl_fn(source, "record_draws")).contains(
+            "letvariant=installed.slots.slot_variant(slot,light_term_mask.bits(),quality);"
+        )
+    );
     // The frame gates the dispatch on a world frame with that condition or
     // the glossy overlay's probe-term draws, one function over both inputs;
     // the fluid pass's own block no longer dispatches.

@@ -22,8 +22,8 @@ fn launch(list: &[&str]) -> Vec<String> {
 fn playback_record_header_names_the_seeded_cap_at_route_frame_0() {
     // AC 22: the seed set at launch is the cap route frame 0 admits against.
     let mut run = playing(1, 3, &[]);
-    let level = &mut run.app.session.as_mut().unwrap().level_streaming;
-    level.apply_play_drain_cap_seed(Ok("4".to_string()));
+    let streaming = &mut run.app.session.as_mut().unwrap().streaming;
+    streaming.apply_play_drain_cap_seed(Ok("4".to_string()));
     let now = Instant::now();
     for _ in 0..4 {
         frame(&mut run.app, now, true, true);
@@ -37,8 +37,8 @@ fn playback_record_header_names_the_seeded_cap_at_route_frame_0() {
 fn playback_record_header_names_the_seeded_cap_when_the_hold_aborts() {
     // The cap is recorded from the first row, hold rows included.
     let mut run = playing(5, 3, &[]);
-    let level = &mut run.app.session.as_mut().unwrap().level_streaming;
-    level.apply_play_drain_cap_seed(Ok("4".to_string()));
+    let streaming = &mut run.app.session.as_mut().unwrap().streaming;
+    streaming.apply_play_drain_cap_seed(Ok("4".to_string()));
     frame(&mut run.app, Instant::now(), true, true);
     assert!(
         run.app
@@ -152,15 +152,15 @@ fn renderer_builds_its_surface_with_the_launch_present_mode() {
 #[test]
 fn a_cap_slider_move_marks_rows_where_the_frame_loop_applies_it() {
     // The slider's write-back is where its change lands.
-    let frame_loop = include_str!("../frame_loop/mod.rs");
-    let apply = frame_loop
-        .find("session.level_streaming.apply_drain_cap_lever(&drain_cap);")
+    let dev_panels = crate::frame_loop::source::file("dev_panels.rs");
+    let apply = dev_panels
+        .find("session.streaming.apply_drain_cap_lever(&drain_cap);")
         .expect("the frame loop applies a moved slider");
-    let mark = frame_loop[apply..]
+    let mark = dev_panels[apply..]
         .find("crate::playback::ChangeKind::DrainCap")
         .expect("and marks the playback rows");
     assert!(mark < 200, "the mark sits beside the apply");
-    let guard = frame_loop[..apply]
+    let guard = dev_panels[..apply]
         .rfind("if drain_cap != drain_cap_before {")
         .unwrap();
     assert!(apply - guard < 120, "both only when the slider moved");

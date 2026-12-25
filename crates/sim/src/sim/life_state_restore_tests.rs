@@ -553,3 +553,41 @@ fn rejoin_level_unload_clears_bound_and_held_names_before_next_level_materializa
     assert_spawn(&ctx, next_host, Vec3::X * 20.0, "alive", 100.0);
     assert_spawn(&ctx, next_remote, Vec3::X * 28.0, "alive", 100.0);
 }
+
+// The body read off the class before any pawn exists is the one its spawn
+// leaves: the initial or rejoin state's posture, feet held.
+#[test]
+fn spawned_body_is_the_one_either_route_spawns() {
+    let mut cannot_crouch = descriptor("down", None);
+    cannot_crouch.movement.as_mut().unwrap().crouch = None;
+    let cases = [
+        (descriptor("alive", None), None, 0.8),
+        (descriptor("down", None), None, 0.4),
+        (descriptor("alive", Some("spectating")), Some("down"), 0.4),
+        (descriptor("alive", Some("spectating")), None, 0.8),
+        (cannot_crouch, None, 0.8),
+    ];
+    for (mut descriptor, left_in, half_height) in cases {
+        let movement_descriptor = descriptor.movement.as_mut().unwrap();
+        movement_descriptor.capsule.spacing_radius = Some(0.6);
+        for route in ROUTES {
+            let ctx = context(descriptor.clone());
+            let carried = record(left_in, None);
+            let foot = Vec3::new(7.0, 2.0, -3.0);
+            let pawn = spawn(&ctx, route, foot, Some(&carried));
+            let class = ctx.data_registry.borrow().entities[0].clone();
+            let body = SpawnedBody::of(&class, Some(&carried)).expect("the class moves");
+            assert_eq!(body.capsule.half_height, half_height);
+            assert_eq!(body.capsule.spacing_radius, Some(0.6));
+            assert_eq!(body.capsule, movement(&ctx, pawn).capsule);
+            let standing = crate::scripting::builtins::player_spawn::standing_position(
+                &placement(foot),
+                std::slice::from_ref(&class),
+                None,
+            );
+            let registry = ctx.registry.borrow();
+            let spawned = registry.get_component::<Transform>(pawn).unwrap().position;
+            assert_eq!(body.centre(standing), spawned, "to the bit");
+        }
+    }
+}

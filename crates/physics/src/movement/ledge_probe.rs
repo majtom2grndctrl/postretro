@@ -5,7 +5,7 @@ use glam::Vec3;
 
 use crate::collision::SKIN_DISTANCE;
 use crate::collision::moving::{CollisionSource, CombinedCollisionWorld};
-use crate::movement::substrate::{cast_capsule_query, cast_ray_query, clearance_probe};
+use crate::movement::substrate::clearance_probe;
 use parry3d::shape::Capsule;
 use postretro_foundation::PlayerMovementComponent;
 
@@ -87,13 +87,7 @@ pub(super) fn probe_ledge(
     let capsule = Capsule::new_y(half_height, radius);
 
     count_cast();
-    let wall = cast_capsule_query(
-        collision,
-        position,
-        &capsule,
-        wish,
-        travel.max(0.0) + WALL_REACH,
-    )?;
+    let wall = collision.cast_capsule(position, &capsule, wish, travel.max(0.0) + WALL_REACH)?;
     if wall.normal.y.abs() >= component.cos_walkable {
         return None;
     }
@@ -106,8 +100,7 @@ pub(super) fn probe_ledge(
         return None;
     }
     count_cast();
-    let top = cast_ray_query(
-        collision,
+    let top = collision.cast_ray(
         Vec3::new(landing.x, ray_top, landing.z),
         Vec3::NEG_Y,
         ray_length,
@@ -140,6 +133,9 @@ pub(super) fn probe_ledge(
     let mover = match top.source {
         CollisionSource::Static => None,
         CollisionSource::Mover(id) => Some(id),
+        // A vault starts on its own in the air, so a barrier's top must never
+        // offer one.
+        CollisionSource::Volume => return None,
     };
     Some(LedgeCandidate {
         target_feet: Vec3::new(landing.x, rest_center_y - feet_offset, landing.z),

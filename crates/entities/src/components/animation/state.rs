@@ -99,6 +99,11 @@ pub struct AnimationState {
     /// switching *out of* it is a hard cut (no outgoing pose to preserve).
     #[serde(skip, default)]
     pub clip_index: Option<usize>,
+    /// What the model's glowing materials do while this state is current, in
+    /// place of `MeshComponent::glow`. `None` keeps the mesh's own. Each peer
+    /// reads it from its own descriptor; never persisted or replicated.
+    #[serde(skip)]
+    pub glow: Option<postretro_foundation::GlowDescriptor>,
 }
 
 impl AnimationState {
@@ -251,6 +256,7 @@ mod tests {
                 ..Default::default()
             }),
             body_frame: Default::default(),
+            glow: None,
         };
         let json = serde_json::to_value(&value).unwrap();
         // Serde renames: `loop`, `crossfadeMs`, `defaultState`.
@@ -314,6 +320,7 @@ mod tests {
             attachments: Vec::new(),
             pose_inputs: None,
             body_frame: Default::default(),
+            glow: None,
         };
         let json = serde_json::to_value(&value).unwrap();
         let states = &json["animation"]["states"];

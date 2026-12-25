@@ -340,7 +340,6 @@ pub(super) fn install_skinned_model(renderer: &mut Renderer, handle: &str, quads
         submeshes: vec![Submesh {
             material_key: "0".repeat(64),
             emissive_strength: 0.0,
-            emissive_flicker: false,
             indices: 0..index_count,
         }],
         joint_zones: vec![None],
@@ -392,6 +391,7 @@ fn skinned_ghost(handle: &str, holder: u32, look: GhostInstanceLook) -> MeshInst
         forward_visible: true,
         dynamic_shadow_visible: false,
         mirror: postretro_render_cpu::mesh_instances::MirrorReach::Hidden,
+        glow: None,
         presentation: MeshPresentation::Ghost(look),
     }
 }
@@ -413,6 +413,7 @@ fn off_screen_world_mesh() -> MeshInstanceInput {
         forward_visible: true,
         dynamic_shadow_visible: false,
         mirror: postretro_render_cpu::mesh_instances::MirrorReach::Hidden,
+        glow: None,
         presentation: MeshPresentation::World,
     }
 }

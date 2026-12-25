@@ -30,14 +30,22 @@ fn raw_value_from_lua(raw: LuaValue, blocks_left: u8) -> Result<Option<RawValue>
         LuaValue::Integer(value) => return Ok(Some(RawValue::Number(value as f64))),
         LuaValue::Number(value) => return Ok(Some(RawValue::Number(value))),
         LuaValue::Boolean(value) => return Ok(Some(RawValue::Bool(value))),
+        LuaValue::String(text) => {
+            return Ok(Some(
+                text.to_str()
+                    .map_or(RawValue::Other, |text| RawValue::Text(text.to_string())),
+            ));
+        }
         LuaValue::Table(table) if blocks_left > 0 => table,
         _ => return Ok(Some(RawValue::Other)),
     };
+    if table.raw_len() > 0 {
+        return list_from_lua(&table, blocks_left - 1).map(Some);
+    }
     let mut block = RawBlock::default();
     for pair in table.pairs::<LuaValue, LuaValue>() {
         let (key, value) = pair.map_err(lua_err)?;
-        // JS rejects an array as a block, so a table with array entries, or
-        // any key but a string, is no block either.
+        // An array was read above; any other key but a string has no JS twin.
         let LuaValue::String(key) = key else {
             return Ok(Some(RawValue::Other));
         };
@@ -77,4 +85,27 @@ fn raw_value_from_lua(raw: LuaValue, blocks_left: u8) -> Result<Option<RawValue>
         }
     }
     Ok(Some(RawValue::Block(block)))
+}
+
+/// A table with array entries: a list when it holds nothing else.
+fn list_from_lua(table: &Table, blocks_left: u8) -> Result<RawValue, DescriptorError> {
+    let length = table.raw_len();
+    let mut entries = 0;
+    for pair in table.pairs::<LuaValue, LuaValue>() {
+        pair.map_err(lua_err)?;
+        entries += 1;
+    }
+    let mut list = Vec::new();
+    for index in 1..=length {
+        let entry: LuaValue = table.raw_get(index).map_err(lua_err)?;
+        let Some(entry) = raw_value_from_lua(entry, blocks_left)? else {
+            return Ok(RawValue::Other);
+        };
+        list.push(entry);
+    }
+    Ok(if entries == length {
+        RawValue::List(list)
+    } else {
+        RawValue::Other
+    })
 }

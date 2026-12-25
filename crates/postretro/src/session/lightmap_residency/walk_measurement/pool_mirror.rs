@@ -457,7 +457,7 @@ impl PoolMirror {
         }
         self.drains_run += 1;
         let was_held = self.model.level_held();
-        self.land_due(batch.settling);
+        self.land_due(batch.bounds.lifted());
         if was_held {
             self.model.hold_through_next_drain();
         }

@@ -172,8 +172,7 @@ fn frame_end_script_impact_reads_post_damage_player_health() {
 // before the removal pass. UI presses run before the tick loop.
 #[test]
 fn redraw_evaluates_script_impacts_at_tick_start_and_before_removal() {
-    let source = include_str!("../frame_loop/mod.rs");
-    let body = source.split("pub(crate) fn redraw(").nth(1).unwrap();
+    let body = crate::frame_loop::source::redraw_in_execution_order();
     let at = |needle: &str| {
         body.find(needle)
             .unwrap_or_else(|| panic!("redraw no longer contains `{needle}`"))

@@ -517,6 +517,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: Some(0),
+                glow: None,
             },
         );
         states.insert(
@@ -531,6 +532,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: Some(1),
+                glow: None,
             },
         );
         MeshComponent::animated(

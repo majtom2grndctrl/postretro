@@ -7,6 +7,119 @@ someone holding the previous version's bundle takes.
 
 ### Upgrading
 
+1. **Rebuild every level.** The engine refuses a level built by an earlier
+   `prl-build`, naming the missing SurfaceClass section and asking for a
+   rebuild. `bin/postretro dist` rebuilds every level it ships.
+2. **Check which textures now have holes.** The alpha of a world texture's
+   diffuse was ignored before. Now one texel with alpha 127 or less makes every
+   world brush wearing that texture see-through: it closes no room, casts no
+   shadow, and shots and sight pass it. After the rebuild, read the see-through
+   textures the Build Summary lists. For one you meant to be solid, fill in the
+   PNG's alpha, or set `surface = "opaque"` on it in `materials.toml`. Then run
+   `bin/postretro map leaks` on the map, since a brush that closes nothing can
+   open a leak. See "Fences, Grates and Glass" in `docs/level_design.md`.
+3. **Name unnamed reactions that must each run.** Two unnamed reactions with
+   the same body now count as one and run once, where both ran before. Give
+   each a name to keep both. See "Named and unnamed reactions" in
+   `docs/scripting-reference.md`.
+
+### Added
+
+- Copy a group and each copy works on its own. A door, lift or teleporter
+  copied in TrenchBroom keeps to its own waypoints, mover and destinations,
+  with no key changed: `path`, `next`, `carrier`, `target` and `landmark` take
+  the closest match, looking outward from their own group. `target_scope` =
+  `group` on a `switch` or `trigger_volume` keeps its `target_tag` inside its
+  group. The build warns about a copy wired to another copy, or refuses it. Run
+  `bin/postretro trenchbroom install` again for the `target_scope` key in
+  TrenchBroom. See "Copying a Group" in `docs/level_design.md`.
+- `getMapGroups(name)` gives a level script every map group with that name, and
+  each one's `getMapEntities` answers only for what is inside it, so one loop
+  wires every copy of a trap. See "getMapGroups" in
+  `docs/scripting-reference.md`.
+- Fences, grates and glass. A world texture whose diffuse has holes draws with
+  them cut away, and shots and sight pass it. One that `materials.toml` declares
+  `surface = "translucent"` draws as glass, which stops shots and lets enemies
+  see through; they hold their attacks behind it. `shots` and `sight` there
+  change either rule for a texture. Light passes both, and bodies stop at both. On a
+  moving brush either still draws solid and stops everything, and the build
+  warns. See "Fences, Grates and Glass" in `docs/level_design.md`.
+- Far grates hold still. A fence or grate with a height map, seen at a slant from
+  far off, is drawn with its holes shut in one even shade, but only where its own
+  walls would hide what is behind them. Seen square on, its holes stay open at any
+  distance. A grate with no height map is never filled. See "Depth in holes and
+  cracks" in `docs/level_design.md`.
+- A capture scene takes `surface_depth_range`, a number from 0.25 to 10: how
+  far off height maps keep their depth, as a multiple of each material's own
+  fade distance. Without it a capture renders at 1, as before. See
+  `docs/agent-runs.md`.
+- Text shadows. UI text that is not inside a filled container draws with a dark
+  outline and a soft shadow, so it reads over any scene. `textShadow` in a theme
+  sets that `default` and names others. The `textShadow` prop on `Text`,
+  `Button`, `Slider` and `Glyph` takes a token, a shadow of its own, or
+  `"none"`. See "Text shadows" in `docs/scripting-reference.md`.
+- Invisible walls. A `blocking_volume` brush stops players and enemies, or only
+  the kind its `blocks` key names, and lets shots, sight, light and sound
+  through. Enemies plan their routes round one that stops them. Run
+  `bin/postretro trenchbroom install` again for the class in TrenchBroom. See
+  "Invisible Walls: Blocking Volumes" in `docs/level_design.md`.
+- A headless run draws pictures. A `capture` section in the runspec writes a PNG
+  at each tick you name, from the player's view, with the first-person weapon if
+  you ask for it, or from a camera you place. It shows play as it stands then:
+  particles, dynamic lights, fog, ghosts and animated characters. Such a run
+  needs a GPU; one without the section still needs none. See "Captures" in
+  `docs/agent-runs.md`.
+
+### Changed
+
+- Two waypoints, or two `teleport_destination`s, may share a name, where a
+  repeated name always failed before. The build fails when a key names two
+  equally close ones, or one mover's path reaches two waypoints of one name. A
+  `level_seam`'s `name` stays unique in its map.
+- Height maps keep their depth ten times as far off as before, wherever the
+  player's Surface Depth option is on: ten times each material's own fade
+  distance. The holes of a fence keep theirs at any distance, until their texels
+  are too small on screen to show it; the entry on far grates says what happens
+  then. See "The player's setting" in `docs/level_design.md`.
+- Relief from height maps on solid walls, floors and glass flattens sooner where
+  its texels get small on screen, so distant fine textures no longer crawl as the
+  camera moves. It starts to go at about 1.2 texels to a screen pixel and is gone
+  by about 2.8, where it went from 2 to 8 before. The holes of a fence keep their
+  old range. See "The player's setting" in `docs/level_design.md`.
+- UI text on no filled container now draws with a shadow, in your mod's screens
+  and the engine's own. To keep the old look, set `textShadow: "none"` on the
+  widget, or give your theme a `default` shadow whose color has zero alpha.
+- Players see a loading bar only if your loading screen draws one. The engine's
+  own `loadingScreen` is now the logo alone, at the size the boot splash draws
+  it. The authoring engine draws its own thin progress bar over any loading
+  screen, along the bottom of the window; a player payload never does.
+  `loading.progress` is unchanged. See "Loading screens" in
+  `docs/scripting-reference.md`.
+- `levelLoad` reactions run on the frame that first shows the level. Before,
+  they ran while the loading screen was still up. A loading tree no longer sees
+  what they write, and a load cancelled before that frame never runs them.
+- The build now refuses a brush thinner than 1 mm (a twenty-fifth of a map unit)
+  in a fluid, gravity or push volume, a teleporter, a level seam or a ghost
+  link. The error names the entity and the brush.
+- An item a player drops never lands past something that stops the player. It
+  lands on the near side of a wall, a closed door or a `blocking_volume` that
+  stops players, or stays in hand when there is no room. Before, it could land
+  behind a thin wall, a low wall or a closed door, out of the player's reach.
+
+### Fixed
+
+- A planar mirror, such as still water at the `"very_high"` reflection tier,
+  shows the shadow a character casts from a baked light on the same frame the
+  main view does. Before, the reflection took it up a frame late, and a frame
+  capture that drew a single frame left it out.
+
+## 0.4.0 — 2026-12-24
+
+### Upgrading
+
+Levels compiled with 0.3.0 still load, with no need to compile them again. A
+model may need baking again (step 11).
+
 1. **Set TrenchBroom up with the new command.** If you added classes to a
    copy of `postretro.fgd`, first move them into an FGD of your own and list
    it under `[trenchbroom] definitions` in `postretro.toml`. Then, from your
@@ -58,34 +171,41 @@ someone holding the previous version's bundle takes.
    draws. List its `texture` in `uiImages`, or the panel gets a magenta rim, and
    replace any negative `slice` value, which is now refused. Remove a `border`
    you do not want drawn. See "Framed panels" in `docs/scripting-reference.md`.
-10. **Rebuild levels you built with an earlier `prl-build`.** The engine
-    refuses an older `.prl` that holds a mover, a `trigger_volume` or a
-    `switch`. `bin/postretro dist` rebuilds every level it ships.
-11. **Name unnamed reactions that must each run.** Two unnamed reactions with
-    the same body now count as one and run once, where both ran before. Give
-    each a name to keep both. See "Named and unnamed reactions" in
-    `docs/scripting-reference.md`.
+10. **Rename a top-level `glow` in a TypeScript script.** The SDK now declares
+    that name, so a script that declares its own fails to load with
+    `redeclaration of 'glow'`.
+11. **Bake your models again if any has `_n`, `_s`, `_p`, `_t` or `_e` PNGs
+    beside its base-color PNG.** They were ignored before and now are part of
+    the model's material, so until you bake, that model draws a placeholder
+    texture. Compiling a map bakes the models it places, and
+    `bin/postretro dist` bakes every model it ships. For any other model, run
+    `bin/postretro bake-model-textures <scene.gltf>`. Each of these maps must
+    be the base color's size, and every one but `_e` must be linear, not
+    sRGB-tagged. See "Model Materials" in `docs/level_design.md`.
+12. **Remove `components.faction` from a player descriptor.** A descriptor
+    with `components.movement` that declares a faction now fails load, naming
+    it. Every player is in the player faction; name `playerFaction` in your
+    sentiment and friendly-fire rows.
+13. **Package your game again for every co-op player.** This version does not
+    connect to a 0.3.0 host or client.
 
 ### Added
 
-- Copy a group and each copy works on its own. A door, lift or teleporter
-  copied in TrenchBroom keeps to its own waypoints, mover and destinations,
-  with no key changed: `path`, `next`, `carrier`, `target` and `landmark` take
-  the closest match, looking outward from their own group. `target_scope` =
-  `group` on a `switch` or `trigger_volume` keeps its `target_tag` inside its
-  group. The build warns about a copy wired to another copy, or refuses it. Run
-  `bin/postretro trenchbroom install` again for the `target_scope` key in
-  TrenchBroom. See "Copying a Group" in `docs/level_design.md`.
-- `getMapGroups(name)` gives a level script every map group with that name, and
-  each one's `getMapEntities` answers only for what is inside it, so one loop
-  wires every copy of a trap. See "getMapGroups" in
-  `docs/scripting-reference.md`.
+- Animated glow on an entity's model. A `glow` on an entity's mesh, on one of its
+  animation states, on a weapon or on a projectile's model pulses, flickers or
+  follows a curve you write, with an optional tint. A weapon's glow can follow
+  its heat, held charge or cell. One with no `heat` resource can still warm as it
+  fires, with `visualHeat`. `followGlow` makes a projectile's light follow its
+  body. The photosensitivity limiter covers all of it. See "Model
+  glow" in `docs/scripting-reference.md`. A capture scene's `model_glow` key
+  stands in for a script's glow on placed props; see `docs/agent-runs.md`.
 - The first-person weapon moves. It lowers and raises on a switch, and lowers
   while a climb blocks fire, with nothing to author. `viewmodelMotion` on a
   weapon and `defaultViewmodelMotion` in `defineMod`, built with
   `defineViewmodelMotion`, tune that and add look lag, fire and landing kicks,
   a reload dip and an idle drift. See "First-person weapon motion" in
-  `docs/scripting-reference.md`.
+  `docs/scripting-reference.md`. Look lag, the kicks and the idle drift follow
+  the player's view-feel scale, and reduce motion removes them.
 - Framed UI panels. The `border` on `Panel`, `VStack` and `HStack` now draws its
   texture, where before it was accepted and ignored. `slice` cuts the image in
   its own pixels, corners keep their size as the panel grows, and `tint` colors
@@ -128,7 +248,11 @@ someone holding the previous version's bundle takes.
   `_t` and `_e` PNGs beside a model's base-color texture and the character,
   weapon or prop shows relief, highlights and glow; a glowing weapon in the
   player's hand blooms. Glow strength is `emissive` in the glTF material's
-  `extras`. See "Model Materials" and "Normal Maps" in `docs/level_design.md`.
+  `extras`. Only these PNG files count: a glTF's own normal, emissive and
+  metallic-roughness textures are still ignored.
+  `tools/gen_model_material_maps.py` writes a starting set from a painted base
+  color, overwriting or deleting that texture's existing maps. See "Model
+  Materials" and "Normal Maps" in `docs/level_design.md`.
 - `postretro trenchbroom install` sets TrenchBroom up for the project it runs
   in, on macOS, Windows and Linux: the game, with your mod as its search path
   and your own FGDs' classes beside Postretro's, and its game path. Run it
@@ -233,10 +357,19 @@ someone holding the previous version's bundle takes.
 
 ### Changed
 
-- Two waypoints, or two `teleport_destination`s, may share a name, where a
-  repeated name always failed before. The build fails when a key names two
-  equally close ones, or one mover's path reaches two waypoints of one name. A
-  `level_seam`'s `name` stays unique in its map.
+- Streaming lighting and reflections hitches less. Uploads are prepared off
+  the main thread, each frame spends a limited time on them, and a lighting
+  pool grows across several frames. On a slow frame, new lighting or a
+  reflection can show a few frames later than before instead of holding the
+  frame.
+- A character or model very close to the camera dissolves away, between 0.2 m
+  and 0.11 m, instead of being cut open by the near plane.
+- An impact policy can no longer write an entity's faction with `setState`.
+  Change the relationship with `setSentiment` or `setFriendlyFire`.
+- In a camera-route report, the `_admitted_` fields count what a frame's
+  streaming was handed, which reaches the screen a frame or more later. Read
+  what landed from `lightmap_installed_pairs`, `sh_installed_clusters` and
+  `probe_installed`.
 - Players and living NPCs keep a short distance from each other instead of
   walking through one another. A player pressing into an NPC or a teammate
   pushes them slowly aside, never over a ledge; an NPC stops at a player and
@@ -287,6 +420,8 @@ someone holding the previous version's bundle takes.
 
 ### Fixed
 
+- Loading a level no longer makes a frame wait while its textures and buffers
+  go to the graphics card, so the loading screen keeps moving.
 - A headless run now follows your mod's entity and faction declarations. NPCs
   with an equipment set fire and switch their weapons, and sentiment and friendly
   fire apply. Before, such an NPC fought as if unarmed, and every NPC treated the

@@ -5,6 +5,7 @@
 use glam::Vec3;
 
 use crate::collision::moving::CombinedCollisionWorld;
+use crate::kinematic_mover::npc_body_kind;
 use crate::movement::agent_motion::{AgentCapsule, settle_corpse};
 use crate::scripting_systems::health::is_quiescent;
 use postretro_collision::EnvironmentView;
@@ -16,7 +17,8 @@ use postretro_entities::{ComponentKind, ComponentValue, EntityId, EntityRegistry
 const CORPSE_BATCH: usize = 32;
 
 /// Move every corpse one tick. Its path and destination stay as they were, so a
-/// revived agent resumes them. Allocates nothing.
+/// revived agent resumes them. Blocking volumes hold a downed agent, which may
+/// get up, and let one whose death has settled fall through. Allocates nothing.
 pub(super) fn tick_corpses(
     registry: &mut EntityRegistry,
     collision: &CombinedCollisionWorld<'_>,
@@ -60,6 +62,7 @@ fn move_corpse(
     let Ok(transform) = registry.get_component::<Transform>(id).copied() else {
         return;
     };
+    let collision = collision.for_body(npc_body_kind(registry, id));
     // Mutated in place: the component keeps its path for a revival, and a clone
     // would copy it every tick.
     let Ok(ComponentValue::Agent(agent)) =
@@ -83,7 +86,7 @@ fn move_corpse(
     agent.ride = None;
     agent.ride_airborne_ticks = 0;
     let result = settle_corpse(
-        collision,
+        &collision,
         &capsule,
         transform.position,
         agent.ground,
@@ -109,6 +112,7 @@ fn move_corpse(
 mod tests {
     use super::*;
     use crate::alloc_probe::AllocSnapshot;
+    use crate::collision::MovingBody;
     use crate::collision::{CollisionWorld, SKIN_DISTANCE};
     use postretro_entities::components::agent::{AgentComponent, CrossingKind, PathCrossing};
     use postretro_entities::components::health::HealthComponent;
@@ -165,7 +169,7 @@ mod tests {
     #[test]
     fn moving_corpses_allocates_nothing_and_keeps_their_paths() {
         let world = floor_world();
-        let collision = CombinedCollisionWorld::static_only(&world);
+        let collision = CombinedCollisionWorld::static_only(&world, MovingBody::Npc);
         let mut registry = EntityRegistry::new();
         let corpses: Vec<EntityId> = (0..CORPSE_BATCH + 3)
             .map(|index| {

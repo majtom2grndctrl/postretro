@@ -7,7 +7,6 @@
 // See: context/lib/rendering_pipeline.md §4 (Texel-centre highlight)
 
 use glam::{Mat4, Vec3};
-use postretro_level_loader::ShDrainBatch;
 use postretro_render_cpu::frame_uniforms::{
     SPEC_SHADOWMASK_FLAG_STYLE_SMOOTH, SpecularStyle, UNIFORM_SIZE,
 };
@@ -17,7 +16,7 @@ use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 
 use super::gpu_create::gpu_creation_counts;
 use super::gpu_test_harness::{offscreen_renderer_or_skip, read_uniform_bytes};
-use super::{ClearColor, KinematicMoverInstance, Renderer, ShSampleRegionSets};
+use super::{ClearColor, FirstPersonPass, KinematicMoverInstance, Renderer, ShSampleRegionSets};
 
 const MOVER: u32 = 3;
 const EXTENT: u32 = 32;
@@ -148,9 +147,8 @@ pub(super) fn frame(renderer: &mut Renderer) {
                 a: 1.0,
             },
             true,
-            ShDrainBatch::default(),
+            FirstPersonPass::Omit,
         )
-        .expect("capture drains")
         .frame
         .expect("capture records");
 }
@@ -312,6 +310,8 @@ fn surface_depth_toggles_and_specular_style_changes_leave_each_other_alone() {
     let materials = [TextureMaterial {
         material: Material::Concrete,
         emissive_strength: 0.0,
+        cutout: false,
+        translucent: false,
     }];
     renderer.install_textures(
         &["concrete_relief".to_owned()],
@@ -337,7 +337,7 @@ fn surface_depth_toggles_and_specular_style_changes_leave_each_other_alone() {
 
     renderer.set_specular_style(SpecularStyle::Smooth);
     for quality in [SurfaceDepthQuality::Off, SurfaceDepthQuality::On] {
-        renderer.set_surface_depth_quality(quality);
+        renderer.set_surface_depth(quality);
         frame(&mut renderer);
         assert_eq!(
             transported(&renderer),
@@ -346,7 +346,7 @@ fn surface_depth_toggles_and_specular_style_changes_leave_each_other_alone() {
         );
     }
 
-    renderer.set_surface_depth_quality(SurfaceDepthQuality::Off);
+    renderer.set_surface_depth(SurfaceDepthQuality::Off);
     frame(&mut renderer);
     let materials = |renderer: &Renderer| -> Vec<Vec<u8>> {
         let full = renderer.full();

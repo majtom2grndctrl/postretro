@@ -271,11 +271,10 @@ fn presentation_budget_fresh_stress_map_cpu_install_and_host_capture_measurement
     let owners = MovementOwners::default();
     let weapon_owners = WeaponOwners::default();
     let mut queues = HostCommandQueues::default();
-    let session = app.session.as_ref().unwrap();
     let resolver = PresentationBindings {
-        lights: &session.light_bridge,
-        fog: &session.fog_volume_bridge,
-        emissive: &session.emissive_volume_bridge,
+        lights: &app.presentation.light_bridge,
+        fog: &app.presentation.fog_volume_bridge,
+        emissive: &app.presentation.emissive_volume_bridge,
         map_entities: &world.map_entities,
     };
     host_register_presentation_overrides(

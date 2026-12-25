@@ -394,7 +394,7 @@ fn cell_size_cap_refuses_a_line_through_a_facade_slab_along_it_and_crosses_one_t
             .find(|section| section.occludes)
             .expect("the facade occludes as a section")
             .clone();
-        let first_pass = FirstPass::build(&brushes)
+        let first_pass = FirstPass::build(&brushes, &vec![false; brushes.len()])
             .expect("first pass builds")
             .expect("brushes");
         let cap = CellSizeCap::new(quake_pitch_m(), first_pass.space(), &classification);
@@ -440,7 +440,8 @@ fn cell_size_cap_puts_no_cell_boundary_inside_an_axis_aligned_facade_slab() {
         "precondition: the line is in the slab"
     );
     let partition =
-        partition_with_occluders(&brushes, &[], quake_pitch_m()).expect("partition builds");
+        partition_with_occluders(&brushes, &vec![false; brushes.len()], &[], quake_pitch_m())
+            .expect("partition builds");
     let ends_on = |z: f64| {
         partition
             .tier
@@ -493,7 +494,7 @@ fn cell_size_cap_reads_a_grid_line_on_brush_faces_alike_in_every_brush_order() {
     });
     let accepts = |brushes: &[BrushVolume]| {
         let classification = classify(brushes).expect("classifies");
-        let first_pass = FirstPass::build(brushes)
+        let first_pass = FirstPass::build(brushes, &vec![false; brushes.len()])
             .expect("first pass builds")
             .expect("brushes");
         CellSizeCap::new(quake_pitch_m(), first_pass.space(), &classification).accepts_line(

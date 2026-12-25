@@ -4,6 +4,7 @@
 // See: context/lib/entity_model.md §Components (Attack modes)
 use super::commands::run_local_weapon_command_with_content;
 use crate::collision::CollisionWorld;
+use crate::collision::MovingBody;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::weapon::execution::ActivationCommand;
@@ -228,7 +229,7 @@ impl Rig {
                 can_fire: true,
             },
             input.reload,
-            &CombinedCollisionWorld::static_only(&world),
+            &CombinedCollisionWorld::static_only(&world, MovingBody::Nobody),
             EnvironmentView::level_only(0.0),
             &HitZoneStore::new(),
             postretro_entities::LiveFriendlyFire::engine_defaults(),

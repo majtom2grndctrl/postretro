@@ -10,7 +10,8 @@ use crate::collision::moving::MoverCollider;
 use crate::collision::{CollisionCapsule, CollisionWorld, OVERLAP_TOLERANCE};
 use crate::kinematic_mover::apply_mover_command;
 use crate::predict_reconcile_harness_test_fixtures::{
-    LoopbackHarness, MOVING_PLATFORM_ID, SETTLED_PAWN_TOLERANCE_M, idle_command, mandated_link,
+    LoopbackHarness, MOVING_PLATFORM_ID, SETTLED_PAWN_TOLERANCE_M, box_triangles, idle_command,
+    mandated_link,
 };
 
 /// The lift's top stop, and a ceiling whose underside leaves 1.6 m of headroom
@@ -18,36 +19,6 @@ use crate::predict_reconcile_harness_test_fixtures::{
 const LIFT_TOP_Y: f32 = 3.0;
 const CEILING_Y: f32 = 4.6;
 const LIFT_SPEED_MPS: f32 = 2.0;
-
-/// Closed axis-aligned box triangles, wound outward.
-fn box_triangles(points: &mut Vec<Vec3>, tris: &mut Vec<[u32; 3]>, min: Vec3, max: Vec3) {
-    let corner = |i: u32| {
-        Vec3::new(
-            if i & 1 == 0 { min.x } else { max.x },
-            if i & 2 == 0 { min.y } else { max.y },
-            if i & 4 == 0 { min.z } else { max.z },
-        )
-    };
-    let centre = (min + max) * 0.5;
-    let base = points.len() as u32;
-    points.extend((0..8).map(corner));
-    for quad in [
-        [0, 2, 6, 4],
-        [1, 3, 7, 5],
-        [0, 1, 5, 4],
-        [2, 3, 7, 6],
-        [0, 1, 3, 2],
-        [4, 5, 7, 6],
-    ] {
-        let [a, b, c, d] = quad.map(|i| base + i);
-        let (pa, pb, pc) = (points[a as usize], points[b as usize], points[c as usize]);
-        if (pb - pa).cross(pc - pa).dot(pa - centre) >= 0.0 {
-            tris.extend([[a, b, c], [a, c, d]]);
-        } else {
-            tris.extend([[a, c, b], [a, d, c]]);
-        }
-    }
-}
 
 fn ceiling_world() -> CollisionWorld {
     let (mut points, mut tris) = (Vec::new(), Vec::new());

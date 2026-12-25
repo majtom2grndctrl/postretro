@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use glam::Vec3;
 use postretro_level_format::SectionId;
 use postretro_level_format::assemblies::{AssembliesSection, AssemblyTable};
+use postretro_level_format::blocking_volumes::BlockingVolumeRecord;
 use postretro_level_format::data_script::DataScriptSection;
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
 use postretro_level_format::fog_cell_masks::FogCellMasksSection;
@@ -197,6 +198,7 @@ pub(super) struct EntityDecode {
     pub(super) teleporters: TeleportersSection,
     pub(super) ghost_links: GhostLinksSection,
     pub(super) seams: SeamsSection,
+    pub(super) blocking_volumes: Vec<BlockingVolumeRecord>,
     pub(super) assemblies: AssembliesSection,
     pub(super) environment_volumes: EnvironmentVolumesSection,
     pub(super) environment_push_forces: Vec<f32>,
@@ -225,6 +227,7 @@ impl EntityDecode {
             teleporters,
             ghost_links,
             seams,
+            blocking_volumes,
             assemblies,
             environment_volumes,
             environment_push_forces,
@@ -248,6 +251,7 @@ impl EntityDecode {
             teleporters,
             ghost_links,
             seams,
+            blocking_volumes,
             assemblies,
             environment_volumes,
             environment_push_forces,
@@ -363,6 +367,9 @@ pub(super) fn decode_entities(
     let ghost_links =
         crate::prl_ghost_links::decode_ghost_links(read_section(SectionId::GhostLinks)?)?;
     let seams = crate::prl_seams::decode_seams(read_section(SectionId::Seams)?)?;
+    let blocking_volumes = crate::prl_blocking_volumes::decode_blocking_volumes(read_section(
+        SectionId::BlockingVolumes,
+    )?)?;
     let touch_trigger_count = trigger_volumes
         .iter()
         .filter(|trigger| trigger.activation == 0)
@@ -509,6 +516,7 @@ pub(super) fn decode_entities(
         teleporters,
         ghost_links,
         seams,
+        blocking_volumes,
         assemblies,
         environment_volumes,
         environment_push_forces,

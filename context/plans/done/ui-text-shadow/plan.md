@@ -78,9 +78,9 @@ Rows are numbered in the brief's order. GPU rows run here on a software Vulkan a
 | 28 | Every limit at once | pixel test at 96 px letters, 4K scale | achievable as stated | pass: `a_shadow_at_every_limit_draws_or_falls_back` |
 | 29 | Memory ledger | ledger rows under UI, after a growth during play | achievable as stated | pass: `shadow_memory_reads_under_ui_and_follows_growth` |
 | 30 | Docs advice | grep gate | achievable as stated | pass: `the_reference_tells_authors_to_put_long_passages_on_a_filled_container` |
-| 31 | Look, default tuning | owner, in-engine | manual | outstanding: owner, in engine |
-| 32 | Moving 1 px outline, wide corners | owner, in-engine | manual | outstanding: owner, in engine. Corners checked in offscreen images here |
-| 33 | Combat, before and after | engine run, CPU stage window | manual, measure and report | outstanding: owner plays step 5 of *Last Windows run* |
+| 31 | Look, default tuning | owner, in-engine | manual | put off by the owner, 2026-12-25: style tuning comes later |
+| 32 | Moving 1 px outline, wide corners | owner, in-engine | manual | put off by the owner with row 31. Corners checked in offscreen images here |
+| 33 | Combat, before and after | engine run, CPU stage window | manual, measure and report | not run, owner's choice, 2026-12-25. The benchmark's moving damage numbers stand in: shadows add 0.02 ms CPU and 0.01 to 0.02 ms GPU per frame on Windows, with one text span prepared per frame either way |
 | 34 | Checkpoint | the task 1 test, Mac and Windows | passes on both: Windows 0.23 to 0.26 ms CPU, 0.075 ms GPU; Mac 0.17 to 0.21 ms CPU, 0.31 ms GPU traced | pass on both machines; figures at left |
 | 35 | Finished costs | the same test with the brief's three screens, Mac and Windows | manual, measure and report | measured on both machines, tables below; settled 1,000-letter screen on Windows, 0.19 ms GPU at the default and 3.3 ms at the widest. Landed code measured on Windows 2026-12-24 (*Last Windows run*) |
 | 36 | Letter atlas starts large | pixel and atlas-size tests, one past the starting size, one on the pinned-atlas rig | achievable as stated | pass: `three_hundred_new_hud_letters_do_not_grow_the_atlas`, `text_that_outgrows_the_starting_size_draws_every_letter`, `a_small_texture_limit_is_the_starting_size` |
@@ -97,7 +97,7 @@ Every task after the first waits for the checkpoint, except tasks 2 and 3, which
 | 3 | `resolve_text_shadow`: the bare-text rule, tokens, literals, `"none"`, labels, glyph labels, presentation, scale. AC 5–8 | one worker | 2 | done, 18 tests; no golden changed |
 | 4 | Atlas under pressure: eviction, repack, denied letters, returning menus, failed prepares, small devices, ledger, letters refused by a full atlas rasterizing again on each change. Letters look their masks up before glyphon's prepare and use them after it, so eviction must spare every mask the encode gathered. AC 15–22, 24–26, 29 | one worker | 1 passing | done, 119 UI tests; near-limit repacks measured below |
 | 5 | Every allowed style: outline and blur ranges, offset, clip, fade, zero and color-glyph cases, sample cap, and the blocky banding the slice shows at blur 32, `strength` 4 on 4K. AC 9–14, 23, 27, 28 | same worker as 4 | 4 | done, 129 UI tests; bands gone here, still to be seen on a real GPU |
-| 6 | Finished-screen measurements, `docs/scripting-reference.md` (a `Panel` behind text is not a fill above it), changelog, and splitting any file the change pushed past its size guidance. AC 30, 33, 35; hand AC 31 and 32 to the owner | integrating executor | 3, 5 | docs and splits done; `ui/mod.rs` stays at 852 lines, since upload tests anchor `encode` there; AC 33 and a last AC 35 run wait for a real GPU (*Last Windows run*) |
+| 6 | Finished-screen measurements, `docs/scripting-reference.md` (a `Panel` behind text is not a fill above it), changelog, and splitting any file the change pushed past its size guidance. AC 30, 33, 35; hand AC 31 and 32 to the owner | integrating executor | 3, 5 | done; `ui/mod.rs` stays at 852 lines, since upload tests anchor `encode` there; AC 33 not run |
 
 Tasks 2 and 4 share no files and run at the same time in separate worktrees.
 
@@ -164,7 +164,7 @@ The fixes add no measurable cost on the software adapter. A second, single revie
 
 If `a_wide_strong_blur_falls_off_without_bands` fails on a real GPU, suspect its limit first: the reviewer's model of the shader sits close to it.
 
-At landing, `ui.md` §2 needs more than its status line: the token categories, the required set, the unknown-token bullet and the `defineTheme` groups all omit text shadows.
+`ui.md` §2's token categories, required set, unknown-token bullet and `defineTheme` groups gained text shadows at landing.
 
 ## Final gate in the container
 
@@ -176,7 +176,7 @@ At `6709c6d0e`, merged with 0.4.0, on a software Vulkan adapter:
 
 ## Last Windows run
 
-Everything still open that needs a real GPU. Work on this branch's head with no engine running, one step at a time. Commands are PowerShell.
+What needed a real GPU. Work on this branch's head with no engine running, one step at a time. Commands are PowerShell.
 
 An agent runs steps 1 to 4, saves each full log, and commits them beside this file with the driver version and power plan. It fixes nothing and moves no limit: a failure comes back as its log.
 
@@ -194,7 +194,7 @@ An agent runs steps 1 to 4, saves each full log, and commits them beside this fi
 
 4. AC 35's last figures: the command under *Running the checkpoint*.
 
-The owner plays step 5, since a fight needs hands, and judges step 6.
+Step 5 was not run and step 6 was put off (rows 31 to 33).
 
 **Steps 1 to 4 ran on 2026-12-24** at `8bd03029c`: i5-9400F, GTX 1660 SUPER (Vulkan, driver 621.47), Balanced plan with the Best performance overlay. Full logs are beside this file as `windows-final-*.txt`, home paths replaced.
 

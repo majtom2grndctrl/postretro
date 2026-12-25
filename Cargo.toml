@@ -74,8 +74,13 @@ taffy = "0.17"
 
 # CPU text shaping/measurement used by the extracted UI crate. Pinned to the
 # version glyphon depends on so the renderer text seam can share the same
-# FontSystem type identity.
-cosmic-text = "0.19"
+# FontSystem type identity. `shape-run-cache` lets layout and drawing reuse each
+# other's shaped words; the UI crate's `FontSystem` cleans the cache up, since
+# cosmic-text never does (context/lib/ui.md §5).
+cosmic-text = { version = "0.19", features = ["shape-run-cache"] }
+# Which characters can run right to left, read from the tables cosmic-text
+# reorders text by. Already in the tree through it.
+unicode-bidi = "0.3"
 
 # Collision (world-space trimesh queries). glam-native via glamx, so it needs
 # the workspace glam (^0.33.7); parry's shape, pose, and hit types stay inside

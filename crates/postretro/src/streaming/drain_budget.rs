@@ -28,6 +28,9 @@ pub(crate) enum DrainClass {
     /// A lightmap block or SH cluster mandatory only through the camera
     /// cell's id-51 set within lead L.
     Lead,
+    /// Drawn this frame by the planar mirror alone, while the level's pools
+    /// are at a seam window's size.
+    Mirror,
     SeamWarm,
     /// The id-51 band past L: SH `Band` clusters and lightmap band blocks.
     /// Kept as `Prefetch` on this shared scale; each resource names its own.
@@ -37,10 +40,11 @@ pub(crate) enum DrainClass {
 
 impl DrainClass {
     /// Every class, in declaration order: `ALL[class.index()] == class`.
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::Visible,
         Self::Pinned,
         Self::Lead,
+        Self::Mirror,
         Self::SeamWarm,
         Self::Prefetch,
         Self::Hysteresis,
@@ -53,7 +57,7 @@ impl DrainClass {
     pub(crate) const fn tier(self) -> ReadTier {
         match self {
             Self::Visible | Self::Pinned | Self::Lead => ReadTier::Mandatory,
-            Self::SeamWarm | Self::Prefetch | Self::Hysteresis => ReadTier::Optional,
+            Self::Mirror | Self::SeamWarm | Self::Prefetch | Self::Hysteresis => ReadTier::Optional,
         }
     }
 }
@@ -328,6 +332,21 @@ mod tests {
                 (Pr, 5),
             ]
         );
+    }
+
+    #[test]
+    fn an_optional_mirrors_items_go_behind_mandatory_work_and_ahead_of_what_serves_no_pixel() {
+        let mut items = vec![
+            sh(DrainClass::Hysteresis, 0, 1),
+            pair(DrainClass::Prefetch, 1, 1, 1),
+            sh(DrainClass::SeamWarm, 2, 1),
+            pair(DrainClass::Mirror, 0, 3, 1),
+            sh(DrainClass::Mirror, 4, 1),
+            pair(DrainClass::Lead, 9, 5, 1),
+        ];
+        admit_drain(&mut items, MAX_INSTALL_DECODED_BYTES_PER_DRAIN).unwrap();
+        let order: Vec<u32> = keys(&items).into_iter().map(|(_, key)| key).collect();
+        assert_eq!(order, [5, 4, 3, 2, 1, 0]);
     }
 
     // AC 30: the per-drain budget is shared: in play a drain admits probe

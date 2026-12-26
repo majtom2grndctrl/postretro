@@ -132,6 +132,9 @@ pub struct LightmapStreamingLiveDiagnostics {
     /// drawn but outside the baked set at lead L, and drawn but not resident.
     pub drawn_outside_baked_set: u64,
     pub drawn_not_resident: u64,
+    /// Block-frames missing while only the planar mirror drew them, its cells
+    /// an optional demand: in neither bucket's not-resident count.
+    pub mirror_misses: u64,
     pub last_frame_drawn_outside_baked_set: u32,
     pub last_frame_drawn_not_resident: u32,
     /// `drawn_not_resident` by cause, in block-frames; the buckets sum to it.

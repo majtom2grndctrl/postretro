@@ -40,10 +40,11 @@ impl ShResidencyController {
     }
 
     /// Optional residents in eviction order: SeamWarm and Band by the pressure
-    /// comparator, then Hysteresis, paused or not, then Held. A just-installed
-    /// cluster is protected until it composes, and so is a resident only the
-    /// mirror draws. Held residents go last of all: they are what a held frame
-    /// draws, but a read the hold still owes matters more. Kept by change.
+    /// comparator, then Hysteresis, paused or not, then Mirror, then Held. A
+    /// just-installed cluster is protected until it composes, and so is a
+    /// resident the frame draws outside its targets. Held residents go last of
+    /// all: they are what a held frame draws, but a read the hold still owes
+    /// matters more. Kept by change.
     pub(super) fn capacity_victims(&self) -> Vec<u32> {
         debug_assert!(self.index.is_clean(), "victim order read before a refresh");
         self.index.victims().collect()
@@ -98,6 +99,36 @@ impl ShResidencyController {
         }
     }
 
+    /// The pool had no room for these clusters, which only the mirror draws.
+    /// For each, optional residents that serve no pixel depart, in victim
+    /// order, until their bytes cover its own, and it is read again. Where all
+    /// of them hold less, it yields as any optional cluster does. Each cluster
+    /// gets one such try a horizon, so a pool too broken up to seat it does
+    /// not empty.
+    pub(super) fn make_room_for_mirror(&mut self, refused: Vec<u32>) {
+        for cluster_id in refused {
+            self.refresh_index();
+            let needed = self.topology.encoded_chunk_bytes[cluster_id as usize];
+            let (mut leaving, mut bytes) = (Vec::new(), 0);
+            if !self.is_held() && self.mirror_made_room.insert(cluster_id) {
+                let mirror = self.pressure_class_rank(cluster_id);
+                for victim in self.index.victims() {
+                    if bytes >= needed || self.pressure_class_rank(victim) >= mirror {
+                        break;
+                    }
+                    bytes += self.topology.encoded_chunk_bytes[victim as usize];
+                    leaving.push(victim);
+                }
+            }
+            if bytes < needed || leaving.is_empty() {
+                leaving = vec![cluster_id];
+            }
+            for victim in leaving {
+                self.yield_capacity_victim(victim);
+            }
+        }
+    }
+
     /// Expired hysteresis departures, least recently seen first, whose
     /// cluster-id tie-break keeps the order deterministic. Kept by change.
     pub(super) fn departed_eviction_order(&self) -> Vec<u32> {
@@ -109,15 +140,17 @@ impl ShResidencyController {
     }
 
     /// Yields by class: the band before seam-warm work, Hysteresis late,
-    /// because it stops doorway thrash, and what a held frame draws after
-    /// everything else. Within a class the victim order then takes lower
-    /// authored priority, the farthest reach lead (outside the reach counts
-    /// as farthest), then least recently seen (`target_index::VictimKey`).
+    /// because it stops doorway thrash, then what only an optional mirror
+    /// draws, and what a held frame draws after everything else. Within a class
+    /// the victim order then takes lower authored priority, the farthest reach
+    /// lead (outside the reach counts as farthest), then least recently seen
+    /// (`target_index::VictimKey`).
     pub(super) fn pressure_class_rank(&self, cluster_id: u32) -> u8 {
         match self.states[cluster_id as usize].class {
             Some(TargetClass::Band) => 0,
             Some(TargetClass::SeamWarm) => 1,
-            Some(TargetClass::Held) => 3,
+            Some(TargetClass::Mirror) => 3,
+            Some(TargetClass::Held) => 4,
             // Callers rank only optional residents; the key stays total
             // regardless.
             _ => 2,

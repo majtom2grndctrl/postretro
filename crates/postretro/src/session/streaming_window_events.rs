@@ -77,6 +77,8 @@ counters!(ShCounters, ShStreamingLiveDiagnostics, {
     installs: |d: &ShStreamingLiveDiagnostics| d.installs,
     installed_decoded_bytes: |d: &ShStreamingLiveDiagnostics| d.decoded_bytes_installed,
     misses: |d: &ShStreamingLiveDiagnostics| d.misses,
+    // Apart from `misses`: only a planar mirror draws them, optionally.
+    mirror_misses: |d: &ShStreamingLiveDiagnostics| d.mirror_misses,
     rereads: |d: &ShStreamingLiveDiagnostics| d.rereads,
     evictions: |d: &ShStreamingLiveDiagnostics| d.evictions,
     retries: |d: &ShStreamingLiveDiagnostics| d.retries,
@@ -356,6 +358,8 @@ counters!(LightmapCounters, LightmapStreamingLiveDiagnostics, {
     mask_growths: |d: &LightmapStreamingLiveDiagnostics| d.growths.mask,
     missed_outside_baked_set: |d: &LightmapStreamingLiveDiagnostics| d.drawn_outside_baked_set,
     missed_not_resident: |d: &LightmapStreamingLiveDiagnostics| d.drawn_not_resident,
+    // Apart from it: only a planar mirror draws them, optionally.
+    mirror_misses: |d: &LightmapStreamingLiveDiagnostics| d.mirror_misses,
     // `missed_not_resident` split by cause, in block-frames; the line's
     // `(reach …, failed …)` group. Names follow SH's where the cause is the same.
     miss_reach: |d: &LightmapStreamingLiveDiagnostics| d.miss_buckets.outside_reach,

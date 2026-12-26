@@ -124,13 +124,12 @@ impl SeamPools {
     }
 
     /// Whether any of the running level's streamed pools stand at a seam
-    /// window's size, below the one compiled for its whole map.
-    // The planar mirror's demand is to read it.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// window's size, or are asked to shrink to it: from the first shrink's
+    /// ask until every one is back at the size compiled for the whole map.
     pub(crate) fn at_window_size(&self) -> bool {
         self.running
             .as_ref()
-            .is_some_and(|pools| !pools.turns.all_whole())
+            .is_some_and(|pools| pools.turns.at_window_size())
     }
 
     /// A level that starts running after being held stands at its window's

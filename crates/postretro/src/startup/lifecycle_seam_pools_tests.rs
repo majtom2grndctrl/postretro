@@ -23,9 +23,12 @@ use postretro_render_cpu::fit_guard::ChangeCause;
 use postretro_renderer::WeighedChange;
 
 use super::*;
-use crate::lightmap_streaming::controller::BlockPhase;
+use crate::lightmap_streaming::controller::{BlockPhase, LightmapResidencyController};
 use crate::lightmap_streaming::prl_test_fixture::{FIXTURE_CELLS, StreamedLightmapPrl};
 use crate::seam_pools::Crossing;
+
+#[path = "lifecycle_seam_mirror_tests.rs"]
+mod mirror;
 
 /// Far past what any wait here takes.
 const PATIENCE: Duration = Duration::from_secs(40);
@@ -51,9 +54,11 @@ const OUTSIDE: u32 = 2;
 const LAYER_BYTES: u64 =
     2048 * 2048 * (IRRADIANCE_TEXEL_BYTES as u64) + 1024 * 1024 * (DIRECTION_TEXEL_BYTES as u64);
 
-/// What the offscreen capture reads each frame back through, which no frame a
-/// player sees makes.
-const READBACK_BYTES: u64 = 64 * 64 * 4;
+/// What offscreen captures may hold past a projection, and no frame a player
+/// sees makes. Each makes a color target and a readback buffer, and the ledger
+/// counts the last frame's until the GPU reports that frame done. That may come
+/// before the change is weighed, so its projection counts neither frame's.
+const CAPTURE_BYTES: u64 = 2 * 2 * (64 * 64 * 4);
 
 /// Pool layers of a level at its whole map's bound, and at its window's as the
 /// level left and as the one entered.
@@ -176,6 +181,8 @@ struct Pair {
     app: App,
     exit: TestExit,
     eye: u32,
+    /// Cells a planar mirror shows beside the eye's, ascending.
+    mirrored: Vec<u32>,
     ended: Vec<WeighedChange>,
     target: u64,
     /// Every size the running level's pool stood at, repeats left out.
@@ -189,6 +196,7 @@ impl Pair {
             app,
             exit,
             eye: REGION,
+            mirrored: Vec::new(),
             ended: Vec::new(),
             target: u64::MAX,
             sizes: Vec::new(),
@@ -239,10 +247,21 @@ impl Pair {
             .all(|(phase, _)| phase == BlockPhase::Installed)
     }
 
-    fn phases(&self) -> Vec<BlockPhase> {
+    /// What the frame draws: the eye's cell, and the mirror's.
+    fn drawn(&self) -> Vec<u32> {
+        let drawn = self.mirrored.iter().copied().chain([self.eye]);
+        let drawn: std::collections::BTreeSet<u32> = drawn.collect();
+        drawn.into_iter().collect()
+    }
+
+    fn controller(&self) -> &LightmapResidencyController {
         let session = self.app.session.as_ref().unwrap();
         let load = session.streaming.load(self.running()).unwrap();
-        let controller = load.lightmap().unwrap().controller();
+        load.lightmap().unwrap().controller()
+    }
+
+    fn phases(&self) -> Vec<BlockPhase> {
+        let controller = self.controller();
         (0..FIXTURE_CELLS)
             .map(|block| controller.phase(block))
             .collect()
@@ -269,10 +288,16 @@ impl Pair {
     /// let start for.
     fn frame(&mut self) {
         let cells = VisibleCells::Culled(vec![self.eye]);
-        running_frame_in(&mut self.app, &self.exit, &cells, None).expect("Running");
+        let drawn = VisibleCells::Culled(self.drawn());
+        let drawn = if self.mirrored.is_empty() {
+            &cells
+        } else {
+            &drawn
+        };
+        running_frame_mirrored(&mut self.app, &self.exit, &cells, drawn, None).expect("Running");
         let renderer = self.app.renderer.as_mut().unwrap();
         if let Some(change) = renderer.take_weighed_change() {
-            let most = change.projected_bytes + READBACK_BYTES;
+            let most = change.projected_bytes + CAPTURE_BYTES;
             assert!(change.peak_bytes <= most, "{change:?}");
             assert!(change.projected_bytes <= self.target, "{change:?}");
             self.ended.push(change);
@@ -889,7 +914,13 @@ fn a_level_that_streams_only_sh_moves_that_family_alone() {
     begin_beside_building(&mut app, &entered, set_build, |_| {});
     run_running_until(&mut app, &exit, "the held bundle", held, |_, _| {});
     let at_window = |app: &App| app.seam_pools.at_window_size();
-    run_running_until(&mut app, &exit, "its window's size", at_window, |_, _| {});
+    // At window size from the ask, and done once the renderer has none.
+    let shrunk = |app: &App| {
+        let set = active_set(app).expect("a running level");
+        let step = app.renderer.as_ref().unwrap().sh_pool_step(set);
+        at_window(app) && step.expect("a pool").is_none()
+    };
+    run_running_until(&mut app, &exit, "its window's size", shrunk, |_, _| {});
     commit_held(&mut app);
     running_frame(&mut app, &exit).expect("Running");
     assert!(at_window(&app), "the level left still holds its pools");

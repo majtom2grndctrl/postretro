@@ -13,7 +13,8 @@ pub enum EvictionReason {
     /// It left every target.
     Untargeted,
     /// A band block evicted, farthest lead first, to make room for a
-    /// mandatory or visible pair, or dropped by a repack.
+    /// mandatory or visible pair, or for a band one with no lead, or dropped
+    /// by a repack.
     Pressure,
 }
 

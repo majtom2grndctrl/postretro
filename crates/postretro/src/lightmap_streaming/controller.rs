@@ -257,6 +257,9 @@ pub(crate) struct LightmapResidencyController {
     never_refused_texels: PerPool<u64>,
     pool: LightmapPoolReport,
     refused_blocks: usize,
+    /// A retarget left a resident block one a mirror's pair may take the place
+    /// of: a refused one may be read again.
+    mirror_room_opened: bool,
     /// Refused band blocks by the headroom that lifts them, per pool.
     refusal_index: refusal_lift::RefusalIndex,
     counters: LightmapResidencyCounters,
@@ -415,6 +418,7 @@ impl LightmapResidencyController {
             never_refused_texels: PerPool::default(),
             pool: LightmapPoolReport::default(),
             refused_blocks: 0,
+            mirror_room_opened: false,
             refusal_index: refusal_lift::RefusalIndex::default(),
             counters: LightmapResidencyCounters::default(),
             residency: LightmapResidencyBytes::default(),

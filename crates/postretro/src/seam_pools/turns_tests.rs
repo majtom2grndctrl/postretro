@@ -146,7 +146,7 @@ fn the_next_family_is_asked_only_once_the_last_ended() {
     let regrows = level.log();
     assert_eq!(regrows.len(), 2, "{regrows:?}");
     assert!(regrows.iter().all(|ask| ask.ends_with("regrow whole")));
-    assert!(level.turns.all_whole());
+    assert!(!level.turns.at_window_size());
 }
 
 #[test]
@@ -168,7 +168,7 @@ fn an_ask_not_begun_is_taken_back_as_the_want_turns_and_the_other_family_never_s
     assert_eq!(level.log(), ["Lightmap shrink 2", "Lightmap withdrawn"]);
     level.step(&Want::WholeMap);
     assert!(level.log().is_empty());
-    assert!(level.turns.all_whole());
+    assert!(!level.turns.at_window_size());
 }
 
 #[test]
@@ -245,6 +245,36 @@ fn an_equal_window_read_again_asks_nothing() {
 }
 
 #[test]
+fn a_level_is_at_window_size_from_the_first_shrinks_ask_until_every_family_is_whole_again() {
+    let want = Want::Window(size(&window(2)));
+    let mut level = Level::new(None);
+    level.step(&Want::WholeMap);
+    assert!(!level.turns.at_window_size(), "nothing has been asked");
+    level.step(&want);
+    assert!(!level.turns.below_whole_map(Family::Lightmap));
+    assert!(level.turns.at_window_size(), "asked, and not begun");
+    level.settle(&want);
+    assert!(level.turns.at_window_size());
+    level.step(&Want::WholeMap);
+    level.end(AskEnd::Done, &Want::WholeMap);
+    let below = Family::ALL.map(|family| level.turns.below_whole_map(family));
+    assert_eq!(below.iter().filter(|&&below| below).count(), 1);
+    assert!(level.turns.at_window_size(), "one family is still small");
+    level.end(AskEnd::Done, &Want::WholeMap);
+    assert!(!level.turns.at_window_size());
+}
+
+#[test]
+fn an_entered_level_is_at_window_size_until_it_regrows() {
+    let mut level = Level::new(Some(&window(2)));
+    assert!(level.turns.at_window_size());
+    level.step(&Want::AsTheyStand);
+    assert!(level.turns.at_window_size());
+    level.settle(&Want::WholeMap);
+    assert!(!level.turns.at_window_size());
+}
+
+#[test]
 fn an_ask_that_came_up_short_lets_the_other_family_go_and_waits_for_demand() {
     let want = Want::Window(size(&window(2)));
     let mut level = Level::new(None);
@@ -315,7 +345,7 @@ fn a_family_the_level_does_not_stream_is_never_waited_for() {
     assert!(level.turns.below_whole_map(Family::Sh));
     level.settle(&Want::WholeMap);
     assert_eq!(level.log(), ["Sh regrow whole"]);
-    assert!(level.turns.all_whole());
+    assert!(!level.turns.at_window_size());
 }
 
 #[test]

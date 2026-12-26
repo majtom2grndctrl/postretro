@@ -37,10 +37,16 @@ impl LightmapPoolModel {
     /// Seat every half, evicting band blocks farthest lead first until they
     /// all fit. Evictions stand only when the pair ends up placed, and then
     /// only for victims that cannot go back whole: a failed attempt restores
-    /// every victim and every half, so a pair that then grows or defers costs
-    /// the band nothing. On failure `scratch.short` names the pools still
-    /// short with every band block gone.
+    /// every victim and every half, so a pair that then grows, defers or is
+    /// refused costs the band nothing. On failure `scratch.short` names the
+    /// pools still short with every band block gone.
     pub(super) fn place_without_growth(&mut self, block: u32, only: Option<PoolKind>) -> bool {
+        self.place_evicting(block, only, 0)
+    }
+
+    /// [`Self::place_without_growth`], evicting no band block nearer than
+    /// `nearest`: 1 for a pair with no lead, which is itself of the band.
+    fn place_evicting(&mut self, block: u32, only: Option<PoolKind>, nearest: u32) -> bool {
         let checkpoint = self.journal.len();
         loop {
             let short = self.seat_halves(block, only);
@@ -54,7 +60,16 @@ impl LightmapPoolModel {
                 self.scratch.short = short;
                 return false;
             }
-            let Some(victim) = self.next_victim() else {
+            #[cfg(test)]
+            if nearest > 0 {
+                // The heap may hold this pair's own first half, or the pair
+                // seated before it; the reference list then reads them too.
+                self.scratch.victims_built = false;
+            }
+            let victim = self
+                .next_victim()
+                .filter(|&victim| self.target(victim).is_some_and(|t| t.lead >= nearest));
+            let Some(victim) = victim else {
                 self.scratch.short = short;
                 self.rollback_to(checkpoint);
                 return false;
@@ -364,7 +379,8 @@ impl LightmapPoolModel {
     }
 
     /// Band pairs take what room is free in any layer, clear of reserved room,
-    /// or are refused whole, naming the pools short of room.
+    /// or are refused whole, naming the pools short of room. One with no lead
+    /// may also take the place of band blocks that have one.
     pub(super) fn place_band(&mut self) {
         let list = std::mem::take(&mut self.scratch.band_ready);
         if self.scratch.holding {
@@ -389,23 +405,32 @@ impl LightmapPoolModel {
                 self.plan.band_cut.push(block);
                 continue;
             }
-            let checkpoint = self.journal.len();
             let short = self.seat_band(block);
             if short.any() {
-                self.rollback_to(checkpoint);
                 self.plan.refused.push(LightmapRefusal { block, short });
             }
         }
         self.scratch.band_ready = list;
     }
 
+    /// Seat a band pair whole, or name the pools short of room for it.
     fn seat_band(&mut self, block: u32) -> PerPool<bool> {
+        if self.target(block).is_some_and(|target| target.lead == 0) {
+            return match self.place_evicting(block, None, 1) {
+                true => PerPool::default(),
+                false => self.scratch.short,
+            };
+        }
+        let checkpoint = self.journal.len();
         let mut short = PerPool::default();
         for (kind, item) in self.halves(block) {
             match self.allocate_seat(kind, item) {
                 Some(seat) => self.place_seat(kind, item, seat),
                 None => short[kind] = true,
             }
+        }
+        if short.any() {
+            self.rollback_to(checkpoint);
         }
         short
     }

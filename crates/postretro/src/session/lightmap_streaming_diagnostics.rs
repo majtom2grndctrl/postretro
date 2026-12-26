@@ -72,6 +72,7 @@ pub(crate) fn assemble_live_diagnostics(
     live.cancelled_reads = counters.cancelled_reads;
     live.drawn_outside_baked_set = counters.drawn_outside_baked_set;
     live.drawn_not_resident = counters.drawn_not_resident;
+    live.mirror_misses = counters.mirror_misses;
     live.last_frame_drawn_outside_baked_set = counters.last_frame_drawn_outside_baked_set;
     live.last_frame_drawn_not_resident = counters.last_frame_drawn_not_resident;
     live.miss_buckets = counters.miss_buckets;
@@ -282,7 +283,7 @@ fn format_line(
          {miss_in_flight}, permit {miss_permit}, in-hand cap {miss_in_hand}, budget \
          {miss_budget}, renderer drain {miss_renderer}, deferred {miss_deferred}, hold \
          {miss_hold}, stream {miss_stream}, frame budget {miss_frame_budget}, refused \
-         {miss_refused}, failed {miss_failed}) \
+         {miss_refused}, failed {miss_failed}), {mirror_misses} an optional mirror's \
          | now: lead {lead:.1} of {max_lead:.1} m, resident {resident_blocks} of {blocks} \
          blocks {resident} decoded (id 22 {resident_22}, id 42 {resident_42}), mandatory \
          {mandatory_blocks} blocks {mandatory} decoded (id 22 {mandatory_22}, id 42 \
@@ -314,6 +315,7 @@ fn format_line(
         mask_growths = delta(|d| d.growths.mask),
         outside = delta(|d| d.drawn_outside_baked_set),
         not_resident = delta(|d| d.drawn_not_resident),
+        mirror_misses = delta(|d| d.mirror_misses),
         miss_reach = delta(|d| d.miss_buckets.outside_reach),
         miss_in_flight = delta(|d| d.miss_buckets.read_in_flight),
         miss_permit = delta(|d| d.miss_buckets.waiting_on_permit),

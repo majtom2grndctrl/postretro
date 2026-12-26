@@ -198,6 +198,9 @@ pub struct ShStreamingLiveDiagnostics {
     pub misses: u64,
     /// `misses` by cause; the buckets sum to it.
     pub miss_buckets: ShMissBuckets,
+    /// Miss episodes of clusters only the planar mirror draws, while its cells
+    /// are an optional demand: none of `misses`.
+    pub mirror_misses: u64,
     /// Requests issued for a cluster evicted earlier in the level, whatever
     /// class requests it: a hysteresis-class read of a departing cluster
     /// counts as well as one the view or reach waits on.

@@ -44,7 +44,7 @@ mod streaming;
 mod view;
 
 pub(in super::super) use frame_fixture::{RunningFrame, running_frame};
-use frame_fixture::{running_frame_beside, running_frame_in};
+use frame_fixture::{running_frame_beside, running_frame_in, running_frame_mirrored};
 
 /// A small skinned model with hit zones, all buffers in `data:` URIs.
 const ZONES: &str = super::super::lifecycle_commit_tests::MODEL;

@@ -354,6 +354,12 @@ pub(crate) struct ShResidencyController {
     ready_row: postretro_memory::HostRow,
     /// Each drawn cluster's open miss episode, by the bucket it counts in.
     open_misses: BTreeMap<u32, misses::MissCause>,
+    /// Clusters the frame draws for its mirror alone, while the mirror's cells
+    /// are an optional demand; and those of them with an open miss episode.
+    mirror_only: BTreeSet<u32>,
+    open_mirror_misses: BTreeSet<u32>,
+    /// Mirror clusters optional residents left for since the horizon changed.
+    mirror_made_room: BTreeSet<u32>,
     /// Clusters this frame's drain made sampleable, after its misses counted.
     sampleable_this_frame: Vec<u32>,
     /// Clusters this frame draws that its targets do not name: a mirror's, on
@@ -464,6 +470,9 @@ impl ShResidencyController {
             cpu: CpuPhaseLedger::default(),
             ready_row: postretro_memory::HostRow::new("sh streaming", "ready payloads"),
             open_misses: BTreeMap::new(),
+            mirror_only: BTreeSet::new(),
+            open_mirror_misses: BTreeSet::new(),
+            mirror_made_room: BTreeSet::new(),
             sampleable_this_frame: Vec::new(),
             drawn_outside_targets: BTreeSet::new(),
             demand_updated: false,
@@ -667,6 +676,10 @@ mod refusal_tests;
 #[cfg(test)]
 #[path = "controller_planar_tests.rs"]
 mod planar_tests;
+
+#[cfg(test)]
+#[path = "controller_optional_mirror_tests.rs"]
+mod optional_mirror_tests;
 
 #[cfg(test)]
 #[path = "controller_hold_tests.rs"]

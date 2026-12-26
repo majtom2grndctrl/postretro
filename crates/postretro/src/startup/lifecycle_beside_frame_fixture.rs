@@ -50,6 +50,18 @@ pub(super) fn running_frame_in(
     cells: &VisibleCells,
     beside: Option<&VisibleCells>,
 ) -> Option<RunningFrame> {
+    running_frame_mirrored(app, exit, cells, cells, beside)
+}
+
+/// [`running_frame_in`] with a planar mirror in view: `drawn` is `cells` and
+/// what only the mirror shows, by one list where it shows no more.
+pub(super) fn running_frame_mirrored(
+    app: &mut App,
+    exit: &TestExit,
+    cells: &VisibleCells,
+    drawn: &VisibleCells,
+    beside: Option<&VisibleCells>,
+) -> Option<RunningFrame> {
     app.poll_stage_retirements();
     if super::super::lifecycle_boot_state::boot_state_drains_level_requests(&app.boot_state) {
         app.drain_level_requests();
@@ -83,26 +95,28 @@ pub(super) fn running_frame_in(
         scene_time,
         cpu: &cpu,
     };
-    let level_frame = |set, level, cells, settling| LevelFrame {
+    let mirror_is_optional = app.seam_pools.at_window_size();
+    let level_frame = |set, level, cells, drawn, settling| LevelFrame {
         set,
         level,
         view: StreamingView {
-            visible_cells: cells,
+            visible_cells: drawn,
             main_visible_cells: cells,
-            sh_visible_cells: cells,
+            sh_visible_cells: drawn,
             camera_cell: match cells {
                 VisibleCells::Culled(cells) => cells.first().map(|&cell| cell as usize),
                 VisibleCells::DrawAll => None,
             },
             path: VisibilityPath::PrlPortal { walk_reach: 1 },
+            mirror_is_optional: mirror_is_optional && !settling,
         },
         settling,
     };
-    let mut levels = vec![level_frame(set, world, cells, false)];
+    let mut levels = vec![level_frame(set, world, cells, drawn, false)];
     if let Some(cells) = beside {
         let bundle = app.level_loads.held_bundle().expect("a held bundle");
         let set = bundle.set.expect("the held bundle's set is resident");
-        levels.push(level_frame(set, &bundle.world, cells, true));
+        levels.push(level_frame(set, &bundle.world, cells, cells, true));
     }
     let streaming = session
         .streaming

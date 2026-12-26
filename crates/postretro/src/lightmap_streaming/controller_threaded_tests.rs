@@ -78,6 +78,7 @@ impl ThreadedRig {
             camera_cell,
             path: PORTAL,
             visible_cells: &visible,
+            main_view_cells: None,
         });
         while let Ok(completion) = self.completions.try_recv() {
             self.controller.admit_completion(completion).unwrap();

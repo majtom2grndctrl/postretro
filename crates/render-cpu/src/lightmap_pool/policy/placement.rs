@@ -72,7 +72,8 @@ impl LightmapPoolModel {
     /// the shared margin. A pair that needs growth of a pool still retiring,
     /// or a layer past the device limit, defers whole and grows nothing. Band
     /// pairs take what room is free, clear of reserved room, or are refused
-    /// whole; they never repack or grow a pool.
+    /// whole; they never repack or grow a pool. One with no lead, drawn for a
+    /// planar mirror alone, may also evict band blocks that have one.
     ///
     /// Repacks copying more than [`repack_copies_per_drain`](crate::streaming_gpu_limits::StreamingGpuLimits::repack_copies_per_drain)
     /// across both pools spread across drains, a slice a drain. From the

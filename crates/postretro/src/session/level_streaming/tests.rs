@@ -224,6 +224,7 @@ fn level_issuer_reads_sh_and_lightmap_mandatory_first_in_ascending_offset_on_one
                     camera_cell: 1,
                     path: PORTAL,
                     visible_cells: &visible,
+                    main_view_cells: None,
                 },
                 false,
                 false,
@@ -1340,4 +1341,28 @@ fn sh_device_limit_refusal_holds_until_timeout_and_warns_once_across_mode_replac
         .unwrap();
     refuse(&mut level);
     capture.assert_logged_once(log::Level::Warn, "device limit refused cluster 0");
+}
+
+#[test]
+fn only_a_played_frame_at_window_size_with_a_mirror_in_view_has_an_optional_mirror() {
+    let main = VisibleCells::Culled(vec![0]);
+    let drawn = VisibleCells::Culled(vec![0, 5]);
+    let frame = |visible_cells, mirror_is_optional, settling| LoadFrame {
+        set: LevelSetId::for_test(1),
+        residency_set: None,
+        view: StreamingView {
+            visible_cells,
+            main_visible_cells: &main,
+            sh_visible_cells: visible_cells,
+            camera_cell: Some(0),
+            path: PORTAL,
+            mirror_is_optional,
+        },
+        settling,
+    };
+    let beyond = |frame: LoadFrame<'_>| frame.optional_beyond().is_some();
+    assert!(beyond(frame(&drawn, true, false)));
+    assert!(!beyond(frame(&drawn, false, false)), "at the whole map's");
+    assert!(!beyond(frame(&drawn, true, true)), "a settle waits on it");
+    assert!(!beyond(frame(&main, true, false)), "no mirror in view");
 }

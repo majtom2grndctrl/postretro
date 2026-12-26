@@ -205,6 +205,7 @@ fn preload_installs_every_block_of_a_multi_block_mandatory_cell_before_settling(
                 camera_cell: 0,
                 path: PORTAL,
                 visible_cells: &visible,
+                main_view_cells: None,
             });
         } else {
             rig.controller.update_camera_set(&rig.set, 0);

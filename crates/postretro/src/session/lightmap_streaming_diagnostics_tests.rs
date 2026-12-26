@@ -208,6 +208,23 @@ fn log_line_reports_not_resident_misses_by_cause_in_block_frames() {
 }
 
 #[test]
+fn an_optional_mirrors_misses_reach_the_line_apart_from_the_rest() {
+    let capture = LogCapture::start();
+    let mut rig = Rig::corridor(None);
+    rig.main_view = Some(VisibleCells::Culled(vec![0]));
+    let mut live = LightmapStreamingLiveDiagnostics::default();
+    let ledger = LightmapRouteLedger::default();
+    let mut window = LightmapStreamingLogWindow::default();
+    window.observe(0.0, &live, || None);
+    rig.portal(0, &[0, 5, 6]);
+    rig.controller.count_visible_misses();
+    assemble_live_diagnostics(&mut live, &rig.controller, &ledger, None, None);
+    assert_eq!((live.drawn_not_resident, live.mirror_misses), (1, 2));
+    window.observe(DIAGNOSTICS_LOG_INTERVAL_SECONDS, &live, || None);
+    capture.assert_logged_once(log::Level::Info, "failed 0), 2 an optional mirror's");
+}
+
+#[test]
 fn log_line_fires_once_per_interval_while_activity_occurs_and_never_when_idle() {
     let capture = LogCapture::start();
     let mut window = LightmapStreamingLogWindow::default();

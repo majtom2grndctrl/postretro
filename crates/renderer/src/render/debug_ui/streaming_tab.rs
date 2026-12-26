@@ -214,6 +214,10 @@ fn streaming_sections(d: &ShStreamingLiveDiagnostics) -> [StreamingSection; 5] {
                         d.miss_buckets.at_whole_map_cap,
                     ),
                 ),
+                (
+                    "Optional mirror's miss episodes",
+                    d.mirror_misses.to_string(),
+                ),
                 ("Re-reads", d.rereads.to_string()),
                 ("Retries", d.retries.to_string()),
                 ("Decoded installed", format_bytes(d.decoded_bytes_installed)),
@@ -342,6 +346,10 @@ fn lightmap_sections(d: &LightmapStreamingLiveDiagnostics) -> [StreamingSection;
                         d.last_frame_drawn_outside_baked_set,
                         d.last_frame_drawn_not_resident,
                     ),
+                ),
+                (
+                    "Optional mirror's misses, block-frames",
+                    d.mirror_misses.to_string(),
                 ),
                 (
                     "Not resident, block-frames: reach / in flight / permit / in-hand cap",

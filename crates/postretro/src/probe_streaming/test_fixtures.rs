@@ -257,6 +257,7 @@ pub(super) fn step(
                     path: view.path,
                     visible_cells: &drawn,
                     lead: view.lead_metres * LEAD_UNITS_PER_METRE,
+                    main_view_cells: None,
                 },
                 main_view_cells: &main,
             },

@@ -137,6 +137,7 @@ impl ShResidencyController {
             let refused_at = self.last_time.expect("drained target has an update time");
             self.fail_refused(cluster_id, FailureCause::WholeMapCap { refused_at });
         }
+        let mut refused_mirror = Vec::new();
         for cluster_id in outcome.pool_refused {
             let byte_charge = self
                 .in_drain
@@ -148,7 +149,11 @@ impl ShResidencyController {
                 .expect("preflight validated pool-refused permit");
             self.states[cluster_id as usize].clear_ready_flags();
             self.set_state(cluster_id, ClusterResidencyState::Absent);
-            self.yield_capacity_victim(cluster_id);
+            if self.states[cluster_id as usize].class == Some(TargetClass::Mirror) {
+                refused_mirror.push(cluster_id);
+            } else {
+                self.yield_capacity_victim(cluster_id);
+            }
         }
         for prepared in outcome.deferred {
             let cluster_id = prepared.chunk.cluster_id;
@@ -192,6 +197,7 @@ impl ShResidencyController {
         }
         self.apply_growth_waiters(&outcome.growth_waiters);
         self.mark_held();
+        self.make_room_for_mirror(refused_mirror);
         self.refresh_stream_facts(carried);
         self.refresh_index();
         Ok(())

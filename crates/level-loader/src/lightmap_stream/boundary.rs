@@ -33,6 +33,10 @@ pub enum LightmapBlockClass {
 /// fixed point) that makes the block's cell mandatory from the camera cell,
 /// or 0 for visible and pinned blocks. Under pressure the renderer evicts
 /// `Band` blocks farthest lead first.
+///
+/// A baked band lead is past lead L, so never 0: `Band` with lead 0 is a block
+/// only an optional planar mirror draws. It seats ahead of the rest of the
+/// band, may take their place, and is the last of them evicted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LightmapTarget {
     pub block: u32,

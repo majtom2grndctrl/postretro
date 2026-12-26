@@ -147,9 +147,12 @@ impl Turns {
         grown
     }
 
-    /// Whether every family stands at the whole map's size.
-    pub(crate) fn all_whole(&self) -> bool {
-        !Family::ALL.iter().any(|&f| self.below_whole_map(f))
+    /// Whether any family stands below the whole map's size, or is asked to
+    /// shrink there. An ask counts before it begins: what does not fit the
+    /// smaller size would keep it from beginning.
+    pub(crate) fn at_window_size(&self) -> bool {
+        let shrinks = matches!(&self.turn, Some(turn) if matches!(turn.ask, Ask::Shrink(_)));
+        shrinks || Family::ALL.iter().any(|&f| self.below_whole_map(f))
     }
 
     /// Whether a growth `family`'s demand needs is expected: the local eye is

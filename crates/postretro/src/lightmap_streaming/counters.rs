@@ -84,8 +84,12 @@ pub(crate) struct LightmapResidencyCounters {
     /// resident or not; this is the check on the baked set's dilation.
     pub(crate) drawn_outside_baked_set: u64,
     /// Drawn while not installed, whatever its class: the stream lagged, or
-    /// a non-portal frame drew a block it may not read.
+    /// a non-portal frame drew a block it may not read. None that only an
+    /// optional mirror draws, which count in `mirror_misses`.
     pub(crate) drawn_not_resident: u64,
+    /// Block-frames drawn while not installed by the mirror alone, its cells an
+    /// optional demand.
+    pub(crate) mirror_misses: u64,
     pub(crate) last_frame_drawn_outside_baked_set: u32,
     pub(crate) last_frame_drawn_not_resident: u32,
     /// `drawn_not_resident` by cause; each block-frame lands in one bucket.

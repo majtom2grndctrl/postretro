@@ -6,6 +6,8 @@ pub(crate) mod controller;
 mod decode_job;
 pub(crate) mod demand;
 #[cfg(test)]
+mod optional_mirror_tests;
+#[cfg(test)]
 mod planar_demand_tests;
 #[cfg(test)]
 pub(crate) mod prl_test_fixture;

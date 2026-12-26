@@ -51,6 +51,7 @@ import {
   wieldableFixturePressEntity,
 } from "./scripts/wieldable-fixture-weapons";
 import { animDemoGruntEntity } from "./scripts/anim-demo-grunt";
+import { meleePreviewEntities } from "./scripts/melee-preview";
 import { targetDummyEntity } from "./scripts/target-dummy";
 import { cyberpunkWarriorEntity } from "./scripts/cyberpunk-warrior";
 import { sciFiTrooperEntity } from "./scripts/sci-fi-trooper";
@@ -504,5 +505,7 @@ export default defineMod({
     mendPistolEntity,
     droneCompanionEntity,
     ...referenceEntities,
+    // Display-only mesh loops in maps/melee-preview.map.
+    ...meleePreviewEntities,
   ],
 });

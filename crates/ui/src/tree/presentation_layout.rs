@@ -21,7 +21,9 @@ use super::scroll::{ScrollState, ScrollViews};
 use super::text_shadow::{ShadowScope, UnknownShadowTokens};
 use super::ui_tree::canvas_available_space;
 use super::ui_tree_collect::collect_draw_data_from_layout_into;
-use super::widget_meta::{harvest_image_nodes, harvest_visibility, layout_leaf};
+use super::widget_meta::{
+    harvest_image_nodes, harvest_visibility, layout_leaf, mark_text_nodes_dirty, text_is_stale,
+};
 use super::{CellValues, ImageSizes};
 use crate::descriptor::Widget;
 use crate::theme::UiTheme;
@@ -161,7 +163,11 @@ impl PresentationTemplateLayout {
             appearance_changed: _,
         } = self.resolve_facts(&slot_values, cell_values, clock);
 
+        let scale = crate::layout::device_scale(device_size);
         let viewport_changed = self.last_viewport != Some(device_size);
+        if text_is_stale(self.last_viewport, scale) {
+            mark_text_nodes_dirty(&mut self.taffy, &self.node_ids);
+        }
         let image_sizes_changed = self.last_image_sizes_generation != Some(image_sizes_generation);
         if image_sizes_changed {
             self.mark_image_nodes_dirty();
@@ -178,7 +184,7 @@ impl PresentationTemplateLayout {
                     self.root,
                     canvas_available_space(device_size),
                     |inputs, _node_id, node_context, style| {
-                        layout_leaf(inputs, style, node_context, font_system, image_sizes)
+                        layout_leaf(inputs, style, node_context, font_system, image_sizes, scale)
                     },
                 )
                 .expect("taffy layout must succeed for a well-formed presentation template");
@@ -194,7 +200,7 @@ impl PresentationTemplateLayout {
             &self.taffy,
             self.root,
             [0.0, 0.0],
-            crate::layout::device_scale(device_size),
+            scale,
             &slot_values,
             cell_values,
             time_seconds,

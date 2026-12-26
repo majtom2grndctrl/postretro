@@ -822,7 +822,8 @@ mod tests {
                     "idle".to_string(),
                     BehaviorActivityDescriptor {
                         pose: None,
-                        stagger_to: None,
+                        flinch_to: None,
+                        staggered: false,
                         passes: None,
                         sound: None,
                         animation: None,
@@ -860,7 +861,8 @@ mod tests {
                         "idle".to_string(),
                         BehaviorActivityDescriptor {
                             pose: None,
-                            stagger_to: None,
+                            flinch_to: None,
+                            staggered: false,
                             passes: None,
                             sound: None,
                             animation: Some("idle".to_string()),
@@ -878,7 +880,8 @@ mod tests {
                         "alert".to_string(),
                         BehaviorActivityDescriptor {
                             pose: None,
-                            stagger_to: None,
+                            flinch_to: None,
+                            staggered: false,
                             passes: None,
                             sound: None,
                             animation: Some("walk".to_string()),

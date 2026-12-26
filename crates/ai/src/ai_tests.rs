@@ -3946,24 +3946,33 @@ fn same_batch_recovered_actor_waits_for_fresh_ai_evaluation_before_firing() {
             .contains_key("attack"),
     );
 
-    let next_tick = run_ai_tick_with_navigation_and_impact(
-        &mut registry,
-        &mut runtime,
-        0.016,
-        AiTickInputs {
-            mover_nav: crate::nav::MoverNav::none(),
-            nav_graph: None,
-            collision_world: Some(&CollisionWorld::new()),
-            descriptors: &descriptors,
-            descriptor_generation: 1,
-            factions: &FactionRegistry::default(),
-            faction_sentiment: &RefCell::new(FactionSentimentState::default()),
-            clips: None,
-            schedule: Default::default(),
-            cpu: None,
-        },
-        |registry| policies.evaluate_pending_in_registry(registry),
-    );
+    let mut tick = |registry: &mut EntityRegistry| {
+        run_ai_tick_with_navigation_and_impact(
+            registry,
+            &mut runtime,
+            0.016,
+            AiTickInputs {
+                mover_nav: crate::nav::MoverNav::none(),
+                nav_graph: None,
+                collision_world: Some(&CollisionWorld::new()),
+                descriptors: &descriptors,
+                descriptor_generation: 1,
+                factions: &FactionRegistry::default(),
+                faction_sentiment: &RefCell::new(FactionSentimentState::default()),
+                clips: None,
+                schedule: Default::default(),
+                cpu: None,
+            },
+            |registry| policies.evaluate_pending_in_registry(registry),
+        )
+    };
+
+    // Its first run back redraws the state it was revived in and fires nothing.
+    let redraw_tick = tick(&mut registry);
+    assert!(redraw_tick.events.is_empty());
+    assert!(redraw_tick.projectile_spawns.is_empty());
+
+    let next_tick = tick(&mut registry);
 
     assert_eq!(
         event_addresses(&next_tick.events),
@@ -5449,13 +5458,15 @@ fn elapsed_health_recovery_reactivates_downed_brain() {
     );
 
     let events = run_ai_tick(&mut reg, &mut warned, 0.016);
-    assert_eq!(events, vec![ENEMY_ATTACK_EVENT]);
-    assert_eq!(player_hp(&reg, pawn), 92.0);
+    assert!(events.is_empty(), "the first run back only redraws");
     assert_eq!(
         enemy_animation(&reg, enemy),
         "attack",
         "the resumed Attack brain must replace the recovery idle pose",
     );
+    let events = run_ai_tick(&mut reg, &mut warned, 0.016);
+    assert_eq!(events, vec![ENEMY_ATTACK_EVENT]);
+    assert_eq!(player_hp(&reg, pawn), 92.0);
 }
 
 #[test]
@@ -7310,7 +7321,8 @@ fn authored_state(
 ) -> BehaviorActivityDescriptor {
     BehaviorActivityDescriptor {
         pose: None,
-        stagger_to: None,
+        flinch_to: None,
+        staggered: false,
         passes: None,
         sound: None,
         animation: Some(animation.to_string()),
@@ -8211,7 +8223,8 @@ fn an_immediate_child_transition_preserves_a_fresh_parent_selector_action_once()
                 "first".to_string(),
                 BehaviorActivityDescriptor {
                     pose: None,
-                    stagger_to: None,
+                    flinch_to: None,
+                    staggered: false,
                     passes: None,
                     sound: None,
                     animation: Some("idle".to_string()),
@@ -8229,7 +8242,8 @@ fn an_immediate_child_transition_preserves_a_fresh_parent_selector_action_once()
                 "second".to_string(),
                 BehaviorActivityDescriptor {
                     pose: None,
-                    stagger_to: None,
+                    flinch_to: None,
+                    staggered: false,
                     passes: None,
                     sound: None,
                     animation: Some("idle".to_string()),
@@ -8270,7 +8284,8 @@ fn an_immediate_child_transition_preserves_a_fresh_parent_selector_action_once()
             "engage".to_string(),
             BehaviorActivityDescriptor {
                 pose: None,
-                stagger_to: None,
+                flinch_to: None,
+                staggered: false,
                 passes: None,
                 sound: None,
                 animation: Some("idle".to_string()),
@@ -9130,7 +9145,8 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
     // hold, release and recover stands its ground unless its release moves.
     let activity = |animation: &str, motion: Option<MotionVerb>| BehaviorActivityDescriptor {
         pose: None,
-        stagger_to: None,
+        flinch_to: None,
+        staggered: false,
         passes: None,
         sound: None,
         animation: Some(animation.to_string()),
@@ -9161,13 +9177,15 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
             at_default: true,
         }),
         attack_turn: Some(attack.to_string()),
-        stagger_to: Some(ending.to_string()),
+        flinch_to: Some(ending.to_string()),
+        staggered: false,
         passes: None,
         ..activity(animation, Some(MotionVerb::Hold))
     };
     let recover = |animation: &str, attack: &str, ending: &str| BehaviorActivityDescriptor {
         attack_turn: Some(attack.to_string()),
-        stagger_to: Some(ending.to_string()),
+        flinch_to: Some(ending.to_string()),
+        staggered: false,
         passes: None,
         ..activity(animation, Some(MotionVerb::Hold))
     };
@@ -11019,9 +11037,9 @@ fn reference_alert_prioritizes_leash_retreat_when_attack_range_is_also_true() {
 // Acceptance: impact policy writes `@state.*`, an authored interrupt reads it
 // ---------------------------------------------------------------------------
 
-/// The stagger shape: `pursuit_graph` plus a `flinch` state and the any-state
-/// interrupt that enters it when a per-entity `staggered` field is set.
-fn staggerable_graph() -> BehaviorGraphDescriptor {
+/// The flinch shape: `pursuit_graph` plus a `flinch` state and the any-state
+/// interrupt that enters it when a per-entity `flinched` field is set.
+fn flinchable_graph() -> BehaviorGraphDescriptor {
     let mut graph = pursuit_graph();
     graph.envelope.activities.insert(
         "flinch".to_string(),
@@ -11032,7 +11050,7 @@ fn staggerable_graph() -> BehaviorGraphDescriptor {
         vec![edge(
             "flinch",
             IrNode::Ge {
-                a: Box::new(brain_input("@state.staggered")),
+                a: Box::new(brain_input("@state.flinched")),
                 b: Box::new(IrNode::Const {
                     value: IrValue::Number(1.0),
                 }),
@@ -11042,20 +11060,20 @@ fn staggerable_graph() -> BehaviorGraphDescriptor {
     graph
 }
 
-/// An impact policy that sets `@state.staggered` on any `staggerable` entity
-/// the damage chokepoint reports a hit on — the authored half of the stagger
+/// An impact policy that sets `@state.flinched` on any `flinchable` entity
+/// the damage chokepoint reports a hit on — the authored half of the flinch
 /// shape, exactly as a mod would declare it.
-fn stagger_impact_policy() -> ImpactEventDescriptor {
+fn flinch_impact_policy() -> ImpactEventDescriptor {
     ImpactEventDescriptor {
-        id: "reference_stagger".to_string(),
+        id: "reference_flinch".to_string(),
         is_override: false,
         levels: Vec::new(),
-        filter_tag: Some("staggerable".to_string()),
+        filter_tag: Some("flinchable".to_string()),
         policy: vec![serde_json::json!({
             "primitive": "setState",
             "target": "@impact.target",
             "args": {
-                "name": "staggered",
+                "name": "flinched",
                 "value": { "op": "const", "value": 1.0 },
             },
         })],
@@ -11064,16 +11082,16 @@ fn stagger_impact_policy() -> ImpactEventDescriptor {
 
 #[test]
 fn an_impact_policy_write_fires_an_authored_state_interrupt_on_the_next_tick() {
-    let graph = staggerable_graph();
+    let graph = flinchable_graph();
     let mut reg = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
     spawn_player(&mut reg, Vec3::new(5.0, 0.0, 0.0));
     let enemy = spawn_enemy(&mut reg, Vec3::ZERO, authored_brain(&graph, "rest"), 50.0);
-    reg.set_tags(enemy, vec!["staggerable".to_string()])
+    reg.set_tags(enemy, vec!["flinchable".to_string()])
         .expect("enemy is live");
 
     let mut policies = ImpactPolicyRuntime::new(ScriptCtx::new());
-    policies.replace_global_events(vec![stagger_impact_policy()]);
+    policies.replace_global_events(vec![flinch_impact_policy()]);
 
     // Baseline: nothing has written the field, so the interrupt stays false and
     // the state-local edge decides the tick.
@@ -11081,7 +11099,7 @@ fn an_impact_policy_write_fires_an_authored_state_interrupt_on_the_next_tick() {
     assert_eq!(enemy_state_name(&reg, enemy), "charge");
 
     // A weapon lands on the enemy. The chokepoint publishes the dispatch and
-    // the policy writes `@state.staggered` inside the same tick.
+    // the policy writes `@state.flinched` inside the same tick.
     apply_damage_with_context(
         &mut reg,
         enemy,
@@ -11096,7 +11114,7 @@ fn an_impact_policy_write_fires_an_authored_state_interrupt_on_the_next_tick() {
     assert_eq!(
         reg.get_component::<EntityStateComponent>(enemy)
             .expect("spawn seeds entity state")
-            .get("staggered"),
+            .get("flinched"),
         1.0,
         "the impact policy wrote the per-entity field the guard reads"
     );
@@ -11126,7 +11144,7 @@ fn an_armed_enemy_with_no_target_still_fires_its_interrupts() {
     // The monster-closet shape: a sealed enemy nobody is standing in front of
     // takes a hit and must still flinch. Before guards ran without a target this
     // was unreachable — the aggro gate is open, there is simply nobody to chase.
-    let graph = staggerable_graph();
+    let graph = flinchable_graph();
     let mut reg = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
     // Deliberately no player pawn: nothing for the engine floor to acquire.
@@ -11141,7 +11159,7 @@ fn an_armed_enemy_with_no_target_still_fires_its_interrupts() {
 
     reg.entity_state_mut(enemy)
         .expect("spawn seeds entity state")
-        .set("staggered", 1.0);
+        .set("flinched", 1.0);
     run_ai_tick(&mut reg, &mut runtime, 0.016);
 
     assert_eq!(
@@ -11484,7 +11502,8 @@ fn committed_aim_graph(aim_ms: f32, fire_ms: f32) -> BehaviorGraphDescriptor {
             "engage".to_string(),
             BehaviorActivityDescriptor {
                 pose: None,
-                stagger_to: None,
+                flinch_to: None,
+                staggered: false,
                 passes: None,
                 sound: None,
                 animation: Some("idle_aiming".to_string()),
@@ -13436,7 +13455,8 @@ fn composite_move_to_last_known_suppresses_target_slot_and_action_at_runtime() {
             "composite".to_string(),
             BehaviorActivityDescriptor {
                 pose: None,
-                stagger_to: None,
+                flinch_to: None,
+                staggered: false,
                 passes: None,
                 sound: None,
                 animation: Some("locomotion".to_string()),

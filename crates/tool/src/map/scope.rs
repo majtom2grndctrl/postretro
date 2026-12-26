@@ -3,9 +3,10 @@
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::document::{Document, Entity};
+use super::nesting::{self, Held};
 use super::view::WORLDSPAWN;
 use super::view::containers::{ContainerTable, GROUP_CLASS, GROUP_KEY, LINK_KEY, parse_id};
 
@@ -50,17 +51,18 @@ fn link_id(entity: &Entity) -> Option<&str> {
     entity.property(LINK_KEY).filter(|id| !id.is_empty())
 }
 
-/// The linked groups an entity sits in, itself included, innermost first.
+/// The groups with a link id an entity sits in, itself included, innermost
+/// first.
 struct Chain {
-    linked: Vec<usize>,
+    held: Vec<usize>,
     /// Whether the chain reached its top. It does not when a `_tb_group`
-    /// parent is ambiguous or the chain loops; `linked` then holds only the
+    /// parent is ambiguous or the chain loops; `held` then holds only the
     /// groups met before that.
     resolved: bool,
 }
 
 fn linked_ancestors(document: &Document, groups: &HashMap<u64, Vec<usize>>, index: usize) -> Chain {
-    let mut linked = Vec::new();
+    let mut held = Vec::new();
     let mut visited = HashSet::new();
     let mut current = index;
     let resolved = loop {
@@ -69,7 +71,7 @@ fn linked_ancestors(document: &Document, groups: &HashMap<u64, Vec<usize>>, inde
         }
         let entity = &document.entities[current];
         if link_id(entity).is_some() {
-            linked.push(current);
+            held.push(current);
         }
         let Some(parent) = entity.property(GROUP_KEY) else {
             break true;
@@ -85,7 +87,33 @@ fn linked_ancestors(document: &Document, groups: &HashMap<u64, Vec<usize>>, inde
             Some(_) => break false,
         }
     };
-    Chain { linked, resolved }
+    Chain { held, resolved }
+}
+
+/// The ids of `document`'s groups that link on their own. A group whose
+/// parent the file does not name plainly counts as at the top.
+fn links_of<'d>(document: &'d Document, groups: &HashMap<u64, Vec<usize>>) -> BTreeSet<&'d str> {
+    let sources: Vec<usize> = (0..document.entities.len())
+        .filter(|&index| document.entities[index].classname() == GROUP_CLASS)
+        .collect();
+    let held: Vec<Held> = sources
+        .iter()
+        .map(|&source| {
+            let entity = &document.entities[source];
+            let parent = entity
+                .property(GROUP_KEY)
+                .and_then(parse_id)
+                .and_then(|id| groups.get(&id));
+            Held {
+                link: link_id(entity),
+                parent: match parent.map(Vec::as_slice) {
+                    Some([only]) => sources.binary_search(only).ok(),
+                    _ => None,
+                },
+            }
+        })
+        .collect();
+    nesting::links(&held)
 }
 
 impl Selection {
@@ -105,15 +133,39 @@ impl Selection {
             })
             .collect();
 
+        let links = links_of(document, &groups);
+        // The groups a chain meets that link on their own. Where none does,
+        // the outermost with an id, which TrenchBroom gives every group.
+        let roots = |chain: &Chain| -> Vec<usize> {
+            let linking: Vec<usize> = chain
+                .held
+                .iter()
+                .copied()
+                .filter(|&group| {
+                    link_id(&document.entities[group]).is_some_and(|id| links.contains(id))
+                })
+                .collect();
+            if linking.is_empty() {
+                chain.held.last().copied().into_iter().collect()
+            } else {
+                linking
+            }
+        };
+
         // A link id met in a nested chain, or in one that does not resolve,
         // is spoiled everywhere: merging its other instances would part
         // them from the one left alone.
         let spoiled: HashSet<&str> = chains
             .iter()
             .flatten()
-            .filter(|chain| !chain.resolved || chain.linked.len() > 1)
-            .flat_map(|chain| &chain.linked)
-            .filter_map(|&root| link_id(&document.entities[root]))
+            .flat_map(|chain| {
+                if !chain.resolved {
+                    return chain.held.clone();
+                }
+                let roots = roots(chain);
+                if roots.len() > 1 { roots } else { Vec::new() }
+            })
+            .filter_map(|root| link_id(&document.entities[root]))
             .collect();
 
         // Link id → root entity → members, both in file order.
@@ -124,7 +176,7 @@ impl Selection {
                 WORLDSPAWN => Scope::World,
                 GROUP_CLASS => {
                     let chain = chains[index].as_ref().filter(|chain| chain.resolved);
-                    match chain.map(|chain| chain.linked.as_slice()) {
+                    match chain.map(roots).as_deref() {
                         Some([]) => Scope::World,
                         Some(&[root]) => match link_id(&document.entities[root]) {
                             Some(id) if !spoiled.contains(id) => {

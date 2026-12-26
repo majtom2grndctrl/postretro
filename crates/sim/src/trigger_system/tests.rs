@@ -1042,7 +1042,8 @@ fn closet_reveal_enter_edge_dispatches_door_and_enemy_release_reactions() {
                 "idle".to_string(),
                 BehaviorActivityDescriptor {
                     pose: None,
-                    stagger_to: None,
+                    flinch_to: None,
+                    staggered: false,
                     passes: None,
                     sound: None,
                     animation: Some("idle".to_string()),

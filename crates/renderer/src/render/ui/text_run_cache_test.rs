@@ -55,7 +55,13 @@ fn cached_run(fonts: &mut FontSystem, word: &str) -> Option<Vec<ShapeGlyph>> {
 /// Make the cached run of `word` draw `other`, which is as long.
 fn plant(fonts: &mut FontSystem, word: &str, other: &str) {
     let mut planted = cached_run(fonts, word).expect("the word is cached");
-    measure_run(fonts, other, SIZE, FaceRequest::regular(UI_FONT_FAMILY));
+    measure_run(
+        fonts,
+        other,
+        SIZE,
+        FaceRequest::regular(UI_FONT_FAMILY),
+        1.0,
+    );
     let other = cached_run(fonts, other).expect("measuring caches the other word");
     assert_eq!(planted.len(), other.len());
     for (glyph, other) in planted.iter_mut().zip(other) {
@@ -71,15 +77,14 @@ fn drawing_reuses_the_run_layout_shaped_at_another_size() {
     let Some(mut rig) = rig("drawing_reuses_the_run_layout_shaped_at_another_size") else {
         return;
     };
-    const LOGICAL_SIZE: f32 = 96.0;
-    let root = Widget::Text(text_widget("CORE", LOGICAL_SIZE));
+    let root = Widget::Text(text_widget("CORE", 96.0));
     let entry = hud_entry(Anchor::TopLeft, [40.0, 40.0], root);
     let laid_out = rig.lay_out(&entry, &UiTheme::engine_default(), 0);
-    let core = laid_out.texts[0].clone();
-    assert_ne!(
-        core.font_size, LOGICAL_SIZE,
-        "layout and drawing shape at different sizes here"
-    );
+    // Layout measures at the size it lays out for, so another one is drawn.
+    let core = UiText {
+        font_size: 1.5 * laid_out.texts[0].font_size,
+        ..laid_out.texts[0].clone()
+    };
     // Second in its span: where a text sits must not keep it from the cache.
     let after_another = |t: UiText| {
         let first = text("HP", [8.0, 8.0], SIZE);
@@ -155,10 +160,10 @@ fn text_that_shares_words_draws_the_pixels_of_text_shaped_alone() {
         register_titles(&mut rig.font_system, "ChakraPetch-Regular.ttf");
     }
     alone.text().shape_texts_alone_for_test();
-    // Layout shapes every text first, at its own size.
+    // Every text is measured first, at another size.
     for t in mixed_screen(0.0, 255).iter().flat_map(|draw| &draw.texts) {
-        let logical_size = t.font_size / 1.5;
-        measure_run(&mut sharing.font_system, &t.content, logical_size, t.face());
+        let size = t.font_size / 1.5;
+        measure_run(&mut sharing.font_system, &t.content, size, t.face(), 1.0);
     }
 
     let mut last = None;

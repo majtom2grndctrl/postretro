@@ -1,6 +1,8 @@
 // Portal graph section: portal polygon array for runtime traversal.
 // See: context/lib/build_pipeline.md §PRL Compilation, context/lib/rendering_pipeline.md §5
 
+use glam::DVec3;
+
 use crate::FormatError;
 use crate::le_records::{write_records, write_u32s};
 
@@ -32,6 +34,33 @@ pub struct PortalsSection {
 }
 
 const PORTAL_RECORD_SIZE: usize = 16;
+
+/// Twice the area at or under which a portal polygon is degenerate, m².
+const DEGENERATE_DOUBLE_AREA_M2: f64 = 1.0e-6;
+
+/// Whether a portal polygon, as stored, can be loaded: at least three
+/// vertices, all finite, spanning real area. The loader refuses a whole
+/// section over one polygon this rejects, so the compiler writes none.
+///
+/// The area sums cross products of edges out of the first vertex, never of
+/// positions. The product of two positions kilometres out rounds by more
+/// than a small opening's whole area.
+pub fn portal_polygon_is_usable(vertices: &[[f32; 3]]) -> bool {
+    let [first, rest @ ..] = vertices else {
+        return false;
+    };
+    if rest.len() < 2 || !vertices.iter().flatten().all(|c| c.is_finite()) {
+        return false;
+    }
+    let first = DVec3::from(first.map(f64::from));
+    let edge = |vertex: &[f32; 3]| DVec3::from(vertex.map(f64::from)) - first;
+    let double_area = rest
+        .windows(2)
+        .map(|pair| edge(&pair[0]).cross(edge(&pair[1])))
+        .sum::<DVec3>()
+        .length();
+    double_area > DEGENERATE_DOUBLE_AREA_M2
+}
 
 impl PortalsSection {
     pub fn byte_len(&self) -> usize {
@@ -193,6 +222,59 @@ impl PortalsSection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Twice the polygon's area by cross products of absolute positions in
+    /// `f32`, as the loader once judged it.
+    fn sums_absolute_positions(vertices: &[[f32; 3]]) -> f32 {
+        vertices
+            .iter()
+            .zip(vertices.iter().cycle().skip(1))
+            .fold(glam::Vec3::ZERO, |sum, (a, b)| {
+                sum + glam::Vec3::from(*a).cross(glam::Vec3::from(*b))
+            })
+            .length()
+    }
+
+    #[test]
+    fn a_one_unit_opening_is_usable_at_the_origin_and_kilometres_out() {
+        // Regression: rounding swamped the area of a square inch 4 km from
+        // the origin, and the loader dropped the whole Portals section.
+        const INCH: f32 = 0.0254;
+        let floor_vent = |x: f32, z: f32| {
+            [
+                [x, 0.0, z],
+                [x, 0.0, z + INCH],
+                [x + INCH, 0.0, z + INCH],
+                [x + INCH, 0.0, z],
+            ]
+        };
+        assert!(portal_polygon_is_usable(&floor_vent(0.0, 0.0)));
+        let far = floor_vent(4000.0, 4000.0);
+        let absolute = sums_absolute_positions(&far);
+        assert!(
+            !(0.5..2.0).contains(&(absolute / (2.0 * INCH * INCH))),
+            "precondition: absolute positions lose the area, reading {absolute}"
+        );
+        assert!(portal_polygon_is_usable(&far));
+    }
+
+    #[test]
+    fn degenerate_and_non_finite_polygons_are_unusable_wherever_they_stand() {
+        for offset in [0.0, 4000.0] {
+            let at = |x: f32, y: f32| [offset + x, y, offset];
+            assert!(!portal_polygon_is_usable(&[]));
+            assert!(!portal_polygon_is_usable(&[at(0.0, 0.0), at(1.0, 0.0)]));
+            assert!(
+                !portal_polygon_is_usable(&[at(0.0, 0.0), at(1.0, 0.0), at(2.0, 0.0)]),
+                "collinear"
+            );
+            assert!(!portal_polygon_is_usable(&[
+                at(0.0, 0.0),
+                at(1.0, f32::NAN),
+                at(0.0, 1.0)
+            ]));
+        }
+    }
 
     fn sample_section() -> PortalsSection {
         PortalsSection {

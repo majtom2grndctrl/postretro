@@ -6,8 +6,10 @@
 
 use super::document::{Face, SurfaceField};
 
-/// A key line: no indentation, quoted key and value.
+/// A key line: no indentation, quoted key and value. Where either runs over
+/// several lines, each ends as the file's do.
 pub(crate) fn property_line(key: &str, value: &str, newline: &str) -> String {
+    let (key, value) = (key.replace('\n', newline), value.replace('\n', newline));
     format!("\"{key}\" \"{value}\"{newline}")
 }
 

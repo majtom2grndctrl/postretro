@@ -5,12 +5,13 @@ use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::{
     EnemyOutcome,
     ai_host::AiHost,
+    attack_cut::AttackCut,
     clip_clock::{self, ClipSource, WieldEvent},
     graph_eval::animation_for_path,
     launch,
     weapon_controller::AiWeaponControllers,
 };
-use postretro_entities::components::brain::{BrainComponent, Interruption, TravelVariant};
+use postretro_entities::components::brain::{BrainComponent, TravelVariant};
 use postretro_entities::{EntityRegistry, NpcWieldSource};
 use postretro_foundation::ActionVerb;
 
@@ -65,9 +66,9 @@ pub(crate) fn apply_switches<H: AiHost + ?Sized>(
                     || outcome
                         .entry_depth
                         .is_some_and(|entry| entry <= source.depth)
-                    || outcome.flinched
+                    || outcome.attack_cut == AttackCut::Flinch
                     || thrown
-                    || outcome.brain.clip_clock.interruption != Interruption::None
+                    || outcome.brain.clip_clock.own_switch_failed
             });
         if invalidated {
             // Retire the old entry before a new request can own this switch.

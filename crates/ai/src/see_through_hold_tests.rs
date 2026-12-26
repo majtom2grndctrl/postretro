@@ -863,3 +863,46 @@ fn a_landed_contact_strike_ends_its_hold_so_the_next_hold_counts() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// Under a flinch or a stagger
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_flinching_or_staggered_enemy_at_glass_counts_no_hold_until_it_can_attack() {
+    let staggered = |staggered| {
+        let sit = BehaviorActivityDescriptor {
+            staggered,
+            ..resting()
+        };
+        let mut fire = firing("shoot");
+        fire.layers = swapping_graph(sit, resting(), 300.0).envelope.activities["engage"]
+            .layers
+            .clone();
+        volley_graph("fire", vec![("fire", fire)], vec![])
+    };
+    let world = pane(FAR, glass());
+    for (label, graph, reacts, waits) in [
+        ("neither", fire_graph(), false, false),
+        ("a flinch", fire_graph(), true, true),
+        ("an unstaggered rest", staggered(false), false, false),
+        ("a staggered one", staggered(true), false, true),
+    ] {
+        let mut scene = scene_at(single_rifle(), FAR_PLAYER);
+        let enemy = spawn_gunner(&mut scene, 0, &graph, "fire");
+        // Due about tick 6, inside the 0.4 s reaction and the 0.3 s stagger.
+        seed_cooldown(&mut scene, enemy, 100.0);
+        let counts: Vec<u32> = (0..40)
+            .map(|tick| {
+                if reacts && tick == 2 {
+                    scene.switch(enemy, "hit_reaction");
+                }
+                let shots = tick_in(&mut scene, &world).projectile_spawns;
+                assert!(shots.is_empty(), "{label}: glass stops every shot");
+                held(&scene, enemy, 0)
+            })
+            .collect();
+        assert_eq!(counts[10], u32::from(!waits), "{label}: {counts:?}");
+        assert!(counts[39] >= 1, "{label}: held once it can attack");
+    }
+}

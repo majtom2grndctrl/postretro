@@ -125,7 +125,8 @@ fn sample_behavior_graph() -> BehaviorGraphDescriptor {
                     "idle".to_string(),
                     BehaviorActivityDescriptor {
                         pose: None,
-                        stagger_to: None,
+                        flinch_to: None,
+                        staggered: false,
                         passes: None,
                         sound: None,
                         animation: Some("idle".to_string()),
@@ -143,7 +144,8 @@ fn sample_behavior_graph() -> BehaviorGraphDescriptor {
                     "attack".to_string(),
                     BehaviorActivityDescriptor {
                         pose: None,
-                        stagger_to: None,
+                        flinch_to: None,
+                        staggered: false,
                         passes: None,
                         sound: None,
                         animation: Some("attack".to_string()),
@@ -226,11 +228,11 @@ pub fn repeating_release_graph(state: &str) -> BehaviorGraphDescriptor {
             "combo_release": {
                 "animation": state, "motion": "hold", "attackTurn": "combo",
                 "action": { "attack": "combo", "at": "hit", "atDefault": true },
-                "staggerTo": "coil", "passes": 3
+                "flinchTo": "coil", "passes": 3
             },
             "combo_recover": {
                 "animation": "idle", "motion": "hold", "attackTurn": "combo",
-                "staggerTo": "coil"
+                "flinchTo": "coil"
             }
         },
         "transitions": {

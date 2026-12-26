@@ -19,7 +19,7 @@ From your own project's repository, give the full path to the install's `bin/pos
 - **The game,** named `Postretro` unless you name it: the game configuration with your mod's folder as its search path, an entity definitions file carrying Postretro's classes and your own, and the editor models.
 - **The game path,** set to your project's `content/` folder, so TrenchBroom finds your mod's textures under `<content-root>/textures/`.
 
-Then restart TrenchBroom: it reads its games only when it starts. Choose your game when you create a map, with the Standard or Valve map format. Both UV projections compile and can coexist in one file. TrenchBroom writes the game's name into the map's first line, `// Game: Postretro`, and reopens the map with the same game.
+Then restart TrenchBroom: it reads its games only when it starts. Choose your game when you create a map. TrenchBroom offers the Valve map format first, which keeps textures in place on sloped and turned faces; Standard compiles too, and both can coexist in one file. `bin/postretro map new maps/hall.map` writes an empty map without TrenchBroom, also in the Valve format. TrenchBroom writes the game's name into the map's first line, `// Game: Postretro`, and reopens the map with the same game.
 
 **Run it again** after you install a newer SDK, and after you change `[trenchbroom]` in `postretro.toml`. A run that would change nothing writes nothing and says so. The entity definitions and editor models are links to their sources, so an FGD you edit reaches TrenchBroom without another run: choose File > Reload Entity Definitions in TrenchBroom. Where your system refuses a link, as Windows does without Developer Mode, the install copies the file instead and lists the copies. A copy does not follow its source: run the install again after the source changes. `--dry-run` prints every write the run would make and writes nothing.
 
@@ -43,7 +43,7 @@ rotation = 0
 | Key | Default | What it does |
 |-----|---------|-------------|
 | `game` | `Postretro` | The game's name in TrenchBroom, and in each map's `// Game:` line. It is a display name: changing it moves no player's saves. TrenchBroom's folder for it keeps the name's ASCII letters, digits, `-` and `_`, so `My Game!` lives in `MyGame`. A name TrenchBroom ships a game under, such as `Quake`, is refused. |
-| `definitions` | none | Your own FGD files, as paths from the project root with `/`. Their classes join Postretro's in TrenchBroom's entity browser. See [Labels and your own entity classes](#labels-and-your-own-entity-classes). |
+| `definitions` | none | Your own FGD files, as paths from the project root with `/`. Their classes join Postretro's in TrenchBroom's entity browser, and `postretro map` checks their keys and turns their entities as it does Postretro's. See [Labels and your own entity classes](#labels-and-your-own-entity-classes). |
 | `face_defaults` | TrenchBroom's | What a new brush face takes: `scale` (two numbers, neither zero), `offset` (two numbers) and `rotation` (degrees). A face `postretro map` makes first takes the scale the map already uses for its texture; see "New-face alignment" in `docs/map-agent-guide.md`. |
 
 `postretro.toml` refuses a key it does not know, naming it and the key it is closest to, so a misspelling never falls back to a default without a word.
@@ -1710,6 +1710,8 @@ A **leak** is a gap in your brush hull. The flood pours through it and drops the
 
 The build still succeeds. Pass `--fail-on-leak` to make a leak fail it, as a release check would.
 
+**Checking a whole map.** `bin/postretro map check <map>` lists what is wrong with a map before you ship it or hand it on: leaks, entities that lack a key the engine needs, names that nothing answers to, missing textures and the compiler's own warnings. It takes a folder of maps too. See `docs/map-agent-guide.md` for its rules.
+
 **Finding the hole.** `bin/postretro map leaks <map>` reports each leaking entity with its path out, from the entity to the outside. It also names any see-through brush on the way. A room with no entity in it can leak without a warning; test it with `--from x,y,z`, a point inside the room in map units. `--pointfile` also writes the first path to `<map>.pts` beside the map. In TrenchBroom, choose File > Load Point File and open it: a line runs from the entity out through the hole. Seal the hole, save, and run `leaks` again; File > Unload Point File clears the line. See `docs/map-agent-guide.md` for its options and exit statuses.
 
 `leaks` finds openings to the void, not faces the compiler dropped for another reason. A map it calls sealed can still lose a face.
@@ -1735,6 +1737,8 @@ Then the compiler undoes each cut whose two sides see each other almost everywhe
 - undoing it would leave a cell whose open space is wider than one grid square.
 
 So portals end up across sealed doorways, where a wall hides most of one side from the other, and on grid lines through open space wider than a square.
+
+**Hang a door flush.** A closed door hides the room behind it only when it meets or overlaps its frame, the floor and the other leaf on every side. Through any gap you can see the room, so the engine draws it, however thin the gap. When a mover fills its doorway but for a gap of up to about 4 units with a clear view straight through, the compiler warns and names each gap. It checks the mover where it stands at its first waypoint, the only place a closed door hides anything. It gives no warning when any gap is wider, which it reads as meant to be open, or when you can see through the mover itself, such as a portcullis. Nor does it warn about a mover wearing a see-through texture, or one that meets a see-through brush: see [Fences, Grates and Glass](#fences-grates-and-glass).
 
 ---
 
@@ -1806,7 +1810,7 @@ The copies of a linked group must stay identical, or TrenchBroom stops treating 
   linked groups: skipped 60 brushes under 3 link ids; --linked-groups would merge away 40
 ```
 
-With `--linked-groups`, a merge is made only when every copy of the group can make the same merge, and it is then made in all of them. Copies that have already drifted apart, and linked groups inside other linked groups, are reported and left alone.
+With `--linked-groups`, a merge is made only when every copy of the group can make the same merge, and it is then made in all of them. Copies that have already drifted apart are reported and left alone, and so is a linked group inside another when the two are linked separately. A group that is simply part of a linked group merges with it.
 
 ### Shadow masks on merged faces
 
@@ -1823,6 +1827,7 @@ Each lit face can hold precise shadows for the highlights of up to four lights. 
 | Lightmap atlas layer overflow | Too many surfaces at the current texel density, or a `_lightmap_scale` region too fine | Raise `--lightmap-density` (coarser texels), lower the region's `_lightmap_scale`, or split the map |
 | Animated block count exceeds the block-table cap | More faces lie within animated lights' reach than the animated lightmap can hold | Shrink animated lights' `_falloff_range`, make some of them static, or split the map |
 | `Leak: entity N '<class>' at origin "x y z" is reachable from outside the map` (a warning; an error under `--fail-on-leak`) | Gap in the brush hull, or a see-through brush in it | Run `bin/postretro map leaks <map> --pointfile` and load the point file in TrenchBroom to find the hole. See [Map Sealing](#map-sealing). |
+| `Door gap: closed, kinematic_mover '<name>' leaves a narrow gap you can see straight through` (a warning) | A closed door stops a few units short of its frame, the floor or the other leaf, so the room behind it keeps drawing. The message gives each gap's width, side and position in map units | Extend the door or its frame until they meet, or overlap them. See [Cells and Portals](#cells-and-portals) |
 | … `blocking_volume` … `blocks` must be `players` or `npcs`, or blank to stop both | `blocks` holds any other value, such as `player` or `all` | Use `players` or `npcs`, or clear the key to stop everyone |
 | … `blocking_volume` … has no brushes | The entity owns no brush, so it would stop nobody | Tie a brush to it, or delete it |
 | `ai_attack_pool` has an empty `member_tag` | An attack pool names no members | Set `member_tag` to the tag its enemies carry |

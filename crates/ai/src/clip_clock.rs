@@ -1,28 +1,30 @@
 // Enemy clip clock: game-time clip time for the drawn animation state, the
-// clip-timed attack's once-per-entry moment, `brain.animationDone`, and a
-// stance release's exit: its moment gate and the flinch that staggers it.
-// Spawn-time warnings cover clip-timed attacks, explicit wield events and
-// repeating releases.
+// clip-timed attack's once-per-entry moment, and `brain.animationDone`.
 // See: context/lib/entity_model.md §7c (Clip-timed attacks; Stances and
 //      attacks, Release exit)
 
 use std::sync::Arc;
 
-use postretro_entities::components::brain::{
-    BrainComponent, ClipClock, ClipFacts, Interruption, Stagger, TravelVariant,
-};
+use postretro_entities::components::brain::{BrainComponent, ClipClock, ClipFacts, TravelVariant};
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::{EntityId, EntityRegistry};
 use postretro_foundation::ActionVerb;
-use postretro_foundation::stance_defaults::DEFAULT_RECOVERY_MS;
 
-use super::attack_turns::attack_index;
 use super::graph_eval::animation_for_path;
 use super::{LocomotionIntent, launch, travel_variants};
 use crate::agent_steering;
 use crate::scripting_systems::hit_zones::{HitZoneStore, instance_phase};
 
+mod flinch;
+mod release;
+mod warnings;
 mod wield;
+pub(crate) use flinch::{flinch_due, flinch_ends_in_redraw, note_foreign_switch, settle_entry};
+use release::{
+    release_gate, release_passes, resolve_on_passes, resolve_release, whiff_unreached_passes,
+};
+pub(crate) use release::{repeating_release_struck, rewind_release, strike_limit, whiffed_release};
+pub(crate) use warnings::{clips_bound, warn_unclipped_moments};
 pub(crate) use wield::{WieldEvent, wield_event};
 
 /// Slack, far below one tick, on every comparison of clip time against a
@@ -64,72 +66,42 @@ impl Moment {
 
 /// The top of an enemy's compute tick, before any guard reads the clock.
 ///
-/// A switch of the mesh that the brain's own apply did not make closes the
-/// pending moment (an impact effect, a reaction), even one switched off and
-/// back since the last AI tick. The check precedes transitions, so an entry
-/// this tick opens its latch afresh after it: a projectile flinch landing
-/// before the AI stage never cancels the swing the enemy is only now
-/// starting.
+/// A switch of the mesh that the brain's own apply did not make is a flinch,
+/// even one switched off and back since the last AI tick. The check precedes
+/// transitions, so an entry this tick opens its moment afresh after it and
+/// draws over the reaction: a projectile's impact effect landing before the AI
+/// stage never cancels the swing the enemy is only now starting.
 ///
 /// Then the clock advances by `dt` at the rate the previous tick's pose stage
 /// set, when the mesh plays the tracked state: the pose stage runs after the
 /// AI, so that rate is the one presentation drew the last tick at. The rate is
 /// runtime-only on the mesh, so the first tick after a restore advances at 1.
 /// A clock tracking nothing binds to the drawn state instead, without
-/// advancing. While a dropped enemy's redraw is pending the clock holds; a
-/// foreign switch drops the redraw, so the flinch stays on screen.
+/// advancing. While the brain owes the mesh a redraw the clock holds.
 ///
-/// A flinch already playing over a release or recover advances first: its
-/// clip time at the rate presentation drew it, its cap's clock by `dt`. A
-/// foreign switch then starts one, or moves a playing one's end to the new
-/// reaction's (see [`stagger`]). A reaction state with a `playbackRate` ends
-/// its clip sooner or later in game time, but the cap stays game time.
+/// A flinch already playing advances first ([`flinch::advance`]), so a new
+/// reaction landing on the tick it reaches its cap finds it over.
 pub(super) fn begin_tick(brain: &mut BrainComponent, source: &ClipSource<'_>, tick_dt: f32) {
     let mesh = source
         .registry
         .get_component::<MeshComponent>(source.id)
         .ok()
         .and_then(|mesh| mesh.animation.as_ref());
-    if let Some(stagger) = brain.clip_clock.stagger.as_mut() {
-        let rate = mesh.map_or(1.0, |animation| f64::from(animation.drawn_rate()));
-        let dt = f64::from(tick_dt.max(0.0));
-        stagger.elapsed += dt * rate;
-        stagger.game_elapsed += dt;
-    }
-    if let Some(animation) = mesh {
-        let switches = animation.switches.get();
-        let foreign = match brain.clip_clock.mesh_switches {
-            Some(seen) if switches >= seen => switches != seen,
-            // Defensive: a count below the one seen is a mesh replaced without
-            // the drop's hand-off (`note_replaced_mesh`), which counts from
-            // zero, so only the switches it made since are foreign.
-            Some(_) => switches != 0,
-            // A fresh brain, or one saved before the count was kept: bind.
-            None => false,
-        };
-        if foreign {
-            brain.clip_clock.moment_open = false;
-            // Until the brain's own next draw, the enemy is not aiming under
-            // the switch (`npc_launch::classify`).
-            brain.clip_clock.interruption = Interruption::Foreign;
-            // A flinch on a dropped enemy's fresh mesh wins over its pending
-            // redraw: apply leaves the flinch on screen. The brain's own
-            // switch back onto the tracked state later still restarts the
-            // clock (`redrawn`).
-            brain.clip_clock.redraw = false;
-            stagger(brain, source, &animation.current_state);
-        }
-        brain.clip_clock.mesh_switches = Some(switches);
-    }
+    flinch::advance(&mut brain.clip_clock, mesh, tick_dt);
+    note_foreign_switch(&mut brain.clip_clock, source);
 
     let Some(state) = brain.clip_clock.state.as_deref() else {
         let presented = brain.presented_travel_variant;
         sync_drawn_state(brain, source, presented);
         return;
     };
-    // A dropped enemy's fresh mesh does not draw the tracked clip yet, and the
-    // clock is the pre-pickup one: it holds until the redraw restarts it.
+    // The mesh does not draw the tracked clip yet, and the clock is from before
+    // the drop or the recovery: it holds until the redraw restarts it.
     if brain.clip_clock.redraw {
+        // The redraw reads the clip's length: a restore drops it.
+        if brain.clip_clock.clip.is_none() {
+            brain.clip_clock.clip = clip_facts(source, state_name(&brain.clip_clock));
+        }
         return;
     }
     let rate = mesh
@@ -166,8 +138,8 @@ pub(super) fn begin_tick(brain: &mut BrainComponent, source: &ClipSource<'_>, ti
 /// `brain.animationDone`: the drawn non-looping clip reached its duration on
 /// an earlier tick, so a moment on its last tick fires before an exit on it.
 /// Always false on a loop; true when the clip did not resolve, or the path
-/// draws no state. False while a dropped enemy's redraw is pending: the
-/// redrawn clip has not started.
+/// draws no state. False through a flinch and while a redraw is pending: the
+/// clip the redraw starts over has not begun.
 pub(super) fn animation_done(clock: &ClipClock, source: &ClipSource<'_>) -> bool {
     let Some(state) = clock.state.as_deref() else {
         return true;
@@ -181,7 +153,9 @@ pub(super) fn animation_done(clock: &ClipClock, source: &ClipSource<'_>) -> bool
     };
     !looping
         && duration.is_none_or(|duration| {
-            !clock.redraw && f64::from(duration) <= clock.previous_time + CLIP_TIME_SLACK
+            !clock.redraw
+                && clock.flinch.is_none()
+                && f64::from(duration) <= clock.previous_time + CLIP_TIME_SLACK
         })
 }
 
@@ -254,6 +228,11 @@ pub(super) fn settle(
     sync_drawn_state(brain, source, travel_variant);
     let gate = release_gate(brain);
     let passes = gate.map_or(1, |depth| release_passes(brain, depth));
+    if gate.is_some() && brain.clip_clock.release_cut_short {
+        // Its rows open on the next decide. Until then a release whose clip
+        // times no moment would begin its attack over again.
+        return Moment::Pending;
+    }
 
     let Some(owner) = owner else {
         // No moment: the release lasts its passes of its clip.
@@ -312,8 +291,8 @@ pub(super) fn settle(
         return moment;
     };
     if clock.redraw {
-        // The clock holds the pre-pickup clip time until the redraw restarts
-        // it, so no moment is reached on it and the latch stays as it is.
+        // The clock holds its old clip time until the redraw restarts it, so
+        // no moment is reached on it and the latch stays as it is.
         return Moment::Pending;
     }
     clock.moment_timed = true;
@@ -339,8 +318,8 @@ pub(super) fn settle(
 /// Game seconds from now until the path's clip moment, read after [`settle`]:
 /// it falls on the first later tick whose clip time, advancing at the drawn
 /// rate, reaches it (the window [`reached`] tests). `None` once this entry's
-/// moment is spent, while a dropped enemy's redraw is pending, or when the
-/// drawn clip cannot time it. A `leap` arrives by it.
+/// moment is spent, while a redraw is pending, or when the drawn clip cannot
+/// time it. A `leap` arrives by it.
 pub(super) fn seconds_to_moment(brain: &BrainComponent, source: &ClipSource<'_>) -> Option<f32> {
     let clock = &brain.clip_clock;
     if !clock.moment_open || clock.redraw {
@@ -371,156 +350,9 @@ pub(super) fn seconds_to_moment(brain: &BrainComponent, source: &ClipSource<'_>)
     Some(((pass - now) / rate).max(0.0) as f32)
 }
 
-/// How many strikes the active leaf's attack may have landed and still fire
-/// this tick: on its moment's tick a repeating release strikes once per pass,
-/// up to its pass count; anything else strikes once per entry.
-pub(super) fn strike_limit(brain: &BrainComponent, moment: Moment) -> u32 {
-    if moment != Moment::Reached {
-        return 1;
-    }
-    release_gate(brain).map_or(1, |depth| release_passes(brain, depth))
-}
-
-/// The leaf's stance release resolved without striking and no flinch
-/// staggered it: every moment whiffed, or a release with no moment played its
-/// passes without reaching its target. Its depth and attack (an index into
-/// the graph's attacks). Leaving it is the whiff that starts the attack's
-/// cooldown (`compute`).
-pub(super) fn whiffed_release(brain: &BrainComponent) -> Option<(usize, u16)> {
-    let clock = &brain.clip_clock;
-    if !clock.release_resolved || clock.stagger.is_some() {
-        return None;
-    }
-    let depth = release_gate(brain)?;
-    if brain.activity_attack_count(depth)? > 0 {
-        return None;
-    }
-    let (_, activity) = brain.activity_at_depth(depth)?;
-    let Some(ActionVerb::Attack { name, .. }) = activity.action.as_ref() else {
-        return None;
-    };
-    Some((depth, attack_index(&brain.graph, name)?))
-}
-
-/// The leaf is a repeating stance release that has struck: one turn covers
-/// its passes, so once it loses that turn (a target switch, a tick with no
-/// target) it requests no other, and the passes left whiff on the hard gate.
-pub(crate) fn repeating_release_struck(brain: &BrainComponent) -> bool {
-    release_gate(brain).is_some_and(|depth| {
-        release_passes(brain, depth) > 1
-            && brain
-                .activity_attack_count(depth)
-                .is_some_and(|strikes| strikes > 0)
-    })
-}
-
-/// The pass count (`passes`) of the release at `depth`: 1 unless it repeats.
-fn release_passes(brain: &BrainComponent, depth: usize) -> u32 {
-    brain
-        .activity_at_depth(depth)
-        .and_then(|(_, activity)| activity.passes)
-        .unwrap_or(1)
-        .max(1)
-}
-
-/// Every moment resolves: the next pass's moment, still unreached once that
-/// many passes of the clip have played since entry, is a whiff, as a montage
-/// ending without its hit frame. A repeating release then waits on the pass
-/// after it.
-fn whiff_unreached_passes(clock: &mut ClipClock, passes: u32) {
-    while clock.moment_open && played_passes(clock, clock.release_moments + 1) {
-        clock.release_moments += 1;
-        clock.moment_open = clock.release_moments < passes;
-    }
-}
-
-/// The release's rows open once its moment is spent: a single pass at its
-/// moment, a repeating one once every pass's moment resolved and its passes
-/// have played. A latch closed with passes still owed (a knockback launch,
-/// a foreign switch) cancels them, and resolves at once.
-fn resolve_release(clock: &mut ClipClock, passes: u32) {
-    clock.release_resolved = !clock.moment_open
-        && (passes <= 1 || clock.release_moments < passes || played_passes(clock, passes));
-}
-
-/// The depth of the path's leaf when its own rows wait on its moment
-/// (`afterMoment`): a stance release. Only a leaf's rows may carry the gate,
-/// so the leaf is the one place to look.
-fn release_gate(brain: &BrainComponent) -> Option<usize> {
-    let depth = brain.active_depth().checked_sub(1)?;
-    let (name, _) = brain.activity_at_depth(depth)?;
-    brain
-        .envelope_at_depth(depth)?
-        .transitions
-        .get(name)?
-        .iter()
-        .any(|row| row.after_moment)
-        .then_some(depth)
-}
-
-/// Resolve a release with no moment once its clip has played its passes
-/// since entry, in clip time summed across variant restarts. A clip that did
-/// not resolve, or no drawn state, counts as played through, as
-/// `animationDone` reads it.
-fn resolve_on_passes(clock: &mut ClipClock, passes: u32) {
-    if played_passes(clock, passes) {
-        clock.release_resolved = true;
-    }
-}
-
-/// The clip has played `passes` passes since entry, summed across restarts.
-fn played_passes(clock: &ClipClock, passes: u32) -> bool {
-    clock.clip.is_none_or(|facts| {
-        clock.release_elapsed + CLIP_TIME_SLACK >= f64::from(facts.duration) * f64::from(passes)
-    })
-}
-
-/// Start or extend a flinch: a switch the brain did not make, while an
-/// activity on the path routes flinches (`staggerTo`). The reaction now on
-/// the mesh plays through, timed in clip time from its resolved clip's
-/// duration; a loop, or a clip that did not resolve, takes the cap. The cap,
-/// the default recovery duration, runs in game time from the first switch,
-/// so a later flinch can move the end to its own reaction's but never past
-/// it.
-///
-/// The compute pass reads this before transitions, so a switch landing before
-/// the AI pass on the tick a release is entered starts nothing: the path is
-/// still the hold's.
-fn stagger(brain: &mut BrainComponent, source: &ClipSource<'_>, reaction_state: &str) {
-    if !routes_flinches(brain) {
-        return;
-    }
-    let reaction = read_clip(source, reaction_state, None)
-        .filter(|read| !read.looping)
-        .and_then(|read| read.duration);
-    let stagger = brain.clip_clock.stagger.get_or_insert(Stagger::default());
-    stagger.until = reaction.map(|reaction| stagger.elapsed + f64::from(reaction));
-}
-
-/// An activity on the path routes an impact flinch (`staggerTo`).
-pub(super) fn routes_flinches(brain: &BrainComponent) -> bool {
-    (0..brain.active_depth()).any(|depth| {
-        brain
-            .activity_at_depth(depth)
-            .is_some_and(|(_, activity)| activity.stagger_to.is_some())
-    })
-}
-
-/// The flinch has played out: its reaction's clip ended, or the cap passed
-/// in game time. Its route is taken on this evaluation.
-pub(super) fn stagger_due(clock: &ClipClock) -> bool {
-    let cap = f64::from(DEFAULT_RECOVERY_MS) / 1000.0;
-    clock.stagger.is_some_and(|stagger| {
-        stagger
-            .until
-            .is_some_and(|until| stagger.elapsed + CLIP_TIME_SLACK >= until)
-            || stagger.game_elapsed + CLIP_TIME_SLACK >= cap
-    })
-}
-
-/// The brain's own switch drew the tracked state again after the mesh had left
-/// it (an impact effect, a reaction, the launch's airborne clip, a dropped
-/// enemy's fresh mesh). The drawn clip starts over, so clip time does too, as
+/// The brain's own draw put the tracked state on the mesh from its clip's start
+/// (over a flinch, the launch's airborne clip or a fresh mesh, or where an
+/// earlier draw had failed). The drawn clip starts over, so clip time does too, as
 /// on a change of state. The latch is untouched: a restart reopens no moment.
 ///
 /// Apply draws after this tick's moment check, so the next tick's window opens
@@ -586,6 +418,36 @@ fn sync_drawn_state(brain: &mut BrainComponent, source: &ClipSource<'_>, wanted:
     let facts = clip_facts(source, &name);
     clock.state = Some(name);
     restart(clock, source.id, facts);
+}
+
+/// Whether the mesh's clip indices have yet to fill: a fresh or newly spawned
+/// mesh declares its states before its model binds, and draws none of them. A
+/// mesh that resolved some but not others is bound; what it lacks it never
+/// draws.
+pub(crate) fn awaits_clips(registry: &EntityRegistry, id: EntityId) -> bool {
+    registry
+        .get_component::<MeshComponent>(id)
+        .ok()
+        .and_then(|mesh| mesh.animation.as_ref())
+        .is_some_and(|animation| {
+            animation
+                .states
+                .values()
+                .all(|state| state.clip_index.is_none())
+        })
+}
+
+/// Whether the enemy starts no attack this tick whatever its gates read: a
+/// flinch plays, its last tick included, or apply is about to redraw the
+/// brain's state. A redraw still waiting on its mesh's clips holds nothing
+/// here, since a mesh whose model never binds would never strike again.
+pub(super) fn holds_attacks(
+    brain: &BrainComponent,
+    registry: &EntityRegistry,
+    id: EntityId,
+) -> bool {
+    let clock = &brain.clip_clock;
+    clock.flinch.is_some() || (clock.redraw && !awaits_clips(registry, id))
 }
 
 /// The clip time the tracked state's clip starts at when drawn afresh: the
@@ -686,227 +548,6 @@ fn read_clip(source: &ClipSource<'_>, state: &str, event: Option<&str>) -> Optio
 
 fn clip_facts(source: &ClipSource<'_>, state: &str) -> Option<ClipFacts> {
     read_clip(source, state, None).and_then(ClipRead::facts)
-}
-
-/// Prefix of the warn-once keys for a clip-timed attack whose clip cannot time
-/// it, keyed by entity class, drawn state and event: content, not entities.
-const UNCLIPPED_MOMENT_WARNING: &str = "clip-event:";
-
-/// Whether `entity`'s clips have bound, so its clip-timed attacks can be
-/// checked: its mesh's model is loaded, or it has no animated mesh to wait on.
-pub(super) fn clips_bound(
-    registry: &EntityRegistry,
-    clips: &HitZoneStore,
-    entity: EntityId,
-) -> bool {
-    registry
-        .get_component::<MeshComponent>(entity)
-        .ok()
-        .filter(|mesh| mesh.animation.is_some())
-        .is_none_or(|mesh| clips.get_by_name(&mesh.model).is_some())
-}
-
-/// Warn once per entity class and drawn state for every clip-timed attack its
-/// clip cannot time: the clip did not resolve, or lacks the event. Checks each
-/// activity whose own action fires `at` an event, in its own state and every
-/// travel variant of it the mesh can draw. The attack then fires as without
-/// `at`. A state the mesh does not declare is spawn validation's warning.
-///
-/// Also warns for each explicit wield event whose clip cannot time it
-/// ([`wield::warn_unclipped_wields`]), then each repeating release
-/// ([`warn_repeating_releases`]), against a tick of `tick_dt` seconds.
-pub(super) fn warn_unclipped_moments(
-    graph: &postretro_foundation::BehaviorGraphDescriptor,
-    registry: &EntityRegistry,
-    clips: &HitZoneStore,
-    entity: EntityId,
-    tick_dt: f32,
-    warned: &mut std::collections::HashSet<String>,
-) {
-    wield::warn_unclipped_wields(graph, registry, clips, entity, warned);
-    let mut timed = Vec::new();
-    collect_timed_activities(&graph.envelope, &mut timed);
-    let mut repeating = Vec::new();
-    collect_repeating_releases(&graph.envelope, &mut repeating);
-    if timed.is_empty() && repeating.is_empty() {
-        return;
-    }
-    let mesh = registry.get_component::<MeshComponent>(entity).ok();
-    let class = registry
-        .get_component::<postretro_entities::provenance::DescriptorProvenance>(entity)
-        .map(|provenance| provenance.canonical_name.as_str())
-        .ok()
-        .or(mesh.map(|mesh| mesh.model.as_str()))
-        .unwrap_or("<unnamed>");
-    let states = mesh.and_then(|mesh| mesh.animation.as_ref().map(|animation| (mesh, animation)));
-    for (base, event) in timed {
-        for variant in TravelVariant::ALL {
-            let name = format!("{base}{}", variant.suffix());
-            let Some((mesh, declared)) =
-                states.and_then(|(mesh, animation)| Some((mesh, animation.states.get(&name)?)))
-            else {
-                continue;
-            };
-            // Read by index or by name, so a runtime spawn bound before its
-            // indices fill is checked as it will draw.
-            let clip = clips
-                .get_by_name(&mesh.model)
-                .and_then(|model| model.state_clip(declared.clip_index, &declared.clip));
-            let problem = match clip {
-                // A variant whose clip does not resolve is never drawn: the
-                // base clip plays in its place, as `travel_variants::presentable`
-                // picks.
-                None if variant != TravelVariant::Base => continue,
-                None => "did not resolve",
-                Some(clip) if clip.event_time(event).is_none() => "has no such event",
-                Some(_) => continue,
-            };
-            if warned.insert(format!("{UNCLIPPED_MOMENT_WARNING}{class}:{name}:{event}")) {
-                log::warn!(
-                    "[AI] `{class}` animation state `{name}`: clip `{clip}` {problem}, so attack \
-                     event `{event}` cannot time it; the attack fires as without `at`. Warned \
-                     once per entity class and state.",
-                    clip = declared.clip,
-                );
-            }
-        }
-    }
-    if let Some((mesh, animation)) = states {
-        warn_repeating_releases(&repeating, class, mesh, animation, clips, tick_dt, warned);
-    }
-}
-
-/// Prefix of the warn-once keys for a repeating release that cannot strike
-/// once per pass, keyed by entity class and attack.
-const REPEATING_RELEASE_WARNING: &str = "repeat:";
-
-/// Warn once per entity class and attack for a repeating release
-/// (`passes > 1`) that cannot strike once per pass: its moment, named or the
-/// defaulted `hit`, cannot be timed on its state's clip, so it strikes once;
-/// or a pass (`clip duration / playbackRate`) is shorter than a tick, so the
-/// clock reaches one moment a tick and the passes in between whiff. A planted
-/// release draws only its base state, at its fixed rate.
-fn warn_repeating_releases(
-    repeating: &[RepeatingRelease<'_>],
-    class: &str,
-    mesh: &MeshComponent,
-    animation: &postretro_entities::components::mesh::MeshAnimation,
-    clips: &HitZoneStore,
-    tick_dt: f32,
-    warned: &mut std::collections::HashSet<String>,
-) {
-    for release in repeating {
-        let Some(declared) = animation.states.get(release.state) else {
-            continue;
-        };
-        let clip = clips
-            .get_by_name(&mesh.model)
-            .and_then(|model| model.state_clip(declared.clip_index, &declared.clip));
-        let (attack, state, passes) = (release.attack, release.state, release.passes);
-        let untimed = match (clip, release.event) {
-            (None, _) => Some("did not resolve"),
-            (Some(clip), Some(event)) if clip.event_time(event).is_none() => {
-                Some("has no such event")
-            }
-            _ => None,
-        };
-        if let Some(problem) = untimed {
-            if warned.insert(format!(
-                "{REPEATING_RELEASE_WARNING}{class}:{attack}:untimed"
-            )) {
-                log::warn!(
-                    "[AI] `{class}` attack `{attack}`: its release repeats {passes} passes on \
-                     state `{state}`, but clip `{clip}` {problem}, so its moment `{event}` cannot \
-                     be timed and the release strikes once, not once per pass. Warned once per \
-                     entity class and attack.",
-                    clip = declared.clip,
-                    event = release.event.unwrap_or_default(),
-                );
-            }
-            continue;
-        }
-        let Some(clip) = clip else { continue };
-        let rate = declared.playback_rate();
-        let pass = clip.duration / rate;
-        if pass < tick_dt
-            && warned.insert(format!("{REPEATING_RELEASE_WARNING}{class}:{attack}:short"))
-        {
-            log::warn!(
-                "[AI] `{class}` attack `{attack}`: its release repeats {passes} passes on state \
-                 `{state}`, but a pass lasts {pass_ms:.1} ms (clip `{clip}`, {duration_ms:.1} ms, \
-                 at playbackRate {rate}), shorter than one {tick_ms:.1} ms tick, so it strikes \
-                 at most once a tick and the passes in between whiff. Warned once per entity \
-                 class and attack.",
-                clip = declared.clip,
-                pass_ms = pass * 1000.0,
-                duration_ms = clip.duration * 1000.0,
-                tick_ms = tick_dt * 1000.0,
-            );
-        }
-    }
-}
-
-/// A repeating stance release: its attack, state, pass count and moment.
-struct RepeatingRelease<'a> {
-    attack: &'a str,
-    state: &'a str,
-    passes: u32,
-    /// The clip event it strikes at, named or the defaulted `hit`.
-    event: Option<&'a str>,
-}
-
-/// Every activity, at any depth, that repeats its passes (`passes > 1`).
-fn collect_repeating_releases<'a>(
-    envelope: &'a postretro_foundation::BehaviorGraphEnvelope,
-    repeating: &mut Vec<RepeatingRelease<'a>>,
-) {
-    for activity in envelope.activities.values() {
-        if let (Some(passes @ 2..), Some(ActionVerb::Attack { name, at, .. }), Some(state)) = (
-            activity.passes,
-            activity.action.as_ref(),
-            activity.animation.as_deref(),
-        ) {
-            repeating.push(RepeatingRelease {
-                attack: name,
-                state,
-                passes,
-                event: at.as_deref(),
-            });
-        }
-        for layer in activity.layers.values() {
-            if let postretro_foundation::BehaviorLayerDescriptor::Graph(child) = layer {
-                collect_repeating_releases(child, repeating);
-            }
-        }
-    }
-}
-
-/// Every activity, at any depth, whose own action fires at a clip event: its
-/// animation state and the event.
-fn collect_timed_activities<'a>(
-    envelope: &'a postretro_foundation::BehaviorGraphEnvelope,
-    timed: &mut Vec<(&'a str, &'a str)>,
-) {
-    for activity in envelope.activities.values() {
-        // A defaulted `at` (a stance release's `hit`) binds silently: a clip
-        // without it fires as `at: false` by design.
-        if let (
-            Some(ActionVerb::Attack {
-                at: Some(event),
-                at_default: false,
-                ..
-            }),
-            Some(state),
-        ) = (activity.action.as_ref(), activity.animation.as_deref())
-        {
-            timed.push((state, event));
-        }
-        for layer in activity.layers.values() {
-            if let postretro_foundation::BehaviorLayerDescriptor::Graph(child) = layer {
-                collect_timed_activities(child, timed);
-            }
-        }
-    }
 }
 
 #[cfg(test)]

@@ -25,7 +25,7 @@ use std::time::Instant;
 
 use crate::map::document::Document;
 use crate::map::index::Index;
-use crate::map::select;
+use crate::map::select::{self, term};
 use crate::map::view::ObjectId;
 
 const SOURCE: &str = "content/dev/maps/stress-env-volumes.map";
@@ -225,9 +225,9 @@ fn stress_child() {
     let parsed = Instant::now();
     let index = Index::build(&document);
     let indexed = Instant::now();
-    let words = select::words(&[term]);
-    select::check(&words, std::slice::from_ref(&index)).expect("a term");
-    let terms = select::terms(&index, &words);
+    let words = term::words(&[term]);
+    term::check(&words, std::slice::from_ref(&index)).expect("a term");
+    let terms = term::terms(&index, &words);
     let objects = select::select(&index, &terms).expect("a selection").objects;
     let printed: usize = match verb.as_str() {
         "find" => objects

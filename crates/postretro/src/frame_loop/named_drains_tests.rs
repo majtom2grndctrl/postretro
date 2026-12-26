@@ -168,7 +168,8 @@ fn actual_movement_ai_mover_and_death_producers_select_frame_origins() {
     assert!(movement.iter().any(|event| event.address == "jumped"));
     let activity = |on_enter| BehaviorActivityDescriptor {
         pose: None,
-        stagger_to: None,
+        flinch_to: None,
+        staggered: false,
         passes: None,
         sound: None,
         animation: None,

@@ -23,7 +23,8 @@ pub use state::{
     InterruptedOutgoing,
 };
 pub use transitions::{
-    RestartResult, SwitchResult, restart_animation_clip, switch_animation_state,
+    RestartResult, SwitchResult, restart_animation_clip, restart_animation_clip_and_fade,
+    switch_animation_state,
 };
 
 /// The authored playback rate a state samples at before any locomotion scaling.
@@ -312,6 +313,9 @@ impl MeshAnimation {
         }
     }
 }
+
+#[cfg(test)]
+mod fade_tests;
 
 #[cfg(test)]
 pub(crate) mod test_support {

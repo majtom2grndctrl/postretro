@@ -127,7 +127,7 @@ fn reach_keeps_the_far_room_through_a_doorway_within_reach() {
     assert_far_room_kept(Wall::doorway());
 }
 
-// Regression: the shipped full-tree portals drop openings under 0.1 m², so a
+// Regression: the full tree's portals drop openings under 0.1 m², so a
 // 30 cm vent left the rooms unconnected and the flood culled light that
 // passes through it.
 #[test]
@@ -135,7 +135,7 @@ fn reach_keeps_the_far_room_through_a_30_cm_vent_within_reach() {
     assert_far_room_kept(Wall::vent(12.0));
 }
 
-// Regression: the shipped full-tree portals also drop pieces narrower than
+// Regression: the full tree's portals also drop pieces narrower than
 // their 1 cm clip tolerance, which a ray crosses.
 #[test]
 fn reach_flood_crosses_a_2_5_mm_slit() {

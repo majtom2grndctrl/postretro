@@ -39,7 +39,7 @@ fn life_state_staged_commit_rejects_retained_name_overflow_before_any_mutation()
                 entities: [{{ canonicalName: 'new_player', components: {{
                     movement: {{
                         capsule: {{ radius: 0.35, halfHeight: 0.9, eyeHeight: 1.1 }},
-                        ground: {{ speed: {{ walk: 7, run: 11, crouch: 3 }}, accel: 12, stepHeight: 0.35, maxSlope: 45 }},
+                        ground: {{ speed: {{ walk: 7, run: 11, crouch: 3 }}, accel: 12, stepHeight: 0.35 }},
                         air: {{ forwardSteer: 0.3, accel: 2, maxControlSpeed: 4, bunnyHop: true, jumps: 1, jumpVelocity: 5, jumpCeiling: 2 }},
                         fall: {{ terminalVelocity: 50 }}
                     }},

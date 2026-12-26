@@ -120,6 +120,9 @@ pub(crate) fn arbitrate_attack_turns(
         }
         let switch_action = crate::npc_equipment::wield_action(&outcome.brain).is_some();
         let mark = path_mark(&outcome.brain);
+        // A flinching enemy asks for nothing until its flinch ends, whether
+        // the request stood from its last decide or its mark makes it now.
+        let flinching = outcome.brain.clip_clock.flinch.is_some();
         let programs_entry = programs.get(outcome.id);
         // The execution in flight, by name, resolved against the current
         // graph: `None` inside `Some` when the name no longer resolves.
@@ -145,7 +148,11 @@ pub(crate) fn arbitrate_attack_turns(
         } = &mut outcome.brain;
 
         let executing_attack = executing.flatten();
+        let ends_turns = outcome.attack_cut.ends_turns();
         turns.retain_held(|turn| {
+            if ends_turns {
+                return false;
+            }
             // Switching to another target ends a turn. No target this tick
             // (a path that neither engages nor is due to acquire) is no
             // switch: it ends only a turn its mark alone held, since a mark
@@ -216,8 +223,15 @@ pub(crate) fn arbitrate_attack_turns(
             weapons.cancel_actor(outcome.id);
         }
 
+        // A stagger costs the enemy its place in line: its first request after
+        // it waits as any new one does. Until then it makes none, not even for
+        // a queued row of an activity around the staggered one.
+        if ends_turns {
+            turns.wait = None;
+        }
+
         let request = target
-            .filter(|_| !spent_release && !switch_action)
+            .filter(|_| !spent_release && !switch_action && !flinching && !ends_turns)
             .and_then(|target| {
                 next_request(
                     turns,

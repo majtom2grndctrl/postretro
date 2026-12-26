@@ -14,15 +14,13 @@ use super::exact_args::{texture_warning, unwritable_texture};
 use super::face::FaceReport;
 use super::face_carry;
 use super::faces::{self, HeldFace};
-use super::{Seams, Session, open, path_and_rest, refused};
-use crate::map::output::Output;
-use crate::map::query::diff::textures::TextureSizes;
+use super::{Map, Session, refused};
 use crate::map::verbs::args::Args;
 use crate::map::verbs::json::{Fields, Json};
-use crate::map::verbs::{Refusal, usage};
+use crate::map::verbs::refusal::{NOTHING_WRITTEN, Refusal, usage};
 
-pub(super) fn retexture(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
-    let (path, mut terms) = path_and_rest(args, "retexture")?;
+pub(super) fn retexture<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal> {
+    let mut terms = args.positionals.clone();
     // The texture name is the last word; a selection comes before it.
     let texture = match terms.pop() {
         Some(texture) if !terms.is_empty() => texture,
@@ -33,10 +31,10 @@ pub(super) fn retexture(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusa
         }
     };
     unwritable_texture("retexture", &texture)?;
-    let opening = open(&path)?;
-    let sizes = TextureSizes::for_map(std::path::Path::new(&path));
-    let mut session = Session::new(&opening, args);
-    if let Some(warning) = texture_warning(&sizes, &texture) {
+    let opening = map.open()?;
+    let sizes = opening.sizes();
+    let mut session = Session::new(opening, args);
+    if let Some(warning) = texture_warning(sizes, &texture) {
         session.notes.warnings.push(warning);
     }
 
@@ -54,7 +52,7 @@ pub(super) fn retexture(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusa
     // Inside a linked instance, the renamed face carries into every copy:
     // its name changes there too, and a copy that held another alignment
     // takes the carried face whole.
-    let landed = face_carry::apply(&mut session, &changing, &sizes, |_, face| {
+    let landed = face_carry::apply(&mut session, &changing, sizes, |_, face| {
         let mut renamed = face.clone();
         renamed.set_texture(&texture);
         Ok(renamed)
@@ -72,7 +70,7 @@ pub(super) fn retexture(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusa
         ));
     }
     session.face_report = Some(FaceReport::Retextured(retextured));
-    session.finish(seams)
+    Ok(session)
 }
 
 /// What a `retexture` run changed, or a `rename-texture` run in one map: its
@@ -160,7 +158,7 @@ pub(super) fn selection_problems(refusal: Refusal) -> Result<Vec<String>, Refusa
 /// it; `None` for any other refusal.
 pub(super) fn listed_problems(refusal: &Refusal) -> Option<Vec<String>> {
     let message = refusal.as_problem()?;
-    let listed = message.strip_prefix("refused; nothing written")?;
+    let listed = message.strip_prefix(NOTHING_WRITTEN)?;
     Some(
         listed
             .split("\n  ")

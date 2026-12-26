@@ -19,11 +19,11 @@
     "slam_release": {
       "animation": "smash_strike",
       "action": { "attack": "slam", "at": "hit", "atDefault": true },
-      "attackTurn": "slam", "motion": "hold", "staggerTo": "overhead"
+      "attackTurn": "slam", "motion": "hold", "flinchTo": "overhead"
     },
     "slam_recover": {
       "animation": "smash_strike",
-      "attackTurn": "slam", "motion": "hold", "staggerTo": "overhead"
+      "attackTurn": "slam", "motion": "hold", "flinchTo": "overhead"
     }
   },
   "transitions": {

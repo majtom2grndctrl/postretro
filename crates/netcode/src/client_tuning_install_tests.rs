@@ -29,6 +29,7 @@ fn weapon(name: &str) -> EntityTypeDescriptor {
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: Some(WeaponDescriptor {
             secondary_route: None,
@@ -88,6 +89,7 @@ fn player(loadout: &[&str]) -> EntityTypeDescriptor {
         }),
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: None,
         weapon_speed: None,

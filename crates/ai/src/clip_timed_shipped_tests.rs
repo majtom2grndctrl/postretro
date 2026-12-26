@@ -1185,19 +1185,6 @@ fn aimed_strike(shipped: &mut Shipped, enemy: EntityId) -> AimedStrike {
     })
 }
 
-/// `name`'s behavior without its `spacingRadius`: enemies that share a graph
-/// may differ in body size.
-fn behavior_but_for_size(
-    manifest: &ModManifestResult,
-    name: &str,
-) -> Option<BehaviorGraphDescriptor> {
-    let mut behavior = descriptor(manifest, name).behavior.clone();
-    if let Some(behavior) = &mut behavior {
-        behavior.ai.spacing_radius = None;
-    }
-    behavior
-}
-
 // The strafe's panicked spray: having strafed at least `WAIT_MS` (1,267 ms,
 // the burst's recovery and shot span), the limitator takes `panic`,
 // throws the rifle up exactly 500 ms, then `spray` fires the squad rifle's
@@ -1212,7 +1199,7 @@ fn shipped_limitator_panicked_strafe_aims_500_ms_then_sprays_three_shots_at_ever
     const WAIT_MS: f32 = 1267.0;
     const PANIC_HOLD_MS: f32 = 500.0;
     let manifest = dev_manifest();
-    let behavior = |name: &str| behavior_but_for_size(&manifest, name);
+    let behavior = |name: &str| descriptor(&manifest, name).behavior.clone();
     assert_eq!(behavior("rifle_trooper"), behavior("limitator"));
     assert_eq!(behavior("rifle_warrior"), behavior("limitator"));
 
@@ -1389,7 +1376,7 @@ fn shipped_limitator_far_sight_holds_1000_to_1333_ms_then_fires_one_long_shot() 
 fn shipped_limitator_aimed_shoot_fires_at_the_kick_and_lands_its_burst_at_every_phase() {
     let capture = postretro_test_log_capture::LogCapture::start();
     let manifest = dev_manifest();
-    let behavior = |name: &str| behavior_but_for_size(&manifest, name);
+    let behavior = |name: &str| descriptor(&manifest, name).behavior.clone();
     assert_eq!(behavior("rifle_trooper"), behavior("limitator"));
     assert_eq!(behavior("rifle_warrior"), behavior("limitator"));
 

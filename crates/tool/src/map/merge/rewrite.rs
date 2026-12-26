@@ -30,6 +30,7 @@ pub(crate) fn rewrite(entity: &mut Entity, fates: &[Fate]) {
         .map(|brush| brush.faces.clone())
         .collect();
 
+    let entity = entity.edit();
     let mut survivors = 0;
     for (index, (brush, fate)) in entity.brushes.iter_mut().zip(fates).enumerate() {
         if fate.is_removed() {
@@ -44,6 +45,7 @@ pub(crate) fn rewrite(entity: &mut Entity, fates: &[Fate]) {
             continue;
         };
         let sources = &shape.sources;
+        let brush = brush.edit();
         // A dropped line's leading text joins the line that follows it.
         let mut carry = String::new();
         let mut faces = Vec::with_capacity(sources.len());

@@ -40,7 +40,11 @@ pub(super) fn of(
     part: &Part,
     chosen: &HashSet<ObjectId>,
 ) -> Result<Facing, String> {
-    let own = || session.run.turned_facing(part.id, &part.motion);
+    let definitions = &session.opening.definitions;
+    let own = || {
+        let run = &session.run;
+        run.turned_facing(part.id, &part.motion, definitions)
+    };
     let lead = part.copy.filter(|_| !part.motion.is_shift());
     let Some((lead, (copy, leader))) = lead.zip(lead.and_then(|lead| pair(session, part, &lead)))
     else {
@@ -52,7 +56,7 @@ pub(super) fn of(
     };
     let document = session.index.view.document;
     let (copy, source) = (&document.entities[copy], &document.entities[leader]);
-    let class = source.classname();
+    let class = &definitions.of_entity(source);
     let Ok(led) = facing::turned(class, &source.properties, lead.motion.rotation) else {
         // The leader's own turn refuses the run.
         return Ok(Facing::default());

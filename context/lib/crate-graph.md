@@ -27,7 +27,7 @@ the compile chokepoints. Changing a public type in a high-ranked crate
 recompiles every dependent.
 
 - **level-format** — 14 dependents (camera-route, cli, engine, level-compiler, level-loader, lighting, model, physics, render-cpu, renderer, script-compiler, scripting-core, sim, sky)
-- **foundation** — 12 dependents (ai, combat-model, engine, entities, lighting, model, netcode, physics, renderer, script-compiler, scripting-core, sim)
+- **foundation** — 13 dependents (ai, combat-model, engine, entities, level-compiler, lighting, model, netcode, physics, renderer, script-compiler, scripting-core, sim)
 - **entities** — 11 dependents (ai, combat-model, engine, lighting, netcode, physics, render-cpu, renderer, scripting-core, sim, ui)
 - **level-loader** — 10 dependents (camera-route, cli, engine, level-compiler, lighting, physics, render-cpu, renderer, sim, visibility)
 - **render-data** — 7 dependents (engine, level-loader, lighting, model, render-cpu, renderer, sim)

@@ -6,13 +6,15 @@
 
 use glam::Vec3;
 
-use super::scoring::tactically_direct_path_length_limit;
+use postretro_foundation::GroundRef;
+
+use super::scoring::{slope_rise, tactically_direct_path_length_limit};
 use super::{
     CombatAssignment, CombatCandidate, CombatQuery, combat_candidates_with, dynamic_min_spacing,
     path_length, select_batch_with,
 };
 use crate::collision::{CapsulePlacement, MovingBody, capsule_static_placement_center};
-use crate::nav::{NavScratch, NavStart, distance_xz, find_path_from_in, find_path_gated_in};
+use crate::nav::{NavScratch, NavStart, distance_xz, find_path_from_in};
 
 /// The uncached batch.
 pub(crate) fn select_combat_positions_batch_uncached(
@@ -60,6 +62,8 @@ pub(super) fn score_candidate_uncached(
         position: query.agent_pos,
         ground: query.agent_ground,
         height: query.agent_height,
+        slopes: query.agent_slopes,
+        on_unclimbable: query.agent_on_unclimbable,
     };
     let path = find_path_from_in(scratch, query.nav_graph, gate, from, position)?;
     let target_distance = distance_xz(position, query.target_pos);
@@ -89,15 +93,22 @@ fn has_tactically_direct_target_path(
     let gate = query.mover_nav.gate;
     // The slot is a floor placement, never a mover top, so it starts on world
     // ground.
+    let from = NavStart {
+        position,
+        ground: GroundRef::World,
+        height: query.agent_height,
+        slopes: query.agent_slopes,
+        on_unclimbable: false,
+    };
     let Some(target_path) =
-        find_path_gated_in(scratch, query.nav_graph, gate, position, query.target_pos)
+        find_path_from_in(scratch, query.nav_graph, gate, from, query.target_pos)
     else {
-        // The funnel can conservatively refuse a route when a moving endpoint
-        // grazes a clearance disk, even while its regions remain connected.
-        // Keep a reachable slot in that narrow case so pursuit keeps moving;
-        // a disconnected corral still has no shared component and is rejected.
+        // No portal, link or slope leads there, and the flood agrees: a corral
+        // is rejected. It differs only over a lift boarded at one deck and left
+        // at another, which it takes for a way across and no route does.
         return query.nav_graph.endpoints_are_topologically_connected(
             gate,
+            query.agent_slopes,
             position,
             query.target_pos,
         );
@@ -118,14 +129,19 @@ fn grounded_candidate_position(
 ) -> Option<Vec3> {
     let region_index = query.nav_graph.region_at(position)?;
     let region = query.nav_graph.region(region_index)?;
+    if query.nav_graph.refuses(query.agent_slopes, region_index) {
+        return None;
+    }
     let probe = Vec3::new(
         position.x,
         region.floor_y_max + placement.rest_offset(),
         position.z,
     );
+    let rise = slope_rise(query.nav_graph, region.cell.slope_deg, placement);
     let grounded = capsule_static_placement_center(
         query.collision_world.walls(MovingBody::Npc),
         probe,
+        rise,
         placement,
     )?;
     (query.nav_graph.region_at(grounded) == Some(region_index)).then_some(grounded)

@@ -1,0 +1,371 @@
+//! Edits run one after another as one write: each reads the map the one
+//! before it left, and what a later one can repair (references, lights) or
+//! undo (a light's mover) is judged once, on the last map against the first.
+//! A verb run alone is a chain of one.
+//!
+//! See: context/lib/build_pipeline.md §Edit verbs
+
+use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
+use std::path::Path;
+
+use super::ending::{Read, Step};
+use super::face::FaceReport;
+use super::linked::Links;
+use super::print::Report;
+use super::refs::{self, Judged};
+use super::session::Notes;
+use super::written::written_objects;
+use super::{Opening, Seams, light, names, refused, rides};
+use crate::map::document::{Brush, Document, Entity, NodeId};
+use crate::map::edit::new_face::Resolved;
+use crate::map::edit::proved;
+use crate::map::edit::report;
+use crate::map::editor;
+use crate::map::index::Index;
+use crate::map::lost_write;
+use crate::map::output::{Failure, Output};
+use crate::map::query::diff::report::{Entry, Report as Change, Sizes};
+use crate::map::save::Opened;
+use crate::map::verbs::args::Args;
+use crate::map::verbs::refusal::Refusal;
+use crate::map::view::ObjectId;
+
+/// What the run does with its result, whatever it edits.
+pub(super) struct How {
+    pub(super) dry_run: bool,
+    pub(super) json: bool,
+}
+
+impl How {
+    pub(super) fn of(args: &Args) -> Self {
+        Self {
+            dry_run: args.switch("--dry-run"),
+            json: args.json,
+        }
+    }
+}
+
+/// The line of a recipe a step came from.
+pub(super) struct FromLine<'l> {
+    pub(super) number: usize,
+    /// The name it binds, and what it made.
+    pub(super) binds: Option<(&'l str, Vec<NodeId>)>,
+}
+
+/// A line's note or warning, once however many lines say the same.
+struct Said {
+    lines: Vec<usize>,
+    text: String,
+}
+
+/// How many lines a repeated note names before it counts the rest.
+const LINES_NAMED: usize = 3;
+
+impl Said {
+    fn text(&self) -> String {
+        let (named, rest) = self.lines.split_at(self.lines.len().min(LINES_NAMED));
+        let named: Vec<String> = named.iter().map(usize::to_string).collect();
+        let lines = match (&named[..], rest.len()) {
+            ([], _) => return self.text.clone(),
+            ([line], _) => format!("line {line}"),
+            (named, 0) => format!("lines {}", named.join(", ")),
+            (named, rest) => format!("lines {} and {rest} more", named.join(", ")),
+        };
+        format!("{lines}: {}", self.text)
+    }
+}
+
+/// Add what `line` says to `said`.
+fn say(said: &mut Vec<Said>, line: Option<usize>, texts: Vec<String>) {
+    for text in texts {
+        // A verb run alone says each thing as it comes.
+        let known = said
+            .iter_mut()
+            .find(|held| line.is_some() && held.text == text);
+        match (known, line) {
+            (Some(held), Some(line)) if held.lines.last() != Some(&line) => held.lines.push(line),
+            (Some(_), _) => {}
+            (None, line) => said.push(Said {
+                lines: line.into_iter().collect(),
+                text,
+            }),
+        }
+    }
+}
+
+/// Which node each piece or copy came from, over every step.
+#[derive(Default)]
+pub(super) struct Lineage(HashMap<NodeId, NodeId>);
+
+impl Lineage {
+    pub(super) fn extend(&mut self, more: impl IntoIterator<Item = (NodeId, NodeId)>) {
+        self.0.extend(more);
+    }
+
+    /// What `node` came from, its own source first. A source is older than
+    /// what came from it, so this ends.
+    pub(super) fn sources(&self, node: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        std::iter::successors(self.0.get(&node).copied(), |node| self.0.get(node).copied())
+    }
+}
+
+/// The edits so far, and the map they leave.
+pub(super) struct Chain<'a> {
+    first: &'a Opening,
+    /// The first map's index and links, when an edit already read them.
+    read: Option<Read<'a>>,
+    /// The map the steps so far left; `None` before the first.
+    last: Option<Opening>,
+    notes: Vec<Said>,
+    warnings: Vec<Said>,
+    losses: Vec<refs::Loss>,
+    broken_lights: light::Broken,
+    pieces: Lineage,
+    copied: Lineage,
+    face_reports: Vec<(Option<usize>, FaceReport)>,
+    new_faces: Vec<(String, Resolved)>,
+}
+
+impl<'a> Chain<'a> {
+    pub(super) fn new(first: &'a Opening) -> Self {
+        Self {
+            first,
+            read: None,
+            last: None,
+            notes: Vec::new(),
+            warnings: Vec::new(),
+            losses: Vec::new(),
+            broken_lights: light::Broken::default(),
+            pieces: Lineage::default(),
+            copied: Lineage::default(),
+            face_reports: Vec::new(),
+            new_faces: Vec::new(),
+        }
+    }
+
+    /// A chain for the one edit that read `first` as `read`.
+    pub(super) fn of_one(first: &'a Opening, read: Read<'a>) -> Self {
+        Self {
+            read: Some(read),
+            ..Self::new(first)
+        }
+    }
+
+    /// The map the next edit reads.
+    pub(super) fn standing(&self) -> &Opening {
+        self.last.as_ref().unwrap_or(self.first)
+    }
+
+    /// Take the next edit's step, `line` of a recipe or a verb run alone.
+    pub(super) fn take(&mut self, line: Option<FromLine<'_>>, step: Step) {
+        let number = line.as_ref().map(|line| line.number);
+        if let Some(number) = number {
+            let standing = self.last.as_ref().unwrap_or(self.first).document();
+            self.broken_lights.follow(standing, &step.doc, number);
+        }
+        let names = self.standing().names.as_ref().map(|names| {
+            let mut names = names::carried(names, &step.doc, &step.pieces);
+            if let Some((name, made)) = line.and_then(|line| line.binds) {
+                names.insert(name.to_string(), made);
+            }
+            names
+        });
+        self.last = Some(self.standing().next(step.doc, names));
+        say(&mut self.notes, number, step.notes.notes);
+        say(&mut self.warnings, number, step.notes.warnings);
+        self.losses.extend(step.losses.into_iter().map(|mut loss| {
+            loss.line = number;
+            loss
+        }));
+        self.pieces.extend(step.pieces);
+        self.copied.extend(step.copied);
+        self.face_reports
+            .extend(step.face_report.map(|report| (number, report)));
+        for (texture, resolved) in step.new_faces {
+            let known = self
+                .new_faces
+                .iter()
+                .any(|(held, other)| *held == texture && other.attributes == resolved.attributes);
+            if !known {
+                self.new_faces.push((texture, resolved));
+            }
+        }
+    }
+
+    /// Judge the last map, report how it differs from the first, and write
+    /// it unless `how` says not to.
+    pub(super) fn finish(
+        mut self,
+        opened: &Opened,
+        how: &How,
+        seams: &Seams<'_>,
+    ) -> Result<Output, Refusal> {
+        let first = self.first;
+        let input = &first.input;
+        let file = input.typed.as_str();
+        let path = Path::new(file);
+        let refuse =
+            |message: String| Refusal::failure(Some(file.to_string()), Failure::Refused(message));
+        let Read { index, links } = self.read.take().unwrap_or_else(|| read(first));
+        let index = &index;
+        let last = self.last.as_ref().unwrap_or(first);
+        let doc = last.document();
+        let text = proved(doc).map_err(refuse)?;
+        let after = Index::build(doc);
+        let mut notes = Notes {
+            notes: self.notes.iter().map(Said::text).collect(),
+            warnings: first
+                .definitions
+                .warnings()
+                .chain(self.warnings.iter().map(Said::text))
+                .collect(),
+        };
+        let mut problems = refs::judge(
+            &Judged {
+                map: path,
+                before: index,
+                after: &after,
+                losses: &self.losses,
+                copied: &self.copied,
+            },
+            &mut notes,
+        );
+        if problems.is_empty() {
+            let describe = |entity: &Entity| described(index, &links, entity);
+            let broken = &self.broken_lights;
+            problems = light::check(first.document(), doc, broken, describe, &mut notes);
+        }
+        if !problems.is_empty() {
+            return Err(refused(input, &problems));
+        }
+        notes
+            .notes
+            .extend(rides::changes(index, &after, &self.copied));
+        let sizes = first.sizes();
+        let mut entries = report::entries(
+            index,
+            &after,
+            &Sizes {
+                old: sizes,
+                new: sizes,
+            },
+        );
+        name_sources(index, &after, &mut entries, &self.pieces);
+
+        // The front end puts the lost-write warning first on stderr; `--json`
+        // lists it first too. Read before this write replaces the record.
+        let lost = match &seams.cache {
+            Some(root) if how.json => lost_write::lost(root, path, first.document(), &opened.text)
+                .map(|loss| loss.messages())
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        let write = text != opened.text && !how.dry_run;
+        if write {
+            opened.replace_with(&text).map_err(refuse)?;
+            if let Some(notice) = editor::write_notice(seams.detector.detect()) {
+                notes.warnings.push(notice);
+            }
+            if let Some(root) = &seams.cache {
+                let written = written_objects(index, &after, &entries);
+                lost_write::store(root, path, doc, written);
+            }
+        }
+        // A later line can remove or retexture what an earlier one made.
+        let made = textures_made(first.document(), doc);
+        self.new_faces
+            .retain(|(texture, _)| made.contains(texture.as_str()));
+        self.new_faces
+            .sort_by(|(one, _), (other, _)| one.cmp(other));
+        let report = Report {
+            file,
+            how,
+            written: write,
+            before: index,
+            after: &after,
+            entries: &entries,
+            face_reports: &self.face_reports,
+            new_faces: &self.new_faces,
+            names: last.names.as_ref(),
+            notes: &notes,
+            lost: &lost,
+        };
+        Ok(report.output())
+    }
+}
+
+/// The textures on the brushes `after` holds otherwise than `before` does.
+fn textures_made<'d>(before: &'d Document, after: &'d Document) -> HashSet<&'d str> {
+    let brushes = |document: &'d Document| {
+        let entities = document.entities.iter();
+        entities.flat_map(|entity| &entity.brushes)
+    };
+    let before: HashMap<NodeId, &Brush> = brushes(before).map(|brush| (brush.id, brush)).collect();
+    brushes(after)
+        .filter(|brush| {
+            let old = before.get(&brush.id);
+            !old.is_some_and(|old| brush.shares_block(old) || brush.same_faces(old))
+        })
+        .flat_map(|brush| &brush.faces)
+        .map(|face| face.surface.texture.as_str())
+        .collect()
+}
+
+fn read(opening: &Opening) -> Read<'_> {
+    let index = Index::build(opening.document());
+    let links = Links::of(&index.view, &opening.definitions, |object| {
+        index.shell_descriptor(object).into_owned()
+    });
+    Read { index, links }
+}
+
+/// `entity` of the last map as a refusal names it: by its descriptor in the
+/// first, where the author finds it, since nothing is written.
+fn described(index: &Index<'_>, links: &Links, entity: &Entity) -> String {
+    let view = &index.view;
+    let Some(object) = view.object_at(entity.id) else {
+        let origin = entity.property("origin");
+        let at = origin.map(|origin| format!(" at {origin}"));
+        return format!("the new {}{}", entity.classname(), at.unwrap_or_default());
+    };
+    let mut text = index.shell_descriptor(object).into_owned();
+    let place = view
+        .document
+        .entity_position(entity.id)
+        .and_then(|source| links.place(source));
+    if let Some(place) = place {
+        let group = ObjectId::Group(links.instance_group(place));
+        let _ = write!(
+            text,
+            " (in linked instance {} of `link:{}`)",
+            index.shell_descriptor(group),
+            links.links[place.link].id
+        );
+    }
+    text
+}
+
+/// Each brush a cut made, and each copy, names what it came from: the
+/// nearest source the first map holds, by its descriptor there, else the
+/// nearest that still stands.
+fn name_sources(before: &Index<'_>, after: &Index<'_>, entries: &mut [Entry], pieces: &Lineage) {
+    if pieces.0.is_empty() {
+        return;
+    }
+    let (read, now) = (report::objects(&before.view), report::objects(&after.view));
+    for entry in entries.iter_mut().filter(|entry| entry.old.is_none()) {
+        let Some(id) = entry.new.and_then(|object| after.view.node_of(object)) else {
+            continue;
+        };
+        let named = |index: &Index<'_>, objects: &HashMap<NodeId, ObjectId>| {
+            let object = pieces
+                .sources(id)
+                .find_map(|id| objects.get(&id).copied())?;
+            Some(index.descriptor(object).to_string())
+        };
+        if let Some(source) = named(before, &read).or_else(|| named(after, &now)) {
+            entry.reports.push(Change::Source(source));
+        }
+    }
+}

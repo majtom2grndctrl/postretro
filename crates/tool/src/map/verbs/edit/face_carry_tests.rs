@@ -596,6 +596,7 @@ fn face_edit_unproved_link_refuses() {
         group(2, "2", "inner", Some("1"), 64.0),
         group(3, "3", "outer", None, 256.0),
         group(4, "4", "inner", Some("3"), 320.0),
+        group(5, "5", "inner", None, 512.0),
     ]);
     let (_root, bench) = in_mod(&nested, &TEXTURES);
     refuses(

@@ -13,7 +13,7 @@ use glam::DVec3;
 use postretro_level_compiler::format::quake_map::light::{is_light_classname, translate_light};
 
 use super::Notes;
-use crate::map::document::{Document, Entity};
+use crate::map::document::{Document, Entity, NodeId};
 use crate::map::edit::ops::parse_vector;
 
 /// The compiler's error for `entity`, if it refuses it.
@@ -29,11 +29,43 @@ fn refusal(entity: &Entity) -> Option<String> {
         .map(|error| format!("the compiler refuses this {classname}: {error}"))
 }
 
+/// Each light the compiler refuses, with its error and the line of a recipe
+/// that gave it that one.
+#[derive(Default)]
+pub(super) struct Broken(HashMap<NodeId, (String, usize)>);
+
+impl Broken {
+    /// Line `line` made `after` of `before`.
+    pub(super) fn follow(&mut self, before: &Document, after: &Document, line: usize) {
+        let before = before.entities_by_id();
+        for entity in &after.entities {
+            let untouched = || {
+                let old = before.get(entity.id);
+                old.is_some_and(|old| entity.shares_body(old))
+            };
+            if !is_light_classname(entity.classname()) || untouched() {
+                continue;
+            }
+            match refusal(entity) {
+                None => drop(self.0.remove(&entity.id)),
+                Some(error) => {
+                    let held = self.0.entry(entity.id).or_default();
+                    if held.0 != error {
+                        *held = (error, line);
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Check each light `after` holds whose keys differ from `before`, naming
-/// each through `describe`; returns the problems that refuse the run.
+/// each through `describe`, after its line in `broken`; returns the problems
+/// that refuse the run.
 pub(super) fn check(
     before: &Document,
     after: &Document,
+    broken: &Broken,
     describe: impl Fn(&Entity) -> String,
     notes: &mut Notes,
 ) -> Vec<String> {
@@ -43,7 +75,7 @@ pub(super) fn check(
         if !is_light_classname(entity.classname()) {
             continue;
         }
-        let old = before_by_id.get(&entity.id).copied();
+        let old = before_by_id.get(entity.id);
         if old.is_some_and(|old| old.properties == entity.properties) {
             continue;
         }
@@ -58,7 +90,13 @@ pub(super) fn check(
                 describe(entity)
             ));
         } else {
-            problems.push(format!("{}: {error}", describe(entity)));
+            let line = broken.0.get(&entity.id);
+            let line = line.map(|(_, line)| format!("line {line}: "));
+            problems.push(format!(
+                "{}{}: {error}",
+                line.unwrap_or_default(),
+                describe(entity)
+            ));
         }
     }
     problems

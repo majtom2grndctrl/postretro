@@ -7,7 +7,7 @@ use crate::collision::moving::CombinedCollisionWorld;
 use crate::movement::MovementInput;
 use crate::movement::ledge_probe::{ReachBand, probe_ledge};
 use crate::movement::mover_carry::apply_mover_carry;
-use crate::movement::substrate::{step_up_limit, wish_dir_from_input};
+use crate::movement::substrate::{player_step_params, wish_dir_from_input};
 use postretro_collision::ResolvedEnvironment;
 use postretro_foundation::{
     GroundRef, MovementState, PlayerMovementComponent, VaultParams, VaultTrigger,
@@ -125,7 +125,7 @@ fn reach_band(
         }
     } else {
         ReachBand {
-            min_top_y: feet_y + step_up_limit(component.ground_params.step_height),
+            min_top_y: feet_y + player_step_params(component).step_up_limit(),
             max_top_y: feet_y + vault.max_height,
         }
     }

@@ -115,7 +115,7 @@ fn inside(polygon: &[DVec2], p: DVec2) -> bool {
 
 /// Counter-clockwise convex hull (Andrew's monotone chain), collinear points
 /// dropped.
-fn convex_hull(mut points: Vec<DVec2>) -> Vec<DVec2> {
+pub fn convex_hull(mut points: Vec<DVec2>) -> Vec<DVec2> {
     points.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
     // Every near-duplicate goes, not only neighbours: rounding can sort the
     // copies of one corner apart, and the chain would then pop a true corner

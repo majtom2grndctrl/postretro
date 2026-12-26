@@ -16,7 +16,7 @@ use postretro_entities::{
 };
 use postretro_foundation::{
     AirParams, CapsuleParams, FallParams, ForgivenessParams, GroundParams, GroundRef,
-    PlayerMovementComponent, PlayerMovementDescriptor, SpeedParams,
+    PlayerMovementComponent, PlayerMovementDescriptor, SlopeParams, SpeedParams,
 };
 
 use super::{
@@ -28,7 +28,7 @@ use crate::collision::moving::{
     CombinedCollisionWorld, MoverCollider, deepest_mover_penetration, point_inside_mover,
 };
 use crate::collision::{CollisionCapsule, CollisionWorld, SKIN_DISTANCE};
-use crate::movement::agent_motion::{AgentCapsule, collide_and_slide, settle_corpse};
+use crate::movement::agent_motion::{AgentCapsule, AgentMotion, collide_and_slide, settle_corpse};
 use crate::movement::{MovementInput, tick};
 
 pub(super) const DT: f32 = 1.0 / 60.0;
@@ -45,7 +45,6 @@ pub(super) fn descriptor() -> PlayerMovementDescriptor {
             radius: RADIUS,
             half_height: HALF_HEIGHT,
             eye_height: 0.5,
-            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {
@@ -55,7 +54,6 @@ pub(super) fn descriptor() -> PlayerMovementDescriptor {
             },
             accel: 10.0,
             step_height: 0.3,
-            max_slope: 45.0,
             friction: GroundParams::DEFAULT_FRICTION,
             stop_speed: GroundParams::DEFAULT_STOP_SPEED,
         },
@@ -66,12 +64,13 @@ pub(super) fn descriptor() -> PlayerMovementDescriptor {
             bunny_hop: false,
             jumps: 0,
             jump_velocity: 5.5,
+            climb_jump_cap: 5.5,
             jump_ceiling: 0.0,
         },
         fall: FallParams {
             terminal_velocity: 40.0,
         },
-        knockback: Default::default(),
+        shared: SlopeParams::footing_only(45.0).into(),
         stuck_stop_enabled: PlayerMovementDescriptor::DEFAULT_STUCK_STOP_ENABLED,
         stuck_stop_threshold: PlayerMovementDescriptor::DEFAULT_STUCK_STOP_THRESHOLD,
         dash: None,
@@ -572,11 +571,7 @@ impl Rig {
         for id in self.agents.clone() {
             let position = self.position(id);
             let mut agent = self.agent(id);
-            let capsule = AgentCapsule {
-                radius: agent.radius,
-                half_height: agent.half_height(),
-                step_height: agent.step_height,
-            };
+            let capsule = AgentCapsule::of(&agent);
             let collision = CombinedCollisionWorld::new(
                 &self.world,
                 &self.colliders,
@@ -600,7 +595,7 @@ impl Rig {
                     &capsule,
                     position,
                     agent.ground,
-                    Vec3::new(wish.x, 0.0, -wish.y) * AGENT_SPEED,
+                    &AgentMotion::steered(Vec3::new(wish.x, 0.0, -wish.y) * AGENT_SPEED),
                     agent.velocity.y,
                     &mut agent.knockback_velocity,
                     ENV,

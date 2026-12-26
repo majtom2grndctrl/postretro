@@ -92,6 +92,30 @@ fn a_link_set_gathers_each_instance_with_its_nested_groups() {
 }
 
 #[test]
+fn a_group_inside_another_goes_with_it_whatever_id_it_holds() {
+    let inner = |number: usize, id: &str, parent: &str, link: &str| {
+        let keys = [("_tb_group", parent), ("_tb_linked_group_id", link)];
+        group(number, id, &keys)
+    };
+    let selection = scopes(&[
+        worldspawn(&[]),
+        // One id in each copy of the outer link: it follows that link.
+        group(1, "1", &[("_tb_linked_group_id", "outer")]),
+        inner(2, "2", "1", "inner"),
+        group(3, "3", &[("_tb_linked_group_id", "outer")]),
+        inner(4, "4", "3", "inner"),
+        // An id of its own on each, as TrenchBroom writes them.
+        group(5, "5", &[("_tb_linked_group_id", "hall")]),
+        inner(6, "6", "5", "shelf"),
+    ]);
+    assert_eq!(selection.link_sets.len(), 2);
+    assert_eq!(selection.link_sets[0].link_id, "hall");
+    assert_eq!(selection.link_sets[0].instances, [vec![5, 6]]);
+    assert_eq!(selection.link_sets[1].link_id, "outer");
+    assert_eq!(selection.link_sets[1].instances, [vec![1, 2], vec![3, 4]]);
+}
+
+#[test]
 fn nested_links_spoil_their_ids_everywhere() {
     let selection = scopes(&[
         worldspawn(&[]),

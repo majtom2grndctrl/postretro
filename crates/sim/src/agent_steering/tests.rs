@@ -199,6 +199,7 @@ impl LWall {
                     z1: bz1,
                     floor_y_min: 0.0,
                     floor_y_max: 0.25,
+                    slope_deg: 0.0,
                 },
                 // Region 1: top strip, full width, z[bz1,extent].
                 NavRegion {
@@ -208,6 +209,7 @@ impl LWall {
                     z1: extent,
                     floor_y_min: 0.0,
                     floor_y_max: 0.25,
+                    slope_deg: 0.0,
                 },
             ],
             // Portal along z=bz1, spanning x in [0,bx0] (the shared edge).
@@ -273,6 +275,7 @@ impl FreestandingWall {
             z1,
             floor_y_min: 0.0,
             floor_y_max: 0.25,
+            slope_deg: 0.0,
         };
 
         NavMeshSection {
@@ -401,6 +404,7 @@ impl ConcaveCorner {
             z1,
             floor_y_min: 0.0,
             floor_y_max: 0.25,
+            slope_deg: 0.0,
         };
 
         NavMeshSection {

@@ -10,7 +10,6 @@ use super::{
 };
 use crate::map::document::Entity;
 use crate::map::index::Index;
-use crate::map::index::number;
 use crate::map::verbs::json::{Fields, Json};
 use crate::map::view::{Container, ObjectId, Owner};
 
@@ -115,7 +114,7 @@ pub(crate) fn show<'s>(
                     Fields::new()
                         .with("descriptor", descriptor(ObjectId::Face(face)))
                         .with("texture", index.face_texture(face))
-                        .with("normal", number::normal(view.faces[face].normal()))
+                        .with("normal", index.face_normal(face))
                         .build()
                 })
                 .collect();
@@ -128,7 +127,7 @@ pub(crate) fn show<'s>(
             let (entity, number) = view.brushes[held.brush].source;
             let line = &view.document.entities[entity].brushes[number].faces[held.line];
             fields.push("brush", descriptor(ObjectId::Brush(held.brush)));
-            fields.push("normal", number::normal(held.normal()));
+            fields.push("normal", index.face_normal(face));
             fields.push("texture", index.face_texture(face));
             fields.push("surface", surface_text(line));
             fields.push("alignment", alignment(index, face, sizes()));

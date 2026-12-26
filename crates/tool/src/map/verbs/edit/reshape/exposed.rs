@@ -11,10 +11,9 @@ use num_traits::ToPrimitive;
 
 use super::cut::{Blade, Tool};
 use super::{Held, planed};
+use crate::map::dialect::Dialect;
 use crate::map::document::{Brush, Surface};
-use crate::map::exact::{
-    Dialect, ExactMotion, Plane, Point, Solid, as_printed, faces_with, new_surface,
-};
+use crate::map::exact::{ExactMotion, Plane, Point, Solid, as_printed, faces_with, new_surface};
 use crate::map::verbs::edit::linked_exact::Carried;
 use crate::map::verbs::edit::{Opening, Session};
 

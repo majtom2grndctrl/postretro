@@ -45,7 +45,10 @@ pub use awareness::{
     AWARENESS_FULL_EPSILON, AWARENESS_METER_CAPACITY, AwarenessCheck, AwarenessMeter,
     AwarenessMeters,
 };
-pub use clip_clock::{ClipClock, ClipFacts, Interruption, Stagger, note_replaced_mesh};
+pub(crate) use clip_clock::note_brain_recovered;
+pub use clip_clock::{
+    ClipClock, ClipFacts, Flinch, note_replaced_mesh, script_switch_animation_state,
+};
 
 /// Maximum number of distinct damagers remembered by one brain. Entries age to
 /// the shared damage-recency sentinel and remain until this bounded ledger must
@@ -580,6 +583,22 @@ impl BrainComponent {
             .map(|(name, activity)| (name.as_str(), activity))
     }
 
+    /// The depth of the outermost active activity that declares `staggered`.
+    /// Everything at or below it is staggered; an activity above it is one the
+    /// enemy is staggered inside of.
+    pub fn stagger_depth(&self) -> Option<usize> {
+        (0..self.active_depth()).find(|&depth| {
+            self.activity_at_depth(depth)
+                .is_some_and(|(_, activity)| activity.staggered)
+        })
+    }
+
+    /// Whether any activity on the active path declares `staggered`. It holds
+    /// for everything nested inside one.
+    pub fn is_staggered(&self) -> bool {
+        self.stagger_depth().is_some()
+    }
+
     /// Names in root-to-leaf order for diagnostics. This presentation helper is
     /// intentionally outside the AI tick's allocation-free evaluator path.
     pub fn active_path_names(&self) -> Vec<&str> {
@@ -1107,12 +1126,14 @@ impl BrainComponent {
         // A pose move announces nothing of its own, but keeps an entry this
         // pass already owes (a reseat earlier in the tick).
         let emit_event = self.entry_event_pending || (emit_event && !pose_move);
-        // Every entry leaves the activity a release gate or a flinch belonged
-        // to: the entered one starts its own.
+        // Every entry leaves the activity a release gate belonged to: the
+        // entered one starts its own. A flinch belongs to the mesh, not the
+        // activity: only an entry that draws over it ends it, which the AI
+        // tick decides once the path has settled.
         self.clip_clock.release_elapsed = 0.0;
         self.clip_clock.release_resolved = false;
         self.clip_clock.release_moments = 0;
-        self.clip_clock.stagger = None;
+        self.clip_clock.release_cut_short = false;
         self.entry_pending = false;
         self.entry_event_pending = false;
         self.active_activity_path_len = depth;
@@ -1713,7 +1734,6 @@ mod tests {
 
         BehaviorGraphDescriptor {
             ai: Default::default(),
-            knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
                 initial: "rest".to_string(),
@@ -1722,7 +1742,8 @@ mod tests {
                         "rest".to_string(),
                         BehaviorActivityDescriptor {
                             pose: None,
-                            stagger_to: None,
+                            flinch_to: None,
+                            staggered: false,
                             passes: None,
                             sound: None,
                             animation: Some("idle".to_string()),
@@ -1740,7 +1761,8 @@ mod tests {
                         "charge".to_string(),
                         BehaviorActivityDescriptor {
                             pose: None,
-                            stagger_to: None,
+                            flinch_to: None,
+                            staggered: false,
                             passes: None,
                             sound: None,
                             animation: Some("walk".to_string()),

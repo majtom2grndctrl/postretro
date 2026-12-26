@@ -186,7 +186,7 @@ fn written_faces_print_exactly_and_refuse_a_face_no_printed_number_states() {
     let surface = |_: &super::Plane, points: &[glam::DVec3; 3]| {
         super::new_surface(
             "wall",
-            super::Dialect::Standard,
+            crate::map::dialect::Dialect::Standard,
             points,
             &crate::map::edit::new_face::BUILT_IN,
         )

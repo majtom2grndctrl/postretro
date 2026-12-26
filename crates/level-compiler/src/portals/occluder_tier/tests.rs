@@ -485,12 +485,11 @@ fn coplanar_hull_of_dusty_fragments_covers_the_whole_opening() {
 }
 
 #[test]
-fn window_split_below_the_tier_into_pieces_under_the_cull_keeps_its_portal() {
+fn window_split_below_the_tier_into_small_openings_keeps_one_portal() {
     // A 1 × 0.5 m window through an occluding wall, with thin exempt posts
     // standing flush against one face. The posts' planes cut the window's
-    // tier piece below the tier into strips each under the portal-area cull;
-    // the cull applies to the tier piece and the pair's portal, so the strips
-    // between the posts must still be covered by the window's portal.
+    // tier piece below the tier into strips each too small for a portal of
+    // its own, so the pair's one shared portal must cover every strip.
     let size = DVec3::new(20.0, 6.0, 20.0);
     let mut brushes = hall(size);
     let walls = brushes.len();
@@ -544,8 +543,8 @@ fn window_split_below_the_tier_into_pieces_under_the_cull_keeps_its_portal() {
             .all(|s| build.is_interior_at(s - DVec3::Z * 0.01))
     );
 
-    // The posts part the window's fragments into openings each under the
-    // cull, so they share one hull.
+    // The posts part the window's fragments into openings each under
+    // `OWN_PORTAL_AREA_M2`, so they share one hull.
     let room = build.cell_at(DVec3::new(15.5, 2.25, 5.0));
     let window = build.cell_at(DVec3::new(15.5, 2.25, (z0 + z1) / 2.0));
     assert_ne!(room, window);

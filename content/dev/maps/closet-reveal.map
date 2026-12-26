@@ -221,3 +221,13 @@
 "_tags" "closet_spawner"
 "spawned_tags" "closet enemy"
 }
+// entity 11
+// The champion, held in a pose by the level script until the reveal has shown
+// it. Its aggro stays enabled: a closed gate would ignore the script marker.
+{
+"classname" "closet_champion"
+"origin" "216 48 16"
+"angles" "0 180 0"
+"_tags" "enemy champion closet_champion"
+"enabled_on_spawn" "true"
+}

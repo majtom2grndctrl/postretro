@@ -8,7 +8,7 @@ Written by the run itself. Paths to `driver/`, `build`, logs and `*.back.map` na
 - One hand-written stand-in: `deps/include/version/Version.h` (the version text). It shows only in the `// Generator:` line.
 - Real game config: `games/Postretro` is a copy of `sdk/TrenchBroom`, loaded by TrenchBroom's `initializeGameManager`. Four load warnings per map come from postretro.fgd ("Unquoted float default value", lines 21, 140, 822, 934), none from a map.
 - Two PNGs from `driver/mktex.py`; `test/absent` is a texture that is not found, on purpose.
-- Rerun: `ninja -C build`, `build/tbdriver . A|C|D|E|drift N`, `driver/make_b.sh`, `driver/run_b.sh`, `driver/run_d2.sh`, `python3 driver/compare.py maps/C`.
+- Rerun: `ninja -C build`, `build/tbdriver . A|C|D|E|F|drift N`, `driver/make_b.sh`, `driver/run_b.sh`, `driver/run_d2.sh`, `python3 driver/compare.py maps/C`.
 
 ## Same functions as the editor
 Value typed: `setEntityProperty`. Lock box: `setProtectedEntityProperty`. "Add protected property": `setEntityProperty(…, "", true)`. `openGroup`/`closeGroup`, `duplicateSelectedNodes`, `createLinkedDuplicate`, `separateSelectedLinkedGroups`, `groupSelectedNodes`, `renameSelectedGroups`, `translateSelection`, `rotateSelection` (centre from the grid's reference point), `flipSelection`, `Map::saveAs`, `Map::loadMap`. The widgets themselves were not run.
@@ -113,6 +113,16 @@ An early run of this table matched faces by place, reported stated points 513 un
 - A trailing `\` is dropped on save. A blank name saves, and the reload then drops the group with an error and puts its members in the default layer; the dialog refuses blank names and `"` (read in source, not run).
 - Inner plain groups with no link id: load gives the inner group of every copy the same new id, and leaves its transformation at identity. An edit inside the inner group of copy 2 then puts ALL inner groups at copy 2's place in the world (`D_inner-nolink_edit-inner2_*`: bulbs at 184 136 96 and 392 136 96 both land on 296 168 96). If an outer edit comes first, that sync gives the inner groups transformations relative to each other and the inner edit lands right (`D_inner-nolink_outer-then-inner_*`).
 - Copy 2 lacks a member: "Could not restore linked groups: Inconsistent linked group structure". All three copies get ids of their own and lose their transformation, the two that match included (`D_mismatch_*`). The inner groups keep their shared id.
+
+## F. Prefab files, and instances of them: `maps/F` (added later the same day)
+`F_door.prefab_*` is a prefab as a file: a group `leaf` (door, two waypoints, lamp, switch scoped to its group, and a group `knob` inside it), then a frame, a slope, a spot light with a `mangle` and a `player_spawn` loose, and a worldspawn `message`. `F_bulb.prefab_*` is one light. The instances start from `F_door-placed_*`, those contents as one group moved by 256 128 32. The versions in the names are made up.
+- The prefab file loaded and saved with no edit is byte for byte the same, in both formats (not kept twice). `F_door.prefab-layered_*` has the frame moved to a layer.
+- `move16`, `rot90`, `rot45`, `rot45-back`, `mirror-x`, `rot45-at-5300` and `separate-1-of-3` hold no other edit. Carried back, all 30 faces state their points at the same 1/64, and every Valve texture is within 4e-05 texels. A turn at 45 costs Standard up to 9.5 texels, and the turn back leaves 1.4. Origins are off by 0.0034 at most, at 5,300 units.
+- A turn or mirror gives `player_spawn` an `angles` and each waypoint an `angle`, which stay as `0 0 0` and `0` after the turn back.
+- `linked-leaf-renamed`: the leaf of copy 2 renamed `left_leaf`, then `_falloff_range` set in the leaf of copy 1. The value reaches both copies; the names stay `leaf` and `left_leaf`.
+- `linked-rot45-leaf-edited`: an edit in the leaf of one copy reaches the leaf of the turned one, in its own place.
+- `separate-1-of-3`: Separate and no other edit. The three leaves still share one link id.
+- `light-protected-rot45`: `light` protected in both linked copies, 300 and 450.
 
 ## Driver review
 Every edit opens the group (checked), selects one entity, and runs in a transaction. Every sync case has a witness key that crossed, and unprotected controls cross too. In-program checks failed: 0 in every run.

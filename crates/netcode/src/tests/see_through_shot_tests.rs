@@ -77,7 +77,7 @@ fn client_direct_projectile_hit_declared_past_glass_is_still_accepted() {
 }
 
 /// A client splash rocket of `radius` flying +X through `world`.
-fn rocket_fixture(world: CollisionWorld, radius: f32) -> HitIngestFixture {
+pub(super) fn rocket_fixture(world: CollisionWorld, radius: f32) -> HitIngestFixture {
     let mut fixture = HitIngestFixture::new(world);
     fixture.configure_projectile_splash(radius);
     fixture.shot_mut().range = 30.0;
@@ -85,7 +85,7 @@ fn rocket_fixture(world: CollisionWorld, radius: f32) -> HitIngestFixture {
     fixture
 }
 
-fn assert_blast_at(result: &HitDeclarationResult, x: f32, what: &str) {
+pub(super) fn assert_blast_at(result: &HitDeclarationResult, x: f32, what: &str) {
     let blast = result
         .projectile_contact
         .unwrap_or_else(|| panic!("{what}: no blast"));
@@ -95,7 +95,7 @@ fn assert_blast_at(result: &HitDeclarationResult, x: f32, what: &str) {
     );
 }
 
-fn hurt(fixture: &HitIngestFixture, target: EntityId) -> bool {
+pub(super) fn hurt(fixture: &HitIngestFixture, target: EntityId) -> bool {
     fixture
         .registry
         .get_component::<HealthComponent>(target)

@@ -185,41 +185,50 @@ fn a_mover_only_texture_is_classed_with_the_rest() {
 }
 
 #[test]
-fn a_mover_wearing_a_see_through_texture_warns_once_naming_it() {
-    let root = tempfile::tempdir().unwrap();
-    paint(root.path(), "test/wall", 255);
-    paint(root.path(), "fences/chain", 0);
-    paint(root.path(), "windows/pane", 140);
-    paint(root.path(), "trim/filled", 0);
-    let named = |name: &str, textures: &[&str]| MapKinematicMover {
-        name: name.to_string(),
+fn light_meets_every_mover_without_its_see_through_brushes() {
+    // Each brush wears its texture on top and `test/wall` on its other sides,
+    // so a pane takes its opaque sides with it.
+    let of = |mover_id, textures: &[&str]| MapKinematicMover {
+        mover_id,
         ..mover(map_of(textures).brush_volumes)
     };
-    let mut map = map_of(&["fences/chain"]);
-    map.kinematic_movers = vec![
-        named(
-            "gate",
-            &["windows/pane", "fences/chain", "textures/Fences/Chain"],
-        ),
-        named("", &["fences/chain"]),
-        named("lift", &["test/wall"]),
-        named("crate", &["trim/filled"]),
+    let movers = [
+        of(0, &["test/wall", "test/pane", "test/trim"]),
+        of(1, &["test/pane"]),
+        of(2, &["test/wall"]),
     ];
-    let toml = "[\"windows/pane\"]\nsurface = \"translucent\"\n\
-                [\"trim/filled\"]\nsurface = \"opaque\"\n";
-    let classes = classes_of(&map, root.path(), toml);
+    let classes = SurfaceClasses::for_test(&[("test/pane", SurfaceClass::Translucent)]);
 
-    let logs = LogCapture::start();
-    classes.warn_opaque_movers(&map.kinematic_movers);
-    logs.assert_logged_once(
-        Level::Warn,
-        "kinematic_mover 'gate' wears see-through texture(s) 'fences/chain', 'windows/pane'",
+    let blocking = classes.light_blocking_movers(&movers);
+    let ids: Vec<u32> = blocking.iter().map(|mover| mover.mover_id).collect();
+    assert_eq!(
+        ids,
+        [0, 1, 2],
+        "a mover that blocks nothing keeps its place"
     );
-    // An unnamed mover is found by where it stands.
-    logs.assert_logged_once(Level::Warn, "kinematic_mover at (");
-    logs.assert_not_logged(Level::Warn, "'lift'");
-    logs.assert_not_logged(Level::Warn, "'crate'");
-    assert_eq!(warnings(&logs), 2, "one per mover, none for a static fence");
+    let tops: Vec<Vec<&str>> = blocking
+        .iter()
+        .map(|mover| {
+            let tops = mover.brush_volumes.iter().map(|brush| {
+                let top = brush.sides.iter().find(|side| side.normal.y > 0.5);
+                top.expect("a brush has a top").texture.as_str()
+            });
+            tops.collect()
+        })
+        .collect();
+    assert_eq!(
+        tops,
+        [vec!["test/wall", "test/trim"], vec![], vec!["test/wall"]]
+    );
+
+    let fence_elsewhere = SurfaceClasses::for_test(&[("test/hole", SurfaceClass::Cutout)]);
+    assert!(
+        matches!(
+            fence_elsewhere.light_blocking_movers(&movers),
+            Cow::Borrowed(_)
+        ),
+        "opaque movers are not copied"
+    );
 }
 
 /// The authoring example modders are shown, comments and all.
@@ -597,7 +606,7 @@ fn a_mover_wearing_a_sky_texture_warns_that_it_draws_its_png() {
     let toml = "[\"sky/roof\"]\nsky = \"rooftop\"\n";
     let classes = classes_of(&map, root.path(), toml);
     let logs = LogCapture::start();
-    classes.warn_opaque_movers(&map.kinematic_movers);
+    classes.warn_sky_movers(&map.kinematic_movers);
     logs.assert_logged_once(
         Level::Warn,
         "kinematic_mover 'gate' wears sky texture(s) 'sky/roof', but a mover cannot show a sky",

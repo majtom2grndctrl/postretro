@@ -44,6 +44,24 @@ fn production_text(source: &str) -> &str {
         .map_or(source, |at| &source[..at])
 }
 
+/// `file`'s production text, then that of each submodule it declares in the
+/// directory named after it: one type's methods may be split over them.
+fn text_with_submodules(file: &Path) -> String {
+    let source = read(file).replace("\r\n", "\n");
+    let dir = file.with_extension("");
+    let mut text = production_text(&source).to_string();
+    for name in source
+        .lines()
+        .filter_map(|line| line.strip_prefix("mod ")?.strip_suffix(';'))
+    {
+        let submodule = dir.join(name).with_extension("rs");
+        if submodule.is_file() {
+            text.push_str(production_text(&read(&submodule).replace("\r\n", "\n")));
+        }
+    }
+    text
+}
+
 /// The modules `mod.rs` text declares under `#[cfg(test)]`.
 fn test_only_modules(mod_rs: &str) -> Vec<&str> {
     let lines: Vec<&str> = mod_rs.lines().collect();
@@ -156,8 +174,8 @@ fn reached_functions(source: &str, roots: &[&str]) -> Vec<String> {
 // in the mirror recording that lives in shared files: the movers'
 // `record_depth` and `record_draws`, the skinned meshes' `record_mirror_draws`
 // and the billboard pass functions the
-// mirror's sprites draw through, each with every same-file function it
-// reaches, found by name so their bodies may change.
+// mirror's sprites draw through, each with every function of its file and
+// that file's submodules it reaches, found by name so their bodies may change.
 #[test]
 fn planar_recording_uses_only_the_frame_encoder() {
     let render = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/render");
@@ -202,12 +220,14 @@ fn planar_recording_uses_only_the_frame_encoder() {
     }
     // The shared files' mirror recording, by function. Movers and skinned
     // meshes reach a draw call, so the extraction followed the recording.
-    let shared: [(&str, &[&str], bool); 4] = [
+    let shared: [(&str, &[&str], bool); 5] = [
         (
             "kinematic_brush.rs",
             &["record_depth", "record_draws"],
             true,
         ),
+        // The movers' recording calls this on a material range.
+        ("kinematic_brush/level_state.rs", &["record_range"], true),
         ("mesh_pass/record.rs", &["record_mirror_draws"], true),
         (
             "smoke.rs",
@@ -226,7 +246,7 @@ fn planar_recording_uses_only_the_frame_encoder() {
         ),
     ];
     for (file, roots, draws) in shared {
-        let source = read(&render.join(file)).replace("\r\n", "\n");
+        let source = text_with_submodules(&render.join(file));
         let bodies = reached_functions(&source, roots);
         assert!(
             !draws || bodies.iter().any(|body| body.contains(".draw_indexed(")),

@@ -3,17 +3,19 @@
 // See: context/lib/build_pipeline.md §PRL section IDs (KinematicGeometry, id 43).
 
 use std::collections::HashSet;
+use std::ops::Range;
 
 use crate::FormatError;
-use crate::geometry::{FaceMeta, Vertex};
+use crate::geometry::Vertex;
 use glam::Vec3;
 
-pub const KINEMATIC_GEOMETRY_VERSION: u16 = 9;
+pub const KINEMATIC_GEOMETRY_VERSION: u16 = 10;
 /// Two nodes in a row must stand farther apart than this, and a mover's first
 /// node no farther than this from the mover's origin.
 pub const KINEMATIC_WAYPOINT_MIN_SEGMENT_LENGTH: f32 = f32::EPSILON;
 const PATH_NODE_MIN_ENCODED_BYTES: usize = 4 + 12;
 const VERTEX_ENCODED_BYTES: usize = 36;
+const FACE_ENCODED_BYTES: usize = 4 + 4 + 4;
 const MOVE_MODE_ONCE: u8 = 0;
 const MOVE_MODE_PING_PONG: u8 = 1;
 
@@ -37,7 +39,11 @@ pub struct KinematicMoverRecord {
     pub start_on_spawn: bool,
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
-    pub face_meta: Vec<FaceMeta>,
+    /// One entry per face, in the order of the triangle fans in `indices`; see
+    /// [`face_index_ranges`]. Nothing checks that the two counts agree. Readers
+    /// draw triangles past the last face opaque and stop every query at them,
+    /// and skip a face past the last triangle.
+    pub face_meta: Vec<KinematicFaceMeta>,
     pub spin_axis: [f32; 3],
     pub spin_speed_deg_s: f32,
     pub spin_accel_deg_s2: f32,
@@ -66,6 +72,18 @@ pub struct KinematicMoverRecord {
     pub close_sound: Option<String>,
     pub blocked_sound: Option<String>,
     pub crush_sound: Option<String>,
+}
+
+/// One face of a mover: a side of one of its brushes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KinematicFaceMeta {
+    pub leaf_index: u32,
+    pub texture_index: u32,
+    /// The brush this face is a side of, numbered from 0 within its mover over
+    /// the brushes that hold a face, in authored order. A mover's faces come
+    /// brush by brush, so an entry repeats the last one's brush or names the
+    /// next.
+    pub source_brush: u32,
 }
 
 /// One dynamic light in the positional AlphaLights namespace carried by a
@@ -105,7 +123,7 @@ impl KinematicGeometrySection {
         let version = read_u16(data, &mut offset, "version")?;
         if version != KINEMATIC_GEOMETRY_VERSION {
             return invalid_data(format!(
-                "kinematic geometry: unsupported version {version} (expected {KINEMATIC_GEOMETRY_VERSION})"
+                "kinematic geometry: unsupported version {version} (expected {KINEMATIC_GEOMETRY_VERSION}); recompile the .prl with the current `prl-build`"
             ));
         }
 
@@ -125,6 +143,26 @@ impl KinematicGeometrySection {
 
         Ok(Self { movers })
     }
+}
+
+/// The run of `indices` each of a mover's `faces` draws, in face order. The
+/// compiler emits a face as one triangle fan over vertices no other face uses,
+/// so a fan ends where the triangles stop sharing its first index. Shorter than
+/// `faces` when the indices run out first; indices past the last range belong
+/// to no face.
+pub fn face_index_ranges<'a>(
+    indices: &'a [u32],
+    faces: &'a [KinematicFaceMeta],
+) -> impl Iterator<Item = (&'a KinematicFaceMeta, Range<usize>)> {
+    let mut start = 0usize;
+    faces.iter().map_while(move |face| {
+        let triangles = indices.get(start..)?.as_chunks::<3>().0;
+        let base = triangles.first()?[0];
+        let fan = triangles.iter().take_while(|corners| corners[0] == base);
+        let range = start..start + fan.count() * 3;
+        start = range.end;
+        Some((face, range))
+    })
 }
 
 fn mover_byte_len(mover: &KinematicMoverRecord) -> usize {
@@ -152,7 +190,7 @@ fn mover_byte_len(mover: &KinematicMoverRecord) -> usize {
         + 4
         + mover.indices.len() * 4
         + 4
-        + mover.face_meta.len() * 8
+        + mover.face_meta.len() * FACE_ENCODED_BYTES
         + 12
         + 4
         + 4
@@ -220,6 +258,7 @@ fn write_mover(buf: &mut Vec<u8>, mover: &KinematicMoverRecord) {
     for face in &mover.face_meta {
         buf.extend_from_slice(&face.leaf_index.to_le_bytes());
         buf.extend_from_slice(&face.texture_index.to_le_bytes());
+        buf.extend_from_slice(&face.source_brush.to_le_bytes());
     }
 
     write_vec3(buf, mover.spin_axis);
@@ -313,7 +352,7 @@ fn read_mover(
         data,
         offset,
         &format!("mover {mover_idx} face_meta count"),
-        8,
+        FACE_ENCODED_BYTES,
     )?;
     let mut face_meta = Vec::with_capacity(face_count);
     for face_idx in 0..face_count {
@@ -327,9 +366,15 @@ fn read_mover(
             offset,
             &format!("mover {mover_idx} face_meta {face_idx} texture_index"),
         )?;
-        face_meta.push(FaceMeta {
+        let source_brush = read_u32(
+            data,
+            offset,
+            &format!("mover {mover_idx} face_meta {face_idx} source_brush"),
+        )?;
+        face_meta.push(KinematicFaceMeta {
             leaf_index,
             texture_index,
+            source_brush,
         });
     }
 
@@ -800,6 +845,27 @@ fn validate_mover_geometry(mover_idx: usize, mover: &KinematicMoverRecord) -> cr
                 mover.vertices.len()
             ));
         }
+    }
+    validate_source_brushes(mover_idx, &mover.face_meta)
+}
+
+/// Whoever groups faces by brush reads each run of one number as a whole brush,
+/// so a sequence that skips a brush or comes back to one is refused.
+fn validate_source_brushes(mover_idx: usize, faces: &[KinematicFaceMeta]) -> crate::Result<()> {
+    let mut last = None;
+    for (face_idx, face) in faces.iter().enumerate() {
+        let brush = face.source_brush;
+        let follows = match last {
+            None => brush == 0,
+            Some(last) => brush == last || brush.checked_sub(1) == Some(last),
+        };
+        if !follows {
+            return invalid_data(format!(
+                "kinematic geometry: mover {mover_idx} face_meta {face_idx} source_brush {brush} must be {}; recompile the .prl with the current `prl-build`",
+                last.map_or("0".to_string(), |last| format!("{last} or one more"))
+            ));
+        }
+        last = Some(brush);
     }
     Ok(())
 }

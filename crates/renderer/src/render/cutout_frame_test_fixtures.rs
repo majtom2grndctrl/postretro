@@ -108,7 +108,8 @@ pub(super) fn install(
     install_lit(renderer, faces, worn, probes, fluids, &[]);
 }
 
-/// [`install`] under `lights`.
+/// [`install`] under `lights`, each static one that casts entity shadows
+/// selected for them, so a mover can promote it.
 pub(super) fn install_lit(
     renderer: &mut Renderer,
     faces: &[FixtureFace],
@@ -124,6 +125,11 @@ pub(super) fn install_lit(
             center: DVec3::from(light.origin).as_vec3(),
             radius: light.falloff_range,
         })
+        .collect();
+    let selected: Vec<u32> = (0..)
+        .zip(lights)
+        .filter(|(_, light)| !light.is_dynamic && light.casts_entity_shadows)
+        .map(|(index, _)| index)
         .collect();
     let surfaces: Vec<_> = worn.iter().map(|worn| worn.surface).collect();
     with_faces(faces, probes, None, |geometry| {
@@ -143,6 +149,7 @@ pub(super) fn install_lit(
                     texture_surfaces: &surfaces,
                     lights,
                     light_influences: &influences,
+                    entity_shadow_lights: &selected,
                     sh_storage: LevelGeometryShStorage::Legacy,
                     ..*geometry
                 },
@@ -183,6 +190,14 @@ pub(super) struct SceneTexels {
 impl SceneTexels {
     pub fn at(&self, pixel: UVec2) -> Vec4 {
         self.texels[(pixel.y * self.extent.x + pixel.x) as usize]
+    }
+
+    /// The frame above its middle row.
+    pub fn upper_half(mut self) -> Self {
+        self.extent.y /= 2;
+        self.texels
+            .truncate((self.extent.x * self.extent.y) as usize);
+        self
     }
 }
 

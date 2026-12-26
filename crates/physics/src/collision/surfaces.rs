@@ -1,4 +1,5 @@
-// What each static collision triangle wears: its texture, whether shots and sight pass it, and whether it is sky.
+// What each collision triangle wears, static or on a mover: its texture,
+// whether shots and sight pass it, and whether it is sky.
 // See: context/lib/entity_model.md §7, §7c · context/lib/networking.md §Combat authority
 
 use glam::Vec3;
@@ -13,10 +14,11 @@ use parry3d::shape::{
 };
 
 use super::overlap::OverlapSurface;
+use postretro_level_format::kinematic_geometry::{KinematicFaceMeta, face_index_ranges};
 use postretro_level_format::surface_class::{SurfaceRule, TextureSurface};
 use postretro_level_loader::LevelWorld;
 
-/// Which static surfaces stop a query. Movers stop every query.
+/// Which surfaces stop a query, on static geometry and on movers alike.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopRule {
     /// Every surface, see-through or not: movement, grounding, placement and
@@ -30,8 +32,10 @@ pub enum StopRule {
 
 const PASSES_SHOTS: u8 = 1 << 0;
 const PASSES_SIGHT: u8 = 1 << 1;
-/// Stops every query, and takes no impact.
-const IS_SKY: u8 = 1 << 2;
+/// A mover triangle's: some side of the brush it bounds passes shots.
+const BRUSH_PASSES_SHOTS: u8 = 1 << 2;
+/// Stops every query. A static triangle holding it takes no impact.
+const IS_SKY: u8 = 1 << 3;
 
 impl StopRule {
     /// The triangle bit this rule passes; no bit when it stops at everything.
@@ -64,19 +68,130 @@ pub fn shots_pass_by_triangle(world: &LevelWorld) -> Vec<bool> {
         .collect()
 }
 
-/// Texture and surface bits per collision triangle, from the level's BVH
-/// leaves (each face has one leaf with its index range, and its bucket id is
-/// the texture index) and its class table.
+/// [`shots_pass_by_triangle`] for one mover's `indices` and `faces`, exactly as
+/// a collider given the same `surface_of` casts against them
+/// ([`super::moving::MoverCollider::with_face_surfaces`]).
+pub fn mover_shots_pass_by_triangle(
+    indices: &[u32],
+    faces: &[KinematicFaceMeta],
+    surface_of: impl Fn(u32) -> TextureSurface,
+) -> Vec<bool> {
+    let passes = TrianglePasses::of_mover(indices, faces, |face| surface_of(face.texture_index));
+    (0..indices.len() / 3)
+        .map(|triangle| passes.bits_of(triangle) & PASSES_SHOTS != 0)
+        .collect()
+}
+
+/// The surface bits of each triangle of one collision mesh, in triangle order.
+#[derive(Debug, Default)]
+pub(super) struct TrianglePasses {
+    /// Surface bits per triangle; empty when no triangle holds any.
+    by_triangle: Vec<u8>,
+    /// Every bit some triangle holds.
+    somewhere: u8,
+    /// Some triangle stops only one of shots and sight.
+    shots_and_sight_differ: bool,
+}
+
+impl TrianglePasses {
+    fn new(by_triangle: Vec<u8>) -> Self {
+        let somewhere = by_triangle.iter().fold(0u8, |all, bits| all | bits);
+        let shots_and_sight_differ = by_triangle
+            .iter()
+            .any(|bits| (bits & PASSES_SHOTS != 0) != (bits & PASSES_SIGHT != 0));
+        Self {
+            by_triangle: if somewhere == 0 {
+                Vec::new()
+            } else {
+                by_triangle
+            },
+            somewhere,
+            shots_and_sight_differ,
+        }
+    }
+
+    pub(super) fn shots_and_sight_differ(&self) -> bool {
+        self.shots_and_sight_differ
+    }
+
+    /// A mover's, from its `faces` over `indices` and the surface each wears.
+    /// Indices no face draws stop everything.
+    pub(super) fn of_mover(
+        indices: &[u32],
+        faces: &[KinematicFaceMeta],
+        surface_of: impl Fn(&KinematicFaceMeta) -> TextureSurface,
+    ) -> Self {
+        let mut bits: Vec<u8> = faces
+            .iter()
+            .map(|face| surface_bits(surface_of(face)))
+            .collect();
+        // A brush's faces are one run of its number.
+        let mut start = 0;
+        for brush in faces.chunk_by(|a, b| a.source_brush == b.source_brush) {
+            let sides = &mut bits[start..start + brush.len()];
+            start += brush.len();
+            if sides.iter().any(|bits| bits & PASSES_SHOTS != 0) {
+                sides
+                    .iter_mut()
+                    .for_each(|bits| *bits |= BRUSH_PASSES_SHOTS);
+            }
+        }
+        let mut by_triangle = vec![0; indices.len() / 3];
+        for ((_, range), bits) in face_index_ranges(indices, faces).zip(bits) {
+            by_triangle[range.start / 3..range.end / 3].fill(bits);
+        }
+        Self::new(by_triangle)
+    }
+
+    fn bits_of(&self, triangle: usize) -> u8 {
+        self.by_triangle.get(triangle).copied().unwrap_or(0)
+    }
+
+    /// Whether every side of the brush `triangle` bounds stops shots.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) fn brush_stops_shots(&self, triangle: u32) -> bool {
+        self.bits_of(triangle as usize) & BRUSH_PASSES_SHOTS == 0
+    }
+
+    /// `mesh` as `rule` meets it, or `None` when no triangle passes `rule`: an
+    /// opaque mesh keeps the plain trimesh query.
+    pub(super) fn stopping_mesh<'a>(
+        &'a self,
+        mesh: &'a TriMesh,
+        rule: StopRule,
+    ) -> Option<StoppingMesh<'a>> {
+        self.mesh_less(mesh, rule.passed_bit())
+    }
+
+    /// The brushes of a mover's `mesh` whose every side stops shots, whole, or
+    /// `None` when that is all of them. A brush with any side shots pass is
+    /// left out entirely, its stopping sides too: a shot can be inside one
+    /// without having met it.
+    pub(super) fn shot_stopping_brushes<'a>(
+        &'a self,
+        mesh: &'a TriMesh,
+    ) -> Option<StoppingMesh<'a>> {
+        self.mesh_less(mesh, BRUSH_PASSES_SHOTS)
+    }
+
+    /// `mesh` less the triangles holding any of `bits`, or `None` when none do.
+    fn mesh_less<'a>(&'a self, mesh: &'a TriMesh, bits: u8) -> Option<StoppingMesh<'a>> {
+        (self.somewhere & bits != 0).then_some(StoppingMesh {
+            mesh,
+            passes: self,
+            passed_bits: bits,
+        })
+    }
+}
+
+/// Texture and surface bits per static triangle, from the level's BVH leaves
+/// (each face has one leaf with its index range, and its bucket id is the
+/// texture index) and its class table.
 #[derive(Debug, Default)]
 pub(super) struct SurfaceTable {
     triangle_textures: Vec<u16>,
     pub(super) texture_names: Vec<String>,
-    /// Surface bits per triangle; empty when no triangle holds any.
-    triangle_bits: Vec<u8>,
-    /// Every bit some triangle holds.
-    bits_somewhere: u8,
-    /// Some triangle stops only one of shots and sight.
-    shots_and_sight_differ: bool,
+    passes: TrianglePasses,
 }
 
 const NO_TEXTURE: u16 = u16::MAX;
@@ -140,18 +255,8 @@ impl SurfaceTable {
     }
 
     fn with_bits(self, triangle_bits: Vec<u8>) -> Self {
-        let bits_somewhere = triangle_bits.iter().fold(0u8, |all, bits| all | bits);
-        let shots_and_sight_differ = triangle_bits
-            .iter()
-            .any(|bits| (bits & PASSES_SHOTS != 0) != (bits & PASSES_SIGHT != 0));
         Self {
-            triangle_bits: if bits_somewhere == 0 {
-                Vec::new()
-            } else {
-                triangle_bits
-            },
-            bits_somewhere,
-            shots_and_sight_differ,
+            passes: TrianglePasses::new(triangle_bits),
             ..self
         }
     }
@@ -185,21 +290,20 @@ impl SurfaceTable {
     }
 
     pub(super) fn shots_and_sight_differ(&self) -> bool {
-        self.shots_and_sight_differ
+        self.passes.shots_and_sight_differ()
     }
 
     fn bits_of(&self, triangle: usize) -> u8 {
-        self.triangle_bits.get(triangle).copied().unwrap_or(0)
+        self.passes.bits_of(triangle)
     }
 
-    /// `mesh` as `rule` meets it, or `None` when no triangle passes `rule`: an
-    /// opaque level keeps the plain trimesh query.
+    /// [`TrianglePasses::stopping_mesh`] of the static mesh.
     pub(super) fn stopping_mesh<'a>(
         &'a self,
         mesh: &'a TriMesh,
         rule: StopRule,
     ) -> Option<StoppingMesh<'a>> {
-        self.mesh_without(mesh, rule.passed_bit())
+        self.passes.stopping_mesh(mesh, rule)
     }
 
     /// What stops a shot in `mesh` other than its sky, or `None` when the level
@@ -208,49 +312,64 @@ impl SurfaceTable {
         &'a self,
         mesh: &'a TriMesh,
     ) -> Option<StoppingMesh<'a>> {
-        self.mesh_without(mesh, IS_SKY).map(|without| StoppingMesh {
-            passed_bits: IS_SKY | StopRule::Shots.passed_bit(),
+        let without = self.passes.mesh_less(mesh, IS_SKY)?;
+        Some(StoppingMesh {
+            passed_bits: IS_SKY | PASSES_SHOTS,
             ..without
-        })
-    }
-
-    fn mesh_without<'a>(&'a self, mesh: &'a TriMesh, bits: u8) -> Option<StoppingMesh<'a>> {
-        (self.bits_somewhere & bits != 0).then_some(StoppingMesh {
-            mesh,
-            surfaces: self,
-            passed_bits: bits,
         })
     }
 }
 
-/// The static trimesh less the triangles that hold one of some bits. They are
-/// rejected inside the traversal: casting again from past a passed face would
+/// A collision trimesh less the triangles holding any of some bits. They
+/// are rejected inside the traversal: casting again from past a passed face would
 /// stick on it at a radius, or skip a stopping face flush behind it.
 ///
-/// The mesh is built without `FIX_INTERNAL_EDGES`, so its triangles carry no
-/// normal constraints to forward.
+/// Every collision mesh is built without `FIX_INTERNAL_EDGES`, so its
+/// triangles carry no normal constraints to forward.
 pub(super) struct StoppingMesh<'a> {
     mesh: &'a TriMesh,
-    surfaces: &'a SurfaceTable,
+    passes: &'a TrianglePasses,
     passed_bits: u8,
 }
 
 impl StoppingMesh<'_> {
+    fn stops(&self, triangle: usize) -> bool {
+        self.passes.bits_of(triangle) & self.passed_bits == 0
+    }
+
     fn stopping_triangle(&self, triangle: u32) -> Option<Triangle> {
-        (self.surfaces.bits_of(triangle as usize) & self.passed_bits == 0)
+        self.stops(triangle as usize)
             .then(|| self.mesh.triangle(triangle))
     }
 
-    /// The trimesh's own ray cast over the triangles left.
-    pub(super) fn cast_ray(&self, ray: &Ray, max_toi: f32) -> Option<RayIntersection> {
-        CompositeShapeRef(self)
-            .cast_local_ray_and_get_normal(ray, max_toi, true)
-            .map(|(_, hit)| hit)
+    /// The corner indices of each triangle left.
+    pub(super) fn indices(&self) -> impl Iterator<Item = &[u32; 3]> {
+        self.mesh
+            .indices()
+            .iter()
+            .enumerate()
+            .filter_map(move |(triangle, corners)| self.stops(triangle).then_some(corners))
     }
 
-    /// `parry3d::query::cast_shapes` for a ball against the triangles left.
+    /// `parry3d::query::RayCast::cast_ray_and_get_normal` of the mesh at
+    /// `mesh_pose`, over the triangles left.
+    pub(super) fn cast_ray(
+        &self,
+        mesh_pose: &Pose,
+        ray: &Ray,
+        max_toi: f32,
+    ) -> Option<RayIntersection> {
+        CompositeShapeRef(self)
+            .cast_local_ray_and_get_normal(&ray.inverse_transform_by(mesh_pose), max_toi, true)
+            .map(|(_, hit)| hit.transform_by(mesh_pose))
+    }
+
+    /// `parry3d::query::cast_shapes` for a ball against the mesh at
+    /// `mesh_pose`, over the triangles left. The hit's `normal2` is in mesh
+    /// space.
     pub(super) fn cast_ball(
         &self,
+        mesh_pose: &Pose,
         position: Vec3,
         ball: &Ball,
         dir: Vec3,
@@ -258,7 +377,7 @@ impl StoppingMesh<'_> {
     ) -> Option<ShapeCastHit> {
         cast_shapes_shape_composite_shape(
             &DefaultQueryDispatcher,
-            &Pose::from_translation(position).inv_mul(&Pose::IDENTITY),
+            &Pose::from_translation(position).inv_mul(mesh_pose),
             -dir,
             ball,
             self,

@@ -3,6 +3,7 @@
 // that wear one.
 // See: context/lib/build_pipeline.md §Compiler pipeline · resource_management.md §4.8, §4.9
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use postretro_level_format::surface_class::{
@@ -94,6 +95,26 @@ impl SurfaceClasses {
         Self { see_through, skies }
     }
 
+    /// Classes naming each texture of `see_through` at its default rules.
+    #[cfg(test)]
+    pub(crate) fn for_test(see_through: &[(&str, SurfaceClass)]) -> Self {
+        let see_through = see_through
+            .iter()
+            .map(|&(name, class)| {
+                let texture = SeeThroughTexture {
+                    surface: TextureSurface::with_default_rules(class),
+                    source: ClassSource::MaterialsToml,
+                    wearers: Wearers::default(),
+                };
+                (normalize_map_texture_name(name), texture)
+            })
+            .collect();
+        Self {
+            see_through,
+            ..Self::default()
+        }
+    }
+
     /// Every worn texture that names a sky, by normalized name, whether or not
     /// the mod has that sky.
     pub(crate) fn skies(&self) -> &BTreeMap<String, SkyChoice> {
@@ -126,6 +147,37 @@ impl SurfaceClasses {
                 })
             })
             .collect()
+    }
+
+    /// The brushes of `brushes` that are not see-through, in order.
+    pub(crate) fn opaque_brushes<'a>(
+        &self,
+        brushes: &'a [BrushVolume],
+    ) -> impl Iterator<Item = &'a BrushVolume> {
+        brushes
+            .iter()
+            .zip(self.see_through_brushes(brushes))
+            .filter_map(|(brush, see_through)| (!see_through).then_some(brush))
+    }
+
+    /// `movers` as light meets them: every mover, in order, without its
+    /// see-through brushes. Whatever treats a mover as an occluder or a seal
+    /// reads this list, and one mover may hold no brush in it. Borrowed when
+    /// no mover brush is see-through.
+    pub(crate) fn light_blocking_movers<'a>(
+        &self,
+        movers: &'a [MapKinematicMover],
+    ) -> Cow<'a, [MapKinematicMover]> {
+        if movers.iter().all(|mover| {
+            self.opaque_brushes(&mover.brush_volumes).count() == mover.brush_volumes.len()
+        }) {
+            return Cow::Borrowed(movers);
+        }
+        let mut blocking = movers.to_vec();
+        for (kept, mover) in blocking.iter_mut().zip(movers) {
+            kept.brush_volumes = self.opaque_brushes(&mover.brush_volumes).cloned().collect();
+        }
+        Cow::Owned(blocking)
     }
 
     /// The first see-through texture `brush` wears, by normalized name: what
@@ -165,35 +217,25 @@ impl SurfaceClasses {
         }
     }
 
-    /// Warn once of each mover that wears a see-through texture, and of each
-    /// that wears a sky one: movers have no such draw, shot or sight path, so
-    /// every side is opaque and draws its own PNG.
-    pub(crate) fn warn_opaque_movers(&self, movers: &[MapKinematicMover]) {
+    /// Warn once of each mover that wears a sky texture: a mover shows no sky.
+    pub(crate) fn warn_sky_movers(&self, movers: &[MapKinematicMover]) {
         for (mover, label) in movers.iter().zip(mover_labels(movers)) {
             let worn: BTreeSet<String> = mover
                 .brush_volumes
                 .iter()
                 .flat_map(|brush| &brush.sides)
                 .map(|side| normalize_map_texture_name(&side.texture))
+                .filter(|name| self.skies.contains_key(name))
+                .map(|name| format!("'{name}'"))
                 .collect();
-            let of = |classed: &dyn Fn(&String) -> bool| {
-                let names = worn.iter().filter(|name| classed(name));
-                let quoted: Vec<String> = names.map(|name| format!("'{name}'")).collect();
-                (!quoted.is_empty()).then(|| quoted.join(", "))
-            };
-            if let Some(worn) = of(&|name| self.see_through.contains_key(name)) {
-                log::warn!(
-                    "[prl-build] {label} wears see-through texture(s) {worn}, but a mover cannot \
-                     be see-through yet: it draws opaque, stops shots and sight, and blocks \
-                     light. Give it an opaque texture"
-                );
+            if worn.is_empty() {
+                continue;
             }
-            if let Some(worn) = of(&|name| self.skies.contains_key(name)) {
-                log::warn!(
-                    "[prl-build] {label} wears sky texture(s) {worn}, but a mover cannot show a \
-                     sky: it draws each texture's own PNG as an opaque wall"
-                );
-            }
+            let worn = Vec::from_iter(worn).join(", ");
+            log::warn!(
+                "[prl-build] {label} wears sky texture(s) {worn}, but a mover cannot show a \
+                 sky: it draws each texture's own PNG as an opaque wall"
+            );
         }
     }
 

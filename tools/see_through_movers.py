@@ -72,18 +72,19 @@ def pedestal(name, corner, color, mover_name, node):
     )
 
 
-def portcullis_room():
-    """(brushes, entities) of room 1 of the movers' walk."""
+def portcullis_room(west=None):
+    """(brushes, entities) of room 1 of the movers' walk. The player spawns at
+    its west end, or comes in there by the doorway `west`."""
     # A baffle keeps the trooper off the player until they step out.
     air = (0, 960, 0, 512, 0, 240)
-    brushes = room("portcullis", air, "grey", east=LANE)
+    brushes = room("portcullis", air, "grey", west=west, east=LANE)
     brushes += slot_wall("portcullis wall", 480, air, LANE, "up")
     brushes += [
         box("portcullis baffle", (160, 176, 144, 368, 0, 240), STONE),
         box("portcullis target", (864, 928, 400, 464, 0, 96), wall("red")),
     ]
-    entities = [
-        entity("player_spawn", origin="64 256 24", angles="0 0 0"),
+    entities = [] if west else [entity("player_spawn", origin="64 256 24", angles="0 0 0")]
+    entities += [
         light((256, 416, 200), 300, 600),
         light((720, 256, 200), 300, 600),
         trooper((832, 96, 4), 180),

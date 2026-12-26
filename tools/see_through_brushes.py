@@ -24,6 +24,16 @@ AMBER = "test/glass_amber"
 CRACKED = "test/glass_cracked"
 SHOT_GLASS = "test/glass_shots_pass"
 
+# Opaque textures with height maps, for comparing Surface Depth Off and On. The
+# name before the first `_` picks the material and so how far the relief is drawn:
+# `concrete` reaches further than CorrugatedMetalPanel, which gets the default.
+# A scale this coarse keeps the texels big enough on screen that distance, not
+# their size, is what flattens them.
+CHUNKY = "test/concrete_carved_gloss"
+CHUNKY_SCALE = 8
+FINE = "Level Eleven Games Sci-Fi Texture Pack v1/CorrugatedMetalPanel-01V_64"
+FINE_SCALE = 4
+
 # A mover that runs from the start and turns back at each end, and one that waits
 # at rest for a switch or a trigger.
 CYCLE = dict(move_mode="ping_pong", start_on_spawn=1, block_policy="displace")
@@ -116,4 +126,45 @@ def mover(name, brushes, travel, ends=("shut", "open"), **keys):
         entity("kinematic_mover", brushes, name=name, path=start, **keys),
         entity("kinematic_waypoint", name=start, next=stop, origin=at(middle)),
         entity("kinematic_waypoint", name=stop, origin=at(m + d for m, d in zip(middle, travel))),
+    ]
+
+
+def wear(brushes, name, side, texture, scale):
+    """Retexture one side (w e s n) of the brush called `name`."""
+    (brush,) = [b for b in brushes if b["name"] == name]
+    face = "wesn".index(side)
+    brush["faces"][face] = texture
+    brush["scales"][face] = scale
+
+
+def split_at_y(brushes, name, y):
+    """Cut the brush called `name` in two, named for their ends."""
+    (index,) = [i for i, b in enumerate(brushes) if b["name"] == name]
+    brush = brushes[index]
+    x0, x1, y0, y1, z0, z1 = brush["bounds"]
+    assert y0 < y < y1, (name, y)
+    brushes[index : index + 1] = [
+        dict(brush, name=f"{name}, {end} part", bounds=bounds, faces=list(brush["faces"]), scales=list(brush["scales"]))
+        for end, bounds in (("south", (x0, x1, y0, y, z0, z1)), ("north", (x0, x1, y, y1, z0, z1)))
+    ]
+
+
+def slider(name, bounds, travel, **mover_keys):
+    """A small opaque mover going `travel` = (dx, dy, dz) and back."""
+    keys = mover_keys | CYCLE
+    return mover(name, [box(name, bounds, METAL)], travel, ends=("west", "east"), **keys)
+
+
+def lamp(name, bounds, travel, speed, light_class, light_drop, **light_keys):
+    """A `slider` going `travel` units along +x, and the dynamic light it
+    carries, placed `light_drop` = (dx, dy, dz) from its middle."""
+    x0, x1, y0, y1, z0, z1 = bounds
+    middle = ((x0 + x1) // 2, (y0 + y1) // 2, (z0 + z1) // 2)
+    return slider(name, bounds, (travel, 0, 0), speed=speed, wait_ms=500) + [
+        entity(
+            light_class,
+            carrier=name,
+            origin=at(m + d for m, d in zip(middle, light_drop)),
+            **light_keys,
+        ),
     ]

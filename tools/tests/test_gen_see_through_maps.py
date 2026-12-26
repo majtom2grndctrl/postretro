@@ -27,6 +27,7 @@ SPEC = importlib.util.spec_from_file_location(
 )
 GENERATOR = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(GENERATOR)
+import see_through_floors as TOWER  # noqa: E402  (the generator puts tools/ on the path)
 
 PLAYTEST = "see-through-playtest"
 FLOORS = "see-through-floors"
@@ -59,6 +60,9 @@ PLAYER_BOX = (-16, 16, -16, 16, -24, 55)
 TROOPER_BOX = (-16, 16, -16, 16, 0, 72)
 STEP = 19
 STANDING = 79
+
+# How far ahead of the camera baked light loads: 32 m, in map units.
+LOAD_AHEAD = 32 / 0.0254
 
 
 class Brush:
@@ -212,6 +216,25 @@ def crosses(brush, start, end):
     return enter < leave
 
 
+def solid_box(bounds):
+    """A bare `Brush`, for its geometry alone."""
+    brush = Brush.__new__(Brush)
+    brush.bounds = list(bounds)
+    return brush
+
+
+def spread(lo, hi, count):
+    """`count` whole numbers from `lo` to `hi`, both ends included."""
+    return [lo + (hi - lo) * step // (count - 1) for step in range(count)]
+
+
+def grid_points(bounds, counts):
+    """A grid of points over `bounds`, a unit inside each face: a line along a
+    face can slip through the joint of two brushes that touch there."""
+    axes = [spread(lo + 1, hi - 1, count) for lo, hi, count in zip(bounds[::2], bounds[1::2], counts)]
+    return [(x, y, z) for x in axes[0] for y in axes[1] for z in axes[2]]
+
+
 def metres(start, end):
     return math.dist(start, end) * 0.0254
 
@@ -324,12 +347,23 @@ class SeeThroughMaps(unittest.TestCase):
                 for solid in solids:
                     self.assertFalse(solid.meets(place), (name, keys, solid.bounds))
 
+    def test_entity_names_are_unique_over_each_map(self):
+        for name, level in self.levels.items():
+            names = [keys["name"] for keys, _ in level.entities if "name" in keys]
+            self.assertEqual(sorted(names), sorted(set(names)), name)
+            tags = [keys["_tags"] for keys in level.of("kinematic_mover") if "_tags" in keys]
+            self.assertEqual(sorted(tags), sorted(set(tags)), name)
+
     def test_movers_wear_nothing_see_through_but_in_the_movers_maps(self):
         for name, level in self.levels.items():
-            if name in (MOVERS, MOVERS_VIEW):
+            if name in (FLOORS, MOVERS, MOVERS_VIEW):
                 continue
             for brush in level.brushes_of("kinematic_mover"):
                 self.assertFalse(brush.see_through(), name)
+        # In the floors map, only the movers' own rooms have such movers.
+        for keys, brushes in self.levels[FLOORS].entities:
+            if keys.get("name", "").startswith("lift_from_") or keys.get("name", "").endswith("_block"):
+                self.assertFalse(any(brush.see_through() for brush in brushes), keys)
 
     def test_the_trimmed_catwalk_rail_ends_on_bars_and_the_untrimmed_one_does_not(self):
         level = self.levels[PLAYTEST]
@@ -431,54 +465,196 @@ class SeeThroughMaps(unittest.TestCase):
         in_arena = [(x // 16 * 16, y, 0) in reached for x, y, _ in troopers]
         self.assertEqual(in_arena, [False, False, True, True, True])
 
-    def floor_heights(self):
-        return {name: dz for name, _, _, _, dz in GENERATOR.floor_plan()}
+    def deck(self, place):
+        """The deck of a `lift_plan` entry's lift, at its low end."""
+        name, *_ = place
+        ((_, (brush,)),) = [e for e in self.levels[FLOORS].entities if e[0].get("name") == name]
+        return brush
+
+    def spot_on(self, deck, height):
+        (x0, x1), (y0, y1), _ = deck.spans()
+        return ((x0 + x1) // 2 // 16 * 16, (y0 + y1) // 2 // 16 * 16, height)
 
     def test_every_floor_opens_onto_its_lifts(self):
-        """Each lift rests flush in both its doorways, and each floor's walk
+        """Each lift rests flush in both its passages, and each floor's walk
         reaches the lift below it from the one above, and its own room."""
         level = self.levels[FLOORS]
-        heights = sorted(self.floor_heights().values())
+        heights = [floor.dz for floor in TOWER.floor_plan()]
+        self.assertEqual(heights, sorted(heights))
         points = {keys["name"]: origin(keys) for keys in level.of("kinematic_waypoint")}
-        lifts = [
-            (keys["name"], brushes[0])
-            for keys, brushes in level.entities
-            if keys["classname"] == "kinematic_mover" and keys["name"].startswith("lift_from_")
-        ]
+        lifts = [place[0] for place in TOWER.lift_plan()]
+        self.assertEqual(
+            lifts, [k["name"] for k in level.of("kinematic_mover") if k["name"].startswith("lift_from_")]
+        )
         self.assertEqual(len(lifts), len(heights) - 1)
         decks = {height: [] for height in heights}
-        for (name, brush), low, high in zip(lifts, heights, heights[1:]):
+        for place, low, high in zip(TOWER.lift_plan(), heights, heights[1:]):
+            name, brush = place[0], self.deck(place)
             rise = points[f"{name}_east"][2] - points[f"{name}_west"][2]
             self.assertEqual((brush.bounds[5], brush.bounds[5] + rise), (low, high))
             for height in (low, high):
-                deck = Brush.__new__(Brush)
-                deck.bounds = brush.bounds[:4] + [height - 12, height]
-                decks[height].append(deck)
+                decks[height].append(solid_box(brush.bounds[:4] + [height - 12, height]))
             swept = brush.bounds[:5] + [high]
             for solid in level.world:
                 self.assertFalse(solid.meets(swept), (name, solid.bounds))
+        # Every door open.
+        fixed = level.world + level.brushes_of("switch")
         for height, here in decks.items():
-            spots = [tuple((lo + hi) // 2 // 16 * 16 for lo, hi in d.spans()[:2]) + (height,) for d in here]
-            reached = walkable(level.world + here, spots[0])
+            spots = [self.spot_on(deck, height) for deck in here]
+            near = [b for b in fixed if height - 256 < b.bounds[5] and b.bounds[4] < height + 512]
+            reached = walkable(near + here, spots[0])
             self.assertTrue(set(spots) <= reached, height)
-            self.assertGreater(len(reached), 100)
+            self.assertGreater(len(reached), 1000)
+
+    def test_every_tube_stands_outside_the_rooms(self):
+        rooms = [
+            self.reaching(*(b["bounds"] for b in TOWER.shifted(f.scene, f.dx, f.dz, f.dy)[0]))
+            for f in TOWER.floor_plan()
+        ]
+        tubes = [self.reaching(*(b["bounds"] for b in TOWER.lift(*place)[0])) for place in TOWER.lift_plan()]
+        for index, tube in enumerate(tubes):
+            for other in rooms + tubes[:index]:
+                self.assertFalse(solid_box(tube).meets(other), (tube, other))
+
+    # For each cell the camera can be in, the engine loads the baked light of
+    # every cell within 32 m, of every cell any of those can see from anywhere
+    # inside it, and of every cell next to one of those. The next three tests
+    # show that no floor loads another that way. From a room, the far end of a
+    # tube is past 32 m, so its shaft is the most that is near enough. The shaft
+    # sees no further than the second run of a passage. The next cell is then
+    # the third run, never the room.
+
+    def tubes(self):
+        """`lift_plan`'s entries, each with the floors its lift joins."""
+        plan = TOWER.floor_plan()
+        return list(zip(TOWER.lift_plan(), plan, plan[1:]))
+
+    def test_the_far_end_of_every_tube_is_past_the_light_loading_distance(self):
+        self.assertEqual(len(self.tubes()), 16)
+        for (name, *_, low, high), _, _ in self.tubes():
+            # The shaft alone, from the top of one opening to the foot of the other.
+            self.assertGreater(high - (low + 112), LOAD_AHEAD, name)
+
+    def test_every_passage_has_three_runs_of_clear_air(self):
+        level = self.levels[FLOORS]
+        for (name, wall_x, side, lane, *_), *joined in self.tubes():
+            for floor in joined:
+                runs = TOWER.passage_air(wall_x, side, lane, floor.dz)
+                for run in runs.values():
+                    self.assertFalse(any(b.meets(run) for b in level.world), (name, run))
+                # A cell may take in the doorway with part of the room. The
+                # second run stands well clear of it.
+                self.assertGreaterEqual(runs["across"][2] - runs["doorway"][3], 128)
+
+    def test_no_shaft_sees_the_last_run_of_a_passage_or_a_room(self):
+        level = self.levels[FLOORS]
+        for (name, wall_x, side, lane, low, high), *joined in self.tubes():
+            # Eyes over the whole shaft, and closer together level with a passage.
+            shaft = TOWER.shaft_air(wall_x, side, lane, low, high)
+            eyes = grid_points(shaft, (3, 3, 5))
+            eyes += [eye for z in (low, high) for eye in grid_points((*shaft[:4], z, z + 112), (3, 3, 3))]
+            for floor in joined:
+                runs = TOWER.passage_air(wall_x, side, lane, floor.dz)
+                # Up to 32 units of the second run may fall in the third's cell.
+                last = list(runs["by the room"])
+                last[0 if side < 0 else 1] += 32 * side
+                # The room, and closely the part of it that faces the doorway.
+                facing = (*sorted((wall_x, wall_x - side * 256)), *lane, floor.dz, floor.dz + 112)
+                targets = grid_points(last, (5, 5, 3)) + grid_points(facing, (3, 3, 2))
+                targets += grid_points(self.room_air(floor), (5, 5, 3))
+                tube = self.reaching(shaft, *runs.values())
+                shell = [v + (32 if index % 2 else -32) for index, v in enumerate(tube)]
+                solids = [b for b in level.opaque if b.meets(shell)]
+                for eye in eyes:
+                    for spot in targets:
+                        blocker = next((b for b in solids if crosses(b, eye, spot)), None)
+                        self.assertIsNotNone(blocker, (name, eye, spot))
+                        # The next line likely meets the same brush first.
+                        solids.remove(blocker)
+                        solids.insert(0, blocker)
+
+    def room_air(self, floor):
+        """The box inside a floor's shell."""
+        brushes, _ = TOWER.shifted(floor.scene, floor.dx, floor.dz, floor.dy)
+        shell = self.reaching(*(b["bounds"] for b in brushes))
+        return [v + (-16 if side % 2 else 16) for side, v in enumerate(shell)]
+
+    def reaching(self, *boxes):
+        """The box round `boxes`."""
+        return [(min if side % 2 == 0 else max)(values) for side, values in enumerate(zip(*boxes))]
 
     def test_no_light_reaches_another_floor(self):
-        """Nor does the engine load one floor's baked light from another: it
-        looks 32 m ahead of the camera."""
         level = self.levels[FLOORS]
-        heights = sorted(self.floor_heights().values())
-        for below, above in zip(heights, heights[1:]):
-            self.assertGreater(above - below, 32 / 0.0254)
+        plan = TOWER.floor_plan()
         for keys, _ in level.entities:
-            if not keys["classname"].startswith("light") or keys["_falloff_range"] == "300":
-                continue  # A lift tube's own light sits in its tube.
+            if not keys["classname"].startswith("light"):
+                continue
             z, reach = origin(keys)[2], int(keys["_falloff_range"])
-            touched = [h for h in heights if z - reach < h + 192 and z + reach > h]
+            touched = [f.name for f in plan if z - reach < f.dz + f.height and z + reach > f.dz - f.depth]
             self.assertEqual(len(touched), 1, keys)
 
+    def test_passage_lights_reach_no_room(self):
+        """Nothing of a room is both in reach and in sight of a passage light."""
+        level = self.levels[FLOORS]
+        for place, *joined in self.tubes():
+            name, wall_x, side, lane, *_ = place
+            _, entities = TOWER.lift(*place)
+            lights = [origin(e["keys"]) for e in entities if e["classname"] == "light"]
+            self.assertEqual(len(lights), 4)
+            for floor in joined:
+                beside = sorted((wall_x, wall_x - side * 128))
+                room = [*beside, lane[0] - 384, lane[1] + 384, floor.dz, floor.dz + 112]
+                solids = [b for b in level.opaque if b.meets(self.reaching(room, around(lights[0], (-512, 512) * 3)))]
+                for lamp in lights:
+                    for spot in grid_points(room, (9, 57, 4)):
+                        if math.dist(lamp, spot) < 300:
+                            self.assertTrue(any(crosses(b, lamp, spot) for b in solids), (name, lamp, spot))
+
+    def way_onto(self, name):
+        """A floor, the wall its lift from below stands at, which side of the
+        rooms that is, the doorway's lane, and the brush of the floor's door."""
+        plan = TOWER.floor_plan()
+        ((floor, place),) = [(f, p) for f, p in zip(plan[1:], TOWER.lift_plan()) if f.name == name]
+        door_name = {"portcullis": "portcullis", "glass_fight": "fight_door"}[name]
+        ((_, (door,)),) = [e for e in self.levels[FLOORS].entities if e[0].get("name") == door_name]
+        _, wall_x, side, lane, _, _ = place
+        return floor, wall_x, side, lane, door
+
+    def test_a_shut_door_keeps_a_trooper_from_the_lift_that_brings_the_player(self):
+        level = self.levels[FLOORS]
+        for name in ("portcullis", "glass_fight"):
+            floor, wall_x, side, lane, door = self.way_onto(name)
+            low, high = floor.dz, floor.dz + floor.height
+            ((x, y, _),) = [origin(k) for k in level.of("rifle_trooper") if low <= origin(k)[2] < high]
+            solids = [b for b in level.world + level.brushes_of("switch") if low < b.bounds[5] and b.bounds[4] < high]
+            solids += [b for b in level.world if b.bounds[5] == low]
+            start = (x // 16 * 16, y, low)
+            doorway = (wall_x + side * 16, sum(lane) // 2, low)
+            self.assertIn(doorway, walkable(solids, start), name)
+            self.assertNotIn(doorway, walkable(solids + [door], start), name)
+
+    def test_the_portcullis_baffle_hides_the_way_in(self):
+        """No line through the gate's opening reaches the doorway the player
+        comes in by."""
+        floor, wall_x, side, lane, door = self.way_onto("portcullis")
+        height = (floor.dz, floor.dz + 112)
+        baffle_x = sorted((wall_x - side * 160, wall_x - side * 176))
+        (baffle,) = [b for b in self.levels[FLOORS].opaque if b.bounds[:2] == baffle_x and b.bounds[4] == floor.dz]
+        opening = grid_points((*door.bounds[:2], *lane, *height), (2, 5, 5))
+        doorway = grid_points((*sorted((wall_x, wall_x + side * 16)), *lane, *height), (2, 5, 5))
+        for eye in opening:
+            for spot in doorway:
+                self.assertTrue(crosses(baffle, eye, spot), (eye, spot))
+
+    def test_the_fight_starts_once_the_player_is_in_its_room(self):
+        floor, wall_x, side, _, door = self.way_onto("glass_fight")
+        (trigger,) = self.levels[FLOORS].brushes_of("trigger_volume")
+        way = [side * x for x in (door.bounds[0], *trigger.bounds[:2], wall_x)]
+        self.assertEqual(way, sorted(way))
+        self.assertEqual(trigger.bounds[2:], [0, 512, floor.dz, floor.dz + 112])
+
     def test_the_plain_floors_differ_in_one_thing_each(self):
-        plan = {name: scene for name, scene, *_ in GENERATOR.floor_plan()}
+        plan = {floor.name: floor.scene for floor in TOWER.floor_plan()}
 
         def shape(name):
             return [b["bounds"] for b in plan[name][0]]
@@ -499,11 +675,12 @@ class SeeThroughMaps(unittest.TestCase):
         self.assertEqual({keys["light"] for keys in lights("static")}, {brightest})
         self.assertTrue(all(keys["light"] < brightest / 2 for keys in lights("control")))
         self.assertEqual(len(lights("dynamic", "light_dynamic")), 6)
-        self.assertEqual(self.levels[FLOORS].of("light_dynamic_spot"), [])
+        # The one other dynamic light is the shadow movers' own.
+        self.assertEqual(len(self.levels[FLOORS].of("light_dynamic_spot")), 1)
         self.assertEqual(len(self.levels[FLOORS].of("light_dynamic")), 6)
 
     def test_the_long_floor_outruns_both_surface_depth_levels(self):
-        x0, x1 = GENERATOR.LONG_ROOM[:2]
+        x0, x1 = TOWER.LONG_ROOM[:2]
         # High draws carved concrete to 14 m x 10.
         self.assertGreater((x1 - x0) * 0.0254, 140)
 
@@ -615,7 +792,7 @@ class SeeThroughMaps(unittest.TestCase):
         return paths
 
     def test_every_mover_starts_at_its_first_waypoint_and_travels_in_the_open(self):
-        for name in (MOVERS, MOVERS_VIEW, f"{MOVERS_VIEW}-opaque"):
+        for name in (FLOORS, MOVERS, MOVERS_VIEW, f"{MOVERS_VIEW}-opaque"):
             level = self.levels[name]
             paths = self.paths(name)
             fixed = level.world + level.brushes_of("switch")
@@ -637,8 +814,13 @@ class SeeThroughMaps(unittest.TestCase):
                 self.assertFalse(any(b.meets(bounds) for b in others for bounds in group), (name, mover))
 
     def test_switches_and_triggers_name_movers_and_waypoints_that_exist(self):
-        paths = self.paths(MOVERS)
-        level = self.levels[MOVERS]
+        for name in (FLOORS, MOVERS):
+            with self.subTest(name):
+                self.check_switches(name)
+
+    def check_switches(self, name):
+        paths = self.paths(name)
+        level = self.levels[name]
         nodes = {keys["name"] for keys in level.of("kinematic_waypoint")}
         driven = set()
         for keys in level.of("switch") + level.of("trigger_volume"):

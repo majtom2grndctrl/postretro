@@ -114,13 +114,14 @@ Its test checks every texel. Run with `python3 tools/gen_see_through_fixtures.py
 
 ### `gen_see_through_maps.py`
 
-Generates the `see-through-playtest` dev map, `see-through-floors` with the same features one to a floor, the
-`see-through-perf` and `see-through-units` measurement maps with an opaque-textured twin of each, and the capture
-scenes of those four in `content/dev/maps/test-fixtures/`. Standard library
-only, no randomness. Its test reads the maps back and checks that opaque brushes seal them, nothing overlaps and the walk
-is walkable. Run with `python3 tools/gen_see_through_maps.py`; its tests run with
-`python3 -m unittest discover -s tools/tests -p test_gen_see_through_maps.py`. The brush and entity helpers are in
-`see_through_brushes.py` and the movers' walk in `see_through_movers.py`.
+Generates the `see-through-playtest` and `see-through-movers` dev maps, `see-through-floors` with the features of both
+one to a floor, the `see-through-perf`, `see-through-units` and `see-through-movers-perf` measurement maps with an
+opaque-textured twin of each, and the capture scenes of those six in `content/dev/maps/test-fixtures/`. Standard library
+only, no randomness. Its test reads the maps back and checks that opaque brushes seal them, nothing overlaps, the walks
+are walkable and no floor's lift shaft sees into a room. Run with `python3 tools/gen_see_through_maps.py`; its tests run
+with `python3 -m unittest discover -s tools/tests -p test_gen_see_through_maps.py`. The brush and entity helpers are in
+`see_through_brushes.py`. Each map to walk has its own module: `see_through_playtest.py`, `see_through_floors.py` and
+`see_through_movers.py`.
 
 ### `measure_see_through.py`
 

@@ -2,7 +2,8 @@
 
 Seven rooms in a line, west to east. Start at the west end and keep walking. Two
 doors open from a green switch beside them, and one opens by itself. The starting
-loadout has every weapon the walk asks for.
+loadout has every weapon the walk asks for. `see-through-floors` has the same
+rooms one to a floor, as floors 11 to 17, for finding what a frame's time goes on.
 
 ## Build and run
 

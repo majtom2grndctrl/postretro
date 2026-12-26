@@ -421,7 +421,13 @@ fn run_headless_inner(
     if runspec.capture.is_some() {
         doc.mark_capture_run();
     }
-    Ok(to_deterministic_json(&doc)?)
+    let json = to_deterministic_json(&doc)?;
+    // Last, so a run that fails leaves no video at its output.
+    #[cfg(feature = "capture")]
+    if let Some(run) = capture_run {
+        run.finish()?;
+    }
+    Ok(json)
 }
 
 fn active_level_tags_for_headless_install() -> Vec<String> {

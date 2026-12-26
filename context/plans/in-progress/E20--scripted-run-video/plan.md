@@ -46,7 +46,7 @@ No `advance` runs twice on live state, so the dump and later ticks cannot see th
 
 ## Proof environment
 - The container has Mesa's software Vulkan driver, which the engine now accepts without a clamp, and ffmpeg 6.1.1 with `libx264`. GPU rows (**G**) are same-adapter comparisons, so it proves them. One pass on the owner's hardware stays outstanding at landing.
-- Task 1 opens with a baseline of the existing `scripted_*` GPU tests at eabf451a.
+- Baseline: the 44 existing `scripted_*` GPU tests pass here, run once with task 1's change in the tree rather than before it. The whole set takes about 16 minutes on 4 cores.
 - **S** rows read frames through a stand-in encoder: a small program built only for tests, passed through `--ffmpeg`.
 
 ## AC-to-proof
@@ -99,7 +99,7 @@ Task 1 is the brief's named first slice, with nothing added. Tasks 1–4 are the
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | First slice: a rocket take at factor 1, on a fixture map, through ffmpeg | integrating executor | — | |
+| 1 | First slice: a rocket take at factor 1, on a fixture map, through ffmpeg | integrating executor | — | done: `rocket_take_reaches_the_file_through_ffmpeg`; H.264, BT.709, 60 fps, 81 frames for 80 ticks |
 | 2 | Commands: aim from the eye, the teleporter's turn, spawn facing, `select_slot`, the dump's facing; every runspec and fuse moves. Rows 30–32, 33 at factor 1; the stills suite stays green | worker | 1 | |
 | 3 | The take: the `video` vocabulary but `slow`, `from`/`to`, fixed and flying cameras, no-pawn runs, held reflection probes. Rows 1–2, 4–9 at factor 1, 29 but its slow rules, 36 | worker | 2 | |
 | 4 | Outputs: `--ffmpeg` and its probe, path checks, the bounded queue, colour tags, the sheet, two-phase publishing. Rows 3 at factor 1, 23–28 | worker | 3 | |

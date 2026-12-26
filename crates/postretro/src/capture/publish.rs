@@ -199,7 +199,7 @@ pub(crate) fn publish_capture(
 }
 
 /// Fails, naming the content, where `renderer` had to leave some out.
-pub(super) fn require_whole_level(renderer: &Renderer) -> Result<()> {
+pub(crate) fn require_whole_level(renderer: &Renderer) -> Result<()> {
     refuse_incomplete(&renderer.withheld_content())
 }
 
@@ -343,13 +343,31 @@ pub(super) fn publish_staged_measurement_report(
 
 /// A newly-created capture file that removes itself unless it is renamed into
 /// place successfully.
-pub(super) struct CaptureTempFile {
+pub(crate) struct CaptureTempFile {
     path: Option<PathBuf>,
     file: Option<File>,
 }
 
 impl CaptureTempFile {
-    fn path(&self) -> &Path {
+    /// An empty file beside `output`, closed, for another program to fill.
+    #[cfg(feature = "observability")]
+    pub(crate) fn beside(output: &Path) -> Result<Self> {
+        let mut file = create_capture_temp_file(output)?;
+        file.close();
+        Ok(file)
+    }
+
+    /// Puts the finished file at `output`, over what was there.
+    #[cfg(feature = "observability")]
+    pub(crate) fn publish(mut self, output: &Path) -> Result<()> {
+        self.close();
+        fs::rename(self.path(), output)
+            .with_context(|| format!("failed to finalize `{}`", output.display()))?;
+        self.persist();
+        Ok(())
+    }
+
+    pub(crate) fn path(&self) -> &Path {
         self.path
             .as_deref()
             .expect("temporary capture file path exists until persisted")
@@ -391,7 +409,7 @@ fn create_capture_temp_file(output: &Path) -> Result<CaptureTempFile> {
     );
     create_unique_sibling_file(parent, &label).with_context(|| {
         format!(
-            "failed to create temporary capture PNG beside `{}`",
+            "failed to create a temporary capture file beside `{}`",
             output.display()
         )
     })

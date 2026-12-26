@@ -507,4 +507,27 @@ the player, holds the fuse: a one-hit NPC a scripted shot kills.
     return m
 
 
-MAPS = (effects, actors, body, profile, player, promotion, pools, approach)
+def range_():
+    m = Map(
+        "scripted-run-range",
+        """
+Scripted-run capture fixture: a firing range, for videos of a rocket. The player
+stands at the near end facing the far wall, 11 m off, with a launcher in hand. Its
+rocket is a green sprite with a blue light, and a hit flashes red; nothing else in
+the room has a colour. A crawl hole behind the player leads to a dark closet, so
+the level has a portal and streams.
+""",
+        "Tests: scripted_run_video.rs.",
+        **DARK,
+    )
+    grey = {wall: "grey" for wall in ("near", "far", "right", "left")}
+    crawl = (0, 24, 0, 64)
+    m.shell("range", (0, 0, 0), (480, 256, 160), holes={"left": crawl}, textures=grey)
+    m.shell("closet", (0, 272, 0), (96, 336, 96), holes={"right": crawl})
+    m.entity("player_spawn", origin="32 128 24", angles="0 0 0", entity_class="rocketeer")
+    m.light("160 128 144", 200, 500)
+    m.light("400 128 144", 200, 500)
+    return m
+
+
+MAPS = (effects, actors, body, profile, player, promotion, pools, approach, range_)

@@ -59,6 +59,22 @@ M.clipGun = gun("clip_gun", nil, {
   }),
 })
 
+-- Every part of a shot has its own hue: a green body, a blue light and a red
+-- flash where it lands.
+M.launcher = gun("launcher", nil, {
+  resolution = "projectile",
+  projectile = {
+    speed = 12,
+    radius = 0.1,
+    lifetimeMs = 5000,
+    visual = {
+      body = { kind = "sprite", sprite = "scripted_run_green", size = 0.5, emissive = 1 },
+      light = { color = { 0, 0, 1 }, intensity = 2, falloffRange = 4 },
+      impactLight = { color = { 1, 0, 0 }, intensity = 4, radius = 8, fadeMs = 250 },
+    },
+  },
+})
+
 M.redKit = Postretro.defineEquipment("red_kit", { weapons = { M.redGun } })
 M.blueKit = Postretro.defineEquipment("blue_kit", { weapons = { M.blueGun } })
 

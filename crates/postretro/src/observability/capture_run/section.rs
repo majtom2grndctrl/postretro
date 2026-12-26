@@ -9,6 +9,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 use thiserror::Error;
 
+use super::video::{VideoError, VideoJson, VideoRequest};
 use crate::capture::{
     CameraPose, CaptureReflectionQuality, ViewError, validate_camera, validate_resolution,
 };
@@ -21,10 +22,18 @@ pub(crate) struct CaptureSection {
     pub(crate) mode: CaptureMode,
     /// `None` draws at the player option's default.
     pub(crate) reflection_quality: Option<CaptureReflectionQuality>,
+    pub(crate) request: CaptureRequest,
+}
+
+/// What a capture run writes: stills or a video, never both.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum CaptureRequest {
     /// Never empty, in tick order. Frames of one tick keep their list order.
     /// In a continuous run every frame has one resolution, and the player-view
     /// frames of one tick agree on the viewmodel.
-    pub(crate) frames: Vec<CaptureFrame>,
+    Frames(Vec<CaptureFrame>),
+    /// Only in a continuous run.
+    Video(VideoRequest),
 }
 
 /// Whether captures share the renderer's history.
@@ -71,6 +80,16 @@ enum SectionError {
         "capture.residency needs capture.mode \"continuous\"; an isolated run settles each capture's own view"
     )]
     ResidencyInIsolatedMode,
+    #[error("capture needs `frames` or `video`")]
+    NothingToCapture,
+    #[error(
+        "capture.video cannot stand beside capture.frames; take the stills in a run of their own"
+    )]
+    VideoBesideFrames,
+    #[error(
+        "capture.video cannot take capture.mode \"isolated\"; a video draws every tick, as \"continuous\" does"
+    )]
+    IsolatedVideo,
     #[error("capture.frames must not be empty")]
     NoFrames,
     #[error(
@@ -120,24 +139,39 @@ enum SectionError {
         earlier: usize,
         tick: u32,
     },
+    #[error(transparent)]
+    Video(#[from] VideoError),
+}
+
+impl CaptureSection {
+    /// What the run's renderer starts at, and what a continuous run draws every
+    /// tick at.
+    pub(super) fn resolution(&self) -> Option<[u32; 2]> {
+        match &self.request {
+            CaptureRequest::Frames(frames) => frames.first().map(|frame| frame.resolution),
+            CaptureRequest::Video(video) => Some(video.resolution),
+        }
+    }
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, expecting = "a `capture` section object")]
 struct SectionJson {
     #[serde(default, deserialize_with = "mode")]
-    mode: ModeJson,
+    mode: Option<ModeJson>,
     #[serde(default, deserialize_with = "residency")]
     residency: Option<CaptureResidency>,
     #[serde(default, deserialize_with = "reflection_quality")]
     reflection_quality: Option<CaptureReflectionQuality>,
-    frames: Vec<FrameJson>,
+    #[serde(default, deserialize_with = "present")]
+    frames: Option<Vec<FrameJson>>,
+    #[serde(default, deserialize_with = "present")]
+    video: Option<VideoJson>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum ModeJson {
-    #[default]
     Isolated,
     Continuous,
 }
@@ -159,15 +193,22 @@ struct FrameJson {
 
 /// serde names the bad value but not the key it sits under, so put the key in
 /// front.
-fn named<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+pub(super) fn named<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     key: &str,
     deserializer: D,
 ) -> Result<T, D::Error> {
     T::deserialize(deserializer).map_err(|error| D::Error::custom(format_args!("{key}: {error}")))
 }
 
-fn mode<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ModeJson, D::Error> {
-    named("capture.mode", deserializer)
+/// Reads a key that is there, `null` included, as given.
+fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
+}
+
+fn mode<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<ModeJson>, D::Error> {
+    named("capture.mode", deserializer).map(Some)
 }
 
 fn residency<'de, D: Deserializer<'de>>(
@@ -206,30 +247,49 @@ impl TryFrom<SectionJson> for CaptureSection {
     type Error = SectionError;
 
     fn try_from(json: SectionJson) -> Result<Self, SectionError> {
-        let mode = match (json.mode, json.residency) {
+        let default_mode = match (&json.frames, &json.video) {
+            (None, None) => return Err(SectionError::NothingToCapture),
+            (Some(_), Some(_)) => return Err(SectionError::VideoBesideFrames),
+            (Some(_), None) => ModeJson::Isolated,
+            (None, Some(_)) => ModeJson::Continuous,
+        };
+        let mode = match (json.mode.unwrap_or(default_mode), json.residency) {
+            (ModeJson::Isolated, _) if json.video.is_some() => {
+                return Err(SectionError::IsolatedVideo);
+            }
             (ModeJson::Isolated, None) => CaptureMode::Isolated,
             (ModeJson::Isolated, Some(_)) => return Err(SectionError::ResidencyInIsolatedMode),
             (ModeJson::Continuous, residency) => CaptureMode::Continuous {
                 residency: residency.unwrap_or_default(),
             },
         };
-        check_ticks(&json.frames)?;
-        check_outputs(&json.frames)?;
-        let frames = json
-            .frames
-            .into_iter()
-            .enumerate()
-            .map(|(index, frame)| frame.checked(index))
-            .collect::<Result<Vec<_>, _>>()?;
-        if let CaptureMode::Continuous { .. } = mode {
-            check_shared_frames(&frames)?;
-        }
+        let request = match json.video {
+            Some(video) => CaptureRequest::Video(video.checked()?),
+            None => CaptureRequest::Frames(checked_frames(json.frames.unwrap_or_default(), mode)?),
+        };
         Ok(Self {
             mode,
             reflection_quality: json.reflection_quality,
-            frames,
+            request,
         })
     }
+}
+
+fn checked_frames(
+    frames: Vec<FrameJson>,
+    mode: CaptureMode,
+) -> Result<Vec<CaptureFrame>, SectionError> {
+    check_ticks(&frames)?;
+    check_outputs(&frames)?;
+    let frames = frames
+        .into_iter()
+        .enumerate()
+        .map(|(index, frame)| frame.checked(index))
+        .collect::<Result<Vec<_>, _>>()?;
+    if let CaptureMode::Continuous { .. } = mode {
+        check_shared_frames(&frames)?;
+    }
+    Ok(frames)
 }
 
 impl FrameJson {

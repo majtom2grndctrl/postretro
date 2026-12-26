@@ -15,7 +15,9 @@ use postretro_stage_timing::TimingGate;
 use super::gpu_errors::{hold_gpu_errors, or_raised};
 use super::list::CaptureList;
 use super::residency::RunResidency;
+use super::section::CaptureRequest;
 use super::settle::mount_weapons;
+use super::video::VideoTake;
 use super::{CaptureRun, CaptureSection, render_options};
 use crate::capture::note_software_adapter;
 use crate::fluid_presentation::{local_terminal_velocity, reflecting_volumes, surface_drift};
@@ -59,11 +61,11 @@ impl CaptureRun {
         crate::render::validate_level_geometry_ranges(&world.bvh.leaves, world.indices.len())
             .context("capture level failed the indirect index-range check")?;
 
-        let CaptureSection { mode, frames, .. } = inputs.capture;
-        let resolution = frames
-            .first()
-            .context("a capture section names at least one frame")?
-            .resolution;
+        let CaptureSection { mode, request, .. } = inputs.capture;
+        let resolution = inputs
+            .capture
+            .resolution()
+            .context("a capture section names at least one frame")?;
         let [width, height] = resolution;
         let mut renderer = Renderer::new_offscreen(width, height)
             .context("failed to initialize the capture run's offscreen renderer")?;
@@ -78,6 +80,10 @@ impl CaptureRun {
             .context("the renderer refused the capture run's level")
             .and_then(|()| RunResidency::open(*mode, world, &mut renderer));
         let residency = or_raised(residency, &renderer)?;
+        let (captures, video) = match request {
+            CaptureRequest::Frames(frames) => (frames.clone(), None),
+            CaptureRequest::Video(video) => (Vec::new(), Some(VideoTake::start(video)?)),
+        };
         Ok(Self {
             mode: *mode,
             renderer,
@@ -86,7 +92,8 @@ impl CaptureRun {
             cpu: PresentationCpu::new(TimingGate::OFF),
             presented_mover_poses: Default::default(),
             aim_pitch: 0.0,
-            captures: CaptureList::new(frames.clone()),
+            captures: CaptureList::new(captures),
+            video,
             resolution,
         })
     }

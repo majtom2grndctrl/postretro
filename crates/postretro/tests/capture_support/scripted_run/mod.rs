@@ -7,6 +7,7 @@ mod document;
 mod fixture_mod;
 mod runspec;
 mod shot;
+mod video;
 
 use serde_json::Value;
 
@@ -18,7 +19,7 @@ pub(crate) use fixture_mod::{
     Captured, Failure, FixtureMod, STREAMING_VARIABLES, Variant, assert_same_pngs,
 };
 #[allow(unused_imports)]
-pub(crate) use runspec::{Camera, Eye, Frame, Input, Mode, Run, View};
+pub(crate) use runspec::{Camera, Eye, Frame, Input, Mode, Run, Video, View};
 #[allow(unused_imports)]
 pub(crate) use shot::{Hue, Shot, centroid, differing_pixels, shown_weights};
 

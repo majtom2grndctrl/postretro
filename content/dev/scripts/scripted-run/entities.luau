@@ -43,6 +43,11 @@ local viewer = Postretro.defineEntity({
   },
 })
 
+local rocketeer = Postretro.defineEntity({
+  canonicalName = "rocketeer",
+  components = { movement = MOVEMENT, health = PLAYER_HEALTH, inventory = { loadout = { Weapons.launcher } } },
+})
+
 -- Crosses 32 m, the most a level streams ahead of a player, in under a second.
 local runner = Postretro.defineEntity({
   canonicalName = "runner",
@@ -192,7 +197,8 @@ M.murk = Postretro.defineFluid({
 
 M.all = {
   Weapons.rifle, Weapons.slab, Weapons.redGun, Weapons.blueGun, Weapons.heldGun, Weapons.clipGun,
-  player, shadowPlayer, viewer, runner, fuse, lantern, statue, swinger, mast, changer, turner, guard, burst,
+  Weapons.launcher,
+  player, shadowPlayer, viewer, rocketeer, runner, fuse, lantern, statue, swinger, mast, changer, turner, guard, burst,
 }
 
 return M

@@ -17,6 +17,13 @@ pub(crate) struct Run {
     reflection_quality: Option<&'static str>,
     pub(super) env: Vec<(&'static str, &'static str)>,
     pub(super) config_home: Option<PathBuf>,
+    video: Option<Video>,
+}
+
+/// A run's `capture.video`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Video {
+    pub(crate) resolution: [u32; 2],
 }
 
 /// How the run's captures stand to each other.
@@ -140,6 +147,27 @@ impl Run {
             spec["capture"]["reflection_quality"] = json!(quality);
         }
         spec
+    }
+
+    /// Records the run instead of taking stills.
+    pub(crate) fn video(mut self, video: Video) -> Self {
+        self.video = Some(video);
+        self
+    }
+
+    /// The runspec on `map` of a run that records a video to `output`.
+    pub(super) fn video_json(&self, map: &Path, output: &Path) -> Value {
+        let video = self.video.expect("the run records a video");
+        let mut spec = self.json(map, None);
+        spec["capture"] = json!({
+            "video": { "output": output, "resolution": video.resolution },
+        });
+        spec
+    }
+
+    /// The size of the video's pictures.
+    pub(super) fn video_resolution(&self) -> [u32; 2] {
+        self.video.expect("the run records a video").resolution
     }
 
     /// Where the engine looks for this machine's saved options.

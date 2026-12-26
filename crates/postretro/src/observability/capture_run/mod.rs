@@ -19,12 +19,13 @@ mod settle;
 mod streaming;
 #[cfg(test)]
 mod tick_order_tests;
+mod video;
 #[cfg(test)]
 mod weapon_clip_tests;
 
 pub(crate) use install::RendererInstall;
 pub(crate) use outputs::check_capture_outputs;
-pub(crate) use section::CaptureSection;
+pub(crate) use section::{CaptureRequest, CaptureSection};
 pub(crate) use session::CaptureRun;
 pub(crate) use settle::SimulatedTick;
 pub(crate) use streaming::load_capture_level;

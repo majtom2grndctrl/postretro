@@ -15,7 +15,7 @@ use thiserror::Error;
 use postretro_entities::ComponentKind;
 
 #[cfg(all(feature = "observability", feature = "capture"))]
-use super::capture_run::CaptureSection;
+use super::capture_run::{CaptureRequest, CaptureSection};
 use super::{DumpError, parse_component_kind};
 #[cfg(feature = "observability")]
 use crate::movement::MovementInput;
@@ -329,7 +329,10 @@ pub(crate) fn parse_runspec(json: &str) -> Result<RunSpec, RunSpecError> {
 
 #[cfg(all(feature = "observability", feature = "capture"))]
 fn validate_capture_ticks(capture: &CaptureSection, ticks: u32) -> Result<(), RunSpecError> {
-    for (index, frame) in capture.frames.iter().enumerate() {
+    let CaptureRequest::Frames(frames) = &capture.request else {
+        return Ok(());
+    };
+    for (index, frame) in frames.iter().enumerate() {
         if frame.tick > ticks {
             return Err(RunSpecError::CaptureTickPastEnd {
                 index,

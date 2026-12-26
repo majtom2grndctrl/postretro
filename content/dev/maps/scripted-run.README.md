@@ -1,6 +1,6 @@
 # scripted-run — fixtures for capture runs
 
-Eight small maps for the GPU tests of scripted headless runs that capture
+Nine small maps for the GPU tests of scripted headless runs that capture
 frames (`crates/postretro/tests/scripted_run_*.rs`). In each, a chosen thing
 happens on a chosen tick, in a place a test camera can see.
 
@@ -29,6 +29,7 @@ Each map's header comment gives its layout. The last column names the
 | `scripted-run-promotion` | Promoted lights that compete for shadow slots. No `player_spawn`, so no player | `promotion`, `view`, `continuous`, `dump` |
 | `scripted-run-pools` | Mirror pools, a deep pool, and a room the player sees only after it turns | `isolated`, `continuous` |
 | `scripted-run-approach` | A long run to two rooms that have not streamed in at the start; a glow panel in one | `residency`, `limiter` |
+| `scripted-run-range` | A range with a player who holds a rocket launcher | `video` |
 
 ## How a test makes something happen
 

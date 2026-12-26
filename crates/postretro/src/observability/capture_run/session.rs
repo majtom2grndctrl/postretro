@@ -13,6 +13,7 @@ use super::list::CaptureList;
 use super::residency::RunResidency;
 use super::section::CaptureMode;
 use super::settle::SimulatedTick;
+use super::video::VideoTake;
 use crate::model_glow::FrameShots;
 use crate::render::Renderer;
 use crate::scene_presentation::{
@@ -38,9 +39,11 @@ pub(crate) struct CaptureRun {
     pub(super) presented_mover_poses: PresentedMoverPoses,
     /// The pitch of the last aim a tick applied; 0 before any.
     pub(super) aim_pitch: f32,
+    /// Empty in a run that records a video.
     pub(super) captures: CaptureList,
-    /// The first capture's resolution, which a continuous run draws every tick
-    /// at. An isolated run draws each capture at its own.
+    pub(super) video: Option<VideoTake>,
+    /// The first capture's resolution or the video's, which a continuous run
+    /// draws every tick at. An isolated run draws each capture at its own.
     pub(super) resolution: [u32; 2],
 }
 
@@ -101,6 +104,14 @@ impl CaptureRun {
         self.present(simulated.tick + 1, simulated.dt, glow, presentation, world)
     }
 
+    /// Ends the run once nothing else can fail: a video takes its name here.
+    pub(crate) fn finish(self) -> Result<()> {
+        match self.video {
+            Some(video) => video.finish(),
+            None => Ok(()),
+        }
+    }
+
     fn present(
         &mut self,
         completed_ticks: u32,
@@ -119,9 +130,14 @@ impl CaptureRun {
             .with_context(|| format!("presenting the state at tick {completed_ticks} failed"))?;
         match self.mode {
             CaptureMode::Isolated => self.draw_isolated(completed_ticks, presentation, world)?,
-            CaptureMode::Continuous { .. } => {
-                self.draw_continuous(completed_ticks, elapsed, presentation, world)?;
-            }
+            CaptureMode::Continuous { .. } => match self.video.take() {
+                Some(mut video) => {
+                    self.record_tick(&mut video, completed_ticks, elapsed, presentation, world)
+                        .with_context(|| video.failure(completed_ticks))?;
+                    self.video = Some(video);
+                }
+                None => self.draw_continuous(completed_ticks, elapsed, presentation, world)?,
+            },
         }
         end_collection(presentation);
         finish_presentation(presentation, true);

@@ -10,9 +10,11 @@ use super::CaptureRun;
 use super::draw::DrawnView;
 use super::eye::player_eye;
 use super::list::HeldTick;
-use crate::capture::publish_capture;
+use super::video::VideoTake;
+use crate::capture::{publish_capture, require_whole_level};
 use crate::fluid_presentation::advance_fluid_eye;
 use crate::frame_eye::FrameEye;
+use crate::render::FirstPersonPass;
 use crate::scene_presentation::{PresentationState, PresentationWorld};
 
 /// The run has a frame to draw and nobody to draw it from.
@@ -23,6 +25,12 @@ use crate::scene_presentation::{PresentationState, PresentationWorld};
 )]
 struct NoHeldView {
     completed_ticks: u32,
+}
+
+/// What a tick's own frame is drawn for.
+struct HeldView {
+    first_person: FirstPersonPass,
+    read_back: bool,
 }
 
 impl CaptureRun {
@@ -37,8 +45,12 @@ impl CaptureRun {
         world: PresentationWorld<'_>,
     ) -> Result<()> {
         let tick = HeldTick::new(self.captures.take_due(completed_ticks));
+        let held = HeldView {
+            first_person: tick.first_person(),
+            read_back: tick.has_player_view(),
+        };
         let rgba = self
-            .draw_held_view(&tick, completed_ticks, elapsed, presentation, world)
+            .draw_held_view(held, completed_ticks, elapsed, presentation, world)
             .with_context(|| tick.failure(completed_ticks))?;
         if let Some(rgba) = rgba {
             let [width, height] = self.resolution;
@@ -53,9 +65,29 @@ impl CaptureRun {
         Ok(())
     }
 
+    /// Draws the state after `completed_ticks` and sends it to `video`.
+    pub(super) fn record_tick(
+        &mut self,
+        video: &mut VideoTake,
+        completed_ticks: u32,
+        elapsed: f32,
+        presentation: &mut PresentationState,
+        world: PresentationWorld<'_>,
+    ) -> Result<()> {
+        let held = HeldView {
+            first_person: video.first_person(),
+            read_back: true,
+        };
+        let rgba = self
+            .draw_held_view(held, completed_ticks, elapsed, presentation, world)?
+            .context("a recorded frame is read back")?;
+        require_whole_level(&self.renderer)?;
+        video.send(&rgba)
+    }
+
     fn draw_held_view(
         &mut self,
-        tick: &HeldTick,
+        held: HeldView,
         completed_ticks: u32,
         elapsed: f32,
         presentation: &mut PresentationState,
@@ -84,8 +116,8 @@ impl CaptureRun {
             // Every tick poses the weapon, so its history never depends on
             // which ticks a capture asks for.
             poses_viewmodel: true,
-            first_person: tick.first_person(),
-            read_back: tick.has_player_view(),
+            first_person: held.first_person,
+            read_back: held.read_back,
         };
         self.draw_view(view, presentation, world)
     }

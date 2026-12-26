@@ -33,6 +33,13 @@ fn sized_frame(tick: u32, name: &str, resolution: &str) -> String {
     format!(r#"{{ "tick": {tick}, "output": "{name}.png", "resolution": {resolution} }}"#)
 }
 
+fn frames_of(section: &CaptureSection) -> &[CaptureFrame] {
+    match &section.request {
+        CaptureRequest::Frames(frames) => frames,
+        CaptureRequest::Video(_) => panic!("the section asks for stills"),
+    }
+}
+
 #[track_caller]
 fn assert_refused(capture: &str, named: &[&str]) {
     let error = parse(capture).expect_err("the section must be refused");
@@ -53,12 +60,12 @@ fn capture_section_defaults_to_isolated_player_views_without_the_viewmodel() {
         CaptureSection {
             mode: CaptureMode::Isolated,
             reflection_quality: None,
-            frames: vec![CaptureFrame {
+            request: CaptureRequest::Frames(vec![CaptureFrame {
                 tick: 3,
                 output: "a.png".into(),
                 resolution: [64, 48],
                 pose: CapturePose::PlayerView { viewmodel: false },
-            }],
+            }]),
         }
     );
 }
@@ -84,11 +91,14 @@ fn capture_section_carries_every_key() {
         Some(CaptureReflectionQuality::VeryHigh)
     );
     assert_eq!(
-        parsed.frames[0].pose,
+        frames_of(&parsed)[0].pose,
         CapturePose::PlayerView { viewmodel: true }
     );
-    let CapturePose::Override(camera) = &parsed.frames[1].pose else {
-        panic!("a camera makes an override pose: {:?}", parsed.frames[1]);
+    let CapturePose::Override(camera) = &frames_of(&parsed)[1].pose else {
+        panic!(
+            "a camera makes an override pose: {:?}",
+            frames_of(&parsed)[1]
+        );
     };
     assert_eq!(
         camera,
@@ -115,7 +125,7 @@ fn captures_run_in_tick_order_and_may_share_a_tick() {
         &["capture.frames[1].tick = 4", "previous tick 5"],
     );
     let shared = parse(&section("", &[frame(5, "a", ""), frame(5, "b", "")]));
-    assert_eq!(shared.expect("one tick, two captures").frames.len(), 2);
+    assert_eq!(frames_of(&shared.expect("one tick, two captures")).len(), 2);
 }
 
 // The dumped state is the state after `ticks` ticks, so `ticks` is in range.
@@ -123,7 +133,10 @@ fn captures_run_in_tick_order_and_may_share_a_tick() {
 fn capture_tick_reaches_the_runs_end_and_no_further() {
     for ticks in [0, TICKS] {
         let at = |tick| parse_in_run(ticks, &section("", &[frame(tick, "a", "")]));
-        assert_eq!(at(ticks).expect("the last state").frames[0].tick, ticks);
+        assert_eq!(
+            frames_of(&at(ticks).expect("the last state"))[0].tick,
+            ticks
+        );
         let error = at(ticks + 1).expect_err("a tick the run never reaches");
         assert!(
             error.contains(&format!("capture.frames[0].tick = {}", ticks + 1)),
@@ -211,7 +224,10 @@ fn capture_resolution_is_what_static_capture_accepts() {
         );
     }
     let bounds = parse(&section("", &[sized_frame(1, "a", "[1, 8192]")]));
-    assert_eq!(bounds.expect("the bounds").frames[0].resolution, [1, 8192]);
+    assert_eq!(
+        frames_of(&bounds.expect("the bounds"))[0].resolution,
+        [1, 8192]
+    );
 }
 
 #[test]
@@ -261,7 +277,7 @@ fn viewmodel_is_refused_only_when_true_beside_a_camera() {
         &[frame(1, "a", &format!("{CAMERA}, \"viewmodel\": false"))],
     ))
     .expect("the default value beside a camera changes nothing");
-    assert!(matches!(off.frames[0].pose, CapturePose::Override(_)));
+    assert!(matches!(frames_of(&off)[0].pose, CapturePose::Override(_)));
 }
 
 #[test]
@@ -352,4 +368,38 @@ fn continuous_player_views_of_one_tick_agree_on_the_viewmodel() {
     ] {
         parse(&section(CONTINUOUS, &agreeing)).expect("no shared frame disagrees");
     }
+}
+
+const VIDEO: &str = r#""video": { "output": "a.mp4", "resolution": [64, 48] }"#;
+
+#[test]
+fn video_makes_the_run_continuous_and_stands_alone() {
+    let parsed = parse(&format!("{{ {VIDEO} }}")).expect("a minimal video parses");
+    assert_eq!(
+        parsed,
+        CaptureSection {
+            mode: CaptureMode::Continuous {
+                residency: CaptureResidency::Settled
+            },
+            reflection_quality: None,
+            request: CaptureRequest::Video(VideoRequest {
+                output: "a.mp4".into(),
+                resolution: [64, 48],
+                viewmodel: false,
+            }),
+        }
+    );
+    assert_refused(
+        &section(&format!("{VIDEO},"), &[frame(0, "a", "")]),
+        &["capture.video", "capture.frames"],
+    );
+    assert_refused(
+        &format!(r#"{{ "mode": "isolated", {VIDEO} }}"#),
+        &["capture.video", "capture.mode", "isolated"],
+    );
+    assert_refused("{}", &["capture", "`frames`", "`video`"]);
+    assert_refused(
+        r#"{ "video": { "output": "a.mp4", "resolution": [64, 47] } }"#,
+        &["capture.video.resolution", "64x47", "even"],
+    );
 }

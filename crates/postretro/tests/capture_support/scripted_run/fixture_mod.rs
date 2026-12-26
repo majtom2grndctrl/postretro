@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::runspec::{Camera, Frame, Mode, Run, View};
 use super::shot::Shot;
+use super::video::Recorded;
 use crate::support::{
     capture_command, output_or_skip_without_adapter, prl_build, run_or_skip_without_adapter,
     run_prl_build, workspace_root,
@@ -172,9 +173,22 @@ impl FixtureMod {
         Some(Shot::read(frame, &output))
     }
 
+    /// Plays `run`, which must record a video, through the machine's ffmpeg.
+    /// `None` without an adapter.
+    pub(crate) fn record(&self, run: &Run) -> Option<Recorded> {
+        let folder = tempfile::tempdir().expect("create the run's folder");
+        let video = folder.path().join("take.mp4");
+        let spec = run.video_json(&self.map, &video);
+        run_or_skip_without_adapter(self.launch(run, folder.path(), &spec))?;
+        Some(Recorded::new(folder, video, run.video_resolution()))
+    }
+
     fn command(&self, run: &Run, folder: &Path, outputs: Option<&[PathBuf]>) -> Command {
+        self.launch(run, folder, &run.json(&self.map, outputs))
+    }
+
+    fn launch(&self, run: &Run, folder: &Path, spec: &Value) -> Command {
         let runspec = folder.join("run.json");
-        let spec = run.json(&self.map, outputs);
         fs::write(&runspec, spec.to_string()).expect("write the runspec");
         let mut command = Command::new(env!("CARGO_BIN_EXE_postretro-engine"));
         command

@@ -121,3 +121,5 @@ pub mod watcher;
 // on `debug_assertions`.
 #[cfg(not(debug_assertions))]
 use notify_debouncer_full as _;
+#[cfg(not(debug_assertions))]
+use postretro_sky as _;

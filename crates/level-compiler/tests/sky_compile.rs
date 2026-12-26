@@ -244,14 +244,16 @@ fn the_dev_mods_rooftop_builds_whole_with_only_its_tower_free_to_fall() {
             over(300.0),
             round(900.0),
             round(0.0),
+            round(0.0),
             round(240.0),
             round(240.0),
+            round(0.0),
             round(0.0),
             round(200.0),
         ]
     );
 
-    let near_city = &layers[5];
+    let near_city = &layers[6];
     let tiles: Vec<&[u8]> = near_city.skip.chunks(TILES_ACROSS).collect();
     let feet = tiles.last().expect("the skyline has rows");
     let solid = feet.iter().filter(|&&class| class == SKIP_SOLID).count();

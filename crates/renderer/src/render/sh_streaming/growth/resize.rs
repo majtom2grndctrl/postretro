@@ -18,6 +18,7 @@ use super::super::pool_demand::PoolCap;
 use super::super::*;
 use super::clearing::ClearCursor;
 use super::phase::{OpenGrowth, Phase};
+use super::reached::Reached;
 
 /// A planned resize a caller asks of a level's streamed SH pools: every
 /// family to the size the bound gives it, in one step. A shrink enlarges no
@@ -136,6 +137,7 @@ pub(super) struct ResizeState {
     /// The change that swapped in, until its old generation drops.
     pub(super) retiring: Option<ShPoolStep>,
     pub(super) ended: Option<ShPoolResizeEnd>,
+    pub(super) reached: Reached,
 }
 
 impl ResizeState {
@@ -294,9 +296,13 @@ impl ShResidencyState {
 
     /// What `resize` changes.
     fn plan_resize(&self, resize: &ShPoolResize) -> Result<GrowthPlan, ShResidencyDrainError> {
-        let sized = self.sized(resize.bound())?;
+        let shrinks = matches!(resize, ShPoolResize::Shrink(_));
+        let mut sized = self.sized(resize.bound())?;
+        if shrinks {
+            sized = self.raised_to_least(sized)?;
+        }
         let (pools, _) = self.pools_and_map()?;
-        Ok(pools.resize_plan(&sized, matches!(resize, ShPoolResize::Shrink(_))))
+        Ok(pools.resize_plan(&sized, shrinks))
     }
 
     fn pools_and_map(&self) -> Result<(&StreamingGpuPools, &ShPoolMap), ShResidencyDrainError> {
@@ -352,27 +358,27 @@ impl ShResidencyState {
                 .is_none_or(|pools| pools.retiring_capacity_bytes() == 0)
     }
 
-    /// The asked resize begins, if it may. One that changes nothing is done.
+    /// The asked resize begins, if it may. One that changes nothing is done,
+    /// permitted or not: a caller that weighs it finds no step to permit.
     pub(super) fn begin_asked_resize(&mut self) -> Result<(), ShResidencyDrainError> {
         // Mandatory work told to wait and ask again asks in this drain.
         let need_first = std::mem::take(&mut self.growth.resize.need_deferred);
-        if need_first
-            || self.growth.resize.resizes_refused
-            || self.growth.resize.asked.is_none()
-            || self.grows_whole()
-            || self.clearing()
-            || !self.resizes_settled()
-        {
+        if need_first || self.grows_whole() || self.clearing() || !self.resizes_settled() {
             return Ok(());
         }
-        let Some(asked) = self.growth.resize.asked.take() else {
+        let Some(asked) = self.growth.resize.asked.clone() else {
             return Ok(());
         };
         let plan = self.plan_resize(&asked)?;
         if plan.is_empty() {
+            self.growth.resize.asked = None;
             self.growth.resize.ended = Some(ShPoolResizeEnd::Done);
             return Ok(());
         }
+        if self.growth.resize.resizes_refused {
+            return Ok(());
+        }
+        self.growth.resize.asked = None;
         let kind = asked.kind();
         let bytes = Some(self.step_bytes(kind, &plan)?);
         let (phase, cap) = if kind == ShPoolStepKind::Shrink {

@@ -105,6 +105,33 @@ impl Renderer {
             .take_resize_end(kind))
     }
 
+    /// The layers the last growth `set`'s pairs needed left each pool at, once.
+    pub fn take_lightmap_need_growth(
+        &mut self,
+        set: LevelSetId,
+    ) -> Result<PerPool<Option<u32>>, LevelSetMiss> {
+        let lightmap = &mut self.level_set_mut(set)?.lightmap_resources;
+        let stream = lightmap.resizable_stream_mut();
+        Ok(stream
+            .ok_or(LevelSetMiss::NotStreaming(set))?
+            .take_need_growth())
+    }
+
+    /// The layers no shrink of `set`'s pools asked from now on goes below:
+    /// what [`Self::take_lightmap_need_growth`] read.
+    pub fn keep_lightmap_layers(
+        &mut self,
+        set: LevelSetId,
+        least: PerPool<u32>,
+    ) -> Result<(), LevelSetMiss> {
+        let lightmap = &mut self.level_set_mut(set)?.lightmap_resources;
+        lightmap
+            .resizable_stream_mut()
+            .ok_or(LevelSetMiss::NotStreaming(set))?
+            .shrink_no_lower_than(least);
+        Ok(())
+    }
+
     /// The bound compiled for the level's whole map, per pool: what a pool
     /// regrows to, whatever its first generation was sized from.
     pub fn lightmap_whole_map_bound(&self, set: LevelSetId) -> Result<PerPool<u32>, LevelSetMiss> {
@@ -113,5 +140,40 @@ impl Renderer {
         Ok(stream
             .ok_or(LevelSetMiss::NotStreaming(set))?
             .whole_map_bound())
+    }
+
+    /// The layers a regrow to [`Self::lightmap_whole_map_bound`] leaves each
+    /// pool at.
+    pub fn lightmap_whole_map_layers(&self, set: LevelSetId) -> Result<PerPool<u32>, LevelSetMiss> {
+        let lightmap = &self.level_set(set)?.lightmap_resources;
+        let stream = lightmap.resizable_stream();
+        Ok(stream
+            .ok_or(LevelSetMiss::NotStreaming(set))?
+            .whole_map_layers())
+    }
+
+    /// False while the blocks a shrink of the pool had no room for are still as
+    /// many: asked again, it would wait for them.
+    pub fn lightmap_shrink_may_fit(
+        &self,
+        set: LevelSetId,
+        kind: PoolKind,
+    ) -> Result<bool, LevelSetMiss> {
+        let lightmap = &self.level_set(set)?.lightmap_resources;
+        let stream = lightmap.resizable_stream();
+        Ok(stream
+            .ok_or(LevelSetMiss::NotStreaming(set))?
+            .shrink_may_fit(kind))
+    }
+
+    /// Whether either pool's size change is begun and not over, a replaced
+    /// generation still retiring included: a resize ends
+    /// [`LightmapPoolResizeEnd::Done`] before that has left.
+    pub fn lightmap_pools_change(&self, set: LevelSetId) -> Result<bool, LevelSetMiss> {
+        let lightmap = &self.level_set(set)?.lightmap_resources;
+        let stream = lightmap.resizable_stream();
+        Ok(stream
+            .ok_or(LevelSetMiss::NotStreaming(set))?
+            .size_change_begun())
     }
 }

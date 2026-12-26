@@ -419,7 +419,7 @@ fn load_stage_main_thread_half_creates_nothing() {
             pool.group(),
             level.path().to_path_buf(),
             content_root,
-            SetBuild::AtOnce,
+            &SetBuild::AtOnce,
             Arc::clone(&progress),
         )
         .expect("a renderer and a session dispatch a load");
@@ -763,7 +763,7 @@ fn renderer_less_dispatch_yields_a_prep_only_bundle() {
             pool.group(),
             level.path().to_path_buf(),
             level.path().parent().unwrap().to_path_buf(),
-            SetBuild::AtOnce,
+            &SetBuild::AtOnce,
             Arc::new(LevelLoadProgress::new()),
         )
         .is_none(),

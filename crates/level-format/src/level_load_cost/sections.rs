@@ -3,7 +3,7 @@
 use std::io;
 
 use super::sh::{ShLoad, StreamedShLoad, WholeShLoad};
-use super::{LevelLoad, LightmapLoad};
+use super::{BvhLoad, LevelLoad, LightmapLoad, MeshLoad};
 use crate::animated_billboard_direct_scatter_delta_volumes::AnimatedBillboardDirectScatterDeltaVolumesSection;
 use crate::animated_direct_sh_delta_volumes::AnimatedDirectShDeltaVolumesSection;
 use crate::animated_light_weight_maps::AnimatedLightWeightMapsSection;
@@ -33,12 +33,12 @@ const GRID_DIMENSIONS_OFFSET: usize = 28;
 /// Every section of a built level that a load price reads.
 #[derive(Debug, Clone, Default)]
 pub struct LevelLoadSections {
-    geometry: Option<GeometrySection>,
-    bvh: Option<BvhSection>,
-    kinematic_geometry: Option<KinematicGeometrySection>,
-    texture_names: Option<TextureNamesSection>,
+    geometry: MeshLoad,
+    bvh: BvhLoad,
+    movers: MeshLoad,
+    world_textures: usize,
     texture_keys: Option<TextureCacheKeysSection>,
-    entities: Option<MapEntitySection>,
+    entities: MapEntitySection,
     sh: Option<ShLoad>,
     probe_depth_tiles: Option<ProbeDepthTilesSection>,
     billboard_scatter: Option<BillboardDirectScatterVolumeSection>,
@@ -95,18 +95,28 @@ impl LevelLoadSections {
             None => None,
         };
         Ok(Self {
-            geometry: built.read(SectionId::Geometry, GeometrySection::from_bytes)?,
-            bvh: built.read(SectionId::Bvh, BvhSection::from_bytes)?,
-            kinematic_geometry: built.read(
-                SectionId::KinematicGeometry,
-                KinematicGeometrySection::from_bytes,
-            )?,
-            texture_names: built.read(SectionId::TextureNames, TextureNamesSection::from_bytes)?,
+            geometry: built
+                .read(SectionId::Geometry, GeometrySection::from_bytes)?
+                .map_or_else(MeshLoad::default, |section| MeshLoad::from(&section)),
+            bvh: built
+                .read(SectionId::Bvh, BvhSection::from_bytes)?
+                .map_or_else(BvhLoad::default, |section| BvhLoad::from(&section)),
+            movers: built
+                .read(
+                    SectionId::KinematicGeometry,
+                    KinematicGeometrySection::from_bytes,
+                )?
+                .map_or_else(MeshLoad::default, |section| MeshLoad::from(&section)),
+            world_textures: built
+                .read(SectionId::TextureNames, TextureNamesSection::from_bytes)?
+                .map_or(0, |section| section.names.len()),
             texture_keys: built.read(
                 SectionId::TextureCacheKeys,
                 TextureCacheKeysSection::from_bytes,
             )?,
-            entities: built.read(SectionId::MapEntity, MapEntitySection::from_bytes)?,
+            entities: built
+                .read(SectionId::MapEntity, MapEntitySection::from_bytes)?
+                .unwrap_or_default(),
             sh: read_sh(&built)?,
             probe_depth_tiles: built.read(
                 SectionId::ProbeDepthTiles,
@@ -142,12 +152,12 @@ impl LevelLoadSections {
 
     pub fn load(&self) -> LevelLoad<'_> {
         LevelLoad {
-            geometry: self.geometry.as_ref(),
-            bvh: self.bvh.as_ref(),
-            kinematic_geometry: self.kinematic_geometry.as_ref(),
-            texture_names: self.texture_names.as_ref(),
+            geometry: self.geometry,
+            bvh: self.bvh,
+            movers: self.movers,
+            world_textures: self.world_textures,
             texture_keys: self.texture_keys.as_ref(),
-            entities: self.entities.as_ref(),
+            entities: &self.entities.entries,
             sh: self.sh,
             probe_depth_tiles: self.probe_depth_tiles.as_ref(),
             billboard_scatter: self.billboard_scatter.as_ref(),

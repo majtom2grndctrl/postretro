@@ -126,6 +126,7 @@ mod runtime_seams;
 mod runtime_teleporters;
 mod scene_presentation;
 mod seam_crossing;
+mod seam_pools;
 use postretro_sim::scripting;
 // Live session-lifetime container: all session-lifetime state (scripting core,
 // audio, net endpoint, input/UI/modal group, and their bridges and registries),
@@ -1322,6 +1323,9 @@ pub(crate) struct App {
     /// The level load in flight, if any: its generation, whether its stages
     /// were dispatched, and its progress. See: `startup::level_loads`.
     level_loads: startup::level_loads::LevelLoads,
+
+    /// What size the running level's streamed pools stand at around a seam.
+    seam_pools: seam_pools::SeamPools,
 
     /// A connected client's last `Relevel` naming a known catalog id: the id
     /// and the host level life. A later life naming the active map reinstalls

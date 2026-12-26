@@ -60,6 +60,29 @@ fn demand_past_pool_grows_once_and_warns() {
     capture.assert_not_logged(Level::Warn, "The mask pool grew");
 }
 
+// A pool that stands small on purpose grows back within the size it is expected
+// to reach with no warning; past that it warns as any other.
+#[test]
+fn a_growth_warns_only_past_the_layers_it_is_expected_within() {
+    for (expected, warnings) in [(3, 1), (4, 0)] {
+        let capture = LogCapture::start();
+        let mut rig = Rig::corridor(None);
+        let mut model = pool(&rig, 1, EVERY_PLANE);
+        rig.controller.expect_growth_within(PerPool {
+            lightmap: expected,
+            mask: 0,
+        });
+        run(&mut rig, &mut model, 0, &[], 6);
+        assert_eq!(rig.controller.pool_report().lightmap.layers, 4);
+        let warned = capture
+            .records()
+            .iter()
+            .filter(|record| record.message.contains("pool grew"))
+            .count();
+        assert_eq!(warned, warnings, "expected within {expected} layers");
+    }
+}
+
 #[test]
 fn the_mask_pool_warns_for_itself() {
     let capture = LogCapture::start();

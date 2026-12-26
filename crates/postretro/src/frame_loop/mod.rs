@@ -232,6 +232,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     drop(stage_scope);
     // Handed over to `Render` when a renderer draws the frame.
     let mut prep_scope = Some(cpu_stages.scope(cpu_timing::FrameStage::RenderPrep));
+    app.step_seam_pools(visible_render.stats.camera_cell);
     if app.renderer.is_some() {
         let view = FrameView {
             eye: &eye,

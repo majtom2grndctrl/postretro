@@ -19,7 +19,10 @@ mod stored_nodes;
 
 pub use dense_spans::{DenseSpan, DenseSpans};
 pub use node_map::NodeMap;
-pub use plan::{ClusterStorage, ShResidencyPlan, plan_sh_residency, plan_sh_residency_parts};
+pub use plan::{
+    ClusterStorage, ShResidencyPlan, WholeShPool, plan_sh_residency, plan_sh_residency_parts,
+};
+pub use pool_bound::window_pool_bound;
 pub use sample_region_tables::SampleRegionTables;
 pub use sample_regions::{
     SAMPLE_REGION_DILATION_CELLS, SampleRegionGrid, ShSampleRegion, affinity_row, brick_rows_in,

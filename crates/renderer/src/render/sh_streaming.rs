@@ -152,6 +152,7 @@ pub(crate) use pipelines::StreamingShPipelines;
 use pool_admission::PoolAdmission;
 use pool_rows::ShPoolHighWater;
 use pool_size::plan_initial_pool;
+pub(in crate::render) use pool_size::sh_pool_map;
 #[cfg(feature = "dev-tools")]
 pub(in crate::render) use probe_diagnostics::ProbeResidencyClass;
 pub use renderer_drain::ShSetDrainError;
@@ -397,6 +398,8 @@ pub(super) struct ShResidencyState {
     placed_log: Vec<placement_run_tests::PlacedLog>,
     /// The stored bound and whole-map figure that size the pool generation.
     pool_bound: ShPoolBound,
+    /// What the first generation is sized from in place of `pool_bound`.
+    first_pool_bound: Option<ShPoolBound>,
     whole_dense_slots: u32,
     /// What a resize sizes the pools against, once they exist.
     pool_map: Option<ShPoolMap>,

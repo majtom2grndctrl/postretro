@@ -54,6 +54,7 @@ mod reset_spread;
 mod resize_ends;
 mod resize_fixtures;
 mod resize_random;
+mod resize_reached;
 mod resize_rebind;
 mod resize_restore;
 mod resize_texels;

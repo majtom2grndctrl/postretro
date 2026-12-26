@@ -260,6 +260,7 @@ pub(crate) fn test_app() -> App {
         last_relevel: None,
         level_load: None,
         level_loads: Default::default(),
+        seam_pools: Default::default(),
         stage_retirements: Default::default(),
         // Tests run the pool at width 2 whatever the machine.
         load_pool: crate::load_pool::EngineLoadPool::with_width(2),

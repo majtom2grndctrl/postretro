@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use super::LoadAssets;
 use super::materials::{MATERIAL_UNIFORM_BYTES, MaterialPrices};
 use crate::ghost_links::GHOST_LINK_CLASSNAME;
-use crate::map_entity::{MapEntityRecord, MapEntitySection};
+use crate::map_entity::MapEntityRecord;
 use crate::seams::SEAM_CLASSNAME;
 
 /// One skinned vertex on the GPU. Rigid models use the same format.
@@ -45,22 +45,19 @@ pub(super) struct ModelPrice {
 }
 
 pub(super) fn price(
-    entities: Option<&MapEntitySection>,
+    entities: &[MapEntityRecord],
     materials: &mut MaterialPrices,
     assets: &mut dyn LoadAssets,
 ) -> ModelPrice {
-    let entries = entities
-        .map(|section| section.entries.as_slice())
-        .unwrap_or_default();
     let mut price = ModelPrice {
         bytes: 0,
-        lower_bound: entries.iter().any(|entity| {
+        lower_bound: entities.iter().any(|entity| {
             entity.classname != PROP_MESH_CLASSNAME
                 && !MODEL_FREE_CLASSNAMES.contains(&entity.classname.as_str())
         }),
     };
     let mut seen = HashSet::new();
-    for handle in entries.iter().filter_map(placed_model) {
+    for handle in entities.iter().filter_map(placed_model) {
         if !seen.insert(handle) {
             continue;
         }

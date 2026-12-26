@@ -12,15 +12,11 @@
 use crate::animated_billboard_direct_scatter_delta_volumes::AnimatedBillboardDirectScatterDeltaVolumesSection;
 use crate::animated_light_weight_maps::AnimatedLightWeightMapsSection;
 use crate::billboard_direct_scatter_volume::BillboardDirectScatterVolumeSection;
-use crate::bvh::BvhSection;
-use crate::geometry::GeometrySection;
-use crate::kinematic_geometry::KinematicGeometrySection;
-use crate::map_entity::MapEntitySection;
+use crate::map_entity::MapEntityRecord;
 use crate::probe_depth_tiles::ProbeDepthTilesSection;
 use crate::reflection_probes::ReflectionProbesSection;
 use crate::sdf_atlas::SdfAtlasSection;
 use crate::texture_cache_keys::TextureCacheKeysSection;
-use crate::texture_names::TextureNamesSection;
 
 mod lightmaps;
 mod materials;
@@ -40,8 +36,8 @@ pub use probes::{
 pub use sections::LevelLoadSections;
 pub use sh::{ShAtlasLoad, ShDeltaLoad, ShLoad, StreamedShLoad, WholeShLoad};
 pub use world::{
-    CULL_FIXED_BYTES, CULL_LEAF_BYTES, EMISSIVE_ID_BYTES, GLOW_TABLE_BYTES, SPEC_OWNER_BYTES,
-    WORLD_VERTEX_BYTES,
+    BvhLoad, CULL_FIXED_BYTES, CULL_LEAF_BYTES, EMISSIVE_ID_BYTES, GLOW_TABLE_BYTES, MeshLoad,
+    SPEC_OWNER_BYTES, WORLD_VERTEX_BYTES,
 };
 
 use materials::MaterialPrices;
@@ -94,16 +90,19 @@ impl LoadTerm {
     }
 }
 
-/// The sections a level's own allocations follow from: borrowed from a compile
-/// in hand, or from a built file through [`LevelLoadSections`].
+/// What a level's own allocations follow from: a compile in hand, a built file
+/// through [`LevelLoadSections`], or a level the runtime has loaded. A part that
+/// is `None` or counts nothing is absent.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LevelLoad<'a> {
-    pub geometry: Option<&'a GeometrySection>,
-    pub bvh: Option<&'a BvhSection>,
-    pub kinematic_geometry: Option<&'a KinematicGeometrySection>,
-    pub texture_names: Option<&'a TextureNamesSection>,
+    pub geometry: MeshLoad,
+    pub bvh: BvhLoad,
+    /// Every mover that draws, together ([`MeshLoad::of_movers`]).
+    pub movers: MeshLoad,
+    /// Textures the world names, twice-named ones included.
+    pub world_textures: usize,
     pub texture_keys: Option<&'a TextureCacheKeysSection>,
-    pub entities: Option<&'a MapEntitySection>,
+    pub entities: &'a [MapEntityRecord],
     /// `None` on a level with no id 34.
     pub sh: Option<ShLoad>,
     pub probe_depth_tiles: Option<&'a ProbeDepthTilesSection>,
@@ -163,7 +162,7 @@ pub fn price_level_load(level: &LevelLoad<'_>, assets: &mut dyn LoadAssets) -> L
         cost.bytes[term as usize] = match term {
             LoadTerm::WorldGeometry => world::bytes(level),
             LoadTerm::WorldTextures => materials::world_bytes(
-                level.texture_names,
+                level.world_textures,
                 level.texture_keys,
                 &mut materials,
                 assets,

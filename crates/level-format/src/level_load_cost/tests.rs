@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 
 use super::*;
-use crate::geometry::Vertex;
-use crate::kinematic_geometry::KinematicMoverRecord;
+use crate::bvh::BvhSection;
+use crate::geometry::{GeometrySection, Vertex};
+use crate::kinematic_geometry::{KinematicGeometrySection, KinematicMoverRecord};
 use crate::map_entity::MapEntityRecord;
 use crate::prm::{PrmFile, PrmFormat, PrmHeader, PrmSlot, PrmSlots, STAGE_VERSION};
 
@@ -144,9 +145,8 @@ fn price(level: &LevelLoad<'_>) -> LevelLoadCost {
 }
 
 fn models_cost(entries: Vec<MapEntityRecord>, assets: &mut Assets) -> LevelLoadCost {
-    let entities = MapEntitySection { entries };
     let level = LevelLoad {
-        entities: Some(&entities),
+        entities: &entries,
         ..LevelLoad::default()
     };
     price_level_load(&level, assets)
@@ -159,7 +159,7 @@ fn terms_index_their_own_figures_and_sum_to_the_total() {
     }
     let geometry = geometry(3, 3);
     let cost = price(&LevelLoad {
-        geometry: Some(&geometry),
+        geometry: (&geometry).into(),
         ..LevelLoad::default()
     });
     assert_eq!(cost.terms().count(), LoadTerm::ALL.len());
@@ -175,7 +175,7 @@ fn terms_index_their_own_figures_and_sum_to_the_total() {
 fn world_geometry_counts_every_vertex_stream_and_both_index_lists() {
     let geometry = geometry(4, 6);
     let level = LevelLoad {
-        geometry: Some(&geometry),
+        geometry: (&geometry).into(),
         ..LevelLoad::default()
     };
     assert_eq!(
@@ -200,7 +200,7 @@ fn movers_add_their_meshes_in_place_of_the_placeholder_pair() {
     };
     let bare = price(&LevelLoad::default()).bytes(LoadTerm::WorldGeometry);
     let level = LevelLoad {
-        kinematic_geometry: Some(&movers),
+        movers: (&movers).into(),
         ..LevelLoad::default()
     };
     assert_eq!(
@@ -237,7 +237,7 @@ fn a_bvh_adds_its_tables_and_the_culls_per_leaf_buffers() {
     };
     let bare = price(&LevelLoad::default()).bytes(LoadTerm::WorldGeometry);
     let level = LevelLoad {
-        bvh: Some(&bvh),
+        bvh: (&bvh).into(),
         ..LevelLoad::default()
     };
     assert_eq!(
@@ -250,14 +250,11 @@ fn a_bvh_adds_its_tables_and_the_culls_per_leaf_buffers() {
 // missing: each uploads its own textures and uniform.
 #[test]
 fn every_world_texture_uploads_its_mips_or_its_placeholder() {
-    let names = TextureNamesSection {
-        names: ["a", "b", "c", "d"].map(str::to_owned).to_vec(),
-    };
     let keys = TextureCacheKeysSection {
         keys: vec![BUNDLE_KEY, BUNDLE_KEY, [0; 32], [9; 32]],
     };
     let level = LevelLoad {
-        texture_names: Some(&names),
+        world_textures: 4,
         texture_keys: Some(&keys),
         ..LevelLoad::default()
     };
@@ -277,9 +274,6 @@ fn a_level_with_no_texture_names_binds_one_placeholder_material() {
 
 #[test]
 fn a_bundle_the_runtime_refuses_whole_is_priced_as_its_placeholder() {
-    let names = TextureNamesSection {
-        names: vec!["sheet".to_owned(), "garbage".to_owned()],
-    };
     let keys = TextureCacheKeysSection {
         keys: vec![[1; 32], [2; 32]],
     };
@@ -288,7 +282,7 @@ fn a_bundle_the_runtime_refuses_whole_is_priced_as_its_placeholder() {
         ..Assets::default()
     };
     let level = LevelLoad {
-        texture_names: Some(&names),
+        world_textures: 2,
         texture_keys: Some(&keys),
         ..LevelLoad::default()
     };

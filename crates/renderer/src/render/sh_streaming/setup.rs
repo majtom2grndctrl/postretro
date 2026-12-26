@@ -69,6 +69,7 @@ impl ShResidencyState {
             dense_spans,
             cluster_storage,
             pool_bound,
+            first_pool_bound,
             sparse_pool_rows,
             row_capacity,
             sample_regions,
@@ -185,6 +186,7 @@ impl ShResidencyState {
             #[cfg(test)]
             placed_log: Vec::new(),
             pool_bound,
+            first_pool_bound,
             whole_dense_slots,
             pool_map: None,
             whole_map_refusal_warned: false,
@@ -275,7 +277,7 @@ impl ShResidencyState {
             base,
             sources,
             self.direct_compose_required,
-            &self.pool_bound,
+            self.first_pool_bound.as_ref().unwrap_or(&self.pool_bound),
             self.whole_dense_slots,
             limits,
         )?;
@@ -317,8 +319,12 @@ impl ShResidencyState {
                 created.active_capacity_bytes
             ),
             None => log::info!(
-                "[Renderer] streamed SH pool from the mandatory bound: {bound_bytes} bytes, \
+                "[Renderer] streamed SH pool from the mandatory bound of {}: {bound_bytes} bytes, \
                  created with {} dense slot(s), {} bytes",
+                match self.first_pool_bound {
+                    Some(_) => "its seam's window",
+                    None => "the whole map",
+                },
                 created.shape.slots,
                 created.active_capacity_bytes
             ),

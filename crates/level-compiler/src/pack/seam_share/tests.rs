@@ -63,7 +63,7 @@ fn load(sh_layers: u32, classname: Option<&str>) -> LevelLoadCost {
     });
     price_level_load(
         &LevelLoad {
-            entities: Some(&entities),
+            entities: &entities.entries,
             sh: (sh_layers > 0).then_some(volumes),
             ..LevelLoad::default()
         },

@@ -24,7 +24,7 @@ impl StreamingGpuPools {
 
     /// Every sparse family's capacity as its buffers hold it: a layout can
     /// raise what the pool was sized to.
-    pub(in crate::render::sh_streaming::gpu) fn sparse_capacities_held(&self) -> SparseCapacities {
+    pub(in crate::render::sh_streaming) fn sparse_capacities_held(&self) -> SparseCapacities {
         [27, DIRECT_DELTA_SECTION, ANIMATED_DIRECT_DELTA_SECTION]
             .into_iter()
             .filter(|&section_id| self.sparse_entry_capacity(section_id) > 0)

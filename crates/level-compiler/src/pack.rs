@@ -40,7 +40,7 @@ use postretro_level_format::fog_cell_masks::FogCellMasksSection;
 use postretro_level_format::fog_volumes::FogVolumesSection;
 use postretro_level_format::ghost_links::GhostLinksSection;
 use postretro_level_format::kinematic_geometry::KinematicGeometrySection;
-use postretro_level_format::level_load_cost::LevelLoad;
+use postretro_level_format::level_load_cost::{LevelLoad, MeshLoad};
 use postretro_level_format::light_influence::LightInfluenceSection;
 use postretro_level_format::light_tags::LightTagsSection;
 use postretro_level_format::lightmap::LightmapSection;

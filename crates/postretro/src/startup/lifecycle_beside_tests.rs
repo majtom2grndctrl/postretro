@@ -32,6 +32,8 @@ mod guarded;
 mod held_view;
 #[path = "lifecycle_beside_parked_tests.rs"]
 mod parked;
+#[path = "lifecycle_seam_pools_tests.rs"]
+mod seam_pools;
 #[path = "lifecycle_settle_tests.rs"]
 mod settle;
 #[path = "lifecycle_beside_sh_tests.rs"]

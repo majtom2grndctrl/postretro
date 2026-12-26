@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use postretro_audio::DecodedLevelSounds;
+use postretro_level_format::level_load_cost::ModelLoad;
 use postretro_level_loader::{
     CompleteHandOuts, EntitiesHandOut, FinalHandOut, GeometryHandOut, GpuLightingPayloads, HandOut,
     HandOutStage, LevelLoadProgress, LevelWorld, LoadCancel, LoadPhase, LoadProgress, PrlLoadError,
@@ -23,6 +24,7 @@ use super::collision::LevelCollision;
 use super::model_cache::{self, ModelPart};
 use super::model_key::ModelInstallParams;
 use super::products::ModelUpload;
+use super::seam_load::{SeamLoad, WindowedLoad};
 use super::tasks::{self, TexturePrep};
 use super::upload::UploadSlot;
 use super::{
@@ -33,6 +35,8 @@ use crate::load_pool::{CancelToken, GroupSpawner, Priority, TaskError, TaskHandl
 use crate::render::LevelGeometryParts;
 use crate::session::level_streaming::StreamingLevelData;
 use crate::startup::render_profile::renderer_surface_depth_tier;
+
+mod seam;
 
 /// What a finished prep task hands back.
 enum Product {
@@ -47,8 +51,11 @@ enum Product {
     Fluid(Option<PreparedFluidSurfaces>),
     Sounds(DecodedLevelSounds),
     ModelsPredicted(Vec<String>),
-    /// One predicted model, at its index in the prediction.
-    Model(usize, Box<PreparedModel>),
+    /// One predicted model, at its index in the prediction, and what it
+    /// uploads, for a load that is priced.
+    Model(usize, Box<PreparedModel>, Option<ModelLoad>),
+    /// A load through a seam, priced.
+    SeamLoad(Box<WindowedLoad>),
 }
 
 /// One load's prep, shared by the parse task, every prep task and the main
@@ -116,6 +123,7 @@ struct PrepState {
     /// Each predicted model's prep, at its index in the prediction, as the
     /// parse tasks finish in any order.
     models: Vec<Option<PreparedModel>>,
+    seam: seam::SeamPrep,
 
     started: BTreeSet<PrepKind>,
     finished: BTreeSet<PrepKind>,
@@ -183,14 +191,22 @@ impl PrepState {
             }
             Product::Collision(collision) => self.collision = Some(*collision),
             Product::Streaming(streaming) => self.streaming = Some(streaming),
-            Product::LightmapFamily(plan) => self.lightmap_family = Some(plan),
-            Product::Fluid(fluid) => self.fluid = Some(fluid),
+            Product::LightmapFamily(plan) => {
+                self.seam.note_lightmap(&plan);
+                self.lightmap_family = Some(plan);
+            }
+            Product::Fluid(fluid) => {
+                self.seam.note_fluid(fluid.is_some());
+                self.fluid = Some(fluid);
+            }
+            Product::SeamLoad(load) => self.seam.set_load(SeamLoad::Windowed(*load)),
             Product::Sounds(sounds) => self.sounds = Some(Some(sounds)),
             Product::ModelsPredicted(handles) => {
                 self.models = handles.iter().map(|_| None).collect();
                 self.predicted_models = Some(handles);
             }
-            Product::Model(index, model) => {
+            Product::Model(index, model, load) => {
+                self.seam.note_model(&model.handle, load);
                 if let Some(slot) = self.models.get_mut(index) {
                     *slot = Some(*model);
                 }
@@ -220,7 +236,7 @@ impl PrepShared {
         spawner: GroupSpawner,
         progress: &LevelLoadProgress,
     ) -> Arc<Self> {
-        super::enter_prep_progress(progress, PrepKind::ALL.len());
+        super::enter_prep_progress(progress, PrepKind::count(inputs.through_seam.is_some()));
         // The inputs' builder moves into the slot: tasks reach it only there.
         let upload = UploadSlot::new(
             inputs.upload.take(),
@@ -515,8 +531,10 @@ impl PrepShared {
                 .map(|textures| textures.dims.clone())
         {
             state.world_readers_spawned = true;
+            self.read_seam_window(state, &world);
             self.spawn_world_readers(state, &world, payloads, dims);
         }
+        self.price_seam_load(state);
         if self.upload.is_active() {
             self.submit_geometry(state);
             self.submit_finish(state);
@@ -524,7 +542,7 @@ impl PrepShared {
                 return;
             }
         }
-        if state.finished.len() == PrepKind::ALL.len() {
+        if state.finished.len() == PrepKind::count(self.inputs.through_seam.is_some()) {
             self.complete(state);
         }
     }
@@ -617,12 +635,14 @@ impl PrepShared {
                 .map(Product::Streaming)
         });
         let level = Arc::clone(world);
+        let window = state.seam.first_layers();
         self.spawn(state, PrepKind::LightmapFamily, move |shared| {
             Ok(Product::LightmapFamily(tasks::plan_lightmap(
                 &level,
                 &payloads,
                 &shared.inputs.device_limits,
                 shared.inputs.lightmap_first_generation,
+                window,
             )))
         });
         let level = Arc::clone(world);
@@ -659,6 +679,10 @@ impl PrepShared {
                     shared.upload.model_cache(),
                     params,
                 );
+                let priced = shared.inputs.through_seam.is_some();
+                let load = priced
+                    .then(|| seam::uploaded_model(part.as_ref()))
+                    .flatten();
                 // The model's part goes out from this thread; the clip entry
                 // and hit zones stay for the commit. A failed parse submits
                 // nothing and degrades at commit as the oracle sweep's does.
@@ -687,7 +711,7 @@ impl PrepShared {
                         }
                     }
                 }
-                Ok(Product::Model(index, Box::new(model)))
+                Ok(Product::Model(index, Box::new(model), load))
             });
         }
     }

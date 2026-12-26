@@ -34,6 +34,7 @@ pub mod render_extent;
 pub mod screen_effects;
 pub mod sdf_atlas;
 pub mod sdf_shadow;
+pub mod seam_window;
 pub mod sh_compose;
 pub mod sh_depth_tiles;
 pub mod sh_residency;

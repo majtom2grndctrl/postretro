@@ -38,6 +38,14 @@ pub struct ClusterStorage {
     pub sparse: Vec<(u32, Range<u32>)>,
 }
 
+/// What sizes a level's SH pools at any bound, kept by whoever prices them
+/// once the plan has gone to the build.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WholeShPool {
+    pub dense_slots: u32,
+    pub bound: ShPoolBound,
+}
+
 /// Everything the renderer's residency state derives from a streamed level
 /// before any GPU object exists. Every check here can fail on level data, so
 /// a plan error is a load failure, raised before the install.
@@ -54,6 +62,9 @@ pub struct ShResidencyPlan {
     pub cluster_storage: Vec<ClusterStorage>,
     /// The stored figure the pools size from.
     pub pool_bound: ShPoolBound,
+    /// What the first pool is sized from in place of `pool_bound`: a seam
+    /// window's bound, for a level made beside the running one.
+    pub first_pool_bound: Option<ShPoolBound>,
     /// Each present sparse source's affinity row count, keyed by section id:
     /// the CPU sparse pools' row spaces.
     pub sparse_pool_rows: BTreeMap<u32, usize>,
@@ -68,6 +79,15 @@ pub struct ShResidencyPlan {
     /// `--sh-first-generation`, in a dev-tools build, for growth tests. `None`
     /// keeps the level's own.
     pub first_generation_dense_slots: Option<u32>,
+}
+
+impl ShResidencyPlan {
+    pub fn whole_pool(&self) -> WholeShPool {
+        WholeShPool {
+            dense_slots: self.whole_dense_slots,
+            bound: self.pool_bound.clone(),
+        }
+    }
 }
 
 // Compile-time guard: the plan is built on a load-pool thread.
@@ -169,6 +189,7 @@ pub fn plan_sh_residency_parts(
         dense_spans: demand.dense_spans,
         cluster_storage: demand.cluster_storage,
         pool_bound,
+        first_pool_bound: None,
         sparse_pool_rows,
         row_capacity,
         sample_regions,

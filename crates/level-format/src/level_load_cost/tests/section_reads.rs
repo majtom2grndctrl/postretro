@@ -2,9 +2,11 @@
 
 use super::*;
 use crate::lightmap::{IRRADIANCE_FORMAT_BC6H, LightmapBlock, LightmapSection};
+use crate::map_entity::MapEntitySection;
 use crate::octahedral::irradiance_atlas_array_layout;
 use crate::sh_body::ShBodyPresence;
 use crate::sh_volume::{OctahedralShProbe, OctahedralShVolumeSection};
+use crate::texture_names::TextureNamesSection;
 use crate::{SectionBlob, SectionId, read_container, write_prl};
 
 fn prl(sections: Vec<(SectionId, Vec<u8>)>) -> Vec<u8> {
@@ -89,10 +91,10 @@ fn a_built_file_prices_as_its_sections_do() {
     ]);
     let index = lightmap.index();
     let direct = LevelLoad {
-        geometry: Some(&geometry),
-        texture_names: Some(&names),
+        geometry: (&geometry).into(),
+        world_textures: names.names.len(),
         texture_keys: Some(&keys),
-        entities: Some(&entities),
+        entities: &entities.entries,
         sh: Some(ShLoad::Whole(WholeShLoad::of_sections(
             &volume, None, None, None, None,
         ))),

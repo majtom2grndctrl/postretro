@@ -13,10 +13,9 @@ use postretro_level_format::level_load_cost::{
     PROBE_TABLE_HEADER_BYTES, PROBE_TABLE_ROW_BYTES, SPEC_OWNER_BYTES, ShLoad, WORLD_VERTEX_BYTES,
     WholeShLoad, price_level_load,
 };
-use postretro_level_format::map_entity::{MapEntityRecord, MapEntitySection};
+use postretro_level_format::map_entity::MapEntityRecord;
 use postretro_level_format::prm::cache_filename_for_key;
 use postretro_level_format::reflection_probes::WATER_PROBE_CEILING;
-use postretro_level_format::texture_names::TextureNamesSection;
 use postretro_memory::Family;
 use postretro_render_cpu::emissive_volume;
 use postretro_render_cpu::fluid_surface::reflection::{
@@ -247,26 +246,21 @@ fn a_whole_load_allocates_what_it_is_priced_at() {
 /// What [`legacy_fixture`]'s level, its model queued with it, is priced at.
 pub(in crate::render) fn legacy_price(fixture: &LegacyFixture) -> LevelLoadCost {
     let (geometry, bvh) = one_triangle();
-    let names = TextureNamesSection {
-        names: fixture.names.clone(),
-    };
-    let entities = MapEntitySection {
-        entries: vec![MapEntityRecord {
-            classname: "prop_mesh".to_owned(),
-            key_values: vec![("model".to_owned(), MODEL.to_owned())],
-            ..MapEntityRecord::default()
-        }],
-    };
+    let entities = [MapEntityRecord {
+        classname: "prop_mesh".to_owned(),
+        key_values: vec![("model".to_owned(), MODEL.to_owned())],
+        ..MapEntityRecord::default()
+    }];
     let mut assets = DiskAssets {
         roots: vec![fixture.dir.path().to_owned(), dev_root().join("cache")],
     };
     price_level_load(
         &LevelLoad {
-            geometry: Some(&geometry),
-            bvh: Some(&bvh),
-            texture_names: Some(&names),
+            geometry: (&geometry).into(),
+            bvh: (&bvh).into(),
+            world_textures: fixture.names.len(),
             texture_keys: Some(&fixture.keys),
-            entities: Some(&entities),
+            entities: &entities,
             sh: Some(ShLoad::Whole(WholeShLoad::of_sections(
                 &fixture.sh,
                 Some(&fixture.direct),
@@ -312,6 +306,11 @@ fn a_built_files_load_allocates_what_the_file_is_priced_at() {
         roots: vec![root.path().to_owned()],
     };
     let price = price_level_load(&sections.load(), &mut assets);
+    assert_eq!(
+        price_level_load(&world.priced_load(), &mut assets),
+        price,
+        "a loaded level is priced as its file is"
+    );
     assert_world_geometry(&renderer, id, &price);
     assert_animated_block_table(&renderer, id, &price);
     assert_eq!(

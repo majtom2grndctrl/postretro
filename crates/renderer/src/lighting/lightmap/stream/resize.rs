@@ -75,6 +75,10 @@ pub(super) struct PlannedResizes {
     /// Its generation was given up; the model has yet to drop it.
     given_up: PerPool<bool>,
     ended: PerPool<Option<LightmapPoolResizeEnd>>,
+    /// The layers the last growth pairs needed left each pool at, until read.
+    grown_to: PerPool<Option<u32>>,
+    /// No shrink goes below these layers.
+    least_layers: PerPool<u32>,
     /// The level's streaming declined: no drain is left to resize in.
     declined: bool,
 }
@@ -88,6 +92,8 @@ impl PlannedResizes {
             asked: PerPool::default(),
             given_up: PerPool::default(),
             ended: PerPool::default(),
+            grown_to: PerPool::default(),
+            least_layers: PerPool::default(),
             declined: false,
         }
     }
@@ -104,6 +110,8 @@ impl PlannedResizes {
         self.asked = PerPool::default();
         self.given_up = PerPool::default();
         self.ended = PerPool::default();
+        self.grown_to = PerPool::default();
+        self.least_layers = PerPool::default();
         self.declined = false;
     }
 
@@ -116,7 +124,9 @@ impl PlannedResizes {
     fn layers(&self, kind: PoolKind, resize: LightmapPoolResize) -> PoolResize {
         let sized = |bound| self.sizing.layers_at(PerPool::both(bound))[kind].min(self.max_layers);
         match resize {
-            LightmapPoolResize::Shrink(bound) => PoolResize::Shrink(sized(bound)),
+            LightmapPoolResize::Shrink(bound) => {
+                PoolResize::Shrink(sized(bound).max(self.least_layers[kind]))
+            }
             LightmapPoolResize::Regrow(bound) => PoolResize::Regrow(sized(bound)),
         }
     }
@@ -131,6 +141,16 @@ impl LightmapStreamState {
     /// from.
     pub(crate) fn whole_map_bound(&self) -> PerPool<u32> {
         self.resizes.whole_map_bound
+    }
+
+    /// The layers that bound sizes each pool to on this device.
+    pub(crate) fn whole_map_layers(&self) -> PerPool<u32> {
+        let sized = self.resizes.sizing.layers_at(self.resizes.whole_map_bound);
+        PerPool::from_fn(|kind| sized[kind].min(self.resizes.max_layers))
+    }
+
+    pub(crate) fn shrink_may_fit(&self, kind: PoolKind) -> bool {
+        self.model.shrink_may_fit(kind)
     }
 
     /// Ask `resize` of `kind`'s pool, in place of any asked before; one begun
@@ -188,6 +208,15 @@ impl LightmapStreamState {
         self.resizes.forget();
     }
 
+    pub(crate) fn take_need_growth(&mut self) -> PerPool<Option<u32>> {
+        std::mem::take(&mut self.resizes.grown_to)
+    }
+
+    /// Holds for each shrink asked from now on.
+    pub(crate) fn shrink_no_lower_than(&mut self, layers: PerPool<u32>) {
+        self.resizes.least_layers = layers;
+    }
+
     pub(crate) fn take_resize_end(&mut self, kind: PoolKind) -> Option<LightmapPoolResizeEnd> {
         self.resizes.ended[kind].take()
     }
@@ -230,6 +259,10 @@ impl LightmapStreamState {
     /// every ask still standing begins again.
     pub(super) fn note_resize_ends(&mut self, from_empty: bool) {
         for kind in PoolKind::ALL {
+            let report = &self.model.plan().report[kind];
+            if report.grew {
+                self.resizes.grown_to[kind] = Some(report.layers);
+            }
             let pool = &self.model.plan().pools[kind];
             let resizes = &mut self.resizes;
             let dropped = pool.growth_dropped || pool.shrink_dropped;

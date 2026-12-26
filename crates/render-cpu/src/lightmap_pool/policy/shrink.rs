@@ -95,6 +95,13 @@ impl LightmapPoolModel {
         true
     }
 
+    /// False while as many demanded texels stand as the last layout of a
+    /// smaller `kind` pool had no room for.
+    pub fn shrink_may_fit(&self, kind: PoolKind) -> bool {
+        self.resize.misfit[kind]
+            .is_none_or(|misfit| self.plan_state.demand_texels[kind] < misfit.texels)
+    }
+
     /// The blocks a drain evicts for a layout, for a test of small pools.
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_shrink_evictions_per_drain(&mut self, blocks: usize) {

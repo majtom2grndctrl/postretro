@@ -104,6 +104,7 @@ impl Sets {
                             lightmap: blocks - 1,
                             mask: 2 * (blocks - 1),
                         },
+                        first_bound: None,
                         first_generation_override: PerPool {
                             lightmap: Some(1),
                             mask: Some(2),

@@ -450,6 +450,7 @@ fn a_harness_figure_sets_one_pools_first_generation() {
             lightmap: 16,
             mask: 16,
         },
+        first_bound: None,
         first_generation_override: PerPool { lightmap, mask },
     };
     let sized = |lightmap, mask, device| {
@@ -486,22 +487,36 @@ fn a_level_keeps_its_whole_map_bound_whatever_its_pools_began_at() {
         lightmap: 16,
         mask: 24,
     };
-    let sizing = StreamedPoolSizing {
-        bound,
-        first_generation_override: PerPool::both(Some(3)),
-    };
-    let plan = streaming_plan(&index, Some(&masks), sizing, 2048);
-    assert_eq!(plan.first_generation_layers, PerPool::both(3));
-    assert_eq!(plan.whole_map_bound, bound);
-    assert_eq!(
-        plan.sizing.layers_at(plan.whole_map_bound),
-        first_generation(
-            &index,
-            Some(&masks),
-            StreamedPoolSizing::from_bound(bound),
-            2048
-        )
-    );
+    let whole = StreamedPoolSizing::from_bound(bound);
+    let window = PerPool::both(17);
+    for (sizing, began_at) in [
+        (
+            StreamedPoolSizing {
+                first_generation_override: PerPool::both(Some(3)),
+                ..whole
+            },
+            PerPool::both(3),
+        ),
+        (
+            StreamedPoolSizing {
+                first_bound: Some(window),
+                ..whole
+            },
+            first_generation(
+                &index,
+                Some(&masks),
+                StreamedPoolSizing::from_bound(window),
+                2048,
+            ),
+        ),
+    ] {
+        let plan = streaming_plan(&index, Some(&masks), sizing, 2048);
+        assert_eq!(plan.first_generation_layers, began_at);
+        assert_eq!(plan.whole_map_bound, bound);
+        let whole = first_generation(&index, Some(&masks), whole, 2048);
+        assert_ne!(began_at, whole);
+        assert_eq!(plan.sizing.layers_at(plan.whole_map_bound), whole);
+    }
 }
 
 // The identity recorded beside measurements must change with the sizing policy,

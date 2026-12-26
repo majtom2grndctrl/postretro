@@ -102,7 +102,7 @@ impl ActiveLevelLoad {
 }
 
 /// When a load's set build makes the level's pools.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SetBuild {
     /// As soon as prep hands the geometry over.
     AtOnce,
@@ -111,6 +111,11 @@ pub(crate) enum SetBuild {
     // A test-only seam until hub U3 adds a production verb that parks one.
     #[cfg_attr(not(test), allow(dead_code))]
     Parked,
+    /// Once the renderer's fit guard finds room for them beside the running
+    /// level: at the size of the level's window at this seam.
+    // A test-only seam until hub U3 adds a production verb that names one.
+    #[cfg_attr(not(test), allow(dead_code))]
+    ThroughSeam(Arc<str>),
 }
 
 /// Which of the pipeline's two commit orders a load runs in.

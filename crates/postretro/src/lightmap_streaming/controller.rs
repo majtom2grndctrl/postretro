@@ -172,6 +172,9 @@ pub(crate) struct LightmapResidencyController {
     /// The camera cell of the latest demand update, which a growth warning
     /// names; `None` before the first.
     camera_cell: Option<u32>,
+    /// The layers each pool's growths reach with no warning: a pool that
+    /// stands below its level's own bound on purpose.
+    pub(super) expected_layers: PerPool<u32>,
     /// The lead L the latest demand update used, fixed point: the
     /// level-scope stage's, for diagnostics and the test-only camera set.
     lead: u32,
@@ -357,6 +360,7 @@ impl LightmapResidencyController {
             source,
             demand,
             camera_cell: None,
+            expected_layers: PerPool::default(),
             lead: CellDemand::new(residency_set.max_lead).lead(),
             max_lead: residency_set.max_lead,
             targets: Arc::new(TargetSet::new(block_count)),

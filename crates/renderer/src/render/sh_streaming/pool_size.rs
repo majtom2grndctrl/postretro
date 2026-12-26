@@ -96,7 +96,7 @@ pub(crate) fn plan_initial_pool(
 }
 
 /// What a level's streamed pools are sized against.
-pub(super) fn sh_pool_map(
+pub(in crate::render) fn sh_pool_map(
     base: &ShStreamBaseMetadata,
     sources: &ShStreamSourceMetadata,
     direct_compose: bool,

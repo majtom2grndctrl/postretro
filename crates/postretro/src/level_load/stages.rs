@@ -15,7 +15,7 @@ use super::entry::LevelEntry;
 use super::upload::{UploadBuilder, level_build_snapshot};
 use super::{
     LevelLoadFailure, LevelPrep, LevelPrepInputs, LevelTiers, PrepTimings, PreparedGpuLevel,
-    PreparedLevel, PreparedPresentation,
+    PreparedLevel, PreparedPresentation, SeamLoad,
 };
 use crate::App;
 use crate::app::held_bundle_view::BundleView;
@@ -168,13 +168,14 @@ impl App {
     /// started nothing, before the session exists or while the renderer is
     /// missing or not yet full-ready: the load state machine holds such a
     /// load queued, so no production bundle is prep-only. `set_build` says
-    /// whether the build starts parked.
+    /// whether the build starts parked, and whether the fit guard then lets
+    /// its pools go.
     pub(crate) fn begin_level_load_stages(
         &mut self,
         group: TaskGroup,
         map_path: PathBuf,
         content_root: PathBuf,
-        set_build: SetBuild,
+        set_build: &SetBuild,
         progress: Arc<LevelLoadProgress>,
     ) -> Option<LevelLoadStages> {
         if !self
@@ -186,20 +187,30 @@ impl App {
         }
         #[cfg_attr(not(test), allow(unused_mut))]
         let mut inputs = self.capture_level_prep_inputs(map_path, content_root)?;
+        if let SetBuild::ThroughSeam(seam) = set_build {
+            inputs.through_seam = Some(Arc::clone(seam));
+            // The guard weighs the window's own size.
+            inputs.lightmap_first_generation = Default::default();
+            inputs.sh_first_generation = None;
+        }
         #[cfg(test)]
         if let Some(edit) = self.level_loads.test.edit_inputs.as_ref() {
             edit(&mut inputs);
         }
-        let upload = self
-            .renderer
-            .as_mut()
-            .map(|renderer| renderer.begin_level_set_build(level_build_snapshot(inputs.tiers)));
-        if set_build == SetBuild::Parked
-            && let Some((builder, _)) = &upload
-        {
+        let upload = self.renderer.as_mut().map(|renderer| {
+            let build = renderer.begin_level_set_build(level_build_snapshot(inputs.tiers));
+            let (builder, pending) = &build;
             // Before prep starts, so no part can pass it.
-            builder.park_geometry();
-        }
+            match set_build {
+                SetBuild::AtOnce => {}
+                SetBuild::Parked => builder.park_geometry(),
+                SetBuild::ThroughSeam(_) => {
+                    builder.park_geometry();
+                    renderer.guard_load_beside(pending.id());
+                }
+            }
+            build
+        });
         Some(start_level_load_stages(group, inputs, upload, progress))
     }
 
@@ -521,6 +532,18 @@ impl LevelLoadStages {
     pub(crate) fn building_set(&self) -> Option<LevelSetId> {
         let pending = self.upload.as_ref()?.pending.as_ref()?;
         Some(pending.id())
+    }
+
+    /// The set its build makes or made, until a bundle takes it.
+    pub(crate) fn set(&self) -> Option<LevelSetId> {
+        let upload = self.upload.as_ref()?;
+        let pending = upload.pending.as_ref().map(PendingLevelSet::id);
+        pending.or(upload.received)
+    }
+
+    /// What a load through a seam told of itself, once it has.
+    pub(crate) fn seam_load(&self) -> Option<Arc<SeamLoad>> {
+        self.prep.seam_load()
     }
 
     /// The set, once received and before a bundle took it.

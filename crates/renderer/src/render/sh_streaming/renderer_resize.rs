@@ -82,6 +82,32 @@ impl Renderer {
             .map_err(ShSetDrainError::Residency)
     }
 
+    /// What the last growth `set`'s mandatory work needed left its pools at,
+    /// once: their capacity in a bound's fields, headroom and all.
+    pub fn take_sh_need_growth(
+        &mut self,
+        set: LevelSetId,
+    ) -> Result<Option<ShPoolBound>, LevelSetMiss> {
+        Ok(self.sh_pools_mut(set)?.take_need_growth())
+    }
+
+    /// The capacity no shrink of `set`'s pools goes below, until said
+    /// otherwise: what [`Self::take_sh_need_growth`] read.
+    pub fn keep_sh_capacity(
+        &mut self,
+        set: LevelSetId,
+        least: Option<ShPoolBound>,
+    ) -> Result<(), LevelSetMiss> {
+        self.sh_pools_mut(set)?.shrink_no_lower_than(least);
+        Ok(())
+    }
+
+    /// The bound compiled for the level's whole map: what its pools regrow to,
+    /// whatever their first generation was sized from.
+    pub fn sh_whole_map_bound(&self, set: LevelSetId) -> Result<ShPoolBound, LevelSetMiss> {
+        Ok(self.sh_pools(set)?.whole_map_bound().clone())
+    }
+
     /// The size change `set`'s streamed SH pools stand in, or the one that
     /// waits to begin, with the bytes it adds and frees.
     pub fn sh_pool_step(&self, set: LevelSetId) -> Result<Option<ShPoolStep>, LevelSetMiss> {

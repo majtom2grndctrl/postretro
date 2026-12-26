@@ -103,6 +103,9 @@ pub struct StreamingPoolPlan {
 pub struct StreamedPoolSizing {
     /// Id 58: the worst mandatory layers of any camera cell, per pool.
     pub bound: PerPool<u32>,
+    /// Layers the first generation is sized from in place of `bound`: a seam
+    /// window's, for a level made beside the running one.
+    pub first_bound: Option<PerPool<u32>>,
     /// A harness's first generation for a pool, in place of the bound's.
     pub first_generation_override: PerPool<Option<u32>>,
 }
@@ -112,14 +115,15 @@ impl StreamedPoolSizing {
     pub fn from_bound(bound: PerPool<u32>) -> Self {
         Self {
             bound,
+            first_bound: None,
             first_generation_override: PerPool::default(),
         }
     }
 
-    /// Each pool's first generation: the override where one is set, else the
-    /// bound as `pools` sizes it.
+    /// Each pool's first generation: the override where one is set, else what
+    /// `pools` sizes from the first bound, or from the level's own.
     fn first_generation(&self, pools: &WindowedLightmapPools) -> PerPool<u32> {
-        let sized = pools.layers_at(self.bound);
+        let sized = pools.layers_at(self.first_bound.unwrap_or(self.bound));
         PerPool::from_fn(|kind| self.first_generation_override[kind].unwrap_or(sized[kind]))
     }
 }

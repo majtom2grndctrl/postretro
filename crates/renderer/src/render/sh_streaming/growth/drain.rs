@@ -343,15 +343,17 @@ impl ShResidencyState {
             self.arm_landed_retirement(queue);
         }
         let open = self.growth.open.as_mut().expect("checked open");
-        if open.planned.is_none() {
-            self.growth.counters.swapped += 1;
-            self.meter.count_growth_swap();
-        }
         let kind = open.kind();
         self.growth.resize.retiring = open
             .bytes
             .map(|bytes| bytes.at(kind, ShPoolStepStage::Retiring));
+        if kind == ShPoolStepKind::Need {
+            self.growth.counters.swapped += 1;
+            self.meter.count_growth_swap();
+            self.note_need_growth();
+        }
         self.growth.swapped = true;
+        let open = self.growth.open.as_mut().expect("checked open");
         // Keep the waiters this drain, so none places in it; the outcome
         // names those still targeted.
         open.phase = Phase::Swapping;

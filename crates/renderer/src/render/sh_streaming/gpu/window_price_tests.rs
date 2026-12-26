@@ -37,17 +37,19 @@ pub(super) const STREAMED_SH: [&str; 16] = [
     "Streamed Direct SH Compaction Metadata",
 ];
 
-// A level with all three sparse families, whole and at a bound short of it.
+// A level with all three sparse families, its first pool at the whole map and
+// at a window short of it.
 #[test]
 fn a_first_pool_and_its_tables_allocate_what_they_are_priced_at() {
     let test = "a_first_pool_and_its_tables_allocate_what_they_are_priced_at";
+    let whole = ShPoolBound {
+        dense_slots: u32::MAX,
+        sparse: [27, 41, 45]
+            .map(|section_id| (section_id, (u32::MAX, u32::MAX)))
+            .into(),
+    };
     for bound in [
-        ShPoolBound {
-            dense_slots: u32::MAX,
-            sparse: [27, 41, 45]
-                .map(|section_id| (section_id, (u32::MAX, u32::MAX)))
-                .into(),
-        },
+        whole.clone(),
         ShPoolBound {
             dense_slots: 64,
             sparse: BTreeMap::from([(27, (2, 2_000)), (41, (2, 2_000)), (45, (2, 2_000))]),
@@ -61,7 +63,8 @@ fn a_first_pool_and_its_tables_allocate_what_they_are_priced_at() {
         let mut f = UploadOrderSh::with_map(&device, &raw, 128, map);
         // The fixture's own pools go, so what is live after is this bound's.
         f.state.gpu = None;
-        f.state.pool_bound = bound.clone();
+        f.state.pool_bound = whole.clone();
+        f.state.first_pool_bound = (bound != whole).then(|| bound.clone());
         f.state
             .initialize_gpu_with_limits(
                 &device,
@@ -86,7 +89,7 @@ fn a_first_pool_and_its_tables_allocate_what_they_are_priced_at() {
                     f.state.whole_dense_slots,
                 )
                 .unwrap(),
-                whole_map: bound.clone(),
+                whole_map: whole.clone(),
             }),
             lightmap: None,
         };

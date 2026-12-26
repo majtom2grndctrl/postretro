@@ -248,9 +248,11 @@ fn a_growth_needed_mid_shrink_waits_for_its_swap_then_takes_its_turn() {
 fn a_layout_that_does_not_fit_waits_for_demand_to_fall() {
     let mut rig = sparse(GrowthHold::WhilePlanning);
     rig.drain(request(&[mandatory(4), band(5, 3)], &[], &[4, 5]), 1);
+    assert!(rig.model.shrink_may_fit(Lightmap), "none has failed");
     let plan = lay_out(&mut rig, Lightmap, 2);
     assert!(plan.pools.lightmap.shrink_misfit && plan.pools.lightmap.shrink_request.is_none());
     assert!(plan.evicted.is_empty() && !rig.model.level_held());
+    assert!(rig.model.shrink_may_fit(PoolKind::Mask), "the other pool's");
     assert_eq!(rig.model.live_layers(Lightmap), 4);
     let plans = rig.model.plan_counts();
     let still = |rig: &mut Rig, request: DrainRequest<'_>| {
@@ -258,6 +260,7 @@ fn a_layout_that_does_not_fit_waits_for_demand_to_fall() {
         let plan = rig.drain(request, 1).clone();
         assert_eq!(rig.model.plan_counts(), plans);
         assert!(!rig.model.level_held());
+        assert!(!rig.model.shrink_may_fit(Lightmap));
         plan
     };
     // A band block leaves, demand is unchanged for many drains, then rises.
@@ -271,6 +274,7 @@ fn a_layout_that_does_not_fit_waits_for_demand_to_fall() {
     still(&mut rig, request(&[], &[5], &[]));
 
     rig.drain(request(&[], &[4], &[]), 1);
+    assert!(rig.model.shrink_may_fit(Lightmap));
     assert!(rig.model.level_held(), "demand fell: one more plan");
     assert!(rig.run_chain());
     rig.drain(DrainRequest::default(), 1);

@@ -444,11 +444,15 @@ impl LightmapResidencyController {
         self.held
     }
 
+    pub(crate) fn expect_growth_within(&mut self, layers: PerPool<u32>) {
+        self.expected_layers = layers;
+    }
+
     /// A growth is demand the pool's first generation did not hold. The renderer's
     /// pool knows no cell, so the warning is logged here, once per growth.
     fn warn_growth(&self, pools: &LightmapPoolReport) {
         for kind in PoolKind::ALL {
-            if pools[kind].grew {
+            if pools[kind].grew && pools[kind].layers > self.expected_layers[kind] {
                 log::warn!(
                     "[Lightmap streaming] The {} pool grew to {} layers at camera cell {}: demand \
                      past the pool's first generation. It keeps that size for the level",

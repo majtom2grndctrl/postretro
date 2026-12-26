@@ -101,6 +101,7 @@ mod ui;
 mod upload_thread;
 mod upload_writes;
 pub(crate) mod uploads;
+mod window_pools;
 
 #[cfg(test)]
 mod animated_atlas_parity_test;
@@ -493,6 +494,7 @@ pub use renderer_types::{
 };
 pub(crate) use renderer_types::{GpuMaterial, POST_RETRO_ANISO_CLAMP};
 pub use rigid_occluder_depth::MoverOccluderAabb;
+pub use window_pools::windowed_level_pools;
 
 #[cfg(feature = "dev-tools")]
 pub use debug_ui::{

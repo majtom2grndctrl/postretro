@@ -3,7 +3,9 @@
 // See: context/lib/rendering_pipeline.md §4 (Bounded SH pool)
 
 use postretro_level_format::cell_residency_set::DEFAULT_LEAD;
-use postretro_level_format::cluster_directory::{ClusterDirectorySection, WHOLE_MAP_WORST_CELL};
+use postretro_level_format::cluster_directory::{
+    ClusterDirectorySection, ClusterResourceRecord, ShMandatoryBoundEntry, WHOLE_MAP_WORST_CELL,
+};
 use postretro_level_format::sh_pool_size::ShPoolBound;
 
 use super::ShResidencyDrainError;
@@ -17,19 +19,12 @@ pub fn stored_pool_bound(
     directory: &ClusterDirectorySection,
     baked_max_lead: Option<u32>,
 ) -> Result<ShPoolBound, ShResidencyDrainError> {
-    let lead = DEFAULT_LEAD.min(baked_max_lead.unwrap_or(0));
     let entries = &directory.mandatory_bound;
-    let entry = match (entries.as_slice(), baked_max_lead) {
-        // A level with id 51 but no camera cell has no set to take a worst
-        // cell from either, so the whole map stands at any lead.
-        ([whole], _) if whole.worst_cell == WHOLE_MAP_WORST_CELL => Some(whole),
-        // Reach is gone, so a camera-cell figure would undersize the pool.
-        (_, None) => None,
-        (_, Some(_)) => entries.iter().find(|entry| entry.lead == lead),
-    }
-    .ok_or_else(|| ShResidencyDrainError::MandatoryBoundMismatch {
-        expected_lead: lead,
-        stored_leads: entries.iter().map(|entry| entry.lead).collect(),
+    let entry = runtime_entry(entries, baked_max_lead).ok_or_else(|| {
+        ShResidencyDrainError::MandatoryBoundMismatch {
+            expected_lead: runtime_lead(baked_max_lead),
+            stored_leads: entries.iter().map(|entry| entry.lead).collect(),
+        }
     })?;
     ShPoolBound::from_entry(entry, &directory.resources).ok_or(
         ShResidencyDrainError::MalformedChunk {
@@ -39,13 +34,45 @@ pub fn stored_pool_bound(
     )
 }
 
+fn runtime_lead(baked_max_lead: Option<u32>) -> u32 {
+    DEFAULT_LEAD.min(baked_max_lead.unwrap_or(0))
+}
+
+/// The figure a pool is sized from, among a whole map's or a seam window's.
+fn runtime_entry(
+    entries: &[ShMandatoryBoundEntry],
+    baked_max_lead: Option<u32>,
+) -> Option<&ShMandatoryBoundEntry> {
+    match (entries, baked_max_lead) {
+        // A level with id 51 but no camera cell has no set to take a worst
+        // cell from either, so the whole map stands at any lead.
+        ([whole], _) if whole.worst_cell == WHOLE_MAP_WORST_CELL => Some(whole),
+        // Reach is gone, so a camera-cell figure would undersize the pool.
+        (_, None) => None,
+        (_, Some(_)) => {
+            let lead = runtime_lead(baked_max_lead);
+            entries.iter().find(|entry| entry.lead == lead)
+        }
+    }
+}
+
+/// A seam window's bound at the lead [`stored_pool_bound`] reads the whole
+/// map's at. `None` where the window holds no such figure.
+pub fn window_pool_bound(
+    window: &[ShMandatoryBoundEntry],
+    resources: &[ClusterResourceRecord],
+    baked_max_lead: Option<u32>,
+) -> Option<ShPoolBound> {
+    ShPoolBound::from_entry(runtime_entry(window, baked_max_lead)?, resources)
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
     use postretro_level_format::cluster_directory::{
-        ClusterResourceDomain, ClusterResourceRecord, ShMandatoryBoundEntry, ShMandatoryBoundFamily,
+        ClusterResourceDomain, ShMandatoryBoundFamily,
     };
 
     const SPARSE_SECTION: u32 = 27;
@@ -138,6 +165,22 @@ mod tests {
             }
         );
         assert!(error.to_string().contains("re-bake the level"));
+    }
+
+    #[test]
+    fn a_window_is_read_at_the_lead_the_whole_map_is() {
+        let resources = directory(Vec::new()).resources;
+        let window = [
+            entry(DEFAULT_LEAD, 10, 0),
+            entry(DEFAULT_LEAD * 2, 90, 1),
+            entry(1, 4, 0),
+        ];
+        let slots =
+            |baked| window_pool_bound(&window, &resources, baked).map(|bound| bound.dense_slots);
+        assert_eq!(slots(Some(DEFAULT_LEAD * 2)), Some(10));
+        assert_eq!(slots(Some(1)), Some(4), "a baked maximum below the default");
+        assert_eq!(slots(Some(0)), None, "no figure at that lead");
+        assert_eq!(slots(None), None, "no id 51");
     }
 
     #[test]

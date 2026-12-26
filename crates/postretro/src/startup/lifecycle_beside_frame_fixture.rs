@@ -19,11 +19,12 @@ pub(in crate::startup::lifecycle) struct RunningFrame {
 /// One Running frame's load-relevant part, in `redraw`'s order: the
 /// retirement poll (every boot state), the request drain, the beside poll
 /// the Running path runs before its input, then the frame itself: its
-/// clocks advance (the simulation's time), its extent commits, its level
-/// streaming step and SH drain run in play (not settling), and it draws
-/// through the offscreen capture. `None` once the frame is not
-/// a Running frame. (The windowed `redraw` itself needs an event loop and a
-/// surface; this is its offscreen stand-in.)
+/// clocks advance (the simulation's time), its extent commits, its pools are
+/// sized for the drawn cell and the fit guard weighs, its level streaming step
+/// and SH drain run in play (not settling), and it draws through the offscreen
+/// capture. `None` once the frame is not a Running frame. (The windowed
+/// `redraw` itself needs an event loop and a surface; this is its offscreen
+/// stand-in.)
 pub(in crate::startup::lifecycle) fn running_frame(
     app: &mut App,
     exit: &TestExit,
@@ -64,6 +65,10 @@ pub(super) fn running_frame_in(
         session.scripting.scheduler.begin_frame();
     }
     app.commit_render_extents();
+    app.step_seam_pools(match cells {
+        VisibleCells::Culled(cells) => cells.first().copied().unwrap_or(0),
+        VisibleCells::DrawAll => 0,
+    });
     let cpu = postretro_stage_timing::StageFrame::default();
     let scene_time = app.presentation.script_time;
     let (Some(world), Some(session), Some(renderer)) = (

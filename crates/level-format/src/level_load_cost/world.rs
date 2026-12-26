@@ -1,7 +1,8 @@
 //! The static world's draw buffers and cull tables, and the movers' geometry.
 
 use super::LevelLoad;
-use crate::bvh::{LEAF_STRIDE, NODE_STRIDE};
+use crate::bvh::{BvhSection, LEAF_STRIDE, NODE_STRIDE};
+use crate::geometry::GeometrySection;
 use crate::kinematic_geometry::KinematicGeometrySection;
 
 /// One world vertex, on disk and on the GPU.
@@ -22,17 +23,65 @@ pub const CULL_LEAF_BYTES: u64 = 20 + 4 + 4;
 /// passes' uniforms, and the candidate pass's parameters and counter.
 pub const CULL_FIXED_BYTES: u64 = 16_384 + 2 * 96 + 16 + 4;
 
-pub(super) fn bytes(level: &LevelLoad<'_>) -> u64 {
-    world_buffer_bytes(level) + cull_bytes(level) + mover_bytes(level.kinematic_geometry)
+/// Vertices and indices a level draws.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MeshLoad {
+    pub vertices: u64,
+    pub indices: u64,
 }
 
-fn world_buffer_bytes(level: &LevelLoad<'_>) -> u64 {
-    let (vertices, indices) = level.geometry.map_or((0, 0), |geometry| {
-        (
-            geometry.vertices.len() as u64,
-            geometry.indices.len() as u64,
-        )
-    });
+impl MeshLoad {
+    /// The mover meshes that draw, together. One missing vertices or indices
+    /// draws nothing and adds nothing.
+    pub fn of_movers(movers: impl IntoIterator<Item = MeshLoad>) -> Self {
+        movers
+            .into_iter()
+            .filter(|mover| mover.vertices > 0 && mover.indices > 0)
+            .fold(Self::default(), |all, mover| Self {
+                vertices: all.vertices + mover.vertices,
+                indices: all.indices + mover.indices,
+            })
+    }
+}
+
+impl From<&GeometrySection> for MeshLoad {
+    fn from(geometry: &GeometrySection) -> Self {
+        Self {
+            vertices: geometry.vertices.len() as u64,
+            indices: geometry.indices.len() as u64,
+        }
+    }
+}
+
+impl From<&KinematicGeometrySection> for MeshLoad {
+    fn from(section: &KinematicGeometrySection) -> Self {
+        Self::of_movers(section.movers.iter().map(|mover| Self {
+            vertices: mover.vertices.len() as u64,
+            indices: mover.indices.len() as u64,
+        }))
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BvhLoad {
+    pub nodes: u64,
+    pub leaves: u64,
+}
+
+impl From<&BvhSection> for BvhLoad {
+    fn from(bvh: &BvhSection) -> Self {
+        Self {
+            nodes: bvh.nodes.len() as u64,
+            leaves: bvh.leaves.len() as u64,
+        }
+    }
+}
+
+pub(super) fn bytes(level: &LevelLoad<'_>) -> u64 {
+    world_buffer_bytes(level.geometry) + cull_bytes(level.bvh) + mover_bytes(level.movers)
+}
+
+fn world_buffer_bytes(MeshLoad { vertices, indices }: MeshLoad) -> u64 {
     let per_vertex_streams = vertices.max(1) * (SPEC_OWNER_BYTES + EMISSIVE_ID_BYTES);
     let drawn = if vertices > 0 && indices > 0 {
         vertices * WORLD_VERTEX_BYTES
@@ -44,30 +93,15 @@ fn world_buffer_bytes(level: &LevelLoad<'_>) -> u64 {
     per_vertex_streams + GLOW_TABLE_BYTES + drawn
 }
 
-fn cull_bytes(level: &LevelLoad<'_>) -> u64 {
-    let Some(bvh) = level.bvh.filter(|bvh| !bvh.leaves.is_empty()) else {
+fn cull_bytes(BvhLoad { nodes, leaves }: BvhLoad) -> u64 {
+    if leaves == 0 {
         return 0;
-    };
-    let leaves = bvh.leaves.len() as u64;
-    bvh.nodes.len() as u64 * NODE_STRIDE as u64
-        + leaves * (LEAF_STRIDE as u64 + CULL_LEAF_BYTES)
-        + CULL_FIXED_BYTES
+    }
+    nodes * NODE_STRIDE as u64 + leaves * (LEAF_STRIDE as u64 + CULL_LEAF_BYTES) + CULL_FIXED_BYTES
 }
 
-/// Every mover's mesh in one vertex and one index buffer; a mover missing
-/// either draws nothing and adds nothing.
-fn mover_bytes(section: Option<&KinematicGeometrySection>) -> u64 {
-    let drawn: u64 = section
-        .into_iter()
-        .flat_map(|section| &section.movers)
-        .filter(|mover| !mover.vertices.is_empty() && !mover.indices.is_empty())
-        .map(|mover| {
-            mover.vertices.len() as u64 * WORLD_VERTEX_BYTES
-                + mover.indices.len() as u64 * INDEX_BYTES
-        })
-        .sum();
-    match drawn {
-        0 => WORLD_VERTEX_BYTES + INDEX_BYTES,
-        _ => drawn,
-    }
+/// The movers' meshes in one vertex and one index buffer, each of which holds
+/// one item with no mover to draw.
+fn mover_bytes(movers: MeshLoad) -> u64 {
+    movers.vertices.max(1) * WORLD_VERTEX_BYTES + movers.indices.max(1) * INDEX_BYTES
 }

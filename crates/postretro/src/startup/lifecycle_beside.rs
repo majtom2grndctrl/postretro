@@ -12,6 +12,7 @@
 use std::sync::Arc;
 
 use postretro_level_loader::LevelLoadProgress;
+use postretro_render_cpu::seam_window::SeamWindow;
 
 use super::lifecycle_bundle_ready::BundlePoll;
 use super::*;
@@ -44,8 +45,11 @@ impl App {
     /// `loading.progress`. A load beside the level already in flight is
     /// superseded: cancelled, its stages retiring, reporting nothing.
     /// With [`SetBuild::Parked`] its set build makes no pool until
-    /// [`Self::release_beside_level_build`].
-    /// Returns false, starting nothing, unless a level is Running.
+    /// [`Self::release_beside_level_build`]; with [`SetBuild::ThroughSeam`],
+    /// until the fit guard finds room, and [`Self::step_seam_pools`] drops the
+    /// load if its level has no window at that seam.
+    /// Returns false, starting nothing, unless a level is Running that has a
+    /// window at the seam named.
     // A test-only seam until hub U3 adds a production verb that starts one.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn begin_level_load_beside(
@@ -61,6 +65,21 @@ impl App {
             );
             return false;
         }
+        let exit = match &set_build {
+            SetBuild::ThroughSeam(seam) => {
+                let level = self.level.as_ref();
+                let Some(exit) = level.and_then(|level| SeamWindow::of_level(level, seam)) else {
+                    log::warn!(
+                        "[Loader] the running level has no window at seam `{seam}`; not loading \
+                         {} beside it",
+                        map_path.display()
+                    );
+                    return false;
+                };
+                Some(Arc::new(exit))
+            }
+            SetBuild::AtOnce | SetBuild::Parked => None,
+        };
         // Only a load beside the level can be active while it runs.
         self.cancel_active_level_load();
         let Some(mut load) = self.resolve_level_source(LevelSource::Path(map_path)) else {
@@ -75,8 +94,15 @@ impl App {
             self.level_timings.log_level_line();
         }
         self.level_timings = StartupTimings::new();
-        self.level_loads
-            .start_beside(load, set_build, Arc::new(LevelLoadProgress::new()));
+        let progress = Arc::new(LevelLoadProgress::new());
+        let generation = self.level_loads.start_beside(load, set_build, progress);
+        if let Some(exit) = exit {
+            let running = self
+                .renderer
+                .as_ref()
+                .and_then(|renderer| renderer.active_level_set());
+            self.seam_pools.hold(running, generation, exit);
+        }
         self.try_dispatch_level_load();
         true
     }
@@ -150,7 +176,7 @@ impl App {
     /// retire through the list every frame polls, a held bundle's set and what
     /// streams into it are released, nothing is reported, and the running level
     /// is untouched (pin P28). Returns whether one was cancelled.
-    pub(in crate::startup) fn cancel_beside_level_load(&mut self) -> bool {
+    pub(crate) fn cancel_beside_level_load(&mut self) -> bool {
         self.level_loads.beside_active() && self.cancel_active_level_load()
     }
 

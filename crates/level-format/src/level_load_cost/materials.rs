@@ -7,7 +7,6 @@ use super::LoadAssets;
 use crate::prm::PrmFile;
 use crate::prm_accounting::{MaterialBytes, SLOT_COUNT, SlotBytes};
 use crate::texture_cache_keys::TextureCacheKeysSection;
-use crate::texture_names::TextureNamesSection;
 
 /// A material's uniform, one for each world texture and each distinct model
 /// material.
@@ -65,14 +64,13 @@ fn sidecar_bytes(bytes: &[u8]) -> Option<u64> {
 /// Every world texture, named twice and uploaded twice included. A level that
 /// names none binds one placeholder material.
 pub(super) fn world_bytes(
-    names: Option<&TextureNamesSection>,
+    textures: usize,
     keys: Option<&TextureCacheKeysSection>,
     materials: &mut MaterialPrices,
     assets: &mut dyn LoadAssets,
 ) -> u64 {
-    let count = names.map_or(0, |names| names.names.len()).max(1);
     let keys = keys.map(|keys| keys.keys.as_slice()).unwrap_or_default();
-    (0..count)
+    (0..textures.max(1))
         .map(|index| {
             let key = keys.get(index).unwrap_or(&NO_SOURCE_KEY);
             materials.bundle_bytes(key, assets) + MATERIAL_UNIFORM_BYTES

@@ -13,14 +13,8 @@ const PRICE: LoadBytes = LoadBytes {
     parked: 0,
 };
 
-/// One Running frame with the guard's weighing ahead of its drains.
+/// One Running frame, the guard's weighing ahead of its drains.
 fn guarded_frame(app: &mut App, exit: &TestExit) -> RunningFrame {
-    let release = app
-        .renderer
-        .as_mut()
-        .unwrap()
-        .weigh_residency_changes(false);
-    assert!(release.is_none(), "nothing the running level needs waits");
     let frame = running_frame(app, exit).expect("Running");
     std::thread::sleep(Duration::from_millis(1));
     frame

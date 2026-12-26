@@ -7,6 +7,8 @@ mod drain_bounds;
 mod lightmap_stream;
 mod load_progress;
 mod portal_planes;
+#[cfg(feature = "load-prl")]
+mod priced_load;
 mod prl;
 #[cfg(feature = "load-prl")]
 mod prl_animated_atlas;

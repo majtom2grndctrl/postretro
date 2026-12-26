@@ -166,7 +166,11 @@ impl SkyLevel {
 
     #[cfg(any(test, feature = "dev-tools"))]
     fn shape(&self) -> Vec<usize> {
-        self.level.skies.iter().map(|sky| sky.layers.len()).collect()
+        self.level
+            .skies
+            .iter()
+            .map(|sky| sky.layers.len())
+            .collect()
     }
 
     /// Colour, normal and order blocks.

@@ -9,8 +9,6 @@ use crate::sky::images::NO_IMAGE;
 use crate::sky::test_fixtures::{control, driven as driven_by};
 use crate::sky::test_light::{PaintedTexel, most_turns};
 
-type Shape = (String, Box<dyn Fn(f32) -> SkyControlInput>);
-
 fn power() -> Value {
     control("power", 1.0)
 }
@@ -135,9 +133,7 @@ fn a_streak_and_a_driven_helper_on_one_texel_flash_it_three_times_at_most() {
 fn a_control_on_glow_on_visible_and_on_the_citys_glow_flashes_three_times_at_most() {
     let glow = |transition| driven_by(power(), transition, Some("blackout"));
     let visible = |transition| driven_by(power(), transition, Some("fall"));
-    let ends = |from: f32, to: f32| {
-        json!({ "bind": "drivenNumber", "control": power(), "from": from, "to": to })
-    };
+    let ends = |from: f32, to: f32| json!({ "bind": "drivenNumber", "control": power(), "from": from, "to": to });
     for transition in ["stutter", "fade", "cut"] {
         let mut sky = city(glow(transition), Some(visible("cut")));
         assert_three_flashes_at_most(&format!("both, {transition}"), &sky);
@@ -162,7 +158,11 @@ fn a_blink_at_its_floor_leaves_a_control_less_to_flash_with() {
         peer.run(1.0, 0, blackout(0.5));
         assert_eq!(peer.drawn.values, [0.0]);
         let blink = peer.helpers(BLINK)[0];
-        assert!(peer.frames.iter().any(|frame| frame.helpers[blink].shift.w > 0.0));
+        assert!(
+            peer.frames
+                .iter()
+                .any(|frame| frame.helpers[blink].shift.w > 0.0)
+        );
         assert_eq!(peer.helpers(STUTTER), Vec::<usize>::new());
     }
 }
@@ -178,14 +178,20 @@ fn a_blink_holds_still_only_where_a_control_would_have_no_room_beside_it() {
         peer.limiting = limiting;
         peer.run(1.0, 0, |_| STANDING);
         let blink = peer.helpers(BLINK)[0];
-        let loops = peer.frames.iter().any(|frame| frame.helpers[blink].shift.w > 0.0);
+        let loops = peer
+            .frames
+            .iter()
+            .any(|frame| frame.helpers[blink].shift.w > 0.0);
         assert_eq!(loops, !limiting);
     }
 }
 
 #[test]
 fn a_lone_play_draws_its_streak_beside_what_else_the_control_drives() {
-    let over = city(streak("life"), Some(driven_by(power(), "stutter", Some("fall"))));
+    let over = city(
+        streak("life"),
+        Some(driven_by(power(), "stutter", Some("fall"))),
+    );
     for sky in [cloud("cut"), over] {
         for rate in RATES {
             let mut peer = Peer::new(&sky, rate);
@@ -195,10 +201,17 @@ fn a_lone_play_draws_its_streak_beside_what_else_the_control_drives() {
             });
             let lit = streaks(&peer).iter().filter(|&&(at, _)| at > 0.0).count();
             let seconds = lit as f32 / rate as f32;
-            assert!((seconds - 0.4).abs() <= 2.5 / rate as f32, "{seconds} s at {rate}");
+            assert!(
+                (seconds - 0.4).abs() <= 2.5 / rate as f32,
+                "{seconds} s at {rate}"
+            );
             assert_eq!(peer.drawn.values, [0.0], "and the value is back");
             // Its light would be a second flash on the cloud it crosses.
-            assert!(peer.frames.iter().all(|frame| frame.layers[0].streak.x == 0.0));
+            assert!(
+                peer.frames
+                    .iter()
+                    .all(|frame| frame.layers[0].streak.x == 0.0)
+            );
         }
     }
 }
@@ -249,7 +262,10 @@ fn a_streak_with_no_room_beside_its_controls_other_work_is_never_drawn() {
 /// Cloud with nothing on it but a streak, which lights it.
 fn lightning() -> Authored {
     let mut sky = cloud("cut");
-    sky.layer(0).as_object_mut().expect("a layer").remove("visible");
+    sky.layer(0)
+        .as_object_mut()
+        .expect("a layer")
+        .remove("visible");
     sky
 }
 
@@ -262,7 +278,10 @@ fn streaks_in_a_burst_flash_the_cloud_they_cross_three_times_at_most() {
     let deck = lightning().layer(0).clone();
     sky.sky["layers"] = json!([deck, city]);
     sky.sky["cityGlow"]["strength"] = json!(1);
-    sky.layer(1).as_object_mut().expect("a layer").remove("visible");
+    sky.layer(1)
+        .as_object_mut()
+        .expect("a layer")
+        .remove("visible");
     sky.layer(1)["glow"] = driven_by(power(), "cut", Some("blackout"));
     assert_three_flashes_at_most("lightning over a city", &sky);
 }
@@ -290,8 +309,14 @@ fn a_lone_streak_lights_its_cloud_as_script_asks() {
         for lone in [0.0, 3.9] {
             let (limited, free) = (&limited[second(lone)], &free[second(lone)]);
             assert!(free.iter().any(|&light| light > 0.0));
-            let off = limited.iter().zip(free).filter(|(a, b)| (**a - **b).abs() > 1.0e-3);
-            assert!(off.count() <= 2, "rounding alone may move a frame, at {rate}");
+            let off = limited
+                .iter()
+                .zip(free)
+                .filter(|(a, b)| (**a - **b).abs() > 1.0e-3);
+            assert!(
+                off.count() <= 2,
+                "rounding alone may move a frame, at {rate}"
+            );
         }
         assert!(limited[second(2.3)].iter().all(|&light| light == 0.0));
         assert!(free[second(2.3)].iter().any(|&light| light > 0.0));
@@ -305,7 +330,10 @@ fn glowing_cloud(transition: &str, glow: Option<Value>) -> Authored {
     sky.sky["cityGlow"]["strength"] = json!(1);
     sky.paint("puff_e", [32, 32], |_, _| [120, 90, 60, 255]);
     let layer = sky.layer(0).as_object_mut().expect("a layer");
-    layer.insert("visible".to_owned(), driven_by(power(), transition, Some("rise")));
+    layer.insert(
+        "visible".to_owned(),
+        driven_by(power(), transition, Some("rise")),
+    );
     if let Some(glow) = glow {
         layer.insert("glow".to_owned(), glow);
     }
@@ -326,7 +354,11 @@ fn soft_cloud_with_a_glow_image_flashes_three_times_at_most_as_it_goes() {
         assert!(peer.packed.plans[0].layers[0].record.has(SOFT));
         assert!(!peer.frames[0].layers[0].has(SOFT));
         let blink = peer.helpers(BLINK)[0];
-        assert!(peer.frames.iter().any(|frame| frame.helpers[blink].shift.w > 0.0));
+        assert!(
+            peer.frames
+                .iter()
+                .any(|frame| frame.helpers[blink].shift.w > 0.0)
+        );
     }
 }
 

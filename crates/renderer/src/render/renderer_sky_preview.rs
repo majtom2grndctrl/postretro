@@ -29,10 +29,8 @@ impl Renderer {
         let carried = old.carried_motion();
         drop(old);
         let _installation = queue.installation();
-        let _claim = postretro_memory::scope(
-            postretro_memory::Family::Materials,
-            level.id.lifetime(),
-        );
+        let _claim =
+            postretro_memory::scope(postretro_memory::Family::Materials, level.id.lifetime());
         let mut sky = full
             .sky
             .build(device, queue.raw(), section, level.glossy.is_some());

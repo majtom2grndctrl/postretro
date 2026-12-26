@@ -4437,6 +4437,7 @@ dependencies = [
  "postretro-script-compiler",
  "postretro-scripting-core",
  "postretro-sim",
+ "postretro-sky",
  "postretro-stage-timing",
  "postretro-telemetry",
  "postretro-test-built-binary",

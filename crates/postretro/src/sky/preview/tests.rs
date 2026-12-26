@@ -236,7 +236,11 @@ fn a_cut_short_image_names_its_file_and_the_sky_stays() {
         "{:?}",
         read.warnings
     );
-    assert!(said(&read, &["the running sky stays"]), "{:?}", read.warnings);
+    assert!(
+        said(&read, &["the running sky stays"]),
+        "{:?}",
+        read.warnings
+    );
 }
 
 #[test]
@@ -300,19 +304,19 @@ fn a_level_with_no_sky_hears_of_a_sky_that_can_bake_now() {
     let read = reader.read();
 
     assert!(read.section.is_none());
-    assert!(said(&read, &["'rooftop'", "rebuild"]), "{:?}", read.warnings);
+    assert!(
+        said(&read, &["'rooftop'", "rebuild"]),
+        "{:?}",
+        read.warnings
+    );
 }
 
 #[test]
 fn the_watch_hands_over_a_save_and_stops_with_its_preview() {
     let held = Mod::new();
     let (_, baked) = held.level();
-    let preview = SkyPreview::start(
-        held.root(),
-        PreviewLevel::holding(baked),
-        SystemTime::now(),
-    )
-    .expect("a level with a sky is watched");
+    let preview = SkyPreview::start(held.root(), PreviewLevel::holding(baked), SystemTime::now())
+        .expect("a level with a sky is watched");
     let wait = |patience: Duration| preview.reads.recv_timeout(patience);
 
     // Nothing was saved, so the load hands nothing over.

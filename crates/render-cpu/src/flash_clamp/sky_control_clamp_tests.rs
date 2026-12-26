@@ -111,7 +111,11 @@ impl Peer {
             .map(|layer| layer.helpers[1] + layer.helpers[2])
             .sum();
         (0..count as usize)
-            .filter(|&at| self.frames.iter().any(|frame| frame.helpers[at].map[3] == rule))
+            .filter(|&at| {
+                self.frames
+                    .iter()
+                    .any(|frame| frame.helpers[at].map[3] == rule)
+            })
             .collect()
     }
 
@@ -157,15 +161,21 @@ fn a_six_second_blackout_draws_as_asked_and_relights_each_texel_twice() {
             assert_eq!([history[0], history[history.len() - 1]], [1.0, 0.0]);
             let asked = free.history(glow, order);
             let off = history.iter().zip(&asked).filter(|(a, b)| a != b).count();
-            assert!(off <= 1, "{order} at {rate}: rounding alone may move a frame");
+            assert!(
+                off <= 1,
+                "{order} at {rate}: rounding alone may move a frame"
+            );
         }
         assert!(peer.worst() <= 6);
     }
 }
 
+/// A named way to throw a control about: where script has it at each time.
+type Shape = (String, Box<dyn Fn(f32) -> SkyControlInput>);
+
 /// Ways to throw a control about: on ticks, and as waves of ramps.
-fn shapes() -> Vec<(String, Box<dyn Fn(f32) -> SkyControlInput>)> {
-    let mut shapes: Vec<(String, Box<dyn Fn(f32) -> SkyControlInput>)> = Vec::new();
+fn shapes() -> Vec<Shape> {
+    let mut shapes: Vec<Shape> = Vec::new();
     for ticks in [1, 2, 3, 7, 16, 20, 33, 50] {
         shapes.push((
             format!("toggled every {ticks} ticks"),
@@ -245,15 +255,26 @@ fn a_stutter_is_dropped_for_a_quick_return_and_comes_back_after_a_rest() {
 fn a_control_set_from_1_to_0_at_once_takes_250_ms_whatever_the_frame_rate() {
     for rate in RATES {
         let mut peer = Peer::new(&every_rule(0.0), rate);
-        peer.run(1.0, POWER, |time| if time < 0.2 { STANDING } else { asked(0.0, 1) });
+        peer.run(1.0, POWER, |time| {
+            if time < 0.2 { STANDING } else { asked(0.0, 1) }
+        });
         let glow = peer.helpers(CUT).into_iter().chain(peer.helpers(STUTTER));
         let glow = glow.last().expect("the city's helper");
-        let still_at_1 = peer.frames.iter().filter(|frame| frame.helpers[glow].shift.w < 0.0);
-        let landed = peer.frames.iter().filter(|frame| frame.helpers[glow].shift.w > 1.0);
+        let still_at_1 = peer
+            .frames
+            .iter()
+            .filter(|frame| frame.helpers[glow].shift.w < 0.0);
+        let landed = peer
+            .frames
+            .iter()
+            .filter(|frame| frame.helpers[glow].shift.w > 1.0);
         let frames = peer.frames.len() - still_at_1.count() - landed.count() + 1;
         let seconds = frames as f32 / rate as f32;
         let longest = 0.25 + 2.0 / rate as f32;
-        assert!((0.249..=longest).contains(&seconds), "{seconds} s at {rate}");
+        assert!(
+            (0.249..=longest).contains(&seconds),
+            "{seconds} s at {rate}"
+        );
     }
 }
 
@@ -274,12 +295,19 @@ fn a_play_ends_dark_at_once_and_never_runs_back() {
                 _ => played(1, seconds, 0.1, time),
             });
             let drawn = streaks(&peer);
-            let lit: Vec<f32> = drawn.iter().map(|&(at, _)| at).skip_while(|&at| at < 0.0).collect();
+            let lit: Vec<f32> = drawn
+                .iter()
+                .map(|&(at, _)| at)
+                .skip_while(|&at| at < 0.0)
+                .collect();
             let run = lit.iter().position(|&at| at < 0.0).expect("it ends");
             assert!(lit[..run].windows(2).all(|pair| pair[0] < pair[1]));
             assert!(lit[run..].iter().all(|&at| at < 0.0), "one run, then dark");
             let (took, least) = (run as f32 / rate as f32, seconds.max(0.25));
-            assert!((took - least).abs() <= 2.5 / rate as f32, "{took} s of {seconds}");
+            assert!(
+                (took - least).abs() <= 2.5 / rate as f32,
+                "{took} s of {seconds}"
+            );
         }
     }
 }
@@ -326,18 +354,18 @@ fn streaks_played_every_tick_start_three_times_a_second_and_the_rest_are_dark() 
 #[test]
 fn a_refused_play_never_touches_the_streak_it_would_have_replaced() {
     let mut peer = Peer::new(&every_rule(0.0), 240);
-    // Three slow plays at 0, 0.1 and 0.2 s, and a fourth, quick one at 0.5 s.
+    // Two slow plays, at 0 and 0.1 s. The first lights its cloud, so a third,
+    // quick one at 0.5 s has no room.
     peer.run(3.0, STRIKE, |time| match time {
         ..0.1 => played(1, 2.0, 0.0, time),
-        ..0.2 => played(2, 2.0, 0.1, time),
-        ..0.5 => played(3, 2.0, 0.2, time),
-        _ => played(4, 0.2, 0.5, time),
+        ..0.5 => played(2, 2.0, 0.1, time),
+        _ => played(3, 0.2, 0.5, time),
     });
-    let third: Vec<f32> = streaks(&peer)[50..].iter().map(|&(at, _)| at).collect();
-    let run = third.iter().position(|&at| at < 0.0).expect("it ends");
-    assert!(third[..run].windows(2).all(|pair| pair[0] < pair[1]));
+    let second: Vec<f32> = streaks(&peer)[26..].iter().map(|&(at, _)| at).collect();
+    let run = second.iter().position(|&at| at < 0.0).expect("it ends");
+    assert!(second[..run].windows(2).all(|pair| pair[0] < pair[1]));
     assert!((run as f32 / 240.0 - 2.0).abs() < 0.05, "at its own pace");
-    assert!(third[run..].iter().all(|&at| at < 0.0));
+    assert!(second[run..].iter().all(|&at| at < 0.0));
 }
 
 #[test]
@@ -372,7 +400,10 @@ fn turned_off_it_passes_everything_and_turned_on_it_starts_fresh() {
         peer.draw(&inputs);
         assert_eq!(peer.drawn.values, [inputs[POWER].value, 1.0, 0.7, 1.0]);
         assert_eq!(peer.drawn.streaks, peer.drawn.values);
-        assert_eq!([peer.drawn.plays[STRIKE], peer.drawn.plays[POWER]], [call, 0]);
+        assert_eq!(
+            [peer.drawn.plays[STRIKE], peer.drawn.plays[POWER]],
+            [call, 0]
+        );
         assert_eq!(peer.drawn.cut, [false; 4]);
     }
     peer.limiting = true;
@@ -415,7 +446,10 @@ fn a_frame_that_never_presents_gives_its_time_to_the_next() {
         for (a, b) in drawn[0].values.iter().zip(&drawn[1].values) {
             assert!((a - b).abs() < 1.0e-5, "{step}");
         }
-        assert_eq!(drawn[0].streaks[STRIKE] > 0.0, drawn[1].streaks[STRIKE] > 0.0);
+        assert_eq!(
+            drawn[0].streaks[STRIKE] > 0.0,
+            drawn[1].streaks[STRIKE] > 0.0
+        );
     }
 }
 
@@ -446,7 +480,10 @@ fn a_carried_control_keeps_the_flashes_it_has_shown() {
     let after = values(&mut peer, 0.15);
     assert!((after[0] - before).abs() <= 4.0 / 240.0 + 1.0e-6);
     // The six turns of the last second are spent, so it holds still.
-    assert!(after[24..].windows(2).all(|pair| pair[0] == pair[1]), "{after:?}");
+    assert!(
+        after[24..].windows(2).all(|pair| pair[0] == pair[1]),
+        "{after:?}"
+    );
     // Stutters the old level's texels never showed wait for a rest.
     assert!(peer.drawn.cut[POWER]);
 }
@@ -471,7 +508,11 @@ fn a_short_blink_runs_at_half_a_second_limited_or_not_and_the_build_names_its_la
         peer.limiting = limiting;
         peer.run(3.0, 0, |_| STANDING);
         let blink = peer.helpers(BLINK)[0];
-        let phases: Vec<f32> = peer.frames.iter().map(|frame| frame.helpers[blink].shift.w).collect();
+        let phases: Vec<f32> = peer
+            .frames
+            .iter()
+            .map(|frame| frame.helpers[blink].shift.w)
+            .collect();
         let loops = phases.windows(2).filter(|pair| pair[1] < pair[0]).count();
         assert_eq!(loops, 5, "six loops in three seconds, limiter {limiting}");
     }

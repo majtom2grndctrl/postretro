@@ -115,8 +115,10 @@ impl Reader {
 
     /// Every file a save of which can change the next read, there or not.
     pub(super) fn watched(&self) -> BTreeSet<PathBuf> {
-        let mut files: BTreeSet<PathBuf> =
-            MODULES.map(|name| self.mod_root.join(name)).into_iter().collect();
+        let mut files: BTreeSet<PathBuf> = MODULES
+            .map(|name| self.mod_root.join(name))
+            .into_iter()
+            .collect();
         files.extend(self.scripts.iter().cloned());
         files.extend(self.images.iter().cloned());
         if self.unread {
@@ -176,10 +178,7 @@ impl Reader {
                 .into_iter()
                 .map(|name| textures.join(format!("{name}.png"))),
         );
-        let sound: BTreeSet<String> = every
-            .into_iter()
-            .map(|sky| sky.descriptor.name)
-            .collect();
+        let sound: BTreeSet<String> = every.into_iter().map(|sky| sky.descriptor.name).collect();
         let mut warnings = self.gained(&sound, &held);
         self.sound = Some(sound);
 

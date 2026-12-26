@@ -42,7 +42,9 @@ impl LayerLimits {
         let steady = shares.iter().any(|share| !share.fits(edges));
         let edges = if steady { 0 } else { edges };
         Self {
-            cuts: shares.iter().any(|share| share.asks && !share.may_stutter(edges)),
+            cuts: shares
+                .iter()
+                .any(|share| share.asks && !share.may_stutter(edges)),
             steady,
             whole,
             edges,

@@ -127,7 +127,11 @@ fn calls_in_one_tick_build_on_each_other() {
 #[test]
 fn a_control_no_sky_here_uses_changes_nothing_and_goes_nowhere() {
     let mut controls = controls();
-    apply(&mut controls, [set("dust", 1.0, 0.0), play("fog", 9.0)], 1.0);
+    apply(
+        &mut controls,
+        [set("dust", 1.0, 0.0), play("fog", 9.0)],
+        1.0,
+    );
     assert!(controls.record().is_empty());
     assert_eq!(at(&controls, POWER, 2.0), 1.0);
 

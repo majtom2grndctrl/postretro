@@ -147,6 +147,9 @@ fn a_demoted_client_returns_every_control_to_its_start() {
         .intake_received(Some(record), Some(0.0), 0.0);
     assert_eq!(client.value("power"), 0.0);
     let held = DivergenceReason::Holding(HoldingCause::HostLevelAbsent);
-    crate::client_drain_control(&mut client.app, vec![ServerControlMessage::Divergence(held)]);
+    crate::client_drain_control(
+        &mut client.app,
+        vec![ServerControlMessage::Divergence(held)],
+    );
     assert_eq!(client.value("power"), 1.0);
 }

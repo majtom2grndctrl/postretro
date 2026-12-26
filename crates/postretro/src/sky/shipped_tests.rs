@@ -123,7 +123,11 @@ impl Rooftop {
                 })
                 .collect();
             (inputs[moved].value, inputs[moved].call) = value(time);
-            clamp.limit(&inputs, &pack_limiter_frame(elapsed, limiting, false), &mut drawn);
+            clamp.limit(
+                &inputs,
+                &pack_limiter_frame(elapsed, limiting, false),
+                &mut drawn,
+            );
             clamp.finish_presentation(true);
             let view = SkyView {
                 eye: self.level.skies[0].anchor.into(),
@@ -223,7 +227,10 @@ fn no_texel_of_the_near_city_flashes_too_often_however_its_controls_are_thrown_a
             });
             for (layer, painted) in &layers {
                 let worst = worst(&run, rate, *layer, painted);
-                assert!(worst <= 6, "{control} every {ticks} ticks at {rate}: {worst}");
+                assert!(
+                    worst <= 6,
+                    "{control} every {ticks} ticks at {rate}: {worst}"
+                );
             }
         }
     }
@@ -238,7 +245,10 @@ fn the_tower_falls_and_returns_at_the_speed_its_script_gives() {
         let run = rooftop.run(true, rate, 8.2, "tower", &script);
         for (frame, value) in run.values.iter().enumerate() {
             let (asked, _) = script(frame as f32 / rate as f32);
-            assert!((value - asked).abs() < 1.0e-4, "{value} for {asked} at {rate}");
+            assert!(
+                (value - asked).abs() < 1.0e-4,
+                "{value} for {asked} at {rate}"
+            );
         }
         assert_eq!(run.values.last(), Some(&1.0));
     }

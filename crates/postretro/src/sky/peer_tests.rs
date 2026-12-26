@@ -223,7 +223,11 @@ fn every_peer_shows_one_map_a_play_and_over_many_plays_both() {
 #[test]
 fn a_client_whose_level_orders_its_controls_differently_moves_the_right_one() {
     let mut peers = Peers::new(&level(&START));
-    peers.join(&level(&[("strike", 0.0), ("fog", 0.4), ("power", 1.0)]), 0.0, 5.0);
+    peers.join(
+        &level(&[("strike", 0.0), ("fog", 0.4), ("power", 1.0)]),
+        0.0,
+        5.0,
+    );
     peers.join(&level(&[("strike", 0.0)]), 0.0, 0.0);
     peers.run(0.1);
     queue(&mut peers, [set("power", 0.0, 1000.0)]);

@@ -310,7 +310,11 @@ fn update_emissive_volumes(
 /// The sky's controls, after this frame's calls and the host's record have
 /// landed. Ramps run on the script clock and the limiter on presented-frame
 /// time. A level with no sky control sends nothing.
-fn update_sky(state: &mut PresentationState, renderer: &mut Renderer, limiter: LimiterFrameUniform) {
+fn update_sky(
+    state: &mut PresentationState,
+    renderer: &mut Renderer,
+    limiter: LimiterFrameUniform,
+) {
     if let Some(drawn) = state.sky_controls.present(state.script_time, &limiter) {
         renderer.draw_sky_controls(drawn);
     }

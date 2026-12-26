@@ -160,7 +160,10 @@ impl Peers {
             .map(|_| {
                 self.step();
                 let clients = self.clients.iter().map(|client| &client.drawn);
-                std::iter::once(&self.drawn).chain(clients).cloned().collect()
+                std::iter::once(&self.drawn)
+                    .chain(clients)
+                    .cloned()
+                    .collect()
             })
             .collect()
     }

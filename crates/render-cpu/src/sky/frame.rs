@@ -297,9 +297,7 @@ impl HelperPlan {
                 streak_control(control_value(&view.controls.streaks, control)),
                 Vec3::from(colour),
             ),
-            SkyHelperRule::Blink { share, .. } if limits.steady => {
-                (BLINK, share, 0.0, Vec3::ONE)
-            }
+            SkyHelperRule::Blink { share, .. } if limits.steady => (BLINK, share, 0.0, Vec3::ONE),
             SkyHelperRule::Blink { seconds, share } => {
                 let period = f64::from(seconds.max(SHORTEST_BLINK_SECONDS));
                 let phase = (view.seconds / period).rem_euclid(1.0) as f32;

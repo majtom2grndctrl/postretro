@@ -154,7 +154,13 @@ impl SkyControls {
             let (path, map) = match &call {
                 SkyControlCall::Set(set) => {
                     let from = control.value_at(time);
-                    (SkyControlPath::Set { from, to: set.value }, 0)
+                    (
+                        SkyControlPath::Set {
+                            from,
+                            to: set.value,
+                        },
+                        0,
+                    )
                 }
                 SkyControlCall::Play(_) => (SkyControlPath::Play, map_of_play(time)),
             };

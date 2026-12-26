@@ -19,9 +19,9 @@ mod preview;
 mod state;
 
 #[cfg(test)]
-mod app_tests;
-#[cfg(test)]
 mod app_test_fixtures;
+#[cfg(test)]
+mod app_tests;
 #[cfg(test)]
 mod example_tests;
 #[cfg(test)]

@@ -24,6 +24,8 @@ The look: games that looked pixelated in the 90s, with pixels that come alive in
 | A layer takes `emissive` (owner, 2026-12-25). | It means what it means in `materials.toml`: scales `_e`, 1 by default, 0 to 64, clamped with a warning. One name and one rule for every surface that glows. |
 | An overhead order map is centred over the anchor; its `facing` turns it and never moves it. | It is how `opening.png` is painted and how the mockup draws. `facing` places things only on a horizon layer. |
 | New cyberpunk surface textures are part of this work (owner). | They dress the rooftop level's walls, roof and machinery. A generator in `tools/` writes them; the PNGs are committed. It makes level surfaces only: no sky image, no order map, and no facade with lit or unlit windows (S3, S13, S14). |
+| A sky face keeps its lightmap chart. | A sky that is dropped falls back to a lit wall, which needs one, and no pass that expects a chart per face changes. The unseen pool space is accepted. |
+| A flipped byte in a raw-coded sky image is not caught. | The format has no checksum of its own; zstd, the default, has one. `--section-codec raw` is a diagnostic build. |
 
 ## Invariants
 Hard constraints. Breaking one breaks the build or the design; turn each you touch into a test.
@@ -82,6 +84,13 @@ Hard constraints. Breaking one breaks the build or the design; turn each you tou
 - **`crates/net`, `netcode`:** the envelope record. **`crates/postretro/src/sky/`:** control state, host apply, client intake, the carry.
 - New modules are split at creation (`development_guide.md` §2). `main.rs`, `wire.rs` and `light_membership.rs` are already far too long: add a call or a `mod` line there, never a body.
 
+### What Track 2 left for later tracks
+- **Track 5.** `LevelWorld.sky` holds the section with its images still compressed. `decode_skies` hands images over one at a time by table index; drop the section after. Indexes stay valid when a layer is dropped, and an image only a dropped layer used is still handed over.
+- **Track 5.** A horizon layer's speed is already the signed scroll across its centre, and 0 past 180° of arc. The skip map ignores an overhead layer's `visible` maps and streaks, which are fixed in the sky: test them when drawing.
+- **Track 6.** The 500 ms blink floor is written in both `crates/sky` and `render-cpu`. Give it one home.
+- **Track 7.** Release builds name the engine package, so `sky` compiles without `png`. A whole-workspace build turns it on for everyone. Prove the shipped binary with the release row, not a workspace build.
+- **Known and left.** A shot that hits a mover within about 1 mm of a sky face leaves no impact.
+
 ## Draw
 - Sky faces keep the depth pre-pass and draw in forward with depth `Equal`, as a sweep of their own.
 - Forward has one, two or three colour targets. The sky has a pipeline for each: colour everywhere, D_static masked off, and the same colour in the highlight-free target.
@@ -112,6 +121,8 @@ Sequential, on this branch in this worktree, except Track 0, which compiles noth
 | 8 | Second stride: sky light in probes | `level-compiler` bounce | Second stride, rows 1, 3–5 | opus |
 | 9 | Second stride: reflections by direction | `level-compiler` capture, `renderer` probe read | Second stride, rows 2, 3 | opus |
 
+Tracks 0, 1 and 2 are done.
+
 Review runs once before each pull request. Track 9 starts only when its patent screen is recorded in `ip-check.md`.
 
 ## Gate for every track
@@ -129,6 +140,5 @@ Each brief row a track owns has a test that fails without the work, named in its
 
 ## Open
 - Skip-map tile size: 8 is assumed; Track 5's on/off measurement settles it.
-- Whether sky faces drop their lightmap chart: Track 2 decides, by which is smaller and safer.
 - The horizon fade and a streak's reach: tuned in Track 7 against the manual rows.
 - `E25--seamless-seam` checkpoint 2 is being built elsewhere and edits the section registry, `pack.rs` and the loader. Merge `main` before Tracks 2, 5 and 8.

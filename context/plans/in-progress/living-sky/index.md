@@ -419,7 +419,7 @@ end)
 
 ## Open questions
 - The skip map's tile size — **delegated**; 8 texels is assumed in Wire format, and the on/off measurement settles it.
-- Whether sky faces drop their lightmap chart in the first stride — **delegated**.
+- Whether sky faces drop their lightmap chart in the first stride — **settled**: they keep it, since a dropped sky falls back to a lit wall.
 - The horizon fade's start and width, and how far a streak's light reaches — **delegated**, tuned against the manual rows.
 
 ## Boundary inventory
@@ -447,9 +447,9 @@ end)
 - `u8` control count, then each control's name (`u8` byte length, ASCII) and `f32` start value.
 - `u16` sky count, at least 1. Then per sky: name, encoded the same way, its anchor as three `f32` in engine metres, backdrop, wind, moon and city glow; `u8` layer count and layers in draw order; an empty list is a zero count.
 - A driven number is a `u8` index into the level's controls, 255 for none, then `f32` at 0 and `f32` at 1; with no control the two are equal.
-- Per layer: `u8` kind, the kind's numbers (an overhead layer's: height, texel, tilt, facing), speed as a driven number, `f32` `emissive` (0 with no glow image), then two helper lists, glow and visible, each a `u8` count. A helper is `u8` type, `u8` control index with 255 for none, `u8` transition, its numbers, and a `u8` count of image indices. A streak's numbers are its width, its colour, and for each map the `f32` pair where its light sits, in the map's texels. A horizon layer's scroll is stored signed, as the build resolved it. An absent `distance` stores 0.
+- Per layer: `u8` kind, the kind's numbers (an overhead layer's: height, texel, tilt, facing), speed as a driven number, `f32` `emissive` (0 with no glow image), then two helper lists, glow and visible, each a `u8` count. A helper is `u8` type, `u8` control index with 255 for none, `u8` transition (2, `cut`, on a streak or a blink), its span (0 for absent) and facing, its numbers, and a `u8` count of image indices. A streak's numbers are its width, its colour, and for each map the `f32` pair where its light sits, in the map's texels. A horizon layer's scroll is stored signed, as the build resolved it. An absent `distance` stores 0.
 - Then one image table for the level: `u16` count, then per image `u8` format, `u16` width, `u16` height, `u32` codec (0 raw, 1 zstd), `u32` stored length, then the stored bytes. Raw length follows from format and size. Texels are tightly packed, no mips. Colour and glow are RGBA8 sRGB, normals RG8, order maps R8, where 255 is transparent and painted white is stored as 254. Helpers and layers name images by `u16` index, with 65535 for absent; colour may not be absent.
-- Each layer ends with its skip map, sized by its colour image: one `u8` per tile of 8 by 8 texels, rounded up at the edges, row-major from the image's top left. 0 is mixed, 1 empty, 2 solid. The loader refuses another value.
+- Each layer ends with its skip map, sized by its colour image: a `u32` tile count, then one `u8` per tile of 8 by 8 texels, rounded up at the edges, row-major from the image's top left. 0 is mixed, 1 empty, 2 solid. The loader refuses another value.
 - `u32` texture map count, equal to the number of class 3 textures: `u32` texture index, `u16` sky index, ascending.
 - The loader refuses a level whose class 3 textures and this map disagree.
 

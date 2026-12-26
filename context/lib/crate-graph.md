@@ -13,7 +13,7 @@ Generate the full edge diagram on demand with `cargo run -p xtask -- crate-graph
 ## Layers
 
 - **Layer 0 (leaves):** audio, collision, foundation, level-format, memory, net, render-data, stage-timing, telemetry, test-built-binary, test-log-capture, xtask
-- **Layer 1:** entities, level-loader, model, script-compiler
+- **Layer 1:** entities, level-loader, model, script-compiler, sky
 - **Layer 2:** combat-model, physics, scripting-core, visibility
 - **Layer 3:** camera-route, level-compiler, lighting, render-cpu, ui
 - **Layer 4:** cli, renderer, sim
@@ -26,7 +26,7 @@ Crates ranked by how many workspace crates depend on them directly —
 the compile chokepoints. Changing a public type in a high-ranked crate
 recompiles every dependent.
 
-- **level-format** — 13 dependents (camera-route, cli, engine, level-compiler, level-loader, lighting, model, physics, render-cpu, renderer, script-compiler, scripting-core, sim)
+- **level-format** — 14 dependents (camera-route, cli, engine, level-compiler, level-loader, lighting, model, physics, render-cpu, renderer, script-compiler, scripting-core, sim, sky)
 - **foundation** — 12 dependents (ai, combat-model, engine, entities, lighting, model, netcode, physics, renderer, script-compiler, scripting-core, sim)
 - **entities** — 11 dependents (ai, combat-model, engine, lighting, netcode, physics, render-cpu, renderer, scripting-core, sim, ui)
 - **level-loader** — 10 dependents (camera-route, cli, engine, level-compiler, lighting, physics, render-cpu, renderer, sim, visibility)
@@ -44,6 +44,7 @@ recompiles every dependent.
 - **camera-route** — 2 dependents (cli, engine)
 - **memory** — 2 dependents (engine, renderer)
 - **render-cpu** — 2 dependents (engine, renderer)
+- **sky** — 2 dependents (level-compiler, render-cpu)
 - **telemetry** — 2 dependents (engine, level-compiler)
 - **ui** — 2 dependents (engine, renderer)
 - **ai** — 1 dependent (engine)

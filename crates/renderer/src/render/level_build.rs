@@ -19,6 +19,7 @@ mod shared;
 #[cfg(any(test, feature = "test-seams"))]
 mod summary;
 
+pub(in crate::render) use builder::BuildProgress;
 pub use builder::{LevelSetBuilder, LevelSetBuilderProbe, SmokeCollectionRequest};
 pub use context::LevelBuildSnapshotInputs;
 pub(in crate::render) use context::{LevelBuildContext, SceneTargetTextures};

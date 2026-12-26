@@ -98,6 +98,7 @@ struct RunningGpuWork {
     probe_installs: usize,
     sh_bytes: u64,
     sh_copies: u64,
+    sh_zeroed: bool,
 }
 
 /// What each drain of a frame is taken to cost, by [`StreamedDrain`], in
@@ -118,6 +119,7 @@ pub struct ScriptedSpend {
 pub struct StreamingLedger<S> {
     running: [DrainSpend; StreamedDrain::COUNT],
     beside: [DrainSpend; StreamedDrain::COUNT],
+    beside_ran: [bool; StreamedDrain::COUNT],
     gpu: RunningGpuWork,
     /// The load beside, and its last measured fixed work.
     fixed: Option<(S, [Option<Duration>; StreamedDrain::COUNT])>,
@@ -130,6 +132,7 @@ impl<S> Default for StreamingLedger<S> {
         Self {
             running: Default::default(),
             beside: Default::default(),
+            beside_ran: Default::default(),
             gpu: RunningGpuWork::default(),
             fixed: None,
             #[cfg(any(test, feature = "test-support"))]
@@ -143,6 +146,7 @@ impl<S: Copy + PartialEq> StreamingLedger<S> {
     pub fn begin_frame(&mut self) {
         self.running = Default::default();
         self.beside = Default::default();
+        self.beside_ran = Default::default();
         self.gpu = RunningGpuWork::default();
     }
 
@@ -169,6 +173,7 @@ impl<S: Copy + PartialEq> StreamingLedger<S> {
             .script
             .map_or(spend, |script| script.beside[drain as usize]);
         add(&mut self.beside[drain as usize], spend);
+        self.beside_ran[drain as usize] = true;
         let (of, fixed) = self
             .fixed
             .get_or_insert((load, [None; StreamedDrain::COUNT]));
@@ -199,10 +204,27 @@ impl<S: Copy + PartialEq> StreamingLedger<S> {
         self.gpu.probe_installs += installs;
     }
 
-    /// The running level's SH drain landed this much.
-    pub fn record_sh_gpu(&mut self, bytes: u64, copies: u64) {
+    /// The running level's SH drain landed this much, and `zeroes` says
+    /// whether it asked for a zeroing job.
+    pub fn record_sh_gpu(&mut self, bytes: u64, copies: u64, zeroes: bool) {
         self.gpu.sh_bytes += bytes;
         self.gpu.sh_copies += copies;
+        self.gpu.sh_zeroed |= zeroes;
+    }
+
+    /// A resize step of a load beside moved on outside that load's drain, for
+    /// `time` of frame work. It says nothing of what the drain costs.
+    pub fn record_awaited_step(&mut self, drain: StreamedDrain, time: Duration) {
+        let spend = DrainSpend {
+            total: time,
+            budgeted: Duration::ZERO,
+        };
+        add(&mut self.beside[drain as usize], spend);
+    }
+
+    /// Whether `drain` of a load beside the running level ran this frame.
+    pub fn ran_beside(&self, drain: StreamedDrain) -> bool {
+        self.beside_ran[drain as usize]
     }
 
     /// The time of the running level's drains ahead of its SH drain, which a
@@ -255,9 +277,15 @@ impl<S: Copy + PartialEq> StreamingLedger<S> {
     /// What `load`'s lightmap drain runs on this frame; `None`: it does not.
     pub fn lightmap_left(&self, load: S) -> Option<LightmapLeft> {
         let time = self.time_left(load, StreamedDrain::Lightmap)?;
+        Some(self.lightmap_left_in(time))
+    }
+
+    /// What the running level left of the lightmap's counts, for a drain with
+    /// `time`.
+    pub fn lightmap_left_in(&self, time: Duration) -> LightmapLeft {
         let limits = streaming_gpu_limits();
         let layers = |used: u32| limits.growth_layers_per_drain.saturating_sub(used);
-        Some(LightmapLeft {
+        LightmapLeft {
             time,
             lands: !self.gpu.lightmap_landed,
             repack_copies: limits
@@ -267,7 +295,7 @@ impl<S: Copy + PartialEq> StreamingLedger<S> {
                 lightmap: layers(self.gpu.growth_layers.lightmap),
                 mask: layers(self.gpu.growth_layers.mask),
             },
-        })
+        }
     }
 
     /// What `load`'s probe plan and drain run on this frame; `None`: neither
@@ -286,11 +314,17 @@ impl<S: Copy + PartialEq> StreamingLedger<S> {
     /// What `load`'s SH drain runs on this frame; `None`: it does not.
     pub fn sh_left(&self, load: S) -> Option<ShLeft> {
         let time = self.time_left(load, StreamedDrain::Sh)?;
-        Some(ShLeft {
+        Some(self.sh_left_in(time))
+    }
+
+    /// What the running level left of SH's counts, for a drain with `time`.
+    pub fn sh_left_in(&self, time: Duration) -> ShLeft {
+        ShLeft {
             time,
             landed_bytes: self.gpu.sh_bytes,
             landed_copies: self.gpu.sh_copies,
-        })
+            zeroes: !self.gpu.sh_zeroed,
+        }
     }
 }
 

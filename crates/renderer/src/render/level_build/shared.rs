@@ -69,8 +69,8 @@ pub(super) struct BuildShared {
 /// (never in the renderer) until `finish` joins it.
 #[derive(Default)]
 pub(super) struct BuildState {
-    failed: bool,
-    finished: bool,
+    pub(super) failed: bool,
+    pub(super) finished: bool,
     pub(super) set: Option<LevelResourceSet>,
     pub(super) textures: Option<LevelTextures>,
     pub(super) models: LevelModels,
@@ -85,6 +85,11 @@ pub(super) struct BuildState {
 }
 
 impl BuildState {
+    pub(super) fn finish_parked(&self) -> bool {
+        let mut parked = self.parked.iter().flatten();
+        parked.any(|part| part.part == Some(LevelBuildPart::Finish))
+    }
+
     pub(super) fn ended(&self) -> bool {
         self.failed || self.finished
     }

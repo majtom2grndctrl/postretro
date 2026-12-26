@@ -23,7 +23,7 @@ use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 use postretro_level_format::SectionId;
 use postretro_level_format::lightmap::LightmapBlockIndex;
 use postretro_level_format::shadowmask_atlas::ShadowmaskBlockIndex;
-use postretro_level_loader::{LightmapDrainBatch, LightmapDrainOutcome};
+use postretro_level_loader::{LightmapDrainBatch, LightmapDrainOutcome, LightmapLeft};
 use postretro_render_cpu::lightmap_pool::{GrowthHold, placeholder_block_table};
 
 use crate::render::residency::{ResidencyAllocation, ResidencyAllocationState, texture_row};
@@ -43,6 +43,7 @@ pub(crate) use postretro_render_cpu::lightmap_pool::StaticPoolPlan;
 pub(crate) use postretro_render_cpu::lightmap_pool::{StaticPool, StreamingPoolPlan};
 #[cfg(test)]
 pub(crate) use postretro_render_cpu::lightmap_pool::{plan_static_pool, plan_streaming_pool};
+pub(crate) use stream::WARM_STAGING_TOTAL_BYTES;
 use stream::{DrainEffects, LightmapDrainWork, LightmapStreamState};
 pub use stream::{
     LIGHTMAP_DRAIN_TIME_BUDGET, LightmapDrainPhase, LightmapPoolResize, LightmapPoolResizeEnd,
@@ -455,6 +456,22 @@ impl LightmapResources {
         let (outcome, effects) = stream.drain(device, queue, batch)?;
         self.bind_replaced(device, effects);
         Ok((outcome, effects.meter_changed))
+    }
+
+    /// [`LightmapStreamState::advance_awaited_resize`], bound as a drain's.
+    /// Returns whether the byte meter changed.
+    pub(crate) fn advance_awaited_resize(
+        &mut self,
+        device: &GpuDevice,
+        queue: &crate::render::uploads::UploadQueue,
+        left: LightmapLeft,
+    ) -> Result<bool, LightmapResidencyDrainError> {
+        let Some(stream) = self.resizable_stream_mut() else {
+            return Ok(false);
+        };
+        let effects = stream.advance_awaited_resize(device, queue, left)?;
+        self.bind_replaced(device, effects);
+        Ok(effects.meter_changed)
     }
 
     /// Put streamed pools a drain has reached back as the level's install left

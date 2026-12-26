@@ -45,6 +45,10 @@ impl ShResidencyState {
         // a bound; a lifted drain and capture's synchronous path have
         // neither. A play drain's both follow the waiting budget.
         let in_force = self.budget_in_force(&batch);
+        self.growth.lane.open_drain(match batch.bounds {
+            DrainBounds::Left(left) => left.zeroes,
+            DrainBounds::Play | DrainBounds::Lifted => true,
+        });
         // What the stream thread built since the last drain lands first, in
         // request order: a lifted drain draws no world, so it lands all.
         self.land_stream(queue, in_force.as_ref().map(|limits| limits.1))?;

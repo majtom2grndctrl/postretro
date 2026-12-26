@@ -1,4 +1,4 @@
-// Two loads' lanes on the one stream thread: whose queued work goes first, at a rank read live, and what a closed lane leaves the other.
+// Two loads' lanes on the one stream thread: whose queued work goes first, at a rank read live, what a resize step waited on raises, and what a closed lane leaves the other.
 // See: context/lib/rendering_pipeline.md §4 (Streaming frame bounds, Two loads)
 
 use std::sync::{Arc, Mutex};
@@ -170,6 +170,72 @@ fn a_rank_set_while_work_waits_reorders_it_in_place() {
     b_rank.set_running(true);
     a_rank.set_running(false);
     assert_eq!(rig.run_all(release), ["b", "a"]);
+}
+
+// The step's lane cannot build it without what it follows; nothing else of
+// that load's moves up, the step's own lane included.
+#[test]
+fn a_raised_request_takes_what_its_lane_sent_before_it_and_nothing_after() {
+    let Some(rig) =
+        Rig::new("a_raised_request_takes_what_its_lane_sent_before_it_and_nothing_after")
+    else {
+        return;
+    };
+    let (a_rank, b_rank) = (running(), LaneRank::default());
+    let mut a = rig.lane(&a_rank);
+    let (mut b, mut b_other) = (rig.lane(&b_rank), rig.lane(&b_rank));
+    let release = rig.hold(&mut a);
+    rig.request(&mut a, "a1");
+    rig.request(&mut b_other, "b other lane");
+    rig.request(&mut b, "b install ahead");
+    let log = Arc::clone(&rig.log);
+    b.hand_off(Box::new(move || log.lock().unwrap().push("b work ahead")))
+        .unwrap();
+    rig.request(&mut b, "b step");
+    rig.request(&mut b, "b install behind");
+    rig.request(&mut a, "a2");
+    b.raise_through(|number, _| number == 2);
+    assert_eq!(
+        rig.run_all(release),
+        [
+            "b install ahead",
+            "b work ahead",
+            "b step",
+            "a1",
+            "a2",
+            "b other lane",
+            "b install behind"
+        ]
+    );
+}
+
+// Raised twice over, by its number among those still out; then not at all.
+#[test]
+fn a_raise_reads_live_and_ends_when_told() {
+    let Some(rig) = Rig::new("a_raise_reads_live_and_ends_when_told") else {
+        return;
+    };
+    let (mut a, mut b) = (rig.lane(&running()), rig.lane(&LaneRank::default()));
+    rig.request(&mut b, "b landed");
+    wait_idle(&rig.thread);
+    b.land(Some(&rig.queue), LandingPolicy::Bounded, true)
+        .unwrap();
+    let release = rig.hold(&mut a);
+    for name in ["b2", "b3"] {
+        rig.request(&mut b, name);
+    }
+    rig.request(&mut a, "a");
+    b.raise_through(|number, _| number <= 3);
+    b.raise_through(|number, _| number == 2);
+    assert_eq!(rig.run_all(release), ["b landed", "b2", "a", "b3"]);
+
+    rig.log.lock().unwrap().clear();
+    let release = rig.hold(&mut a);
+    rig.request(&mut b, "b4");
+    rig.request(&mut a, "a");
+    b.raise_through(|_, _| true);
+    b.raise_through(|_, _| false);
+    assert_eq!(rig.run_all(release), ["a", "b4"]);
 }
 
 // P78: the running level unloads with batches queued. They drop unbuilt, on

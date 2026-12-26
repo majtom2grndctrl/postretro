@@ -10,7 +10,8 @@ impl Renderer {
     /// opening clear. That session places what one over a fresh load would:
     /// a change of size outlives the session it was made in, and where a block
     /// or a node sits depends on the pool's size. Every planned resize asked
-    /// for, under way or not, is forgotten with every permit and hold.
+    /// for, under way or not, is forgotten with every permit and hold; where
+    /// two levels are guarded, the next weighing sets those again.
     ///
     /// Costs nothing where no session has used the pools. Call between
     /// sessions, before the next one's first drain, with no frame between: a

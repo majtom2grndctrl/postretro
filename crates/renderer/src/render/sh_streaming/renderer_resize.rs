@@ -7,8 +7,8 @@ use postretro_level_format::sh_pool_size::ShPoolBound;
 use super::ShResidencyState;
 use super::growth::{ShPoolResize, ShPoolResizeEnd, ShPoolStep};
 use super::renderer_drain::ShSetDrainError;
-use crate::render::Renderer;
 use crate::render::level_resource_set::{LevelSetId, LevelSetMiss};
+use crate::render::{GuardedChange, Renderer};
 
 impl Renderer {
     /// Ask `set`'s streamed SH pools for a planned resize, in place of one
@@ -23,6 +23,7 @@ impl Renderer {
         set: LevelSetId,
         resize: ShPoolResize,
     ) -> Result<(), ShSetDrainError> {
+        self.forget_resize_permit(GuardedChange::sh(set));
         self.sh_pools_mut(set)
             .map_err(missed)?
             .ask_pool_resize(resize)

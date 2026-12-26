@@ -542,3 +542,58 @@ fn a_bound_of_other_families_is_refused_and_the_standing_ask_kept() {
     assert_eq!(level.shape().slots, 2 * BRICK);
     eprintln!("[ShResize] a foreign bound was refused; ran on GPU");
 }
+
+/// Through a whole shrink with clusters coming and going, what is raised while
+/// another level waits on it: its own requests and those ahead of them, and,
+/// where it waits on a landing that is not its own, up to that one. What is
+/// asked behind them never is, nor anything once the wait ends.
+#[test]
+fn an_awaited_shrink_raises_its_own_requests_and_only_what_they_follow() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH awaited requests") else {
+        return;
+    };
+    let (mut left_behind, mut for_old_pool) = (0, 0);
+    // Each beat puts the coming and going at other points of the shrink.
+    for beat in 0..4 {
+        let mut level = six_bricks(&device, &raw, 6, &[4, 5]);
+        level.f.state.growth.slice_bound = (1, 1, 4096);
+        level.want(0);
+        level.step();
+        shrink(&mut level, 4);
+        level.want(1);
+        level.step();
+        // Its first move follows the install asked before it, not the one
+        // after.
+        level.f.state.await_resize(true);
+        let out = level.f.state.raised_requests();
+        assert_eq!(out.first(), Some(&(false, true)), "{out:?}");
+        assert_eq!(out.last(), Some(&(false, false)), "{out:?}");
+
+        let mut frame = beat;
+        level.step_until("the shrink ended", |level, _| {
+            level.f.state.await_resize(true);
+            let out = level.f.state.raised_requests();
+            let raised = out.iter().take_while(|(_, raised)| *raised).count();
+            assert!(out[raised..].iter().all(|(_, raised)| !raised), "{out:?}");
+            if let Some(last) = out.iter().rposition(|(own, _)| *own) {
+                assert_eq!(raised, last + 1, "{out:?}");
+                left_behind += usize::from(raised < out.len());
+            } else if level.f.state.growth.retirement_pending() {
+                assert!(raised > 0, "{out:?}");
+                for_old_pool += 1;
+            }
+            level.f.state.await_resize(false);
+            let out = level.f.state.raised_requests();
+            assert!(out.iter().all(|(_, raised)| !raised), "{out:?}");
+            frame += 1;
+            match frame % 4 {
+                0 => level.want(1),
+                2 => level.leave(1),
+                _ => {}
+            }
+            level.f.state.take_pool_resize_end().is_some()
+        });
+    }
+    assert!(left_behind > 0 && for_old_pool > 0);
+    eprintln!("[ShResize] an awaited shrink raised only its own; ran on GPU");
+}

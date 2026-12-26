@@ -9,11 +9,20 @@ use super::super::{LightmapPoolResizeEnd, LightmapPoolStepCause};
 use super::growth_spread::{flush_upload_thread, ledger_events, spawn_attached};
 use super::resize_fixtures::*;
 use super::*;
+use crate::render::GpuDevice;
 use crate::render::gpu_test_harness::live_label_bytes;
 use crate::render::level_pool_zeroing_tests::{assert_layers_zeroed, take_zeroed};
 use crate::render::uploads::stream_landing::LandingPolicy;
 
 const COPIES: usize = 3;
+
+/// Give back the staging of every batch submitted so far: drains here follow
+/// each other faster than any frame does, and would run ahead of the GPU.
+fn return_staging(device: &GpuDevice) {
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("the GPU finishes its queue");
+}
 
 // The pair the shrink's own drain places is still out when the hold opens, and
 // lands first. The band the smaller pool has no room for leaves a bounded
@@ -213,6 +222,7 @@ fn both_generations_and_both_tables_stand_on_the_ledger_until_the_old_ones_drop(
         stream.state.permit_resize(true);
         stream.drain(stream.empty());
         while stream.state.counters().growing_pool_bytes[kind] == 0 {
+            return_staging(&device);
             stream.state.settle_plan();
             stream.drain(stream.empty());
         }
@@ -226,6 +236,7 @@ fn both_generations_and_both_tables_stand_on_the_ledger_until_the_old_ones_drop(
         assert_eq!(stream.state.next_step(kind), None, "begun");
 
         while stream.state.counters().shrinks[kind] == 0 {
+            return_staging(&device);
             stream.state.settle_plan();
             stream.drain(stream.empty());
         }

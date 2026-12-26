@@ -92,6 +92,23 @@ impl LightmapPoolModel {
     /// asks.
     pub fn permit_growth(&mut self, permitted: bool) {
         self.growth_spread.refused = !permitted;
+        self.growth_spread.permits_sized = false;
+    }
+
+    /// Permit the growths sized now, and none after them: once they begin, or
+    /// drop for a demand they no longer cover, growth is refused again. For a
+    /// caller that weighed these sizes, since the drain that drops one may
+    /// size and begin another. Refuses with none sized.
+    pub fn permit_sized_growths(&mut self) {
+        let spread = &mut self.growth_spread;
+        spread.refused = spread.sized.lightmap.is_none() && spread.sized.mask.is_none();
+        spread.permits_sized = true;
+    }
+
+    /// The growths the caller weighed began or dropped.
+    fn spend_sized_permit(&mut self) {
+        let spread = &mut self.growth_spread;
+        spread.refused |= std::mem::take(&mut spread.permits_sized);
     }
 
     /// Each pool's growth sized and not begun.
@@ -219,6 +236,7 @@ impl LightmapPoolModel {
         if self.growth_spread.refused || self.repack_copies_out() {
             return;
         }
+        let mut begun = false;
         for kind in PoolKind::ALL {
             let Some(sized) = self.growth_spread.sized[kind].take() else {
                 continue;
@@ -226,6 +244,10 @@ impl LightmapPoolModel {
             self.start_growth(kind, sized.growth, false);
             self.pools[kind].texture_allocations += 1;
             self.journal.push(JournalOp::BeginSized { kind, sized });
+            begun = true;
+        }
+        if begun {
+            self.spend_sized_permit();
         }
     }
 
@@ -269,10 +291,15 @@ impl LightmapPoolModel {
     }
 
     pub(super) fn drop_sized_growths(&mut self) {
+        let mut dropped = false;
         for kind in PoolKind::ALL {
             if let Some(sized) = self.growth_spread.sized[kind].take() {
                 self.journal.push(JournalOp::DropSized { kind, sized });
+                dropped = true;
             }
+        }
+        if dropped {
+            self.spend_sized_permit();
         }
     }
 

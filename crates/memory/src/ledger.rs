@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::claim::current_claim;
 use crate::peaks::HeldBytes;
-use crate::row::{Allocation, Claim, Lifetime, Row};
+use crate::row::{Allocation, Claim, Family, Lifetime, Row};
 
 mod entry;
 mod snapshot;
@@ -257,6 +257,18 @@ impl Ledger {
     /// cheap to poll each frame.
     pub fn lifetime_bytes(&self, lifetime: Lifetime) -> u64 {
         self.state().held.of_lifetime(lifetime)
+    }
+
+    /// Requested bytes `family` holds now under `lifetime`, live and
+    /// pending-free. Walks every row: not for a frame with nothing to weigh.
+    pub fn bytes_of(&self, family: Family, lifetime: Lifetime) -> u64 {
+        let state = self.state();
+        let rows = state.live.values();
+        rows.chain(state.pending.iter().map(|pending| &pending.row))
+            .chain(state.parked.iter().map(|parked| &parked.row))
+            .filter(|row| row.family == family && row.lifetime == lifetime)
+            .map(|row| row.bytes)
+            .sum()
     }
 
     /// Rows released and not yet completed, parked ones included.

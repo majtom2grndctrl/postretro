@@ -83,6 +83,9 @@ pub(super) struct GrowthSpread {
     pub(super) sized: PerPool<Option<SizedGrowth>>,
     /// The caller lets no sized growth begin.
     pub(super) refused: bool,
+    /// What the caller permits is the growths sized when it did, and no
+    /// later one.
+    pub(super) permits_sized: bool,
     pending: PerPool<Option<PendingGrowth>>,
     /// Live layers a drain copies:
     /// [`StreamingGpuLimits::growth_layers_per_drain`](crate::streaming_gpu_limits::StreamingGpuLimits::growth_layers_per_drain)

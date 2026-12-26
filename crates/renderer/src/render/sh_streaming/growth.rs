@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 
 use super::PreparedShCluster;
 
+mod awaited;
 mod clearing;
 mod counters;
 mod drain;
@@ -86,7 +87,8 @@ pub(super) struct ShGrowth {
     swap_due: bool,
     /// Refusals not yet named in an outcome, by cluster.
     refusals: Vec<(u32, GrowthRefusal)>,
-    /// The waiters a swap released, for this drain's outcome.
+    /// The waiters a swap released, for the next drain's outcome: this one's,
+    /// unless the swap came of a step taken outside a drain (`awaited.rs`).
     released: Vec<u32>,
     /// A swap ran this drain: the growth closes at its end.
     swapped: bool,
@@ -296,8 +298,13 @@ impl ShGrowth {
             || self.swap_due
             || !self.retirements.is_empty()
             || !self.refusals.is_empty()
+            || !self.released.is_empty()
             || self.resize.has_work()
             || self.lane.has_out()
+    }
+
+    pub(super) fn is_awaited(&self) -> bool {
+        self.resize.awaited
     }
 
     /// A slice landed; the last makes the swap due.

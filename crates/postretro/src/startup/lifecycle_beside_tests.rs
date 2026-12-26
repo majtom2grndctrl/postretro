@@ -26,6 +26,8 @@ mod first_draw;
 mod frame_cost;
 #[path = "lifecycle_beside_frame_fixture.rs"]
 mod frame_fixture;
+#[path = "lifecycle_beside_guarded_tests.rs"]
+mod guarded;
 #[path = "lifecycle_held_view_tests.rs"]
 mod held_view;
 #[path = "lifecycle_beside_parked_tests.rs"]

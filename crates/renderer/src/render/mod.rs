@@ -19,6 +19,7 @@ mod direct_sh_compose_carrier;
 mod direct_sh_resources;
 mod dynamic_depth_cache;
 mod emissive_volumes;
+mod fit_guard;
 mod fluid_reflection_probes;
 mod fluid_scene_inputs;
 mod fluid_surface;
@@ -369,6 +370,9 @@ use direct_sh_compose::{
     DirectShComposeTimestampWrites, DirectShDebugOverride,
 };
 use dynamic_depth_cache::{DynamicDepthCacheGpu, DynamicDepthCachePlan};
+pub use fit_guard::{
+    BesideRelease, GuardedChange, GuardedPools, LoadBytes, LoadPrice, WeighedChange,
+};
 use fog_pass::FogPass;
 use frame_timing::FrameTiming;
 pub use geometry_install_marks::GeometryInstallTiming;

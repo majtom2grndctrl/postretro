@@ -118,12 +118,8 @@ impl ShResidencyState {
         selection_weights: &wgpu::Buffer,
         mandatory: &[u32],
     ) -> Result<(), ShResidencyDrainError> {
-        self.arm_landed_retirement(queue);
-        self.note_retired_step();
         self.growth.prune_waiters(&self.targets, mandatory);
-        if std::mem::take(&mut self.growth.swap_due) {
-            self.swap_growth(device, queue, sh, selection_weights)?;
-        }
+        self.advance_swap(device, queue, sh, selection_weights)?;
         let policy = self.stream.policy();
         let Some(open) = self.growth.open.as_mut() else {
             // A dropped generation's job may still reply: what it built goes
@@ -164,6 +160,23 @@ impl ShResidencyState {
             return Ok(());
         }
         self.advance_generation(device, queue, sh, selection_weights, due)
+    }
+
+    /// What the landing made due of a size change: a retirement's fence, the
+    /// end of a retired step, and the swap.
+    pub(super) fn advance_swap(
+        &mut self,
+        device: &GpuDevice,
+        queue: &crate::render::uploads::UploadQueue,
+        sh: &crate::render::sh_volume::ShVolumeResources,
+        selection_weights: &wgpu::Buffer,
+    ) -> Result<(), ShResidencyDrainError> {
+        self.arm_landed_retirement(queue);
+        self.note_retired_step();
+        if std::mem::take(&mut self.growth.swap_due) {
+            self.swap_growth(device, queue, sh, selection_weights)?;
+        }
+        Ok(())
     }
 
     /// The size is in: the hold ends. With no asker still waiting on it the
@@ -239,7 +252,7 @@ impl ShResidencyState {
         );
     }
 
-    fn advance_generation(
+    pub(super) fn advance_generation(
         &mut self,
         device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
@@ -352,6 +365,16 @@ impl ShResidencyState {
         Ok(())
     }
 
+    /// A growth that swapped in closes, its waiters charged.
+    pub(super) fn close_swapped_growth(&mut self) {
+        if std::mem::take(&mut self.growth.swapped) {
+            self.growth.open = None;
+            self.growth
+                .charged
+                .extend(self.growth.released.iter().copied());
+        }
+    }
+
     /// At the drain's end: a swapped growth closes, its waiters named for
     /// the controller to charge and kept charged until each tries. The rest
     /// of the outcome's growth facts: the hold, and refusals of clusters
@@ -360,13 +383,11 @@ impl ShResidencyState {
         &mut self,
         outcome: &mut ShDrainOutcome,
     ) {
-        if std::mem::take(&mut self.growth.swapped) {
-            self.growth.open = None;
-            self.growth
-                .charged
-                .extend(self.growth.released.iter().copied());
-        }
-        outcome.growth_waiters = std::mem::take(&mut self.growth.released);
+        self.close_swapped_growth();
+        // One a step outside a drain swapped in may have placed since.
+        let growth = &mut self.growth;
+        growth.released.retain(|id| growth.charged.contains(id));
+        outcome.growth_waiters = std::mem::take(&mut growth.released);
         for (cluster_id, refusal) in std::mem::take(&mut self.growth.refusals) {
             match refusal {
                 GrowthRefusal::DeviceLimit => outcome.growth_refused.push(cluster_id),

@@ -33,7 +33,7 @@ pub(super) struct ClearCursor {
     /// What the shrink creates once the pool is clear.
     pub(super) plan: GrowthPlan,
     /// The last request a move must follow: one move is out at a time.
-    after: u64,
+    pub(super) after: u64,
     next_node: u32,
     /// The next sparse family, by its place in the cap, and its next row.
     family: usize,
@@ -359,9 +359,10 @@ impl ShResidencyState {
     }
 
     /// The drain's clock allows another move: its first always, unless the
-    /// drain runs on what another left.
+    /// drain runs on what another left and nothing of that one waits on it.
     fn may_move(&mut self, moves: &Moves) -> bool {
-        self.budget.may_take(moves.request.is_empty())
+        let first = moves.request.is_empty();
+        (first && self.growth.resize.awaited) || self.budget.may_take(first)
     }
 
     /// The nodes and rows an open placement or undo names, each sorted: it

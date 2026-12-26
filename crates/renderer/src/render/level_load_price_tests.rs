@@ -31,7 +31,7 @@ use crate::candidate_cull::CANDIDATE_PARAMS_SIZE;
 use crate::compute_cull::{CULL_UNIFORMS_SIZE, DRAW_INDIRECT_SIZE, VISIBLE_CELLS_BYTES};
 use crate::render::gpu_test_harness::{live_label_bytes, offscreen_renderer_or_skip};
 use crate::render::level_build::tests::{
-    MODEL, dev_root, legacy_fixture, parsed_model, publish_retire, take,
+    LegacyFixture, MODEL, dev_root, legacy_fixture, parsed_model, publish_retire, take,
 };
 use crate::render::renderer_geometry::SPEC_OWNER_STRIDE;
 use crate::render::{LevelSetId, Renderer, level_world_to_geometry};
@@ -226,6 +226,26 @@ fn a_whole_load_allocates_what_it_is_priced_at() {
     let id = take(&mut renderer, &mut pending).expect("the off-main build succeeds");
     publish_retire(&mut renderer, id);
 
+    let price = legacy_price(&fixture);
+    assert!(!price.is_lower_bound());
+    assert_world_geometry(&renderer, id, &price);
+    assert_animated_block_table(&renderer, id, &price);
+    assert_eq!(
+        family_bytes(&renderer, id, Family::Materials),
+        price.bytes(LoadTerm::WorldTextures)
+    );
+    assert_eq!(
+        family_bytes(&renderer, id, Family::Models),
+        price.bytes(LoadTerm::Models)
+    );
+    assert_eq!(
+        live_label_bytes(&renderer.device, Some(id.lifetime()), &WHOLE_SH),
+        price.bytes(LoadTerm::ShVolumes)
+    );
+}
+
+/// What [`legacy_fixture`]'s level, its model queued with it, is priced at.
+pub(in crate::render) fn legacy_price(fixture: &LegacyFixture) -> LevelLoadCost {
     let (geometry, bvh) = one_triangle();
     let names = TextureNamesSection {
         names: fixture.names.clone(),
@@ -240,7 +260,7 @@ fn a_whole_load_allocates_what_it_is_priced_at() {
     let mut assets = DiskAssets {
         roots: vec![fixture.dir.path().to_owned(), dev_root().join("cache")],
     };
-    let price = price_level_load(
+    price_level_load(
         &LevelLoad {
             geometry: Some(&geometry),
             bvh: Some(&bvh),
@@ -257,22 +277,7 @@ fn a_whole_load_allocates_what_it_is_priced_at() {
             ..LevelLoad::default()
         },
         &mut assets,
-    );
-    assert!(!price.is_lower_bound());
-    assert_world_geometry(&renderer, id, &price);
-    assert_animated_block_table(&renderer, id, &price);
-    assert_eq!(
-        family_bytes(&renderer, id, Family::Materials),
-        price.bytes(LoadTerm::WorldTextures)
-    );
-    assert_eq!(
-        family_bytes(&renderer, id, Family::Models),
-        price.bytes(LoadTerm::Models)
-    );
-    assert_eq!(
-        live_label_bytes(&renderer.device, Some(id.lifetime()), &WHOLE_SH),
-        price.bytes(LoadTerm::ShVolumes)
-    );
+    )
 }
 
 // The whole path the CLI takes: sections read back from the built file.

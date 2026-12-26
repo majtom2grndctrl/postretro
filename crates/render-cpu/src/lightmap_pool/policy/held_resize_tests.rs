@@ -83,6 +83,40 @@ fn a_growth_made_to_wait_holds_nothing_and_once_begun_holds_to_its_swap() {
     assert_eq!((rig.reached.swaps, rig.reached.second_writes), (1, 0));
 }
 
+// The permit is for the size it was given on. Demand past that drops the size,
+// and the larger one waits to be permitted itself; begun, it leaves no permit
+// for the next either. A permit with nothing sized permits nothing.
+#[test]
+fn a_permit_for_a_sized_growth_covers_no_later_one() {
+    let mut rig = full_pool_held(24, 4, false, GrowthHold::OnceBegun);
+    rig.model.permit_sized_growths();
+    let begun = |plan: &DrainPlan| plan.pools.lightmap.growth_request;
+    let plan = size_growth(&mut rig, &[mandatory(4)], &[4]);
+    let small = plan.pools.lightmap.growth_sized.expect("sized");
+    assert_eq!(begun(&plan), None, "nothing was sized to permit");
+
+    rig.model.permit_sized_growths();
+    let wider: Vec<_> = (4..10).map(mandatory).collect();
+    let plan = size_growth(&mut rig, &wider, &[4]);
+    let large = plan.pools.lightmap.growth_sized.expect("sized anew");
+    assert!(large.to_layers > small.to_layers);
+    assert_eq!(begun(&plan), None);
+    assert!(rig.model.growth_waits(), "it was permitted for the smaller");
+
+    rig.model.permit_sized_growths();
+    let plan = rig.drain(request(&[], &[], &[4]), 1).clone();
+    assert_eq!(begun(&plan), Some(large));
+    hold_to_the_swap(&mut rig, false);
+    rig.model.release_retirement(Lightmap);
+    let widest: Vec<_> = (4..18).map(mandatory).collect();
+    let rest: Vec<u32> = (4..18)
+        .filter(|&block| !rig.model.is_resident(block))
+        .collect();
+    let plan = size_growth(&mut rig, &widest, &rest);
+    assert!(plan.pools.lightmap.growth_sized.is_some());
+    assert!(begun(&plan).is_none() && rig.model.growth_waits());
+}
+
 // Permitted throughout, a growth asks for its generation in the drain its size
 // lands in, and one hold covers the plan and the copy, as a level alone's does.
 #[test]

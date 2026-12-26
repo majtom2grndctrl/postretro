@@ -129,6 +129,13 @@ impl LightmapStream {
             .drop_where(|asked| asked.slice.is_some_and(|slice| slice.kind == kind));
     }
 
+    /// While `awaited`, a size change's slices are built before any other
+    /// load's requests.
+    pub(super) fn raise_slices(&self, awaited: bool) {
+        self.landing
+            .raise_through(|_, asked| awaited && asked.slice.is_some());
+    }
+
     fn ask(
         &mut self,
         job: Option<Box<dyn StreamJob>>,
@@ -206,6 +213,15 @@ impl LightmapStreamState {
     #[cfg(test)]
     pub(super) fn stream_out(&self) -> bool {
         self.stream.landing.has_out()
+    }
+
+    /// Every request out, oldest first: whether it is a size change's slice,
+    /// and whether the thread builds it before any other load's.
+    #[cfg(test)]
+    pub(crate) fn raised_requests(&self) -> Vec<(bool, bool)> {
+        let out = self.stream.landing.raised_out();
+        out.map(|(asked, raised)| (asked.slice.is_some(), raised))
+            .collect()
     }
 
     /// The payload bytes the stream holds: sent, and not yet built.

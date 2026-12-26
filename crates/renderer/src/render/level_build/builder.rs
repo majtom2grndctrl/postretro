@@ -56,6 +56,40 @@ impl LevelSetBuilderProbe {
     pub fn is_released(&self) -> bool {
         self.shared.strong_count() == 0
     }
+
+    pub(in crate::render) fn progress(&self) -> BuildProgress {
+        let Some(shared) = self.shared.upgrade() else {
+            return BuildProgress::Released;
+        };
+        let state = shared.state();
+        match (state.failed, state.finished) {
+            (true, _) => BuildProgress::Failed,
+            (false, true) => BuildProgress::Released,
+            (false, false) if state.finish_parked() => BuildProgress::Parked,
+            (false, false) => BuildProgress::Open,
+        }
+    }
+
+    /// [`LevelSetBuilder::release_geometry`], where the build still stands.
+    pub(in crate::render) fn release_geometry(&self) {
+        if let Some(shared) = self.shared.upgrade() {
+            LevelSetBuilder { shared }.release_geometry();
+        }
+    }
+}
+
+/// How far a build is, read off its probe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::render) enum BuildProgress {
+    /// Its set is not built yet.
+    Open,
+    /// All of it is queued, its geometry and finish held back: releasing them
+    /// leaves only upload jobs to its end.
+    Parked,
+    /// It ended, or let everything go: a set it built may wait to be received.
+    Released,
+    /// It failed or was cancelled: no set comes of it.
+    Failed,
 }
 
 /// Queues one build's parts on the upload thread, from any thread. Parts run

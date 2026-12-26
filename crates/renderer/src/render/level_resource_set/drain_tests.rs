@@ -35,6 +35,7 @@ use crate::render::{
     ShPoolResize, ShPoolResizeEnd, ShSetDrainError, level_world_to_geometry,
 };
 
+mod fit_guard;
 mod lightmap_resize;
 
 const TAG: [u8; 32] = [7; 32];

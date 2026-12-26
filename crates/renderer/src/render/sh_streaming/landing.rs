@@ -139,6 +139,18 @@ impl ShStream {
         self.landing.run_ahead(work).map_err(stream_failed)
     }
 
+    /// While `awaited`, the open size change's requests are built before any
+    /// other load's, and those up to the one numbered `waits_on` with them.
+    pub(super) fn raise_step(&self, awaited: bool, waits_on: u64) {
+        self.landing.raise_through(|number, note| {
+            let copies = matches!(
+                note,
+                LandingNote::GrowthSlice { .. } | LandingNote::Move { .. }
+            );
+            awaited && (copies || number <= waits_on)
+        });
+    }
+
     /// Requests sent so far: the number the latest carries.
     pub(super) fn requested(&self) -> u64 {
         self.landing.requested()

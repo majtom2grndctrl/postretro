@@ -516,6 +516,13 @@ impl LevelLoadStages {
         self.withhold_prep = withhold;
     }
 
+    /// The set its build makes, until it is received.
+    #[cfg(test)]
+    pub(crate) fn building_set(&self) -> Option<LevelSetId> {
+        let pending = self.upload.as_ref()?.pending.as_ref()?;
+        Some(pending.id())
+    }
+
     /// The set, once received and before a bundle took it.
     #[cfg(test)]
     pub(crate) fn received_set(&self) -> Option<LevelSetId> {

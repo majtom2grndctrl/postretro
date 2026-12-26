@@ -125,6 +125,9 @@ pub(super) struct ResizeState {
     pub(super) resizes_refused: bool,
     /// The caller lets no growth create its generation.
     pub(super) growths_refused: bool,
+    /// The running level's mandatory work waits on this level's open size
+    /// change: it moves on whatever that level left of the frame.
+    pub(super) awaited: bool,
     /// The size a growth for mandatory work reaches without a warning.
     pub(super) expected: Option<ShPoolPlan>,
     /// Mandatory work was told to ask its growth again: it asks before a

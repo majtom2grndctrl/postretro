@@ -337,3 +337,28 @@ fn a_retired_generations_bytes_stay_under_retiring_until_its_work_completes() {
     assert_eq!(held(SET), 0);
     assert_eq!(ledger.held_bytes(), 0);
 }
+
+// One family's share of a level: neither its other families nor the family's
+// bytes under another lifetime, and a row counts until its work completes.
+#[test]
+fn a_familys_bytes_under_a_lifetime_count_until_their_work_completes() {
+    const SET: Lifetime = Lifetime::LevelSet(3);
+    let ledger = Arc::new(Ledger::new());
+    let record = |family, lifetime, bytes| {
+        let _claim = scope(family, lifetime);
+        ledger.record(buffer(bytes, "row"))
+    };
+    let dropped = record(Family::Materials, SET, 1);
+    let _kept = record(Family::Materials, SET, 10);
+    let _other_family = record(Family::Models, SET, 100);
+    let _other_level = record(Family::Materials, Lifetime::LevelSet(4), 1_000);
+    let held = || ledger.bytes_of(Family::Materials, SET);
+    assert_eq!(held(), 11);
+
+    drop(dropped);
+    assert_eq!(held(), 11, "its work may still run");
+    let closed = ledger.advance_epoch();
+    assert_eq!(held(), 11);
+    ledger.complete_through(closed.epoch);
+    assert_eq!(held(), 10);
+}

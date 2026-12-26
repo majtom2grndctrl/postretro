@@ -19,6 +19,7 @@ pub use ledger::UploadWrites;
 use copy_plan::{Piece, SourceLayout, WriteShape};
 pub(crate) use staging_blocks::STAGING_BLOCK_BYTES;
 use staging_blocks::StagingBlocks;
+pub(in crate::render) use zeroing::ZERO_SOURCE_BYTES;
 #[cfg(test)]
 pub(crate) use zeroing::Zeroed;
 use zeroing::Zeroing;

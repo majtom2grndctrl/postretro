@@ -127,7 +127,8 @@ impl Renderer {
         state.meter.close();
         if !matches!(bounds, DrainBounds::Left(_)) {
             let landed = state.meter.landed_slices();
-            streaming_spend.record_sh_gpu(landed.bytes, landed.copies);
+            let zeroes = state.growth_asked_zeroing();
+            streaming_spend.record_sh_gpu(landed.bytes, landed.copies, zeroes);
         }
         let spend = state.meter.fixed.last_spend();
         record_drain(streaming_spend, set, StreamedDrain::Sh, &bounds, spend);

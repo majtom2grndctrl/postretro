@@ -4,7 +4,7 @@
 use postretro_render_cpu::lightmap_pool::{PerPool, PoolKind};
 
 use crate::lighting::lightmap::{LightmapPoolResize, LightmapPoolResizeEnd, LightmapPoolStep};
-use crate::render::{LevelSetId, LevelSetMiss, Renderer};
+use crate::render::{GuardedChange, LevelSetId, LevelSetMiss, Renderer};
 
 /// Each of these answers [`LevelSetMiss::NotStreaming`] for a set that does
 /// not stream its lightmap, and for one whose streaming declined
@@ -23,6 +23,7 @@ impl Renderer {
         kind: PoolKind,
         resize: LightmapPoolResize,
     ) -> Result<bool, LevelSetMiss> {
+        self.forget_resize_permit(GuardedChange::lightmap(set));
         let lightmap = &mut self.level_set_mut(set)?.lightmap_resources;
         let stream = lightmap.resizable_stream_mut();
         let stream = stream.ok_or(LevelSetMiss::NotStreaming(set))?;

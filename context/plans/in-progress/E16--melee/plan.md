@@ -1,25 +1,17 @@
 # E16--melee — plan of record
 
 mode: resumable
-status: blocked — row 19 (P28) needs the owner's wording, below
+status: approved (owner, 2026-12-26)
 read at: 1641350c
 branch: claude/sharp-pascal-lv5utu
 
 Every source symbol Decisions and Path cite was re-read at `1641350c`, 575 commits after the brief's read. Row numbers count the brief's Acceptance rows in order: 1–80 automated, 81–86 manual. All four briefs behind the **[timings]**, **[clips]**, **[surfaces]** and **[melee]** tags have landed, and so has slope following. No row waits for another brief.
 
-## Block: a clip file cannot reload while a level runs
+## Coming from the owner
 
-The Lifecycle Decision and P28 say a hot reload can change a clip's timing. The engine never re-reads a model during a level. The watcher stages script descriptors only. Models enter `HitZoneStore` at level install (`startup/lifecycle_model_sweep.rs`), and `boot_sequence.md` keeps weapon model paths at their installed values until the next level load. So P28's scenario, "host reloads a strike's view clip with a longer span", cannot happen. What can happen is a descriptor reload that points the strike at another clip of the same loaded model.
-
-The Decision's rule stands for every reload the engine has: when a reload changes a strike's resolved timing, running swings are cut and the payload resends.
-
-**Proposed wording (recommended).** Only these two texts change. Row 19 keeps its text, and P28 its outcome.
-- P28, ordering: "a host descriptor reload points a strike's `view` at another clip of the loaded viewmodel, with a longer span; host and client are each mid-swing".
-- Lifecycle, added at the end: "An edit to the clip file itself takes effect at the next level load, as every model edit does."
-
-**The alternative** is to reload model files during a level. It reaches the renderer's uploads, hit zones, body clips and every link into them, so it would be its own brief.
-
-Rows 16 and 86 are unaffected: a new headless run reads the edited clip.
+- The owner will ask at least twice for a pull of `origin/main`. Merge only on that word.
+- Another session is making melee weapon models for this brief. Task 10 uses them for the dev blade.
+- `E20--scripted-run-video` may land first. If it does, use it for the presentation rows and to prepare rows 82–85.
 
 ## Corrections
 
@@ -64,6 +56,7 @@ NPCs
 - The list of contact users misses `sdk/type-tests/staggered-knockdown.ts`, its Luau twin, and `docs/weapon-mounts.md`. `shadow-hunter.ts` has no Luau twin.
 
 Clips and presentation
+- P28 had the host reload an edited clip file mid-level → the engine reads models only at level install. **Owner ruling, 2026-12-26:** P28 now reloads a descriptor that points the strike at another clip of the loaded viewmodel, and the Lifecycle Decision says a clip file edit takes effect at the next level load.
 - "Whether a headless run preloads viewmodels" could change the plan → it does. The headless install loads every declared viewmodel's clips with no GPU, so the plan stands.
 - The boot pawn spawns before models load → strikes resolve once the models are bound, into one table that live and later weapons read.
 - "The fire kick always plays" (`entity_model.md`, Weapon clips) → a strike whose view entry resolved is the exception row 79 asks for. Landing records it.
@@ -113,7 +106,7 @@ Tests are named for what they show; task 1's harness is `host_activations/condit
 | 16 | headless dump of the example, each `source`; span edit changes one row | 4, 9 | achievable as stated |
 | 17 | speeds below and above 1 per baseline; P8 on host and joined client | 4, 5 | achievable as stated |
 | 18 | P49 | 5 | achievable as stated |
-| 19 | P28 by a descriptor reload, P29 by unequal clips | 9 | **needs restatement** (Block, above) |
+| 19 | P28 by a descriptor reload, P29 by unequal clips | 9 | restated with the owner's approval |
 | 20 | late span warnings and the press after each | 9 | achievable as stated |
 | 21 | shipped payload row, epoch, teammate's payload | 5, 9 | achievable as stated |
 | 22 | P6, P7 | 4 | achievable as stated |
@@ -197,4 +190,4 @@ Order follows the brief's phases. The integrating executor owns shared contracts
 | 10 | Remaining conversions, removal of contact attacks, a dev blade with a swing clip, docs and changelog | worker, content and docs | 7, 9 | |
 | 11 | Measurements for row 80 | integrating executor | 10 | |
 
-One content gap for row 85: no dev model has a player swing. The only blade-like prop, `melee_baton`, has no skeleton, and the player's body library has no melee clip. Task 10 builds a skinned baton view with a swing and a `hit` span. The third-person body swing needs an owner-supplied Mixamo clip, or the body shows no swing in the dev mod.
+One content gap for row 85: no dev model has a player swing. The only blade-like prop, `melee_baton`, has no skeleton, and the player's body library has no melee clip. Task 10 uses the owner's incoming melee models, or else builds a skinned baton view with a swing and a `hit` span. The third-person body swing needs an owner-supplied Mixamo clip, or the body shows no swing in the dev mod.

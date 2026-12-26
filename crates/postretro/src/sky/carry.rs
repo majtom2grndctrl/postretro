@@ -14,6 +14,10 @@ use super::state::SkyControls;
 /// `clock_back` is how far the script clock fell between the two: 0 for a swap
 /// in place, the old level's time where a loading screen stood between them.
 /// The limiter keeps ages, not times, and needs no move.
+///
+/// Moving a play's start time has two faults: a client that joins later may
+/// work out another of a streak's maps from it, and one already here may take
+/// the moved play as a new one.
 pub(crate) fn carry(old: SkyControls, mut next: SkyControls, clock_back: f64) -> SkyControls {
     let back = |moved: SkyControlMove| SkyControlMove {
         start_time: moved.start_time - clock_back,

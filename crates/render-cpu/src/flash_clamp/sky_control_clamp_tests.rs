@@ -2,14 +2,18 @@
 // See: context/plans/in-progress/living-sky/index.md (Limits; Acceptance, Control)
 
 use postretro_level_format::coded_plane::BlockCodec;
-use postretro_level_format::sky::{ORDER_LAST, SkyTransition as Transition};
+use postretro_level_format::sky::{ORDER_LAST, SkyHelperRule};
 use serde_json::json;
 
 use super::*;
 use crate::sky::frame::{BLINK, CUT, FADE, STREAK, STUTTER};
+use crate::sky::reference::helper_keeps;
 use crate::sky::test_fixtures::{Authored, CLOUDS, POWER, STRIKE, TOWER, every_rule};
-use crate::sky::texel::{driven, place, progress, streaked};
+use crate::sky::test_light::{relit, turns};
 use crate::sky::{LevelSky, PackedImages, PackedSky, SkyFrame, SkyMotion, SkyView};
+
+#[path = "sky_control_budget_tests.rs"]
+mod budget;
 
 /// The slowest and the fastest cadence the limiter is held to.
 const RATES: [u32; 2] = [30, 240];
@@ -113,20 +117,7 @@ impl Peer {
 
     /// How much of a texel painted `order` each frame leaves lit by helper `at`.
     fn history(&self, at: usize, order: u8) -> Vec<f32> {
-        let shown = |frame: &SkyFrame| {
-            let helper = frame.helpers[at];
-            let gone = progress(helper.shift.w, place(order));
-            match helper.map[3] {
-                STUTTER => driven(gone, Transition::Stutter),
-                FADE => driven(gone, Transition::Fade),
-                CUT => driven(gone, Transition::Cut),
-                STREAK => {
-                    let on = streaked(helper.shift.w, place(order), helper.shift.z);
-                    f32::from(u8::from(on))
-                }
-                rule => panic!("no control drives rule {rule}"),
-            }
-        };
+        let shown = |frame: &SkyFrame| helper_keeps(&frame.helpers[at], order);
         self.frames.iter().map(shown).collect()
     }
 
@@ -137,38 +128,10 @@ impl Peer {
             .into_iter()
             .flat_map(|rule| self.helpers(rule))
             .flat_map(|at| (0..=ORDER_LAST).step_by(6).map(move |order| (at, order)))
-            .map(|(at, order)| changes(&self.history(at, order), self.rate as usize))
+            .map(|(at, order)| turns(&self.history(at, order), self.rate as usize))
             .max()
             .expect("a control drives something")
     }
-}
-
-/// The most opposing changes within any `span` frames of `history`: two make
-/// a flash.
-fn changes(history: &[f32], span: usize) -> u32 {
-    let moves: Vec<(usize, f32)> = history
-        .windows(2)
-        .enumerate()
-        .filter(|(_, pair)| pair[0] != pair[1])
-        .map(|(frame, pair)| (frame, (pair[1] - pair[0]).signum()))
-        .collect();
-    let mut worst = 0;
-    for (index, &(first, _)) in moves.iter().enumerate() {
-        let (mut count, mut last) = (0, 0.0);
-        for &(frame, way) in &moves[index..] {
-            if frame - first >= span {
-                break;
-            }
-            count += u32::from(way != last);
-            last = way;
-        }
-        worst = worst.max(count);
-    }
-    worst
-}
-
-fn relit(history: &[f32]) -> usize {
-    history.windows(2).filter(|pair| pair[0] < pair[1]).count()
 }
 
 /// Down from 1 to 0 over `seconds`.
@@ -465,10 +428,10 @@ fn a_carried_control_keeps_the_flashes_it_has_shown() {
         asked(f32::from(u8::from(call % 2 == 0)), call)
     };
     let mut peer = Peer::new(&every_rule(0.0), 240);
-    peer.run(0.8, TOWER, strobe);
-    let before = peer.drawn.values[TOWER];
+    peer.run(0.8, CLOUDS, strobe);
+    let before = peer.drawn.values[CLOUDS];
     let fresh = SkyControlClamp::for_level(&every_rule(0.0).level());
-    let from = [Some(TOWER), None, None, Some(POWER)];
+    let from = [Some(CLOUDS), Some(POWER), None, None];
     peer.clamp = fresh.carrying(&peer.clamp, &from);
     let values = |peer: &mut Peer, seconds: f32| {
         let mut values = Vec::new();

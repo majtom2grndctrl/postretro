@@ -291,7 +291,7 @@ impl Shader<'_> {
 
 /// How much of a texel a helper leaves, for every rule but the thinning of
 /// soft alpha.
-fn helper_keeps(helper: &HelperRecord, order: u8) -> f32 {
+pub fn helper_keeps(helper: &HelperRecord, order: u8) -> f32 {
     let [amount, value] = [helper.shift.z, helper.shift.w];
     let place = texel::place(order);
     match helper.map[3] {

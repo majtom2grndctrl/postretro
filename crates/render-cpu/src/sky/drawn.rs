@@ -14,6 +14,10 @@ pub struct DrawnControls {
     pub plays: Vec<u32>,
     /// Whether texels it drives switch once, as a `cut`'s do, and never relight.
     pub cut: Vec<bool>,
+    /// Whether its streaks throw no light on the cloud round them.
+    pub unlit: Vec<bool>,
+    /// The limiter is on, so every layer is held to what its own blinks leave.
+    pub limited: bool,
 }
 
 impl DrawnControls {
@@ -22,6 +26,8 @@ impl DrawnControls {
         Self {
             plays: vec![0; values.len()],
             cut: vec![false; values.len()],
+            unlit: vec![false; values.len()],
+            limited: false,
             streaks: values.clone(),
             values,
         }
@@ -43,8 +49,14 @@ impl DrawnControls {
     }
 
     pub(super) fn cuts(&self, control: u8) -> bool {
-        self.cut
-            .get(usize::from(control))
-            .is_some_and(|&cuts| cuts)
+        is_set(&self.cut, control)
     }
+
+    pub(super) fn is_unlit(&self, control: u8) -> bool {
+        is_set(&self.unlit, control)
+    }
+}
+
+fn is_set(flags: &[bool], control: u8) -> bool {
+    flags.get(usize::from(control)).is_some_and(|&set| set)
 }

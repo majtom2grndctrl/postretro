@@ -4,12 +4,15 @@
 //! Each control is limited alone, on its value and its streaks' starts and
 //! nothing a frame has drawn. Its value crosses its range in 250 ms at the
 //! fastest, no texel it drives flashes more than three times in a second, and
-//! at most three of its streaks start in one. What script asked for is read
-//! and never written.
+//! at most three of its streaks start in one. All it drives spends from one
+//! budget, and from one on each layer it touches. The value is served first:
+//! it is what the level shows, where a streak missed is one flash fewer. What
+//! script asked for is read and never written.
 
-use postretro_level_format::sky::{SkyHelperRule, SkySection, SkyTransition};
+use postretro_level_format::sky::SkySection;
 
-use super::sky_control_streaks::Streaks;
+use super::sky_control_load::Load;
+use super::sky_control_streaks::{Room, Streaks};
 use super::sky_control_travel::Travel;
 use crate::flash_limiter::{LimiterFrameInput, LimiterFrameUniform, pack_limiter_frame};
 use crate::sky::DrawnControls;
@@ -43,18 +46,34 @@ struct ControlClamp {
 }
 
 impl ControlClamp {
-    fn opening(input: &SkyControlInput) -> Self {
+    fn opening(input: &SkyControlInput, load: &Load) -> Self {
         Self {
             call: input.call,
             travel: Travel::standing_at(input.value),
-            streaks: Streaks::opening(input),
+            streaks: Streaks::opening(input, load),
         }
     }
 
-    fn follow(&mut self, input: &SkyControlInput, stutters: bool, frame: &LimiterFrameUniform) {
-        self.travel.follow(input.value, stutters, frame);
-        self.streaks.follow(input, input.call != self.call, frame);
+    fn follow(&mut self, input: &SkyControlInput, load: &Load, frame: &LimiterFrameUniform) {
+        self.travel.passes.age(frame.dt_window);
+        self.streaks.passes.age(frame.dt_window);
+        let streaks = self.streaks.passes.spent();
+        self.travel.follow(input.value, load, streaks, frame);
+        let room = Room {
+            load,
+            passes: &self.travel.passes,
+        };
+        let new_call = input.call != self.call;
+        self.streaks.follow(input, new_call, room, frame);
         self.call = input.call;
+    }
+
+    fn carried(self, old: &Load, new: &Load) -> Self {
+        Self {
+            travel: self.travel.carried(old, new),
+            streaks: self.streaks.carried(new),
+            ..self
+        }
     }
 }
 
@@ -62,8 +81,8 @@ impl ControlClamp {
 /// renderer knows whether the frame presented.
 #[derive(Clone, Debug, Default)]
 pub struct SkyControlClamp {
-    /// Per control: whether some texel stutters by it.
-    stutters: Vec<bool>,
+    /// Per control: what it may switch.
+    loads: Vec<Load>,
     /// Per control: `None` until the limiter first runs on it, and again once
     /// it is turned off.
     controls: Vec<Option<ControlClamp>>,
@@ -78,23 +97,11 @@ pub struct SkyControlClamp {
 impl SkyControlClamp {
     /// Fresh for a level's controls, in the order its section lists them.
     pub fn for_level(section: &SkySection) -> Self {
-        let mut stutters = vec![false; section.controls.len()];
-        for layer in section.skies.iter().flat_map(|sky| &sky.layers) {
-            for helper in layer.glow.iter().chain(&layer.visible) {
-                if let SkyHelperRule::DrivenBy {
-                    control,
-                    transition: SkyTransition::Stutter,
-                } = helper.rule
-                    && let Some(stutters) = stutters.get_mut(usize::from(control))
-                {
-                    *stutters = true;
-                }
-            }
-        }
+        let loads = Load::of_level(section);
         Self {
-            controls: vec![None; stutters.len()],
-            frame_start: vec![None; stutters.len()],
-            stutters,
+            controls: vec![None; loads.len()],
+            frame_start: vec![None; loads.len()],
+            loads,
             unsettled: None,
             unconsumed: None,
         }
@@ -104,15 +111,12 @@ impl SkyControlClamp {
     /// `old` that `from` names, or fresh.
     #[must_use]
     pub fn carrying(mut self, old: &Self, from: &[Option<usize>]) -> Self {
-        for (index, (control, from)) in self.controls.iter_mut().zip(from).enumerate() {
+        for ((control, new), from) in self.controls.iter_mut().zip(&self.loads).zip(from) {
             let Some(from) = *from else {
                 continue;
             };
-            let stuttered = old.stutters.get(from).is_some_and(|&stutters| stutters);
-            *control = old.controls.get(from).copied().flatten().map(|clamp| {
-                let travel = clamp.travel.carried(stuttered, self.stutters[index]);
-                ControlClamp { travel, ..clamp }
-            });
+            let before = old.controls.get(from).copied().flatten();
+            *control = before.map(|clamp| clamp.carried(&old.loads[from], new));
         }
         self.unconsumed = old.unconsumed;
         self
@@ -139,30 +143,32 @@ impl SkyControlClamp {
         drawn.streaks.clear();
         drawn.plays.clear();
         drawn.cut.clear();
-        for ((control, &stutters), input) in
-            self.controls.iter_mut().zip(&self.stutters).zip(inputs)
-        {
+        drawn.unlit.clear();
+        drawn.limited = frame.enabled;
+        for ((control, load), input) in self.controls.iter_mut().zip(&self.loads).zip(inputs) {
             if !frame.enabled {
                 *control = None;
                 drawn.values.push(input.value);
                 drawn.streaks.push(input.value);
                 drawn.plays.push(input.play.map_or(0, |play| play.map));
                 drawn.cut.push(false);
+                drawn.unlit.push(false);
                 continue;
             }
             // The first frame has nothing to fade from: it draws as asked.
             let clamp = match control {
                 Some(clamp) if !frame.init => {
-                    clamp.follow(input, stutters, &frame);
+                    clamp.follow(input, load, &frame);
                     clamp
                 }
-                _ => control.insert(ControlClamp::opening(input)),
+                _ => control.insert(ControlClamp::opening(input, load)),
             };
             let run = clamp.streaks.run;
             drawn.values.push(clamp.travel.at);
             drawn.streaks.push(run.map_or(0.0, |run| run.at));
             drawn.plays.push(run.map_or(0, |run| run.map));
-            drawn.cut.push(clamp.travel.cut);
+            drawn.cut.push(clamp.travel.cut || load.cuts);
+            drawn.unlit.push(run.is_some_and(|run| !run.lit));
         }
     }
 

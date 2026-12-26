@@ -201,7 +201,8 @@ impl SkyControls {
 /// Which of a streak's maps the play that starts at `start_time` on the host's
 /// clock shows, counted round them. Every peer works it out from that time
 /// alone, so all draw one map. The time's bits are stirred together because
-/// plays at even spaces would otherwise keep landing on one map.
+/// plays at even spaces would otherwise keep landing on one map. This picks
+/// which whole painted map a play shows: rule S4 bars it from any texel rule.
 pub(super) fn map_of_play(start_time: f64) -> u32 {
     let mut bits = start_time.to_bits();
     for odd in [0xff51_afd7_ed55_8ccd, 0xc4ce_b9fe_1a85_ec53] {

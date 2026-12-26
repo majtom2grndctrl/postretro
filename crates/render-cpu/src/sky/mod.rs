@@ -20,6 +20,8 @@ pub mod texel;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_fixtures;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_light;
 
 pub use description::{ImageFacts, LevelSky};
 pub use drawn::DrawnControls;

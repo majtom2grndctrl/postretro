@@ -23,6 +23,8 @@ mod example_tests;
 #[cfg(test)]
 mod peer_tests;
 #[cfg(test)]
+mod shipped_tests;
+#[cfg(test)]
 mod test_fixtures;
 
 pub(crate) use state::{SkyControlCall, SkyControls};

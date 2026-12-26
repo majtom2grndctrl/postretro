@@ -14,6 +14,7 @@ use super::motion::SkyMotion;
 use super::place;
 use super::plan::{LayerPlan, SkyPlan};
 use super::texel::{streak_control, travel};
+use crate::flash_clamp::LayerLimits;
 
 /// Every helper a sky's layers may hold between them, on `glow` and `visible`.
 pub const MAX_SKY_HELPERS: usize = MAX_LAYERS * MAX_HELPERS * 2;
@@ -140,8 +141,16 @@ impl SkyFrame {
             let [right, down] = motion.slide(sky, index);
             record.slide = [right, down, 0, 0];
             record.helpers[0] = next as u32;
+            let limits = if view.controls.limited {
+                layer.limits
+            } else {
+                LayerLimits::default()
+            };
+            if limits.whole {
+                record.size[3] &= !SOFT;
+            }
             for helper in &layer.helpers {
-                let written = helper.record(view);
+                let written = helper.record(view, &limits);
                 if written.map[3] == STREAK && written.shift.w > 0.0 {
                     record.size[3] |= STREAK_LIVE;
                     if let Some(place) = helper.light(view) {
@@ -255,10 +264,14 @@ impl HelperPlan {
     }
 
     fn light(&self, view: &SkyView<'_>) -> Option<Vec2> {
-        self.shown(view).light
+        let is_dark = match self.rule {
+            SkyHelperRule::Streak { control, .. } => view.controls.is_unlit(control),
+            _ => false,
+        };
+        self.shown(view).light.filter(|_| !is_dark)
     }
 
-    fn record(&self, view: &SkyView<'_>) -> HelperRecord {
+    fn record(&self, view: &SkyView<'_>, limits: &LayerLimits) -> HelperRecord {
         let shown = self.shown(view);
         let (rule, amount, value, colour) = match self.rule {
             SkyHelperRule::DrivenBy {
@@ -266,7 +279,7 @@ impl HelperPlan {
                 transition,
             } => (
                 match transition {
-                    Transition::Stutter if view.controls.cuts(control) => CUT,
+                    Transition::Stutter if limits.cuts || view.controls.cuts(control) => CUT,
                     asked => asked as u32,
                 },
                 0.0,
@@ -284,6 +297,9 @@ impl HelperPlan {
                 streak_control(control_value(&view.controls.streaks, control)),
                 Vec3::from(colour),
             ),
+            SkyHelperRule::Blink { share, .. } if limits.steady => {
+                (BLINK, share, 0.0, Vec3::ONE)
+            }
             SkyHelperRule::Blink { seconds, share } => {
                 let period = f64::from(seconds.max(SHORTEST_BLINK_SECONDS));
                 let phase = (view.seconds / period).rem_euclid(1.0) as f32;

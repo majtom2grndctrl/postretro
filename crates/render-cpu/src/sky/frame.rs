@@ -3,22 +3,23 @@
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat2, Vec2, Vec3, Vec4};
+use postretro_level_format::sky::bounds::SHORTEST_BLINK_SECONDS;
 use postretro_level_format::sky::{SkyHelperRule, SkyLayerKind, SkyRecord};
 
-use super::description::{MAX_HELPERS, MAX_LAYERS, control_value, driven_number};
+use super::description::{MAX_HELPERS, MAX_LAYERS, Transition, control_value, driven_number};
+use super::drawn::DrawnControls;
 use super::images::NO_IMAGE;
 use super::light;
 use super::motion::SkyMotion;
 use super::place;
 use super::plan::{LayerPlan, SkyPlan};
 use super::texel::{streak_control, travel};
+use crate::flash_clamp::LayerLimits;
 
 /// Every helper a sky's layers may hold between them, on `glow` and `visible`.
 pub const MAX_SKY_HELPERS: usize = MAX_LAYERS * MAX_HELPERS * 2;
 /// Parallax stops here: a share of a layer's distance, on either kind.
 const CLOSEST: f32 = 0.5;
-/// A blink's shortest loop, whatever its author asked: the flash bound.
-const SHORTEST_BLINK: f32 = 0.5;
 
 /// `LayerRecord` flags. The shader names them alike.
 pub const HORIZON: u32 = 1;
@@ -123,9 +124,7 @@ pub struct SkyView<'a> {
     pub eye: Vec3,
     /// The peer's animation clock.
     pub seconds: f64,
-    pub controls: &'a [f32],
-    /// How many plays each control has started: which of a streak's maps shows.
-    pub plays: &'a [u32],
+    pub controls: &'a DrawnControls,
     pub skipping: bool,
 }
 
@@ -133,7 +132,7 @@ impl SkyFrame {
     /// `sky` is the index `motion` knows `plan`'s sky by.
     pub fn pack(plan: &SkyPlan, sky: usize, motion: &SkyMotion, view: &SkyView<'_>) -> Self {
         let mut frame = Self::zeroed();
-        let strength = driven_number(plan.sky.city_glow_strength, view.controls);
+        let strength = driven_number(plan.sky.city_glow_strength, &view.controls.values);
         let glow = Vec3::from(plan.sky.city_glow) * strength;
         let mut next = 0;
         for (index, layer) in plan.layers.iter().enumerate() {
@@ -142,8 +141,16 @@ impl SkyFrame {
             let [right, down] = motion.slide(sky, index);
             record.slide = [right, down, 0, 0];
             record.helpers[0] = next as u32;
+            let limits = if view.controls.limited {
+                layer.limits
+            } else {
+                LayerLimits::default()
+            };
+            if limits.whole {
+                record.size[3] &= !SOFT;
+            }
             for helper in &layer.helpers {
-                let written = helper.record(view);
+                let written = helper.record(view, &limits);
                 if written.map[3] == STREAK && written.shift.w > 0.0 {
                     record.size[3] |= STREAK_LIVE;
                     if let Some(place) = helper.light(view) {
@@ -250,29 +257,33 @@ impl PlacedMap {
 impl HelperPlan {
     fn shown(&self, view: &SkyView<'_>) -> &PlacedMap {
         let plays = match self.rule {
-            SkyHelperRule::Streak { control, .. } => view
-                .plays
-                .get(usize::from(control))
-                .map_or(0, |&plays| plays as usize),
+            SkyHelperRule::Streak { control, .. } => view.controls.plays_of(control),
             _ => 0,
         };
         &self.maps[plays % self.maps.len()]
     }
 
     fn light(&self, view: &SkyView<'_>) -> Option<Vec2> {
-        self.shown(view).light
+        let is_dark = match self.rule {
+            SkyHelperRule::Streak { control, .. } => view.controls.is_unlit(control),
+            _ => false,
+        };
+        self.shown(view).light.filter(|_| !is_dark)
     }
 
-    fn record(&self, view: &SkyView<'_>) -> HelperRecord {
+    fn record(&self, view: &SkyView<'_>, limits: &LayerLimits) -> HelperRecord {
         let shown = self.shown(view);
         let (rule, amount, value, colour) = match self.rule {
             SkyHelperRule::DrivenBy {
                 control,
                 transition,
             } => (
-                transition as u32,
+                match transition {
+                    Transition::Stutter if limits.cuts || view.controls.cuts(control) => CUT,
+                    asked => asked as u32,
+                },
                 0.0,
-                travel(control_value(view.controls, control)),
+                travel(control_value(&view.controls.values, control)),
                 Vec3::ONE,
             ),
             SkyHelperRule::Streak {
@@ -283,11 +294,14 @@ impl HelperPlan {
             } => (
                 STREAK,
                 width,
-                streak_control(control_value(view.controls, control)),
+                streak_control(control_value(&view.controls.streaks, control)),
                 Vec3::from(colour),
             ),
+            SkyHelperRule::Blink { share, .. } if limits.steady => {
+                (BLINK, share, 0.0, Vec3::ONE)
+            }
             SkyHelperRule::Blink { seconds, share } => {
-                let period = f64::from(seconds.max(SHORTEST_BLINK));
+                let period = f64::from(seconds.max(SHORTEST_BLINK_SECONDS));
                 let phase = (view.seconds / period).rem_euclid(1.0) as f32;
                 (BLINK, share, phase, Vec3::ONE)
             }
@@ -303,7 +317,6 @@ impl HelperPlan {
 
 #[cfg(test)]
 mod tests {
-    use super::super::description::Transition;
     use super::*;
 
     // WebGPU guarantees 64 KiB of uniform binding, and older adapters 16.

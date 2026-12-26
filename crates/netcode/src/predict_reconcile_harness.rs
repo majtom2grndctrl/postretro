@@ -108,6 +108,7 @@ fn run_ordered_switch_pair(refuse_final_for_reload: bool) -> (usize, Vec<Current
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: None,
@@ -186,6 +187,7 @@ fn run_ordered_switch_pair(refuse_final_for_reload: bool) -> (usize, Vec<Current
                 ServerMessage::SwitchAccepted(ServerSwitchAccepted {
                     declaration_id: declaration.declaration_id,
                     slot: declaration.slot,
+                    host_tick: 0,
                 })
             }
             SettlementOnlySwitchDecision::Refused => {
@@ -2284,12 +2286,14 @@ fn stale_snapshot_for(h: &LoopbackHarness) -> postretro_net::wire::SnapshotMessa
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
         }],
         state_schema_fingerprint: [0u8; 32],
         state_records: Vec::new(),
         faction_sentiment_record: None,
         friendly_fire_record: None,
         ghost_audio: None,
+        sky_controls: None,
         server_script_time: 0.0,
         level_tick: 0,
     }

@@ -5,6 +5,7 @@ use glam::{Mat4, Quat, Vec3};
 use postretro_foundation::{PoseInputs, WALKABLE_SURFACE_MIN_UP_DOT};
 
 use crate::anim::LocalTrs;
+use crate::hand_ik::{ArmChain, apply_hand_ik};
 use crate::mesh::MAX_JOINTS;
 use crate::skeleton::Skeleton;
 
@@ -94,6 +95,11 @@ pub enum PoseModifier {
     /// nearest point in the leg's reach annulus. The variant's own leg masks
     /// drive it; the enclosing [`ModifierEntry::mask`] is unused for this arm.
     FootIk { legs: Vec<LegChain> },
+    /// Put each palm on its hand target, left then right. Arm `i` consumes
+    /// `PoseInputs::hands[i]`; one that is `None` keeps its sampled pose, as
+    /// does one whose target has no weight. The enclosing
+    /// [`ModifierEntry::mask`] is unused for this arm.
+    HandIk { arms: [Option<ArmChain>; 2] },
 }
 
 /// One leg's joint set and foot joint for the [`PoseModifier::FootIk`] solver.
@@ -173,6 +179,7 @@ pub(crate) fn apply_pose_modifier_stack(
             PoseModifier::FootIk { legs } => {
                 apply_foot_ik(legs, inputs, skeleton, locals);
             }
+            PoseModifier::HandIk { arms } => apply_hand_ik(arms, &inputs.hands, skeleton, locals),
         }
     }
 }
@@ -283,7 +290,7 @@ fn wrapped_angle_delta(aim_yaw: f32, heading_yaw: f32) -> f32 {
 const PLANT_BLEND_BAND: f32 = 0.15;
 
 /// Numerical floor for bone lengths, reach clamping, and degenerate-axis guards.
-const IK_EPS: f32 = 1e-4;
+pub(crate) const IK_EPS: f32 = 1e-4;
 
 /// Solve and plant every leg in `legs`, each against its own foot probe.
 ///
@@ -409,8 +416,9 @@ fn plant_weight(lift: f32) -> f32 {
 }
 
 /// Nearest ancestor of `joint` (walking skeleton parent links) that is present
-/// in `mask`. Used to recover the knee from the ankle and the hip from the knee.
-fn chain_parent(
+/// in `mask`. Used to recover the knee from the ankle and the hip from the knee, and
+/// likewise an arm from its hand.
+pub(crate) fn chain_parent(
     skeleton: &Skeleton,
     mask: JointMask,
     joint: usize,
@@ -432,7 +440,11 @@ fn chain_parent(
 /// Compose `joint`'s model-space position and rotation by walking its local
 /// transform up through its ancestors' locals. No allocation — bones are short
 /// chains, and the walk left-multiplies each parent's local in turn.
-fn joint_model_transform(skeleton: &Skeleton, locals: &[LocalTrs], joint: usize) -> (Vec3, Quat) {
+pub(crate) fn joint_model_transform(
+    skeleton: &Skeleton,
+    locals: &[LocalTrs],
+    joint: usize,
+) -> (Vec3, Quat) {
     let mut mat = local_matrix(locals[joint]);
     let mut rot = locals[joint].rotation;
     let mut parent = skeleton.joints[joint].parent;
@@ -560,7 +572,7 @@ fn solve_two_bone(
 /// (+Z). If the chain is parallel to that pole, fall back through fixed axes.
 /// Projection keeps the result perpendicular to the chain without depending on
 /// target direction or floating node order.
-fn stable_straight_chain_bend_axis(chain_direction: Vec3) -> Vec3 {
+pub(crate) fn stable_straight_chain_bend_axis(chain_direction: Vec3) -> Vec3 {
     for pole in [Vec3::NEG_X, Vec3::Z, Vec3::Y] {
         let projected = pole - chain_direction * pole.dot(chain_direction);
         if projected.length_squared() > IK_EPS * IK_EPS {
@@ -573,7 +585,7 @@ fn stable_straight_chain_bend_axis(chain_direction: Vec3) -> Vec3 {
 /// Clamp a requested hip-to-target distance to the numerically stable reach
 /// annulus for two segments. Inside and exact-boundary targets are unchanged;
 /// too-close and far targets clamp to the near and far boundaries respectively.
-fn clamped_reach(upper_len: f32, lower_len: f32, target_reach: f32) -> Option<f32> {
+pub(crate) fn clamped_reach(upper_len: f32, lower_len: f32, target_reach: f32) -> Option<f32> {
     if !upper_len.is_finite()
         || !lower_len.is_finite()
         || !target_reach.is_finite()

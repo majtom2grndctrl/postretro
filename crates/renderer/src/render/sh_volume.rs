@@ -434,6 +434,7 @@ impl ShVolumeResources {
                 Err(rejection) => {
                     if rejection.is_logged() {
                         log::error!("[Renderer] {rejection}; disabling SH volume for this level");
+                        device.withhold("baked indirect light");
                     }
                     false
                 }

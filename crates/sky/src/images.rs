@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::io::{self, Cursor};
+use std::path::PathBuf;
 
 use png::{ColorType, Decoder, Transformations};
 use postretro_level_format::sky::{ORDER_LAST, ORDER_OUTSIDE, SkyImage, SkyImageFormat};
@@ -18,6 +19,20 @@ pub trait SkyImageFiles {
     /// The file `name.png` under the mod's `textures/`; `None` if there is
     /// none.
     fn read(&self, name: &str) -> io::Result<Option<Vec<u8>>>;
+}
+
+/// A mod's `textures/` directory on disk, as the compiler and a development
+/// engine's preview both read it.
+pub struct ModTextures(pub PathBuf);
+
+impl SkyImageFiles for ModTextures {
+    fn read(&self, name: &str) -> io::Result<Option<Vec<u8>>> {
+        match std::fs::read(self.0.join(format!("{name}.png"))) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
 }
 
 /// Every image file `skies` could read, there or not: what a cache of their

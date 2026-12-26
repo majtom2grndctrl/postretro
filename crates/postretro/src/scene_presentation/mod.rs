@@ -4,8 +4,9 @@
 
 //! A host calls [`advance`] once per presented frame or tick, after its final
 //! game-side writes. For each view it draws, it calls [`prepare_view`] and then
-//! [`collect`]; after presenting, it calls [`finish_presentation`]. The host sets
-//! the state's clocks before the first of them.
+//! [`collect`], then [`end_collection`] after the last of them; after presenting, it
+//! calls [`finish_presentation`]. The host sets the state's clocks before the first of
+//! them.
 
 mod advance;
 mod collect;
@@ -24,6 +25,8 @@ use postretro_stage_timing::{StageFrame, TimingGate};
 
 pub(crate) use advance::{FrameStep, GlowInputs, advance};
 pub(crate) use collect::{BeforeDraws, CollectInputs, collect};
+#[cfg(all(test, feature = "capture", feature = "observability"))]
+pub(crate) use scene_draws::{SceneInputs, collect_mesh_instances};
 pub(crate) use state::PresentationState;
 pub(crate) use view::{prepare_mirror, prepare_view, seal_blocked_portals};
 #[cfg(test)]
@@ -75,14 +78,24 @@ impl PresentationCpu {
     }
 }
 
+/// Drops the captured poses that nothing faded out of since the last call: no ghost
+/// [`advance`] judged, and no body a view saw. Once a frame or tick however many views
+/// draw it, so a body one of them misses keeps its pose.
+pub(crate) fn end_collection(state: &mut PresentationState) {
+    state.fade_poses.end_collection();
+    state.mesh_render.end_collection();
+}
+
 /// Tells the flash clamps [`advance`] stepped whether the frame was shown. A frame
 /// whose surface acquire failed never consumes its presented time: the ghost
-/// look, emissive volume and model glow clamps, run before rendering, return to
-/// where they began and carry its time forward, as the resolve's limiter does.
+/// look, emissive volume, model glow and sky control clamps, run before
+/// rendering, return to where they began and carry its time forward, as the
+/// resolve's limiter does.
 pub(crate) fn finish_presentation(state: &mut PresentationState, presented: bool) {
     state.ghost_render.finish_presentation(presented);
     state.mover_ghost_render.finish_presentation(presented);
     state.billboard_ghost_render.finish_presentation(presented);
     state.emissive_volume_bridge.finish_presentation(presented);
     state.model_glow.finish_presentation(presented);
+    state.sky_controls.finish_presentation(presented);
 }

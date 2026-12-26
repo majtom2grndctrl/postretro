@@ -130,13 +130,22 @@ fn write_variant(
             .map(|record| (record.width, record.height))
             .collect();
     let variant = ShadowmaskAtlasSection::whole_block(owners, blocks, extents);
+    write_with_shadowmask(sections, &variant, path);
+}
+
+/// Write a copy of the fixture whose id 42 is `shadowmask`.
+fn write_with_shadowmask(
+    sections: &[prl_format::SectionBlob],
+    shadowmask: &ShadowmaskAtlasSection,
+    path: &Path,
+) {
     let blobs: Vec<_> = sections
         .iter()
         .map(|blob| prl_format::SectionBlob {
             section_id: blob.section_id,
             version: blob.version,
             data: if blob.section_id == SectionId::ShadowmaskAtlas as u32 {
-                variant.to_bytes()
+                shadowmask.to_bytes()
             } else {
                 blob.data.clone()
             },
@@ -510,10 +519,13 @@ fn static_specular_comes_only_from_face_owners_through_their_baked_masks() {
     );
 
     let unowned = variant_path("unowned");
-    write_variant(
+    // The baked blocks stay as stored: compressed, and cut to their masks.
+    write_with_shadowmask(
         &sections,
-        vec![[u16::MAX; 4]; baked.owners.len()],
-        baked.blocks.clone(),
+        &ShadowmaskAtlasSection {
+            owners: vec![[u16::MAX; 4]; baked.owners.len()],
+            ..baked.clone()
+        },
         &unowned,
     );
     let unowned_image = capture_specular_only(&workspace, scratch.path(), &unowned, "unowned");

@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::io;
+use std::path::Path;
 
 use postretro_level_format::coded_plane::BlockCodec;
 use postretro_level_format::sky::SkySection;
@@ -89,6 +90,25 @@ impl Authored {
     pub fn level(&self) -> SkySection {
         self.built_with(BlockCodec::Zstd)
     }
+}
+
+/// The section a level build makes of a mod's own skies: `document` is what its
+/// sky module gives, and `textures` holds its PNGs.
+pub fn shipped(document: &str, textures: &Path) -> SkySection {
+    struct Textures<'a>(&'a Path);
+    impl SkyImageFiles for Textures<'_> {
+        fn read(&self, name: &str) -> io::Result<Option<Vec<u8>>> {
+            match std::fs::read(self.0.join(format!("{name}.png"))) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+                read => read.map(Some),
+            }
+        }
+    }
+    let document = SkyDocument::from_json(document).expect("a sound envelope");
+    let (skies, warnings) = document.check(|_| true);
+    assert_eq!(warnings, []);
+    let section = assemble(&skies, &Textures(textures), BlockCodec::Zstd).section;
+    SkySection::from_bytes(section.to_bytes()).expect("what a build writes reads back")
 }
 
 impl SkyImageFiles for Authored {

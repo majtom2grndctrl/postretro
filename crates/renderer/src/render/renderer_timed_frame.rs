@@ -3,6 +3,8 @@
 
 use std::time::Instant;
 
+use postretro_model::fade_store::FadePoseStore;
+
 use super::*;
 
 /// When one offscreen frame's work left the CPU and when the GPU finished it.
@@ -36,6 +38,8 @@ impl Renderer {
     ) -> FrameResult<TimedFrame> {
         self.begin_cpu_frame();
         self.commit_native_capture_extents();
+        // No collector captured a fade for this frame.
+        let no_fades = FadePoseStore::default();
         let mut compose_submitted = false;
         let frame = (|| -> Result<TimedFrame> {
             self.write_mover_depth_tiles()?;
@@ -60,7 +64,7 @@ impl Renderer {
                 &[],
                 now_seconds,
                 clear_color,
-                FrameScene::World,
+                FrameScene::World(&no_fades),
                 FirstPersonPass::Omit,
             )?;
             let submission = self.queue.submit(std::iter::once(encoder.finish()));

@@ -42,10 +42,11 @@ pub(super) fn run(
     // in landing order, before anything this tick reads health.
     app.evaluate_pending_script_impacts();
 
-    // Host-only ghost-link steps queued before this tick apply now,
+    // Host-only ghost-link, Ghost bus and sky steps queued before this tick apply now,
     // at its start, in call order.
     app.apply_pending_ghost_link_commands();
     app.apply_pending_ghost_audio_commands();
+    app.apply_pending_sky_controls();
 
     // Inventory liveness is entity lifecycle, not an input event.
     // Normalize every authoritative pawn even when a remote queue

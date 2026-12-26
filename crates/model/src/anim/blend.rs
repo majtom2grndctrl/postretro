@@ -11,7 +11,7 @@ impl BlendSource<'_> {
     /// A clip samples its tracks (holding `rest` for absent channels), a snapshot
     /// reads its buffer (holding `rest` past the buffer's end), and a rest source
     /// returns `rest` directly.
-    fn local_at(&self, i: usize, rest: &RestLocal) -> LocalTrs {
+    pub(super) fn local_at(&self, i: usize, rest: &RestLocal) -> LocalTrs {
         match self {
             BlendSource::Clip {
                 clip,
@@ -40,7 +40,7 @@ impl BlendSource<'_> {
 /// path. The quats are put in the same hemisphere first (negate `b` if the dot is
 /// negative) so a `1.0`/`0.0` weight reproduces the endpoint exactly and the
 /// midpoint never takes the long way around.
-fn blend_local(a: LocalTrs, b: LocalTrs, weight: f32) -> LocalTrs {
+pub(super) fn blend_local(a: LocalTrs, b: LocalTrs, weight: f32) -> LocalTrs {
     let rot_a = a.rotation.normalize();
     let mut rot_b = b.rotation.normalize();
     if rot_a.dot(rot_b) < 0.0 {

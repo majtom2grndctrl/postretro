@@ -378,6 +378,7 @@ fn upload_direct_atlas_texture(
                 limits.max_texture_dimension_2d,
                 limits.max_texture_array_layers,
             );
+            device.withhold("baked static direct light on moving things");
         }
         fits
     });

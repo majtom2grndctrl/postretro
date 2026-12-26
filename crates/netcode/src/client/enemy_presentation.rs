@@ -1,4 +1,5 @@
-// Host AI enemies on the render tick: their animation states and equipment
+// Host AI enemies on the render tick: their animation states, each with the rate
+// scale it plays at (`enemy_rate_scale.rs`), and equipment
 // redraws apply when the render tick reaches the server tick that selected
 // them, and their removal presents when the render tick reaches their tombstone.
 // See: context/lib/networking.md §Time sync (Remote entities live on the render
@@ -8,9 +9,10 @@ use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use postretro_entities::{ComponentKind, EntityId, EntityRegistry};
-use postretro_net::wire::{NetworkId, WireNpcEquipment};
+use postretro_net::wire::{NetworkId, WireMeshAnimationState, WireNpcEquipment};
 
 use super::ClientReplication;
+use super::enemy_rate_scale::PresentedEnemyStates;
 
 /// Host values queued per enemy. Snapshots outpace presentation by the
 /// interpolation delay, and a resend of the newest queued value is not queued
@@ -105,7 +107,8 @@ pub(crate) struct DueNpcEquipment {
 pub(crate) struct EnemyPresentation {
     /// Remote entities materialized from a behavior-bearing descriptor.
     ai_enemies: HashSet<NetworkId>,
-    queues: HashMap<NetworkId, TickQueue<String>>,
+    queues: HashMap<NetworkId, TickQueue<WireMeshAnimationState>>,
+    presented: PresentedEnemyStates,
     /// Equipment changes to complete NPC presentations; an entry leaves once
     /// its queue drains.
     equipment: HashMap<NetworkId, TickQueue<NpcEquipmentIdentities>>,
@@ -123,6 +126,7 @@ impl EnemyPresentation {
     pub(crate) fn clear(&mut self) {
         self.ai_enemies.clear();
         self.queues.clear();
+        self.presented.clear();
         self.equipment.clear();
         self.retiring.clear();
     }
@@ -130,6 +134,7 @@ impl EnemyPresentation {
     fn forget(&mut self, network_id: NetworkId) {
         self.ai_enemies.remove(&network_id);
         self.queues.remove(&network_id);
+        self.presented.forget(network_id);
         self.equipment.remove(&network_id);
         self.retiring.remove(&network_id);
     }
@@ -145,6 +150,10 @@ impl EnemyPresentation {
             .entry(network_id)
             .or_default()
             .queue(server_tick, equipment);
+    }
+
+    pub(super) fn presented_states(&self) -> &PresentedEnemyStates {
+        &self.presented
     }
 
     /// Entries held, for the resource-bound tests.
@@ -181,7 +190,7 @@ impl ClientReplication {
         &mut self,
         network_id: NetworkId,
         server_tick: u32,
-        state: &str,
+        state: &WireMeshAnimationState,
     ) -> bool {
         if !self.is_ai_enemy(network_id) {
             return false;
@@ -197,7 +206,11 @@ impl ClientReplication {
     /// An enemy's first state, from its materialization. Inside the opening
     /// window it applies on the mapping frame; a gated enemy's waits for its
     /// emergence. Returns `true` when it was queued rather than applied.
-    pub(crate) fn defer_initial_enemy_state(&mut self, network_id: NetworkId, state: &str) -> bool {
+    pub(crate) fn defer_initial_enemy_state(
+        &mut self,
+        network_id: NetworkId,
+        state: &WireMeshAnimationState,
+    ) -> bool {
         // A late materialization (a retry after the descriptor table arrived)
         // carries the current record's state, already queued at its own tick.
         if self.enemy_presentation.queues.contains_key(&network_id) {
@@ -207,6 +220,20 @@ impl ClientReplication {
             return false;
         };
         self.queue_enemy_state(network_id, first_sample_tick, state)
+    }
+
+    /// Record a first state the caller applied at once, so an enemy already
+    /// under a scale when it is mapped plays at it from its first frame.
+    pub(crate) fn note_applied_enemy_state(
+        &mut self,
+        network_id: NetworkId,
+        state: &WireMeshAnimationState,
+    ) {
+        if self.is_ai_enemy(network_id) {
+            self.enemy_presentation
+                .presented
+                .note(network_id, state.clone());
+        }
     }
 
     /// Apply the newest queued state the render tick has reached.
@@ -225,7 +252,8 @@ impl ClientReplication {
         else {
             return;
         };
-        super::apply_mesh_animation_state(registry, entity_id, &state, true);
+        super::apply_mesh_animation_state(registry, entity_id, &state.current_state, true);
+        self.enemy_presentation.presented.note(network_id, state);
     }
 
     /// Before the render clock names a tick: every queued enemy state applies.

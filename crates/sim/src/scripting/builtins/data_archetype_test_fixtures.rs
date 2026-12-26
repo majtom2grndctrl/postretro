@@ -105,6 +105,7 @@ pub fn mesh_descriptor(classname: &str, animated: bool) -> EntityTypeDescriptor 
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 

@@ -1,5 +1,6 @@
 import { activation, defineEntity, defineWeaponPlacement, glow } from "postretro";
 import { ballistic } from "./damage-types";
+import { rifleBody } from "./reference-rifle";
 
 const shotgunPlacement =  defineWeaponPlacement({
   positionFromCenter: { right: 0.3, up: -0.45, forward: 0.5 },
@@ -37,6 +38,13 @@ export const referenceShotgunEntity = defineEntity({
       placement: shotgunPlacement,
       // Authored from the viewmodel's rigid `muzzle` socket.
       muzzleOffset: [0.0, 0.34, -1.137],
+      // Its rigid viewmodel has no clips to play. The body reloads once per shell.
+      clips: {
+        body: {
+          ...rifleBody,
+          reload: { state: "rifle_reload", events: { swap: { sound: "weapons/shotgun_shell_load" } } },
+        },
+      },
       resource: {
         kind: "ammo",
         type: "shells.buck",

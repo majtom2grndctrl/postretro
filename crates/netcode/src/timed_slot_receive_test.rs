@@ -158,6 +158,7 @@ impl Receiver {
             server_script_time: f64::from(tick) / 60.0,
             level_tick: 0,
             ghost_audio: None,
+            sky_controls: None,
             input_playout: None,
         }
     }
@@ -238,6 +239,7 @@ fn descriptor_record() -> RawEntityRecord {
         presentation_binding: None,
         rays_pass: false,
         takes_up_space: None,
+        weapon_action: None,
         components: vec![RawComponentPayload {
             component_kind: wire::COMPONENT_KIND_TRANSFORM,
             transform: Some(WireTransform {

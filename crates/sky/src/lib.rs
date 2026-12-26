@@ -44,7 +44,7 @@ pub use warning::SkyWarning;
 #[cfg(feature = "png")]
 pub use assemble::{Assembled, AssembledSky, assemble};
 #[cfg(feature = "png")]
-pub use images::{SkyImageFiles, decode_png, image_files};
+pub use images::{ModTextures, SkyImageFiles, decode_png, image_files};
 
 #[cfg(test)]
 mod fixtures;

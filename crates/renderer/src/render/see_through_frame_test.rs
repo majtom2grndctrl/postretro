@@ -24,7 +24,8 @@ use super::see_through_frame_test_fixtures::{
     GREEN, RED, Unit, dump, glass, install_scene, room, show, units,
 };
 use super::{
-    ClearColor, FirstPersonPass, Renderer, ShSampleRegionSets, SpriteCollectionRegistration,
+    ClearColor, FirstPersonPass, FrameScene, Renderer, ShSampleRegionSets,
+    SpriteCollectionRegistration,
 };
 
 /// Every surface shows its texture's colour.
@@ -471,7 +472,7 @@ fn frame_with_puffs(renderer: &mut Renderer, view: View, puffs: &[u8]) -> SceneT
                 b: 0.0,
                 a: 1.0,
             },
-            true,
+            FrameScene::World(&Default::default()),
             FirstPersonPass::Omit,
         )
         .frame

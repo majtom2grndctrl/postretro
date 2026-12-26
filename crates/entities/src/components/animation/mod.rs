@@ -7,12 +7,16 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+mod action_layer;
 mod playback;
+mod rate_scale;
 mod resolve;
 mod state;
 mod transitions;
 
+pub use action_layer::{ActionBlend, ActionClip, ActionFrom, ActionInterrupt, ActionLayer};
 pub use playback::{PlaybackRateTarget, RATE_CHANGE_EPSILON, RATE_MAX, RATE_MIN};
+pub use rate_scale::clamp_rate_scale;
 pub use resolve::resolve_pending_animation_stamps;
 pub use state::{
     AnimStamp, AnimationState, DEFAULT_CROSSFADE_MS, FadeSourceKind, InterruptPolicy,
@@ -82,6 +86,13 @@ pub struct MeshAnimation {
     /// authored-rate default instead of the `f32` zero default.
     #[serde(skip, default = "default_playback_rate")]
     pub rate: f32,
+    /// Multiplies [`Self::rate`] for as long as an NPC's `wield` activity draws
+    /// its state, 1 otherwise. Its own field, so the stride clamp and the
+    /// authored rate never see it. Every reader takes the product,
+    /// [`Self::drawn_rate`]; [`Self::set_rate_scale`] is the one writer beside
+    /// the reset on a state's entry. Runtime-only, like `rate`.
+    #[serde(skip, default = "default_playback_rate")]
+    pub rate_scale: f32,
     /// Animation-clock origin for the current state's rebased timeline. `None`
     /// with no entry stamp is pending; otherwise serde recovery uses `entered_at`.
     #[serde(skip, default)]
@@ -89,7 +100,7 @@ pub struct MeshAnimation {
     /// Accumulated current-state elapsed time at `rebase_time`.
     #[serde(skip, default)]
     pub rebase_elapsed: f64,
-    /// Runtime-only playback rate snapshot for the outgoing fade leg.
+    /// Runtime-only [`Self::drawn_rate`] snapshot for the outgoing fade leg.
     #[serde(skip, default = "default_playback_rate")]
     pub previous_rate: f32,
     /// Rebased timeline origin for the outgoing fade leg.
@@ -152,6 +163,9 @@ pub struct MeshAnimation {
     /// states. Derived in [`Self::new`]; like the glows, never persisted.
     #[serde(skip, default)]
     pub declares_glow: bool,
+    /// The action drawn over the base state this frame.
+    #[serde(skip, default)]
+    pub action: ActionLayer,
 }
 
 /// The looping states of one mesh that start at clip time 0 on entry. Derived
@@ -256,6 +270,7 @@ impl MeshAnimation {
             previous_state: None,
             previous_entered_at: None,
             rate: default_playback_rate(),
+            rate_scale: default_playback_rate(),
             rebase_time: None,
             rebase_elapsed: 0.0,
             previous_rate: default_playback_rate(),
@@ -268,6 +283,7 @@ impl MeshAnimation {
             locomotion_jump: LocomotionJumpPhase::Grounded,
             switches: SwitchCount::default(),
             zero_phase_states: ZeroPhaseStates::default(),
+            action: ActionLayer::default(),
         }
     }
 

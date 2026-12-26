@@ -77,6 +77,7 @@ pub(crate) fn movement_descriptor(
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 

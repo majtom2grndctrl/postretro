@@ -138,6 +138,30 @@ fn an_image_two_layers_and_two_skies_share_is_stored_and_counted_once() {
     assert_eq!(figures, SkyFigures::of(&baked.section, 1));
 }
 
+// Both read one number, so they change together.
+#[test]
+fn a_control_two_skies_use_is_stored_once_and_both_name_it() {
+    let shown_by = |name: &str| with(horizon(), "visible", hidden_by(name, "o"));
+    let baked = bake(json!([
+        sky("a", json!([shown_by("power")])),
+        sky("b", json!([shown_by("dust"), shown_by("power")])),
+    ]));
+    let section = &baked.section;
+    let names: Vec<_> = section.controls.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["power", "dust"]);
+    let named = |sky: usize| -> Vec<u8> {
+        let layers = section.skies[sky].layers.iter();
+        layers
+            .flat_map(|layer| &layer.visible)
+            .map(|helper| match &helper.rule {
+                SkyHelperRule::DrivenBy { control, .. } => *control,
+                rule => panic!("driven by a control: {rule:?}"),
+            })
+            .collect()
+    };
+    assert_eq!((named(0), named(1)), (vec![0], vec![1, 0]));
+}
+
 #[test]
 fn a_missing_or_damaged_image_costs_its_layer_and_leaves_nothing_of_it() {
     let mut cut = half();

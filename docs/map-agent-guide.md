@@ -567,6 +567,32 @@ A name binds once. One bound to a line that adds nothing refuses, and so does on
 
 **The report** compares the map before the first line with the map after the last, so an object one line adds and another removes is not in it. A line's own note, warning or face count starts with its number. Under `--json`, `names` gives the descriptors each name holds at the end, `face_edits` the face verbs' counts by `line`, and a failure's `error` the `line` it stopped on. A refusal names objects as the lines above it left them, though nothing was written. A refusal by one of the last two tests is about the whole recipe, so its `error` has no `line`: each problem starts with the line behind it, and names objects as the map on disk holds them.
 
+## Skies
+
+A face shows a sky when its texture's `materials.toml` table names one. There
+is no sky entity and no `worldspawn` key. To give a level a sky:
+
+1. Read `materials.toml` for the textures with a `sky` key, and `skies.ts` or
+   `skies.luau` at the mod root for the skies it lists. If the mod has neither,
+   write them first: see [Skies](skies.md).
+2. Retexture the faces that should show sky, with `retexture` and a face
+   selector (`kind:face`). A sky face is solid and seals the level, like any
+   wall.
+3. Do not put a sky texture and a see-through one on the same brush. It seals
+   nothing on either side. Split the brush.
+4. Keep sky faces off movers: they draw the texture's PNG instead.
+5. The sun comes in by sky faces: a `light_sun` with `_shadow_type sdf` does
+   not. Other lights treat a sky face as a wall, so a room under open sky still
+   needs its own lights.
+6. A sky is measured from the centre of the faces that wear it. Keep them round
+   the space that sees them.
+
+To move a sky's controls, set `data_script` on `worldspawn` to a level script
+that imports them, and add a `switch` or `trigger_volume` whose `on_fire` names
+a reaction it defines. `map check` does not read scripts or skies. Run
+`prl-build`, which names each sky in its Build Summary and warns of a sky it
+drops or a layer it drops.
+
 ## Leaks
 
 ```sh

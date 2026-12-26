@@ -90,6 +90,7 @@ fn record(
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components,
         }
     } else {
@@ -107,6 +108,7 @@ fn record(
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components,
         }
     }
@@ -122,6 +124,7 @@ fn snapshot(sequence: u32, server_tick: u32, records: Vec<EntityRecord>) -> Snap
         faction_sentiment_record: None,
         friendly_fire_record: None,
         ghost_audio: None,
+        sky_controls: None,
         server_script_time: 0.0,
         level_tick: 0,
     }

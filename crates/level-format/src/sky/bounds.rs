@@ -3,6 +3,10 @@
 
 use crate::emissive::EMISSIVE_VALUE_CEILING;
 
+/// The shortest a blink's loop may be, in seconds: the flash limit nothing turns
+/// off. The build raises a shorter one with a warning, and drawing holds it too.
+pub const SHORTEST_BLINK_SECONDS: f32 = 0.5;
+
 /// The numbers one field accepts. A number that is not finite is outside every
 /// bound.
 #[derive(Debug, Clone, Copy)]

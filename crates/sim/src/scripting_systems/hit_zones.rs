@@ -15,9 +15,10 @@ use postretro_entities::components::mesh::{BodyFrame, MeshAnimation, MeshCompone
 use postretro_entities::registry::{ComponentKind, EntityId, EntityRegistry, Transform};
 use postretro_model::ModelHandle;
 use postretro_model::anim::{
-    BlendSource, LocalTrs, Loop, capture_blend, sample_blended_world, sample_clip_looped_world,
+    ActionLayerMask, BlendSource, LocalTrs, Loop, capture_blend, sample_blended_world,
+    sample_clip_looped_world,
 };
-use postretro_model::gltf_loader::{self, JointZone, SocketBinding};
+use postretro_model::gltf_loader::{self, JointZone, PoseMaskSet, SocketBinding};
 use postretro_model::pose_modifier::{LegChain, PoseModifierStack};
 /// An enemy's clip clock starts a looping state at the phase this seeds, so its
 /// game-time moments line up with the clip the renderer and hit zones draw.
@@ -83,6 +84,12 @@ pub struct ModelHitZones {
     /// renderer palette and attachment collector's socket-pose sampler consume
     /// the same stack; hit-zone authority intentionally samples unmodified poses.
     pub pose_stack: Arc<PoseModifierStack>,
+    /// The joints a body action covers, for the attachment collector's
+    /// socket-pose sampler. Hit-zone authority never reads it: it samples the
+    /// base pose alone.
+    pub action_mask: ActionLayerMask,
+    /// Whether the model has a skin for a clip to move. One without draws rigid.
+    pub skinned: bool,
 }
 
 impl ModelHitZones {
@@ -92,8 +99,18 @@ impl ModelHitZones {
         self.sockets.contains_key(socket)
     }
 
+    /// Where `socket` sits in model space on the pose that `joints` holds, one
+    /// model-space matrix per joint. `None` without the socket or its joint.
+    pub fn posed_socket(&self, socket: &str, joints: &[Mat4]) -> Option<Mat4> {
+        match self.sockets.get(socket)? {
+            SocketBinding::SkinnedJoint(joint) => joints.get(*joint).copied(),
+            SocketBinding::RigidRest(rest) => Some(*rest),
+        }
+    }
+
     /// Build retained CPU pose data for cross-crate harnesses. Production
-    /// instances originate from the glTF loader.
+    /// instances originate from the glTF loader. One with no joints stands for a
+    /// model with no skin.
     #[cfg(any(test, feature = "test-support"))]
     pub fn for_test(
         skeleton: Arc<Skeleton>,
@@ -104,6 +121,7 @@ impl ModelHitZones {
         legs: Vec<LegChain>,
         pose_stack: Arc<PoseModifierStack>,
     ) -> Self {
+        let skinned = !skeleton.joints.is_empty();
         Self {
             skeleton,
             clips,
@@ -112,7 +130,16 @@ impl ModelHitZones {
             derived_bound,
             legs,
             pose_stack,
+            action_mask: ActionLayerMask::default(),
+            skinned,
         }
+    }
+
+    /// [`for_test`](Self::for_test) on a model that tags its upper body.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_action_mask(mut self, action_mask: ActionLayerMask) -> Self {
+        self.action_mask = action_mask;
+        self
     }
 
     /// The clip a mesh animation state plays, for its load-derived stride and
@@ -143,24 +170,41 @@ impl ModelHitZones {
             clips,
             joint_zones,
             sockets,
+            pose_masks,
             pose_stack,
             legs,
+            skinned,
             ..
         } = model;
-        Self::from_parts(skeleton, clips, joint_zones, sockets, legs, pose_stack)
+        Self {
+            skinned,
+            ..Self::from_parts(
+                skeleton,
+                clips,
+                joint_zones,
+                sockets,
+                legs,
+                pose_stack,
+                &pose_masks,
+            )
+        }
     }
 
     /// [`from_loaded`](Self::from_loaded) on a parse another consumer still
     /// needs: the parts it keeps are cloned.
     pub fn build(model: &gltf_loader::LoadedModel) -> Self {
-        Self::from_parts(
-            model.skeleton.clone(),
-            model.clips.clone(),
-            model.joint_zones.clone(),
-            model.sockets.clone(),
-            model.legs.clone(),
-            model.pose_stack.clone(),
-        )
+        Self {
+            skinned: model.skinned,
+            ..Self::from_parts(
+                model.skeleton.clone(),
+                model.clips.clone(),
+                model.joint_zones.clone(),
+                model.sockets.clone(),
+                model.legs.clone(),
+                model.pose_stack.clone(),
+                &model.pose_masks,
+            )
+        }
     }
 
     fn from_parts(
@@ -170,6 +214,7 @@ impl ModelHitZones {
         sockets: HashMap<String, SocketBinding>,
         legs: Vec<LegChain>,
         pose_stack: PoseModifierStack,
+        pose_masks: &PoseMaskSet,
     ) -> Self {
         // Only zone-bearing models get a derived bound; an AABB-only model needs
         // none here (it falls back to the authored hitbox in the consumer). A
@@ -188,6 +233,9 @@ impl ModelHitZones {
             derived_bound,
             legs,
             pose_stack: Arc::new(pose_stack),
+            action_mask: ActionLayerMask::from_upper_body(pose_masks.upper_body),
+            // The model's own answer; both callers fill it in.
+            skinned: false,
         }
     }
 }
@@ -814,7 +862,7 @@ pub(crate) struct EntityRayHit {
 ///   ray-tests one capsule per tagged joint. A no-tag or load-degraded
 ///   Health-bearing model keeps AABB behavior. When the
 ///   capsule result is NOT authoritative — the pose is UNAVAILABLE (a chained
-///   smooth-interrupt snapshot needing renderer-only data) or the zone set is a
+///   smooth-interrupt snapshot needing draw-only data) or the zone set is a
 ///   degenerate static-identity ball whose miss is untrustworthy — a precise-path
 ///   entity degrades to the coarse fallback (authored AABB if present, else the
 ///   derived reach bound) so a drawn enemy stays hittable; a trustworthy
@@ -934,7 +982,7 @@ pub(crate) fn nearest_entity_hit_ignoring(
                     // fall back.
                     ZoneResolve::Resolved(hit) => hit,
                     // Pose NON-AUTHORITATIVE — either unreconstructable (a chained
-                    // smooth interrupt whose snapshot needs renderer-only data) or
+                    // smooth interrupt whose snapshot needs draw-only data) or
                     // a degenerate static-identity zone set whose origin-ball miss
                     // is untrustworthy. Never report a no-hit the coarse phase
                     // would have caught: degrade to the authored AABB when present,
@@ -1175,7 +1223,7 @@ fn coarse_fallback_hit(
 enum ZoneResolve {
     /// The capsule result is NOT authoritative: either the precise pose could not
     /// be produced game-side (a chained smooth interrupt whose snapshot capture
-    /// needs renderer-only stored data), OR the zone set is a degenerate
+    /// needs draw-only stored data), OR the zone set is a degenerate
     /// static-identity ball whose miss is untrustworthy. The caller degrades to
     /// the coarse fallback (authored AABB, else the derived reach bound).
     Unavailable,
@@ -1256,7 +1304,7 @@ fn nearest_zone_hit(
     // Narrow phase: pose the skeleton at the entity's current animation time AND
     // the SAME per-instance phase the renderer draws with (seed = the raw
     // `EntityId`), then test one capsule per tagged joint. A `None` pose is
-    // UNAVAILABLE (a chained snapshot fade needing renderer-only data) — signal it
+    // UNAVAILABLE (a chained snapshot fade needing draw-only data) — signal it
     // so the caller degrades to the coarse fallback rather than reporting a miss.
     let Some(world_joints) = pose_world_joints(zones, animation.as_ref(), anim_time, id.to_raw())
     else {
@@ -1465,7 +1513,7 @@ fn resolve_animation_stamps_for_sampling(anim: &mut MeshAnimation, now: f64) {
 /// [`nearest_zone_hit`] does before sampling, so a state entered this tick
 /// evaluates the visible crossfade start. `None` propagates the fail-available
 /// contract of [`pose_world_joints`]: the precise pose is unavailable (a chained
-/// smooth-interrupt snapshot needing renderer-only data), and the caller treats
+/// smooth-interrupt snapshot needing draw-only data), and the caller treats
 /// every foot as a miss for this tick.
 pub(crate) fn sample_world_pose_for_probe(
     zones: &ModelHitZones,
@@ -1522,7 +1570,7 @@ pub(crate) fn sample_world_pose_for_probe_into(
 ///
 /// Fail-available contract: `None` means the game side cannot reconstruct the
 /// unmodified animation pose shared with rendering — specifically a chained
-/// smooth-interrupt snapshot fade whose capture references renderer-only stored
+/// smooth-interrupt snapshot fade whose capture references draw-only stored
 /// data (mirrors the same case on [`pose_from_params`]). The caller degrades to
 /// the coarse fallback rather than posing a wrong fallback-clip capsule; it
 /// never means "the ray missed". A stateless model always poses at rest,
@@ -1693,8 +1741,8 @@ fn exact_capture_source<'a>(
 ) -> Option<BlendSource<'a>> {
     match *source {
         FadeSource::Clip(leg) => clip_blend_source(clips, &leg),
-        // A chained smooth interrupt needs the previous snapshot store entry.
-        // Hit zones cannot read the renderer-owned store, so do not pose a
+        // A chained smooth interrupt needs the entity's previous fade store entry.
+        // Hit zones do not read the draw's fade store, so do not pose a
         // fallback clip capsule that the renderer is not drawing.
         FadeSource::Snapshot { .. } => None,
     }
@@ -1807,6 +1855,10 @@ mod load_equivalence_tests;
 #[cfg(test)]
 #[path = "hit_zones_body_frame_tests.rs"]
 mod body_frame_tests;
+
+#[cfg(test)]
+#[path = "hit_zones_action_layer_tests.rs"]
+mod action_layer_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2211,6 +2263,8 @@ mod tests {
                 derived_bound: Some(Aabb::default()),
                 legs: Vec::new(),
                 pose_stack: Arc::new(PoseModifierStack::default()),
+                action_mask: Default::default(),
+                skinned: true,
             },
         );
 
@@ -2404,6 +2458,8 @@ mod tests {
             derived_bound,
             legs: Vec::new(),
             pose_stack: Arc::new(PoseModifierStack::default()),
+            action_mask: Default::default(),
+            skinned: true,
         }
     }
 
@@ -2444,6 +2500,8 @@ mod tests {
             derived_bound,
             legs: Vec::new(),
             pose_stack: Arc::new(PoseModifierStack::default()),
+            action_mask: Default::default(),
+            skinned: true,
         }
     }
 
@@ -2473,6 +2531,8 @@ mod tests {
             derived_bound,
             legs: Vec::new(),
             pose_stack: Arc::new(PoseModifierStack::default()),
+            action_mask: Default::default(),
+            skinned: true,
         }
     }
 
@@ -3079,7 +3139,7 @@ mod tests {
         let mut anim = MeshAnimation::new(states, "A".into());
 
         // A->B was halfway through when C smoothly interrupted at t=1.1.
-        // Renderer captures S = blend(A@1.1, B@1.1, 0.5) = x=5, then C fades
+        // The fade store holds S = blend(A@1.1, B@1.1, 0.5) = x=5, then C fades
         // from S. The snapshot fallback clip is B at x=10.
         let t2 = 1.1_f64;
         anim.current_state = "C".into();
@@ -3245,7 +3305,7 @@ mod tests {
 
     /// Regression: a CHAINED smooth interrupt (the interrupted fade's OUTGOING leg
     /// is itself a prior snapshot) cannot be reconstructed game-side — the capture
-    /// references renderer-only stored data — so the precise capsule pose is
+    /// references draw-only stored data — so the precise capsule pose is
     /// UNAVAILABLE. A zone-bearing entity that has an authored hitbox must then
     /// degrade to that AABB and stay hittable, not become fully unhittable for the
     /// crossfade window.
@@ -3364,6 +3424,8 @@ mod tests {
             derived_bound,
             legs: Vec::new(),
             pose_stack: Arc::new(PoseModifierStack::default()),
+            action_mask: Default::default(),
+            skinned: true,
         }
     }
 
@@ -3979,6 +4041,8 @@ mod tests {
             derived_bound: None,
             legs: Vec::new(),
             pose_stack: Arc::new(PoseModifierStack::default()),
+            action_mask: Default::default(),
+            skinned: true,
         };
         let store = store_with("plain", no_zone);
 

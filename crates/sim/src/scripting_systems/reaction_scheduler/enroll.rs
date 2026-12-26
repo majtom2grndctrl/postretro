@@ -90,8 +90,8 @@ impl ReactionScheduler {
     /// origin of the fire context it was reached in. On a client, a
     /// host-timeline or host-mirrored tail that holds no machine-local step
     /// and no `fire` parks nothing: every step in it reaches the client by
-    /// replication. An own-state tail parks whatever it holds, so its landing
-    /// can report what it drops.
+    /// replication. An own-state or weapon-clip tail parks whatever it holds, so
+    /// its landing can report what it drops.
     pub(crate) fn enroll_fired(
         &self,
         script_ctx: &ScriptCtx,
@@ -103,7 +103,7 @@ impl ReactionScheduler {
     ) {
         let origin = script_ctx.system_commands.fire_context().origin;
         if self.role() == SchedulerRole::Client
-            && TailClass::of(&origin) != TailClass::OwnState
+            && !TailClass::of(&origin).is_this_machines_own()
             && !client::tail_has_landing_work(tail, &script_ctx.slot_table.borrow())
         {
             log::debug!(
@@ -300,12 +300,16 @@ impl ReactionScheduler {
             );
             return;
         }
-        let occupied = state.instances.len()
-            + state
-                .landings
-                .iter()
-                .filter(|queued| queued.overdue)
-                .count();
+        // Weapon clips' tails fill a cap of their own: however many park, none
+        // takes the room of a tail that gameplay fired.
+        let shares_cap = |other: &InstanceKey| {
+            (other.2 == TailClass::ClipMark) == (class == TailClass::ClipMark)
+        };
+        let overdue = state.landings.iter().filter(|queued| queued.overdue);
+        let occupied = (state.instances.keys())
+            .chain(overdue.map(|queued| &queued.landing.key))
+            .filter(|other| shares_cap(other))
+            .count();
         if !cap_exempt && occupied >= MAX_PENDING_REACTION_INSTANCES {
             log::log!(
                 drop_level,

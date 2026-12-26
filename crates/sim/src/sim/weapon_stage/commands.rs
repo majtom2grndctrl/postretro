@@ -63,6 +63,8 @@ pub(in crate::sim) struct LocalWeaponCommandResult {
     pub(in crate::sim) repointed_pawn: Option<EntityId>,
     /// The switch this tick's press began or re-targeted.
     pub(in crate::sim) accepted_switch: Option<super::AcceptedSwitch>,
+    /// The weapon that fired this tick.
+    pub(in crate::sim) shot_weapon: Option<EntityId>,
     pub(in crate::sim) projectile_spawns: Vec<EntityId>,
     /// Player pawns the shot's hitscan contacts damaged.
     pub(in crate::sim) shot_damaged_pawns: Vec<super::super::ShotDamagedPawn>,

@@ -28,6 +28,7 @@ fn descriptor(name: &str) -> EntityTypeDescriptor {
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 fn weapon(name: &str) -> EntityTypeDescriptor {

@@ -7,6 +7,7 @@
 //! the readback tests say so.
 
 pub mod description;
+pub mod drawn;
 pub mod frame;
 pub mod images;
 pub mod light;
@@ -19,8 +20,11 @@ pub mod texel;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_fixtures;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_light;
 
 pub use description::{ImageFacts, LevelSky};
+pub use drawn::DrawnControls;
 pub use frame::{SkyFrame, SkyView};
 pub use images::{ImageLayout, PackedImages};
 pub use motion::SkyMotion;

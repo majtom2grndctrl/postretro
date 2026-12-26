@@ -437,6 +437,7 @@ fn record_activation_progress(
                 wire::ActivationOutcome::InitiationAccepted {
                     token: wire_token(token),
                     weapon,
+                    host_tick: netcode::stamp_of_running_tick(progress.tick),
                 },
             ));
         }
@@ -795,6 +796,7 @@ mod tests {
                 wire::ActivationOutcome::InitiationAccepted {
                     token: wire_token(fixture.token),
                     weapon: fixture.wire_weapon(),
+                    host_tick: 102,
                 }
             )]
         );
@@ -1084,6 +1086,7 @@ mod tests {
                 wire::ActivationOutcome::InitiationAccepted {
                     token: wire_token(fixture.token),
                     weapon: fixture.wire_weapon(),
+                    host_tick: 102,
                 }
             )]
         );

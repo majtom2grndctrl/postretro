@@ -10,6 +10,7 @@ use super::frame::{GOES_ROUND, HORIZON, HelperPlan, LayerRecord, PLAIN_GLOW, Pla
 use super::images::{BLOCK, ImageLayout};
 use super::place::MapPlace;
 use super::skip;
+use crate::flash_clamp::LayerLimits;
 
 /// An overhead sheet seen this edge-on has faded out, and this square-on is
 /// whole: the sine of the angle between the sheet and the eye's ray.
@@ -39,6 +40,8 @@ pub struct LayerPlan {
     pub record: LayerRecord,
     /// `glow`'s, then `visible`'s.
     pub helpers: Vec<HelperPlan>,
+    /// How the flash limiter holds it, while that is on.
+    pub(super) limits: LayerLimits,
 }
 
 impl PackedSky {
@@ -52,7 +55,7 @@ impl PackedSky {
                 let layers = sky.layers.iter().map(|layer| {
                     let first_tile = classes.len() as u32;
                     classes.extend_from_slice(&layer.skip);
-                    plan_layer(layer, &level.images, layout, first_tile)
+                    plan_layer(sky, layer, &level.images, layout, first_tile)
                 });
                 SkyPlan {
                     layers: layers.collect(),
@@ -68,6 +71,7 @@ impl PackedSky {
 }
 
 fn plan_layer(
+    sky: &SkyRecord,
     layer: &SkyLayer,
     images: &[ImageFacts],
     layout: &ImageLayout,
@@ -116,6 +120,7 @@ fn plan_layer(
         kind: layer.kind,
         record,
         helpers,
+        limits: LayerLimits::of(sky, layer),
     }
 }
 

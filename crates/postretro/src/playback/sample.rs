@@ -60,7 +60,7 @@ impl App {
     /// The machine state the run's first row records under.
     pub(super) fn playback_run_context(&self) -> Option<RunContext> {
         let renderer = self.renderer.as_ref()?;
-        let identity = renderer.capture_measurement_adapter_identity();
+        let identity = renderer.capture_adapter_identity();
         let extents = renderer.render_extents();
         let (mode, display) = self.window_modes.effective_mode();
         Some(RunContext {

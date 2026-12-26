@@ -200,15 +200,21 @@ pub(super) fn materialize_remote_entities(
         };
         replication.cache_remote_presentation_complete(remote.network_id, complete);
         if materialized
-            && let Some(state) = remote.initial_animation_state.as_deref()
+            && let Some(state) = &remote.initial_animation_state
             && !replication.defer_initial_enemy_state(remote.network_id, state)
         {
-            client::apply_mesh_animation_state(registry, remote.entity_id, state, true);
+            client::apply_mesh_animation_state(
+                registry,
+                remote.entity_id,
+                &state.current_state,
+                true,
+            );
+            replication.note_applied_enemy_state(remote.network_id, state);
             replication.seed_remote_player_direction(
                 registry,
                 remote.network_id,
                 remote.entity_id,
-                state,
+                &state.current_state,
             );
         }
         let attachment_changed = if npc {

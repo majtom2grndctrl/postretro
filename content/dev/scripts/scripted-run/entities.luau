@@ -36,7 +36,10 @@ local viewer = Postretro.defineEntity({
   components = {
     movement = MOVEMENT,
     health = PLAYER_HEALTH,
-    inventory = if Variant.playerArmed then { loadout = { Weapons.heldGun } } else nil,
+    inventory = if Variant.playerArmed
+      then { loadout = { if Variant.weaponClips then Weapons.clipGun else Weapons.heldGun } }
+      else nil,
+    arms = if Variant.weaponClips then { model = MODELS .. "arms.gltf" } else nil,
   },
 })
 
@@ -188,7 +191,7 @@ M.murk = Postretro.defineFluid({
 })
 
 M.all = {
-  Weapons.rifle, Weapons.slab, Weapons.redGun, Weapons.blueGun, Weapons.heldGun,
+  Weapons.rifle, Weapons.slab, Weapons.redGun, Weapons.blueGun, Weapons.heldGun, Weapons.clipGun,
   player, shadowPlayer, viewer, runner, fuse, lantern, statue, swinger, mast, changer, turner, guard, burst,
 }
 

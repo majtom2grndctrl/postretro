@@ -262,6 +262,9 @@ pub enum Audience {
 pub enum FireOrigin {
     EveryMachine(MachineSource),
     HostOnly(FireSubject),
+    /// An event on a clip of the first-person weapon this machine draws. What
+    /// it fires only presents, and only here, whomever a command names.
+    ClipMark,
 }
 
 /// Why a source fires on every machine, which decides where and on which
@@ -323,6 +326,7 @@ impl FireOrigin {
         match self {
             Self::EveryMachine(source) => Self::EveryMachine(*source),
             Self::HostOnly(_) => Self::HostOnly(FireSubject::None),
+            Self::ClipMark => Self::ClipMark,
         }
     }
 }
@@ -517,6 +521,11 @@ impl SystemCommandQueue {
         self.fire_context.borrow().clone()
     }
 
+    /// Whether the dispatch running now came from a weapon clip's event.
+    pub fn fired_by_clip_mark(&self) -> bool {
+        self.fire_context.borrow().origin == FireOrigin::ClipMark
+    }
+
     pub fn take(&self) -> Vec<SystemReactionCommand> {
         let (local, routed): (Vec<_>, Vec<_>) = self
             .take_ordered()
@@ -553,6 +562,7 @@ fn resolve_recipients(origin: &FireOrigin, audience: Option<Audience>, sound: bo
     use Audience::*;
     use FireOrigin::*;
     match (origin, audience) {
+        (ClipMark, _) => Recipients::Local,
         (EveryMachine(_), Option::None | Some(Everyone)) => Recipients::Local,
         (EveryMachine(_), Some(Activators | Audience::Trigger | Player)) => Recipients::Skip,
         (HostOnly(_), Some(Everyone)) => Recipients::Everyone,
@@ -1030,6 +1040,27 @@ mod audience_tests {
             (departed(false), None, true, Recipients::Seats(vec![])),
             (departed(false), Some(Everyone), false, Recipients::Everyone),
             (departed(false), Some(Player), true, Recipients::Skip),
+            (FireOrigin::ClipMark, None, true, Recipients::Local),
+            (FireOrigin::ClipMark, None, false, Recipients::Local),
+            (
+                FireOrigin::ClipMark,
+                Some(Everyone),
+                true,
+                Recipients::Local,
+            ),
+            (FireOrigin::ClipMark, Some(Player), false, Recipients::Local),
+            (
+                FireOrigin::ClipMark,
+                Some(Activators),
+                true,
+                Recipients::Local,
+            ),
+            (
+                FireOrigin::ClipMark,
+                Some(Trigger),
+                false,
+                Recipients::Local,
+            ),
         ];
         for (origin, audience, sound, expected) in rows {
             let queue = SystemCommandQueue::new();
@@ -1062,6 +1093,7 @@ mod audience_tests {
         queue.push(SystemReactionCommand::PopTree);
         assert_eq!(queue.take(), [SystemReactionCommand::PopTree]);
         assert_eq!(origin.follow_up(), FireOrigin::HostOnly(FireSubject::None));
+        assert_eq!(FireOrigin::ClipMark.follow_up(), FireOrigin::ClipMark);
         for source in [
             MachineSource::HostTimeline,
             MachineSource::HostMirrored,

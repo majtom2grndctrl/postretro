@@ -54,6 +54,10 @@ fn a_growth_whose_creation_keeps_failing_is_given_up_and_the_hold_ends() {
     assert!(model.growing(PoolKind::Lightmap).is_none());
     assert!(model.growth_abandoned(PoolKind::Lightmap));
     assert!(model.gated_at_device_limit(PoolKind::Lightmap));
+    assert!(
+        stream.state.past_device_limit(),
+        "capture must see blocks that will never land"
+    );
     assert!(!model.level_held());
     assert_eq!(stream.state.counters().growing_pool_bytes.total(), 0);
     assert_eq!(stream.state.counters().growths.lightmap, 0);
@@ -101,6 +105,7 @@ fn a_growth_whose_creation_keeps_failing_is_given_up_and_the_hold_ends() {
             .model()
             .gated_at_device_limit(PoolKind::Lightmap)
     );
+    assert!(!stream.state.past_device_limit(), "there is room again");
     stream.drain(stream.delta(vec![], vec![], vec![]));
     assert!(!stream.state.model().growth_abandoned(PoolKind::Lightmap));
     stream.assert_samples_own_texels();

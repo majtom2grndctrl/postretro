@@ -22,6 +22,9 @@ use crate::sim::{PostMovementCommand, SimCommand, simulate_tick};
 use crate::weapon::FireButtonState;
 use postretro_sim::nav::NavGraph;
 
+#[path = "enemy_rate_scale_loopback_tests.rs"]
+mod rate_scale;
+
 const PACED_CLASS: &str = "paced";
 const MOVE_SPEED: f32 = 3.0;
 const TICK_DT: f32 = 1.0 / 60.0;

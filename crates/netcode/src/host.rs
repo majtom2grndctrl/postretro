@@ -34,11 +34,10 @@ pub fn complete_host_fixed_tick(tick: &mut u32, snapshot_due: &mut bool) {
 /// The tick an observer weapon cue carries for an event of the fixed tick that
 /// runs while the host's counter reads `in_tick_counter`: the stamp a snapshot
 /// serialized right after that tick would carry, so the event's state first
-/// rides a snapshot at or after it. [`complete_host_fixed_tick`] advances the
-/// counter once the tick ends, and the binary stamps `host_replicate` with one
-/// past the advanced counter: two in all. Every cue producer stamps through here.
+/// rides a snapshot at or after it ([`crate::stamp_of_running_tick`]). Every cue
+/// producer stamps through here.
 pub fn observer_cue_tick(in_tick_counter: u32) -> u32 {
-    in_tick_counter.wrapping_add(2)
+    crate::stamp_of_running_tick(in_tick_counter)
 }
 
 /// Host-only Phase 2 net-demo fixture state. Activation is a startup decision read
@@ -128,6 +127,7 @@ pub fn host_replicate(
     friendly_fire: &FriendlyFireState,
     defense: &postretro_foundation::defense::DefenseVocabulary,
     ghost_audio: &postretro_foundation::GhostAudioOverride,
+    sky_controls: &[(String, postretro_foundation::SkyControlMove)],
     replication_identity: &state_slots::ReplicatedSlotIdentity<'_>,
     server: &mut NetServer,
     allocator: &mut NetworkIdAllocator,
@@ -196,6 +196,8 @@ pub fn host_replicate(
     // The level-scoped Ghost bus fields ride every snapshot whole, so a late
     // joiner's first snapshot is its baseline and no ack path is needed.
     let ghost_audio = ghost_audio_to_wire(ghost_audio);
+    // The sky controls ride beside them, on the same terms.
+    let sky_controls = sky_controls_to_wire(sky_controls);
     // Each owner's assist facts, from the registry state the movement records
     // above read; authority metadata, so no baseline is minted.
     replication.ingest_assist_facts(crate::host_assist_facts::host_assist_facts(
@@ -229,6 +231,7 @@ pub fn host_replicate(
                 state_slots.produce_faction_sentiment_for_client(client_id);
             raw.friendly_fire_record = state_slots.produce_friendly_fire_for_client(client_id);
             raw.ghost_audio = Some(ghost_audio);
+            raw.sky_controls = Some(sky_controls.clone());
             // Taking the record restarts this recipient's depth mean, so each
             // record covers the host ticks since the previous one it was sent.
             // A recipient that owns no pawn has no input stream to report.

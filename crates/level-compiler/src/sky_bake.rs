@@ -1,11 +1,11 @@
 // Checked skies baked to a section, or served from the stage cache by their values and their images' bytes.
 // See: context/lib/build_pipeline.md §Build Cache · resource_management.md §4.9
 
-use std::io::{self, Write};
-use std::path::PathBuf;
+use std::io::Write;
 
 use postretro_level_format::coded_plane::{BlockCodec, CodecIdentity};
 use postretro_level_format::sky::{SKY_VERSION, SkySection};
+pub(crate) use postretro_sky::ModTextures;
 use postretro_sky::{Assembled, AssembledSky, CheckedSky, SkyImageFiles, SkyWarning};
 use serde::{Deserialize, Serialize};
 
@@ -16,19 +16,6 @@ pub(crate) const SKY_STAGE_ID: &str = "sky";
 /// Bump when the same skies and images would assemble to other bytes, or to
 /// other warnings.
 pub(crate) const SKY_STAGE_VERSION: u32 = 1;
-
-/// A mod's `textures/` directory.
-pub(crate) struct ModTextures(pub(crate) PathBuf);
-
-impl SkyImageFiles for ModTextures {
-    fn read(&self, name: &str) -> io::Result<Option<Vec<u8>>> {
-        match std::fs::read(self.0.join(format!("{name}.png"))) {
-            Ok(bytes) => Ok(Some(bytes)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error),
-        }
-    }
-}
 
 /// [`postretro_sky::assemble`], through `cache` when the build has one. A warm
 /// build repeats every warning.

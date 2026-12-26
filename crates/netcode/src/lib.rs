@@ -34,6 +34,8 @@ extern crate self as netcode;
 use std::collections::VecDeque;
 
 mod client;
+mod client_accepts;
+pub use client_accepts::{ActivationAccept, ClientAccepts};
 mod client_attack_mode;
 pub use client_attack_mode::ClientAttackModeSelections;
 mod client_clock;
@@ -54,6 +56,8 @@ mod ghost_audio_wire;
 pub use ghost_audio_wire::{ghost_audio_from_wire, ghost_audio_to_wire};
 mod ghost_link_wire;
 pub use ghost_link_wire::{ghost_color_filter_from_wire, ghost_link_state_to_wire};
+mod sky_control_wire;
+pub use sky_control_wire::{sky_controls_from_wire, sky_controls_to_wire};
 // The ordered frame stages of the replicated-state → presentation path (snapshot apply,
 // then state-crossing detection). Owns the order via a witness value so `App` and the
 // headless co-op harness cannot each invent their own sequencing.
@@ -72,6 +76,10 @@ pub use host_loadout::{answer_final_character_requests, send_character_loadouts}
 mod host_switch;
 mod host_switch_timing;
 pub use host_switch_timing::{host_resolve_remote_commands_with_switches, host_settle_switches};
+mod host_ticks;
+pub use host_ticks::{
+    stamp_of_completed_ticks, stamp_of_host_presented_tick, stamp_of_running_tick,
+};
 // Fix B: host-side delay-buffered presentation of connected-client pawns. New logic
 // lives here; `main.rs`/`interpolation.rs`/`endpoint.rs` carry only thin wiring.
 mod host_presentation;
@@ -138,14 +146,22 @@ mod snapshot_apply;
 mod splash_march;
 pub use splash_march::{MarchRelease, host_step_splash_marches};
 pub use tuning_resend::{SentTuning, host_resend_changed_tuning, host_send_tuning_if_changed};
+mod pawn_weapons;
 #[cfg(test)]
 mod teleport_tests;
+pub use pawn_weapons::{
+    HostPawnWeapons, PawnWeaponState, PawnWeaponTimeline, PresentedPawnWeapon, PresentedReload,
+    host_present_pawn_weapons, host_record_pawn_weapons,
+};
+mod weapon_action_records;
+pub use weapon_action_records::host_record_weapon_actions;
 pub mod weapon_cues;
 // Third-person weapon mounts: the one writer, its host and single-player
 // synchronizers, and the connected client's own-pawn apply.
 mod weapon_mounts;
 pub use weapon_mounts::{
-    synchronize_weapon_attachment_for_pawn, synchronize_weapon_owner_attachments,
+    DEFAULT_WIELDER_CLASS, synchronize_weapon_attachment_for_pawn,
+    synchronize_weapon_owner_attachments,
 };
 // M15 Phase 3.5: the replicated-slot schema/fingerprint/lowering, the engine
 // production (`HostStateReplication`) and client apply (`ClientStateApply`) glue. The
@@ -169,6 +185,10 @@ mod client_tuning_install_tests;
 // Ghost-link records across a participation reset, over the real relay transport.
 #[cfg(test)]
 mod ghost_link_relay_tests;
+
+// The sky-control record, sent as the host sends it, over the real relay transport.
+#[cfg(test)]
+mod sky_control_relay_tests;
 
 // The integrated in-memory prediction/reconciliation harnesses and their shared test
 // scaffolding. All are test-only: they drive the real seams end to end over a renet
@@ -2007,6 +2027,32 @@ pub fn client_present_due_npc_equipment(
     );
 }
 
+/// Move every pawn's weapon to the tick the pawn is drawn at and mount what it then
+/// holds, so a switch draws with the pose it belongs to. Call once a frame after
+/// [`client_sample_interpolation`] and
+/// [`ClientStateApply::advance_timed_slot_targets`], which name those ticks, and ahead
+/// of whatever follows [`ClientReplication::presented_pawn_weapons`] or reads the
+/// timed slots' targets.
+/// See: context/lib/networking.md §Host-side remote-pawn presentation
+pub fn client_present_pawn_weapons(
+    registry: &mut EntityRegistry,
+    replication: &mut ClientReplication,
+    state_slots: &mut state_slots::ClientStateApply,
+    descriptors: &[EntityTypeDescriptor],
+    hit_zone_store: &crate::scripting_systems::hit_zones::HitZoneStore,
+    mesh_clip_tables: &crate::scripting_systems::mesh_anim::MeshClipTables,
+) {
+    replication.present_pawn_weapons(
+        state_slots.timed_slot_clock(),
+        registry,
+        descriptors,
+        hit_zone_store,
+        mesh_clip_tables,
+    );
+    let own = replication.presented_own_weapon();
+    state_slots.show_recorded_reload(own.map(|own| own.timeline));
+}
+
 /// Sample every remote at a caller-chosen render tick, as
 /// [`client_sample_interpolation`] does once time sync names one. Binary-level
 /// harnesses drive a deterministic render clock through it; production derives
@@ -3639,6 +3685,7 @@ mod tests {
                 viewmodel: None,
                 placement: Some(authored.clone()),
                 viewmodel_motion: None,
+                clips: None,
                 glow: None,
                 muzzle_offset: None,
                 resource: None,
@@ -3656,6 +3703,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         };
         let overridden = tuning_payload_for_pawn(
             &registry,
@@ -3734,6 +3782,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: None,
@@ -4149,6 +4198,7 @@ mod tests {
             faction_sentiment_record: None,
             friendly_fire_record: None,
             ghost_audio: None,
+            sky_controls: None,
             server_script_time: 0.0,
             level_tick: 0,
         }
@@ -4181,6 +4231,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            clips: None,
             glow: None,
             muzzle_offset: None,
             resource: None,
@@ -4349,6 +4400,7 @@ mod tests {
             &Default::default(),
             &Default::default(),
             &Default::default(),
+            &[],
             &ReplicatedSlotIdentity::default(),
             &mut server,
             &mut allocator,
@@ -4390,6 +4442,7 @@ mod tests {
             &Default::default(),
             &Default::default(),
             &Default::default(),
+            &[],
             &ReplicatedSlotIdentity::default(),
             &mut server,
             &mut allocator,
@@ -4448,6 +4501,7 @@ mod tests {
             &Default::default(),
             &Default::default(),
             &Default::default(),
+            &[],
             &ReplicatedSlotIdentity::default(),
             &mut server,
             &mut allocator,
@@ -7755,6 +7809,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components: vec![ComponentPayload::Transform(sample_wire_transform())],
         });
         let classless = snapshot_with_record(EntityRecord::FullBaseline {
@@ -7770,6 +7825,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components: vec![ComponentPayload::Transform(sample_wire_transform())],
         });
 
@@ -7969,6 +8025,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components: vec![ComponentPayload::Transform(WireTransform {
                 position: [x, 0.0, 0.0],
                 rotation: [0.0, 0.0, 0.0, 1.0],
@@ -7991,6 +8048,7 @@ mod tests {
                     faction_sentiment_record: None,
                     friendly_fire_record: None,
                     ghost_audio: None,
+                    sky_controls: None,
                     server_script_time: 0.0,
                     level_tick: 0,
                 },
@@ -8062,6 +8120,7 @@ mod tests {
                     presentation_binding: None,
                     rays_pass: false,
                     takes_up_space: None,
+                    weapon_action: None,
                     components: vec![ComponentPayload::Transform(WireTransform {
                         position: [4.0, 0.0, 0.0],
                         rotation: [0.0, 0.0, 0.0, 1.0],
@@ -8073,6 +8132,7 @@ mod tests {
                 faction_sentiment_record: None,
                 friendly_fire_record: None,
                 ghost_audio: None,
+                sky_controls: None,
                 server_script_time: 0.0,
                 level_tick: 0,
             },
@@ -8186,6 +8246,7 @@ mod tests {
             presentation_binding: None,
             rays_pass: false,
             takes_up_space: None,
+            weapon_action: None,
             components: vec![
                 ComponentPayload::Transform(WireTransform {
                     position: [transform_x, 0.0, 0.0],
@@ -8209,6 +8270,7 @@ mod tests {
                 faction_sentiment_record: None,
                 friendly_fire_record: None,
                 ghost_audio: None,
+                sky_controls: None,
                 server_script_time: 0.0,
                 level_tick: 0,
             },
@@ -8224,6 +8286,7 @@ mod tests {
                 faction_sentiment_record: None,
                 friendly_fire_record: None,
                 ghost_audio: None,
+                sky_controls: None,
                 server_script_time: 0.0,
                 level_tick: 0,
             },
@@ -8341,6 +8404,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -8555,6 +8619,7 @@ mod tests {
                 faction_sentiment_record: None,
                 friendly_fire_record: None,
                 ghost_audio: None,
+                sky_controls: None,
                 server_script_time: 0.0,
                 level_tick: 0,
             },
@@ -8783,6 +8848,7 @@ mod tests {
                             presentation_binding: None,
                             rays_pass: false,
                             takes_up_space: None,
+                            weapon_action: None,
                             components: vec![
                                 ComponentPayload::Transform(WireTransform {
                                     position: [3.0, 0.0, 0.0],
@@ -8827,6 +8893,7 @@ mod tests {
                             presentation_binding: None,
                             rays_pass: false,
                             takes_up_space: None,
+                            weapon_action: None,
                             components: vec![ComponentPayload::Transform(WireTransform {
                                 position: [9.0, 0.0, 0.0],
                                 rotation: [0.0, 0.0, 0.0, 1.0],
@@ -8839,6 +8906,7 @@ mod tests {
                     faction_sentiment_record: None,
                     friendly_fire_record: None,
                     ghost_audio: None,
+                    sky_controls: None,
                     server_script_time: 0.0,
                     level_tick: 0,
                 },

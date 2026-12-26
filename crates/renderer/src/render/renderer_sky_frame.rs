@@ -1,6 +1,8 @@
 // The sky sweep of forward: every sky face in view, over forward's own targets.
 // See: context/plans/in-progress/living-sky-contract.md (Draw)
 
+use postretro_render_cpu::sky::DrawnControls;
+
 use super::pipeline_layout::TIMING_PAIR_SKY;
 use super::sky::{SkyEye, SkyTargets};
 use super::*;
@@ -82,6 +84,13 @@ impl Renderer {
     pub fn set_sky_controls(&mut self, values: &[f32]) {
         if let Some(sky) = self.active_sky() {
             sky.set_controls(values);
+        }
+    }
+
+    /// The same controls as this frame draws them, streaks and all.
+    pub fn draw_sky_controls(&mut self, drawn: &DrawnControls) {
+        if let Some(sky) = self.active_sky() {
+            sky.draw_controls(drawn);
         }
     }
 

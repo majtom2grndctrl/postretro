@@ -213,6 +213,7 @@ levels.
 | `components.equipment` | `EquipmentEntry[]` (optional) | An NPC's weighted equipment sets. See [NPC equipment sets](#npc-equipment-sets). |
 | `components.behavior` | `BehaviorGraphDescriptor` (optional) | Authored enemy behavior statechart — hierarchical activities, motion/action verbs, candidate eligibility, and ordered transition guards. It owns acquisition and stand-down policy. See [`components.behavior`](#componentsbehavior). |
 | `components.movement` | `PlayerMovementDescriptor` or `NpcMovementDescriptor` (optional) | Makes the descriptor a player: see [Player ground movement](#player-ground-movement). Beside `behavior` it takes an enemy's fields instead: see [An enemy's `movement` block](#an-enemys-movement-block). |
+| `components.arms` | `{ model, placement? }` (optional) | A player's first-person arms, which hold the weapon by its grips. Requires `movement`. See [First-person arms](#first-person-arms). |
 | `components.weaponSpeed` | `{ switch?, reload? }` (optional) | How fast a player or NPC switches and reloads the weapons it carries. See [`components.weaponSpeed`](#componentsweaponspeed). |
 | `components.lifeStates` | life-state descriptor (optional) | Named profiles and an `initial` state. A player descriptor uses [capability profiles](#player-life-states) and can declare `rejoin`. A brain-bearing NPC descriptor uses [body profiles](#npc-life-states). |
 
@@ -819,8 +820,9 @@ a missing default `swap` silently uses the timer. Group switches use timers only
 Timers advance every game tick, even in dormant AI tiers; clip events wait for
 the next clip advance. With both durations zero and no clip event, the hand swaps
 on the start tick and becomes ready on the next tick. The NPC's
-[`weaponSpeed.switch`](#componentsweaponspeed) divides both durations, and never
-moves a clip's event.
+[`weaponSpeed.switch`](#componentsweaponspeed) divides both durations. An activity
+whose clip times the swap plays at that speed too, so its event comes sooner or
+later with it.
 
 Switch start cancels the outgoing burst. No wieldable weapon attack is available
 until raising ends; built-in and contact attacks can still fire. Switching takes
@@ -1560,6 +1562,9 @@ defineEntity({
 | `lowerMs` | `number` (optional) | Whole milliseconds this weapon takes to leave the hand in a switch, `0..=60000`. Default `150`; `0` swaps at once. A larger value fails load. A baseline: the wielder's [`weaponSpeed.switch`](#componentsweaponspeed) divides it. See [Switching time](#switching-time). |
 | `raiseMs` | `number` (optional) | Whole milliseconds this weapon takes to come up before it can fire. Default `200`; `0` is ready on the next tick. Same range and divisor as `lowerMs`. |
 | `modes`, `defaultMode`, `modeSwitchMs` | attack modes (optional) | The configurations the player switches this weapon between. See [Attack modes](#attack-modes). |
+| `viewmodel` | `string` (optional) | Content-relative path of the model this weapon shows in first person. A skinned one plays the weapon's `clips.view`, and holds its rest pose where no clip plays. |
+| `clips` | `{ view?, body? }` (optional) | The animation clips this weapon plays by what it is doing. See [Weapon clips](#weapon-clips). |
+| `muzzleOffset` | `[number, number, number]` (optional) | Where projectiles start, in metres from the viewmodel's origin; omitted, they start at the eye. Nothing reads it from the model or its clips: see [Viewmodel muzzle offset](weapon-mounts.md#viewmodel-muzzle-offset). |
 | `viewmodelMotion` | `ViewmodelMotionDescriptor` (optional) | How the first-person weapon moves. See [First-person weapon motion](#first-person-weapon-motion). |
 | `glow` | `WeaponGlow` (optional) | What the weapon's glowing materials do, in the hand and on a character. It can follow heat, a held charge or the cell. See [Model glow](#model-glow). |
 
@@ -2199,7 +2204,8 @@ sent it.
 The first-person weapon moves with what it is doing and with how the player
 moves, with no animation to author. Out of the box it lowers and raises on a
 switch, and lowers while a climb blocks fire. Everything else is off until you
-turn it on.
+turn it on. A weapon with [clips](#weapon-clips) of its own plays those for the
+actions they cover.
 
 Build a profile with `defineViewmodelMotion`. Set it on a weapon as
 `viewmodelMotion`, or for every weapon as `defaultViewmodelMotion` in
@@ -2306,6 +2312,235 @@ fire.
 third-person weapon. Each machine uses its own content's profiles. A client's
 reload dip follows the host's reload, so it starts a moment after the key, as
 the reload sound does.
+
+### Weapon clips
+
+A weapon can play animation clips for what it is doing: some on its first-person
+model, some on the body that other players see. Its `clips` block names them.
+
+Start from the asset. A viewmodel that plays clips is one skinned glTF with its
+clips inside, and a clip marks its moments as
+[events](character-animation.md#weapon-viewmodels-and-arms). This reload clip is
+1.5 s long. The magazine leaves at 0.3 s and seats at 1.1 s, and the left hand
+lets go of the weapon in between:
+
+```json
+{ "name": "reload", "extras": { "events": [
+  { "name": "mag_out", "time": 0.3 },
+  { "name": "release_l", "time": 0.55, "end": 0.9 },
+  { "name": "mag_in", "time": 1.1 }
+] } }
+```
+
+The weapon then names a clip for each action, and says what the marks do:
+
+```typescript
+import { activation, defineEntity, defineMod, defineReaction } from "postretro";
+import { rumble } from "postretro/ui";
+
+// Runs on the reloading player's machine alone.
+const magSeated = defineReaction("magSeated", rumble(0.3, 60));
+
+const rifle = defineEntity({
+  canonicalName: "rifle",
+  components: {
+    weapon: {
+      damage: 12,
+      range: 64,
+      resolution: "hitscan",
+      primary: { trigger: "hold", recoveryMs: 110, steps: [activation.shot()] },
+      resource: { kind: "ammo", type: "bullets", magazine: 30, reserve: 120, reloadMs: 1500 },
+      viewmodel: "models/rifle/view.gltf",
+      clips: {
+        view: {
+          idle: { clip: "idle" },
+          fire: { clip: "fire", crossfadeMs: 0 },
+          reload: {
+            clip: "reload",
+            events: {
+              mag_out: { sound: "weapons/mag_out" },
+              mag_in: { sound: "weapons/mag_in", emits: "magSeated" },
+            },
+          },
+          draw: { clip: "draw" },
+        },
+        body: {
+          idle: { state: "rifle_hold" },
+          fire: { state: "rifle_fire" },
+          reload: { state: "rifle_reload", events: { swap: { sound: "weapons/mag_in" } } },
+        },
+      },
+    },
+  },
+});
+
+export default defineMod({
+  name: "My Mod",
+  id: "my-mod",
+  version: "1",
+  entities: [rifle],
+  reactions: [magSeated],
+});
+```
+
+A `body` entry names a state, not a clip. The player's own `mesh.animations`
+declares it, beside the locomotion states, so every rifle can share one set:
+
+```typescript
+animations: {
+  idle: { clip: "idle", loop: true },
+  // … the locomotion states
+  rifle_hold: { clip: "idle_aiming" },
+  rifle_fire: { clip: "firing_rifle", crossfadeMs: 40 },
+  rifle_reload: { clip: "reloading" }, // its `swap` event is the magazine going in
+},
+```
+
+Luau takes the same shape:
+
+```luau
+clips = {
+  view = {
+    reload = {
+      clip = "reload",
+      events = { mag_in = { sound = "weapons/mag_in", emits = "magSeated" } },
+    },
+  },
+  body = { reload = { state = "rifle_reload" } },
+}
+```
+
+**The weapon picks the action, and a clip never changes when it may fire.**
+
+| Action | Plays | Length | What a `view` entry replaces |
+|---|---|---|---|
+| `idle` | whenever nothing else does, charging included | loops at its own rate | `idleDrift` |
+| `fire` | from each shot, `primary`, `secondary` and every mode alike | its own; the next shot restarts it | nothing: `fireKick` still adds to it |
+| `reload` | during a reload, once per shell for a per-shell one | stretched to the reload, or the shell | `reloadDip`, and the reload sounds below |
+| `draw` | while the weapon comes up | stretched to its raise | the procedural raise |
+| `putAway` | while the weapon goes down | stretched to its lower | the procedural lower |
+
+Every entry is optional. An action with no `view` entry keeps its
+[procedural motion](#first-person-weapon-motion), over `idle` if there is one. An
+action with no `body` entry shows `idle` too, or else the locomotion alone. The
+lower during a climb is always procedural. If a `fire` clip has its own recoil,
+turn the kick off with `fireKick: false`. A `reload`, `draw` or `putAway` cuts
+`fire`. A [weapon speed](#componentsweaponspeed) that shortens a reload or a
+switch speeds its clip up to match.
+
+| Field | Accepts | Omitted |
+|---|---|---|
+| `view.<action>.clip` | name of a clip in the weapon's own `viewmodel` | required |
+| `view.<action>.crossfadeMs` | finite, 0 or more; 0 cuts | 150 |
+| `body.<action>.state` | name of a state in the wielder's `mesh.animations` | required |
+| `events.<name>.sound` | sound key | no sound; a `body` event requires one |
+| `events.<name>.emits` | reaction name; `view` only | no reaction |
+
+**Fades.** An action fades in over its own `crossfadeMs`: the entry's for a
+`view` clip, the state's for a `body` one. An action with nothing after it fades
+out over the same time. In first person, a weapon that has just come to hand starts
+on its pose with no fade, so give `draw` a first frame that is out of view, and
+`putAway` a last one. A body fades between two weapons' clips like any others.
+
+**The body.** A clip moves only the joints the character's model tags
+`upperBody`, so the legs keep running under it. On a model that tags none it moves
+every joint. It plays on players only. An NPC plays the clips its
+[behavior](#componentsbehavior) names.
+
+**Events.** An event does nothing until an entry names it. It fires once each
+time the clip passes it, and never past the point where the clip was cut short.
+A `view` event sounds for the wielder alone, and a `body` event for everyone
+else, at the wielder.
+
+Marks that sound replace the weapon's `reloadStart`, `reloadShell` and
+`reloadComplete` sounds. They stop for the wielder once `view.reload` gives an
+event its clip has a sound that is loaded. Otherwise they play as before, so adding
+a clip never silences a reload. All other weapon sounds keep playing, and events add to
+them.
+
+**`emits`** runs a named reaction on that player's machine alone, whatever
+audience its commands name. Only `playSound`, `rumble`, `flashScreen`, `vignette`
+and `screenShake` run. A `wait` delays what follows it, and a reaction it fires
+follows the same rule. Any other step is skipped with a warning, so a clip cannot
+change gameplay.
+
+**Load rules.** An unknown key, action or field fails load, naming the weapon and
+the path. So does an event with neither `sound` nor `emits`, an `emits` on a
+`body` event, and `clips.view` on a weapon with no `viewmodel`. A name the assets
+lack never fails load. It warns once per level, starting `[Weapon clips]`:
+
+| Warning | What happens |
+|---|---|
+| `the model has no clip …` | The entry plays nothing. For a `view` entry, the procedural motion and the reload sounds return. |
+| `viewmodel … has no skin for a clip to move` | No `view` entry plays. Export the viewmodel skinned, with its clips. |
+| `it declares no animation state …` | That `body` entry plays nothing. Declare the state in the player's `mesh.animations`. |
+| `clip … has no event …` | That event does nothing; the clip still plays. |
+
+A `body` entry is checked at level load for the weapons in the player's loadout,
+and the first time the player wields any other.
+
+**Hot reload.** An edit to `clips` applies at once, to a clip already playing too.
+An edited `viewmodel`, or an edited state in `mesh.animations`, waits for the next
+level load.
+
+**Co-op.** Each machine plays clips from its own content, at the lengths the host
+gives. A client's own `fire`, `draw` and `putAway` start at the press. Its reload
+clip follows the host's reload, so it starts a moment after the key. A client hears
+a teammate's reload only from `body.reload` events, so give one a sound. The host
+hears a client's reload from those events too, or from the weapon's reload sounds
+when they have none that can play.
+
+### First-person arms
+
+`components.arms` gives a player one pair of arms, whose hands hold whatever
+weapon is up:
+
+```typescript
+components: {
+  arms: {
+    model: "models/hero/arms.gltf",
+    placement: defineWeaponPlacement({ positionFromCenter: { up: -0.25 } }),
+  },
+  // movement, mesh, inventory …
+}
+```
+
+| Field | Accepts | Omitted |
+|---|---|---|
+| `model` | content-relative path of the arms model | required |
+| `placement` | a `defineWeaponPlacement` value, as a weapon takes | the model's origin at the eye |
+
+The weapon leads and the hands follow. Each palm sits on the weapon's matching
+grip, `grip_l` or `grip_r`, so a hand rides a grip that a clip moves, and both
+follow the weapon through look lag, kicks and the lower. The arms draw only while
+the weapon in hand has at least one grip. A weapon with none, such as one with
+hands modelled in, shows no arms. A hand with no grip keeps the pose of the arms'
+`hold` clip, and so does every finger.
+
+A `release_l` or `release_r` span in a `view` clip takes that hand off its grip
+and has it back by the span's end. It needs no entry in `events`.
+
+An arm never stretches. If a hand stops short of its grip, move the arms toward
+the weapon with `placement`, or bring the grip closer. Watch the whole `draw` and
+`reload`, where the grip travels furthest.
+
+`arms` belongs on a player, a descriptor with `movement` and no `behavior`;
+anywhere else it fails load. The [asset contract](character-animation.md#weapon-viewmodels-and-arms)
+lists what each model must carry. What the assets lack warns once per level:
+
+| Warning | What happens |
+|---|---|
+| `arms model …: it is not loaded` | No arms draw. |
+| `arms model …: it has no skinned clip hold` | No arms draw. |
+| `arms model …: it lacks poseMask armL …` | That hand stays in `hold` and reaches for nothing. `armR` is the right arm's. |
+| `clip … frees a hand by release_l, but the model has no socket grip_l` | The span does nothing. |
+| `clip … frees a hand by release_l, but the event has no end` | The hand stays on its grip. |
+
+A weapon with no grip is not a mistake, and never warns.
+
+On hot reload an edited `placement` applies at once, so you can tune it while you
+play. An edited `model` waits for the next level load, as does adding or removing
+`arms`.
 
 ### Weapon resources
 
@@ -2985,10 +3220,11 @@ once per descriptor and entry.
   ends. The host runs every reload.
 
 **NPCs.** An NPC never reloads, so its `reload` entry does nothing and warns
-once at load. `switch` divides an NPC's timers only: a lower that a clip's
-`swap` event ends waits for that event whatever the speed (see
-[Availability and explicit switching](#availability-and-explicit-switching)).
-The raise after it is still divided.
+once at load. `switch` divides an NPC's lower and raise. Where a clip's `swap`
+event ends the lower, the whole `wield` activity plays at the switch speed
+instead: at `switch: 2`, an event one second into the clip swaps the weapon after
+half a second. The activity keeps the speed its switch started with. See
+[Availability and explicit switching](#availability-and-explicit-switching).
 
 **What it does not cover.** Fire rate, melee attacks, and `modeSwitchMs` keep
 their authored times. Changing [attack mode](#attack-modes) holds the weapon's
@@ -7752,12 +7988,18 @@ if production outruns a consumer's bounded backlog, older samples may be dropped
 so stale feedback does not replay indefinitely. Ammo always publishes the latest
 authoritative count.
 
-On connected co-op clients, UI reads of `player.reloadProgress`,
-`player.weaponCooldownMs`, `player.heat`, and `player.cell` use display targets
-that ramp smoothly between host samples: reload progress and cell charge rise,
-while cooldown and heat fall. Existing HUD bindings need no changes. The engine
-derives the rate from agreeing host samples and holds after a bounded gap.
-Reload wraps, cancellation, and weapon switches retarget to the host's new sample.
+On connected co-op clients, UI reads of `player.weaponCooldownMs`,
+`player.heat`, and `player.cell` use display targets that ramp smoothly between
+host samples: cell charge rises, while cooldown and heat fall. Existing HUD
+bindings need no changes. The engine derives the rate from agreeing host samples
+and holds after a bounded gap. A weapon switch retargets to the host's new sample.
+
+UI reads of `player.reloadProgress` and `player.reloadActive` there follow the
+reload the host is running, on the same clock, so the meter ends with the
+first-person reload clip or dip. When the player cuts a reload, by a switch or by
+a shot that stops a shell, first person shows the cut at once. The meter runs on
+until the host's news of it arrives, about one round trip later.
+
 Bindings, visibility predicates, and a Bar's state-bound `max` read the same
 target. An authored tween eases toward that target; reduce motion shows it
 directly. Script reads and state-crossing reactions still see host samples.
@@ -7810,6 +8052,296 @@ producer supplies it. They are readonly from scripts and are published locally
 on every role rather than replicated from the host. `player.weapon.mode`,
 `player.weapon.modeIndex` and `player.weapon.modeLabel` describe the attack
 mode of the weapon in hand the same way (see [Reading the mode](#reading-the-mode)).
+
+## Skies: `postretro/sky`
+
+A sky module declares a mod's skies, and level scripts move the controls they
+use. Start with [Skies](skies.md), which builds one from nothing.
+
+**The sky module.** `skies.ts` or `skies.luau` at the mod root gives a list of
+skies: TypeScript `export default [rooftop]`, Luau `return { rooftop }`. With
+both files, the build warns and reads neither. A texture shows a sky when
+`materials.toml` names it:
+
+```toml
+["sky/rooftop"]
+sky = "rooftop"
+```
+
+The module is data. Split it as you like: colour tokens, controls and layer
+functions are ordinary values in ordinary files. The build reads it, and so
+does the SDK engine when you save it (see
+[Edit the sky while the game runs](skies.md#edit-the-sky-while-the-game-runs)).
+
+### Functions
+
+| Function | Returns |
+|---|---|
+| `defineSkyControl(options?)` | A control: a number from 0 to 1. `options.start` is its value when a level loads, default `1`. |
+| `defineSky(sky)` | A sky. `materials.toml` names it. |
+| `defineSkyLayer(build)` | A function that takes `build`'s props and gives the layers `build` returns. |
+| `overheadLayer(layer)` | A flat sheet of an image overhead. |
+| `horizonLayer(layer)` | An image standing round the horizon. |
+| `drivenBy(control, { from, to })` | A number that is `from` with the control at 0 and `to` at 1. For `speed` and `cityGlow.strength`. |
+| `drivenBy(control, options?)` | A helper on `glow` or `visible`: texels switch as the control falls. |
+| `streak(control, options)` | A helper on `glow`: only the texels the control is passing are lit. |
+| `blink(options)` | A helper on `glow` or `visible`: texels switch on a loop of their own. |
+
+**Names.** A control's and a sky's name is up to 64 bytes of
+`[A-Za-z0-9_.:-]`. In TypeScript, `defineSky`, `defineSkyControl` and
+`defineSkyLayer` take their name from a top-level `const`
+(see "Names from `const` bindings" under [Mod entry point](#mod-entry-point)),
+or take it as the first argument. Luau always passes it:
+`defineSkyControl("dust", { start = 0 })`, `defineSky("rooftop", { ... })`.
+`defineSkyLayer` works without a name, and its warnings say so.
+
+### A sky
+
+Every field is required. Colours are linear RGB, each channel 0 or more.
+
+| Field | Meaning |
+|---|---|
+| `zenith` | The colour straight up. |
+| `horizon` | The colour at the horizon. |
+| `wind` | Degrees the wind blows toward. |
+| `moon` | `{ angles, color }`. `angles` are `"pitch yaw roll"` as three numbers, those a `light_sun` shining from the moon would have: a pitch of `-40` puts it 40° up, and it stands opposite the yaw. |
+| `cityGlow` | `{ color, strength }`: the glow of the city on the horizon and on the layers. `strength` is 0 or more, or `drivenBy`. |
+| `layers` | The layers, farthest first. Lists nest at any depth. |
+
+Every bearing (`wind`, `facing`) is a TrenchBroom `angle`: degrees counter
+clockwise seen from above, 0 along the map's +X.
+
+### Layers
+
+Both kinds take:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `image` | required | An image under `textures/`, named with no extension. `name_n.png` beside it holds its normals, which the moon and city glow light it by. `name_e.png` holds its glow. Both are the image's size. |
+| `speed` | `0` | Metres a second along the sky's `wind`, or `drivenBy(control, { from, to })`. |
+| `emissive` | `1` | Scales the `_e` image, from 0 to 64. With no `_e` image it is ignored, with a warning. |
+| `glow` | none | A helper, or a list: which texels glow. |
+| `visible` | none | A helper, or a list: which texels show. A `streak` goes on `glow` alone. |
+
+An **overhead layer** is a flat sheet that repeats its image:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `height` | required | Metres above the sky's centre. |
+| `texel` | required | Metres one texel covers. |
+| `tilt` | `0` | Degrees the sheet leans, 0 to 80. |
+| `facing` | `0` | The bearing a leaning sheet comes down toward. With no `tilt` it changes nothing. |
+
+A **horizon layer** stands its image round the player, all the way round unless
+`arc` narrows it. Its bottom edge lies on the horizon or, with a `distance`,
+level with the sky's centre. Below that edge its bottom row goes on down, and
+above its top there is nothing.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `distance` | none | Metres away, for parallax. With none, the layer never shifts. |
+| `arc` | `360` | Degrees the image spans, above 0 to 360. Texels are square, so a wider image for its height stands lower. |
+| `facing` | `0` | The bearing of the image's centre. |
+
+A horizon layer drifts by the part of the wind that crosses its centre. One
+with an `arc` over 180 cannot drift: it stands still, and the build warns if it
+has a `speed` across the wind.
+
+**Where a sky is measured from.** Distances, heights and overhead order maps
+are measured from the centre of the bounds of the faces that wear the sky.
+Parallax stops half a horizon layer's `distance` from there, and an overhead
+sheet comes no nearer than half its distance, which is half its `height` when
+level. So nobody walks through a skyline. The build warns when a sky's faces
+reach past that.
+
+### What the helpers do
+
+An **order map** is a grayscale PNG with alpha, named like an image. Black
+texels come first as a control falls and white ones last; on the way back up
+they return in reverse. A transparent texel is outside the effect.
+
+| Call | Options |
+|---|---|
+| `drivenBy(control, { order?, transition? })` | A texel is on while the control has not fallen past its place in `order`. With no `order`, every texel switches together. `transition` is `"cut"` (default, switch once), `"stutter"` (relight twice on the way) or `"fade"` (ease). |
+| `streak(control, { order, width, color? })` | Only texels the control is passing are lit, in `color`, default white. `width` is the share of the control's travel lit at once, above 0 to 1. `order` is one map or a list: a `play` uses one of them, and a `set` always uses the first. |
+| `blink({ seconds, share?, order? })` | A loop of `seconds`, each texel on for `share` of it (default `0.8`, above 0 and below 1), starting at its place in `order`. A loop under 0.5 s runs at 0.5 s, and the build warns. |
+
+A list of helpers is on where all of them are.
+
+On a horizon layer an order map lies on the image. On an overhead layer it
+covers `span` metres of sky centred straight overhead, turned so its top points
+toward `facing`; texels outside go last. With no `span` it covers the whole
+layer.
+
+On an overhead layer a streak also lights the clouds round it, by their `_n`
+normals, as one light of the streak's colour placed where its map is painted
+darkest. On a horizon layer a streak only glows.
+
+### Layer functions
+
+`defineSkyLayer` wraps a function that returns one layer or a list, so one
+function makes several. An error inside it costs that layer alone: the sky
+builds without it.
+
+```typescript
+// skies/layers.ts
+import { defineSkyLayer, drivenBy, overheadLayer, type SkyControl } from "postretro/sky";
+
+type CloudDeckProps = { clear: SkyControl; height?: number; speed?: number };
+
+export const cloudDeck = defineSkyLayer(({ clear, height = 300, speed = 8 }: CloudDeckProps) =>
+  overheadLayer({
+    image: "skies/clouds",
+    height,
+    texel: 4.5,
+    speed,
+    visible: drivenBy(clear, { order: "skies/opening", span: 4000 }),
+  }));
+```
+
+In Luau, give the props a type, so the checker knows what a caller passes:
+
+```lua
+-- skies/layers.luau
+local Sky = require("postretro/sky")
+
+local cloudDeck = Sky.defineSkyLayer("cloudDeck", function(props: {
+  clear: SkyControl,
+  height: number?,
+  speed: number?,
+})
+  return Sky.overheadLayer({
+    image = "skies/clouds",
+    height = props.height or 300,
+    texel = 4.5,
+    speed = props.speed or 8,
+    visible = Sky.drivenBy(props.clear, { order = "skies/opening", span = 4000 }),
+  })
+end)
+
+return { cloudDeck = cloudDeck }
+```
+
+Luau's checker catches neither an unknown field on a layer nor a `streak` on
+`visible`. The build warns of both.
+
+### Moving a control
+
+A control has two verbs. Each returns steps, so a reaction body holds them
+beside `wait`, sounds and screen shakes. In Luau they are called with `.`.
+
+| Verb | Meaning |
+|---|---|
+| `control.set(value, { periodMs? })` | Ramp from where it stands to `value` (0 to 1) over `periodMs`. With no `periodMs`, at once. |
+| `control.play({ periodMs })` | Run from 0 to 1 over `periodMs`, once, and rest at 0. A `periodMs` of 0 draws no streak. |
+
+A step with a `value` outside 0 to 1, or a `periodMs` below 0, warns and is
+dropped.
+
+```typescript
+// scripts/storm.ts
+import { defineReaction, wait } from "postretro";
+import { screenShake } from "postretro/ui";
+import { storm, strike, tower } from "../skies/controls";
+
+export function setupLevel(_ctx: unknown) {
+  return {
+    reactions: [
+      defineReaction("lightning", strike.play({ periodMs: 400 })),
+      defineReaction("towerFalls", { sequence: [
+        tower.set(0, { periodMs: 4000 }),
+        screenShake(8, 1500),
+        wait(900),
+        storm.set(1, { periodMs: 8000 }),
+      ] }),
+    ],
+  };
+}
+```
+
+```lua
+-- scripts/storm.luau
+local Postretro = require("postretro")
+local Ui = require("postretro/ui")
+local controls = require("skies/controls")
+
+function setupLevel(_ctx)
+  return {
+    reactions = {
+      Postretro.defineReaction("lightning", controls.strike.play({ periodMs = 400 })),
+      Postretro.defineReaction("towerFalls", { sequence = {
+        controls.tower.set(0, { periodMs = 4000 }),
+        Ui.screenShake(8, 1500),
+        Postretro.wait(900),
+        controls.storm.set(1, { periodMs = 8000 }),
+      } }),
+    },
+  }
+end
+```
+
+How controls behave:
+
+- A level holds the controls its skies use. Moving any other does nothing.
+- A level load restores start values. A `set` with no `periodMs` from
+  `levelLoad` lands before the host's first frame, so a level can open dark.
+- One control used by two skies moves both. One name with two `start` values
+  warns, and the first stands.
+- Calls in one tick build on each other: each starts from where the last left
+  the control, so snapping to 1 and then fading works.
+- In co-op the host owns a control's value and every player sees it. Someone
+  who joins later sees the value as it stands. Drift and blinks run on each
+  player's own clock and may differ.
+- Every player in the level sees a whole play. One who joins after it started,
+  or is still loading when `levelLoad` starts it, sees none of it. A streak
+  shows one of its maps for each play.
+
+**Seams.** A `seamless` [seam](level-seams.md) crosses behind a loading screen
+for now, so the next level starts its controls fresh. Roof a `seamless` seam
+with something solid anyway: a sky seen through one jumps at the crossing. A
+script step still waiting when the level changes never runs.
+
+### The flash limiter
+
+With the flash limiter on, no control crosses its range in under 250 ms, no
+texel a control drives flashes more than three times a second, and at most
+three streaks start in one. A stutter's two relightings count toward the three.
+Fewer may show than you asked for: strikes that follow each other closely lose
+their light on the clouds, a layer whose blink is quick cuts instead of
+stuttering, and a control that drives a streak and the same layer's texels
+shows fewer streaks. The limiter changes only what a player sees, never what a
+script set.
+
+A blink under 500 ms runs at 500 ms, always.
+
+### Limits and bad values
+
+A bad value warns, names the sky, the layer and the field, and costs what this
+table says. A number that is not finite is out of range everywhere.
+
+| Value | Accepted | Otherwise |
+|---|---|---|
+| `height`, `texel`, `span`, `distance` | above 0 | layer dropped |
+| `arc` | above 0, to 360 | layer dropped |
+| `tilt` | 0 to 80 | layer dropped |
+| `emissive` | 0 to 64 | clamped; not finite reads 1 |
+| streak `width` | above 0, to 1 | layer dropped |
+| streak `order` | at least one map | layer dropped |
+| streak `color` | 0 or more | layer dropped |
+| blink `share` | above 0, below 1 | layer dropped |
+| blink `seconds` | 0 or more | layer dropped; under 0.5 raised to 0.5 |
+| helpers on one property | up to 4 | layer dropped |
+| layers in a sky | up to 16 | the nearest extras dropped |
+| an image's side | up to 8192 texels | layer dropped |
+| the sky's colours and `cityGlow.strength` | 0 or more | sky dropped |
+| control `start` | 0 to 1 | clamped |
+| `set` value | 0 to 1 | step dropped |
+| `periodMs` | 0 or more | step dropped |
+| controls in a level | up to 16 | the sky that passes it is dropped |
+| a level's sky images, decoded | up to 32 MiB | the sky that passes it is dropped |
+
+A missing image drops its layer. A missing or dropped sky leaves its texture
+drawing its own PNG as a wall that blocks the sun.
 
 ## Fluids and swimming
 

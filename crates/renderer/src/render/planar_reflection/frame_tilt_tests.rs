@@ -6,7 +6,7 @@ use crate::render::fluid_reflection_frame_test_fixtures::{
     self as fixture, FRAME, TargetReadback, View, WorldQuad, pixels,
 };
 use crate::render::fluid_surface_frame_test::look_draw;
-use crate::render::{ClearColor, FirstPersonPass, Renderer, ShSampleRegionSets};
+use crate::render::{ClearColor, FirstPersonPass, FrameScene, Renderer, ShSampleRegionSets};
 use glam::{IVec2, Vec2, Vec3, Vec4};
 use postretro_render_cpu::fluid_surface::motion::displayed_offset;
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
@@ -149,7 +149,7 @@ fn capture_at(renderer: &mut Renderer, view: View, time: f32) {
             &[],
             time,
             WHITE,
-            true,
+            FrameScene::World(&Default::default()),
             FirstPersonPass::Omit,
         )
         .frame

@@ -28,7 +28,8 @@ use postretro_entities::reactions::system_commands::SystemReactionKind;
 ///
 /// A system step enqueues its command inside the caller's fire context, as the
 /// same reaction does as a body. Inside a client's `wait` landing only the
-/// steps its landing mode keeps apply; `wait` and `fire` still run.
+/// steps its landing mode keeps apply, and from a weapon clip's event only
+/// presentation; `wait` and `fire` still run.
 pub(super) fn dispatch_sequence(
     address: &str,
     body_ordinal: usize,
@@ -40,6 +41,9 @@ pub(super) fn dispatch_sequence(
 ) -> Vec<String> {
     let mut fired = Vec::new();
     for (i, step) in steps.iter().enumerate() {
+        if super::clip_mark::skips_step(address, step, script_ctx) {
+            continue;
+        }
         if !matches!(step.id, SequenceTarget::Wait | SequenceTarget::Fire)
             && super::client_landing_drops(address, &step.primitive, &step.args, script_ctx)
         {

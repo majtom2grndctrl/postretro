@@ -9,7 +9,7 @@ use postretro_foundation::data_descriptors::{
 };
 
 use super::DescriptorError;
-use super::strict_block::{Fields, Range, RawValue, inherited_key, invalid};
+use super::strict_block::{Fields, Range, RawValue, inherited_key, invalid, open_listed as open};
 
 /// The weapon field's name; its full path starts with `components.weapon`.
 pub(crate) const WEAPON_MOTION_KEY: &str = "viewmodelMotion";
@@ -64,25 +64,6 @@ pub(crate) fn viewmodel_motion_from_value(
         reload_dip: group(&mut motion, "reloadDip", reload_dip)?,
         idle_drift: group(&mut motion, "idleDrift", idle_drift)?,
     }))
-}
-
-/// Open a block whose unknown keys are reported as not a `kind`, listing what
-/// it takes.
-fn open(
-    value: RawValue,
-    path: String,
-    kind: &str,
-    allowed: &[&str],
-) -> Result<Fields, DescriptorError> {
-    let at = path.clone();
-    let unknown = |key: &str| {
-        let expected = match allowed {
-            [rest @ .., last] if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
-            _ => allowed.concat(),
-        };
-        format!("`{at}.{key}` is not a {kind}; expected {expected}")
-    };
-    Fields::open(value, path, unknown, allowed)
 }
 
 /// A group is a table that sets it, `false` that turns it off, or absent.

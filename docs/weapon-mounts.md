@@ -185,10 +185,14 @@ There is no coordinate conversion or import-time rescaling.
 
 This author-time read is separate from the skinned character mount solver. It
 requires a rigid rest socket on the viewmodel and reports an error if `"muzzle"`
-is absent or is a skinned joint. The runtime does not look up this socket; only
-the copied `muzzleOffset` participates in projectile simulation, so a
-third-person mount never moves where a player's shot starts. (An NPC's shot
-does start at its mounted muzzle; see
+is absent or is a skinned joint. A viewmodel that [plays
+clips](scripting-reference.md#weapon-clips) is skinned, so read a rigid model of
+the same weapon instead, with the same origin and scale; its pickup model usually
+is one. The offset stays where you set it while a clip moves the weapon.
+
+The runtime does not look up this socket; only the copied `muzzleOffset`
+participates in projectile simulation, so a third-person mount never moves where
+a player's shot starts. (An NPC's shot does start at its mounted muzzle; see
 [Where an NPC's shot starts](#where-an-npcs-shot-starts).)
 
 ## Pose and character limits

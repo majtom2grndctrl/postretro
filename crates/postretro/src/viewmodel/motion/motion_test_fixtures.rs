@@ -25,9 +25,10 @@ use postretro_physics::movement::{MovementInput, tick_with_immersion_and_armed};
 use super::layer::ViewmodelMotion;
 use super::offset::ViewmodelOffset;
 use super::signals::{WeaponInHand, weapon_in_hand};
-use super::{FrameClock, FrameInputs};
+use super::{FrameClock, FrameInputs, ResolvedClips};
 use crate::life_state_eye::LookTurn;
 use crate::sim;
+use crate::view_feel::presented_weight::MIN_RELEASE_S;
 use crate::viewmodel::test_support::weapon_viewmodel_descriptor;
 
 pub(crate) const TICK_60: f32 = 1.0 / 60.0;
@@ -286,6 +287,8 @@ pub(crate) struct Rig {
     /// The player's look the next frame applies.
     pub(super) look: LookTurn,
     pub(super) view_feel_scale: f32,
+    /// Which of its actions each weapon's clips show.
+    pub(super) clips: Vec<ResolvedClips>,
     /// What the ticks since the last frame emitted.
     pub(crate) weapon_events: Vec<WeaponEmission>,
     pub(crate) movement_events: Vec<MovementEmission>,
@@ -321,6 +324,7 @@ impl Rig {
             walk: false,
             look: LookTurn::default(),
             view_feel_scale: 1.0,
+            clips: vec![ResolvedClips::default(); weapons.len()],
             weapon_events: Vec::new(),
             movement_events: Vec::new(),
             tick_dt,
@@ -570,6 +574,9 @@ impl Rig {
             alpha,
             frame_dt,
         };
+        let held = self.hand().map(|hand| hand.weapon);
+        let slot = self.weapons.iter().position(|id| Some(*id) == held);
+        let resolved_clips = slot.map(|slot| self.clips[slot]).unwrap_or_default();
         let registry = self.ctx.registry.borrow();
         let content = self.ctx.data_registry.borrow();
         self.motion.advance(
@@ -579,6 +586,7 @@ impl Rig {
                 look: std::mem::take(&mut self.look),
                 weapon_events: &self.weapon_events,
                 movement_events: &self.movement_events,
+                resolved_clips,
                 view_feel_scale: self.view_feel_scale,
                 ..FrameInputs::quiet(crate::followed_player_pawn(&registry), clock)
             },
@@ -814,4 +822,22 @@ pub(super) fn assert_no_step(from: Shown, frames: &[Shown], ramps_s: &[f32], lab
         );
         last = frame;
     }
+}
+
+/// Assert `frames` only fall from `from`, over a tenth of a second and no more.
+pub(super) fn assert_releases(from: Shown, frames: &[Shown], label: &str) {
+    assert!(from.weight > 0.1, "{label}: something to release");
+    assert_no_step(from, frames, &[MIN_RELEASE_S / from.weight], label);
+    for pair in frames.windows(2) {
+        assert!(pair[1].weight <= pair[0].weight, "{label}: {pair:?}");
+    }
+    for frame in frames {
+        let elapsed = frame.at_s - from.at_s;
+        if elapsed < MIN_RELEASE_S * 0.9 {
+            assert!(frame.weight > 0.0, "{label}: still falling at {elapsed} s");
+        } else if elapsed > MIN_RELEASE_S + 1.0e-4 {
+            assert_eq!(frame.weight, 0.0, "{label}: at rest by {elapsed} s");
+        }
+    }
+    assert_eq!(frames.last().unwrap().weight, 0.0, "{label}");
 }

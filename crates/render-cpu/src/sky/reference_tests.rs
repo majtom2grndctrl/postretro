@@ -55,11 +55,14 @@ impl Looker {
     }
 
     fn frame(&self) -> SkyFrame {
+        let controls = DrawnControls {
+            plays: self.plays.clone(),
+            ..DrawnControls::standing_at(self.controls.clone())
+        };
         let view = SkyView {
             eye: self.eye,
             seconds: self.seconds,
-            controls: &self.controls,
-            plays: &self.plays,
+            controls: &controls,
             skipping: self.skipping,
         };
         SkyFrame::pack(&self.packed.plans[0], 0, &self.motion, &view)

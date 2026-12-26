@@ -27,10 +27,14 @@ const CALLS: &[&str] = &[
     ".upload_fog_points(",
     "emissive_volume_bridge.update(",
     ".upload_emissive_volume_table(",
+    // The sky's controls.
+    "sky_controls.present(",
+    ".draw_sky_controls(",
     // Meshes and ghosts.
     "mesh_render.collect_with_mirror(",
     ".collect_viewmodel(",
     ".set_mesh_draws(",
+    "fade_poses.end_collection(",
     ".ghost_render.judge(",
     ".ghost_render.collect(",
     ".set_ghost_mesh_draws(",

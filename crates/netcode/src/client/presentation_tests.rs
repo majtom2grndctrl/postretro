@@ -95,6 +95,7 @@ fn full(nid: u32, baseline: u32, bound: bool, payloads: Vec<ComponentPayload>) -
         presentation_binding: bound.then(binding),
         rays_pass: false,
         takes_up_space: None,
+        weapon_action: None,
     }
 }
 fn delta(
@@ -119,6 +120,7 @@ fn delta(
         presentation_binding: bound.then(binding),
         rays_pass: false,
         takes_up_space: None,
+        weapon_action: None,
     }
 }
 fn tombstone(nid: u32) -> EntityRecord {
@@ -138,6 +140,7 @@ fn snapshot(sequence: u32, clock: f64, records: Vec<EntityRecord>) -> SnapshotMe
         faction_sentiment_record: None,
         friendly_fire_record: None,
         ghost_audio: None,
+        sky_controls: None,
         server_script_time: clock,
         level_tick: 0,
     }

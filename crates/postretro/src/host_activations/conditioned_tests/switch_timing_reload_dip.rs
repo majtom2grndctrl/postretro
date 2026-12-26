@@ -1,17 +1,16 @@
 // The first-person reload dip on a connected client: the host's real reload,
-// as its replicated samples reach the owner over a conditioned link.
+// as its record reaches the owner over a conditioned link.
 // See: context/lib/movement.md §1 · context/lib/networking.md §Combat authority
 
-use glam::Mat4;
 use postretro_foundation::{
     ReloadStyle, ViewmodelIdleDrift, ViewmodelMotionDescriptor, ViewmodelMotionGroup,
     ViewmodelMotionPose, ViewmodelReloadDip,
 };
 
-use super::presentation::{ALPHAS, FRAME_DT, active_slot, present_frames};
+use super::presentation::{ALPHAS, FRAME_DT, active_slot};
 use super::*;
+use crate::host_activations::conditioned_tests::owner_seat::OwnerFrame;
 use crate::sound_events::{ReloadReading, ReloadSample};
-use crate::viewmodel::motion::layer::ViewmodelMotion;
 
 /// Metres to the right; the lowered pose has none, so X reads the dip alone.
 const ACROSS: f32 = 0.2;
@@ -50,7 +49,7 @@ fn moving_fixture(
     (style, ms, missing): (ReloadStyle, u32, u32),
     motion: ViewmodelMotionDescriptor,
 ) -> Fixture {
-    let fixture =
+    let mut fixture =
         Fixture::with_switch_timing_and_client_content(switch_ms, switch_ms, link, |descriptors| {
             for weapon in descriptors
                 .iter_mut()
@@ -70,11 +69,22 @@ fn moving_fixture(
     ammo.reload_style = style;
     ammo.reload_ms = ms;
     drop(registry);
+    fixture.attach_owner();
     fixture
 }
 
-fn dip(motion: &ViewmodelMotion) -> f32 {
-    motion.offset().apply(Mat4::IDENTITY).w_axis.x / ACROSS
+/// Four evenly paced frames a tick.
+fn frames(fixture: &mut Fixture) -> [OwnerFrame; ALPHAS.len()] {
+    ALPHAS.map(|alpha| fixture.draw_owner(alpha, FRAME_DT))
+}
+
+fn dip(frame: &OwnerFrame) -> f32 {
+    frame.moved.w_axis.x / ACROSS
+}
+
+/// Whether the HUD shows a reload.
+fn reloading(frame: &OwnerFrame) -> bool {
+    frame.meter.1
 }
 
 fn sample(fixture: &Fixture) -> Option<ReloadSample> {
@@ -84,26 +94,14 @@ fn sample(fixture: &Fixture) -> Option<ReloadSample> {
     }
 }
 
-/// One tick of the client's presentation, and the sample behind it.
-struct Presented {
-    tick: u32,
-    sample: Option<ReloadSample>,
-    dips: [f32; ALPHAS.len()],
-}
-
 /// Press reload and present `ticks` from there.
-fn present_reload(fixture: &mut Fixture, ticks: u32) -> Vec<Presented> {
-    let mut motion = ViewmodelMotion::default();
+fn present_reload(fixture: &mut Fixture, ticks: u32) -> Vec<OwnerFrame> {
     (PRESS..PRESS + ticks)
-        .map(|tick| {
+        .flat_map(|tick| {
             let mut command = neutral();
             command.reload = tick == PRESS;
             fixture.step(tick, command);
-            Presented {
-                tick,
-                sample: sample(fixture),
-                dips: present_frames(fixture, &mut motion, dip),
-            }
+            frames(fixture)
         })
         .collect()
 }
@@ -130,7 +128,7 @@ fn links() -> [(&'static str, LinkConfig); 4] {
 }
 
 #[test]
-fn client_reload_dip_is_smooth_between_samples() {
+fn client_reload_dip_is_smooth_between_snapshots() {
     for (link_name, link) in links() {
         for (style, ms, cycles) in [
             (ReloadStyle::Magazine, 1500, 1),
@@ -142,16 +140,13 @@ fn client_reload_dip_is_smooth_between_samples() {
             let ticks = (cycle_s * cycles as f32 / DT) as u32 + 60;
             let shown = present_reload(&mut fixture, ticks);
 
-            let first_sample = shown
-                .iter()
-                .position(|tick| tick.sample.is_some_and(|sample| sample.active))
-                .unwrap();
-            assert!(shown[first_sample].tick > PRESS, "{label}: a round trip");
-            for tick in &shown[..first_sample] {
-                assert_eq!(tick.dips, [0.0; 4], "{label}: nothing on the local press");
+            let first = shown.iter().position(reloading).unwrap();
+            assert!(first >= ALPHAS.len(), "{label}: a round trip");
+            let frames: Vec<f32> = shown.iter().map(dip).collect();
+            for dip in &frames[..first] {
+                assert_eq!(*dip, 0.0, "{label}: nothing on the local press");
             }
 
-            let frames: Vec<f32> = shown.iter().flat_map(|tick| tick.dips).collect();
             // A ramp over a fifth of a cycle or a release over a tenth of a
             // second, by a clock that may run at some twice its pace.
             let bound = 1.5 * FRAME_DT / (0.2 * cycle_s).max(0.1) * 2.5;
@@ -161,8 +156,8 @@ fn client_reload_dip_is_smooth_between_samples() {
                     "{label}: {pair:?} within {bound}"
                 );
             }
-            // Between samples every frame of a ramp still moves.
-            let coming_down = &frames[first_sample * ALPHAS.len()..];
+            // Between snapshots every frame of a ramp still moves.
+            let coming_down = &frames[first..];
             let down_at = coming_down.iter().position(|dip| *dip > 0.9).unwrap();
             for pair in coming_down[..down_at].windows(2).skip(1) {
                 assert!(pair[1] > pair[0], "{label}: {pair:?} on the way down");
@@ -185,20 +180,10 @@ fn client_reload_dip_never_runs_backwards_within_a_cycle() {
         let mut fixture =
             reloading_fixture(link, 150, (ReloadStyle::Magazine, 1500, 3), (1.0, 0.0));
         let shown = present_reload(&mut fixture, 150);
-        let running: Vec<&Presented> = shown
-            .iter()
-            .skip_while(|tick| !tick.sample.is_some_and(|sample| sample.active))
-            .take_while(|tick| !tick.sample.is_some_and(|sample| !sample.active))
-            .collect();
-        let samples: std::collections::BTreeSet<u32> = running
-            .iter()
-            .filter_map(|tick| tick.sample.map(|sample| sample.progress.to_bits()))
-            .collect();
-        assert!(
-            (15..running.len()).contains(&samples.len()),
-            "{link_name}: samples are rarer than ticks"
-        );
-        let frames: Vec<f32> = running.iter().flat_map(|tick| tick.dips).collect();
+        let running = shown.iter().skip_while(|frame| !reloading(frame));
+        let running = running.take_while(|frame| reloading(frame));
+        let frames: Vec<f32> = running.map(dip).collect();
+        assert!(frames.len() > 300, "{link_name}: {}", frames.len());
         for pair in frames.windows(2) {
             assert!(
                 pair[1] > pair[0] || pair[1] > 0.99,
@@ -215,8 +200,7 @@ fn echoed_completion_starts_no_dip() {
     // With no ease out the envelope at full progress is full weight.
     let spec = (ReloadStyle::Magazine, 500, 3);
     let mut fixture = reloading_fixture(mandated_link(), 150, spec, (0.2, 0.0));
-    let mut motion = ViewmodelMotion::default();
-    let mut seen_active = false;
+    let (mut seen_active, mut metered) = (false, false);
     let mut echoed = 0;
     let mut last = 0.0;
     for tick in PRESS..PRESS + 120 {
@@ -225,7 +209,8 @@ fn echoed_completion_starts_no_dip() {
         fixture.step(tick, command);
         let active = sample(&fixture).is_some_and(|sample| sample.active);
         seen_active |= active;
-        let over = seen_active && !active;
+        // The meter holds to the record's end, just past the flag's.
+        let over = seen_active && !active && !metered;
         let host = fixture.projection;
         if over && (3..12).contains(&(echoed % 20)) {
             // The host's completion, delivered again after the flag fell.
@@ -233,11 +218,10 @@ fn echoed_completion_starts_no_dip() {
             fixture.projection.reload_progress.as_mut().unwrap().value = 1.0;
         }
         echoed += u32::from(over);
-        let frames = present_frames(&fixture, &mut motion, dip);
-        // Nor on a client that first sees the reload by its echo.
+        let shown = frames(&mut fixture);
+        metered = reloading(&shown[ALPHAS.len() - 1]);
+        let frames = shown.each_ref().map(dip);
         if over {
-            let mut joining = ViewmodelMotion::default();
-            assert_eq!(present_frames(&fixture, &mut joining, dip), [0.0; 4]);
             for dip in frames {
                 assert!(dip <= last, "tick {tick}: {last} to {dip} only releases");
                 last = dip;
@@ -251,7 +235,7 @@ fn echoed_completion_starts_no_dip() {
 }
 
 #[test]
-fn client_reload_sample_for_another_slot_is_ignored() {
+fn a_reload_of_the_weapon_put_away_dips_nothing() {
     // A link slow enough that the host reloads its old weapon for some while
     // after the client has the new one up.
     let link = LinkConfig {
@@ -265,7 +249,6 @@ fn client_reload_sample_for_another_slot_is_ignored() {
         let label = format!("switched {switch_after} ticks after the reload");
         let spec = (ReloadStyle::Magazine, 1500, 3);
         let mut fixture = reloading_fixture(link, 0, spec, (0.1, 0.1));
-        let mut motion = ViewmodelMotion::default();
         let mut mismatched = 0;
         let mut last = 0.0;
         for tick in PRESS..PRESS + 150 {
@@ -276,7 +259,7 @@ fn client_reload_sample_for_another_slot_is_ignored() {
             };
             command.reload = tick == PRESS;
             fixture.step(tick, command);
-            let frames = present_frames(&fixture, &mut motion, dip);
+            let frames = frames(&mut fixture).each_ref().map(dip);
             if active_slot(&fixture) == 0 {
                 last = frames[ALPHAS.len() - 1];
                 continue;
@@ -302,7 +285,7 @@ fn client_reload_sample_for_another_slot_is_ignored() {
 }
 
 // The client's own weapon stays idle through a reload the host runs, so only
-// the replicated sample says the weapon is busy.
+// the record says the weapon is busy.
 #[test]
 fn client_idle_drift_stops_through_the_hosts_reload() {
     use crate::viewmodel::motion::signals::weapon_in_hand;
@@ -323,16 +306,15 @@ fn client_idle_drift_stops_through_the_hosts_reload() {
     for (link_name, link) in links() {
         let spec = (ReloadStyle::Magazine, 1500, 3);
         let mut fixture = moving_fixture(link, 150, spec, motion);
-        let mut motion = ViewmodelMotion::default();
         let (mut reloading_ticks, mut stopped, mut last) = (0, 0, None::<f32>);
         for tick in PRESS..RELOAD + 240 {
             let mut command = neutral();
             command.reload = tick == RELOAD;
             fixture.step(tick, command);
-            let sizes = present_frames(&fixture, &mut motion, |motion| {
-                let moved = motion.offset().apply(Mat4::IDENTITY).w_axis;
-                moved.truncate().length() / ACROSS
-            });
+            let shown = frames(&mut fixture);
+            let sizes = shown
+                .each_ref()
+                .map(|frame| frame.moved.w_axis.truncate().length() / ACROSS);
             for size in sizes {
                 if let Some(last) = last {
                     // Out over 0.15 s and in over 0.5 s, each a smoothstep.
@@ -343,7 +325,7 @@ fn client_idle_drift_stops_through_the_hosts_reload() {
             }
             let hand = weapon_in_hand(&fixture.local.borrow(), fixture.local_actors.pawn);
             assert!(hand.unwrap().idle, "{link_name}: the client's own is idle");
-            if sample(&fixture).is_some_and(|sample| sample.active) {
+            if reloading(&shown[0]) {
                 reloading_ticks += 1;
                 stopped += u32::from(sizes == [0.0; 4]);
             } else if reloading_ticks == 0 && tick >= RELOAD - 1 {

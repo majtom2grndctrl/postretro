@@ -183,6 +183,10 @@ Tests run via `cargo test` with no window. The renderer's data-logic/GPU-interac
 
 In the web/sandbox environment, run tests with `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=off cargo test` — split debuginfo fails to link there. Local runs need no flag.
 
+The session-start hook installs Mesa's lavapipe, so frame captures and GPU tests run there with no GPU. Set `POSTRETRO_REQUIRE_GPU=1` to prove they did not skip. If no adapter is found, install `mesa-vulkan-drivers`; the hook runs in the background and may not have finished.
+
+Never set `LP_NATIVE_VECTOR_WIDTH`. Mesa's shader cache is not keyed on it (seen in 25.2.8), so runs at two widths corrupt each other: a crash, or a wrong picture from a run that exits 0. If it was ever set, delete `~/.cache/mesa_shader_cache` before trusting a capture.
+
 Network integration tests need permission to bind ephemeral localhost sockets.
 `Operation not permitted` at the bind is an environment restriction; rerun with
 local socket access before diagnosing gameplay or transport behavior.

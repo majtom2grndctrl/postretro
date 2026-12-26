@@ -4,9 +4,15 @@
 use super::*;
 
 impl Renderer {
-    /// Plain adapter identity retained for a capture measurement report.
-    pub fn capture_measurement_adapter_identity(&self) -> &CaptureAdapterIdentity {
+    /// Plain adapter identity retained for captures and their reports.
+    pub fn capture_adapter_identity(&self) -> &CaptureAdapterIdentity {
         &self.capture_adapter_identity
+    }
+
+    /// Content this renderer's levels ask for and its device could not take, so
+    /// no frame shows it. Each was logged with its reason as it was refused.
+    pub fn withheld_content(&self) -> Vec<&'static str> {
+        self.device.withheld()
     }
 
     /// Timestamp-query setup state for a capture measurement report.
@@ -64,7 +70,7 @@ impl Renderer {
         capture_promotion_weights: &[CapturePromotionPin],
         animation_time_seconds: f32,
         clear_color: ClearColor,
-        render_world: bool,
+        scene: FrameScene<'_>,
     ) -> FrameResult<Option<CaptureGpuTimingWindow>> {
         // Capture reports the renderer's CPU stages but no submit: its submit
         // blocks on the device, which is not CPU recording cost.
@@ -95,11 +101,7 @@ impl Renderer {
                 capture_promotion_weights,
                 f64::from(animation_time_seconds),
                 clear_color,
-                if render_world {
-                    FrameScene::World
-                } else {
-                    FrameScene::Empty
-                },
+                scene,
                 FirstPersonPass::Omit,
             )?;
 
@@ -183,7 +185,7 @@ impl Renderer {
         capture_promotion_weights: &[CapturePromotionPin],
         animation_time_seconds: f32,
         clear_color: ClearColor,
-        render_world: bool,
+        scene: FrameScene<'_>,
         first_person: FirstPersonPass,
     ) -> FrameResult<Vec<u8>> {
         // The PNG frame is never folded into a CPU window; beginning one keeps
@@ -214,11 +216,7 @@ impl Renderer {
                 capture_promotion_weights,
                 f64::from(animation_time_seconds),
                 clear_color,
-                if render_world {
-                    FrameScene::World
-                } else {
-                    FrameScene::Empty
-                },
+                scene,
                 first_person,
             )?;
 
@@ -329,7 +327,7 @@ mod tests {
             Err(error) => panic!("offscreen measurement renderer must initialize: {error:#}"),
         };
 
-        let adapter = renderer.capture_measurement_adapter_identity();
+        let adapter = renderer.capture_adapter_identity();
         assert!(!adapter.name.trim().is_empty());
         assert!(!adapter.backend.trim().is_empty());
         assert!(!adapter.device_type.trim().is_empty());

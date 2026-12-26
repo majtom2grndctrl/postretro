@@ -180,11 +180,17 @@ impl MeshAnimation {
     }
 
     fn rebase_to_rate(&mut self, rate: f32, now: f64) {
+        self.rebase_at(now);
+        self.rate = rate;
+    }
+
+    /// Bank the current state's elapsed time at `now`, so a rate changed next
+    /// moves only the time after it. A pending entry has nothing to bank.
+    pub(super) fn rebase_at(&mut self, now: f64) {
         if let Some(rebase_time) = self.rebase_time {
-            self.rebase_elapsed += (now - rebase_time) * f64::from(self.rate);
+            self.rebase_elapsed += (now - rebase_time) * f64::from(self.drawn_rate());
             self.rebase_time = Some(now);
         }
-        self.rate = rate;
     }
 
     /// Evaluate the current state's rebased clip-local elapsed time at the
@@ -194,10 +200,12 @@ impl MeshAnimation {
         self.rebase_time.map_or_else(
             || {
                 self.entered_at.map_or(0.0, |entered_at| {
-                    (anim_time - entered_at) * f64::from(self.rate)
+                    (anim_time - entered_at) * f64::from(self.drawn_rate())
                 })
             },
-            |rebase_time| self.rebase_elapsed + (anim_time - rebase_time) * f64::from(self.rate),
+            |rebase_time| {
+                self.rebase_elapsed + (anim_time - rebase_time) * f64::from(self.drawn_rate())
+            },
         )
     }
 
@@ -220,6 +228,7 @@ impl MeshAnimation {
 
     pub(super) fn reset_incoming_playback_time(&mut self) {
         self.rate = default_playback_rate();
+        self.rate_scale = default_playback_rate();
         self.rebase_time = None;
         self.rebase_elapsed = 0.0;
     }
@@ -231,7 +240,7 @@ impl MeshAnimation {
     }
 
     pub(super) fn snapshot_previous_playback_time(&mut self) {
-        self.previous_rate = self.rate;
+        self.previous_rate = self.drawn_rate();
         self.previous_rebase_time = self.rebase_time;
         self.previous_rebase_elapsed = self.rebase_elapsed;
     }
@@ -354,6 +363,7 @@ mod tests {
         let mut value = MeshComponent::animated("decraniated".into(), two_state_animation());
         let anim = value.animation.as_mut().unwrap();
         anim.rate = 0.5;
+        anim.rate_scale = 4.0;
         anim.previous_rate = 1.5;
         anim.rebase_time = Some(3.0);
         anim.previous_rebase_time = Some(2.0);
@@ -362,6 +372,7 @@ mod tests {
             serde_json::from_value(serde_json::to_value(value).unwrap()).unwrap();
         let back = back.animation.unwrap();
         assert_eq!(back.rate, 1.0);
+        assert_eq!(back.rate_scale, 1.0);
         assert_eq!(back.previous_rate, 1.0);
         assert_eq!(back.rebase_time, None);
         assert_eq!(back.previous_rebase_time, None);

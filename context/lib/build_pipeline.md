@@ -184,8 +184,9 @@ Read verbs let agents list, find, show, measure, diff and draw a map: `ls`, `fin
 - **An instance is a full copy.** The build needs no prefab file, and a missing or outdated one never fails it. `check` and `ls` are to report such instances.
 - **Each placed instance has a link of its own.** One locked, scaled or edited copy then holds back only itself. Code that looks for repeats of a prefab goes by name and content, not link id.
 - **An author's edit is never overwritten unasked.** An update rebuilds only instances that still match a version of their prefab. An edited one is saved to the prefab, kept under a new name, or dropped by an explicit flag.
-- **Protected keys are a prefab's parameters.** Each instance keeps its own value for them through every update. A value that would cut a reference inside the instance is refused.
-- **Groups inside a prefab flatten,** and a prefab where that would change what a reference reaches is refused. The tool renames nothing inside an instance, so prefabs wait for the compiler to look a name up in its own group first (§Map groups).
+- **Protected keys are a prefab's parameters.** Each instance keeps its own value for them through every update. A value that would change what a reference inside the instance reaches is refused.
+- **Groups inside a prefab stay,** names and members counted as its content, since scripts and the compiler read them (§Map groups). Inside an instance such a group follows only its counterpart in the instance's linked copies; any other link it held is cut.
+- **The tool renames nothing inside an instance.** Each copy finds its own parts because a name is looked up in its own group first.
 
 ---
 

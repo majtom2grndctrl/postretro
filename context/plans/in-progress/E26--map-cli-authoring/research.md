@@ -171,10 +171,10 @@ The build draws the brushes of worldspawn, `func_group`, `light_area`, `switch`,
 - TrenchBroom forces the alignment lock on a move only when the group has another linked copy. With the lock off, moving a map's only instance shifts its textures, and it reads as edited.
 - TrenchBroom scales and shears linked copies as it turns them. The tool proves only rotations and mirrors (`merge::linked` `rigid`).
 - The compiler reads a group's name for messages, to tell copies apart and for scripts, a placed prefab's without its version (`name_scope::authored_group_name`).
-- A group is not only organization to the compiler. `synthesize_grouped_light_carriers` gives each dynamic light with no `carrier`, bake-only ones aside, to the one named `kinematic_mover` directly in the same group. Two movers in the group leave the lights unbound, with a warning. So flattening a lift-and-lamp group beside a wall light puts the wall light on the lift, and flattening two such groups unbinds both lamps. No dev map groups a light with a mover today.
+- A group is not only organization to the compiler. `synthesize_grouped_light_carriers` gives each dynamic light with no `carrier`, bake-only ones aside, to the one named `kinematic_mover` directly in the same group. Two movers in the group leave the lights unbound, with a warning. No dev map groups a light with a mover today.
 - No `carrier` value means "none": a name nothing has leaves a warning at every build. A mover in a group of its own inside the hall's group leaves the hall's lamps alone (prebuilt `prl-build --leaks`, 2026-12-24).
 - `teleport_destination` names are looked up as waypoints' are. `level_seam` names refuse repeats across the map, and so does a tag two `ai_attack_pool`s share, any one of their tags counting. An unscoped `target_tag` reaches every mover that carries the tag, so a lever in a prefab opens every copy's door.
-- With `E22--group-scoped-names` the closest match wins, an entity's own group first and direct members before nested groups, for `path`, `next`, `carrier` and every key that names a `teleport_destination` (`trigger_teleport`, `ghost_link`, a `level_seam`'s `landmark`), and `target_scope` `group` keeps the tag of a switch or a trigger inside its group. Seam names and attack pool tags still refuse repeats, and `member_tag` still reaches every enemy in the map: two pools with tags of their own and one `member_tag` build with no warning (prebuilt `prl-build --leaks`, 2026-12-24). So flattening two door leaves that each hold an `open` leaves two equal matches, which ends the build, and flattening a scoped switch beside a second door widens what it reaches.
+- With `E22--group-scoped-names` the closest match wins, an entity's own group first and direct members before nested groups, for `path`, `next`, `carrier` and every key that names a `teleport_destination` (`trigger_teleport`, `ghost_link`, a `level_seam`'s `landmark`), and `target_scope` `group` keeps the tag of a switch or a trigger inside its group. Seam names and attack pool tags still refuse repeats, and `member_tag` still reaches every enemy in the map: two pools with tags of their own and one `member_tag` build with no warning (prebuilt `prl-build --leaks`, 2026-12-24).
 - Nearly every map in `content/dev/maps` is Standard, so the format refusal on `place` will be met when new prefabs reach old maps.
 
 ### Detecting a hand edit
@@ -223,8 +223,20 @@ The draft had `prl-build` refuse an instance with no prefab or an outdated prefa
 ## What group-scoped names mean for prefabs
 `E22--group-scoped-names` landed on 2026-12-25, after this brief's first reviews. Read at dad04ed3d:
 - Copies share a link id or a name, and a placed prefab's name is read without its version. So two instances of one prefab are copies, one outdated or not, and so is a plain group with the prefab's name.
-- A script asks `getMapGroups(name)` for every group of that name, nested ones included, then each group for its members at any depth. Flattening an inner group removes its name. The tool warns when a script names a lost `name` or tag, not a lost group name.
+- A script asks `getMapGroups(name)` for every group of that name, nested ones included, then each group for its members at any depth. `extract` renames the group it takes, so a script that asked for the old name finds nothing; the tool warns when a script names a lost `name` or tag, not a lost group name.
 - A grouped switch or trigger with no `target_scope` warns when its tag reaches targets both in a group around it and in a copy of that group. `check` relays it, so a prefab with such a switch warns once an instance. A scoped one gives no warning.
+
+### Keep or flatten the groups inside
+
+The brief flattened them until 2026-12-26. TrenchBroom's Separate leaves inner groups linked between instances, and nothing could cut such a link then. Phase 1's nesting rule and `unlink` can.
+
+| Way | Verdict |
+|---|---|
+| Keep them, names and members counted as content | Chosen. A prefab keeps the names scripts look up, and its parts stay as separate as its author made them. References need no rule of their own in the digest: a name, a tag and a group are all content, so only a protected value can change what one reaches unseen. Cost: regrouping inside an instance is an edit |
+| Flatten them | Erases group names. Two door leaves that each hold an `open` become two equal matches, which ends the build; two lift-and-lamp pairs unbind both lamps; a scoped switch reaches the second door too. Each needs a refusal, with a way out that changes the prefab |
+| Keep them, and leave them out of the digest | A regrouped prefab would not make its instances outdated, so an update would never bring them the change |
+
+Links between groups inside one prefab are cut in its instances, since one held twice in each copy nests and refuses every edit, by the rule phase 1 set. Keeping them in an instance alone on its link would work until the first `clone --linked`.
 
 ## What changes from `drafts/map-cli--prefab-map`
 
@@ -250,7 +262,7 @@ The draft had `prl-build` refuse an instance with no prefab or an outdated prefa
 | MA-1 | `add` a door `name=gate`; `add` a trigger whose key names `gate`; `set` the door `name=portcullis`. And `hall` to `lobby` with `--with-refs`, then `lobby` to `foyer` without | Names carried after any line, not only in the first map, against references in the last | Both refuse at the end, naming the reference; one that dangled in the first map does not refuse |
 | MA-2 | `group` a lamp that has a linked copy elsewhere and a wall as `room`, then `clone group:room --linked` | The nesting test reads the links the run would leave, not those as read | Refuses naming the lamp's link; nothing written |
 | MA-3 | A link of three outdated instances, one in a locked region; a second map with an outdated link and no lock | Every map planned, the lock test on every copy, then writes | The first map unwritten, its link and region reported, the second updated; with `--force-lock` both write and the locked copy is flagged |
-| MA-4 | Prefab with two brushes and a light; `place` twice; TrenchBroom puts the first brush in a layer and saves; `place` again | The digest reads content, not order or groups | All three read current. The same when the author groups two brushes inside an instance |
+| MA-4 | Prefab with two brushes and a light; `place` twice; TrenchBroom puts the prefab's first brush in a layer and saves; `place` again; then the author groups two brushes inside the first instance | The digest reads content and groups, not order or layers | All three read current after the layer. After the grouping the first reads as edited, the others as current |
 | MA-5 | `extract` with the map changed on disk after it was read; with it read-only; with the map's rename failing after the prefab is written | The map's save tests, and with `--overwrite` the prefab's, run before either is written | The first two write nothing; the third leaves the prefab, says so, and leaves the map as it was |
 | MA-6 | TrenchBroom Duplicate of an instance, then `update-prefabs`; one copy of a link of four renamed `hall lamp`, then `update-prefabs` | State read per link, the furthest down the table any copy has | Both links update; the second case reads as edited and is left alone |
 | MA-7 | A prefab with worldspawn `message`, saved unedited by TrenchBroom; its instance turned 45° and saved | The prefab's worldspawn keys stay out of the comparison; facing keys read in the prefab's frame | Current before and after |

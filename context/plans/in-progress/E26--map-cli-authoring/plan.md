@@ -8,7 +8,7 @@ Baseline at 539ef54d: `cargo test -p postretro-cli --no-fail-fast`, 1,124 passed
 
 ## Scope of this plan
 
-Phases 1, 2 and 3. Phase 4 is not planned here: it waits for the owner's check of protected values and a fresh detail review. `done/E22--group-scoped-names` reached `main` on 2026-12-25, and the fresh agent's trial is in. A later plan section adds it.
+Phases 1, 2 and 3, whose Decisions and rows moved to `phases-1-to-3.md` on 2026-12-26. Phase 4 is not planned here: it waits for a fresh detail review. `done/E22--group-scoped-names` reached `main` on 2026-12-25, and the fresh agent's trial is in. A later plan section adds it.
 
 **Landing.** Tasks run in phase order on one branch, a commit a task. `/preflight` and `/review-panel` run at the end of each phase, so phase 2 builds on reviewed code. One pull request lands phases 1 to 3 after phase 3. The brief then stays in `in-progress/` for phase 4.
 
@@ -118,7 +118,7 @@ Known: `check` waits for the compiler's own leak run, which takes 5.5 minutes on
 
 ## AC-to-proof
 
-Rows number the brief's bullets in order under each heading. Proof names are planned; a task row records any that lands under another name.
+Rows number the bullets in order under each heading of `phases-1-to-3.md`; Surface and Manual rows are in `index.md`, but for Manual 2 and 4, which are done. Proof names are planned; a task row records any that lands under another name.
 
 | AC | Proof | Status | Result |
 |---|---|---|---|
@@ -156,12 +156,12 @@ Rows number the brief's bullets in order under each heading. Proof names are pla
 | Check 5 — exit statuses, folders | `check_exits_by_its_worst_finding`, `a_directory_names_the_map_of_each_finding_and_a_broken_map_ends_the_run` | achievable as stated | pass |
 | Check 6 — the compiler's findings | `tests/map_check.rs`, against a built `prl-build` | achievable as stated | pass |
 | Check 7 — guide and template name `check` | `the_guide_and_template_end_on_check` | achievable as stated | pass |
-| Prefabs 1–20 | — | phase 4, not planned here |  |
+| Prefabs, every row | — | phase 4, not planned here |  |
 | Surface 1 — no compiler, level-format or engine file | `git diff --name-only` against the merge base, at each phase's gate | achievable as stated | pass at phases 1 to 3 |
 | Surface 2 — each refusal names a way past that works | `every_blocked_reason_names_a_way_past_that_works` | achievable as stated; phase 4 adds the prefab reasons | pass at phases 1 to 3 |
 | Surface 3 — the guide's examples run | `agent_guide_prints_doc_and_its_commands_exit_as_stated`, unmarked lines included | achievable as stated for phases 1–3; the prefab lines of the block at phase 4 | pass at phases 1 to 3 |
 | Manual 1 — `new`, container verbs, `clone --linked`, New Map | owner, TrenchBroom 2026.2 | manual; the placed instances at phase 4 |  |
-| Manual 2 — protected `light` across linked copies | owner, before phase 4 | manual |  |
+| Manual 2 — protected `light` across linked copies | owner, before phase 4 | settled otherwise | pass, 2026-12-26: TrenchBroom 2026.2's own map code, run headless, keeps each copy's value in both formats (`trenchbroom-runs/`). The owner took this as the check |
 | Manual 3 — prefab edited in TrenchBroom | — | phase 4 |  |
 | Manual 4 — a fresh agent repeats the trial | fresh agent, after phase 3 | manual | pass: no hand-written map text, `check` clean, 7 writes against about 95 (`research.md` §Second trial). The owner reads what it shows about prefabs |
 | Manual 5 — a fresh agent makes prefabs | — | phase 4 |  |

@@ -110,7 +110,7 @@ On a test map, one view filled by a single face, at 1920×1080, on the GTX 1660 
 
 - At or under 3 in both: continue.
 - Over 3 in either: stop, and report the per-layer cost and the options.
-- **Result, 2026-12-25:** 1.13 at rest and 1.16 mid-collapse. Without skipping, about 2.2. Re-measured 2026-12-26 on the compiled, drifting sky: 1.11 at rest and 1.16 mid-collapse. The 8-texel skip tile stays: it halves the full sky's cost and adds about 0.01 ms to one layer. With both decks tilted 20 degrees the pass is no dearer. Later tracks keep `tools/measure_sky.py` running and stay under the gate.
+- **Result, 2026-12-25:** 1.13 at rest and 1.16 mid-collapse. Without skipping, about 2.2. Re-measured 2026-12-26 on the compiled, drifting sky with its 256-texel bolt images: 1.11 at rest and 1.17 mid-collapse. The 8-texel skip tile stays: it halves the full sky's cost and adds about 0.01 ms to one layer. With both decks tilted 20 degrees the pass is no dearer. Later tracks keep `tools/measure_sky.py` running and stay under the gate.
 - The Mac repeats it when the owner starts an agent there. The same gate holds. Later tracks do not wait for it.
 
 ## Tracks
@@ -129,7 +129,7 @@ Sequential, on this branch in this worktree, except Track 0, which compiles noth
 | 8 | Second stride: sky light in probes | `level-compiler` bounce | Second stride, rows 1, 3–5 | opus |
 | 9 | Second stride: reflections by direction | `level-compiler` capture, `renderer` probe read | Second stride, rows 2, 3 | opus |
 
-Tracks 0 to 7 are done. The first stride is in review.
+Tracks 0 to 7 are done and reviewed. The first stride waits for the owner to land it. One row holds only for compressed builds: a raw section has no checksum, so a flipped byte in a raw sky image goes unseen.
 
 Review runs once before each pull request. Track 9's patent screen is done and recorded.
 

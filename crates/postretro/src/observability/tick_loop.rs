@@ -7,7 +7,6 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use glam::Vec3;
 use postretro_collision::EnvironmentVolumes;
 use postretro_combat_model::FluidMovementTable;
 use postretro_entities::components::weapon::{ReloadFeedbackConsumer, WeaponComponent};
@@ -17,8 +16,9 @@ use postretro_scripting_core::reaction_dispatch::ProgressTracker;
 #[cfg(feature = "capture")]
 use super::capture_run::{CaptureRun, SimulatedTick};
 use super::commands::{
-    active_command_at, camera_aim_at, effective_aim_at, fire_button_state, neutral_movement,
+    active_command_at, arriving_command_at, fire_button_state, neutral_movement,
 };
+use super::player_look::PlayerLook;
 use super::{CommandEntry, TickEventRecord};
 use crate::collision::CollisionWorld;
 use crate::collision::moving::MoverCollider;
@@ -28,9 +28,7 @@ use crate::scene_presentation::PresentationState;
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::scripting_systems::mesh_anim::MeshClipTables;
 use crate::session::ScriptingCore;
-use crate::sim::{
-    PostMovementCommand, SimCommand, TickEvents, simulate_tick_with_presentation_aim,
-};
+use crate::sim::{SimCommand, TickEvents, simulate_tick_with_presentation_aim};
 
 /// Fixed game-logic tick length. Pinned to `1/60` s exactly (NOT
 /// `TICK_DURATION.as_secs_f32()`, whose rounded value diverges) so headless runs
@@ -67,6 +65,7 @@ pub(super) struct TickLoop<'a> {
     ai_runtime: postretro_ai::AiRuntime,
     touch_system: crate::sim::touch::TouchSystem,
     assist_state: crate::sim::assist::AssistState,
+    player_look: PlayerLook,
     prev_fire_active: bool,
     /// Deferred removals report after a tick's game-logic event collection, so
     /// their progress events become observable in the following tick's dump.
@@ -75,7 +74,8 @@ pub(super) struct TickLoop<'a> {
 }
 
 impl<'a> TickLoop<'a> {
-    /// The ticks of an installed level.
+    /// The ticks of an installed level, whose player has yet to turn from the
+    /// facing they spawned with.
     pub(super) fn new(
         inputs: TickInputs<'a>,
         scripting: &'a mut ScriptingCore,
@@ -100,6 +100,7 @@ impl<'a> TickLoop<'a> {
             ai_runtime: postretro_ai::AiRuntime::new(),
             touch_system: Default::default(),
             assist_state,
+            player_look: PlayerLook::at_spawn(&inputs.script_ctx.registry.borrow()),
             prev_fire_active: false,
             pending_death_events: Vec::new(),
             events: Vec::new(),
@@ -139,10 +140,9 @@ impl<'a> TickLoop<'a> {
         }
         let mut death_events_for_tick = std::mem::take(&mut self.pending_death_events);
         // Sparse command timeline: the active entry is the last one whose tick has
-        // arrived; the effective aim is the most recent aim among arrived entries
-        // (aim carries no neutral — it persists until overridden).
+        // arrived. What an entry sets once, an aim or a slot, it sets as it arrives.
         let active = active_command_at(commands, tick);
-        let effective_aim = effective_aim_at(commands, tick);
+        let arriving = arriving_command_at(commands, tick);
         // Re-read every tick (a `Cell<f32>`, cheap) so a mid-run `setGravity`
         // reaction is observed the same tick as the windowed tick,
         // rather than only at level-load time.
@@ -152,11 +152,13 @@ impl<'a> TickLoop<'a> {
             environment_fluids.viscosities(),
         );
 
-        // Play passes its camera's; here the runspec's aim is the player's view.
-        // Movement reads it as the facing, and the drawn pose of the player's body
-        // as where they look.
-        let camera_aim = camera_aim_at(commands, tick);
-
+        // Movement reads the player's look as the facing, and the drawn pose of
+        // their body as where they look.
+        self.player_look.begin_tick(
+            arriving.and_then(|entry| entry.aim.as_ref()),
+            &registry.borrow(),
+        );
+        let camera_aim = self.player_look.pitch_yaw();
         let movement = match active {
             Some(entry) => entry.movement_input(camera_aim),
             None => neutral_movement(camera_aim),
@@ -179,7 +181,8 @@ impl<'a> TickLoop<'a> {
             fire_button,
             reload,
             firing_slot: 0,
-            select_slot: None,
+            // Past the number key's own policy, which may only move the selection.
+            select_slot: arriving.and_then(CommandEntry::selected_slot_index),
             // No "use" verb in the runspec yet; headless drives no trigger stage.
             use_pressed: false,
             drop_pressed: false,
@@ -187,21 +190,6 @@ impl<'a> TickLoop<'a> {
             // No attack-mode verb in the runspec yet; headless never switches modes.
             attack_mode_selector: Default::default(),
             attack_mode_press: None,
-        };
-
-        // The post-movement closure returns the runspec's aim (origin + a
-        // normalized direction); `simulate_tick` re-normalizes before measuring
-        // weapon range, but we normalize here too to honor the documented shape.
-        let aim = effective_aim.cloned();
-        let post_movement = move |_registry: &Rc<RefCell<EntityRegistry>>| match &aim {
-            Some(aim) => PostMovementCommand {
-                aim_origin: Vec3::from_array(aim.origin),
-                aim_direction: Vec3::from_array(aim.direction).normalize_or_zero(),
-            },
-            None => PostMovementCommand {
-                aim_origin: Vec3::ZERO,
-                aim_direction: Vec3::NEG_Z,
-            },
         };
 
         // The runspec has no use or drop verb.
@@ -225,7 +213,7 @@ impl<'a> TickLoop<'a> {
             self.mover_tick_states,
             &[], // no remote pawns headless
             &command,
-            post_movement,
+            |registry| self.player_look.follow_movement(&registry.borrow()),
             TICK_DT,
             &mut self.touch_system,
             &mut self.assist_state,
@@ -356,7 +344,7 @@ impl<'a> TickLoop<'a> {
         SimulatedTick {
             tick,
             dt: TICK_DT,
-            aim_pitch: camera_aim_at(self.inputs.commands, tick).0,
+            aim_pitch: self.player_look.pitch_yaw().0,
             ai_runtime: &self.ai_runtime,
             weapon_events: &events.weapon,
             ai_events: &events.ai,
@@ -367,6 +355,11 @@ impl<'a> TickLoop<'a> {
             mover_colliders: self.inputs.mover_colliders,
             mover_tick_states: &*self.mover_tick_states,
         }
+    }
+
+    /// Where the player looks, as the last tick left them.
+    pub(super) fn player_look(&self) -> &PlayerLook {
+        &self.player_look
     }
 
     /// The events the dump emits, a tick each.

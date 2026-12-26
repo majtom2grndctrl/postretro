@@ -6,11 +6,10 @@ use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQual
 use serde::Deserialize;
 use thiserror::Error;
 
-use crate::camera::{MAX_FOV_DEG, MIN_FOV_DEG};
+use crate::camera::{LookError, MAX_FOV_DEG, MIN_FOV_DEG, validate_look};
 
 /// Default horizontal field of view in degrees, matching `camera::HFOV`.
 pub(crate) const DEFAULT_FOV_DEG: f32 = 100.0;
-const MAX_ABS_PITCH_DEG: f32 = 89.0;
 const MAX_CAPTURE_DIMENSION: u32 = 8192;
 
 /// Static camera pose expressed in degrees for author-facing JSON.
@@ -62,10 +61,10 @@ pub(crate) enum ViewError {
     FovOutOfRange { value: f32 },
     #[error("resolution dimensions must be in 1..={MAX_CAPTURE_DIMENSION}, got {width}x{height}")]
     ResolutionOutOfRange { width: u32, height: u32 },
-    #[error("camera position, yaw_deg, and pitch_deg must be finite")]
-    NonFiniteCamera,
-    #[error("pitch_deg must be between -{MAX_ABS_PITCH_DEG} and {MAX_ABS_PITCH_DEG}, got {value}")]
-    PitchOutOfRange { value: f32 },
+    #[error("camera position must be finite")]
+    NonFinitePosition,
+    #[error(transparent)]
+    Look(#[from] LookError),
     #[error("camera position is too large to form a stable view matrix")]
     DegenerateCamera,
 }
@@ -84,17 +83,10 @@ pub(crate) fn validate_camera(camera: &CameraPose) -> Result<(), ViewError> {
             value: camera.fov_deg,
         });
     }
-    if !camera.position.into_iter().all(f32::is_finite)
-        || !camera.yaw_deg.is_finite()
-        || !camera.pitch_deg.is_finite()
-    {
-        return Err(ViewError::NonFiniteCamera);
+    if !camera.position.into_iter().all(f32::is_finite) {
+        return Err(ViewError::NonFinitePosition);
     }
-    if !(-MAX_ABS_PITCH_DEG..=MAX_ABS_PITCH_DEG).contains(&camera.pitch_deg) {
-        return Err(ViewError::PitchOutOfRange {
-            value: camera.pitch_deg,
-        });
-    }
+    validate_look(camera.yaw_deg, camera.pitch_deg)?;
 
     // `look_at_mat4` subtracts eye from center in f32. At very large finite
     // coordinates, adding a unit look vector can round back to the eye and

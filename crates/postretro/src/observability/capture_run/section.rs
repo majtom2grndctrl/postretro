@@ -5,7 +5,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 use thiserror::Error;
 
@@ -13,6 +12,7 @@ use super::video::{VideoError, VideoJson, VideoRequest};
 use crate::capture::{
     CameraPose, CaptureReflectionQuality, ViewError, validate_camera, validate_resolution,
 };
+use crate::observability::runspec::named;
 
 /// The captures a runspec asks for, checked as far as the section alone allows.
 /// `parse_runspec` holds each frame's tick to the run's `ticks`.
@@ -189,15 +189,6 @@ struct FrameJson {
     camera: Option<CameraPose>,
     #[serde(default, deserialize_with = "viewmodel")]
     viewmodel: bool,
-}
-
-/// serde names the bad value but not the key it sits under, so put the key in
-/// front.
-pub(super) fn named<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-    key: &str,
-    deserializer: D,
-) -> Result<T, D::Error> {
-    T::deserialize(deserializer).map_err(|error| D::Error::custom(format_args!("{key}: {error}")))
 }
 
 /// Reads a key that is there, `null` included, as given.

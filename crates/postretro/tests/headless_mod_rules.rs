@@ -150,7 +150,7 @@ fn npcs_animate_in_a_headless_run() {
     // From the player spawn's eye to the chest of the one `squad_a` NPC.
     let shot = serde_json::json!([{
         "tick": 0,
-        "aim": { "origin": [-9.75, 1.6, -2.44], "direction": [0.2576, -0.0238, -0.9660] },
+        "aim": { "yaw_deg": -14.93, "pitch_deg": -1.36 },
         "fire": true
     }]);
     let animation = |ticks: u32, tag: &str| {
@@ -222,15 +222,15 @@ fn map_lights_take_the_first_entity_ids_in_a_headless_run() {
 #[test]
 fn a_paid_kill_moves_the_players_own_slot_in_a_headless_run() {
     let map = compile_dev_map(&workspace_root(), "e10-enemy-death-horde");
-    // Seven shotgun shots a magazine at a dormant enemy, a metre from its chest,
-    // with time to reload between magazines.
+    // Seven shotgun shots a magazine from the player spawn at the chest of a
+    // dormant enemy 5.7 m off, with time to reload between magazines.
     const MAGAZINES: u32 = 5;
     const SHOTS: u32 = 7;
     const SHOT_TICKS: u32 = 50;
     const MAGAZINE_TICKS: u32 = 650;
     let mut commands = vec![serde_json::json!({
         "tick": 0,
-        "aim": { "origin": [-8.23, 1.2, -5.52], "direction": [0, 0, 1] },
+        "aim": { "yaw_deg": 62.1, "pitch_deg": -3.2 },
         "fire": true
     })];
     for magazine in 0..MAGAZINES {
@@ -317,18 +317,18 @@ fn a_finished_reload_prints_as_finished_in_a_headless_run() {
 fn a_swimmer_follows_the_aim_upward_in_a_headless_run() {
     let map = compile_dev_map(&workspace_root(), "e24-environment-test");
     // The player walks off the ledge into the pool ahead and sinks to its floor.
-    let height_after = |direction: [f32; 3]| {
+    let height_after = |pitch_deg: f32| {
         let commands = serde_json::json!([{
             "tick": 0,
             "movement": { "wish_dir": [0.0, 1.0] },
-            "aim": { "origin": [0.0, 0.0, 0.0], "direction": direction }
+            "aim": { "yaw_deg": 0.0, "pitch_deg": pitch_deg }
         }]);
         let dump = serde_json::json!({ "component": "health", "events": false, "slots": false });
         document_after(&map, 130, commands, dump)["player"]["position"][1]
             .as_f64()
             .expect("the map has a player")
     };
-    let level = height_after([0.0, 0.0, -1.0]);
-    let upward = height_after([0.0, 1.0, -1.0]);
+    let level = height_after(0.0);
+    let upward = height_after(45.0);
     assert!(upward > level + 0.5, "level {level}, upward {upward}");
 }

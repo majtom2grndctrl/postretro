@@ -31,7 +31,7 @@ use postretro_scripting_core::state_crossings::CrossingDetector;
 
 #[cfg(feature = "capture")]
 use super::capture_run::{CaptureRun, RendererInstall, check_capture_outputs, load_capture_level};
-use super::commands::{camera_aim_at, warn_unreachable_commands};
+use super::commands::warn_unreachable_commands;
 use super::tick_loop::{TICK_DT, TickInputs, TickLoop, publish_player_slots};
 use super::{
     RunSpec, build_output_document, build_player_summary, parse_runspec, slot_dump,
@@ -387,6 +387,7 @@ fn run_headless_inner(
         }
         presentation.anim_time += TICK_DT as f64;
     }
+    let (_, facing_yaw) = ticks.player_look().pitch_yaw();
     let events = ticks.into_events();
 
     // 7. Settle the `player.*` slots for the dump: past any reload endpoint still
@@ -398,8 +399,6 @@ fn run_headless_inner(
     //    the deterministic serializer so two identical runs are byte-identical.
     let player = {
         let registry_ref = registry.borrow();
-        // The last tick's heading; a `ticks: 0` run reports tick 0's.
-        let (_, facing_yaw) = camera_aim_at(&runspec.commands, runspec.ticks.saturating_sub(1));
         build_player_summary(&registry_ref, facing_yaw)
     };
     let mut doc = {

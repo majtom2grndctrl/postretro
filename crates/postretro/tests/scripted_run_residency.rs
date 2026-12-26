@@ -10,7 +10,7 @@ mod scripted_run;
 mod support;
 
 use scripted_run::{
-    Camera, Eye, FixtureMod, Frame, Input, MapPoint, Mode, Run, STREAMING_VARIABLES, View,
+    Aim, Camera, Eye, FixtureMod, Frame, Input, MapPoint, Mode, Run, STREAMING_VARIABLES, View,
     assert_same_pngs, differing_pixels,
 };
 
@@ -26,15 +26,15 @@ const UNSEEN: Camera = Camera::new([2008.0, -344.0, 72.0], -20.0);
 /// what the level streams in for the start. At this reflection quality a pool
 /// reflects its room's probe and nothing else.
 fn entering() -> Run {
-    let aim = |direction, forward| Input {
-        aim: Some(direction),
+    let aim = |yaw_deg, forward| Input {
+        aim: Some(Aim::new(yaw_deg, 0.0)),
         forward,
         ..Input::default()
     };
     Run::new(TURN + 1)
         .reflection_quality("low")
-        .input(0, aim([0.0, 0.0, -1.0], true))
-        .input(TURN, aim([-1.0, 0.0, 0.0], false))
+        .input(0, aim(0.0, true))
+        .input(TURN, aim(90.0, false))
         .frames([
             Frame::large(1, UNSEEN),
             Frame::large(TURN + 1, View::Player),

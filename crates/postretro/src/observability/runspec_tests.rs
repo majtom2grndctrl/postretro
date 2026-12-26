@@ -18,11 +18,12 @@ fn sample_runspec() -> RunSpec {
                     crouch_intent: false,
                 },
                 aim: Some(AimCommand {
-                    origin: [0.0, 1.6, 0.0],
-                    direction: [0.0, 0.0, -1.0],
+                    yaw_deg: 90.0,
+                    pitch_deg: -10.0,
                 }),
                 fire: false,
                 reload: false,
+                select_slot: None,
             },
             CommandEntry {
                 tick: 30,
@@ -30,6 +31,7 @@ fn sample_runspec() -> RunSpec {
                 aim: None,
                 fire: true,
                 reload: true,
+                select_slot: Some(5),
             },
         ],
         dump: DumpSpec {
@@ -112,6 +114,7 @@ fn absent_command_fields_read_as_neutral_input() {
     assert!(entry.aim.is_none());
     assert!(!entry.fire);
     assert!(!entry.reload);
+    assert!(entry.select_slot.is_none());
 
     let input = entry.movement_input((-0.5, 0.25));
     assert_eq!(input.wish_dir, Vec2::ZERO);
@@ -162,9 +165,9 @@ fn resolve_component_rejects_unknown_kind() {
     );
 }
 
-// Regression: active_command_at/effective_aim_at (commands.rs) select the
-// active entry via a reverse scan that assumes ascending ticks; an
-// out-of-order entry was silently shadowed instead of rejected.
+// Regression: active_command_at (commands.rs) selects the active entry via a
+// reverse scan that assumes ascending ticks; an out-of-order entry was silently
+// shadowed instead of rejected.
 #[test]
 fn parse_runspec_rejects_out_of_order_command_ticks() {
     let json = r#"{
@@ -267,6 +270,7 @@ fn validate_commands_rejects_nan_wish_dir() {
         aim: None,
         fire: false,
         reload: false,
+        select_slot: None,
     }];
     let err = validate_commands(&commands).unwrap_err();
     assert!(
@@ -275,33 +279,79 @@ fn validate_commands_rejects_nan_wish_dir() {
     );
 }
 
-// Regression: aim.direction is guarded downstream via normalize_or_zero,
-// but aim.origin flows unchecked into the weapon raycast; an overflowed
-// origin silently never hits anything.
+fn one_command(keys: &str) -> Result<RunSpec, RunSpecError> {
+    parse_runspec(&format!(
+        r#"{{ "map": "m.prl", "ticks": 1, "commands": [ {{ "tick": 0, {keys} }} ] }}"#
+    ))
+}
+
+// The limits a capture's camera is held to.
 #[test]
-fn parse_runspec_rejects_non_finite_aim_origin() {
-    let json = r#"{
-        "map": "m.prl", "ticks": 1,
-        "commands": [ { "tick": 0, "aim": { "origin": [1e40, 0.0, 0.0], "direction": [0.0, 0.0, -1.0] } } ]
-    }"#;
-    let err = parse_runspec(json).unwrap_err();
-    assert!(
-        err.to_string().contains("aim.origin"),
-        "diagnostic should name aim.origin, got: {err}"
-    );
+fn aim_takes_every_look_a_camera_can_and_no_other() {
+    for (yaw, pitch) in [(0.0, 89.0), (-450.5, -89.0)] {
+        let spec = one_command(&format!(
+            r#""aim": {{ "yaw_deg": {yaw}, "pitch_deg": {pitch} }}"#
+        ))
+        .expect("a camera can look there");
+        let aim = spec.commands[0].aim.clone().expect("an aim");
+        assert_eq!((aim.yaw_deg, aim.pitch_deg), (yaw, pitch));
+    }
+    for (aim, named) in [
+        (r#"{ "yaw_deg": 1e40, "pitch_deg": 0 }"#, "aim.yaw_deg"),
+        (r#"{ "yaw_deg": 0, "pitch_deg": 89.5 }"#, "aim.pitch_deg"),
+        (r#"{ "yaw_deg": 0, "pitch_deg": -90 }"#, "aim.pitch_deg"),
+        (r#"{ "yaw_deg": 0, "pitch_deg": 1e40 }"#, "aim.pitch_deg"),
+    ] {
+        let error = one_command(&format!(r#""aim": {aim}"#)).expect_err("no camera looks there");
+        let named = format!("commands[0].{named}");
+        assert!(error.to_string().contains(&named), "{aim}: {error}");
+    }
+}
+
+// An aim needs both angles, and the origin and direction it once took are gone.
+#[test]
+fn aim_refuses_a_missing_key_and_the_retired_ones_by_name() {
+    for (keys, named) in [
+        (r#""yaw_deg": 0"#, "pitch_deg"),
+        (r#""pitch_deg": 0"#, "yaw_deg"),
+        (r#""origin": [0, 1, 0]"#, "origin"),
+        (r#""direction": [0, 0, -1]"#, "direction"),
+        (
+            r#""yaw_deg": 0, "pitch_deg": 0, "origin": [0, 1, 0]"#,
+            "origin",
+        ),
+        (
+            r#""yaw_deg": 0, "pitch_deg": 0, "direction": [0, 0, -1]"#,
+            "direction",
+        ),
+        (r#""yaw_deg": "left", "pitch_deg": 0"#, "yaw_deg"),
+        (r#""yaw_deg": 0, "pitch_deg": null"#, "pitch_deg"),
+    ] {
+        let error = one_command(&format!(r#""aim": {{ {keys} }}"#)).expect_err("it is refused");
+        let error = error.to_string();
+        assert!(
+            error.contains("commands[].aim") && error.contains(named),
+            "{keys}: {error}"
+        );
+    }
 }
 
 #[test]
-fn parse_runspec_accepts_large_finite_aim_origin() {
-    let json = r#"{
-        "map": "m.prl", "ticks": 1,
-        "commands": [ { "tick": 0, "aim": { "origin": [1e30, -1e30, 0.0], "direction": [0.0, 0.0, -1.0] } } ]
-    }"#;
-    let spec = parse_runspec(json).unwrap();
-    assert_eq!(
-        spec.commands[0].aim.as_ref().unwrap().origin,
-        [1e30, -1e30, 0.0]
-    );
+fn select_slot_takes_the_slots_a_number_key_names() {
+    for (slot, index) in [(1, 0), (5, 4), (10, 9)] {
+        let spec = one_command(&format!(r#""select_slot": {slot}"#)).expect("a slot");
+        assert_eq!(spec.commands[0].selected_slot_index(), Some(index));
+    }
+    for (slot, named) in [
+        ("0", "commands[0].select_slot"),
+        ("11", "commands[0].select_slot"),
+        ("-1", "commands[].select_slot"),
+        ("2.5", "commands[].select_slot"),
+        (r#""two""#, "commands[].select_slot"),
+    ] {
+        let error = one_command(&format!(r#""select_slot": {slot}"#)).expect_err("no such slot");
+        assert!(error.to_string().contains(named), "{slot}: {error}");
+    }
 }
 
 // Regression: an unbounded ticks value (e.g. a fat-fingered extra digit)

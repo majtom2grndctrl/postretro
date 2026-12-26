@@ -46,29 +46,33 @@ impl Run {
         }
     }
 
-    /// Fires one shot along +x from `muzzle` on each listed tick. A shot starts
-    /// where the runspec says, whatever stands between it and the player.
-    pub(crate) fn shots(mut self, shots: &[(u32, MapPoint)]) -> Self {
-        for &(tick, muzzle) in shots {
-            self.commands.push(json!({
-                "tick": tick,
-                "aim": { "origin": engine_point(muzzle), "direction": [0.0, 0.0, -1.0] },
-                "fire": true
-            }));
+    /// Turns the player to each target on its tick and fires one shot at it.
+    pub(crate) fn shots(mut self, shots: &[(u32, Target)]) -> Self {
+        for &(tick, target) in shots {
+            self = self.input(
+                tick,
+                Input {
+                    aim: Some(Aim::at(target)),
+                    fire: true,
+                    ..Input::default()
+                },
+            );
             // A press trigger fires again only once released.
-            self.commands.push(json!({ "tick": tick + 1 }));
+            self = self.input(tick + 1, Input::default());
         }
         self
     }
 
     /// Walks the player along +x from tick 0 on.
-    pub(crate) fn walking(mut self) -> Self {
-        self.commands.push(json!({
-            "tick": 0,
-            "aim": { "origin": engine_point([0.0, 0.0, 64.0]), "direction": [0.0, 0.0, -1.0] },
-            "movement": { "wish_dir": [0.0, 1.0] }
-        }));
-        self
+    pub(crate) fn walking(self) -> Self {
+        self.input(
+            0,
+            Input {
+                aim: Some(Aim::AHEAD),
+                forward: true,
+                ..Input::default()
+            },
+        )
     }
 
     /// What the player does from `tick` until the next entry.
@@ -78,11 +82,8 @@ impl Run {
             "fire": input.fire,
             "reload": input.reload,
         });
-        if let Some(direction) = input.aim {
-            command["aim"] = json!({
-                "origin": engine_point(input.muzzle),
-                "direction": direction,
-            });
+        if let Some(aim) = input.aim {
+            command["aim"] = json!({ "yaw_deg": aim.yaw_deg, "pitch_deg": aim.pitch_deg });
         }
         if input.forward {
             command["movement"] = json!({ "wish_dir": [0.0, 1.0] });
@@ -177,13 +178,43 @@ impl Run {
     }
 }
 
-/// One entry of the player's input. The default stands still and aims nowhere.
+/// What the player aims at, and their eye as it is when they do.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Target {
+    pub(crate) eye: MapPoint,
+    pub(crate) at: MapPoint,
+}
+
+/// Which way the player aims, on the engine's axes: yaw 0 is map +x and turns
+/// toward +y, and a positive pitch looks up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Aim {
+    pub(crate) yaw_deg: f32,
+    pub(crate) pitch_deg: f32,
+}
+
+impl Aim {
+    /// Along map +x, level.
+    pub(crate) const AHEAD: Self = Self::new(0.0, 0.0);
+
+    pub(crate) const fn new(yaw_deg: f32, pitch_deg: f32) -> Self {
+        Self { yaw_deg, pitch_deg }
+    }
+
+    /// From the target's eye at the target.
+    pub(crate) fn at(target: Target) -> Self {
+        let [ahead, left, up] = [0, 1, 2].map(|axis| target.at[axis] - target.eye[axis]);
+        Self {
+            yaw_deg: left.atan2(ahead).to_degrees(),
+            pitch_deg: up.atan2(left.hypot(ahead)).to_degrees(),
+        }
+    }
+}
+
+/// One entry of the player's input. The default stands still and keeps the aim.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Input {
-    /// On the engine's axes.
-    pub(crate) aim: Option<[f32; 3]>,
-    /// Where a shot starts.
-    pub(crate) muzzle: MapPoint,
+    pub(crate) aim: Option<Aim>,
     /// Walks the way it aims.
     pub(crate) forward: bool,
     pub(crate) fire: bool,
@@ -322,8 +353,9 @@ impl Eye {
         Self::and_yaw(document, pitch).0
     }
 
-    /// The `player` section has neither the eye's height nor, after a teleport,
-    /// the facing, so both come from the player entity's components.
+    /// The `player` section lacks the eye's height, and it says where the player
+    /// was turned rather than how the body stands, so both come from the player
+    /// entity's components.
     fn and_yaw(document: &Value, pitch: f32) -> (Self, f32) {
         let number = |value: &Value| value.as_f64().expect("a number") as f32;
         let transform = of_player(document, "transform");

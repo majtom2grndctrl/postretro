@@ -48,7 +48,7 @@ Yaw 0 faces −z. Positive yaw turns toward −x. Positive pitch looks up.
 bin/postretro run --headless <runspec.json>
 ```
 
-A headless run opens no window. Without a `capture` section it needs no GPU either, so it runs on a build server or over SSH. It loads the level, runs your mod's start script, spawns the level's entities, then advances the game a fixed number of ticks at 60 ticks a second, feeding the player the movement, aim and fire input the runspec scripts. When the last tick ends it prints one JSON document to stdout and exits. With a `capture` section it also writes PNGs at the ticks you name: see [Captures](#captures).
+A headless run opens no window. Without a `capture` section it needs no GPU either, so it runs on a build server or over SSH. It loads the level, runs your mod's start script, spawns the level's entities, then advances the game a fixed number of ticks at 60 ticks a second, feeding the player the movement, aim, fire and weapon-slot input the runspec scripts. When the last tick ends it prints one JSON document to stdout and exits. With a `capture` section it also writes PNGs at the ticks you name: see [Captures](#captures).
 
 The same runspec on the same level and mod prints the same bytes every time. Every object's keys print in sorted order, so you can diff two runs as text.
 
@@ -65,6 +65,7 @@ What a headless run does not do:
 - A script cannot respawn a player, and cannot arm or disarm a teleporter. A teleporter still moves whoever walks into it, but its `on("teleport", …)` reactions never run.
 - Level seams do nothing: crossing one leads nowhere, and a script's commands to one have no effect.
 - A mover's `auto_close_ms` does nothing. A `once` mover stays open, and so does any mover a script sends to its open end with `goToPathNode`. A `ping_pong` mover running on its own turns back after its `wait_ms`, or at once if that is 0.
+- A rotating mover carries the player but does not turn them. In play it turns their view too.
 - It never slows down an NPC that is out of every player's sight. In play, such an NPC with no target thinks twice a second; here it thinks on every tick, so it can act at a slightly different time.
 - There is no HUD and no menu. To check a number the HUD shows, read it from `slots` (below).
 
@@ -103,15 +104,16 @@ The runspec is a JSON file. Unknown keys are an error, so a typo fails loudly in
 
 #### Commands
 
-Each entry takes effect on its `tick` (counted from 0) and holds until the next entry's tick. Ticks before the first entry get no input. List entries in strictly increasing `tick` order; a repeated or out-of-order tick is an error.
+Each entry takes effect on its `tick` (counted from 0) and holds until the next entry's tick, but for `aim` and `select_slot`, which act on that one tick. Ticks before the first entry get no input. List entries in strictly increasing `tick` order; a repeated or out-of-order tick is an error.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `tick` | integer | required | The tick this entry starts on. |
 | `movement` | object | no movement | Movement input, below. Any key left out is off. |
-| `aim` | object | the last entry's aim | Where the player looks and shoots from, below. Unlike the other keys, aim carries over: an entry without `aim` keeps the most recent one. |
+| `aim` | object | the way they face | Turns the player to look and shoot along a direction, below. An entry without `aim` leaves the player facing as they were. |
 | `fire` | bool | `false` | Fire held. Going from `false` to `true` is a trigger press. |
 | `reload` | bool | `false` | Reload requested on every tick of this entry. |
+| `select_slot` | integer | none | Switches to the weapon in this slot, 1–10, as its number key does (the 0 key is slot 10). Below. |
 
 `movement` keys:
 
@@ -127,10 +129,16 @@ Each entry takes effect on its `tick` (counted from 0) and holds until the next 
 
 | Key | Type | Meaning |
 |---|---|---|
-| `origin` | `[x, y, z]` | The world position shots start from. It is a fixed point, not an offset from the player: the engine does not move it as the player moves, so set it to the player's eye position yourself. |
-| `direction` | `[x, y, z]` | The look and shot direction; it need not be unit length. A swimmer who moves forward follows it up or down. The player turns to face its horizontal heading. Straight up or down has none, so the player keeps the heading they had, or yaw 0 if no earlier aim gave one. |
+| `yaw_deg` | number | Heading in degrees, any finite value: 0 faces −z, 90 faces −x. |
+| `pitch_deg` | number | Degrees above the horizon, −89 to 89. A swimmer who moves forward follows it up or down. |
 
-The player starts facing the way their spawn does, and the first tick turns them to the `aim` in force. Until an entry sets one, that is yaw 0, with shots from the world origin toward −z. To keep the spawn's facing, set `aim` along it on tick 0.
+Give both. They are the same angles a capture's [`camera`](#capture-scene) takes.
+
+The player starts facing the way their spawn does, looking level, and keeps that facing until an entry sets an `aim`. An aim is absolute, wherever the player faced before. A teleporter that turns the player turns them from the way they face, and they keep the turned facing until the next entry with an `aim`.
+
+Shots start where they do in play: from the player's eye on that tick, wherever the player has moved to, along the way they face. A projectile whose weapon has a `muzzleOffset` starts at the muzzle and meets the crosshair. To hit something, work out the angles from the player's eye to it.
+
+`select_slot` is a key press on the entry's own `tick`, however long the entry holds. The weapon is ready after the lower and raise times it takes in play. An empty slot, or the slot already in hand, changes nothing, and a pickup that fills the slot later is not switched to. In a mod whose number keys only move the selection (`commitOnDirectSelect: false`), it still switches. As in play, the press is lost when the player's life state forbids switching, or during a reload where the mod or the weapon sets `blockDuringReload`.
 
 A command whose `tick` is at or past `ticks` never runs. The engine logs a warning for it, which you see only with `RUST_LOG=warn`.
 
@@ -186,7 +194,7 @@ A successful run prints one JSON document to stdout and nothing else. An abridge
 | `entities` | One record per component, not per entity: with no `component` filter, an entity with five components gives five records. Records are grouped by component kind, in the order of the name list above, then by entity. Each has `entity` (the id), `tags`, and `component`, whose `kind` is the component name and whose other keys are that component's state. |
 | `truncated` | Records left out by `cap`. Check it: a non-zero value means the list is short. |
 | `events` | With `dump.events` on, one entry per tick, empty lists included: `tick`, then `movement`, `ai`, `weapon` and `death`, each a list of the event names that fired that tick. |
-| `player` | The local player at the end of the run: `entity`, `position`, `facing_yaw`, and `health` (`current`, `max`) when the player has health. `facing_yaw` is the heading of the last `aim` in radians, not always the way the player faces: a run of 0 ticks never turns them to it, and a teleport on the last tick turns them away from it. The `rotation` of the player's `transform` record holds the way they face. Absent when no player spawned. |
+| `player` | The local player at the end of the run: `entity`, `position`, `facing_yaw`, and `health` (`current`, `max`) when the player has health. `facing_yaw` is the way the player faces, in radians: the spawn's facing or the last `aim`, plus any teleporter's turn since, so it can pass a full turn. Absent when no player spawned. |
 | `cell_visibility` | With `dump.cell_visibility` on: `component_ids`, one reachability group per cell of the level (cells in different groups can never see each other), and `coupled_pairs`, the pairs of cells that can, each with `cell_a`, `cell_b`, `distance` and `aperture`. |
 | `slots` | With `dump.slots` on: every slot in your mod's stores, and every `player.*` slot, by its full name, as it stands after the last tick. `null` means the slot holds no value, such as `player.ammo` with a weapon that uses none, or `player.weaponCooldownMs`, which only a co-op guest has. A slot kept per player shows the local player's value. |
 | `capture` | `true` when the run had a `capture` section. Absent otherwise. |
@@ -212,7 +220,7 @@ A runspec with a `capture` section draws the run as it plays and writes a PNG at
   "ticks": 120,
   "commands": [
     { "tick": 0, "movement": { "wish_dir": [0.0, 1.0] } },
-    { "tick": 60, "aim": { "origin": [0.0, 1.6, -7.0], "direction": [-1.0, 0.0, -1.0] }, "fire": true }
+    { "tick": 60, "aim": { "yaw_deg": 45.0, "pitch_deg": 0.0 }, "fire": true }
   ],
   "dump": { "component": "health" },
   "capture": {
@@ -266,9 +274,9 @@ A capture at tick N shows the state after N ticks have run. Tick 0 is the level 
 
 #### Where a capture looks from
 
-Without `camera`, a capture looks from the player's eye, the way the player faces, pitched as the last `aim` set it (straight ahead before any), with the game's default field of view. It leaves out view bob, roll, sway and shake.
+Without `camera`, a capture looks from the player's eye, the way the player looks, with the game's default field of view. It leaves out view bob, roll, sway and shake.
 
-At tick 0 the player faces the way their spawn does. From tick 1 they face the last `aim`, or yaw 0 before any, so the view can turn between the two. To keep the spawn's view, set `aim` along it on tick 0. A teleporter that turns the player turns the view for the tick it happens on; the next tick faces the last `aim` again.
+The view faces the way the spawn does until an `aim` turns the player. A teleporter that turns them turns the view, which stays turned until the next `aim`.
 
 The player's view needs a player: with none, the run fails and tells you to give the capture a `camera`.
 
@@ -322,7 +330,7 @@ The run checks every output before it loads the level, and refuses to start when
 - **0** — the run finished. stdout holds the document, and every PNG was written.
 - **1** — the run failed. stdout is empty, and stderr has one line starting `[Headless]` that names the problem.
 
-The run fails before any tick when the runspec can't be read or parsed (the message names the bad key, or the line and column), `ticks` is over 72000, a `wish_dir` part is outside −1 to 1, an `aim.origin` is not a finite number, the command ticks are out of order, `component` names no component kind, the map file doesn't exist or won't load, or the mod's start script is missing or fails.
+The run fails before any tick when the runspec can't be read or parsed (the message names the bad key, or the line and column), `ticks` is over 72000, a `wish_dir` part is outside −1 to 1, an `aim` angle or a `select_slot` is out of range, the command ticks are out of order, `component` names no component kind, the map file doesn't exist or won't load, or the mod's start script is missing or fails.
 
 With a `capture` section, the run also fails before any tick when:
 

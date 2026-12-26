@@ -9,11 +9,11 @@ mod scripted_run;
 #[allow(dead_code)]
 mod support;
 
-use scripted_run::{FixtureMod, Hue, Run, Shot, Video};
+use scripted_run::{
+    Aim, Eye, FixtureMod, Frame, Hue, Input, Run, Shot, Video, View, differing_pixels,
+};
 
 const RANGE: &str = "scripted-run-range";
-/// Ahead of the player's eye, at its height.
-const MUZZLE: [f32; 3] = [48.0, 128.0, 56.0];
 
 #[test]
 #[ignore = "requires a GPU adapter, ffmpeg and a local prl-build bake; run with `cargo test -p postretro-engine --features capture,observability --test scripted_run_video -- --ignored`"]
@@ -22,9 +22,16 @@ fn rocket_take_reaches_the_file_through_ffmpeg() {
     // The far wall is 11 m off, which takes the rocket 55 ticks.
     const TICKS: u32 = 80;
     let fixture = FixtureMod::bake(RANGE);
-    let run = Run::new(TICKS).shots(&[(FIRED, MUZZLE)]).video(Video {
-        resolution: [320, 240],
-    });
+    let fire = Input {
+        fire: true,
+        ..Input::default()
+    };
+    let run = Run::new(TICKS)
+        .input(FIRED, fire)
+        .input(FIRED + 1, Input::default())
+        .video(Video {
+            resolution: [320, 240],
+        });
     let Some(take) = fixture.record(&run) else {
         return;
     };
@@ -53,4 +60,62 @@ fn rocket_take_reaches_the_file_through_ffmpeg() {
         .expect("the hit's flash shows");
     assert!(hit > fired + 40, "{flash:?}");
     assert!(body[hit..].iter().all(|&size| size == 0), "{body:?}");
+}
+
+#[test]
+#[ignore = "requires a GPU adapter, ffmpeg and a local prl-build bake; run with `cargo test -p postretro-engine --features capture,observability --test scripted_run_video -- --ignored`"]
+fn command_shows_on_the_next_frame() {
+    const TICK: u32 = 90;
+    const SIZE: [u32; 2] = [320, 240];
+    // Its angles survive the turn to radians and the player's rotation.
+    const AIM: Aim = Aim::new(36.0, -11.0);
+    let fixture = FixtureMod::bake(RANGE);
+    let still = |run: Run| {
+        let frames = [TICK, TICK + 1].map(|tick| Frame::new(tick, View::Player).sized(SIZE));
+        run.frames(frames)
+    };
+    let idle = Run::new(TICK + 1);
+    let run = idle.clone().input(
+        TICK,
+        Input {
+            aim: Some(AIM),
+            fire: true,
+            ..Input::default()
+        },
+    );
+    let aimed = Eye::of_player(&fixture.batch(&run), AIM.pitch_deg.to_radians());
+    assert_eq!(aimed.yaw_deg, AIM.yaw_deg);
+
+    let Some(idle) = fixture.capture(&still(idle)) else {
+        return;
+    };
+    let from_aim = Frame::new(TICK + 1, aimed).sized(SIZE);
+    let stills = fixture
+        .capture(&still(run.clone()).frames([from_aim]))
+        .expect("the first run's adapter");
+    let [before, after] = [TICK, TICK + 1].map(|tick| stills.at(tick, View::Player));
+    assert!(
+        before.png == idle.at(TICK, View::Player).png,
+        "the command shows on its own tick's frame"
+    );
+    assert!(
+        after.png == stills.at(TICK + 1, aimed).png,
+        "the next frame does not show the whole turn"
+    );
+    assert!(!after.hue(Hue::Green).is_empty(), "nor the shot");
+
+    let take = fixture
+        .record(&run.video(Video { resolution: SIZE }))
+        .expect("the first run's adapter");
+    let shots = take.shots();
+    assert_eq!(shots.len(), TICK as usize + 2);
+    // Compression moves a colour a little; the turn moves the whole room.
+    let unlike = |tick: u32, still: &Shot| differing_pixels(&shots[tick as usize], still, 40);
+    for (tick, same, other) in [(TICK, before, after), (TICK + 1, after, before)] {
+        let (same, other) = (unlike(tick, same), unlike(tick, other));
+        assert!(
+            same < 1000 && other > 10 * same.max(500),
+            "video frame {tick} differs from its still in {same} pixels, from the other in {other}"
+        );
+    }
 }

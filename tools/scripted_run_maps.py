@@ -54,11 +54,11 @@ Room 4, y 576: an animated fog volume, and a map light whose one-shot
 Room 5, y 720: a lit steady emitter.
 Room 6, y 864: a lit one-shot burst.
 Room 7, y 1008: a sliding block that carries a light, and nothing else to see by.
-Room 8, y 1152: a lit block sliding fast, and an actor a shot removes.
+Room 8, y 1152: a lit block sliding fast, and an actor a fuse removes.
 Room 9, y 1296: an actor that changes animation state on its own.
 The closet, y 1440, holds the level's one baked light and the fuses: one-hit
-NPCs a scripted shot kills to run a reaction on a chosen tick. The player stands
-in it too, seen by no camera. Fired along +x, it looks at a glowing panel.
+NPCs the player shoots to run a reaction on a chosen tick. The player stands in
+it too, seen by no camera, and sees every fuse past the others. From the first of them a glowing panel is in its view.
 fog_pixel_scale 8 is not the default, so a capture that ignores it shows.
 """,
         "Tests: scripted_run_*.rs.",
@@ -117,8 +117,10 @@ fog_pixel_scale 8 is not the default, so a capture that ignores it shows.
     m.entity("statue", origin=f"112 {room_y(8) + 24} 0", angles="0 180 0", _tags="vanishes", **ENABLED)
     m.entity("changer", origin=f"112 {middle_y(9)} 0", angles="0 180 0", _tags="changer", **ENABLED)
     m.light("80 1680 112", 100, 60)
-    for index, tag in enumerate(("fuse_first", "fuse_later", "fuse_store")):
-        m.entity("fuse", origin=f"120 {1504 + 64 * index} 0", _tags=f"fuse {tag}", **ENABLED)
+    for tag, x, y in (
+        ("fuse_first", 120, 1504), ("fuse_later", 120, 1568), ("fuse_store", 120, 1632), ("fuse_vanish", 64, 1632),
+    ):
+        m.entity("fuse", origin=f"{x} {y} 0", _tags=f"fuse {tag}", **ENABLED)
     # The bake only prepares the textures of models that the map itself places.
     for index, model in enumerate(("red-weapon", "blue-weapon", "slab", "actor")):
         m.prop(f"16 {1520 + 40 * index} 24", model)
@@ -141,11 +143,13 @@ Room 3, y 432: a statue in the region of ghost link ramped, disarmed at first.
 Room 4, y 576: where link ramped draws its ghosts. Nothing else is in it.
 Room 5, y 720: the region of ghost link armed, armed on spawn, empty at first.
 Room 6, y 864: where link armed draws its ghosts. Nothing else is in it.
-The closet, y 1008, holds the level's one baked light and the fuses: one-hit NPCs
-a scripted shot kills to run a reaction on a chosen tick.
+The closet, y 1008, holds the level's one baked light.
 Room 11, y 1584: an actor whose animation state only the fuses change.
 Room 12, y 1728: a hall 1760 long. The player stands at its near end, facing a
   mast at the far one, more than 40 m off, whose looping clip never rests.
+The gallery, x -176 to -16, opens onto the hall's near end, behind the player and
+every camera. In it stand the fuses: one-hit NPCs the player shoots to run a
+reaction on a chosen tick. The player sees each past the others.
 """,
         "Tests: scripted_run_*.rs.",
         data_script="../scripts/scripted-run/actors.luau",
@@ -162,7 +166,11 @@ Room 12, y 1728: a hall 1760 long. The player stands at its near end, facing a
         ),
         ("closet", (0, 1008, 0), (160, 1568, 128), open_dark),
         ("turner", (0, room_y(11), 0), (160, room_y(11) + 128, 128), open_dark),
-        ("hall", (0, room_y(12), 0), (1760, room_y(12) + 128, 128), {"floor": "black"}),
+        ("hall", (0, room_y(12), 0), (1760, room_y(12) + 128, 128), {"floor": "black", "mouth": True}),
+    )
+    m.shell(
+        "gallery", (-176, 1600, 0), (-16, 1984, 128),
+        holes={"far": (room_y(12), room_y(12) + 128, 0, 128)}, textures={"floor": "black"},
     )
     m.solid("hall right wall past the turner", (176, room_y(12) - 16, 0), (1760, room_y(12), 128))
     m.entity("player_spawn", origin=f"32 {middle_y(12)} 24", angles="0 0 0")
@@ -193,7 +201,7 @@ Room 12, y 1728: a hall 1760 long. The player stands at its near end, facing a
     m.light("80 1312 112", 100, 60)
     fuses = ("fuse_spawn", "fuse_equip", "fuse_arm", "fuse_ghost", "fuse_fade", "fuse_cut", "fuse_recut")
     for index, tag in enumerate(fuses):
-        m.entity("fuse", origin=f"120 {1072 + 64 * index} 0", _tags=f"fuse {tag}", **ENABLED)
+        m.entity("fuse", origin=f"-128 {middle_y(12) + 48 * (index - 3)} 0", _tags=f"fuse {tag}", **ENABLED)
     # The bake only prepares the textures of models that the map itself places.
     # The mast shares the actor's.
     for index, model in enumerate(("red-weapon", "blue-weapon", "actor")):
@@ -461,8 +469,8 @@ The unseen room, y -448 to -48, on the hall's right: the same with a red panel,
   its actor hung over the pool.
 In each room one surface shows by the lightmap alone, one by SH alone and one by
 the room's reflection probe alone.
-The closet, y 112 to 240, beside the start and joined to it by a crawl hole behind
-the player, holds the fuse: a one-hit NPC a scripted shot kills.
+The closet, y 112 to 240, beside the start and joined to it by a crawl hole, holds
+the fuse: a one-hit NPC. The player sees it through the hole, behind them.
 """,
         "Tests: scripted_run_residency.rs,\nscripted_run_limiter.rs.",
         data_script="../scripts/scripted-run/approach.luau",
@@ -471,7 +479,7 @@ the player, holds the fuse: a one-hit NPC a scripted shot kills.
     mouth = (44, 84, 0, 96)
     crawl = (0, 24, 0, 64)
     m.shell("start", (0, 32, 0), (128, 96, 96), holes={"far": mouth, "left": crawl})
-    m.shell("closet", (0, 112, 0), (128, 240, 96), holes={"right": crawl})
+    m.shell("closet", (-64, 112, 0), (128, 240, 96), holes={"right": crawl})
     m.shell("first leg", (144, 32, 0), (1560, 96, 96), holes={"near": mouth, "far": mouth})
     m.shell("second leg", (1576, 32, 0), (2060, 96, 96), holes={"near": mouth, "far": mouth})
     m.shell(
@@ -493,7 +501,7 @@ the player, holds the fuse: a one-hit NPC a scripted shot kills.
     )
     m.solid("unseen panel", (2272, -376, 40), (2280, -312, 104), "red")
     m.entity("player_spawn", origin="32 64 24", angles="0 0 0", entity_class="runner")
-    m.entity("fuse", origin="100 176 0", _tags="fuse fuse_glow", **ENABLED)
+    m.entity("fuse", origin="-20 176 0", _tags="fuse fuse_glow", **ENABLED)
     m.volume("emissive_volume", "glow volume", (2280, 212, 36), (2296, 252, 76), _tags="glow_entered")
     for name, lo, hi in (
         ("entered pool", (2112, 192, -34), (2264, 352, -2)),

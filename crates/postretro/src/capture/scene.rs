@@ -440,6 +440,7 @@ fn validate_scene(scene: &CaptureScene) -> Result<(), SceneError> {
 mod tests {
     use super::super::view::DEFAULT_FOV_DEG;
     use super::*;
+    use crate::camera::LookError;
     use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 
     const SCENE_WITH_DEFAULT_FOV: &str = r#"
@@ -1086,7 +1087,9 @@ mod tests {
                 .replace("\"pitch_deg\": -10.0", &format!("\"pitch_deg\": {pitch}"));
             assert!(matches!(
                 parse_scene(&json),
-                Err(SceneError::View(ViewError::PitchOutOfRange { .. }))
+                Err(SceneError::View(ViewError::Look(
+                    LookError::PitchOutOfRange { .. }
+                )))
             ));
         }
     }

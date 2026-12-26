@@ -33,10 +33,9 @@ Each map's header comment gives its layout. The last column names the
 
 ## How a test makes something happen
 
-- **Fuses.** A one-hit NPC sits in a sealed closet. The runspec fires at it on
-  tick k, and its death runs a reaction on that tick. A shot starts at the
-  runspec's `aim.origin`, so walls between the player and the closet do not
-  matter.
+- **Fuses.** A one-hit NPC stands where the player sees it and no camera does.
+  The player turns to it and shoots it on tick k, and its death runs a reaction
+  on that tick. No fuse hides another from the player.
 - **Aim and movement.** The runspec turns the player or walks it.
 - **Variant.** A test may replace `scripts/scripted-run/variant.luau` in its
   copy of the mod: the render profile, an unarmed player, a weapon with look lag
@@ -44,7 +43,9 @@ Each map's header comment gives its layout. The last column names the
 
 `crates/postretro/tests/capture_support/scripted_run/` copies the mod to a
 temporary folder, bakes one map there, writes the runspecs and measures the
-PNGs. Its `effects` and `actors` modules name the rooms and the fuses.
+PNGs. Its `effects`, `actors` and `approach` modules name the rooms and the
+fuses, each with the eye the player shoots it from, so a test aims at a fuse by
+name.
 
 Map coordinates are TrenchBroom units, 1 unit = 0.0254 m. The engine's x is
 map −y, its y is map z, and its z is map −x. Yaw 0 looks along map +x.
@@ -86,8 +87,8 @@ the player's own view:
   "map": "<mod>/maps/scripted-run-pools.prl",
   "ticks": 16,
   "commands": [
-    { "tick": 0, "aim": { "origin": [0, 1, 0], "direction": [0, 0, -1] } },
-    { "tick": 10, "aim": { "origin": [0, 1, 0], "direction": [0, 0, 1] } }
+    { "tick": 0, "aim": { "yaw_deg": 0, "pitch_deg": 0 } },
+    { "tick": 10, "aim": { "yaw_deg": 180, "pitch_deg": 0 } }
   ],
   "capture": {
     "mode": "continuous",

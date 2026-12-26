@@ -10,8 +10,8 @@ mod scripted_run;
 mod support;
 
 use scripted_run::effects::{
-    BURST, CARRIED_LIGHT, EMITTER, FUSE_LATER, INSTALL_LANTERN, LATE_FOG, LATE_LANTERN, SLIDER,
-    VANISHING,
+    BURST, CARRIED_LIGHT, EMITTER, FUSE_LATER, FUSE_VANISH, INSTALL_LANTERN, LATE_FOG,
+    LATE_LANTERN, SLIDER,
 };
 use scripted_run::{
     Camera, Captured, FixtureMod, Frame, Hue, Run, Shot, centroid, component, map_point, room_y,
@@ -187,7 +187,7 @@ fn capture_draws_the_dumped_mover_pose() {
     const N: u32 = 30;
     let fixture = FixtureMod::bake(MAP);
     let camera = Camera::of_room(SLIDER);
-    let play = |ticks| Run::new(ticks).shots(&[(N - 1, VANISHING)]);
+    let play = |ticks| Run::new(ticks).shots(&[(N - 1, FUSE_VANISH)]);
     let run = play(N).frames([N - 1, N].map(|tick| Frame::large(tick, camera)));
     let Some(run) = fixture.capture(&run) else {
         return;

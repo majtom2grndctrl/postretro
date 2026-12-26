@@ -100,13 +100,13 @@ Task 1 is the brief's named first slice, with nothing added. Tasks 1–4 are the
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
 | 1 | First slice: a rocket take at factor 1, on a fixture map, through ffmpeg | integrating executor | — | done: `rocket_take_reaches_the_file_through_ffmpeg`; H.264, BT.709, 60 fps, 81 frames for 80 ticks |
-| 2 | Commands: aim from the eye, the teleporter's turn, spawn facing, `select_slot`, the dump's facing; every runspec and fuse moves. Rows 30–32, 33 at factor 1; the stills suite stays green | worker | 1 | |
+| 2 | Commands: aim from the eye, the teleporter's turn, spawn facing, `select_slot`, the dump's facing; every runspec and fuse moves. Rows 30–32, 33 at factor 1; the stills suite stays green | worker | 1 | done: 12 `scripted_*` binaries (47 tests), headless suites and unit tests pass; row 33's slow half left to task 6 |
 | 3 | The take: the `video` vocabulary but `slow`, `from`/`to`, fixed and flying cameras, no-pawn runs, held reflection probes. Rows 1–2, 4–9 at factor 1, 29 but its slow rules, 36 | worker | 2 | |
 | 4 | Outputs: `--ffmpeg` and its probe, path checks, the bounded queue, colour tags, the sheet, two-phase publishing. Rows 3 at factor 1, 23–28 | worker | 3 | |
 | 5 | Between-ticks prototype on particles and one animated fog volume. Pick the method and record its cost | integrating executor | 3 | |
 | 6 | `slow`, and everything that has a pose: entities, clips, movers and doors, rockets and removals, eye, viewmodel, cuts. Rows 1, 6, 11, 12, 14, 17–21, 29's slow rules, 33 | integrating executor; worker for fixtures | 4, 5 | |
 | 7 | Slow motion of light and history: lights, fog, glow, ghosts, fades, pose cache, mirror, streaming. Rows 3–4, 10, 13, 15, 16, 22 | integrating executor; renderer worker | 6 | |
-| 8 | Bundle and docs: `sdk-check` video step, `docs/agent-runs.md`, fixture README. Rows 34, 35 | worker | 7 | |
+| 8 | Bundle and docs: `sdk-check` video step, `docs/agent-runs.md`, fixture README, `docs/changelog.md` (0.4.0 shipped the old aim, so it needs an upgrade step). Rows 34, 35 | worker | 7 | |
 | 9 | Evidence for rows 37–39 | integrating executor | 8 | |
 
 Highest-risk points, in order: byte-equal tick frames in task 7, the copied state in task 5, and the moved fuses in task 2, which touch most of the stills suite.

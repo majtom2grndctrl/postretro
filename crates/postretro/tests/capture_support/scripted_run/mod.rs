@@ -19,7 +19,7 @@ pub(crate) use fixture_mod::{
     Captured, Failure, FixtureMod, STREAMING_VARIABLES, Variant, assert_same_pngs,
 };
 #[allow(unused_imports)]
-pub(crate) use runspec::{Camera, Eye, Frame, Input, Mode, Run, Video, View};
+pub(crate) use runspec::{Aim, Camera, Eye, Frame, Input, Mode, Run, Target, Video, View};
 #[allow(unused_imports)]
 pub(crate) use shot::{Hue, Shot, centroid, differing_pixels, shown_weights};
 
@@ -52,9 +52,23 @@ pub(crate) fn room_y(index: u32) -> f32 {
     index as f32 * ROOM_PITCH + 64.0
 }
 
-/// The rooms of `scripted-run-effects` and what a scripted shot reaches there.
+/// How far a standing player's eye is above the floor: 1.52 m.
+const EYE_HEIGHT: f32 = 1.52 / UNIT;
+
+/// The middle of the fuse that stands at `x`, `y`, seen by the player who stands
+/// at `stand`.
+const fn fuse(stand: [f32; 2], x: f32, y: f32) -> Target {
+    Target {
+        eye: [stand[0], stand[1], EYE_HEIGHT],
+        at: [x, y, 20.0],
+    }
+}
+
+/// The rooms of `scripted-run-effects` and what the player shoots there.
 pub(crate) mod effects {
-    use super::MapPoint;
+    use super::{MapPoint, Target, fuse};
+
+    const STAND: [f32; 2] = [32.0, 1472.0];
 
     pub(crate) const PANELS: u32 = 0;
     pub(crate) const INSTALL_LANTERN: u32 = 1;
@@ -66,25 +80,25 @@ pub(crate) mod effects {
     pub(crate) const SLIDER: u32 = 8;
 
     /// Killing it takes `glow_first` from dark to full.
-    pub(crate) const FUSE_FIRST: MapPoint = [80.0, 1504.0, 20.0];
+    pub(crate) const FUSE_FIRST: Target = fuse(STAND, 120.0, 1504.0);
     /// Killing it takes `glow_later` from dark to full, gives the late fog its
     /// density and spawns the late lantern.
-    pub(crate) const FUSE_LATER: MapPoint = [80.0, 1568.0, 20.0];
+    pub(crate) const FUSE_LATER: Target = fuse(STAND, 120.0, 1568.0);
     /// Killing it sets a store value, waits, and sets another.
-    pub(crate) const FUSE_STORE: MapPoint = [80.0, 1632.0, 20.0];
-    /// Killing the slider room's actor removes it on the same tick.
-    pub(crate) const VANISHING: MapPoint = [72.0, 1176.0, 20.0];
+    pub(crate) const FUSE_STORE: Target = fuse(STAND, 120.0, 1632.0);
+    /// Killing it removes the slider room's actor on the same tick.
+    pub(crate) const FUSE_VANISH: Target = fuse(STAND, 64.0, 1632.0);
 
     pub(crate) const GLOW_FIRST: MapPoint = [152.0, 24.0, 64.0];
     pub(crate) const GLOW_LATER: MapPoint = [152.0, 64.0, 64.0];
 }
 
-/// What a scripted shot reaches in `scripted-run-approach`, and what shows it.
+/// What the player shoots in `scripted-run-approach`, and what shows it.
 pub(crate) mod approach {
-    use super::{Camera, MapPoint};
+    use super::{Camera, MapPoint, Target, fuse};
 
     /// Killing it takes the entered room's glow panel from dark to full.
-    pub(crate) const FUSE_GLOW: MapPoint = [60.0, 176.0, 20.0];
+    pub(crate) const FUSE_GLOW: Target = fuse([32.0, 64.0], -20.0, 176.0);
     pub(crate) const GLOW: MapPoint = [2288.0, 232.0, 56.0];
     /// Faces the glow panel, across its room.
     pub(crate) const FACING_GLOW: Camera = Camera::new([2096.0, 232.0, 56.0], 0.0);
@@ -92,9 +106,14 @@ pub(crate) mod approach {
     pub(crate) const AWAY_FROM_GLOW: Camera = Camera::new([48.0, 64.0, 56.0], 0.0);
 }
 
-/// The rooms of `scripted-run-actors` and what a scripted shot reaches there.
+/// The rooms of `scripted-run-actors` and what the player shoots there.
 pub(crate) mod actors {
-    use super::MapPoint;
+    use super::{Target, fuse};
+
+    /// Fuse `index` of the row behind the player.
+    const fn in_gallery(index: u32) -> Target {
+        fuse([32.0, 1792.0], -128.0, 1648.0 + 48.0 * index as f32)
+    }
 
     pub(crate) const SWINGER: u32 = 0;
     pub(crate) const LATE_SWINGER: u32 = 1;
@@ -105,20 +124,20 @@ pub(crate) mod actors {
     pub(crate) const HALL: u32 = 12;
 
     /// Killing it spawns the late swinger.
-    pub(crate) const FUSE_SPAWN: MapPoint = [80.0, 1072.0, 20.0];
+    pub(crate) const FUSE_SPAWN: Target = in_gallery(0);
     /// Killing it swaps the guard's red weapon for a blue one.
-    pub(crate) const FUSE_EQUIP: MapPoint = [80.0, 1136.0, 20.0];
+    pub(crate) const FUSE_EQUIP: Target = in_gallery(1);
     /// Killing it arms link `ramped` and starts its colour ramp.
-    pub(crate) const FUSE_ARM: MapPoint = [80.0, 1200.0, 20.0];
+    pub(crate) const FUSE_ARM: Target = in_gallery(2);
     /// Killing it spawns a statue in the region of link `armed`.
-    pub(crate) const FUSE_GHOST: MapPoint = [80.0, 1264.0, 20.0];
+    pub(crate) const FUSE_GHOST: Target = in_gallery(3);
 
     /// Killing it starts the turner's fade from paddle up to paddle right.
-    pub(crate) const FUSE_FADE: MapPoint = [80.0, 1328.0, 20.0];
+    pub(crate) const FUSE_FADE: Target = in_gallery(4);
     /// Killing it sends the turner's paddle left instead, 30 degrees above level.
-    pub(crate) const FUSE_CUT: MapPoint = [80.0, 1392.0, 20.0];
+    pub(crate) const FUSE_CUT: Target = in_gallery(5);
     /// Killing it sends the turner's paddle back up.
-    pub(crate) const FUSE_RECUT: MapPoint = [80.0, 1456.0, 20.0];
+    pub(crate) const FUSE_RECUT: Target = in_gallery(6);
 
     /// Every actor stands this far along x in its room, but for the hall's. Its
     /// paddle turns about a point 1 m up.

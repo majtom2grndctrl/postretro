@@ -60,8 +60,10 @@ M.clipGun = gun("clip_gun", nil, {
 })
 
 -- Every part of a shot has its own hue: a green body, a blue light and a red
--- flash where it lands.
+-- flash where it lands. It leaves a muzzle low and to the right, in view.
 M.launcher = gun("launcher", nil, {
+  placement = { positionFromCenter = { right = 0.3, up = -0.2, forward = 0.6 } },
+  muzzleOffset = { 0, 0, -0.4 },
   resolution = "projectile",
   projectile = {
     speed = 12,

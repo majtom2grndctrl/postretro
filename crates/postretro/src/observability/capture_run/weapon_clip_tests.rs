@@ -11,7 +11,8 @@ use serde_json::json;
 
 use super::advance::{TICK_END, WeaponStep, step_weapon};
 use super::eye::player_eye;
-use super::tick_order_tests::{GRAVITY, commands, one_cell_world, run_simulated_ticks, wide_floor};
+use super::tick_order_tests::one_cell_world;
+use crate::observability::player_fixture::{GRAVITY, commands, run_presented_ticks, wide_floor};
 use crate::observability::tick_loop::TICK_DT;
 use crate::scene_presentation::{
     FrameView, PresentationWorld, SceneInputs, collect_mesh_instances, end_collection, prepare_view,
@@ -95,12 +96,12 @@ fn reloading_run(ticks: u32) -> (Models, Vec<Drawn>) {
         &session.hit_zone_store,
     );
     let entries = commands(json!([
-        { "tick": 0, "aim": { "origin": [0, 1, 0], "direction": [0, 0, -1] } },
+        { "tick": 0, "aim": { "yaw_deg": 0, "pitch_deg": 0 } },
         { "tick": RELOAD_ON, "reload": true },
         { "tick": RELOAD_ON + 1 },
     ]));
     let mut frames = Vec::new();
-    run_simulated_ticks(
+    run_presented_ticks(
         &mut app,
         &entries,
         ticks,

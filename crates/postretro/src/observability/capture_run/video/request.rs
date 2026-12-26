@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Deserializer};
 use thiserror::Error;
 
-use super::super::section::named;
 use crate::capture::{ViewError, validate_resolution};
+use crate::observability::runspec::named;
 
 /// A video of the whole run, seen through the player's eye.
 #[derive(Debug, Clone, PartialEq)]

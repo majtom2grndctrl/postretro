@@ -239,14 +239,14 @@ fn renderer_lit_by(light: MapLight) -> Option<(Renderer, View)> {
 }
 
 /// [`lit_renderer`]'s scene with the spot baked and promotable. The panel is
-/// the entity occluder that lets it promote.
+/// the mover it lights, which lets it promote.
 pub(super) fn promotable_renderer() -> Option<(Renderer, View)> {
     let (mut renderer, view) = renderer_lit_by(MapLight {
         is_dynamic: false,
         casts_entity_shadows: true,
         ..spot()
     })?;
-    renderer.set_mover_occluder_aabbs(&[MoverOccluderAabb {
+    renderer.set_mover_aabbs(&[MoverOccluderAabb {
         mover_id: MOVER,
         world_aabb: Aabb {
             min: panel().transform_point3(Vec3::new(-0.7, 0.0, 0.0)),

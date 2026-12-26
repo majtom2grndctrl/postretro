@@ -7,20 +7,23 @@ someone holding the previous version's bundle takes.
 
 ### Upgrading
 
-1. **Rebuild every level.** The engine refuses a level built by an earlier
-   `prl-build`, naming the missing SurfaceClass section and asking for a
-   rebuild. `bin/postretro dist` rebuilds every level it ships. A rebuilt level
-   records how steep its ground is, so enemies route by slope, and
-   `nav_max_slope` defaults to 70 where it was 45. See "Slopes in enemy routes"
-   in `docs/level_design.md`.
+1. **Rebuild every level,** even one you rebuilt for an earlier preview of this
+   release. The engine refuses a level built by 0.4.0 or before, and a level with
+   movers built by an earlier preview, naming the section that is missing or out
+   of date and asking for a rebuild. It may load another preview's level without
+   complaint, so rebuild that one too. `bin/postretro dist` rebuilds every level
+   it ships. A rebuilt level records how steep its ground is, so enemies route by
+   slope, and `nav_max_slope` defaults to 70 where it was 45. See "Slopes in
+   enemy routes" in `docs/level_design.md`.
 2. **Check which textures now have holes.** The alpha of a world texture's
    diffuse was ignored before. Now one texel with alpha 127 or less makes every
-   world brush wearing that texture see-through: it closes no room, casts no
-   shadow, and shots and sight pass it. After the rebuild, read the see-through
-   textures the Build Summary lists. For one you meant to be solid, fill in the
-   PNG's alpha, or set `surface = "opaque"` on it in `materials.toml`. Then run
-   `bin/postretro map leaks` on the map, since a brush that closes nothing can
-   open a leak. See "Fences, Grates and Glass" in `docs/level_design.md`.
+   world or mover brush wearing that texture see-through: it closes no room,
+   casts no shadow, and shots and sight pass it. After the rebuild, read the
+   see-through textures the Build Summary lists. For one you meant to be solid,
+   fill in the PNG's alpha, or set `surface = "opaque"` on it in
+   `materials.toml`. Then run `bin/postretro map leaks` on the map, since a
+   brush that closes nothing can open a leak. See "Fences, Grates and Glass" in
+   `docs/level_design.md`.
 3. **Check the switch speed of an NPC that swaps on a clip's event.** A `wield`
    activity whose clip times the swap now plays at the NPC's
    `weaponSpeed.switch`, where before the speed left it alone. At `switch: 2` the
@@ -94,9 +97,13 @@ someone holding the previous version's bundle takes.
   them cut away, and shots and sight pass it. One that `materials.toml` declares
   `surface = "translucent"` draws as glass, which stops shots and lets enemies
   see through; they hold their attacks behind it. `shots` and `sight` there
-  change either rule for a texture. Light passes both, and bodies stop at both. On a
-  moving brush either still draws solid and stops everything, and the build
-  warns. See "Fences, Grates and Glass" in `docs/level_design.md`.
+  change either rule for a texture. Light passes both, and bodies stop at both.
+  See "Fences, Grates and Glass" in `docs/level_design.md`.
+- Gates and glass doors. A mover behaves by its textures too, at rest and in
+  motion: a cutout one shows its holes and passes shots and sight, and a glass one
+  stops shots and passes sight. Such a mover brush seals no doorway and blocks no
+  light. Each brush counts alone, so a glass panel in an opaque frame works. See
+  "See-through movers" in `docs/level_design.md`.
 - Far grates hold still. A fence or grate with a height map, seen at a slant from
   far off, is drawn with its holes shut in one even shade, but only where its own
   walls would hide what is behind them. Seen square on, its holes stay open at any

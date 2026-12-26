@@ -3,6 +3,7 @@
 // that wear one.
 // See: context/lib/build_pipeline.md §Compiler pipeline · resource_management.md §4.8
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use postretro_level_format::surface_class::{
@@ -13,7 +14,6 @@ use crate::cache::StageCache;
 use crate::diffuse_alpha::DiffuseAlphas;
 use crate::map_data::{BrushVolume, MapData, MapKinematicMover};
 use crate::materials_toml::{AuthoredRule, AuthoredSurface, MaterialEntry, MaterialsToml};
-use crate::mover_light_gate::mover_labels;
 use crate::texture_mips::{TextureIndex, normalize_map_texture_name};
 
 /// The class and rules of every texture on a static or mover brush side, by
@@ -78,6 +78,23 @@ impl SurfaceClasses {
         Self { see_through }
     }
 
+    /// Classes naming each texture of `see_through` at its default rules.
+    #[cfg(test)]
+    pub(crate) fn for_test(see_through: &[(&str, SurfaceClass)]) -> Self {
+        let see_through = see_through
+            .iter()
+            .map(|&(name, class)| {
+                let texture = SeeThroughTexture {
+                    surface: TextureSurface::with_default_rules(class),
+                    source: ClassSource::MaterialsToml,
+                    wearers: Wearers::default(),
+                };
+                (normalize_map_texture_name(name), texture)
+            })
+            .collect();
+        Self { see_through }
+    }
+
     /// The surface of the texture a map spells `name`.
     pub(crate) fn surface(&self, name: &str) -> TextureSurface {
         self.see_through
@@ -105,6 +122,37 @@ impl SurfaceClasses {
             .collect()
     }
 
+    /// The brushes of `brushes` that are not see-through, in order.
+    pub(crate) fn opaque_brushes<'a>(
+        &self,
+        brushes: &'a [BrushVolume],
+    ) -> impl Iterator<Item = &'a BrushVolume> {
+        brushes
+            .iter()
+            .zip(self.see_through_brushes(brushes))
+            .filter_map(|(brush, see_through)| (!see_through).then_some(brush))
+    }
+
+    /// `movers` as light meets them: every mover, in order, without its
+    /// see-through brushes. Whatever treats a mover as an occluder or a seal
+    /// reads this list, and one mover may hold no brush in it. Borrowed when
+    /// no mover brush is see-through.
+    pub(crate) fn light_blocking_movers<'a>(
+        &self,
+        movers: &'a [MapKinematicMover],
+    ) -> Cow<'a, [MapKinematicMover]> {
+        if movers.iter().all(|mover| {
+            self.opaque_brushes(&mover.brush_volumes).count() == mover.brush_volumes.len()
+        }) {
+            return Cow::Borrowed(movers);
+        }
+        let mut blocking = movers.to_vec();
+        for (kept, mover) in blocking.iter_mut().zip(movers) {
+            kept.brush_volumes = self.opaque_brushes(&mover.brush_volumes).cloned().collect();
+        }
+        Cow::Owned(blocking)
+    }
+
     /// The first see-through texture `brush` wears, by normalized name: what
     /// a report calls the reason the brush seals nothing. `None` for an opaque
     /// brush.
@@ -114,31 +162,6 @@ impl SurfaceClasses {
             .iter()
             .map(|side| normalize_map_texture_name(&side.texture))
             .find(|name| self.see_through.contains_key(name))
-    }
-
-    /// Warn once of each mover that wears a see-through texture: movers have
-    /// no see-through draw, shot or sight path yet, so every side is opaque.
-    /// Goes when they get one.
-    pub(crate) fn warn_opaque_movers(&self, movers: &[MapKinematicMover]) {
-        for (mover, label) in movers.iter().zip(mover_labels(movers)) {
-            let worn: BTreeSet<String> = mover
-                .brush_volumes
-                .iter()
-                .flat_map(|brush| &brush.sides)
-                .map(|side| normalize_map_texture_name(&side.texture))
-                .filter(|name| self.see_through.contains_key(name))
-                .collect();
-            if worn.is_empty() {
-                continue;
-            }
-            let worn: Vec<String> = worn.iter().map(|name| format!("'{name}'")).collect();
-            log::warn!(
-                "[prl-build] {label} wears see-through texture(s) {}, but a mover cannot be \
-                 see-through yet: it draws opaque, stops shots and sight, and blocks light. \
-                 Give it an opaque texture",
-                worn.join(", ")
-            );
-        }
     }
 
     /// The class table over `texture_names`, in their order.

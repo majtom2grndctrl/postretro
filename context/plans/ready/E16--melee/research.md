@@ -1,6 +1,6 @@
 # E16--melee: research
 
-Read at 99c4208b8, and again at 7a1b43d7b for the facts marked **[timings]**, once `done/E16--stat-driven-weapon-timings` was merged. `done/E21--weapon-clips-and-hands` was a design with no code at that read, and `in-progress/see-through-surfaces` was read as a plan only. Facts are named by symbol or doc section. Nothing here was run: no build, test or engine session.
+Read at 99c4208b8, and again at 7a1b43d7b for the facts marked **[timings]**, once `done/E16--stat-driven-weapon-timings` was merged. `done/E21--weapon-clips-and-hands` was a design with no code at that read, and `done/see-through-surfaces` was read as a plan only. Facts are named by symbol or doc section. Nothing here was run: no build, test or engine session.
 
 Labels used below: **[timings]** rests on the stat-driven timings work, **[clips]** on the clips brief, unbuilt at that read, **[surfaces]** on the see-through plan.
 
@@ -65,7 +65,7 @@ NPC attacks
 - `MeshDescriptor::is_builtin_weapon` (entities `types/mounts.rs`) is true only for an entry with `muzzle_socket` and no `attachments`. `entity_model.md` §Components: an entry with neither rejects load.
 - `entity_model.md` §7c: an impact flinch over a release cancels its hit and any burst in flight; a repeating release strikes once per pass and a later pass skips the cooldown; a dormant run resolves each moment inside its step once.
 - `entity_model.md` §7c, What behavior sees: `attacksHeldInActivity` counts each attack's hold once, ending on that attack's own launched shot. Decided, not yet built there: a surface that passes sight and stops shots holds every attack across it, contact strikes included, and a landed contact strike ends its own attack's hold.
-- **[surfaces]** `in-progress/see-through-surfaces`: the fire gate asks the shot rule beside sight. Its pin S34 holds a contact attack across a pane with one hold counted, and lets it land across a fence. S40 counts two holds for held, landed, held under one activity. S39 counts one hold for each moment a clip-timed attack whiffs.
+- **[surfaces]** `done/see-through-surfaces`: the fire gate asks the shot rule beside sight. Its pin S34 holds a contact attack across a pane with one hold counted, and lets it land across a fence. S40 counts two holds for held, landed, held under one activity. S39 counts one hold for each moment a clip-timed attack whiffs.
 
 Queries
 - `entities_in_sphere` (sim `splash.rs`) walks every hittable candidate through `for_each_hittable_candidate`, clamps the centre to each `damageable_volume` box, and optionally drops a candidate whose nearest point fails `line_of_sight_combined`. It has no arc and no spatial index: cost is linear in hittable entities per call.

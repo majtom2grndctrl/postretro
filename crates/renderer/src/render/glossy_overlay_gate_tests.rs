@@ -183,14 +183,17 @@ fn the_mover_guard_marks_this_frames_movers_through_their_own_clip_path() {
         "buffers:&[Some(mover_vertex_layout())],",
         "primitive:mover_primitive_state(),",
         "depth_write_enabled:Some(false),depth_compare:Some(wgpu::CompareFunction::Equal),",
-        "self.record_clip(pass,level,MoverView::Main,pipeline);",
+        "self.record_clip(pass,level,MoverView::Main,pipeline,|mover|{&mover.solid_runs});",
     ] {
         assert!(coverage.contains(pin), "coverage.rs pins {pin}");
     }
     let movers = squashed(include_str!("kinematic_brush.rs"));
     assert!(movers.contains("clip_module:shader,clip_layout:depth_pipeline_layout,"));
     assert!(movers.contains("module:&shader,entry_point:Some(\"vs_depth\"),"));
-    assert!(movers.contains("self.record_clip(pass,level,view,&self.depth_pipeline);"));
+    assert!(movers.contains(
+        "self.record_clip(pass,level,view,&self.depth_pipeline,|mover|{&mover.opaque_runs});\
+         self.record_cutout_depth(pass,level,materials,view);"
+    ));
 
     let guard = squashed(include_str!("glossy_overlay/mover_guard.rs"));
     assert!(guard.contains("write_mask:wgpu::ColorWrites::ALPHA,"));

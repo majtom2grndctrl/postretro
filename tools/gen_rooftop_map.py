@@ -14,13 +14,14 @@ import argparse
 import sys
 from pathlib import Path
 
-from gen_see_through_maps import box, entity, light, map_text, water
+from gen_see_through_maps import box, entity, light, map_text
 
 DEFAULT_OUT = Path(__file__).resolve().parent.parent / "content/dev/maps"
 
 SKY = "sky/rooftop"
 DRY = "cyberpunk/concrete_roof_membrane"
 WET = "cyberpunk/concrete_roof_membrane_wet"
+WATER = "fluids/water_128"
 PARAPET = "cyberpunk/concrete_parapet"
 COPING = "cyberpunk/concrete_coping"
 UNDERSIDE = "cyberpunk/concrete_ceiling_services"
@@ -204,7 +205,8 @@ def scene():
         ("water under the low roof", LOW_POOL),
         ("water under the high roof", HIGH_POOL),
     ):
-        entities.append(water(name, (x0, x1, y0, y1, POOL_FLOOR, 0)))
+        pool = box(name, (x0, x1, y0, y1, POOL_FLOOR, 0), WATER)
+        entities.append(entity("fluid_volume", [pool], fluid="water"))
     return brushes, entities
 
 

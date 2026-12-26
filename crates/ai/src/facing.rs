@@ -45,17 +45,17 @@ pub(super) fn verb_facing_policy(
     }
 }
 
-/// The facing this tick follows: the active path's authored `facing`, else
+/// The facing this tick follows: the `facing` the active path declares, else
 /// the verb's default. `strafe` and `reposition` face the target; every other
 /// verb keeps [`verb_facing_policy`], read only when nothing above decides.
 /// Resolving first matters: that rule faces travel for any `MoveTo`, which
 /// both engaged slot verbs steer by.
 pub(super) fn resolve_facing_policy(
-    authored: Option<FacingPolicy>,
+    declared: Option<FacingPolicy>,
     motion: Option<MotionVerb>,
     verb_policy: impl FnOnce() -> Option<FacingPolicy>,
 ) -> Option<FacingPolicy> {
-    authored
+    declared
         .or_else(|| {
             matches!(motion, Some(MotionVerb::Strafe | MotionVerb::Reposition))
                 .then_some(FacingPolicy::Target)

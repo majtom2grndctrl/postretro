@@ -2,6 +2,7 @@
 // See: context/lib/build_pipeline.md §PRL Compilation
 
 use glam::DVec3;
+use postretro_foundation::SlopeParams;
 use serde::{Deserialize, Serialize};
 
 use crate::area_light::emitter::AreaEmitter;
@@ -1032,8 +1033,9 @@ pub struct NavParams {
     /// geometry the player can — the M10 north star (enemies flow up stairs
     /// toward the player). Covers standard 16–18 unit Quake stairs.
     pub step_height: f32,
-    /// Maximum walkable slope (degrees); a surface is walkable when its upward
-    /// normal satisfies `normal.y >= cos(max_slope_deg)`. KVP `nav_max_slope`.
+    /// The map's slope ceiling (degrees): no steeper face is baked as walkable.
+    /// Each NPC's own slopes narrow it further at run time. Defaults to where the
+    /// default slopes end footing. KVP `nav_max_slope`.
     pub max_slope_deg: f32,
     /// Navigation grid column edge length (meters). KVP `nav_cell_size`.
     pub cell_size: f32,
@@ -1045,7 +1047,7 @@ impl Default for NavParams {
             agent_radius: 0.4,
             agent_height: 1.8,
             step_height: 0.5,
-            max_slope_deg: 45.0,
+            max_slope_deg: SlopeParams::default().footing_deg(),
             cell_size: 0.25,
         }
     }

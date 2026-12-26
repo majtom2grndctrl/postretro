@@ -3,18 +3,18 @@ use glam::Vec3;
 use postretro_entities::{EntityRegistry, RespawnRequest, Transform};
 use postretro_foundation::{
     AirParams, CapsuleParams, FallParams, GroundParams, PlayerMovementComponent,
-    PlayerMovementDescriptor, Seat, SpeedParams,
+    PlayerMovementDescriptor, Seat, SlopeParams, SpeedParams,
 };
 
 fn descriptor(name: &str, radius: f32, half_height: f32) -> EntityTypeDescriptor {
     EntityTypeDescriptor {
         canonical_name: Some(name.into()),
+        npc_movement: None,
         movement: Some(PlayerMovementDescriptor {
             capsule: CapsuleParams {
                 radius,
                 half_height,
                 eye_height: 0.5,
-                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -24,7 +24,6 @@ fn descriptor(name: &str, radius: f32, half_height: f32) -> EntityTypeDescriptor
                 },
                 accel: 10.0,
                 step_height: 0.3,
-                max_slope: 45.0,
                 friction: GroundParams::DEFAULT_FRICTION,
                 stop_speed: GroundParams::DEFAULT_STOP_SPEED,
             },
@@ -35,6 +34,7 @@ fn descriptor(name: &str, radius: f32, half_height: f32) -> EntityTypeDescriptor
                 bunny_hop: false,
                 jumps: 0,
                 jump_velocity: 5.5,
+                climb_jump_cap: 5.5,
                 jump_ceiling: 0.0,
             },
             fall: FallParams {
@@ -42,7 +42,7 @@ fn descriptor(name: &str, radius: f32, half_height: f32) -> EntityTypeDescriptor
             },
             stuck_stop_enabled: PlayerMovementDescriptor::DEFAULT_STUCK_STOP_ENABLED,
             stuck_stop_threshold: PlayerMovementDescriptor::DEFAULT_STUCK_STOP_THRESHOLD,
-            knockback: Default::default(),
+            shared: SlopeParams::footing_only(45.0).into(),
             sounds: None,
             dash: None,
             forgiveness: None,
@@ -66,6 +66,7 @@ fn descriptor(name: &str, radius: f32, half_height: f32) -> EntityTypeDescriptor
         health: None,
         behavior: None,
         equipment: None,
+        arms: None,
     }
 }
 

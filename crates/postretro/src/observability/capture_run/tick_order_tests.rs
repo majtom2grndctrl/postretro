@@ -27,11 +27,13 @@ use postretro_foundation::{
 };
 use postretro_level_format::ghost_links::GhostMembers;
 use postretro_level_loader::{CellData, CellLocatorChild, LevelWorld};
+use postretro_model::fade_store::FadeOwner;
 use postretro_scripting_core::sequence::SequencedPrimitiveRegistry;
 use postretro_visibility::VisibleCells;
 use serde_json::json;
 
 use super::advance::TICK_END;
+use super::settle::SimulatedTick;
 use crate::App;
 use crate::collision::CollisionWorld;
 use crate::ghost_links::app_test_fixtures::{LinkedApp, box_link};
@@ -49,6 +51,18 @@ fn run_ticks(
     commands: &[CommandEntry],
     ticks: u32,
     mut drawn: impl FnMut(u32, &mut PresentationState, TickInputs<'_>),
+) {
+    run_simulated_ticks(app, commands, ticks, |simulated, presentation, inputs| {
+        drawn(simulated.tick + 1, presentation, inputs);
+    });
+}
+
+/// [`run_ticks`], handing `ended` each tick as the run's own end of it takes it.
+pub(super) fn run_simulated_ticks(
+    app: &mut App,
+    commands: &[CommandEntry],
+    ticks: u32,
+    mut ended: impl FnMut(SimulatedTick<'_>, &mut PresentationState, TickInputs<'_>),
 ) {
     let session = app.session.as_mut().expect("the app has a session");
     let script_ctx = session.scripting.script_ctx.clone();
@@ -75,13 +89,14 @@ fn run_ticks(
         &mut mover_tick_states,
     );
     for tick in 0..ticks {
-        tick_loop.run_tick(tick, &mut app.presentation);
-        drawn(tick + 1, &mut app.presentation, inputs);
+        let events = tick_loop.run_tick(tick, &mut app.presentation);
+        let simulated = tick_loop.simulated(tick, &events);
+        ended(simulated, &mut app.presentation, inputs);
         app.presentation.anim_time += f64::from(TICK_DT);
     }
 }
 
-fn one_cell_world() -> LevelWorld {
+pub(super) fn one_cell_world() -> LevelWorld {
     LevelWorld::new_visibility_only(
         vec![CellData {
             bounds_min: Vec3::splat(-1000.0),
@@ -357,18 +372,24 @@ fn a_frame_shows_the_statuses_left_before_its_removals() {
     assert_eq!(shown, [vec![removed], vec![]], "{doused:?} was doused");
 }
 
-/// The local player on a wide floor, with an animated body.
-fn player_app() -> (App, EntityId) {
-    let mut app = crate::startup::lifecycle::tests::test_app();
-    app.collision_world = CollisionWorld::from_triangles_for_test(
+/// A level load sets it; until one does it is NaN.
+pub(super) const GRAVITY: f32 = -15.24;
+
+pub(super) fn wide_floor() -> CollisionWorld {
+    CollisionWorld::from_triangles_for_test(
         [(-90.0, -90.0), (90.0, -90.0), (90.0, 90.0), (-90.0, 90.0)]
             .map(|(x, z)| Vec3::new(x, 0.0, z))
             .to_vec(),
         vec![[0, 2, 1], [0, 3, 2]],
-    );
+    )
+}
+
+/// The local player on a wide floor, with an animated body.
+fn player_app() -> (App, EntityId) {
+    let mut app = crate::startup::lifecycle::tests::test_app();
+    app.collision_world = wide_floor();
     let scripting = &app.session.as_ref().expect("a session").scripting;
-    // A level load sets it; until one does it is NaN.
-    scripting.script_ctx.gravity.set(-15.24);
+    scripting.script_ctx.gravity.set(GRAVITY);
     let mut registry = scripting.script_ctx.registry.borrow_mut();
     let pawn = registry.spawn(Transform {
         position: Vec3::new(0.0, 1.3, 0.0),
@@ -398,7 +419,7 @@ fn player_app() -> (App, EntityId) {
     (app, pawn)
 }
 
-fn commands(entries: serde_json::Value) -> Vec<CommandEntry> {
+pub(super) fn commands(entries: serde_json::Value) -> Vec<CommandEntry> {
     let runspec = json!({ "map": "unused.prl", "ticks": 60, "commands": entries });
     parse_runspec(&runspec.to_string())
         .expect("valid commands")
@@ -422,13 +443,14 @@ fn drawn_body(
         inputs.mesh_clip_tables,
         Vec3::ZERO,
         inputs.hit_zone_store,
+        &mut presentation.fade_poses,
         &presentation.model_glow,
     );
     let body = presentation
         .mesh_render
         .instances()
         .iter()
-        .find(|instance| instance.phase_seed == pawn.to_raw())
+        .find(|instance| instance.fade_owner == FadeOwner::Entity(pawn.to_raw()))
         .expect("the player's body is collected");
     (body.transform, body.pose_inputs.expect("an animated body"))
 }

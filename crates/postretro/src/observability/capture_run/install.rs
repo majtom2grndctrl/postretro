@@ -17,6 +17,7 @@ use super::list::CaptureList;
 use super::residency::RunResidency;
 use super::settle::mount_weapons;
 use super::{CaptureRun, CaptureSection, render_options};
+use crate::capture::note_software_adapter;
 use crate::fluid_presentation::{local_terminal_velocity, reflecting_volumes, surface_drift};
 use crate::render::Renderer;
 use crate::scene_presentation::{PresentationCpu, PresentationState, PresentationWorld};
@@ -66,6 +67,7 @@ impl CaptureRun {
         let [width, height] = resolution;
         let mut renderer = Renderer::new_offscreen(width, height)
             .context("failed to initialize the capture run's offscreen renderer")?;
+        note_software_adapter(renderer.capture_adapter_identity());
         hold_gpu_errors(&renderer);
         crate::telemetry::settle_gpu_timing(renderer.gpu_timing_support());
         render_options::apply(&mut renderer, inputs.capture, inputs.render_profile);
@@ -109,8 +111,8 @@ impl CaptureRun {
     }
 
     /// Readies presentation over what segment B spawned, as play does once
-    /// `levelLoad` has fired: ghost links, fluid drift, the weapon on the
-    /// player's body, install-time animations, fog masks and sprites.
+    /// `levelLoad` has fired: ghost links, fluid drift, weapon clips, the
+    /// weapon on the player's body, install-time animations, fog masks and sprites.
     pub(crate) fn install_presentation(
         &mut self,
         content_root: &Path,
@@ -130,6 +132,9 @@ impl CaptureRun {
             world.environment_fluids,
             terminal_velocity,
         ));
+        presentation
+            .weapon_actions
+            .check_loadouts(&script_ctx.data_registry.borrow(), world.hit_zone_store);
         let local_pawn = script_ctx.registry.borrow().local_player_pawn();
         mount_weapons(local_pawn.as_slice(), world);
         start_installed_presentation_animations(

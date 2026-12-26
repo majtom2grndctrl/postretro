@@ -113,7 +113,7 @@ fn life_state_typedefs_expose_player_and_npc_profiles_without_lowered_ids() {
         .map(|field| field.name)
         .collect();
     assert_eq!(npc_descriptor, BTreeSet::from(["initial", "states"]));
-    let component = fields(&registry, "EntityTypeComponents")
+    let component = fields(&registry, "EntityCommonComponents")
         .iter()
         .find(|field| field.name == "lifeStates?")
         .expect("entity descriptor exposes life states");

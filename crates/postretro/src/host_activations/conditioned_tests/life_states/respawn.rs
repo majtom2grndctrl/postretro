@@ -8,27 +8,34 @@ use std::f32::consts::FRAC_PI_2;
 const ARRIVAL: Vec3 = Vec3::new(40.0, 0.0, 0.0);
 
 fn enable_respawn(life: &mut LifeFixture, yaw: f32) {
-    let capsule = life
-        .ctx
-        .registry
-        .borrow()
-        .get_component::<PlayerMovementComponent>(life.fixture.host_actors.pawn)
-        .unwrap()
-        .capsule
-        .clone();
-    *life.ctx.respawn_placements.borrow_mut() = RespawnPlacements {
+    respawns_at(&life.ctx, life.fixture.host_actors.pawn, ARRIVAL, yaw);
+    life.fixture.host_ctx = Some(life.ctx.clone());
+}
+
+/// Have `pawn`, in seat 1, stand centred on `at` when it respawns.
+pub(in crate::host_activations::conditioned_tests) fn respawns_at(
+    ctx: &ScriptCtx,
+    pawn: EntityId,
+    at: Vec3,
+    yaw: f32,
+) {
+    let registry = ctx.registry.borrow();
+    let movement = registry
+        .get_component::<PlayerMovementComponent>(pawn)
+        .unwrap();
+    let capsule = &movement.capsule;
+    *ctx.respawn_placements.borrow_mut() = RespawnPlacements {
         seats: BTreeMap::from([(Seat(1), 0)]),
         map_order: vec![RespawnPlacement {
             map_index: 0,
-            foot_anchor: ARRIVAL - Vec3::Y * (capsule.radius + capsule.half_height),
+            foot_anchor: at - Vec3::Y * (capsule.radius + capsule.half_height),
             yaw,
         }],
         first_player: Some(0),
     };
-    life.fixture.host_ctx = Some(life.ctx.clone());
 }
 
-fn request(ctx: &ScriptCtx, pawn: EntityId) {
+pub(in crate::host_activations::conditioned_tests) fn request(ctx: &ScriptCtx, pawn: EntityId) {
     let mut reactions = ReactionPrimitiveRegistry::new();
     postretro_sim::respawn_commands::register_respawn_reaction_primitives(
         &mut reactions,
@@ -246,8 +253,8 @@ fn respawn_conditioned_o10_o28_coalesced_observer_cuts_once_without_replaying_la
     for _ in 0..40 {
         life.step(neutral());
     }
-    // The teleporter runs on an odd (unsent) snapshot tick; respawn is next/even.
-    while life.fixture.tick.is_multiple_of(2) {
+    // No snapshot goes out after the teleporter's tick; the respawn's is the next.
+    while !life.fixture.tick.is_multiple_of(2) {
         life.step(neutral());
     }
     let teleport_tick = life.fixture.tick;
@@ -334,6 +341,7 @@ fn respawn_conditioned_o10_o28_coalesced_observer_cuts_once_without_replaying_la
     request(&life.ctx, life.fixture.host_actors.pawn);
     step_snapshot_tick(&mut life);
     let respawn_tick = teleport_tick + 1;
+    let respawn_stamp = f64::from(netcode::stamp_of_running_tick(respawn_tick));
     let registry = life.ctx.registry.borrow();
     let teleport = &registry
         .get_component::<PlayerMovementComponent>(life.fixture.host_actors.pawn)
@@ -438,7 +446,7 @@ fn respawn_conditioned_o10_o28_coalesced_observer_cuts_once_without_replaying_la
     netcode::client_sample_interpolation_at(
         &mut observer.registry,
         &mut observer.replication,
-        f64::from(respawn_tick) - 0.5,
+        respawn_stamp - 0.5,
         0.0,
         1.0,
     );
@@ -455,7 +463,7 @@ fn respawn_conditioned_o10_o28_coalesced_observer_cuts_once_without_replaying_la
     netcode::client_sample_interpolation_at(
         &mut observer.registry,
         &mut observer.replication,
-        f64::from(respawn_tick),
+        respawn_stamp,
         0.0,
         1.0,
     );

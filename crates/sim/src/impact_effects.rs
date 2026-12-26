@@ -1,12 +1,12 @@
 // Command-buffer effects applied to live recipients resolved from impact target tokens.
 // See: context/lib/scripting.md §11 · context/lib/entity_model.md §5.
 
-use postretro_entities::components::brain::BrainComponent;
+use postretro_entities::components::brain::script_switch_animation_state;
 use postretro_entities::components::grant::{grant_ammo, grant_health, grant_layer};
 use postretro_entities::components::health::{
     HealthComponent, PendingKillCredit, set_health_absolute,
 };
-use postretro_entities::components::mesh::{SwitchResult, switch_animation_state};
+use postretro_entities::components::mesh::SwitchResult;
 use postretro_entities::{
     DeferredEffectKind, EntityId, EntityRegistry, MAX_PENDING_EFFECTS_PER_ENTITY, PendingEffect,
 };
@@ -212,17 +212,7 @@ fn set_npc_life_state(
             },
         );
     } else {
-        apply_npc_life_state(registry, target, name);
-    }
-}
-
-fn apply_npc_life_state(registry: &mut EntityRegistry, target: EntityId, name: &str) {
-    let old_body = registry.npc_body(target);
-    if registry.enter_npc_life_state(target, name)
-        && old_body != postretro_entities::NpcBody::Living
-        && !postretro_entities::components::health::is_quiescent(registry, target)
-    {
-        resume_recovered_brain_presentation(registry, target);
+        let _ = registry.enter_npc_life_state(target, name);
     }
 }
 
@@ -261,13 +251,14 @@ fn despawn_inner(registry: &mut EntityRegistry, target: EntityId, after_ms: Opti
 
 /// Switch a declared mesh animation state synchronously while the target is
 /// still live. This deliberately bypasses tag-targeted reaction/app-drain
-/// dispatch so an in-group `playAnim` following `despawn()` still lands.
+/// dispatch so an in-group `playAnim` following `despawn()` still lands. `None`
+/// when the target is staggered, which takes no script switch.
 #[cfg(not(feature = "test-support"))]
 pub(crate) fn play_animation(
     registry: &mut EntityRegistry,
     target: EntityId,
     state: &str,
-) -> SwitchResult {
+) -> Option<SwitchResult> {
     play_animation_inner(registry, target, state)
 }
 
@@ -276,7 +267,7 @@ pub fn play_animation(
     registry: &mut EntityRegistry,
     target: EntityId,
     state: &str,
-) -> SwitchResult {
+) -> Option<SwitchResult> {
     play_animation_inner(registry, target, state)
 }
 
@@ -284,28 +275,8 @@ fn play_animation_inner(
     registry: &mut EntityRegistry,
     target: EntityId,
     state: &str,
-) -> SwitchResult {
-    switch_animation_state(registry, target, state)
-}
-
-/// Restore a downed brain's baseline presentation when its delayed health
-/// recovery lands. The normal AI tick owns the later idle/walk/attack choice;
-/// this only prevents a revived enemy from remaining frozen in its death pose
-/// until that tick observes movement.
-fn resume_recovered_brain_presentation(registry: &mut EntityRegistry, target: EntityId) {
-    let Ok(mut brain) = registry.get_component::<BrainComponent>(target).cloned() else {
-        return;
-    };
-    let rest = postretro_foundation::rest_animation(&brain.graph).map(str::to_string);
-    // The deferred period preserves the last locomotion velocity and graph
-    // state. Invalidate the animation latch so the following AI tick reselects
-    // the state-appropriate rest, travel, or action clip instead of leaving this
-    // one-tick baseline pose in place indefinitely.
-    brain.locomotion_moving = !brain.locomotion_moving;
-    let _ = registry.set_component(target, brain);
-    if let Some(rest) = rest {
-        let _ = play_animation(registry, target, &rest);
-    }
+) -> Option<SwitchResult> {
+    script_switch_animation_state(registry, target, state)
 }
 
 /// Advance active deferred-effect queues after the weapon and enemy-melee
@@ -334,45 +305,26 @@ fn tick_deferred_effects_inner(registry: &mut EntityRegistry, tick_dt: f32) {
         if component.inert || component.pending.is_empty() {
             continue;
         }
-
-        let mut pending = std::mem::take(&mut component.pending);
-        for effect in &mut pending {
+        for effect in &mut component.pending {
             effect.remaining_us = effect.remaining_us.saturating_sub(dt_us);
         }
 
+        // The effects still to apply stay in the component throughout: a queued
+        // despawn keeps the enemy quiescent, so a heal ahead of it does not
+        // hand the body back to its brain.
         let mut terminal = false;
-        let mut pending_index = 0;
-        while pending_index < pending.len() {
-            if pending[pending_index].remaining_us > 0 {
-                pending_index += 1;
-                continue;
-            }
-
-            let effect = pending.remove(pending_index);
-            match effect.kind {
+        while let Some(kind) = take_ready_effect(registry, target) {
+            match kind {
                 DeferredEffectKind::SetHealth(value) => {
                     if registry.refuses_stateless_revive(target, value) {
                         continue;
                     }
-                    let was_downed = registry
-                        .get_component::<HealthComponent>(target)
-                        .is_ok_and(|health| health.current <= 0.0);
                     set_health_absolute(registry, target, value);
-                    let recovered = registry
-                        .get_component::<HealthComponent>(target)
-                        .is_ok_and(|health| health.current.is_finite() && health.current > 0.0);
-                    if was_downed
-                        && recovered
-                        && registry.npc_body(target) == postretro_entities::NpcBody::Living
-                    {
-                        resume_recovered_brain_presentation(registry, target);
-                    }
                 }
                 DeferredEffectKind::SetNpcLifeState(name) => {
-                    apply_npc_life_state(registry, target, &name);
+                    let _ = registry.enter_npc_life_state(target, &name);
                 }
                 DeferredEffectKind::Despawn => {
-                    pending.clear();
                     terminal = true;
                     break;
                 }
@@ -382,8 +334,10 @@ fn tick_deferred_effects_inner(registry: &mut EntityRegistry, tick_dt: f32) {
         let Ok(component) = registry.deferred_effect_mut(target) else {
             continue;
         };
-        component.pending = pending;
-        component.inert |= terminal;
+        if terminal {
+            component.pending.clear();
+            component.inert = true;
+        }
         if component.pending.len() < MAX_PENDING_EFFECTS_PER_ENTITY {
             component.overflow_reported = false;
         }
@@ -471,6 +425,16 @@ pub fn run_end_of_frame_removal_pass(
             });
         }
     }
+}
+
+/// Take `target`'s first deferred effect that is due, in insertion order.
+fn take_ready_effect(
+    registry: &mut EntityRegistry,
+    target: EntityId,
+) -> Option<DeferredEffectKind> {
+    let pending = &mut registry.deferred_effect_mut(target).ok()?.pending;
+    let ready = pending.iter().position(|effect| effect.remaining_us == 0)?;
+    Some(pending.remove(ready).kind)
 }
 
 fn enqueue(registry: &mut EntityRegistry, target: EntityId, effect: PendingEffect) {

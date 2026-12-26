@@ -5,11 +5,11 @@
 use glam::{Vec2, Vec3};
 use postretro_collision::EnvironmentView;
 use postretro_foundation::{
-    GroundRef, MovementStateKind, PlayerMovementComponent, PlayerMovementDescriptor,
+    GroundRef, MovementStateKind, PlayerMovementComponent, PlayerMovementDescriptor, SlopeParams,
 };
 
 use super::agent_motion::{
-    AgentCapsule, SlideResult, collide_and_slide_in_parts, space_from_players,
+    AgentCapsule, AgentMotion, SlideResult, collide_and_slide_in_parts, space_from_players,
 };
 use super::body_spacing::{
     BodySize, MAX_NEAR_BODIES, NearBodies, NearBody, SpacedBody, min_body_distance, space_motion,
@@ -413,10 +413,12 @@ fn shoved_npc(
     ticks: u32,
     steps: u32,
 ) -> SlideResult {
+    // A default enemy, on its feet up to 70 degrees.
     let capsule = AgentCapsule {
         radius: 0.35,
         half_height: 0.55,
         step_height: 0.4,
+        cos_footing: SlopeParams::default().cos_footing(),
     };
     let dt = DT * ticks as f32;
     let mut at = SlideResult {
@@ -425,6 +427,8 @@ fn shoved_npc(
         velocity: Vec3::ZERO,
         overlap: None,
         walled_by_moving_mover: None,
+        lost_to_slope: Vec3::ZERO,
+        on_unclimbable: false,
     };
     for _ in 0..steps {
         let players = near(
@@ -449,8 +453,10 @@ fn shoved_npc(
             &capsule,
             at.position,
             at.ground,
-            desired,
-            shove,
+            &AgentMotion {
+                shove,
+                ..AgentMotion::steered(desired)
+            },
             at.velocity.y,
             &mut knockback,
             ENV,
@@ -476,6 +482,117 @@ fn a_wall_never_turns_an_npcs_shove_over_a_ledge() {
             );
             assert!(held.x <= EDGE, "turned out over the drop to {held:?}");
             assert!(held.z < 1.2, "never reached the wall at {held:?}");
+        }
+    }
+}
+
+// Deeper than a step, though no deeper than a body's foot may hang over the
+// steepest slope it can stand on.
+#[test]
+fn an_npc_is_never_shoved_off_a_ledge_a_little_over_a_step_high() {
+    let start = Vec3::new(EDGE - 0.5, 0.9 + SKIN_DISTANCE, 0.0);
+    for drop in [0.5, 0.6, 0.75] {
+        let world = Geometry::default()
+            .floor((-50.0, EDGE), 0.0)
+            .floor((EDGE, 50.0), -drop)
+            .build();
+        for ticks in [1, 4] {
+            let collision = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
+            let held = shoved_npc(&collision, start, Vec3::X, ticks, 180).position;
+            assert!(
+                held.x <= EDGE && held.y > 0.85,
+                "{drop} m drop, {ticks}-tick steps: shoved to {held:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_shove_carries_an_npc_down_a_steep_slope_it_can_stand_on() {
+    for deg in [45.0_f32, 65.0] {
+        let slope = deg.to_radians().tan();
+        let world = Geometry::default()
+            .slope((-50.0, 50.0), (50.0 * slope, -50.0 * slope))
+            .build();
+        let rest = 0.55 + (0.35 + SKIN_DISTANCE) / deg.to_radians().cos();
+        for ticks in [1, 4] {
+            let collision = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
+            let down = shoved_npc(&collision, Vec3::Y * rest, Vec3::X, ticks, 60).position;
+            assert!(
+                down.x > 0.5,
+                "{deg} degrees, {ticks}-tick steps: held at {down:?}"
+            );
+        }
+    }
+}
+
+// The body rides high over a steep face, so the level floor at its foot is far
+// below its centre without being a drop.
+#[test]
+fn a_shove_carries_an_npc_off_the_foot_of_a_steep_ramp() {
+    for deg in [62.0_f32, 65.0, 69.0] {
+        let slope = deg.to_radians().tan();
+        let world = Geometry::default()
+            .slope((-20.0, 0.0), (20.0 * slope, 0.0))
+            .floor((0.0, 50.0), 0.0)
+            .build();
+        let rest = 0.55 + (0.35 + SKIN_DISTANCE) / deg.to_radians().cos();
+        for ticks in [1, 4] {
+            let start = Vec3::new(-0.3, 0.3 * slope + rest, 0.0);
+            let collision = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
+            let down = shoved_npc(&collision, start, Vec3::X, ticks, 90).position;
+            assert!(
+                down.x > 0.5,
+                "{deg} degrees, {ticks}-tick steps: held at {down:?}"
+            );
+        }
+    }
+}
+
+// Leaning on a ramp's foot, the body stands on the landing the ramp comes down
+// to, however far below it the ramp's own plane runs on.
+#[test]
+fn a_body_at_the_foot_of_a_steep_ramp_is_not_shoved_off_the_landings_side() {
+    for deg in [60.0_f32, 65.0, 69.0] {
+        let slope = deg.to_radians().tan();
+        for drop in [0.5_f32, 0.6, 0.75, 1.0] {
+            let top = 20.0 * slope;
+            let world = Geometry::default()
+                .quad(
+                    [
+                        Vec3::new(-20.0, top, -EDGE),
+                        Vec3::new(-20.0, top, EDGE),
+                        Vec3::new(0.0, 0.0, EDGE),
+                        Vec3::new(0.0, 0.0, -EDGE),
+                    ],
+                    Vec3::Y,
+                )
+                .quad(
+                    [
+                        Vec3::new(0.0, 0.0, -EDGE),
+                        Vec3::new(0.0, 0.0, EDGE),
+                        Vec3::new(20.0, 0.0, EDGE),
+                        Vec3::new(20.0, 0.0, -EDGE),
+                    ],
+                    Vec3::Y,
+                )
+                .floor((-50.0, 50.0), -drop)
+                .build();
+            // The body's side touches the face, its centre this far past it.
+            for past in [0.05_f32, 0.1, 0.15, 0.2, 0.24] {
+                let touching = 0.55 + (0.35 + SKIN_DISTANCE) / deg.to_radians().cos();
+                let rest = (touching - past * slope).max(0.9 + SKIN_DISTANCE);
+                let start = Vec3::new(past, rest, EDGE - 0.02);
+                for ticks in [1, 4] {
+                    let label = format!("{deg} degrees, {drop} m, {past} past, {ticks}-tick steps");
+                    let collision = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
+                    let held = shoved_npc(&collision, start, Vec3::Z, ticks, 180).position;
+                    assert!(
+                        held.z <= EDGE && held.y > 0.85,
+                        "{label}: shoved to {held:?}"
+                    );
+                }
+            }
         }
     }
 }

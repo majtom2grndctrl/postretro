@@ -15,6 +15,7 @@ use postretro_net::replication::{EntitySnapshot, ServerReplication};
 use postretro_net::wire::WirePresentationBinding;
 use postretro_net::wire::{
     ComponentPayload, WireKinematicMoverState, WireMeshAnimationState, WireSpacedBody,
+    WireWeaponAction,
 };
 
 use postretro_entities::components::mesh::MeshComponent;
@@ -28,6 +29,7 @@ use crate::movement::body_spacing::BodyKind;
 
 use super::descriptor_class::{descriptor_entity_class, is_host_replicated_descriptor_entity};
 use super::movement_state::movement_state_to_wire;
+use super::weapon_action_records::WeaponActionRecords;
 use super::{
     HostCommandQueues, MovementOwners, NetworkIdAllocator, component_kind_discriminant,
     transform_to_wire,
@@ -55,6 +57,8 @@ pub struct ReplicableSet {
     projectile_presentations: HashMap<EntityId, postretro_net::wire::WireProjectilePresentation>,
     /// Sorted identity mirrors rebuild only on a canonical revision change.
     npc_equipment: RefCell<HashMap<EntityId, (u64, Option<postretro_net::wire::WireNpcEquipment>)>>,
+    /// Written once per fixed tick ([`crate::host_record_weapon_actions`]).
+    weapon_actions: WeaponActionRecords,
 }
 
 impl ReplicableSet {
@@ -73,6 +77,7 @@ impl ReplicableSet {
     pub(crate) fn unregister(&mut self, id: EntityId) {
         self.registered.remove(&id);
         self.npc_equipment.get_mut().remove(&id);
+        self.weapon_actions.forget(id);
         self.projectile_presentations.remove(&id);
         self.bound_identities.remove(&id);
         self.last_valid_payloads
@@ -88,6 +93,16 @@ impl ReplicableSet {
         debug_assert!(facts.is_valid());
         self.register(id);
         self.projectile_presentations.insert(id, facts);
+    }
+
+    pub(crate) fn weapon_actions_mut(&mut self) -> &mut WeaponActionRecords {
+        &mut self.weapon_actions
+    }
+
+    /// The timed action `pawn` runs with its active weapon, as of the newest
+    /// recorded fixed tick.
+    pub fn weapon_action(&self, pawn: EntityId) -> Option<WireWeaponAction> {
+        self.weapon_actions.of(pawn)
     }
 
     /// Membership test. Only the `is_replicable` predicate and lifecycle tests
@@ -466,7 +481,6 @@ mod tests {
     fn brain() -> BrainComponent {
         BrainComponent::from_graph(&BehaviorGraphDescriptor {
             ai: Default::default(),
-            knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
                 initial: "idle".to_string(),
@@ -474,7 +488,8 @@ mod tests {
                     "idle".to_string(),
                     BehaviorActivityDescriptor {
                         pose: None,
-                        stagger_to: None,
+                        flinch_to: None,
+                        staggered: false,
                         passes: None,
                         sound: None,
                         animation: Some("idle".to_string()),

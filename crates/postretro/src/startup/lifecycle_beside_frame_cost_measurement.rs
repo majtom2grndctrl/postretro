@@ -126,7 +126,7 @@ impl Rig {
         let renderer = offscreen_renderer_sized_or_skip(test, EXTENT.0, EXTENT.1)?;
         println!(
             "{test}: {:?} at {EXTENT:?}, GPU pass timing {:?}",
-            renderer.capture_measurement_adapter_identity(),
+            renderer.capture_adapter_identity(),
             renderer.gpu_timing_support(),
         );
         let mut app = app_with(renderer, &dev_content_root());

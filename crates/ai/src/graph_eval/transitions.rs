@@ -6,7 +6,7 @@ use postretro_entities::components::brain::BrainComponent;
 use postretro_foundation::{BehaviorGraphEnvelope, IrValue, eval_value};
 
 use super::availability::{activity_available, initial_descent_available};
-use crate::brain_programs::{BoundLayer, BrainEntityPrograms};
+use crate::brain_programs::{BoundLayer, BrainEntityPrograms, RowLead};
 use crate::brain_scope::{BrainScope, ScopeRelativeValues};
 use crate::clip_clock;
 
@@ -40,12 +40,15 @@ pub(crate) struct TransitionPass {
 /// complete initial descent immediately, then ends this pass so an entered
 /// node cannot evaluate its own row until the following tick. A level whose
 /// active activity is unavailable, with no enabled row, reseats the root's
-/// initial descent and queues nothing.
+/// initial descent and queues nothing, unless an enabled row only waits out a
+/// flinch.
 ///
 /// The pass also reports the queued request the standing path makes. Compute
 /// hands that request to arbitration: the row walk is the one place that
 /// already knows the path, its rows and their guards, so the request and the
-/// row gate read one evaluation and never disagree. `target` is the target
+/// row gate read one evaluation and never disagree. While a flinch plays, a
+/// row into an attack waits; one entered would draw over it and attack at
+/// once. `target` is the target
 /// selected this tick, against which a hold's release row reads its turn.
 pub(crate) fn select_transitions(
     bound: &BrainEntityPrograms,
@@ -54,6 +57,9 @@ pub(crate) fn select_transitions(
     target: Option<EntityId>,
 ) -> TransitionPass {
     let mut queued = None;
+    let flinch = brain.clip_clock.flinch.is_some().then(|| FlinchGate {
+        live_mark: crate::attack_turns::path_mark(brain),
+    });
     let mut envelope_index = 0;
     for depth in 0..brain.active_depth() {
         let Some(activity_index) = brain.active_activity_index(depth) else {
@@ -95,7 +101,10 @@ pub(crate) fn select_transitions(
         // drawn release time and its turn on the current target, a queued
         // row its attack's turn, and a release's own rows its moment. Neither
         // a release row's waits nor a moment holds an unavailable activity.
-        let unavailable = !activity_available(bound, current);
+        // An attack or mark around a staggered activity does nothing until the
+        // enemy leaves, so losing it turns no one out.
+        let inert = brain.stagger_depth().is_some_and(|stagger| depth < stagger);
+        let unavailable = !inert && !activity_available(bound, current);
         let wildcard_rows = RowSelection {
             bound,
             leaving_unavailable: unavailable,
@@ -104,6 +113,7 @@ pub(crate) fn select_transitions(
             current_pose: current.pose.as_deref(),
             release_due: brain.hold_release_due(depth),
             moment_resolved: brain.clip_clock.release_resolved,
+            flinch,
             turns: TurnGate {
                 brain: &*brain,
                 target,
@@ -117,28 +127,31 @@ pub(crate) fn select_transitions(
         // (its `ms` no longer holds it, and it never reaches its recover):
         // once the reaction plays out, the flinch route is taken instead. The
         // level's `"*"` rows, like every ancestor's, still leave at once.
-        let staggered = current.stagger_to.is_some() && brain.clip_clock.stagger.is_some();
+        let flinching = current.flinch_to.is_some() && flinch.is_some();
         let mut level_queued = None;
+        let mut attack_waits = false;
         if let Some(target) = first_enabled_target(
             wildcard,
-            &bound_envelope.wildcard,
+            (&bound_envelope.wildcard, &bound_envelope.wildcard_leads),
             wildcard_rows,
             scope,
             &mut level_queued,
+            &mut attack_waits,
         )
         .or_else(|| {
-            if staggered && !unavailable {
+            if flinching && !unavailable {
                 current
-                    .stagger_to
+                    .flinch_to
                     .as_deref()
-                    .filter(|_| clip_clock::stagger_due(&brain.clip_clock))
+                    .filter(|_| clip_clock::flinch_due(&brain.clip_clock))
             } else {
                 first_enabled_target(
                     local,
-                    &bound_activity.rows,
+                    (&bound_activity.rows, &bound_activity.leads),
                     local_rows,
                     scope,
                     &mut level_queued,
+                    &mut attack_waits,
                 )
             }
         }) && let Some(target_index) = envelope.activities.keys().position(|name| name == target)
@@ -148,7 +161,7 @@ pub(crate) fn select_transitions(
                 queued,
             };
         }
-        if unavailable {
+        if unavailable && !attack_waits {
             return TransitionPass {
                 transitioned: brain.reseat_to_initial(),
                 queued: None,
@@ -189,7 +202,16 @@ struct RowSelection<'e> {
     /// The current release's moment resolved, or its clip played one pass,
     /// on an earlier evaluation: its `afterMoment` rows may pass.
     moment_resolved: bool,
+    /// Set while a flinch plays: a row into an attack waits it out.
+    flinch: Option<FlinchGate>,
     turns: TurnGate<'e>,
+}
+
+/// What a flinch reads of the path the rows leave.
+#[derive(Clone, Copy)]
+struct FlinchGate {
+    /// The attack marked on the active path.
+    live_mark: Option<u16>,
 }
 
 impl RowSelection<'_> {
@@ -344,18 +366,37 @@ impl TurnGate<'_> {
 
 /// The first row, in order, the walk takes. A queued row whose gates and
 /// `when` pass while its turn is not held is passed over, and the first such
-/// row's attack is left in `queued` as this level's request.
+/// row's attack is left in `queued` as this level's request. A row a flinch
+/// holds is passed over as one on cooldown is, requesting nothing; one whose
+/// `when` would have taken the enemy out of an unavailable activity sets
+/// `attack_waits`, so the enemy waits there for it.
 fn first_enabled_target<'a>(
     rows: &'a [postretro_foundation::GuardedRow],
-    programs: &'a [Option<postretro_foundation::BoundProgram<BrainScope>>],
+    (programs, leads): (
+        &'a [Option<postretro_foundation::BoundProgram<BrainScope>>],
+        &'a [RowLead],
+    ),
     selection: RowSelection<'_>,
     scope: &BrainScope,
     queued: &mut Option<u16>,
+    attack_waits: &mut bool,
 ) -> Option<&'a str> {
+    let passes = |program: &Option<postretro_foundation::BoundProgram<BrainScope>>| {
+        program
+            .as_ref()
+            .is_some_and(|program| eval_value(program, scope) == IrValue::Bool(true))
+    };
     rows.iter()
-        .zip(programs)
+        .zip(programs.iter().zip(leads))
         .filter(|(row, _)| !selection.skips(row))
-        .find(|(row, program)| {
+        .find(|(row, (program, lead))| {
+            if selection
+                .flinch
+                .is_some_and(|flinch| lead.waits(flinch.live_mark))
+            {
+                *attack_waits |= selection.leaving_unavailable && passes(program);
+                return false;
+            }
             let gate = match row.queue.as_deref() {
                 None => QueueState::Open,
                 Some(attack) => selection.turns.state(attack, scope),
@@ -363,9 +404,7 @@ fn first_enabled_target<'a>(
             if matches!(gate, QueueState::Closed) {
                 return false;
             }
-            let enabled = program
-                .as_ref()
-                .is_some_and(|program| eval_value(program, scope) == IrValue::Bool(true));
+            let enabled = passes(program);
             match gate {
                 QueueState::Waiting(attack) => {
                     if enabled {

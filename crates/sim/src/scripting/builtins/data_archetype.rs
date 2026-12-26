@@ -57,6 +57,8 @@ pub(super) use super::wieldable_inventory::compose_wieldable_inventory;
 pub(crate) use super::wieldable_inventory::compose_wieldable_inventory_from_slots;
 
 mod materialize;
+#[cfg(test)]
+mod npc_movement_tests;
 pub(super) use materialize::keep_corpse_on_spawn;
 pub(crate) use materialize::{
     DescriptorSpawnInputs, attach_descriptor_components, descriptor_mesh_component,
@@ -269,16 +271,24 @@ fn is_directly_map_placeable(descriptor: &EntityTypeDescriptor) -> bool {
         || descriptor.touchable.is_some()
 }
 
-/// Collect every movement descriptor's holder and attachment models. A listen
-/// host may select any such descriptor for an accepted net-slot pawn, while a
-/// connected client receives those pawns through snapshots. Neither path may
-/// upload models during gameplay, so install preloads the full descriptor set.
+/// Collect every movement descriptor's holder and attachment models, then its
+/// first-person arms, which no entity's mesh names. A listen host may select any
+/// such descriptor for an accepted net-slot pawn, while a connected client
+/// receives those pawns through snapshots. Neither path may upload models during
+/// gameplay, so install preloads the full descriptor set.
 pub fn movement_descriptor_mesh_models(descriptors: &[EntityTypeDescriptor]) -> Vec<String> {
-    distinct_descriptor_mesh_models(
+    let players = || {
         descriptors
             .iter()
-            .filter(|descriptor| descriptor.movement.is_some()),
-    )
+            .filter(|descriptor| descriptor.movement.is_some())
+    };
+    let mut models = distinct_descriptor_mesh_models(players());
+    for arms in players().filter_map(|descriptor| descriptor.arms.as_ref()) {
+        if !models.contains(&arms.model) {
+            models.push(arms.model.clone());
+        }
+    }
+    models
 }
 
 /// The models a descriptor's mesh draws: its holder model, then its
@@ -879,7 +889,8 @@ mod tests {
     };
     use postretro_scripting_core::data_descriptors::{
         AirParams, AmmoResource, CapsuleParams, FallParams, GroundParams, PlayerMovementDescriptor,
-        ReloadStyle, ResolutionMode, SpeedParams, TouchMode, TouchableDescriptor, WeaponDescriptor,
+        ReloadStyle, ResolutionMode, SlopeParams, SpeedParams, TouchMode, TouchableDescriptor,
+        WeaponDescriptor,
     };
     use std::collections::HashMap;
 
@@ -905,6 +916,7 @@ mod tests {
                 is_dynamic,
             }),
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -913,6 +925,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -1127,6 +1140,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -1143,6 +1157,7 @@ mod tests {
             }),
             behavior: None,
             equipment: None,
+            arms: None,
         }];
         let placements = vec![placement("target_dummy", &[])];
         let handled = apply_data_archetype_dispatch(
@@ -1587,6 +1602,7 @@ mod tests {
                 spin_rate: 0.0,
                 spin_animation: None,
             }),
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -1595,6 +1611,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }];
         let placements = vec![placement(
             "campfire",
@@ -1638,6 +1655,7 @@ mod tests {
                 spin_rate: 0.0,
                 spin_animation: None,
             }),
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -1646,6 +1664,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }];
         let placements = vec![placement("campfire", &[("velocity", "9.0 9.0 9.0")])];
         apply_data_archetype_dispatch(&placements, &descriptors, &HashSet::new(), &mut reg, None);
@@ -1686,6 +1705,7 @@ mod tests {
                 spin_rate: 0.0,
                 spin_animation: None,
             }),
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -1694,6 +1714,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }];
         let placements = vec![placement("campfire", &[("initial_rate", "20.5")])];
         apply_data_archetype_dispatch(&placements, &descriptors, &HashSet::new(), &mut reg, None);
@@ -1731,6 +1752,7 @@ mod tests {
                 spin_rate: 0.0,
                 spin_animation: None,
             }),
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -1739,6 +1761,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }];
         let placements = vec![placement("burstfire", &[("initial_burst", "24")])];
         apply_data_archetype_dispatch(&placements, &descriptors, &HashSet::new(), &mut reg, None);
@@ -1778,6 +1801,7 @@ mod tests {
                 spin_rate: 0.0,
                 spin_animation: None,
             }),
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -1786,6 +1810,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }];
         let placements = vec![placement(
             "smolder",
@@ -1835,6 +1860,7 @@ mod tests {
                 is_dynamic: true,
             }),
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -1843,6 +1869,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }];
 
         let placements = vec![placement("billboard_emitter", &[])];
@@ -1909,6 +1936,7 @@ mod tests {
                 is_dynamic: true,
             }),
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -1917,6 +1945,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }];
         let placements = vec![placement("ghost", &[]), placement("ghost", &[])];
         let handled = apply_data_archetype_dispatch(
@@ -2027,6 +2056,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -2035,6 +2065,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -2048,6 +2079,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: Some(WeaponDescriptor {
                 secondary_route: None,
@@ -2075,6 +2107,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                clips: None,
                 glow: None,
                 muzzle_offset: None,
                 resource: None,
@@ -2092,6 +2125,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -2124,6 +2158,7 @@ mod tests {
             }),
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -2132,6 +2167,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -2208,12 +2244,11 @@ mod tests {
     fn movement_descriptor() -> PlayerMovementDescriptor {
         PlayerMovementDescriptor {
             sounds: None,
-            knockback: Default::default(),
+            shared: SlopeParams::footing_only(45.0).into(),
             capsule: CapsuleParams {
                 radius: 0.35,
                 half_height: 0.9,
                 eye_height: 1.1,
-                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -2223,7 +2258,6 @@ mod tests {
                 },
                 accel: 12.0,
                 step_height: 0.35,
-                max_slope: 45.0,
                 friction: GroundParams::DEFAULT_FRICTION,
                 stop_speed: GroundParams::DEFAULT_STOP_SPEED,
             },
@@ -2234,6 +2268,7 @@ mod tests {
                 bunny_hop: true,
                 jumps: 1,
                 jump_velocity: 5.0,
+                climb_jump_cap: 5.0,
                 jump_ceiling: 2.0,
             },
             fall: FallParams {
@@ -2261,6 +2296,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: Some(movement_descriptor()),
             weapon: None,
             weapon_speed: None,
@@ -2269,6 +2305,7 @@ mod tests {
             health: None,
             behavior: None,
             equipment: None,
+            arms: None,
         }
     }
 
@@ -2410,12 +2447,11 @@ mod tests {
         );
     }
 
-    // A pawn carries the player faction from every pawn spawn path, over its
-    // descriptor's behavior and any faction it authors, and no tolerance.
+    // A pawn carries the player faction from every pawn spawn path, over any
+    // faction its descriptor holds, and no tolerance.
     #[test]
     fn player_spawn_paths_stamp_the_player_faction() {
         let mut descriptor = player_with_movement("player");
-        descriptor.behavior = behavior_enemy_descriptor("player").behavior;
         descriptor.faction = Some(3.0);
         let descriptors = vec![descriptor];
         let mut reg = EntityRegistry::new();
@@ -2903,6 +2939,33 @@ mod tests {
     }
 
     #[test]
+    fn movement_descriptor_mesh_models_preloads_each_arms_model_once() {
+        use postretro_entities::data_descriptors::ArmsDescriptor;
+
+        let arms = |model: &str| {
+            Some(ArmsDescriptor {
+                model: model.to_string(),
+                placement: Default::default(),
+            })
+        };
+        // No mesh: its arms still draw in its own view.
+        let mut bodiless = player_with_movement("bodiless");
+        bodiless.arms = arms("models/exo_red/arms.gltf");
+        let mut avatar = player_with_movement("avatar");
+        avatar.mesh = mesh_descriptor("avatar", false).mesh;
+        avatar.mesh.as_mut().unwrap().model = "models/exo_red/model.gltf".to_string();
+        avatar.arms = arms("models/exo_red/arms.gltf");
+
+        assert_eq!(
+            movement_descriptor_mesh_models(&[bodiless, avatar]),
+            vec![
+                "models/exo_red/model.gltf".to_string(),
+                "models/exo_red/arms.gltf".to_string(),
+            ],
+        );
+    }
+
+    #[test]
     fn weapon_presentation_models_collects_nonempty_viewmodel_paths_once() {
         let mut pistol = weapon_descriptor("pistol");
         pistol.weapon.as_mut().unwrap().viewmodel = Some("models/pistol/view.gltf".to_string());
@@ -3337,7 +3400,9 @@ mod tests {
         use postretro_entities::components::agent::AgentComponent;
 
         let mut descriptor = behavior_enemy_descriptor("hunched");
-        descriptor.behavior.as_mut().unwrap().ai.spacing_radius = Some(0.75);
+        let mut movement = postretro_foundation::NpcMovementDescriptor::default();
+        movement.shared.spacing_radius = Some(0.75);
+        descriptor.npc_movement = Some(movement);
         let mut reg = EntityRegistry::new();
         apply_data_archetype_dispatch(
             &[placement("hunched", &[])],

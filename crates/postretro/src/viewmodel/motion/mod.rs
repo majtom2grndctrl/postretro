@@ -5,9 +5,7 @@
 use postretro_entities::{EntityId, MovementEmission, WeaponEmission};
 
 use crate::life_state_eye::LookTurn;
-use crate::sound_events::ReloadReading;
 
-mod host_reload_clock;
 mod idle_drift;
 mod kick;
 pub(crate) mod layer;
@@ -18,6 +16,8 @@ pub(crate) mod signals;
 mod switch_weight;
 mod vault_lower;
 
+#[cfg(test)]
+mod clip_handover_tests;
 #[cfg(test)]
 pub(crate) mod motion_test_fixtures;
 
@@ -34,20 +34,31 @@ pub(crate) struct FrameClock {
     pub(crate) frame_dt: f32,
 }
 
+/// Which actions of the weapon in hand its own clips show. The layer stands in for
+/// the others alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct ResolvedClips {
+    pub(crate) draw: bool,
+    pub(crate) put_away: bool,
+    pub(crate) reload: bool,
+    pub(crate) idle: bool,
+}
+
 /// What one frame gives the layer beside the registry and the content.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FrameInputs<'a> {
     /// The local pawn, if there is one.
     pub(crate) pawn: Option<EntityId>,
-    /// What the host replicated of the pawn's reload, absent on a peer that
-    /// simulates its own.
-    pub(crate) host_reload: ReloadReading,
+    /// The reload a connected client's host runs of the weapon in hand, as its view
+    /// shows it. `None` on a peer that simulates its own.
+    pub(crate) host_reload: Option<signals::ReloadCycle>,
     /// What the player's look alone turned the camera by.
     pub(crate) look: LookTurn,
     /// The frame's emissions, every pawn's: the ones its fire and landing
     /// sounds read.
     pub(crate) weapon_events: &'a [WeaponEmission],
     pub(crate) movement_events: &'a [MovementEmission],
+    pub(crate) resolved_clips: ResolvedClips,
     /// The presented view-feel scale, 0 under reduced motion.
     pub(crate) view_feel_scale: f32,
     pub(crate) clock: FrameClock,
@@ -66,10 +77,11 @@ impl FrameInputs<'_> {
     pub(crate) fn quiet(pawn: Option<EntityId>, clock: FrameClock) -> Self {
         Self {
             pawn,
-            host_reload: ReloadReading::Absent,
+            host_reload: None,
             look: LookTurn::default(),
             weapon_events: &[],
             movement_events: &[],
+            resolved_clips: ResolvedClips::default(),
             view_feel_scale: 1.0,
             clock,
         }

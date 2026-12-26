@@ -337,12 +337,13 @@ fn app_summary(app: &App, models: &[&str]) -> Vec<(String, String)> {
         ));
         let zones = session.hit_zone_store.get(&key).map(|zones| {
             format!(
-                "{:?}|{:?}|{:?}|{:?}|{:?}",
+                "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
                 zones.skeleton,
                 zones.clips,
                 zones.joint_zones,
                 zones.derived_bound,
-                zones.pose_stack
+                zones.pose_stack,
+                zones.action_mask
             )
         });
         rows.push((format!("hit zones {handle}"), format!("{zones:?}")));
@@ -433,7 +434,7 @@ fn frame_hash(app: &mut App) -> u64 {
                 b: 0.2,
                 a: 1.0,
             },
-            true,
+            crate::render::FrameScene::World(&Default::default()),
             crate::render::FirstPersonPass::Omit,
         )
         .frame

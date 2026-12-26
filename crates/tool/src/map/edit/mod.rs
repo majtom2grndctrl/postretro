@@ -1,7 +1,7 @@
 //! One edit run as a transaction on the document tree: selections resolve
 //! once against the file as read; operations then change the tree in
-//! order, each seeing what the earlier ones left; the result prints,
-//! re-parses and is checked before anything is written.
+//! order, each seeing what the earlier ones left; every node they changed
+//! prints and is read back, and before a write the whole map is.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -37,11 +37,10 @@ pub(crate) struct Transaction<'a> {
     pub(crate) corrupt: Option<fn(&mut String)>,
 }
 
-/// A transaction that passed its checks: the text to write and the tree it
-/// stands for.
+/// A run that passed its checks: the map it leaves, and the text to write.
 pub(crate) struct Finished {
-    pub(crate) text: String,
     pub(crate) doc: Document,
+    pub(crate) text: String,
 }
 
 impl<'a> Transaction<'a> {
@@ -99,34 +98,62 @@ impl<'a> Transaction<'a> {
         self.places = Places::of(&self.doc);
     }
 
-    /// Renumber comments, print, re-parse and check. A failure is an
-    /// internal error: nothing may be written.
-    pub(crate) fn finish(mut self) -> Result<Finished, String> {
+    /// Renumber comments, read back every node the run changed from the text
+    /// it prints, and check what the operations require. The tree this
+    /// leaves is the one a parse of its whole text gives, each node under
+    /// the id the run knew it by; tests compare the two on every run. A
+    /// failure is an internal error: nothing may be written.
+    pub(crate) fn settle(mut self) -> Result<Document, String> {
         renumber(self.before, &mut self.doc);
-        #[allow(unused_mut)]
-        let mut text = self.doc.print();
         #[cfg(test)]
-        if let Some(corrupt) = self.corrupt {
-            corrupt(&mut text);
-        }
-        let wrong = |what: &str| format!("internal error: the edited map {what}; nothing written");
-        let reparsed = Document::parse(text.clone())
-            .map_err(|error| wrong(&format!("does not parse ({error})")))?;
-        if let Some(fault) = structure_fault(&self.doc, &reparsed) {
-            return Err(wrong(&fault));
-        }
-        let places = Places::of(&self.doc);
+        let corrupt = self.corrupt;
+        self.doc
+            .reread(&|_text| {
+                #[cfg(test)]
+                if let Some(corrupt) = corrupt {
+                    corrupt(_text);
+                }
+            })
+            .map_err(|fault| wrong(&fault))?;
+        self.locate();
         for post in self.posts.iter() {
-            if !post.holds(&self.doc, &places, &reparsed) {
+            if !post.holds(&self.doc, &self.places) {
                 return Err(wrong(&format!(
                     "breaks an operation's postcondition ({post:?})"
                 )));
             }
         }
-        Ok(Finished {
-            text,
-            doc: self.doc,
-        })
+        #[cfg(test)]
+        assert_eq!(
+            self.doc.told(),
+            Document::parse(self.doc.print()).expect("it parses").told(),
+            "a tree read back in part is the one its whole text reads as"
+        );
+        Ok(self.doc)
+    }
+
+    /// Close the one edit of a map, ready to write.
+    pub(crate) fn finish(self) -> Result<Finished, String> {
+        let doc = self.settle()?;
+        let text = proved(&doc)?;
+        Ok(Finished { doc, text })
+    }
+}
+
+fn wrong(what: &str) -> String {
+    format!("internal error: the edited map {what}; nothing written")
+}
+
+/// The text of `doc`, proved to read back with the entities, keys, brushes
+/// and faces `doc` holds. Every write passes through here, whole, however
+/// little the run changed.
+pub(crate) fn proved(doc: &Document) -> Result<String, String> {
+    let text = doc.print();
+    let reparsed = Document::parse(text.clone())
+        .map_err(|error| wrong(&format!("does not parse ({error})")))?;
+    match structure_fault(doc, &reparsed) {
+        Some(fault) => Err(wrong(&fault)),
+        None => Ok(text),
     }
 }
 
@@ -136,9 +163,9 @@ impl<'a> Transaction<'a> {
 fn renumber(before: &Document, doc: &mut Document) {
     let newline = doc.newline;
     let label = |kind: &str, number: usize| Label {
-        before: format!("// {kind} "),
+        before: format!("// {kind} ").into(),
         number,
-        after: newline.to_string(),
+        after: newline.into(),
     };
     let entities_numbered = before
         .entities
@@ -163,15 +190,16 @@ fn renumber(before: &Document, doc: &mut Document) {
                 None => entity.label = Some(label("entity", index)),
             }
         }
-        let numbered = match before_by_id.get(&entity.id) {
+        let numbered = match before_by_id.get(entity.id) {
             Some(old) => {
                 !old.brushes.is_empty() && brushes_numbered(old)
                     || old.brushes.is_empty() && file_numbers_brushes
             }
             None => file_numbers_brushes,
         };
-        if numbered {
-            for (number, brush) in entity.brushes.iter_mut().enumerate() {
+        // An entity already numbered stays the one its other trees hold.
+        if numbered && !brushes_numbered(entity) {
+            for (number, brush) in entity.edit().brushes.iter_mut().enumerate() {
                 match brush.label.as_mut() {
                     Some(existing) => renumbered(existing, number),
                     None => brush.label = Some(label("brush", number)),
@@ -186,9 +214,10 @@ fn renumber(before: &Document, doc: &mut Document) {
 /// as TrenchBroom writes it. `merge-brushes` renumbers by the same rule.
 pub(crate) fn renumbered(existing: &mut Label, number: usize) {
     if existing.number != number {
-        existing
-            .before
-            .truncate(existing.before.trim_end_matches('0').len());
+        let plain = existing.before.trim_end_matches('0');
+        if plain.len() < existing.before.len() {
+            existing.before = plain.into();
+        }
         existing.number = number;
     }
 }
@@ -207,12 +236,7 @@ fn structure_fault(doc: &Document, reparsed: &Document) -> Option<String> {
             return Some(format!("has an unplanned brush count (entity {index})"));
         }
         for (brush, (a, b)) in want.brushes.iter().zip(&got.brushes).enumerate() {
-            let same = a.faces.len() == b.faces.len()
-                && a.faces
-                    .iter()
-                    .zip(&b.faces)
-                    .all(|(x, y)| x.points == y.points && x.surface == y.surface);
-            if !same {
+            if !a.same_faces(b) {
                 return Some(format!(
                     "has an unplanned brush (entity {index}, brush {brush})"
                 ));

@@ -1158,3 +1158,9 @@
 "style" "0"
 "_color" "126 241 255"
 }
+{
+"classname" "cannon_champion"
+"origin" "860 -480 48"
+"angles" "0 135 0"
+"_tags" "enemy champion"
+}

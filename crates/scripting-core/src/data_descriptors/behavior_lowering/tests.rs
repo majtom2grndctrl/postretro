@@ -309,7 +309,7 @@ fn an_authored_lowering_only_field_rejects_load() {
         ("pose", "/activities/idle"),
         ("releaseAfter", "/activities/idle"),
         ("restExits", ""),
-        ("staggerTo", "/activities/idle"),
+        ("flinchTo", "/activities/idle"),
         ("queue", "/transitions/idle/0"),
         ("afterMoment", "/transitions/idle/0"),
         ("atDefault", "/activities/engage/action"),

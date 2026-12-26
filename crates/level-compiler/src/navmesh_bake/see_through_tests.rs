@@ -11,7 +11,7 @@ use postretro_sim::nav::{NavGraph, find_path};
 use super::mover_tests::{GEOMETRY, box_brush};
 use super::stage::stage_key;
 use super::tests::{ceiling_quad, floor_quad, geo_from_triangles, no_erode_params};
-use super::{bake_navmesh_with_movers, see_through_hulls};
+use super::{NAVMESH_STAGE_VERSION, bake_navmesh_with_movers, see_through_hulls};
 use crate::cache::CacheKey;
 use crate::geometry_utils::split_polygon;
 use crate::map_data::{BrushPlane, BrushVolume, NavParams};
@@ -555,7 +555,12 @@ fn the_stage_key_follows_the_hulls_and_ignores_an_empty_list() {
     buf.extend_from_slice(&GEOMETRY);
     buf.extend_from_slice(&postcard::to_allocvec(&params).expect("nav params serialize"));
     buf.extend_from_slice(&[0; 8]);
-    let before = CacheKey::new("navmesh", 8, blake3::hash(&buf).as_bytes()).as_filename();
+    let before = CacheKey::new(
+        "navmesh",
+        NAVMESH_STAGE_VERSION,
+        blake3::hash(&buf).as_bytes(),
+    )
+    .as_filename();
     assert_eq!(key(&[], &[]), before);
     assert_eq!(key(&[pane], &[false]), before);
     assert_ne!(base, before, "a map with a pane misses its older entry");

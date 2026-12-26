@@ -13,6 +13,8 @@ struct ActivationRecord {
     charge: Option<f32>,
     age_ms: f32,
     terminal: bool,
+    /// Whether the host has said anything of the start.
+    answered: bool,
     invalid_correction: bool,
     shots: Vec<(weapon::ResolvedWeaponShot, weapon::ClientPullPresentation)>,
 }
@@ -73,12 +75,20 @@ impl ActivationRecords {
                 charge: None,
                 age_ms: 0.0,
                 terminal: false,
+                answered: false,
                 invalid_correction: false,
                 shots: Vec::new(),
             },
         );
         self.order.push_back(token);
         self.latest.insert(weapon, token);
+    }
+    /// Whether the host has yet to accept or refuse `token`'s start. It may never: a start
+    /// dropped at its intake gets no answer.
+    pub fn awaits_answer(&self, token: ActivationToken) -> bool {
+        self.records
+            .get(&token)
+            .is_some_and(|record| !record.answered)
     }
     pub fn local_terminal(&mut self, token: ActivationToken) {
         if let Some(record) = self.records.get_mut(&token)
@@ -141,6 +151,7 @@ impl ActivationRecords {
             lane,
         };
         let record = self.records.get_mut(&token)?;
+        record.answered = true;
         if registry
             .get_component::<WeaponComponent>(record.weapon)
             .is_err()
@@ -295,6 +306,7 @@ mod tests {
             O::InitiationAccepted {
                 token: wire,
                 weapon: NetworkId(3),
+                host_tick: 0,
             },
         );
         let completed = records

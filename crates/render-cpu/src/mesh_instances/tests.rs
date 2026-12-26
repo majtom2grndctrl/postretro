@@ -5,6 +5,7 @@ use super::*;
 use glam::{Mat4, Vec3};
 use postretro_entities::PoseInputs;
 use postretro_model::ModelHandle;
+use postretro_model::fade_store::FadeOwner;
 use postretro_model::sample_params::MeshSampleParams;
 use postretro_render_data::cone_frustum::Aabb;
 use std::collections::HashMap;
@@ -43,11 +44,10 @@ fn instance(model: &str, x: f32, seed: u32) -> MeshInstanceInput {
         model: ModelHandle::from(model),
         transform: Mat4::from_translation(Vec3::new(x, 0.0, 0.0)),
         shadow_bias_scale: 1.0,
-        phase_seed: seed,
+        fade_owner: FadeOwner::Entity(seed),
         palette_cache_key: MeshPaletteCacheKey::Entity(seed),
         sample: MeshSampleParams::stateless(0.0),
         pose_inputs: None,
-        capture: None,
         resample: true,
         forward_visible: true,
         dynamic_shadow_visible: true,
@@ -55,6 +55,12 @@ fn instance(model: &str, x: f32, seed: u32) -> MeshInstanceInput {
         glow: None,
         presentation: MeshPresentation::World,
     }
+}
+
+/// The seed an instance was built with, which names it through the plan.
+fn seed_of(instance: &PlannedInstance) -> u32 {
+    let (FadeOwner::Entity(seed) | FadeOwner::Viewmodel(seed)) = instance.fade_owner;
+    seed
 }
 
 fn attachment_instance(
@@ -410,7 +416,7 @@ fn plan_budgets_forward_visible_before_non_forward_inputs() {
     let seeds: Vec<u32> = plan
         .groups
         .iter()
-        .flat_map(|g| g.instances.iter().map(|i| i.phase_seed))
+        .flat_map(|g| g.instances.iter().map(seed_of))
         .collect();
     assert!(
         seeds.contains(&0) && seeds.contains(&1) && !seeds.contains(&2),
@@ -489,9 +495,10 @@ fn plans_partition_world_and_viewmodel_with_shared_buffer_offsets() {
     let viewmodel_group = &plans.viewmodel.groups[0];
     assert_eq!(world_group.instance_offset, 0);
     assert_eq!(viewmodel_group.instance_offset, 2);
-    assert_eq!(world_group.instances[0].palette_base, 0);
-    assert_eq!(world_group.instances[1].palette_base, 3);
-    assert_eq!(viewmodel_group.instances[0].palette_base, 6);
+    // Admitted first, though drawn last.
+    assert_eq!(viewmodel_group.instances[0].palette_base, 0);
+    assert_eq!(world_group.instances[0].palette_base, 4);
+    assert_eq!(world_group.instances[1].palette_base, 7);
 }
 
 // Regression: planning every world priority before the viewmodel let a
@@ -528,8 +535,8 @@ fn plans_apply_visibility_priority_globally_across_world_and_viewmodel() {
     assert_eq!(plans.world.dropped, 1, "promoted-static-only drops last");
     assert_eq!(plans.viewmodel.instance_count, 1);
     assert_eq!(plans.viewmodel.dropped, 0, "forward viewmodel survives");
-    assert_eq!(plans.world.groups[0].instances[0].palette_base, 0);
-    assert_eq!(plans.viewmodel.groups[0].instances[0].palette_base, per);
+    assert_eq!(plans.viewmodel.groups[0].instances[0].palette_base, 0);
+    assert_eq!(plans.world.groups[0].instances[0].palette_base, per);
     assert_eq!(plans.world.groups[1].instances[0].palette_base, per * 2);
     assert_eq!(plans.world.groups[0].instance_offset, 0);
     assert_eq!(plans.world.groups[1].instance_offset, 1);
@@ -566,8 +573,8 @@ fn plans_separate_adjacent_same_holder_world_and_viewmodel_inputs() {
     assert!(plans.viewmodel.groups[0].instances[0].forward_visible);
     assert_eq!(plans.world.groups[0].instance_offset, 0);
     assert_eq!(plans.viewmodel.groups[0].instance_offset, 2);
-    assert_eq!(plans.world.groups[0].instances[0].palette_base, 0);
-    assert_eq!(plans.viewmodel.groups[0].instances[0].palette_base, 5);
+    assert_eq!(plans.viewmodel.groups[0].instances[0].palette_base, 0);
+    assert_eq!(plans.world.groups[0].instances[0].palette_base, 1);
     assert!(
         plans
             .world
@@ -576,6 +583,45 @@ fn plans_separate_adjacent_same_holder_world_and_viewmodel_inputs() {
             .all(|group| group.model.as_str() != "viewmodel-weapon"),
         "the world plan is the shadow-depth plan, so it must contain no viewmodel entry",
     );
+}
+
+/// A crowd that wants every palette slot, collected ahead of the weapon and what is
+/// drawn with it, which take one admission between them.
+#[test]
+fn the_first_person_group_survives_a_full_palette() {
+    let per = (MAX_PALETTE_ENTRIES / 4) as u32;
+    let joints = joints(&[("grunt", per), ("weapon", 7), ("arms", 30)]);
+    let first_person = |name: &str, model: u32| {
+        let mut input = instance(name, 0.0, 42);
+        input.presentation = MeshPresentation::Viewmodel;
+        input.dynamic_shadow_visible = false;
+        input.palette_cache_key = MeshPaletteCacheKey::Viewmodel { holder: 42, model };
+        input
+    };
+    let crowd = (0..4).map(|seed| instance("grunt", seed as f32, seed));
+    let mut inputs: Vec<_> = crowd.collect();
+    inputs.extend([first_person("weapon", 0), first_person("arms", 1)]);
+    let mirrored = mirror_only_instance("grunt", 9.0, 9);
+    let mut mixed = inputs.clone();
+    mixed.push(mirrored);
+
+    // Behind the crowd as the collector puts it, and amid the world.
+    for inputs in [inputs, mixed] {
+        let plans = plan_mesh_frame_plans(&inputs, &[], &joints);
+        let drawn = plans.viewmodel.groups.iter();
+        let drawn: Vec<_> = drawn.map(|group| group.model.as_str()).collect();
+        assert_eq!(drawn, ["weapon", "arms"]);
+        assert_eq!(plans.viewmodel.dropped, 0);
+        assert_eq!(plans.world.groups[0].instances.len(), 3, "one gives way");
+        assert_eq!(plans.viewmodel.groups[0].instance_offset, 3, "drawn last");
+    }
+
+    // With no room for both, neither draws.
+    let joints = self::joints(&[("weapon", 7), ("arms", MAX_PALETTE_ENTRIES as u32)]);
+    let group = [first_person("weapon", 0), first_person("arms", 1)];
+    let plans = plan_mesh_frame_plans(&group, &[], &joints);
+    assert_eq!(plans.viewmodel.instance_count, 0);
+    assert_eq!(plans.viewmodel.dropped, 2);
 }
 
 #[test]
@@ -679,12 +725,11 @@ fn caster_cull_keeps_in_cone_drops_out_of_cone() {
         transform: Mat4::from_translation(Vec3::new(0.0, 0.0, -10.0)),
         shadow_bias_scale: 1.0,
         palette_base: 0,
-        phase_seed: 0,
+        fade_owner: FadeOwner::Entity(0),
         palette_cache_key: MeshPaletteCacheKey::Entity(0),
         bounds: local,
         sample: MeshSampleParams::stateless(0.0),
         pose_inputs: None,
-        capture: None,
         resample: true,
         forward_visible: true,
         dynamic_shadow_visible: true,
@@ -704,12 +749,11 @@ fn caster_cull_keeps_in_cone_drops_out_of_cone() {
         transform: Mat4::from_translation(Vec3::new(50.0, 0.0, -10.0)),
         shadow_bias_scale: 1.0,
         palette_base: 0,
-        phase_seed: 0,
+        fade_owner: FadeOwner::Entity(0),
         palette_cache_key: MeshPaletteCacheKey::Entity(0),
         bounds: local,
         sample: MeshSampleParams::stateless(0.0),
         pose_inputs: None,
-        capture: None,
         resample: true,
         forward_visible: true,
         dynamic_shadow_visible: true,
@@ -767,12 +811,11 @@ fn caster_cull_encloses_rotated_bound() {
         transform,
         shadow_bias_scale: 1.0,
         palette_base: 0,
-        phase_seed: 0,
+        fade_owner: FadeOwner::Entity(0),
         palette_cache_key: MeshPaletteCacheKey::Entity(0),
         bounds: bar,
         sample: MeshSampleParams::stateless(0.0),
         pose_inputs: None,
-        capture: None,
         resample: true,
         forward_visible: true,
         dynamic_shadow_visible: true,
@@ -1006,7 +1049,7 @@ fn admissions(plans: &MeshFramePlans) -> Vec<(u32, u32)> {
         .into_iter()
         .flat_map(|plan| &plan.groups)
         .flat_map(|group| &group.instances)
-        .map(|instance| (instance.phase_seed, instance.palette_base))
+        .map(|instance| (seed_of(instance), instance.palette_base))
         .collect();
     out.sort_unstable_by_key(|&(_, base)| base);
     out
@@ -1047,7 +1090,7 @@ fn plan_ranks_mirror_only_instances_after_ghosts_and_shadow_only_casters() {
         .groups
         .iter()
         .flat_map(|group| &group.instances)
-        .find(|instance| instance.phase_seed == 5)
+        .find(|instance| seed_of(instance) == 5)
         .expect("the mirror-only instance plans with room");
     assert_eq!(mirror.mirror, MirrorReach::Only);
     assert!(!mirror.forward_visible && !mirror.dynamic_shadow_visible);
@@ -1061,7 +1104,7 @@ fn plan_ranks_mirror_only_instances_after_ghosts_and_shadow_only_casters() {
         .flat_map(|group| &group.instances)
         .max_by_key(|instance| instance.palette_base)
         .expect("planned");
-    assert_eq!(last.phase_seed, 5);
+    assert_eq!(seed_of(last), 5);
 }
 
 // With the pool full of main-view admissions and ghosts, the mirror-only
@@ -1134,7 +1177,7 @@ fn plan_main_view_admissions_unchanged_by_mirror_only_instances() {
             .groups
             .iter()
             .flat_map(|group| &group.instances)
-            .find(|instance| instance.phase_seed == 1);
+            .find(|instance| seed_of(instance) == 1);
         if let Some(shared) = shared {
             assert_eq!(shared.mirror, MirrorReach::AlsoMain);
             assert!(shared.forward_visible);
@@ -1225,7 +1268,7 @@ fn plan_keeps_main_rank_for_a_shadow_caster_the_mirror_also_draws() {
         .groups
         .iter()
         .flat_map(|group| &group.instances)
-        .find(|instance| instance.phase_seed == 2)
+        .find(|instance| seed_of(instance) == 2)
         .expect("the caster keeps its main-view run");
     assert_eq!(caster.mirror, MirrorReach::AlsoMain);
     assert!(caster.dynamic_shadow_visible && !caster.forward_visible);

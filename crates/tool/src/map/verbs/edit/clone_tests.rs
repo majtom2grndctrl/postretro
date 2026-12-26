@@ -195,7 +195,7 @@ fn clone_of_a_group_and_its_member_copies_the_member_once() {
         light(3, "288 288 400", &[("_tb_group", "1")]),
     ]));
     // The inner group, inside the outer one, and the light in it.
-    ok(&bench.run("clone", &["--all", "group:kit", "--by", "0,512,0"]));
+    ok(&bench.run("clone", &["--all", "members:kit", "--by", "0,512,0"]));
     let after = bench.text();
     let of = |class: &str, key: &str| values(&after, class, key);
     assert_eq!(of("func_group", "_tb_id"), ["2", "1", "3"], "{after}");

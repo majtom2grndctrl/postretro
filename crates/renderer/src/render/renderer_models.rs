@@ -331,8 +331,8 @@ impl Renderer {
     /// over the private `mesh_pass`; the app's parse-and-upload model sweep
     /// calls it before its first upload. Publishing a level set resets the
     /// same state on its own (`reset_level_frame_state`). Empties the
-    /// `"smooth"`-interrupt snapshot store and the per-entity palette cache —
-    /// entity seeds are not stable across levels, so stale state must not survive.
+    /// per-entity palette cache: entity seeds are not stable across levels, so
+    /// stale state must not survive.
     pub fn clear_mesh_pass_for_level_load(&mut self) {
         self.queue.assert_empty("level mesh install");
         self.full_mut().mesh_pass.clear_for_level_load();
@@ -448,6 +448,7 @@ pub(in crate::render) fn build_model_entry(
         mesh,
         skeleton,
         clips,
+        pose_masks,
         pose_stack,
         ..
     } = model;
@@ -477,6 +478,9 @@ pub(in crate::render) fn build_model_entry(
             skeleton: skeleton.clone(),
             clips: clips.clone(),
             pose_stack: pose_stack.clone(),
+            action_mask: postretro_model::anim::ActionLayerMask::from_upper_body(
+                pose_masks.upper_body,
+            ),
         },
         glow_source,
     );

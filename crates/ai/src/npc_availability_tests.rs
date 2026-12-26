@@ -498,3 +498,39 @@ fn unavailable_wield_row_never_borrows_an_attack_turn_or_clip_moment() {
     assert_eq!(held_names(&scene, enemy), vec![SHOT]);
     assert!(scene.brain(enemy).attack_turns.request.is_none());
 }
+
+// An attack or a mark around a staggered activity does nothing while the enemy
+// is down, so losing its weapon turns the enemy out only when it is not.
+#[test]
+fn losing_an_outer_attack_leaves_a_stagger_running() {
+    for marked in [false, true] {
+        for staggered in [true, false] {
+            let label = format!("marked {marked}, staggered {staggered}");
+            let mut graph = fixture_graph();
+            graph.attacks.insert(BAD.to_string(), attack(RIFLE));
+            let down = BehaviorActivityDescriptor {
+                staggered,
+                ..act("shoot", None)
+            };
+            let mut outer = act("shoot", (!marked).then(|| untimed(BAD)));
+            outer.attack_turn = marked.then(|| BAD.to_string());
+            outer.layers.insert(
+                "combat".to_string(),
+                BehaviorLayerDescriptor::Graph(BehaviorGraphEnvelope {
+                    rest_exits: Default::default(),
+                    initial: "down".to_string(),
+                    activities: BTreeMap::from([("down".to_string(), down)]),
+                    transitions: BTreeMap::new(),
+                }),
+            );
+            graph.envelope.activities.insert("bad".to_string(), outer);
+            let (mut scene, enemy) = scene(&graph, "bad");
+            scene.tick();
+            assert_eq!(held_names(&scene, enemy).is_empty(), staggered, "{label}");
+            scene.descriptors.clear();
+            tick_generation(&mut scene, 1, AiRun::Run);
+            let expected = if staggered { "bad/combat/down" } else { "idle" };
+            assert_eq!(enemy_state_path(&scene.reg, enemy), expected, "{label}");
+        }
+    }
+}

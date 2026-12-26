@@ -18,7 +18,7 @@ pub struct NpcWieldSource {
     pub explicit: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct NpcEquipmentSwitch {
     pub phase: NpcEquipmentSwitchPhase,
     /// Like Inventory, the target clears at the hand swap, not raise end.
@@ -26,6 +26,9 @@ pub struct NpcEquipmentSwitch {
     /// The raise owed to `target`, latched when the AI replays the press and
     /// taken with it at the hand swap. `None` before that replay.
     pub raise_ms: Option<u32>,
+    /// The switch speed the running lower was composed at, latched at its press.
+    /// A re-target keeps it with the lower. `None` before the AI's replay.
+    pub lower_speed: Option<f32>,
     pub source: Option<NpcWieldSource>,
 }
 
@@ -79,19 +82,28 @@ impl EntityRegistry {
         equipment
             .operations
             .push(NpcWeaponOperation::BeginLower { origin });
+        // A press mid-lower keeps that lower; one mid-raise begins its own.
+        let lower_speed = equipment
+            .switch
+            .as_ref()
+            .filter(|switch| switch.phase == NpcEquipmentSwitchPhase::Lowering)
+            .and_then(|switch| switch.lower_speed);
         equipment.switch = Some(NpcEquipmentSwitch {
             phase: NpcEquipmentSwitchPhase::Lowering,
             target: Some(target.to_owned()),
             raise_ms: None,
+            lower_speed,
             source,
         });
         equipment.revision = equipment.revision.wrapping_add(1);
         true
     }
 
-    /// Latch the raise the lowering switch owes its current target. The AI holds
-    /// the private weapons, so it computes the number as it replays the press.
-    pub fn latch_npc_equipment_raise(&mut self, id: EntityId, raise_ms: u32) {
+    /// Latch what a press at `speed` owes: the raise of the lowering switch's
+    /// current target, and the speed of the lower itself unless it was already
+    /// running. The AI holds the private weapons, so it composes the raise as it
+    /// replays the press.
+    pub fn latch_npc_equipment_switch(&mut self, id: EntityId, speed: f32, raise_ms: u32) {
         if let Some(switch) = self
             .npc_equipment
             .entries
@@ -100,6 +112,7 @@ impl EntityRegistry {
             .filter(|switch| switch.phase == NpcEquipmentSwitchPhase::Lowering)
         {
             switch.raise_ms = Some(raise_ms);
+            switch.lower_speed.get_or_insert(speed);
         }
     }
 
@@ -175,6 +188,7 @@ impl EntityRegistry {
             equipment.life_revision = equipment.life_revision.wrapping_add(1);
             equipment.revision = equipment.revision.wrapping_add(1);
             equipment.switch = None;
+            equipment.wield_pace = None;
             equipment.operations.clear();
         }
     }
@@ -253,7 +267,7 @@ mod tests {
         assert_eq!(equipment.items().wielded_weapon.as_deref(), Some("rifle"));
         assert_eq!(equipment.switch_target(), Some("pistol"));
         assert!(equipment.switching());
-        registry.latch_npc_equipment_raise(id, 120);
+        registry.latch_npc_equipment_switch(id, 1.0, 120);
         assert_eq!(
             registry.finish_npc_equipment_lower(id),
             Some(("pistol".into(), 120))
@@ -305,11 +319,11 @@ mod tests {
     #[test]
     fn npc_equipment_switch_latched_raise_belongs_to_one_lowering_record() {
         let (mut registry, id) = actor();
-        registry.latch_npc_equipment_raise(id, 1);
+        registry.latch_npc_equipment_switch(id, 1.0, 1);
         assert!(registry.npc_equipment(id).unwrap().switch().is_none());
 
         registry.begin_npc_equipment_switch(id, "pistol", None);
-        registry.latch_npc_equipment_raise(id, 120);
+        registry.latch_npc_equipment_switch(id, 1.0, 120);
         registry.begin_npc_equipment_switch(id, "plasma", None);
         let latched = |registry: &EntityRegistry| {
             registry
@@ -320,13 +334,46 @@ mod tests {
                 .raise_ms
         };
         assert_eq!(latched(&registry), None, "a re-target owes its own raise");
-        registry.latch_npc_equipment_raise(id, 40);
+        registry.latch_npc_equipment_switch(id, 1.0, 40);
         assert_eq!(
             registry.finish_npc_equipment_lower(id),
             Some(("plasma".into(), 40))
         );
-        registry.latch_npc_equipment_raise(id, 9);
+        registry.latch_npc_equipment_switch(id, 1.0, 9);
         assert_eq!(latched(&registry), None, "a running raise latches nothing");
+    }
+    #[test]
+    fn npc_equipment_switch_lower_speed_outlives_a_retarget_and_paces_its_wield() {
+        let (mut registry, id) = actor();
+        let speed = |registry: &EntityRegistry| {
+            let switch = registry.npc_equipment(id).unwrap().switch().unwrap();
+            switch.lower_speed
+        };
+        registry.begin_npc_equipment_switch(id, "pistol", None);
+        registry.begin_npc_wield_pace(id, 0, "draw");
+        assert!(registry.npc_equipment(id).unwrap().wield_pace().is_none());
+        registry.latch_npc_equipment_switch(id, 2.0, 120);
+        registry.begin_npc_equipment_switch(id, "plasma", None);
+        registry.latch_npc_equipment_switch(id, 0.5, 40);
+        assert_eq!(speed(&registry), Some(2.0), "the running lower's own");
+
+        registry.begin_npc_wield_pace(id, 0, "draw");
+        registry.finish_npc_equipment_lower(id);
+        registry.finish_npc_equipment_raise(id);
+        let pace = registry.npc_equipment(id).unwrap().wield_pace().unwrap();
+        for (state, scale) in [("draw", 2.0), ("draw_right", 2.0), ("drawn", 1.0)] {
+            assert_eq!(pace.rate_scale(state), scale, "{state}");
+        }
+
+        registry.begin_npc_equipment_switch(id, "rifle", None);
+        registry.latch_npc_equipment_switch(id, 4.0, 40);
+        registry.finish_npc_equipment_lower(id);
+        registry.begin_npc_equipment_switch(id, "pistol", None);
+        registry.latch_npc_equipment_switch(id, 0.5, 40);
+        assert_eq!(speed(&registry), Some(0.5), "a press mid-raise lowers anew");
+
+        registry.reset_npc_equipment_weapons(id);
+        assert!(registry.npc_equipment(id).unwrap().wield_pace().is_none());
     }
     #[test]
     fn npc_equipment_switch_remove_readd_changes_only_that_weapon_incarnation() {

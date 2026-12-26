@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §1
 
 use postretro_foundation::ImpactParticleRequest;
+use postretro_model::fade_store::FadePoseStore;
 use postretro_render_cpu::fluid_surface::FluidSurfaceRenderCollector;
 use postretro_sim::particle_pool::ParticlePool;
 use postretro_visibility::PortalWalkScratch;
@@ -23,6 +24,7 @@ use crate::scripting_systems::mover_ghost_render::MoverGhostRenderCollector;
 use crate::scripting_systems::particle_render::ParticleRenderCollector;
 use crate::status_presentation::StatusPresentation;
 use crate::viewmodel::motion::layer::ViewmodelMotion;
+use crate::weapon_actions::WeaponActions;
 
 /// The state one host's scene presentation carries from frame to frame.
 ///
@@ -54,6 +56,15 @@ pub(crate) struct PresentationState {
     /// Packs per-instance skinned-mesh world matrices in the Render stage; never
     /// touches wgpu. See: context/lib/scripting.md.
     pub(crate) mesh_render: MeshRenderCollector,
+    /// The poses interrupted fades blend out of. Ghost judging and the draw
+    /// collectors fill it and place mounts by it; the renderer reads it for the
+    /// same frame. Cleared at unload.
+    pub(crate) fade_poses: FadePoseStore,
+    /// What every player's weapon plays on their drawn body, and the local one's in the
+    /// first-person view with the arms that hold it: the clips they resolve to here, the
+    /// events those pass, and on a client the host's reload of its own weapon. Cleared
+    /// at unload.
+    pub(crate) weapon_actions: WeaponActions,
     /// This frame's model glows, their clocks and flash clamps. Cleared at
     /// unload. See: context/lib/rendering_pipeline.md §9.
     pub(crate) model_glow: ModelGlow,
@@ -122,6 +133,8 @@ impl PresentationState {
             impact_particle_requests: Vec::new(),
             particle_render: ParticleRenderCollector::new(),
             mesh_render: MeshRenderCollector::new(),
+            fade_poses: Default::default(),
+            weapon_actions: Default::default(),
             model_glow: ModelGlow::default(),
             ghost_links: Default::default(),
             ghost_render: Default::default(),
@@ -138,5 +151,12 @@ impl PresentationState {
             script_time: 0.0,
             anim_time: 0.0,
         }
+    }
+
+    /// Forget every pose captured for a fade, and how far each first-person hand was
+    /// on its grip in it. A fade that needs one uses its fallback clip instead.
+    pub(crate) fn forget_fades(&mut self) {
+        self.fade_poses.clear();
+        self.mesh_render.forget_fades();
     }
 }

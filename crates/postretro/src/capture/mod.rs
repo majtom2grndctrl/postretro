@@ -47,7 +47,8 @@ pub(crate) use lightmap::preload_view_lightmap;
 pub(crate) use probes::preload_capture_probes;
 #[cfg(feature = "observability")]
 pub(crate) use publish::{
-    path_alias_key, preflight_output_path, reject_path_alias, write_capture_png,
+    note_software_adapter, path_alias_key, preflight_output_path, publish_capture,
+    reject_path_alias,
 };
 #[cfg(feature = "observability")]
 pub(crate) use setup::{capture_camera, capture_camera_at};

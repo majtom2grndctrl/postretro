@@ -375,10 +375,14 @@ impl WireKinematicMoverState {
 
 /// Wire mirror of the mutable mesh-animation state. Descriptor-owned data
 /// (model handle, state table, clips, fade policy) stays local on each peer; this
-/// carries only the authoritative current state name.
-#[derive(Debug, Clone, PartialEq, Eq, Encode, Decode)]
+/// carries only the authoritative current state name and the scale it plays at.
+#[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct WireMeshAnimationState {
     pub current_state: String,
+    /// Multiplies `current_state`'s own playback rate; 1 except while an NPC's
+    /// `wield` activity draws the state. Any float decodes: the receiver holds
+    /// it to its speed range where it applies it.
+    pub rate_scale: f32,
 }
 
 /// Written light state, independent of per-frame bridge samples.

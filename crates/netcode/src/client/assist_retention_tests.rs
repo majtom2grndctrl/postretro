@@ -50,6 +50,7 @@ fn pawn(
         presentation_binding: None,
         rays_pass: false,
         takes_up_space: None,
+        weapon_action: None,
         components: vec![
             ComponentPayload::Transform(WireTransform {
                 position: [0.0; 3],

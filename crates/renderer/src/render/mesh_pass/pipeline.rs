@@ -7,7 +7,7 @@ use crate::render::gpu_create::GpuCreate;
 use postretro_render_cpu::mesh_instances::{MAX_INSTANCES, MAX_PALETTE_ENTRIES};
 
 use super::lighting::{MESH_LIGHT_PARAMS_SIZE, mesh_light_bind_group_layout_entries};
-use super::pose::{PaletteCache, SnapshotStore};
+use super::pose::PaletteCache;
 use super::{BONE_PALETTE_ENTRY_SIZE, INSTANCE_ENTRY_SIZE, MeshPass};
 use crate::render::UNIFORM_SIZE;
 
@@ -420,9 +420,7 @@ impl MeshPass {
             mirror_light_records: false,
             light_params_buffer,
             cube_array_supported,
-            snapshot_store: SnapshotStore::default(),
             palette_cache: PaletteCache::default(),
-            capture_scratch: Vec::new(),
         }
     }
 }

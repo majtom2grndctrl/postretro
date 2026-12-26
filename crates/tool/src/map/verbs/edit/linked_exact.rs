@@ -11,12 +11,13 @@ use num_bigint::BigInt;
 use num_integer::Integer;
 use num_traits::Zero;
 
-use super::linked::{Links, Place};
+use super::linked::{Counterpart, Links, Place};
+use crate::map::blocked::Blocked;
 use crate::map::document::{Document, Entity, Face, Surface};
 use crate::map::edit::transform::centres;
 use crate::map::edit::uv;
 use crate::map::exact::{ExactMotion, Plane, Point, Q, decimal, face_points};
-use crate::map::fgd;
+use crate::map::fgd::{ClassUse, Definitions};
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::view::containers::GROUP_CLASS;
 
@@ -43,32 +44,45 @@ impl Links {
         let copies = self.counterparts(document, place)?;
         let link = &self.links[place.link];
         let from = &link.instances[place.instance].members;
-        copies
+        let turned: Vec<(Counterpart, Option<ExactMotion>)> = copies
             .into_iter()
-            .map(|copy| {
-                let turning = ExactMotion::turning(&copy.motion.rotation).ok_or_else(|| {
-                    format!(
-                        "an instance of `link:{}` is turned against the selected one by no \
-                         quarter turn or mirror along the axes, and no exact geometry carries \
-                         there; make this edit in TrenchBroom",
-                        link.id
-                    )
-                })?;
-                let to = &link.instances[copy.instance].members;
-                let motion = solved(document, from, to, turning).ok_or_else(|| {
-                    format!(
-                        "no exact motion carries the selected instance of `link:{}` onto every \
-                         other; its copies are not exact, so make this edit in TrenchBroom",
-                        link.id
-                    )
-                })?;
-                Ok(Copy {
+            .map(|copy| (copy, ExactMotion::turning(&copy.motion.rotation)))
+            .collect();
+        let apart = |bad: Vec<usize>| self.to_part(place.link, place.instance, &bad);
+        let off: Vec<usize> = turned
+            .iter()
+            .filter(|(_, turning)| turning.is_none())
+            .map(|(copy, _)| copy.instance)
+            .collect();
+        if !off.is_empty() {
+            let blocked = Blocked::OffAxes {
+                link: link.id.clone(),
+                turned: apart(off),
+            };
+            return Err(blocked.to_string());
+        }
+        let mut loose = Vec::new();
+        let mut exact = Vec::new();
+        for (copy, turning) in turned {
+            let to = &link.instances[copy.instance].members;
+            match turning.and_then(|turning| solved(document, from, to, turning, &self.definitions))
+            {
+                Some(motion) => exact.push(Copy {
                     instance: copy.instance,
                     entity: copy.entity,
                     motion,
-                })
-            })
-            .collect()
+                }),
+                None => loose.push(copy.instance),
+            }
+        }
+        if !loose.is_empty() {
+            let blocked = Blocked::InexactLink {
+                link: link.id.clone(),
+                loose: apart(loose),
+            };
+            return Err(blocked.to_string());
+        }
+        Ok(exact)
     }
 }
 
@@ -81,6 +95,7 @@ fn solved(
     from: &[usize],
     to: &[usize],
     turning: ExactMotion,
+    definitions: &Definitions,
 ) -> Option<ExactMotion> {
     // Each equation reads `direction · t = shift`.
     let mut equations: Vec<(Point, Q)> = Vec::new();
@@ -114,7 +129,7 @@ fn solved(
                 let centre = if turning.is_translation() {
                     Point([Q::zero(), Q::zero(), Q::zero()])
                 } else {
-                    box_centre(original.classname())?
+                    box_centre(&definitions.of_entity(original))?
                 };
                 let shift = theirs.add(&centre).sub(&turning.vector(&ours.add(&centre)));
                 for axis in 0..3 {
@@ -134,10 +149,10 @@ fn solved(
         .then(|| turning.shifted_by(solved))
 }
 
-/// The centre of the definition box of `classname`, from its origin. `None`
-/// for a class no definition gives.
-fn box_centre(classname: &str) -> Option<Point> {
-    let (min, max) = fgd::engine().class(classname)?.size.unwrap_or_default();
+/// The centre of the definition box of `class`, from its origin. `None` for a
+/// class no FGD declares.
+fn box_centre(class: &ClassUse<'_>) -> Option<Point> {
+    let (min, max) = class.found?.size.unwrap_or_default();
     let two = Q::from_integer(2.into());
     let mut centre = [Q::zero(), Q::zero(), Q::zero()];
     for axis in 0..3 {

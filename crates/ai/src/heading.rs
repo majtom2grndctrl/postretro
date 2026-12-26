@@ -13,7 +13,7 @@ use super::facing::{
     FACING_TURN_RATE, facing_direction, resolve_facing_policy, slewed_yaw_toward,
     verb_facing_policy, yaw_from_rotation, yaw_within_attack_tolerance,
 };
-use super::graph_eval::authored_facing;
+use super::graph_eval::declared_facing;
 use super::{launch, travel_variants};
 use crate::agent_steering;
 
@@ -68,7 +68,7 @@ pub(super) fn resolve(
     );
     let steering_velocity = path_state.map(|path| path.steering_velocity());
     let facing_policy = resolve_facing_policy(
-        brain.aggro_armed.then(|| authored_facing(brain)).flatten(),
+        brain.aggro_armed.then(|| declared_facing(brain)).flatten(),
         query.motion,
         || {
             verb_facing_policy(

@@ -433,14 +433,14 @@ fn committed_sdk_types_contain_behavior_graph_without_legacy_ai() {
         }
     }
 
-    // EntityTypeComponents exposes the behavior graph and no retired `ai` slot
-    // (TS uses `?:`, Luau uses a trailing `?`).
+    // EntityTypeComponents exposes the behavior graph and no retired `ai` slot.
+    // TypeScript has a block per kind of descriptor; Luau has one for both.
     assert!(
-        committed_ts.contains("behavior?: BehaviorGraphDescriptor | null;"),
+        committed_ts.contains("behavior: BehaviorGraphDescriptor;"),
         "committed TS typedefs missing the behavior component slot"
     );
     assert!(
-        committed_luau.contains("behavior: BehaviorGraphDescriptor?,"),
+        committed_luau.contains("behavior: BehaviorGraphDescriptor?, movement:"),
         "committed Luau typedefs missing the behavior component slot"
     );
     assert!(
@@ -979,6 +979,10 @@ fn mod_manifest_catalog_helpers_are_covered_by_typedefs() {
             && ts.contains("defaultViewmodelMotion?: ViewmodelMotionDescriptor;")
             && ts.contains("viewmodelMotion?: ViewmodelMotionDescriptor;")
             && ts.contains("export type ViewmodelLookLagGroup = ViewmodelLookLag | false;")
+            && ts.contains("clips?: WeaponClips;")
+            && ts.contains("events?: { readonly [event: string]: ViewClipEvent };")
+            && ts.contains("events?: { readonly [event: string]: BodyClipEvent };")
+            && ts.contains("arms?: ArmsDescriptor | null;")
             && ts.contains(
                 "export function defineViewmodelMotion(desc: ViewmodelMotionDescriptor): ViewmodelMotionDescriptor;"
             )
@@ -1016,6 +1020,10 @@ fn mod_manifest_catalog_helpers_are_covered_by_typedefs() {
             && luau.contains("defaultViewmodelMotion: ViewmodelMotionDescriptor?")
             && luau.contains("viewmodelMotion: ViewmodelMotionDescriptor?")
             && luau.contains("export type ViewmodelLookLagGroup = ViewmodelLookLag | false")
+            && luau.contains("clips: WeaponClips?")
+            && luau.contains("events: { [string]: ViewClipEvent }?")
+            && luau.contains("events: { [string]: BodyClipEvent }?")
+            && luau.contains("arms: ArmsDescriptor?")
             && luau.contains(
                 "declare function defineViewmodelMotion(desc: ViewmodelMotionDescriptor): ViewmodelMotionDescriptor"
             )

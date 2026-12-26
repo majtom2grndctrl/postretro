@@ -38,6 +38,7 @@ pub struct NavAgentParams {
     pub radius: f32,
     pub height: f32,
     pub step_height: f32,
+    /// The map's ceiling; an enemy's own `slopes` may refuse gentler faces.
     pub max_slope_deg: f32,
 }
 

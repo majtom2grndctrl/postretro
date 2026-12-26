@@ -8,7 +8,7 @@
 
 use glam::{DMat3, DVec3};
 
-use crate::map::fgd::{self, ClassKind};
+use crate::map::fgd::{ClassKind, ClassUse, KeyType};
 use crate::map::merge::linked::Motion;
 use crate::map::vm;
 
@@ -16,15 +16,18 @@ const ANGLE: &str = "angle";
 const ANGLES: &str = "angles";
 const MANGLE: &str = "mangle";
 
-/// Where `motion` puts a point entity of `classname` at `origin`: as its
+/// Where `motion` puts a point entity of `class` at `origin`: as its
 /// definition box's centre, as `Entity::transform` does. `None` when the
 /// motion turns it and the class's box is unknown.
-pub(crate) fn carried_origin(motion: &Motion, classname: &str, origin: DVec3) -> Option<DVec3> {
+pub(crate) fn carried_origin(
+    motion: &Motion,
+    class: &ClassUse<'_>,
+    origin: DVec3,
+) -> Option<DVec3> {
     if motion.is_shift() {
         return Some(origin + motion.translation);
     }
-    let class = fgd::engine().class(classname)?;
-    let centre = class.size.map_or(DVec3::ZERO, |(min, max)| {
+    let centre = class.found?.size.map_or(DVec3::ZERO, |(min, max)| {
         (DVec3::from_array(min) + DVec3::from_array(max)) / 2.0
     });
     Some(motion.point(origin + centre) - centre)
@@ -63,24 +66,26 @@ enum Kind {
     Mangle,
 }
 
-/// The key `turned` would write on an entity of `classname` holding
+/// The key `turned` would write on an entity of `class` holding
 /// `properties`, and the value TrenchBroom writes there after `linear`;
 /// `None` when the transform leaves every facing key alone. `Err` when the
-/// rule cannot be pinned for the class: one the engine FGD does not
-/// declare, or one whose model is a Quake `.mdl`; or when a light's
-/// `angle`, which holds a yaw only, would point straight up or down; or when
-/// the value it would turn is not finite.
+/// rule cannot be pinned for the class: one no FGD declares, or one whose
+/// model is a Quake `.mdl`; or when a light's `angle`, which holds a yaw
+/// only, would point straight up or down; or when the value it would turn is
+/// not finite.
 pub(crate) fn turned(
-    classname: &str,
+    class: &ClassUse<'_>,
     properties: &[(String, String)],
     linear: DMat3,
 ) -> Result<Option<(String, String)>, String> {
     if linear == DMat3::IDENTITY {
         return Ok(None);
     }
-    let Some(class) = fgd::engine().class(classname) else {
+    let classname = class.name;
+    let Some(class) = class.found else {
         return Err(format!(
-            "class `{classname}` is not in the engine FGD, so how TrenchBroom turns its facing is unknown"
+            "{}, so how TrenchBroom turns its facing is unknown",
+            class.undeclared_since()
         ));
     };
     if class
@@ -104,10 +109,15 @@ pub(crate) fn turned(
             .or(fallback)
     };
     let info = if is_light(classname) {
-        // PostRetro's FGD declares no link-source keys, so a light is never
-        // a spotlight with a target.
+        // One that names a target points at it, whatever its other keys say.
+        let aimed = class
+            .keys
+            .iter()
+            .any(|key| key.ty == KeyType::TargetDestination && has(&key.name));
         if has(MANGLE) {
             Some((MANGLE, Kind::Mangle))
+        } else if aimed {
+            None
         } else if has(ANGLES) {
             Some((ANGLES, euler))
         } else if has(ANGLE) {
@@ -276,6 +286,17 @@ fn whole_yaw(yaw: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::map::fgd::Definitions;
+
+    /// [`super::turned`] on an engine class.
+    fn turned(
+        class: &str,
+        properties: &[(String, String)],
+        linear: DMat3,
+    ) -> Result<Option<(String, String)>, String> {
+        let engine = Definitions::of(None);
+        super::turned(&engine.class(class, ClassKind::Point), properties, linear)
+    }
 
     fn props(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
         pairs

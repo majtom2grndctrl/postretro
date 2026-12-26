@@ -320,10 +320,12 @@ pub(crate) fn presentation_target_tick(current_tick: u32, alpha: f32, delay_tick
 }
 
 /// The host time a connected-client pawn presents at on the host seat this frame,
-/// in snapshot-stamp units: the post-increment tick a snapshot of an end-of-tick
-/// state carries. [`present_client_pawns`] samples at [`presentation_target_tick`],
-/// but [`record_client_pawn_poses`] labels each end-of-tick pose with the tick's
-/// pre-increment number, so the same instant is one tick later in stamp units.
+/// as the post-increment tick of the end-of-tick state it shows, one below the
+/// stamp a snapshot of that state carries
+/// ([`crate::stamp_of_host_presented_tick`]). [`present_client_pawns`] samples at
+/// [`presentation_target_tick`], but [`record_client_pawn_poses`] labels each
+/// end-of-tick pose with the tick's pre-increment number, so the same instant is
+/// one tick later here.
 /// Presentation state stamped by host time (ghost-link history) reads at this value
 /// so it presents with the pose it describes (`networking.md` §Host-side remote-pawn
 /// presentation).
@@ -333,10 +335,10 @@ pub fn presented_client_pawn_host_tick(current_tick: u32, alpha: f32) -> f64 {
 }
 
 /// The host time whose state `pawn`'s presented pose shows on the host seat this
-/// frame, in snapshot-stamp units: [`presented_client_pawn_host_tick`], except
-/// that a blend shows its leading sample and a pose held on the near side of a
-/// teleport cut shows no state of the cut's own tick. Link state read at this
-/// value presents an arm sent with a seamless swap on the cut frame.
+/// frame: [`presented_client_pawn_host_tick`], except that a blend shows its
+/// leading sample and a pose held on the near side of a teleport cut shows no
+/// state of the cut's own tick. Link state read at this value presents an arm
+/// sent with a seamless swap on the cut frame.
 /// `None` for a pawn with no recorded sample.
 #[must_use]
 pub fn presented_client_pawn_state_tick(
@@ -879,11 +881,12 @@ mod tests {
         assert!((blended.position.x - presented.position.x).abs() < POS_EPS);
     }
 
-    // Ghost-link history stamps a tick's end state with the post-increment tick, as
-    // snapshots do; the host-seat buffer labels the same pose pre-increment. The
-    // reported host tick must name the stamp of the pose actually presented.
+    // Ghost-link history stamps a tick's end state with the post-increment tick, one
+    // below a snapshot's stamp; the host-seat buffer labels the same pose
+    // pre-increment. The reported host tick must name the post-increment tick of the
+    // pose actually presented.
     #[test]
-    fn presented_client_pawn_host_tick_names_the_snapshot_stamp_of_the_presented_pose() {
+    fn presented_client_pawn_host_tick_names_the_post_increment_tick_of_the_presented_pose() {
         let mut registry = EntityRegistry::new();
         let mut owners = MovementOwners::new();
         let mut allocator = NetworkIdAllocator::new();
@@ -898,11 +901,11 @@ mod tests {
         let mut tick = 100u32;
         let mut snapshot_due = false;
         for _ in 0..5 {
-            // The pose at the end of this tick, encoded as the stamp a snapshot of
-            // it carries once the tick completes.
-            let stamp = tick + 1;
+            // The pose at the end of this tick, encoded as the counter reads once the
+            // tick completes.
+            let completed = tick + 1;
             registry
-                .set_component(pawn, pose_at(stamp as f32, 0.0))
+                .set_component(pawn, pose_at(completed as f32, 0.0))
                 .unwrap();
             record_client_pawn_poses(
                 &mut buffer,
@@ -921,10 +924,10 @@ mod tests {
                 .unwrap()
                 .position
                 .x;
-            let stamp = presented_client_pawn_host_tick(tick, alpha);
+            let reported = presented_client_pawn_host_tick(tick, alpha);
             assert!(
-                (f64::from(presented) - stamp).abs() < 1e-3,
-                "alpha {alpha}: presented stamp {presented}, reported {stamp}"
+                (f64::from(presented) - reported).abs() < 1e-3,
+                "alpha {alpha}: presented {presented}, reported {reported}"
             );
         }
     }

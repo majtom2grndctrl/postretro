@@ -12,24 +12,33 @@ use postretro_entities::{EntityId, EntityRegistry, EntityTypeDescriptor};
 use postretro_foundation::attack_budget::AttackBudgetVocabulary;
 use postretro_foundation::{AttackParams, BehaviorGraphDescriptor};
 
-/// The behavior of the live descriptor `entity` was materialized from, found
-/// by its provenance's canonical name. `None` for an entity with no
-/// descriptor provenance, or one whose descriptor no longer declares a
-/// behavior.
-pub(crate) fn live_behavior<'a>(
+/// The live descriptor `entity` was materialized from, found by its
+/// provenance's canonical name. `None` for an entity with no descriptor
+/// provenance, or one whose descriptor is gone.
+pub(crate) fn live_descriptor<'a>(
     registry: &'a EntityRegistry,
     entity: EntityId,
     descriptors: &'a [EntityTypeDescriptor],
-) -> Option<&'a BehaviorGraphDescriptor> {
+) -> Option<&'a EntityTypeDescriptor> {
     let provenance = registry
         .get_component::<DescriptorProvenance>(entity)
         .ok()?;
     crate::scripting::builtins::data_archetype::find_descriptor(
         descriptors,
         &provenance.canonical_name,
-    )?
-    .behavior
-    .as_ref()
+    )
+}
+
+/// The behavior of `entity`'s [`live_descriptor`]. `None` also when that
+/// descriptor no longer declares a behavior.
+pub(crate) fn live_behavior<'a>(
+    registry: &'a EntityRegistry,
+    entity: EntityId,
+    descriptors: &'a [EntityTypeDescriptor],
+) -> Option<&'a BehaviorGraphDescriptor> {
+    live_descriptor(registry, entity, descriptors)?
+        .behavior
+        .as_ref()
 }
 
 /// Prefix of the warn-once keys for draws naming no registered token. A newly

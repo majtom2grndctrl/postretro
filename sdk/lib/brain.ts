@@ -64,8 +64,8 @@ export interface BrainInputs {
    * this enemy's faction; false with no target (boolean). */
   readonly targetHostile: RuntimeGuardNode;
   /** `true` when the nav pathfinder can route this enemy to its selected
-   * target; false with no target or no navmesh. It reflects the pathfinder's
-   * current capability rather than ground-truth reachability (boolean). */
+   * target by the enemy's own `slopes`; false with no target or no navmesh. It
+   * answers for walking there, not for a jump or a shot (boolean). */
   readonly targetReachable: RuntimeGuardNode;
   /** Successful attack fires since the currently-evaluated activity was
    * entered. It is scope-relative and a fire becomes visible on the next tick's
@@ -108,7 +108,8 @@ export interface BrainInputs {
   readonly hasAttackTurn: RuntimeGuardNode;
   /** `true` from the tick after the selected non-looping animation's clip
    * reaches its duration; false on a looping state; true for a non-looping state whose
-   * clip did not resolve. Entity-wide: parent and nested rows read one value,
+   * clip did not resolve. A flinch starts the clip over, so it is false until
+   * that plays through. Entity-wide: parent and nested rows read one value,
    * unlike `timeInActivityMs` (boolean). */
   readonly animationDone: RuntimeGuardNode;
   /** A per-entry roll, uniform in [0, 1): drawn when the currently-evaluated
@@ -209,9 +210,11 @@ export const candidate: CandidateInputs = Object.freeze({
   tolerance: input("@candidate.tolerance"),
 });
 
-/** Read a per-entity state field as a guard input: `state("staggered")` is the
- * `@state.staggered` leaf. Unset fields read as `0`. Impact policies and
- * reactions write these; guards only read them. */
+/** Read a per-entity state field as a guard input: `state("poise")` is the
+ * `@state.poise` leaf. Unset fields read as `0`. Impact policies and
+ * reactions write these; guards only read them. To send an enemy into an
+ * activity from a hit or a level script, read a marker status instead:
+ * `hasStatus(broken)`. */
 export function state(name: string): RuntimeGuardNode {
   return runtime.read("@state." + name) as RuntimeGuardNode;
 }

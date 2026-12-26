@@ -393,7 +393,7 @@ fn teammates_of_different_sizes_keep_the_longer_reach_apart() {
             .get_component::<PlayerMovementComponent>(player)
             .unwrap()
             .clone();
-        movement.capsule.spacing_radius = Some(reach);
+        movement.spacing_radius = Some(reach);
         registry.set_component(player, movement).unwrap();
     };
     // Equal, then a large walker, then a large teammate.

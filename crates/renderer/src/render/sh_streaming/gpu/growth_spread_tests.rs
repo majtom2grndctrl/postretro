@@ -1395,6 +1395,14 @@ fn a_growth_behind_a_retired_generation_creates_nothing_until_its_drop() {
     f.state.set_landing_policy(LandingPolicy::Bounded);
     let all: Vec<u32> = (0..8).collect();
     let second = ask(&mut f, &device, &queue, &all, &[5, 6, 7]);
+    // The stream thread sizes the growth in its own time.
+    for _ in 0..1_000_000 {
+        admit(&mut f, &device, &queue, &all, &[], &second);
+        generations(&device);
+        if f.state.growth.is_creating() {
+            break;
+        }
+    }
     for _ in 0..8 {
         admit(&mut f, &device, &queue, &all, &[], &second);
         generations(&device);

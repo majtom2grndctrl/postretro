@@ -1,6 +1,6 @@
 // A stance release's exit through the AI tick: the moment gate on its own rows,
 // one pass of its clip summed across variant restarts, untimed and defaulted
-// moments, the impact flinch that staggers it into its ending stance, and the
+// moments, the impact flinch that ends it in its ending stance, and the
 // default recover. Graphs are hand-written in the lowered shape (stance
 // lowering builds them later), on clip rigs at 60 Hz.
 // See: context/lib/entity_model.md §7c (Stances and attacks, Release exit)
@@ -16,7 +16,7 @@ const OVERHEAD: &str = "overhead";
 const HOLD: &str = "slam_overhead";
 const RELEASE: &str = "slam_release";
 const RECOVER: &str = "slam_recover";
-/// The ending stance's rest: `staggerTo` on the release and recover.
+/// The ending stance's rest: `flinchTo` on the release and recover.
 const COIL: &str = "coil";
 const COIL_SOUND: &str = "brute/stance_coil";
 const FLINCH: &str = "flinch";
@@ -144,7 +144,7 @@ impl Strike {
             Some(self.action.clone()),
         );
         release.attack_turn = Some(SLAM.to_string());
-        release.stagger_to = Some(COIL.to_string());
+        release.flinch_to = Some(COIL.to_string());
         release.facing = self.release_facing;
         release.speed = self.release_speed;
         release.passes = self.release_passes;
@@ -154,7 +154,7 @@ impl Strike {
             self.recover_action.then(|| untimed(SLAM)),
         );
         recover.attack_turn = Some(SLAM.to_string());
-        recover.stagger_to = Some(COIL.to_string());
+        recover.flinch_to = Some(COIL.to_string());
         let mut coil = posed("idle", COIL);
         coil.sound = Some(COIL_SOUND.to_string());
         let mut transitions = vec![
@@ -290,7 +290,7 @@ fn timer_tick(ms: f32) -> usize {
 
 /// The ticks a flinch lasts at most: the default recovery duration in game
 /// time, counted from the first switch.
-fn stagger_cap() -> usize {
+fn flinch_cap() -> usize {
     ticks(DEFAULT_RECOVERY_MS / 1000.0)
 }
 
@@ -826,7 +826,7 @@ fn a_flinch_before_the_moment_cancels_it_plays_out_and_enters_the_ending_rest() 
         (
             "a 900 ms reaction is capped at 600 ms",
             LONG_REACTION,
-            10 + stagger_cap(),
+            10 + flinch_cap(),
         ),
     ] {
         let (mut scene, enemy) = strike_scene(vec![strike_clip()], &strike, RELEASE);
@@ -868,7 +868,8 @@ fn a_flinch_before_the_moment_cancels_it_plays_out_and_enters_the_ending_rest() 
 }
 
 // S21 / P46: a switch landing before the AI pass on the tick the release is
-// entered does not cancel it; one on the next tick does.
+// due does not cancel it: the hold plays the flinch out and then releases. One
+// on the tick after the entry cancels it.
 #[test]
 fn a_flinch_before_the_ai_on_the_releases_entry_tick_does_not_cancel_it() {
     let strike = Strike::default();
@@ -885,16 +886,18 @@ fn a_flinch_before_the_ai_on_the_releases_entry_tick_does_not_cancel_it() {
         &strike,
         vec![strike_clip()],
         HOLD,
-        60,
+        90,
         flinch_at(entry, "hit_reaction"),
     );
-    assert_eq!(first_in(&log, RELEASE), Some(entry));
+    // The hold redraws when the reaction ends, and releases on the next decide.
+    let released = entry + ticks(0.4) + 1;
+    assert_eq!(first_in(&log, RELEASE), Some(released));
     assert_eq!(
         hit_ticks(&log),
-        vec![entry + MOMENT],
-        "the entry draws over the flinch, and its moment fires"
+        vec![released + MOMENT],
+        "the release plays whole, and its moment fires"
     );
-    assert!(never_in(&log, COIL), "no stagger");
+    assert!(never_in(&log, COIL), "no flinch route taken");
 
     let log = run_flinched(
         &strike,
@@ -915,9 +918,9 @@ fn a_flinch_before_the_ai_on_the_releases_entry_tick_does_not_cancel_it() {
 // the first switch, whatever the later reaction's length, and steady flinches
 // never hold it longer.
 #[test]
-fn a_later_flinch_never_extends_the_stagger_past_the_cap_from_the_first() {
+fn a_later_flinch_never_extends_the_first_past_its_cap() {
     let strike = Strike::default();
-    let cap_ends = 10 + stagger_cap();
+    let cap_ends = 10 + flinch_cap();
     let log = run_flinched(
         &strike,
         vec![strike_clip()],
@@ -963,7 +966,7 @@ fn a_later_flinch_never_extends_the_stagger_past_the_cap_from_the_first() {
 #[test]
 fn the_flinch_cap_runs_in_game_time_whatever_the_reactions_rate() {
     let strike = Strike::default();
-    for (rate, ends) in [(1.25, 10 + stagger_cap()), (2.0, 10 + ticks(0.45))] {
+    for (rate, ends) in [(1.25, 10 + flinch_cap()), (2.0, 10 + ticks(0.45))] {
         let log = run_flinched(
             &strike,
             vec![strike_clip()],
@@ -1367,7 +1370,7 @@ fn burst_strike(wildcard: Vec<GuardedRow>) -> Strike {
 
 // Regression: a flinch whose own tick left the release, on a `"*"` row keyed
 // on the same hit or on the flinch route of a reaction already played out,
-// cleared its stagger before apply read it, so the burst in flight fired on.
+// cleared the flinch before apply read it, so the burst in flight fired on.
 // The flinch cancels it whatever left the strike: no shot after the switch.
 #[test]
 fn a_flinch_that_leaves_the_release_on_its_own_tick_still_cancels_the_burst() {

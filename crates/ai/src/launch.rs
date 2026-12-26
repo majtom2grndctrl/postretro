@@ -67,9 +67,19 @@ pub(super) fn thrown(launch: &LaunchState) -> bool {
     launch.air_ticks > 0
 }
 
+/// A flinch ends this tick with the body thrown: the redraw that ends it draws
+/// the airborne clip rather than wait out the fall delay on the activity's own
+/// clip, where the enemy could aim and fire in the air.
+pub(super) fn end_flinch(launch: &mut LaunchState) {
+    if thrown(launch) {
+        launch.air_ticks = launch.air_ticks.max(NPC_FALL_DELAY_TICKS);
+    }
+}
+
 /// The clip an airborne launch presents this tick: `jump_loop` once the stretch
-/// passes the player's fall delay, when the mesh can play it. `None` leaves the
-/// activity's clip in charge, so a mesh without `jump_loop` keeps its state.
+/// passes the player's fall delay, or a flinch ended in it ([`end_flinch`]),
+/// when the mesh can play it. `None` leaves the activity's clip in charge, so a
+/// mesh without `jump_loop` keeps its state.
 pub(super) fn airborne_clip(
     registry: &EntityRegistry,
     id: EntityId,

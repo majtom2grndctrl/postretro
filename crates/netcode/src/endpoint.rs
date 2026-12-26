@@ -136,6 +136,9 @@ pub enum NetEndpoint {
         /// the pawn smoothly (see `netcode::host_presentation`). Registry-blind of the
         /// wire: it holds engine `Transform`s, not wire mirrors.
         client_pawn_presentation: RemoteInterpolationBuffer,
+        /// Each connected client's weapon and what it does, on the same delayed tick
+        /// as its pawn's pose.
+        client_pawn_weapons: HostPawnWeapons,
     },
     /// Client plus the Phase 2 client replication state (the `NetworkId -> EntityId`
     /// map, per-entity baseline table, pending-repair set, sequence tracking). The
@@ -354,6 +357,8 @@ pub struct ClientTimeSync {
     switch_outcomes: VecDeque<SwitchOutcome>,
     /// The owner's unacknowledged selection presses and the host's answers.
     pub attack_mode_selections: crate::ClientAttackModeSelections,
+    /// The host's newest accepts, kept past the outcome drains.
+    pub accepts: crate::ClientAccepts,
     pub(crate) clock: EngineClock,
     sender: TimeSyncSender,
     pub(crate) estimator: ClockEstimator,
@@ -385,6 +390,7 @@ impl ClientTimeSync {
             weapon_cues: VecDeque::new(),
             switch_outcomes: VecDeque::new(),
             attack_mode_selections: Default::default(),
+            accepts: Default::default(),
             sender: TimeSyncSender::new(),
             // The engine sim runs at 60 Hz; the estimator converts microseconds to
             // ticks at the same rate so its offset is in sim ticks.
@@ -400,6 +406,7 @@ impl ClientTimeSync {
             if !crate::wire_convert::valid_activation_outcome(&outcome) {
                 continue;
             }
+            self.accepts.note_activation(&outcome);
             if self.activation_outcomes.len() == 64 {
                 self.activation_outcomes.pop_front();
             }
@@ -435,6 +442,9 @@ impl ClientTimeSync {
     }
 
     pub(crate) fn retain_switch_outcome(&mut self, outcome: SwitchOutcome) {
+        if let SwitchOutcome::Accepted(accepted) = outcome {
+            self.accepts.note_switch(accepted);
+        }
         self.switch_outcomes.push_back(outcome);
     }
 
@@ -447,6 +457,7 @@ impl ClientTimeSync {
         self.weapon_cues.clear();
         self.switch_outcomes.clear();
         self.attack_mode_selections.clear();
+        self.accepts.clear();
     }
 
     /// Emit a 5 Hz probe if the cadence is due, recording the issued `sample_id`
@@ -591,6 +602,7 @@ impl NetEndpoint {
                     join_seeds: HostJoinSeeds::default(),
                     missing_identity_warned: false,
                     client_pawn_presentation: RemoteInterpolationBuffer::default(),
+                    client_pawn_weapons: HostPawnWeapons::default(),
                 }))
             }
             NetRole::Connect { addr } => {
@@ -883,6 +895,7 @@ impl NetEndpoint {
             state_slots,
             last_sent_tuning,
             client_pawn_presentation,
+            client_pawn_weapons,
             ..
         } = self
         else {
@@ -910,6 +923,7 @@ impl NetEndpoint {
         // The old level's client-pawn EntityIds/NetworkIds are retired; drop their
         // buffered presentation history so a reloaded pawn starts from a fresh buffer.
         *client_pawn_presentation = RemoteInterpolationBuffer::default();
+        *client_pawn_weapons = HostPawnWeapons::default();
     }
 
     pub fn reset_state_slot_schema(&mut self) {

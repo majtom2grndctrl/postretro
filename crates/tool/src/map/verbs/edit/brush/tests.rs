@@ -3,6 +3,8 @@
 //!
 //! See: context/lib/testing_guide.md
 
+mod dialect;
+
 use glam::DVec3;
 use num_traits::Zero;
 
@@ -377,31 +379,29 @@ fn textures_by_normal_dialect_by_majority_and_unwritable_names() {
             .all(|face| face.surface.states_axes())
     );
 
-    // No face, or as many Standard faces as Valve: Standard.
+    // As many Standard faces as Valve: Standard.
     let tie = map(&[worldspawn(&[
         plain([512.0; 3], [576.0; 3]),
         standard([640.0; 3], [704.0; 3]),
     ])]);
-    for text in [map(&[worldspawn(&[])]), tie] {
-        let bench = Bench::new(&text);
-        ok(&brush(
-            &bench,
-            "box",
-            &["0,0,0..64,64,64", "--texture", "rock"],
-        ));
-        let document = parse(&bench.text());
-        let new = document.entities[0].brushes.last().expect("the new brush");
-        assert!(
-            new.faces.iter().all(|face| !face.surface.states_axes()),
-            "{}",
-            bench.text()
-        );
-        assert!(
-            bench.text().contains(" rock 0 0 0 1 1\n"),
-            "{}",
-            bench.text()
-        );
-    }
+    let bench = Bench::new(&tie);
+    ok(&brush(
+        &bench,
+        "box",
+        &["0,0,0..64,64,64", "--texture", "rock"],
+    ));
+    let document = parse(&bench.text());
+    let new = document.entities[0].brushes.last().expect("the new brush");
+    assert!(
+        new.faces.iter().all(|face| !face.surface.states_axes()),
+        "{}",
+        bench.text()
+    );
+    assert!(
+        bench.text().contains(" rock 0 0 0 1 1\n"),
+        "{}",
+        bench.text()
+    );
 
     let bench = Bench::new(&valve);
     for args in [

@@ -772,7 +772,7 @@ fn a_remote_members_voice_reads_armed_state_at_its_presentation_clock() {
         .ghosts
         .record_after_fixed_tick(&level.registry, Some(100));
     level.set_armed(true);
-    // The arm applied during tick 100 carries snapshot stamp 101.
+    // The arm applied during tick 100 is stamped 101.
     level
         .ghosts
         .record_after_fixed_tick(&level.registry, Some(101));

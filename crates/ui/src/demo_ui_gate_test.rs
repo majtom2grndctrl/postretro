@@ -101,7 +101,7 @@ fn fallback_hud_uses_mono_theme_font() {
     );
 
     let mut fs = font_system();
-    let (mono_w, _) = measure_run(&mut fs, FALLBACK_HEALTH, label.font_size, label.face());
+    let (mono_w, _) = measure_run(&mut fs, FALLBACK_HEALTH, label.font_size, label.face(), 1.0);
     assert!(
         mono_w > 0.0,
         "mono fallback text must measure to a visible width",

@@ -137,22 +137,26 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// Recaptured on `E22--group-scoped-names` for KinematicGeometry (id 43) v9,
 /// whose movers carry their own path nodes: a section A/B of all five rows
 /// against 780cb3bbc moved id 43 alone.
+/// Recaptured on `movement--slope-following` for NavMesh (id 36) v4 (a slope
+/// per region) and the default `nav_max_slope` of 70: with id 36 alone
+/// rewritten as v3 with a maximum of 45, every row reproduced its previous
+/// digest, so no other byte moved.
 /// Recaptured for KinematicGeometry (id 43) v10, whose mover faces each name
 /// their source brush. Every fixture, cache and worker combination, the
 /// corrupt-high row included, reproduced the previous pins with id 43 written
 /// in v9's layout.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "0b9814a6155731d751ab6bedbe0fd04c69e2b3d893ff7363306225fc0652ff0e",
-        ("closet", "high") => "b3fb5dfbd33ab178cfe38324937ee3f72335643b5e0c7f2d45a52360b3a97c0e",
+        ("closet", "low") => "58a2d101adcb2aafec5eaed3ef5f6815f45a61a6eb851ef2641a12e43e815b5e",
+        ("closet", "high") => "4c1377573eebdc9d4bc4750c04770f5bc4f1c50478a1dd930ffe71979e4f0a39",
         ("closet-two-doors", "low") => {
-            "0b51c7575a0953df88bc550f5600e7120cf78cce744f9bc3d1db4f49846c9ef4"
+            "3dae47dc32e14a1055b484939a72c035eae36d4c0eacef2c981e4f8597b0122e"
         }
         ("closet-two-doors", "high") => {
-            "8926b073bb72d68ad13cc0c86b1f4d9e51fa7e3a8b9c72f639a05ba983cd7498"
+            "356b24dae8c39838887314d83d8531352b940a39d0bc8fa98e10c1cf579c24a4"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "5729bee974a601e79c33264a25d0fe553752356826de6481f77e9eea995f7cec"
+            "c96ad7d12bba6838b78f826d875d97bae2d1d3b84cac594223277ff6cb470438"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

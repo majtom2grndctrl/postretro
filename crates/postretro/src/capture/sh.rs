@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use postretro_level_loader::{LevelWorld, explicit_streaming_mode};
 
 use super::frame::{CaptureFrameInputs, CaptureView, submit_without_readback};
@@ -91,6 +91,12 @@ pub(crate) fn preload_capture_sh(
             ..CaptureFrameInputs::default()
         };
         let _ = submit_without_readback(renderer, Some(&mut *streaming), view, inputs)?;
+        let refused = streaming.settle_targets_past_device_limit();
+        ensure!(
+            refused == 0,
+            "this device's buffer limits leave {refused} cluster(s) of baked indirect light out \
+             of the view"
+        );
     }
     bail!("SH capture preload did not make its settle set sampleable")
 }

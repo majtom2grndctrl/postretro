@@ -353,12 +353,13 @@ fn hit_zone_summary(store: &HitZoneStore, handle: &str) -> Option<String> {
     let key = ModelHandle::from(handle.to_string());
     store.get(&key).map(|zones| {
         format!(
-            "{:?}|{:?}|{:?}|{:?}|{:?}|{}|{}",
+            "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{}",
             zones.skeleton,
             zones.clips,
             zones.joint_zones,
             zones.derived_bound,
             zones.pose_stack,
+            zones.action_mask,
             store.has_pose_modifiers(&key),
             store.has_precise_zones(&key)
         )

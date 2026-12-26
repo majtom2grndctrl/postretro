@@ -2,6 +2,8 @@
 // forward pass, mesh/smoke/fog passes, and submission.
 // See: context/lib/rendering_pipeline.md §1
 
+use postretro_model::fade_store::FadePoseStore;
+
 use super::cpu_stages::RenderStage;
 use super::*;
 
@@ -24,18 +26,19 @@ pub struct FrameResult<T> {
 }
 
 /// What a windowed frame records beneath its UI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FrameScene {
+#[derive(Debug, Clone, Copy)]
+pub enum FrameScene<'a> {
     /// The level: every world pass, plus streamed SH compose for this frame's
-    /// sample regions.
-    World,
+    /// sample regions. The skinned draws' interrupted fades blend out of the
+    /// poses their collectors captured here.
+    World(&'a FadePoseStore),
     /// No level: a clear and the UI (frontend, first-launch hold, Loading).
     Empty,
 }
 
-impl FrameScene {
+impl FrameScene<'_> {
     pub fn draws_world(self) -> bool {
-        self == Self::World
+        matches!(self, Self::World(_))
     }
 }
 
@@ -81,7 +84,7 @@ impl Renderer {
         particle_collections: &[(&str, &[u8])],
         now_seconds: f64,
         clear_color: ClearColor,
-        scene: FrameScene,
+        scene: FrameScene<'_>,
     ) -> FrameResult<Option<PresentHandle>> {
         // The binary commits after its option writes and before building the
         // camera, so this is always a no-op on gameplay and frontend frames. A
@@ -180,7 +183,7 @@ impl Renderer {
         capture_promotion_weights: &[CapturePromotionPin],
         now_seconds: f64,
         clear_color: ClearColor,
-        scene: FrameScene,
+        scene: FrameScene<'_>,
         first_person: FirstPersonPass,
     ) -> Result<bool> {
         // With no active level set, every frame kind records what a world-less
@@ -348,7 +351,7 @@ impl Renderer {
         // lag). The world and viewmodel plans are held in `mesh_frame_plans`;
         // both upload into the same buffers, but only the world partition reaches
         // shadow depth below.
-        if let Some(plans) = &mesh_frame_plans {
+        if let (FrameScene::World(fades), Some(plans)) = (scene, &mesh_frame_plans) {
             let _mesh_upload_scope = cpu.scope(RenderStage::MeshUpload);
             // Overflow drops excess instances rather than corrupting the
             // palette or panicking — rate-limited warning. Covers BOTH the
@@ -390,6 +393,7 @@ impl Renderer {
                     queue,
                     &level.models,
                     &[&plans.world, &plans.viewmodel, &plans.ghost],
+                    fades,
                     &mut full.bone_palette_scratch,
                     &cpu,
                 );

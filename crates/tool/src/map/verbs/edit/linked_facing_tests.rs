@@ -12,7 +12,6 @@ use super::link_fixture::{Placed, about, mirror, quarter, rooms, still};
 use super::linked_tests::proves;
 use super::tests::Bench;
 use super::turn_tests::{group, notes, ok, value};
-use crate::map::edit::facing::carried_origin;
 use crate::map::style::origin_value;
 use crate::map::test_maps::{entity, parse, plain};
 
@@ -35,7 +34,7 @@ fn floor() -> [String; 1] {
 fn spawns(keys: &[Keys; 3]) -> String {
     let member = |at: usize, placed: Placed| {
         let origin = DVec3::new(16.0, 8.0, 24.0);
-        let origin = carried_origin(&placed.motion(), "player_spawn", origin).expect("a class");
+        let origin = placed.point_entity("player_spawn", origin);
         let (origin, id) = (origin_value(origin), (at + 1).to_string());
         let mut all = vec![("classname", "player_spawn"), ("origin", origin.as_str())];
         all.extend(&keys[at]);
@@ -277,7 +276,7 @@ fn a_facing_that_is_not_finite_refuses_only_where_it_leads() {
 fn a_copy_in_an_instance_that_also_turns_ends_with_both() {
     let spawn = |number, id: &str, placed: Placed, angle: &str| {
         let origin = DVec3::new(16.0, 8.0, 24.0);
-        let origin = carried_origin(&placed.motion(), "player_spawn", origin).expect("a class");
+        let origin = placed.point_entity("player_spawn", origin);
         let keys = [
             ("classname", "player_spawn"),
             ("origin", &origin_value(origin)),
@@ -293,25 +292,25 @@ fn a_copy_in_an_instance_that_also_turns_ends_with_both() {
         group(6, "12", &[("_tb_group", "2")], &[]).replace("lamps", "sub"),
         spawn(7, "12", quarter(), "10"),
     ];
-    // `group:lamps` holds the second instance whole and the first's spawn.
+    // `members:lamps` holds the second instance whole and the first's spawn.
     let text = rooms(&floor(), &[], &[quarter()], &held).replace(
         "\"_tb_id\" \"2\"\n",
         "\"_tb_id\" \"2\"\n\"_tb_group\" \"20\"\n",
     );
     assert!(proves(&text));
-    let (after, notes) = run(&text, "rotate", &["--all", "group:lamps", "90"]);
+    let (after, notes) = run(&text, "rotate", &["--all", "members:lamps", "90"]);
     let angles = [5, 7].map(|at| value(&after, at, "angle"));
     assert_eq!(angles, ["120", "300"].map(|angle| Some(angle.to_string())));
     let notes = sync_notes(&notes);
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(notes[0].contains("it now holds 300"), "{notes:?}");
 
-    // Protected, it turns once, with its instance: `group:lamps` names the
+    // Protected, it turns once, with its instance: `members:lamps` names the
     // copy too, but the instance takes it along.
     let own = "\"angle\" \"10\"\n";
     let protected = format!("{own}\"_tb_protected_properties\" \"angle\"\n");
     let text = text.replace(own, &protected);
-    let (after, notes) = run(&text, "rotate", &["--all", "group:lamps", "90"]);
+    let (after, notes) = run(&text, "rotate", &["--all", "members:lamps", "90"]);
     let angles = [5, 7].map(|at| value(&after, at, "angle"));
     assert_eq!(angles, ["120", "100"].map(|angle| Some(angle.to_string())));
     assert!(sync_notes(&notes).is_empty(), "{notes:?}");

@@ -12,7 +12,7 @@ use postretro_entities::{
 };
 use postretro_foundation::{
     CrouchParams, DashParams, HealthDescriptor, LifeStatePosture, LifeStateProfile, MovementState,
-    NO_TELEPORTER, PlayerMovementDescriptor, Seat,
+    NO_TELEPORTER, PlayerMovementDescriptor, Seat, SharedMovementParams,
 };
 use postretro_test_log_capture::LogCapture;
 use serde_json::json;
@@ -39,7 +39,11 @@ fn player_descriptor() -> EntityTypeDescriptor {
         vault: m.vault,
         view_feel: m.view_feel,
         sounds: m.sounds,
-        knockback: m.knockback,
+        shared: SharedMovementParams {
+            slopes: m.slopes,
+            knockback: m.knockback,
+            spacing_radius: m.spacing_radius,
+        },
         forgiveness: None,
         stuck_stop_enabled: m.stuck_stop_enabled,
         stuck_stop_threshold: m.stuck_stop_threshold,
@@ -81,6 +85,7 @@ fn player_descriptor() -> EntityTypeDescriptor {
             ..Default::default()
         }),
         behavior: None,
+        npc_movement: None,
         movement: Some(movement),
         life_states: Some(LifeStatesDescriptor {
             initial: "alive".into(),
@@ -96,6 +101,7 @@ fn player_descriptor() -> EntityTypeDescriptor {
             table_revision: 0,
         }),
         equipment: None,
+        arms: None,
     }
 }
 

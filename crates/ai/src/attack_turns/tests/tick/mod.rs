@@ -466,6 +466,8 @@ fn engaged_outcome(
         queued_attack: None,
         fresh_unmarked_grant: None,
         turnless_hold: false,
-        flinched: false,
+        attack_cut: crate::attack_cut::AttackCut::None,
+        flinch_ends: false,
+        entry_over_flinch: false,
     }
 }

@@ -157,14 +157,26 @@ pub fn plan_animated_lightmap(
     // A visible subset never needs more rows than the full list, and each
     // row pads by at most one tile, so this capacity holds every frame's grid.
     let tile_capacity = master_tiles.len() + master_rows as usize;
-    let tile_buffer_bytes = (tile_capacity * std::mem::size_of::<DispatchTile>()) as u64;
-    if tile_buffer_bytes > limits.max_storage_buffer_binding_size
-        || tile_buffer_bytes > limits.max_buffer_size
-    {
-        return Err(format!(
-            "[AnimatedLightmap] dispatch tile buffer ({tile_buffer_bytes} bytes for \
-             {compose_workgroup_count} tiles) exceeds the device storage-buffer limit",
-        ));
+    let chunk_rects_bytes = pack_chunk_rects(&section.chunk_rects);
+    let offset_counts_bytes = pack_offset_counts(section);
+    let texel_lights_bytes = pack_texel_lights(section);
+    // Compose binds each of these whole.
+    for (buffer, bytes) in [
+        (
+            "dispatch tile",
+            tile_capacity * std::mem::size_of::<DispatchTile>(),
+        ),
+        ("chunk rect", chunk_rects_bytes.len()),
+        ("offset count", offset_counts_bytes.len()),
+        ("texel light", texel_lights_bytes.len()),
+    ] {
+        let bytes = bytes as u64;
+        if bytes > limits.max_storage_buffer_binding_size || bytes > limits.max_buffer_size {
+            return Err(format!(
+                "[AnimatedLightmap] {buffer} buffer ({bytes} bytes) exceeds the device \
+                 storage-buffer limit",
+            ));
+        }
     }
 
     // The forward table must describe exactly this atlas; a block whose
@@ -178,9 +190,9 @@ pub fn plan_animated_lightmap(
         atlas_bytes,
         tile_capacity,
         max_workgroups_per_dim,
-        chunk_rects_bytes: pack_chunk_rects(&section.chunk_rects),
-        offset_counts_bytes: pack_offset_counts(section),
-        texel_lights_bytes: pack_texel_lights(section),
+        chunk_rects_bytes,
+        offset_counts_bytes,
+        texel_lights_bytes,
         dispatch_tiles_bytes: pack_dispatch_tiles(&seed_tiles),
         chunk_cell_ids: build_chunk_cell_ids(bvh_leaves, section.chunk_rects.len()),
         block_table,

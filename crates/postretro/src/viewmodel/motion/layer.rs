@@ -8,16 +8,18 @@ use postretro_foundation::{
     resolve_viewmodel_motion,
 };
 
-use super::FrameInputs;
-use super::host_reload_clock::HostReloadClock;
 use super::idle_drift::IdleDrift;
 use super::kick::Kick;
 use super::look_lag::LookLag;
 use super::offset::ViewmodelOffset;
 use super::reload_dip::ReloadDip;
-use super::signals::{fire_blocking_vault, landings_of, reload_cycle, shots_by, weapon_in_hand};
+use super::signals::{
+    Equip, EquipPhase, WeaponInHand, fire_blocking_vault, landings_of, reload_cycle, shots_by,
+    weapon_in_hand,
+};
 use super::switch_weight::SwitchWeight;
 use super::vault_lower::{VaultLower, vault_shares};
+use super::{FrameInputs, ResolvedClips};
 
 /// What an empty hand moves by: nothing new, though what already moves settles.
 const EMPTY_HAND: ResolvedViewmodelMotion = ResolvedViewmodelMotion {
@@ -40,7 +42,6 @@ pub(crate) struct ViewmodelMotion {
     vault: VaultLower,
     /// How far the weapon in hand is lowered, 0..=1, whatever lowers it.
     lowered_weight: f32,
-    host_reload: HostReloadClock,
     reload_dip: ReloadDip,
     look_lag: LookLag,
     fire_kick: Kick,
@@ -56,7 +57,8 @@ impl ViewmodelMotion {
     /// from rest.
     ///
     /// Weapon actions (the lower and the reload dip) always present in full:
-    /// they show what the weapon is doing. The rest is view feel and presents
+    /// they show what the weapon is doing. One that the weapon's own clip shows
+    /// does not present at all. The rest is view feel and presents
     /// at the view-feel scale. That scale never reaches an integrator, so
     /// restoring it picks each one up where it has got to.
     pub(crate) fn advance(
@@ -71,6 +73,7 @@ impl ViewmodelMotion {
             look,
             weapon_events,
             movement_events,
+            resolved_clips,
             view_feel_scale,
             clock,
         } = inputs;
@@ -89,7 +92,8 @@ impl ViewmodelMotion {
             weapon_profile(registry, content, hand.weapon)
         });
 
-        let switch = self.switch.advance(hand, self.lowered_weight, clock);
+        let stand_in = hand.map(|hand| equip_to_stand_in_for(hand, resolved_clips));
+        let switch = self.switch.advance(stand_in, self.lowered_weight, clock);
         // With no weapon in hand there is nothing for a vault to lower.
         let vault = hand.and_then(|_| fire_blocking_vault(registry, pawn, clock));
         let pose_row = registry
@@ -106,14 +110,16 @@ impl ViewmodelMotion {
         };
 
         let frame_dt = clock.frame_dt;
-        let reload = reload_cycle(hand, host_reload, &mut self.host_reload, clock);
-        let dip = self
-            .reload_dip
-            .advance(reload, profile.reload_dip, frame_dt);
+        let reload = reload_cycle(hand, host_reload, clock);
+        let dip = self.reload_dip.advance(
+            reload.filter(|_| !resolved_clips.reload),
+            profile.reload_dip,
+            frame_dt,
+        );
 
         let shots = shots_by(pawn, weapon_events);
         let landings = landings_of(pawn, movement_events);
-        let idle = reload.is_none() && hand.is_some_and(|hand| hand.idle);
+        let idle = !resolved_clips.idle && reload.is_none() && hand.is_some_and(|hand| hand.idle);
         let feel = self.fire_kick.advance(shots, profile.fire_kick, frame_dt)
             + self
                 .landing_kick
@@ -133,6 +139,19 @@ impl ViewmodelMotion {
     #[cfg(test)]
     pub(crate) fn lowered_weight(&self) -> f32 {
         self.lowered_weight
+    }
+}
+
+/// `hand` without an equip transition that the weapon's own clip shows. Each weapon
+/// of a switch answers for the half it is in hand for.
+fn equip_to_stand_in_for(hand: WeaponInHand, clips: ResolvedClips) -> WeaponInHand {
+    let clip_shows = |equip: &Equip| match equip.phase {
+        EquipPhase::Lowering => clips.put_away,
+        EquipPhase::Raising => clips.draw,
+    };
+    WeaponInHand {
+        equip: hand.equip.filter(|equip| !clip_shows(equip)),
+        ..hand
     }
 }
 

@@ -7,6 +7,33 @@ use crate::render::gpu_create::GpuCreate;
 use crate::render::{GpuBuffer, GpuDevice};
 use postretro_level_format::lightmap::RUNTIME_MAX_TEXTURE_ARRAY_LAYERS as REQUIRED_MAX_TEXTURE_ARRAY_LAYERS;
 
+/// Storage-binding bytes a hardware adapter must grant. Streamed sparse pools
+/// grow to whatever the device grants, so this is headroom for large levels.
+const HARDWARE_STORAGE_BINDING_BYTES: u64 = 2 * 1024 * 1024 * 1024 - 8;
+
+/// Storage-binding bytes a software adapter must grant: the WebGPU spec floor,
+/// which is all Mesa's lavapipe offers.
+const SOFTWARE_STORAGE_BINDING_BYTES: u64 = 128 * 1024 * 1024;
+
+/// The storage-binding limit to request from an adapter of `device_type` that
+/// grants `granted` bytes. Software adapters serve machines with no GPU, so
+/// they run on a lower floor and take what they have. A level too big for that
+/// loses content, which frame capture turns into a failure (§7.8).
+/// See: context/lib/rendering_pipeline.md §10
+fn storage_binding_request(device_type: wgpu::DeviceType, granted: u64) -> Result<u64> {
+    let floor = match device_type {
+        wgpu::DeviceType::Cpu => SOFTWARE_STORAGE_BINDING_BYTES,
+        _ => HARDWARE_STORAGE_BINDING_BYTES,
+    };
+    if granted < floor {
+        anyhow::bail!(
+            "GPU adapter supports only {granted} bytes per storage buffer binding; \
+                 this engine requires {floor} of a {device_type:?} adapter"
+        );
+    }
+    Ok(granted.min(HARDWARE_STORAGE_BINDING_BYTES))
+}
+
 /// Whether an adapter's granted `max_texture_array_layers` clears the engine's
 /// floor. Pure comparison, factored out so the abort path is unit-testable —
 /// no real adapter exposes a limit below 256 to exercise the full bail.
@@ -169,15 +196,6 @@ pub(crate) fn request_renderer_device(
         );
     }
     const REQUIRED_STORAGE_TEXTURES: u32 = 4;
-    // Stopgap: SH compose's flat delta-probe storage buffer outgrows the
-    // WebGPU spec floor (128 MiB) on maps with many animated lights because
-    // it bakes a dense AABB grid per light. 512 MiB covers current maps on
-    // mainstream desktop adapters (which report 2 GiB+), but it is a
-    // load-bearing dependency on above-spec hardware.
-    // context/plans/drafts/perf-animated-sh-light-culling/index.md
-    // tracks the fix: sparse per-light delta storage that keeps the total
-    // binding under the 128 MiB spec floor regardless of light count.
-    const REQUIRED_STORAGE_BUFFER_BINDING_SIZE: u64 = 2 * 1024 * 1024 * 1024 - 8;
     // Lightmap atlases bake up to 8192² (see
     // `crates/level-compiler/src/lightmap_bake.rs::MAX_ATLAS_DIMENSION`).
     // The bake is a CLI with no GPU device, so its cap is a fixed constant —
@@ -195,11 +213,15 @@ pub(crate) fn request_renderer_device(
     // Revisit against a known target-hardware floor once shipping maps exist.
     const REQUIRED_MAX_BUFFER_SIZE: u64 = 2 * 1024 * 1024 * 1024 - 8;
     let adapter_limits = adapter.limits();
+    let storage_binding_size = storage_binding_request(
+        adapter.get_info().device_type,
+        adapter_limits.max_storage_buffer_binding_size,
+    )?;
     let required_limits = wgpu::Limits {
         max_bind_groups: 8,
         max_sampled_textures_per_shader_stage: required_sampled_textures,
         max_storage_textures_per_shader_stage: REQUIRED_STORAGE_TEXTURES,
-        max_storage_buffer_binding_size: REQUIRED_STORAGE_BUFFER_BINDING_SIZE,
+        max_storage_buffer_binding_size: storage_binding_size,
         max_texture_dimension_2d: REQUIRED_MAX_TEXTURE_DIMENSION_2D,
         max_texture_array_layers: REQUIRED_MAX_TEXTURE_ARRAY_LAYERS,
         max_buffer_size: REQUIRED_MAX_BUFFER_SIZE,
@@ -230,16 +252,6 @@ pub(crate) fn request_renderer_device(
                  the SH compose pass requires {}",
             adapter_limits.max_storage_textures_per_shader_stage,
             REQUIRED_STORAGE_TEXTURES
-        );
-    }
-    if adapter_limits.max_storage_buffer_binding_size < REQUIRED_STORAGE_BUFFER_BINDING_SIZE {
-        anyhow::bail!(
-            "GPU adapter supports only {} bytes per storage buffer binding; \
-                 the SH compose delta-probe buffer requires {} (stopgap limit — \
-                 see context/plans/drafts/perf-animated-sh-light-culling/index.md \
-                 for the sparse-storage fix that removes this requirement)",
-            adapter_limits.max_storage_buffer_binding_size,
-            REQUIRED_STORAGE_BUFFER_BINDING_SIZE
         );
     }
     if adapter_limits.max_buffer_size < REQUIRED_MAX_BUFFER_SIZE {
@@ -589,6 +601,39 @@ mod tests {
             array_layers_sufficient(2048),
             "well above the floor must be accepted",
         );
+    }
+
+    #[test]
+    fn storage_binding_floor_is_lower_for_software_adapters_alone() {
+        use wgpu::DeviceType;
+        const LAVAPIPE: u64 = 134_217_728;
+        const HARDWARE: u64 = 2_147_483_640;
+
+        assert_eq!(
+            storage_binding_request(DeviceType::Cpu, LAVAPIPE).unwrap(),
+            LAVAPIPE
+        );
+        assert!(storage_binding_request(DeviceType::Cpu, LAVAPIPE - 1).is_err());
+        for hardware in [
+            DeviceType::DiscreteGpu,
+            DeviceType::IntegratedGpu,
+            DeviceType::VirtualGpu,
+            DeviceType::Other,
+        ] {
+            assert!(storage_binding_request(hardware, LAVAPIPE).is_err());
+            assert!(storage_binding_request(hardware, HARDWARE - 1).is_err());
+            assert_eq!(
+                storage_binding_request(hardware, HARDWARE).unwrap(),
+                HARDWARE
+            );
+        }
+        // No adapter is asked for more than the engine needs.
+        for any in [DeviceType::Cpu, DeviceType::DiscreteGpu] {
+            assert_eq!(
+                storage_binding_request(any, u64::from(u32::MAX)).unwrap(),
+                HARDWARE
+            );
+        }
     }
 
     #[test]

@@ -5,6 +5,7 @@
 use super::super::{ClientStateApply, StateApplyOutcome};
 use super::NAMES;
 use super::received::RECEIVED_NAME;
+use crate::pawn_weapons::PawnWeaponTimeline;
 use postretro_entities::{SlotTable, SlotValue};
 
 const ASSIST_PROGRESS_NAME: &str = "player.assistProgress";
@@ -99,6 +100,20 @@ impl ClientStateApply {
     /// server ticks. It is not a snapshot-arrival anchor.
     pub fn advance_timed_slot_targets(&mut self, sample_tick: Option<f64>, frame_dt_secs: f64) {
         self.timed_slot_targets.advance(sample_tick, frame_dt_secs);
+    }
+
+    /// The clock those targets run on, in the host's tick counter. `None` until time
+    /// sync names a tick. It never rewinds.
+    pub fn timed_slot_clock(&self) -> Option<f64> {
+        self.timed_slot_targets.clock()
+    }
+
+    /// Show the own pawn's reload as its presented action record has it, or none, in
+    /// place of the projected samples: what draws that reload reads the same record on
+    /// the same clock, so all of it ends on one frame. `None` with no record to go by.
+    pub(crate) fn show_recorded_reload(&mut self, own: Option<&PawnWeaponTimeline>) {
+        let reload = own.map(|own| own.reload().map(|reload| reload.progress));
+        self.timed_slot_targets.show_reload(reload);
     }
 
     /// Substitute display targets in the UI's frozen value map. This never writes

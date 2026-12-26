@@ -60,6 +60,7 @@ pub use super::components::mesh::DEFAULT_CROSSFADE_MS;
 pub use super::conv;
 
 mod allegiance;
+mod arms_block;
 mod attack_budgets;
 mod attack_mode_lowering;
 mod audio_profile;
@@ -83,6 +84,7 @@ mod presentation_overlays;
 mod reaction_args;
 mod runtime_manifest;
 mod saves_manifest;
+mod shared_movement_block;
 mod strict_block;
 mod swim_block;
 mod text_shadows;
@@ -92,9 +94,11 @@ mod vault_block;
 mod view_pose_block;
 mod viewmodel_motion_block;
 mod vm_adapters;
+mod weapon_clips_block;
 mod weapon_speed;
 
 mod js {
+    mod arms;
     pub mod audio_profile;
     pub mod entity;
     mod equipment;
@@ -117,6 +121,7 @@ mod js {
 }
 
 mod lua {
+    mod arms;
     pub mod audio_profile;
     mod behavior;
     pub mod entity;
@@ -146,12 +151,15 @@ pub use allegiance::{
     drain_friendly_fire_js, drain_friendly_fire_lua, friendly_fire_row_from_json,
     player_descriptor_faction_error,
 };
+pub(crate) use arms_block::*;
 pub use attack_budgets::{drain_attack_budgets_js, drain_attack_budgets_lua};
 pub(crate) use attack_mode_lowering::{lower_attack_weapon_and_mode, lower_weapon_attack_modes};
 pub(crate) use audio_profile::*;
 #[cfg(test)]
 pub(crate) use behavior_lowering::lowering_runs;
-pub(crate) use behavior_lowering::{lower_behavior, stance_floor_warning_scope};
+pub(crate) use behavior_lowering::{
+    lower_behavior, staggered_type_error, stance_floor_warning_scope,
+};
 pub(crate) use charge_interrupts::*;
 pub(crate) use equipment_lowering::equipment_entries_from_json;
 pub use error::*;
@@ -166,6 +174,7 @@ pub(crate) use movement_sounds::*;
 pub use player_events::{PlayerEventSite, drain_player_events_js, drain_player_events_lua};
 pub use presentation_overlays::{drain_presentation_overlays_js, drain_presentation_overlays_lua};
 pub use runtime_manifest::*;
+pub(crate) use shared_movement_block::*;
 pub(crate) use strict_block::{MAX_INHERITANCE_WALK, RawBlock, RawValue};
 pub(crate) use swim_block::*;
 pub(crate) use text_shadows::*;
@@ -174,6 +183,7 @@ pub(crate) use vault_block::*;
 pub(crate) use view_pose_block::*;
 pub(crate) use viewmodel_motion_block::*;
 pub use vm_adapters::*;
+pub(crate) use weapon_clips_block::*;
 pub(crate) use weapon_speed::*;
 
 pub use postretro_entities::data_descriptors::{
@@ -187,8 +197,9 @@ pub use postretro_entities::data_descriptors::{
 };
 pub use postretro_foundation::data_descriptors::LightDescriptor;
 pub use postretro_foundation::data_descriptors::types::{
-    behavior::*, combat::*, fluid::*, font::*, ghost_style::*, glow::*, knockback::*, manifest::*,
-    movement::*, text_shadow::*, viewmodel_motion::*,
+    arms::*, behavior::*, combat::*, fluid::*, font::*, ghost_style::*, glow::*, knockback::*,
+    manifest::*, movement::*, shared_movement::*, slopes::*, text_shadow::*, viewmodel_motion::*,
+    weapon_clips::*,
 };
 
 pub use js::audio_profile::*;

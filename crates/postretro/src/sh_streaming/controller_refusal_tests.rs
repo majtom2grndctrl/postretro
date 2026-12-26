@@ -236,6 +236,28 @@ fn refusal_counts_only_new_visible_episodes_without_rebucketing() {
     assert_bucket_total(&c);
 }
 
+// Capture fails on these counts, so they follow the view: a refused cluster
+// counts while the view wants it, and one the device holds never does.
+#[cfg(all(feature = "capture", feature = "observability"))]
+#[test]
+fn a_refused_cluster_counts_against_the_view_until_the_view_leaves_it() {
+    let mut controller = independent(2);
+    view(&mut controller, &[0], 0.0);
+    let counts = |controller: &ShResidencyController| {
+        (
+            controller.settle_targets_past_device_limit(),
+            controller.drawn_past_device_limit(),
+        )
+    };
+    assert_eq!(counts(&controller), (0, 0));
+    refusal(&mut controller, 0);
+    assert_eq!(counts(&controller), (1, 1));
+    view(&mut controller, &[1], 0.1);
+    mark_sampleable(&mut controller, 1);
+    view(&mut controller, &[1], 0.2);
+    assert_eq!(counts(&controller), (0, 0));
+}
+
 fn whole_map_refusal(controller: &mut ShResidencyController, cluster_id: u32) {
     let request = controller.take_next_request().unwrap().unwrap();
     assert_eq!(request.cluster_id, cluster_id);

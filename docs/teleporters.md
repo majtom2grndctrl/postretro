@@ -51,7 +51,7 @@ it ignores walls, so keep it inside the space you mean it for.
 
 | Key | Type | What it does |
 |-----|------|--------------|
-| `name` | string | Required, and unique among destinations. Teleporters name it in `target` or `landmark`. |
+| `name` | string | Required. Teleporters name it in `target` or `landmark`. It can repeat in other map groups: see [Names and map groups](#names-and-map-groups). |
 | `angle`, `angles` or `mangle` | yaw, or pitch yaw roll | Only the yaw counts: the direction the arrow points in TrenchBroom. They read as on any other point entity; when more than one is set, `angles` or `mangle` wins over `angle`. A pitch or roll compiles with a warning and is ignored. |
 
 The destination's origin is where the middle of the player's body arrives, not
@@ -70,6 +70,23 @@ This is not the rule for `player_spawn`, whose box you rest on the floor (see
 [Player Spawns](level_design.md#player-spawns)). Your mod's player script sets
 the capsule (`movement.capsule` on the `player`
 entity); use its numbers if they differ.
+
+### Names and map groups
+
+`target` and `landmark` take the closest destination with that name. The search
+starts in the map group that holds the teleporter and goes outward, one
+group at a time, to the whole map. So a teleporter grouped with its destinations
+can be copied whole, and each copy keeps to its own points. The full rule is in
+[Copying a Group](level_design.md#copying-a-group).
+
+- **Two equally close destinations with one name fail the build** once a
+  `target` or `landmark` names them. Rename one, or group each with its
+  teleporter.
+- **A `landmark` must be in its own copy.** It marks a spot in the room the
+  player leaves. If a copied map group lost its point and the closest one left
+  is in another copy, the build fails and names both groups.
+- **A `target` may be in another copy.** To reach one, give that point a name the
+  teleporter's own copy does not use.
 
 ---
 
@@ -95,7 +112,9 @@ push volume. Speeds and the view's pitch are unchanged.
    era — as long as its floor and walls line up where players will stand.
 2. Put a `teleport_destination` in the original, say `era_a`, and one at the
    matching spot in the copy, `era_b`. If the copy is built rotated, give
-   `era_b` the same rotation in its yaw.
+   `era_b` the same rotation in its yaw. If you made the second room by copying a
+   group, keep the two points and the teleporters below outside the groups: each
+   room needs its own names on them.
 3. Cover the original's floor area with a seamless `trigger_teleport`:
    `target` `era_b`, `landmark` `era_a`, `enabled_on_spawn` `0`.
 4. For a way back, cover the copy with a second one: `target` `era_a`,
@@ -307,7 +326,8 @@ map count; monsters an `entity_spawner` releases do not. See
 | Problem | Fix |
 |---------|-----|
 | `target` or `landmark` names no `teleport_destination` | Check the spelling against the destination's `name`. |
-| Two destinations share a `name` | Rename one. |
+| `target` or `landmark` is ambiguous: two destinations with that name are equally close | Rename one, or group each with its teleporter. |
+| `landmark` is found only in another copy of the teleporter's map group | Put the missing point back in this copy. |
 | A seamless teleporter has no `landmark` | Add the source-side point. |
 | A classic teleporter has a `landmark` | Remove it, or set `mode` to `seamless`. |
 | `landmark` equals `target` | A seamless pair needs two different points. |

@@ -8,6 +8,7 @@ use glam::DVec3;
 use super::{Post, Transaction};
 use super::{facing, transform, uv};
 use crate::map::document::{Brush, Entity, Face, NodeId, SurfaceField};
+use crate::map::fgd::Definitions;
 use crate::map::merge::linked::Motion;
 use crate::map::query::diff::textures::Size;
 use crate::map::style;
@@ -31,7 +32,7 @@ impl Transaction<'_> {
         value: &str,
     ) -> Result<Option<String>, Refused> {
         let entity = self.entity_mut(id).ok_or("the object is gone")?;
-        let old = entity.set_property(key, value);
+        let old = entity.edit().set_property(key, value);
         self.require(Post::Key {
             entity: id,
             key: key.to_string(),
@@ -43,7 +44,7 @@ impl Transaction<'_> {
     /// Remove `key` from entity `id`; returns the old value.
     pub(crate) fn unset_key(&mut self, id: NodeId, key: &str) -> Result<Option<String>, Refused> {
         let entity = self.entity_mut(id).ok_or("the object is gone")?;
-        let old = entity.remove_property(key);
+        let old = entity.edit().remove_property(key);
         self.require(Post::Key {
             entity: id,
             key: key.to_string(),
@@ -78,7 +79,31 @@ impl Transaction<'_> {
         let owner = &mut self.doc.entities[entity];
         let mut mask = vec![false; owner.brushes.len()];
         mask[held] = true;
-        owner.remove_brushes(&mask).pop()
+        owner.edit().remove_brushes(&mask).pop()
+    }
+
+    /// Move brush `id`, its bytes intact, after the last brush of entity
+    /// `holder`.
+    pub(crate) fn move_brush(&mut self, id: NodeId, holder: NodeId) -> Result<(), Refused> {
+        let brush = self.take_brush(id).ok_or("the brush is gone")?;
+        let position = self
+            .entity_position(holder)
+            .ok_or("the entity the brush goes into is gone")?;
+        let held = &mut self.doc.entities[position];
+        self.places.brush_added(id, (position, held.brushes.len()));
+        held.edit().push_brush(brush);
+        self.require(Post::Present(id));
+        Ok(())
+    }
+
+    /// Move entities `ids`, in that order and with their brushes, to follow
+    /// entity `after`, or to the end for `None`.
+    pub(crate) fn move_entities(&mut self, ids: &[NodeId], after: Option<NodeId>) {
+        self.doc.move_entities(ids, after);
+        self.locate();
+        for &id in ids {
+            self.require(Post::Present(id));
+        }
     }
 
     /// Give face line `line` of brush `id` texture `name`, every other byte
@@ -90,7 +115,8 @@ impl Transaction<'_> {
         name: &str,
     ) -> Result<String, Refused> {
         let (entity, held) = self.brush_position(id).ok_or("the brush is gone")?;
-        let face = self.doc.entities[entity].brushes[held]
+        let face = self.doc.entities[entity].edit().brushes[held]
+            .edit()
             .faces
             .get_mut(line)
             .ok_or("the face is gone")?;
@@ -116,7 +142,8 @@ impl Transaction<'_> {
         face: Face,
     ) -> Result<Face, Refused> {
         let (entity, held) = self.brush_position(id).ok_or("the brush is gone")?;
-        let slot = self.doc.entities[entity].brushes[held]
+        let slot = self.doc.entities[entity].edit().brushes[held]
+            .edit()
             .faces
             .get_mut(line)
             .ok_or("the face is gone")?;
@@ -161,7 +188,7 @@ impl Transaction<'_> {
         let holder = &mut self.doc.entities[position];
         self.places
             .brush_added(id, (position, holder.brushes.len()));
-        holder.push_brush(copy);
+        holder.edit().push_brush(copy);
         self.require(Post::Present(id));
         Ok(id)
     }
@@ -203,7 +230,7 @@ impl Transaction<'_> {
             if !finite {
                 return Err(format!("the brush {PAST_LIMIT}"));
             }
-            self.doc.entities[entity].brushes[held] = moved;
+            self.doc.entities[entity].edit().brushes[held] = moved;
         }
         self.require(Post::Present(id));
         Ok(())
@@ -274,15 +301,20 @@ impl Transaction<'_> {
     /// Carry the `origin` of point entity `id` by `motion`: it changes in
     /// place, or is added when absent. Its facing is
     /// [`Transaction::turned_facing`]'s.
-    pub(crate) fn carry_origin(&mut self, id: NodeId, motion: &Motion) -> Result<(), Refused> {
+    pub(crate) fn carry_origin(
+        &mut self,
+        id: NodeId,
+        motion: &Motion,
+        definitions: &Definitions,
+    ) -> Result<(), Refused> {
         let entity = self.entity(id).ok_or("the object is gone")?;
         let origin = match entity.property("origin") {
             Some(text) => parse_vector(text).ok_or("its origin is not three finite numbers")?,
             None => DVec3::ZERO,
         };
-        let classname = entity.classname();
-        let moved = facing::carried_origin(motion, classname, origin)
-            .ok_or_else(|| format!("class `{classname}` is not in the engine FGD"))?;
+        let class = definitions.of_entity(entity);
+        let moved = facing::carried_origin(motion, &class, origin)
+            .ok_or_else(|| class.undeclared_since())?;
         if !moved.is_finite() {
             return Err(format!("its origin {PAST_LIMIT}"));
         }
@@ -298,9 +330,11 @@ impl Transaction<'_> {
         &self,
         id: NodeId,
         motion: &Motion,
+        definitions: &Definitions,
     ) -> Result<Option<(String, String)>, Refused> {
         let entity = self.entity(id).ok_or("the object is gone")?;
-        facing::turned(entity.classname(), &entity.properties, motion.rotation)
+        let class = definitions.of_entity(entity);
+        facing::turned(&class, &entity.properties, motion.rotation)
     }
 }
 

@@ -23,6 +23,7 @@ const FAR: Vec3 = Vec3::new(-40.0, 0.0, 0.0);
 fn damage(name: &str, amount: f32) -> NamedReaction {
     NamedReaction {
         name: name.into(),
+        unnamed: false,
         descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
             primitive: "applyDamage".into(),
             target: None,

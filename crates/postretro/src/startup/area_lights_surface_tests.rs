@@ -82,7 +82,7 @@ impl Level {
             let session = app.session.as_mut().unwrap();
             // The renderer populates map lights before the data script runs,
             // as level load does; `install_world_cpu` leaves them to it.
-            session.light_bridge.populate_from_level(
+            app.presentation.light_bridge.populate_from_level(
                 &world.lights,
                 &mut ctx.registry.borrow_mut(),
                 0,
@@ -97,8 +97,9 @@ impl Level {
                 content_root: &content_root,
                 active_level_tags: &[],
                 nav_graph: nav_graph.as_ref(),
-                fog_volume_bridge: &mut session.fog_volume_bridge,
-                emissive_volume_bridge: &mut session.emissive_volume_bridge,
+                light_bridge: &app.presentation.light_bridge,
+                fog_volume_bridge: &mut app.presentation.fog_volume_bridge,
+                emissive_volume_bridge: &mut app.presentation.emissive_volume_bridge,
                 spawn_checkpoint_seam: false,
                 trigger_volume_bridge: &mut session.trigger_volume_bridge,
                 classname_dispatch: &session.classname_dispatch,
@@ -128,13 +129,12 @@ impl Level {
         };
         app.trigger_bindings = products.trigger_bindings;
         {
-            let session = app.session.as_mut().unwrap();
             start_installed_presentation_animations(
                 &ctx.registry.borrow(),
-                &mut session.light_bridge,
-                &mut session.fog_volume_bridge,
-                &mut session.emissive_volume_bridge,
-                &mut session.emitter_bridge,
+                &mut app.presentation.light_bridge,
+                &mut app.presentation.fog_volume_bridge,
+                &mut app.presentation.emissive_volume_bridge,
+                &mut app.presentation.emitter_bridge,
             );
         }
 
@@ -167,9 +167,7 @@ impl Level {
     fn light(&self, map_index: usize) -> LightComponent {
         let id = self
             .app
-            .session
-            .as_ref()
-            .unwrap()
+            .presentation
             .light_bridge
             .entity_for_map_index(map_index)
             .expect("the map light has an entity");

@@ -27,7 +27,9 @@ impl App {
             crate::session::level_streaming::StreamingLevelParts::of(world),
             || Ok(postretro_level_loader::requested_streaming_mode()?),
         )?;
-        session.install_level_streaming(world, renderer, data)?;
+        session
+            .streaming
+            .install_level_streaming(world, renderer, data)?;
         self.level_timings.record("streaming_sessions");
         Ok(())
     }

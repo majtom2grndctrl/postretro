@@ -110,6 +110,19 @@ mod tests {
         assert_eq!(generated, sdk);
     }
 
+    /// TrenchBroom's New Map dialog preselects the first format listed.
+    #[test]
+    fn game_configs_list_valve_first() {
+        let generated = config(SDK, "My Game", "neon", &FaceDefaults::default()).unwrap();
+        for text in [SDK.as_bytes(), &generated] {
+            let config: serde_json::Value = serde_json::from_slice(text).unwrap();
+            assert_eq!(
+                config["fileformats"],
+                serde_json::json!([{"format": "Valve"}, {"format": "Standard"}])
+            );
+        }
+    }
+
     #[test]
     fn config_without_face_defaults_writes_none() {
         let bytes = config(SDK, "Postretro", "base", &FaceDefaults::default()).unwrap();

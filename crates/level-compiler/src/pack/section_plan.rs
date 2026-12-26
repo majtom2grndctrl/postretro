@@ -83,6 +83,7 @@ pub(super) struct FinalizedSectionPlanInputs<'a> {
     pub(super) ghost_links: &'a GhostLinksSection,
     pub(super) seams: &'a SeamsSection,
     pub(super) blocking_volumes: &'a [BlockingVolumeRecord],
+    pub(super) assemblies: Option<&'a AssembliesSection>,
     pub(super) mover_probe_channel: Option<&'a MoverProbeChannelSection>,
     pub(super) push_forces: Option<&'a PushForcesSection>,
     pub(super) reflection_probes: Option<&'a ReflectionProbesSection>,
@@ -223,6 +224,7 @@ pub(super) fn build_finalized_section_plan<'a>(
         ghost_links,
         seams,
         blocking_volumes,
+        assemblies,
         mover_probe_channel,
         push_forces,
         reflection_probes,
@@ -621,6 +623,15 @@ pub(super) fn build_finalized_section_plan<'a>(
             1,
             section.byte_len(),
             move || Ok(section.to_bytes()),
+        ));
+    }
+    // Absent means no entity a script can reach is in a map group.
+    if let Some(section) = assemblies {
+        sections.push(PlannedSection::new(
+            SectionId::Assemblies as u32,
+            1,
+            section.byte_len(),
+            || Ok(section.to_bytes()),
         ));
     }
     // Absent means no mover changes the probe data; never written empty.

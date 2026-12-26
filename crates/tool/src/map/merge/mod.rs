@@ -84,7 +84,7 @@ fn merge_file(
     let merged = merge(&document, args.linked_groups)
         .map_err(|error| Failure::Refused(format!("{error}; nothing written")))?;
 
-    let changed = merged.text != document.source();
+    let changed = merged.text != opened.text;
     let write = changed && !args.check;
     let mut warnings = Vec::new();
     if write {
@@ -149,7 +149,7 @@ pub(crate) fn merge(document: &Document, linked_groups: bool) -> Result<Merged, 
     let result = merge_unobserved(document, linked_groups);
     #[cfg(test)]
     golden::observe(
-        document.source(),
+        &document.print(),
         linked_groups,
         &result
             .as_ref()

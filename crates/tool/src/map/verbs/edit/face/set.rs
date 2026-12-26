@@ -12,19 +12,16 @@
 
 use super::super::faces;
 use super::super::set::{Assignment, Op, assignment};
-use super::super::{Session, open};
-use super::{path_and_rest, realign};
+use super::super::{Map, Session};
+use super::{realign, words};
 use crate::map::document::Face;
 use crate::map::edit::uv::{self, Alignment, parallel};
-use crate::map::output::Output;
-use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
-use crate::map::verbs::edit::Seams;
-use crate::map::verbs::{Refusal, usage};
+use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::{style, vm};
 
-pub(super) fn set(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
-    let (path, rest) = path_and_rest(args, "set")?;
+pub(super) fn set<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal> {
+    let rest = words(args);
     let (assignments, terms): (Vec<String>, Vec<String>) = rest
         .into_iter()
         .partition(|word| assignment(word).is_some());
@@ -42,14 +39,14 @@ pub(super) fn set(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         .map(|typed| FieldEdit::parse(&typed))
         .collect::<Result<Vec<_>, _>>()?;
 
-    let opening = open(&path)?;
-    let sizes = TextureSizes::for_map(std::path::Path::new(&path));
-    let mut session = Session::new(&opening, args);
+    let opening = map.open()?;
+    let sizes = opening.sizes();
+    let mut session = Session::new(opening, args);
     let selected = faces::select(&session, &terms, args.all)?;
-    realign(&mut session, &selected, &sizes, "face set", |_, read| {
+    realign(&mut session, &selected, sizes, "face set", |_, read| {
         edited(read, &edits)
     });
-    session.finish(seams)
+    Ok(session)
 }
 
 /// A face line's alignment field `face set` writes.

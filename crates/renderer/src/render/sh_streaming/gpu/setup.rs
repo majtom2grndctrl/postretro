@@ -257,10 +257,12 @@ impl StreamingGpuPools {
             shape.slots,
             started.elapsed().as_secs_f64() * 1000.0,
         );
-        Ok(Self {
+        let mut pools = Self {
             sparse_compose,
             pipelines: pipelines.clone(),
             shape,
+            first_shape: shape,
+            first_sparse_capacities: SparseCapacities::new(),
             limits: limits.clone(),
             base_format: dense.base_format,
             direct_format: dense.direct_format,
@@ -299,7 +301,9 @@ impl StreamingGpuPools {
             span_fill: Some(span_fill),
             span_fill_min_spans: super::stream_job::DEFAULT_SPAN_FILL_MIN_SPANS,
             spread: None,
-        })
+        };
+        pools.first_sparse_capacities = pools.sparse_capacities_held();
+        Ok(pools)
     }
 }
 

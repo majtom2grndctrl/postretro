@@ -19,7 +19,7 @@ From your own project's repository, give the full path to the install's `bin/pos
 - **The game,** named `Postretro` unless you name it: the game configuration with your mod's folder as its search path, an entity definitions file carrying Postretro's classes and your own, and the editor models.
 - **The game path,** set to your project's `content/` folder, so TrenchBroom finds your mod's textures under `<content-root>/textures/`.
 
-Then restart TrenchBroom: it reads its games only when it starts. Choose your game when you create a map, with the Standard or Valve map format. Both UV projections compile and can coexist in one file. TrenchBroom writes the game's name into the map's first line, `// Game: Postretro`, and reopens the map with the same game.
+Then restart TrenchBroom: it reads its games only when it starts. Choose your game when you create a map. TrenchBroom offers the Valve map format first, which keeps textures in place on sloped and turned faces; Standard compiles too, and both can coexist in one file. `bin/postretro map new maps/hall.map` writes an empty map without TrenchBroom, also in the Valve format. TrenchBroom writes the game's name into the map's first line, `// Game: Postretro`, and reopens the map with the same game.
 
 **Run it again** after you install a newer SDK, and after you change `[trenchbroom]` in `postretro.toml`. A run that would change nothing writes nothing and says so. The entity definitions and editor models are links to their sources, so an FGD you edit reaches TrenchBroom without another run: choose File > Reload Entity Definitions in TrenchBroom. Where your system refuses a link, as Windows does without Developer Mode, the install copies the file instead and lists the copies. A copy does not follow its source: run the install again after the source changes. `--dry-run` prints every write the run would make and writes nothing.
 
@@ -43,7 +43,7 @@ rotation = 0
 | Key | Default | What it does |
 |-----|---------|-------------|
 | `game` | `Postretro` | The game's name in TrenchBroom, and in each map's `// Game:` line. It is a display name: changing it moves no player's saves. TrenchBroom's folder for it keeps the name's ASCII letters, digits, `-` and `_`, so `My Game!` lives in `MyGame`. A name TrenchBroom ships a game under, such as `Quake`, is refused. |
-| `definitions` | none | Your own FGD files, as paths from the project root with `/`. Their classes join Postretro's in TrenchBroom's entity browser. See [Labels and your own entity classes](#labels-and-your-own-entity-classes). |
+| `definitions` | none | Your own FGD files, as paths from the project root with `/`. Their classes join Postretro's in TrenchBroom's entity browser, and `postretro map` checks their keys and turns their entities as it does Postretro's. See [Labels and your own entity classes](#labels-and-your-own-entity-classes). |
 | `face_defaults` | TrenchBroom's | What a new brush face takes: `scale` (two numbers, neither zero), `offset` (two numbers) and `rotation` (degrees). A face `postretro map` makes first takes the scale the map already uses for its texture; see "New-face alignment" in `docs/map-agent-guide.md`. |
 
 `postretro.toml` refuses a key it does not know, naming it and the key it is closest to, so a misspelling never falls back to a default without a word.
@@ -686,6 +686,8 @@ To see the volumes while you play, turn on their outlines (see [Runtime Diagnost
 
 A `kinematic_mover` is a brush entity that slides along a path of `kinematic_waypoint` points, spins, or both: doors, lifts, platforms, carousels. This section covers what a mover does to a player in its way, then to enemies and their corpses, and then to baked lighting.
 
+A mover's `path` names its first waypoint, and each waypoint's `next` names the one after it. To place the same door or lift many times, group it with its waypoints and copy the group: see [Copying a Group](#copying-a-group).
+
 ### Pinned players
 
 A mover never presses a player into the world or into another mover, unless its `block_policy` is `crush`. A player is **pinned** when the mover's next move would do that:
@@ -973,7 +975,9 @@ and `stop` switch the repeats. One trigger can drive movers, traps, spawners
 and attack pools sharing a tag; each takes only the commands it understands
 (movers `start`, `stop`, `reverse`, `go_to_path_node`; traps `fire`, `start`,
 `stop`; spawners `fire`, one batch each; attack pools `start`, `stop`). A tag
-that only reaches things that ignore the command warns at level load. Triggers
+that only reaches things that ignore the command warns at level load. Set
+`target_scope` to `group` to keep the tag inside the trigger's own map group (see
+[Copying a Group](#copying-a-group)). Triggers
 act when a player enters; to stop a trap when the player leaves, use a second
 trigger or a script. Scripting:
 [scripting-reference.md](scripting-reference.md#projectile-trap-members).
@@ -1027,6 +1031,86 @@ attacks are decided. Scripting:
 An empty `member_tag`, or two pools sharing a `_tags` tag, fails the build
 naming the entities. A `budget_profile` your mod does not declare warns when the
 level loads and uses `default`.
+
+---
+
+## Copying a Group
+
+Build a door, a lift, a trap or a teleporter once, group it in TrenchBroom, and copy the group as often as you like. Each copy keeps to its own parts, with no key changed. A plain duplicate and a linked duplicate build alike. Pick a linked duplicate when an edit to one copy should reach them all, and a plain one when each copy will go its own way.
+
+A TrenchBroom group is called a **map group** here and in scripts. Layers are not map groups: moving a door to another layer rewires nothing.
+
+### A door to copy
+
+Everything the door needs, in one group named `blast_door`:
+
+| Entity | Keys |
+|---|---|
+| `kinematic_mover` | `name` `door`, `path` `closed`, `move_mode` `once`, `start_on_spawn` `0`, `_tags` `door` |
+| `kinematic_waypoint` | `name` `closed`, `next` `open` |
+| `kinematic_waypoint` | `name` `open` |
+| `light_dynamic` | Its light keys, with `carrier` left blank |
+| `switch` | `target_tag` `door`, `target_scope` `group`, `command` `start` |
+
+Copy the group three times and you have three doors. Each switch opens its own door, each door travels between its own waypoints, and each light rides its own door. A dynamic light with a blank `carrier` rides the mover in its group when the group directly holds exactly one, and that mover has a `name`. With two movers in the group, set `carrier` to the one you mean.
+
+### Which entity a name means
+
+These keys name another entity, and each takes the **closest match**:
+
+| Key | On | Names |
+|---|---|---|
+| `path` | `kinematic_mover` | The first waypoint |
+| `next` | `kinematic_waypoint` | The next waypoint |
+| `carrier` | `light_dynamic`, `light_dynamic_spot` | The mover the light rides |
+| `target`, `landmark` | `trigger_teleport`, `ghost_link` | A `teleport_destination` |
+| `landmark` | `level_seam` | A `teleport_destination` |
+
+The search starts in the group that holds the entity with the key, and goes outward one group at a time until it reaches the whole map. At each step it looks first at what sits directly there, then at what sits in groups inside it. The first of these with a match decides.
+
+- **Names can repeat from group to group.** Placing a door whose waypoint is `start` does not disturb a lift outside any group that uses its own `start`.
+- **A key can still name something outside its group,** as long as nothing closer has that name.
+- **`next` is looked up from its waypoint,** not from the mover, so a path that enters a group carries on inside it.
+- **Two equally close matches are ambiguous.** For a waypoint or a destination the build fails and names each match with its group. For `carrier` it warns, and the light stays where you placed it. Names that no key refers to can repeat freely.
+- **Within one mover's path, every waypoint needs its own name.** The `go_to_path_node` command and a script's `goToPathNode` find a waypoint by its name in that path.
+
+To join two copies, as a teleporter between two rooms does, give the far point a name the near copy does not use. See [Names and map groups](teleporters.md#names-and-map-groups).
+
+### Keeping a switch to its own copy
+
+Tags are shared on purpose: a `target_tag` reaches every entity in the map that carries the tag, so by default one copy's switch opens every copy's door. Set `target_scope` to `group` on the `switch` or `trigger_volume` to keep it inside its own group.
+
+- It reaches every mover, projectile trap, spawner and attack pool carrying the tag in the group that holds the switch, and in groups inside that one. Tag both leaves of a double door and it opens both.
+- It never reaches outside that group. Group the switch together with what it drives: one grouped only with its own trim, beside the door's group, has nothing to reach, and the build fails.
+
+### Naming a group
+
+Name the group before you copy it. The build looks out for a copy that is wired to another copy by mistake, and it knows two groups as copies when they share a name or are linked duplicates of each other. TrenchBroom calls a new group `Unnamed`, which counts as no name, as a blank does. So the build cannot help with plain duplicates of an `Unnamed` group, or with a plain duplicate you rename afterwards. A group is never a copy of one it sits inside.
+
+Scripts find a group by the same name: see [getMapGroups](scripting-reference.md#getmapgroups).
+
+### What the build checks
+
+| What it finds | Result | Fix |
+|---|---|---|
+| A `path`, `next` or `carrier` that lands in another copy, because its own copy lost the waypoint or mover | Warns and names both groups. With two or more other copies equally close, a lost waypoint is ambiguous and the build fails | Put the missing part back |
+| A `landmark` that lands in another copy | Fails and names both groups | Put the missing `teleport_destination` back. A `target` may land in another copy: joining two is its job |
+| Two equally close waypoints, or two equally close destinations | Fails and names both | Rename one, or group each with what refers to it |
+| Two equally close movers for a `carrier` | Warns; the light does not move | Rename one, or group the light with its mover |
+| A path that reaches two waypoints with one name | Fails | Rename one |
+| A waypoint no mover's path reaches | Warns | Fix the `path` or `next` meant to reach it, or delete it |
+| `target_scope` `group` with no target carrying the tag in the group | Fails and names the switch, the tag and the group | Tag the target, or move it into the group |
+| `target_scope` `group` on an entity in no group | Warns and reaches the whole map | Group it with what it drives |
+| `target_scope` with no `target_tag`, or with a value other than `group` | Fails | Set the tag, or leave `target_scope` unset |
+| A grouped switch or `trigger_volume` without `target_scope` whose tag reaches targets both in a group around it and in a copy of that group | Warns and names both groups | Set `target_scope` to `group`. If it should drive every copy, move it out of the group |
+
+### What copies still share
+
+- **Reactions and events.** `on_fire`, `on_exit`, a mover's `open_event` and the like run a reaction by name, the same one for every copy.
+- **Other tags.** `ghost_tags`, `member_tag` and `spawned_tags` reach every copy. So does a tag in a script, unless the script asks one map group for its members.
+- **Names that must stay unique.** A group that holds a `level_seam` fails the build once copied, since a seam's `name` is unique in its map. So does one that holds a tagged `ai_attack_pool`, since two pools cannot share a `_tags` tag. Give each copy its own.
+
+A `command` cannot reach a light, a fog volume or a glow. To light a lamp from each copy's own button, use a level script: one loop over `getMapGroups` wires every copy, those you add later included. A script finds lights placed in the map, not the light a prop carries, so put a map light beside a lit prop, in the same group.
 
 ---
 
@@ -1626,6 +1710,8 @@ A **leak** is a gap in your brush hull. The flood pours through it and drops the
 
 The build still succeeds. Pass `--fail-on-leak` to make a leak fail it, as a release check would.
 
+**Checking a whole map.** `bin/postretro map check <map>` lists what is wrong with a map before you ship it or hand it on: leaks, entities that lack a key the engine needs, names that nothing answers to, missing textures and the compiler's own warnings. It takes a folder of maps too. See `docs/map-agent-guide.md` for its rules.
+
 **Finding the hole.** `bin/postretro map leaks <map>` reports each leaking entity with its path out, from the entity to the outside. It also names any see-through brush on the way. A room with no entity in it can leak without a warning; test it with `--from x,y,z`, a point inside the room in map units. `--pointfile` also writes the first path to `<map>.pts` beside the map. In TrenchBroom, choose File > Load Point File and open it: a line runs from the entity out through the hole. Seal the hole, save, and run `leaks` again; File > Unload Point File clears the line. See `docs/map-agent-guide.md` for its options and exit statuses.
 
 `leaks` finds openings to the void, not faces the compiler dropped for another reason. A map it calls sealed can still lose a face.
@@ -1651,6 +1737,8 @@ Then the compiler undoes each cut whose two sides see each other almost everywhe
 - undoing it would leave a cell whose open space is wider than one grid square.
 
 So portals end up across sealed doorways, where a wall hides most of one side from the other, and on grid lines through open space wider than a square.
+
+**Hang a door flush.** A closed door hides the room behind it only when it meets or overlaps its frame, the floor and the other leaf on every side. Through any gap you can see the room, so the engine draws it, however thin the gap. When a mover fills its doorway but for a gap of up to about 4 units with a clear view straight through, the compiler warns and names each gap. It checks the mover where it stands at its first waypoint, the only place a closed door hides anything. It gives no warning when any gap is wider, which it reads as meant to be open, or when you can see through the mover itself, such as a portcullis. Nor does it warn about a mover wearing a see-through texture, or one that meets a see-through brush: see [Fences, Grates and Glass](#fences-grates-and-glass).
 
 ---
 
@@ -1722,7 +1810,7 @@ The copies of a linked group must stay identical, or TrenchBroom stops treating 
   linked groups: skipped 60 brushes under 3 link ids; --linked-groups would merge away 40
 ```
 
-With `--linked-groups`, a merge is made only when every copy of the group can make the same merge, and it is then made in all of them. Copies that have already drifted apart, and linked groups inside other linked groups, are reported and left alone.
+With `--linked-groups`, a merge is made only when every copy of the group can make the same merge, and it is then made in all of them. Copies that have already drifted apart are reported and left alone, and so is a linked group inside another when the two are linked separately. A group that is simply part of a linked group merges with it.
 
 ### Shadow masks on merged faces
 
@@ -1739,11 +1827,15 @@ Each lit face can hold precise shadows for the highlights of up to four lights. 
 | Lightmap atlas layer overflow | Too many surfaces at the current texel density, or a `_lightmap_scale` region too fine | Raise `--lightmap-density` (coarser texels), lower the region's `_lightmap_scale`, or split the map |
 | Animated block count exceeds the block-table cap | More faces lie within animated lights' reach than the animated lightmap can hold | Shrink animated lights' `_falloff_range`, make some of them static, or split the map |
 | `Leak: entity N '<class>' at origin "x y z" is reachable from outside the map` (a warning; an error under `--fail-on-leak`) | Gap in the brush hull, or a see-through brush in it | Run `bin/postretro map leaks <map> --pointfile` and load the point file in TrenchBroom to find the hole. See [Map Sealing](#map-sealing). |
+| `Door gap: closed, kinematic_mover '<name>' leaves a narrow gap you can see straight through` (a warning) | A closed door stops a few units short of its frame, the floor or the other leaf, so the room behind it keeps drawing. The message gives each gap's width, side and position in map units | Extend the door or its frame until they meet, or overlap them. See [Cells and Portals](#cells-and-portals) |
 | … `blocking_volume` … `blocks` must be `players` or `npcs`, or blank to stop both | `blocks` holds any other value, such as `player` or `all` | Use `players` or `npcs`, or clear the key to stop everyone |
 | … `blocking_volume` … has no brushes | The entity owns no brush, so it would stop nobody | Tie a brush to it, or delete it |
 | `ai_attack_pool` has an empty `member_tag` | An attack pool names no members | Set `member_tag` to the tag its enemies carry |
 | … `ai_attack_pool` … share `_tags` … | Two attack pools carry the same tag, so a trigger on it would reach both | Give each pool its own tag |
 | `ai_attack_pool` has a `member_tag` with whitespace | A member tag is one tag, so a space-separated list matches nothing | Set `member_tag` to a single tag with no spaces |
+| … is ambiguous; these are equally close … (or … path reaches an ambiguous waypoint name …) | Two waypoints or destinations with the name are equally close to the entity that names them | Rename one, or group each with what refers to it. See [Copying a Group](#copying-a-group) |
+| … `landmark` … is not in its own copy … | A copied group lost the `teleport_destination` its `landmark` names, and the closest one left is in another copy | Put the point back in the copy the error names first |
+| … states `target_scope` `group`, but … holds no … tagged … | Nothing in the switch's or trigger's own group carries its `target_tag` | Tag the target, move it into the group, or leave `target_scope` unset to reach the whole map |
 | `light_ramp_start` and `light_ramp_end` must satisfy … | A mover's ramp keys are out of order or outside `0`–`1` | Keep both between `0` and `1` with the start below the end, or remove them (see Movers: Lighting) |
 | `light_ramp_start` (or `light_ramp_end`) value … is not a valid float, or … is not finite | A mover's ramp key is not a number, or is `nan` or `inf` | Write a number between `0` and `1`, or remove the key |
 | `light_bounces` must be an integer of at least 0 | A mover's `light_bounces` is negative, fractional or not a number | Use a whole number, `0` or more, or remove the key or leave it empty |

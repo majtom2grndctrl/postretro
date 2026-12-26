@@ -1,0 +1,277 @@
+// One fixture map in its own copy of the fixture mod, and the runs played on it.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde_json::{Value, json};
+
+use super::runspec::{Camera, Frame, Mode, Run, View};
+use super::shot::Shot;
+use crate::support::{
+    capture_command, output_or_skip_without_adapter, prl_build, run_or_skip_without_adapter,
+    run_prl_build, workspace_root,
+};
+
+/// What steers streaming in play.
+pub(crate) const STREAMING_VARIABLES: [&str; 4] = [
+    "POSTRETRO_SH_STREAMING",
+    "POSTRETRO_LIGHTMAP_STREAMING",
+    "POSTRETRO_REFLECTION_PROBE_STREAMING",
+    "POSTRETRO_PLAY_DRAIN_CAP_MIB",
+];
+
+/// One fixture map baked inside its own copy of the fixture mod. The layout is
+/// a project's, `<root>/content/<mod>/maps`, so the engine finds the materials
+/// in `<root>/baked` with no flag.
+pub(crate) struct FixtureMod {
+    root: tempfile::TempDir,
+    map: PathBuf,
+}
+
+impl FixtureMod {
+    /// Assembles the mod and bakes `content/dev/maps/<map_name>.map` in it.
+    pub(crate) fn bake(map_name: &str) -> Self {
+        let workspace = workspace_root();
+        let dev = workspace.join("content/dev");
+        let root = tempfile::tempdir().expect("create the fixture project");
+        let mod_root = root.path().join("content/scripted-run-mod");
+        copy_tree(
+            &workspace.join("crates/postretro/tests/fixtures/scripted-run-mod"),
+            &mod_root,
+        );
+        for part in [
+            "scripts/scripted-run",
+            "models/scripted-run",
+            "textures/scripted-run",
+            "textures/scripted_run_green",
+            "textures/scripted_run_blue",
+        ] {
+            copy_tree(&dev.join(part), &mod_root.join(part));
+        }
+        let maps = mod_root.join("maps");
+        fs::create_dir_all(&maps).expect("create the maps folder");
+        let source = maps.join(format!("{map_name}.map"));
+        fs::copy(dev.join(format!("maps/{map_name}.map")), &source).expect("copy the fixture map");
+        let map = maps.join(format!("{map_name}.prl"));
+
+        let mut compile = prl_build();
+        compile.arg("--baked-root").arg(root.path().join("baked"));
+        run_prl_build(compile, &workspace, &source, &map, &[]);
+        Self { root, map }
+    }
+
+    /// Replaces what the mod leaves to each test.
+    pub(crate) fn set_variant(&self, variant: Variant<'_>) {
+        let Variant {
+            render,
+            player_armed,
+            weapon_feel,
+        } = variant;
+        let source = self
+            .root
+            .path()
+            .join("content/scripted-run-mod/scripts/scripted-run/variant.luau");
+        fs::write(
+            source,
+            format!(
+                "--!strict\nreturn {{ render = {render}, playerArmed = {player_armed}, \
+                 weaponFeel = {weapon_feel} }}\n"
+            ),
+        )
+        .expect("write the mod variant");
+    }
+
+    /// The document of a batch run: `run` without its `capture` section.
+    pub(crate) fn batch(&self, run: &Run) -> Value {
+        let folder = tempfile::tempdir().expect("create the run's folder");
+        let output = self
+            .command(run, folder.path(), None)
+            .output()
+            .expect("launch the batch run");
+        assert!(
+            output.status.success(),
+            "batch run failed\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice(&output.stdout).expect("stdout is one JSON document")
+    }
+
+    /// Plays `run` and collects what it wrote. `None` without an adapter.
+    pub(crate) fn capture(&self, run: &Run) -> Option<Captured> {
+        let folder = tempfile::tempdir().expect("create the run's folder");
+        let outputs = run.outputs(folder.path());
+        let played = run_or_skip_without_adapter(self.command(run, folder.path(), Some(&outputs)))?;
+        let shots = run
+            .frames
+            .iter()
+            .zip(&outputs)
+            .map(|(frame, path)| Shot::read(*frame, path))
+            .collect();
+        Some(Captured {
+            document: serde_json::from_slice(&played.stdout).expect("stdout is one JSON document"),
+            dump: played.stdout,
+            stderr: String::from_utf8_lossy(&played.stderr).into_owned(),
+            shots,
+        })
+    }
+
+    /// Plays `run`, which must be in isolated mode, then once per capture with
+    /// that capture alone, and fails unless each PNG has the same bytes both
+    /// times. Returns the whole run.
+    pub(crate) fn capture_isolated(&self, run: &Run) -> Option<Captured> {
+        assert_eq!(run.mode, Mode::Isolated);
+        let whole = self.capture(run)?;
+        for (index, shot) in whole.shots.iter().enumerate() {
+            let mut alone = run.clone();
+            alone.frames = vec![shot.frame];
+            let alone = self.capture(&alone).expect("the first run's adapter");
+            assert!(
+                shot.png == alone.shots[0].png,
+                "capture {index}, at tick {} from {:?}, has other bytes alone",
+                shot.frame.tick,
+                shot.frame.view
+            );
+        }
+        Some(whole)
+    }
+
+    /// Plays `run`, which must fail. `None` without an adapter.
+    pub(crate) fn failure(&self, run: &Run) -> Option<Failure> {
+        let folder = tempfile::tempdir().expect("create the run's folder");
+        let outputs = run.outputs(folder.path());
+        let command = self.command(run, folder.path(), Some(&outputs));
+        let played = output_or_skip_without_adapter(command)?;
+        assert!(!played.status.success(), "the run succeeded");
+        Some(Failure {
+            stderr: String::from_utf8_lossy(&played.stderr).into_owned(),
+            written: outputs.iter().map(|output| output.exists()).collect(),
+            outputs,
+        })
+    }
+
+    /// The level as it was installed, drawn by static capture from `frame`'s
+    /// camera with the promotion of each tagged light held at `weight`. Fails
+    /// where one of them holds no shadow slot in that view.
+    pub(crate) fn pinned(&self, frame: Frame, tags: &[&str], weight: f32) -> Option<Shot> {
+        let folder = tempfile::tempdir().expect("create the capture's folder");
+        let output = folder.path().join("pinned.png");
+        let pins: Vec<Value> = tags
+            .iter()
+            .map(|tag| json!({ "tag": tag, "weight": weight }))
+            .collect();
+        let mut scene = frame.json(&output);
+        let fields = scene.as_object_mut().expect("a frame is an object");
+        fields.remove("tick");
+        fields.insert("map".into(), json!(self.map));
+        fields.insert("force_promotion".into(), json!(pins));
+        let path = folder.path().join("scene.json");
+        fs::write(&path, scene.to_string()).expect("write the capture scene");
+        run_or_skip_without_adapter(capture_command(&workspace_root(), &path))?;
+        Some(Shot::read(frame, &output))
+    }
+
+    fn command(&self, run: &Run, folder: &Path, outputs: Option<&[PathBuf]>) -> Command {
+        let runspec = folder.join("run.json");
+        let spec = run.json(&self.map, outputs);
+        fs::write(&runspec, spec.to_string()).expect("write the runspec");
+        let mut command = Command::new(env!("CARGO_BIN_EXE_postretro-engine"));
+        command
+            .arg("--headless")
+            .arg(&runspec)
+            .envs(run.env.iter().copied())
+            .current_dir(workspace_root());
+        // What this machine sets of them is not the test's.
+        for variable in STREAMING_VARIABLES {
+            if !run.env.iter().any(|(name, _)| *name == variable) {
+                command.env_remove(variable);
+            }
+        }
+        if let Some(config_home) = &run.config_home {
+            command.env("XDG_CONFIG_HOME", config_home);
+        }
+        command
+    }
+}
+
+/// What a test may replace of the mod.
+#[derive(Clone, Copy)]
+pub(crate) struct Variant<'a> {
+    /// The Luau source of the mod's `render` table.
+    pub(crate) render: &'a str,
+    /// Whether the player spawns holding a weapon.
+    pub(crate) player_armed: bool,
+    /// Whether the weapon the player sees authors look lag, kicks and idle
+    /// drift beside its reload dip.
+    pub(crate) weapon_feel: bool,
+}
+
+impl Default for Variant<'_> {
+    fn default() -> Self {
+        Self {
+            render: "nil",
+            player_armed: true,
+            weapon_feel: false,
+        }
+    }
+}
+
+/// A run that failed.
+pub(crate) struct Failure {
+    pub(crate) stderr: String,
+    pub(crate) outputs: Vec<PathBuf>,
+    /// Which of `outputs` exist.
+    pub(crate) written: Vec<bool>,
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).expect("create a fixture folder");
+    let entries = fs::read_dir(from).unwrap_or_else(|err| panic!("read {}: {err}", from.display()));
+    for entry in entries {
+        let path = entry.expect("read a fixture entry").path();
+        let target = to.join(path.file_name().expect("an entry has a name"));
+        if path.is_dir() {
+            copy_tree(&path, &target);
+        } else {
+            fs::copy(&path, &target).expect("copy a fixture file");
+        }
+    }
+}
+
+pub(crate) struct Captured {
+    /// Stdout, byte for byte.
+    pub(crate) dump: Vec<u8>,
+    pub(crate) document: Value,
+    pub(crate) stderr: String,
+    /// In tick order; captures of one tick in the order they were added.
+    pub(crate) shots: Vec<Shot>,
+}
+
+impl Captured {
+    pub(crate) fn at(&self, tick: u32, view: impl Into<View>) -> &Shot {
+        let view = view.into();
+        self.shots
+            .iter()
+            .find(|shot| shot.frame.tick == tick && shot.frame.view == view)
+            .unwrap_or_else(|| panic!("no capture at tick {tick} from {view:?}"))
+    }
+
+    /// The capture of room `index`.
+    pub(crate) fn room(&self, tick: u32, index: u32) -> &Shot {
+        self.at(tick, Camera::of_room(index))
+    }
+}
+
+/// Fails unless both runs drew every capture of `first` alike.
+// `assert_eq` would print both files.
+pub(crate) fn assert_same_pngs(first: &Captured, second: &Captured, why: &str) {
+    for shot in &first.shots {
+        let other = second.at(shot.frame.tick, shot.frame.view);
+        assert!(
+            shot.png == other.png,
+            "{why}: tick {} from {:?} has other bytes",
+            shot.frame.tick,
+            shot.frame.view
+        );
+    }
+}

@@ -426,7 +426,7 @@ fn every_redraw_reads_once_before_boot_and_loading_services_deadline() {
         include_str!("../../main.rs")
             .contains("WindowEvent::RedrawRequested => frame_loop::redraw(self,")
     );
-    let source = include_str!("../../frame_loop/mod.rs");
+    let source = crate::frame_loop::source::file("mod.rs");
     let redraw = &source[source.find("fn redraw(").unwrap()..];
     assert_eq!(
         redraw.matches("app.poll_window_mode_readback();").count(),

@@ -138,8 +138,7 @@ pub fn logical_canvas_size(device_size: [u32; 2]) -> [f32; 2] {
 /// rect edges (left/top and right/bottom independently, so width is preserved
 /// as `snapped_right - snapped_left`) avoids subpixel edge blur on panels and
 /// images. Margins scale and snap the same way so the shader's corner regions
-/// stay on pixel boundaries. Text is NOT routed through here — text rendering
-/// keeps sub-pixel positions. Test-only since the boot splash stopped projecting
+/// stay on pixel boundaries. Text is NOT routed through here. Test-only since the boot splash stopped projecting
 /// through `layout`.
 fn project_element(elem: &UiElement, device_size: [u32; 2], scale: f32) -> UiInstance {
     let canvas = logical_canvas_size(device_size);

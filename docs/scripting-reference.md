@@ -8429,7 +8429,9 @@ const hud = Tree(
   window's corner or edge at any aspect ratio, and `center` stays centered.
   Positions and sizes are in layout pixels. Layout scales uniformly to fit a
   1280×720 frame in the window (exactly 1280×720 at 16:9), and a wider or
-  taller window gives the layout extra room on that side. `captureMode`
+  taller window gives the layout extra room on that side. Large text puts its
+  letters on whole screen pixels, so text and a box sized to it can differ in
+  width by up to about 3% between resolutions. `captureMode`
   defaults to `"passthrough"` (a HUD never captures input); `"capture"` routes
   UI input to the tree, suppresses player controls, and freezes lower UI trees.
   `restoreOnReturn` defaults to `true`: when a tree pushed above closes, focus

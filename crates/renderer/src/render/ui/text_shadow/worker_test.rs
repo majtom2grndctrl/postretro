@@ -328,7 +328,7 @@ fn a_failed_span_that_fits_again_returns_with_its_shadow() {
             ),
             layer(vec![Item::Text(UiText {
                 shadow: Some(SHADOW),
-                ..text("ABCDEF", [4.0, 4.0], 60.0)
+                ..text("ABCDEF", [4.0, 4.0], 64.0)
             })]),
         ]
     };

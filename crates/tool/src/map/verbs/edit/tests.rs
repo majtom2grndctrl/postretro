@@ -54,6 +54,18 @@ impl Bench {
         crate::map::verbs::execute_with(verb, args, &seams)
     }
 
+    /// Run `postretro map <verb> <words>…`, the map among them.
+    pub(crate) fn run_words(&self, verb: &str, words: &[String]) -> Output {
+        let args = words.iter().map(OsString::from).collect();
+        let detector = Fixed(self.detection);
+        let seams = Seams {
+            cache: Some(self.cache.path().to_path_buf()),
+            detector: &detector,
+            prl_build: None,
+        };
+        crate::map::verbs::execute_with(verb, args, &seams)
+    }
+
     /// Run `postretro map brush <shape> <this map> <rest>…`.
     pub(crate) fn run_brush(&self, shape: &str, rest: &[&str]) -> Output {
         let mut args: Vec<OsString> = vec![OsString::from(shape), OsString::from(&self.path)];
@@ -78,6 +90,16 @@ impl Bench {
             prl_build: None,
         };
         crate::map::verbs::execute_with("face", args, &seams)
+    }
+
+    /// Run `postretro map apply <this map> <a file holding recipe> <rest>…`.
+    pub(crate) fn apply(&self, recipe: &str, rest: &[&str]) -> Output {
+        let path = self.folder.path().join("test.recipe");
+        std::fs::write(&path, recipe).expect("a recipe writes");
+        let path = path.display().to_string();
+        let mut words = vec![path.as_str()];
+        words.extend(rest);
+        self.run("apply", &words)
     }
 
     pub(crate) fn text(&self) -> String {
@@ -115,7 +137,7 @@ pub(crate) fn json(output: &Output) -> serde_json::Value {
 
 /// A light the compiler accepts: it carries `_falloff_range` unless
 /// `extra` gives one.
-fn light(number: usize, origin: &str, extra: &[(&str, &str)]) -> String {
+pub(super) fn light(number: usize, origin: &str, extra: &[(&str, &str)]) -> String {
     let mut keys = vec![("classname", "light"), ("origin", origin)];
     keys.extend_from_slice(extra);
     if !extra.iter().any(|(key, _)| *key == "_falloff_range") {
@@ -149,7 +171,12 @@ fn pair(old: &str, new: &str) -> (String, String) {
     (old.to_string(), new.to_string())
 }
 
-fn assert_refused_unchanged(bench: &Bench, before: &str, output: &Output, says: &[&str]) {
+pub(super) fn assert_refused_unchanged(
+    bench: &Bench,
+    before: &str,
+    output: &Output,
+    says: &[&str],
+) {
     assert_eq!(output.code, 1, "{output:?}");
     assert_eq!(bench.text(), before, "a refusal writes nothing");
     for text in says {
@@ -599,15 +626,7 @@ fn set_value_forms_refuse_outside_plain_form_and_warn_outside_choices() {
 #[test]
 fn set_period_ms_fraction_is_written() {
     let bench = Bench::new(&lights(&[("0 0 64", &[])]));
-    let declared = crate::map::fgd::engine()
-        .class("light")
-        .and_then(|class| class.key("period_ms"))
-        .is_some();
-    let mut args = vec!["light@0,0,64", "period_ms=33.5"];
-    if !declared {
-        args.push("--undeclared");
-    }
-    let output = bench.run("set", &args);
+    let output = bench.run("set", &["light@0,0,64", "period_ms=33.5"]);
     assert_eq!(output.code, 0, "{output:?}");
     assert!(bench.text().contains("\"period_ms\" \"33.5\""));
 }

@@ -163,7 +163,7 @@ Navigability. The map is meant to be WALKED to inspect lighting on the upper
 layers, so the preset is tuned to be traversable, not just dense:
   * STAIRS. Every shaft gets a spiral of jumpable platforms threaded up through
     the ceiling gap (see emit_shaft_stairs). A bare shaft is only a hole, and
-    with ~12 u of auto-step a 384 u storey cannot be climbed; the spiral both
+    with ~20 u of auto-step a 384 u storey cannot be climbed; the spiral both
     makes the gap reachable on foot and visibly MARKS it so it is not missed.
   * SCATTERED LIGHTS. Each room gets 3 lights jittered across the room (not one
     central fixture), so coverage is even and you are never wandering a dim
@@ -603,8 +603,8 @@ def emit_crate_stack(brushes, x0i, y0i, x1i, y1i, zf, zc, tex, rng):
 
 
 # --- Vertical traversal: jump-stair spirals through shafts -----------------
-# A shaft is only a HOLE in the slab. With the player's ~12-unit auto-step
-# (step_height 0.3 m) against a 384-unit floor-to-floor rise, a bare hole cannot
+# A shaft is only a HOLE in the slab. With the player's ~20-unit auto-step
+# (stepHeight 0.5 m) against a 384-unit floor-to-floor rise, a bare hole cannot
 # be climbed -- you can fall DOWN one but never up. There is no ladder entity in
 # the engine, so vertical traversal has to be geometric: we thread a compact
 # spiral of *jumpable* platforms up through each shaft (or, with `--lifts`, a
@@ -655,25 +655,30 @@ def emit_shaft_stairs(brushes, cx, cy, zf_low, climb, tex):
 
 
 # --- Walkable staircases (arenas) ------------------------------------------
-# A run of solid stepped boxes climbing `climb` units. Rise per step is <= the
-# player's ~12 u auto-step so the run is WALKED (no jumping), which is what an
+# A run of solid stepped boxes climbing `climb` units. Every riser is under the
+# player's step height, so the run is WALKED (no jumping), which is what an
 # arena's "stairway to move between levels" needs. Each step is a full-height
 # block from the floor to its own top, so the run reads as a real staircase.
-STAIR_WALK_RISE = 12   # <= step_height (0.3 m ~= 11.8 u): walkable without a jump
+STAIR_WALK_RISE = 12   # tallest riser; the dev player's stepHeight is 0.5 m ~= 19.7 u
 STAIR_WALK_DEPTH = 28  # tread depth per step
+
+
+def walk_stair_steps(climb):
+    """Fewest steps that climb `climb` with no riser over STAIR_WALK_RISE."""
+    return max(1, math.ceil(climb / STAIR_WALK_RISE))
 
 
 def emit_walk_stairs(brushes, base_x, base_y, axis, sign, cross_half, zf, climb, tex):
     """Straight walkable staircase from floor `zf` climbing `climb`.
 
     Ascends along `axis` ('x'/'y') in direction `sign` (+1/-1) starting at
-    (base_x, base_y); each tread is `2*cross_half` wide across the run. Returns
-    (end_x, end_y) of the top tread's far edge so the caller can confirm the run
-    lands on the mezzanine ledge.
+    (base_x, base_y); each tread is `2*cross_half` wide across the run. The top
+    tread lands on exactly `zf + climb`: a climb STAIR_WALK_RISE does not divide
+    is spread over the risers in whole units, never left as a lip at the top.
     """
-    n = max(1, int(round(climb / STAIR_WALK_RISE)))
+    n = walk_stair_steps(climb)
     for s in range(n):
-        z_top = zf + (s + 1) * STAIR_WALK_RISE
+        z_top = zf + climb * (s + 1) // n
         if axis == "x":
             a0 = base_x + sign * s * STAIR_WALK_DEPTH
             a1 = a0 + sign * STAIR_WALK_DEPTH
@@ -686,10 +691,6 @@ def emit_walk_stairs(brushes, base_x, base_y, axis, sign, cross_half, zf, climb,
             y0, y1 = (a0, a1) if sign > 0 else (a1, a0)
             brushes.append(box_brush(base_x - cross_half, y0, zf,
                                      base_x + cross_half, y1, z_top, tex, tex, tex))
-    run = n * STAIR_WALK_DEPTH
-    if axis == "x":
-        return base_x + sign * run, base_y
-    return base_x, base_y + sign * run
 
 
 # --- Arenas ----------------------------------------------------------------
@@ -817,15 +818,18 @@ def emit_arena(brushes, X, X_END, Y, Y_END, Z, arena, rng):
     brushes.append(box_brush(x0, g0y, mz0, g0x, g1y, mz1, ftex, ftex, ctex))     # -X rim
     brushes.append(box_brush(g1x, g0y, mz0, x1, g1y, mz1, ftex, ftex, ctex))     # +X rim
 
-    # Walkable staircase from the floor up to the mezzanine top, hugging the -Y
-    # rim (which is solid, so the run lands on walkable ledge). Climb = one
-    # storey; the run ascends in +X from just inside the -X wall.
+    # Walkable staircase from the floor up to the mezzanine top. It stands in
+    # the open gap, in the corner of the +Y and -X rims, so only the arena
+    # ceiling is above it: a run under a rim slab ends with the player's head
+    # against its underside. It ascends in -X with one side against the +Y rim
+    # and its level top tread against the -X rim, so the player steps off ahead
+    # or sideways. The +Y corner is also clear of the pools the committed
+    # `--preset env-volumes` map scatters in its arena; the -Y one is not.
     mtop = mz1                                       # mezzanine walking surface
     climb = mtop - zf
-    base_x = x0 + WALL_T // 2 + ARENA_STAIR_HALF
-    base_y = y0 + ARENA_MEZZ_WALK // 2 + SLAB_T // 2
-    emit_walk_stairs(brushes, base_x, base_y, "x", +1, ARENA_STAIR_HALF,
-                     zf, climb, wtex)
+    base_x = g0x + walk_stair_steps(climb) * STAIR_WALK_DEPTH
+    emit_walk_stairs(brushes, base_x, g1y - ARENA_STAIR_HALF, "x", -1,
+                     ARENA_STAIR_HALF, zf, climb, wtex)
 
     return dict(
         x0i=x0 + WALL_T // 2, x1i=x1 - WALL_T // 2,
@@ -841,8 +845,9 @@ ARENA_SPAWN_CLEARANCE = 64   # arena spawns keep this far off the walls and the 
 def arena_floor_strips(x0i, x1i, y0i, y1i, gap):
     """Arena floor boxes `(x0, x1, y0, y1)` a spawn may use.
 
-    The floor under the mezzanine ring, clear of the drop gap's footprint: the
-    +Y strip and the two side strips. The -Y strip holds the staircase.
+    The floor under the mezzanine ring, clear of the drop gap's footprint (the
+    staircase stands in it): the +Y strip and the two side strips. The -Y strip
+    stays unused so committed maps keep their arena spawns.
     """
     g0x, g0y, g1x, g1y = gap
     c = ARENA_SPAWN_CLEARANCE

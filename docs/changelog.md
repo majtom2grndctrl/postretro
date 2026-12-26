@@ -22,6 +22,12 @@ someone holding the previous version's bundle takes.
    the same body now count as one and run once, where both ran before. Give
    each a name to keep both. See "Named and unnamed reactions" in
    `docs/scripting-reference.md`.
+4. **Write `members:` where a `postretro map` script selects a group's
+   contents.** `group:`, `layer:` and `link:` now select the groups and layers
+   themselves, so `remove group:booth` takes the group whole. Use
+   `members:booth` for what it holds. Several descriptors in one command now
+   select all they name, where they matched nothing before. See "Selecting"
+   in `docs/map-agent-guide.md`.
 
 ### Added
 
@@ -76,6 +82,38 @@ someone holding the previous version's bundle takes.
   particles, dynamic lights, fog, ghosts and animated characters. Such a run
   needs a GPU; one without the section still needs none. See "Captures" in
   `docs/agent-runs.md`.
+- `postretro map` starts a level and organizes it. `new` writes an empty map
+  for your project's TrenchBroom game, in the Valve format unless you ask for
+  Standard. `group` and `layer` make groups and layers, `put` moves objects
+  between them, and `ungroup` dissolves a group, each as TrenchBroom writes it.
+  `clone --linked` makes copies of a group that follow it, and `unlink` lets
+  one copy differ. An edit reports each light that starts or stops riding a
+  mover because of its group. New selection terms: `members:` for what a group
+  or layer holds, and `normal:` for faces on one axis. Options also read as
+  `--name=value`. See "Starting a map" and "Groups and layers" in
+  `docs/map-agent-guide.md`.
+- `postretro map apply <map> <recipe>` runs a text file of edit commands on one
+  map as one write. Each line works on what the lines above it left, and
+  `<name> = <command>` names what a line adds, for later lines to select as
+  `@<name>`. A refusal on any line writes nothing. See "Several edits as one"
+  in `docs/map-agent-guide.md`.
+- `postretro map check <map or folder>` lists what is wrong with a map before
+  it is handed on: the tool's own findings beside the compiler's refusal,
+  leaks and warnings, each with what mends it. It exits 1 on an error and 0
+  on warnings alone. The starter's `AGENTS.md` makes it an agent's last step
+  on a map; copy that line into an existing project's.
+- `postretro map`'s edit verbs check keys against your project's FGDs as well
+  as the engine's, so an entity class of your own takes its own keys without
+  `--undeclared`.
+- TrenchBroom offers the Valve map format first for a new map. Run
+  `postretro trenchbroom install` again to get it.
+- `billboard_emitter` and `prop_mesh` declare `_tags` in `postretro.fgd`, which
+  the engine already read.
+- `prl-build` warns about a closed door that stops just short of its frame.
+  When a `kinematic_mover` that fills its doorway leaves a gap of up to 10 cm
+  you can see straight through, the room behind it keeps drawing. The warning
+  names the mover and says where each gap is. See "Cells and Portals" in
+  `docs/level_design.md`.
 
 ### Changed
 
@@ -114,6 +152,11 @@ someone holding the previous version's bundle takes.
   behind a thin wall, a low wall or a closed door, out of the player's reach.
 - The first bake after moving to this version redoes some cached work, lightmaps
   among it. It is slower once.
+- Niches, vents and slits smaller than 0.1 m² show what is behind them. The
+  build used to leave such an opening out, so the player saw the background
+  colour through it, light stopped at it, and a `stream_split_volume` across
+  one failed the build. Compile a map again to pick this up. The same goes for
+  a small gap at a closed door, which now draws the room behind it.
 
 ### Fixed
 

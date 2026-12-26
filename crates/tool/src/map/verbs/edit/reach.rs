@@ -41,8 +41,9 @@ pub(super) fn refuse_landing(session: &mut Session<'_>, parts: &Parts) {
             let landed = |point: DVec3| match part.object {
                 // A class of unknown box refuses the turn itself.
                 ObjectId::Entity(entity) => {
-                    let class = session.index.view.entity(entity).classname();
-                    carried_origin(motion, class, point).unwrap_or(point)
+                    let entity = session.index.view.entity(entity);
+                    let class = session.opening.definitions.of_entity(entity);
+                    carried_origin(motion, &class, point).unwrap_or(point)
                 }
                 _ => motion.point(point),
             };

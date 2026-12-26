@@ -19,12 +19,12 @@ pub mod emission;
 mod fx;
 pub mod ghost_audio_command;
 pub mod ghost_link_commands;
-pub mod sky_control_command;
 mod grant;
 #[cfg(not(feature = "test-support"))]
 pub(crate) mod health;
 #[cfg(feature = "test-support")]
 pub mod health;
+pub mod sky_control_command;
 pub use grant::validate_grant_layer_args;
 /// Install-time check of a `.damage` step's args against the vocabulary.
 pub use health::reactions::validate_apply_damage_args;

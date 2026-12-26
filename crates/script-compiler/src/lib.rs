@@ -32,9 +32,9 @@ mod binding_name_sugar;
 use binding_name_sugar::apply_binding_name_sugar;
 
 pub mod light_membership;
-pub mod sky_document;
 #[cfg(test)]
 mod sdk_tsconfig_tests;
+pub mod sky_document;
 
 // ---------------------------------------------------------------------------
 // Public API

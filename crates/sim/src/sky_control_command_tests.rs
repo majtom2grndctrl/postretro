@@ -50,8 +50,14 @@ fn a_bad_argument_is_refused_with_the_field_named() {
         (json!({ "control": "a", "value": -0.1 }), "`value`"),
         (json!({ "control": "a", "value": "1" }), "`value`"),
         (json!({ "control": "a" }), "`value`"),
-        (json!({ "control": "a", "value": 0, "periodMs": -1 }), "`periodMs`"),
-        (json!({ "control": "a", "value": 0, "periodMs": 1e300 }), "`periodMs`"),
+        (
+            json!({ "control": "a", "value": 0, "periodMs": -1 }),
+            "`periodMs`",
+        ),
+        (
+            json!({ "control": "a", "value": 0, "periodMs": 1e300 }),
+            "`periodMs`",
+        ),
         (json!({ "value": 0 }), "`control`"),
         (json!({ "control": "two words", "value": 0 }), "`control`"),
         (json!({ "control": "a", "value": 0, "ms": 4 }), "`ms`"),
@@ -63,7 +69,10 @@ fn a_bad_argument_is_refused_with_the_field_named() {
         (json!({ "control": "a" }), "`periodMs`"),
         (json!({ "control": "a", "periodMs": -1 }), "`periodMs`"),
         (json!({ "periodMs": 1 }), "`control`"),
-        (json!({ "control": "a", "periodMs": 1, "value": 1 }), "`value`"),
+        (
+            json!({ "control": "a", "periodMs": 1, "value": 1 }),
+            "`value`",
+        ),
     ] {
         let reason = parse_play_sky_control(&args).expect_err("refused");
         assert!(reason.contains(field), "{args}: {reason}");
@@ -84,8 +93,14 @@ fn a_bad_step_warns_and_drops_alone_and_the_rest_of_the_reaction_runs() {
         descriptor: ReactionDescriptor::Sequence(vec![
             step("setSkyControl", json!({ "control": "power", "value": 2 })),
             step("setSkyControl", json!({ "control": "power", "value": 0.5 })),
-            step("playSkyControl", json!({ "control": "strike", "periodMs": -1 })),
-            step("playSkyControl", json!({ "control": "strike", "periodMs": 400 })),
+            step(
+                "playSkyControl",
+                json!({ "control": "strike", "periodMs": -1 }),
+            ),
+            step(
+                "playSkyControl",
+                json!({ "control": "strike", "periodMs": 400 }),
+            ),
         ]),
     };
     let mut system = SystemReactionRegistry::new();

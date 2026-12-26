@@ -86,11 +86,12 @@ fn bundle(entry: &Path, compiler: &TsCompilerPath) -> Result<(String, Vec<PathBu
         "postretro-skies-{}-{sequence}.js",
         std::process::id()
     ));
-    let read = run_ts_compiler_with_dependency_report(compiler, entry, &output).and_then(|report| {
-        let source = std::fs::read_to_string(&output)
-            .map_err(|error| format!("cannot read the bundle: {error}"))?;
-        Ok((source, report.dependencies))
-    });
+    let read =
+        run_ts_compiler_with_dependency_report(compiler, entry, &output).and_then(|report| {
+            let source = std::fs::read_to_string(&output)
+                .map_err(|error| format!("cannot read the bundle: {error}"))?;
+            Ok((source, report.dependencies))
+        });
     let _ = std::fs::remove_file(&output);
     read.map_err(|error| invalid(format!("failed to compile `{}`: {error}", entry.display())))
 }

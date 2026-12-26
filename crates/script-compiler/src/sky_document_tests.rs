@@ -20,10 +20,8 @@ impl Mod {
     fn new(files: &[(&str, &str)]) -> Self {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "postretro-sky-document-{}-{n}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("postretro-sky-document-{}-{n}", std::process::id()));
         for (name, text) in files {
             let path = root.join(name);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -66,7 +64,10 @@ fn checked(mod_root: &Path, entry: &str) -> (Vec<CheckedSky>, Vec<String>) {
 }
 
 fn labels(sky: &CheckedSky) -> Vec<&str> {
-    sky.layers.iter().map(|layer| layer.label.as_str()).collect()
+    sky.layers
+        .iter()
+        .map(|layer| layer.label.as_str())
+        .collect()
 }
 
 /// The Scripting surface example, which the type tests also check.
@@ -137,9 +138,17 @@ fn a_control_and_a_sky_take_their_consts_name_or_the_one_passed_first() {
 fn a_sky_and_a_control_with_no_name_are_refused_in_both_languages() {
     for (entry, call, definer) in [
         (TS, "export default [defineSky({} as any)];", "defineSky"),
-        (TS, "export default [defineSkyControl()];", "defineSkyControl"),
+        (
+            TS,
+            "export default [defineSkyControl()];",
+            "defineSkyControl",
+        ),
         (LUAU, "return { Sky.defineSky({}) }", "defineSky"),
-        (LUAU, "return { Sky.defineSkyControl() }", "defineSkyControl"),
+        (
+            LUAU,
+            "return { Sky.defineSkyControl() }",
+            "defineSkyControl",
+        ),
     ] {
         let import = if entry == TS {
             "import { defineSky, defineSkyControl } from \"postretro/sky\";"
@@ -148,7 +157,10 @@ fn a_sky_and_a_control_with_no_name_are_refused_in_both_languages() {
         };
         let root = Mod::new(&[(entry, &format!("{import}\n{call}"))]);
         let error = format!("{:#}", evaluate(&root.0, entry).expect_err(call));
-        assert!(error.contains(&format!("{definer} takes")), "{call}: {error}");
+        assert!(
+            error.contains(&format!("{definer} takes")),
+            "{call}: {error}"
+        );
     }
 }
 

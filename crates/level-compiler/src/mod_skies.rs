@@ -34,7 +34,11 @@ fn mod_skies_with(
 }
 
 /// The document `scripts-build` writes for `module`, which it evaluates alone.
-fn evaluate(scripts_build: &Path, module: &Path, content_root: &Path) -> Result<SkyDocument, String> {
+fn evaluate(
+    scripts_build: &Path,
+    module: &Path,
+    content_root: &Path,
+) -> Result<SkyDocument, String> {
     let scratch = tempfile::tempdir().map_err(|error| format!("no scratch directory: {error}"))?;
     let document = scratch.path().join("skies.json");
     // Captured, never inherited: the reporter may own the terminal.

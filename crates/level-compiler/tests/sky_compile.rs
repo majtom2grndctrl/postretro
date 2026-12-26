@@ -406,7 +406,11 @@ fn what_is_wrong_with_one_layer_is_named_and_costs_that_layer_alone() {
 #[test]
 fn a_broken_start_script_leaves_the_sky_and_a_broken_sky_module_leaves_a_wall() {
     let fixture = fixture(&room(&sky_ceiling()));
-    write(&fixture, "start-script.ts", "throw new Error(\"broken mod\");");
+    write(
+        &fixture,
+        "start-script.ts",
+        "throw new Error(\"broken mod\");",
+    );
     let skied = sealed(&fixture, "broken-start");
     assert_eq!(warned(&skied.log, "sky"), 0, "{}", skied.log);
     assert_eq!(surface(&skied, ROOF), TextureSurface::Sky);
@@ -417,7 +421,12 @@ fn a_broken_start_script_leaves_the_sky_and_a_broken_sky_module_leaves_a_wall() 
     assert_eq!(surface(&walled, ROOF), TextureSurface::Opaque);
     assert!(sky(&walled).is_none());
     assert_eq!(warned(&walled.log, MISSING), 1, "{}", walled.log);
-    assert_eq!(warned(&walled.log, "cannot read the mod's skies"), 1, "{}", walled.log);
+    assert_eq!(
+        warned(&walled.log, "cannot read the mod's skies"),
+        1,
+        "{}",
+        walled.log
+    );
 
     // The same sky from Luau, which a mod writes instead.
     std::fs::remove_file(fixture.root().join("skies.ts")).unwrap();

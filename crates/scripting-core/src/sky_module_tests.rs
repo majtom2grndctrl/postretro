@@ -18,10 +18,8 @@ impl Mod {
     fn new(files: &[(&str, &str)]) -> Self {
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "postretro-sky-module-{}-{n}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("postretro-sky-module-{}-{n}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         for (name, text) in files {
             let path = root.join(name);
@@ -187,7 +185,9 @@ fn steps<'a>(value: &'a Value, primitive: &str, found: &mut Vec<&'a Value>) {
             if fields.get("primitive").and_then(Value::as_str) == Some(primitive) {
                 found.push(&value["args"]);
             }
-            fields.values().for_each(|held| steps(held, primitive, found));
+            fields
+                .values()
+                .for_each(|held| steps(held, primitive, found));
         }
         _ => {}
     }
@@ -200,9 +200,7 @@ fn the_example_level_script_moves_the_controls_in_both_runtimes() {
         assert_eq!(manifest["reactions"].as_array().unwrap().len(), 3);
         let mut sets = Vec::new();
         steps(&manifest, "setSkyControl", &mut sets);
-        let set = |control: &str, value: u32, period: u32| {
-            json!({ "control": control, "value": value, "periodMs": period })
-        };
+        let set = |control: &str, value: u32, period: u32| json!({ "control": control, "value": value, "periodMs": period });
         assert_eq!(
             sets,
             [
@@ -273,10 +271,18 @@ fn a_level_script_that_imports_a_sky_with_a_broken_layer_keeps_its_reactions() {
     ]);
     for (root, script) in [(&ts, "level.ts"), (&luau, "level.luau")] {
         let manifest = level_manifest(&root.0, script);
-        assert_eq!(manifest["reactions"].as_array().unwrap().len(), 1, "{script}");
+        assert_eq!(
+            manifest["reactions"].as_array().unwrap().len(),
+            1,
+            "{script}"
+        );
         assert_eq!(manifest["reactions"][0]["name"], "rooftop", "{script}");
         let mut sets = Vec::new();
         steps(&manifest, "setSkyControl", &mut sets);
-        assert_eq!(sets, [&json!({ "control": "power", "value": 0 })], "{script}");
+        assert_eq!(
+            sets,
+            [&json!({ "control": "power", "value": 0 })],
+            "{script}"
+        );
     }
 }

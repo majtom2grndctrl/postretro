@@ -310,7 +310,7 @@ it and puts it in the arrival room. What stands in either room differs from any
 one place to the next, so no two poses give one picture. A crawl hole joins the
 rooms, so the level has portals and streams.
 """,
-        "Tests: scripted_run_view.rs,\nscripted_run_continuous.rs, scripted_run_video_frames.rs.",
+        "Tests: scripted_run_view.rs,\nscripted_run_continuous.rs, scripted_run_video_frames.rs,\nscripted_run_video_poses.rs, scripted_run_video_cuts.rs.",
         **DARK,
     )
     m.shell(
@@ -540,4 +540,57 @@ the level has a portal and streams.
     return m
 
 
-MAPS = (effects, actors, body, profile, player, promotion, pools, approach, range_)
+def slow():
+    m = Map(
+        "scripted-run-slow",
+        """
+Scripted-run capture fixture: things in even motion, for videos in slow motion.
+The gallery, y 0 to 192: two traps fire along +x, one after the other. The rocket is
+  a green sprite with a blue light, flies level and is spent after 3 m. The first
+  ends in the open. The second meets the far wall, with a red flash. All along
+  their way a ghost link draws them a second time, 60 units up. A camera by the left
+  wall, facing -y, sees the flight side on. The player spawns facing the near wall,
+  where a green panel that camera does not see shows how their eye moves.
+The stage, y 208 to 496, seen from x 8, z 64, facing +x: a red block that slides, a
+  magenta enemy that walks to and fro, and one blue particle that rises.
+The closet, y 512 to 576, holds the level's one baked light. Crawl holes join the
+three, out of every view, so the level has portals and streams.
+""",
+        "Tests: scripted_run_video_rocket.rs,\nscripted_run_video_poses.rs.",
+        **DARK,
+    )
+    crawl = (0, 24, 0, 64)
+    grey = {wall: "grey" for wall in ("far", "right")}
+    m.shell("gallery", (0, 0, 0), (320, 192, 160), holes={"left": crawl}, textures=grey)
+    m.shell("stage", (0, 208, 0), (256, 496, 160), holes={"right": crawl, "left": crawl})
+    m.shell("closet", (0, 512, 0), (96, 576, 96), holes={"right": crawl})
+    m.solid("landmark", (0, 56, 52), (8, 72, 68), "green")
+    m.entity("player_spawn", origin="64 64 24", angles="0 180 0", entity_class="croucher")
+    # A trap that starts with the level fires after its phase, then on each interval.
+    for x, tag, phase in ((100, "spent", 0), (240, "striking", 500)):
+        m.entity(
+            "projectile_trap", origin=f"{x} 64 60", angles="0 0 0", weapon="trap_launcher",
+            start_on_spawn=1, phase_ms=phase, interval_ms=60000, _tags=tag,
+        )
+    m.volume(
+        "ghost_link", "flight", (64, 40, 44), (320, 88, 76), name="flight", landmark="flight_from",
+        target="flight_to", enabled_on_spawn=1, ghost_style="plain",
+    )
+    for end, z in (("from", 40), ("to", 100)):
+        m.entity("teleport_destination", origin=f"192 64 {z}", name=f"flight_{end}", angles="0 0 0")
+    m.volume(
+        "kinematic_mover", "slider", (136, 248, 104), (152, 264, 120), "red",
+        name="slider", path="slider_a", speed=3, move_mode="ping_pong", start_on_spawn=1, _tags="slider",
+    )
+    m.entity("kinematic_waypoint", origin="144 256 112", name="slider_a", next="slider_b")
+    m.entity("kinematic_waypoint", origin="144 440 112", name="slider_b")
+    m.entity("walker", origin="128 440 4", angles="0 -90 0", _tags="walker", **ENABLED)
+    m.entity("riser", origin="96 296 8")
+    m.light("48 352 100", 400, 300, "light_dynamic")
+    m.light("48 544 72", 100, 60)
+    # The bake only prepares the textures of models that the map itself places.
+    m.prop("72 552 24", "actor")
+    return m
+
+
+MAPS = (effects, actors, body, profile, player, promotion, pools, approach, range_, slow)

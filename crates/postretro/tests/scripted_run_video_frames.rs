@@ -1,6 +1,6 @@
 // GPU proof of the frames a video run hands its encoder: one for each tick of
-// the span, each the still of its tick, whatever the drawing costs. A stand-in
-// for ffmpeg keeps them.
+// the span, or as many as a slow span asks for, each tick's the still of its
+// tick, whatever the drawing costs. A stand-in for ffmpeg keeps them.
 // See: context/lib/rendering_pipeline.md §7.8
 
 #[path = "capture_support/scripted_run/mod.rs"]
@@ -61,7 +61,7 @@ fn assert_same_frames(first: &[Shot], second: &[Shot], why: &str) {
 
 #[test]
 #[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture,observability --test scripted_run_video_frames -- --ignored`"]
-fn video_sends_one_frame_per_tick() {
+fn video_sends_one_frame_per_tick_and_factor_per_slow_tick() {
     const TICKS: u32 = 60;
     let fixture = FixtureMod::bake(RANGE);
     let Some(whole) = fixture.take(&acting(TICKS).video(Video::default())) else {
@@ -87,6 +87,25 @@ fn video_sends_one_frame_per_tick() {
         &whole.shots[20..=34],
         &span.shots,
         "a span of the run shows other frames",
+    );
+
+    // Slowed from its own first tick, which gains no frame before it.
+    let slowed = Video::default().from(20).to(34).slow(20, 26, 4);
+    let slowed = fixture
+        .take(&acting(TICKS).video(slowed))
+        .expect("the first run's adapter");
+    assert_eq!(slowed.shots.len(), 15 + 6 * 3);
+    assert!(
+        slowed.shots[0].image == span.shots[0].image,
+        "the slowed span does not start with its first tick"
+    );
+    assert_same_frames(&span.shots, &slowed.ticks(), "the slowed span's ticks");
+    let last_slow = slowed.through(25);
+    assert!(
+        last_slow
+            .windows(2)
+            .all(|pair| pair[0].image != pair[1].image),
+        "a frame between two ticks repeats another"
     );
 }
 

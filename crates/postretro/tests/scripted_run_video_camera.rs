@@ -35,37 +35,70 @@ fn camera_path_draws_its_poses() {
     const FIRST: u32 = 4;
     const LAST: u32 = 12;
     const TICKS: u32 = 15;
+    /// From the half way pose to the next tick's, the take is slow.
+    const SLOW: u32 = 8;
+    const FACTOR: u32 = 4;
     let from = eye([300.0, 128.0, 60.0], 170.0, -20.0, 100.0);
     let to = eye([180.0, 64.0, 110.0], -160.0, 0.0, 70.0);
     // Through 180 degrees, not back through 0.
     let half_way = eye([240.0, 96.0, 85.0], -175.0, -10.0, 85.0);
     let fixture = FixtureMod::bake("scripted-run-range");
     let run = Run::new(TICKS);
-    let video = Video::default().path(&[(FIRST, from), (LAST, to)]);
+    let video = Video::default()
+        .path(&[(FIRST, from), (LAST, to)])
+        .slow(SLOW, SLOW + 1, FACTOR);
     let Some(take) = fixture.take(&run.clone().video(video)) else {
         return;
     };
     let poses = [
         (0, from),
         (FIRST, from),
-        (8, half_way),
+        (SLOW, half_way),
         (LAST, to),
         (TICKS, to),
     ];
     let stills = fixture
-        .capture(&run.frames(poses.map(|(tick, eye)| Frame::new(tick, eye))))
+        .capture(
+            &run.clone()
+                .frames(poses.map(|(tick, eye)| Frame::new(tick, eye))),
+        )
         .expect("the first run's adapter");
     for (tick, eye) in poses {
         let still = stills.at(tick, eye);
         // One pose holds through tick 4, the other from tick 12 on.
         let holds = |other: u32| other.clamp(FIRST, LAST) == tick.clamp(FIRST, LAST);
-        for shot in &take.shots {
+        for shot in &take.ticks() {
             let apart = differing_pixels(still, shot, SLACK);
             let same = apart <= MAX_STRAY;
             assert!(
                 same == holds(shot.frame.tick) && (same || apart > 20 * MAX_STRAY),
                 "the frame of tick {} differs from tick {tick}'s pose in {apart} pixels",
                 shot.frame.tick
+            );
+        }
+    }
+
+    // Each frame between two ticks is a whole step further along the path.
+    let part = |frame: u32| {
+        let steps = (SLOW - FIRST) * FACTOR + frame;
+        let part = steps as f32 / ((LAST - FIRST) * FACTOR) as f32;
+        let ease = |from: f32, to: f32| from + (to - from) * part;
+        Eye {
+            position: std::array::from_fn(|axis| ease(from.position[axis], to.position[axis])),
+            yaw_deg: ease(from.yaw_deg, to.yaw_deg + 360.0),
+            pitch_deg: ease(from.pitch_deg, to.pitch_deg),
+            fov_deg: ease(from.fov_deg, to.fov_deg),
+        }
+    };
+    let stills = fixture
+        .capture(&run.frames((0..=FACTOR).map(|frame| Frame::new(SLOW, part(frame)))))
+        .expect("the first run's adapter");
+    for (frame, shot) in take.through(SLOW).into_iter().enumerate() {
+        for (pose, still) in stills.shots.iter().enumerate() {
+            let apart = differing_pixels(still, shot, SLACK);
+            assert!(
+                (apart <= MAX_STRAY) == (pose == frame),
+                "frame {frame} after tick {SLOW} differs from pose {pose} in {apart} pixels"
             );
         }
     }

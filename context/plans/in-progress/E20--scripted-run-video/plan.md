@@ -28,6 +28,7 @@ Source re-read at eabf451a, 463 commits past the brief's read. No Decision premi
 - **Collecting advances the stride.** Every collection bumps the resample counter and replaces the last-state map, though the collector's comment says it moves no clock. An in-between frame does neither.
 - **Doors seal portals from the finished tick.** A door that docks on tick N would hide the room behind it while still drawn ajar, and one that starts to open would do the same. A portal seals between ticks only if it is sealed on both.
 - **More is overwritten than the research lists:** the upper-body action layer, pose inputs (aim, heading, feet), the crouch origin offset, and weapon mounts.
+- **A lingering ghost steps back.** Where a rocket ends, its ghost holds the pose of tick N−1, as in play. In a slow span the ghost has flown on by up to three quarters of a tick, so it jumps back on tick N's frame. Equal tick frames at every factor require it.
 - **The mirror choice belongs to the earlier tick.** In-between frames draw before tick N chooses, so they show tick N−1's plane.
 
 ## Between ticks: a third candidate
@@ -104,7 +105,7 @@ Task 1 is the brief's named first slice, with nothing added. Tasks 1–4 are the
 | 3 | The take: the `video` vocabulary but `slow`, `from`/`to`, fixed and flying cameras, no-pawn runs, held reflection probes. Rows 1–2, 4–9 at factor 1, 29 but its slow rules, 36 | worker | 2 | done: `scripted_run_video{,_camera,_frames}` (10 tests), every other `scripted_*` binary, unit tests with and without `capture` |
 | 4 | Outputs: `--ffmpeg` and its probe, path checks, the bounded queue, colour tags, the sheet, two-phase publishing. Rows 3 at factor 1, 23–28 | worker | 3 | done: `scripted_run_video_outputs` (4 tests), `video_repeats_byte_identically`, queue, publish, probe and sheet unit tests; every other `scripted_*` binary passes. Row 28 is proven by unit test alone |
 | 5 | Between-ticks prototype on particles and one animated fog volume. Pick the method and record its cost | integrating executor | 3 | done: `slow_frames_move_and_leave_the_ticks_as_they_were`; the scratch copy. The engine half of tasks 6 and 7 came with it, still to be proven there |
-| 6 | `slow`, and everything that has a pose: entities, clips, movers and doors, rockets and removals, eye, viewmodel, cuts. Rows 1, 6, 11, 12, 14, 17–21, 29's slow rules, 33 | integrating executor; worker for fixtures | 4, 5 | |
+| 6 | `slow`, and everything that has a pose: entities, clips, movers and doors, rockets and removals, eye, viewmodel, cuts. Rows 1, 6, 11, 12, 14, 17–21, 29's slow rules, 33 | integrating executor; worker for fixtures | 4, 5 | done: `scripted_run_video_{rocket,poses,cuts}` (7 tests) on a new map, `scripted-run-slow`; slow halves in `scripted_run_video{,_frames,_camera}`; row 21 is `a_sprite_projectile_its_light_and_its_ghost_hold_the_tick_pose_at_any_alpha`. All 19 `scripted_*` binaries pass |
 | 7 | Slow motion of light and history: lights, fog, glow, ghosts, fades, pose cache, mirror, streaming. Rows 3–4, 10, 13, 15, 16, 22 | integrating executor; renderer worker | 6 | |
 | 8 | Bundle and docs: `sdk-check` video step, `docs/agent-runs.md`, fixture README, `docs/changelog.md` (0.4.0 shipped the old aim, so it needs an upgrade step). Rows 34, 35 | worker | 7 | |
 | 9 | Evidence for rows 37–39 | integrating executor | 8 | |

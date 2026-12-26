@@ -84,7 +84,7 @@ fn command_shows_on_the_next_frame() {
     let aimed = Eye::of_player(&fixture.batch(&run), AIM.pitch_deg.to_radians());
     assert_eq!(aimed.yaw_deg, AIM.yaw_deg);
 
-    let Some(idle) = fixture.capture(&still(idle)) else {
+    let Some(held) = fixture.capture(&still(idle.clone())) else {
         return;
     };
     let from_aim = Frame::new(TICK + 1, aimed).sized(SIZE);
@@ -93,7 +93,7 @@ fn command_shows_on_the_next_frame() {
         .expect("the first run's adapter");
     let [before, after] = [TICK, TICK + 1].map(|tick| stills.at(tick, View::Player));
     assert!(
-        before.png == idle.at(TICK, View::Player).png,
+        before.png == held.at(TICK, View::Player).png,
         "the command shows on its own tick's frame"
     );
     assert!(
@@ -103,7 +103,7 @@ fn command_shows_on_the_next_frame() {
     assert!(!after.hue(Hue::Green).is_empty(), "nor the shot");
 
     let take = fixture
-        .record(&run.video(Video::default().sized(SIZE)))
+        .record(&run.clone().video(Video::default().sized(SIZE)))
         .expect("the first run's adapter");
     let shots = take.shots();
     assert_eq!(shots.len(), TICK as usize + 2);
@@ -115,6 +115,43 @@ fn command_shows_on_the_next_frame() {
             same < 1000 && other > 10 * same.max(500),
             "video frame {tick} differs from its still in {same} pixels, from the other in {other}"
         );
+    }
+
+    // Slowed, the turn is spread over the frames between, by equal parts.
+    const FACTOR: u32 = 4;
+    let level = Eye::of_player(&fixture.batch(&idle), 0.0);
+    let turning = (1..FACTOR).map(|frame| {
+        let part = frame as f32 / FACTOR as f32;
+        let eye = Eye {
+            yaw_deg: level.yaw_deg + (AIM.yaw_deg - level.yaw_deg) * part,
+            pitch_deg: AIM.pitch_deg * part,
+            ..level
+        };
+        Frame::new(TICK, eye).sized(SIZE)
+    });
+    let turning = fixture
+        .capture(&idle.frames(turning))
+        .expect("the first run's adapter");
+    let video = Video::default()
+        .sized(SIZE)
+        .from(TICK)
+        .slow(TICK, TICK + 1, FACTOR);
+    let slow = fixture
+        .take(&run.video(video))
+        .expect("the first run's adapter");
+    let due = [before].into_iter().chain(&turning.shots).chain([after]);
+    assert_eq!(slow.shots.len() as u32, FACTOR + 1);
+    for (frame, (shot, due)) in slow.shots.iter().zip(due).enumerate() {
+        // A part of the turn is rounded at other steps than the same angles written
+        // out, which may move an edge; lavapipe shows none.
+        let apart = differing_pixels(shot, due, 4);
+        assert!(
+            apart <= 50,
+            "slow frame {frame} differs from its part of the turn in {apart} pixels"
+        );
+        // The rocket and its light come with the tick that fires them.
+        let fired = [Hue::Green, Hue::Blue].map(|hue| !shot.hue(hue).is_empty());
+        assert_eq!(fired, [frame == FACTOR as usize; 2], "slow frame {frame}");
     }
 }
 

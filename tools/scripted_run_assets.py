@@ -29,6 +29,8 @@ WORLD_TEXTURES = {
     "red_e": (255, 0, 0),
     "blue": (0, 0, 0),
     "blue_e": (0, 0, 255),
+    "green": (0, 0, 0),
+    "green_e": (0, 255, 0),
 }
 MODEL_TEXTURES = {
     "body": (120, 120, 120),

@@ -48,6 +48,20 @@ local rocketeer = Postretro.defineEntity({
   components = { movement = MOVEMENT, health = PLAYER_HEALTH, inventory = { loadout = { Weapons.launcher } } },
 })
 
+local croucher = Postretro.defineEntity({
+  canonicalName = "croucher",
+  components = {
+    movement = {
+      capsule = MOVEMENT.capsule,
+      ground = MOVEMENT.ground,
+      air = MOVEMENT.air,
+      fall = MOVEMENT.fall,
+      crouch = { halfHeight = 0.4, eyeHeight = 0.3, transitionRate = 8 },
+    },
+    health = PLAYER_HEALTH,
+  },
+})
+
 -- Crosses 32 m, the most a level streams ahead of a player, in under a second.
 local runner = Postretro.defineEntity({
   canonicalName = "runner",
@@ -122,6 +136,16 @@ local changer = actor("changer", false, { hold = HOLD, swing = SWING }, {
   transitions = { wait = { { to = "act", when = Postretro.brain.timeInActivityMs:ge(500) } } },
 })
 
+-- Walks to and fro across 5 m, its paddle held up, whether or not a player sees it.
+local walker = actor("walker", false, { hold = HOLD }, {
+  initial = "walk",
+  moveSpeed = 4,
+  alwaysActive = true,
+  activities = { walk = { animation = "hold", motion = "patrol" } },
+  transitions = {},
+  patrol = { points = { { 5, 0 }, { 0, 0 } }, mode = "pingPong" },
+})
+
 -- Only reactions turn its paddle, from state to state, each fade a second long.
 local function turned(clip)
   return { clip = clip, loop = true, crossfadeMs = 1000, interrupt = "smooth" }
@@ -179,6 +203,27 @@ local burst = Postretro.defineEntity({
   },
 })
 
+-- One particle, rising evenly.
+local riser = Postretro.defineEntity({
+  canonicalName = "riser",
+  components = {
+    emitter = {
+      rate = 0,
+      burst = 1,
+      spread = 0,
+      lifetime = 2,
+      velocity = { 0, 3, 0 },
+      buoyancy = 0,
+      drag = 0,
+      size_over_lifetime = { 0.3 },
+      opacity_over_lifetime = { 1 },
+      color = { 1, 1, 1 },
+      sprite = "scripted_run_blue",
+      spin_rate = 0,
+    },
+  },
+})
+
 -- A full ghost is opaque and shows its member's own colour at 0.8, under the
 -- capture's highlight knee, so a pixel's linear value is the ghost's opacity.
 M.plainGhost = Postretro.defineGhostStyle({ name = "plain", opacity = 1, saturation = 1, tint = { 0.8, 0.8, 0.8 } })
@@ -197,8 +242,9 @@ M.murk = Postretro.defineFluid({
 
 M.all = {
   Weapons.rifle, Weapons.slab, Weapons.redGun, Weapons.blueGun, Weapons.heldGun, Weapons.clipGun,
-  Weapons.launcher,
-  player, shadowPlayer, viewer, rocketeer, runner, fuse, lantern, statue, swinger, mast, changer, turner, guard, burst,
+  Weapons.launcher, Weapons.trapLauncher,
+  player, shadowPlayer, viewer, rocketeer, croucher, runner, fuse, lantern, statue, swinger, mast, changer, turner, walker,
+  guard, burst, riser,
 }
 
 return M

@@ -1,6 +1,6 @@
 # scripted-run — fixtures for capture runs
 
-Nine small maps for the GPU tests of scripted headless runs that capture
+Ten small maps for the GPU tests of scripted headless runs that capture
 frames (`crates/postretro/tests/scripted_run_*.rs`). In each, a chosen thing
 happens on a chosen tick, in a place a test camera can see.
 
@@ -21,15 +21,16 @@ Each map's header comment gives its layout. The last column names the
 
 | Map | Holds | Tests |
 |---|---|---|
-| `scripted-run-effects` | Ten rooms: glow panels, lanterns, fog volumes, an emitter, a burst, sliding blocks | `effects`, `limiter`, `dump` |
+| `scripted-run-effects` | Ten rooms: glow panels, lanterns, fog volumes, an emitter, a burst, sliding blocks | `effects`, `limiter`, `dump`, `video_slow`, `video_cuts` |
 | `scripted-run-actors` | Skinned actors, a guard with a weapon, two ghost links, and a mast 42 m from the player | `actors`, `limiter`, `isolated`, `continuous` |
 | `scripted-run-body` | The shadow of the player's body and of what it holds | `actors` |
 | `scripted-run-profile` | One view that shows every render setting | `profile` |
-| `scripted-run-player` | A walk off a dais into a teleporter; a promoted light in the spawn view | `view`, `continuous`, `video_frames` |
+| `scripted-run-player` | A walk off a dais into a teleporter; a promoted light in the spawn view | `view`, `continuous`, `video_frames`, `video_poses`, `video_cuts` |
 | `scripted-run-promotion` | Promoted lights that compete for shadow slots. No `player_spawn`, so no player | `promotion`, `view`, `continuous`, `dump`, `video_camera` |
 | `scripted-run-pools` | Mirror pools, a deep pool, and a room the player sees only after it turns | `isolated`, `continuous`, `video`, `video_frames` |
 | `scripted-run-approach` | A long run to two rooms that have not streamed in at the start; a glow panel in one, a glossy panel in the other | `residency`, `limiter`, `video_camera` |
 | `scripted-run-range` | A range with a player who holds a rocket launcher | `video`, `video_frames`, `video_camera`, `video_outputs` |
+| `scripted-run-slow` | Things in even motion, for slow motion: rockets from two traps with a ghost link along their way, a mover, a walking enemy, a rising particle, and a player who can crouch | `video_rocket`, `video_poses` |
 
 ## How a test makes something happen
 
@@ -45,7 +46,7 @@ Each map's header comment gives its layout. The last column names the
 temporary folder, bakes one map there, writes the runspecs and measures the
 PNGs. Its `effects`, `actors` and `approach` modules name the rooms and the
 fuses, each with the eye the player shoots it from, so a test aims at a fuse by
-name.
+name; its `slow` module holds the cameras and the flight of `scripted-run-slow`.
 
 Map coordinates are TrenchBroom units, 1 unit = 0.0254 m. The engine's x is
 map −y, its y is map z, and its z is map −x. Yaw 0 looks along map +x.

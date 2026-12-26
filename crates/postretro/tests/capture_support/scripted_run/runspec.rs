@@ -80,8 +80,9 @@ impl Run {
         if let Some(aim) = input.aim {
             command["aim"] = json!({ "yaw_deg": aim.yaw_deg, "pitch_deg": aim.pitch_deg });
         }
-        if input.forward {
-            command["movement"] = json!({ "wish_dir": [0.0, 1.0] });
+        if input.forward || input.strafe || input.crouch {
+            let wish = [input.strafe, input.forward].map(|walks| if walks { 1.0 } else { 0.0 });
+            command["movement"] = json!({ "wish_dir": wish, "crouch_intent": input.crouch });
         }
         self.commands.push(command);
         self
@@ -201,6 +202,9 @@ pub(crate) struct Input {
     pub(crate) aim: Option<Aim>,
     /// Walks the way it aims.
     pub(crate) forward: bool,
+    /// Walks to the right of the way it aims.
+    pub(crate) strafe: bool,
+    pub(crate) crouch: bool,
     pub(crate) fire: bool,
     pub(crate) reload: bool,
 }

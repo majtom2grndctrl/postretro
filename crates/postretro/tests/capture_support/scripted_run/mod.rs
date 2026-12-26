@@ -84,6 +84,7 @@ pub(crate) mod effects {
     pub(crate) const BURST: u32 = 6;
     pub(crate) const CARRIED_LIGHT: u32 = 7;
     pub(crate) const SLIDER: u32 = 8;
+    pub(crate) const CHANGER: u32 = 9;
 
     /// Killing it takes `glow_first` from dark to full.
     pub(crate) const FUSE_FIRST: Target = fuse(STAND, 120.0, 1504.0);
@@ -149,4 +150,34 @@ pub(crate) mod actors {
     /// paddle turns about a point 1 m up.
     pub(crate) const ACTOR_X: f32 = 112.0;
     pub(crate) const PADDLE_PIVOT_Z: f32 = 39.4;
+}
+
+/// What moves in `scripted-run-slow`, and the cameras that see it.
+pub(crate) mod slow {
+    use super::{Camera, Eye, MapPoint, UNIT};
+
+    /// Units a rocket covers in one tick, at 12 m/s.
+    pub(crate) const ROCKET_STEP: f32 = 12.0 / 60.0 / UNIT;
+    /// Where the second trap fires from.
+    pub(crate) const STRIKING_MUZZLE: MapPoint = [240.0, 64.0, 60.0];
+    /// Where its rocket, 0.1 m in radius, touches the far wall.
+    pub(crate) const CONTACT_X: f32 = 320.0 - 0.1 / UNIT;
+    /// How far a rocket's picture reaches from its middle: it is 0.5 m wide.
+    pub(crate) const ROCKET_REACH: f32 = 0.25 / UNIT;
+
+    /// What the gallery's camera sees, by its distance: the plane of both
+    /// flights and of their ghosts, and the right wall behind it.
+    pub(crate) const FLIGHT_DEPTH: f32 = 124.0;
+    pub(crate) const WALL_DEPTH: f32 = 188.0;
+
+    /// Sees both flights side on, map +x to its left.
+    pub(crate) fn gallery() -> Eye {
+        Eye {
+            yaw_deg: -90.0,
+            ..Camera::new([200.0, 64.0 + FLIGHT_DEPTH, 88.0], 0.0).into()
+        }
+    }
+
+    /// Sees the block, the enemy and the particle move.
+    pub(crate) const STAGE: Camera = Camera::new([8.0, 352.0, 64.0], 0.0);
 }

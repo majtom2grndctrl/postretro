@@ -29,7 +29,7 @@ Each map's header comment gives its layout. The last column names the
 | `scripted-run-promotion` | Promoted lights that compete for shadow slots. No `player_spawn`, so no player | `promotion`, `view`, `continuous`, `dump`, `video_camera` |
 | `scripted-run-pools` | Mirror pools, a deep pool, and a room the player sees only after it turns | `isolated`, `continuous`, `video`, `video_frames`, `video_light` |
 | `scripted-run-approach` | A long run to two rooms that have not streamed in at the start; a glow panel in one, a glossy panel in the other | `residency`, `limiter`, `video_camera` |
-| `scripted-run-range` | A range with a player who holds a rocket launcher | `video`, `video_frames`, `video_camera`, `video_outputs` |
+| `scripted-run-range` | A range with a player who holds a rocket launcher | `video`, `video_frames`, `video_camera`, `video_outputs`, `video_docs` |
 | `scripted-run-slow` | Things in even motion, for slow motion: rockets from two traps with a ghost link along their way, a mover, a walking enemy, a rising particle, and a player who can crouch | `video_rocket`, `video_poses` |
 | `scripted-run-history` | One still view of all that owes its picture to earlier frames or to a clock: two mirrors, a mover, a burst, a glow, a fog volume, a flash that widens, and enemies near and past 40 m. No `player_spawn`, so no player | `video_history` |
 | `scripted-run-trigger` | A rocket whose hit starts a light and a fog volume and plays a light animation that ends between two ticks; an enemy that lives on | `video_light`, `video_frames` |

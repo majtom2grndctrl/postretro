@@ -528,7 +528,7 @@ rocket is a green sprite with a blue light, and a hit flashes red; nothing else 
 the room has a colour. A crawl hole behind the player leads to a dark closet, so
 the level has a portal and streams.
 """,
-        "Tests: scripted_run_video.rs,\nscripted_run_video_frames.rs, scripted_run_video_camera.rs,\nscripted_run_video_outputs.rs.",
+        "Tests: scripted_run_video.rs,\nscripted_run_video_frames.rs, scripted_run_video_camera.rs,\nscripted_run_video_outputs.rs, scripted_run_video_docs.rs.",
         **DARK,
     )
     grey = {wall: "grey" for wall in ("near", "far", "right", "left")}

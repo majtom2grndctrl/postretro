@@ -95,6 +95,11 @@ impl FixtureMod {
         .expect("write the mod variant");
     }
 
+    /// The baked map.
+    pub(crate) fn map(&self) -> &Path {
+        &self.map
+    }
+
     /// The document of a batch run: `run` without its `capture` section.
     pub(crate) fn batch(&self, run: &Run) -> Value {
         let folder = tempfile::tempdir().expect("create the run's folder");
@@ -291,9 +296,13 @@ pub(crate) fn stand_in_encoder() -> PathBuf {
     postretro_test_built_binary::built_binary("stand-in-encoder")
 }
 
-/// What the stand-in kept in `folder`, beside the name the engine gave it: a
-/// temporary one.
 fn sent_frames(folder: &Path) -> Vec<u8> {
+    fs::read(sent_file(folder)).expect("read the frames")
+}
+
+/// The frames the stand-in kept in `folder`, beside the name the engine gave it:
+/// a temporary one.
+pub(crate) fn sent_file(folder: &Path) -> PathBuf {
     let kept: Vec<PathBuf> = fs::read_dir(folder)
         .expect("read the run's folder")
         .map(|entry| entry.expect("read an entry").path())
@@ -302,7 +311,7 @@ fn sent_frames(folder: &Path) -> Vec<u8> {
     let [kept] = &kept[..] else {
         panic!("one encoder ran: {kept:?}");
     };
-    fs::read(kept).expect("read the frames")
+    kept.clone()
 }
 
 /// What a test may replace of the mod.

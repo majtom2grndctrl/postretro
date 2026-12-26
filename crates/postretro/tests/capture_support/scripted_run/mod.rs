@@ -18,7 +18,8 @@ use serde_json::Value;
 pub(crate) use document::{component, components, first_hit, of_player};
 #[allow(unused_imports)]
 pub(crate) use fixture_mod::{
-    Captured, Failure, FixtureMod, STREAMING_VARIABLES, Variant, assert_same_pngs, stand_in_encoder,
+    Captured, Failure, FixtureMod, STREAMING_VARIABLES, Variant, assert_same_pngs, sent_file,
+    stand_in_encoder,
 };
 #[allow(unused_imports)]
 pub(crate) use part::Part;

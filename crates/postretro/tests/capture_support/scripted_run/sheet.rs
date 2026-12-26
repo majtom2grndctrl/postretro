@@ -19,7 +19,7 @@ pub(crate) struct Sheet {
 
 impl Sheet {
     /// The sheet at `path`, of a video whose frames are `width` by `height`.
-    pub(super) fn read(path: &Path, [width, height]: [u32; 2]) -> Self {
+    pub(crate) fn read(path: &Path, [width, height]: [u32; 2]) -> Self {
         Self {
             png: fs::read(path).expect("the engine wrote the sheet"),
             image: load_capture_rgba(path),

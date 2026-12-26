@@ -22,8 +22,10 @@ export const cloudDeck = defineSkyLayer(({ clear, height = 300, texel = 4.5, spe
     visible: drivenBy(clear, { order: "skies/opening", span: 4000, facing: 343 }),
   }));
 
+// Two halves of the horizon: a layer that drifts spans no more. Each thins out
+// toward its ends, so the pair parts where the wind comes from and goes to.
 export const cloudBank = defineSkyLayer(({ image, speed }: { image: string; speed: number }) =>
-  horizonLayer({ image, dither: "skies/cloud_dither", arc: 180, speed }));
+  [0, 180].map((facing) => horizonLayer({ image, dither: "skies/cloud_dither", arc: 180, facing, speed })));
 
 // Both skylines and the bank between them, farthest first. The signs hang on the
 // near one, so they darken and fall with it.

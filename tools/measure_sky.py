@@ -50,7 +50,7 @@ MOMENTS = {
 }
 # Layers by place, farthest 0: the near deck; both decks and both skylines.
 ONE_LAYER = [2]
-FOUR_LAYERS = [1, 2, 3, 5]
+FOUR_LAYERS = [1, 2, 3, 6]
 DECK_TILT = 20.0
 # A streak hangs overhead: its stills look higher. The one over water keeps the
 # foot of the wall in view.

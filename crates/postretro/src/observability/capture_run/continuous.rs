@@ -112,7 +112,7 @@ impl CaptureRun {
             return Ok(());
         };
         require_whole_level(&self.renderer)?;
-        video.send(&rgba)
+        video.send(frame, rgba)
     }
 
     /// The player's own view, or `refusal` where nobody has one.

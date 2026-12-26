@@ -1,33 +1,49 @@
 // The ffmpeg process that turns a take's frames into an H.264 file.
 // See: context/lib/rendering_pipeline.md §7.8
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
+use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Error, Result, anyhow};
 
+use super::process::{Process, Said};
+use super::queue::{Closed, FrameQueue};
+
+pub(super) const H264_ENCODER: &str = "libx264";
 /// Frames per second of the file, one for each tick of the sim.
 const FRAME_RATE: &str = "60";
 /// Looked up on `PATH`, where the launch names no other.
 const DEFAULT_PROGRAM: &str = "ffmpeg";
+/// How much of what the encoder says an error quotes.
+const LONGEST_REASON: usize = 4096;
+/// How long an encoder that took its last frame early may still take to end.
+const ENDING_TIME: Duration = Duration::from_secs(5);
+
+/// The program a launch encodes with: `ffmpeg`, where it names one.
+pub(super) fn encoder_program(ffmpeg: Option<&Path>) -> &Path {
+    ffmpeg.unwrap_or(Path::new(DEFAULT_PROGRAM))
+}
 
 /// A running encoder. Dropped unfinished, it is stopped.
 pub(super) struct Encoder {
     /// Names it in errors.
     program: PathBuf,
-    child: Child,
+    // Before the queue, whose thread may be waiting for it to read.
+    process: Process,
+    frames: FrameQueue,
+    said: Said,
 }
 
 impl Encoder {
-    /// Starts `program`, or the `ffmpeg` on `PATH`, encoding frames of
-    /// `resolution` into the file at `output`, over what it holds.
+    /// Starts `ffmpeg`, or the one on `PATH`, encoding frames of `resolution`
+    /// into the file at `output`, over what it holds.
     pub(super) fn start(
-        program: Option<&Path>,
+        ffmpeg: Option<&Path>,
         output: &Path,
         [width, height]: [u32; 2],
     ) -> Result<Self> {
-        let program = program.unwrap_or(Path::new(DEFAULT_PROGRAM));
+        let program = encoder_program(ffmpeg);
         let child = Command::new(program)
             .args(["-hide_banner", "-loglevel", "error", "-y"])
             .args(["-f", "rawvideo", "-pixel_format", "rgba"])
@@ -42,47 +58,75 @@ impl Encoder {
             ])
             .args(["-color_range", "tv", "-colorspace", "bt709"])
             .args(["-color_primaries", "bt709", "-color_trc", "bt709"])
-            .args(["-c:v", "libx264", "-movflags", "+faststart", "-f", "mp4"])
+            .args(["-c:v", H264_ENCODER, "-movflags", "+faststart", "-f", "mp4"])
             .arg(output)
             .stdin(Stdio::piped())
             // The run's own stdout carries nothing but its document.
             .stdout(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .with_context(|| format!("failed to start `{}`", program.display()))?;
+        let mut process = Process(child);
+        let input = process.0.stdin.take().context("the encoder has no input")?;
+        let errors = process
+            .0
+            .stderr
+            .take()
+            .context("the encoder has no stderr")?;
         Ok(Self {
             program: program.to_path_buf(),
-            child,
+            process,
+            frames: FrameQueue::writing_to(input),
+            said: Said::through(errors, LONGEST_REASON),
         })
     }
 
-    /// Hands over one frame of tightly packed RGBA8.
-    pub(super) fn send(&mut self, rgba: &[u8]) -> Result<()> {
-        self.child
-            .stdin
-            .as_mut()
-            .context("the encoder has already been told the video ended")?
-            .write_all(rgba)
-            .with_context(|| format!("`{}` stopped taking frames", self.program.display()))
+    /// Hands over one frame of tightly packed RGBA8. Waits while the encoder is
+    /// several frames behind.
+    pub(super) fn send(&mut self, rgba: Vec<u8>) -> Result<()> {
+        match self.frames.send(rgba) {
+            Ok(()) => Ok(()),
+            Err(Closed) => {
+                let ended = self.process.exit_within(ENDING_TIME).ok().flatten();
+                Err(failure(&self.program, ended, &self.said))
+            }
+        }
     }
 
     /// Ends the video and waits for the file to be whole.
-    pub(super) fn finish(mut self) -> Result<()> {
-        drop(self.child.stdin.take());
-        let status = self
-            .child
-            .wait()
-            .with_context(|| format!("failed to wait for `{}`", self.program.display()))?;
-        if !status.success() {
-            bail!("`{}` failed: {status}", self.program.display());
+    pub(super) fn finish(self) -> Result<()> {
+        let Self {
+            program,
+            mut process,
+            frames,
+            said,
+        } = self;
+        if frames.finish().is_err() {
+            let ended = process.exit_within(ENDING_TIME).ok().flatten();
+            return Err(failure(&program, ended, &said));
         }
-        Ok(())
+        let status = process
+            .0
+            .wait()
+            .with_context(|| format!("failed to wait for `{}`", program.display()))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(failure(&program, Some(status), &said))
+        }
     }
 }
 
-impl Drop for Encoder {
-    fn drop(&mut self) {
-        // Both do nothing to a child that `finish` waited for.
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+/// Why `program` left no whole video: how it `ended`, unless it still runs, and
+/// what it `said`.
+fn failure(program: &Path, ended: Option<ExitStatus>, said: &Said) -> Error {
+    let program = program.display();
+    let Some(status) = ended else {
+        return anyhow!("`{program}` stopped taking frames and did not end");
+    };
+    let mut reason = said.text();
+    if reason.is_empty() {
+        reason.push_str("it gave no reason");
     }
+    anyhow!("`{program}` ended before the video was whole ({status}): {reason}")
 }

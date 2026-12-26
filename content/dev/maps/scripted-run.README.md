@@ -27,9 +27,9 @@ Each map's header comment gives its layout. The last column names the
 | `scripted-run-profile` | One view that shows every render setting | `profile` |
 | `scripted-run-player` | A walk off a dais into a teleporter; a promoted light in the spawn view | `view`, `continuous`, `video_frames` |
 | `scripted-run-promotion` | Promoted lights that compete for shadow slots. No `player_spawn`, so no player | `promotion`, `view`, `continuous`, `dump`, `video_camera` |
-| `scripted-run-pools` | Mirror pools, a deep pool, and a room the player sees only after it turns | `isolated`, `continuous`, `video_frames` |
+| `scripted-run-pools` | Mirror pools, a deep pool, and a room the player sees only after it turns | `isolated`, `continuous`, `video`, `video_frames` |
 | `scripted-run-approach` | A long run to two rooms that have not streamed in at the start; a glow panel in one, a glossy panel in the other | `residency`, `limiter`, `video_camera` |
-| `scripted-run-range` | A range with a player who holds a rocket launcher | `video`, `video_frames`, `video_camera` |
+| `scripted-run-range` | A range with a player who holds a rocket launcher | `video`, `video_frames`, `video_camera`, `video_outputs` |
 
 ## How a test makes something happen
 

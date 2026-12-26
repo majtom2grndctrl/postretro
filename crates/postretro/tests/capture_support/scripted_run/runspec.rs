@@ -111,8 +111,8 @@ impl Run {
     }
 
     pub(super) fn outputs(&self, folder: &Path) -> Vec<PathBuf> {
-        if self.video.is_some() {
-            return vec![folder.join("take.mp4")];
+        if let Some(video) = &self.video {
+            return video.outputs(folder);
         }
         (0..self.frames.len())
             .map(|index| folder.join(format!("{index}.png")))
@@ -130,7 +130,7 @@ impl Run {
             return spec;
         };
         spec["capture"] = match &self.video {
-            Some(video) => json!({ "video": video.json(&outputs[0]) }),
+            Some(video) => json!({ "video": video.json(outputs) }),
             None => {
                 let frames = self.frames.iter().zip(outputs);
                 let frames: Vec<Value> = frames.map(|(frame, output)| frame.json(output)).collect();

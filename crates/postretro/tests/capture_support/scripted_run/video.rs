@@ -8,6 +8,7 @@ use image::RgbaImage;
 use serde_json::{Value, json};
 
 use super::runspec::{Eye, Frame, View};
+use super::sheet::Sheet;
 use super::shot::Shot;
 
 /// The variable that tells `crates/test-built-binary/examples/stand-in-encoder.rs`
@@ -15,7 +16,7 @@ use super::shot::Shot;
 pub(crate) const STAND_IN_MODE: &str = "STAND_IN_ENCODER";
 
 /// A run's `capture.video`. The default is the player's view of the whole run,
-/// at 160x120.
+/// at 160x120, without a contact sheet.
 #[derive(Clone, Debug)]
 pub(crate) struct Video {
     pub(super) resolution: [u32; 2],
@@ -23,6 +24,9 @@ pub(crate) struct Video {
     to: Option<u32>,
     camera: Option<Value>,
     viewmodel: bool,
+    encoded: bool,
+    sheet: bool,
+    sheet_tiles: Option<u32>,
 }
 
 impl Default for Video {
@@ -33,6 +37,9 @@ impl Default for Video {
             to: None,
             camera: None,
             viewmodel: false,
+            encoded: true,
+            sheet: false,
+            sheet_tiles: None,
         }
     }
 }
@@ -84,8 +91,47 @@ impl Video {
         }
     }
 
-    pub(super) fn json(&self, output: &Path) -> Value {
-        let mut video = json!({ "output": output, "resolution": self.resolution });
+    /// With a contact sheet beside the MP4.
+    pub(crate) fn with_sheet(self) -> Self {
+        Self {
+            sheet: true,
+            ..self
+        }
+    }
+
+    /// With a contact sheet and no MP4.
+    pub(crate) fn sheet_only(self) -> Self {
+        Self {
+            encoded: false,
+            ..self.with_sheet()
+        }
+    }
+
+    pub(crate) fn tiles(self, tiles: u32) -> Self {
+        Self {
+            sheet_tiles: Some(tiles),
+            ..self
+        }
+    }
+
+    /// The MP4 and then the sheet, as far as it writes them. The sheet has a
+    /// folder of its own, which the stand-in encoder can take away.
+    pub(super) fn outputs(&self, folder: &Path) -> Vec<PathBuf> {
+        let mp4 = self.encoded.then(|| folder.join("take.mp4"));
+        let sheet = self.sheet.then(|| folder.join("sheet").join("take.png"));
+        mp4.into_iter().chain(sheet).collect()
+    }
+
+    /// Writing `outputs`, as [`Self::outputs`] names them.
+    pub(super) fn json(&self, outputs: &[PathBuf]) -> Value {
+        let mut video = json!({ "resolution": self.resolution });
+        for output in outputs {
+            let is_sheet = output.extension().is_some_and(|name| name == "png");
+            video[if is_sheet { "sheet" } else { "output" }] = json!(output);
+        }
+        if let Some(tiles) = self.sheet_tiles {
+            video["sheet_tiles"] = json!(tiles);
+        }
         for (key, tick) in [("from", self.from), ("to", self.to)] {
             if let Some(tick) = tick {
                 video[key] = json!(tick);
@@ -100,6 +146,12 @@ impl Video {
         video
     }
 
+    /// The contact sheet among `outputs`, if it writes one.
+    pub(super) fn sheet_at(&self, outputs: &[PathBuf]) -> Option<Sheet> {
+        let sheet = outputs.last().filter(|_| self.sheet)?;
+        Some(Sheet::read(sheet, self.resolution))
+    }
+
     /// The pictures of `rgba`, each with the tick it shows.
     pub(super) fn pictures(&self, rgba: &[u8]) -> Vec<Shot> {
         pictures(rgba, self.resolution, self.from.unwrap_or(0))
@@ -112,6 +164,8 @@ pub(crate) struct Take {
     pub(crate) dump: Vec<u8>,
     /// Every frame the encoder was sent, in order.
     pub(crate) shots: Vec<Shot>,
+    /// The contact sheet, if the run asked for one.
+    pub(crate) sheet: Option<Sheet>,
 }
 
 impl Take {
@@ -142,14 +196,18 @@ pub(crate) struct Recorded {
     _folder: tempfile::TempDir,
     path: PathBuf,
     resolution: [u32; 2],
+    /// The contact sheet, if the run asked for one.
+    pub(crate) sheet: Option<Sheet>,
 }
 
 impl Recorded {
-    pub(super) fn new(folder: tempfile::TempDir, path: PathBuf, resolution: [u32; 2]) -> Self {
+    /// What a run of `video` left at `outputs`, in `folder`.
+    pub(super) fn new(folder: tempfile::TempDir, video: &Video, outputs: &[PathBuf]) -> Self {
         Self {
             _folder: folder,
-            path,
-            resolution,
+            path: outputs[0].clone(),
+            resolution: video.resolution,
+            sheet: video.sheet_at(outputs),
         }
     }
 

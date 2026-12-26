@@ -24,7 +24,7 @@ mod video;
 mod weapon_clip_tests;
 
 pub(crate) use install::RendererInstall;
-pub(crate) use outputs::check_capture_outputs;
+pub(crate) use outputs::{check_capture_encoder, check_capture_outputs};
 pub(crate) use section::{CaptureRequest, CaptureSection};
 pub(crate) use session::CaptureRun;
 pub(crate) use settle::SimulatedTick;

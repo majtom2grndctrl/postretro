@@ -1,24 +1,39 @@
 // One recording: the frames it wants of the run, the camera they are drawn
-// from, and the file they end in.
+// from, and the files they end in.
 // See: context/lib/rendering_pipeline.md §7.8
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
 use super::encoder::Encoder;
-use super::request::{VideoRequest, VideoView};
+use super::publish::{Staged, publish_both};
+use super::request::{SheetRequest, VideoRequest, VideoView};
 use super::schedule::{FrameSchedule, VideoFrame};
-use crate::capture::{CameraPose, CaptureTempFile};
-use crate::render::FirstPersonPass;
+use super::sheet::ContactSheet;
+use crate::capture::{CameraPose, CaptureTempFile, stage_capture_png};
+use crate::render::{CaptureAdapterIdentity, FirstPersonPass};
 
-/// Writes its file under a temporary name until [`Self::finish`].
+/// Gives no file its name until [`Self::finish`].
 pub(in crate::observability::capture_run) struct VideoTake {
-    request: VideoRequest,
+    view: VideoView,
     schedule: FrameSchedule,
+    movie: Option<Movie>,
+    sheet: Option<Sheet>,
+}
+
+/// The MP4 file being encoded.
+struct Movie {
     // Before `file`, so it is stopped before the file is removed.
     encoder: Encoder,
     file: CaptureTempFile,
+    output: PathBuf,
+}
+
+/// The contact sheet being filled.
+struct Sheet {
+    page: ContactSheet,
+    output: PathBuf,
 }
 
 /// What one frame of a video is drawn from.
@@ -30,19 +45,33 @@ pub(in crate::observability::capture_run) enum FrameCamera {
 
 impl VideoTake {
     /// Records `request` of a run of `run_ticks`, through the encoder `ffmpeg`
-    /// names, or the one on `PATH`.
+    /// names, or the one on `PATH`, if it asks for more than a contact sheet.
     pub(in crate::observability::capture_run) fn start(
         request: &VideoRequest,
         run_ticks: u32,
         ffmpeg: Option<&Path>,
     ) -> Result<Self> {
-        let file = CaptureTempFile::beside(&request.output)?;
-        let encoder = Encoder::start(ffmpeg, file.path(), request.resolution)?;
+        let schedule = FrameSchedule::new(request, run_ticks);
+        let movie = request
+            .output
+            .as_deref()
+            .map(|output| Movie::start(ffmpeg, output, request.resolution))
+            .transpose()?;
+        let sheet = request
+            .sheet
+            .as_ref()
+            .map(|SheetRequest { output, tiles }| {
+                let frames = schedule.recorded_frames();
+                Sheet {
+                    page: ContactSheet::new(frames, *tiles, request.resolution),
+                    output: output.clone(),
+                }
+            });
         Ok(Self {
-            request: request.clone(),
-            schedule: FrameSchedule::new(request, run_ticks),
-            encoder,
-            file,
+            view: request.view.clone(),
+            schedule,
+            movie,
+            sheet,
         })
     }
 
@@ -55,32 +84,112 @@ impl VideoTake {
         &self,
         frame: VideoFrame,
     ) -> FrameCamera {
-        match &self.request.view {
+        match &self.view {
             VideoView::Player { viewmodel: true } => FrameCamera::Player(FirstPersonPass::Record),
             VideoView::Player { viewmodel: false } => FrameCamera::Player(FirstPersonPass::Omit),
             VideoView::Camera(path) => FrameCamera::Placed(path.pose_at(frame.time())),
         }
     }
 
-    /// Hands over the next recorded frame's pixels.
-    pub(in crate::observability::capture_run) fn send(&mut self, rgba: &[u8]) -> Result<()> {
-        self.encoder.send(rgba)
+    /// Takes the pixels of `frame`, the next recorded one.
+    pub(in crate::observability::capture_run) fn send(
+        &mut self,
+        frame: VideoFrame,
+        rgba: Vec<u8>,
+    ) -> Result<()> {
+        if let Some(sheet) = &mut self.sheet {
+            sheet.page.show(frame.label(), &rgba);
+        }
+        match &mut self.movie {
+            Some(movie) => movie.encoder.send(rgba).with_context(|| movie.failure()),
+            None => Ok(()),
+        }
     }
 
-    /// Ends the video and gives it its name.
-    pub(in crate::observability::capture_run) fn finish(self) -> Result<()> {
-        let output = &self.request.output;
-        self.encoder
-            .finish()
-            .and_then(|()| self.file.publish(output))
-            .with_context(|| format!("capture.video to `{}` failed", output.display()))
+    /// Ends the video and gives both files their names once both are whole. On
+    /// any failure neither name changes. `adapter` drew the frames.
+    pub(in crate::observability::capture_run) fn finish(
+        self,
+        adapter: &CaptureAdapterIdentity,
+    ) -> Result<()> {
+        let movie = self.movie.map(Movie::finish).transpose()?;
+        let sheet = self.sheet.map(|sheet| sheet.stage(adapter)).transpose()?;
+        match (sheet, movie) {
+            (Some(sheet), Some(movie)) => publish_both(sheet, movie),
+            (Some(only), None) | (None, Some(only)) => only.publish(),
+            (None, None) => Ok(()),
+        }
+        .context("capture.video could not take its place")
+    }
+}
+
+impl Movie {
+    fn start(ffmpeg: Option<&Path>, output: &Path, resolution: [u32; 2]) -> Result<Self> {
+        let file = CaptureTempFile::beside(output)?;
+        let encoder = Encoder::start(ffmpeg, file.path(), resolution)?;
+        Ok(Self {
+            encoder,
+            file,
+            output: output.to_path_buf(),
+        })
     }
 
-    /// What an error says of a tick whose frame did not draw or was not taken.
-    pub(in crate::observability::capture_run) fn failure(&self, completed_ticks: u32) -> String {
-        format!(
-            "capture.video at tick {completed_ticks} to `{}` failed",
-            self.request.output.display()
-        )
+    fn finish(self) -> Result<Staged> {
+        let failure = self.failure();
+        self.encoder.finish().context(failure)?;
+        Ok(Staged {
+            file: self.file,
+            output: self.output,
+        })
+    }
+
+    fn failure(&self) -> String {
+        format!("capture.video.output `{}` failed", self.output.display())
+    }
+}
+
+impl Sheet {
+    /// The finished PNG, not yet under its name.
+    fn stage(self, adapter: &CaptureAdapterIdentity) -> Result<Staged> {
+        let file = stage_capture_png(&self.output, self.page.rgba(), self.page.size(), adapter)
+            .with_context(|| format!("capture.video.sheet `{}` failed", self.output.display()))?;
+        Ok(Staged {
+            file,
+            output: self.output,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::sheet::tests::{RESOLUTION, frame, tiles};
+    use super::*;
+
+    #[test]
+    fn sheet_shows_frames_of_the_whole_span_each_over_its_own_tick() {
+        let request = VideoRequest {
+            output: None,
+            sheet: Some(SheetRequest {
+                output: "a.png".into(),
+                tiles: 24,
+            }),
+            resolution: RESOLUTION,
+            from: 60,
+            to: Some(200),
+            view: VideoView::Player { viewmodel: false },
+        };
+        let mut take = VideoTake::start(&request, 240, None).expect("a sheet needs no encoder");
+        for tick in 0..=240 {
+            let shown = take.frame_on(tick);
+            if shown.recorded {
+                take.send(shown, frame(tick)).expect("the sheet takes it");
+            }
+        }
+        let tiles = tiles(&take.sheet.expect("the sheet").page);
+        assert_eq!(tiles.len(), 24);
+        assert_eq!((tiles[0].0, tiles[23].0), (60, 200));
+        for (tick, label) in tiles {
+            assert_eq!(label, tick.to_string());
+        }
     }
 }

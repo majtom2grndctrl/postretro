@@ -30,7 +30,9 @@ use postretro_scripting_core::reaction_dispatch::ProgressTracker;
 use postretro_scripting_core::state_crossings::CrossingDetector;
 
 #[cfg(feature = "capture")]
-use super::capture_run::{CaptureRun, RendererInstall, check_capture_outputs, load_capture_level};
+use super::capture_run::{
+    CaptureRun, RendererInstall, check_capture_encoder, check_capture_outputs, load_capture_level,
+};
 use super::commands::warn_unreachable_commands;
 use super::tick_loop::{TICK_DT, TickInputs, TickLoop, publish_player_slots};
 use super::{
@@ -106,6 +108,7 @@ fn run_headless_inner(
     #[cfg(feature = "capture")]
     if let Some(capture) = &runspec.capture {
         check_capture_outputs(capture, &map_path, Path::new(runspec_path))?;
+        check_capture_encoder(capture, ffmpeg)?;
     }
 
     // 2. Load the PRL synchronously (no worker thread; headless has no event

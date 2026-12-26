@@ -268,6 +268,16 @@ fn write_capture_png(
     height: u32,
     adapter: &CaptureAdapterIdentity,
 ) -> Result<()> {
+    stage_capture_png(output, rgba, [width, height], adapter)?.publish(output)
+}
+
+/// The complete PNG for `output`, beside it and not yet under its name.
+pub(crate) fn stage_capture_png(
+    output: &Path,
+    rgba: &[u8],
+    [width, height]: [u32; 2],
+    adapter: &CaptureAdapterIdentity,
+) -> Result<CaptureTempFile> {
     let mut temporary = create_capture_temp_file(output)?;
     let temporary_path = temporary.path().to_owned();
     {
@@ -282,11 +292,7 @@ fn write_capture_png(
         })?;
     }
     temporary.close();
-
-    fs::rename(temporary.path(), output)
-        .with_context(|| format!("failed to finalize capture PNG `{}`", output.display()))?;
-    temporary.persist();
-    Ok(())
+    Ok(temporary)
 }
 
 /// Serialize the completed report beside its final path but keep it unnamed
@@ -358,7 +364,6 @@ impl CaptureTempFile {
     }
 
     /// Puts the finished file at `output`, over what was there.
-    #[cfg(feature = "observability")]
     pub(crate) fn publish(mut self, output: &Path) -> Result<()> {
         self.close();
         fs::rename(self.path(), output)
@@ -383,7 +388,8 @@ impl CaptureTempFile {
         drop(self.file.take());
     }
 
-    fn persist(mut self) {
+    /// Leaves the file to whoever holds its path now.
+    pub(crate) fn persist(mut self) {
         self.path = None;
     }
 }

@@ -104,10 +104,11 @@ impl CaptureRun {
         self.present(simulated.tick + 1, simulated.dt, glow, presentation, world)
     }
 
-    /// Ends the run once nothing else can fail: a video takes its name here.
+    /// Ends the run once nothing else can fail: a video and its contact sheet
+    /// take their names here.
     pub(crate) fn finish(self) -> Result<()> {
         match self.video {
-            Some(video) => video.finish(),
+            Some(video) => video.finish(self.renderer.capture_adapter_identity()),
             None => Ok(()),
         }
     }
@@ -133,7 +134,9 @@ impl CaptureRun {
             CaptureMode::Continuous { .. } => match self.video.take() {
                 Some(mut video) => {
                     self.record_tick(&mut video, completed_ticks, elapsed, presentation, world)
-                        .with_context(|| video.failure(completed_ticks))?;
+                        .with_context(|| {
+                            format!("capture.video failed at tick {completed_ticks}")
+                        })?;
                     self.video = Some(video);
                 }
                 None => self.draw_continuous(completed_ticks, elapsed, presentation, world)?,

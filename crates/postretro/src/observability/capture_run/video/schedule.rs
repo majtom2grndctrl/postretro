@@ -2,6 +2,7 @@
 // See: context/lib/rendering_pipeline.md §7.8
 
 use super::request::VideoRequest;
+use super::sheet::FrameLabel;
 
 /// One drawn frame. Its place in the video follows from its tick alone, never
 /// from how long it took to draw.
@@ -17,6 +18,14 @@ impl VideoFrame {
     /// When it shows the run, in ticks.
     pub(in crate::observability::capture_run) fn time(self) -> f64 {
         f64::from(self.tick)
+    }
+
+    /// What names it on a contact sheet.
+    pub(super) fn label(self) -> FrameLabel {
+        FrameLabel {
+            tick: self.tick,
+            past: None,
+        }
     }
 }
 
@@ -35,6 +44,11 @@ impl FrameSchedule {
         }
     }
 
+    /// How many frames the video holds.
+    pub(super) fn recorded_frames(&self) -> u32 {
+        self.last_tick - self.first_tick + 1
+    }
+
     /// The frame that shows the state after `tick` ticks.
     pub(super) fn frame_on(&self, tick: u32) -> VideoFrame {
         VideoFrame {
@@ -49,21 +63,25 @@ mod tests {
     use super::super::request::VideoView;
     use super::*;
 
-    /// The ticks a video from `from` to `to` holds of a run of `run_ticks`.
+    /// The ticks a video from `from` to `to` holds of a run of `run_ticks`, which
+    /// must be as many as the schedule says ahead.
     fn recorded(from: u32, to: Option<u32>, run_ticks: u32) -> Vec<u32> {
         let request = VideoRequest {
-            output: "a.mp4".into(),
+            output: Some("a.mp4".into()),
+            sheet: None,
             resolution: [64, 48],
             from,
             to,
             view: VideoView::Player { viewmodel: false },
         };
         let schedule = FrameSchedule::new(&request, run_ticks);
-        (0..=run_ticks)
+        let ticks: Vec<u32> = (0..=run_ticks)
             .map(|tick| schedule.frame_on(tick))
             .filter(|frame| frame.recorded)
             .map(|frame| frame.tick)
-            .collect()
+            .collect();
+        assert_eq!(schedule.recorded_frames() as usize, ticks.len());
+        ticks
     }
 
     #[test]

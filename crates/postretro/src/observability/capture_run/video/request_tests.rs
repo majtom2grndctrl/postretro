@@ -66,7 +66,8 @@ fn video_records_the_players_view_of_the_whole_run_unless_told() {
     assert_eq!(
         parse("").expect("a minimal video parses"),
         VideoRequest {
-            output: "a.mp4".into(),
+            output: Some("a.mp4".into()),
+            sheet: None,
             resolution: [64, 48],
             from: 0,
             to: None,
@@ -77,11 +78,17 @@ fn video_records_the_players_view_of_the_whole_run_unless_told() {
 
 #[test]
 fn video_reads_every_key() {
-    let parsed = parse(r#", "from": 30, "to": 90, "viewmodel": true"#).expect("the video parses");
+    let parsed =
+        parse(r#", "sheet": "b.png", "sheet_tiles": 9, "from": 30, "to": 90, "viewmodel": true"#)
+            .expect("the video parses");
     assert_eq!(
         parsed,
         VideoRequest {
-            output: "a.mp4".into(),
+            output: Some("a.mp4".into()),
+            sheet: Some(SheetRequest {
+                output: "b.png".into(),
+                tiles: 9,
+            }),
             resolution: [64, 48],
             from: 30,
             to: Some(90),
@@ -131,8 +138,62 @@ fn video_needs_an_mp4_output_and_an_even_resolution_within_the_limits() {
     for resolution in ["[0, 48]", "[64, 100000]"] {
         assert_refused(sized("a.mp4", resolution), &["capture.video", "resolution"]);
     }
-    assert_refused(parse_video(r#"{ "resolution": [64, 48] }"#), &["`output`"]);
     assert_refused(parse_video(r#"{ "output": "a.mp4" }"#), &["`resolution`"]);
+}
+
+#[test]
+fn video_writes_an_mp4_a_png_sheet_or_both_and_not_neither() {
+    let writing =
+        |outputs: &str| parse_video(&format!(r#"{{ {outputs} "resolution": [63, 47] }}"#));
+    assert_refused(
+        writing(""),
+        &["capture.video needs", "`output`", "`sheet`", "both"],
+    );
+    for sheet in ["takes/a.png", "A.PNG"] {
+        let parsed = writing(&format!(r#""sheet": "{sheet}","#));
+        // An odd size is only an encoder's trouble.
+        let parsed = parsed.expect("a sheet stands alone");
+        assert_eq!(parsed.output, None);
+        assert_eq!(
+            parsed.sheet,
+            Some(SheetRequest {
+                output: sheet.into(),
+                tiles: 24
+            })
+        );
+    }
+    for sheet in ["", "a", "a.jpg", ".png", "a.mp4"] {
+        assert_refused(
+            writing(&format!(r#""sheet": "{sheet}","#)),
+            &["capture.video.sheet", ".png", &format!("`{sheet}`")],
+        );
+    }
+    // One path cannot be both files.
+    assert_refused(
+        parse(r#", "sheet": "a.mp4""#),
+        &["capture.video.sheet", ".png", "`a.mp4`"],
+    );
+    assert_refused(
+        writing(r#""output": "a.mp4", "sheet": "a.png","#),
+        &["capture.video.resolution", "even"],
+    );
+}
+
+#[test]
+fn video_sheet_has_2_to_256_tiles() {
+    let tiled = |tiles: u32| parse(&format!(r#", "sheet": "a.png", "sheet_tiles": {tiles}"#));
+    for tiles in [2, 256] {
+        let sheet = tiled(tiles).expect("the limits themselves").sheet;
+        assert_eq!(sheet.expect("a sheet").tiles, tiles);
+    }
+    for tiles in [0, 1, 257] {
+        let named = format!("capture.video.sheet_tiles = {tiles} ");
+        assert_refused(tiled(tiles), &[&named, "2 to 256"]);
+    }
+    assert_refused(
+        parse(r#", "sheet_tiles": 24"#),
+        &["capture.video.sheet_tiles", "`sheet`"],
+    );
 }
 
 #[test]
@@ -229,6 +290,10 @@ fn video_cannot_show_the_weapon_from_a_camera() {
 #[test]
 fn video_names_a_key_of_the_wrong_type_and_one_it_does_not_have() {
     for (key, value) in [
+        ("sheet", "null"),
+        ("sheet", "7"),
+        ("sheet_tiles", "null"),
+        ("sheet_tiles", "2.5"),
         ("from", "-1"),
         ("from", "1.5"),
         ("to", "null"),
@@ -239,6 +304,14 @@ fn video_names_a_key_of_the_wrong_type_and_one_it_does_not_have() {
         assert_refused(
             parse(&format!(r#", "{key}": {value}"#)),
             &[&format!("capture.video.{key}")],
+        );
+    }
+    for output in ["null", "7"] {
+        assert_refused(
+            parse_video(&format!(
+                r#"{{ "output": {output}, "resolution": [64, 48] }}"#
+            )),
+            &["capture.video.output"],
         );
     }
     assert_refused(parse(r#", "camra": 1"#), &["`camra`"]);

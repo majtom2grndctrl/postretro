@@ -1,4 +1,4 @@
-// Output checks for a capture run, made before its first tick.
+// Checks that a capture run can write what it asks for, made before its map loads.
 // See: context/lib/rendering_pipeline.md §7.8
 
 use std::collections::HashMap;
@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
+use super::video::check_encoder;
 use super::{CaptureRequest, CaptureSection};
 use crate::capture::{path_alias_key, preflight_output_path, reject_path_alias};
 
@@ -30,7 +31,15 @@ pub(crate) fn check_capture_outputs(
             })
             .collect(),
         CaptureRequest::Video(video) => {
-            vec![("capture.video.output".to_string(), video.output.as_path())]
+            let output = video.output.as_deref();
+            let sheet = video.sheet.as_ref().map(|sheet| sheet.output.as_path());
+            [
+                ("capture.video.output", output),
+                ("capture.video.sheet", sheet),
+            ]
+            .into_iter()
+            .filter_map(|(key, output)| Some((key.to_string(), output?)))
+            .collect()
         }
     };
     let mut claimed: HashMap<PathBuf, usize> = HashMap::with_capacity(named.len());
@@ -47,6 +56,15 @@ pub(crate) fn check_capture_outputs(
         check().with_context(|| format!("{key} `{}`", output.display()))?;
     }
     Ok(())
+}
+
+/// Refuse a run whose video could not be encoded, by `ffmpeg` or by the one on
+/// `PATH`. A run that encodes nothing starts no program.
+pub(crate) fn check_capture_encoder(capture: &CaptureSection, ffmpeg: Option<&Path>) -> Result<()> {
+    match &capture.request {
+        CaptureRequest::Video(video) if video.output.is_some() => check_encoder(ffmpeg),
+        CaptureRequest::Video(_) | CaptureRequest::Frames(_) => Ok(()),
+    }
 }
 
 #[cfg(test)]

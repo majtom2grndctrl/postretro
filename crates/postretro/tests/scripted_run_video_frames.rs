@@ -122,6 +122,21 @@ fn video_frame_equals_the_continuous_still() {
 
 #[test]
 #[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture,observability --test scripted_run_video_frames -- --ignored`"]
+fn video_repeats_byte_identically() {
+    let fixture = FixtureMod::bake(RANGE);
+    let run = acting(30).video(Video::default().with_sheet());
+    let Some(first) = fixture.take(&run) else {
+        return;
+    };
+    let second = fixture.take(&run).expect("the first run's adapter");
+    assert_same_frames(&first.shots, &second.shots, "a second run");
+    let [first, second] = [first, second].map(|take| take.sheet.expect("a sheet").png);
+    // `assert_eq` would print both files.
+    assert!(first == second, "a second run writes another sheet");
+}
+
+#[test]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture,observability --test scripted_run_video_frames -- --ignored`"]
 fn dump_ignores_video() {
     const TICKS: u32 = 20;
     let fixture = FixtureMod::bake(RANGE);

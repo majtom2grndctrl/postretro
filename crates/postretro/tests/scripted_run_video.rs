@@ -10,7 +10,7 @@ mod scripted_run;
 mod support;
 
 use scripted_run::{
-    Aim, Eye, FixtureMod, Frame, Hue, Input, Run, Shot, Video, View, differing_pixels,
+    Aim, Camera, Eye, FixtureMod, Frame, Hue, Input, Run, Shot, Video, View, differing_pixels,
 };
 
 const RANGE: &str = "scripted-run-range";
@@ -115,5 +115,65 @@ fn command_shows_on_the_next_frame() {
             same < 1000 && other > 10 * same.max(500),
             "video frame {tick} differs from its still in {same} pixels, from the other in {other}"
         );
+    }
+}
+
+#[test]
+#[ignore = "requires a GPU adapter, ffmpeg and a local prl-build bake; run with `cargo test -p postretro-engine --features capture,observability --test scripted_run_video -- --ignored`"]
+fn encoded_file_holds_the_take() {
+    const FROM: u32 = 4;
+    const TICKS: u32 = 13;
+    let level = |position| Eye {
+        fov_deg: 60.0,
+        ..Camera::new(position, 0.0).into()
+    };
+    // Two flat views: a red glow panel, close enough to fill the picture, and
+    // the empty space above the level, which is a dark blue.
+    let red = level([262.0, 104.0, 72.0]);
+    let blue = level([262.0, 104.0, 9000.0]);
+    let fixture = FixtureMod::bake("scripted-run-pools");
+    let video = Video::default()
+        .sized([320, 240])
+        .from(FROM)
+        .path(&[(FROM, red), (FROM + 1, blue)])
+        .with_sheet();
+    let Some(take) = fixture.record(&Run::new(TICKS).video(video)) else {
+        return;
+    };
+
+    let [stream] = &take.streams()[..] else {
+        panic!("one stream");
+    };
+    for (key, value) in [
+        ("codec_name", "h264"),
+        ("r_frame_rate", "60/1"),
+        ("nb_read_frames", "10"),
+        ("color_range", "tv"),
+        ("color_space", "bt709"),
+        ("color_primaries", "bt709"),
+        ("color_transfer", "bt709"),
+    ] {
+        assert_eq!(stream[key], value, "{key}");
+    }
+    let shots = take.shots();
+    let sheet = take.sheet.as_ref().expect("the run asks for a sheet");
+    // The video is shorter than the sheet, so tile n is frame n.
+    for (frame, hue) in [(0, 0), (1, 2), (9, 2)] {
+        let picture = sheet.picture(frame);
+        let colour = *picture.get_pixel(0, 0);
+        assert!(
+            picture.pixels().all(|pixel| *pixel == colour),
+            "the view of frame {frame} is not flat"
+        );
+        let [r, g, b, _] = colour.0;
+        assert!([r, g, b][hue] > g + 10, "frame {frame} is {colour:?}");
+        for decoded in shots[frame as usize].image.pixels() {
+            for channel in 0..3 {
+                assert!(
+                    decoded.0[channel].abs_diff(colour.0[channel]) <= 3,
+                    "frame {frame} decodes to {decoded:?} where the sheet has {colour:?}"
+                );
+            }
+        }
     }
 }

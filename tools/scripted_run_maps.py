@@ -398,7 +398,7 @@ The room behind, x -294 to -16, which the player sees into once it turns: a bake
 The corridor leads from the deep room to the far room, x 2016 to 2296, with a
   mirror pool of its own. The twin room has a red panel and the far room a blue one.
 """,
-        "Tests: scripted_run_isolated.rs,\nscripted_run_continuous.rs, scripted_run_video_frames.rs.",
+        "Tests: scripted_run_isolated.rs,\nscripted_run_continuous.rs, scripted_run_video.rs, scripted_run_video_frames.rs.",
         **DARK,
     )
     m.shell(
@@ -527,7 +527,7 @@ rocket is a green sprite with a blue light, and a hit flashes red; nothing else 
 the room has a colour. A crawl hole behind the player leads to a dark closet, so
 the level has a portal and streams.
 """,
-        "Tests: scripted_run_video.rs,\nscripted_run_video_frames.rs, scripted_run_video_camera.rs.",
+        "Tests: scripted_run_video.rs,\nscripted_run_video_frames.rs, scripted_run_video_camera.rs,\nscripted_run_video_outputs.rs.",
         **DARK,
     )
     grey = {wall: "grey" for wall in ("near", "far", "right", "left")}

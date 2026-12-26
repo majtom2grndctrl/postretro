@@ -295,6 +295,11 @@ path = "tests/scripted_run_video_frames.rs"
 required-features = ["capture", "observability"]
 
 [[test]]
+name = "scripted_run_video_outputs"
+path = "tests/scripted_run_video_outputs.rs"
+required-features = ["capture", "observability"]
+
+[[test]]
 name = "scripted_run_view"
 path = "tests/scripted_run_view.rs"
 required-features = ["capture", "observability"]

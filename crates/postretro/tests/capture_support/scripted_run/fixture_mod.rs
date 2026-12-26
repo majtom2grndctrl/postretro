@@ -7,6 +7,7 @@ use std::process::Command;
 use serde_json::{Value, json};
 
 use super::runspec::{Camera, Frame, Mode, Run, View};
+use super::sheet::Sheet;
 use super::shot::Shot;
 use super::video::{Recorded, Take};
 use crate::support::{
@@ -152,13 +153,19 @@ impl FixtureMod {
     /// `None` without an adapter.
     pub(crate) fn failure(&self, run: &Run) -> Option<Failure> {
         let folder = tempfile::tempdir().expect("create the run's folder");
-        let outputs = run.outputs(folder.path());
-        let mut command = self.command(run, folder.path(), Some(&outputs));
+        self.failure_in(folder.path(), run)
+    }
+
+    /// As [`Self::failure`], writing to `folder`, whatever it holds.
+    pub(crate) fn failure_in(&self, folder: &Path, run: &Run) -> Option<Failure> {
+        let outputs = run.outputs(folder);
+        let mut command = self.command(run, folder, Some(&outputs));
         if run.video.is_some() {
             command.arg("--ffmpeg").arg(stand_in_encoder());
         }
         let played = output_or_skip_without_adapter(command)?;
         assert!(!played.status.success(), "the run succeeded");
+        assert!(played.stdout.is_empty(), "a failed run prints a document");
         Some(Failure {
             stderr: String::from_utf8_lossy(&played.stderr).into_owned(),
             written: outputs.iter().map(|output| output.exists()).collect(),
@@ -221,8 +228,17 @@ impl FixtureMod {
         let folder = tempfile::tempdir().expect("create the run's folder");
         let outputs = run.outputs(folder.path());
         run_or_skip_without_adapter(self.command(run, folder.path(), Some(&outputs)))?;
-        let [path] = <[PathBuf; 1]>::try_from(outputs).expect("a video has one output");
-        Some(Recorded::new(folder, path, video.resolution))
+        Some(Recorded::new(folder, video, &outputs))
+    }
+
+    /// Plays `run`, which must ask for a contact sheet alone. `None` without an
+    /// adapter.
+    pub(crate) fn sheet(&self, run: &Run) -> Option<Sheet> {
+        let video = run.video.as_ref().expect("the run records a video");
+        let folder = tempfile::tempdir().expect("create the run's folder");
+        let outputs = run.outputs(folder.path());
+        run_or_skip_without_adapter(self.command(run, folder.path(), Some(&outputs)))?;
+        video.sheet_at(&outputs)
     }
 
     /// Plays `run`, which must record a video, and collects the frames it hands
@@ -238,12 +254,17 @@ impl FixtureMod {
         Some(Take {
             dump: played.stdout,
             shots: video.pictures(&sent_frames(folder.path())),
+            sheet: video.sheet_at(&outputs),
         })
     }
 
     /// The runspec names no output where `outputs` is `None`.
     fn command(&self, run: &Run, folder: &Path, outputs: Option<&[PathBuf]>) -> Command {
         let spec = run.json(&self.map, outputs);
+        for output in outputs.unwrap_or_default() {
+            let folder = output.parent().expect("an output is in a folder");
+            fs::create_dir_all(folder).expect("create an output's folder");
+        }
         let runspec = folder.join("run.json");
         fs::write(&runspec, spec.to_string()).expect("write the runspec");
         let mut command = Command::new(env!("CARGO_BIN_EXE_postretro-engine"));
@@ -265,7 +286,7 @@ impl FixtureMod {
     }
 }
 
-fn stand_in_encoder() -> PathBuf {
+pub(crate) fn stand_in_encoder() -> PathBuf {
     postretro_test_built_binary::built_binary("stand-in-encoder")
 }
 

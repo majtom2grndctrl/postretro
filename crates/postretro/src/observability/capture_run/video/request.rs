@@ -1,6 +1,7 @@
 // The `capture.video` key: its JSON, the checks on it, and the typed request.
 // See: context/lib/rendering_pipeline.md §7.8
 
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Deserializer};
@@ -11,18 +12,29 @@ use super::camera_path::CameraPath;
 use crate::capture::{ViewError, validate_resolution};
 use crate::observability::runspec::named;
 
-/// A video of a span of the run.
+/// A video of a span of the run. It writes `output`, `sheet` or both, each path
+/// resolved against the working directory, as the runspec's `map` is.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct VideoRequest {
-    /// Resolves against the working directory, as the runspec's `map` does.
-    pub(crate) output: PathBuf,
-    /// Both even: H.264 halves the colour planes.
+    /// The MP4 file.
+    pub(crate) output: Option<PathBuf>,
+    pub(crate) sheet: Option<SheetRequest>,
+    /// Both even with an `output`: H.264 halves the colour planes.
     pub(crate) resolution: [u32; 2],
     /// The tick of the first recorded frame.
     pub(crate) from: u32,
     /// The tick of the last. `None` records to the run's end.
     pub(crate) to: Option<u32>,
     pub(crate) view: VideoView,
+}
+
+/// A contact sheet of the video, which needs no encoder.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SheetRequest {
+    /// The PNG file.
+    pub(crate) output: PathBuf,
+    /// How many tiles it has, if the video has as many frames.
+    pub(crate) tiles: u32,
 }
 
 /// Where a video looks from, on every tick of its run. The weapon belongs to
@@ -33,10 +45,22 @@ pub(crate) enum VideoView {
     Camera(CameraPath),
 }
 
+/// How many tiles a sheet may be asked for. Two hold the video's ends.
+const SHEET_TILES: RangeInclusive<u32> = 2..=256;
+const DEFAULT_SHEET_TILES: u32 = 24;
+
 #[derive(Debug, Error)]
 pub(in crate::observability::capture_run) enum VideoError {
+    #[error("capture.video needs an `output`, a `sheet` or both")]
+    NothingToWrite,
     #[error("capture.video.output must name an .mp4 file, got `{}`", .output.display())]
     NotMp4 { output: PathBuf },
+    #[error("capture.video.sheet must name a .png file, got `{}`", .sheet.display())]
+    NotPng { sheet: PathBuf },
+    #[error("capture.video.sheet_tiles = {tiles} must be from {} to {}", SHEET_TILES.start(), SHEET_TILES.end())]
+    SheetTiles { tiles: u32 },
+    #[error("capture.video.sheet_tiles needs a `sheet` to put them on")]
+    TilesWithoutSheet,
     // `refusal`, not `source`: the message already carries it.
     #[error("capture.video: {refusal}")]
     Resolution { refusal: ViewError },
@@ -105,8 +129,12 @@ impl VideoRequest {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, expecting = "a `capture.video` object")]
 pub(in crate::observability::capture_run) struct VideoJson {
-    #[serde(deserialize_with = "output")]
-    output: PathBuf,
+    #[serde(default, deserialize_with = "output")]
+    output: Option<PathBuf>,
+    #[serde(default, deserialize_with = "sheet")]
+    sheet: Option<PathBuf>,
+    #[serde(default, deserialize_with = "sheet_tiles")]
+    sheet_tiles: Option<u32>,
     #[serde(deserialize_with = "resolution")]
     resolution: [u32; 2],
     #[serde(default, deserialize_with = "from")]
@@ -119,8 +147,16 @@ pub(in crate::observability::capture_run) struct VideoJson {
     viewmodel: bool,
 }
 
-fn output<'de, D: Deserializer<'de>>(deserializer: D) -> Result<PathBuf, D::Error> {
-    named("capture.video.output", deserializer)
+fn output<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<PathBuf>, D::Error> {
+    named("capture.video.output", deserializer).map(Some)
+}
+
+fn sheet<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<PathBuf>, D::Error> {
+    named("capture.video.sheet", deserializer).map(Some)
+}
+
+fn sheet_tiles<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u32>, D::Error> {
+    named("capture.video.sheet_tiles", deserializer).map(Some)
 }
 
 fn resolution<'de, D: Deserializer<'de>>(deserializer: D) -> Result<[u32; 2], D::Error> {
@@ -145,15 +181,21 @@ fn viewmodel<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Erro
 
 impl VideoJson {
     pub(in crate::observability::capture_run) fn checked(self) -> Result<VideoRequest, VideoError> {
-        if !names_mp4(&self.output) {
+        if self.output.is_none() && self.sheet.is_none() {
+            return Err(VideoError::NothingToWrite);
+        }
+        if let Some(output) = &self.output
+            && !has_extension(output, "mp4")
+        {
             return Err(VideoError::NotMp4 {
-                output: self.output,
+                output: output.clone(),
             });
         }
+        let sheet = checked_sheet(self.sheet, self.sheet_tiles)?;
         validate_resolution(self.resolution)
             .map_err(|refusal| VideoError::Resolution { refusal })?;
         let [width, height] = self.resolution;
-        if width % 2 != 0 || height % 2 != 0 {
+        if self.output.is_some() && (width % 2 != 0 || height % 2 != 0) {
             return Err(VideoError::OddResolution { width, height });
         }
         let view = match self.camera {
@@ -165,6 +207,7 @@ impl VideoJson {
         };
         Ok(VideoRequest {
             output: self.output,
+            sheet,
             resolution: self.resolution,
             from: self.from,
             to: self.to,
@@ -173,10 +216,32 @@ impl VideoJson {
     }
 }
 
-fn names_mp4(output: &Path) -> bool {
-    output
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("mp4"))
+fn checked_sheet(
+    sheet: Option<PathBuf>,
+    tiles: Option<u32>,
+) -> Result<Option<SheetRequest>, VideoError> {
+    let Some(sheet) = sheet else {
+        return match tiles {
+            Some(_) => Err(VideoError::TilesWithoutSheet),
+            None => Ok(None),
+        };
+    };
+    if !has_extension(&sheet, "png") {
+        return Err(VideoError::NotPng { sheet });
+    }
+    let tiles = tiles.unwrap_or(DEFAULT_SHEET_TILES);
+    if !SHEET_TILES.contains(&tiles) {
+        return Err(VideoError::SheetTiles { tiles });
+    }
+    Ok(Some(SheetRequest {
+        output: sheet,
+        tiles,
+    }))
+}
+
+fn has_extension(path: &Path, wanted: &str) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case(wanted))
 }
 
 #[cfg(test)]

@@ -61,7 +61,7 @@ pub enum MirrorVisibilityPath {
 
 /// One frame's mirror visibility, in caller-owned buffers the entry clears
 /// and refills, so a steady state allocates nothing.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct MirrorVisibility {
     /// Drawable cells the mirror draws, ascending.
     pub visible_cells: Vec<u32>,

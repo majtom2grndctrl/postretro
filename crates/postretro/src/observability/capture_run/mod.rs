@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §7.8
 
 mod advance;
+mod between_ticks;
 mod continuous;
 mod draw;
 mod entry_hold;

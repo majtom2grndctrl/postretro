@@ -13,7 +13,7 @@ use postretro_foundation::{HitboxDescriptor, WeaponDescriptor};
 use postretro_sim::weapon::muzzle_world_origin;
 use serde_json::json;
 
-use super::player_fixture::{
+use super::player_test_fixtures::{
     commands, give, gun, launcher, player_facing, rocket, run_ticks, script_ctx,
 };
 use super::tick_loop::TICK_DT;

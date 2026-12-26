@@ -104,6 +104,7 @@ struct DryStart {
     shot_radius: Option<f32>,
 }
 
+#[derive(Clone)]
 struct AiWeapon {
     descriptor: Arc<WeaponDescriptor>,
     component: WeaponComponent,
@@ -154,7 +155,7 @@ impl AiWeapon {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct ActorWeapons {
     weapons: HashMap<String, AiWeapon>,
     active: Option<String>,
@@ -176,8 +177,9 @@ impl ActorWeapons {
     }
 }
 
-#[derive(Default)]
-pub(crate) struct AiWeaponControllers {
+/// The weapons NPCs carry. They are held here, not in the registry.
+#[derive(Clone, Default)]
+pub struct AiWeaponControllers {
     actors: HashMap<EntityId, ActorWeapons>,
     tick: u32,
     live_order: Vec<EntityId>,
@@ -449,7 +451,9 @@ impl AiWeaponControllers {
     }
 
     /// `actor`'s instance of the weapon named `canonical`, while it carries one.
-    pub(crate) fn weapon(&self, actor: EntityId, canonical: &str) -> Option<&WeaponComponent> {
+    /// The live state of the weapon named `canonical` that `actor` carries, in
+    /// hand or not.
+    pub fn weapon(&self, actor: EntityId, canonical: &str) -> Option<&WeaponComponent> {
         self.actors
             .get(&actor)?
             .weapons

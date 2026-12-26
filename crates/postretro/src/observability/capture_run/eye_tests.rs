@@ -12,7 +12,7 @@ use serde_json::json;
 use super::*;
 use crate::camera::{PITCH_LIMIT, RenderCamera};
 use crate::frame_timing::{EyeBody, EyeMover, InterpolableState, present_eye};
-use crate::observability::player_fixture::{commands, player_facing, run_presented_ticks};
+use crate::observability::player_test_fixtures::{commands, player_facing, run_presented_ticks};
 use crate::observability::{build_player_summary, to_deterministic_json};
 
 const AT: Vec3 = Vec3::new(3.25, -1.5, 7.1);

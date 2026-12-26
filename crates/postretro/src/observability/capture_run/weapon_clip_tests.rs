@@ -12,7 +12,9 @@ use serde_json::json;
 use super::advance::{TICK_END, WeaponStep, step_weapon};
 use super::eye::player_eye;
 use super::tick_order_tests::one_cell_world;
-use crate::observability::player_fixture::{GRAVITY, commands, run_presented_ticks, wide_floor};
+use crate::observability::player_test_fixtures::{
+    GRAVITY, commands, run_presented_ticks, wide_floor,
+};
 use crate::observability::tick_loop::TICK_DT;
 use crate::scene_presentation::{
     FrameView, PresentationWorld, SceneInputs, collect_mesh_instances, end_collection, prepare_view,
@@ -222,7 +224,12 @@ fn a_capture_runs_tick_moves_every_clip_ahead_of_what_draws_it() {
     );
     in_order(
         "fn end_tick(",
-        &["self.settle_tick(", "step_weapon(", "self.present("],
+        &[
+            "self.settle_tick(",
+            "self.draw_between_ticks(",
+            "step_weapon(",
+            "self.present(",
+        ],
     );
     in_order(
         "fn present(",

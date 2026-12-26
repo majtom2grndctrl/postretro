@@ -28,7 +28,7 @@ pub use frustum::{Frustum, FrustumPlane, extract_frustum_planes};
 /// Result of per-frame visibility determination for the GPU-driven indirect
 /// draw path. The portal walk determines the visible cell set; the BVH
 /// traversal compute shader consumes it directly via the visible-cell bitmask.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum VisibleCells {
     /// Specific cells are visible, ascending; pass to the compute cull
     /// shader. Hand the `Vec` back with `PortalWalkScratch::recycle_cells`

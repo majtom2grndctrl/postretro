@@ -85,7 +85,7 @@ struct JudgedSprite {
 ///
 /// [`Self::judge`] settles every ghost once per presented frame or tick;
 /// [`Self::collect`] culls and packs them for each drawn view.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct BillboardGhostRenderCollector {
     /// Packed ghost sprites, indexed by the particle collector's collection.
     buffers: Vec<Vec<u8>>,

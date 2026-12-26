@@ -49,7 +49,7 @@ impl NdcRect {
 
 /// The crop's polygon clip buffers, reused across frames so a steady state
 /// allocates nothing.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct MirrorCropScratch {
     clip_a: Vec<Vec3>,
     clip_b: Vec<Vec3>,

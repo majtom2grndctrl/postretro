@@ -97,15 +97,18 @@ impl RunResidency {
     }
 
     /// The streaming step between a view's billboards and its scene, SH's drain
-    /// included.
+    /// included. Streaming steps once a tick, so a view between two ticks draws
+    /// what the last step left.
     pub(super) fn before_draws(
         &mut self,
         level: &LevelWorld,
         renderer: &mut Renderer,
         scene: BeforeDraws<'_>,
+        between_ticks: bool,
     ) -> Result<()> {
         match self {
             Self::Alone(views) | Self::Kept(views) => drain_capture_sh(renderer, views.sh.as_mut()),
+            Self::Streamed(_) if between_ticks => Ok(()),
             Self::Streamed(views) => views.stream(level, renderer, scene, false),
         }
     }

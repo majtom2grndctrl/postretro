@@ -60,7 +60,7 @@ impl From<SoundRequest> for LocalSound {
 
 /// Per-level ghost-voice state: which entity fired each recent shot, and the
 /// sub-tick alpha this frame's admission reads clocks at.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct GhostVoices {
     /// Recent shots and their owners. A shot recorded under its raw id and,
     /// on the host, its normalized one. `None` marks an id two different owners

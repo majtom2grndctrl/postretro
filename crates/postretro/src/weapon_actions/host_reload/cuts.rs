@@ -59,14 +59,14 @@ impl HostAnswers<'_> {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct PendingCut {
     weapon: EntityId,
     by: CutBy,
     since: f64,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct ReloadCuts {
     pending: Vec<PendingCut>,
     /// The tick of the newest accepted cut of each weapon.

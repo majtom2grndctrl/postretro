@@ -12,10 +12,10 @@ mod driver;
 mod live_memory;
 #[cfg(all(test, feature = "observability"))]
 mod npc_fixture;
-#[cfg(all(test, feature = "observability"))]
-mod player_fixture;
 #[cfg(feature = "observability")]
 mod player_look;
+#[cfg(all(test, feature = "observability"))]
+mod player_test_fixtures;
 mod runspec;
 #[cfg(feature = "observability")]
 mod tick_loop;

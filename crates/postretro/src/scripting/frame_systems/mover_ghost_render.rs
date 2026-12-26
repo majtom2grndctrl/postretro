@@ -45,7 +45,7 @@ pub(crate) struct MoverGhostJudgeFrame {
 ///
 /// [`Self::judge`] settles every ghost once per presented frame or tick;
 /// [`Self::collect`] culls them for each drawn view.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct MoverGhostRenderCollector {
     instances: Vec<KinematicGhostInstance>,
     /// The last judged frame's presented ghosts, before any view culls them.

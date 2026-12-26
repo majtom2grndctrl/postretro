@@ -5,6 +5,7 @@
 use postretro_ai::AiRuntime;
 use postretro_entities::{EntityId, MovementEmission, WeaponEmission};
 use postretro_sim::emission::AiEmission;
+use postretro_sim::sim::ProjectileContactEvent;
 
 use super::CaptureRun;
 use super::advance::TICK_END;
@@ -31,6 +32,8 @@ pub(crate) struct SimulatedTick<'a> {
     pub(crate) movement_events: &'a [MovementEmission],
     /// What it did to the player's own weapon.
     pub(crate) weapon: TickOutcome<'a>,
+    /// What the projectiles that ended on it hit.
+    pub(crate) projectile_contacts: &'a [ProjectileContactEvent],
     /// Pawns whose active weapon changed on it.
     pub(crate) repointed_pawns: &'a [EntityId],
     pub(crate) collision_world: &'a CollisionWorld,

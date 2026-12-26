@@ -12,7 +12,7 @@ use serde_json::json;
 
 use super::*;
 use crate::App;
-use crate::observability::player_fixture::{
+use crate::observability::player_test_fixtures::{
     commands, give, launcher, player_facing, rocket, run_ticks, script_ctx,
 };
 

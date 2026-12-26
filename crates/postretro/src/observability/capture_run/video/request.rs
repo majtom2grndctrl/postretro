@@ -9,6 +9,7 @@ use thiserror::Error;
 
 use super::camera_json::{CameraError, CameraJson};
 use super::camera_path::CameraPath;
+use super::slow::{SlowError, SlowSpan, check_spans};
 use crate::capture::{ViewError, validate_resolution};
 use crate::observability::runspec::named;
 
@@ -25,6 +26,8 @@ pub(crate) struct VideoRequest {
     pub(crate) from: u32,
     /// The tick of the last. `None` records to the run's end.
     pub(crate) to: Option<u32>,
+    /// In tick order, none over another.
+    pub(crate) slow: Vec<SlowSpan>,
     pub(crate) view: VideoView,
 }
 
@@ -69,6 +72,8 @@ pub(in crate::observability::capture_run) enum VideoError {
     )]
     OddResolution { width: u32, height: u32 },
     #[error(transparent)]
+    Slow(#[from] SlowError),
+    #[error(transparent)]
     Camera(#[from] CameraError),
     #[error(
         "capture.video.viewmodel cannot be true beside `camera`; the weapon belongs to the player's own view"
@@ -85,6 +90,17 @@ pub(crate) enum VideoTickError {
         "capture.video.from = {from} must be less than capture.video.to = {to}, which is the run's `ticks` when left out"
     )]
     EmptySpan { from: u32, to: u32 },
+    #[error(
+        "capture.video.slow[{index}] runs from tick {} to {}, outside the recorded span, {from} to {to}",
+        .span.from,
+        .span.to
+    )]
+    SlowOutsideSpan {
+        index: usize,
+        span: SlowSpan,
+        from: u32,
+        to: u32,
+    },
     #[error("capture.video.camera[{index}].tick = {tick} is past the run's end; ticks is {ticks}")]
     CameraPastEnd { index: usize, tick: u32, ticks: u32 },
 }
@@ -106,6 +122,15 @@ impl VideoRequest {
         }
         if from >= to {
             return Err(VideoTickError::EmptySpan { from, to });
+        }
+        let outside = |span: &SlowSpan| span.from < from || span.to > to;
+        if let Some(index) = self.slow.iter().position(outside) {
+            return Err(VideoTickError::SlowOutsideSpan {
+                index,
+                span: self.slow[index],
+                from,
+                to,
+            });
         }
         let VideoView::Camera(path) = &self.view else {
             return Ok(());
@@ -145,6 +170,8 @@ pub(in crate::observability::capture_run) struct VideoJson {
     camera: Option<CameraJson>,
     #[serde(default, deserialize_with = "viewmodel")]
     viewmodel: bool,
+    #[serde(default, deserialize_with = "slow")]
+    slow: Vec<SlowSpan>,
 }
 
 fn output<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<PathBuf>, D::Error> {
@@ -169,6 +196,10 @@ fn from<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
 
 fn to<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u32>, D::Error> {
     named("capture.video.to", deserializer).map(Some)
+}
+
+fn slow<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<SlowSpan>, D::Error> {
+    named("capture.video.slow", deserializer)
 }
 
 fn camera<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<CameraJson>, D::Error> {
@@ -198,6 +229,7 @@ impl VideoJson {
         if self.output.is_some() && (width % 2 != 0 || height % 2 != 0) {
             return Err(VideoError::OddResolution { width, height });
         }
+        check_spans(&self.slow)?;
         let view = match self.camera {
             Some(_) if self.viewmodel => return Err(VideoError::ViewmodelBesideCamera),
             Some(camera) => VideoView::Camera(camera.checked()?),
@@ -211,6 +243,7 @@ impl VideoJson {
             resolution: self.resolution,
             from: self.from,
             to: self.to,
+            slow: self.slow,
             view,
         })
     }

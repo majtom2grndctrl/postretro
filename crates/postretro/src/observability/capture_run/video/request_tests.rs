@@ -71,6 +71,7 @@ fn video_records_the_players_view_of_the_whole_run_unless_told() {
             resolution: [64, 48],
             from: 0,
             to: None,
+            slow: Vec::new(),
             view: VideoView::Player { viewmodel: false },
         }
     );
@@ -79,7 +80,7 @@ fn video_records_the_players_view_of_the_whole_run_unless_told() {
 #[test]
 fn video_reads_every_key() {
     let parsed =
-        parse(r#", "sheet": "b.png", "sheet_tiles": 9, "from": 30, "to": 90, "viewmodel": true"#)
+        parse(r#", "sheet": "b.png", "sheet_tiles": 9, "from": 30, "to": 90, "slow": [{ "from": 40, "to": 50, "factor": 4 }], "viewmodel": true"#)
             .expect("the video parses");
     assert_eq!(
         parsed,
@@ -92,6 +93,11 @@ fn video_reads_every_key() {
             resolution: [64, 48],
             from: 30,
             to: Some(90),
+            slow: vec![SlowSpan {
+                from: 40,
+                to: 50,
+                factor: 4,
+            }],
             view: VideoView::Player { viewmodel: true },
         }
     );
@@ -326,5 +332,67 @@ fn video_names_a_key_of_the_wrong_type_and_one_it_does_not_have() {
         ),
     ] {
         assert_refused(parse(&camera(&value)), &["capture.video.camera", field]);
+    }
+}
+
+/// Slow spans, each its `from`, `to` and factor.
+fn slow(spans: &[(u32, u32, u32)]) -> String {
+    let spans: Vec<String> = spans
+        .iter()
+        .map(|(from, to, factor)| {
+            format!(r#"{{ "from": {from}, "to": {to}, "factor": {factor} }}"#)
+        })
+        .collect();
+    format!(r#", "slow": [{}]"#, spans.join(", "))
+}
+
+#[test]
+fn slow_spans_parse_at_the_ends_of_the_recording_and_where_two_meet() {
+    let whole = r#", "from": 10, "to": 40"#;
+    for spans in [
+        &[][..],
+        &[(10, 40, 2)],
+        &[(10, 20, 60), (20, 30, 4), (39, 40, 2)],
+    ] {
+        let parsed = parse(&format!("{whole}{}", slow(spans))).expect("the spans parse");
+        assert_eq!(parsed.slow.len(), spans.len());
+    }
+    parse(&slow(&[(0, TICKS, 4)])).expect("the whole run");
+}
+
+#[test]
+fn slow_span_that_breaks_a_rule_is_refused_by_name() {
+    let refused = |keys: &str, named: &[&str]| assert_refused(parse(keys), named);
+    for factor in [0, 1, 61] {
+        let named = ["capture.video.slow[1].factor", "2 to 60"];
+        refused(&slow(&[(0, 1, 4), (10, 20, factor)]), &named);
+    }
+    for to in [9, 10] {
+        let named = ["capture.video.slow[0].from", "capture.video.slow[0].to"];
+        refused(&slow(&[(10, to, 4)]), &named);
+    }
+    for second in [(19, 30, 4), (0, 5, 4)] {
+        let named = ["capture.video.slow[1].from", "overlap"];
+        refused(&slow(&[(10, 20, 4), second]), &named);
+    }
+    let recorded = r#", "from": 10, "to": 40"#;
+    for span in [(9, 20, 4), (30, 41, 4)] {
+        let named = ["capture.video.slow[0]", "recorded span, 10 to 40"];
+        refused(&format!("{recorded}{}", slow(&[span])), &named);
+    }
+    refused(&slow(&[(100, TICKS + 1, 4)]), &["capture.video.slow[0]"]);
+    for (span, named) in [
+        (r#"{ "from": 1, "to": 2 }"#, "`factor`"),
+        (r#"{ "to": 2, "factor": 4 }"#, "`from`"),
+        (r#"{ "from": 1, "factor": 4 }"#, "`to`"),
+        (r#"{ "from": 1, "to": 2, "factor": 2.5 }"#, "2.5"),
+        (
+            r#"{ "from": 1, "to": 2, "factor": 4, "ease": true }"#,
+            "`ease`",
+        ),
+        ("4", "a slow span"),
+    ] {
+        let keys = format!(r#", "slow": [{span}]"#);
+        refused(&keys, &["capture.video.slow", named]);
     }
 }

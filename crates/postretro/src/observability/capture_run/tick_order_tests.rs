@@ -34,7 +34,7 @@ use crate::App;
 use crate::ghost_links::app_test_fixtures::{LinkedApp, box_link};
 use crate::observability::CommandEntry;
 use crate::observability::npc_fixture::spawn_npc;
-use crate::observability::player_fixture::{
+use crate::observability::player_test_fixtures::{
     commands, player_facing, run_presented_ticks, script_ctx,
 };
 use crate::observability::tick_loop::{TICK_DT, TickInputs};

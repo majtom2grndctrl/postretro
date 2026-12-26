@@ -11,9 +11,11 @@ mod queue;
 mod request;
 mod schedule;
 mod sheet;
+mod slow;
 mod take;
 
 pub(super) use probe::check_encoder;
 pub(super) use request::{VideoError, VideoJson};
 pub(crate) use request::{VideoRequest, VideoTickError};
+pub(super) use schedule::VideoFrame;
 pub(super) use take::{FrameCamera, VideoTake};

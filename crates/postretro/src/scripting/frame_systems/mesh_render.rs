@@ -8,6 +8,7 @@ use super::action_layer;
 use super::attachments::{self, HolderPose, SocketPoseResolver};
 use super::hit_zones::HitZoneStore;
 use super::mesh_anim::{self, MeshClipTables};
+use super::resample::ResampleClock;
 use super::viewmodel_render::{ViewmodelCollector, ViewmodelDraw};
 use crate::model_glow::ModelGlow;
 use postretro_entities::registry::{ComponentKind, ComponentValue, EntityRegistry};
@@ -23,63 +24,6 @@ use postretro_render_data::cone_frustum::Aabb;
 use postretro_render_data::influence::LightInfluence;
 use postretro_visibility::VisibleCells;
 
-/// Animation time-slicing distance thresholds + per-bucket resample strides.
-/// DISTANT skinned instances re-sample their pose every Nth frame and re-upload a
-/// cached palette on the skipped frames, trading pose freshness for CPU sampling
-/// cost. Off-screen instances already cost nothing (culled before planning); this
-/// cuts the steady-state per-instance sample rate for the ones that are visible
-/// but far.
-///
-/// TUNABLE, not a contract: the ~20 m / ~40 m split and the 1 / 2 / 4 strides are
-/// picked so a near monster stays frame-fresh while a distant crowd de-syncs its
-/// sampling. Adjust against the camera FOV and the representative wave size; the
-/// acceptance test pins the *shape* (near every frame, far at stride) and
-/// survives a retune of the exact numbers.
-const RESAMPLE_NEAR_DISTANCE: f32 = 20.0;
-/// Upper distance threshold (meters): beyond this an instance falls in the
-/// farthest bucket ([`RESAMPLE_STRIDE_FAR`]). TUNABLE — see
-/// [`RESAMPLE_NEAR_DISTANCE`].
-const RESAMPLE_FAR_DISTANCE: f32 = 40.0;
-/// Near bucket (`distance <= RESAMPLE_NEAR_DISTANCE`): resample every frame —
-/// stride 1 means the modulo test is always true.
-const RESAMPLE_STRIDE_NEAR: u64 = 1;
-/// Mid bucket (`RESAMPLE_NEAR_DISTANCE < distance <= RESAMPLE_FAR_DISTANCE`):
-/// resample every 2nd frame. TUNABLE — see [`RESAMPLE_NEAR_DISTANCE`].
-const RESAMPLE_STRIDE_MID: u64 = 2;
-/// Far bucket (`distance > RESAMPLE_FAR_DISTANCE`): resample every 4th frame.
-/// TUNABLE — see [`RESAMPLE_NEAR_DISTANCE`].
-const RESAMPLE_STRIDE_FAR: u64 = 4;
-
-/// The resample stride (in frames) for an instance at `distance` meters from the
-/// camera. A larger stride means a lower re-sample rate (more cached re-uploads).
-/// Pure data logic — the bucketing half of the time-slicing decision, factored
-/// out so a collector unit test asserts the near/mid/far rates without a device.
-fn resample_stride(distance: f32) -> u64 {
-    if distance <= RESAMPLE_NEAR_DISTANCE {
-        RESAMPLE_STRIDE_NEAR
-    } else if distance <= RESAMPLE_FAR_DISTANCE {
-        RESAMPLE_STRIDE_MID
-    } else {
-        RESAMPLE_STRIDE_FAR
-    }
-}
-
-/// Whether an instance re-samples its pose this frame (time-slicing).
-/// `force` short-circuits the stride test (a just-changed state or an active
-/// crossfade must resample so the transition is never frozen on a skipped frame).
-/// Otherwise the per-entity phase `(frame_index + seed) % stride == 0` decides:
-/// folding `seed` in de-syncs distant instances so a far crowd does not resample
-/// in lock-step. Stride 1 (near bucket) makes the modulo always true → every
-/// frame. Pure data logic; the renderer-side cache may still upgrade a `false` to
-/// a resample on a cache miss.
-pub(super) fn should_resample(distance: f32, frame_index: u64, seed: u32, force: bool) -> bool {
-    if force {
-        return true;
-    }
-    let stride = resample_stride(distance);
-    (frame_index.wrapping_add(seed as u64)).is_multiple_of(stride)
-}
-
 /// Per-frame scratch state for the skinned-mesh render path. Owned by the game
 /// layer (not the renderer) so the wgpu boundary stays inside `MeshPass` —
 /// mirrors `ParticleRenderCollector`'s ownership split.
@@ -94,18 +38,17 @@ pub(super) fn should_resample(distance: f32, frame_index: u64, seed: u32, force:
 /// renderer consumes [`instances`] and owns the GPU upload + draw recording.
 ///
 /// [`instances`]: MeshRenderCollector::instances
+#[derive(Clone)]
 pub(crate) struct MeshRenderCollector {
     /// Per-frame instance list: surviving `MeshInstanceInput` values — each
     /// carrying a model handle, interpolated world transform, resolved sample
     /// params (`MeshSampleParams`), and a resample flag. Cleared + refilled each
     /// collection so capacity carries across frames.
     instances: Vec<MeshInstanceInput>,
-    /// Monotonic frame index, bumped once per collection. Drives the per-bucket
-    /// resample stride phase (`(frame_index + seed) % stride`). Owned here so the
-    /// time-slicing decision stays entirely game-side and testable without
-    /// threading a counter through the render loop. `wrapping`-incremented; the
-    /// modulo phase is unaffected by the eventual wrap.
-    frame_index: u64,
+    /// The resample stride's phase, advanced once per collection. Owned here so
+    /// the time-slicing decision stays entirely game-side and testable without
+    /// threading a counter through the render loop.
+    resample: ResampleClock,
     /// Per-entity last-seen state fingerprint (the entered-state stamp bits),
     /// keyed by entity seed. A change between frames means the entity (re)entered
     /// a state this frame, which forces a resample so the transition is never
@@ -163,7 +106,7 @@ impl MeshRenderCollector {
     pub(crate) fn new() -> Self {
         Self {
             instances: Vec::new(),
-            frame_index: 0,
+            resample: ResampleClock::default(),
             last_state: HashMap::new(),
             last_state_scratch: HashMap::new(),
             resample_count: 0,
@@ -187,6 +130,12 @@ impl MeshRenderCollector {
     /// [`scene_presentation::end_collection`](crate::scene_presentation::end_collection).
     pub(crate) fn end_collection(&mut self) {
         self.viewmodel.end_collection();
+    }
+
+    /// Holds each distant instance's pose: see [`ResampleClock::hold`].
+    #[cfg(all(feature = "capture", feature = "observability"))]
+    pub(crate) fn hold_distant_poses(&mut self) {
+        self.resample.hold();
     }
 
     /// Forget what the first-person hands fade from, with the poses they fade with.
@@ -225,7 +174,7 @@ impl MeshRenderCollector {
     ///
     /// Animation time-slicing: `camera_pos` is this frame's camera eye
     /// position. Each survivor's distance to it picks a resample stride bucket
-    /// ([`resample_stride`]); the per-entity phase `(frame_index + seed) % stride`
+    /// ([`resample_stride`]); the per-entity phase `(frame + seed) % stride`
     /// then decides whether the instance re-samples this frame. A state change
     /// (entered-stamp fingerprint moved) or an active crossfade FORCES a resample
     /// so a transition is never frozen on a skipped frame. The per-frame resample
@@ -365,7 +314,6 @@ impl MeshRenderCollector {
         // animated-entity count. Swapped back at the end; both allocations carry.
         self.last_state_scratch.clear();
         self.resample_count = 0;
-        let frame_index = self.frame_index;
         // Every read goes through the presentation surface, so an undrawn
         // entity draws no body, shadow or mirror copy, and its attachments
         // (emitted after their holder) are skipped with it.
@@ -488,7 +436,7 @@ impl MeshRenderCollector {
                 || has_skinned_attachment
                 || force_resample_model(&handle);
             let distance = current_model_position.distance(camera_pos);
-            let resample = should_resample(distance, frame_index, seed, force);
+            let resample = self.resample.resamples(distance, seed, force);
             if resample {
                 self.resample_count += 1;
             }
@@ -496,10 +444,9 @@ impl MeshRenderCollector {
         }
 
         // Swap the rebuilt map in (the old one becomes next frame's scratch) and
-        // advance the frame phase. `wrapping_add` so the modulo phase keeps going
-        // past `u64::MAX` without a panic.
+        // advance the frame phase.
         std::mem::swap(&mut self.last_state, &mut self.last_state_scratch);
-        self.frame_index = self.frame_index.wrapping_add(1);
+        self.resample.advance();
     }
 
     /// The per-instance draw inputs to plan this frame (cull already applied).
@@ -670,6 +617,7 @@ impl Default for MeshRenderCollector {
 
 #[cfg(test)]
 mod tests {
+    use super::super::resample::*;
     use super::*;
     use glam::Vec3;
     use postretro_entities::components::mesh::MeshComponent;

@@ -98,6 +98,7 @@ pub(crate) struct LightBridgeUpdate<'a> {
 
 /// State carried across frames. Owned by the game layer so the renderer never
 /// holds component data.
+#[derive(Clone)]
 pub(crate) struct LightBridge {
     /// Authored map-light prefix followed by runtime-spawned dynamic lights.
     /// Authored indices stay stable. Despawned runtime entries remain as
@@ -360,10 +361,9 @@ impl LightBridge {
         self.rebuild_animated_baked_map_join();
     }
 
-    /// Re-emit the last coherent bridge payload after the renderer rejects an
-    /// upload. Rejection leaves the renderer's prior snapshot active, so the
-    /// bridge must not consider its staged mutation committed.
-    pub(crate) fn retry_snapshot_upload(&mut self) {
+    /// Send the whole payload again at the next update: the renderer rejected
+    /// the last one and kept its prior snapshot, or holds another bridge's.
+    pub(crate) fn resend(&mut self) {
         self.dirty = true;
     }
 
@@ -3317,7 +3317,7 @@ mod tests {
 
         let first = bridge.update(&mut registry, 0.0, 0.0).unwrap();
         assert!(first.has_dirty_data);
-        bridge.retry_snapshot_upload();
+        bridge.resend();
 
         let retry = bridge.update(&mut registry, 0.1, 0.0).unwrap();
         assert!(

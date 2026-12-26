@@ -101,6 +101,7 @@ impl CaptureRun {
             aim_pitch: 0.0,
             captures: CaptureList::new(captures),
             video,
+            slow_tick: None,
             resolution,
         })
     }

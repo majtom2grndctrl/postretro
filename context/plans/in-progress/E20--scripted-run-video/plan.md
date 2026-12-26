@@ -40,7 +40,7 @@ The prototype weighs the brief's two against one more, which is the expected win
 No `advance` runs twice on live state, so the dump and later ticks cannot see the factor. The cost is one copy per tick inside a slow span. The registry and pool gain `Clone`; nothing in them resists it. What the renderer keeps is handled apart: the pose cache, the light and fog uploads, and the mirror choice.
 
 ## Delegated answers
-- **Blend or scratch copy** — after task 5, recorded here with the measured cost of the copy.
+- **Blend or scratch copy** — the scratch copy. Tick frames keep their bytes at factors 1, 4 and 7 over an emitter, a burst, an animated fog volume, a carried light and a sliding block, and the dump does not change. One copy is kept per slowed tick and one made per frame between. On a level with 17 or 21 entities each costs 0.5 to 1.2 ms in a development build; the runs that measured it drew 71 frames in 9 to 12 s on the software adapter.
 - **Queue and readback** — four frames queue; the drawing then waits. Readback starts as the stills' blocking one. The measurement row reports its share, and the owner decides on a pipeline.
 - **Sheet layout** — columns are chosen to make the sheet nearest to square, four at the default 24 widescreen tiles. The label sits in a strip below each picture.
 
@@ -103,7 +103,7 @@ Task 1 is the brief's named first slice, with nothing added. Tasks 1–4 are the
 | 2 | Commands: aim from the eye, the teleporter's turn, spawn facing, `select_slot`, the dump's facing; every runspec and fuse moves. Rows 30–32, 33 at factor 1; the stills suite stays green | worker | 1 | done: 12 `scripted_*` binaries (47 tests), headless suites and unit tests pass; row 33's slow half left to task 6 |
 | 3 | The take: the `video` vocabulary but `slow`, `from`/`to`, fixed and flying cameras, no-pawn runs, held reflection probes. Rows 1–2, 4–9 at factor 1, 29 but its slow rules, 36 | worker | 2 | done: `scripted_run_video{,_camera,_frames}` (10 tests), every other `scripted_*` binary, unit tests with and without `capture` |
 | 4 | Outputs: `--ffmpeg` and its probe, path checks, the bounded queue, colour tags, the sheet, two-phase publishing. Rows 3 at factor 1, 23–28 | worker | 3 | done: `scripted_run_video_outputs` (4 tests), `video_repeats_byte_identically`, queue, publish, probe and sheet unit tests; every other `scripted_*` binary passes. Row 28 is proven by unit test alone |
-| 5 | Between-ticks prototype on particles and one animated fog volume. Pick the method and record its cost | integrating executor | 3 | |
+| 5 | Between-ticks prototype on particles and one animated fog volume. Pick the method and record its cost | integrating executor | 3 | done: `slow_frames_move_and_leave_the_ticks_as_they_were`; the scratch copy. The engine half of tasks 6 and 7 came with it, still to be proven there |
 | 6 | `slow`, and everything that has a pose: entities, clips, movers and doors, rockets and removals, eye, viewmodel, cuts. Rows 1, 6, 11, 12, 14, 17–21, 29's slow rules, 33 | integrating executor; worker for fixtures | 4, 5 | |
 | 7 | Slow motion of light and history: lights, fog, glow, ghosts, fades, pose cache, mirror, streaming. Rows 3–4, 10, 13, 15, 16, 22 | integrating executor; renderer worker | 6 | |
 | 8 | Bundle and docs: `sdk-check` video step, `docs/agent-runs.md`, fixture README, `docs/changelog.md` (0.4.0 shipped the old aim, so it needs an upgrade step). Rows 34, 35 | worker | 7 | |

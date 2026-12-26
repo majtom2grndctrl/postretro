@@ -3,12 +3,16 @@
 
 use super::request::VideoRequest;
 use super::sheet::FrameLabel;
+use super::slow::SlowSpan;
 
 /// One drawn frame. Its place in the video follows from its tick alone, never
 /// from how long it took to draw.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::observability::capture_run) struct VideoFrame {
+    /// The tick it shows, or the last before the moment it shows.
     tick: u32,
+    /// How far past `tick`, as a numerator and a denominator.
+    past: Option<(u32, u32)>,
     /// Whether the video holds it. The run draws the others too, so fades and
     /// history stand at the first recorded frame as they would in play.
     pub(in crate::observability::capture_run) recorded: bool,
@@ -17,14 +21,20 @@ pub(in crate::observability::capture_run) struct VideoFrame {
 impl VideoFrame {
     /// When it shows the run, in ticks.
     pub(in crate::observability::capture_run) fn time(self) -> f64 {
-        f64::from(self.tick)
+        f64::from(self.tick) + self.fraction()
+    }
+
+    /// How far it is from its tick to the next: 0 on the tick, never 1.
+    pub(in crate::observability::capture_run) fn fraction(self) -> f64 {
+        self.past
+            .map_or(0.0, |(part, whole)| f64::from(part) / f64::from(whole))
     }
 
     /// What names it on a contact sheet.
     pub(super) fn label(self) -> FrameLabel {
         FrameLabel {
             tick: self.tick,
-            past: None,
+            past: self.past,
         }
     }
 }
@@ -33,6 +43,7 @@ impl VideoFrame {
 pub(super) struct FrameSchedule {
     first_tick: u32,
     last_tick: u32,
+    slow: Vec<SlowSpan>,
 }
 
 impl FrameSchedule {
@@ -41,61 +52,43 @@ impl FrameSchedule {
         Self {
             first_tick: request.from,
             last_tick: request.last_tick(run_ticks),
+            slow: request.slow.clone(),
         }
     }
 
     /// How many frames the video holds.
     pub(super) fn recorded_frames(&self) -> u32 {
-        self.last_tick - self.first_tick + 1
+        let ticks = u64::from(self.last_tick - self.first_tick) + 1;
+        let added = self
+            .slow
+            .iter()
+            .map(|span| u64::from(span.to - span.from) * u64::from(span.factor - 1));
+        // No run lasts long enough to draw as many as this.
+        u32::try_from(ticks + added.sum::<u64>()).unwrap_or(u32::MAX)
     }
 
     /// The frame that shows the state after `tick` ticks.
     pub(super) fn frame_on(&self, tick: u32) -> VideoFrame {
         VideoFrame {
             tick,
+            past: None,
             recorded: (self.first_tick..=self.last_tick).contains(&tick),
         }
+    }
+
+    /// The frames between the tick before `tick` and `tick` itself, the
+    /// earliest first. None outside a slow span; within one, every one recorded.
+    pub(super) fn frames_before(&self, tick: u32) -> impl Iterator<Item = VideoFrame> + use<> {
+        let within = |span: &&SlowSpan| span.from < tick && tick <= span.to;
+        let factor = self.slow.iter().find(within).map_or(1, |span| span.factor);
+        (1..factor).map(move |part| VideoFrame {
+            tick: tick - 1,
+            past: Some((part, factor)),
+            recorded: true,
+        })
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::request::VideoView;
-    use super::*;
-
-    /// The ticks a video from `from` to `to` holds of a run of `run_ticks`, which
-    /// must be as many as the schedule says ahead.
-    fn recorded(from: u32, to: Option<u32>, run_ticks: u32) -> Vec<u32> {
-        let request = VideoRequest {
-            output: Some("a.mp4".into()),
-            sheet: None,
-            resolution: [64, 48],
-            from,
-            to,
-            view: VideoView::Player { viewmodel: false },
-        };
-        let schedule = FrameSchedule::new(&request, run_ticks);
-        let ticks: Vec<u32> = (0..=run_ticks)
-            .map(|tick| schedule.frame_on(tick))
-            .filter(|frame| frame.recorded)
-            .map(|frame| frame.tick)
-            .collect();
-        assert_eq!(schedule.recorded_frames() as usize, ticks.len());
-        ticks
-    }
-
-    #[test]
-    fn schedule_records_one_frame_for_each_tick_of_the_span_ends_included() {
-        let span = recorded(60, Some(200), 240);
-        assert_eq!(span.len(), 141);
-        assert_eq!((span[0], span[140]), (60, 200));
-    }
-
-    // The installed level is a frame of its own before the first tick runs.
-    #[test]
-    fn schedule_without_a_span_records_the_installed_level_and_every_tick() {
-        assert_eq!(recorded(0, None, 60), (0..=60).collect::<Vec<_>>());
-        assert_eq!(recorded(58, None, 60), [58, 59, 60]);
-        assert_eq!(recorded(0, Some(1), 60), [0, 1]);
-    }
-}
+#[path = "schedule_tests.rs"]
+mod tests;

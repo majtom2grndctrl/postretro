@@ -27,6 +27,28 @@ impl ParticlePool {
         &mut self,
         registry: &EntityRegistry,
         delta: f32,
+        resolve_accelerations: impl FnMut(&[Vec3], &mut [(f32, Vec3)]),
+    ) {
+        self.move_batched(registry, delta, resolve_accelerations);
+        // Defer compaction until every chunk has stepped. Removing backwards
+        // only moves an already-stepped survivor, never an unqueried particle.
+        for index in (0..self.len()).rev() {
+            let block = self.blocks[self.block_indices[index] as usize]
+                .as_ref()
+                .expect("live block");
+            if self.ages[index] >= block.parameters.lifetime {
+                self.remove(index);
+            }
+        }
+    }
+
+    /// [`Self::step_batched`] short of its removals: a particle past its
+    /// lifetime stays, at the end of its curves. For part of a step, whose
+    /// deaths belong to its end.
+    pub fn move_batched(
+        &mut self,
+        registry: &EntityRegistry,
+        delta: f32,
         mut resolve_accelerations: impl FnMut(&[Vec3], &mut [(f32, Vec3)]),
     ) {
         // One generational lookup per emitter. Orphans retain the last sample.
@@ -65,16 +87,6 @@ impl ParticlePool {
                     self.rotations[index] +=
                         self.spins[slot].as_ref().expect("live spin slot").rate * delta;
                 }
-            }
-        }
-        // Defer compaction until every chunk has stepped. Removing backwards
-        // only moves an already-stepped survivor, never an unqueried particle.
-        for index in (0..self.len()).rev() {
-            let block = self.blocks[self.block_indices[index] as usize]
-                .as_ref()
-                .expect("live block");
-            if self.ages[index] >= block.parameters.lifetime {
-                self.remove(index);
             }
         }
     }

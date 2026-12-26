@@ -9,6 +9,7 @@ use crate::scripting_systems::curve_sample::sample_linear_curve;
 /// One volume's running animation: when its run started and which run it is.
 /// The start is engine state, so it lives here rather than on the
 /// script-visible component.
+#[derive(Clone)]
 struct AnimSlot {
     start_ms: f64,
     /// The component's `animation_serial` when this run started.
@@ -23,6 +24,7 @@ struct AnimSlot {
 
 /// Start times per volume, indexed in id-60 record order. Sized at level
 /// load; a frame with no new install allocates nothing.
+#[derive(Clone)]
 pub(super) struct EmissiveAnimClock {
     slots: Vec<Option<AnimSlot>>,
 }

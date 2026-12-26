@@ -80,6 +80,14 @@ impl VideoTake {
         self.schedule.frame_on(tick)
     }
 
+    /// The frames between the tick before `tick` and `tick` itself, in order.
+    pub(in crate::observability::capture_run) fn frames_before(
+        &self,
+        tick: u32,
+    ) -> impl Iterator<Item = VideoFrame> + use<> {
+        self.schedule.frames_before(tick)
+    }
+
     pub(in crate::observability::capture_run) fn camera_of(
         &self,
         frame: VideoFrame,
@@ -176,6 +184,7 @@ mod tests {
             resolution: RESOLUTION,
             from: 60,
             to: Some(200),
+            slow: Vec::new(),
             view: VideoView::Player { viewmodel: false },
         };
         let mut take = VideoTake::start(&request, 240, None).expect("a sheet needs no encoder");

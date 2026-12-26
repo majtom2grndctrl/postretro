@@ -22,6 +22,8 @@ pub(crate) struct Video {
     pub(super) resolution: [u32; 2],
     from: Option<u32>,
     to: Option<u32>,
+    /// Each its `from`, `to` and factor.
+    slow: Vec<(u32, u32, u32)>,
     camera: Option<Value>,
     viewmodel: bool,
     encoded: bool,
@@ -35,6 +37,7 @@ impl Default for Video {
             resolution: [160, 120],
             from: None,
             to: None,
+            slow: Vec::new(),
             camera: None,
             viewmodel: false,
             encoded: true,
@@ -61,6 +64,12 @@ impl Video {
             to: Some(tick),
             ..self
         }
+    }
+
+    /// With `factor` frames for each tick after `from`, through `to`.
+    pub(crate) fn slow(mut self, from: u32, to: u32, factor: u32) -> Self {
+        self.slow.push((from, to, factor));
+        self
     }
 
     pub(crate) fn with_weapon(self) -> Self {
@@ -137,6 +146,10 @@ impl Video {
                 video[key] = json!(tick);
             }
         }
+        if !self.slow.is_empty() {
+            let span = |&(from, to, factor): &(u32, u32, u32)| json!({ "from": from, "to": to, "factor": factor });
+            video["slow"] = self.slow.iter().map(span).collect();
+        }
         if let Some(camera) = &self.camera {
             video["camera"] = camera.clone();
         }
@@ -152,9 +165,16 @@ impl Video {
         Some(Sheet::read(sheet, self.resolution))
     }
 
-    /// The pictures of `rgba`, each with the tick it shows.
+    /// The pictures of `rgba`, each with the tick it shows or the last before it.
     pub(super) fn pictures(&self, rgba: &[u8]) -> Vec<Shot> {
-        pictures(rgba, self.resolution, self.from.unwrap_or(0))
+        let ticks = (self.from.unwrap_or(0)..).flat_map(|tick| {
+            let slow = self
+                .slow
+                .iter()
+                .find(|(from, to, _)| (*from..*to).contains(&tick));
+            std::iter::repeat_n(tick, slow.map_or(1, |(_, _, factor)| *factor as usize))
+        });
+        pictures(rgba, self.resolution, ticks)
     }
 }
 
@@ -169,6 +189,19 @@ pub(crate) struct Take {
 }
 
 impl Take {
+    /// The frames that show a tick and no moment after one.
+    pub(crate) fn ticks(&self) -> Vec<Shot> {
+        let mut shots = self.shots.clone();
+        shots.dedup_by_key(|shot| shot.frame.tick);
+        shots
+    }
+
+    /// The frames from tick `tick` through the next, both included, in order.
+    pub(crate) fn through(&self, tick: u32) -> Vec<&Shot> {
+        let slow = self.shots.iter().filter(|shot| shot.frame.tick == tick);
+        slow.chain([self.at(tick + 1)]).collect()
+    }
+
     pub(crate) fn at(&self, tick: u32) -> &Shot {
         self.shots
             .iter()
@@ -177,11 +210,11 @@ impl Take {
     }
 }
 
-/// `rgba` as pictures of `resolution`, one for each tick from `first_tick` on.
-fn pictures(rgba: &[u8], [width, height]: [u32; 2], first_tick: u32) -> Vec<Shot> {
+/// `rgba` as pictures of `resolution`, one for each of `ticks`.
+fn pictures(rgba: &[u8], [width, height]: [u32; 2], ticks: impl Iterator<Item = u32>) -> Vec<Shot> {
     let pictures = rgba.chunks_exact((width * height * 4) as usize);
     assert!(pictures.remainder().is_empty(), "a picture is cut short");
-    (first_tick..)
+    ticks
         .zip(pictures)
         .map(|(tick, rgba)| Shot {
             frame: Frame::new(tick, View::Player).sized([width, height]),
@@ -227,7 +260,11 @@ impl Recorded {
         let mut decode = Command::new("ffmpeg");
         decode.args(["-v", "error", "-i"]).arg(&self.path);
         decode.args(["-f", "rawvideo", "-pix_fmt", "rgba"]);
-        pictures(&output_of(decode, Path::new("pipe:1")), self.resolution, 0)
+        pictures(
+            &output_of(decode, Path::new("pipe:1")),
+            self.resolution,
+            0..,
+        )
     }
 }
 

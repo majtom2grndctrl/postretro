@@ -37,14 +37,14 @@ pub(crate) fn ramped_travel_fraction(t: f32, ramp: MoverLightRamp) -> f32 {
 
 /// Per-mover data that holds for a whole level: its ramp and its path's arc
 /// lengths, built on first sight so a frame allocates nothing.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct MoverTravelPath {
     ramp: MoverLightRamp,
     arc_lengths: MoverPathArcLengths,
 }
 
 /// Collects one frame's mover travel states into a reused buffer.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct MoverTravelCollector {
     states: Vec<MoverTravel>,
     paths: HashMap<u32, MoverTravelPath>,

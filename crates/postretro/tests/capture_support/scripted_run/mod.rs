@@ -79,6 +79,7 @@ pub(crate) mod effects {
     pub(crate) const INSTALL_LANTERN: u32 = 1;
     pub(crate) const LATE_LANTERN: u32 = 2;
     pub(crate) const LATE_FOG: u32 = 3;
+    pub(crate) const ANIMATED_FOG: u32 = 4;
     pub(crate) const EMITTER: u32 = 5;
     pub(crate) const BURST: u32 = 6;
     pub(crate) const CARRIED_LIGHT: u32 = 7;

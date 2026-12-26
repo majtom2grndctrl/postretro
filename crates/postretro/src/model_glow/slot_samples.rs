@@ -18,7 +18,7 @@ type CellSamples = (Sample<Option<f32>>, Sample<Option<f32>>);
 /// another's slot are taken for the other's, until the host sends any that
 /// differ. That is a limit: where the new weapon's own land before its tuning,
 /// its glow shows rest until they change.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct SlotSamples([Slot; WIELDABLE_SLOT_CAPACITY]);
 
 #[derive(Clone, Copy, Debug, Default)]

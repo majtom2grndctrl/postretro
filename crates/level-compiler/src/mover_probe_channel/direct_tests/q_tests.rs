@@ -131,7 +131,12 @@ fn an_enclosed_probe_stores_q_255_and_leaves_the_tight_mask() {
     ));
     assert!(first.encloses(point), "the block encloses the probe");
     assert!(
-        first.blocks(&world.geometry, point, light.origin.as_vec3(), AtSky::Blocked),
+        first.blocks(
+            &world.geometry,
+            point,
+            light.origin.as_vec3(),
+            AtSky::Blocked
+        ),
         "the per-ray rule still blocks its segments"
     );
     let ([q0, q1], _) =
@@ -234,7 +239,12 @@ fn a_probe_a_mid_pose_encloses_stores_its_traced_q_and_the_termini_are_unchanged
     );
     let mid = PosedOccluder::new(Arc::clone(&solids[4]));
     assert!(
-        mid.blocks(&world.geometry, point, light.origin.as_vec3(), AtSky::Blocked),
+        mid.blocks(
+            &world.geometry,
+            point,
+            light.origin.as_vec3(),
+            AtSky::Blocked
+        ),
         "the per-ray rule blocks the enclosed probe's segments"
     );
 

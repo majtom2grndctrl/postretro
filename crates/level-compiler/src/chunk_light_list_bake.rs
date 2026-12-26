@@ -1058,9 +1058,8 @@ pub(crate) fn segment_clear(
 ) -> bool {
     #[cfg(test)]
     crate::bake_counters::begin_ray(crate::bake_counters::RayKind::Shadow);
-    sample_ray(light, sample).is_none_or(|ray| {
-        light_ray_clear(bvh, primitives, geometry, &ray, AtSky::for_light(light))
-    })
+    sample_ray(light, sample)
+        .is_none_or(|ray| light_ray_clear(bvh, primitives, geometry, &ray, AtSky::for_light(light)))
 }
 
 /// The brute-force reference: [`segment_clear`]'s answer with every triangle

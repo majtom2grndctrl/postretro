@@ -24,8 +24,11 @@ fn sheet(y: f32) -> [[Vec3; 3]; 2] {
     ]
 }
 
-/// Level sheets at the given heights, `true` for one that shows a sky.
-fn stack(sheets: &[(f32, bool)]) -> Scene {
+/// A level sheet's height, and whether it shows a sky.
+type Sheet = (f32, bool);
+
+/// The given sheets, one over another.
+fn stack(sheets: &[Sheet]) -> Scene {
     let triangles: Vec<_> = sheets.iter().flat_map(|&(y, _)| sheet(y)).collect();
     let mut scene = Scene::new(&triangles);
     let shows = sheets.iter().flat_map(|&(_, sky)| [sky; 2]).collect();
@@ -74,7 +77,7 @@ fn reverse_clear(scene: &Scene, receiver: Vec3, light: Vec3, at_sky: AtSky) -> b
 fn a_suns_segment_ends_lit_at_the_sky_nearest_its_receiver() {
     const SKY: bool = true;
     const WALL: bool = false;
-    let rows: [(&str, &[(f32, bool)], bool); 8] = [
+    let rows: [(&str, &[Sheet], bool); 8] = [
         ("a bare sky face", &[(10.0, SKY)], true),
         ("a wall", &[(10.0, WALL)], false),
         ("a wall beyond the sky", &[(10.0, SKY), (12.0, WALL)], true),
@@ -119,7 +122,10 @@ fn agreed(scene: &Scene, receiver: Vec3, light: Vec3, at_sky: AtSky) -> bool {
         reverse_clear(scene, receiver, light, at_sky),
         light_ray_clear_brute_force(&scene.geometry, &reverse(receiver, light), at_sky),
     ];
-    assert_eq!(answers, [answers[0]; 4], "{receiver} -> {light}, {at_sky:?}");
+    assert_eq!(
+        answers, [answers[0]; 4],
+        "{receiver} -> {light}, {at_sky:?}"
+    );
     answers[0]
 }
 
@@ -154,7 +160,10 @@ fn under_a_lid(quads: &[([Vec3; 4], bool)]) -> Scene {
         .collect();
     let mut scene = Scene::new(&triangles);
     let shows = quads.iter().map(|&(_, sky)| sky).chain([false]);
-    set_sky_faces(&mut scene.geometry, shows.flat_map(|sky| [sky; 2]).collect());
+    set_sky_faces(
+        &mut scene.geometry,
+        shows.flat_map(|sky| [sky; 2]).collect(),
+    );
     scene
 }
 
@@ -169,7 +178,12 @@ fn through(scene: &Scene, aim: impl Fn(f32) -> Vec3) -> bool {
     let mut answers = (0..64).map(|_| {
         let receiver = Vec3::new(rng.range(1.0, 3.0) as f32, 0.0, rng.range(1.0, 7.0) as f32);
         let aim = aim(rng.range(1.0, 7.0) as f32);
-        agreed(scene, receiver, receiver + (aim - receiver) * 4.0, AtSky::Lit)
+        agreed(
+            scene,
+            receiver,
+            receiver + (aim - receiver) * 4.0,
+            AtSky::Lit,
+        )
     });
     let first = answers.next().unwrap();
     assert!(answers.all(|answer| answer == first));
@@ -184,8 +198,14 @@ fn a_ray_past_the_join_of_sky_and_wall_goes_by_what_it_meets_first() {
     let wall = [(0.0, 0.0), (0.0, 8.0), (4.0, 8.0), (4.0, 0.0)].map(|(y, z)| Vec3::new(8.0, y, z));
     let scene = under_a_lid(&[(level([0.0, 8.0]), true), (wall, false)]);
     for off in [1.0e-4, 3.0e-4, 1.0e-3, 0.1] {
-        assert!(through(&scene, |z| Vec3::new(8.0 - off, 4.0, z)), "{off} m into the sky");
-        assert!(!through(&scene, |z| Vec3::new(8.0, 4.0 - off, z)), "{off} m down the wall");
+        assert!(
+            through(&scene, |z| Vec3::new(8.0 - off, 4.0, z)),
+            "{off} m into the sky"
+        );
+        assert!(
+            !through(&scene, |z| Vec3::new(8.0, 4.0 - off, z)),
+            "{off} m down the wall"
+        );
     }
 }
 
@@ -202,7 +222,11 @@ fn the_seam_between_a_sky_and_a_level_ceiling_is_lit() {
         (1.0e-3, false),
         (0.1, false),
     ] {
-        assert_eq!(through(&scene, |z| Vec3::new(4.0 + off, 4.0, z)), lit, "{off}");
+        assert_eq!(
+            through(&scene, |z| Vec3::new(4.0 + off, 4.0, z)),
+            lit,
+            "{off}"
+        );
     }
 }
 
@@ -277,7 +301,7 @@ fn a_suns_answer_matches_brute_force_both_ways() {
 fn a_remembered_occluder_never_changes_a_suns_answer() {
     let mut rng = XorShift(0x1CEB_00DA_5EED_F00D);
     let (mut lit, mut dark) = (0, 0);
-    for _ in 0..8 {
+    for _ in 0..16 {
         let scene = scattered(&mut rng, 32);
         for _ in 0..60 {
             let from = (rng.unit_vec() * 7.0).as_vec3();
@@ -371,7 +395,10 @@ fn a_face_shows_a_sky_by_its_texture_unless_its_brush_is_see_through() {
     flag_sky_faces(&mut geometry, |name| name == "test/roof");
     let shows: Vec<_> = (0..8).filter(|&face| geometry.shows_sky(face)).collect();
     assert_eq!(shows, [2, 3]);
-    assert_eq!(geometry.sky.tree().map(|tree| tree.triangles.len()), Some(2));
+    assert_eq!(
+        geometry.sky.tree().map(|tree| tree.triangles.len()),
+        Some(2)
+    );
 
     // Whole ids tell a sky from a wall; seeds, which read the geometry part,
     // do not move.

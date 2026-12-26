@@ -10,9 +10,9 @@ use postretro_level_format::lightmap::LIGHTMAP_POOL_LAYER_EDGE;
 
 use super::test_fixtures::{Scene, XorShift, triangles_geometry};
 use super::{
-    AtSky, Occluder, TRACER_TOLERANCE_METERS, TraceRay, assert_padded, box_pad, primitive_triangles,
-    segment_clear_brute_force, segment_clear_remembering, triangle_points, with_planted_t,
-    with_tolerance, without_cache_gate,
+    AtSky, Occluder, TRACER_TOLERANCE_METERS, TraceRay, assert_padded, box_pad,
+    primitive_triangles, segment_clear_brute_force, segment_clear_remembering, triangle_points,
+    with_planted_t, with_tolerance, without_cache_gate,
 };
 use crate::bake_counters::counted;
 use crate::bvh_build::{BvhPrimitive, build_bvh, build_bvh_exact};

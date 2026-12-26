@@ -392,7 +392,8 @@ impl<'a> FaceSetup<'a> {
                         frame: self.frame,
                         may_clip: clip_reach.is_none_or(|reach| reach.may_clip(tx, ty)),
                     };
-                    let visibility = sampler.visibility(light, &site, light_clear, wall_clear, lead_in);
+                    let visibility =
+                        sampler.visibility(light, &site, light_clear, wall_clear, lead_in);
                     grid[cell] = visibility;
                     // The visibility fraction scales the weight, so a
                     // penumbra texel carries a fraction and the shadow's

@@ -120,9 +120,8 @@ pub(crate) fn posed_bounce_one(
                             .unwrap_or(Vec3::ZERO)
                         };
                         let before = shade(&|from, to| segment_clear(ctx, from, to, at_sky));
-                        let after = shade(&|from, to| {
-                            posed_segment_clear(ctx, scene, from, to, at_sky)
-                        });
+                        let after =
+                            shade(&|from, to| posed_segment_clear(ctx, scene, from, to, at_sky));
                         (after - before) * term.occurrences as f32
                     })
                 })

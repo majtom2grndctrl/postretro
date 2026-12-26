@@ -246,8 +246,8 @@ pub(super) fn shade_layer(
                         (Some(stored), Some(baseline)) => {
                             let mut crosses = false;
                             for_each_side_segment(patch, side, light, light_axis, |from, to| {
-                                crosses = crosses
-                                    || baseline.changed.crosses_segment(from, to, at_sky);
+                                crosses =
+                                    crosses || baseline.changed.crosses_segment(from, to, at_sky);
                             });
                             (!crosses).then_some(stored.sides[side as usize])
                         }

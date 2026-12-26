@@ -17,12 +17,7 @@ use crate::ray_traversal::{AtSky, BoundedRay, RAY_EPSILON, ShadowSegment, TraceR
 
 const BOTH: [AtSky; 2] = [AtSky::Lit, AtSky::Blocked];
 
-fn oracle_crosses_segment(
-    changed: &ChangedTriangles,
-    from: Vec3,
-    to: Vec3,
-    at_sky: AtSky,
-) -> bool {
+fn oracle_crosses_segment(changed: &ChangedTriangles, from: Vec3, to: Vec3, at_sky: AtSky) -> bool {
     if changed.boxes.is_empty() {
         return false;
     }

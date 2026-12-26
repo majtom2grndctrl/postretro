@@ -203,8 +203,9 @@ impl Level {
             if scaled.normalize_or_zero().y < 0.999 || (point.y - a.y).abs() > 1.0e-3 {
                 continue;
             }
-            let weight =
-                |p: Vec3, q: Vec3| (p - point).cross(q - point).dot(scaled) / scaled.length_squared();
+            let weight = |p: Vec3, q: Vec3| {
+                (p - point).cross(q - point).dot(scaled) / scaled.length_squared()
+            };
             let weights = [weight(b, c), weight(c, a), weight(a, b)];
             if weights.iter().any(|&w| w < -1.0e-4) {
                 continue;
@@ -239,7 +240,9 @@ impl Level {
         let index = self.lightmap().index();
         let mask = ShadowmaskAtlasSection::from_bytes(bytes, &index, bounds).unwrap();
         let faces = self.faces_wearing(texture);
-        faces.iter().any(|&face| mask.owners[face] != NO_FACE_OWNERS)
+        faces
+            .iter()
+            .any(|&face| mask.owners[face] != NO_FACE_OWNERS)
     }
 
     /// Whether an animated light weighs on a texel of a face wearing `texture`.
@@ -338,11 +341,30 @@ fn every_bake_lets_the_sun_in_by_a_sky_ceiling_as_far_as_the_blocker() {
     assert!(!level.scattered(BESIDE), "the room beside stays dark");
 }
 
+// Under any ceiling, a gather ray that lands on a wall within 2 mm of it starts
+// its shadow ray past it, so a scripted light outside leaves a trace of bounce.
+// One ray does so here. A sky must add nothing to that trace, so the scripted
+// bounce is held to that of a sun every bake blocks, and the capture, which
+// reads it, to black with no light scripted.
 #[test]
 fn every_bake_keeps_the_sun_out_of_a_brick_ceiling() {
     let level = lit_room(LOW, SUN, NO_SKIES);
     assert_eq!(level.halves(), Halves::all(DARK));
-    assert!(!level.captured());
+
+    let brick = |keys: &str, entities: &str| {
+        let fixture = fixture(&room::map(LOW, keys, entities));
+        set_skies(&fixture, NO_SKIES);
+        Level::of(cold(&fixture, "level"))
+    };
+    let blocked = room::light(SUN, "\"_tags\" \"flip\"\n\"_shadow_type\" \"sdf\"\n");
+    let blocked = brick(SCRIPTED, &blocked);
+    let bounce = |level: &Level| level.held(SectionId::DeltaShVolumes).map(<[u8]>::to_vec);
+    assert!(bounce(&level).is_some());
+    assert!(bounce(&level) == bounce(&blocked), "the scripted bounce");
+
+    let unscripted = brick("", &lights_and_pool(SUN));
+    assert_eq!(unscripted.halves(), Halves::all(DARK));
+    assert!(!unscripted.captured());
 }
 
 #[test]
@@ -357,10 +379,7 @@ fn a_room_built_above_the_sky_neither_shades_the_floor_nor_gains_light() {
     let level = lit_room(UNDER_A_ROOM, SUN, SKIES);
     assert_eq!(level.halves(), Halves::all(WEST_LIT));
     assert!(level.captured());
-    for (floor, room) in [
-        ([40.0, 64.0, 144.0], ABOVE),
-        ([208.0, 0.0, 0.0], BESIDE),
-    ] {
+    for (floor, room) in [([40.0, 64.0, 144.0], ABOVE), ([208.0, 0.0, 0.0], BESIDE)] {
         assert_eq!(level.floor_light(floor), 0.0, "{floor:?}");
         assert!(!level.scattered(room), "{room:?}");
     }

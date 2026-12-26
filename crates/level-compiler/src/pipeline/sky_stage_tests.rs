@@ -306,11 +306,7 @@ fn a_baked_sky_flags_its_faces_and_names_each_sun_it_keeps_out() {
         panic!("one warning: {said:?}");
     };
     assert_eq!(warning.level, Level::Warn);
-    assert!(
-        warning.message.contains("dusk has "),
-        "{}",
-        warning.message
-    );
+    assert!(warning.message.contains("dusk has "), "{}", warning.message);
 
     // With its sky missing a texture is a wall, so no sun is kept out by it.
     logs.clear();

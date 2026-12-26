@@ -9,9 +9,9 @@ use bvh::bvh::Bvh;
 use glam::Vec3;
 
 use super::pad::leaf_box;
+use super::sky::{AtSky, end_at_sky, lift_query, sky_in_lift, start_at_sky};
 #[cfg(test)]
 use super::sky::{just_past, just_short_of};
-use super::sky::{AtSky, end_at_sky, lift_query, sky_in_lift, start_at_sky};
 use super::{BoundedRay, TraceRay, primitive_triangles, triangle_points};
 use crate::bvh_build::BvhPrimitive;
 use crate::geometry::GeometryResult;

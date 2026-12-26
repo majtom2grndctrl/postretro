@@ -103,9 +103,9 @@ pub fn build_animated_light_chunks(
         .enumerate()
         .filter_map(|(slot, e)| {
             let infl = &e.influence;
-            // Without a sky a sun gets no chunks even where the level lets one
-            // in, an unsealed map's open side. That gap is older than skies,
-            // and closing it would change levels that show none.
+            // Without a sky a sun gets no chunks, wherever one might get in.
+            // That gap is older than skies, and closing it would change levels
+            // that show none.
             let sun = (sky_shows
                 && e.light.light_type == LightType::Directional
                 && AtSky::for_light(e.light) == AtSky::Lit)

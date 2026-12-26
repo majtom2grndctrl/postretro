@@ -77,10 +77,9 @@ pub(crate) fn set_sky_faces(geometry: &mut GeometryResult, shows: Vec<bool>) {
         })
         .map(|tri| triangle_points(geometry, tri as usize))
         .collect();
-    let extent = corners
-        .iter()
-        .flatten()
-        .fold(0.0f32, |extent, corner| extent.max(corner.abs().max_element()));
+    let extent = corners.iter().flatten().fold(0.0f32, |extent, corner| {
+        extent.max(corner.abs().max_element())
+    });
     let pad = box_pad(extent);
     let triangles = corners
         .into_iter()

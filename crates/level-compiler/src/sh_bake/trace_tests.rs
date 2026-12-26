@@ -192,7 +192,11 @@ fn bounded_segment_clear_matches_brute_force_at_segment_end() {
         ] {
             let to = Vec3::new(x, end_y, 0.3);
             let full = segment_clear_brute_force(&ctx, from, to);
-            assert_eq!(segment_clear(&ctx, from, to, WALL), full, "sh: {from} -> {to}");
+            assert_eq!(
+                segment_clear(&ctx, from, to, WALL),
+                full,
+                "sh: {from} -> {to}"
+            );
             assert_eq!(
                 crate::ray_traversal::segment_clear(&bvh, &prims, &geo, from, to, WALL),
                 lightmap_brute_force(&geo, from, to, WALL),

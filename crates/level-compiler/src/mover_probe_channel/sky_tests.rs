@@ -233,7 +233,11 @@ fn the_sun_lights_a_posed_movers_sides_through_the_sky_and_not_past_it() {
 fn a_brick_ceiling_leaves_the_sun_nothing_to_bounce_off_a_mover() {
     for slab_y in [UNDER, OVER] {
         let brick = bounce(Over::Brick, &sun(), slab_y);
-        assert_eq!((brick.slab, brick.floor_kept), (0.0, 0.0), "slab at {slab_y}");
+        assert_eq!(
+            (brick.slab, brick.floor_kept),
+            (0.0, 0.0),
+            "slab at {slab_y}"
+        );
     }
 }
 
@@ -245,7 +249,10 @@ fn a_brush_between_floor_and_sky_shades_the_mover_under_it() {
     assert!(under.floor_kept > 0.0, "the floor beside the brush is lit");
 
     let between = bounce(Over::SkyPastABrush, &sun(), BETWEEN);
-    assert!(between.slab > 0.0, "over the brush the sun reaches the slab");
+    assert!(
+        between.slab > 0.0,
+        "over the brush the sun reaches the slab"
+    );
     assert_eq!(between.floor_lost, 0.0, "whose shade falls on the brush");
 }
 

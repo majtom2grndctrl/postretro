@@ -129,7 +129,7 @@ Sequential, on this branch in this worktree, except Track 0, which compiles noth
 | 8 | Second stride: sky light in probes | `level-compiler` bounce | Second stride, rows 1, 3–5 | opus |
 | 9 | Second stride: reflections by direction | `level-compiler` capture, `renderer` probe read | Second stride, rows 2, 3 | opus |
 
-Tracks 0 to 5 are done. Tracks 6 and 7 are written and merged here, not yet compiled.
+Tracks 0 to 7 are done. The first stride is in review.
 
 Review runs once before each pull request. Track 9's patent screen is done and recorded.
 
@@ -147,5 +147,5 @@ Set `CARGO_INCREMENTAL=0`; build in this worktree's own `target/`.
 Each brief row a track owns has a test that fails without the work, named in its report. A row it cannot close is reported open, with the reason.
 
 ## Open
-- The horizon fade and a streak's reach: tuned in Track 7 against the manual rows.
+- The horizon fade and a streak's reach stay as Track 5 left them: the stills showed no fault in either. The owner judges both in motion.
 - `E25--seamless-seam` checkpoint 2 is being built elsewhere and edits the section registry, `pack.rs` and the loader. Merge `main` before Tracks 2, 5 and 8.

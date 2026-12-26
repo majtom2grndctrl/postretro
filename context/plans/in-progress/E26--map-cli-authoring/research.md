@@ -32,6 +32,31 @@ Friction, in the agent's order of cost. "Checked" means reproduced or read in so
 | New faces at scale 1 on 1024-texel textures | the project set no `[trenchbroom.face_defaults]` | guide text |
 | Lost-write warning named a group still present after a hand edit | not checked | not owed: verbs remove the need for the hand edit |
 
+## Second trial (2026-12-24)
+
+The same request to a fresh agent, with the bundle of phases 1 to 3. It could not read the repository.
+
+| Result | First trial | Second |
+|---|---|---|
+| Built, sealed, compiled; walked spawn → hall → gallery → last room | yes | yes |
+| `postretro` runs | about 157 | 82, and about 15 for help |
+| Runs that wrote the map | about 95 | 7: `new`, three `apply`, `face set`, `face align`, `set` |
+| Refused or failed | 7 | 7: one malformed term, six captures with no GPU |
+| Near-identical repeats | about 75, most of them edits | about 35, 32 of them headless runs |
+| Hand-written map text | worldspawn, a seed brush, 7 group shells, a link id | none |
+| `check` | no such command | clean |
+
+Raising the hall by 64 took one recipe of 7 lines; the 8 linked columns followed one edit.
+
+| Friction | Checked | Lands in |
+|---|---|---|
+| Stairs of rise 16 and run 24 stop a walking player at the first riser, under a step height of 0.5 m | known defect in the engine's step code | `movement--slope-following` |
+| `hall_shell/normal:+z` was refused with no word of what works | yes: `/` follows a descriptor only | fixed after the trial: it names `members:hall_shell normal:+z` |
+| The build says a light with no `_color` is white, and `check` does not | by decision: a default notice is no fault | guide text |
+| One headless run a waypoint, each reporting only its end state | reported | not this brief: agent runs |
+
+On prefabs, asked what it would do for the same lamp in a second map: copy its lines out of its own recipe and run them there. Links hold within one map only. For a later change it would edit `light` keys in each map, and write a recipe a map or remade lamps for a new shape. It also named a `prop_mesh` for the housing, untried. That is the need phase 4 answers, reached without being told of prefabs.
+
 ## Corrections to earlier records
 
 - The roadmap says `set` and `add` refuse a project's own classes. They write and warn: "class … is not in the engine FGD; its keys are not checked". `rotate` and `mirror` refuse. Run on the f802b3cd binary.

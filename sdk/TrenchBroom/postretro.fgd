@@ -326,7 +326,7 @@
     // Named-entity target direction is not yet implemented; use 'angles' for spotlight direction.
 ]
 
-@PointClass base(MapLabel)
+@PointClass base(EntitySpawn, MapLabel)
     color(180 180 220)
     size(-8 -8 -8, 8 8 8)
     = billboard_emitter : "Billboard Particle Emitter"
@@ -351,7 +351,7 @@
 // placement carrying a `MeshComponent { model }`; the distinct `model` paths
 // are loaded + uploaded once each into the renderer's model cache. An absent or
 // empty `model` logs a warning and the prop renders nothing (load continues).
-@PointClass base(MapLabel)
+@PointClass base(EntitySpawn, MapLabel)
     color(220 180 120)
     size(-8 -8 -8, 8 8 8)
     = prop_mesh : "Static Mesh Prop"

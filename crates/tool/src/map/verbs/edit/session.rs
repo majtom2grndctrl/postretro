@@ -1,46 +1,29 @@
-//! One edit run's shared state and its ending: the selection as read, the
-//! working tree, the lock test, the run's notes and refusals; then
-//! `--resolve`, the rename guard, the light check, the report (the new-face
-//! rule's sources and the face verbs' counts among it) and the write.
+//! One edit run's shared state: the selection as read, the working tree, the
+//! lock test, `--resolve`, and the run's notes and refusals. `ending` closes
+//! it into a step of the run's `chain`.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::fmt::Write as _;
-use std::path::Path;
 
 use super::face::FaceReport;
 use super::linked::Links;
-use super::written::written_objects;
-use super::{Opening, Seams, entity_node, light, new_face_report, refs, refused, select};
+use super::{Opening, entity_node, select};
+use crate::map::blocked::Blocked;
 use crate::map::document::NodeId;
-use crate::map::edit::lock::Locks;
-use crate::map::edit::{Transaction, report, uv};
-use crate::map::editor;
-use crate::map::geometry::{ON_PLANE_EPSILON, Plane};
+use crate::map::edit::Transaction;
+use crate::map::edit::lock::{Hit, Locks};
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
-use crate::map::lost_write;
-use crate::map::meta::{NAME_KEY, NOTE_CLASS, REGION_CLASS};
-use crate::map::output::{Failure, Output};
-use crate::map::query::diff::report::{Entry, Sizes};
-use crate::map::query::diff::textures::TextureSizes;
-use crate::map::style;
-use crate::map::verbs::Refusal;
+use crate::map::meta::NOTE_CLASS;
 use crate::map::verbs::args::Args;
-use crate::map::verbs::json::{Fields, Json};
-use crate::map::view::ObjectId;
-
-/// How far below 1 the dot of two unit normals may fall for one written
-/// face to be found as read: a move recomputes a plane from moved points,
-/// leaving noise far under this. Two faces of one convex brush may lie
-/// closer than this (the solid test parts normals `1e-9` apart), so the
-/// closest normal is taken.
-const SAME_NORMAL: f64 = 1e-6;
+use crate::map::verbs::refusal::Refusal;
+use crate::map::view::{ObjectId, View};
 
 /// One edit run: the map as read and its index, the working tree, the
 /// locked regions, and what the run has to say so far.
-pub(in crate::map::verbs) struct Session<'a> {
+pub(super) struct Session<'a> {
     pub(super) opening: &'a Opening,
     /// The map as read; every selection resolves against it.
     pub(super) index: Index<'a>,
@@ -57,19 +40,26 @@ pub(in crate::map::verbs) struct Session<'a> {
     /// Objects the lock test has run on, so each says its refusal or its
     /// `--force-lock` flag once however many operations reach it.
     lock_tested: HashSet<ObjectId>,
-    /// Each brush a cut made and each object `clone` added, with its
-    /// source's descriptor as read.
-    pub(super) pieces: Vec<(NodeId, String)>,
+    /// Each brush a cut made and each object `clone` added, with its source.
+    pub(super) pieces: Vec<(NodeId, NodeId)>,
+    /// Each entity and brush a run added, with the one it is a copy of.
+    pub(super) copied: HashMap<NodeId, NodeId>,
     /// A face verb's faces changed, counted for the report.
     pub(super) face_report: Option<FaceReport>,
+    /// What the run's selections and options named, `--resolve` aside.
+    named: RefCell<Vec<ObjectId>>,
 }
 
 impl<'a> Session<'a> {
     pub(super) fn new(opening: &'a Opening, args: &Args) -> Self {
         let document = &opening.input.maps[0].document;
-        let index = Index::build(document);
+        let mut index = Index::build(document);
+        index.bound = opening.names.as_ref();
+        index.unread = opening.unread;
         let locks = Locks::of(&index);
-        let links = Links::of(&index.view);
+        let links = Links::of(&index.view, &opening.definitions, |object| {
+            shell_word(index.descriptor(object)).into_owned()
+        });
         Self {
             opening,
             index,
@@ -82,13 +72,18 @@ impl<'a> Session<'a> {
             resolve: args.value("--resolve").map(str::to_string),
             lock_tested: HashSet::new(),
             pieces: Vec::new(),
+            copied: HashMap::new(),
             face_report: None,
+            named: RefCell::default(),
         }
     }
 
-    /// The objects `terms` select as read: one, or any number with `--all`.
+    /// The objects `terms` select as read: one, or any number with `--all`
+    /// or by descriptors that each name one.
     pub(super) fn select(&self, terms: &[String], all: bool) -> Result<Vec<ObjectId>, Refusal> {
-        select(&self.opening.input, &self.index, terms, Some(all))
+        let selected = select(&self.opening.input, &self.index, terms, Some(all))?;
+        self.named.borrow_mut().extend(&selected);
+        Ok(selected)
     }
 
     /// The one object an option's value selects as read (`--resolve`,
@@ -103,7 +98,12 @@ impl<'a> Session<'a> {
     ) -> Result<Option<ObjectId>, Refusal> {
         let terms = [typed.to_string()];
         match select(&self.opening.input, &self.index, &terms, None) {
-            Ok(objects) => Ok(objects.first().copied()),
+            Ok(objects) => {
+                if option != "--resolve" {
+                    self.named.borrow_mut().extend(&objects);
+                }
+                Ok(objects.first().copied())
+            }
             Err(refusal) => match refusal.as_problem() {
                 Some(problem) => {
                     self.problems.push(format!("{option}: {problem}"));
@@ -143,164 +143,76 @@ impl<'a> Session<'a> {
         ObjectId::Brush(brush)
     }
 
-    /// The lock test on `object` as read, once per object per run.
+    /// The lock test on `object` as read, once per object per run. One of a
+    /// locked region's own objects always refuses; one inside a locked
+    /// region refuses unless forced, and is flagged then.
     pub(super) fn lock(&mut self, object: ObjectId) {
         if !self.lock_tested.insert(object) {
             return;
         }
-        check_lock(
-            &self.locks,
-            &self.index,
-            object,
-            &self.common,
-            &mut self.notes,
-            &mut self.problems,
-        );
-    }
-
-    /// Remove `--resolve`'s note, check what no single operation can —
-    /// region names, references, lights — and report and write.
-    pub(super) fn finish(mut self, seams: &Seams<'_>) -> Result<Output, Refusal> {
-        self.resolve()?;
-        self.region_names();
-        self.unwritable_faces();
-        self.problems.extend(self.opening.new_faces.refusals());
-        if self.problems.is_empty() {
-            refs::guard(
-                &mut self.run,
-                &self.index,
-                Path::new(&self.opening.input.typed),
-                &self.locks,
-                &self.common,
-                &mut self.notes,
-                &mut self.problems,
-            );
+        let descriptor = self.describe(object);
+        if let Some(region) = self.locks.own(&self.index, object) {
+            let object = descriptor;
+            let blocked = Blocked::LockedRegion { object, region };
+            self.problems.push(blocked.to_string());
+            return;
         }
-        if self.problems.is_empty() {
-            let parted = self.links.parted(&self.run.doc);
-            self.problems.extend(parted);
-        }
-        if !self.problems.is_empty() {
-            return Err(refused(&self.opening.input, &self.problems));
-        }
-        self.conclude(seams)
-    }
-
-    /// Refuse each face the run would write holding a number that is not
-    /// finite, named as read: no map can hold `inf` or `nan`, and
-    /// TrenchBroom could not read it back. Every face edit, carry, copy,
-    /// move and cut reaches the save through here. A line as read is finite
-    /// (the parser refuses others) and a line that keeps its text prints
-    /// it, so only lines whose text the run dropped are read.
-    ///
-    /// A written face is found as read by its plane: of the read faces on
-    /// that plane, the one whose normal is closest. In a brush whose every
-    /// line the run rewrote, as a shift does, moving the planes and
-    /// re-sorting the lines, it is the read face whose normal is closest,
-    /// since a shift keeps normals; a turn or a mirror refuses a held field
-    /// it cannot turn before this. In a brush the run reshaped in place, a
-    /// face on no read plane is one the run made, such as a cut's, and is
-    /// named by its brush, as is one whose points are not finite.
-    fn unwritable_faces(&mut self) {
-        let mut found = Vec::new();
-        for brush in self
-            .run
-            .doc
-            .entities
-            .iter()
-            .flat_map(|entity| &entity.brushes)
-        {
-            // A line that kept its text kept its plane: the brush was
-            // reshaped in place, not moved.
-            let reshaped = brush.faces.iter().any(|face| face.source.text.is_some());
-            for face in &brush.faces {
-                if face.source.text.is_some() {
-                    continue;
-                }
-                let fault = if face.points.iter().any(|point| !point.is_finite()) {
-                    Some(None)
-                } else {
-                    uv::non_finite(&face.surface).map(Some)
-                };
-                if let Some(fault) = fault {
-                    let plane = Plane::from_points(&face.points);
-                    found.push((
-                        brush.id,
-                        plane,
-                        reshaped,
-                        face.surface.texture.clone(),
-                        fault,
-                    ));
-                }
+        for hit in self.locks.object(&self.index, object) {
+            if self.common.force_lock {
+                let note = format!("{descriptor}: changed inside {hit} (--force-lock)");
+                self.notes.notes.push(note);
+            } else {
+                self.problems.push(inside_lock(&descriptor, "is in", &hit));
             }
         }
-        for (id, plane, reshaped, texture, fault) in found {
-            let view = &self.index.view;
-            let as_read = (0..view.brushes.len()).find(|&brush| {
-                let (entity, held) = view.brushes[brush].source;
-                view.document.entities[entity].brushes[held].id == id
-            });
-            let read_face = as_read.zip(plane).and_then(|(brush, plane)| {
-                let facing: Vec<(usize, f64, f64)> = view.brushes[brush]
-                    .faces
-                    .clone()
-                    .filter_map(|face| {
-                        let read = view.faces[face].plane?;
-                        let dot = read.normal.dot(plane.normal);
-                        (dot > 1.0 - SAME_NORMAL).then_some((face, dot, read.distance))
-                    })
-                    .collect();
-                let closest = |on_plane: bool| {
-                    facing
-                        .iter()
-                        .filter(|(_, _, distance)| {
-                            !on_plane || (distance - plane.distance).abs() <= ON_PLANE_EPSILON
-                        })
-                        .max_by(|a, b| a.1.total_cmp(&b.1))
-                        .map(|&(face, ..)| face)
-                };
-                match closest(true) {
-                    Some(face) => Some(face),
-                    None if reshaped => None,
-                    None => closest(false),
-                }
-            });
-            let read = read_face.map(|face| {
-                let (entity, held) = view.brushes[view.faces[face].brush].source;
-                &view.document.entities[entity].brushes[held].faces[view.faces[face].line]
-            });
-            let named = match (as_read, read_face) {
-                (_, Some(face)) => self.describe(ObjectId::Face(face)),
-                (Some(brush), None) => {
-                    format!("a face of {}", self.describe(ObjectId::Brush(brush)))
-                }
-                (None, None) => format!("a face of `{texture}` the run makes"),
-            };
-            let held_rotation = read
-                .and_then(|face| uv::Alignment::read(&face.surface))
-                .map(|alignment| alignment.attributes.rotation)
-                .and_then(|rotation| {
-                    Some((uv::unturnable_advice(rotation)?, rotation.is_finite()))
-                });
-            let problem = match (fault, held_rotation) {
-                (None, _) => format!(
-                    "{named}: the edit would move its points past the largest number a map can \
-                     hold"
-                ),
-                (Some(_), Some((advice, false)))
-                | (Some(("rotation", _)), Some((advice, true))) => {
-                    format!("{named}: {advice}")
-                }
-                (Some((field, value)), _) => format!(
-                    "{named}: the edit would write {} for its {field}, which no map can hold",
-                    style::number(value)
-                ),
-            };
-            self.problems.push(problem);
-        }
     }
 
-    /// Remove `--resolve`'s note, once: [`Session::finish`] does it for a
+    /// The outermost objects the run added so far, in file order. Of those
+    /// in a linked instance, which every other instance gained alike, only
+    /// the ones in an instance the run's own words named.
+    pub(super) fn made(&self) -> Vec<NodeId> {
+        let first_new = self.run.before.next_id();
+        let view = View::of(&self.run.doc);
+        let is_new = |object| view.node_of(object).is_some_and(|id| id >= first_new);
+        view.objects()
+            .filter(|&object| object != ObjectId::Worldspawn && is_new(object))
+            .filter(|&object| {
+                let in_new_entity = view.owner_of(object).is_some_and(is_new);
+                !in_new_entity
+                    && view.enclosing_groups(object).all(|group| {
+                        let group = ObjectId::Group(group);
+                        !is_new(group) && self.names_instance(&view, group)
+                    })
+            })
+            .filter_map(|object| view.node_of(object))
+            .collect()
+    }
+
+    /// Whether `group` of the working tree is no linked instance as read, or
+    /// one the run's words named: itself, what it holds, or what holds it.
+    fn names_instance(&self, view: &View<'_>, group: ObjectId) -> bool {
+        let read = view
+            .node_of(group)
+            .and_then(|id| self.index.view.object_at(id));
+        let Some(ObjectId::Group(read)) = read else {
+            return true;
+        };
+        if !self.links.is_instance(read) {
+            return true;
+        }
+        let instance = ObjectId::Group(read);
+        self.named.borrow().iter().any(|&named| {
+            named == instance
+                || self.index.contains(read, named)
+                || match named {
+                    ObjectId::Group(outer) => self.index.contains(outer, instance),
+                    ObjectId::Layer(layer) => self.index.layer_of(instance) == Some(layer),
+                    _ => false,
+                }
+        })
+    }
+
+    /// Remove `--resolve`'s note, once: [`Session::close`] does it for a
     /// verb that did not.
     pub(super) fn resolve(&mut self) -> Result<(), Refusal> {
         match self.resolve.take() {
@@ -353,70 +265,21 @@ impl<'a> Session<'a> {
         }
         Ok(())
     }
-
-    /// No `map_region` the run writes may take a locked region's name.
-    fn region_names(&mut self) {
-        let before: HashSet<(NodeId, Option<&str>)> = self
-            .run
-            .before
-            .entities
-            .iter()
-            .map(|entity| (entity.id, entity.property(NAME_KEY)))
-            .collect();
-        for entity in &self.run.doc.entities {
-            if entity.classname() != REGION_CLASS {
-                continue;
-            }
-            let Some(name) = entity.property(NAME_KEY) else {
-                continue;
-            };
-            if before.contains(&(entity.id, Some(name))) {
-                continue;
-            }
-            if self.locks.names_locked(&self.index, name) {
-                self.problems.push(format!(
-                    "a map_region cannot take the name `{name}`: that names a locked region"
-                ));
-            }
-        }
-    }
 }
 
-/// Refuse, or flag under `--force-lock`, an edit to `object` as read: one
-/// of a locked region's own objects always refuses; one inside a locked
-/// region refuses unless forced.
-pub(super) fn check_lock(
-    locks: &Locks,
-    index: &Index<'_>,
-    object: ObjectId,
-    common: &Common,
-    notes: &mut Notes,
-    problems: &mut Vec<String>,
-) {
-    let descriptor = shell_word(index.descriptor(object)).into_owned();
-    if let Some(region) = locks.own(index, object) {
-        problems.push(format!(
-            "{descriptor} belongs to locked region `{region}`; no flag edits a locked \
-             region's own entities or brushes"
-        ));
-        return;
-    }
-    for hit in locks.object(index, object) {
-        if common.force_lock {
-            notes
-                .notes
-                .push(format!("{descriptor}: changed inside {hit} (--force-lock)"));
-        } else {
-            problems.push(format!(
-                "{descriptor} is in {hit}; pass --force-lock only when the author asks for it"
-            ));
-        }
-    }
+/// The refusal of `object`, which `stands` in a locked region, as in "is in".
+pub(super) fn inside_lock(object: &str, stands: &str, hit: &Hit) -> String {
+    let blocked = Blocked::InsideLock {
+        object: object.to_string(),
+        stands: stands.to_string(),
+        hit: hit.to_string(),
+    };
+    blocked.to_string()
 }
 
 /// What a run says besides its changes.
 #[derive(Default)]
-pub(in crate::map::verbs) struct Notes {
+pub(super) struct Notes {
     /// Facts about the edit, such as a rounding.
     pub(super) notes: Vec<String>,
     /// Things the author may want to know before going on, without the
@@ -434,10 +297,8 @@ impl Notes {
     }
 }
 
-/// Flags every edit verb reads.
-pub(in crate::map::verbs) struct Common {
-    pub(super) dry_run: bool,
-    pub(super) json: bool,
+/// Flags every edit verb reads for itself, one line of a recipe included.
+pub(super) struct Common {
     /// Edit objects inside locked regions, flagging each.
     pub(super) force_lock: bool,
     /// Rewrite the map references a rename leaves.
@@ -447,201 +308,8 @@ pub(in crate::map::verbs) struct Common {
 impl Common {
     pub(super) fn of(args: &Args) -> Self {
         Self {
-            dry_run: args.switch("--dry-run"),
-            json: args.json,
             force_lock: args.switch("--force-lock"),
             with_refs: args.switch("--with-refs"),
-        }
-    }
-}
-
-impl Session<'_> {
-    /// Finish the transaction, report it, and write unless `--dry-run`. Cut
-    /// pieces and copies get their `source` named in the report.
-    fn conclude(self, seams: &Seams<'_>) -> Result<Output, Refusal> {
-        let Self {
-            opening,
-            index,
-            links,
-            run,
-            notes,
-            common,
-            pieces,
-            face_report,
-            ..
-        } = self;
-        let (index, links, common) = (&index, &links, &common);
-        let input = &opening.input;
-        let file = input.typed.as_str();
-        let mut notes = notes;
-        let before_objects = report::objects(&index.view);
-        let describe = |entity: &crate::map::document::Entity| match before_objects.get(&entity.id)
-        {
-            Some(&object) => {
-                let mut text = shell_word(index.descriptor(object)).into_owned();
-                let source = run
-                    .before
-                    .entities
-                    .iter()
-                    .position(|held| held.id == entity.id);
-                if let Some(place) = source.and_then(|source| links.place(source)) {
-                    let group = ObjectId::Group(links.instance_group(place));
-                    let _ = write!(
-                        text,
-                        " (in linked instance {} of `link:{}`)",
-                        shell_word(index.descriptor(group)),
-                        links.links[place.link].id
-                    );
-                }
-                text
-            }
-            None => format!(
-                "the new {}{}",
-                entity.classname(),
-                entity
-                    .property("origin")
-                    .map(|origin| format!(" at {origin}"))
-                    .unwrap_or_default()
-            ),
-        };
-        let problems = light::check(run.before, &run.doc, describe, &mut notes);
-        if !problems.is_empty() {
-            return Err(refused(input, &problems));
-        }
-        let finished = run.finish().map_err(|message| {
-            Refusal::failure(Some(file.to_string()), Failure::Refused(message))
-        })?;
-        let after = Index::build(&finished.doc);
-        let sizes = TextureSizes::for_map(Path::new(file));
-        let mut entries = report::entries(
-            index,
-            &after,
-            &Sizes {
-                old: &sizes,
-                new: &sizes,
-            },
-        );
-        name_sources(&after, &mut entries, &pieces);
-
-        // The front end puts the lost-write warning first on stderr; `--json`
-        // lists it first too. Read before this write replaces the record.
-        let lost = match &seams.cache {
-            Some(root) if common.json => {
-                let read = &input.maps[0].document;
-                lost_write::lost(root, Path::new(file), read, &opening.opened.text)
-                    .map(|loss| loss.messages())
-                    .unwrap_or_default()
-            }
-            _ => Vec::new(),
-        };
-        let mut warnings = notes.warnings;
-        let changed = finished.text != opening.opened.text;
-        let write = changed && !common.dry_run;
-        if write {
-            opening
-                .opened
-                .replace_with(&finished.text)
-                .map_err(|message| {
-                    Refusal::failure(Some(file.to_string()), Failure::Refused(message))
-                })?;
-            if let Some(notice) = editor::write_notice(seams.detector.detect()) {
-                warnings.push(notice);
-            }
-            if let Some(root) = &seams.cache {
-                lost_write::store(
-                    root,
-                    Path::new(file),
-                    &finished.doc,
-                    written_objects(index, &after, &entries),
-                );
-            }
-        }
-
-        let mut stderr = String::new();
-        let mut printed: Vec<&String> = Vec::new();
-        for warning in &warnings {
-            if !printed.contains(&warning) {
-                printed.push(warning);
-                let _ = writeln!(stderr, "postretro map: {file}: {warning}");
-            }
-        }
-        if common.json {
-            let mut fields = Fields::new()
-                .with("file", file)
-                .with("written", write)
-                .with("dry_run", common.dry_run);
-            if let Json::Object(more) =
-                crate::map::query::diff::entries_json(index, &after, &entries).build()
-            {
-                for (key, value) in more {
-                    fields.push(&key, value);
-                }
-            }
-            if let Some(report) = &face_report {
-                fields.push(report.key(), report.json());
-            }
-            fields.push("new_faces", new_face_report::json(&opening.new_faces));
-            let strings =
-                |list: &[String]| Json::Array(list.iter().cloned().map(Json::Str).collect());
-            fields.push("notes", strings(&notes.notes));
-            let listed: Vec<String> = lost.into_iter().chain(warnings.iter().cloned()).collect();
-            fields.push("warnings", strings(&listed));
-            return Ok(Output {
-                code: 0,
-                stdout: fields.build().to_json(),
-                stderr,
-            });
-        }
-        let mut stdout = crate::map::verbs::read::diff_text(index, &after, &entries);
-        if let Some(report) = &face_report {
-            stdout.push_str(&report.text());
-        }
-        stdout.push_str(&new_face_report::text(&opening.new_faces));
-        for note in &notes.notes {
-            let _ = writeln!(stdout, "note: {note}");
-        }
-        if write {
-            let _ = writeln!(
-                stdout,
-                "Wrote {file}. Reopen it in TrenchBroom before saving there."
-            );
-        } else if common.dry_run {
-            let _ = writeln!(stdout, "Dry run; {file} is unchanged.");
-        } else {
-            let _ = writeln!(stdout, "Nothing changed; {file} is unchanged.");
-        }
-        Ok(Output {
-            code: 0,
-            stdout,
-            stderr,
-        })
-    }
-}
-
-/// Each brush a cut made, and each copy, names its source.
-fn name_sources(after: &Index<'_>, entries: &mut [Entry], pieces: &[(NodeId, String)]) {
-    if pieces.is_empty() {
-        return;
-    }
-    let view = &after.view;
-    let sources: HashMap<NodeId, &String> = pieces.iter().map(|(id, text)| (*id, text)).collect();
-    for entry in entries.iter_mut().filter(|entry| entry.old.is_none()) {
-        let entity = |source: usize| &view.document.entities[source];
-        let id = match entry.new {
-            Some(ObjectId::Brush(brush)) => {
-                let (holder, held) = view.brushes[brush].source;
-                entity(holder).brushes[held].id
-            }
-            Some(ObjectId::Entity(held)) => entity(view.entities[held].source).id,
-            Some(ObjectId::Group(held)) => entity(view.groups[held].source).id,
-            _ => continue,
-        };
-        if let Some(source) = sources.get(&id) {
-            entry
-                .reports
-                .push(crate::map::query::diff::report::Report::Source(
-                    source.to_string(),
-                ));
         }
     }
 }

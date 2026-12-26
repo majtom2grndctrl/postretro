@@ -22,6 +22,7 @@ impl Transaction<'_> {
         let id = brush.id;
         self.entity_mut(entity)
             .ok_or("the entity the brush goes into is gone")?
+            .edit()
             .push_brush(brush);
         self.require(Post::Present(id));
         self.require(Post::Shape {
@@ -40,7 +41,9 @@ impl Transaction<'_> {
         solid: Solid,
     ) -> Result<(), Refused> {
         let (entity, held) = self.brush_position(id).ok_or("the brush is gone")?;
-        self.doc.entities[entity].brushes[held].set_faces(faces);
+        self.doc.entities[entity].edit().brushes[held]
+            .edit()
+            .set_faces(faces);
         self.require(Post::Present(id));
         self.require(Post::Shape {
             brush: id,
@@ -69,7 +72,7 @@ impl Transaction<'_> {
             });
             brushes.push(brush);
         }
-        self.doc.entities[entity].splice_brush(held, brushes);
+        self.doc.entities[entity].edit().splice_brush(held, brushes);
         self.require(Post::Absent(id));
         for (piece, post) in ids.iter().zip(posts) {
             self.require(Post::Present(*piece));

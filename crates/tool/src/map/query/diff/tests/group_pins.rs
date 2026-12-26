@@ -495,6 +495,7 @@ fn diff_readdresses_nested_groups_when_an_outer_instance_is_separated() {
         [
             "~ group#212/fixture -> group#213: readdressed",
             "~ group#212/fixture/label:lamp -> group#213/label:lamp: readdressed",
+            "~ group#300 -> group#300: link[room:1->separated:0]",
             "~ group#300/fixture -> group#301: readdressed",
             "~ group#300/fixture/label:lamp -> group#301/label:lamp: readdressed",
         ]

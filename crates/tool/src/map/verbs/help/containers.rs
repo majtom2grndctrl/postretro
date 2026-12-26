@@ -1,0 +1,115 @@
+//! `--help` for the verbs that change what holds and follows what.
+//!
+//! See: context/lib/build_pipeline.md §Edit verbs
+
+use super::edit::Entry;
+
+/// `layer`'s whole page: it takes no selection.
+pub(super) const LAYER: &str = "\
+Make an empty layer, last in TrenchBroom's list. put fills it, and so do
+add and brush --into. Its _tb_id is the next one free, which layers and
+groups share.
+
+USAGE:
+  postretro map layer <map> --name <name> [--dry-run]
+      [--resolve <note>] [--force-lock] [--json]
+
+OPTIONS:
+  --name <name>
+             the layer's name. TrenchBroom lets two layers share one, but
+             layer:<name> then names both
+  --dry-run  print the report and write nothing
+  --resolve <note>
+             remove that map_note in the same write
+  --force-lock
+             let --resolve remove a note in a locked region. Pass it only
+             when the author asks for it
+  --json     print one JSON object on stdout: the report, or the failure;
+             ignored beside --help, which prints text
+  -h, --help print this help
+
+EXIT STATUS:
+  0  done
+  1  refused, and nothing written: a --resolve that names no one map_note;
+     the file changed on disk or is read-only; a postretro.toml above the
+     map that does not read
+  2  bad arguments, a missing or blank name, a selection, or a map that
+     cannot be read";
+
+pub(super) fn entry(name: &str) -> Option<Entry> {
+    Some(match name {
+        "group" => (
+            "postretro map group <map> [<term>…] --name <name>\n      \
+             [--into <group or layer>] [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--json]",
+            "Put entities, brushes and groups in a new group. It stands in the group\n\
+             or layer that holds the first of them in the file, or in --into. With no\n\
+             selection the group is empty, in the default layer or --into: brush and\n\
+             add --into fill it.\n\
+             \n\
+             One brush of a brush entity brings the whole entity, and the report says\n\
+             so. A group left with nothing in it is removed, as TrenchBroom does.\n\
+             \n\
+             Refused: an object inside a linked copy, and an --into that is one or is\n\
+             inside one; a whole copy goes in and stays linked. An object in a locked\n\
+             region, without --force-lock. An --into that is a selected group or is\n\
+             inside one. Worldspawn, layers and faces.",
+            "\x20 --name <name>\n\
+             \x20            the group's name\n\
+             \x20 --into <group or layer>\n\
+             \x20            where the new group stands",
+        ),
+        "put" => (
+            "postretro map put <map> <term>… --into <group or layer> [--all]\n      \
+             [--dry-run] [--resolve <note>] [--force-lock] [--json]",
+            "Move entities, brushes and groups into another group or layer, out of the\n\
+             one that holds them. Nothing moves in space. --into layer#default takes\n\
+             them out of every group and layer. What is there already stays as it is,\n\
+             and the report says so.\n\
+             \n\
+             One brush of a brush entity brings the whole entity, and the report says\n\
+             so. A group left with nothing in it is removed, as TrenchBroom does.\n\
+             \n\
+             Refused: an object inside a linked copy, and an --into that is one or is\n\
+             inside one; a whole copy moves and stays linked. An object in a locked\n\
+             region, without --force-lock. A group into itself or into one it holds.\n\
+             Worldspawn, layers and faces.",
+            "\x20 --into <group or layer>\n\
+             \x20            where the objects go",
+        ),
+        "ungroup" => (
+            "postretro map ungroup <map> <term>… [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--json]",
+            "Dissolve each selected group: what it holds goes to the group or layer\n\
+             around it. Groups inside stay groups, unless they are selected too.\n\
+             \n\
+             Dissolving one linked copy leaves the others linked. A link inside the\n\
+             copy that reaches past it is cut: groups linked to each other inside\n\
+             stay so, on a new link, and the report names each link cut.\n\
+             \n\
+             Refused: a group inside a linked copy; one that holds an object in a\n\
+             locked region, without --force-lock; anything but a group.",
+            "",
+        ),
+        "unlink" => (
+            "postretro map unlink <map> <term>… [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--json]",
+            "Give each selected copy of a linked group a link of its own, so an edit\n\
+             in it lands there alone. What it holds stays as it is, and the copies\n\
+             not selected still follow each other. Each selected copy gets its own\n\
+             link: none stays linked to another.\n\
+             \n\
+             A link inside the copy that reaches past it is cut at its edge: groups\n\
+             linked to each other inside stay so, on a new link, and the report\n\
+             names each link cut. A group inside a linked copy is unlinked in every\n\
+             copy alike, and then follows only the group around it. That is the way\n\
+             past a refusal that says a link nests.\n\
+             \n\
+             A group that already follows only the linked group around it, or that\n\
+             shares its link with no other, is left as it is and the report says so,\n\
+             unless a group inside it follows one outside: then that link is cut.",
+            "",
+        ),
+        _ => return None,
+    })
+}

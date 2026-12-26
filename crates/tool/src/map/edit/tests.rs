@@ -7,6 +7,7 @@ use glam::DVec3;
 
 use super::{Post, Transaction};
 use crate::map::document::Document;
+use crate::map::fgd::Definitions;
 use crate::map::merge::linked::Motion;
 use crate::map::style;
 use crate::map::test_maps::{entity, map, parse, plain, worldspawn};
@@ -20,7 +21,8 @@ fn transaction_key_set_then_move_writes_both() {
     let light = before.entities[1].id;
     let mut run = Transaction::new(&before);
     run.set_key(light, "light", "300").expect("set");
-    run.carry_origin(light, &Motion::shift(DVec3::new(0.0, 128.0, 0.0)))
+    let shift = Motion::shift(DVec3::new(0.0, 128.0, 0.0));
+    run.carry_origin(light, &shift, &Definitions::of(None))
         .expect("move");
     // The second operation sees the first's result.
     assert_eq!(run.entity(light).unwrap().property("light"), Some("300"));
@@ -137,16 +139,16 @@ fn key_values_stream_as_trenchbroom_writes_them() {
 fn a_renumbered_label_drops_its_leading_zeros_and_a_kept_one_keeps_them() {
     use crate::map::document::Label;
     let label = |before: &str, number| Label {
-        before: before.to_string(),
+        before: before.into(),
         number,
-        after: "\n".to_string(),
+        after: "\n".into(),
     };
     let mut kept = label("// brush 00", 7);
     super::renumbered(&mut kept, 7);
-    assert_eq!(kept.before, "// brush 00");
+    assert_eq!(&*kept.before, "// brush 00");
     let mut moved = label("// brush 00", 9);
     super::renumbered(&mut moved, 10);
-    assert_eq!((moved.before.as_str(), moved.number), ("// brush ", 10));
+    assert_eq!((&*moved.before, moved.number), ("// brush ", 10));
 }
 
 #[test]
@@ -160,7 +162,7 @@ fn a_move_whose_result_overflows_refuses_and_changes_nothing() {
     let far = DVec3::new(1e308, 0.0, 0.0);
     let mut run = Transaction::new(&before);
     let error = run
-        .carry_origin(light, &Motion::shift(far))
+        .carry_origin(light, &Motion::shift(far), &Definitions::of(None))
         .expect_err("an origin past f64 refuses");
     assert!(error.contains("largest number"), "{error}");
     assert_eq!(

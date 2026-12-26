@@ -224,7 +224,7 @@ fn agent_marker_segments(center: Vec3, radius: f32) -> [(Vec3, Vec3); 3] {
 pub(crate) fn paint_agent_overlay_labels(ctx: &egui::Context, labels: &[AgentOverlayLabel]) {
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
-        egui::Id::new("agent_overlay_labels"),
+        egui::Id::unique("agent_overlay_labels"),
     ));
     let font_id = egui::FontId::monospace(12.0);
     let text_color = egui::Color32::from_rgb(235, 245, 255);

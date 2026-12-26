@@ -32,8 +32,8 @@ fn add(batch: &mut Batch, folder: &Path, name: &str, changes: bool) -> String {
     let opened = super::open(&path).expect("the map opens");
     let read = Document::parse(opened.text.clone()).expect("the map parses");
     let planned = changes.then(|| Finished {
-        text: after(),
         doc: Document::parse(after()).expect("the plan parses"),
+        text: after(),
     });
     let name = path.display().to_string();
     batch.add(name.clone(), opened, read, planned);
@@ -109,8 +109,8 @@ fn batch_tests_and_writes_only_the_maps_it_changes() {
     let opened = super::open(&same).expect("the map opens");
     let read = Document::parse(opened.text.clone()).expect("the map parses");
     let unchanged = Finished {
-        text: before(),
         doc: read.clone(),
+        text: before(),
     };
     batch.add(same.display().to_string(), opened, read, Some(unchanged));
 

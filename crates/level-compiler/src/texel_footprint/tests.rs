@@ -1768,7 +1768,7 @@ fn a_sealed_room_takes_no_light_from_outside() {
 #[test]
 fn lead_ins_enter_only_front_faces_in_the_band_from_their_first_point() {
     use crate::lightmap_bake::RAY_EPSILON;
-    use crate::ray_traversal::segment_clear;
+    use crate::ray_traversal::{AtSky, segment_clear};
     // A floor, a wall standing on it at x = 0 facing −x, and a plate three
     // lifts up facing down: wholly above the band.
     let receiver = Receiver::centred(8, 8);
@@ -1815,7 +1815,8 @@ fn lead_ins_enter_only_front_faces_in_the_band_from_their_first_point() {
         &fixture.primitives,
         &fixture.geometry,
         near,
-        past
+        past,
+        AtSky::Blocked
     ));
     assert!(!lead_in(near, past));
     // Out through its back: leaving solid, clear.
@@ -1979,6 +1980,7 @@ fn floor_disabled_bakes_centre_point_soft_visibility() {
                             &fixture.geometry,
                             from,
                             to,
+                            crate::ray_traversal::AtSky::Blocked,
                             &last_occluder,
                         )
                     },

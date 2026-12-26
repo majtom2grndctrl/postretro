@@ -14,11 +14,13 @@ use crate::map_format::MapFormat;
 use crate::partition::BspTree;
 
 mod identity;
+mod sky_faces;
 mod texture_projection;
 
 pub(crate) use identity::canonical_rotation;
 pub(crate) use identity::{FaceIdAssigner, face_content_digest, narrow};
 pub use identity::{SourceSideDigest, StableFaceId, StableTriangleId};
+pub use sky_faces::{SkyFaces, SkyTree, SkyTriangle};
 pub use texture_projection::brush_side_texel_uv;
 use texture_projection::{compute_tangent_basis, compute_texel_uv, engine_to_quake};
 
@@ -53,6 +55,12 @@ pub struct GeometryResult {
     /// opaque-textured side carries it too. Read it through
     /// [`GeometryResult::is_see_through`].
     pub see_through: Vec<bool>,
+    /// The faces that show a sky; empty when none does. A flagged face's id
+    /// says so too, which is how keys read it, so no digest folds this and no
+    /// serialized form carries it. Read it through
+    /// [`GeometryResult::shows_sky`].
+    #[serde(skip)]
+    pub sky: SkyFaces,
 }
 
 impl GeometryResult {
@@ -157,6 +165,7 @@ pub fn extract_geometry_with_brushes(
             face_index_ranges: Vec::new(),
             face_ids: Vec::new(),
             see_through: Vec::new(),
+            sky: Default::default(),
         };
         return (empty, Vec::new());
     }
@@ -271,6 +280,7 @@ pub fn extract_geometry_with_brushes(
         face_index_ranges,
         face_ids,
         see_through: Vec::new(),
+        sky: Default::default(),
     };
     (result, face_brushes)
 }

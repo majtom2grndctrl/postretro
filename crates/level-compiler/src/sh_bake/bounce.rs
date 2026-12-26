@@ -4,12 +4,13 @@
 use glam::Vec3;
 
 use super::light_eval::bounce_contribution;
-use super::trace::{gather_hit, segment_clear};
+use super::trace::{gather_hit, segment_clear, sky_radiance};
 use super::{BOUNCE_ALBEDO, BounceVisibility, RaytracingCtx, SAMPLING_LATTICE_OFFSET, SKY_COLOR};
 #[cfg(test)]
 use crate::lightmap_bake::soft_visibility_early_out;
 use crate::lightmap_bake::{DEFAULT_AREA_SAMPLE_COUNT, soft_visibility_one_sample};
 use crate::map_data::MapLight;
+use crate::ray_traversal::AtSky;
 use crate::surface_materials::stats::BounceMaterials;
 #[cfg(test)]
 use crate::texel_footprint::ProbeEarlyOut;
@@ -78,7 +79,8 @@ pub(crate) fn bounce_sample_index(
 /// animated delta bake, which discards the distance; the test-only base parity
 /// reference consumes it for depth moments. A ray that misses all geometry
 /// returns `SKY_COLOR` and `far_sentinel` as its distance — the depth-moment
-/// bake reads "no hit" as "fully open" at the probe-spacing scale.
+/// bake reads "no hit" as "fully open" at the probe-spacing scale. A ray that
+/// ends on a sky face returns the sky's colour and its own distance.
 ///
 /// `probe_index`/`ray_index` only feed the deterministic soft-visibility seed
 /// (`soft_visibility_seed`); they never alter which geometry is traced. Each
@@ -118,6 +120,9 @@ pub(super) fn sample_radiance_rgb(
     match gather_hit(ctx, origin, dir) {
         None => (Vec3::from(SKY_COLOR), far_sentinel),
         Some(hit) => {
+            if let Some(sky) = sky_radiance(ctx, &hit) {
+                return (sky, hit.distance);
+            }
             let mut radiance = Vec3::ZERO;
             for (light_index, light) in lights.iter().enumerate() {
                 // This must precede `global_index` and seed derivation: a skipped
@@ -136,7 +141,8 @@ pub(super) fn sample_radiance_rgb(
                 // sample-count knob — it always samples the default lattice
                 // (the `--soft-shadow-samples` knob reaches only the lightmap
                 // and animated stages).
-                let trace = |from, to| segment_clear(ctx, from, to);
+                let at_sky = AtSky::for_light(light);
+                let trace = |from, to| segment_clear(ctx, from, to, at_sky);
                 let v = match visibility {
                     BounceVisibility::OneSample => soft_visibility_one_sample(
                         hit.point,

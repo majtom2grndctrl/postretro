@@ -76,6 +76,8 @@ impl GeometryDigests {
             face_index_ranges,
             face_ids,
             see_through: _,
+            // A face that shows a sky says so in its id's variant.
+            sky: _,
         } = geometry;
         Ok(Self {
             state,

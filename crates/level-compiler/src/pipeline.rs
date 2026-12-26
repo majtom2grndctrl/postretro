@@ -293,6 +293,11 @@ fn run_after_parsing(
         stage_cache.as_ref(),
         &mut timings,
     );
+    level_skies.flag_faces(
+        &mut geo_result,
+        &map_data.lights,
+        &map_data.light_source_labels,
+    );
     // Geometry state 0, pre-atlas, is final here. A keyed build digests it in
     // the row of its first reader: the navmesh, the SH base or the chunk list.
     let pre_atlas_geometry = stage_cache

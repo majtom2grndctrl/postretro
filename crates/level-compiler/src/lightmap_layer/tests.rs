@@ -87,6 +87,7 @@ fn two_quad_geometry() -> GeometryResult {
         ],
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 

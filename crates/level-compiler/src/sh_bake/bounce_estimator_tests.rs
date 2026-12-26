@@ -11,6 +11,7 @@ use super::*;
 use crate::bvh_build::build_bvh;
 use crate::lightmap_bake::soft_visibility;
 use crate::map_data::{FalloffModel, LightType, MapLight};
+use crate::ray_traversal::AtSky;
 
 #[test]
 fn sample_radiance_rgb_ignores_trailing_out_of_range_light_bit_identically() {
@@ -106,7 +107,7 @@ fn sample_radiance_rgb_full_term_guard_matches_range_only_reference_bit_identica
                         light,
                         seed,
                         crate::lightmap_bake::DEFAULT_AREA_SAMPLE_COUNT,
-                        |from, to| segment_clear(ctx, from, to),
+                        |from, to| segment_clear(ctx, from, to, AtSky::for_light(light)),
                     );
                     if v <= 0.0 {
                         continue;

@@ -27,9 +27,13 @@ use super::placement::PlacedProbe;
 use super::reflection_probes_test_fixtures::{
     GeometryBuilder, fluid_volume, rect, up_rect, volumes,
 };
-use super::tests::{CEILING, bake, lit_floor_room, lit_floor_room_with, pool};
+use super::tests::{
+    CEILING, LitFloorRoom, bake, lit_floor_room, lit_floor_room_with, pool, probe_key_of,
+    tile_texel, uniform_block, with_inputs,
+};
 use crate::bc6h::f16_bits_to_f32;
 use crate::map_data::MapReflectionVolume;
+use crate::ray_traversal::set_sky_faces;
 
 /// The capture point of [`pool`]'s probe.
 const CAPTURE: Vec3 = Vec3::new(0.0, 0.502, 0.0);
@@ -176,6 +180,48 @@ fn distance_tile_stores_zero_where_the_capture_hits_nothing() {
         REFLECTION_PROBE_TILE_BORDER,
     );
     assert!(distance_texel(&section, 0, u as u32, v as u32) > 1.9);
+}
+
+// A face that shows a sky ends a capture's ray as a miss does: distance 0 and
+// black, however bright the wall it would otherwise be. Its key tells the two
+// apart, so a warm build re-captures.
+#[test]
+fn a_ray_that_ends_on_a_sky_face_stores_a_misss_distance_and_black() {
+    let mut room = lit_floor_room([255, 255, 255, 255]);
+    room.lightmap.blocks[1] = uniform_block(8, 8, 1.0);
+    let key = |room: &LitFloorRoom| with_inputs(room, &pool(), probe_key_of);
+    let wall = bake(&room, &pool()).unwrap();
+    let wall_key = key(&room);
+    let up = Vec3::new(1.0e-3, 1.0, 1.0e-3);
+    assert!(tile_texel(&wall, 0, up).x > 0.0, "a lit ceiling is seen");
+
+    let shows: Vec<bool> = (0..6).map(|face| face == CEILING).collect();
+    room.geometry.stamp_sky_ids(&shows);
+    set_sky_faces(&mut room.geometry, shows);
+    let sky = bake(&room, &pool()).unwrap();
+    assert_eq!(tile_texel(&sky, 0, up), Vec3::ZERO);
+    let (mut ends, mut walls) = (0, 0);
+    for y in 0..TILE_INTERIOR {
+        for x in 0..TILE_INTERIOR {
+            let stored = distance_texel(&sky, 0, x + 1, y + 1);
+            let expected = analytic_texel(x, y, true);
+            if grazes_a_wall_top(x, y) {
+                continue;
+            }
+            if expected == 0.0 {
+                assert_eq!(stored, 0.0, "({x}, {y})");
+                ends += 1;
+            } else {
+                assert!(stored > 0.0, "({x}, {y}) meets a wall or the floor");
+                walls += 1;
+            }
+        }
+    }
+    assert!(
+        ends > 100 && walls > 100,
+        "{ends} at the sky, {walls} short of it"
+    );
+    assert_ne!(key(&room), wall_key);
 }
 
 // Acceptance A1, row 16: border texels follow the colour tile's rule, each a

@@ -10,20 +10,29 @@ use proptest::prelude::*;
 
 use super::{ChangedTriangles, TriangleBox, extent};
 use crate::geometry::{StableFaceId, StableTriangleId};
-use crate::ray_traversal::{ShadowSegment, TraceRay};
+use crate::ray_traversal::{AtSky, BoundedRay, RAY_EPSILON, ShadowSegment, TraceRay};
 
 // The oracles: each query as it read before the early exit, collecting every
 // box the tree offers and testing the list.
 
-fn oracle_crosses_segment(changed: &ChangedTriangles, from: Vec3, to: Vec3) -> bool {
+const BOTH: [AtSky; 2] = [AtSky::Lit, AtSky::Blocked];
+
+fn oracle_crosses_segment(
+    changed: &ChangedTriangles,
+    from: Vec3,
+    to: Vec3,
+    at_sky: AtSky,
+) -> bool {
     if changed.boxes.is_empty() {
         return false;
     }
-    let Some(segment) = ShadowSegment::new(from, to) else {
+    let Some(segment) = ShadowSegment::whole(from, to) else {
         return false;
     };
-    let query = segment.ray().query(segment.max_distance());
-    !changed.bvh.traverse(&query, &changed.boxes).is_empty()
+    let ray = segment.ray();
+    let meets = |query: BoundedRay| !changed.bvh.traverse(&query, &changed.boxes).is_empty();
+    let in_lift = || meets(BoundedRay::new(ray.origin(), -ray.direction(), RAY_EPSILON));
+    meets(ray.query(segment.max_distance())) || (at_sky == AtSky::Lit && in_lift())
 }
 
 fn oracle_crosses_front_segment(changed: &ChangedTriangles, from: Vec3, to: Vec3) -> bool {
@@ -135,10 +144,12 @@ proptest! {
         bound in prop_oneof![Just(f32::INFINITY), 0.0f32..20.0],
     ) {
         let changed = changed_set(sets);
-        prop_assert_eq!(
-            changed.crosses_segment(from, to),
-            oracle_crosses_segment(&changed, from, to)
-        );
+        for at_sky in BOTH {
+            prop_assert_eq!(
+                changed.crosses_segment(from, to, at_sky),
+                oracle_crosses_segment(&changed, from, to, at_sky)
+            );
+        }
         prop_assert_eq!(
             changed.crosses_front_segment(from, to),
             oracle_crosses_front_segment(&changed, from, to)
@@ -165,7 +176,7 @@ proptest! {
 #[test]
 fn empty_and_single_box_changes_answer_as_the_oracle() {
     let none = ChangedTriangles::between(&[], &[], 0.0);
-    assert!(!none.crosses_segment(Vec3::ZERO, Vec3::X));
+    assert!(!none.crosses_segment(Vec3::ZERO, Vec3::X, AtSky::Lit));
 
     let one = TriangleBox {
         id: StableTriangleId {
@@ -186,10 +197,39 @@ fn empty_and_single_box_changes_answer_as_the_oracle() {
         (Vec3::ZERO, Vec3::new(0.0, 2.0, 0.0)),
         (Vec3::new(0.0, 3.0, 0.0), Vec3::new(2.0, 3.0, 0.0)),
     ] {
-        assert_eq!(
-            changed.crosses_segment(from, to),
-            oracle_crosses_segment(&changed, from, to)
-        );
+        for at_sky in BOTH {
+            assert_eq!(
+                changed.crosses_segment(from, to, at_sky),
+                oracle_crosses_segment(&changed, from, to, at_sky)
+            );
+        }
     }
-    assert!(changed.crosses_segment(Vec3::ZERO, Vec3::new(2.0, 0.0, 0.0)));
+    assert!(changed.crosses_segment(Vec3::ZERO, Vec3::new(2.0, 0.0, 0.0), AtSky::Blocked));
+}
+
+/// A sun's receiver can stand within the lift of a sky face, which then
+/// decides its answer, so an edit to that face must be seen. No other light's
+/// can: its trace starts past it.
+#[test]
+fn a_changed_face_in_the_lift_reaches_a_suns_segment_alone() {
+    let sheet = TriangleBox {
+        id: StableTriangleId {
+            face: StableFaceId {
+                geometry: 7,
+                variant: 1,
+            },
+            ordinal: 0,
+        },
+        offset: 0,
+        min: [-1.0, 4.0, -1.0],
+        max: [1.0, 4.0, 1.0],
+    };
+    let changed = ChangedTriangles::between(&[], &[sheet], extent(&[sheet]));
+    let crosses = |gap: f32, at_sky| {
+        let from = Vec3::new(0.0, 4.0 - gap, 0.0);
+        changed.crosses_segment(from, from + Vec3::Y * 10.0, at_sky)
+    };
+    // Nearer than the lift less the box's pad, so the lifted start is past it.
+    assert_eq!(BOTH.map(|at_sky| crosses(2.0e-4, at_sky)), [true, false]);
+    assert_eq!(BOTH.map(|at_sky| crosses(0.5, at_sky)), [true, true]);
 }

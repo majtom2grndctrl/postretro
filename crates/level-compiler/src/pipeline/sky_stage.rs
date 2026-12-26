@@ -12,7 +12,9 @@ use postretro_sky::{Assembled, SkyDocument, SkyFigures, SkyImageFiles};
 
 use crate::cache::StageCache;
 use crate::geometry::GeometryResult;
+use crate::map_data::{LightType, MapLight, ShadowType};
 use crate::mod_skies::mod_skies;
+use crate::ray_traversal::flag_sky_faces;
 use crate::reporter::{Timings, WallSpan};
 use crate::sky_bake::{ModTextures, bake_skies};
 use crate::surface_classes::SurfaceClasses;
@@ -195,6 +197,38 @@ impl LevelSkies {
             classes.textures[texture.texture as usize] = TextureSurface::Sky;
         }
         Some(&self.section)
+    }
+
+    /// Flags in `geometry` the faces that show a sky, so every bake after this
+    /// lets the sun in by them, and warns of each sun that stays out. `labels`
+    /// names `lights`.
+    pub(super) fn flag_faces(
+        &self,
+        geometry: &mut GeometryResult,
+        lights: &[MapLight],
+        labels: &[String],
+    ) {
+        if self.shown.is_empty() {
+            return;
+        }
+        flag_sky_faces(geometry, |name| {
+            self.shown.contains_key(&normalize_map_texture_name(name))
+        });
+        if geometry.sky.is_empty() {
+            return;
+        }
+        for (light, label) in lights.iter().zip(labels) {
+            if light.light_type == LightType::Directional
+                && light.shadow_type == ShadowType::Sdf
+                && !light.is_dynamic
+            {
+                log::warn!(
+                    "[prl-build] {label} has _shadow_type sdf, so its shadows trace in play, \
+                     where a sky face is a wall: no sunlight enters through the level's sky. \
+                     Remove _shadow_type to let it in"
+                );
+            }
+        }
     }
 
     /// The Build Summary's block: nothing for a level with no sky.

@@ -193,7 +193,7 @@ fn authored(fixture: &Fixture, name: &str) -> Vec<u8> {
 }
 
 #[test]
-fn a_room_under_a_sky_face_is_the_room_under_a_wall_with_a_sky() {
+fn a_room_under_a_sky_face_is_the_room_under_a_wall_that_reflects_nothing() {
     let fixture = fixture(&room(&sky_ceiling()));
     let under_sky = sealed(&fixture, "sky");
     assert_eq!(warned(&under_sky.log, "sky"), 0, "{}", under_sky.log);
@@ -228,15 +228,33 @@ fn a_room_under_a_sky_face_is_the_room_under_a_wall_with_a_sky() {
     }
 
     // With its sky missing the texture is a wall: one warning, no section, and
-    // every other byte as it was.
+    // the room's shape and the lamp's own light as they were. Only what the
+    // ceiling throws back changes, since a sky face throws nothing back.
     write(&fixture, "skies.ts", "export default [];");
     let without = sealed(&fixture, "missing");
     assert_eq!(warned(&without.log, MISSING), 1, "{}", without.log);
     assert_eq!(surface(&without, ROOF), TextureSurface::Opaque);
-    assert_eq!(
-        unlike(&under_sky, &without),
-        ids(&[SectionId::Sky, SectionId::SurfaceClass])
-    );
+    let changed = unlike(&under_sky, &without);
+    let marked = ids(&[SectionId::Sky, SectionId::SurfaceClass]);
+    assert!(changed.is_superset(&marked), "{changed:?}");
+    let bounce = ids(&[SectionId::OctahedralShVolume, SectionId::ClusterShPayloads]);
+    assert!(!changed.is_disjoint(&bounce), "{changed:?}");
+    let kept = ids(&[
+        SectionId::Geometry,
+        SectionId::TextureNames,
+        SectionId::Bvh,
+        SectionId::Cells,
+        SectionId::Portals,
+        SectionId::CellVisibility,
+        SectionId::NavMesh,
+        SectionId::Lightmap,
+        SectionId::ShadowmaskAtlas,
+        SectionId::ChunkLightList,
+        SectionId::BillboardDirectScatterVolume,
+        SectionId::SdfAtlas,
+    ]);
+    let touched: Vec<_> = changed.intersection(&kept).collect();
+    assert!(touched.is_empty(), "{touched:?}");
     assert!(under_sky.sidecars == without.sidecars);
 
     // That wall is the one an author gets by asking for an opaque texture, so
@@ -464,18 +482,24 @@ fn a_level_with_no_sky_keeps_no_trace_of_its_mods_skies() {
 }
 
 /// The level with no sky, by the compiler before skies and by this one, cold
-/// and then warm over the older one's cache.
+/// and warm. A bake that asks how a ray meets a sky face answers under a new
+/// tracer epoch, so nothing traced is served across the two; what each compiler
+/// serves from its own cache is the same.
 #[test]
 #[ignore = "opt-in comparison: set POSTRETRO_SKY_BASELINE_PRL_BUILD to the prl-build from before skies"]
-fn a_level_with_no_sky_bakes_as_before_and_hits_every_older_cache_entry() {
+fn a_level_with_no_sky_bakes_and_warms_as_before() {
     let before = PathBuf::from(std::env::var(BASELINE_ENV).expect(BASELINE_ENV));
     let mut fixture = Fixture::new(&room_map(Appearance::RedWall, true, true), true);
     fixture.reach_verify = false;
-    let cache = fixture.root().join("cache").to_string_lossy().into_owned();
-    let flags = ["--soft-shadow-samples", "4", "--cache-dir", &cache];
-    let bake = |compiler: &PathBuf, label: &str| fixture.bake(compiler, label, "info", &flags);
+    let bake = |compiler: &PathBuf, label: &str| {
+        let cache = fixture.root().join(format!("{label}-cache"));
+        let cache = cache.to_string_lossy();
+        let flags = ["--soft-shadow-samples", "4", "--cache-dir", &*cache];
+        fixture.bake(compiler, label, "info", &flags)
+    };
     let old = bake(&before, "before");
     let old_warm = bake(&before, "before");
+    bake(&current_compiler(), "after");
     let new_warm = bake(&current_compiler(), "after");
     let cold = ["--soft-shadow-samples", "4", "--no-cache"];
     let new_cold = fixture.bake(&current_compiler(), "cold", "info", &cold);

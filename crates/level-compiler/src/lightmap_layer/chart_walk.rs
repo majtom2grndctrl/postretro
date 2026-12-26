@@ -35,7 +35,7 @@ use crate::lightmap_reach::ChartReach;
 use crate::map_data::{LightType, MapLight};
 #[cfg(test)]
 use crate::ray_traversal::Occluder;
-use crate::ray_traversal::segment_clear_remembering;
+use crate::ray_traversal::{AtSky, segment_clear_remembering};
 use crate::texel_footprint::{
     ClipBand, ClipReach, ProbeEarlyOut, TexelFrame, TexelSampler, TexelSite, lead_in_clear,
 };
@@ -424,6 +424,7 @@ fn walk_chart(
     // no answer depends on them.
     let last_occluder = Cell::new(None);
     let clip_occluder = Cell::new(None);
+    let at_sky = AtSky::for_light(light);
     let (mut skipped, mut traced_in_culled) = (0u64, 0u64);
     for_each_light_layer_chart_texel(atlas, face_idx, |sample| {
         let local = (sample.ty * width + sample.tx) as u32;
@@ -460,12 +461,13 @@ fn walk_chart(
         let trace = |from, to| {
             #[cfg(test)]
             traced.shadow.set(traced.shadow.get() + 1);
-            segment_clear_remembering(bvh, primitives, geometry, from, to, &last_occluder)
+            segment_clear_remembering(bvh, primitives, geometry, from, to, at_sky, &last_occluder)
         };
         let reach = |from, to| {
             #[cfg(test)]
             traced.clip.set(traced.clip.get() + 1);
-            segment_clear_remembering(bvh, primitives, geometry, from, to, &clip_occluder)
+            let wall = AtSky::Blocked;
+            segment_clear_remembering(bvh, primitives, geometry, from, to, wall, &clip_occluder)
         };
         let lead_in = |from, to| {
             #[cfg(test)]
@@ -614,8 +616,14 @@ fn verify_clear_texel(
     let visibility = sampler.visibility(
         light,
         site,
-        |from, to| segment_clear_remembering(bvh, primitives, geometry, from, to, &shadow),
-        |from, to| segment_clear_remembering(bvh, primitives, geometry, from, to, &clip),
+        |from, to| {
+            let at_sky = AtSky::for_light(light);
+            segment_clear_remembering(bvh, primitives, geometry, from, to, at_sky, &shadow)
+        },
+        |from, to| {
+            let wall = AtSky::Blocked;
+            segment_clear_remembering(bvh, primitives, geometry, from, to, wall, &clip)
+        },
         |from, to| lead_in_clear(bvh, primitives, geometry, band, from, to),
     );
     let skipped = sampler.clear_visibility(light, site);

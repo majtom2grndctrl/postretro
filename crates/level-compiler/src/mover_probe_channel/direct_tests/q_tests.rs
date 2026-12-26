@@ -2,6 +2,7 @@
 // and enclosing mid-pose rules, suns and spinners, and animated and area lights' own tiles.
 
 use super::*;
+use crate::ray_traversal::AtSky;
 
 // Every stored q is the posed clear count over the joint
 // sample set's static clear count, same seed, and its byte scales the
@@ -53,8 +54,8 @@ fn production_q_is_the_joint_sample_surviving_fraction_at_every_gated_probe() {
                 soft_visibility_seed(world.layout.probe_seed(probe), 0, channel.seed_axis),
                 DEFAULT_AREA_SAMPLE_COUNT,
                 ProbeEarlyOut::Agreed,
-                |from, to| segment_clear(&ctx, from, to),
-                |from, to| first.blocks(from, to),
+                |from, to| segment_clear(&ctx, from, to, AtSky::Blocked),
+                |from, to| first.blocks(ctx.geometry, from, to, AtSky::Blocked),
             );
             let expected = if joint.meets_mover() {
                 joint.surviving_byte()
@@ -130,7 +131,7 @@ fn an_enclosed_probe_stores_q_255_and_leaves_the_tight_mask() {
     ));
     assert!(first.encloses(point), "the block encloses the probe");
     assert!(
-        first.blocks(point, light.origin.as_vec3()),
+        first.blocks(&world.geometry, point, light.origin.as_vec3(), AtSky::Blocked),
         "the per-ray rule still blocks its segments"
     );
     let ([q0, q1], _) =
@@ -233,7 +234,7 @@ fn a_probe_a_mid_pose_encloses_stores_its_traced_q_and_the_termini_are_unchanged
     );
     let mid = PosedOccluder::new(Arc::clone(&solids[4]));
     assert!(
-        mid.blocks(point, light.origin.as_vec3()),
+        mid.blocks(&world.geometry, point, light.origin.as_vec3(), AtSky::Blocked),
         "the per-ray rule blocks the enclosed probe's segments"
     );
 
@@ -355,8 +356,8 @@ fn a_probe_beside_a_face_is_not_enclosed_and_keeps_the_per_ray_rule() {
         soft_visibility_seed(world.layout.probe_seed(probe), 0, 3),
         DEFAULT_AREA_SAMPLE_COUNT,
         ProbeEarlyOut::Agreed,
-        |from, to| segment_clear(&ctx, from, to),
-        |from, to| first.blocks(from, to),
+        |from, to| segment_clear(&ctx, from, to, AtSky::Blocked),
+        |from, to| first.blocks(ctx.geometry, from, to, AtSky::Blocked),
     );
     assert!(
         joint.meets_mover() && joint.posed_clear > 0,
@@ -403,8 +404,8 @@ fn a_probe_within_the_lift_of_a_face_stores_its_per_ray_q_and_one_past_it_stores
             soft_visibility_seed(world.layout.probe_seed(probe), 0, 3),
             DEFAULT_AREA_SAMPLE_COUNT,
             ProbeEarlyOut::Agreed,
-            |from, to| segment_clear(&ctx, from, to),
-            |from, to| first.blocks(from, to),
+            |from, to| segment_clear(&ctx, from, to, AtSky::Blocked),
+            |from, to| first.blocks(ctx.geometry, from, to, AtSky::Blocked),
         );
         assert!(
             joint.meets_mover() && joint.surviving_byte() < 255,
@@ -610,8 +611,8 @@ fn an_area_lights_q_and_tile_integrate_over_its_polygons() {
                 soft_visibility_seed(world.layout.probe_seed(probe), 0, channel.seed_axis),
                 DEFAULT_AREA_SAMPLE_COUNT,
                 ProbeEarlyOut::Agreed,
-                |from, to| segment_clear(&ctx, from, to),
-                |from, to| first.blocks(from, to),
+                |from, to| segment_clear(&ctx, from, to, AtSky::Blocked),
+                |from, to| first.blocks(ctx.geometry, from, to, AtSky::Blocked),
             );
             let expected = if joint.meets_mover() {
                 joint.surviving_byte()

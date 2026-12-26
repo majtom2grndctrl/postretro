@@ -63,6 +63,7 @@ fn unit_floor_geometry() -> GeometryResult {
         }],
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 
@@ -97,6 +98,7 @@ fn two_separate_floor_geometry() -> GeometryResult {
         ],
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 
@@ -171,6 +173,7 @@ fn floor_plus_blocker_geometry() -> GeometryResult {
         ],
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 
@@ -247,6 +250,7 @@ fn floor_plus_partial_blocker_geometry() -> GeometryResult {
         ],
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 
@@ -494,14 +498,23 @@ fn texel_major_reference(inputs: &WeightMapInputs<'_>) -> Vec<([u32; 4], Vec<Tex
         CHART_PADDING_TEXELS, chart_interior_dims, chart_texel_seed, chart_texel_world_position,
     };
     use crate::lightmap_bake::{light_contribution_and_direction, soft_visibility};
-    use crate::ray_traversal::segment_clear;
+    use crate::ray_traversal::{AtSky, segment_clear};
     use crate::texel_footprint::{
         ClipBand, ClipReach, TexelFrame, TexelSampler, TexelSite, lead_in_clear,
     };
 
     let embedded =
         super::embedded_emitters(inputs, &crate::bake_control::BakeControl::unrestricted());
-    let clear = |from, to| segment_clear(inputs.bvh, inputs.primitives, inputs.geometry, from, to);
+    let clear = |from, to, at_sky| {
+        segment_clear(
+            inputs.bvh,
+            inputs.primitives,
+            inputs.geometry,
+            from,
+            to,
+            at_sky,
+        )
+    };
     inputs
         .chunk_section
         .chunks
@@ -569,6 +582,9 @@ fn texel_major_reference(inputs: &WeightMapInputs<'_>) -> Vec<([u32; 4], Vec<Tex
                             if weight <= WEIGHT_EPSILON {
                                 continue;
                             }
+                            let at_sky = AtSky::for_light(light);
+                            let light_clear = |from, to| clear(from, to, at_sky);
+                            let wall_clear = |from, to| clear(from, to, AtSky::Blocked);
                             let v = if inputs.penumbra_floor {
                                 let site = TexelSite {
                                     world_p,
@@ -577,7 +593,13 @@ fn texel_major_reference(inputs: &WeightMapInputs<'_>) -> Vec<([u32; 4], Vec<Tex
                                     frame,
                                     may_clip: reach.may_clip(ix, iy),
                                 };
-                                samplers[slot].visibility(light, &site, clear, clear, lead_in)
+                                samplers[slot].visibility(
+                                    light,
+                                    &site,
+                                    light_clear,
+                                    wall_clear,
+                                    lead_in,
+                                )
                             } else {
                                 soft_visibility(
                                     world_p,
@@ -585,7 +607,7 @@ fn texel_major_reference(inputs: &WeightMapInputs<'_>) -> Vec<([u32; 4], Vec<Tex
                                     light,
                                     seed,
                                     inputs.area_sample_count,
-                                    clear,
+                                    light_clear,
                                 )
                             };
                             if v <= 0.0 {

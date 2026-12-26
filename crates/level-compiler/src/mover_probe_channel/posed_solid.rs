@@ -21,7 +21,7 @@ use crate::map_data::MapKinematicMover;
 use crate::mover_light_gate::{BOX_SLACK_M, MoverPoses, Pose, fold_pose_brushes};
 use crate::mover_pose::PosedBrush;
 use crate::partition::Aabb;
-use crate::ray_traversal::{ShadowSegment, TraceRay, triangle_points};
+use crate::ray_traversal::{AtSky, ShadowSegment, TraceRay, triangle_points};
 
 /// Where a ray first meets the pose.
 #[derive(Debug, Clone, Copy)]
@@ -119,6 +119,7 @@ impl PosedSolid {
             face_ids,
             // Movers draw their see-through sides opaque, and block light.
             see_through: Vec::new(),
+            sky: Default::default(),
         };
         let faces = face_bounds(&geometry);
         Self {
@@ -256,9 +257,17 @@ impl PosedSolid {
     /// triangles, so the same lift, far bound, hit test, τ and grazing-ray
     /// rule. A segment whose lifted start lies inside a posed brush starts
     /// in solid and is blocked: the inside-brush rule, as
-    /// [`Self::nearest_hit`] reads such a ray at distance 0.
-    pub(crate) fn segment_blocked(&self, from: Vec3, to: Vec3) -> bool {
-        let Some(segment) = ShadowSegment::new(from, to) else {
+    /// [`Self::nearest_hit`] reads such a ray at distance 0. The sky a sun's
+    /// segment ends at is `world`'s, the static world the pose stands in: a
+    /// mover shows none. A segment with that sky in its lift meets no pose.
+    pub(crate) fn segment_blocked(
+        &self,
+        world: &GeometryResult,
+        from: Vec3,
+        to: Vec3,
+        at_sky: AtSky,
+    ) -> bool {
+        let Some(segment) = ShadowSegment::traced(world, from, to, at_sky) else {
             return false;
         };
         let ray = segment.ray();

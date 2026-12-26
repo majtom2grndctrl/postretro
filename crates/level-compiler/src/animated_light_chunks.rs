@@ -13,6 +13,9 @@ use crate::chart_raster::ChartPlacement;
 use crate::geometry::FaceIndexRange;
 use crate::light_namespaces::AnimatedBakedLights;
 use crate::lightmap_bake::Chart;
+use crate::lightmap_layer::chart_may_cover;
+use crate::map_data::{LightType, MapLight};
+use crate::ray_traversal::AtSky;
 
 /// How many overflow events to log individually before falling back to a
 /// single summary log line. Keeps the compile log readable on pathological
@@ -32,6 +35,7 @@ pub fn build_placed_animated_light_chunks(
     face_placements: &[ChartPlacement],
     face_index_ranges: &[FaceIndexRange],
     lightmap_texel_density: f32,
+    sky_shows: bool,
 ) -> (AnimatedLightChunksSection, Vec<(u32, u32)>) {
     if face_placements.len() != face_charts.len() {
         if !animated_lights.is_empty() {
@@ -50,6 +54,7 @@ pub fn build_placed_animated_light_chunks(
         face_charts,
         face_index_ranges,
         lightmap_texel_density,
+        sky_shows,
     )
 }
 
@@ -61,12 +66,17 @@ pub fn build_placed_animated_light_chunks(
 /// records during serialization — making the dependency from "this stage
 /// must run before BVH serialization" explicit at the call site rather than
 /// hidden behind a side-effect on a shared struct.
+///
+/// `sky_shows`: whether a face of the level shows a sky. Only then does a sun
+/// get chunks, on the faces turned toward it: with no sky it lights nothing in a
+/// sealed level, and its chunks would take slots from lights that do.
 pub fn build_animated_light_chunks(
     bvh_section: &BvhSection,
     animated_lights: &AnimatedBakedLights<'_>,
     face_charts: &[Chart],
     face_index_ranges: &[FaceIndexRange],
     lightmap_texel_density: f32,
+    sky_shows: bool,
 ) -> (AnimatedLightChunksSection, Vec<(u32, u32)>) {
     debug_assert_eq!(
         face_charts.len(),
@@ -87,21 +97,26 @@ pub fn build_animated_light_chunks(
     // `assert_no_overlapping_rects_per_face`.
     let global_min_uv_extent = lightmap_texel_density.max(1.0e-4);
 
-    let animated: Vec<AnimatedLight> = animated_lights
+    let animated: Vec<AnimatedLight<'_>> = animated_lights
         .entries()
         .iter()
         .enumerate()
         .filter_map(|(slot, e)| {
             let infl = &e.influence;
-            if infl.radius != f32::MAX && infl.radius > 0.0 {
-                Some(AnimatedLight {
-                    filtered_index: slot as u32,
-                    center: Vec3::from(infl.center),
-                    radius: infl.radius,
-                })
-            } else {
-                None
-            }
+            // Without a sky a sun gets no chunks even where the level lets one
+            // in, an unsealed map's open side. That gap is older than skies,
+            // and closing it would change levels that show none.
+            let sun = (sky_shows
+                && e.light.light_type == LightType::Directional
+                && AtSky::for_light(e.light) == AtSky::Lit)
+                .then_some(e.light);
+            let bounded = infl.radius != f32::MAX && infl.radius > 0.0;
+            (sun.is_some() || bounded).then(|| AnimatedLight {
+                filtered_index: slot as u32,
+                center: Vec3::from(infl.center),
+                radius: infl.radius,
+                sun,
+            })
         })
         .collect();
 
@@ -110,7 +125,7 @@ pub fn build_animated_light_chunks(
     let mut leaf_chunk_ranges: Vec<(u32, u32)> = vec![(0, 0); bvh_section.leaves.len()];
 
     if animated.is_empty() {
-        log::info!("[AnimatedLightChunks] no non-directional animated lights; section empty",);
+        log::info!("[AnimatedLightChunks] no animated light has a place to bake; section empty",);
         return (
             AnimatedLightChunksSection {
                 chunks,
@@ -171,11 +186,13 @@ pub fn build_animated_light_chunks(
                 .iter()
                 .enumerate()
                 .filter_map(|(i, al)| {
-                    if sphere_overlaps_aabb(al.center, al.radius, face_aabb.0, face_aabb.1) {
-                        Some(i as u32)
-                    } else {
-                        None
-                    }
+                    let reaches = match al.sun {
+                        Some(sun) => chart_may_cover(sun, chart),
+                        None => {
+                            sphere_overlaps_aabb(al.center, al.radius, face_aabb.0, face_aabb.1)
+                        }
+                    };
+                    reaches.then_some(i as u32)
                 })
                 .collect();
             if !candidates.is_empty() {
@@ -259,10 +276,13 @@ pub fn build_animated_light_chunks(
 }
 
 #[derive(Debug, Clone, Copy)]
-struct AnimatedLight {
+struct AnimatedLight<'a> {
     filtered_index: u32,
     center: Vec3,
     radius: f32,
+    /// `Some` for a sun, which reaches the whole of every face turned toward
+    /// it whatever its influence says.
+    sun: Option<&'a MapLight>,
 }
 
 /// A chart's interior texel grid, which chunks split along.
@@ -306,7 +326,7 @@ fn recurse(
     lo: [u32; 2],
     hi: [u32; 2],
     candidate_indices: &[u32],
-    animated: &[AnimatedLight],
+    animated: &[AnimatedLight<'_>],
     min_u_extent: f32,
     min_v_extent: f32,
     chunks: &mut Vec<AnimatedLightChunk>,
@@ -324,7 +344,7 @@ fn recurse(
         .copied()
         .filter(|&i| {
             let al = &animated[i as usize];
-            sphere_overlaps_aabb(al.center, al.radius, aabb_min, aabb_max)
+            al.sun.is_some() || sphere_overlaps_aabb(al.center, al.radius, aabb_min, aabb_max)
         })
         .collect();
 
@@ -450,8 +470,10 @@ fn project_uv_to_world_aabb(chart: &Chart, uv_min: [f32; 2], uv_max: [f32; 2]) -
 
 /// Faces with geometry whose chart overlaps an animated light's influence,
 /// by the same test the chunk builder applies: an upper bound, known at
-/// atlas preparation, on the animated blocks the bake can emit (each
+/// atlas preparation, on the animated blocks those lights can emit (each
 /// animated face is one block, and the unlit-chunk cull only drops faces).
+/// A sun is left out: every face turned toward it would count, however few
+/// the sky lights, and the cap is checked again on the blocks the bake keeps.
 pub fn animated_candidate_face_count(
     animated_lights: &AnimatedBakedLights<'_>,
     face_charts: &[Chart],
@@ -656,6 +678,7 @@ mod tests {
             &[chart_xz_plane()],
             &one_face_range(),
             0.04,
+            false,
         );
         assert!(section.chunks.is_empty());
         assert!(section.light_indices.is_empty());
@@ -677,9 +700,42 @@ mod tests {
             &[chart_xz_plane()],
             &one_face_range(),
             0.04,
+            false,
         );
         assert!(section.chunks.is_empty());
         assert_eq!(ranges[0].1, 0);
+    }
+
+    // A sun a sky lets in takes chunks on the faces turned toward it, and on
+    // no others. In a level with no sky it still takes none.
+    #[test]
+    fn a_sun_gets_chunks_on_the_faces_turned_toward_it_when_a_sky_shows() {
+        let bvh = make_bvh_with_one_leaf();
+        let mut sun = mk_animated_light();
+        sun.light_type = LightType::Directional;
+        sun.cone_direction = Some([0.0, -1.0, 0.0]);
+        let mut turned_away = chart_xz_plane();
+        turned_away.normal = Vec3::NEG_Y;
+        let mut traced_in_play = sun.clone();
+        traced_in_play.shadow_type = crate::map_data::ShadowType::Sdf;
+        for (light, chart, sky_shows, chunks) in [
+            (&sun, chart_xz_plane(), true, 1),
+            (&sun, turned_away, true, 0),
+            (&sun, chart_xz_plane(), false, 0),
+            (&traced_in_play, chart_xz_plane(), true, 0),
+        ] {
+            let lights = std::slice::from_ref(light);
+            let envelope = AnimatedBakedLights::from_lights(lights);
+            let (section, _) = build_animated_light_chunks(
+                &bvh,
+                &envelope,
+                &[chart],
+                &one_face_range(),
+                0.04,
+                sky_shows,
+            );
+            assert_eq!(section.chunks.len(), chunks, "sky {sky_shows}");
+        }
     }
 
     #[test]
@@ -697,6 +753,7 @@ mod tests {
             &[chart_xz_plane()],
             &one_face_range(),
             0.04,
+            false,
         );
         assert_eq!(section.chunks.len(), 1);
         assert_eq!(section.light_indices, vec![0]);
@@ -723,6 +780,7 @@ mod tests {
             &[],
             &one_face_range(),
             0.04,
+            false,
         );
         assert!(section.chunks.is_empty());
         assert!(section.light_indices.is_empty());
@@ -741,6 +799,7 @@ mod tests {
             &placed,
             &one_face_range(),
             0.04,
+            false,
         );
         assert_eq!(section.chunks.len(), 1);
         assert_eq!(ranges[0], (0, 1));
@@ -763,6 +822,7 @@ mod tests {
             &[chart_xz_plane()],
             &one_face_range(),
             0.04,
+            false,
         );
 
         assert_eq!(section.chunks.len(), 1);
@@ -808,6 +868,7 @@ mod tests {
             &[chart_tilted(origin)],
             &one_face_range(),
             0.01,
+            false,
         );
 
         assert!(
@@ -855,6 +916,7 @@ mod tests {
             &[chart_xz_plane()],
             &one_face_range(),
             0.01,
+            false,
         );
 
         assert!(
@@ -920,6 +982,7 @@ mod tests {
             // Far finer than the chart's pitch — the per-chart floor must
             // still hold.
             0.001,
+            false,
         );
 
         let chart_pitch_u = 1.0_f32 / 4.0;
@@ -963,6 +1026,7 @@ mod tests {
             &[chart_xz_plane()],
             &one_face_range(),
             1.0,
+            false,
         );
 
         assert_eq!(section.chunks.len(), 1);
@@ -984,6 +1048,7 @@ mod tests {
             &[chart_xz_plane()],
             &one_face_range(),
             0.04,
+            false,
         );
         assert_eq!(
             section.chunks.len(),
@@ -1010,6 +1075,7 @@ mod tests {
             &[chart_xz_plane()],
             &one_face_range(),
             0.04,
+            false,
         );
         assert!(section.chunks.is_empty());
         assert_eq!(ranges[0].1, 0);
@@ -1037,6 +1103,7 @@ mod tests {
             &[chart_xz_plane()],
             &one_face_range(),
             0.04,
+            false,
         );
 
         assert!(!section.light_indices.is_empty());
@@ -1079,6 +1146,7 @@ mod tests {
             std::slice::from_ref(&chart),
             &face_ranges,
             0.01,
+            false,
         );
 
         let envelope_b = AnimatedBakedLights::from_parallel_slices(&lights, &influence);
@@ -1089,6 +1157,7 @@ mod tests {
             std::slice::from_ref(&chart),
             &face_ranges,
             0.01,
+            false,
         );
 
         assert_eq!(section_a.to_bytes(), section_b.to_bytes());
@@ -1149,7 +1218,7 @@ mod tests {
 
         let envelope = AnimatedBakedLights::from_parallel_slices(&lights, &influence);
         let (section, ranges) =
-            build_animated_light_chunks(&bvh, &envelope, &charts, &face_ranges, 0.01);
+            build_animated_light_chunks(&bvh, &envelope, &charts, &face_ranges, 0.01, false);
 
         let sum: u32 = ranges.iter().map(|r| r.1).sum();
         assert_eq!(sum as usize, section.chunks.len());

@@ -22,6 +22,7 @@ use crate::probe_grid::ProbeGrid;
 use crate::probe_light_memo::{
     ProbeLightMemo, ProbeLightStage, bake_or_load_light_blocks, f32_from_halves, push_f32_halves,
 };
+use crate::ray_traversal::AtSky;
 use crate::sh_bake::{
     ProbeGridLayout, RaytracingCtx, ShBakeCtx, ShConfig, incident_radiance_at_point,
     static_light_refs, vec3_from,
@@ -175,6 +176,7 @@ pub(crate) fn bake_billboard_direct_scatter_volume_with_tally(
         control,
         |light, cell| {
             let light = light as usize;
+            let at_sky = AtSky::for_light(direct_lights[light]);
             let mut block = Vec::with_capacity(SLOTS * RADIANCE_HALVES);
             for_each_cell_slot(layout, csr.affinity_dims, cell, |probe| {
                 let radiance = probe
@@ -186,7 +188,7 @@ pub(crate) fn bake_billboard_direct_scatter_volume_with_tally(
                             lights[light].seed_axis,
                             early_outs[light],
                             layout.probe_seed(probe),
-                            |from, to| segment_clear(&ray_ctx, from, to),
+                            |from, to| segment_clear(&ray_ctx, from, to, at_sky),
                         )
                     })
                     .unwrap_or(Vec3::ZERO);
@@ -319,8 +321,8 @@ fn scatter_visibility_seed(probe_index: u64, light_index: u64) -> u64 {
     value ^ (value >> 31)
 }
 
-pub(crate) fn segment_clear(ctx: &RaytracingCtx<'_>, from: Vec3, to: Vec3) -> bool {
-    crate::ray_traversal::segment_clear(ctx.bvh, ctx.primitives, ctx.geometry, from, to)
+pub(crate) fn segment_clear(ctx: &RaytracingCtx<'_>, from: Vec3, to: Vec3, at_sky: AtSky) -> bool {
+    crate::ray_traversal::segment_clear(ctx.bvh, ctx.primitives, ctx.geometry, from, to, at_sky)
 }
 
 #[cfg(test)]

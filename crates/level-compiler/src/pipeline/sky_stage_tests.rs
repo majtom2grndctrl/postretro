@@ -59,6 +59,7 @@ fn geometry(names: &[&str], faces: &[Face<'_>]) -> GeometryResult {
         face_index_ranges: ranges,
         face_ids: Vec::new(),
         see_through: Vec::new(),
+        sky: Default::default(),
     }
 }
 
@@ -248,4 +249,75 @@ fn faces_past_a_layers_parallax_warn_with_the_layers_name() {
             warning.message
         );
     }
+}
+
+/// A light of `light_type` whose shadows go `shadow_type`'s way.
+fn light(light_type: LightType, shadow_type: ShadowType) -> MapLight {
+    MapLight {
+        origin: glam::DVec3::ZERO,
+        carrier: String::new(),
+        light_type,
+        intensity: 1.0,
+        color: [1.0; 3],
+        falloff_model: crate::map_data::FalloffModel::Linear,
+        falloff_range: 10.0,
+        light_size: 0.0,
+        angular_diameter: 0.0,
+        cone_angle_inner: None,
+        cone_angle_outer: None,
+        cone_direction: Some([0.0, -1.0, 0.0]),
+        animation: None,
+        bake_only: false,
+        is_dynamic: false,
+        casts_entity_shadows: false,
+        is_animated: false,
+        tags: vec![],
+        shadow_type,
+        area: None,
+    }
+}
+
+#[test]
+fn a_baked_sky_flags_its_faces_and_names_each_sun_it_keeps_out() {
+    const STAYS_OUT: &str = "has _shadow_type sdf, so its shadows trace in play";
+    let faces: [Face<'_>; 4] = [(0, &FLOOR), (1, &NEAR), (1, &HIGH), (2, &FLOOR)];
+    let mut lights = [
+        light(LightType::Directional, ShadowType::StaticLightMap),
+        light(LightType::Directional, ShadowType::Sdf),
+        light(LightType::Point, ShadowType::Sdf),
+        light(LightType::Directional, ShadowType::Sdf),
+    ];
+    // A dynamic light bakes nothing, whatever the sky does.
+    lights[3].is_dynamic = true;
+    let labels = ["day", "dusk", "lamp", "moving"].map(str::to_owned);
+
+    let mut geometry = geometry(&NAMES, &faces);
+    let skies = bake(&geometry, Some(&document()));
+    let logs = LogCapture::start();
+    skies.flag_faces(&mut geometry, &lights, &labels);
+    let shows: Vec<_> = (0..4).map(|face| geometry.shows_sky(face)).collect();
+    assert_eq!(shows, [false, true, true, true]);
+    let said: Vec<_> = logs
+        .records()
+        .into_iter()
+        .filter(|record| record.message.contains(STAYS_OUT))
+        .collect();
+    let [warning] = said.as_slice() else {
+        panic!("one warning: {said:?}");
+    };
+    assert_eq!(warning.level, Level::Warn);
+    assert!(
+        warning.message.contains("dusk has "),
+        "{}",
+        warning.message
+    );
+
+    // With its sky missing a texture is a wall, so no sun is kept out by it.
+    logs.clear();
+    let mut walls = self::geometry(&NAMES, &faces);
+    let none = bake(&walls, None);
+    logs.clear();
+    none.flag_faces(&mut walls, &lights, &labels);
+    assert!(walls.sky.is_empty());
+    logs.assert_nothing_above(Level::Info);
 }

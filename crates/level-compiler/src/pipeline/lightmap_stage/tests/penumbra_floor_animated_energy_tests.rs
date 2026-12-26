@@ -366,6 +366,7 @@ fn penumbra_floor_animated_energy_on_a_real_map() {
         &prepared.placements,
         &front.geo.face_index_ranges,
         front.config.lightmap_density,
+        false,
     );
     println!(
         "{map} at {} m, {} soft-shadow samples: {} charts ({} cut parents), {} bake layers of {}x{}, {} animated lights, {} chunks",
